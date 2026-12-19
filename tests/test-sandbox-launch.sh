@@ -131,6 +131,17 @@ SCRATCH='' SANDBOX_TEST_CORE=0 run_l
 [ ! -e "$SANDBOX_TEST_ARGS" ] || fail "no scratch: the core was asked"
 echo "ok: a launch with no scratch is refused"
 
+# A spool that cannot be made refuses the launch before the core is asked,
+# so no admission is logged for a session that never ran.
+mkdir -p "$tmp/rscratch"
+: >"$tmp/rscratch/record-spool.blocker"
+chmod 500 "$tmp/rscratch"
+SCRATCH="$tmp/rscratch" SANDBOX_TEST_CORE=0 run_l
+chmod 700 "$tmp/rscratch"
+[ "$rc" = 1 ] || fail "no spool: exit $rc, want 1"
+[ ! -e "$SANDBOX_TEST_ARGS" ] || fail "no spool: the core was asked"
+echo "ok: a launch whose spool cannot be made is refused before the core is asked"
+
 # A tower is never put under the profile.
 KIND=tower run_l
 [ "$rc" = 2 ] || fail "tower: exit $rc, want usage"

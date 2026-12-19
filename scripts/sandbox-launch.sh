@@ -66,6 +66,17 @@ case ${PLANWRIGHT_TOWER_ID:-} in
   mission-control:*) program=${PLANWRIGHT_TOWER_ID#mission-control:} ;;
 esac
 
+# A relaunch keeps its scratch, so an earlier session's requests are dropped
+# with its spool, never answered for this one. A link there is removed, not
+# followed. The spool is made before the core is asked, so an admission it
+# logs is one the session can run under.
+spool="$scratch/record-spool"
+rm -rf -- "$spool"
+if ! (umask 077 && mkdir -- "$spool"); then
+  printf '%s\n' "$me: cannot make the record spool $spool" >&2
+  exit 1
+fi
+
 out="$state/sandbox-settings.json"
 rm -f -- "$out"
 rc=0
@@ -73,21 +84,14 @@ admitted=$("$root/libexec/planwright" sandbox profile --kind "$kind" --program "
   --scratch "$scratch" --settings "$settings" --out "$out" --root "$root" </dev/null) || rc=$?
 case $rc in
   0) ;;
-  3) exit 3 ;;
+  3)
+    rm -rf -- "$spool"
+    exit 3
+    ;;
   *)
+    rm -rf -- "$spool"
     printf '%s\n' "$me: the core refused the launch under the sandbox profile (exit $rc)" >&2
     exit 1
     ;;
 esac
-
-# A relaunch keeps its scratch, so an earlier session's requests are dropped
-# with its spool, never answered for this one. A link there is removed, not
-# followed.
-spool="$scratch/record-spool"
-rm -rf -- "$spool"
-if ! (umask 077 && mkdir -- "$spool"); then
-  rm -f -- "$out"
-  printf '%s\n' "$me: cannot make the record spool $spool" >&2
-  exit 1
-fi
 printf 'settings\t%s\nspool\t%s\n%s\n' "$out" "$spool" "$admitted"
