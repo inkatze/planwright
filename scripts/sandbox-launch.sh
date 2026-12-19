@@ -11,8 +11,9 @@
 # settings with the profile merged in under the state directory. The spool
 # the session's step-record calls go through is made fresh inside the
 # scratch, since the sandbox denies the session its records and the core's
-# store and a record broker outside it writes them. The program is the one a
-# mission-control launch names in PLANWRIGHT_TOWER_ID; any other launch has
+# store and a record broker outside it writes them. The program is the one
+# PLANWRIGHT_TOWER_ID names when a mission control made the launch
+# (`mission-control:<program>`), whatever its --kind; any other launch has
 # none, which only a switch on everywhere covers.
 #
 # Output (exit 0), tab-separated: `settings <file>`, `spool <dir>`, then the
