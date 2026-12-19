@@ -127,7 +127,9 @@ func TestTheLensSetsComeFromTheFiles(t *testing.T) {
 		{nil, nil},
 		{[]string{"core/x.go"}, []string{ClassCode}},
 		{[]string{"README.md", "specs/a/design.md"}, []string{ClassSpec}},
-		{[]string{"notes.txt", "scripts/a.sh"}, []string{ClassCode, ClassSpec}},
+		{[]string{"notes.md", "scripts/a.sh"}, []string{ClassCode, ClassSpec}},
+		// A .txt file may be a build input, so it keeps the code set.
+		{[]string{"requirements.txt", "CMakeLists.txt"}, []string{ClassCode}},
 		{[]string{"config/defaults.yml"}, []string{ClassCode}},
 		{[]string{"docs/GUIDE.MD"}, []string{ClassSpec}},
 	} {

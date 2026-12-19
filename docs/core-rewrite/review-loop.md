@@ -10,8 +10,9 @@ store (core-rewrite REQ-G1.1, REQ-G1.2, REQ-G1.10).
   that differ between the branch's merge base and its head. Each later pass
   reviews only the files the pass before it changed, and any commit made
   since that pass ended, which it starts from and so gates. A pass's lens
-  sets come from its files: prose (`.md`, `.markdown`, `.mdx`, `.rst`, `.adoc`, `.txt`)
-  takes the spec set, anything else the code set, a mix both
+  sets come from its files: prose (`.md`, `.markdown`, `.mdx`, `.rst`,
+  `.adoc`) takes the spec set, anything else the code set (`.txt` included,
+  since build inputs use it), a mix both
   ([artifact lenses](../../doctrine/artifact-lenses.md)).
 - **Stop on a pass that applies nothing.** A pass applied something when the
   head moved over it. The next `begin` after one that did not prints `stop

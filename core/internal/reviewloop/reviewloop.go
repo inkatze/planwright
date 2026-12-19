@@ -116,7 +116,8 @@ const (
 )
 
 // proseExt are the extensions of prose, which the spec lens set reviews.
-var proseExt = map[string]bool{".md": true, ".markdown": true, ".mdx": true, ".rst": true, ".adoc": true, ".txt": true}
+// .txt is left out: build inputs (requirements.txt, CMakeLists.txt) use it.
+var proseExt = map[string]bool{".md": true, ".markdown": true, ".mdx": true, ".rst": true, ".adoc": true}
 
 // outcomeWord is the shape of an outcome the skill names for its own stop.
 var outcomeWord = regexp.MustCompile(`^[a-z][a-z0-9-]{0,63}$`)
