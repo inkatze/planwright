@@ -121,9 +121,11 @@ func Accept(r Request, sc Scope, tmp string) (Call, error) {
 		if !read {
 			continue
 		}
-		if args[i], err = copyIn(args[i], dir, sc, tmp); err != nil {
+		copied, err := copyIn(args[i], dir, sc, tmp)
+		if err != nil {
 			return Call{}, refused("the file %s: %v", args[i], err)
 		}
+		args[i] = copied
 	}
 	var env []string
 	for _, name := range slices.Sorted(mapsKeys(r.Env)) {

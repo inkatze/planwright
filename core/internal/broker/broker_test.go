@@ -144,8 +144,11 @@ func TestAnExcerptFileIsCopiedFromInsideTheSession(t *testing.T) {
 		{"write", "--excerpt-file", "../home/.config/gh/hosts.yml"},
 		{"excerpt", filepath.Join(sc.Home, ".config", "gh", "hosts.yml")},
 	} {
-		if _, err := accept(t, Request{Args: args, Cwd: sc.Worktree}, sc); !errors.Is(err, ErrRefused) {
+		_, err := accept(t, Request{Args: args, Cwd: sc.Worktree}, sc)
+		if !errors.Is(err, ErrRefused) {
 			t.Errorf("%q: accepted (%v)", args, err)
+		} else if !strings.Contains(err.Error(), "the file "+args[len(args)-1]+":") {
+			t.Errorf("%q: the refusal does not name the file: %v", args, err)
 		}
 	}
 	tmp := t.TempDir()
