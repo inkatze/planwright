@@ -255,7 +255,8 @@ func TestTheReplacedRuleDecidesAsTheSkillDoes(t *testing.T) {
 		if from, to := Scope(r.l, head); from != "base" || to != head {
 			t.Fatalf("pass %d's scope %s..%s, want the branch", i+1, from, to)
 		}
-		d, err := Begin(r.l, small, epoch.Add(time.Duration(i)*time.Hour), head, []string{"a.go", "b.md"})
+		at := epoch.Add(time.Duration(i) * time.Hour)
+		d, err := Begin(r.l, small, at, head, []string{"a.go", "b.md"})
 		if err != nil || d.Stop {
 			t.Fatalf("pass %d: %+v, %v", i+1, d, err)
 		}
@@ -263,7 +264,7 @@ func TestTheReplacedRuleDecidesAsTheSkillDoes(t *testing.T) {
 			t.Fatalf("pass %d's end: %v, %v; the replaced rule runs no gate", i+1, a, err)
 		}
 		// A pass that declines without applying still goes on.
-		if err := End(r.l, r.now, head, 1, nil); err != nil {
+		if err := End(r.l, at, head, 1, nil); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -335,6 +336,31 @@ func TestTheShadowJudgesWhereTheNewRuleWouldHaveStopped(t *testing.T) {
 	}
 	if differs, judged := Shadow(*capped.l, cfg); !judged || differs != FieldEndHead {
 		t.Errorf("a loop that ran past the cap the new rule holds: %q, %v", differs, judged)
+	}
+
+	late := start(t, false)
+	late.begin("h0", "a.go")
+	late.end("h1", 1, "a.go")
+	late.now = epoch.Add(cfg.Budget)
+	late.begin("h1", "a.go")
+	late.end("h2", 1, "a.go") // a fix past the budget the new rule holds
+	late.begin("h2", "a.go")
+	late.end("h2", 0)
+	late.begin("h2", "a.go")
+	if differs, judged := Shadow(*late.l, cfg); !judged || differs != FieldEndHead {
+		t.Errorf("a loop that applied past the budget: %q, %v", differs, judged)
+	}
+
+	blind := start(t, false)
+	blind.begin("h0", "a.go")
+	blind.end("h1", 1) // moved the head yet changed no file
+	blind.begin("h1", "a.go")
+	blind.end("h2", 1, "a.go") // the new rule would have had nothing to review
+	blind.begin("h2", "a.go")
+	blind.end("h2", 0)
+	blind.begin("h2", "a.go")
+	if differs, judged := Shadow(*blind.l, cfg); !judged || differs != FieldEndHead {
+		t.Errorf("a loop that applied after a pass changing no file: %q, %v", differs, judged)
 	}
 
 	open := start(t, false)

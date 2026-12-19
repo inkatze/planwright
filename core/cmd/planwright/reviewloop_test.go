@@ -316,6 +316,34 @@ func TestTheReviewLoopWithTheSwitchOff(t *testing.T) {
 	}
 }
 
+// REQ-H1.5: on the shipped settings and a fresh store the replaced rule
+// decides (off when merged), and the limits read from the configuration
+// let a finished loop's comparison into the window.
+func TestTheReviewLoopOnItsShippedSettings(t *testing.T) {
+	conf, live := loopConfig, loopLive
+	f := newLoopFixture(t, false)
+	loopConfig, loopLive = conf, live
+	id := f.start()
+	f.loop("begin", "--loop", id)
+	f.commit("a.go", "fix")
+	f.loop("end", "--loop", id, "--new", "1")
+	f.loop("begin", "--loop", id)
+	f.loop("end", "--loop", id, "--new", "0")
+	if rc, lines := f.loop("begin", "--loop", id); rc != exitOK || !slices.Equal(lines, []string{"stop converged"}) {
+		t.Fatalf("after a pass with no new disposition: exit %d, %q", rc, lines)
+	}
+	st, err := openRecorderStore(t.Context(), f.clk)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	m := fixedSwitch(t, st)
+	f.clk.Advance(24 * time.Hour)
+	if out, err := m.Evaluate(t.Context()); err != nil || len(out.Flips) != 1 {
+		t.Fatalf("the loop's comparison did not open the window: %+v, %v", out, err)
+	}
+}
+
 // fixedSwitch is the mechanism over st with the review-loop slice, its
 // window one day and its must-allow check passing.
 func fixedSwitch(t *testing.T, st *store.Store) *liveswitch.Mechanism {
