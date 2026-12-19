@@ -137,15 +137,17 @@ check "the core heard cadence=fail" grep -q -- '--field cadence=fail' "$CORE_STU
 check "and no ci result, since the rollup was not read" not grep -q -- '--field ci=' "$CORE_STUB/log"
 
 echo "# step records that cannot be read send cadence=fail"
-if [ "$(id -u)" != 0 ]; then
-  fixture
-  set_policy unit-owner
-  chmod 000 "$F/wt/.claude/steps"
+fixture
+set_policy unit-owner
+chmod 000 "$F/wt/.claude/steps"
+if [ ! -r "$F/wt/.claude/steps" ]; then
   core "switch${TAB}off"
   run_helper evaluate --spec specs/demo --task 1
   chmod 700 "$F/wt/.claude/steps"
   check "unreadable step records: not ready (exit 4)" [ "$CODE" = 4 ]
   check "the core heard cadence=fail" grep -q -- '--field cadence=fail' "$CORE_STUB/log"
+else
+  chmod 700 "$F/wt/.claude/steps"
 fi
 
 echo "# the switch live and the core not ready: parked"
@@ -211,16 +213,18 @@ check "a dangling link: not flipped (exit 4)" [ "$CODE" = 4 ]
 check "a dangling link: no flip call" [ "$(calls 'pr ready')" = 0 ]
 
 echo "# a mark directory that cannot be searched is read as holding the mark"
-if [ "$(id -u)" != 0 ]; then
-  fixture
-  set_policy unit-owner
-  mark
-  chmod 000 "$F/wt/.git/planwright-core"
+fixture
+set_policy unit-owner
+mark
+chmod 000 "$F/wt/.git/planwright-core"
+if [ ! -r "$F/wt/.git/planwright-core" ]; then
   CORE_RC=1 core
   run_helper flip --spec specs/demo --task 1
   chmod 700 "$F/wt/.git/planwright-core"
   check "unsearchable: not flipped (exit 4)" [ "$CODE" = 4 ]
   check "unsearchable: no flip call" [ "$(calls 'pr ready')" = 0 ]
+else
+  chmod 700 "$F/wt/.git/planwright-core"
 fi
 
 echo "# a decided checkout never flips when the core cannot even be asked"

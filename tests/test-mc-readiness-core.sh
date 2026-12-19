@@ -117,13 +117,15 @@ check_pr --worktree "$tmp/unrelated"
 expect_out "the walk could not audit the cadence" "fail${tab}cadence${tab}not audited: "
 check "a cadence not audited sends none" \
   [ "$(cat "$CORE_STUB/log")" = "readiness judge --repo acme/web --pr 7 --field ci=fail" ]
-if [ "$(id -u)" != 0 ]; then
-  chmod 000 "$repo/.claude/steps"
+chmod 000 "$repo/.claude/steps"
+if [ ! -r "$repo/.claude/steps" ]; then
   core "switch${tab}off"
   check_pr --worktree "$repo"
   chmod 700 "$repo/.claude/steps"
   expect_rc "step records that cannot be read refuse the check" 1
   check "and the core is not asked" [ ! -f "$CORE_STUB/log" ]
+else
+  chmod 700 "$repo/.claude/steps"
 fi
 # The audit's own lines, as a stub prints them from $CORE_STUB/audit.
 cp "$tree/scripts/step-run.sh" "$tmp/step-run.kept"
@@ -201,13 +203,15 @@ rm -f "$repo/.git/planwright-core/readiness-live"
 mkdir -p "$repo/.git/planwright-core" && : >"$repo/.git/planwright-core/readiness-live"
 
 echo "# a mark directory that cannot be searched is read as holding the mark"
-if [ "$(id -u)" != 0 ]; then
-  chmod 000 "$repo/.git/planwright-core"
+chmod 000 "$repo/.git/planwright-core"
+if [ ! -r "$repo/.git/planwright-core" ]; then
   CORE_RC=1 core
   check_pr --worktree "$repo"
   chmod 700 "$repo/.git/planwright-core"
   expect_rc "unsearchable: not ready" 4
   expect_out "unsearchable: named" "fail${tab}core${tab}the core readiness computation decided in this checkout before, or its mark cannot be looked for, and could not run now"
+else
+  chmod 700 "$repo/.git/planwright-core"
 fi
 
 echo "# a decided checkout never passes when the core cannot even be asked"
