@@ -23,7 +23,8 @@ import (
 // exitNotReady is a verdict that is not ready, as the shell paths' own.
 const exitNotReady = 4
 
-const readinessUsage = "usage: planwright readiness verdict|judge --repo <owner/name> --pr <n> [--field ci|cadence=pass|fail]..."
+const readinessUsage = "usage: planwright readiness verdict --repo <owner/name> --pr <n>\n" +
+	"       planwright readiness judge --repo <owner/name> --pr <n> [--field ci|cadence=pass|fail]..."
 
 // readinessForge is the forge the computation reads; a test stands in for it.
 var readinessForge = func() readiness.Reader { return forge.NewGH(gh) }
