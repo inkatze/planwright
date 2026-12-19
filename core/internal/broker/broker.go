@@ -21,6 +21,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"syscall"
 	"time"
 )
 
@@ -198,14 +199,11 @@ func copyIn(p, dir string, sc Scope, tmp string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	in, err := root.Open(rel)
+	in, err := openRegular(root, rel)
 	if err != nil {
 		return "", err
 	}
 	defer in.Close()
-	if fi, err := in.Stat(); err != nil || !fi.Mode().IsRegular() {
-		return "", errors.New("not a regular file")
-	}
 	out, err := os.CreateTemp(tmp, "excerpt-*")
 	if err != nil {
 		return "", err
@@ -288,16 +286,23 @@ func answer(ctx context.Context, root *os.Root, name string, sc Scope, tmp strin
 	return run(ctx, c)
 }
 
-// readRegular reads a regular file of the spool, never through a link.
-func readRegular(root *os.Root, name string) ([]byte, error) {
-	fi, err := root.Lstat(name)
+// openRegular opens a regular file under root, never through a link at its
+// last name. O_NONBLOCK makes a FIFO the session planted open at once, to be
+// refused, rather than hold the broker until a writer comes.
+func openRegular(root *os.Root, name string) (*os.File, error) {
+	f, err := root.OpenFile(name, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
 	if err != nil {
 		return nil, err
 	}
-	if !fi.Mode().IsRegular() {
-		return nil, errors.New("not a regular file")
+	if fi, err := f.Stat(); err != nil || !fi.Mode().IsRegular() {
+		return nil, errors.Join(errors.New("not a regular file"), f.Close())
 	}
-	f, err := root.Open(name)
+	return f, nil
+}
+
+// readRegular reads a regular file of the spool, never through a link.
+func readRegular(root *os.Root, name string) ([]byte, error) {
+	f, err := openRegular(root, name)
 	if err != nil {
 		return nil, err
 	}

@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -101,6 +102,28 @@ func TestWhatTheBrokerRefuses(t *testing.T) {
 		if _, err := accept(t, r, sc); !errors.Is(err, ErrRefused) {
 			t.Errorf("%s: accepted (%v)", name, err)
 		}
+	}
+}
+
+// A FIFO the session plants where the broker reads is refused at once,
+// never waited on for a writer that does not come.
+func TestAPlantedFIFOIsRefusedNotWaitedOn(t *testing.T) {
+	sc := scope(t)
+	if err := syscall.Mkfifo(filepath.Join(sc.Worktree, "pipe"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() {
+		_, err := Accept(Request{Args: []string{"write", "--excerpt-file", "pipe"}, Cwd: sc.Worktree}, sc, t.TempDir())
+		done <- err
+	}()
+	select {
+	case err := <-done:
+		if !errors.Is(err, ErrRefused) {
+			t.Errorf("a FIFO excerpt file was accepted (%v)", err)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("the broker waited on a FIFO excerpt file")
 	}
 }
 
