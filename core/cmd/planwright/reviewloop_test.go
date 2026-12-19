@@ -217,6 +217,10 @@ func TestTheReviewLoopRefusesABadGateFile(t *testing.T) {
 			t.Fatalf("the gate file %s: start still waiting", filepath.Base(gate))
 		}
 	}
+	// REQ-G1.10: a loop the new rule decides runs its gates, so it takes one.
+	if rc, _ := f.loop("start", "--base", "main"); rc != exitRefused {
+		t.Errorf("a live loop with no gate: exit %d, want refused", rc)
+	}
 	id := f.start()
 	f.loop("begin", "--loop", id)
 	if rc, _ := f.loop("end", "--loop", id, "--new", "x"); rc != exitUsage {

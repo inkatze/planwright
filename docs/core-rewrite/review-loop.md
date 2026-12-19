@@ -20,8 +20,8 @@ store (core-rewrite REQ-G1.1, REQ-G1.2, REQ-G1.10).
   pass begins once `review_loop_budget` has passed since the loop started, on
   the core's clock: `begin` prints `stop cap` or `stop budget` and records
   it, and no later call starts a pass.
-- **Gates once per pass.** The loop's gate command (`start --gate-file`)
-  runs at `end`, once, and only when the pass moved the head. A failing gate
+- **Gates once per pass.** The loop's gate command (`start --gate-file`,
+  which `start` refuses to go without under `rule live`) runs at `end`, once, and only when the pass moved the head. A failing gate
   prints `gate failed <exit>` and leaves the pass open; `end` is refused on
   the head it failed at, and runs the gate again once a fix moves the head.
 - **The skill's own stops.** A safety condition the skill detects (loop

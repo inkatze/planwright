@@ -210,6 +210,8 @@ func (c *loopCall) start(ctx context.Context) error {
 		if l.Gate, err = readGate(f); err != nil {
 			return err
 		}
+	} else if l.Live {
+		return fmt.Errorf("%w: a loop the new rule decides runs its gates; give --gate-file", reviewloop.ErrRefused)
 	}
 	body, err := json.Marshal(l)
 	if err != nil {
