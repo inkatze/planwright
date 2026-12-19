@@ -161,10 +161,13 @@ func (cmd Command) match(row *call.Session, cwd string, words []string) bool {
 	if cmd.Within == WritesWorktree && (row.Worktree == "" || !under(row.Worktree, cwd)) {
 		return false
 	}
+	rest := words[len(cmd.Argv):]
+	if cmd.Argv[0] == "git" && slices.ContainsFunc(rest, gitRefused) {
+		return false
+	}
 	if cmd.Args == "unchecked" {
 		return true
 	}
-	rest := words[len(cmd.Argv):]
 	options := true
 	for i := 0; i < len(rest); i++ {
 		w := rest[i]
@@ -173,7 +176,9 @@ func (cmd Command) match(row *call.Session, cwd string, words []string) bool {
 			options = false
 		case options && len(w) > 1 && w[0] == '-':
 			takes, ok := cmd.option(w)
-			if !ok || takes && i+1 >= len(rest) {
+			// git and gh read some valued options' values only when attached,
+			// so an option-led word after one given bare is an option.
+			if !ok || takes && (i+1 >= len(rest) || strings.HasPrefix(rest[i+1], "-")) {
 				return false
 			}
 			if takes {
@@ -184,6 +189,18 @@ func (cmd Command) match(row *call.Session, cwd string, words []string) bool {
 		}
 	}
 	return true
+}
+
+// gitOutput are git's options that write a file or run a configured
+// command; no git class may allow one.
+var gitOutput = []string{"--output", "--output-directory", "--ext-diff", "--textconv"}
+
+// gitRefused reports a word git may read as one of gitOutput, an abbreviation
+// included, since git's option parser takes an unambiguous prefix.
+func gitRefused(w string) bool {
+	name, _, _ := strings.Cut(w, "=")
+	return len(name) > 2 && strings.HasPrefix(name, "--") &&
+		slices.ContainsFunc(gitOutput, func(o string) bool { return strings.HasPrefix(o, name) })
 }
 
 // option reports whether w is one of the command's options, and whether it

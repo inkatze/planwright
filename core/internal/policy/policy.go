@@ -143,6 +143,9 @@ func (cl *Class) check(root string) error {
 			if !strings.HasPrefix(o, "-") || o == "-" || o == "--" {
 				return fmt.Errorf("the option %q does not read as one", o)
 			}
+			if cmd.Argv[0] == "git" && gitRefused(strings.TrimSuffix(o, "=")) {
+				return fmt.Errorf("the option %q writes a file or runs a command", o)
+			}
 		}
 	}
 	return nil

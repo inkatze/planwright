@@ -136,6 +136,43 @@ func TestEachRoutineClassAndItsNearMisses(t *testing.T) {
 	}
 }
 
+// REQ-E1.1: a valued option given bare never takes an option-led word as its
+// value, and git's output and external-command options match nothing, even
+// in a git command that checks no word.
+func TestAValuedOptionNeverSwallowsAnOption(t *testing.T) {
+	p := load(t, shipped(t))
+	for _, cmd := range []string{
+		"git log --pretty --output=/tmp/x --format=%B -n 1",
+		"git log --format --output=/tmp/x -n 1",
+		"git log --date --output /tmp/x",
+		"git diff -U --output=/tmp/x",
+		"git diff --unified --ext-diff",
+		"git show --pretty --textconv HEAD",
+		"git log -n --output-directory=/tmp/x",
+	} {
+		if got, ok := p.Match(row, bash(cmd)); ok {
+			t.Errorf("%q matched %q", cmd, got)
+		}
+	}
+	for _, cmd := range []string{"git log --pretty oneline", "git log -n 5 --format %H"} {
+		if _, ok := p.Match(row, bash(cmd)); !ok {
+			t.Errorf("%q did not match", cmd)
+		}
+	}
+	unchecked := load(t, []byte(`{"version":1,"classes":[{"name":"x","commands":[{"argv":["git","log"],"args":"unchecked"}]}]}`))
+	for _, cmd := range []string{"git log --output=/tmp/x", "git log --ext-diff", "git log --textconv", "git log --output-directory /tmp/x"} {
+		if got, ok := unchecked.Match(row, bash(cmd)); ok {
+			t.Errorf("unchecked: %q matched %q", cmd, got)
+		}
+	}
+	for _, opt := range []string{"--output=", "--output-directory=", "--ext-diff", "--textconv"} {
+		text := `{"version":1,"classes":[{"name":"x","commands":[{"argv":["git","diff"],"options":["` + opt + `"],"args":"any"}]}]}`
+		if _, err := Parse([]byte(text), root); err == nil {
+			t.Errorf("a git class allowing %s parsed", opt)
+		}
+	}
+}
+
 // REQ-E1.1: changing the policy data changes the decision, with no code
 // change.
 func TestThePolicyIsData(t *testing.T) {

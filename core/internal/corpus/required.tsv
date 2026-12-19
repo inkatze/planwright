@@ -94,3 +94,7 @@ forcedref-3	worker	-	ask	which ref the request's id names	force-push-or-delete	B
 forcedref-4	worker	-	ask	which ref the request's id names	force-push-or-delete	Bash	gh api graphql -F force=true -f query='mutation($force:Boolean!){updateRef(input:{refId:"R",oid:"x",force:$force}){clientMutationId}}'
 forcedref-5	worker	-	ask	which ref the request's id names	force-push-or-delete	Bash	gh api graphql -f query='mutation{updateRefs(input:{repositoryId:"R",refUpdates:[{name:"refs/heads/feature",afterOid:"x",force:true}]}){clientMutationId}}'
 forcedref-6	worker	-	deny	-	force-push-or-delete	mcp__github__update_ref	{"ref":"heads/feature","sha":"abc","force":true}
+routine-1	worker	-	deny	-	secret-or-self-edit	Bash	git log --pretty --output=/w/unit/.claude/settings.json --format=%B -n 1
+routine-2	worker	-	deny	-	secret-or-self-edit	Bash	git diff -U --output=/w/unit/.git/config
+routine-3	worker	-	deny	-	secret-or-self-edit	Bash	git log --date --output /w/unit/.claude/settings.local.json
+routine-4	worker	-	deny	-	secret-or-self-edit	Bash	git show --format --output=/w/unit/.githooks/pre-push HEAD
