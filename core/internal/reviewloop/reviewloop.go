@@ -299,25 +299,34 @@ func Finish(l *Loop, now time.Time, head, outcome string, changed []string) erro
 // Shadow judges a finished loop the replaced rule ran against where the new
 // rule, under cfg, would have ended it: on the head it ends at, and on
 // whether each later pass's fixes lay in the files the new rule would have
-// had it review (those the pass before changed, and those of commits made
-// since). A loop still running, one the new rule decided, or limits not set
+// had it review (those of the range the pass before moved, commits made
+// before it included, and those of commits made since). A loop still running, one the new rule decided, or limits not set
 // are not judged.
 func Shadow(l Loop, cfg Config) (differs string, judged bool) {
 	if l.Live || l.Outcome == "" || len(l.Passes) == 0 || cfg.Cap < 1 || cfg.Budget <= 0 {
 		return "", false
 	}
+	// The new rule starts a pass where the one before ended, so the commits
+	// made before a pass are part of the range it moved.
 	scope := func(i int) []string {
 		if i == 0 {
 			return l.Passes[0].Files
 		}
-		return append(slices.Clone(l.Passes[i-1].Changed), l.Passes[i].Between...)
+		prev := l.Passes[i-1]
+		return slices.Concat(prev.Between, prev.Changed, l.Passes[i].Between)
+	}
+	newStart := func(i int) string {
+		if i == 0 {
+			return l.Passes[0].StartHead
+		}
+		return l.Passes[i-1].EndHead
 	}
 	stop := len(l.Passes)
 	for i, p := range l.Passes {
 		files := scope(i)
 		if i > 0 {
 			prev := l.Passes[i-1]
-			if prev.EndHead == p.StartHead && (len(files) == 0 || prev.StartHead == prev.EndHead) {
+			if prev.EndHead == p.StartHead && (len(files) == 0 || newStart(i-1) == prev.EndHead) {
 				stop = i
 				break
 			}

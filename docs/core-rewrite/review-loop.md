@@ -54,8 +54,9 @@ loop that ends is then compared with where the new rule would have ended it:
   current cap and budget, differs from the head the loop ended on (a fix the
   new rule would not have reached);
 - `scope`: before that stop, a pass's fixes touched a file outside those the
-  pass before it changed and those of commits made between the two (a fix
-  the narrowed lens set would not have looked at).
+  pass before it changed and those of commits made before either of the two
+  since the pass ahead of them ended (a fix the narrowed lens set would not
+  have looked at).
 
 A loop with neither goes into the window as agreeing.
 

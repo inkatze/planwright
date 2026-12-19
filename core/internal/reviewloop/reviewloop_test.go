@@ -402,6 +402,23 @@ func TestTheShadowJudgesWhereTheNewRuleWouldHaveStopped(t *testing.T) {
 	if differs, judged := Shadow(*fixed.l, cfg); !judged || differs != "" {
 		t.Errorf("a later fix in a commit made between passes: %q, %v", differs, judged)
 	}
+	// The new rule starts a pass where the one before ended, so a pass
+	// following a commit between passes moved the head even when it applied
+	// nothing, and the pass after it still reviews that commit's files.
+	after := start(t, false)
+	after.begin("h0", "a.go")
+	after.end("h1", 1, "a.go")
+	after.begin("h2", "a.go", "b.go")
+	after.l.Passes[1].Between = []string{"b.go"}
+	after.end("h2", 3) // declines only
+	after.begin("h2", "a.go", "b.go")
+	after.end("h3", 1, "b.go") // a fix in the commit made between passes
+	after.begin("h3", "a.go", "b.go")
+	after.end("h3", 0)
+	after.begin("h3", "a.go", "b.go")
+	if differs, judged := Shadow(*after.l, cfg); !judged || differs != "" {
+		t.Errorf("a fix a pass after the commit made between passes: %q, %v", differs, judged)
+	}
 
 	open := start(t, false)
 	open.begin("h0", "a.go")
