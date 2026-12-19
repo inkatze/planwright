@@ -1,5 +1,25 @@
 # Changelog
 
+## [0.95.0](https://github.com/inkatze/planwright/compare/v0.94.0...v0.95.0) (2026-12-19)
+
+
+### Features
+
+* **core:** a planwright live-switch command turns a slice on after a clean trial ([#1293](https://github.com/inkatze/planwright/issues/1293)) ([9818555](https://github.com/inkatze/planwright/commit/9818555c888b9e19fa9e3be799f7d0c2fcaf58f9))
+* **core:** sandboxed worker profile and parser tier, merged dark ([#1285](https://github.com/inkatze/planwright/issues/1285)) ([b43fc46](https://github.com/inkatze/planwright/commit/b43fc4634b8524423a744dd190a81a76414b84fd))
+* **core:** the step state machine and records stamped by the core ([#1284](https://github.com/inkatze/planwright/issues/1284)) ([d54c833](https://github.com/inkatze/planwright/commit/d54c833e059be99c6428fb1d09bf639999967093))
+
+
+### Bug Fixes
+
+* **core:** the hook speed check allows for load on a shared runner ([#1296](https://github.com/inkatze/planwright/issues/1296)) ([a2ee67a](https://github.com/inkatze/planwright/commit/a2ee67aabd260f9f8808362d0918d3b17b670a15))
+* **inception:** the secret screen reads staged files gitleaks would skip or see converted ([#1295](https://github.com/inkatze/planwright/issues/1295)) ([fbe1d20](https://github.com/inkatze/planwright/commit/fbe1d20f93139b3352c99ee037272cfb5f797b76))
+
+
+### Reverts
+
+* git revert this commit to fail a set-aside whose entry another call moved first ([d54c833](https://github.com/inkatze/planwright/commit/d54c833e059be99c6428fb1d09bf639999967093))
+
 ## [0.94.0](https://github.com/inkatze/planwright/compare/v0.93.0...v0.94.0) (2026-12-18)
 
 
