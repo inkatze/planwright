@@ -148,7 +148,11 @@ Besides `planwright live-switch`, the executable builds the mechanism in
 slice (`engine`, go-live task 8.1, window `core_shadow_window_engine`), which
 call `Rebase`, `Observe` and `Live`; in `planwright guard`, which asks the
 engine slice's `Live`; and in the step recorders, which ask `Live` on every
-call ([the step machine](step-machine.md)).
+call ([the step machine](step-machine.md)). For the engine, the hook and
+the guard read the kill switch, `Live` and the version the switch was turned
+for before anything is written, and answer only for that version; the hook
+rebases and records its shadow input once its answer is out. A `Rebase` to
+the version already held only reads.
 
 Nothing runs `planwright live-switch evaluate` on a schedule: the operator
 runs it, until the engine's supervisor and service mode take the turn on a

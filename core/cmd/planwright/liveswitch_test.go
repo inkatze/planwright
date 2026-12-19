@@ -407,3 +407,16 @@ func TestLiveSwitchUsage(t *testing.T) {
 		t.Errorf("an unknown slice's usage %q does not name the registered ones", errw)
 	}
 }
+
+// A rebase to the version the switch already holds takes no write lock, so a
+// busy store does not hold up the hook that asks for it.
+func TestARebaseToTheSameVersionTakesNoLock(t *testing.T) {
+	dir, m := switchStore(t, newClock())
+	if err := m.Rebase(t.Context(), question.Slice, "v1"); err != nil {
+		t.Fatal(err)
+	}
+	holdLock(t, dir)
+	if err := m.Rebase(t.Context(), question.Slice, "v1"); err != nil {
+		t.Errorf("a rebase to the same version: %v", err)
+	}
+}

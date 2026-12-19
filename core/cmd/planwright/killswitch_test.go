@@ -68,6 +68,11 @@ func TestTheKillSwitchReturnsTheShellPath(t *testing.T) {
 		t.Fatal(err)
 	}
 	merge := payload("Bash", `{"command":"gh pr merge 12 --squash"}`)
+	// The switch answers only for the engine it was turned for: a first call
+	// records this one's version, as its shadow run would have.
+	if rc, _, errw := hook(t, payload("Bash", `{"command":"git status"}`), "pretooluse", "--store", dir, "--root", root); rc != exitOK {
+		t.Fatalf("the first call: exit %d, %q", rc, errw)
+	}
 
 	rc, out, errw := hook(t, merge, "pretooluse", "--store", dir, "--root", root)
 	if rc != exitOK || !strings.Contains(out, `"permissionDecision":"deny"`) {
@@ -204,5 +209,25 @@ func TestAGuardsEntryIsNoEngineDecision(t *testing.T) {
 	rc, out, errw := report(t, dir)
 	if rc != exitOK || !strings.Contains(out, "decisions\t1\n") {
 		t.Errorf("the report: exit %d, %q, %q; want the engine's one decision", rc, out, errw)
+	}
+}
+
+// A switch on for an engine other than the one running holds no answer: the
+// engine does not answer for it and a guard beside it is not silenced, so a
+// changed engine whose switch is not yet rebased leaves the guards holding.
+func TestASwitchOnForAnotherEngineLeavesTheGuardHolding(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "store")
+	root := settingsRoot(t)
+	worker(t, dir)
+	if _, err := storeDB(t, dir).ExecContext(t.Context(), `INSERT INTO live_switches (slice, state, held, reported, at, version) VALUES ('engine','on',0,0,0,'an older engine')`); err != nil {
+		t.Fatal(err)
+	}
+	script := filepath.Join(t.TempDir(), "guard.sh")
+	if err := os.WriteFile(script, []byte("cat >/dev/null\necho 'ready-guard: no' >&2\nexit 2\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	merge := payload("Bash", `{"command":"gh pr merge 12 --squash"}`)
+	if rc, _, errw := guardRun(t, merge, dir, root, script); rc != 2 {
+		t.Errorf("the guard beside a switch on for another engine: exit %d, %q", rc, errw)
 	}
 }

@@ -31,30 +31,26 @@ type Live struct {
 	// Thrown reports whether the kill switch is thrown. One that cannot be
 	// read counts as thrown: the shell path runs.
 	Thrown func(context.Context) (bool, error)
+	// Current reads the engine version the switch was turned for; a switch
+	// turned for another engine is not this one's. Nil reads none.
+	Current func(context.Context) (string, error)
 }
 
-// engineLive adds the decision to the engine's shadow record and reports
-// whether the engine answers for this call: its switch on for the session's
-// program and the kill switch at rest.
-func (h *Hook) engineLive(ctx context.Context, j judged) (bool, error) {
+// shadowRecord adds the decision to the engine's shadow record. It writes, so
+// it runs once the harness has its answer.
+func (h *Hook) shadowRecord(ctx context.Context, j judged) error {
 	l := h.Live
-	if l == nil {
-		return false, nil
+	if l == nil || !call.KnownType(j.entry.Kind) {
+		return nil
 	}
-	var errs []error
-	if call.KnownType(j.entry.Kind) {
-		err := l.Switch.Rebase(ctx, EngineSlice, l.Version)
-		if err == nil {
-			differs := ""
-			if j.entry.Floor != "" {
-				differs = liveswitch.FloorDisagreement
-			}
-			err = l.Switch.Observe(ctx, EngineSlice, liveswitch.Observation{SessionType: j.entry.Kind, Differs: differs})
-		}
-		errs = append(errs, err)
+	if err := l.Switch.Rebase(ctx, EngineSlice, l.Version); err != nil {
+		return err
 	}
-	live, err := h.guardLive(ctx, j)
-	return live, errors.Join(append(errs, err)...)
+	differs := ""
+	if j.entry.Floor != "" {
+		differs = liveswitch.FloorDisagreement
+	}
+	return l.Switch.Observe(ctx, EngineSlice, liveswitch.Observation{SessionType: j.entry.Kind, Differs: differs})
 }
 
 // decided answers the harness with the engine's decision. A deny's reason is
@@ -116,8 +112,11 @@ func (h *Hook) Guard(ctx context.Context, input []byte, name string, a GuardAnsw
 	return a, err
 }
 
-// guardLive reports whether the engine answers for the call, with no shadow
-// record: a guard's call is the engine's own, counted at its PreToolUse.
+// guardLive reports whether the engine answers for the call, from reads alone
+// and with no shadow record: the kill switch at rest, and the switch on for
+// the session's program and turned for this engine. It is read before any
+// write, so a busy store cannot leave the call with neither the engine nor a
+// guard answering.
 func (h *Hook) guardLive(ctx context.Context, j judged) (bool, error) {
 	if h.Live == nil {
 		return false, nil
@@ -125,6 +124,12 @@ func (h *Hook) guardLive(ctx context.Context, j judged) (bool, error) {
 	thrown, err := h.Live.Thrown(ctx)
 	if err != nil || thrown {
 		return false, err
+	}
+	if h.Live.Current != nil {
+		v, err := h.Live.Current(ctx)
+		if err != nil || v != h.Live.Version {
+			return false, err
+		}
 	}
 	program := ""
 	if j.row != nil {

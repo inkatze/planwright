@@ -167,7 +167,7 @@ func logGuard(ctx context.Context, clk clock.Clock, root, dir, name string, inpu
 	}
 	h := &corehook.Hook{Store: s, Verbs: e.Verbs(), Getenv: os.Getenv, Resolve: landing,
 		Decide: func(row *call.Session, c call.Call) engine.Decision { return e.Decide(row, c) },
-		Live:   &corehook.Live{Switch: m, Version: version + " " + revision() + "; policy " + routine.Digest, Thrown: s.KillSwitchThrown},
+		Live:   &corehook.Live{Switch: m, Version: version + " " + revision() + "; policy " + routine.Digest, Thrown: s.KillSwitchThrown, Current: engineVersion(s)},
 	}
 	passed, err = h.Guard(ctx, input, name, a)
 	if err != nil {

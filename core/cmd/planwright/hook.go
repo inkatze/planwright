@@ -164,7 +164,7 @@ func runHook(ctx context.Context, args []string, clk clock.Clock, out io.Writer)
 			return errors.Join(err, loadErr, s.Close())
 		}
 		h.Questions = questionsOver(b, *root, m)
-		h.Live = &corehook.Live{Switch: m, Version: version + " " + revision() + "; policy " + routine.Digest, Thrown: s.KillSwitchThrown}
+		h.Live = &corehook.Live{Switch: m, Version: version + " " + revision() + "; policy " + routine.Digest, Thrown: s.KillSwitchThrown, Current: engineVersion(s)}
 		h.Out = out
 		err = h.PreToolUse(ctx, input)
 	} else {
@@ -457,4 +457,12 @@ func shadowCmd(ctx context.Context, args []string, clk clock.Clock, out, errw io
 		return fail(errors.New(why))
 	}
 	return exitOK
+}
+
+// engineVersion reads the engine version the engine's switch was turned for.
+func engineVersion(s *store.Store) func(context.Context) (string, error) {
+	return func(ctx context.Context) (string, error) {
+		sw, err := s.ReadSwitch(ctx, corehook.EngineSlice)
+		return sw.Version, err
+	}
 }

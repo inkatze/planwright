@@ -186,7 +186,10 @@ func (h *Hook) PreToolUse(ctx context.Context, input []byte) error {
 		// when its own floor tier is what broke.
 		j.entry.Floor = held(floor.New().Classify(j.row, j.call))
 	}
-	live, liveErr := h.engineLive(ctx, j)
+	// Whether the engine answers is read first and the answer written before
+	// anything is: a write a busy store holds up cannot cost the call its
+	// answer, and a log write that outlives the call's bound cannot either.
+	live, liveErr := h.guardLive(ctx, j)
 	answer := func() error {
 		if !live || h.Out == nil {
 			return nil
@@ -194,10 +197,8 @@ func (h *Hook) PreToolUse(ctx context.Context, input []byte) error {
 		return decided(h.Out, j.decision)
 	}
 	if j.call.Tool != question.Tool || h.Questions == nil {
-		// An answer is written before anything is logged, so a log write
-		// that outlives the call's bound cannot cost it.
 		err := answer()
-		return errors.Join(liveErr, err, h.Store.LogDecision(ctx, j.entry))
+		return errors.Join(liveErr, err, h.shadowRecord(ctx, j), h.Store.LogDecision(ctx, j.entry))
 	}
 	// A question's return, the stricter answer, goes in place of the
 	// engine's.
@@ -205,7 +206,7 @@ func (h *Hook) PreToolUse(ctx context.Context, input []byte) error {
 	if !returned {
 		err = errors.Join(err, answer())
 	}
-	return errors.Join(liveErr, err, h.Store.LogDecision(ctx, j.entry), h.Store.LogDecision(ctx, asked))
+	return errors.Join(liveErr, err, h.shadowRecord(ctx, j), h.Store.LogDecision(ctx, j.entry), h.Store.LogDecision(ctx, asked))
 }
 
 // ask runs the question check on a question bound for the operator, held
