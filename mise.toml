@@ -211,6 +211,8 @@ jq . config/tower-settings.json >/dev/null
 echo tower-settings.json valid
 jq . config/mission-control-settings.json >/dev/null
 echo mission-control-settings.json valid
+jq . config/routine-classes.json >/dev/null
+echo routine-classes.json valid
 '''
 
 [tasks."lint:plugin-schema"]
