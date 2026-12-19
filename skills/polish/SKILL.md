@@ -7,7 +7,7 @@ description: >
   Needs-human-judgment forks remain, then hand off. Local-only: never pushes,
   never creates a PR. Pass --nested when invoked from a parent skill (such as
   /execute-task) that owns the handoff.
-argument-hint: "[--nested]"
+argument-hint: "[--nested [--step-run <run>]]"
 ---
 
 # /polish
@@ -56,6 +56,30 @@ The loop behaves identically in both modes. Nested
 invocation is in-session skill composition (REQ-E2.2, D-13): one session, one
 context, hooks fire once per actual tool call, not once per skill layer.
 Record the resolved mode in every iteration summary.
+
+**Its own step record.** Nested with `--step-run <run>` (the parent hosting
+this run as a step whose row is `in-session`), the loop records itself, so nobody sets its
+times by hand. First, before pre-flight, run
+`scripts/step-run.sh begin --run <run> --point <point> --step <id>`, the
+point and id being the preamble's `PLANWRIGHT_STEP_POINT` and
+`PLANWRIGHT_STEP_ID`. Once the handoff file is written, run
+`scripts/step-run.sh end --run <run> --point <point> --step <id> --outcome <outcome>`,
+adding `--output` naming that file. The
+outcome is the run's true one: a normal exit (converged, or handed off with
+queued forks) with the head moved since begin is `applied`, unmoved `passed`;
+a queued meaning-class spec fork or an unresolved hard-disqualifier pause is
+`halted`; every other safety stop, the iteration cap or one the parent set
+included, is `failed`. A refused `end` spends the begin once it has claimed
+it (the record refused or unwritten): its message goes into the handoff, and
+the step is not ended again. One refused before the claim
+spends nothing: wrong arguments are corrected and run again; any other such
+refusal (a claim already held, no pending begin) goes into the handoff with
+its message and any path it names. A `begin` refused for wrong arguments is
+corrected and run again; one refused for a pending begin closes it with
+`end --outcome failed` and begins again; any other refused `begin` goes into
+the handoff, the run going on with no `end`, for the parent to record the
+step from that handoff. The point's completion record
+stays the parent's.
 
 ## Pre-flight
 

@@ -17,6 +17,15 @@ unset CDPATH
 me=core-compare
 # The speed check's fixed run count per side, after one discarded warm-up.
 runs=21
+# The least excess a core median is allowed, as a percentage of the shell
+# median. The core's hook path starts more processes than the shell guard, so
+# CPU contention on a shared runner slows it more: an unchanged core measured
+# up to a quarter slower under load while the shell's interquartile range
+# stayed far narrower, so the range alone failed it.
+floor_pct=25
+# How many measurements a case judged slower gets in all: a burst of load on
+# a shared runner lands on one measurement, a slower core on every one.
+measurements=${PLANWRIGHT_CORE_COMPARE_MEASUREMENTS-3}
 # Only an unset bound defaults; a set but empty one is refused below.
 timeout_s=${PLANWRIGHT_CORE_COMPARE_TIMEOUT-60}
 
@@ -34,21 +43,25 @@ usage: core-compare.sh record  [--root <dir>] <slice-dir>
            regenerate identically, with no case differing
   speed    time each case on both sides, interleaved, and fail when the
            core's median exceeds the shell median by more than the shell
-           samples' interquartile range
+           samples' interquartile range or 25% of the shell median, whichever
+           is larger, on each of its measurements (a case judged slower is
+           measured again, up to PLANWRIGHT_CORE_COMPARE_MEASUREMENTS in all)
   check    compare every slice under <root>/core/compare/, and speed each
            hook slice whose comparison passed
-  judge    the speed verdict over two files of millisecond samples, one
-           non-negative decimal per line
+  judge    the speed verdict on one measurement, over two files of
+           millisecond samples, one non-negative decimal per line
 
 --root is the tree a slice's paths are relative to (default: this script's
 repository). PLANWRIGHT_CORE_COMPARE_TIMEOUT bounds each run: a positive
 whole number of seconds, at most five digits and without a leading zero
 (60 when unset; a set but empty value is refused); the first run past it ends
-the case.
+the case. PLANWRIGHT_CORE_COMPARE_MEASUREMENTS is how many measurements a
+case judged slower gets in all, a whole number from 1 to 9 (3 when unset).
 A <slice-dir> is a path from the working directory, like any argument.
 Exit: 0 pass; 1 a difference, a timeout, a stale or missing comparison file
 or a slower core; 2 usage; 5 an unreadable or malformed input (an invalid
-PLANWRIGHT_CORE_COMPARE_TIMEOUT included), a side that cannot be started, any
+PLANWRIGHT_CORE_COMPARE_TIMEOUT or PLANWRIGHT_CORE_COMPARE_MEASUREMENTS
+included), a side that cannot be started, any
 other failure of the harness itself (writing comparison.tsv included), or no
 usable perl; 128+N when signal N (HUP, INT, QUIT or TERM) stops the harness.
 EOF
@@ -514,7 +527,8 @@ stats() {
 }
 
 # judge <shell-ms> <core-ms> [<label>]: prints the verdict row; returns 1
-# when the core is slower beyond the shell's spread.
+# when the core is slower beyond what is allowed: the shell's spread, or the
+# floor when that is larger.
 judge() {
   check_samples "$1"
   check_samples "$2"
@@ -526,15 +540,44 @@ judge() {
   done
   # Compared in whole thousandths, so a core exactly at the limit is within
   # it rather than lost to floating-point rounding.
-  printf '%s %s\n' "$ss" "$cs" | awk -v label="${3:-}" '{
+  printf '%s %s\n' "$ss" "$cs" | awk -v label="${3:-}" -v pct="$floor_pct" '{
     sm = int($1 * 1000 + 0.5); sp = int($2 * 1000 + 0.5); cm = int($3 * 1000 + 0.5)
-    v = (cm < sm) ? "faster" : (cm <= sm + sp) ? "within" : "slower"
-    printf "%sshell-median\t%s\tshell-spread\t%s\tcore-median\t%s\t%s\n", (label == "" ? "" : label "\t"), $1, $2, $3, v
+    fl = int(sm * pct / 100 + 0.5); al = (sp > fl) ? sp : fl
+    v = (cm < sm) ? "faster" : (cm <= sm + al) ? "within" : "slower"
+    printf "%sshell-median\t%s\tshell-spread\t%s\tcore-median\t%s\tallowed\t%.3f\t%s\n", (label == "" ? "" : label "\t"), $1, $2, $3, al / 1000, v
     exit (v == "slower")
   }'
   verdict_rc=$?
   [ "$verdict_rc" -le 1 ] || fail_closed "the verdict could not be computed"
   return "$verdict_rc"
+}
+
+# measure_case <case-dir>: one measurement of the case, judged. Returns 0
+# when the core is within or faster, 1 when slower, 2 when a run timed out or
+# its status differs, which no new measurement changes.
+measure_case() {
+  run_case "$1" $((runs + 1))
+  # The first repetition of each side is the discarded warm-up.
+  sed 1,2d "$work/timings" >"$work/timed" || fail_closed "cannot write $work/timed"
+  want=$(side_status "$work/timings" 0)
+  # Every status is held to the shell's first, the warm-ups' included.
+  status_rc=1
+  if [ -n "$want" ] && [ "$want" != timeout ] && [ -s "$work/timed" ]; then
+    awk -F '\t' -v w="$want" '$2 != w { bad = 1 } END { exit bad ? 1 : 0 }' "$work/timings"
+    status_rc=$?
+    [ "$status_rc" -le 1 ] || fail_closed "cannot read $work/timings"
+  fi
+  if [ "$status_rc" != 0 ]; then
+    say "$sname/$cname: a run timed out or its status differs from the shell's first ($want), so its time measures something else"
+    return 2
+  fi
+  awk -F '\t' '$1 == 0 { print $3 }' "$work/timed" >"$work/shell.ms" || fail_closed "cannot write $work/shell.ms"
+  awk -F '\t' '$1 == 1 { print $3 }' "$work/timed" >"$work/core.ms" || fail_closed "cannot write $work/core.ms"
+  for f in shell core; do
+    n=$(awk 'END { print NR }' "$work/$f.ms")
+    [ "$n" = "$runs" ] || fail_closed "$sname/$cname: $n timed $f runs, not $runs"
+  done
+  judge "$work/shell.ms" "$work/core.ms" "$sname/$cname"
 }
 
 # speed_slice: time the loaded slice.
@@ -543,29 +586,15 @@ speed_slice() {
   for c in "$sdir"/cases/*; do
     [ -d "$c" ] || continue
     cname=${c##*/}
-    run_case "$c" $((runs + 1))
-    # The first repetition of each side is the discarded warm-up.
-    sed 1,2d "$work/timings" >"$work/timed" || fail_closed "cannot write $work/timed"
-    want=$(side_status "$work/timings" 0)
-    # Every status is held to the shell's first, the warm-ups' included.
-    status_rc=1
-    if [ -n "$want" ] && [ "$want" != timeout ] && [ -s "$work/timed" ]; then
-      awk -F '\t' -v w="$want" '$2 != w { bad = 1 } END { exit bad ? 1 : 0 }' "$work/timings"
-      status_rc=$?
-      [ "$status_rc" -le 1 ] || fail_closed "cannot read $work/timings"
-    fi
-    if [ "$status_rc" != 0 ]; then
-      say "$sname/$cname: a run timed out or its status differs from the shell's first ($want), so its time measures something else"
-      slower=1
-      continue
-    fi
-    awk -F '\t' '$1 == 0 { print $3 }' "$work/timed" >"$work/shell.ms" || fail_closed "cannot write $work/shell.ms"
-    awk -F '\t' '$1 == 1 { print $3 }' "$work/timed" >"$work/core.ms" || fail_closed "cannot write $work/core.ms"
-    for f in shell core; do
-      n=$(awk 'END { print NR }' "$work/$f.ms")
-      [ "$n" = "$runs" ] || fail_closed "$sname/$cname: $n timed $f runs, not $runs"
+    m=1
+    while :; do
+      m_rc=0
+      measure_case "$c" || m_rc=$?
+      [ "$m_rc" = 1 ] && [ "$m" -lt "$measurements" ] || break
+      say "$sname/$cname: slower on measurement $m of $measurements, measuring again"
+      m=$((m + 1))
     done
-    judge "$work/shell.ms" "$work/core.ms" "$sname/$cname" || slower=1
+    [ "$m_rc" = 0 ] || slower=1
   done
   return "$slower"
 }
@@ -660,6 +689,10 @@ case $timeout_s in
   '' | 0* | *[!0-9]* | ??????*)
     fail_closed "PLANWRIGHT_CORE_COMPARE_TIMEOUT must be a positive whole number of seconds, at most five digits"
     ;;
+esac
+case $measurements in
+  [1-9]) ;;
+  *) fail_closed "PLANWRIGHT_CORE_COMPARE_MEASUREMENTS must be a whole number from 1 to 9" ;;
 esac
 
 partial=''

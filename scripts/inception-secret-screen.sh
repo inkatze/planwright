@@ -14,10 +14,16 @@
 # GITLEAKS_CONFIG; with that file missing the screen exits 2. It ignores
 # gitleaks:allow markers and any .gitleaksignore it can, and a pass over a scan
 # root holding a .gitleaksignore is not trusted: the built-in screen then reads
-# every file, as without gitleaks. gitleaks skips what it takes for binary, so
-# after a trusted pass the built-in screen still reads every file holding a
-# NUL byte (an uncompressed archive, say); for --staged, every file git lists
-# as binary, and any other holding a NUL byte.
+# every file, as without gitleaks. gitleaks skips a file by its name (the
+# default path allowlist that config inherits) or by its leading bytes (a
+# document or archive marker), so the screen reads each file, and each file
+# under a directory, through a copy under a plain name behind a lead-in as well
+# as under its own name; under --staged, a file whose name the staged scan
+# skips, or whose blob git diff shows no text for, is read through such a copy
+# of its staged blob. gitleaks also skips what it takes for binary, so after a
+# trusted pass the built-in screen still reads every file holding a NUL byte
+# (an uncompressed archive, say); for --staged, every file git lists as
+# binary, and any other holding a NUL byte.
 #
 # It reports `<file>:<line>: <rule>` and NEVER the matched text. A hook that
 # echoes the secret it caught has moved the secret from the diff into terminal
@@ -213,20 +219,79 @@ if [ "$tool" != none ] && command -v gitleaks >/dev/null 2>&1; then
       "MIIEowIBAAKCAQEA7Zx2Lm""9Rt4Wb8Nc1Yv6Ha3Pd5Sj0Ug2EfKq" "-----END RSA PRIVATE KEY""-----" >"$1"
   }
 
+  # gitleaks decides from a file's leading bytes that it is a document or an
+  # archive (a %PDF, zip or gzip header, a tar marker at byte 257, an ISO one at
+  # 32769) and skips it, with no NUL byte in it. So a file reaches gitleaks as
+  # a copy that opens with this lead-in, which runs past the deepest of those
+  # markers; the file's own bytes then start where gitleaks no longer looks.
+  lead="$work/lead-in.txt"
+  {
+    printf 'planwright secret screen lead-in\n' \
+      && head -c 33000 /dev/zero | tr '\0' ' ' \
+      && printf '\n'
+  } >"$lead" || exit 2
+  # `! -gt`, not `-le`: a size `[` cannot compare must refuse like a short one.
+  if ! [ "$(wc -c <"$lead" | tr -d ' ')" -gt 33000 ]; then
+    echo "inception-secret-screen: could not set up the lead-in for the gitleaks run; refusing to screen" >&2
+    exit 2
+  fi
+
+  # copy_tree <dir> <dest> <names> — a lead-in copy of every file under <dir>
+  # (but .git, which gitleaks skips as well) in <dest>, numbered within a batch
+  # directory, with its path in the same place under <names>. gitleaks scans
+  # a directory under its own names and skips one its default allowlist
+  # covers (node_modules/, an .svg, package-lock.json and more) as readily as
+  # leading bytes; the copy carries neither. Rules keyed on the name (a .tf
+  # password, a .p12) need the name, and the directory's own scan skips a
+  # file behind a marker before they run, so each copy is also linked under
+  # the file's own name, in a directory of its own. Names reach find's
+  # children as arguments, for the reasons the built-in walk below gives.
+  copy_tree() {
+    # not-a-lock: scratch directories inside this run's own mktemp directory
+    mkdir -- "$2" "$3" || return 1
+    # shellcheck disable=SC2016 # the child shell expands these, not this one
+    find "$1" -name .git -prune -o -type f -exec /bin/sh -c '
+      lead=$1
+      names=$2
+      shift 2
+      b=$(mktemp -d "$0/b.XXXXXX") || exit 1
+      # not-a-lock: a scratch directory inside the parent run'"'"'s own one
+      mkdir "$names/${b##*/}" || exit 1
+      i=0
+      own=
+      for f do
+        i=$((i + 1))
+        own="$own n$i"
+      done
+      # not-a-lock: scratch directories inside the parent run'"'"'s own one
+      (cd "$b" && mkdir $own) || exit 1
+      i=0
+      for f do
+        i=$((i + 1))
+        cat -- "$lead" "$f" >"$b/$i.txt" || exit 1
+        ln "$b/$i.txt" "$b/n$i/${f##*/}" 2>/dev/null \
+          || cp -- "$b/$i.txt" "$b/n$i/${f##*/}" || exit 1
+        printf "%s" "$f" >"$names/${b##*/}/$i" || exit 1
+      done' "$2" "$lead" "$3" {} + 2>/dev/null
+  }
+
   # The fold. Every gitleaks start pays a fixed cost before it reads a byte,
   # and probing the spelling, probing --exit-code, checking the canary and
   # scanning a file's plain-name copy were four starts. One run over a
-  # directory holding the canary and those copies answers all four, read apart
+  # directory holding the canary and those copies (a directory argument's
+  # files included) answers all four, read apart
   # by its report: the leak code proves the new spelling and --exit-code, the
   # canary's report line proves the rules loaded, and a report naming no other
   # file proves every copy clean. It is trusted for nothing else. Another
   # code, no report (or one behind a symlink) or no canary line leaves the
   # separate probes and self-check below to decide as they always have. A hit
-  # in a copy keeps what the canary proved and re-runs only the per-file scans.
+  # in a copy keeps what the canary proved and re-runs the per-path scans, a
+  # directory's included.
   fold="$work/planwright-canary-scan"
+  named_dir="$work/named"
   folded=0
-  # not-a-lock: a scratch directory inside this run's own mktemp directory
-  if ! mkdir "$fold" || ! write_canary "$fold/planwright-canary.pem"; then
+  # not-a-lock: scratch directories inside this run's own mktemp directory
+  if ! mkdir "$fold" || ! mkdir "$named_dir" || ! write_canary "$fold/planwright-canary.pem"; then
     echo "inception-secret-screen: could not set up the scratch files for the gitleaks run; refusing to screen" >&2
     exit 2
   fi
@@ -235,13 +300,20 @@ if [ "$tool" != none ] && command -v gitleaks >/dev/null 2>&1; then
     fi_n=0
     for p in "$@"; do
       fi_n=$((fi_n + 1))
+      if [ -d "$p" ]; then
+        if ! copy_tree "$p" "$fold/d$fi_n" "$work/fold-names-d$fi_n"; then
+          folded=0
+          break
+        fi
+        continue
+      fi
       [ -f "$p" ] || continue
       # A fixed plain name per file, for the reason the per-path scan below
       # gives. A copy that fails drops the fold's claim on every copy. The
       # per-path loop then makes its own copy of each file and scans it,
       # refusing one it cannot copy, after the paths before it.
       # not-a-lock: a scratch directory inside this run's own mktemp directory
-      if ! mkdir "$fold/f$fi_n" 2>/dev/null || ! cp -- "$p" "$fold/f$fi_n/screened.txt" 2>/dev/null; then
+      if ! mkdir "$fold/f$fi_n" 2>/dev/null || ! cat -- "$lead" "$p" >"$fold/f$fi_n/screened.txt" 2>/dev/null; then
         folded=0
         break
       fi
@@ -352,6 +424,51 @@ if [ "$tool" != none ] && command -v gitleaks >/dev/null 2>&1; then
     fi
   }
 
+  # screen_tree <copies> <names> — screen copy_tree's copies in one run and,
+  # on a finding, name each flagged file from <names>. The verdict is the
+  # run's own; the report only names files, so one laid out otherwise names
+  # none and still blocks. A report is asked for only where the fold showed
+  # this gitleaks writes one.
+  screen_tree() {
+    strc=0
+    if [ "$gl_fast" -eq 1 ]; then
+      gitleaks_run "$gl_dir_cmd" "$1" --no-banner --redact \
+        --report-format json --report-path "$1.json" || strc=$?
+    elif [ -n "$gl_dir_flag" ]; then
+      gitleaks_run "$gl_dir_cmd" --no-git "$gl_dir_flag" "$1" --no-banner --redact || strc=$?
+    else
+      gitleaks_run "$gl_dir_cmd" "$1" --no-banner --redact || strc=$?
+    fi
+    [ "$strc" -eq 1 ] || return "$strc"
+    if [ -f "$1.json" ] && [ ! -L "$1.json" ]; then
+      # `<batch>/<n><TAB><line><TAB><rule>` per finding, once for a copy and
+      # its own-name link; the lead-in is the copy's first two lines.
+      awk '
+        /^[ \t]*"RuleID":/ { r = $0; sub(/^[^:]*:[ \t]*"/, "", r); sub(/".*$/, "", r) }
+        /^[ \t]*"StartLine":/ { l = $0; gsub(/[^0-9]/, "", l) }
+        /^[ \t]*"File":/ {
+          k = ""
+          if (match($0, /\/b\.[A-Za-z0-9]+\/[0-9]+\.txt"/)) {
+            k = substr($0, RSTART + 1, RLENGTH - 6)
+          } else if (match($0, /\/b\.[A-Za-z0-9]+\/n[0-9]+\//)) {
+            k = substr($0, RSTART + 1, RLENGTH - 2); sub(/\/n/, "/", k)
+          }
+          v = k "\t" (l == "" ? "?" : l - 2) "\t" r
+          if (k != "" && !(v in seen)) { seen[v] = 1; print v }
+          r = ""; l = ""
+        }
+      ' "$1.json" >"$1.hits" 2>/dev/null || : >"$1.hits"
+      st_tab=$(printf '\t')
+      while IFS=$st_tab read -r st_key st_line st_rule; do
+        [ -f "$2/$st_key" ] || continue
+        printf '%s:%s: %s (value redacted)\n' \
+          "$(sanitize_printable "$(cat -- "$2/$st_key")" '(unprintable path)')" \
+          "$(sanitize_printable "$st_line" '?')" "$(sanitize_printable "$st_rule" '(unprintable rule)')" >&2
+      done <"$1.hits"
+    fi
+    return 1
+  }
+
   if [ "$gl_fast" -eq 0 ]; then
     canary="$work/planwright-canary.pem"
     if ! write_canary "$canary"; then
@@ -393,6 +510,20 @@ if [ "$tool" != none ] && command -v gitleaks >/dev/null 2>&1; then
       GIT_WORK_TREE=$top
       export GIT_DIR GIT_WORK_TREE
     fi
+    # gitleaks' staged scan parses git diff's output, and the caller's config
+    # can reshape it: colour codes hide every line from it. Each setting is
+    # pinned to plain output for the git runs from here on, after any the
+    # caller gave; the probe below clears it with the other local env vars.
+    # GIT_CONFIG_PARAMETERS (git -c) outranks GIT_CONFIG_COUNT and every
+    # config file, and a later entry in it wins, so this one does.
+    # diff.external stays unpinned: an empty value does not unset it but has
+    # every patch diff run an empty command and die. gitleaks passes
+    # --no-ext-diff from 8.18.2, and a gitleaks without `dir` has every staged
+    # file copied below.
+    # shellcheck disable=SC2089 # the quotes are git's own format, read by git
+    GIT_CONFIG_PARAMETERS="${GIT_CONFIG_PARAMETERS:+$GIT_CONFIG_PARAMETERS }'color.diff=never' 'color.ui=never' 'diff.noprefix=false' 'diff.mnemonicprefix=false' 'diff.relative=false'"
+    # shellcheck disable=SC2090 # exported whole, never word-split here
+    export GIT_CONFIG_PARAMETERS
     srrc=0
     # From the top level: gitleaks' staged scan sees only the paths under its
     # working directory, and the reader below drops the text files it passed.
@@ -401,6 +532,113 @@ if [ "$tool" != none ] && command -v gitleaks >/dev/null 2>&1; then
       cd "$top" || exit 2
       gitleaks_run $gl_git --staged --no-banner --redact
     ) || srrc=$?
+    if [ "$srrc" -eq 0 ]; then
+      # The staged scan skips a file whose name gitleaks' default allowlist
+      # covers (node_modules/, an .svg, package-lock.json and more) and reads
+      # none of it. gitleaks itself is asked which staged names it skips: a
+      # scratch repository stages the canary under every one of them, and a
+      # name whose canary goes unreported has its staged blob screened as a
+      # lead-in copy, under a plain name. A probe that fails, or a report laid
+      # out otherwise, vouches for no name, so every staged file is copied;
+      # so does a gitleaks the fold did not show writing a report, which is
+      # not asked.
+      #
+      # One `<id><TAB><path>` per entry, the path as git quotes it. A
+      # submodule (mode 160000) records a commit id and holds no content.
+      git -c core.quotePath=true diff --cached --raw --no-abbrev --no-renames --no-relative \
+        --diff-filter=ACMRT >"$work/staged.raw" || exit 2
+      awk -F '\t' '{ split($1, m, " "); if (m[2] != "160000") print m[4] "\t" $2 }' \
+        "$work/staged.raw" >"$work/staged.list" || exit 2
+      : >"$work/probe.read"
+      # A textconv on the default driver (diff.default.textconv) converts
+      # every file no diff attribute names, so gitleaks read converted text,
+      # or nothing, in place of the staged bytes, while --numstat and
+      # check-attr below still call the file plain. It cannot be pinned off
+      # here: gitleaks runs its own git diff, out of reach of --no-textconv,
+      # and an empty value has git run an empty command and die. So any
+      # textconv the caller's config sets, or a config read that fails,
+      # vouches for no name, and every staged file is copied.
+      tcrc=0
+      git config --get-regexp '^diff\..*\.textconv$' >/dev/null 2>&1 || tcrc=$?
+      if [ -s "$work/staged.list" ] && [ "$gl_fast" -eq 1 ] && [ "$tcrc" -eq 1 ]; then
+        # The probe's git runs must reach the scratch repository alone: an
+        # inherited GIT_INDEX_FILE (a hook gets one) would have update-index
+        # write the caller's index.
+        pvars=$(git rev-parse --local-env-vars) || pvars=
+        (
+          unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_OBJECT_DIRECTORY \
+            GIT_ALTERNATE_OBJECT_DIRECTORIES GIT_COMMON_DIR
+          for pv in $pvars; do
+            unset "$pv"
+          done
+          git init -q "$work/probe" && cd "$work/probe" || exit 2
+          pid=$(git hash-object -w "$fold/planwright-canary.pem") || exit 2
+          awk -F '\t' -v id="$pid" '{ print "100644 " id "\t" $2 }' "$work/staged.list" \
+            | git update-index --index-info || exit 2
+          # shellcheck disable=SC2086 # gl_git is a fixed subcommand word, not input
+          gitleaks $gl_git --staged --no-banner --redact --config "$gl_config" \
+            --report-format json --report-path "$work/probe.json" >"$work/probe.out" 2>&1
+          exit 0
+        ) || :
+        # A name is read when the canary's key rule fired under it. A name
+        # the report escapes (a backslash in it) is not compared, so it is
+        # copied.
+        if [ -f "$work/probe.json" ] && [ ! -L "$work/probe.json" ]; then
+          awk '
+            /^[ \t]*"RuleID":/ { r = $0; sub(/^[^:]*:[ \t]*"/, "", r); sub(/".*$/, "", r) }
+            /^[ \t]*"File":/ {
+              f = $0; sub(/^[^:]*:[ \t]*"/, "", f); sub(/",?[ \t]*$/, "", f)
+              if (r == "private-key" && index(f, "\\") == 0) print f
+              r = ""
+            }
+          ' "$work/probe.json" >"$work/probe.read" 2>/dev/null || : >"$work/probe.read"
+        fi
+      fi
+      # The canary is plain text, but the staged scan reads git diff, which
+      # shows none of a blob it takes for binary, or of one whose diff
+      # attribute turns it off or names a driver that may convert it. So a
+      # name is read only when git diff counts its lines and no diff
+      # attribute applies to it; a check that fails vouches for no name. The
+      # paths are relative to the top level, so check-attr runs there.
+      : >"$work/staged.text"
+      if [ -s "$work/probe.read" ]; then
+        {
+          git -c core.quotePath=true diff --cached --numstat --no-renames --no-relative \
+            --diff-filter=ACMRT >"$work/staged.num" \
+            && cut -f 2 "$work/staged.list" \
+            | git -C "$top" -c core.quotePath=true check-attr --stdin diff >"$work/staged.attr" \
+            && awk -F '\t' -v sfx=': diff: unspecified' '
+              FILENAME == ARGV[1] {
+                n = length($0) - length(sfx)
+                if (n > 0 && substr($0, n + 1) == sfx) plain[substr($0, 1, n)] = 1
+                next
+              }
+              $1 != "-" && ($3 in plain) { print $3 }
+            ' "$work/staged.attr" "$work/staged.num" >"$work/staged.text"
+        } 2>/dev/null || : >"$work/staged.text"
+      fi
+      awk -F '\t' '
+        FILENAME == ARGV[1] { read[$0] = 1; next }
+        FILENAME == ARGV[2] { text[$0] = 1; next }
+        !(($2 in read) && ($2 in text))
+      ' "$work/probe.read" "$work/staged.text" "$work/staged.list" >"$work/staged.unread" || exit 2
+      if [ -s "$work/staged.unread" ]; then
+        sc="$work/staged-copies"
+        # not-a-lock: scratch directories inside this run's own mktemp directory
+        mkdir "$sc" "$sc.names" "$sc/b.staged" "$sc.names/b.staged" || exit 2
+        sn=0
+        s_tab=$(printf '\t')
+        while IFS=$s_tab read -r s_id s_path; do
+          sn=$((sn + 1))
+          if ! { cat -- "$lead" && git cat-file blob "$s_id"; } >"$sc/b.staged/$sn.txt" 2>/dev/null; then
+            printf '%s\n' "inception-secret-screen: cannot read the staged blob for $(sanitize_printable "$s_path" '(unprintable path)'); refusing to pass it unscreened" >&2
+            exit 2
+          fi
+          printf '%s' "$s_path" >"$sc.names/b.staged/$sn" || exit 2
+        done <"$work/staged.unread"
+        screen_tree "$sc" "$sc.names" || srrc=$?
+      fi
+    fi
     case $srrc in
       # Falls through: --staged takes no paths, so the loop below only sets
       # gl_passed before the built-in staged reader runs.
@@ -436,28 +674,55 @@ if [ "$tool" != none ] && command -v gitleaks >/dev/null 2>&1; then
     # gitleaks takes a file whose extension merely starts like an archive's
     # (.7z…, .gz…, .zip…) for an archive and scans none of it, and a caller's
     # mktemp name has a random extension. A file is scanned through a copy
-    # under a fixed plain name, so its name can never wave it through.
+    # under a fixed plain name, behind the lead-in, so neither its name nor
+    # its leading bytes can wave it through. The copy is laid out as a
+    # one-file tree, so screen_tree names the file on a finding.
     gp=$p
     copy_read=0
     if [ -f "$p" ]; then
-      gp="$work/screened.txt"
+      gp="$work/file$pi_n"
       if [ "$copies_clean" -eq 1 ] && [ -f "$fold/f$pi_n/screened.txt" ]; then
         # The fold above already read this file's copy, and read it clean.
         copy_read=1
-      elif ! cp -- "$p" "$gp" 2>/dev/null; then
-        echo "inception-secret-screen: cannot read a requested path; refusing to pass it unscreened" >&2
-        exit 2
+      else
+        # not-a-lock: scratch directories inside this run's own mktemp directory
+        mkdir "$gp" "$gp.names" "$gp/b.file" "$gp.names/b.file" || exit 2
+        printf '%s' "$p" >"$gp.names/b.file/1" || exit 2
+        if ! cat -- "$lead" "$p" >"$gp/b.file/1.txt" 2>/dev/null; then
+          echo "inception-secret-screen: cannot read a requested path; refusing to pass it unscreened" >&2
+          exit 2
+        fi
       fi
     fi
-    if [ "$copy_read" -eq 0 ]; then
+    if [ "$copy_read" -eq 1 ]; then
+      :
+    elif [ -f "$p" ]; then
+      screen_tree "$gp" "$gp.names" || prc=$?
+    else
       gitleaks_scan "$gp" || prc=$?
     fi
-    # Some rules key on the name alone (a .p12 is a credential whatever it
-    # holds), and the plain-name copy hides it from them. A clean copy is
-    # followed by the original under its own name; a content hit is not, so
-    # one leak still reads as one.
+    # Some rules key on the name (a .p12 is a credential whatever it holds; a
+    # .tf password only counts in a .tf), and the plain-name copy hides it from
+    # them. A clean copy is followed by a second copy under the file's own
+    # name, behind the lead-in as well, since a marker in the original would
+    # make gitleaks skip it before any such rule ran. A content hit is not
+    # followed, so one leak still reads as one.
     if [ "$prc" -eq 0 ] && [ "$gp" != "$p" ]; then
-      gitleaks_scan "$p" || prc=$?
+      np="$named_dir/${p##*/}"
+      if ! cat -- "$lead" "$p" >"$np" 2>/dev/null; then
+        echo "inception-secret-screen: cannot copy a requested path under its own name; refusing to pass it unscreened" >&2
+        exit 2
+      fi
+      gitleaks_scan "$np" || prc=$?
+    fi
+    # A directory gitleaks_scan read under its own names, unreadable files
+    # refused, is read again as copies, unless the fold read them clean.
+    if [ "$prc" -eq 0 ] && [ -d "$p" ] && [ "$copies_clean" -ne 1 ]; then
+      if ! copy_tree "$p" "$work/tree$pi_n" "$work/tree$pi_n.names"; then
+        printf '%s\n' "inception-secret-screen: cannot copy the files under $(sanitize_printable "$p" '(unprintable path)'); refusing to pass them unscreened" >&2
+        exit 2
+      fi
+      screen_tree "$work/tree$pi_n" "$work/tree$pi_n.names" || prc=$?
     fi
     # "Could not screen" outranks "found": one path nobody could read makes the
     # whole verdict untrustworthy, and this guard never reports on what it has
