@@ -140,11 +140,16 @@ echo "ok: a launch with no scratch is refused"
 mkdir -p "$tmp/rscratch"
 : >"$tmp/rscratch/record-spool.blocker"
 chmod 500 "$tmp/rscratch"
-SCRATCH="$tmp/rscratch" SANDBOX_TEST_CORE=0 run_l
-chmod 700 "$tmp/rscratch"
-[ "$rc" = 1 ] || fail "no spool: exit $rc, want 1"
-[ ! -e "$SANDBOX_TEST_ARGS" ] || fail "no spool: the core was asked"
-echo "ok: a launch whose spool cannot be made is refused before the core is asked"
+if hermetic_access_denied w "$tmp/rscratch"; then
+  SCRATCH="$tmp/rscratch" SANDBOX_TEST_CORE=0 run_l
+  chmod 700 "$tmp/rscratch"
+  [ "$rc" = 1 ] || fail "no spool: exit $rc, want 1"
+  [ ! -e "$SANDBOX_TEST_ARGS" ] || fail "no spool: the core was asked"
+  echo "ok: a launch whose spool cannot be made is refused before the core is asked"
+else
+  chmod 700 "$tmp/rscratch"
+  echo "skip: unmakeable spool: the running user still writes $tmp/rscratch under mode 500"
+fi
 
 # A tower is never put under the profile.
 KIND=tower run_l
