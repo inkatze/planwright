@@ -158,6 +158,12 @@ func TestACommitsFilesAreRead(t *testing.T) {
 	if _, err := NewGH(f.run).CommitPaths(t.Context(), repo, first); err == nil {
 		t.Error("another commit's files were taken")
 	}
+	// A clean merge lists no files against its parents, which is not "it
+	// changes nothing".
+	f.answers["commits/"+first] = `{"sha":"` + first + `","parents":[{"sha":"` + head7 + `"},{"sha":"` + head7 + `"}],"files":[]}`
+	if _, err := NewGH(f.run).CommitPaths(t.Context(), repo, first); err == nil {
+		t.Error("a merge commit's files were taken")
+	}
 	if _, err := NewGH(f.run).CommitPaths(t.Context(), repo, "HEAD"); err == nil {
 		t.Error("a name that is no commit was asked about")
 	}

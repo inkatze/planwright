@@ -30,8 +30,8 @@ type CheckRun struct {
 type CommitState struct {
 	SHA    string
 	Checks []CheckRun
-	// Paths are the files the commit changes against its first parent,
-	// read only once PathsRead says so.
+	// Paths are the files the commit changes against its parent, read only
+	// once PathsRead says so; a merge commit's are never read.
 	Paths     []string
 	PathsRead bool
 }

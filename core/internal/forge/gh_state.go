@@ -237,8 +237,9 @@ func (g *GH) State(ctx context.Context, repo, n string) (State, error) {
 	return st, nil
 }
 
-// CommitPaths reads the files one commit changes against its first parent,
-// a rename's source among them.
+// CommitPaths reads the files one commit changes against its parent, a
+// rename's source among them. A merge commit is refused: the forge's file
+// list for one is no measure of what it brings in.
 func (g *GH) CommitPaths(ctx context.Context, repo, sha string) ([]string, error) {
 	if err := words(repoName, repo, objectName, sha); err != nil {
 		return nil, err
@@ -246,14 +247,18 @@ func (g *GH) CommitPaths(ctx context.Context, repo, sha string) ([]string, error
 	var paths []string
 	err := g.paginated(ctx, func(page json.RawMessage) error {
 		var c struct {
-			SHA   string     `json:"sha"`
-			Files []fileJSON `json:"files"`
+			SHA     string            `json:"sha"`
+			Parents []json.RawMessage `json:"parents"`
+			Files   []fileJSON        `json:"files"`
 		}
 		if err := json.Unmarshal(page, &c); err != nil {
 			return fmt.Errorf("forge: the commit could not be read: %w", err)
 		}
 		if c.SHA != sha {
 			return errors.New("forge: the forge answered for another commit")
+		}
+		if len(c.Parents) > 1 {
+			return errors.New("forge: a merge commit's files are not read")
 		}
 		paths = append(paths, filePaths(c.Files)...)
 		return nil
