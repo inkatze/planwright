@@ -373,27 +373,43 @@ func cadenceCondition(st forge.State, runs []store.StepRun) Condition {
 	for i, cm := range st.Commits {
 		pos[cm.SHA] = i
 	}
+	// A record that cannot be read fails the condition only in the run it
+	// judges, or when no run converged, so one bad record in a run the
+	// condition never judges cannot hold every later flip.
 	var chosen *store.StepRun
 	var recs []record
+	unreadable, chosenUnreadable := "", ""
 	for i := range runs {
 		var rs []record
-		converged := false
+		converged, bad := false, ""
 		for _, r := range runs[i].Records {
 			rec, ok := readRecord(r)
 			if !ok {
-				c.Detail = fmt.Sprintf("record %d of run %s could not be read", r.Seq, runs[i].Run)
-				return c
+				if bad == "" {
+					bad = fmt.Sprintf("record %d of run %s could not be read", r.Seq, runs[i].Run)
+				}
+				continue
 			}
 			_, inPull := pos[rec.Head]
 			converged = converged || rec.Type == "completion" && rec.Point == "convergence" && inPull
 			rs = append(rs, rec)
 		}
+		if bad != "" && unreadable == "" {
+			unreadable = bad
+		}
 		if converged {
-			chosen, recs = &runs[i], rs
+			chosen, recs, chosenUnreadable = &runs[i], rs, bad
 		}
 	}
-	if chosen == nil {
+	switch {
+	case chosen == nil && unreadable != "":
+		c.Detail = unreadable
+		return c
+	case chosen == nil:
 		c.Detail = "no convergence record in the store names a head of this pull request"
+		return c
+	case chosenUnreadable != "":
+		c.Detail = chosenUnreadable
 		return c
 	}
 	head, seq := "", -1

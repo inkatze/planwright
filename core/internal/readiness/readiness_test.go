@@ -359,6 +359,16 @@ func TestTheCadenceIsReadFromTheStoresRecords(t *testing.T) {
 			old.Records[0].Outcome = "halted"
 			in.Runs = []store.StepRun{old, converged("000002", headC)}
 		}, true, "run 000002"},
+		"an unreadable record outside the chosen run": {func(in *Input) {
+			r := converged("000002", headC)
+			r.Records[1].Body = []byte("type\tcompletion\npoint convergence\n")
+			in.Runs = []store.StepRun{converged("000001", headC), r}
+		}, true, "run 000001"},
+		"an unreadable record in the chosen run": {func(in *Input) {
+			r := converged("000001", headC)
+			r.Records[0].Body = []byte("not a record")
+			in.Runs = []store.StepRun{r}
+		}, false, "could not be read"},
 		"an unreadable record": {func(in *Input) {
 			r := converged("000001", headC)
 			r.Records[1].Body = []byte("type\tcompletion\npoint convergence\n")
