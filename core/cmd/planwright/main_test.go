@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/inkatze/planwright/core/internal/clock"
+	"github.com/inkatze/planwright/core/internal/store"
 )
 
 // fixed is the clock every run in these tests reads.
@@ -189,9 +190,18 @@ func TestAWindowLookupStopsOnAnInterrupt(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(root, "scripts", "resolve-config-knob.sh"), []byte(resolver), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	switches := filepath.Join(t.TempDir(), "store")
+	s, err := store.Open(t.Context(), store.Options{Dir: switches, BusyTimeout: time.Second, Snapshots: 1, Clock: fixed})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
 	commands := map[string][]string{
 		"replay":              {"replay", "--root", root, "--envelopes", filepath.Join("testdata", "envelopes")},
 		"must-allow coverage": {"must-allow", "coverage", "--root", root, "--kb", t.TempDir(), "--program", "planwright"},
+		"live-switch":         {"live-switch", "evaluate", "--root", root, "--store", switches},
 	}
 	// A terminal's Ctrl-C signals the whole foreground process group, and a
 	// closing terminal hangs it up; under nohup a hangup is ignored.

@@ -74,7 +74,7 @@ func run(ctx context.Context, args []string, clk clock.Clock, out, errw io.Write
 
 func dispatch(ctx context.Context, args []string, clk clock.Clock, out, errw io.Writer) int {
 	if len(args) == 0 {
-		fmt.Fprintln(errw, "usage: planwright --version | replay | fixtures | must-allow | workflow-steps | step-record | step-run | hook | shadow | verb | verbs-live | pre-push-check | kickoff-publish | doctor | review-loop")
+		fmt.Fprintln(errw, "usage: planwright --version | replay | fixtures | must-allow | workflow-steps | step-record | step-run | hook | shadow | live-switch | verb | verbs-live | pre-push-check | kickoff-publish | doctor | review-loop")
 		return exitUsage
 	}
 	switch args[0] {
@@ -93,6 +93,8 @@ func dispatch(ctx context.Context, args []string, clk clock.Clock, out, errw io.
 		return hookCmd(ctx, args[1:], clk, out, errw)
 	case "shadow":
 		return shadowCmd(ctx, args[1:], clk, out, errw)
+	case "live-switch":
+		return liveSwitchCmd(ctx, args[1:], clk, out, errw)
 	case "verb":
 		return verbCmd(args[1:], errw)
 	case "verbs-live":
