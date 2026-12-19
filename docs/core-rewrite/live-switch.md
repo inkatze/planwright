@@ -10,8 +10,11 @@ REQ-H1.5).
 
 - **The core, on its own checks.** `Evaluate` turns a switch on once the
   slice's shadow window has closed clean and the must-allow check passes
-  (`planwright must-allow`, core-rewrite REQ-H1.6). It runs both checks again
-  at every step.
+  (core-rewrite REQ-H1.6). The check judges the engine the hook runs, with
+  the routine classes in force: the operator's file in the data home, else
+  the shipped one, and the one kept when that file does not load. A failing
+  check names the policy it judged. (`planwright must-allow` judges the
+  shipped file.) It runs both checks again at every step.
 - **The operator, on an approval record.** `Act` takes the record's id and
   performs one of three acts only when the record names that act, the slice
   and the commit, is unused and has not expired: `live-switch-on` (an early

@@ -15,6 +15,7 @@ import (
 
 	"github.com/inkatze/planwright/core/internal/call"
 	"github.com/inkatze/planwright/core/internal/clock"
+	"github.com/inkatze/planwright/core/internal/corpus"
 	"github.com/inkatze/planwright/core/internal/engine"
 	"github.com/inkatze/planwright/core/internal/floor"
 	corehook "github.com/inkatze/planwright/core/internal/hook"
@@ -159,7 +160,7 @@ func runHook(ctx context.Context, args []string, clk clock.Clock, out io.Writer)
 	}
 	if event == "pretooluse" {
 		var m *liveswitch.Mechanism
-		if m, err = hookSwitches(*root, s); err != nil {
+		if m, err = hookSwitches(*root, s, routine); err != nil {
 			return errors.Join(err, s.Close())
 		}
 		h.Questions = questionsOver(b, *root, m)
@@ -176,7 +177,7 @@ func runHook(ctx context.Context, args []string, clk clock.Clock, out io.Writer)
 // read from root within what is left of the hook's time limit less the write
 // reserve, and the must-allow set read only when a refused question needs it.
 func questions(b budget, root string, s *store.Store) (*corehook.Questions, error) {
-	m, err := hookSwitches(root, s)
+	m, err := hookSwitches(root, s, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -185,12 +186,12 @@ func questions(b budget, root string, s *store.Store) (*corehook.Questions, erro
 
 // hookSwitches is the live-switch mechanism over the store, with every
 // registered slice.
-func hookSwitches(root string, s *store.Store) (*liveswitch.Mechanism, error) {
+func hookSwitches(root string, s *store.Store, routine *policy.Policy) (*liveswitch.Mechanism, error) {
 	return liveswitch.New(s, liveswitch.Options{
 		Slices:      registered,
 		Window:      liveswitch.ConfigWindow(root),
 		EarlyGoLive: liveswitch.ConfigEarlyGoLive(root),
-		MustAllow:   func() error { return mustAllowPasses(root) },
+		MustAllow:   func() error { return mustAllowPasses(root, routine) },
 	})
 }
 
@@ -215,9 +216,14 @@ func questionsOver(b budget, root string, m *liveswitch.Mechanism) *corehook.Que
 	}
 }
 
-// mustAllowPasses runs the must-allow check over the engine as built.
-func mustAllowPasses(root string) error {
-	e, fixtures, err := build(root)
+// mustAllowPasses runs the must-allow check over the engine the hook runs:
+// its routine classes the policy in force, not the shipped file. A failure
+// names the policy it judged.
+func mustAllowPasses(root string, routine *policy.Policy) error {
+	if root == "" {
+		return errNoRoot
+	}
+	fixtures, err := corpus.Load(root)
 	if err != nil {
 		return err
 	}
@@ -225,8 +231,13 @@ func mustAllowPasses(root string) error {
 	if err != nil {
 		return err
 	}
+	e := engine.New(engine.FloorTier(floor.New()), engine.ParserTier(routine, floor.New()))
 	if why := mustallow.Check(e, cases, fixtures).Failure(); why != "" {
-		return errors.New(why)
+		digest := "none"
+		if routine != nil && routine.Digest != "" {
+			digest = routine.Digest
+		}
+		return fmt.Errorf("%s (routine classes %s)", why, digest)
 	}
 	return nil
 }
