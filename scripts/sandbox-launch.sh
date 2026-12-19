@@ -51,11 +51,19 @@ case $kind in worker | mission-control) ;; *) usage ;; esac
 
 # Read from the plugin's default and the operator's own overlay only: a
 # worker writes its worktree's repo-tracked and machine-local files, and
-# reading them would let it switch the sandbox off for its next launch. The
-# variables that would point the default or the overlay elsewhere are
-# dropped too, so both are found from this plugin's own install.
+# reading them would let it switch the sandbox off for its next launch. No
+# variable a session's environment can set locates the default or the
+# overlay: they are dropped, and the Claude directory the overlay lies under
+# is the one this plugin is installed in. A copy outside a plugin cache finds
+# no overlay, so the setting reads its default.
+plugin_root=$(cd -- "$script_dir/.." && pwd -P)
+case $plugin_root in
+  */plugins/cache/*/planwright/*) set -- CLAUDE_DIR="${plugin_root%/plugins/cache/*}" ;;
+  *) set -- -u CLAUDE_DIR ;;
+esac
 on=$(cd -- "$worktree" && env -u PLANWRIGHT_LOCAL_CONFIG -u PLANWRIGHT_CONFIG_DEFAULTS -u PLANWRIGHT_ADOPTER_OVERLAY \
-  -u CLAUDE_PLUGIN_DATA PLANWRIGHT_REPO_ROOT=none /bin/sh "$script_dir/resolve-config-knob.sh" \
+  -u CLAUDE_PLUGIN_DATA -u PLANWRIGHT_ROOT -u CLAUDE_PLUGIN_ROOT -u HOME "$@" PLANWRIGHT_REPO_ROOT=none \
+  /bin/sh "$script_dir/resolve-config-knob.sh" \
   --key core_sandbox_launch --type enum --values 'off on' --fallback off --degrade off </dev/null) || on=off
 [ "$on" = on ] || exit 3
 # The scratch is where the session's TMPDIR points; the profile writes there.

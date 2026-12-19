@@ -174,8 +174,11 @@ spool is the transport because the sandbox opens no socket.
 The `core_sandbox_launch` setting is read only from the plugin's default and
 the operator's adopter overlay: a worker writes its worktree's
 `planwright.yml` and `planwright.local.yml`, so neither can switch the
-sandbox off for its next launch, and the variables that would move the
-default or the overlay are dropped for that read.
+sandbox off for its next launch. No variable a session's environment sets
+locates either for that read: the home, Claude directory, plugin roots and
+overlay overrides are dropped, and the overlay is looked for under the
+Claude directory the plugin is installed in. A copy outside a plugin cache
+finds no overlay and reads the default.
 
 ## Until a launch is covered
 
