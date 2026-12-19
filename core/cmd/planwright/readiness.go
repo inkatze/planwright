@@ -59,6 +59,27 @@ func (f fields) Set(s string) error {
 	return nil
 }
 
+// judgeWithin returns ctx cancelled, with the deadline as its cause, once
+// limit has passed on clk, at once when no time is left. The core takes its
+// time from clk alone, so the bound is kept there and not by a context
+// deadline.
+func judgeWithin(ctx context.Context, clk clock.Clock, limit time.Duration) (context.Context, context.CancelFunc) {
+	bounded, cancel := context.WithCancelCause(ctx)
+	if limit <= 0 {
+		cancel(context.DeadlineExceeded)
+		return bounded, func() { cancel(nil) }
+	}
+	expired := clk.After(limit)
+	go func() {
+		select {
+		case <-expired:
+			cancel(context.DeadlineExceeded)
+		case <-bounded.Done():
+		}
+	}()
+	return bounded, func() { cancel(nil) }
+}
+
 // checkout is the top of the git checkout the call runs in, and its git
 // directory shared by every worktree.
 func checkout(ctx context.Context) (top, common string, err error) {
@@ -102,7 +123,7 @@ func readinessCmd(ctx context.Context, args []string, clk clock.Clock, out, errw
 		return exitFailed
 	}
 	if mode == "judge" {
-		bounded, cancel := context.WithTimeout(ctx, judgeDeadline)
+		bounded, cancel := judgeWithin(ctx, clk, judgeDeadline)
 		defer cancel()
 		ctx = bounded
 	}

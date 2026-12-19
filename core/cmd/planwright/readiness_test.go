@@ -23,22 +23,25 @@ const (
 	branch12  = "planwright/core-rewrite/task-12"
 )
 
-// pullFixture is the forge: red fails its check, slow answers only past the
-// deadline, and killed, with slow, fails as a killed child would, with an
-// error that does not wrap the deadline.
-type pullFixture struct{ red, slow, killed bool }
+// pullFixture is the forge: red fails its check, slow answers only once the
+// deadline has passed, closing cue when its read begins, and killed, with
+// slow, fails as a killed child would, with an error that does not wrap the
+// deadline.
+type pullFixture struct {
+	red, slow, killed bool
+	cue               chan struct{}
+}
 
 func (p *pullFixture) State(ctx context.Context, _, _ string) (forge.State, error) {
 	if p.slow {
-		select {
-		case <-ctx.Done():
-			if p.killed {
-				return forge.State{}, errors.New("signal: killed")
-			}
-			return forge.State{}, ctx.Err()
-		case <-time.After(5 * time.Second):
-			return forge.State{}, errors.New("the forge answered late")
+		if p.cue != nil {
+			close(p.cue)
 		}
+		<-ctx.Done()
+		if p.killed {
+			return forge.State{}, errors.New("signal: killed")
+		}
+		return forge.State{}, ctx.Err()
 	}
 	state := forge.CheckSuccess
 	if p.red {
@@ -288,38 +291,60 @@ func switchOn(t *testing.T, storeDir string, clk clock.Clock) {
 	}
 }
 
+// cueClock is the fixture's clock, except that every wait on it ends once
+// cue is closed: the deadline passes only while the forge read hangs.
+type cueClock struct {
+	clock.Clock
+	cue chan struct{}
+}
+
+func (c cueClock) After(time.Duration) <-chan time.Time {
+	ch := make(chan time.Time, 1)
+	go func() {
+		<-c.cue
+		ch <- c.Now()
+	}()
+	return ch
+}
+
 // A judgement is bounded: past its deadline it is a computation that could
 // not run, `switch off` while the switch is off and not ready once it is live.
+// The deadline is kept on the core's clock, from the checkout lookup on.
 func TestAJudgementIsBoundedByItsDeadline(t *testing.T) {
 	_, storeDir, pull, clk := readinessFixture(t)
-	was := judgeDeadline
-	judgeDeadline = 200 * time.Millisecond
-	t.Cleanup(func() { judgeDeadline = was })
 	pull.slow = true
-	start := time.Now()
-	rc, out, _ := readinessRun(t, clk, "judge", "--repo", "acme/widgets", "--pr", "7", "--field", "ci=pass")
-	if rc != exitOK || out != "switch\toff\n" || time.Since(start) > 3*time.Second {
-		t.Errorf("off: exit %d, %q after %s", rc, out, time.Since(start))
+	cued := func() clock.Clock {
+		pull.cue = make(chan struct{})
+		return cueClock{Clock: clk, cue: pull.cue}
+	}
+	rc, out, _ := readinessRun(t, cued(), "judge", "--repo", "acme/widgets", "--pr", "7", "--field", "ci=pass")
+	if rc != exitOK || out != "switch\toff\n" {
+		t.Errorf("off: exit %d, %q", rc, out)
 	}
 	switchOn(t, storeDir, clk)
-	start = time.Now()
-	rc, out, _ = readinessRun(t, clk, "judge", "--repo", "acme/widgets", "--pr", "7", "--field", "ci=pass")
-	if rc != exitOK || !strings.HasPrefix(out, "switch\tlive\nverdict\tnot-ready\t") || !strings.Contains(out, "deadline") || time.Since(start) > 3*time.Second {
-		t.Errorf("live: exit %d, %q after %s", rc, out, time.Since(start))
+	rc, out, _ = readinessRun(t, cued(), "judge", "--repo", "acme/widgets", "--pr", "7", "--field", "ci=pass")
+	if rc != exitOK || !strings.HasPrefix(out, "switch\tlive\nverdict\tnot-ready\t") || !strings.Contains(out, "deadline") {
+		t.Errorf("live: exit %d, %q", rc, out)
 	}
 	pull.killed = true
-	rc, out, _ = readinessRun(t, clk, "judge", "--repo", "acme/widgets", "--pr", "7", "--field", "ci=pass")
+	rc, out, _ = readinessRun(t, cued(), "judge", "--repo", "acme/widgets", "--pr", "7", "--field", "ci=pass")
 	if rc != exitOK || !strings.HasPrefix(out, "switch\tlive\nverdict\tnot-ready\t") || !strings.Contains(out, "its deadline passed: signal: killed") {
 		t.Errorf("a read killed at the deadline names it: exit %d, %q", rc, out)
 	}
-	hung := t.TempDir()
-	if err := os.WriteFile(filepath.Join(hung, "git"), []byte("#!/bin/sh\nexec sleep 30\n"), 0o700); err != nil { //nolint:gosec // G306: an executable stub
+	was := judgeDeadline
+	judgeDeadline = 0
+	t.Cleanup(func() { judgeDeadline = was })
+	stub := t.TempDir()
+	ran := filepath.Join(stub, "ran")
+	if err := os.WriteFile(filepath.Join(stub, "git"), []byte("#!/bin/sh\n: >'"+ran+"'\nexec sleep 1\n"), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("PATH", hung+string(os.PathListSeparator)+os.Getenv("PATH"))
-	start = time.Now()
-	if rc, _, _ := readinessRun(t, clk, "judge", "--repo", "acme/widgets", "--pr", "7", "--field", "ci=pass"); rc == exitOK || time.Since(start) > 3*time.Second {
-		t.Errorf("a checkout lookup that hangs is bounded too: exit %d after %s", rc, time.Since(start))
+	t.Setenv("PATH", stub+string(os.PathListSeparator)+os.Getenv("PATH"))
+	if rc, _, _ := readinessRun(t, clk, "judge", "--repo", "acme/widgets", "--pr", "7", "--field", "ci=pass"); rc == exitOK {
+		t.Errorf("a checkout lookup past the deadline: exit %d", rc)
+	}
+	if _, err := os.Stat(ran); err == nil {
+		t.Error("the checkout lookup ran past the deadline")
 	}
 }
 

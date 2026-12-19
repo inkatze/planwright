@@ -174,7 +174,7 @@ func (j *Judge) Verdict(ctx context.Context, worktree, repo, n string) (Verdict,
 // failed is the verdict of a computation that could not run, and its error,
 // which says so when the call's deadline passed.
 func failed(ctx context.Context, err error) (Verdict, error) {
-	if errors.Is(ctx.Err(), context.DeadlineExceeded) && !errors.Is(err, context.DeadlineExceeded) {
+	if errors.Is(context.Cause(ctx), context.DeadlineExceeded) && !errors.Is(err, context.DeadlineExceeded) {
 		err = fmt.Errorf("its deadline passed: %w", err)
 	}
 	return Verdict{Kind: Other, Conditions: []Condition{{Name: "core", Detail: "the readiness computation could not run: " + oneLine(err.Error())}}}, err
