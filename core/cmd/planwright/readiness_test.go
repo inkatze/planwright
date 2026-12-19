@@ -295,10 +295,15 @@ func switchOn(t *testing.T, storeDir string, clk clock.Clock) {
 // cue is closed: the deadline passes only while the forge read hangs.
 type cueClock struct {
 	clock.Clock
-	cue chan struct{}
+	cue   chan struct{}
+	asked chan time.Duration
 }
 
-func (c cueClock) After(time.Duration) <-chan time.Time {
+func (c cueClock) After(d time.Duration) <-chan time.Time {
+	select {
+	case c.asked <- d:
+	default:
+	}
 	ch := make(chan time.Time, 1)
 	go func() {
 		<-c.cue
@@ -313,27 +318,49 @@ func (c cueClock) After(time.Duration) <-chan time.Time {
 func TestAJudgementIsBoundedByItsDeadline(t *testing.T) {
 	_, storeDir, pull, clk := readinessFixture(t)
 	pull.slow = true
+	// A deadline no wall clock reaches in the test's time: only the core's
+	// clock, cued, can end these judgements.
+	was := judgeDeadline
+	judgeDeadline = time.Hour
+	t.Cleanup(func() { judgeDeadline = was })
+	var asked chan time.Duration
 	cued := func() clock.Clock {
 		pull.cue = make(chan struct{})
-		return cueClock{Clock: clk, cue: pull.cue}
+		asked = make(chan time.Duration, 16)
+		return cueClock{Clock: clk, cue: pull.cue, asked: asked}
+	}
+	onItsClock := func(what string) {
+		t.Helper()
+		for {
+			select {
+			case d := <-asked:
+				if d == judgeDeadline {
+					return
+				}
+			default:
+				t.Errorf("%s: the deadline was not kept on the core's clock", what)
+				return
+			}
+		}
 	}
 	rc, out, _ := readinessRun(t, cued(), "judge", "--repo", "acme/widgets", "--pr", "7", "--field", "ci=pass")
 	if rc != exitOK || out != "switch\toff\n" {
 		t.Errorf("off: exit %d, %q", rc, out)
 	}
+	onItsClock("off")
 	switchOn(t, storeDir, clk)
 	rc, out, _ = readinessRun(t, cued(), "judge", "--repo", "acme/widgets", "--pr", "7", "--field", "ci=pass")
 	if rc != exitOK || !strings.HasPrefix(out, "switch\tlive\nverdict\tnot-ready\t") || !strings.Contains(out, "deadline") {
 		t.Errorf("live: exit %d, %q", rc, out)
 	}
+	onItsClock("live")
 	pull.killed = true
 	rc, out, _ = readinessRun(t, cued(), "judge", "--repo", "acme/widgets", "--pr", "7", "--field", "ci=pass")
 	if rc != exitOK || !strings.HasPrefix(out, "switch\tlive\nverdict\tnot-ready\t") || !strings.Contains(out, "its deadline passed: signal: killed") {
 		t.Errorf("a read killed at the deadline names it: exit %d, %q", rc, out)
 	}
-	was := judgeDeadline
+	onItsClock("killed")
 	judgeDeadline = 0
-	t.Cleanup(func() { judgeDeadline = was })
 	stub := t.TempDir()
 	ran := filepath.Join(stub, "ran")
 	if err := os.WriteFile(filepath.Join(stub, "git"), []byte("#!/bin/sh\n: >'"+ran+"'\nexec sleep 1\n"), 0o700); err != nil {

@@ -108,6 +108,20 @@ func TestAnUnreadableSwitchIsNoAnswer(t *testing.T) {
 	if _, _, err := m.Deciding(ctx, "no-such-slice", "planwright"); err == nil {
 		t.Error("a slice the switch does not know read as off")
 	}
+	// The judge tells a switch on for one program from one off by the state.
+	for _, c := range []struct {
+		state string
+		live  bool
+	}{{store.SwitchProgram, false}, {store.SwitchOn, true}} {
+		if err := st.UpdateSwitch(ctx, Slice.Name, nil, func(store.Switch, time.Time) (*store.SwitchWrite, error) {
+			return &store.SwitchWrite{State: c.state}, nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if state, live, err := m.Deciding(ctx, Slice.Name, "planwright"); err != nil || live != c.live || state != c.state {
+			t.Errorf("%s: %q, live %v, %v", c.state, state, live, err)
+		}
+	}
 	st.Close()
 	if _, _, err := m.Deciding(ctx, Slice.Name, "planwright"); err == nil {
 		t.Error("an unreadable switch read as off")

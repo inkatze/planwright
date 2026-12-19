@@ -386,7 +386,7 @@ func TestAnUnreadableSwitchIsUnknownNotOff(t *testing.T) {
 // Whether a row that cannot be read, or none, leaves the switch unknown
 // turns on its state: off everywhere it is off, so a switch turned back off
 // is honoured; on for one program it is unknown, since the row names the
-// program it would decide for.
+// program it would decide for. A readable row of another program is off.
 func TestARowDecidesTheSwitchOnlyUnderAProgramState(t *testing.T) {
 	for _, c := range []struct {
 		name, state string
@@ -407,6 +407,33 @@ func TestARowDecidesTheSwitchOnlyUnderAProgramState(t *testing.T) {
 		}
 		if c.want == SwitchUnknown && (err == nil || !v.failed("core")) {
 			t.Errorf("%s: unknown without its reason: %+v, %v", c.name, v, err)
+		}
+	}
+	_, _, sw, j := fixtures("planwright/flight/fix-x")
+	sw.state = store.SwitchProgram
+	live, v, err := j.Judge(t.Context(), "/wt", "acme/widgets", "7", map[string]bool{"ci": true})
+	if live != SwitchOff || err != nil || v.Ready || len(sw.observed) != 1 || sw.program != "planwright" {
+		t.Errorf("a readable row of another program: live %v, %+v, %v, observed %+v, asked for %q", live, v, err, sw.observed, sw.program)
+	}
+}
+
+// Only a call whose deadline passed says so: one cancelled for another reason,
+// a signal's say, names no deadline.
+func TestOnlyAPassedDeadlineIsNamed(t *testing.T) {
+	read := errors.New("the read stopped")
+	for _, c := range []struct {
+		name  string
+		cause error
+		want  bool
+	}{{"its deadline", context.DeadlineExceeded, true}, {"a cancel", context.Canceled, false}, {"no cancel", nil, false}} {
+		ctx, cancel := context.WithCancelCause(t.Context())
+		if c.cause != nil {
+			cancel(c.cause)
+		}
+		v, err := failed(ctx, read)
+		cancel(nil)
+		if got := strings.Contains(err.Error(), "deadline"); got != c.want || !errors.Is(err, read) || !v.failed("core") {
+			t.Errorf("%s: %+v, %v", c.name, v, err)
 		}
 	}
 }
