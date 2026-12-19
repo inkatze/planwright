@@ -57,12 +57,12 @@ func TestAPullRequestsStateIsReadWhole(t *testing.T) {
 	}
 	ts := func(s string) time.Time { v, _ := time.Parse(time.RFC3339, s); return v }
 	want := []CommitState{
-		{SHA: first, Checks: []CheckRun{{Name: "PR-Agent", Workflow: "pr-agent", State: CheckSuccess, At: ts("2026-12-18T10:01:00Z")}}},
+		{SHA: first, Checks: []CheckRun{{Name: "PR-Agent", Workflow: "pr-agent", Suite: 1, State: CheckSuccess, At: ts("2026-12-18T10:01:00Z")}}},
 		{SHA: head7, Checks: []CheckRun{
 			{Name: "planwright/pre-ready-flip", Status: true, State: CheckPending, At: ts("2026-12-18T10:05:00Z")},
-			{Name: "test", Workflow: "ci", State: CheckPending, At: ts("2026-12-18T10:06:00Z")},
-			{Name: "lint", Workflow: "ci", State: "FAILURE", At: ts("2026-12-18T10:06:00Z")},
-			{Name: "cubic", State: CheckNeutral},
+			{Name: "test", Workflow: "ci", Suite: 1, State: CheckPending, At: ts("2026-12-18T10:06:00Z")},
+			{Name: "lint", Workflow: "ci", Suite: 1, State: "FAILURE", At: ts("2026-12-18T10:06:00Z")},
+			{Name: "cubic", Suite: 2, State: CheckNeutral},
 		}},
 	}
 	if !reflect.DeepEqual(st.Commits, want) {

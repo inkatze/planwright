@@ -18,6 +18,10 @@ type CheckRun struct {
 	// Workflow names the workflow a check run belongs to; empty for a
 	// commit status and for a check run no workflow made.
 	Workflow string
+	// Suite tells a check run's suite from the commit's other suites, by its
+	// place among them from 1; zero for a commit status. Two triggers of one
+	// workflow, a push and a pull request, run in two suites.
+	Suite int
 	// Status marks a commit status, as against a check run.
 	Status bool
 	State  string

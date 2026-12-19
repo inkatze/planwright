@@ -263,22 +263,49 @@ func runKey(r forge.CheckRun) string {
 }
 
 // latest keeps each check's latest run, a re-run superseding the runs before
-// it; runs with the same time keep the later one read.
+// it; runs with the same time keep the later one read. A check whose latest
+// run in another suite failed keeps that failure instead: a pull request's
+// green run must not hide a push's red one of the same workflow.
 func latest(runs []forge.CheckRun) []forge.CheckRun {
+	newer := func(r, than forge.CheckRun) bool {
+		return unstarted(r) || !unstarted(than) && !r.At.Before(than.At)
+	}
+	type inSuite struct {
+		key   string
+		suite int
+	}
 	idx := map[string]int{}
+	bySuite := map[inSuite]forge.CheckRun{}
 	var out []forge.CheckRun
 	for _, r := range runs {
 		k := runKey(r)
-		i, seen := idx[k]
-		switch {
-		case !seen:
+		if i, seen := idx[k]; !seen {
 			idx[k] = len(out)
 			out = append(out, r)
-		case unstarted(r) || !unstarted(out[i]) && !r.At.Before(out[i].At):
+		} else if newer(r, out[i]) {
+			out[i] = r
+		}
+		s := inSuite{k, r.Suite}
+		if prev, seen := bySuite[s]; !seen || newer(r, prev) {
+			bySuite[s] = r
+		}
+	}
+	for _, r := range runs {
+		i := idx[runKey(r)]
+		if bySuite[inSuite{runKey(r), r.Suite}] == r && runFailed(r) && !runFailed(out[i]) {
 			out[i] = r
 		}
 	}
 	return out
+}
+
+// runFailed is a finished run that did not pass.
+func runFailed(r forge.CheckRun) bool {
+	switch r.State {
+	case forge.CheckSuccess, forge.CheckNeutral, forge.CheckSkipped, forge.CheckPending:
+		return false
+	}
+	return true
 }
 
 func ciCondition(st forge.State, head int, cfg Config) Condition {

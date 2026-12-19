@@ -221,7 +221,7 @@ func (g *GH) State(ctx context.Context, repo, n string) (State, error) {
 		if suites.TotalCount != len(suites.Nodes) || len(suites.Nodes) > suiteCap {
 			short(fmt.Sprintf("commit %s has %d check suites, %d were read", c.OID, suites.TotalCount, len(suites.Nodes)))
 		}
-		for _, s := range suites.Nodes {
+		for si, s := range suites.Nodes {
 			wf := ""
 			if s.WorkflowRun != nil {
 				wf = s.WorkflowRun.Workflow.Name
@@ -230,7 +230,7 @@ func (g *GH) State(ctx context.Context, repo, n string) (State, error) {
 				short(fmt.Sprintf("a suite on commit %s has %d check runs, %d were read", c.OID, s.CheckRuns.TotalCount, len(s.CheckRuns.Nodes)))
 			}
 			for _, r := range s.CheckRuns.Nodes {
-				cs.Checks = append(cs.Checks, CheckRun{Name: r.Name, Workflow: wf, State: checkState(r.Status, r.Conclusion), At: forgeTime(r.StartedAt)})
+				cs.Checks = append(cs.Checks, CheckRun{Name: r.Name, Workflow: wf, Suite: si + 1, State: checkState(r.Status, r.Conclusion), At: forgeTime(r.StartedAt)})
 			}
 		}
 		st.Commits = append(st.Commits, cs)

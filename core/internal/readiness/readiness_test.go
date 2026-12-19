@@ -303,6 +303,19 @@ func TestTheChecksMustBeGreen(t *testing.T) {
 			{Name: "test", Workflow: "ci", State: forge.CheckPending},
 			{Name: "test", Workflow: "ci", State: forge.CheckSuccess, At: at(1)},
 		}, false, "pending: test"},
+		"a failing run in another suite is not hidden by a later green one": {[]forge.CheckRun{
+			{Name: "test", Workflow: "ci", Suite: 1, State: "FAILURE", At: at(1)},
+			{Name: "test", Workflow: "ci", Suite: 2, State: forge.CheckSuccess, At: at(5)},
+		}, false, "failing: test"},
+		"a failing run in another suite read last still fails": {[]forge.CheckRun{
+			{Name: "test", Workflow: "ci", Suite: 2, State: forge.CheckSuccess, At: at(5)},
+			{Name: "test", Workflow: "ci", Suite: 1, State: "FAILURE", At: at(1)},
+		}, false, "failing: test"},
+		"a suite's own re-run still clears its failure": {[]forge.CheckRun{
+			{Name: "test", Workflow: "ci", Suite: 1, State: "FAILURE", At: at(1)},
+			{Name: "test", Workflow: "ci", Suite: 1, State: forge.CheckSuccess, At: at(3)},
+			{Name: "test", Workflow: "ci", Suite: 2, State: forge.CheckSuccess, At: at(5)},
+		}, true, "1 check(s) green"},
 		"a commit status never replaces a check run of the same name": {[]forge.CheckRun{
 			{Name: "cubic", Status: true, State: "FAILURE", At: at(1)},
 			{Name: "cubic", State: forge.CheckSuccess, At: at(5)},
