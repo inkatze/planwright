@@ -3832,6 +3832,13 @@ cmd_answer() {
   held_sig=''
   signals_record held_sig
   trap '' PIPE
+  # The send runs in a subshell a signal recorded before it never reaches.
+  if [ -n "$held_sig" ]; then
+    rm -f "$frame"
+    journal_unlock "$dir"
+    printf '%s\n' "$me: answer interrupted, nothing written to worker $worker (request $short stays pending)" >&2
+    exit "$held_sig"
+  fi
   why=$(frame_send "$dir" "$frame" "$bound")
   sent=$?
   rm -f "$frame"
@@ -4133,9 +4140,22 @@ cmd_steer() {
   if [ -f "$dir/result" ]; then
     st_turn=idle
     st_prev="$dir/.result.steer"
-    mv -f "$dir/result" "$st_prev" 2>/dev/null || st_prev=''
+    # A rename a signal ends after it landed still counts as set aside.
+    mv -f "$dir/result" "$st_prev" 2>/dev/null \
+      || { [ -e "$st_prev" ] && [ ! -e "$dir/result" ]; } || st_prev=''
   fi
   trap '' PIPE
+  # The send runs in a subshell a signal recorded before it never reaches.
+  if [ -n "$held_sig" ]; then
+    rm -f "$st_frame"
+    if [ -n "$st_prev" ]; then
+      ln "$st_prev" "$dir/result" 2>/dev/null || :
+      rm -f "$st_prev"
+    fi
+    journal_unlock "$dir"
+    printf '%s\n' "$me: steer interrupted, nothing written to worker $worker" >&2
+    exit "$held_sig"
+  fi
   st_why=$(frame_send "$dir" "$st_frame" "$st_bound")
   st_sent=$?
   rm -f "$st_frame"

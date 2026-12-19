@@ -763,6 +763,46 @@ lock_free "$w" || fail "r22: the journal lock was left held"
 echo "ok: r22 an interrupt between the watchdog's claim and its kill ends the answer"
 
 # ---------------------------------------------------------------------------
+# r23: a signal while a steer sets the previous result aside sends nothing
+#      and leaves that result in place.
+# ---------------------------------------------------------------------------
+mkdir -p "$tmp/r23bin"
+# The set-aside rename waits before it runs, killable, so the signal lands
+# while the steer still holds the previous result.
+cat >"$tmp/r23bin/mv" <<EOF
+#!/bin/sh
+case "\$*" in
+  *'/.result.steer')
+    : >"\$R23_FLAG"
+    sleep 3
+    ;;
+esac
+exec $(command -v mv) "\$@"
+EOF
+chmod +x "$tmp/r23bin/mv"
+home="$tmp/h23"
+w=$(stub_worker "$home" sjr23)
+printf 'result\tsuccess\t1700000000\tfalse\n' >"$w/result"
+cp "$w/result" "$tmp/r23.result"
+start_reader "$w/in.fifo" "$tmp/r23.got"
+hold_writer "$w/in.fifo"
+spawn_verb r23 "$home" "$tmp" "$knob" "PATH=$tmp/r23bin:$PATH" "R23_FLAG=$tmp/r23.flag" -- \
+  steer sjr23 --message-file "$tmp/steer4"
+poll_until --deadline 30 --what 'the steer to set the result aside' -- test -e "$tmp/r23.flag" \
+  || fail "r23: the steer never reached the set-aside"
+kill -TERM -- "-$verb_job" 2>/dev/null
+await_verb r23
+sleep 1
+release_writer
+wait "$reader_pid" 2>/dev/null
+[ ! -s "$tmp/r23.got" ] || fail "r23: a steer signalled before its send delivered a frame: $(cat "$tmp/r23.got")"
+cmp -s "$w/result" "$tmp/r23.result" || fail "r23: the previous result must stay in place"
+[ ! -e "$w/steers" ] || fail "r23: an undelivered steer must leave no receipt"
+[ "$exit_rc" = 143 ] || fail "r23: the signalled steer must exit 143, got $exit_rc: $(cat "$tmp/r23.err")"
+lock_free "$w" || fail "r23: the journal lock was left held"
+echo "ok: r23 a signal before a steer's send sends nothing and keeps the result"
+
+# ---------------------------------------------------------------------------
 # r24: a signal just after the writer claims the marker, before it writes,
 #      lets the frame go out whole and the request read answered.
 # ---------------------------------------------------------------------------
