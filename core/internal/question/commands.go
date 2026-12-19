@@ -3,6 +3,7 @@ package question
 import (
 	"encoding/json"
 	"errors"
+	"slices"
 	"strings"
 
 	"mvdan.cc/sh/v3/syntax"
@@ -33,30 +34,60 @@ func Commands(input json.RawMessage) ([]string, error) {
 	return out, nil
 }
 
-// commandsIn reads one text: fenced blocks first, then the spans in what lies
-// outside them.
+// shellTags are the info strings of a fenced block that shows commands; an
+// untagged block shows them too.
+var shellTags = []string{"", "sh", "bash", "shell", "console"}
+
+// fenceOpen reads line as a fence's opening, as Markdown does: at most three
+// spaces in, three or more backticks, and an info string holding none. It
+// gives the fence's backticks and the info string's first word.
+func fenceOpen(line string) (ticks, tag string, ok bool) {
+	t := strings.TrimLeft(line, " ")
+	if len(line)-len(t) > 3 || !strings.HasPrefix(t, fence) {
+		return "", "", false
+	}
+	info := strings.TrimLeft(t, "`")
+	if strings.Contains(info, "`") {
+		return "", "", false
+	}
+	tag, _, _ = strings.Cut(strings.TrimSpace(info), " ")
+	return t[:len(t)-len(info)], strings.ToLower(tag), true
+}
+
+// fenceCloses reports whether line closes a fence opened with ticks.
+func fenceCloses(line, ticks string) bool {
+	t := strings.TrimLeft(line, " ")
+	return len(line)-len(t) <= 3 && strings.HasPrefix(t, ticks) && strings.TrimSpace(strings.TrimLeft(t, "`")) == ""
+}
+
+// commandsIn reads one text: fenced blocks in a shell language or untagged
+// first, then the spans in what lies outside every block. Backticks that
+// open no fence, such as a triple-backtick span within a line, are prose.
 func commandsIn(text string) ([]string, error) {
 	var out []string
 	var prose strings.Builder
-	for {
-		start := strings.Index(text, fence)
-		if start < 0 {
-			prose.WriteString(text)
-			break
-		}
-		prose.WriteString(text[:start])
-		rest := text[start+len(fence):]
-		// The fence's own line names a language, never a command.
-		_, body, ok := strings.Cut(rest, "\n")
+	lines := strings.SplitAfter(text, "\n")
+	for i := 0; i < len(lines); i++ {
+		ticks, tag, ok := fenceOpen(strings.TrimSuffix(lines[i], "\n"))
 		if !ok {
+			prose.WriteString(lines[i])
+			continue
+		}
+		var block strings.Builder
+		closed := false
+		for i++; i < len(lines); i++ {
+			if fenceCloses(strings.TrimSuffix(lines[i], "\n"), ticks) {
+				closed = true
+				break
+			}
+			block.WriteString(lines[i])
+		}
+		if !closed {
 			return nil, errors.New("a code fence never closes")
 		}
-		block, after, ok := strings.Cut(body, fence)
-		if !ok {
-			return nil, errors.New("a code fence never closes")
+		if slices.Contains(shellTags, tag) {
+			out = append(out, block.String())
 		}
-		out = append(out, block)
-		text = after
 	}
 	for _, span := range spans(prose.String()) {
 		if commandWithArgument(span) {

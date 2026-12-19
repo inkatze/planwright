@@ -142,7 +142,8 @@ match. An allowed call is logged with tier `parser` and the class as its
 class.
 
 The same tier returns to its session a question bound for the operator that
-holds a command (a fenced block, or a code span that reads as a command with
+holds a command (a fenced block tagged sh, bash, shell or console, or
+untagged, or a code span that reads as a command with
 an argument) the floor does not hold for the asking session: the session can
 run it itself. The refusal carries its path, `session:<kind>`, as every
 engine refusal outside the floor does (core-rewrite REQ-D1.16).
