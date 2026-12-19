@@ -10,6 +10,7 @@ import (
 	"github.com/inkatze/planwright/core/internal/call"
 	"github.com/inkatze/planwright/core/internal/engine"
 	"github.com/inkatze/planwright/core/internal/liveswitch"
+	"github.com/inkatze/planwright/core/internal/redact"
 )
 
 // EngineSlice is the engine's own slice: its live switch decides whether the
@@ -107,7 +108,7 @@ func (h *Hook) Guard(ctx context.Context, input []byte, name string, a GuardAnsw
 	live, liveErr := h.guardLive(ctx, j)
 	e := j.entry
 	e.Event, e.Tier, e.Class, e.Outcome, e.Path, e.Floor = EventPreToolUse, TierShellGuard, label(name), string(a.outcome()), "", ""
-	e.Reason = clip(string(bytes.TrimSpace(append(append([]byte{}, a.Stderr...), a.Stdout...))), maxReason)
+	e.Reason = clip(redact.Text(string(bytes.TrimSpace(append(append([]byte{}, a.Stderr...), a.Stdout...)))), maxReason)
 	err := errors.Join(liveErr, h.Store.LogDecision(ctx, e))
 	if live {
 		return GuardAnswer{}, err

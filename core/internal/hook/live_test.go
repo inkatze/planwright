@@ -185,3 +185,18 @@ func TestShellGuardsLogBesideTheLiveEngine(t *testing.T) {
 		}
 	}
 }
+
+// A credential in a guard's output is redacted before the reason is cut to
+// its bound, so a token the cut straddles is never logged in part.
+func TestAGuardsTokenIsRedactedBeforeTheCut(t *testing.T) {
+	f := liveHook(t, floorOnly(), false, false)
+	token := "ghp_" + strings.Repeat("A", 36)
+	out := strings.Repeat("x", maxReason-10) + " " + token
+	if _, err := f.h.Guard(t.Context(), bashCall(t, "git status"), "a-guard", GuardAnswer{Exit: 2, Stderr: []byte(out)}); err != nil {
+		t.Fatal(err)
+	}
+	es := logged(t, f.s)
+	if len(es) != 1 || strings.Contains(es[0].Reason, "ghp_") || len(es[0].Reason) > maxReason+len("…") {
+		t.Errorf("the guard's logged reason ends %q", es[0].Reason[max(0, len(es[0].Reason)-40):])
+	}
+}
