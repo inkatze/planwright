@@ -86,7 +86,8 @@ Each iteration:
 0. **Ask the core for the pass**: `scripts/review-loop.sh begin --loop
    <id>`. `stop <outcome>` ends the loop: exit to the handoff, naming it.
    Under `rule live`, hand the pass its printed `file` and `class` lines
-   with the ledger: they replace its captured diff and lens selection, and
+   with the ledger: they replace its captured diff and code or spec lens
+   selection (inception and human-facing artifacts keep theirs), and
    it runs no wider suite per fix, the gate at `end` being that check.
 1. **Run a `/self-review` pass, nested.** Invoke `/self-review --nested`
    in-session. The pass does its own discovery, validation, routing, and
