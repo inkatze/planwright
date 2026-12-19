@@ -140,8 +140,11 @@ changing nothing, unless the switch covers it. A covered launch is laid out
 from its worktree (which must be the top of a work tree), checked with
 `Check`, probed where the host can sandbox (a bubblewrap or `sandbox-exec`
 run of `true`), merged into
-the launch's settings and admitted with `Admit`; each admission or refusal is
-logged with the profile's digest. A refused launch does not start. A tower is
+the launch's settings and admitted with `Admit`; each admission, and each
+refusal by `Admit`, is logged with the profile's digest. A launch refused
+before admission (a worktree that is not the top of a work tree, a failed
+`Check`, a base settings file with a sandbox block of its own) is reported on
+stderr only. A refused launch does not start. A tower is
 never put under the profile.
 
 A covered session's step records are written outside its sandbox. The launch
@@ -149,11 +152,12 @@ starts the session beside `planwright record-broker`, which runs outside it
 and serves a spool directory in the session's scratch; the session's
 `planwright step-record` finds the spool in `PLANWRIGHT_RECORD_SPOOL` and
 writes a request there instead of touching the records. The broker checks
-every request before it runs it: the working directory and any `--worktree`
-are the session's worktree, the verb is one of the recorder's local verbs
+every request before it runs it: the working directory lies inside the
+session's worktree and any `--worktree` names it, the verb is one of the recorder's local verbs
 (`status`, which posts to the forge with the operator's credentials, is
 refused), only `PLANWRIGHT_STEP_*` variables pass, and an excerpt file is
-copied in from the worktree or the scratch without following a link. The
+copied in from the worktree or the scratch without following a link out of
+them. The
 spool is the transport because the sandbox opens no socket.
 
 ## Until a launch is covered

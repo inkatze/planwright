@@ -57,7 +57,8 @@ raised in another layer is cut at the default's bound.
 ## What a logged decision holds
 
 Each call adds one line to `decisions.jsonl` in the store (a question call
-adds a second, below), indexed by the
+adds a second, below, and so does a shell or file-tool call, the sandbox
+profile's `sandbox` entry), indexed by the
 store's `decisions` table. Beside the outcome, tier, class and reason, an
 entry carries:
 
