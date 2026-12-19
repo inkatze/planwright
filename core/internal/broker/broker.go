@@ -45,11 +45,13 @@ type Scope struct {
 }
 
 // Request is one step-record call as the session made it: its arguments,
-// its step context and the directory it ran in.
+// its step context, the directory it ran in, and when the call stops
+// waiting for its answer.
 type Request struct {
-	Args []string          `json:"args"`
-	Env  map[string]string `json:"env,omitempty"`
-	Cwd  string            `json:"cwd"`
+	Args     []string          `json:"args"`
+	Env      map[string]string `json:"env,omitempty"`
+	Cwd      string            `json:"cwd"`
+	Deadline time.Time         `json:"deadline"`
 }
 
 // Response is what the call printed and how it exited.
@@ -287,6 +289,11 @@ func answer(ctx context.Context, root *os.Root, name string, sc Scope, tmp strin
 		err = json.Unmarshal(b, &r)
 	}
 	var c Call
+	if err == nil && !time.Now().Before(r.Deadline) {
+		// The call gave up on this answer, and may be made again: running it
+		// now would write its record twice.
+		err = refused("the call stopped waiting for this answer")
+	}
 	if err == nil {
 		work, werr := os.MkdirTemp(tmp, "call-")
 		if werr != nil {
@@ -360,6 +367,8 @@ func nonce() string {
 // Send leaves r in spool and waits, polling every poll, for its answer, at
 // most limit.
 func Send(ctx context.Context, spool string, r Request, poll, limit time.Duration) (Response, error) {
+	deadline := time.Now().Add(limit)
+	r.Deadline = deadline
 	b, err := json.Marshal(r)
 	if err != nil {
 		return Response{}, err
@@ -373,7 +382,6 @@ func Send(ctx context.Context, spool string, r Request, poll, limit time.Duratio
 		return Response{}, errors.Join(err, os.Remove(tmp))
 	}
 	res := filepath.Join(spool, id+".res")
-	deadline := time.Now().Add(limit)
 	for {
 		if b, err := os.ReadFile(res); err == nil { //nolint:gosec // G304: the answer to this request, in the session's own spool.
 			_ = os.Remove(res)

@@ -2,6 +2,7 @@ package broker
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -36,6 +37,16 @@ func put(t *testing.T, path, body string) {
 	if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
 		t.Fatal(err)
 	}
+}
+
+// pending is a list request from sc's worktree whose call still waits.
+func pending(t *testing.T, sc Scope) string {
+	t.Helper()
+	b, err := json.Marshal(Request{Args: []string{"list"}, Cwd: sc.Worktree, Deadline: time.Now().Add(time.Hour)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(b)
 }
 
 // request leaves body in dir as request id whole, as Send does, so a broker
@@ -283,7 +294,7 @@ func TestAFailedAnswerDoesNotStopTheBroker(t *testing.T) {
 			}
 		}}, func(context.Context, Call) Response { return Response{} })
 	}()
-	valid := `{"args":["list"],"cwd":"` + sc.Worktree + `"}`
+	valid := pending(t, sc)
 	request(t, spool, stuck, valid)
 	request(t, spool, strings.Repeat("f", 32), valid)
 	answered(t, filepath.Join(spool, strings.Repeat("f", 32)+".res"))
@@ -298,6 +309,49 @@ func TestAFailedAnswerDoesNotStopTheBroker(t *testing.T) {
 		}
 	default:
 		t.Error("the failed answer was not reported")
+	}
+}
+
+// A request whose call stopped waiting, or that names no deadline, is not
+// run: the call may already have been made again.
+func TestARequestPastItsDeadlineIsNotRun(t *testing.T) {
+	sc := scope(t)
+	spool := filepath.Join(sc.Scratch, "records")
+	if err := os.Mkdir(spool, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	ran := make(chan Call, 3)
+	go func() {
+		_ = Serve(ctx, spool, sc, t.TempDir(), Serving{Poll: time.Millisecond}, func(_ context.Context, c Call) Response {
+			ran <- c
+			return Response{}
+		})
+	}()
+	past, err := json.Marshal(Request{Args: []string{"new-run"}, Cwd: sc.Worktree, Deadline: time.Now().Add(-time.Second)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for id, body := range map[string]string{
+		strings.Repeat("1", 32): string(past),
+		strings.Repeat("2", 32): `{"args":["new-run"],"cwd":"` + sc.Worktree + `"}`,
+	} {
+		request(t, spool, id, body)
+		answered(t, filepath.Join(spool, id+".res"))
+		b, err := os.ReadFile(filepath.Join(spool, id+".res"))
+		var res Response
+		if err == nil {
+			err = json.Unmarshal(b, &res)
+		}
+		if err != nil || res.Code != ExitRefused {
+			t.Errorf("request %s came back %+v (%v)", id, res, err)
+		}
+	}
+	select {
+	case c := <-ran:
+		t.Errorf("ran %+v", c)
+	default:
 	}
 }
 
@@ -336,7 +390,7 @@ func TestTheSpoolIsHeldAgainstLinks(t *testing.T) {
 	}()
 	// A plain request beside the link is answered, so the broker has scanned
 	// the spool by the time the link is checked.
-	valid := `{"args":["list"],"cwd":"` + sc.Worktree + `"}`
+	valid := pending(t, sc)
 	request(t, spool, strings.Repeat("c", 32), valid)
 	answered(t, filepath.Join(spool, strings.Repeat("c", 32)+".res"))
 	if _, err := os.Lstat(filepath.Join(spool, id+".res")); err == nil {
