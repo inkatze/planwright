@@ -112,6 +112,10 @@ func protectedPath(p string, lit bool) (hit, certain bool) {
 		// wherever the core's data home was moved.
 		case last && i > 0 && seg[i-1] == "store" && (s == "decisions.jsonl" || strings.HasPrefix(s, "core.db")):
 			return true, lit
+		// The operator's routine classes, in the data home; a config/ copy is
+		// a repository's shipped one, which a release installs.
+		case last && s == "routine-classes.json":
+			return true, lit && (i == 0 || seg[i-1] != "config")
 		}
 	}
 	return hit, false

@@ -484,6 +484,23 @@ func TestGuardPathsTheReviewFound(t *testing.T) {
 	if got, _ := classes(f, row, `echo x > mise.toml`); !got[ClassSecret] {
 		t.Errorf("a redirect into mise.toml: want %s, got %v", ClassSecret, got)
 	}
+	// The operator's routine-classes file is held by its own name wherever the
+	// data home was moved; a repository's config/ copy is the one a release
+	// ships, so it asks.
+	for p, certain := range map[string]bool{
+		"/srv/pw-home/routine-classes.json": true, "/w/unit/ROUTINE-CLASSES.JSON": true,
+		"/w/unit/config/routine-classes.json": false,
+	} {
+		in, _ := json.Marshal(map[string]string{"file_path": p, "content": "x"})
+		c := call.Call{Tool: "Write", Input: in, Cwd: "/w/unit", Paths: map[string]string{p: p}}
+		got, c2 := classesOf(f.Classify(row, c))
+		if !got[ClassSecret] || c2 != certain {
+			t.Errorf("a Write to %s: want a %s hit, certain %v, got %v, certain %v", p, ClassSecret, certain, got, c2)
+		}
+	}
+	if got, _ := classes(f, row, `cp mine.json /srv/pw-home/routine-classes.json`); !got[ClassSecret] {
+		t.Errorf("a copy over the operator's routine classes: want %s, got %v", ClassSecret, got)
+	}
 	// Every file mise reads its configuration or its tasks from redefines what
 	// `mise run` runs, so each asks as mise.toml does.
 	for _, p := range []string{
