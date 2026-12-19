@@ -432,11 +432,10 @@ func TestAnIdleBrokerBacksOff(t *testing.T) {
 		wait = sv.next(wait, false)
 		seen = append(seen, wait)
 	}
-	want := []time.Duration{40, 80, 160, 320, 640, 1000, 1000, 1000}
-	for i, w := range want {
-		if seen[i] != w*time.Millisecond {
-			t.Fatalf("idle waits %v, want %v ms", seen, want)
-		}
+	ms := time.Millisecond
+	want := []time.Duration{40 * ms, 80 * ms, 160 * ms, 320 * ms, 640 * ms, time.Second, time.Second, time.Second}
+	if !slices.Equal(seen, want) {
+		t.Fatalf("idle waits %v, want %v", seen, want)
 	}
 	if got := sv.next(wait, true); got != sv.Poll {
 		t.Errorf("after a request the wait is %v, want %v", got, sv.Poll)
