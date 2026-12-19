@@ -202,19 +202,12 @@ func TestTheReviewLoopRefusesABadGateFile(t *testing.T) {
 	writeFile(t, empty, " \n")
 	writeFile(t, nul, "make\x00check")
 	writeFile(t, big, strings.Repeat("x", gateLimit+1))
+	// A start that waits on the FIFO's writer never returns: go test's own
+	// -timeout fails it, its dump naming the blocked open.
 	for _, gate := range []string{fifo, dir, empty, nul, big} {
-		done := make(chan int, 1)
-		go func() {
-			var out, errw bytes.Buffer
-			done <- run(context.Background(), []string{"review-loop", "start", "--base", "main", "--gate-file", gate}, f.clk, &out, &errw)
-		}()
-		select {
-		case rc := <-done:
-			if rc != exitRefused {
-				t.Errorf("the gate file %s: exit %d, want refused", filepath.Base(gate), rc)
-			}
-		case <-time.After(10 * time.Second):
-			t.Fatalf("the gate file %s: start still waiting", filepath.Base(gate))
+		var out, errw bytes.Buffer
+		if rc := run(context.Background(), []string{"review-loop", "start", "--base", "main", "--gate-file", gate}, f.clk, &out, &errw); rc != exitRefused {
+			t.Errorf("the gate file %s: exit %d, want refused", filepath.Base(gate), rc)
 		}
 	}
 	// REQ-G1.10: a loop the new rule decides runs its gates, so it takes one.
