@@ -139,20 +139,29 @@ func readinessCmd(ctx context.Context, args []string, clk clock.Clock, out, errw
 
 // judged prints a judgement: `switch<TAB>off` alone while the shell path
 // decides, else `switch<TAB>live` and the verdict. A failure with the switch
-// off is only warned of; a checkout the computation has decided in before
-// reads it as live and not ready.
+// read as off is only warned of, mark or none, so a switch turned back off is
+// honoured; with its state unknown, a checkout the computation has decided in
+// before reads it as live and not ready.
 func judged(out, errw io.Writer, common string, live readiness.Switched, v readiness.Verdict, err error) int {
 	mark := filepath.Join(common, liveMark)
 	if err != nil {
 		fmt.Fprintln(errw, "planwright: readiness:", err)
 	}
-	if live != readiness.SwitchLive {
-		if _, serr := os.Lstat(mark); serr != nil || err == nil {
+	switch live {
+	case readiness.SwitchOff:
+		fmt.Fprintln(out, "switch\toff")
+		return exitOK
+	case readiness.SwitchUnknown:
+		if _, serr := os.Lstat(mark); serr != nil {
 			fmt.Fprintln(out, "switch\toff")
 			return exitOK
 		}
+		why := "its switch could not be read"
+		if err != nil {
+			why = strings.ReplaceAll(err.Error(), "\n", " ")
+		}
 		v = readiness.Verdict{Kind: readiness.Other, Conditions: []readiness.Condition{{Name: "core",
-			Detail: "the readiness computation decided in this checkout before and cannot now: " + strings.ReplaceAll(err.Error(), "\n", " ")}}}
+			Detail: "the readiness computation decided in this checkout before and cannot now: " + why}}}
 	}
 	if merr := os.MkdirAll(filepath.Dir(mark), 0o700); merr == nil {
 		//nolint:gosec // G304: the mark under the git directory git named for this checkout

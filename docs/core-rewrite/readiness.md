@@ -93,9 +93,11 @@ Once the switch is live, `judge` prints `switch<TAB>live` and the verdict;
 one it cannot compute is not ready, with a single failing `core` condition
 naming why.
 Its first live answer leaves a mark at
-`<git common dir>/planwright-core/readiness-live`. From then on, a call that
-cannot run, in that checkout, is a not-ready answer rather than a silent
-fallback. The callers then add the verdict to their own: `ready-flip.sh` as
+`<git common dir>/planwright-core/readiness-live`. From then on, a call in
+that checkout that cannot tell the switch's state (the store or the switch
+cannot be read, or the core cannot run) is a not-ready answer rather than a
+silent fallback. A switch read as off is off, mark or none, so turning it
+back off is honoured. The callers then add the verdict to their own: `ready-flip.sh` as
 the `core-readiness` predicate, its defects reported on stderr and never in
 the record, `mc-readiness.sh` as `fail<TAB>core<TAB><why>` and `defect`
 lines. Neither drops a check of its

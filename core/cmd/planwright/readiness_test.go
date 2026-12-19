@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -202,5 +203,34 @@ func TestLiveTheVerdictDecidesAndAFailureIsNotReady(t *testing.T) {
 	rc, out, errw = readinessRun(t, clk, "judge", "--repo", "acme/widgets", "--pr", "7", "--field", "ci=pass")
 	if rc != exitOK || !strings.HasPrefix(out, "switch\tlive\nverdict\tnot-ready\t") || !strings.Contains(out, "cond\tcore\tfail\t") || errw == "" {
 		t.Errorf("a store that cannot be read after a live judgement: exit %d, %q, %q", rc, out, errw)
+	}
+}
+
+// The mark answers only for a switch whose state is unknown: a switch read as
+// off is off, whatever else failed, so a switch turned back off is honoured.
+func TestTheMarkAnswersOnlyForAnUnknownSwitch(t *testing.T) {
+	common := t.TempDir()
+	mark := filepath.Join(common, liveMark)
+	if err := os.MkdirAll(filepath.Dir(mark), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(mark, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var out, errw bytes.Buffer
+	if rc := judged(&out, &errw, common, readiness.SwitchOff, readiness.Verdict{}, errors.New("the forge is down")); rc != exitOK || out.String() != "switch\toff\n" {
+		t.Errorf("off with the mark: exit %d, %q", rc, out.String())
+	}
+	out.Reset()
+	if rc := judged(&out, &errw, common, readiness.SwitchUnknown, readiness.Verdict{}, errors.New("the store is locked")); rc != exitOK ||
+		!strings.HasPrefix(out.String(), "switch\tlive\nverdict\tnot-ready\t") {
+		t.Errorf("unknown with the mark: exit %d, %q", rc, out.String())
+	}
+	if err := os.Remove(mark); err != nil {
+		t.Fatal(err)
+	}
+	out.Reset()
+	if rc := judged(&out, &errw, common, readiness.SwitchUnknown, readiness.Verdict{}, errors.New("the store is locked")); rc != exitOK || out.String() != "switch\toff\n" {
+		t.Errorf("unknown with no mark: exit %d, %q", rc, out.String())
 	}
 }
