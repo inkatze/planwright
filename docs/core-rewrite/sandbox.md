@@ -149,15 +149,20 @@ never put under the profile.
 
 A covered session's step records are written outside its sandbox. The
 session's own process starts `planwright record-broker` in the background and
-then becomes the session, so the pid the launcher records, and every signal
-the stop path sends, are the session's; the broker serves until its parent is
-gone and logs to `record-broker.log` in the worker's state directory. It
+then becomes the session once the broker marks its spool ready (a broker that
+does not start ends the launch), so the pid the launcher records, and every
+signal the stop path sends, are the session's; the broker serves until its
+parent is gone and logs to `record-broker.log` in the worker's state
+directory. Each call ends when its caller stops waiting, its body run in a
+process group of its own that ends with it, and a call that stops waiting
+takes its request back. It
 serves a spool directory in the session's scratch, made fresh before the core
 is asked; the session's `planwright step-record` finds the spool in
 `PLANWRIGHT_RECORD_SPOOL` and writes a request there instead of touching the
 records. The broker checks every request before it runs it: the working
 directory lies inside the session's worktree and any `--worktree` names it,
-and the call then runs on the worktree as the broker resolved it; the verb is
+and a call that reads a worktree then runs on it as the broker resolved it
+(`excerpt` and `args-digest` read none and take no `--worktree`); the verb is
 one of the recorder's local verbs (`status`, which posts to the forge with
 the operator's credentials, is refused); only `PLANWRIGHT_STEP_*` variables
 pass; a request past the time its call stopped waiting is not run; and an
@@ -169,7 +174,8 @@ spool is the transport because the sandbox opens no socket.
 The `core_sandbox_launch` setting is read only from the plugin's default and
 the operator's adopter overlay: a worker writes its worktree's
 `planwright.yml` and `planwright.local.yml`, so neither can switch the
-sandbox off for its next launch.
+sandbox off for its next launch, and the variables that would move the
+default or the overlay are dropped for that read.
 
 ## Until a launch is covered
 
