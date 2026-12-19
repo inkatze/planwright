@@ -20,8 +20,8 @@ const maxPointer = 4096
 func Discover(dir string) Session { return discover(dir, true) }
 
 // DiscoverGitDirs is Discover reading no sibling's pointer file: each other
-// linked work tree's git directory is listed, with its work tree left
-// empty. A judge of writes needs only the git directories, and reading
+// linked work tree's git directory is listed, as Discover lists it, with
+// its work tree left empty. A judge of writes needs only the git directories, and reading
 // every sibling's pointer on each call costs a file per worktree.
 func DiscoverGitDirs(dir string) Session { return discover(dir, false) }
 
@@ -67,11 +67,14 @@ func discover(dir string, worktrees bool) Session {
 			s.Siblings = append(s.Siblings, Sibling{GitDir: gd})
 			continue
 		}
-		dotGit, ok := pointer(filepath.Join(gd, "gitdir"), "", gd)
-		if !ok {
-			continue
+		// A sibling whose pointer cannot be read keeps its git directory in
+		// the list, as the hook's layout does, so the profile denies what
+		// the shadow judged denied.
+		sib := Sibling{GitDir: gd}
+		if dotGit, ok := pointer(filepath.Join(gd, "gitdir"), "", gd); ok {
+			sib.Worktree = filepath.Dir(dotGit)
 		}
-		s.Siblings = append(s.Siblings, Sibling{GitDir: gd, Worktree: filepath.Dir(dotGit)})
+		s.Siblings = append(s.Siblings, sib)
 	}
 	return s
 }

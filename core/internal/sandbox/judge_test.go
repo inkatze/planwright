@@ -230,41 +230,52 @@ func TestDiscoverALinkedWorktree(t *testing.T) {
 }
 
 // A pointer file the session replaced with a FIFO is skipped, never waited
-// on for a writer: a sibling's gitdir is left out, and an unreadable
-// commondir leaves the work tree's own git directory as the shared one.
+// on for a writer: a sibling's work tree is left unread with its git
+// directory still listed, and an unreadable commondir leaves the work
+// tree's own git directory as the shared one.
 func TestDiscoverSkipsAPlantedFIFO(t *testing.T) {
-	root, _ := filepath.EvalSymlinks(t.TempDir())
-	common := filepath.Join(root, "repo", ".git")
-	wt, gd := filepath.Join(root, "a"), filepath.Join(common, "worktrees", "a")
-	planted := filepath.Join(common, "worktrees", "planted")
-	for _, d := range []string{wt, gd, planted} {
-		if err := os.MkdirAll(d, 0o755); err != nil {
+	for _, fifoCommon := range []bool{false, true} {
+		root, _ := filepath.EvalSymlinks(t.TempDir())
+		common := filepath.Join(root, "repo", ".git")
+		wt, gd := filepath.Join(root, "a"), filepath.Join(common, "worktrees", "a")
+		planted := filepath.Join(common, "worktrees", "planted")
+		for _, d := range []string{wt, gd, planted} {
+			if err := os.MkdirAll(d, 0o755); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := os.WriteFile(filepath.Join(wt, ".git"), []byte("gitdir: "+gd+"\n"), 0o644); err != nil {
 			t.Fatal(err)
 		}
-	}
-	if err := os.WriteFile(filepath.Join(wt, ".git"), []byte("gitdir: "+gd+"\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	for _, f := range []string{filepath.Join(planted, "gitdir"), filepath.Join(gd, "commondir")} {
-		if err := syscall.Mkfifo(f, 0o600); err != nil {
+		fifo := filepath.Join(planted, "gitdir")
+		if fifoCommon {
+			fifo = filepath.Join(gd, "commondir")
+		} else if err := os.WriteFile(filepath.Join(gd, "commondir"), []byte("../..\n"), 0o644); err != nil {
 			t.Fatal(err)
 		}
-	}
-	got := make(chan Session, 1)
-	go func() { got <- Discover(wt) }()
-	select {
-	case s := <-got:
-		if s.Worktree != wt || s.CommonDir != gd || len(s.Siblings) != 0 {
-			t.Errorf("Discover = %+v", s)
+		if err := syscall.Mkfifo(fifo, 0o600); err != nil {
+			t.Fatal(err)
 		}
-	case <-time.After(10 * time.Second):
-		t.Fatal("Discover waited on a planted FIFO")
+		got := make(chan Session, 1)
+		go func() { got <- Discover(wt) }()
+		select {
+		case s := <-got:
+			switch {
+			case fifoCommon && (s.Worktree != wt || s.CommonDir != gd || len(s.Siblings) != 0):
+				t.Errorf("with a FIFO commondir, Discover = %+v", s)
+			case !fifoCommon && (s.CommonDir != common || len(s.Siblings) != 1 || s.Siblings[0].GitDir != planted || s.Siblings[0].Worktree != ""):
+				t.Errorf("with a FIFO sibling pointer, Discover = %+v", s)
+			}
+		case <-time.After(10 * time.Second):
+			t.Fatalf("Discover waited on a planted FIFO (commondir %v)", fifoCommon)
+		}
 	}
 }
 
 // The hook's layout lists every sibling's git directory without reading
 // its pointer, so a call costs no file per linked worktree; a launch's
-// layout reads each pointer for the sibling's work tree.
+// layout lists the same ones, reading each pointer for the sibling's work
+// tree where it can.
 func TestDiscoverGitDirsReadsNoSiblingPointer(t *testing.T) {
 	root, _ := filepath.EvalSymlinks(t.TempDir())
 	common := filepath.Join(root, "repo", ".git")
@@ -287,7 +298,7 @@ func TestDiscoverGitDirsReadsNoSiblingPointer(t *testing.T) {
 	if s := DiscoverGitDirs(wt); len(s.Siblings) != 1 || s.Siblings[0].GitDir != unread || s.Siblings[0].Worktree != "" {
 		t.Errorf("DiscoverGitDirs siblings = %+v", s.Siblings)
 	}
-	if s := Discover(wt); len(s.Siblings) != 0 {
-		t.Errorf("Discover listed a sibling with no work tree to read: %+v", s.Siblings)
+	if s := Discover(wt); len(s.Siblings) != 1 || s.Siblings[0].GitDir != unread || s.Siblings[0].Worktree != "" {
+		t.Errorf("Discover siblings = %+v, want the same git directory with no work tree", s.Siblings)
 	}
 }
