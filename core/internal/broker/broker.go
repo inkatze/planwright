@@ -210,9 +210,12 @@ func copyIn(p, dir string, sc Scope, tmp string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	_, err = io.Copy(out, io.LimitReader(in, MaxOutput))
+	n, err := io.Copy(out, io.LimitReader(in, MaxOutput+1))
+	if err == nil && n > MaxOutput {
+		err = errors.New("longer than an excerpt file may be")
+	}
 	if err := errors.Join(err, out.Close()); err != nil {
-		return "", err
+		return "", errors.Join(err, os.Remove(out.Name()))
 	}
 	return out.Name(), nil
 }

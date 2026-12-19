@@ -105,6 +105,24 @@ func TestWhatTheBrokerRefuses(t *testing.T) {
 	}
 }
 
+// An excerpt file longer than the broker keeps is refused whole, never cut
+// to a part the session did not name.
+func TestAnOversizedExcerptFileIsRefused(t *testing.T) {
+	sc := scope(t)
+	put(t, filepath.Join(sc.Worktree, "big.txt"), strings.Repeat("x", MaxOutput+1))
+	tmp := t.TempDir()
+	if _, err := Accept(Request{Args: []string{"excerpt", "big.txt"}, Cwd: sc.Worktree}, sc, tmp); !errors.Is(err, ErrRefused) {
+		t.Errorf("an oversized excerpt file was accepted (%v)", err)
+	}
+	if left, _ := os.ReadDir(tmp); len(left) != 0 {
+		t.Errorf("the refused copy was left behind: %v", left)
+	}
+	put(t, filepath.Join(sc.Worktree, "fits.txt"), strings.Repeat("x", MaxOutput))
+	if _, err := Accept(Request{Args: []string{"excerpt", "fits.txt"}, Cwd: sc.Worktree}, sc, tmp); err != nil {
+		t.Errorf("an excerpt file at the limit was refused: %v", err)
+	}
+}
+
 // A FIFO the session plants where the broker reads is refused at once,
 // never waited on for a writer that does not come.
 func TestAPlantedFIFOIsRefusedNotWaitedOn(t *testing.T) {
