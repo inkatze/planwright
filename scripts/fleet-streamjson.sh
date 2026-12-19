@@ -468,7 +468,9 @@
 #   settings fragment of the launch's profile is missing or unreadable, or a
 #   recover finds its recorded profile unreadable, unknown, or (for a
 #   mission-control launch) absent, or its last run stopped for running
-#   without planwright (cause=hook-missing or cause=plugin-missing); 8 the
+#   without planwright (cause=hook-missing or cause=plugin-missing), or the
+#   sandbox profile applies to the launch and its launch under it was
+#   refused (scripts/sandbox-launch.sh); 8 the
 #   dispatch-env wrapper the launch goes through is missing or unreadable; 9
 #   the launch preflight could not prove the worker's auto-approve hook will
 #   approve its opening plugin-script call, or, for an opted-in launch or
