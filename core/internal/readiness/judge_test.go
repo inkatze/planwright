@@ -22,6 +22,18 @@ type forgeFixture struct {
 	layers     map[string][]byte
 	layerFail  error
 	layerReads int
+	defaultRef string
+	defaultErr error
+}
+
+func (f *forgeFixture) DefaultBranch(_ context.Context, repo string) (string, error) {
+	if repo != "acme/widgets" {
+		return "", errors.New("another repository")
+	}
+	if f.defaultRef == "" {
+		return "main", f.defaultErr
+	}
+	return f.defaultRef, f.defaultErr
 }
 
 func (f *forgeFixture) SettingsLayer(_ context.Context, repo, ref string) ([]byte, error) {
@@ -212,6 +224,10 @@ func (countingReader) State(context.Context, string, string) (forge.State, error
 	return forge.State{}, nil
 }
 
+func (countingReader) DefaultBranch(context.Context, string) (string, error) {
+	return "main", nil
+}
+
 func (countingReader) SettingsLayer(context.Context, string, string) ([]byte, error) {
 	return nil, nil
 }
@@ -320,12 +336,14 @@ func TestUnreadableSettingsAreNeverEmptySettings(t *testing.T) {
 }
 
 // core-rewrite REQ-C1.11: the settings are read with the repository layer the
-// pull request's base ref commits, from the forge; one that cannot be read
-// is never read as no layer.
-func TestTheSettingsReadTheBaseRefsCommittedLayer(t *testing.T) {
+// repository's default branch commits, from the forge, never the base the
+// pull request's author chose; one that cannot be read, or a default branch
+// that cannot, is never read as no layer.
+func TestTheSettingsReadTheDefaultBranchsCommittedLayer(t *testing.T) {
 	f, _, sw, j := fixtures("planwright/flight/fix-x")
-	f.state.Base = "release/2026"
-	f.layers = map[string][]byte{"release/2026": []byte("operator_facing_paths: docs/*\n")}
+	f.state.Base = "relaxed"
+	f.defaultRef = "trunk"
+	f.layers = map[string][]byte{"trunk": []byte("operator_facing_paths: docs/*\n"), "relaxed": []byte("operator_facing_paths: nothing\n")}
 	var got []byte
 	j.Settings = func(ctx context.Context, _ *call.Session, layer Layer) (Config, error) {
 		var err error
@@ -339,6 +357,10 @@ func TestTheSettingsReadTheBaseRefsCommittedLayer(t *testing.T) {
 	sw.live = true
 	if live, v, err := j.Judge(t.Context(), "/wt", "acme/widgets", "7", nil); err == nil || live != SwitchLive || v.Ready || !v.failed("core") {
 		t.Errorf("an unreadable layer: live %v, %+v, %v", live, v, err)
+	}
+	f.layerFail, f.defaultErr = nil, errors.New("down")
+	if live, v, err := j.Judge(t.Context(), "/wt", "acme/widgets", "7", nil); err == nil || live != SwitchLive || v.Ready || !v.failed("core") {
+		t.Errorf("an unreadable default branch: live %v, %+v, %v", live, v, err)
 	}
 	f, _, _, j = fixtures("planwright/flight/fix-x")
 	f.layerFail = errors.New("down")

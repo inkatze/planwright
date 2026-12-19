@@ -66,19 +66,21 @@ neither set no pull request is judged differently.
 
 They are read for the session's own program. A value on the session's row,
 resolved at its launch, wins. Otherwise each list joins the core and adopter
-layers with the repository layer (`.claude/planwright.yml`) as the pull
-request's base ref commits it, read from the forge. The judged worktree, its
-machine-local file and any overlay variable the caller's environment carries
-are never read: a session could otherwise drop its own approval requirement
-with an uncommitted edit. A base layer that cannot be read is no verdict,
-never an empty list, and the forge's not-found answer for it counts as no
-layer only once the ref's top directory reads, since a token that cannot
-read the repository's contents gets the same answer. A checkout with no live
-session row is not judged in the shadow, and is not ready once the switch is
-live. Neither is one whose row's repository or branch is not the pull
-request's, or is not named, nor a pull request whose head is in another
-repository (a fork's, which can share the branch's name): a row is judged
-only for its own pull request.
+layers with the repository layer (`.claude/planwright.yml`) as the
+repository's default branch commits it, read from the forge. The pull
+request's base is not used, since its author picks it and could pick a
+branch committing relaxed settings. The judged worktree, its machine-local
+file and any overlay variable the caller's environment carries are never
+read: a session could otherwise drop its own approval requirement with an
+uncommitted edit. A layer, or a default branch, that cannot be read is no
+verdict, never an empty list, and the forge's not-found answer for the layer
+counts as no layer only once the branch's top directory reads, since a
+token that cannot read the repository's contents gets the same answer. A
+checkout with no live session row is not judged in the shadow, and is not
+ready once the switch is live. Neither is one whose row's repository or
+branch is not the pull request's, or is not named, nor a pull request whose
+head is in another repository (a fork's, which can share the branch's
+name): a row is judged only for its own pull request.
 
 ## Callers
 

@@ -1401,9 +1401,9 @@ core_early_go_live: approval-record
 # Globs (whole path, `*` spans `/`) naming the files whose change is
 # operator-facing: a pull request touching one is not ready until an operator
 # approval record for its ready flip names its current head. Read from the
-# core and adopter layers joined with the repository layer the pull
-# request's base ref commits, never the judged worktree; a value on the
-# session's row wins.
+# core and adopter layers joined with the repository layer the repository's
+# default branch commits, never the pull request's base or the judged
+# worktree; a value on the session's row wins.
 operator_facing_paths:
 # Globs naming the check of a hosted reviewer that bills per run, which runs
 # once on the final head and once after each fix round that changes code;

@@ -55,6 +55,8 @@ func (p *pullFixture) State(ctx context.Context, _, _ string) (forge.State, erro
 
 func (*pullFixture) CommitPaths(context.Context, string, string) ([]string, error) { return nil, nil }
 
+func (*pullFixture) DefaultBranch(context.Context, string) (string, error) { return "main", nil }
+
 func (*pullFixture) SettingsLayer(context.Context, string, string) ([]byte, error) { return nil, nil }
 
 // readinessFixture is a git checkout with a session row and a run converged

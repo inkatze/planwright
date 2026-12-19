@@ -29,8 +29,8 @@ const (
 
 // Settings reads a repository's readiness settings for the session whose row
 // is given: a value the row carries stands, and every other is read from the
-// core and adopter layers and the repository layer the pull request's base
-// ref commits, which layer reads only when a value is not on the row. The
+// core and adopter layers and the repository layer the default branch
+// commits, which layer reads only when a value is not on the row. The
 // judged worktree is never read: its session could drop its own approval
 // requirement with an uncommitted edit. The base-state checks come from the
 // core and adopter layers alone, and a failed read of them excludes nothing.

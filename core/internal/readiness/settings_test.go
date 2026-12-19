@@ -43,7 +43,7 @@ func checkout(t *testing.T, list string) string {
 	return dir
 }
 
-// committed is a repository layer as the base ref holds it.
+// committed is a repository layer as the default branch holds it.
 func committed(list string) Layer {
 	return held([]byte("operator_facing_paths: " + list + "\nhosted_review_checks: PR-Agent\n"))
 }
@@ -88,9 +88,9 @@ func TestASessionReadsItsOwnProgramsSettings(t *testing.T) {
 	}
 }
 
-// The repository layer is the one the base ref commits: an edit in the judged
-// worktree, the session's own, never changes what it is judged by, and a base
-// ref that commits none reads the core and adopter layers alone.
+// The repository layer is the one the default branch commits: an edit in the
+// judged worktree, the session's own, never changes what it is judged by, and
+// a branch that commits none reads the core and adopter layers alone.
 func TestTheJudgedWorktreeCannotChooseItsSettings(t *testing.T) {
 	root := planwright(t)
 	row := &call.Session{ID: "w", Type: call.HeadlessWorker, Worktree: checkout(t, "nothing-listed")}

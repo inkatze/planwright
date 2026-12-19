@@ -20,6 +20,7 @@ const maxPathReads = 50
 type Reader interface {
 	State(ctx context.Context, repo, n string) (forge.State, error)
 	CommitPaths(ctx context.Context, repo, sha string) ([]string, error)
+	DefaultBranch(ctx context.Context, repo string) (string, error)
 	SettingsLayer(ctx context.Context, repo, ref string) ([]byte, error)
 }
 
@@ -137,7 +138,15 @@ func (j *Judge) compute(ctx context.Context, row *call.Session, repo, n string) 
 	if row.Repo == "" || row.Branch == "" || !strings.EqualFold(row.Repo, repo) || row.Branch != st.Head || !strings.EqualFold(st.HeadRepo, repo) {
 		return Verdict{}, ErrNotItsPull
 	}
-	layer := func(ctx context.Context) ([]byte, error) { return j.Forge.SettingsLayer(ctx, repo, st.Base) }
+	// The default branch, never the base, which the pull request's author
+	// picks and could point at a branch committing relaxed settings.
+	layer := func(ctx context.Context) ([]byte, error) {
+		ref, err := j.Forge.DefaultBranch(ctx, repo)
+		if err != nil {
+			return nil, err
+		}
+		return j.Forge.SettingsLayer(ctx, repo, ref)
+	}
 	cfg, err := j.Settings(ctx, row, layer)
 	if err != nil {
 		return Verdict{}, err
