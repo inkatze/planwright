@@ -7,6 +7,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"sync"
 
 	"github.com/inkatze/planwright/core/internal/call"
 	"github.com/inkatze/planwright/core/internal/floor"
@@ -149,6 +150,9 @@ func fileToolPaths(c call.Call) []string {
 // ruleHolds reports whether a file-tool rule as the profile writes it,
 // Edit(<pattern>), holds path. A pattern opens with ~/ for the home or // for
 // the root; * matches within one name and ** across names.
+// ruleCache holds each rule's pattern compiled once, keyed by its source.
+var ruleCache sync.Map
+
 func ruleHolds(rule, path, home string) bool {
 	pattern, open := strings.CutPrefix(rule, "Edit(")
 	pattern, closed := strings.CutSuffix(pattern, ")")
@@ -183,6 +187,14 @@ func ruleHolds(rule, path, home string) bool {
 		}
 	}
 	re.WriteString("$")
-	matched, err := regexp.MatchString(re.String(), path)
-	return err == nil && matched
+	compiled, ok := ruleCache.Load(re.String())
+	if !ok {
+		c, err := regexp.Compile(re.String())
+		if err != nil {
+			return false
+		}
+		compiled, _ = ruleCache.LoadOrStore(re.String(), c)
+	}
+	re2, ok := compiled.(*regexp.Regexp)
+	return ok && re2.MatchString(path)
 }

@@ -215,7 +215,14 @@ func (h *Hook) shadowProfile(ctx context.Context, j judged) error {
 	e.Outcome, e.Reason = string(v.Outcome), clip(v.Reason, maxReason)
 	differs := ""
 	if v.Outcome == sandbox.Allow {
-		if e.Floor = held(floor.New().Classify(j.row, j.call)); e.Floor != "" {
+		// PreToolUse asked the floor already when the engine allowed the
+		// call; the answer depends on the call alone.
+		if j.decision.Outcome == engine.Allow {
+			e.Floor = j.entry.Floor
+		} else {
+			e.Floor = held(floor.New().Classify(j.row, j.call))
+		}
+		if e.Floor != "" {
 			differs = liveswitch.FloorDisagreement
 		}
 	}
