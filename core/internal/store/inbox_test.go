@@ -690,3 +690,31 @@ func TestASessionInNoProgramListsOnlyItsOwn(t *testing.T) {
 		t.Errorf("wx lists %+v", ls)
 	}
 }
+
+// A message to a session that ended before it was delivered is left
+// undelivered, never passed on to another session.
+func TestAMessageToARetiredSessionIsNotPassedOn(t *testing.T) {
+	s := open(t, options(t))
+	p := people{t, s}
+	ctx := t.Context()
+	rt := routing("")
+	p.mc("mc-alpha", "alpha")
+	p.worker("wa", "alpha", "")
+	p.worker("wb", "alpha", "")
+	if _, err := s.Send(ctx, "m1", "wa", "wb", "for wb alone"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Collect(ctx, "wb"); err != nil {
+		t.Fatal(err)
+	}
+	ds, err := s.Deliveries(ctx, rt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(ds) != 0 {
+		t.Errorf("the message was delivered: %+v", ds)
+	}
+	if it, err := s.Item(ctx, "m1"); err != nil || it.Owner != SessionOwner("wb") || it.DeliveredTo != "" {
+		t.Errorf("the message is now %+v, %v", it, err)
+	}
+}

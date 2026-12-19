@@ -324,8 +324,8 @@ func validOwner(o string) bool {
 
 // target is where an item goes now: its owner session while that is live, the
 // session holding its role, or the operator. An owner session since retired
-// passes the item on by the owner order, which is written back. "" is no one
-// yet.
+// passes a record on by the owner order, which is written back; a message,
+// written for that session alone, goes to no one. "" is no one.
 func target(ctx context.Context, tx *sql.Tx, rt Routing, it *Item) (string, error) {
 	switch {
 	case it.Owner == Operator:
@@ -337,6 +337,9 @@ func target(ctx context.Context, tx *sql.Tx, rt Routing, it *Item) (string, erro
 	m, err := memberOf(ctx, tx, id)
 	if err != nil || m.live() {
 		return id, err
+	}
+	if it.Kind == KindMessage {
+		return "", nil
 	}
 	owner, err := fallback(ctx, tx, rt, it.Program, it.Source)
 	if err != nil {
