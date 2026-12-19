@@ -91,7 +91,8 @@ failing, the caller goes on as before.
 
 Once the switch is live, `judge` prints `switch<TAB>live` and the verdict;
 one it cannot compute is not ready, with a single failing `core` condition
-naming why.
+naming why. A `judge` call is bounded by a fixed deadline, in shadow too, and
+one that passes it is a computation that could not run.
 Its first live answer leaves a mark at
 `<git common dir>/planwright-core/readiness-live`. From then on, a call in
 that checkout that cannot tell the switch's state (the store or the switch

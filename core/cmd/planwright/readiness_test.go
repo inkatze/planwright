@@ -23,9 +23,17 @@ const (
 	branch12  = "planwright/core-rewrite/task-12"
 )
 
-type pullFixture struct{ red bool }
+type pullFixture struct{ red, slow bool }
 
-func (p *pullFixture) State(context.Context, string, string) (forge.State, error) {
+func (p *pullFixture) State(ctx context.Context, _, _ string) (forge.State, error) {
+	if p.slow {
+		select {
+		case <-ctx.Done():
+			return forge.State{}, ctx.Err()
+		case <-time.After(5 * time.Second):
+			return forge.State{}, errors.New("the forge answered late")
+		}
+	}
 	state := forge.CheckSuccess
 	if p.red {
 		state = "FAILURE"
@@ -232,5 +240,42 @@ func TestTheMarkAnswersOnlyForAnUnknownSwitch(t *testing.T) {
 	out.Reset()
 	if rc := judged(&out, &errw, common, readiness.SwitchUnknown, readiness.Verdict{}, errors.New("the store is locked")); rc != exitOK || out.String() != "switch\toff\n" {
 		t.Errorf("unknown with no mark: exit %d, %q", rc, out.String())
+	}
+}
+
+// switchOn turns the readiness slice on in the fixture's store.
+func switchOn(t *testing.T, storeDir string, clk clock.Clock) {
+	t.Helper()
+	st, err := store.Open(t.Context(), store.Options{Dir: storeDir, BusyTimeout: time.Second, Snapshots: 1, Clock: clk})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	err = st.UpdateSwitch(t.Context(), readiness.Slice.Name, nil, func(store.Switch, time.Time) (*store.SwitchWrite, error) {
+		return &store.SwitchWrite{State: store.SwitchOn}, nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+// A judgement is bounded: past its deadline it is a computation that could
+// not run, `switch off` while the switch is off and not ready once it is live.
+func TestAJudgementIsBoundedByItsDeadline(t *testing.T) {
+	_, storeDir, pull, clk := readinessFixture(t)
+	was := judgeDeadline
+	judgeDeadline = 200 * time.Millisecond
+	t.Cleanup(func() { judgeDeadline = was })
+	pull.slow = true
+	start := time.Now()
+	rc, out, _ := readinessRun(t, clk, "judge", "--repo", "acme/widgets", "--pr", "7", "--field", "ci=pass")
+	if rc != exitOK || out != "switch\toff\n" || time.Since(start) > 3*time.Second {
+		t.Errorf("off: exit %d, %q after %s", rc, out, time.Since(start))
+	}
+	switchOn(t, storeDir, clk)
+	start = time.Now()
+	rc, out, _ = readinessRun(t, clk, "judge", "--repo", "acme/widgets", "--pr", "7", "--field", "ci=pass")
+	if rc != exitOK || !strings.HasPrefix(out, "switch\tlive\nverdict\tnot-ready\t") || !strings.Contains(out, "deadline") || time.Since(start) > 3*time.Second {
+		t.Errorf("live: exit %d, %q after %s", rc, out, time.Since(start))
 	}
 }

@@ -3,6 +3,7 @@ package readiness
 import (
 	"context"
 	"errors"
+	"fmt"
 
 	"github.com/inkatze/planwright/core/internal/call"
 	"github.com/inkatze/planwright/core/internal/forge"
@@ -159,9 +160,13 @@ func (j *Judge) Verdict(ctx context.Context, worktree, repo, n string) (Verdict,
 	return j.compute(ctx, row, repo, n)
 }
 
-// failedVerdict is the verdict of a computation that could not run.
-func failedVerdict(err error) Verdict {
-	return Verdict{Kind: Other, Conditions: []Condition{{Name: "core", Detail: "the readiness computation could not run: " + oneLine(err.Error())}}}
+// failed is the verdict of a computation that could not run, and its error,
+// which says so when the call's deadline passed.
+func failed(ctx context.Context, err error) (Verdict, error) {
+	if errors.Is(ctx.Err(), context.DeadlineExceeded) && !errors.Is(err, context.DeadlineExceeded) {
+		err = fmt.Errorf("its deadline passed: %w", err)
+	}
+	return Verdict{Kind: Other, Conditions: []Condition{{Name: "core", Detail: "the readiness computation could not run: " + oneLine(err.Error())}}}, err
 }
 
 // Judge is the call a shell path makes with its own results on the compared
@@ -183,7 +188,8 @@ func (j *Judge) Judge(ctx context.Context, worktree, repo, n string, shell map[s
 		serr = rerr
 	}
 	if serr != nil {
-		return SwitchUnknown, failedVerdict(serr), serr
+		v, err := failed(ctx, serr)
+		return SwitchUnknown, v, err
 	}
 	if !live {
 		if row == nil || len(shell) == 0 {
@@ -191,6 +197,7 @@ func (j *Judge) Judge(ctx context.Context, worktree, repo, n string, shell map[s
 		}
 		v, err := j.compute(ctx, row, repo, n)
 		if err != nil {
+			_, err = failed(ctx, err)
 			return SwitchOff, Verdict{}, err
 		}
 		return SwitchOff, Verdict{}, j.Switch.Observe(ctx, Slice.Name, liveswitch.Observation{SessionType: row.Type, Differs: v.Differs(shell)})
@@ -199,11 +206,13 @@ func (j *Judge) Judge(ctx context.Context, worktree, repo, n string, shell map[s
 		rerr = ErrNoRow
 	}
 	if rerr != nil {
-		return SwitchLive, failedVerdict(rerr), rerr
+		v, err := failed(ctx, rerr)
+		return SwitchLive, v, err
 	}
 	v, err := j.compute(ctx, row, repo, n)
 	if err != nil {
-		return SwitchLive, failedVerdict(err), err
+		v, err = failed(ctx, err)
+		return SwitchLive, v, err
 	}
 	return SwitchLive, v, nil
 }
