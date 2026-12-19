@@ -17,12 +17,19 @@
 #       [--worktree <dir>]
 #   ready-flip.sh park      --spec <dir> --task <id>... --reason <name>
 #       [--base <branch>] [--worktree <dir>]
+#   ready-flip.sh evaluate|flip --flight [--pr <n>] [--worktree <dir>]
+#       [--out <file>] [--expect-head <sha>] [--preconditions <file>]
 #
 #   --spec      the bundle directory, relative to the unit checkout
 #               (specs/<spec>); its tasks.md must be format-version 2 or 3
 #   --task      one task id of the unit; repeat it for a bundle
 #   --worktree  the unit checkout; default the enclosing git top level. It
 #               must sit on a planwright/<spec>/task-<ids> branch.
+#   --flight    the unit is a flight (a mission-control launch included): its
+#               checkout sits on a planwright/flight/<name> branch and keeps no
+#               ledger, so awaiting-input is skipped, nothing is reconciled or
+#               parked, and a failed precondition exits 4 with the branch
+#               untouched. Takes no --spec, --task or --for-merge.
 #
 #   reconcile   remove this helper's own parking segment for the unit's tasks
 #               from `## Awaiting input`, commit and push that in one commit
@@ -108,8 +115,17 @@
 #   ready-guard       scripts/ready-guard.sh defers `gh pr ready <n>`: the
 #                     shipped currency and mergeability floor, called directly
 #                     because the flip runs below any hook
-# The local predicates run first; when one fails the host ones are skipped,
-# so a known park costs no CI wait.
+#   core-readiness    only once the core's readiness computation is live
+#                     (docs/core-rewrite/readiness.md): its verdict on the
+#                     pinned head is ready. While its switch is off it is
+#                     asked with the shell's review-converged and ci-rollup
+#                     results, for its shadow record, and changes nothing.
+#                     Once it has decided in this checkout, a call that cannot
+#                     run fails this predicate. The defects it reports go to
+#                     stderr, never into the record.
+# The local predicates run first; when one fails the CI and ready-guard reads
+# are skipped, so a known park costs no CI wait. core-readiness is asked
+# whatever they returned.
 #
 # The park: one bullet per task, `- **Task <id>** — <segments>`, segments
 # joined by `; `, this helper's own segment last and reading
@@ -133,7 +149,8 @@
 # cleanly (no PR, no gh, PR not open or already ready, policy not unit-owner,
 # or with --for-merge merge_policy not policy-class);
 # 4 not flipped, park written and pushed (for evaluate and awaiting, which
-# never park: a precondition failed; for park, parked); 5 not flipped and no
+# never park: a precondition failed; for park, parked; for a flight, a
+# precondition failed and nothing was written); 5 not flipped and no
 # park pushed (the park could not
 # be written or pushed, the PR head moved off the checked head, reconcile
 # failed, an unreadable policy, an unsupported bundle, a wrong branch or a
@@ -197,6 +214,7 @@ say() { printf 'ready-flip: %s\n' "$*"; }
 usage() {
   printf 'ready-flip: %s\n' "$1" >&2
   echo 'usage: ready-flip.sh reconcile|evaluate|flip --spec <dir> --task <id>... [options]' >&2
+  echo '       ready-flip.sh evaluate|flip --flight [options]' >&2
   exit 2
 }
 
@@ -210,7 +228,7 @@ case $MODE in
   reconcile | evaluate | flip | awaiting | park) shift ;;
   *) usage 'the first argument must be reconcile, evaluate, flip, awaiting, or park' ;;
 esac
-SPEC='' WT='' PR='' OUTF='' HANDIN='' EXPECT='' BASE_ARG='' REASON='' FOR_MERGE=0 IDS=()
+SPEC='' WT='' PR='' OUTF='' HANDIN='' EXPECT='' BASE_ARG='' REASON='' FOR_MERGE=0 FLIGHT=0 IDS=()
 while [ "$#" -gt 0 ]; do
   case $1 in
     --spec | --task | --pr | --worktree | --out | --preconditions | --expect-head | --base | --reason)
@@ -232,15 +250,29 @@ while [ "$#" -gt 0 ]; do
       FOR_MERGE=1
       shift
       ;;
+    --flight)
+      FLIGHT=1
+      shift
+      ;;
     *) usage "unknown argument '$(sanitize_printable "$1" '?')'" ;;
   esac
 done
-[ -n "$SPEC" ] || usage '--spec is required'
-[ "${#IDS[@]}" -gt 0 ] || usage 'at least one --task is required'
-[[ $SPEC =~ ^[A-Za-z0-9_][A-Za-z0-9._-]*(/[A-Za-z0-9_][A-Za-z0-9._-]*)*$ ]] \
-  || usage '--spec must be a relative path inside the checkout'
+if [ "$FLIGHT" = 1 ]; then
+  case $MODE in
+    evaluate | flip) ;;
+    *) usage "--flight belongs to evaluate and flip: a flight keeps no ledger to $MODE" ;;
+  esac
+  [ -z "$SPEC" ] && [ "${#IDS[@]}" = 0 ] || usage '--flight takes no --spec or --task'
+  [ "$FOR_MERGE" = 0 ] || usage '--flight takes no --for-merge'
+else
+  [ -n "$SPEC" ] || usage '--spec is required'
+  [ "${#IDS[@]}" -gt 0 ] || usage 'at least one --task is required'
+  [[ $SPEC =~ ^[A-Za-z0-9_][A-Za-z0-9._-]*(/[A-Za-z0-9_][A-Za-z0-9._-]*)*$ ]] \
+    || usage '--spec must be a relative path inside the checkout'
+fi
 case "/$SPEC/" in */../* | */./*) usage '--spec must not climb out of the checkout' ;; esac
-for id in "${IDS[@]}"; do
+# Guarded: bash 3.2 under set -u calls an empty array unbound, as a flight's is.
+for id in ${IDS[@]+"${IDS[@]}"}; do
   [[ $id =~ ^[0-9]+(\.[0-9]+)?$ ]] || usage "task id '$(sanitize_printable "$id" '?')' is malformed"
 done
 [ -z "$PR" ] || [[ $PR =~ ^[1-9][0-9]{0,9}$ ]] || usage '--pr must be a pull request number'
@@ -280,18 +312,24 @@ cd "$WT" 2>/dev/null || refuse 'the worktree cannot be entered'
 # Git reports paths from the top level, so every path here is relative to it.
 WT=$(git rev-parse --show-toplevel 2>/dev/null) || refuse 'not inside a git checkout'
 cd "$WT" 2>/dev/null || refuse 'the worktree cannot be entered'
-TASKS="$SPEC/tasks.md"
-[ -f "$TASKS" ] && [ ! -L "$TASKS" ] || refuse "$(sanitize_printable "$TASKS") is not a regular file"
-TASKS_FV=$(spec_parse_header_value "$TASKS" Format-version 2>/dev/null) || TASKS_FV=''
-TASKS_ARM=$(spec_parse_format_arm "$TASKS_FV") \
-  || refuse 'the bundle has a missing, unparseable, or undefined Format-version'
-[ "$TASKS_ARM" = 2 ] \
-  || refuse 'only a format-version 2 or 3 bundle can be parked by this helper; park the flip by hand'
-SPEC_NAME=${SPEC##*/}
-[[ $SPEC_NAME =~ ^[a-z0-9][a-z0-9-]*$ ]] || refuse 'the spec directory name is not a spec identifier'
 BRANCH=$(git symbolic-ref --short -q HEAD 2>/dev/null) || BRANCH=''
-[[ $BRANCH =~ ^planwright/[a-z0-9][a-z0-9-]*/task-[0-9]+(\.[0-9]+)?(-[0-9]+(\.[0-9]+)?)?$ ]] \
-  || refuse 'the checkout is not on a planwright task branch'
+if [ "$FLIGHT" = 1 ]; then
+  TASKS=''
+  [[ $BRANCH =~ ^planwright/flight/[a-z0-9]([a-z0-9-]*[a-z0-9])?$ ]] \
+    || refuse 'the checkout is not on a planwright flight branch'
+else
+  TASKS="$SPEC/tasks.md"
+  [ -f "$TASKS" ] && [ ! -L "$TASKS" ] || refuse "$(sanitize_printable "$TASKS") is not a regular file"
+  TASKS_FV=$(spec_parse_header_value "$TASKS" Format-version 2>/dev/null) || TASKS_FV=''
+  TASKS_ARM=$(spec_parse_format_arm "$TASKS_FV") \
+    || refuse 'the bundle has a missing, unparseable, or undefined Format-version'
+  [ "$TASKS_ARM" = 2 ] \
+    || refuse 'only a format-version 2 or 3 bundle can be parked by this helper; park the flip by hand'
+  SPEC_NAME=${SPEC##*/}
+  [[ $SPEC_NAME =~ ^[a-z0-9][a-z0-9-]*$ ]] || refuse 'the spec directory name is not a spec identifier'
+  [[ $BRANCH =~ ^planwright/[a-z0-9][a-z0-9-]*/task-[0-9]+(\.[0-9]+)?(-[0-9]+(\.[0-9]+)?)?$ ]] \
+    || refuse 'the checkout is not on a planwright task branch'
+fi
 REMOTE=$(git config "branch.$BRANCH.remote" 2>/dev/null) || REMOTE=origin
 [[ $REMOTE =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]] || refuse 'the branch remote is not a plain remote name'
 
@@ -554,6 +592,10 @@ unit_label() {
 # pinned. 0 when the section is clean of it and the branch is pushed.
 reconcile() {
   local rc
+  [ "$FLIGHT" = 0 ] || {
+    sync_branch
+    return
+  }
   tasks_clean || {
     COMMIT_ERR="$TASKS has uncommitted changes"
     return 1
@@ -577,6 +619,11 @@ reconcile() {
       return 1
       ;;
   esac
+  sync_branch
+}
+
+# sync_branch — push commits the remote lacks; 0 when it holds the head.
+sync_branch() {
   # Refreshed by an explicit refspec, so a narrowed fetch config still leaves
   # a tracking ref to compare against; a failed fetch keeps the old one.
   git fetch -q "$REMOTE" "+refs/heads/$BRANCH:refs/remotes/$REMOTE/$BRANCH" >/dev/null 2>&1
@@ -626,6 +673,7 @@ read_wait() {
 nap() { [ "$POLL" = 0 ] || sleep "$POLL"; }
 
 PR_BASE=''
+REPO_SLUG=''
 BASE_BULLETS=''
 BASE_UNREAD=0
 # The lookup retries a few times rather than for the whole CI wait: an
@@ -638,7 +686,7 @@ lookup_pr() {
   [ "$LOOKUP_CAP" -ge "$tries" ] || tries=$LOOKUP_CAP
   while [ "$i" -lt "$tries" ]; do
     i=$((i + 1))
-    raw=$(gh pr view "${PR:-$BRANCH}" --json number,isDraft,state,baseRefName,headRefName,isCrossRepository 2>"$SCRATCH/err")
+    raw=$(gh pr view "${PR:-$BRANCH}" --json number,isDraft,state,baseRefName,headRefName,isCrossRepository,url 2>"$SCRATCH/err")
     rc=$?
     err=$(cat "$SCRATCH/err")
     if [ "$rc" = 0 ] && [ -n "$raw" ]; then
@@ -654,8 +702,14 @@ lookup_pr() {
     [ "$i" -ge "$tries" ] || nap
   done
   [ -n "$raw" ] || return 1
-  local num draft state base head fork
+  local num draft state base head fork url
   num=$(printf '%s' "$raw" | jq -r '.number // empty' 2>/dev/null)
+  url=$(printf '%s' "$raw" | jq -r '.url // empty' 2>/dev/null)
+  # The repository the core reads the PR from; one it cannot be told stays
+  # empty, which the core's call reads as not asked.
+  REPO_SLUG=${url#https://*/}
+  REPO_SLUG=${REPO_SLUG%/pull/*}
+  [[ $url == https://*/"$REPO_SLUG"/pull/* && $REPO_SLUG =~ ^[A-Za-z0-9][A-Za-z0-9-]*/[A-Za-z0-9._-]+$ ]] || REPO_SLUG=''
   draft=$(printf '%s' "$raw" | jq -r '.isDraft' 2>/dev/null)
   state=$(printf '%s' "$raw" | jq -r '.state // empty' 2>/dev/null)
   base=$(printf '%s' "$raw" | jq -r '.baseRefName // empty' 2>/dev/null)
@@ -709,6 +763,10 @@ failed_preds() {
 
 pred_awaiting() {
   local where='' b
+  if [ "$FLIGHT" = 1 ]; then
+    set_pred awaiting-input skip 'a flight keeps no ledger'
+    return
+  fi
   unit_refs "$TASKS" >"$SCRATCH/live.local" || {
     set_pred awaiting-input fail 'the checkout tasks.md could not be read'
     return
@@ -830,6 +888,10 @@ pred_review() {
     return
   fi
   for c in $(git rev-list "$rh..$HEAD_SHA" 2>/dev/null); do
+    if [ "$FLIGHT" = 1 ]; then
+      set_pred review-converged fail "the head has commits since the reviewed head ${rh:0:12}"
+      return
+    fi
     park_only "$c" || {
       set_pred review-converged fail "commits since the reviewed head ${rh:0:12} change more than the Awaiting-input section"
       return
@@ -908,6 +970,8 @@ rollup_whole() {
 # Set when the host keeps reporting another head: someone else moved the
 # branch, so a park could not be pushed on top of it and none is attempted.
 HEAD_MOVED=0
+# The last rollup verdict's first word, for the core's shadow comparison.
+CI_VERDICT=''
 pred_ci() {
   local i=0 raw oid verdict bypass greens last='the check rollup could not be read' deadline=$((SECONDS + WAIT_SECS)) bot=false
   # The pinned head's own workflows decide, as the readiness check's do. Only
@@ -952,6 +1016,7 @@ $ROLLUP_JQ" 2>/dev/null) || verdict=''
 $ROLLUP_JQ" 2>/dev/null) || verdict=''
         fi
       fi
+      CI_VERDICT=${verdict%% *}
       case $verdict in
         green\ *)
           # The verdict is `green <count>|<bypassed checks>`.
@@ -1009,9 +1074,13 @@ pred_guard() {
 # read_handin — 0 when the handed-in record is for HEAD_SHA and passes all.
 read_handin() {
   [ -f "$HANDIN" ] && [ ! -L "$HANDIN" ] || return 1
-  awk -F '\t' -v h="$HEAD_SHA" '
+  awk -F '\t' -v h="$HEAD_SHA" -v flight="$FLIGHT" '
     $1 == "head" { head = ($2 == h) ; seen = 1; next }
-    $1 == "pred" && NF >= 3 { if ($3 != "pass") bad = 1; n[$2] = 1; next }
+    $1 == "pred" && NF >= 3 {
+      if ($3 != "pass" && !(flight == 1 && $2 == "awaiting-input" && $3 == "skip")) bad = 1
+      n[$2] = 1
+      next
+    }
     { bad = 1 }
     END {
       if (!seen || !head || bad) exit 1
@@ -1024,6 +1093,95 @@ read_handin() {
 # on the current head, the rollup by one read with no polling, so a forged or
 # stale hand-in can never stand in for host-side evidence.
 evaluate_all() {
+  evaluate_shell
+  pred_core
+  # On stderr, so evaluate's record on stdout stays a record.
+  local line
+  while IFS= read -r line; do
+    [ -z "$line" ] || printf 'ready-flip: readiness defect: %s\n' "$(sanitize_printable "$line" '?')" >&2
+  done <<<"$CORE_DEFECTS"
+  [ "$(pred_result core-readiness)" != fail ] \
+    || printf 'ready-flip: core-readiness: %s\n' "$(pred_evidence core-readiness)" >&2
+}
+
+pred_evidence() {
+  local i=0
+  while [ "$i" -lt "${#P_NAME[@]}" ]; do
+    [ "${P_NAME[$i]}" != "$1" ] || {
+      printf '%s' "${P_EVD[$i]}"
+      return
+    }
+    i=$((i + 1))
+  done
+}
+
+# pred_result <name> — a predicate's result, empty when it was not set.
+pred_result() {
+  local i=0
+  while [ "$i" -lt "${#P_NAME[@]}" ]; do
+    [ "${P_NAME[$i]}" != "$1" ] || {
+      printf '%s' "${P_RES[$i]}"
+      return
+    }
+    i=$((i + 1))
+  done
+}
+
+# pred_core — the core's readiness computation, asked with the shell's own
+# results on the fields both judge. While it has never decided in this
+# checkout (no mark under the git directory) nothing it answers short of a
+# live verdict counts; once it has, a call that cannot run is a failure.
+CORE_DEFECTS=''
+pred_core() {
+  local common mark=0 out rc args=() ci='' first verdict cond why
+  common=$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || common=''
+  # Any entry is the mark, a dangling link included, as the core reads it.
+  if [ -n "$common" ] && { [ -e "$common/planwright-core/readiness-live" ] || [ -L "$common/planwright-core/readiness-live" ]; }; then
+    mark=1
+  fi
+  case $(pred_result review-converged) in pass | fail) args+=(--field "cadence=$(pred_result review-converged)") ;; esac
+  case $CI_VERDICT in
+    # A missing PR-Agent run is the shell's own rule, not the core's.
+    green | unreviewed) ci=pass ;;
+    failing | pending | none) ci=fail ;;
+  esac
+  [ "$(pred_result ci-rollup)" = skip ] || [ -z "$ci" ] || args+=(--field "ci=$ci")
+  out='' rc=1
+  if [ -n "$REPO_SLUG" ] && [ -x "$SCRIPTS/../libexec/planwright" ]; then
+    # Never barred from fetching, whatever the caller inherited: the launcher
+    # fetches only with no verified core on the host, the one case the
+    # store, and a live switch in it, cannot otherwise be read.
+    out=$(
+      unset PLANWRIGHT_CORE_NO_FETCH
+      "$SCRIPTS/../libexec/planwright" readiness judge --repo "$REPO_SLUG" --pr "$PR" ${args[@]+"${args[@]}"} 2>"$SCRATCH/core.err" </dev/null
+    )
+    rc=$?
+  fi
+  first=${out%%$'\n'*}
+  if [ "$rc" = 0 ] && [ "$first" = "switch"$'\t'"off" ]; then
+    return
+  fi
+  if [ "$rc" != 0 ] || [ "$first" != "switch"$'\t'"live" ]; then
+    [ "$mark" = 0 ] || set_pred core-readiness fail 'the core readiness computation decided in this checkout before and could not run now'
+    return
+  fi
+  verdict=$(printf '%s\n' "$out" | awk -F '\t' '$1 == "verdict" { print $2 "\t" $4; exit }')
+  CORE_DEFECTS=$(printf '%s\n' "$out" | awk -F '\t' '$1 == "defect" { print $2 ": " $3 }')
+  cond=$(printf '%s\n' "$out" | awk -F '\t' '$1 == "cond" && $3 == "fail" { s = s (s == "" ? "" : ", ") $2 } END { print s }')
+  # A computation that could not run names no head; its reason leads.
+  why=$(printf '%s\n' "$out" | awk -F '\t' '$1 == "cond" && $2 == "core" && $3 == "fail" { print $4; exit }')
+  if [ -n "$why" ]; then
+    set_pred core-readiness fail "the core could not judge ${HEAD_SHA:0:12}: $(sanitize_printable "$why" '?')"
+  elif [ "${verdict#*$'\t'}" != "$HEAD_SHA" ]; then
+    set_pred core-readiness fail "the core judged another head than ${HEAD_SHA:0:12}"
+  elif [ "${verdict%%$'\t'*}" = ready ]; then
+    set_pred core-readiness pass "the core judged ${HEAD_SHA:0:12} ready"
+  else
+    set_pred core-readiness fail "the core judged ${HEAD_SHA:0:12} not ready: $(sanitize_printable "${cond:-no condition named}" '?')"
+  fi
+}
+
+evaluate_shell() {
   local reuse=0 attempts=$ATTEMPTS poll=$POLL
   if [ -n "$HANDIN" ]; then
     if read_handin; then
@@ -1104,6 +1262,11 @@ park_and_exit() { # <predicates>
   if [ "$HEAD_MOVED" = 1 ]; then
     say "not flipped: $1 failed on ${HEAD_SHA:0:12} because someone else moved the branch; no park was written, since it could not be pushed on top. Sync the branch and re-run."
     exit 5
+  fi
+  if [ "$FLIGHT" = 1 ]; then
+    say "not flipped: $1 failed on ${HEAD_SHA:0:12}; a flight keeps no ledger, so nothing was parked"
+    [ -z "$GUARD_REASON" ] || say "ready-guard: $(sanitize_printable "$GUARD_REASON")"
+    exit 4
   fi
   if park "$1"; then
     say "not flipped: $1 failed on ${HEAD_SHA:0:12}; parked under ## Awaiting input in $TASKS"
@@ -1247,6 +1410,9 @@ fi
 outcome=5
 if [ "$HEAD_MOVED" = 1 ]; then
   parked='no park was written, since the branch moved under it; sync the branch and re-run'
+elif [ "$FLIGHT" = 1 ]; then
+  outcome=4
+  parked='a flight keeps no ledger, so nothing was parked'
 elif park flip-call; then
   outcome=4
   # shellcheck disable=SC2016 # markdown backticks for the comment
