@@ -6,7 +6,6 @@ import (
 	"flag"
 	"fmt"
 	"io"
-	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -175,6 +174,7 @@ func judged(out, errw io.Writer, common string, live readiness.Switched, v readi
 		}
 		v = readiness.Verdict{Kind: readiness.Other, Conditions: []readiness.Condition{{Name: "core",
 			Detail: "the readiness computation decided in this checkout before and cannot now: " + why}}}
+	case readiness.SwitchLive:
 	}
 	if merr := leaveMark(mark); merr != nil {
 		fmt.Fprintln(errw, "planwright: readiness: the live mark could not be left, so a later failure here may read as off:", merr)
@@ -192,9 +192,11 @@ func judged(out, errw io.Writer, common string, live readiness.Switched, v readi
 // a planted link included, is left as it is and already reads as the mark.
 func leaveMark(mark string) error {
 	dir := filepath.Dir(mark)
-	if err := os.Mkdir(dir, 0o700); err != nil && !errors.Is(err, fs.ErrExist) {
+	//nolint:gosec // G703: the mark's directory under the git directory git named for this checkout
+	if err := os.Mkdir(dir, 0o700); err != nil && !errors.Is(err, os.ErrExist) {
 		return err
 	}
+	//nolint:gosec // G703: as above
 	if fi, err := os.Lstat(dir); err != nil {
 		return err
 	} else if !fi.IsDir() {
@@ -202,7 +204,7 @@ func leaveMark(mark string) error {
 	}
 	//nolint:gosec // G304: the mark under the git directory git named for this checkout
 	f, err := os.OpenFile(mark, os.O_CREATE|os.O_EXCL|os.O_WRONLY|syscall.O_NOFOLLOW, 0o600)
-	if errors.Is(err, fs.ErrExist) {
+	if errors.Is(err, os.ErrExist) {
 		return nil
 	}
 	if err != nil {

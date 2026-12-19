@@ -40,6 +40,7 @@ type Switch interface {
 // when its state could not be read.
 type Switched int
 
+// The readings a judgement takes of the switch.
 const (
 	SwitchOff Switched = iota
 	SwitchLive
