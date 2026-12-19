@@ -118,6 +118,17 @@ func (s *Store) SwitchState(ctx context.Context, slice string) (string, error) {
 	return state, busy(err)
 }
 
+// SwitchVersion reads the version of a switch's check alone, with no write
+// lock; "" when none is recorded.
+func (s *Store) SwitchVersion(ctx context.Context, slice string) (string, error) {
+	var version sql.NullString
+	err := s.db.QueryRowContext(ctx, "SELECT version FROM live_switches WHERE slice=?", slice).Scan(&version)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", nil
+	}
+	return version.String, busy(err)
+}
+
 // ObserveShadow counts one input in the slice's open shadow window, opening
 // one when there is none. A switch that is on, or that the operator turned
 // off, takes no record.

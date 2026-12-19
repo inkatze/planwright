@@ -154,6 +154,11 @@ func (m *Mechanism) Rebase(ctx context.Context, slice, version string) error {
 	if version == "" {
 		return fmt.Errorf("liveswitch: slice %s: an empty version", s.Name)
 	}
+	// The common case, a version already recorded, is read without the write
+	// lock; a change is decided again under it.
+	if cur, err := m.st.SwitchVersion(ctx, s.Name); err == nil && cur == version {
+		return nil
+	}
 	return m.st.UpdateSwitch(ctx, s.Name, nil, func(sw store.Switch, _ time.Time) (*store.SwitchWrite, error) {
 		keep := &store.SwitchWrite{State: sw.State, Held: sw.Held, Reported: sw.Reported, Version: version}
 		switch {
