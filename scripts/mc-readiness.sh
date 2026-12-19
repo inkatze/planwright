@@ -1432,8 +1432,8 @@ core_readiness() {
   cr_mark=0
   # Any entry is the mark, a dangling link included, as the core reads it,
   # and a mark directory that cannot be searched may hold one.
-  if [ -n "$cr_common" ] && { [ -e "$cr_common/planwright-core/readiness-live" ] || [ -L "$cr_common/planwright-core/readiness-live" ] ||
-    { [ -d "$cr_common/planwright-core" ] && [ ! -x "$cr_common/planwright-core" ]; }; }; then
+  if [ -n "$cr_common" ] && { [ -e "$cr_common/planwright-core/readiness-live" ] || [ -L "$cr_common/planwright-core/readiness-live" ] \
+    || { [ -d "$cr_common/planwright-core" ] && [ ! -x "$cr_common/planwright-core" ]; }; }; then
     cr_mark=1
   fi
   cr_launcher="$script_dir/../libexec/planwright"
