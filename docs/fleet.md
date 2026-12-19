@@ -1064,12 +1064,15 @@ lock released and the request still pending. Only the open is bounded: once a
 reader holds the pipe, the frame is written whole however slowly it drains,
 since a frame cut short would run into the next one. The remedy is a `relaunch` of the
 worker, whose resumed session asks the request again. A `steer` gives up the
-same way. A signal (^C, HUP, TERM or QUIT) during either send ends the verb
-with the signal's exit code, but only once what the frame did is recorded: a
-send interrupted before its frame begins writes nothing, leaving the request
-pending (a steer puts the previous turn's result back); one interrupted
-mid-frame lets the frame finish, so the request reads answered (a steer keeps
-its receipt). Until the bound runs out the lock stays held, so another `answer` or
+same way. A signal to the verb's process group (^C, a terminal hangup, or
+`kill -- -<pgid>`) during either send ends the verb with the signal's exit
+code, but only once what the frame did is recorded: a send interrupted before
+its frame begins writes nothing, leaving the request pending (a steer puts the
+previous turn's result back); one interrupted mid-frame lets the frame finish,
+so the request reads answered (a steer keeps its receipt). A signal sent to
+the verb's pid alone takes effect once the send settles, which can take up to
+`fleet_input_write_timeout_seconds`, and the frame may still be delivered and
+recorded first. Until the bound runs out the lock stays held, so another `answer` or
 `steer` to that worker in the meantime waits out the lock's own budget (about
 5 seconds) and is refused as lock-busy. `recover` resumes a
 crashed worker's session via `--resume`, first restoring a mission-control

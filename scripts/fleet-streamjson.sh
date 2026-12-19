@@ -178,10 +178,13 @@
 # for reading: the open
 # is given up after fleet_input_write_timeout_seconds, the lock released, exit
 # 4, rather than blocking with the lock held and every later answer refused.
-# Once open, the frame is written whole, never cut short. A signal during the
-# send ends the verb with the signal's code only once what the frame did is
+# Once open, the frame is written whole, never cut short. A signal to the
+# verb's process group (^C, a terminal hangup, kill -- -PGID) during the send
+# ends the verb with the signal's code only once what the frame did is
 # recorded: before the frame begins, nothing is written and the request stays
-# pending; mid-frame, the frame finishes and the request reads answered.
+# pending; mid-frame, the frame finishes and the request reads answered. A
+# signal to the verb alone takes effect once the send settles, up to the
+# bound, and the frame may still go out.
 #
 # THE CLOSE (`stop`). The release set is the runtime a worker acquires:
 # its process tree, the locks it holds, its scratch temp, and its attention
