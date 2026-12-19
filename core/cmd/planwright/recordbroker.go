@@ -122,7 +122,7 @@ func recordBrokerCmd(ctx context.Context, args []string, clk clock.Clock, errw i
 	}
 	defer os.RemoveAll(tmp)
 
-	ctx, unsignal := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
+	ctx, unsignal := signal.NotifyContext(ctx, notIgnored(os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)...)
 	defer unsignal()
 	serving, stop := context.WithCancel(ctx)
 	defer stop()
@@ -149,6 +149,13 @@ func recordBrokerCmd(ctx context.Context, args []string, clk clock.Clock, errw i
 		return exitOK
 	}
 	return fail(fmt.Errorf("the spool is no longer served: %w", err))
+}
+
+// notIgnored is those of sigs the process does not ignore. A broker started
+// in the background inherits an ignored interrupt, and asking to be told of
+// a signal would undo that, so a terminal's interrupt would end it.
+func notIgnored(sigs ...os.Signal) []os.Signal {
+	return slices.DeleteFunc(sigs, signal.Ignored)
 }
 
 // runRecord answers one accepted call through the recorder in this process,

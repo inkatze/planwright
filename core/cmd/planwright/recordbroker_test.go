@@ -4,10 +4,13 @@ import (
 	"bytes"
 	"os"
 	"os/exec"
+	"os/signal"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync/atomic"
+	"syscall"
 	"testing"
 	"time"
 
@@ -151,5 +154,15 @@ func TestAStepRecordCallWithNoBrokerFails(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(b.wt, ".claude", "steps")); err == nil {
 		t.Error("the call wrote the record cache itself")
+	}
+}
+
+// A signal the broker's launcher left ignored stays ignored.
+func TestTheBrokerKeepsAnIgnoredSignalIgnored(t *testing.T) {
+	signal.Ignore(syscall.SIGHUP)
+	t.Cleanup(func() { signal.Reset(syscall.SIGHUP) })
+	got := notIgnored(os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
+	if slices.Contains(got, os.Signal(syscall.SIGHUP)) || !slices.Contains(got, os.Signal(syscall.SIGTERM)) {
+		t.Errorf("the broker would handle %v", got)
 	}
 }
