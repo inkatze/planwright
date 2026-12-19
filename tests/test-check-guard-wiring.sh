@@ -310,7 +310,8 @@ plant() {
 }
 # expect_mise <rc> <repo> <guard> <label>: the fixture's own `mise run check`
 # gives 0 when it ran the guard, 1 when it passed without running it, 2 when
-# the gate itself failed. The user's global mise config is kept out, so the
+# the gate itself failed. <rc> may list several codes ("0 2") for a call mise
+# releases read differently. The user's global mise config is kept out, so the
 # verdict is the fixture's alone: by a path that does not exist, since newer
 # mise refuses /dev/null as a config file.
 expect_mise() {
@@ -322,8 +323,10 @@ expect_mise() {
   else
     mr_rc=2
   fi
-  [ "$mr_rc" = "$1" ] \
-    || fail "$4: the fixture's own gate gave $mr_rc, expected $1: $(cat "$tmp/mise-out")"
+  case " $1 " in
+    *" $mr_rc "*) ;;
+    *) fail "$4: the fixture's own gate gave $mr_rc, expected $1: $(cat "$tmp/mise-out")" ;;
+  esac
 }
 # expect_cg <rc> <repo> <label>: the guard-wiring verdict, exit code exact so
 # a fail-closed 5 never passes for a 1.
@@ -451,11 +454,13 @@ wired "$r" 'mise run -E dev check:alpha' '
 run = "/bin/sh scripts/check-planted.sh"'
 expect_mise 1 "$r" planted "g8d -E value"
 expect_cg 1 "$r" "g8d -E value"
-#     mise reads an attached short value (`-C.`, `-E=ci`) as a task name and
-#     fails; the check claims no edge for it either.
+#     An attached short value (`-C.`, `-E=ci`) means different calls to
+#     different mise releases: older ones (CI's pin) read it as a task name
+#     and fail, newer ones (2026.11.7) read it as the flag's value and run the
+#     task. The check claims no edge under either reading.
 for body in 'mise run -C. check:inner' 'mise run -E=ci check:inner'; do
   wired "$r" "$body" "$inner"
-  expect_mise 2 "$r" planted "g8d '$body'"
+  expect_mise "0 2" "$r" planted "g8d '$body'"
   expect_cg 1 "$r" "g8d '$body'"
 done
 #     `--no-deps` skips tool preparation, not task dependencies: an edge.
