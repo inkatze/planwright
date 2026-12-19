@@ -313,7 +313,9 @@ func Serve(ctx context.Context, spool string, sc Scope, tmp string, sv Serving, 
 		case blocked != nil && !stuck:
 			stuck = true
 			sv.warn(fmt.Errorf("a request cannot be taken or answered: %w", blocked))
-		case blocked == nil && err == nil && stuck:
+		// Only a scan that took and answered a request shows the trouble
+		// has ended; one that found nothing shows nothing.
+		case took && blocked == nil && err == nil && stuck:
 			stuck = false
 			sv.warn(errors.New("requests can be taken and answered again"))
 		}
@@ -345,13 +347,16 @@ func serveOnce(ctx context.Context, root *os.Root, sc Scope, tmp string, sv Serv
 			continue
 		}
 		res, err := answer(ctx, root, e.Name(), sc, tmp, sv, run)
+		// A request its caller withdrew after the scan listed it is gone,
+		// not blocked.
+		if errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
 		if err == nil {
 			took = true
 			err = reply(root, id, res)
 		}
-		// A request its caller withdrew after the scan listed it is gone,
-		// not blocked.
-		if err != nil && blocked == nil && !errors.Is(err, fs.ErrNotExist) {
+		if err != nil && blocked == nil {
 			blocked = fmt.Errorf("request %s: %w", id, err)
 		}
 	}

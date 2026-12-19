@@ -740,3 +740,89 @@ func TestARequestThatCannotBeTakenRunsOnceItCan(t *testing.T) {
 		t.Errorf("Serve ended with %v, want only the cancel", err)
 	}
 }
+
+// warned serves spool with run until the test ends and returns what the
+// broker has warned so far.
+func warned(t *testing.T, spool string, sc Scope, run func(context.Context, Call) Response) func() []string {
+	t.Helper()
+	ctx, cancel := context.WithCancel(t.Context())
+	var mu sync.Mutex
+	var warnings []string
+	served := make(chan error, 1)
+	go func() {
+		served <- Serve(ctx, spool, sc, t.TempDir(), Serving{Poll: time.Millisecond, Clock: turning{}, Warn: func(err error) {
+			mu.Lock()
+			defer mu.Unlock()
+			warnings = append(warnings, err.Error())
+		}}, run)
+	}()
+	t.Cleanup(func() {
+		cancel()
+		if err := <-served; !errors.Is(err, context.Canceled) {
+			t.Errorf("Serve ended with %v, want only the cancel", err)
+		}
+	})
+	return func() []string {
+		mu.Lock()
+		defer mu.Unlock()
+		return slices.Clone(warnings)
+	}
+}
+
+// An answer the broker could not leave is said once, and the empty scans
+// after it do not say the trouble has ended: only an answer left does.
+func TestAFailedAnswerIsNotFollowedByAFalseRecovery(t *testing.T) {
+	sc := scope(t)
+	spool := filepath.Join(sc.Scratch, "records")
+	if err := os.Mkdir(spool, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	stuckID, nextID := strings.Repeat("a", 32), strings.Repeat("b", 32)
+	// A full directory where the answer goes cannot be replaced by it.
+	if err := os.Mkdir(filepath.Join(spool, stuckID+".res"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	put(t, filepath.Join(spool, stuckID+".res", "held"), "")
+	request(t, spool, stuckID, pending(t, sc))
+	said := warned(t, spool, sc, func(context.Context, Call) Response { return Response{} })
+	for len(said()) < 1 {
+		runtime.Gosched()
+	}
+	for range 10000 {
+		runtime.Gosched()
+	}
+	if got := said(); len(got) != 1 || !strings.Contains(got[0], "cannot be taken or answered") {
+		t.Errorf("the lost answer was reported as %q, want one warning and no recovery", got)
+	}
+	request(t, spool, nextID, pending(t, sc))
+	answered(t, filepath.Join(spool, nextID+".res"))
+	for len(said()) < 2 {
+		runtime.Gosched()
+	}
+	if got := said(); len(got) != 2 || got[1] != "requests can be taken and answered again" {
+		t.Errorf("an answer left was reported as %q, want the recovery", got)
+	}
+}
+
+// A request taken and run whose answer has nowhere to go is said, even
+// though the error names a missing file, as a withdrawn request's does.
+func TestAnAnswerLostToARemovedSpoolIsSaid(t *testing.T) {
+	sc := scope(t)
+	spool := filepath.Join(sc.Scratch, "records")
+	if err := os.Mkdir(spool, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	request(t, spool, strings.Repeat("c", 32), pending(t, sc))
+	said := warned(t, spool, sc, func(context.Context, Call) Response {
+		if err := os.RemoveAll(spool); err != nil {
+			t.Error(err)
+		}
+		return Response{}
+	})
+	for len(said()) < 1 {
+		runtime.Gosched()
+	}
+	if got := said(); !strings.Contains(got[0], "cannot be taken or answered") {
+		t.Errorf("the lost answer was reported as %q", got)
+	}
+}
