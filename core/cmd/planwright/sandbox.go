@@ -142,6 +142,11 @@ func launch(ctx context.Context, st *store.Store, r launchRequest, out io.Writer
 	if err != nil {
 		return exitFailed, err
 	}
+	// A launch the switch leaves off runs as before, so nothing about it is
+	// judged first: a layout the profile would refuse must not refuse it.
+	if !m.Live(ctx, sandbox.Slice.Name, r.program) {
+		return exitOff, nil
+	}
 	s, err := launchSession(r)
 	if err != nil {
 		return exitFailed, err

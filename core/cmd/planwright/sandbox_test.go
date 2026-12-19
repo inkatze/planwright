@@ -110,6 +110,16 @@ func TestALaunchGetsNoProfileWhileTheSwitchIsOff(t *testing.T) {
 	if _, err := os.Lstat(l.out); !errors.Is(err, os.ErrNotExist) {
 		t.Errorf("a profile was written with the switch off: %v", err)
 	}
+	// A launch the profile would refuse is not judged while the switch
+	// leaves it off: it runs as before.
+	sub := filepath.Join(l.worktree, "sub")
+	if err := os.Mkdir(sub, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	l.worktree = sub
+	if rc, _, errw := l.run(t, "worker", "planwright"); rc != exitOff {
+		t.Errorf("a launch from below its worktree with the switch off: exit %d, %q; want %d", rc, errw, exitOff)
+	}
 }
 
 // On for its first program, a launch of that program runs under the profile
