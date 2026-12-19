@@ -121,9 +121,11 @@
 #                     asked with the shell's review-converged and ci-rollup
 #                     results, for its shadow record, and changes nothing.
 #                     Once it has decided in this checkout, a call that cannot
-#                     run fails this predicate.
-# The local predicates run first; when one fails the host ones are skipped,
-# so a known park costs no CI wait.
+#                     run fails this predicate. The defects it reports go to
+#                     stderr, never into the record.
+# The local predicates run first; when one fails the CI and ready-guard reads
+# are skipped, so a known park costs no CI wait. core-readiness is asked
+# whatever they returned.
 #
 # The park: one bullet per task, `- **Task <id>** — <segments>`, segments
 # joined by `; `, this helper's own segment last and reading
@@ -212,6 +214,7 @@ say() { printf 'ready-flip: %s\n' "$*"; }
 usage() {
   printf 'ready-flip: %s\n' "$1" >&2
   echo 'usage: ready-flip.sh reconcile|evaluate|flip --spec <dir> --task <id>... [options]' >&2
+  echo '       ready-flip.sh evaluate|flip --flight [options]' >&2
   exit 2
 }
 

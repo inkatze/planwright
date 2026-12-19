@@ -9,7 +9,9 @@ only keeps its shadow record.
 ## The verdict
 
 `planwright readiness verdict --repo <owner/name> --pr <n>`, run from the
-unit's checkout, prints the verdict and exits 0 when ready, 4 when not:
+unit's checkout, prints the verdict and exits 0 when ready, 4 when not, 1
+when it cannot compute one (no live session row for the checkout, say, or a
+forge or store that cannot be read) and 2 on a usage error:
 
 ```
 verdict<TAB>ready|not-ready<TAB><kind><TAB><head>
@@ -30,10 +32,11 @@ an input. The conditions, in order:
   skipped), with at least one success. The statuses planwright posts on the
   head it flips are left out, and so are the checks `ready_base_state_checks`
   names, since they describe the base.
-- **cadence**: the newest run of the unit's worktree with a `convergence`
-  completion on a head in the pull request has no halted or failed step at
-  `convergence` or `post-pr`. Every commit after the head it completed on
-  touches only bookkeeping (a spec's `tasks.md`).
+- **cadence**: the newest run, in any worktree the branch was worked in, with
+  a `convergence` completion on a head in the pull request has no halted or
+  failed step at `convergence` or `post-pr`. Every commit after the head of
+  its last completion at either point touches only bookkeeping (a spec's
+  `tasks.md`); a merge commit always counts as changing code.
 - **operator-approval**, only when the pull request changes a path
   `operator_facing_paths` lists: an operator approval record for this pull
   request's ready flip (act `ready-flip`, target `<owner/name>#<n>`, unexpired)
@@ -55,8 +58,9 @@ neither set no pull request is judged differently.
 
 - `operator_facing_paths`: the paths whose change waits on the operator's
   approval record.
-- `hosted_review_checks`: the check names (`<workflow>/<check>`, or a commit
-  status's context) of a hosted reviewer billed per run.
+- `hosted_review_checks`: the checks of a hosted reviewer billed per run,
+  each glob matched against both a check's bare name and its
+  `<workflow>/<check>` (a commit status by its context).
 
 They are read for the session's own program. A value on the session's row
 wins. Otherwise the configuration resolves from the session's worktree, with
@@ -72,21 +76,25 @@ the shadow, and is not ready once the switch is live.
   it counts as `ci=pass` here. `--flight` serves a flight (a mission-control
   launch included): the same predicates, no ledger to reconcile or park.
 - `scripts/mc-readiness.sh check --worktree <dir>` asks it from that worktree
-  with the walk's check and cadence results. A spec-only head, or a draft
-  whose review is still due, sends no `cadence` result.
+  with the walk's check and cadence results. A spec-only head, a draft whose
+  review is still due, or a walk whose own cadence check failed sends no
+  `cadence` result.
 
 While the switch is off, `judge` records whether the core agreed with the
 shell on each field it was given, prints `switch<TAB>off` and changes
 nothing. A shadow call never fetches the core. With the core missing or
 failing, the caller goes on as before.
 
-Once the switch is live, `judge` prints `switch<TAB>live` and the verdict.
+Once the switch is live, `judge` prints `switch<TAB>live` and the verdict;
+one it cannot compute is not ready, with a single failing `core` condition
+naming why.
 Its first live answer leaves a mark at
 `<git common dir>/planwright-core/readiness-live`. From then on, a call that
 cannot run, in that checkout, is a not-ready answer rather than a silent
 fallback. The callers then add the verdict to their own: `ready-flip.sh` as
-the `core-readiness` predicate, `mc-readiness.sh` as
-`fail<TAB>core<TAB><why>` and `defect` lines. Neither drops a check of its
+the `core-readiness` predicate, its defects reported on stderr and never in
+the record, `mc-readiness.sh` as `fail<TAB>core<TAB><why>` and `defect`
+lines. Neither drops a check of its
 own.
 
 ## The live switch
