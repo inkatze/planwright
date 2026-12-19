@@ -68,14 +68,15 @@ neither set no pull request is judged differently.
 They are read for the session's own program. A value on the session's row,
 resolved at its launch, wins. Otherwise each list joins the core and adopter
 layers with the repository layer (`.claude/planwright.yml`) as the
-repository's default branch commits it, read from the forge. The pull
+repository's default branch commits it, read from the forge at the commit
+the branch's head names, so no tag of the same name answers for it. The pull
 request's base is not used, since its author picks it and could pick a
 branch committing relaxed settings. The judged worktree, its machine-local
 file and any overlay variable the caller's environment carries are never
 read: a session could otherwise drop its own approval requirement with an
 uncommitted edit. A layer, or a default branch, that cannot be read is no
 verdict, never an empty list, and the forge's not-found answer for the layer
-counts as no layer only once the branch's top directory reads, since a
+counts as no layer only once that commit's top directory reads, since a
 token that cannot read the repository's contents gets the same answer. A
 checkout with no live session row is not judged in the shadow, and is not
 ready once the switch is live. Neither is one whose row's repository or

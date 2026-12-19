@@ -60,6 +60,10 @@ func (*pullFixture) CommitPaths(context.Context, string, string) ([]string, erro
 
 func (*pullFixture) DefaultBranch(context.Context, string) (string, error) { return "main", nil }
 
+func (*pullFixture) BranchHead(context.Context, string, string) (string, error) {
+	return "e000000000000000000000000000000000000000", nil
+}
+
 func (*pullFixture) SettingsLayer(context.Context, string, string) ([]byte, error) { return nil, nil }
 
 // readinessFixture is a git checkout with a session row and a run converged

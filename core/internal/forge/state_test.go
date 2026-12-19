@@ -187,46 +187,76 @@ func TestACommitsFilesAreRead(t *testing.T) {
 	}
 }
 
-// The repository's settings layer is read as the ref commits it; a ref that
-// commits none reads as nil, and any other failure is an error.
-func TestTheSettingsLayerIsReadAsARefCommitsIt(t *testing.T) {
+// The repository's settings layer is read as a commit holds it, named by its
+// id alone, never a branch or tag name; a commit holding none reads as nil,
+// and any other failure is an error.
+func TestTheSettingsLayerIsReadAsACommitHoldsIt(t *testing.T) {
 	f := &fake{answers: map[string]string{"contents/.claude/planwright.yml": "operator_facing_paths: docs/*\n"}}
 	g := NewGH(f.run)
-	body, err := g.SettingsLayer(t.Context(), repo, "release/2026")
+	body, err := g.SettingsLayer(t.Context(), repo, head7)
 	if err != nil || string(body) != "operator_facing_paths: docs/*\n" {
 		t.Errorf("%q, %v", body, err)
 	}
-	if got := f.last().args; got != "api -H Accept: application/vnd.github.raw+json repos/acme/widgets/contents/.claude/planwright.yml?ref=release%2F2026" {
+	if got := f.last().args; got != "api -H Accept: application/vnd.github.raw+json repos/acme/widgets/contents/.claude/planwright.yml?ref="+head7 {
 		t.Errorf("asked %q", got)
 	}
 	f.answers["contents/.claude/planwright.yml"] = ""
-	if body, err := g.SettingsLayer(t.Context(), repo, "main"); err != nil || body == nil || len(body) != 0 {
+	if body, err := g.SettingsLayer(t.Context(), repo, head7); err != nil || body == nil || len(body) != 0 {
 		t.Errorf("an empty committed file: %q, %v", body, err)
 	}
 	f.hidden = map[string]bool{"contents/.claude": true}
 	f.answers["contents?ref="] = "[]"
-	if body, err := g.SettingsLayer(t.Context(), repo, "main"); err != nil || body != nil {
+	if body, err := g.SettingsLayer(t.Context(), repo, head7); err != nil || body != nil {
 		t.Errorf("a ref committing none: %q, %v", body, err)
 	}
-	if got := f.last().args; got != "api repos/acme/widgets/contents?ref=main" {
+	if got := f.last().args; got != "api repos/acme/widgets/contents?ref="+head7 {
 		t.Errorf("the ref's readability was asked as %q", got)
 	}
 	f.hidden = map[string]bool{"contents": true}
-	if body, err := g.SettingsLayer(t.Context(), repo, "main"); err == nil {
+	if body, err := g.SettingsLayer(t.Context(), repo, head7); err == nil {
 		t.Errorf("a 404 for a ref whose contents cannot be read either was read as no layer: %q", body)
 	}
 	f.hidden, f.fail = map[string]bool{"contents/.claude": true}, map[string]bool{"contents?ref=": true}
-	if body, err := g.SettingsLayer(t.Context(), repo, "main"); err == nil {
+	if body, err := g.SettingsLayer(t.Context(), repo, head7); err == nil {
 		t.Errorf("a 404 whose ref could not be proven readable was read as no layer: %q", body)
 	}
 	f.hidden, f.fail = nil, map[string]bool{"contents/": true}
-	if _, err := g.SettingsLayer(t.Context(), repo, "main"); err == nil {
+	if _, err := g.SettingsLayer(t.Context(), repo, head7); err == nil {
 		t.Error("a failed read was read as no layer")
 	}
 	f.fail = nil
-	for _, ref := range []string{"", "../main", "-x"} {
+	for _, ref := range []string{"", "main", "release/2026", "../main", "-x"} {
 		if _, err := g.SettingsLayer(t.Context(), repo, ref); err == nil {
-			t.Errorf("ref %q was asked about", ref)
+			t.Errorf("ref %q, no commit id, was asked about", ref)
+		}
+	}
+}
+
+// A branch's head is read through the branch's own ref, which no tag of the
+// same name can answer for, and must name a commit.
+func TestABranchHeadIsReadThroughItsOwnRef(t *testing.T) {
+	f := &fake{answers: map[string]string{"git/ref/heads/main": `{"ref":"refs/heads/main","object":{"sha":"` + head7 + `","type":"commit"}}`}}
+	g := NewGH(f.run)
+	if sha, err := g.BranchHead(t.Context(), repo, "main"); err != nil || sha != head7 {
+		t.Errorf("%q, %v", sha, err)
+	}
+	if got := f.last().args; got != "api repos/acme/widgets/git/ref/heads/main" {
+		t.Errorf("asked %q", got)
+	}
+	for name, answer := range map[string]string{
+		"a tag object":       `{"ref":"refs/heads/main","object":{"sha":"` + head7 + `","type":"tag"}}`,
+		"another ref":        `{"ref":"refs/tags/main","object":{"sha":"` + head7 + `","type":"commit"}}`,
+		"no commit id":       `{"ref":"refs/heads/main","object":{"sha":"main","type":"commit"}}`,
+		"a list of prefixes": `[{"ref":"refs/heads/main-x","object":{"sha":"` + head7 + `","type":"commit"}}]`,
+	} {
+		f.answers["git/ref/heads/main"] = answer
+		if sha, err := g.BranchHead(t.Context(), repo, "main"); err == nil {
+			t.Errorf("%s: read %q", name, sha)
+		}
+	}
+	for _, branch := range []string{"", "../main", "-x"} {
+		if _, err := g.BranchHead(t.Context(), repo, branch); err == nil {
+			t.Errorf("branch %q was asked about", branch)
 		}
 	}
 }

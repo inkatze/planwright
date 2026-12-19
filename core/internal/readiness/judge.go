@@ -21,6 +21,7 @@ type Reader interface {
 	State(ctx context.Context, repo, n string) (forge.State, error)
 	CommitPaths(ctx context.Context, repo, sha string) ([]string, error)
 	DefaultBranch(ctx context.Context, repo string) (string, error)
+	BranchHead(ctx context.Context, repo, branch string) (string, error)
 	SettingsLayer(ctx context.Context, repo, ref string) ([]byte, error)
 }
 
@@ -139,13 +140,18 @@ func (j *Judge) compute(ctx context.Context, row *call.Session, repo, n string) 
 		return Verdict{}, ErrNotItsPull
 	}
 	// The default branch, never the base, which the pull request's author
-	// picks and could point at a branch committing relaxed settings.
+	// picks and could point at a branch committing relaxed settings; read at
+	// the commit its head names, so no tag of its name answers for it.
 	layer := func(ctx context.Context) ([]byte, error) {
-		ref, err := j.Forge.DefaultBranch(ctx, repo)
+		branch, err := j.Forge.DefaultBranch(ctx, repo)
 		if err != nil {
 			return nil, err
 		}
-		return j.Forge.SettingsLayer(ctx, repo, ref)
+		commit, err := j.Forge.BranchHead(ctx, repo, branch)
+		if err != nil {
+			return nil, err
+		}
+		return j.Forge.SettingsLayer(ctx, repo, commit)
 	}
 	cfg, err := j.Settings(ctx, row, layer)
 	if err != nil {

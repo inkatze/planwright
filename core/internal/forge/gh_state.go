@@ -270,12 +270,14 @@ func (g *GH) CommitPaths(ctx context.Context, repo, sha string) ([]string, error
 	return paths, err
 }
 
-// SettingsLayer reads the repository's tracked settings layer as ref commits
-// it, nil when ref commits none. The forge answers a token that cannot read
-// the repository's contents with the same plain not-found as a missing file,
-// so that answer is none only once the ref's top directory reads.
+// SettingsLayer reads the repository's tracked settings layer as the commit
+// ref holds it, nil when it holds none. Only a commit id is asked about, so
+// no tag can answer for a branch of the same name. The forge answers a token
+// that cannot read the repository's contents with the same plain not-found
+// as a missing file, so that answer is none only once the commit's top
+// directory reads.
 func (g *GH) SettingsLayer(ctx context.Context, repo, ref string) ([]byte, error) {
-	if err := words(repoName, repo, refName, ref); err != nil {
+	if err := words(repoName, repo, objectName, ref); err != nil {
 		return nil, err
 	}
 	out, err := g.run(ctx, nil, "api", "-H", "Accept: application/vnd.github.raw+json",
@@ -292,4 +294,26 @@ func (g *GH) SettingsLayer(ctx context.Context, repo, ref string) ([]byte, error
 		return []byte{}, nil
 	}
 	return out, nil
+}
+
+// BranchHead reads the commit a branch's head names, through the branch's
+// own ref, which no tag of the same name can answer for.
+func (g *GH) BranchHead(ctx context.Context, repo, branch string) (string, error) {
+	if err := words(repoName, repo, refName, branch); err != nil {
+		return "", err
+	}
+	var j struct {
+		Ref    string `json:"ref"`
+		Object struct {
+			SHA  string `json:"sha"`
+			Type string `json:"type"`
+		} `json:"object"`
+	}
+	if err := g.get(ctx, &j, "api", "repos/"+repo+"/git/ref/heads/"+branch); err != nil {
+		return "", err
+	}
+	if j.Ref != "refs/heads/"+branch || j.Object.Type != "commit" || !objectName.MatchString(j.Object.SHA) {
+		return "", fmt.Errorf("forge: the forge's answer names no commit at the head of %s", branch)
+	}
+	return j.Object.SHA, nil
 }

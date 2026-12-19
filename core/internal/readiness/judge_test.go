@@ -24,6 +24,20 @@ type forgeFixture struct {
 	layerReads int
 	defaultRef string
 	defaultErr error
+	heads      map[string]string
+	headErr    error
+}
+
+// BranchHead names a branch's head commit, "head-of-<branch>" unless heads
+// says otherwise.
+func (f *forgeFixture) BranchHead(_ context.Context, repo, branch string) (string, error) {
+	if repo != "acme/widgets" {
+		return "", errors.New("another repository")
+	}
+	if sha, ok := f.heads[branch]; ok {
+		return sha, f.headErr
+	}
+	return "head-of-" + branch, f.headErr
 }
 
 func (f *forgeFixture) DefaultBranch(_ context.Context, repo string) (string, error) {
@@ -224,6 +238,10 @@ func (countingReader) State(context.Context, string, string) (forge.State, error
 	return forge.State{}, nil
 }
 
+func (countingReader) BranchHead(context.Context, string, string) (string, error) {
+	return "", nil
+}
+
 func (countingReader) DefaultBranch(context.Context, string) (string, error) {
 	return "main", nil
 }
@@ -343,7 +361,7 @@ func TestTheSettingsReadTheDefaultBranchsCommittedLayer(t *testing.T) {
 	f, _, sw, j := fixtures("planwright/flight/fix-x")
 	f.state.Base = "relaxed"
 	f.defaultRef = "trunk"
-	f.layers = map[string][]byte{"trunk": []byte("operator_facing_paths: docs/*\n"), "relaxed": []byte("operator_facing_paths: nothing\n")}
+	f.layers = map[string][]byte{"head-of-trunk": []byte("operator_facing_paths: docs/*\n"), "relaxed": []byte("operator_facing_paths: nothing\n")}
 	var got []byte
 	j.Settings = func(ctx context.Context, _ *call.Session, layer Layer) (Config, error) {
 		var err error
@@ -361,6 +379,10 @@ func TestTheSettingsReadTheDefaultBranchsCommittedLayer(t *testing.T) {
 	f.layerFail, f.defaultErr = nil, errors.New("down")
 	if live, v, err := j.Judge(t.Context(), "/wt", "acme/widgets", "7", nil); err == nil || live != SwitchLive || v.Ready || !v.failed("core") {
 		t.Errorf("an unreadable default branch: live %v, %+v, %v", live, v, err)
+	}
+	f.defaultErr, f.headErr = nil, errors.New("down")
+	if live, v, err := j.Judge(t.Context(), "/wt", "acme/widgets", "7", nil); err == nil || live != SwitchLive || v.Ready || !v.failed("core") {
+		t.Errorf("an unreadable branch head: live %v, %+v, %v", live, v, err)
 	}
 	f, _, _, j = fixtures("planwright/flight/fix-x")
 	f.layerFail = errors.New("down")
