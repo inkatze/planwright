@@ -110,8 +110,11 @@ func guardCmd(ctx context.Context, args []string, clk clock.Clock, out, errw io.
 		return exitFailed
 	}
 	answer := runGuard(ctx, command, input)
-	passed, err := logGuard(ctx, clk, *root, *dir, name, input, answer)
-	if err != nil {
+	passed, logged, err := logGuard(ctx, clk, *root, *dir, name, input, answer)
+	switch {
+	case err != nil && logged:
+		fmt.Fprintln(errw, "planwright: guard: the guard's answer is logged, but the routine classes did not load:", err)
+	case err != nil:
 		fmt.Fprintln(errw, "planwright: guard: the guard's answer is not logged:", err)
 	}
 	if _, err := out.Write(passed.Stdout); err != nil {
@@ -143,30 +146,32 @@ func runGuard(ctx context.Context, command []string, input []byte) corehook.Guar
 }
 
 // logGuard logs the guard's answer through the hook, and gives the answer to
-// pass on; on any failure, the guard's own.
-func logGuard(ctx context.Context, clk clock.Clock, root, dir, name string, input []byte, a corehook.GuardAnswer) (corehook.GuardAnswer, error) {
+// pass on; on any failure, the guard's own. logged reports whether the answer
+// went into the log, so a policy that did not load beside a logged answer is
+// not reported as an unlogged one.
+func logGuard(ctx context.Context, clk clock.Clock, root, dir, name string, input []byte, a corehook.GuardAnswer) (passed corehook.GuardAnswer, logged bool, err error) {
 	p, err := readPlace(ctx, clk, root, dir)
 	if err != nil {
-		return a, err
+		return a, false, err
 	}
 	s, err := p.open(ctx, clk)
 	if err != nil {
-		return a, err
+		return a, false, err
 	}
 	defer s.Close()
 	routine, loadErr := policy.Load(ctx, floor.New(), s, root, policy.File(root, filepath.Dir(p.dir)))
 	e := engine.New(engine.FloorTier(floor.New()), engine.ParserTier(routine, floor.New()))
 	m, err := hookSwitches(root, s, routine)
 	if err != nil {
-		return a, errors.Join(loadErr, err)
+		return a, false, errors.Join(loadErr, err)
 	}
 	h := &corehook.Hook{Store: s, Verbs: e.Verbs(), Getenv: os.Getenv, Resolve: landing,
 		Decide: func(row *call.Session, c call.Call) engine.Decision { return e.Decide(row, c) },
 		Live:   &corehook.Live{Switch: m, Version: version + " " + revision() + "; policy " + routine.Digest, Thrown: s.KillSwitchThrown},
 	}
-	passed, err := h.Guard(ctx, input, name, a)
+	passed, err = h.Guard(ctx, input, name, a)
 	if err != nil {
-		return a, errors.Join(loadErr, err)
+		return a, false, errors.Join(loadErr, err)
 	}
-	return passed, loadErr
+	return passed, true, loadErr
 }

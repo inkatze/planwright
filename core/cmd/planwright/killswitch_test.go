@@ -151,3 +151,32 @@ func TestTheKillSwitchNeedsAStore(t *testing.T) {
 		}
 	}
 }
+
+// A policy that does not load is reported beside a live switch that cannot
+// be built, and a guard's answer logged beside a policy that did not load is
+// said to be logged.
+func TestAPolicyLoadErrorIsNeverDropped(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "store")
+	root := settingsRoot(t)
+	worker(t, dir)
+	if err := os.WriteFile(filepath.Join(filepath.Dir(dir), "routine-classes.json"), []byte("{"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	script := filepath.Join(t.TempDir(), "guard.sh")
+	if err := os.WriteFile(script, []byte("cat >/dev/null\nexit 0\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	status := payload("Bash", `{"command":"git status"}`)
+	rc, _, errw := guardRun(t, status, dir, root, script)
+	if rc != exitOK || strings.Contains(errw, "not logged") || !strings.Contains(errw, "routine classes") {
+		t.Errorf("a guard logged beside a policy that did not load: exit %d, %q", rc, errw)
+	}
+	if n := len(logLines(t, dir)); n != 1 {
+		t.Errorf("the guard's answer was logged %d times", n)
+	}
+	registering(t, liveswitch.Slice{Name: "Not A Name", GoLive: "8.1", Kind: liveswitch.NoPath})
+	_, _, errw = hook(t, status, "pretooluse", "--store", dir, "--root", root)
+	if !strings.Contains(errw, "malformed") || !strings.Contains(errw, "routine classes") {
+		t.Errorf("the hook's stderr drops an error: %q", errw)
+	}
+}

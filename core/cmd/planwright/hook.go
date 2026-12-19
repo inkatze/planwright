@@ -161,7 +161,7 @@ func runHook(ctx context.Context, args []string, clk clock.Clock, out io.Writer)
 	if event == "pretooluse" {
 		var m *liveswitch.Mechanism
 		if m, err = hookSwitches(*root, s, routine); err != nil {
-			return errors.Join(err, s.Close())
+			return errors.Join(err, loadErr, s.Close())
 		}
 		h.Questions = questionsOver(b, *root, m)
 		h.Live = &corehook.Live{Switch: m, Version: version + " " + revision() + "; policy " + routine.Digest, Thrown: s.KillSwitchThrown}
