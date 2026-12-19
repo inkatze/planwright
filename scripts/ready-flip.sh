@@ -120,8 +120,9 @@
 #                     pinned head is ready. While its switch is off it is
 #                     asked with the shell's review-converged and ci-rollup
 #                     results, for its shadow record, and changes nothing.
-#                     Once it has decided in this checkout, a call that cannot
-#                     run fails this predicate. The defects it reports go to
+#                     Once it has decided in this checkout, or its mark cannot
+#                     be looked for, a call that cannot run fails this
+#                     predicate. The defects it reports go to
 #                     stderr, never into the record.
 # The local predicates run first; when one fails the CI and ready-guard reads
 # are skipped, so a known park costs no CI wait. core-readiness is asked
@@ -1130,7 +1131,8 @@ pred_result() {
 # pred_core — the core's readiness computation, asked with the shell's own
 # results on the fields both judge. While it has never decided in this
 # checkout (no mark under the git directory) nothing it answers short of a
-# live verdict counts; once it has, a call that cannot run is a failure.
+# live verdict counts; once it has, or its mark cannot be looked for, a call
+# that cannot run is a failure.
 CORE_DEFECTS=''
 pred_core() {
   local common mark=0 out rc args=() ci='' first verdict cond why
@@ -1164,7 +1166,7 @@ pred_core() {
     return
   fi
   if [ "$rc" != 0 ] || [ "$first" != "switch"$'\t'"live" ]; then
-    [ "$mark" = 0 ] || set_pred core-readiness fail 'the core readiness computation decided in this checkout before and could not run now'
+    [ "$mark" = 0 ] || set_pred core-readiness fail 'the core readiness computation decided in this checkout before, or its mark cannot be looked for, and could not run now'
     return
   fi
   verdict=$(printf '%s\n' "$out" | awk -F '\t' '$1 == "verdict" { print $2 "\t" $4; exit }')

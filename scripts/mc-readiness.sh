@@ -1420,11 +1420,12 @@ EOF
 # fail<TAB>core<TAB><why> when the pull request is not ready by it, and a
 # defect<TAB><name><TAB><detail> line per defect it reports. While the core
 # has never decided in that checkout (no mark under its git directory) only
-# a live verdict counts; once it has, a call that cannot run is a refusal.
+# a live verdict counts; once it has, or its mark cannot be looked for, a call
+# that cannot run is a refusal.
 # With no worktree there is no checkout to judge from, so it is not asked.
 core_readiness() {
   [ -n "$worktree" ] || return 0
-  cr_why='the core readiness computation decided in this checkout before and could not run now'
+  cr_why='the core readiness computation decided in this checkout before, or its mark cannot be looked for, and could not run now'
   # The mark is read before anything that can end the call, so a decided
   # checkout never passes on an early exit.
   cr_common=$(git -C "$worktree" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || cr_common=''

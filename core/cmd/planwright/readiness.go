@@ -195,7 +195,7 @@ func judged(out, errw io.Writer, common string, live readiness.Switched, v readi
 			why = strings.ReplaceAll(err.Error(), "\n", " ")
 		}
 		v = readiness.Verdict{Kind: readiness.Other, Conditions: []readiness.Condition{{Name: "core",
-			Detail: "the readiness computation decided in this checkout before and cannot now: " + why}}}
+			Detail: "the readiness computation decided in this checkout before, or its mark cannot be looked for, and cannot now: " + why}}}
 	case readiness.SwitchLive:
 	}
 	if merr := leaveMark(mark); merr != nil {

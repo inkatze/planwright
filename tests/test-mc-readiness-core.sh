@@ -187,7 +187,7 @@ mkdir -p "$repo/.git/planwright-core" && : >"$repo/.git/planwright-core/readines
 CORE_RC=1 core
 check_pr --worktree "$repo"
 expect_rc "not ready" 4
-expect_out "named" "fail${tab}core${tab}the core readiness computation decided in this checkout before and could not run now"
+expect_out "named" "fail${tab}core${tab}the core readiness computation decided in this checkout before, or its mark cannot be looked for, and could not run now"
 check "a decided checkout may fetch the core" [ "$(cat "$CORE_STUB/nofetch" 2>/dev/null)" = unset ]
 
 echo "# any entry at the mark is the mark, a dangling link included, as the core reads it"
@@ -196,7 +196,7 @@ ln -s "$tmp/nowhere" "$repo/.git/planwright-core/readiness-live"
 CORE_RC=1 core
 check_pr --worktree "$repo"
 expect_rc "a dangling link: not ready" 4
-expect_out "a dangling link: named" "fail${tab}core${tab}the core readiness computation decided in this checkout before and could not run now"
+expect_out "a dangling link: named" "fail${tab}core${tab}the core readiness computation decided in this checkout before, or its mark cannot be looked for, and could not run now"
 rm -f "$repo/.git/planwright-core/readiness-live"
 mkdir -p "$repo/.git/planwright-core" && : >"$repo/.git/planwright-core/readiness-live"
 
@@ -207,7 +207,7 @@ if [ "$(id -u)" != 0 ]; then
   check_pr --worktree "$repo"
   chmod 700 "$repo/.git/planwright-core"
   expect_rc "unsearchable: not ready" 4
-  expect_out "unsearchable: named" "fail${tab}core${tab}the core readiness computation decided in this checkout before and could not run now"
+  expect_out "unsearchable: named" "fail${tab}core${tab}the core readiness computation decided in this checkout before, or its mark cannot be looked for, and could not run now"
 fi
 
 echo "# a decided checkout never passes when the core cannot even be asked"
