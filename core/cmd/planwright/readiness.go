@@ -187,9 +187,15 @@ func judged(out, errw io.Writer, common string, live readiness.Switched, v readi
 	return exitOK
 }
 
+// afterMarkDirCheck runs between the mark directory's check and the mark's
+// creation; a test swaps the directory there.
+var afterMarkDirCheck = func() {}
+
 // leaveMark creates the mark, never through a link: its directory must be a
-// real one, and the mark is created exclusively, so an entry already there,
-// a planted link included, is left as it is and already reads as the mark.
+// real one, the mark is created through a handle on that same directory, so
+// one swapped for a link after its check is refused, and the mark is created
+// exclusively, so an entry already there, a planted link included, is left
+// as it is and already reads as the mark.
 func leaveMark(mark string) error {
 	dir := filepath.Dir(mark)
 	//nolint:gosec // G703: the mark's directory under the git directory git named for this checkout
@@ -197,13 +203,25 @@ func leaveMark(mark string) error {
 		return err
 	}
 	//nolint:gosec // G703: as above
-	if fi, err := os.Lstat(dir); err != nil {
+	checked, err := os.Lstat(dir)
+	if err != nil {
 		return err
-	} else if !fi.IsDir() {
+	}
+	if !checked.IsDir() {
 		return fmt.Errorf("%s is not a directory", dir)
 	}
-	//nolint:gosec // G304: the mark under the git directory git named for this checkout
-	f, err := os.OpenFile(mark, os.O_CREATE|os.O_EXCL|os.O_WRONLY|syscall.O_NOFOLLOW, 0o600)
+	afterMarkDirCheck()
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = root.Close() }()
+	if opened, err := root.Stat("."); err != nil {
+		return err
+	} else if !os.SameFile(checked, opened) {
+		return fmt.Errorf("%s changed while the mark was being left", dir)
+	}
+	f, err := root.OpenFile(filepath.Base(mark), os.O_CREATE|os.O_EXCL|os.O_WRONLY|syscall.O_NOFOLLOW, 0o600)
 	if errors.Is(err, os.ErrExist) {
 		return nil
 	}

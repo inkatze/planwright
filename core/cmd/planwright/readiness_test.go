@@ -369,4 +369,27 @@ func TestTheMarkIsLeftSafelyAndReadAsTheCallersReadIt(t *testing.T) {
 	if entries, err := os.ReadDir(target); err != nil || len(entries) != 0 {
 		t.Errorf("the mark was left through a linked directory: %v, %v", entries, err)
 	}
+	swapped := t.TempDir()
+	swapDir := filepath.Join(swapped, "planwright-core")
+	if err := os.Mkdir(swapDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	was := afterMarkDirCheck
+	t.Cleanup(func() { afterMarkDirCheck = was })
+	afterMarkDirCheck = func() {
+		if err := os.Rename(swapDir, swapDir+".away"); err != nil {
+			t.Error(err)
+		}
+		if err := os.Symlink(target, swapDir); err != nil {
+			t.Error(err)
+		}
+	}
+	out.Reset()
+	errw.Reset()
+	if rc := judged(&out, &errw, swapped, readiness.SwitchLive, live, nil); rc != exitOK || !strings.Contains(errw.String(), "mark") {
+		t.Errorf("a mark directory swapped for a link after its check: exit %d, %q", rc, errw.String())
+	}
+	if entries, err := os.ReadDir(target); err != nil || len(entries) != 0 {
+		t.Errorf("the mark was left through a directory swapped for a link: %v, %v", entries, err)
+	}
 }
