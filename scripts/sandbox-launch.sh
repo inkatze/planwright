@@ -75,6 +75,7 @@ esac
 # logs is one the session can run under.
 spool="$scratch/record-spool"
 rm -rf -- "$spool"
+# not-a-lock: the spool was just removed, so a mkdir that fails cannot make it.
 if ! (umask 077 && mkdir -- "$spool"); then
   printf '%s\n' "$me: cannot make the record spool $spool" >&2
   exit 1
