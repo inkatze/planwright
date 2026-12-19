@@ -1,0 +1,1 @@
+- 2026-12-19 [planwright] Operator: PR descriptions are too long and hard to follow. The PR body template should enforce a short visible summary (what changes, what the operator confirms at merge) with everything else collapsed. Input for core-rewrite.
