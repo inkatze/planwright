@@ -248,7 +248,7 @@ if [ "$tool" != none ] && command -v gitleaks >/dev/null 2>&1; then
   # children as arguments, for the reasons the built-in walk below gives.
   copy_tree() {
     # not-a-lock: scratch directories inside this run's own mktemp directory
-    mkdir "$2" "$3" || return 1
+    mkdir -- "$2" "$3" || return 1
     # shellcheck disable=SC2016 # the child shell expands these, not this one
     find "$1" -name .git -prune -o -type f -exec /bin/sh -c '
       lead=$1
