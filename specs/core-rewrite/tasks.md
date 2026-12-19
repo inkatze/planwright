@@ -1137,17 +1137,6 @@ working time; a go-live task's calendar time is also its shadow window
   not passed (CI on the PR head is the gate). Question: how should the
   enforcement lens treat a superseded pointer, and is the last lens commit
   kept or reverted?
-- **Task 12** — point `convergence`, step `polish` (third pass, over the
-  applied trust-boundary fixes), halted on the hard-disqualifier zone
-  screen. The test and wording fixes outside the zone stay on the branch.
-  One item waits on direction:
-  1. The repository settings layer is read from the default branch by its
-     short name (`ref=main`), in both the file read and the top-directory
-     check. A tag of the same name could shadow the branch if GitHub
-     resolves the tag first, which is unconfirmed, letting a collaborator
-     with push access drop the repository layer's `operator_facing_paths`.
-     Fix: pass the branch as `refs/heads/<name>`, or resolve it to a commit
-     once and read both at that commit.
 
 ## Deferred
 
