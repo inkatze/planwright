@@ -273,6 +273,18 @@ func TestTheChecksMustBeGreen(t *testing.T) {
 			{Name: "test", Workflow: "ci", State: "FAILURE", At: at(1)},
 			{Name: "test", Workflow: "ci", State: forge.CheckSuccess, At: at(5)},
 		}, true, "1 check(s) green"},
+		"a queued re-run, not yet started, replaces the run before it": {[]forge.CheckRun{
+			{Name: "test", Workflow: "ci", State: forge.CheckSuccess, At: at(1)},
+			{Name: "test", Workflow: "ci", State: forge.CheckPending},
+		}, false, "pending: test"},
+		"a queued re-run read first still replaces the run before it": {[]forge.CheckRun{
+			{Name: "test", Workflow: "ci", State: forge.CheckPending},
+			{Name: "test", Workflow: "ci", State: forge.CheckSuccess, At: at(1)},
+		}, false, "pending: test"},
+		"a commit status never replaces a check run of the same name": {[]forge.CheckRun{
+			{Name: "cubic", Status: true, State: "FAILURE", At: at(1)},
+			{Name: "cubic", State: forge.CheckSuccess, At: at(5)},
+		}, false, "failing: cubic"},
 		"an excluded check is left out": {append(green("test"),
 			forge.CheckRun{Name: "window-lock", Workflow: "release-window", State: "FAILURE"},
 			forge.CheckRun{Name: "planwright/pre-ready-flip", State: forge.CheckPending}), true, "1 check(s) green"},

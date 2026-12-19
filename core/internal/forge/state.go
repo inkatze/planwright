@@ -16,9 +16,11 @@ const (
 type CheckRun struct {
 	Name string
 	// Workflow names the workflow a check run belongs to; empty for a
-	// commit status.
+	// commit status and for a check run no workflow made.
 	Workflow string
-	State    string
+	// Status marks a commit status, as against a check run.
+	Status bool
+	State  string
 	// At is when the run started, or the status was set; zero when the
 	// forge did not say.
 	At time.Time

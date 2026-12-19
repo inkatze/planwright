@@ -249,19 +249,27 @@ func checkKey(c forge.CheckRun) string {
 	return c.Name
 }
 
+// unstarted is a run queued with no start time yet, newer than any run of
+// its check that has started.
+func unstarted(r forge.CheckRun) bool { return r.State == forge.CheckPending && r.At.IsZero() }
+
 // latest keeps each check's latest run, a re-run superseding the runs before
-// it; runs with the same time keep the later one read.
+// it; runs with the same time keep the later one read. A commit status and a
+// check run never supersede each other, whatever their names.
 func latest(runs []forge.CheckRun) []forge.CheckRun {
 	idx := map[string]int{}
 	var out []forge.CheckRun
 	for _, r := range runs {
 		k := checkKey(r)
+		if r.Status {
+			k = "\x00status\x00" + k
+		}
 		i, seen := idx[k]
 		switch {
 		case !seen:
 			idx[k] = len(out)
 			out = append(out, r)
-		case !r.At.Before(out[i].At):
+		case unstarted(r) || !unstarted(out[i]) && !r.At.Before(out[i].At):
 			out[i] = r
 		}
 	}

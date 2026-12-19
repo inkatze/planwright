@@ -213,7 +213,7 @@ func (g *GH) State(ctx context.Context, repo, n string) (State, error) {
 		cs := CommitState{SHA: c.OID}
 		if c.Status != nil {
 			for _, x := range c.Status.Contexts {
-				cs.Checks = append(cs.Checks, CheckRun{Name: x.Context, State: statusState(x.State), At: forgeTime(x.CreatedAt)})
+				cs.Checks = append(cs.Checks, CheckRun{Name: x.Context, Status: true, State: statusState(x.State), At: forgeTime(x.CreatedAt)})
 			}
 		}
 		suites := c.CheckSuites

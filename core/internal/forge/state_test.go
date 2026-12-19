@@ -59,7 +59,7 @@ func TestAPullRequestsStateIsReadWhole(t *testing.T) {
 	want := []CommitState{
 		{SHA: first, Checks: []CheckRun{{Name: "PR-Agent", Workflow: "pr-agent", State: CheckSuccess, At: ts("2026-12-18T10:01:00Z")}}},
 		{SHA: head7, Checks: []CheckRun{
-			{Name: "planwright/pre-ready-flip", State: CheckPending, At: ts("2026-12-18T10:05:00Z")},
+			{Name: "planwright/pre-ready-flip", Status: true, State: CheckPending, At: ts("2026-12-18T10:05:00Z")},
 			{Name: "test", Workflow: "ci", State: CheckPending, At: ts("2026-12-18T10:06:00Z")},
 			{Name: "lint", Workflow: "ci", State: "FAILURE", At: ts("2026-12-18T10:06:00Z")},
 			{Name: "cubic", State: CheckNeutral},
