@@ -46,9 +46,10 @@ func (p *pullFixture) State(ctx context.Context, _, _ string) (forge.State, erro
 	}
 	return forge.State{
 		Number: "7", Open: true, Draft: true, Head: branch12, HeadSHA: readyHead,
-		Paths:   []string{"core/x.go"},
-		Commits: []forge.CommitState{{SHA: readyHead, Checks: []forge.CheckRun{{Name: "test", Workflow: "ci", State: state}}}},
-		Whole:   true,
+		HeadRepo: "acme/widgets",
+		Paths:    []string{"core/x.go"},
+		Commits:  []forge.CommitState{{SHA: readyHead, Checks: []forge.CheckRun{{Name: "test", Workflow: "ci", State: state}}}},
+		Whole:    true,
 	}, nil
 }
 

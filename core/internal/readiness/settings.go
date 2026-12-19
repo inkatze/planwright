@@ -10,8 +10,9 @@ import (
 )
 
 // ErrNotItsPull is a session row asked to judge a pull request that is not
-// its own: another repository or head branch, or a row naming neither.
-var ErrNotItsPull = errors.New("readiness: the session row at the worktree is not the pull request's: its repository or branch differs or is unnamed")
+// its own: the row leaves its repository or branch unnamed, either differs
+// from the pull request's, or the head is in another repository.
+var ErrNotItsPull = errors.New("readiness: the session row at the worktree is not the pull request's: its repository or branch differs or is unnamed, or the head is in another repository")
 
 // ErrNoRow is a computation asked for with no session row to read its
 // settings from.

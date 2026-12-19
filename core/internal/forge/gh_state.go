@@ -173,6 +173,9 @@ func (g *GH) State(ctx context.Context, repo, n string) (State, error) {
 		return State{}, errors.New("forge: the forge answered for another pull request")
 	}
 	st := State{Pull: p, Whole: true}
+	if pj.Head.Repo != nil {
+		st.HeadRepo = pj.Head.Repo.FullName
+	}
 	short := func(why string) {
 		if st.Whole {
 			st.Whole, st.Why = false, why

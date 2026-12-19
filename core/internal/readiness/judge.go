@@ -134,7 +134,7 @@ func (j *Judge) compute(ctx context.Context, row *call.Session, repo, n string) 
 	if err != nil {
 		return Verdict{}, err
 	}
-	if row.Repo == "" || row.Branch == "" || !strings.EqualFold(row.Repo, repo) || row.Branch != st.Head {
+	if row.Repo == "" || row.Branch == "" || !strings.EqualFold(row.Repo, repo) || row.Branch != st.Head || !strings.EqualFold(st.HeadRepo, repo) {
 		return Verdict{}, ErrNotItsPull
 	}
 	layer, err := j.Forge.SettingsLayer(ctx, repo, st.Base)

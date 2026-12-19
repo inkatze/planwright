@@ -104,6 +104,7 @@ func (s *switchFixture) Observe(_ context.Context, slice string, o liveswitch.Ob
 func fixtures(branch string) (*forgeFixture, *storeFixture, *switchFixture, *Judge) {
 	in := ready()
 	in.State.Head = branch
+	in.State.HeadRepo = "acme/widgets"
 	f := &forgeFixture{state: in.State, paths: map[string][]string{}}
 	for _, c := range in.State.Commits {
 		f.paths[c.SHA] = c.Paths
@@ -377,6 +378,27 @@ func TestARowDecidesTheSwitchOnlyUnderAProgramState(t *testing.T) {
 		if c.want == SwitchUnknown && (err == nil || !v.failed("core")) {
 			t.Errorf("%s: unknown without its reason: %+v, %v", c.name, v, err)
 		}
+	}
+}
+
+// A pull request whose head is in another repository, a fork's sharing the
+// row's branch name, or one whose head repository is gone, is not the row's.
+func TestAForksPullRequestIsNotTheRowsOwn(t *testing.T) {
+	for _, head := range []string{"fork/widgets", ""} {
+		f, _, sw, j := fixtures("planwright/flight/fix-x")
+		f.state.HeadRepo = head
+		if _, err := j.Verdict(t.Context(), "/wt", "acme/widgets", "7"); !errors.Is(err, ErrNotItsPull) {
+			t.Errorf("head in %q: %v", head, err)
+		}
+		sw.live = true
+		if live, v, err := j.Judge(t.Context(), "/wt", "acme/widgets", "7", nil); !errors.Is(err, ErrNotItsPull) || live != SwitchLive || v.Ready {
+			t.Errorf("head in %q, live: %v, %+v, %v", head, live, v, err)
+		}
+	}
+	f, _, _, j := fixtures("planwright/flight/fix-x")
+	f.state.HeadRepo = "Acme/Widgets"
+	if v, err := j.Verdict(t.Context(), "/wt", "acme/widgets", "7"); err != nil || !v.Ready {
+		t.Errorf("the repository's case: %+v, %v", v, err)
 	}
 }
 

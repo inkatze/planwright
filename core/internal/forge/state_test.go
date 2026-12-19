@@ -15,7 +15,7 @@ const (
 )
 
 const statePull = `{"number":7,"user":{"login":"octocat","type":"User"},"draft":true,"state":"open","merged":false,
- "head":{"ref":"planwright/flight/fix-x","sha":"` + head7 + `"},"base":{"ref":"main"},"title":"fix: x","labels":[],
+ "head":{"ref":"planwright/flight/fix-x","sha":"` + head7 + `","repo":{"full_name":"acme/widgets"}},"base":{"ref":"main"},"title":"fix: x","labels":[],
  "changed_files":3}`
 
 // Two pages of the file list, as gh --paginate prints them: one JSON array a
@@ -52,6 +52,14 @@ func TestAPullRequestsStateIsReadWhole(t *testing.T) {
 	if st.HeadSHA != head7 || st.Head != "planwright/flight/fix-x" || !st.Open || !st.Draft {
 		t.Errorf("the pull request: %+v", st.Pull)
 	}
+	if st.HeadRepo != "acme/widgets" {
+		t.Errorf("the head's repository: %q", st.HeadRepo)
+	}
+	f.answers["pulls/7"] = strings.Replace(statePull, `"repo":{"full_name":"acme/widgets"}`, `"repo":null`, 1)
+	if gone, err := g.State(t.Context(), repo, "7"); err != nil || gone.HeadRepo != "" {
+		t.Errorf("a deleted head repository: %q, %v", gone.HeadRepo, err)
+	}
+	f.answers["pulls/7"] = statePull
 	if want := []string{"scripts/x.sh", "docs/new.md", "docs/old.md", "skills/polish/SKILL.md"}; !reflect.DeepEqual(st.Paths, want) {
 		t.Errorf("paths %q", st.Paths)
 	}

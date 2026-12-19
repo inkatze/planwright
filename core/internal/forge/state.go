@@ -45,8 +45,11 @@ type CommitState struct {
 // of it could not be read entire, and Why then says which.
 type State struct {
 	Pull
-	Paths   []string
-	Commits []CommitState
-	Whole   bool
-	Why     string
+	// HeadRepo is the repository the head branch is in, owner/name: a
+	// fork's for a fork's pull request, and empty when that is gone.
+	HeadRepo string
+	Paths    []string
+	Commits  []CommitState
+	Whole    bool
+	Why      string
 }
