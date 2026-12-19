@@ -5,7 +5,9 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
+	"time"
 
 	"github.com/inkatze/planwright/core/internal/call"
 	"github.com/inkatze/planwright/core/internal/floor"
@@ -224,5 +226,38 @@ func TestDiscoverALinkedWorktree(t *testing.T) {
 	}
 	if o := Discover(root); o.Worktree != "" || o.GitDir != "" {
 		t.Errorf("Discover outside any repository = %+v", o)
+	}
+}
+
+// A pointer file the session replaced with a FIFO is skipped, never waited
+// on for a writer: a sibling's gitdir is left out, and an unreadable
+// commondir leaves the work tree's own git directory as the shared one.
+func TestDiscoverSkipsAPlantedFIFO(t *testing.T) {
+	root, _ := filepath.EvalSymlinks(t.TempDir())
+	common := filepath.Join(root, "repo", ".git")
+	wt, gd := filepath.Join(root, "a"), filepath.Join(common, "worktrees", "a")
+	planted := filepath.Join(common, "worktrees", "planted")
+	for _, d := range []string{wt, gd, planted} {
+		if err := os.MkdirAll(d, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(wt, ".git"), []byte("gitdir: "+gd+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range []string{filepath.Join(planted, "gitdir"), filepath.Join(gd, "commondir")} {
+		if err := syscall.Mkfifo(f, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got := make(chan Session, 1)
+	go func() { got <- Discover(wt) }()
+	select {
+	case s := <-got:
+		if s.Worktree != wt || s.CommonDir != gd || len(s.Siblings) != 0 {
+			t.Errorf("Discover = %+v", s)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("Discover waited on a planted FIFO")
 	}
 }

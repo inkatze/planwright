@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 )
 
 // maxPointer bounds a git pointer file read: a path and its label.
@@ -66,11 +67,16 @@ func Discover(dir string) Session {
 // pointer reads a one-line git pointer file: label, then a path relative to
 // base when not absolute, resolved through its links as far as it exists.
 func pointer(file, label, base string) (string, bool) {
-	f, err := os.Open(file) //nolint:gosec // G304: a pointer file git keeps in the repository being read.
+	// O_NONBLOCK: a FIFO the session left in a pointer's place opens at once,
+	// to be refused below, rather than hold the hook or a launch for a writer.
+	f, err := os.OpenFile(file, os.O_RDONLY|syscall.O_NONBLOCK, 0) //nolint:gosec // G304: a pointer file git keeps in the repository being read.
 	if err != nil {
 		return "", false
 	}
 	defer f.Close()
+	if fi, err := f.Stat(); err != nil || !fi.Mode().IsRegular() {
+		return "", false
+	}
 	buf := make([]byte, maxPointer+1)
 	n, _ := f.Read(buf)
 	line, _, _ := bytes.Cut(buf[:n], []byte("\n"))
