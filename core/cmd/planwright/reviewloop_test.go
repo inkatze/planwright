@@ -235,9 +235,10 @@ func TestTheReviewLoopPrintsFileNamesAsOneLineOfText(t *testing.T) {
 	f := newLoopFixture(t, true)
 	f.commit("x\nstop converged\x1b[31m.go", "hostile")
 	f.commit("tab\there.go", "a name a skill must still find")
+	f.commit(`"q".go`, "a name that would read as quoted")
 	id := f.start()
 	rc, lines := f.loop("begin", "--loop", id)
-	want := []string{"pass 1", "class code", "class spec", "file a.go", "file guide.md", `file "tab\there.go"`, `file "x\nstop converged\x1b[31m.go"`}
+	want := []string{"pass 1", "class code", "class spec", `file "\"q\".go"`, "file a.go", "file guide.md", `file "tab\there.go"`, `file "x\nstop converged\x1b[31m.go"`}
 	if rc != exitOK || !slices.Equal(lines, want) {
 		t.Fatalf("a hostile file name: exit %d, %q", rc, lines)
 	}
