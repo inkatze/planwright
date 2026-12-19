@@ -268,7 +268,8 @@ else
     || usage '--spec must be a relative path inside the checkout'
 fi
 case "/$SPEC/" in */../* | */./*) usage '--spec must not climb out of the checkout' ;; esac
-for id in "${IDS[@]}"; do
+# Guarded: bash 3.2 under set -u calls an empty array unbound, as a flight's is.
+for id in ${IDS[@]+"${IDS[@]}"}; do
   [[ $id =~ ^[0-9]+(\.[0-9]+)?$ ]] || usage "task id '$(sanitize_printable "$id" '?')' is malformed"
 done
 [ -z "$PR" ] || [[ $PR =~ ^[1-9][0-9]{0,9}$ ]] || usage '--pr must be a pull request number'
