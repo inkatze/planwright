@@ -461,6 +461,10 @@ run = "/bin/sh scripts/review-backtest-refresh.sh"
 description = "on-demand review metrics (never in CI or `check`): tokens per convergence run from the session transcripts and fleet events, and the post-convergence finding rate from the PR history and the miss ledger, against the recorded baselines (docs/review-backtest.md)"
 run = "/bin/sh scripts/review-cost.sh"
 
+[tasks."eval:review-time"]
+description = "on-demand split of each /polish run's wall-clock time into gates, commit hooks, the lens fan-out, other tool calls and the model's own time, from the session transcripts (never in CI or `check`; docs/core-rewrite/review-loop.md)"
+run = "/bin/sh scripts/review-time.sh"
+
 [tasks."obs:log"]
 description = "render the observations chronological view on demand (derived, never committed; --archived to include consumed history; REQ-C1.4, D-4)"
 run = "/bin/sh scripts/obs-render.sh"

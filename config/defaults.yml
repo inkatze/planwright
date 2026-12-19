@@ -1398,3 +1398,11 @@ core_shadow_window: 3d
 # How the operator may switch a slice live before its window closes:
 # approval-record (on a record naming the slice) or off (never).
 core_early_go_live: approval-record
+# The review loop's limits once its rule is live (core-rewrite Task 14), and
+# before then the limits its shadow comparison judges loops against: the
+# most passes it runs, and the wall-clock time after which it begins no
+# further pass. The cap is the polish skill's own; the budget is about the
+# third quartile of the polish runs measured before the rule (see
+# docs/core-rewrite/review-loop.md).
+review_loop_round_cap: 10
+review_loop_budget: 2h
