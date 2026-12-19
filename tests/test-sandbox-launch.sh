@@ -101,8 +101,8 @@ rc=0
 CLAUDE_DIR="$tmp/wt/c" "$cached/scripts/sandbox-launch.sh" --kind worker --worktree "$tmp/wt" --scratch "$tmp/scratch" \
   --settings "$tmp/base.json" --state "$tmp/state" >"$tmp/out" 2>"$tmp/err" </dev/null || rc=$?
 [ "$rc" = 3 ] || fail "cached copy, setting off: exit $rc, want 3"
-grep -qx "located=$claude_phys|<unset>|<unset>|<unset>" "$SANDBOX_TEST_KNOB_ARGS" ||
-  fail "a cached copy did not locate its own Claude directory: $(cat "$SANDBOX_TEST_KNOB_ARGS")"
+grep -qx "located=$claude_phys|<unset>|<unset>|<unset>" "$SANDBOX_TEST_KNOB_ARGS" \
+  || fail "a cached copy did not locate its own Claude directory: $(cat "$SANDBOX_TEST_KNOB_ARGS")"
 echo "ok: a cached copy reads the overlay under the Claude directory it is installed in"
 
 # The script asks for core_sandbox_launch as an off/on enum, and the shipped
