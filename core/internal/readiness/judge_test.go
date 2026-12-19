@@ -514,3 +514,22 @@ func TestARowIsJudgedOnlyForItsOwnPullRequest(t *testing.T) {
 		}
 	}
 }
+
+// A tag sharing the default branch's name never answers for the branch: the
+// branch is resolved to its head commit once, and the layer is read at that
+// commit.
+func TestATagNamedLikeTheDefaultBranchIsNeverTheLayer(t *testing.T) {
+	f, _, _, j := fixtures("planwright/flight/fix-x")
+	branchHead := strings.Repeat("e", 40)
+	f.heads = map[string]string{"main": branchHead}
+	f.layers = map[string][]byte{"main": []byte("operator_facing_paths: nothing\n"), branchHead: []byte("operator_facing_paths: docs/*\n")}
+	var got []byte
+	j.Settings = func(ctx context.Context, _ *call.Session, layer Layer) (Config, error) {
+		var err error
+		got, err = layer(ctx)
+		return Config{}, err
+	}
+	if _, err := j.Verdict(t.Context(), "/wt", "acme/widgets", "7"); err != nil || string(got) != "operator_facing_paths: docs/*\n" {
+		t.Errorf("read %q, %v", got, err)
+	}
+}
