@@ -75,10 +75,10 @@ func setSwitch(t *testing.T, l launchSetup, state string) {
 	}
 }
 
-func (l launchSetup) run(t *testing.T, kind, program string, extra ...string) (rc int, out, errw string) {
+func (l launchSetup) run(t *testing.T, kind, program string) (rc int, out, errw string) {
 	t.Helper()
-	args := append([]string{"sandbox", "profile", "--kind", kind, "--program", program, "--worktree", l.worktree,
-		"--scratch", l.scratch, "--settings", l.base, "--out", l.out, "--store", l.store, "--root", l.root}, extra...)
+	args := []string{"sandbox", "profile", "--kind", kind, "--program", program, "--worktree", l.worktree,
+		"--scratch", l.scratch, "--settings", l.base, "--out", l.out, "--store", l.store, "--root", l.root}
 	var o, e bytes.Buffer
 	rc = run(t.Context(), args, fixed, &o, &e)
 	return rc, o.String(), e.String()
@@ -208,43 +208,45 @@ func TestAHostWithNoSandboxRunsTheParserTier(t *testing.T) {
 }
 
 // What the launch cannot judge refuses it: a worktree that is not the top
-// of one, a base profile with a sandbox block of its own, an existing out
-// file, an unknown kind.
+// of one, a base profile with a sandbox block of its own in any letter case,
+// an existing out file, a scratch inside the core's data home; a tower's
+// launch is a usage error.
 func TestALaunchItCannotJudgeIsRefused(t *testing.T) {
-	for name, f := range map[string]func(l *launchSetup) []string{
-		"a directory inside the worktree": func(l *launchSetup) []string {
+	for name, f := range map[string]func(l *launchSetup){
+		"a directory inside the worktree": func(l *launchSetup) {
 			sub := filepath.Join(l.worktree, "sub")
 			if err := os.Mkdir(sub, 0o700); err != nil {
 				t.Fatal(err)
 			}
 			l.worktree = sub
-			return nil
 		},
-		"a base with a sandbox block": func(l *launchSetup) []string {
+		"a base with a sandbox block": func(l *launchSetup) {
 			if err := os.WriteFile(l.base, []byte(`{"sandbox":{"enabled":false}}`), 0o600); err != nil {
 				t.Fatal(err)
 			}
-			return nil
 		},
-		"an existing out file": func(l *launchSetup) []string {
+		"a base with a sandbox block in another letter case": func(l *launchSetup) {
+			if err := os.WriteFile(l.base, []byte(`{"Sandbox":{"enabled":false}}`), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		},
+		"an existing out file": func(l *launchSetup) {
 			if err := os.WriteFile(l.out, nil, 0o600); err != nil {
 				t.Fatal(err)
 			}
-			return nil
 		},
-		"a scratch inside the core's data home": func(l *launchSetup) []string {
+		"a scratch inside the core's data home": func(l *launchSetup) {
 			l.scratch = filepath.Join(filepath.Dir(l.store), "scratch")
 			if err := os.MkdirAll(l.scratch, 0o700); err != nil {
 				t.Fatal(err)
 			}
-			return nil
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			l := newLaunch(t)
 			setSwitch(t, l, store.SwitchOn)
-			extra := f(&l)
-			if rc, out, errw := l.run(t, "worker", "", extra...); rc != exitFailed || out != "" || errw == "" {
+			f(&l)
+			if rc, out, errw := l.run(t, "worker", ""); rc != exitFailed || out != "" || errw == "" {
 				t.Errorf("exit %d, stdout %q, stderr %q; want a refusal", rc, out, errw)
 			}
 		})
