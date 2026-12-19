@@ -122,11 +122,13 @@ CREATE TABLE inbox_items (
   id TEXT PRIMARY KEY,
   kind TEXT NOT NULL CHECK (kind IN ('prompt','result','message','question','answer','escalation','failure','readiness')),
   program TEXT, source TEXT NOT NULL, owner TEXT NOT NULL, body TEXT NOT NULL, answer TEXT,
-  state TEXT NOT NULL DEFAULT 'queued' CHECK (state IN ('queued','delivered','read','answered')),
+  state TEXT NOT NULL DEFAULT 'queued' CHECK (state IN ('queued','delivered','undeliverable','read','answered')),
   attempts INTEGER NOT NULL DEFAULT 0, delivered_to TEXT, at INTEGER NOT NULL, delivered INTEGER,
   done INTEGER, sent INTEGER, raised_to TEXT, raised INTEGER, pushed INTEGER, refers TEXT
 ) STRICT;
 CREATE INDEX inbox_items_open ON inbox_items(state, owner);
+CREATE INDEX inbox_items_source ON inbox_items(source);
+CREATE INDEX inbox_items_program ON inbox_items(program);
 CREATE TABLE verb_failures (
   program TEXT NOT NULL, kind TEXT NOT NULL, verb TEXT NOT NULL, first INTEGER NOT NULL,
   refusals INTEGER NOT NULL, PRIMARY KEY (program, kind, verb)
@@ -142,4 +144,4 @@ CREATE TABLE kill_switch (
 
 // prunable are the tables retention may trim. Work products and approval
 // records are never among them.
-var prunable = map[string]bool{"events": true, "prompts": true, "decisions": true}
+var prunable = map[string]bool{"events": true, "prompts": true, "decisions": true, "inbox_items": true}

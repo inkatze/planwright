@@ -854,8 +854,13 @@ func (s *Store) Prune(ctx context.Context, table string, l Limit) (int64, error)
 			return err
 		}
 		keep := ""
-		if table == "prompts" {
+		switch table {
+		case "prompts":
 			keep = "state<>'pending' AND id NOT IN (SELECT prompt FROM inbox) AND "
+		case "inbox_items":
+			// Only what its owner has read, and an answer once its asking
+			// session has it.
+			keep = "(state='read' OR (state='answered' AND sent IS NOT NULL)) AND "
 		}
 		if l.MaxAge > 0 {
 			if err := del("DELETE FROM "+table+" WHERE "+keep+"at < ?", now.Add(-l.MaxAge).Unix()); err != nil {

@@ -74,7 +74,9 @@ type Item struct {
 	Owner  string
 	Body   string
 	Answer string
-	// State is queued, delivered, read or answered.
+	// State is queued, delivered, undeliverable (a message no session takes:
+	// one for the operator, an attended session or a session since ended),
+	// read or answered.
 	State       string
 	Attempts    int
 	DeliveredTo string
@@ -128,7 +130,17 @@ func itemOf(ctx context.Context, q querier, id string) (*Item, error) {
 }
 
 func items(ctx context.Context, q querier, where string, args ...any) ([]Item, error) {
-	rows, err := q.QueryContext(ctx, "SELECT "+itemColumns+" FROM inbox_items WHERE "+where+" ORDER BY at, id", args...)
+	return selected(ctx, q, itemColumns, where, args...)
+}
+
+// scan reads items as items does but leaves their bodies unread, for a pass
+// over many rows that needs the text of few or none.
+func scan(ctx context.Context, q querier, where string, args ...any) ([]Item, error) {
+	return selected(ctx, q, strings.Replace(itemColumns, ",body,", ",'',", 1), where, args...)
+}
+
+func selected(ctx context.Context, q querier, columns, where string, args ...any) ([]Item, error) {
+	rows, err := q.QueryContext(ctx, "SELECT "+columns+" FROM inbox_items WHERE "+where+" ORDER BY at, id", args...)
 	if err != nil {
 		return nil, busy(err)
 	}
@@ -354,37 +366,28 @@ func target(ctx context.Context, tx *sql.Tx, rt Routing, it *Item) (string, erro
 
 // Deliveries marks delivered, and returns, every item due at its owner now:
 // queued, or delivered and unacknowledged past the redelivery interval. A
-// message reaches neither an attended session nor the operator: it stays
-// stored and is listed when asked for.
+// message reaches neither an attended session nor the operator: it is stored
+// as undeliverable and listed when asked for.
 func (s *Store) Deliveries(ctx context.Context, rt Routing) ([]Delivery, error) {
 	var out []Delivery
 	err := s.write(ctx, func(tx *sql.Tx) error {
 		out = nil
 		now := s.clock.Now()
-		due, err := items(ctx, tx, "state='queued' OR (state='delivered' AND delivered <= ?)", now.Add(-rt.Redeliver).Unix())
+		due, err := scan(ctx, tx, "state='queued' OR (state='delivered' AND delivered <= ?)", now.Add(-rt.Redeliver).Unix())
 		if err != nil {
 			return err
 		}
 		for i := range due {
 			it := &due[i]
-			to, err := target(ctx, tx, rt, it)
+			to, err := deliverable(ctx, tx, rt, it)
 			if err != nil {
 				return err
 			}
 			if to == "" {
 				continue
 			}
-			if it.Kind == KindMessage {
-				if to == Operator {
-					continue
-				}
-				m, err := memberOf(ctx, tx, to)
-				if err != nil {
-					return err
-				}
-				if m.attended {
-					continue
-				}
+			if err := tx.QueryRowContext(ctx, "SELECT body FROM inbox_items WHERE id=?", it.ID).Scan(&it.Body); err != nil {
+				return err
 			}
 			if _, err := tx.ExecContext(ctx, `UPDATE inbox_items SET state='delivered', attempts=attempts+1, delivered=?,
 				delivered_to=? WHERE id=?`, now.Unix(), to, it.ID); err != nil {
@@ -396,6 +399,33 @@ func (s *Store) Deliveries(ctx context.Context, rt Routing) ([]Delivery, error) 
 		return nil
 	})
 	return out, err
+}
+
+// deliverable is the session an item is delivered to now, "" for none. A
+// message no session will take (its session ended, or it is for the operator
+// or an attended session) is marked undeliverable; a role no one holds yet
+// may still be taken.
+func deliverable(ctx context.Context, tx *sql.Tx, rt Routing, it *Item) (string, error) {
+	to, err := target(ctx, tx, rt, it)
+	if err != nil || it.Kind != KindMessage {
+		return to, err
+	}
+	never := to == "" && strings.HasPrefix(it.Owner, sessionPrefix)
+	if to != "" {
+		never = to == Operator
+		if !never {
+			m, err := memberOf(ctx, tx, to)
+			if err != nil {
+				return "", err
+			}
+			never = m != nil && m.attended
+		}
+	}
+	if !never {
+		return to, nil
+	}
+	_, err = tx.ExecContext(ctx, "UPDATE inbox_items SET state='undeliverable' WHERE id=?", it.ID)
+	return "", err
 }
 
 // acknowledger reports whether by may acknowledge the item: the operator, the
@@ -498,7 +528,7 @@ func (s *Store) Escalate(ctx context.Context, rt Routing) ([]Push, error) {
 	err := s.write(ctx, func(tx *sql.Tx) error {
 		out = nil
 		now := s.clock.Now()
-		open, err := items(ctx, tx, "kind IN ('prompt','result') AND state IN ('queued','delivered') AND pushed IS NULL")
+		open, err := scan(ctx, tx, "kind IN ('prompt','result') AND state IN ('queued','delivered') AND pushed IS NULL")
 		if err != nil {
 			return err
 		}

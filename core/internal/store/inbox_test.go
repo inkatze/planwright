@@ -718,3 +718,84 @@ func TestAMessageToARetiredSessionIsNotPassedOn(t *testing.T) {
 		t.Errorf("the message is now %+v, %v", it, err)
 	}
 }
+
+// A message no session takes (one for the operator, an attended session or a
+// session since retired) is stored as undeliverable, so later scans pass it
+// by, and its owner can still read it.
+func TestAMessageNoSessionTakesIsStoredUndeliverable(t *testing.T) {
+	s := open(t, options(t))
+	p := people{t, s}
+	ctx := t.Context()
+	rt := routing("")
+	p.attended("lead", "tower")
+	p.worker("wa", "alpha", "")
+	p.worker("wb", "alpha", "")
+	for id, to := range map[string]string{"m-op": Operator, "m-lead": "lead", "m-wb": "wb"} {
+		if _, err := s.Send(ctx, id, "wa", to, "hello"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := s.Collect(ctx, "wb"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Deliveries(ctx, rt); err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{"m-op", "m-lead", "m-wb"} {
+		if it, err := s.Item(ctx, id); err != nil || it.State != "undeliverable" {
+			t.Errorf("%s: %+v, %v", id, it, err)
+		}
+	}
+	if err := s.MarkRead(ctx, "m-lead", "lead"); err != nil {
+		t.Fatal(err)
+	}
+	if it, _ := s.Item(ctx, "m-lead"); it.State != "read" {
+		t.Errorf("the attended session's read left %q", it.State)
+	}
+}
+
+// Read items age out of the inbox under a retention limit; an open item and an
+// answer not yet sent to its asking session stay.
+func TestReadInboxItemsArePruned(t *testing.T) {
+	s := open(t, options(t))
+	p := people{t, s}
+	ctx := t.Context()
+	rt := routing("")
+	p.mc("mc-alpha", "alpha")
+	p.worker("wa", "alpha", "")
+	s.raise(t, rt, "read", KindResult, "wa", "done")
+	s.raise(t, rt, "open", KindResult, "wa", "still open")
+	s.raise(t, rt, "asked", KindPrompt, "wa", "may I?")
+	if err := s.MarkRead(ctx, "read", "mc-alpha"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Answer(ctx, "asked", "mc-alpha", "yes", 100); err != nil {
+		t.Fatal(err)
+	}
+	fake(s).Advance(48 * time.Hour)
+	n, err := s.Prune(ctx, "inbox_items", Limit{MaxAge: 24 * time.Hour})
+	if err != nil || n != 1 {
+		t.Fatalf("pruned %d, %v", n, err)
+	}
+	if _, err := s.Item(ctx, "read"); err == nil {
+		t.Error("the read item stayed")
+	}
+	for _, id := range []string{"open", "asked"} {
+		if _, err := s.Item(ctx, id); err != nil {
+			t.Errorf("%s was pruned: %v", id, err)
+		}
+	}
+}
+
+// The inbox is indexed by its items' source and program, which listings and
+// answers select by.
+func TestTheInboxIsIndexedBySourceAndProgram(t *testing.T) {
+	s := open(t, options(t))
+	for _, col := range []string{"source", "program"} {
+		var n int
+		if err := s.db.QueryRowContext(t.Context(), `SELECT count(*) FROM sqlite_master m, pragma_index_info(m.name) i
+			WHERE m.type='index' AND m.tbl_name='inbox_items' AND i.seqno=0 AND i.name=?`, col).Scan(&n); err != nil || n == 0 {
+			t.Errorf("no index leads with %s: %d, %v", col, n, err)
+		}
+	}
+}
