@@ -465,17 +465,22 @@ func TestACredentialReachedAnotherWayAsks(t *testing.T) {
 	if v := linked.Judge(row, bash(`cat README.md`)); outcome(v) != engine.Allow {
 		t.Errorf("a read through no link: %v", v)
 	}
-	folded, ok := newTier(t, Config{Sandboxed: unsandboxed, Home: home}).(tier)
-	if !ok {
-		t.Fatal("the tier is not this package's")
+	onHost := func(fold bool) tier {
+		tr, ok := newTier(t, Config{Sandboxed: unsandboxed, Home: home}).(tier)
+		if !ok {
+			t.Fatal("the tier is not this package's")
+		}
+		tr.foldCase = fold
+		return tr
 	}
-	folded.foldCase = true
 	for _, cmd := range []string{`cat /home/u/.Docker/config.json`, `cat /System/Volumes/Data/home/u/.netrc`} {
-		if v := folded.Judge(row, bash(cmd)); outcome(v) != engine.Ask {
+		if v := onHost(true).Judge(row, bash(cmd)); outcome(v) != engine.Ask {
 			t.Errorf("%q on a case-insensitive host: %v, want ask", cmd, v)
 		}
 	}
-	if v := judge(t, `cat /home/u/.Docker/config.json`); outcome(v) != engine.Allow {
+	// New sets foldCase from the host it runs on, so this half pins it rather
+	// than relying on the test host being case-sensitive.
+	if v := onHost(false).Judge(row, bash(`cat /home/u/.Docker/config.json`)); outcome(v) != engine.Allow {
 		t.Errorf("another letter case on a case-sensitive host is another file: %v", v)
 	}
 }

@@ -967,6 +967,47 @@ assert_eq "clean filter: a credential it adds is refused" "1" "$rc"
 assert_not_contains "clean filter: nothing was committed with it" "AbCdEfGh" \
   "$(cd "$filt_v" && git show HEAD:exports/venture.html 2>/dev/null)"
 
+# The hook stages the filtered page by its blob id, so the bytes it screens
+# must be that blob's own: a replace ref already in the venture would have it
+# screen a clean stand-in while the blob carrying the credential is committed.
+# The page is rendered here as the hook renders it, to name the blob before
+# the commit makes it.
+# A token gitleaks' entropy check accepts as well as the built-in rule.
+rr_cred="ghp_""Xb7Kq2Lm9Rt4Wb8Nc1Yv6Ha3Pd5Sj0Ug2EfKq"
+rr_arms="none"
+command -v gitleaks >/dev/null 2>&1 && rr_arms="none gitleaks"
+for rr_arm in $rr_arms; do
+  rr_v="$tmp/venture-replace-$rr_arm"
+  mkdir -p "$rr_v" "$rr_v.snap"
+  inception_fixture_write "$rr_v" >/dev/null 2>&1 || exit 1
+  (
+    cd "$rr_v" || exit 1
+    git init -q .
+    git config user.email fixture@example.invalid
+    git config user.name Fixture
+    git config commit.gpgsign false
+    git config filter.inject.clean "sed 's/Northwind/$rr_cred/'"
+    git config filter.inject.smudge cat
+  ) >/dev/null 2>&1 || exit 1
+  printf 'exports/venture.html filter=inject\n' >"$rr_v/.gitattributes"
+  "$SCAFFOLD" --rung local --wire "$rr_v" >/dev/null 2>&1
+  for f in brief.md disciplines.md assumptions.md decisions.md plan.md; do
+    cp "$rr_v/$f" "$rr_v.snap/$f"
+  done
+  /bin/sh "$REPO_ROOT/scripts/inception-render.sh" --mode dashboard --output "$rr_v.html" "$rr_v.snap" >/dev/null 2>&1
+  rr_blob=$(cd "$rr_v" && git hash-object -w --path=exports/venture.html "$rr_v.html")
+  rr_clean=$(cd "$rr_v" && git hash-object -w --no-filters "$rr_v.html")
+  assert_contains "replace ref ($rr_arm): the filtered page carries the credential" "$rr_cred" \
+    "$(cd "$rr_v" && GIT_NO_REPLACE_OBJECTS=1 git cat-file blob "$rr_blob")"
+  (cd "$rr_v" && git replace "$rr_blob" "$rr_clean")
+  out="$(cd "$rr_v" && git add -A && PLANWRIGHT_SECRET_SCREEN_TOOL=$rr_arm git commit -qm "replace ref on the page" 2>&1)"
+  rc=$?
+  assert_eq "replace ref ($rr_arm): the hook refuses the page blob it stages" "1" "$rc"
+  assert_not_contains "replace ref ($rr_arm): the credential is not echoed" "$rr_cred" "$out"
+  assert_not_contains "replace ref ($rr_arm): nothing was committed with it" "$rr_cred" \
+    "$(cd "$rr_v" && GIT_NO_REPLACE_OBJECTS=1 git show HEAD:exports/venture.html 2>/dev/null)"
+done
+
 # A bundle path that is not a regular file is refused before the hook copies
 # it, rather than blocking the commit on a FIFO.
 # Bounded by timeout (GNU) or gtimeout (Homebrew); stock macOS has neither,

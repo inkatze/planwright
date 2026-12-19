@@ -108,14 +108,24 @@ type Flip struct {
 
 // Entry is an Awaiting-input entry to record on a go-live task.
 type Entry struct {
-	Task string
-	Text string
+	Slice string
+	Task  string
+	Text  string
 }
 
-// Outcome is what one evaluation did.
+// Wait is a switch an evaluation judged and left as it was, and why.
+type Wait struct {
+	Slice string
+	Why   string
+}
+
+// Outcome is what one evaluation did: each slice it judged is in exactly one
+// of the three lists, so a slice in none was not reached or its switch could
+// not be written, which the evaluation's error names.
 type Outcome struct {
-	Flips  []Flip
-	Raised []Entry
+	Flips   []Flip
+	Raised  []Entry
+	Waiting []Wait
 }
 
 // Request is an operator act: the approval record's id, and the act, slice
