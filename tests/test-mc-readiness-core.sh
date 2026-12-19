@@ -120,6 +120,14 @@ core "switch${tab}live" "verdict${tab}ready${tab}flight${tab}$H"
 check_pr --worktree "$repo"
 expect_out "named" "fail${tab}core${tab}the core judged another head"
 
+echo "# a live core that could not judge names its own reason, not another head"
+core "switch${tab}live" "verdict${tab}not-ready${tab}other${tab}" \
+  "cond${tab}core${tab}fail${tab}the readiness computation could not run: no session row"
+check_pr --worktree "$repo"
+expect_rc "not ready" 4
+expect_out "the reason is named" "fail${tab}core${tab}the core could not judge ${head%"${head#????????????}"}: the readiness computation could not run: no session row"
+expect_no_out "no head mismatch is claimed" "another head"
+
 echo "# once the core has decided in a checkout, its failure refuses"
 mkdir -p "$repo/.git/planwright-core" && : >"$repo/.git/planwright-core/readiness-live"
 CORE_RC=1 core

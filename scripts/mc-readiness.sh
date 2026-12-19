@@ -1463,9 +1463,11 @@ core_readiness() {
   printf '%s\n' "$cr_out" | awk -F '\t' -v h="$cr_head" '
     $1 == "verdict" && !seen { seen = 1; word = $2; at = $4 }
     $1 == "cond" && $3 == "fail" { c = c (c == "" ? "" : ", ") $2 }
+    $1 == "cond" && $2 == "core" && $3 == "fail" && why == "" { why = $4 }
     $1 == "defect" && NF >= 3 { d[++nd] = "defect\t" $2 "\t" $3 }
     END {
       if (!seen) print "fail\tcore\tthe core gave no verdict"
+      else if (why != "") print "fail\tcore\tthe core could not judge " substr(h, 1, 12) ": " why
       else if (at != h) print "fail\tcore\tthe core judged another head than " substr(h, 1, 12)
       else if (word != "ready") print "fail\tcore\tthe core judged " substr(h, 1, 12) " not ready: " (c == "" ? "no condition named" : c)
       for (i = 1; i <= nd; i++) print d[i]

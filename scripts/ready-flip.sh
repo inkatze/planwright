@@ -1131,7 +1131,7 @@ pred_result() {
 # has, it may fetch the core, and a call that cannot run is a failure.
 CORE_DEFECTS=''
 pred_core() {
-  local common mark=0 out rc args=() ci='' first verdict cond
+  local common mark=0 out rc args=() ci='' first verdict cond why
   common=$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || common=''
   [ -z "$common" ] || [ ! -e "$common/planwright-core/readiness-live" ] || mark=1
   case $(pred_result review-converged) in pass | fail) args+=(--field "cadence=$(pred_result review-converged)") ;; esac
@@ -1161,7 +1161,11 @@ pred_core() {
   verdict=$(printf '%s\n' "$out" | awk -F '\t' '$1 == "verdict" { print $2 "\t" $4; exit }')
   CORE_DEFECTS=$(printf '%s\n' "$out" | awk -F '\t' '$1 == "defect" { print $2 ": " $3 }')
   cond=$(printf '%s\n' "$out" | awk -F '\t' '$1 == "cond" && $3 == "fail" { s = s (s == "" ? "" : ", ") $2 } END { print s }')
-  if [ "${verdict#*$'\t'}" != "$HEAD_SHA" ]; then
+  # A computation that could not run names no head; its reason leads.
+  why=$(printf '%s\n' "$out" | awk -F '\t' '$1 == "cond" && $2 == "core" && $3 == "fail" { print $4; exit }')
+  if [ -n "$why" ]; then
+    set_pred core-readiness fail "the core could not judge ${HEAD_SHA:0:12}: $(sanitize_printable "$why" '?')"
+  elif [ "${verdict#*$'\t'}" != "$HEAD_SHA" ]; then
     set_pred core-readiness fail "the core judged another head than ${HEAD_SHA:0:12}"
   elif [ "${verdict%%$'\t'*}" = ready ]; then
     set_pred core-readiness pass "the core judged ${HEAD_SHA:0:12} ready"

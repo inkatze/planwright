@@ -105,6 +105,24 @@ run_helper evaluate --spec specs/demo --task 1
 check "a red rollup is not ready (exit 4)" [ "$CODE" = 4 ]
 check "the core heard ci=fail" grep -q -- '--field ci=fail' "$CORE_STUB/log"
 
+echo "# no check at all is ci=fail to the core"
+fixture
+set_policy unit-owner
+echo none >"$GHS/ci"
+core "switch${TAB}off"
+run_helper evaluate --spec specs/demo --task 1
+check "no check is not ready (exit 4)" [ "$CODE" = 4 ]
+check "the core heard ci=fail" grep -q -- '--field ci=fail' "$CORE_STUB/log"
+
+echo "# a decided checkout whose switch was turned back off is the shell's again"
+fixture
+set_policy unit-owner
+mark
+core "switch${TAB}off"
+run_helper flip --spec specs/demo --task 1
+check "flipped (exit 0)" [ "$CODE" = 0 ]
+check "the flip call ran" [ "$(calls 'pr ready')" = 1 ]
+
 echo "# a failed local precondition passes cadence alone"
 fixture
 set_policy unit-owner
@@ -148,6 +166,16 @@ core "switch${TAB}live" "verdict${TAB}ready${TAB}spec-task${TAB}0123456789012345
 run_helper flip --spec specs/demo --task 1
 check "a verdict on another head is not a pass (exit 4)" [ "$CODE" = 4 ]
 check "no flip call" [ "$(calls 'pr ready')" = 0 ]
+
+echo "# the switch live and the core unable to judge: its reason is named"
+fixture
+set_policy unit-owner
+core "switch${TAB}live" "verdict${TAB}not-ready${TAB}other${TAB}" \
+  "cond${TAB}core${TAB}fail${TAB}the readiness computation could not run: no session row"
+run_helper flip --spec specs/demo --task 1
+check "not flipped (exit 4)" [ "$CODE" = 4 ]
+check "the handoff names the core's reason" grep -q 'could not run: no session row' <<<"$OUT"
+check "and claims no head mismatch" not grep -q 'another head' <<<"$OUT"
 
 echo "# once the core has decided in a checkout, its failure fails closed"
 fixture
@@ -200,6 +228,37 @@ check "evaluate passes (exit 0)" [ "$CODE" = 0 ]
 run_helper flip --flight --preconditions "$SANDBOX/flight.hand"
 check "the hand-in flips (exit 0)" [ "$CODE" = 0 ]
 check "the hand-in was taken" not grep -q 'evaluating afresh' <<<"$OUT"
+
+echo "# a flight with a commit past its reviewed head is not flipped"
+build_fixture
+set_policy unit-owner
+printf 'more\n' >"$F/wt/more.txt"
+gitf add more.txt
+gitf commit -q -m 'feat: past the review'
+gitf push -q origin "$BRANCH" 2>/dev/null
+core "switch${TAB}off"
+run_helper flip --flight
+check "not flipped (exit 4)" [ "$CODE" = 4 ]
+check "no flip call" [ "$(calls 'pr ready')" = 0 ]
+check "the core heard cadence=fail" grep -q -- '--field cadence=fail' "$CORE_STUB/log"
+
+echo "# a skipped ledger in a hand-in serves a flight only"
+build_fixture
+set_policy unit-owner
+core "switch${TAB}off"
+run_helper evaluate --flight --out "$SANDBOX/flight.hand"
+sed "s/^pred${TAB}ci-rollup${TAB}pass/pred${TAB}ci-rollup${TAB}skip/" "$SANDBOX/flight.hand" >"$SANDBOX/flight-ci-skip.hand"
+run_helper flip --flight --preconditions "$SANDBOX/flight-ci-skip.hand"
+check "a flight hand-in skipping ci-rollup is evaluated afresh" grep -q 'evaluating afresh' <<<"$OUT"
+BRANCH=planwright/demo/task-1
+fixture
+set_policy unit-owner
+core "switch${TAB}off"
+run_helper evaluate --spec specs/demo --task 1 --out "$SANDBOX/task.hand"
+sed "s/^pred${TAB}awaiting-input${TAB}pass/pred${TAB}awaiting-input${TAB}skip/" "$SANDBOX/task.hand" >"$SANDBOX/task-skip.hand"
+run_helper flip --spec specs/demo --task 1 --preconditions "$SANDBOX/task-skip.hand"
+check "a task hand-in skipping its ledger is evaluated afresh" grep -q 'evaluating afresh' <<<"$OUT"
+BRANCH=planwright/flight/demo-fix
 
 echo "# --flight is refused where a ledger is needed, or off a flight branch"
 build_fixture
