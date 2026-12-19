@@ -86,7 +86,9 @@ adds to the list the mechanism is built with: its name, its go-live task, its ki
 on (a `replaces` slice), its first program (a two-step switch), and the
 setting holding its window's length. It asks `Live` before deciding and runs
 the replaced path whenever the answer is no; a switch that cannot be read
-answers no.
+answers no. A slice that must tell a switch read as off from one it could not
+read asks `Deciding` instead, which also returns the switch's state, and an
+error when the state cannot be read or is none it knows.
 
 ## Settings
 
@@ -140,12 +142,14 @@ interrupt or hangup.
 ## What it does not do yet
 
 Besides `planwright live-switch`, the executable builds the mechanism in
-three places: `planwright hook pretooluse`, for the question check, which
+four places: `planwright hook pretooluse`, for the question check, which
 calls `Rebase`, `Observe` and `Live`, and for the sandbox profile's shadow,
 which calls `Rebase` and `Observe` only ([shadow-hook.md](shadow-hook.md));
 the step recorders, which ask `Live` on every call ([the step
-machine](step-machine.md)); and `planwright sandbox profile`, the launch path
-that asks the profile's `Live` ([sandbox.md](sandbox.md)).
+machine](step-machine.md)); `planwright sandbox profile`, the launch path
+that asks the profile's `Live` ([sandbox.md](sandbox.md)); and
+`planwright readiness judge`, which asks `Deciding` and calls `Observe` while
+the switch is off ([readiness](readiness.md)).
 
 Nothing runs `planwright live-switch evaluate` on a schedule: the operator
 runs it, until the engine's supervisor and service mode take the turn on a

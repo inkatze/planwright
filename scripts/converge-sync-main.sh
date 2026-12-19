@@ -69,10 +69,12 @@
 # decides a conflict: `halt` aborts as below; `resolve` leaves the conflicted
 # merge for the worker, and `--commit-resolution` then commits it stamped with
 # the sign-off trailer and a `Base-merge resolution:` body line the checklist
-# renders as the PR-body flag. Only the merge this script left is committed,
-# while both knobs still allow it, and only with conflicted paths changed: the
-# fetched commit and the index's other merged entries are recorded in the git
-# dir at the conflict and checked again at the commit.
+# renders as the PR-body flag. `--commit-resolution` commits only the merge
+# this script left, while both knobs still allow it, and only with conflicted
+# paths changed: the fetched commit and the index's other merged entries are
+# recorded in the git dir at the conflict and checked again at the commit.
+# `--commit-merge` commits only a clean merge of the fetched base's tip in
+# progress that no resolve-mode sync left, while `worker_base_merge` allows it.
 #
 # Usage: converge-sync-main.sh [--need <reason>] [--base <branch>] [<repo-dir>]
 #                                                (default: the current directory)
@@ -82,6 +84,15 @@
 #        converge-sync-main.sh [--base <branch>] --commit-resolution <spec>/<id>
 #          [--commit-resolution <spec>/<id> ...] [<repo-dir>]
 #        (the same --base the conflicted sync was given)
+#        converge-sync-main.sh [--base <branch>] --commit-merge [<repo-dir>]
+#        commits the clean `git merge --no-commit --no-ff origin/<base>` a
+#        worker made, as the sync commits its own (base content kept, below)
+#
+# BASE CONTENT KEPT. Every merge commit this script makes or commits (its own,
+# a resolution, a --commit-merge) carries each file whose merge result is the
+# base's own version (one the branch did not also change) exactly as the base
+# has it, though the repository's commit hooks still run, or parks (13) with
+# the commit as the hooks left it: see keep_base.
 #
 # Output: tagged TSV records on stdout, a record's message (where it has one)
 # last and meant for a human:
@@ -94,20 +105,27 @@
 #                                       merge; a recorded need's text is the
 #                                       caller's, one printable line
 #   park<TAB><reason><TAB><message>     the unit parks under Awaiting input
-#                                       with this message (exits 3-6 and 9,
-#                                       and exit 11 for a quoted name)
+#                                       with this message (exits 3-6, 9 and
+#                                       13, and exit 11 for a quoted name)
 #   repair<TAB>abort-failed<TAB><msg>   no park: the tree needs hand repair
 #   resolve<TAB><target-sha><TAB><msg>  the conflict is left for the worker;
 #                                       the message names the paths and step
 #   resolution<TAB><head-sha><TAB><PS-id>
+#   kept<TAB><head-sha><TAB><msg>       before the sync or resolution record:
+#                                       the hooks rewrote files the base
+#                                       brought, and the commit was replaced
+#                                       with them put back; the message names
+#                                       them
 # Failures also print `converge-sync-main: <reason>: <message>` on stderr.
 #
 # Exit codes:
 #   0  synced (already current, fast-forwarded, merged, skipped for want of a
-#      need, or denied by policy), or the resolution committed
+#      need, or denied by policy), or the resolution or merge committed
 #   2  usage — bad arguments, a target that is not a git work tree, a --base
 #      the session's launch record does not name for this branch, or a
-#      missing `git`/`tr` or sibling script (reason `environment`)
+#      missing `git`/`tr` or sibling script, a HEAD that cannot be read before
+#      the merge, or a git whose merge-tree cannot check a --commit-merge
+#      (reason `environment`)
 #   3  dirty-tree — tracked-file changes, or a merge/rebase/cherry-pick already
 #      in progress; no fetch is attempted
 #   4  fetch-failed — `git fetch origin main` (with --base, the named base)
@@ -135,6 +153,15 @@
 #      with a park record, since only a human can resolve it
 #   12 resolution-failed — stamping or committing the resolution failed; the
 #      merge is left in progress
+#   11 merge-commit-refused — --commit-merge with no merge in progress, one
+#      joining other than the fetched base's tip alone, a merge a
+#      resolve-mode sync left, worker_base_merge deny, a conflict, an unstaged
+#      change, or an index other than what the merge yields; nothing committed
+#   12 merge-commit-failed — the --commit-merge commit failed (a hook refused
+#      it); the merge is left in progress
+#   13 base-keep-failed — the merge is committed, but files the base brought
+#      that the hooks rewrote could not be checked or put back, or a hook
+#      moved HEAD past the merge commit (park record, git's first error line)
 #
 # Portable bash 3.2 / BSD tooling; no fish/mise/tmux dependency (REQ-K1.5).
 # No LLM and no model/API call anywhere in the decision path (REQ-D1.4): the
@@ -201,7 +228,11 @@ scrub() {
   tr -d '\000-\010\013-\037\177'
 }
 
-USAGE='usage: converge-sync-main.sh [--need <reason>] [--base <branch>] [--commit-resolution <spec>/<id> ...] [<repo-dir>]'
+# Scratch files and directories, removed on every exit, a park's included.
+scratch_paths=()
+trap 'rm -rf ${scratch_paths[@]+"${scratch_paths[@]}"}' EXIT
+
+USAGE='usage: converge-sync-main.sh [--need <reason>] [--base <branch>] [--commit-resolution <spec>/<id> ... | --commit-merge] [<repo-dir>]'
 mode=sync
 task_refs=()
 need_arg=''
@@ -221,9 +252,15 @@ while [ "$#" -gt 0 ]; do
       ;;
     --commit-resolution)
       [ "$#" -ge 2 ] || die 2 usage "--commit-resolution needs a <spec>/<id>; $USAGE"
+      [ "$mode" != merge-commit ] || die 2 usage "--commit-merge and --commit-resolution are exclusive; $USAGE"
       mode=commit
       task_refs[${#task_refs[@]}]=$2
       shift 2
+      ;;
+    --commit-merge)
+      [ "$mode" != commit ] || die 2 usage "--commit-merge and --commit-resolution are exclusive; $USAGE"
+      mode=merge-commit
+      shift
       ;;
     --)
       shift
@@ -261,6 +298,9 @@ repo_shown=$(printf '%s' "$repo" | tr '\n' ' ' | scrub)
 inside=$(git -C "$repo" rev-parse --is-inside-work-tree 2>/dev/null || true)
 [ "$inside" = true ] \
   || die 2 usage "not a git work tree: $repo_shown"
+# Every path below is read from the top level, whatever directory was named.
+repo=$(git -C "$repo" rev-parse --show-toplevel 2>/dev/null) && [ -n "$repo" ] \
+  || die 2 usage "the top level of the work tree at $repo_shown could not be read"
 
 # --- policy: the branch and the knobs, before anything is fetched -----------
 
@@ -480,6 +520,135 @@ merged_entries() {
       { split($1, a, " "); if (a[3] == 0 && !($2 in skip)) print }'
 }
 
+# --- base content kept: what arrived from the base is committed as the base has it
+#
+# A base-merge commit runs the repository's commit hooks, and an autofix among
+# them rewrites every file the merge staged, the base's files included, which
+# would publish other teams' files rewritten. The hooks run as usual (a checker
+# still refuses the commit); afterwards each path whose merge result was the
+# base's own entry and that the hooks changed is put back to that entry.
+# Paths the worker changed keep whatever the hooks did, as on any commit.
+#
+# A committed rewrite replaces the merge commit this invocation just made,
+# before anything else can see it: the same parents, author and message, plus
+# a Planwright-Base-Kept trailer naming the paths, signed when commit.gpgSign
+# asks. The replacement runs no hooks: they already ran over this content but
+# for the restored entries, which are the base's. Only paths the hooks touched
+# are restored in the index and working tree; for a change the worker had left
+# unstaged before the commit (the names in <dirty-before>) only the index entry
+# is, so the hooks' rewrite is not staged for the next commit while the
+# worker's edit stays in the working tree.
+
+# entry_of <tree-ish> <path> — `<mode> <object>` of the path, empty when absent.
+entry_of() {
+  git -C "$repo" --literal-pathspecs ls-tree -z "$1" -- "$2" 2>/dev/null \
+    | tr '\0' '\n' | awk -F '\t' 'NR == 1 { split($1, a, " "); print a[1], a[3] }'
+}
+
+# listed <file> <path> — whether the file of NUL-terminated paths holds it.
+listed() {
+  local p
+  while IFS= read -r -d '' p; do [ "$p" != "$2" ] || return 0; done <"$1"
+  return 1
+}
+
+# keep_fail <message> <err-file> — park 13 with the message and git's first
+# error line, if any.
+keep_fail() {
+  local why=''
+  [ ! -s "$2" ] || why=" (git: $(sed -n 1p "$2" | scrub))"
+  park 13 base-keep-failed "$1$why"
+}
+
+# keep_base <first-parent> <expected-tree> <dirty-before> <base-commit> — after
+# a base-merge commit at HEAD of <first-parent> and <base-commit>, whose merge
+# result was
+# <expected-tree>, restore what the hooks changed of the base's entries.
+# <dirty-before> is a file of NUL-terminated paths. Prints the kept record when
+# the commit was replaced; any failure parks (exit 13).
+keep_base() {
+  local p1=$1 expected=$2 before=$3 m parents base meta path e_mode e_obj rest be he ie n=0 shown names='' scratch drc
+  m=$(git -C "$repo" rev-parse --verify -q 'HEAD^{commit}') \
+    || park 13 base-keep-failed "the merge commit could not be read back"
+  if ! parents=$(git -C "$repo" log -1 --format=%P "$m") || ! base=$(git -C "$repo" rev-parse --verify -q "$m^2"); then
+    park 13 base-keep-failed "HEAD ($m) is not a merge with a base parent; a hook may have moved HEAD past the merge commit, whose base files are then unchecked"
+  fi
+  [ "$(git -C "$repo" rev-parse --verify -q "$m^1")" = "$p1" ] && [ "$base" = "$4" ] \
+    || park 13 base-keep-failed "HEAD ($m) is not the merge of $4 just made on $p1; a hook may have moved HEAD past it, so its base files are unchecked"
+  # Nothing to keep, and nothing dirty to restore: no scratch is needed.
+  drc=0
+  git -C "$repo" diff-tree --quiet "$expected" "$m^{tree}" 2>/dev/null || drc=$?
+  case $drc in
+    0) git -C "$repo" diff --quiet 2>/dev/null && git -C "$repo" diff --cached --quiet HEAD 2>/dev/null && return 0 ;;
+    1) ;;
+    *) park 13 base-keep-failed "the merge commit $m could not be compared with the merge result, so its base files are unchecked" ;;
+  esac
+  scratch=$(mktemp -d "${TMPDIR:-/tmp}/converge-sync-keep.XXXXXX") \
+    || park 13 base-keep-failed "a scratch directory could not be created, so the base files of $m are unchecked"
+  scratch_paths[${#scratch_paths[@]}]=$scratch
+  git -C "$repo" diff-tree -r -z --no-renames "$expected" "$m^{tree}" >"$scratch/diff" 2>"$scratch/err" \
+    || keep_fail "the merge commit $m could not be compared with the merge result, so its base files are unchecked" "$scratch/err"
+  : >"$scratch/info"
+  while IFS= read -r -d '' meta && IFS= read -r -d '' path; do
+    read -r e_mode _ e_obj rest <<<"${meta#:}"
+    [ "$e_mode" != 000000 ] || continue
+    be=$(entry_of "$base" "$path")
+    [ "$be" = "$e_mode $e_obj" ] || continue
+    printf '%s %s\t%s\0' "$e_mode" "$e_obj" "$path" >>"$scratch/info"
+    names="$names$path"$'\n'
+    n=$((n + 1))
+  done <"$scratch/diff"
+  if [ "$n" -gt 0 ]; then
+    shown=$(path_list "$names" | tr '\t' ' ')
+    shown=${shown% }
+    if ! (
+      cd -- "$repo" || exit 1
+      GIT_INDEX_FILE=$scratch/index
+      export GIT_INDEX_FILE
+      git read-tree "$m" && git update-index -z --index-info <"$scratch/info" || exit 1
+      tree=$(git write-tree) || exit 1
+      git log -1 --format=%B "$m" >"$scratch/msg" || exit 1
+      git -c trailer.ifexists=addIfDifferent interpret-trailers --no-divider \
+        --trailer "Planwright-Base-Kept: $shown" <"$scratch/msg" >"$scratch/msg.kept" || exit 1
+      set -- -F "$scratch/msg.kept"
+      for p in $parents; do set -- "$@" -p "$p"; done
+      [ "$(git config --bool --get commit.gpgsign 2>/dev/null)" != true ] || set -- -S "$@"
+      new=$(env GIT_AUTHOR_NAME="$(git log -1 --format=%an "$m")" GIT_AUTHOR_EMAIL="$(git log -1 --format=%ae "$m")" \
+        GIT_AUTHOR_DATE="$(git log -1 --format=%ad --date=raw "$m")" git commit-tree "$tree" "$@") || exit 1
+      git update-ref -m 'converge-sync-main: base content kept' HEAD "$new" "$m"
+    ) 2>"$scratch/err"; then
+      keep_fail "the hooks rewrote files the base brought ($shown), and they could not be put back; $m stands as the hooks left it, so restore them from $base_ref before pushing" "$scratch/err"
+    fi
+    printf 'kept\t%s\t%s\n' "$(git -C "$repo" rev-parse HEAD)" "the commit hooks rewrote files ${base_ref} brought, put back to its content: $shown"
+  fi
+  # Restore the hooks' leftovers, for a path whose committed entry is the
+  # base's and the merge result's: the index and working tree when it was clean
+  # before the commit, the index alone when the worker had left it unstaged.
+  : >"$scratch/restore"
+  : >"$scratch/unstage"
+  if ! { git -C "$repo" diff --cached --name-only -z HEAD && git -C "$repo" diff --name-only -z; } >"$scratch/dirty" 2>"$scratch/err"; then
+    keep_fail "the files the hooks left changed could not be listed, so any base file they rewrote stays rewritten in the working tree; compare with HEAD by hand" "$scratch/err"
+  fi
+  while IFS= read -r -d '' path; do
+    he=$(entry_of HEAD "$path")
+    [ -n "$he" ] && [ "$he" = "$(entry_of "$base" "$path")" ] && [ "$he" = "$(entry_of "$expected" "$path")" ] || continue
+    if [ -s "$before" ] && listed "$before" "$path"; then
+      ie=$(git -C "$repo" --literal-pathspecs ls-files -s -z -- "$path" 2>/dev/null | tr '\0' '\n' | awk -F '\t' 'NR == 1 { split($1, a, " "); print a[1], a[2] }')
+      [ "$ie" = "$he" ] || printf '%s\0' "$path" >>"$scratch/unstage"
+      continue
+    fi
+    printf '%s\0' "$path" >>"$scratch/restore"
+  done < <(sort -zu <"$scratch/dirty")
+  if [ -s "$scratch/restore" ] \
+    && ! git -C "$repo" --literal-pathspecs checkout -q HEAD --pathspec-from-file="$scratch/restore" --pathspec-file-nul 2>"$scratch/err"; then
+    keep_fail "the hooks left files the base brought rewritten in the working tree ($(path_list "$(tr '\0' '\n' <"$scratch/restore")")), and they could not be restored from HEAD; check them out from HEAD by hand" "$scratch/err"
+  fi
+  if [ -s "$scratch/unstage" ] \
+    && ! git -C "$repo" --literal-pathspecs reset -q HEAD --pathspec-from-file="$scratch/unstage" --pathspec-file-nul 2>"$scratch/err"; then
+    keep_fail "the hooks left a rewrite of files the base brought staged over the worker's unstaged edits ($(path_list "$(tr '\0' '\n' <"$scratch/unstage")")), and it could not be unstaged; reset those index entries to HEAD by hand" "$scratch/err"
+  fi
+}
+
 # --- --commit-resolution: commit the merge a resolve-mode sync left ---------
 
 if [ "$mode" = commit ]; then
@@ -520,25 +689,76 @@ EOF
     || die 11 resolution-refused "the index changes paths outside the conflicted ones, which a resolution commit may not carry; unstage those changes (they belong in their own commit after the merge), and a directory/file conflict whose resolution moves a path elsewhere needs a human under halt"
   shown=$(path_list "$names")
   msg=$(mktemp "${TMPDIR:-/tmp}/converge-sync-main.XXXXXX") || die 12 resolution-failed "a scratch file could not be created"
-  stamped=$(mktemp "${TMPDIR:-/tmp}/converge-sync-main.XXXXXX") || {
-    rm -f "$msg"
-    die 12 resolution-failed "a scratch file could not be created"
-  }
+  scratch_paths[${#scratch_paths[@]}]=$msg
+  dirty=$(mktemp "${TMPDIR:-/tmp}/converge-sync-main.XXXXXX") || die 12 resolution-failed "a scratch file could not be created"
+  scratch_paths[${#scratch_paths[@]}]=$dirty
+  stamped=$(mktemp "${TMPDIR:-/tmp}/converge-sync-main.XXXXXX") || die 12 resolution-failed "a scratch file could not be created"
+  scratch_paths[${#scratch_paths[@]}]=$stamped
   printf '%s\n' "Merge ${base_ref}, resolving conflicts" "" \
     "Base-merge resolution: ${shown% }" \
     "Route reason: worker_merge_conflict_policy is resolve, so the agent resolved this base merge's conflicts; the resolution awaits the approval act." >"$msg"
   if ! (cd -- "$repo" && /bin/sh "$script_dir/planwright-commit-trailers.sh" "${task_refs[@]}" --base "$merge_target" --sign-off <"$msg" >"$stamped"); then
-    rm -f "$msg" "$stamped"
     die 12 resolution-failed "the sign-off trailer could not be stamped; the merge is still in progress"
   fi
+  if ! expected=$(git -C "$repo" write-tree 2>/dev/null) || ! git -C "$repo" diff --name-only -z >"$dirty" 2>/dev/null \
+    || ! p1=$(git -C "$repo" rev-parse --verify -q 'HEAD^{commit}'); then
+    die 12 resolution-failed "the staged resolution could not be read; the merge is still in progress"
+  fi
   if ! commit_err=$(hook_git -C "$repo" commit -q -F "$stamped" 2>&1 >/dev/null); then
-    rm -f "$msg" "$stamped"
     die 12 resolution-failed "git commit refused the resolution, and the merge is still in progress: $(printf '%s' "$commit_err" | tr '\n' ' ' | scrub)"
   fi
-  rm -f "$msg" "$stamped" "$resolve_state" "$resolve_state.index"
+  rm -f "$resolve_state" "$resolve_state.index"
+  keep_base "$p1" "$expected" "$dirty" "$merge_target"
   head=$(git -C "$repo" rev-parse HEAD)
   ps=$(git -C "$repo" log -1 --format='%(trailers:key=Planwright-Sign-Off,valueonly)' | tr -d '\n')
   printf 'resolution\t%s\t%s\n' "$head" "$ps"
+  exit 0
+fi
+
+# --- --commit-merge: commit a clean base merge the worker made --------------
+#
+# The plain `git merge --no-commit --no-ff origin/<base>` leaves a merge for
+# its commit; this commits it with the base's content kept, and only when it
+# is exactly that merge: one merged commit the fetched base holds, nothing
+# unmerged, unstaged or staged beyond what the merge yields.
+
+if [ "$mode" = merge-commit ]; then
+  mh=$(git -C "$repo" rev-parse --path-format=absolute --git-path MERGE_HEAD 2>/dev/null || true)
+  if [ -z "$mh" ] || [ ! -f "$mh" ] || ! target=$(git -C "$repo" rev-parse -q --verify 'MERGE_HEAD^{commit}' 2>/dev/null); then
+    die 11 merge-commit-refused "no merge is in progress; run the merge of ${base_ref} first"
+  fi
+  [ "$(grep -c . "$mh")" = 1 ] \
+    || die 11 merge-commit-refused "the merge in progress joins more than one commit; only a merge of ${base_ref} is committed here"
+  [ ! -f "$resolve_state" ] \
+    || die 11 merge-commit-refused "this merge was left by a resolve-mode sync; commit it with --commit-resolution"
+  [ "$target" = "$(git -C "$repo" rev-parse -q --verify "refs/remotes/$base_ref^{commit}" 2>/dev/null)" ] \
+    || die 11 merge-commit-refused "the merge in progress does not merge the tip of ${base_ref}; abort it (git merge --abort) and merge ${base_ref} itself"
+  read_knob worker_base_merge allow deny
+  [ "$KNOB" = allow ] \
+    || die 11 merge-commit-refused "worker_base_merge is deny, so the merge is not committed; abort it (git merge --abort), and the operator syncs this branch"
+  unmerged=$(git -C "$repo" -c core.quotePath=false diff --name-only --diff-filter=U 2>/dev/null)
+  [ -z "$unmerged" ] \
+    || die 11 merge-commit-refused "the merge has conflicts ($(path_list "$unmerged")); worker_merge_conflict_policy decides those, through the sync itself"
+  git -C "$repo" diff --quiet 2>/dev/null \
+    || die 11 merge-commit-refused "the working tree has unstaged changes; the merge commit carries the merge alone, so stage nothing else and set those aside first"
+  if ! expected=$(git -C "$repo" write-tree 2>/dev/null) || ! p1=$(git -C "$repo" rev-parse --verify -q 'HEAD^{commit}'); then
+    die 12 merge-commit-failed "the index could not be read; the merge is still in progress"
+  fi
+  # Run alone: in a pipe its status would be lost. Exit 1 is a conflicted
+  # merge, which a clean index cannot match; anything else is git itself.
+  mtrc=0
+  yields=$(git -C "$repo" merge-tree --write-tree HEAD "$target" 2>/dev/null) || mtrc=$?
+  case $mtrc in
+    0 | 1) ;;
+    *) die 2 environment "git merge-tree --write-tree failed (exit $mtrc; it needs git 2.38 or later), so the merge cannot be checked; the merge is still in progress" ;;
+  esac
+  [ "$mtrc" -eq 0 ] && [ "${yields%%$'\n'*}" = "$expected" ] \
+    || die 11 merge-commit-refused "the index is not exactly what merging ${base_ref} yields; a change beyond the merge goes in its own commit after it"
+  if ! commit_err=$(hook_git -C "$repo" commit -q --no-edit 2>&1 >/dev/null); then
+    die 12 merge-commit-failed "git commit refused the merge, and it is still in progress: $(printf '%s' "$commit_err" | tr '\n' ' ' | scrub)"
+  fi
+  keep_base "$p1" "$expected" /dev/null "$target"
+  printf 'sync\tmerged\t%s\n' "$(git -C "$repo" rev-parse HEAD)"
   exit 0
 fi
 
@@ -759,15 +979,37 @@ fi
 # Classified before the merge runs, because afterwards the two are
 # indistinguishable from the resulting history alone.
 kind=merged
+pre_head=$(git -C "$repo" rev-parse --verify -q 'HEAD^{commit}') \
+  || die 2 environment "the HEAD of $repo_shown could not be read"
 if git -C "$repo" merge-base --is-ancestor HEAD "$target" 2>/dev/null; then
   kind=fast-forward
+fi
+# The base files are judged against what the merge yields, taken before it
+# runs: a hook can replace the merge commit with one of the same parents. A
+# git that cannot answer still merges (the probe's contract), judged against
+# the merge commit's own tree.
+expected=''
+if [ "$kind" = merged ]; then
+  expected=$(git -C "$repo" merge-tree --write-tree "$pre_head" "$target" 2>/dev/null) || expected=''
+  expected=${expected%%$'\n'*}
+fi
+
+# Where merge-tree predicted the merge, it runs the strategy merge-tree uses:
+# pull.twohead or the branch's mergeOptions would otherwise make another
+# tree, and the keep would "restore" a valid merge to the prediction. Every
+# option the branch's mergeOptions sets is cleared for that merge,
+# --verify-signatures included; merge.verifySignatures still applies.
+merge_cfg=() merge_strategy=()
+if [ -n "$expected" ]; then
+  merge_strategy=(-s ort)
+  merge_cfg=(-c "branch.$branch.mergeOptions=")
 fi
 
 # `--no-edit` so a tty-attached run never blocks on an editor (D-4).
 # `-c merge.ff=true` pins the default at the call site: an ambient
 # `merge.ff=only` would otherwise refuse every real merge, and `merge.ff=false`
 # would manufacture a merge commit for a fast-forward that needs none.
-merge_err=$(hook_git -C "$repo" -c merge.ff=true merge --no-edit FETCH_HEAD 2>&1 >/dev/null) || {
+merge_err=$(hook_git -C "$repo" -c merge.ff=true ${merge_cfg[@]+"${merge_cfg[@]}"} merge --no-edit ${merge_strategy[@]+"${merge_strategy[@]}"} FETCH_HEAD 2>&1 >/dev/null) || {
   # `diff --diff-filter=U`, not `ls-files --unmerged`: it prints one path per
   # line already deduplicated across the three stages, so a path containing a
   # space survives into the message intact instead of being cut at the first
@@ -802,6 +1044,11 @@ merge_err=$(hook_git -C "$repo" -c merge.ff=true merge --no-edit FETCH_HEAD 2>&1
 
   park 6 merge-failed "the ${base_ref} merge was refused for a non-conflict reason: $(printf '%s' "$merge_err" | tr '\n' ' ' | scrub)"
 }
+
+if [ "$kind" = merged ]; then
+  [ -n "$expected" ] || expected=$(git -C "$repo" rev-parse 'HEAD^{tree}')
+  keep_base "$pre_head" "$expected" /dev/null "$target"
+fi
 
 head=$(git -C "$repo" rev-parse HEAD)
 printf 'sync\t%s\t%s\n' "$kind" "$head"

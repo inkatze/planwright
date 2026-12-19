@@ -207,7 +207,7 @@
 # and a caller picks one:
 #
 #   * no trap of its own: call `pw_lock_trap_install` once, before the first
-#     acquire. It arms EXIT/INT/TERM/HUP to release every held lock.
+#     acquire. It arms EXIT/INT/TERM/HUP/QUIT to release every held lock.
 #   * its own trap already: do NOT call `pw_lock_trap_install` (it would
 #     replace the caller's handlers). Call `pw_lock_release_all` as the first
 #     thing in the existing handler, and arm that handler before the first
@@ -1670,5 +1670,6 @@ pw_lock_trap_install() {
   trap 'pw_lock_release_all; exit 130' INT
   trap 'pw_lock_release_all; exit 143' TERM
   trap 'pw_lock_release_all; exit 129' HUP
+  trap 'pw_lock_release_all; exit 131' QUIT
   return 0
 }

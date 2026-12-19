@@ -1019,12 +1019,33 @@ func (c *endingContext) Done() <-chan struct{} {
 	return c.done
 }
 
+// Err stops asking ended once Done is closed: the context package's watcher
+// goroutine can read Err after the test has returned and its directory is
+// gone, when ended reports false again, and a nil error there panics.
 func (c *endingContext) Err() error {
+	select {
+	case <-c.done:
+		return c.err
+	default:
+	}
 	if c.ended() {
 		c.once.Do(func() { close(c.done) })
 		return c.err
 	}
 	return nil
+}
+
+// An ended context keeps its error whatever ended reports afterwards, as
+// context.Context has Err do once Done is closed.
+func TestAnEndedContextKeepsItsError(t *testing.T) {
+	stop := errors.New("the caller stopped")
+	ended := true
+	c := endingWhen(func() bool { return ended }, stop)
+	<-c.Done()
+	ended = false
+	if err := c.Err(); !errors.Is(err, stop) {
+		t.Errorf("Err once Done is closed: %v", err)
+	}
 }
 
 // A context already done runs no write, and one that ends while the write
