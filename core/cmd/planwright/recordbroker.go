@@ -3,12 +3,10 @@ package main
 import (
 	"bytes"
 	"context"
-	"errors"
 	"flag"
 	"fmt"
 	"io"
 	"os"
-	"os/exec"
 	"os/signal"
 	"path/filepath"
 	"slices"
@@ -36,7 +34,7 @@ var (
 	requestLimit = 10 * time.Minute
 )
 
-const brokerUsage = "usage: planwright record-broker --spool <dir> --worktree <dir> --scratch <dir> -- <session command...>"
+const brokerUsage = "usage: planwright record-broker --spool <dir> --worktree <dir> --scratch <dir> --session <pid>"
 
 // recordRequest hands one step-record call to the broker and passes back
 // what it printed and its exit. It writes nothing itself: the sandbox denies
@@ -66,23 +64,36 @@ func recordRequest(ctx context.Context, spool string, args []string, out, errw i
 	return res.Code
 }
 
-// recordBrokerCmd runs a session's command beside the broker for its spool,
-// and exits as the session did. It runs outside the session's sandbox, in
-// the launcher's environment, and answers each request through the recorder
-// in this process.
+// sessionParent is the process the broker was started by, which it serves
+// while that process lives; brokerWatch is how often it looks.
+var (
+	sessionParent = os.Getppid
+	brokerWatch   = 100 * time.Millisecond
+)
+
+// recordBrokerCmd serves a session's spool for as long as the session
+// lives. The session's own process starts it in the background and then
+// becomes the session, so the launcher's record of the session's pid, and
+// any signal sent to it, reach the session itself. The broker runs outside
+// the session's sandbox, in the launcher's environment, and answers each
+// request through the recorder in this process.
 func recordBrokerCmd(ctx context.Context, args []string, clk clock.Clock, errw io.Writer) int {
 	flags := flag.NewFlagSet("record-broker", flag.ContinueOnError)
 	flags.SetOutput(io.Discard)
 	spool := flags.String("spool", "", "the spool directory, inside the scratch")
 	worktree := flags.String("worktree", "", "the session's work tree")
 	scratch := flags.String("scratch", "", "the session's scratch")
-	if err := flags.Parse(args); err != nil || flags.NArg() == 0 || *spool == "" || *worktree == "" || *scratch == "" {
+	session := flags.Int("session", 0, "the session's pid, the broker's parent")
+	if err := flags.Parse(args); err != nil || flags.NArg() != 0 || *spool == "" || *worktree == "" || *scratch == "" || *session <= 1 {
 		fmt.Fprintln(errw, brokerUsage)
 		return exitUsage
 	}
 	fail := func(err error) int {
 		fmt.Fprintln(errw, "planwright: record-broker:", err)
 		return exitFailed
+	}
+	if sessionParent() != *session {
+		return fail(fmt.Errorf("process %d did not start this broker, so it is not the session's", *session))
 	}
 	var sc broker.Scope
 	for _, p := range []struct {
@@ -111,45 +122,33 @@ func recordBrokerCmd(ctx context.Context, args []string, clk clock.Clock, errw i
 	}
 	defer os.RemoveAll(tmp)
 
-	session := exec.CommandContext(ctx, flags.Arg(0), flags.Args()[1:]...) //nolint:gosec // G204: the session command its launcher names.
-	session.Stdin, session.Stdout, session.Stderr = os.Stdin, os.Stdout, os.Stderr
-	sig := make(chan os.Signal, 1)
-	signal.Notify(sig, os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
-	defer signal.Stop(sig)
-	if err := session.Start(); err != nil {
-		return fail(err)
-	}
+	ctx, unsignal := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
+	defer unsignal()
 	serving, stop := context.WithCancel(ctx)
-	served := make(chan error, 1)
+	defer stop()
 	go func() {
-		warn := func(err error) { fmt.Fprintln(errw, "planwright: record-broker:", err) }
-		served <- broker.Serve(serving, sp, sc, tmp, broker.Serving{Poll: brokerPoll, Idle: brokerIdle, Warn: warn}, func(ctx context.Context, c broker.Call) broker.Response {
-			return runRecord(ctx, clk, c)
-		})
+		tick := time.NewTicker(brokerWatch)
+		defer tick.Stop()
+		for {
+			select {
+			case <-serving.Done():
+				return
+			case <-tick.C:
+				if sessionParent() != *session {
+					stop()
+					return
+				}
+			}
+		}
 	}()
-	ended := make(chan error, 1)
-	go func() { ended <- session.Wait() }()
-	var waited error
-	for done := false; !done; {
-		select {
-		case s := <-sig:
-			_ = session.Process.Signal(s)
-		case waited = <-ended:
-			done = true
-		case err := <-served:
-			// A broker that stopped serving leaves the session's records to
-			// fail on their own; the session itself runs on.
-			fmt.Fprintln(errw, "planwright: record-broker: the spool is no longer served:", err)
-			served = nil
-		}
+	warn := func(err error) { fmt.Fprintln(errw, "planwright: record-broker:", err) }
+	err = broker.Serve(serving, sp, sc, tmp, broker.Serving{Poll: brokerPoll, Idle: brokerIdle, Warn: warn}, func(ctx context.Context, c broker.Call) broker.Response {
+		return runRecord(ctx, clk, c)
+	})
+	if serving.Err() != nil {
+		return exitOK
 	}
-	stop()
-	if served != nil {
-		if err := <-served; err != nil && !errors.Is(err, context.Canceled) {
-			fmt.Fprintln(errw, "planwright: record-broker: the spool is no longer served:", err)
-		}
-	}
-	return exitStatus(waited)
+	return fail(fmt.Errorf("the spool is no longer served: %w", err))
 }
 
 // runRecord answers one accepted call through the recorder in this process,
@@ -182,19 +181,4 @@ func (l *limited) Write(p []byte) (int, error) {
 		return len(p), nil
 	}
 	return l.Buffer.Write(p)
-}
-
-// exitStatus is the status a shell would report for the session's end.
-func exitStatus(err error) int {
-	var exit *exec.ExitError
-	switch {
-	case err == nil:
-		return exitOK
-	case !errors.As(err, &exit):
-		return exitFailed
-	}
-	if ws, ok := exit.Sys().(syscall.WaitStatus); ok && ws.Signaled() {
-		return 128 + int(ws.Signal())
-	}
-	return exit.ExitCode()
 }

@@ -1287,8 +1287,8 @@ echo "ok: c9p --profile pins a shipped fragment by kind and a recover keeps it (
 
 # ---------------------------------------------------------------------------
 # c9s: the sandbox profile's launch hook. When scripts/sandbox-launch.sh admits
-#     a worker or mission-control launch, the session starts beside the record
-#     broker, under the merged settings, with the broker's spool exported; when
+#     a worker or mission-control launch, the session's own process starts the
+#     record broker as its child, then runs under the merged settings, with the broker's spool exported; when
 #     it says the profile does not apply, the launch is unchanged and an
 #     inherited spool is dropped; when it refuses, nothing starts. A tower
 #     never asks.
@@ -1305,10 +1305,8 @@ printf 'admitted\tsandbox\tstub\n'
 EOF
 cat >"$tmp/sbx/libexec/planwright" <<'EOF'
 #!/bin/sh
-printf '%s\n' "$*" >"$SBX_REC/broker"
-while [ $# -gt 0 ] && [ "$1" != -- ]; do shift; done
-shift
-exec "$@"
+printf '%s parent=%s\n' "$*" "$PPID" >"$SBX_REC/broker.tmp"
+mv "$SBX_REC/broker.tmp" "$SBX_REC/broker"
 EOF
 chmod +x "$tmp/sbx/libexec/planwright"
 sbx_launch() {
@@ -1326,8 +1324,15 @@ for kind in worker mission-control; do
   sbx_launch 0 "$kind"
   [ "$sbx_rc" -eq 0 ] || fail "c9s: an admitted $kind launch failed ($sbx_rc): $(cat "$tmp/sbx.err")"
   grep -q -- "--kind $kind " "$rec/sbx/asked" || fail "c9s: the $kind launch asked as $(cat "$rec/sbx/asked")"
-  grep -q "^record-broker --spool $rec/sbx/spool --worktree [^ ]* --scratch [^ ]* -- " "$rec/sbx/broker" \
-    || fail "c9s: an admitted $kind launch did not start beside the broker: $(cat "$rec/sbx/broker" 2>&1)"
+  poll_until --what "the $kind launch's record broker" -- test -s "$rec/sbx/broker" \
+    || fail "c9s: an admitted $kind launch started no record broker"
+  sbx_b=$(cat "$rec/sbx/broker")
+  sbx_session=$(printf '%s\n' "$sbx_b" | sed -n 's/^record-broker --spool [^ ]* --worktree [^ ]* --scratch [^ ]* --session \([0-9][0-9]*\) parent=.*/\1/p')
+  case $sbx_b in
+    "record-broker --spool $rec/sbx/spool "*" parent=$sbx_session") ;;
+    *) fail "c9s: an admitted $kind launch did not start the broker as the session's child: $sbx_b" ;;
+  esac
+  [ -n "$sbx_session" ] || fail "c9s: the broker names no session: $sbx_b"
   grep -q -- "--settings $rec/sbx/merged.json " "$rec/argv" \
     || fail "c9s: an admitted $kind launch kept its settings: $(cat "$rec/argv")"
   grep -qx "record_spool=$rec/sbx/spool" "$rec/env" \

@@ -3316,8 +3316,17 @@ cmd_launch() {
           shift "$sbx_n"
           PLANWRIGHT_RECORD_SPOOL=$sbx_spool
           export PLANWRIGHT_RECORD_SPOOL
-          set -- "$script_dir/../libexec/planwright" record-broker --spool "$sbx_spool" --worktree "$PWD" \
-            --scratch "$scratch_root" -- "$@"
+          # The session's own process starts the broker as its child and then
+          # execs the session, so worker.pid and the stop path's signals stay
+          # the session's, and the broker ends when its parent does. The
+          # broker holds none of the session's pipes, which would keep the
+          # supervisor from seeing the session end.
+          # shellcheck disable=SC2016 # expanded by the inner shell
+          set -- /bin/sh -c '"$1" record-broker --spool "$2" --worktree "$3" --scratch "$4" --session "$$" \
+            </dev/null >>"$5" 2>&1 &
+shift 5
+exec "$@"' record-broker "$script_dir/../libexec/planwright" "$sbx_spool" "$PWD" "$scratch_root" \
+            "$dir/record-broker.log" "$@"
           ;;
         3) ;;
         *)

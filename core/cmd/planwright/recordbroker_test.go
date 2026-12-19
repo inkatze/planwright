@@ -5,7 +5,9 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -41,25 +43,29 @@ func newBroker(t *testing.T) brokerSetup {
 	return b
 }
 
-// serve runs the broker over a session that lasts until done is closed, and
-// returns its exit.
-func (b brokerSetup) serve(t *testing.T, session ...string) (done func(), exit <-chan int) {
+// serve runs the broker as the child of a session that lives until done is
+// called, and returns its exit.
+func (b brokerSetup) serve(t *testing.T) (done func(), exit <-chan int) {
 	t.Helper()
-	stop := filepath.Join(b.base, "stop")
-	if len(session) == 0 {
-		session = []string{"/bin/sh", "-c", `while [ ! -e "$1" ]; do sleep 0.02; done`, "sh", stop}
-	}
+	var parent atomic.Int64
+	parent.Store(4242)
+	oldParent, oldWatch := sessionParent, brokerWatch
+	sessionParent = func() int { return int(parent.Load()) }
+	brokerWatch = 5 * time.Millisecond
 	rc := make(chan int, 1)
+	finished := make(chan struct{})
+	t.Cleanup(func() {
+		parent.Store(1)
+		<-finished
+		sessionParent, brokerWatch = oldParent, oldWatch
+	})
 	go func() {
+		defer close(finished)
 		var out, errw bytes.Buffer
-		rc <- run(t.Context(), append([]string{"record-broker", "--spool", b.spool, "--worktree", b.wt, "--scratch", b.scratch, "--"}, session...),
+		rc <- run(t.Context(), []string{"record-broker", "--spool", b.spool, "--worktree", b.wt, "--scratch", b.scratch, "--session", "4242"},
 			clock.NewFake(time.Date(2026, 1, 5, 12, 0, 7, 0, time.UTC)), &out, &errw)
 	}()
-	return func() {
-		if err := os.WriteFile(stop, nil, 0o600); err != nil {
-			t.Fatal(err)
-		}
-	}, rc
+	return func() { parent.Store(1) }, rc
 }
 
 // Task 7.1's must-allow need: a sandboxed session's step-record call writes
@@ -86,27 +92,43 @@ func TestAStepRecordCallGoesThroughTheBroker(t *testing.T) {
 	}
 	done()
 	if rc := <-exit; rc != exitOK {
-		t.Errorf("the broker exited %d with its session's 0", rc)
+		t.Errorf("the broker exited %d when its session ended", rc)
 	}
 }
 
-// The broker lives as long as its session and exits as it did.
-func TestTheBrokerExitsWithItsSession(t *testing.T) {
+// The broker serves while the session that started it lives, and exits
+// when it is gone, whoever the session's pid is recorded as.
+func TestTheBrokerEndsWithItsSession(t *testing.T) {
 	b := newBroker(t)
-	_, exit := b.serve(t, "/bin/sh", "-c", "exit 7")
-	if rc := <-exit; rc != 7 {
-		t.Errorf("the broker exited %d, want its session's 7", rc)
+	done, exit := b.serve(t)
+	select {
+	case rc := <-exit:
+		t.Fatalf("the broker exited %d while its session lived", rc)
+	case <-time.After(50 * time.Millisecond):
+	}
+	done()
+	select {
+	case rc := <-exit:
+		if rc != exitOK {
+			t.Errorf("the broker exited %d", rc)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("the broker outlived its session")
 	}
 }
 
 // What the broker will not start on: a spool outside the session's scratch,
-// a worktree that is not one, or no session to run.
+// a worktree that is not one, a session it is not the child of, or a
+// command to run.
 func TestTheBrokerRefusesItsOwnMisuse(t *testing.T) {
 	b := newBroker(t)
+	parent := strconv.Itoa(os.Getppid())
 	for name, args := range map[string][]string{
-		"a spool outside scratch": {"--spool", b.wt, "--worktree", b.wt, "--scratch", b.scratch, "--", "/bin/true"},
-		"no session":              {"--spool", b.spool, "--worktree", b.wt, "--scratch", b.scratch, "--"},
-		"a missing worktree":      {"--spool", b.spool, "--worktree", filepath.Join(b.base, "nope"), "--scratch", b.scratch, "--", "/bin/true"},
+		"a spool outside scratch": {"--spool", b.wt, "--worktree", b.wt, "--scratch", b.scratch, "--session", parent},
+		"no session":              {"--spool", b.spool, "--worktree", b.wt, "--scratch", b.scratch},
+		"another's session":       {"--spool", b.spool, "--worktree", b.wt, "--scratch", b.scratch, "--session", "4242"},
+		"a command":               {"--spool", b.spool, "--worktree", b.wt, "--scratch", b.scratch, "--session", parent, "--", "/bin/true"},
+		"a missing worktree":      {"--spool", b.spool, "--worktree", filepath.Join(b.base, "nope"), "--scratch", b.scratch, "--session", parent},
 	} {
 		var out, errw bytes.Buffer
 		if rc := run(t.Context(), append([]string{"record-broker"}, args...), fixed, &out, &errw); rc == exitOK || errw.Len() == 0 {
