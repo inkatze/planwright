@@ -75,7 +75,7 @@ type Config struct {
 	// that bills per run.
 	HostedReviewChecks []string
 	// ExcludedChecks are <workflow>/<check> names describing the base, not
-	// the pull request, matched exactly.
+	// the pull request, matched exactly against a workflow's check runs only.
 	ExcludedChecks []string
 }
 
@@ -286,7 +286,10 @@ func ciCondition(st forge.State, head int, cfg Config) Condition {
 	greens := 0
 	counted := 0
 	for _, r := range latest(runs) {
-		if slices.Contains(cfg.ExcludedChecks, checkKey(r)) || slices.Contains(flipStatuses, r.Name) {
+		// Only a workflow's check run is ever excluded: a status or a run no
+		// workflow made could carry an excluded check's name.
+		excluded := r.Workflow != "" && !r.Status && slices.Contains(cfg.ExcludedChecks, checkKey(r))
+		if excluded || slices.Contains(flipStatuses, r.Name) {
 			continue
 		}
 		counted++
