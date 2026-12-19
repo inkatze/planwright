@@ -612,7 +612,7 @@ for pat in 'guard?p' 'gu*p' 'guard.*' 'guard:[q]' 'guard:{q,zz}' 'nomatch:*'; do
   grep -q 'check-planted.sh' "$tmp/err" || fail "g8f '$pat': the unreached guard was not named"
   grep -qF "$pat" "$tmp/err" || fail "g8f '$pat': the glob matching nothing was not reported"
 done
-echo "ok: g8f a glob edge expands to the tasks mise would run, and only those"
+echo "ok: g8f a glob edge expands to the tasks every mise release would run, and only those"
 
 #     g8g: task shapes beyond a plain name: a hidden task (which a plain
 #     `mise tasks --json` leaves out), depends entries carrying arguments or
