@@ -130,7 +130,7 @@ plan_sessions() {
 }
 
 # since_stamp <verdicts>: for the claims the first judgement left unmatched (a
-# fault on its Skill call, or unverified), print `<touch -t
+# fault on its Skill call, missing or already spent, or unverified), print `<touch -t
 # stamp><TAB><stamp>`, an hour before their earliest start, or nothing. The
 # call that vouches for a start falls on its second, or up to BEGIN_LAG before
 # a begin-stamped one, and its session was written no earlier, so one last
@@ -152,8 +152,11 @@ since_stamp() {
       # A fix-round floor rests on the own sessions, and an Agent-span fault on
       # a matched start counts only the sessions holding that Skill call, so a
       # scan settles one only if a second session made the same call in the
-      # same second: not worth an archive read.
-      if ($1 == "unverified" || ($1 == "fault" && $4 ~ /^start [^ ]+ is not the second /)) miss[$2] = 1
+      # same second: not worth an archive read. A start whose call another
+      # record spent is unmatched: a begin-stamped one may trail a nearer,
+      # unused call held only by a session the scan finds.
+      if ($1 == "unverified" || ($1 == "fault" && ($4 ~ /^start [^ ]+ is not the second / \
+        || $4 ~ /^start [^ ]+: its [^ ]+ Skill call at [^ ]+ already vouched /))) miss[$2] = 1
       next
     }
     # A start of another shape matches no call, so it needs no session.

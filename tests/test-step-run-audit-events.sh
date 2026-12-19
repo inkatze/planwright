@@ -1172,6 +1172,24 @@ PATH="$halfjq:$PATH" audit --through convergence
 verdict $? "the rows a failed read of a scanned session printed are not judged" \
   "rc $RC: $(cat "$tmp/audit" "$tmp/audit.err")"
 
+# A begin-stamped start whose nearest own call another record already spent
+# takes the residual scan, where its own nearer call vouches for it.
+beg_fresh
+r=$(sr new-run)
+brec "$r" 2026-11-04T10:00:19Z
+vdir="$tmp/fleet/streamjson/vouch$n"
+mkdir -p "$vdir"
+printf '%s\n' "$tmp/elsewhere" >"$vdir/cwd"
+printf '{"type":"assistant","timestamp":"2026-11-04T10:02:50.000Z","message":{"content":[{"type":"tool_use","name":"Bash","input":{"command":"ls %s/src"}}]}}\n' "$wt" >"$vdir/events.jsonl"
+printf '{"type":"assistant","timestamp":"2026-11-04T10:03:00.700Z","message":{"content":[{"type":"tool_use","name":"Skill","input":{"skill":"planwright:polish"}}]}}\n' >>"$vdir/events.jsonl"
+r=$(sr new-run)
+brec "$r" 2026-11-04T10:03:05Z
+done_at "$r" convergence
+audit --through convergence
+[ "$RC" -eq 0 ] && ! grep -q 'already vouched' "$tmp/audit" && grep -q 'residual scan' "$tmp/audit.err"
+verdict $? "a begin-stamped start whose nearest own call is spent is vouched by a nearer call the scan finds" \
+  "rc $RC: $(cat "$tmp/audit" "$tmp/audit.err")"
+
 if [ "$failures" -gt 0 ]; then
   printf '%s failure(s)\n' "$failures" >&2
   exit 1
