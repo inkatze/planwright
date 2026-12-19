@@ -12,10 +12,11 @@ import (
 )
 
 // The most a single read of the query below returns of each list. A list
-// whose count is past its cap was cut short.
+// whose count is past its cap was cut short. Their nested product is held
+// under the forge's per-query node limit, which refuses the whole query.
 const (
 	commitCap = 100
-	suiteCap  = 50
+	suiteCap  = 20
 	runCap    = 100
 )
 
@@ -23,7 +24,7 @@ const stateQuery = `query($owner:String!,$name:String!,$number:Int!){repository(
 headRefOid
 commits(last:100){totalCount nodes{commit{oid
 status{contexts{context state createdAt}}
-checkSuites(first:50){totalCount nodes{workflowRun{workflow{name}} checkRuns(first:100){totalCount nodes{name status conclusion startedAt}}}}
+checkSuites(first:20){totalCount nodes{workflowRun{workflow{name}} checkRuns(first:100){totalCount nodes{name status conclusion startedAt}}}}
 }}}}}}`
 
 type stateAnswer struct {

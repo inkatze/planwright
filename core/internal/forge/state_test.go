@@ -2,6 +2,8 @@ package forge
 
 import (
 	"reflect"
+	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -88,7 +90,7 @@ func TestAStateReadShortIsNotWhole(t *testing.T) {
 		"fewer files than the count": {"pulls/7", `"changed_files":3`, `"changed_files":4`, "file list"},
 		"more commits than read":     {"graphql", `"commits":{"totalCount":2`, `"commits":{"totalCount":101`, "commits"},
 		"a suite's runs cut short":   {"graphql", `"checkRuns":{"totalCount":2`, `"checkRuns":{"totalCount":102`, "check runs"},
-		"suites cut short":           {"graphql", `"checkSuites":{"totalCount":2`, `"checkSuites":{"totalCount":51`, "check suites"},
+		"suites cut short":           {"graphql", `"checkSuites":{"totalCount":2`, `"checkSuites":{"totalCount":21`, "check suites"},
 		"another head":               {"graphql", `"headRefOid":"` + head7, `"headRefOid":"` + first, "head moved"},
 	} {
 		f := stateFake()
@@ -112,6 +114,33 @@ func TestAStateReadShortIsNotWhole(t *testing.T) {
 	}
 	if _, err := NewGH(stateFake().run).State(t.Context(), "acme", "7"); err == nil {
 		t.Error("a malformed repository was asked about")
+	}
+}
+
+// The forge refuses, before running it, a query whose nested pages could
+// hold more than 500,000 nodes: each connection counts its page size times
+// the page sizes of the connections it sits in.
+func TestTheStateQueryStaysUnderTheForgesNodeLimit(t *testing.T) {
+	sizes := regexp.MustCompile(`\((?:first|last):([0-9]+)\)`).FindAllStringSubmatch(stateQuery, -1)
+	if len(sizes) != 3 {
+		t.Fatalf("the query nests %d connections, the count below reads three in a chain", len(sizes))
+	}
+	nodes, product := 0, 1
+	var pages []int
+	for _, m := range sizes {
+		n, err := strconv.Atoi(m[1])
+		if err != nil {
+			t.Fatal(err)
+		}
+		pages = append(pages, n)
+		product *= n
+		nodes += product
+	}
+	if nodes > 500000 {
+		t.Errorf("the query may return %d nodes", nodes)
+	}
+	if want := []int{commitCap, suiteCap, runCap}; !reflect.DeepEqual(pages, want) {
+		t.Errorf("the query's pages %v are not the caps %v", pages, want)
 	}
 }
 
