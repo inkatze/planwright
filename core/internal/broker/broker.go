@@ -25,9 +25,9 @@ import (
 	"time"
 )
 
-// ExitRefused is the exit of a request the broker refused, the record
-// verbs' own exit for a refused request.
-const ExitRefused = 3
+// ExitRefused is the exit of a request the broker refused: the record
+// verbs' usage exit, since their 3 means a lookup found no record.
+const ExitRefused = 2
 
 // The most bytes of a request read, and of one stream of an answer kept.
 const (

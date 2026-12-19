@@ -80,7 +80,7 @@ func TestAStepRecordCallGoesThroughTheBroker(t *testing.T) {
 	}
 	out.Reset()
 	errw.Reset()
-	if rc := run(t.Context(), []string{"step-record", "status", "--point", "pre-ready-flip", "--repo", "o/r"}, clk, &out, &errw); rc != 3 ||
+	if rc := run(t.Context(), []string{"step-record", "status", "--point", "pre-ready-flip", "--repo", "o/r"}, clk, &out, &errw); rc != 2 ||
 		!strings.Contains(errw.String(), "forge") {
 		t.Errorf("the forge status verb through the broker: exit %d, %q", rc, errw.String())
 	}
