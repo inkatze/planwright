@@ -147,18 +147,29 @@ before admission (a worktree that is not the top of a work tree, a failed
 stderr only. A refused launch does not start. A tower is
 never put under the profile.
 
-A covered session's step records are written outside its sandbox. The launch
-starts the session beside `planwright record-broker`, which runs outside it
-and serves a spool directory in the session's scratch; the session's
-`planwright step-record` finds the spool in `PLANWRIGHT_RECORD_SPOOL` and
-writes a request there instead of touching the records. The broker checks
-every request before it runs it: the working directory lies inside the
-session's worktree and any `--worktree` names it, the verb is one of the recorder's local verbs
-(`status`, which posts to the forge with the operator's credentials, is
-refused), only `PLANWRIGHT_STEP_*` variables pass, and an excerpt file is
-copied in from the worktree or the scratch without following a link out of
-them. The
+A covered session's step records are written outside its sandbox. The
+session's own process starts `planwright record-broker` in the background and
+then becomes the session, so the pid the launcher records, and every signal
+the stop path sends, are the session's; the broker serves until its parent is
+gone and logs to `record-broker.log` in the worker's state directory. It
+serves a spool directory in the session's scratch, made fresh before the core
+is asked; the session's `planwright step-record` finds the spool in
+`PLANWRIGHT_RECORD_SPOOL` and writes a request there instead of touching the
+records. The broker checks every request before it runs it: the working
+directory lies inside the session's worktree and any `--worktree` names it,
+and the call then runs on the worktree as the broker resolved it; the verb is
+one of the recorder's local verbs (`status`, which posts to the forge with
+the operator's credentials, is refused); only `PLANWRIGHT_STEP_*` variables
+pass; a request past the time its call stopped waiting is not run; and an
+excerpt file, whatever its name, is copied in from the worktree or the
+scratch without following a link out of them, refused when it is not a
+regular file or is longer than the broker keeps. A refusal exits 2. The
 spool is the transport because the sandbox opens no socket.
+
+The `core_sandbox_launch` setting is read only from the plugin's default and
+the operator's adopter overlay: a worker writes its worktree's
+`planwright.yml` and `planwright.local.yml`, so neither can switch the
+sandbox off for its next launch.
 
 ## Until a launch is covered
 
