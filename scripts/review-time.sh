@@ -31,7 +31,7 @@ here=$(cd "$(dirname "$0")" && pwd)
 repo_root=$(cd "$here/.." && pwd)
 
 usage() {
-  echo "usage: $prog [--transcripts <dir>]... [--after <YYYY-MM-DD>] [--runs]" >&2
+  printf '%s\n' "usage: $prog [--transcripts <dir>]... [--after <YYYY-MM-DD>] [--runs]" >&2
   exit 2
 }
 die() {
