@@ -279,6 +279,34 @@ func fixedSwitch(t *testing.T, st *store.Store) *liveswitch.Mechanism {
 	return m
 }
 
+// REQ-H1.5: a loop the replaced rule ran that the skill stops mid-pass is
+// compared on that pass's fixes too, and a comparison that differs keeps the
+// switch off once the window has run its length.
+func TestTheReviewLoopComparesAPassTheSkillStopped(t *testing.T) {
+	f := newLoopFixture(t, false)
+	id := f.start()
+	f.loop("begin", "--loop", id)
+	f.commit("a.go", "fix")
+	if rc, _ := f.loop("end", "--loop", id, "--new", "1"); rc != exitOK {
+		t.Fatalf("the first pass's end: exit %d", rc)
+	}
+	f.loop("begin", "--loop", id)
+	f.commit("guide.md", "a fix outside what the first pass changed")
+	if rc, _ := f.loop("finish", "--loop", id, "--outcome", "loop-detection"); rc != exitOK {
+		t.Fatalf("the skill's own stop: exit %d", rc)
+	}
+	st, err := openRecorderStore(t.Context(), f.clk)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	m := fixedSwitch(t, st)
+	f.clk.Advance(48 * time.Hour)
+	if out, err := m.Evaluate(t.Context()); err != nil || len(out.Flips) != 0 {
+		t.Fatalf("a window holding a differing comparison: %+v, %v", out, err)
+	}
+}
+
 // The switch refuses to turn on with no window at all, and over a window a
 // differing comparison made unclean.
 func TestTheReviewLoopSwitchRefusesWithoutACleanWindow(t *testing.T) {

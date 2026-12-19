@@ -328,7 +328,7 @@ func TestTheShadowJudgesWhereTheNewRuleWouldHaveStopped(t *testing.T) {
 		capped.end([]string{"h1", "h2", "h3", "h4", "h5"}[i], 1, "a.go")
 	}
 	capped.begin("h5", "a.go")
-	if err := Finish(capped.l, capped.now, "h5", "self-regression"); err != nil {
+	if err := Finish(capped.l, capped.now, "h5", "self-regression", nil); err != nil {
 		t.Fatal(err)
 	}
 	if differs, judged := Shadow(*capped.l, cfg); !judged || differs != FieldEndHead {
@@ -354,18 +354,18 @@ func TestTheShadowJudgesWhereTheNewRuleWouldHaveStopped(t *testing.T) {
 func TestFinishRecordsTheSkillsOwnStop(t *testing.T) {
 	r := start(t, true)
 	r.begin("h0", "a.go")
-	if err := Finish(r.l, r.now, "h1", "loop-detection"); err != nil {
+	if err := Finish(r.l, r.now, "h1", "loop-detection", []string{"b.go"}); err != nil {
 		t.Fatal(err)
 	}
-	if r.l.Outcome != "loop-detection" || r.l.Passes[0].EndHead != "h1" || r.l.Passes[0].Ended.IsZero() {
-		t.Errorf("finished: %q, pass %+v", r.l.Outcome, r.l.Passes[0])
+	if p := r.l.Passes[0]; r.l.Outcome != "loop-detection" || p.EndHead != "h1" || p.Ended.IsZero() || !slices.Equal(p.Changed, []string{"b.go"}) {
+		t.Errorf("finished: %q, pass %+v", r.l.Outcome, p)
 	}
-	if err := Finish(r.l, r.now, "h1", "again"); !errors.Is(err, ErrRefused) {
+	if err := Finish(r.l, r.now, "h1", "again", nil); !errors.Is(err, ErrRefused) {
 		t.Errorf("a second finish: %v", err)
 	}
 	q := start(t, true)
 	for _, w := range []string{"Not a word", "", "-x", OutcomeConverged} {
-		if err := Finish(q.l, q.now, "h0", w); !errors.Is(err, ErrRefused) {
+		if err := Finish(q.l, q.now, "h0", w, nil); !errors.Is(err, ErrRefused) {
 			t.Errorf("finishing with %q: %v", w, err)
 		}
 	}

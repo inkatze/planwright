@@ -396,7 +396,14 @@ func (c *loopCall) finish(ctx context.Context) error {
 	}
 	cfg, cfgErr := loopConfig(ctx, c.root)
 	l, err := c.update(ctx, func(l *reviewloop.Loop) error {
-		return reviewloop.Finish(l, c.clk.Now(), head, c.flags["--outcome"])
+		var files []string
+		if n := len(l.Passes); n > 0 && l.Passes[n-1].Ended.IsZero() {
+			var err error
+			if files, err = c.changed(l.Passes[n-1].StartHead, head); err != nil {
+				return err
+			}
+		}
+		return reviewloop.Finish(l, c.clk.Now(), head, c.flags["--outcome"], files)
 	})
 	if err != nil {
 		return err

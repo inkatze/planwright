@@ -274,8 +274,8 @@ func closePass(p *Pass, now time.Time, head string, newFound int, changed []stri
 
 // Finish ends the loop on the skill's own stop (a safety condition), named
 // by a word that is none of the core's own outcomes; a pass under way ends
-// at head.
-func Finish(l *Loop, now time.Time, head, outcome string) error {
+// at head, changed being the files its commits touched.
+func Finish(l *Loop, now time.Time, head, outcome string, changed []string) error {
 	if l.Outcome != "" {
 		return refuse("the loop ended (%s)", l.Outcome)
 	}
@@ -283,7 +283,7 @@ func Finish(l *Loop, now time.Time, head, outcome string) error {
 		return refuse("%q cannot name the skill's own stop", outcome)
 	}
 	if p := l.open(); p != nil {
-		closePass(p, now, head, p.New, nil)
+		closePass(p, now, head, p.New, changed)
 	}
 	l.Outcome, l.Ended = outcome, now
 	return nil
