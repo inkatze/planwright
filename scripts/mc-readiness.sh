@@ -1440,11 +1440,13 @@ core_readiness() {
     return 0
   fi
   # The bot review is this walk's own rule, so it is no check failure here; a
-  # spec-only head and a review still due have no cadence the core judges.
+  # spec-only head, a review still due and a cadence the walk could not audit
+  # have no cadence result to compare. Any other cadence failure is one.
   cr_ci=pass
   ! grep -q "^fail$(printf '\t')check$(printf '\t')" "$1" || cr_ci=fail
   cr_cadence=pass
-  if grep -q "^fail$(printf '\t')cadence$(printf '\t')" "$1" || grep -q "^request-review$(printf '\t')" "$1" \
+  ! grep -q "^fail$(printf '\t')cadence$(printf '\t')" "$1" || cr_cadence=fail
+  if grep -q "^fail$(printf '\t')cadence$(printf '\t').*not audited" "$1" || grep -q "^request-review$(printf '\t')" "$1" \
     || grep -qx "scope$(printf '\t')spec-only$(printf '\t')$cr_head" "$2"; then
     cr_cadence=''
   fi

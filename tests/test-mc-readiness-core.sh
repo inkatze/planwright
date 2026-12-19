@@ -99,6 +99,25 @@ check "a failed check is ci=fail" grep -q -- '--field ci=fail' "$CORE_STUB/log"
 check "the core may be fetched, whatever the caller inherited" [ "$(cat "$CORE_STUB/nofetch" 2>/dev/null)" = unset ]
 check "it runs from the worktree" [ "$(cat "$CORE_STUB/cwd" 2>/dev/null)" = "$repo" ]
 
+echo "# the cadence field follows the walk's own cadence lines"
+core "switch${tab}off"
+check_pr --worktree "$repo"
+check "a converged cadence is cadence=pass" \
+  [ "$(cat "$CORE_STUB/log")" = "readiness judge --repo acme/web --pr 7 --field cadence=pass --field ci=fail" ]
+mv "$repo/.claude/steps/000001/002-done-convergence.rec" "$tmp/kept-completion.rec"
+core "switch${tab}off"
+check_pr --worktree "$repo"
+mv "$tmp/kept-completion.rec" "$repo/.claude/steps/000001/002-done-convergence.rec"
+expect_out "the walk's own cadence failed" "fail${tab}cadence${tab}convergence: no completion record"
+check "a failed cadence is cadence=fail" \
+  [ "$(cat "$CORE_STUB/log")" = "readiness judge --repo acme/web --pr 7 --field cadence=fail --field ci=fail" ]
+git init -q "$tmp/unrelated"
+core "switch${tab}off"
+check_pr --worktree "$tmp/unrelated"
+expect_out "the walk could not audit the cadence" "fail${tab}cadence${tab}not audited: "
+check "a cadence not audited sends none" \
+  [ "$(cat "$CORE_STUB/log")" = "readiness judge --repo acme/web --pr 7 --field ci=fail" ]
+
 echo "# the switch live: a not-ready verdict refuses, defects are listed"
 core "switch${tab}live" "verdict${tab}not-ready${tab}flight${tab}@HEAD@" \
   "cond${tab}operator-approval${tab}fail${tab}no ready-flip approval names the head" \

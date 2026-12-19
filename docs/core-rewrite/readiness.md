@@ -82,9 +82,10 @@ judged only for its own pull request.
   it counts as `ci=pass` here. `--flight` serves a flight (a mission-control
   launch included): the same predicates, no ledger to reconcile or park.
 - `scripts/mc-readiness.sh check --worktree <dir>` asks it from that worktree
-  with the walk's check and cadence results. A spec-only head, a draft whose
-  review is still due, or a walk whose own cadence check failed sends no
-  `cadence` result.
+  with the walk's check and cadence results. A walk whose own cadence check
+  failed sends `cadence=fail`, as `ready-flip.sh` does. A spec-only head, a
+  draft whose review is still due, or a cadence the walk could not audit (a
+  `not audited` line) sends no `cadence` result.
 
 While the switch is off, `judge` records whether the core agreed with the
 shell on each field it was given, prints `switch<TAB>off` and changes
