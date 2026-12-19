@@ -735,14 +735,16 @@ echo "ok: r21 a signal while the open marker is made clears it"
 # ---------------------------------------------------------------------------
 mkdir -p "$tmp/r22bin"
 # A claim of the marker as timed out holds on after the rename, so the
-# interrupt lands between the watchdog's claim and its kill.
+# interrupt lands between the watchdog's claim and its kill. The hold outlasts
+# any late signal on a loaded host: one landing after the kill would let r22b
+# pass without the watchdog ignoring the hangup.
 cat >"$tmp/r22bin/mv" <<EOF
 #!/bin/sh
 $(command -v mv) "\$@" || exit
 case "\$2" in
   */.frame.open.*.t)
     trap '' INT HUP TERM QUIT
-    exec sleep 3
+    exec sleep 10
     ;;
 esac
 EOF
