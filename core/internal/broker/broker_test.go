@@ -520,7 +520,10 @@ func TestAnUnreadableSpoolDoesNotStopTheBroker(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = os.Chmod(spool, 0o700) })
 	select {
-	case <-warned:
+	case err := <-warned:
+		if !strings.Contains(err.Error(), "spool cannot be read") {
+			t.Errorf("the warning: %v", err)
+		}
 	case err := <-served:
 		t.Fatalf("Serve ended with %v", err)
 	case <-time.After(10 * time.Second):
