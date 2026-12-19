@@ -18,6 +18,9 @@ here=$(cd "$(dirname "$0")" && pwd)
 # shellcheck source=tests/lib/hermetic-env.sh
 . "$here/lib/hermetic-env.sh"
 REPO_ROOT=$(cd "$here/.." && pwd)
+# A mission-control session exports its tower id, which names the program;
+# the cases set it themselves.
+unset PLANWRIGHT_TOWER_ID
 
 fail() {
   echo "FAIL: $1" >&2
@@ -31,11 +34,14 @@ trap 'rm -rf "$tmp"' EXIT
 tree="$tmp/tree"
 mkdir -p "$tree/scripts" "$tree/libexec" "$tmp/wt" "$tmp/scratch" "$tmp/state"
 cp "$REPO_ROOT/scripts/sandbox-launch.sh" "$tree/scripts/"
-# The setting's value comes from SANDBOX_TEST_SETTING; unset reads off.
+# The setting's value comes from SANDBOX_TEST_SETTING; unset reads off. The
+# stub records what it was asked.
 cat >"$tree/scripts/resolve-config-knob.sh" <<'EOF'
 #!/bin/sh
+printf '%s\n' "$@" >"$SANDBOX_TEST_KNOB_ARGS"
 printf '%s\n' "${SANDBOX_TEST_SETTING:-off}"
 EOF
+export SANDBOX_TEST_KNOB_ARGS="$tmp/knob-args"
 # The core records its arguments and exits SANDBOX_TEST_CORE, writing the
 # --out file on 0.
 cat >"$tree/libexec/planwright" <<'EOF'
@@ -69,6 +75,13 @@ run_l
 [ ! -e "$SANDBOX_TEST_ARGS" ] || fail "setting off: the core was asked"
 [ ! -s "$tmp/out" ] || fail "setting off: printed $(cat "$tmp/out")"
 echo "ok: with the setting off no launch asks the core"
+
+# The script asks for core_sandbox_launch as an off/on enum, and the shipped
+# default is off.
+grep -qx -- core_sandbox_launch "$SANDBOX_TEST_KNOB_ARGS" || fail "knob: the key asked was not core_sandbox_launch: $(cat "$SANDBOX_TEST_KNOB_ARGS")"
+grep -qx -- 'off on' "$SANDBOX_TEST_KNOB_ARGS" || fail "knob: the values asked were not off on"
+grep -qx 'core_sandbox_launch: "off"' "$REPO_ROOT/config/defaults.yml" || fail "the shipped default of core_sandbox_launch is not off"
+echo "ok: the setting asked is core_sandbox_launch, off as shipped"
 
 export SANDBOX_TEST_SETTING=on
 
