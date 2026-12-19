@@ -118,7 +118,9 @@ that checkout that cannot tell the switch's state (the store or the switch
 cannot be read, the switch is on for one program and the session's row,
 which names its program, cannot be read or is missing, or the core cannot
 run) is a not-ready answer rather than a silent fallback. A switch read as
-off everywhere is off, mark or none, so turning it back off is honoured. The core and both callers
+off for the session's program (off everywhere, or on for one program other
+than the one its readable row names) is off, mark or none, so turning it
+back off is honoured. The core and both callers
 read any entry at the mark's path, a dangling link included, as the mark,
 and a mark directory that cannot be searched as holding it.
 The core creates it exclusively and never through a link, and warns when it
