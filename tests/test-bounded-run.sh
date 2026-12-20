@@ -147,10 +147,12 @@ echo "ok: a command that ends at once ends the call, and nothing outlives the ru
 # When a process group becomes orphaned while one of its members is stopped,
 # the kernel sends every member SIGHUP, then SIGCONT. The runner shares its
 # caller's group (as it does for each test file on macOS CI, under
-# scripts/run-tests.sh), so anything it stops takes the caller with it. The
-# group here is orphaned while the runner ends its watcher, after a command
-# that ends at once: a ps slowed down for the stopped-state read it would take
-# then holds that moment open, and its marker times the orphaning.
+# scripts/run-tests.sh), so anything it stops takes the caller with it. A
+# runner that stops its watcher and reads the process table for the stop, as
+# this one once did, is caught inside that read: a ps slowed down for a
+# stopped-state read holds the moment open, and its marker orphans the group
+# there. A stop made without that read slips past this case. A runner that
+# stops nothing finishes first, and the group is orphaned once it has.
 real_ps=$(command -v ps) || fail "no ps on PATH"
 mkdir "$tmp/slowps" "$tmp/hupgroup"
 cat >"$tmp/slowps/ps" <<EOF
@@ -170,7 +172,7 @@ PATH="$tmp/slowps:$PATH" perl -e '
     exec "/bin/sh", "-c", q{trap ": >\"$1/hup\"" HUP; /bin/sh "$2" "$3" true; echo "$?" >"$1/rc"}, "_", $dir, $br, $bound;
     die "exec: $!";
   }
-  for (1 .. 30) { last if -e "$dir/window"; select(undef, undef, undef, 0.1); }
+  for (1 .. 30) { last if -e "$dir/window" || -s "$dir/rc"; select(undef, undef, undef, 0.1); }
   exit 0;
 ' "$tmp/hupgroup" "$BR" "$bound" || fail "orphaned group: could not start the group's leader"
 i=0
@@ -181,7 +183,7 @@ done
 [ ! -e "$tmp/hupgroup/hup" ] || fail "orphaned group: the runner left a process stopped, and the orphaned group was hung up"
 rc=$(cat "$tmp/hupgroup/rc" 2>/dev/null) || rc=none
 [ "$rc" = 0 ] || fail "orphaned group: the runner exited $rc, expected the command's own 0"
-echo "ok: the runner stops nothing, so an orphaned group it runs in is never hung up"
+echo "ok: the runner does not stop its watcher, so an orphaned group it runs in is not hung up"
 
 # --- an overrun: 124, promptly, the whole group ---------------------------------
 
