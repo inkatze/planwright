@@ -256,8 +256,13 @@
 #   --hosting      isolated | continue | in-session
 #   --backend      ^[a-z0-9][a-z0-9-]*$, at most 64 bytes (the backend
 #                  identifier charset)
-#   --session      [A-Za-z0-9._:-], 1 to 128 bytes; optional
-#   --head         a full commit id: 40 or 64 lowercase hex digits; at write,
+#   --session      [A-Za-z0-9._:-], 1 to 128 bytes; optional. On an in-session
+#                  skill step, the stream-json session name or harness session
+#                  id the events audit reads beside the worktree's own; a
+#                  record those leave unmatched sends the audit to the
+#                  sessions written since an hour before its start
+#                  (step-events-audit.sh)
+#   --head        a full commit id: 40 or 64 lowercase hex digits; at write,
 #                  one naming a commit object in the worktree's repository
 #                  (an abbreviated id, or one naming a tree, a blob, a tag, or
 #                  no object, is refused, as is any head when the worktree is
@@ -1567,7 +1572,7 @@ cwd_is_worktree() {
 
 # event_files: the events.jsonl of every stream-json session whose cwd is this
 # worktree, then of every other whose events name its path, one a line. The
-# patterns are scripts/step-events-audit.sh's (find_named_events); change both
+# patterns are scripts/step-events-audit.sh's (names_worktree); change both
 # together.
 event_files() {
   _root=$(/bin/sh "$script_dir/fleet-state.sh" root) || return 0
