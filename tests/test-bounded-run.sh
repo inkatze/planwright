@@ -75,21 +75,22 @@ rc=0
 br 2 sleep 2.7 || rc=$?
 [ "$rc" = 124 ] || fail "full bound: a 2.7s command under a 2s bound exited $rc, expected 124"
 # Nor late when every fork is slow, as on a loaded host: the watcher forks
-# once for the whole bound, where a sleep per second would pay each fork.
+# one sleep for the whole bound, where a sleep per second would pay each fork.
+# Counted, not timed: load would blur any timing margin.
 real_sleep=$(command -v sleep) || fail "no sleep on PATH"
-mkdir "$tmp/laggysleep"
-cat >"$tmp/laggysleep/sleep" <<EOF
+mkdir "$tmp/countsleep"
+cat >"$tmp/countsleep/sleep" <<EOF
 #!/bin/sh
-"$real_sleep" 0.5
+printf '%s\n' "\$*" >>"$tmp/sleeps"
 exec "$real_sleep" "\$@"
 EOF
-chmod +x "$tmp/laggysleep/sleep"
-start=$(date +%s)
+chmod +x "$tmp/countsleep/sleep"
 rc=0
-PATH="$tmp/laggysleep:$PATH" /bin/sh "$BR" 4 sleep 30 || rc=$?
-took=$(($(date +%s) - start))
+PATH="$tmp/countsleep:$PATH" /bin/sh "$BR" 2 sleep 30 || rc=$?
 [ "$rc" = 124 ] || fail "slow forks: exit $rc, expected 124"
-[ "$took" -le 5 ] || fail "slow forks: a 4s bound took ${took}s with each sleep forked 0.5s late"
+n=$(grep -cx 2 "$tmp/sleeps" || :)
+other=$(grep -vx -e 2 -e 30 "$tmp/sleeps" || :)
+[ "$n" = 1 ] && [ -z "$other" ] || fail "slow forks: a 2s bound forked these sleeps: $(tr '\n' ' ' <"$tmp/sleeps")"
 out=$(printf 'from stdin\n' | br 5 cat)
 [ "$out" = 'from stdin' ] || fail "stdin: the command read '$out', not the caller's stdin"
 rm -f "$tmp/ran"
