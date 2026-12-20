@@ -361,8 +361,15 @@ if [ "$tool" != none ] && command -v gitleaks >/dev/null 2>&1; then
     fi
     # Probe for --exit-code rather than assume, and say so when it is missing,
     # because a screen that cannot tell a finding from a failure should not
-    # pretend it can.
-    if gitleaks "$gl_dir_cmd" --help 2>/dev/null | grep -q -- '--exit-code'; then
+    # pretend it can. A gitleaks whose help fails cannot run at all (a version
+    # manager's shim refusing under this HOME, say), and is no older build:
+    # read as one, its every failure would pass for a finding.
+    if ! gitleaks "$gl_dir_cmd" --help >"$work/gl-help.out" 2>"$work/gl-help.err"; then
+      cat "$work/gl-help.err" >&2
+      echo "inception-secret-screen: gitleaks could not run (its own --help failed); refusing to screen with it" >&2
+      exit 2
+    fi
+    if grep -q -- '--exit-code' "$work/gl-help.out"; then
       gl_exit_flag=1
     else
       gl_exit_flag=0
