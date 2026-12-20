@@ -56,7 +56,10 @@ Read the literal flag `--nested` from `$ARGUMENTS` at the start of the run:
   re-discovered finding whose ledger disposition is any on-branch
   application (applied, resolved, or applied pending sign-off) prominently
   in the handed-back record; it signals the fix did not hold and feeds the
-  invoking skill's loop detection.
+  invoking skill's loop detection. It may also hand a file list and lens
+  classes, which replace pre-flight 2's diff and the code or spec lens
+  selection, and waive the per-fix wider suite when its own gate covers
+  it; the pass summary then records the suite as waived.
 
 Nested invocation is in-session skill composition (REQ-E2.2, D-13): the pass
 runs in the invoking skill's session and context, and hooks fire once per
