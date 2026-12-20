@@ -161,29 +161,12 @@ fi
 # behind, never the whole bound. Its streams are closed, so it never keeps a
 # caller's command substitution open. $$ is this runner's pid in the subshell
 # too.
-#
-# Each second's sleep costs a fork on top, which over a long bound adds up, so
-# the clock also ends the wait, once it shows the bound's seconds past its
-# first reading. That reading comes after a second's sleep, never at the
-# start, so the clock's whole seconds never cut the bound short and a command
-# that ends within the second costs no read. A host whose date gives no epoch
-# seconds counts seconds alone.
 (
   trap - TERM INT HUP QUIT USR1
   _br_left=$secs
-  _br_by=''
   while [ "$_br_left" -gt 0 ]; do
     sleep 1
     _br_left=$((_br_left - 1))
-    _br_now=$(date +%s 2>/dev/null) || continue
-    case $_br_now in
-      '' | *[!0-9]*) continue ;;
-    esac
-    if [ -z "$_br_by" ]; then
-      _br_by=$((_br_now + secs))
-    elif [ "$_br_now" -ge "$_br_by" ]; then
-      break
-    fi
   done
   kill -0 "$pid" 2>/dev/null || exit 0
   kill -USR1 "$$" 2>/dev/null

@@ -9,7 +9,7 @@
 #   - the runner stops no process, so a process group it runs in that becomes
 #     orphaned is never hung up;
 #   - the bound is the full number of seconds, never cut short, and the
-#     caller's stdin reaches the command, and the clock caps its lateness;
+#     caller's stdin reaches the command;
 #   - an overrun is ended within the bound and reads 124, and the bound takes
 #     the command's whole process tree, so a grandchild holding the output
 #     pipe cannot keep a command substitution waiting;
@@ -202,22 +202,6 @@ while alive "$gc" && [ "$i" -lt 50 ]; do
 done
 ! alive "$gc" || fail "overrun: the grandchild $gc outlived the bound"
 echo "ok: an overrun reads 124 within the bound and the bound takes the command's tree"
-
-# The clock ends a long wait the per-second sleeps would stretch: a date that
-# jumps ahead after its first reading ends a 30s bound within moments.
-mkdir "$tmp/jumpclock"
-cat >"$tmp/jumpclock/date" <<EOF
-#!/bin/sh
-if [ -e "$tmp/jumpclock/read" ]; then echo 1000000; else : >"$tmp/jumpclock/read"; echo 1000; fi
-EOF
-chmod +x "$tmp/jumpclock/date"
-start=$(date +%s)
-rc=0
-PATH="$tmp/jumpclock:$PATH" br 30 sleep 60 || rc=$?
-took=$(($(date +%s) - start))
-[ "$rc" = 124 ] || fail "clock: exit $rc, expected 124"
-[ "$took" -le 6 ] || fail "clock: a 30s bound whose clock had run out took ${took}s"
-echo "ok: the clock ends a wait the per-second sleeps would stretch"
 
 # --- -k: a command that ignores TERM ----------------------------------------------
 
