@@ -126,6 +126,7 @@ lead=$!
 wait "$lead" || fail "prompt return: a ${bound}s-bounded call failed"
 took=$(($(date +%s) - start))
 [ "$took" -le 6 ] || fail "prompt return: eight instant and eight brief commands took ${took}s"
+# hermetic-exempt: a group id, not a live pid; none is reissued while it has members
 group_drained "$lead" 25 || fail "prompt return: $(group_left "$lead") process(es) outlived their runner past the watcher's one-second sleep"
 lanes=''
 for _ in 1 2 3 4; do
@@ -279,6 +280,7 @@ while alive "$cc" && [ "$i" -lt 50 ]; do
   i=$((i + 1))
 done
 ! alive "$cc" || fail "terminated runner: its command's child $cc outlived it"
+# hermetic-exempt: a group id, not a live pid; none is reissued while it has members
 group_drained "$runner" 25 || fail "terminated runner: $(group_left "$runner") process(es) outlived it past the watcher's one-second sleep"
 echo "ok: a runner that is terminated ends its command's tree, TERM-ignoring included, and its watcher's sleep"
 
