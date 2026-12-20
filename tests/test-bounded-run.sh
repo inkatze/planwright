@@ -18,7 +18,7 @@
 #   - a malformed bound (leading zeros included) or a missing command is a
 #     usage error (125), and 0 runs the command unbounded;
 #   - a runner that is itself terminated takes its command's tree with it,
-#     and leaves no watcher sleep behind.
+#     and leaves nothing past its watcher's one-second sleep.
 #
 # Runs standalone under /bin/bash (the bash 3.2 floor), and drives the runner
 # under /bin/sh, as the guards do:

@@ -21,7 +21,8 @@
 # process that left the tree before the bound fired (it daemonized) is out of
 # reach, where timeout(1)'s process group would still hold it. A signal that ends the runner is passed on the same way. The
 # command's stdin is the caller's, by way of fd 9, which the command does not
-# inherit.
+# inherit. A runner killed outright (KILL, which no trap sees) leaves its
+# watcher running, to end the command's tree once the bound is spent.
 #
 # The runner never stops a process: it shares its caller's process group, and
 # a stopped member of a group that becomes orphaned has the kernel hang up the
