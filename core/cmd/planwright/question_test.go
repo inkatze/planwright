@@ -268,10 +268,10 @@ func TestOneDeadlineForTheHookCall(t *testing.T) {
 		t.Fatal(err)
 	}
 	launcher := string(b)
-	if !strings.Contains(launcher, "/^core_hook_time_limit:/") || !strings.Contains(launcher, "rc_limit=$(hook_limit)") {
+	if !strings.Contains(launcher, "/^core_hook_time_limit:/") || !regexp.MustCompile(`(?m)^[ \t]*hook_limit$`).MatchString(launcher) {
 		t.Error("the launcher's hook bound does not read core_hook_time_limit")
 	}
-	m := regexp.MustCompile(`rc_limit=\$\(\(rc_limit \+ ([0-9]+)\)\)`).FindStringSubmatch(launcher)
+	m := regexp.MustCompile(`rc_limit=\$\(\(hl \+ ([0-9]+)\)\)`).FindStringSubmatch(launcher)
 	if m == nil {
 		t.Fatal("the launcher's grace past the hook's limit was not found")
 	}
