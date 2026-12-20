@@ -4,9 +4,10 @@
 #
 # What is covered:
 #   - a command inside its bound returns its own status and output;
-#   - a command that ends at once ends the call at once, and no watcher
-#     sleep outlives its runner, with several calls side by side too, on a
-#     host without /proc as well;
+#   - a command that ends at once ends the call at once, and no sleep of the
+#     bound outlives its runner, with several calls side by side too;
+#   - the runner stops no process, so a process group it runs in that becomes
+#     orphaned is never hung up;
 #   - the bound is the full number of seconds, never cut short, and the
 #     caller's stdin reaches the command;
 #   - an overrun is ended within the bound and reads 124, and the bound takes
@@ -77,80 +78,109 @@ br 5 /bin/sh -c ': >"$1/ran"' _ "$tmp" <&- || :
 [ -e "$tmp/ran" ] || fail "closed stdin: the runner failed rather than running the command"
 echo "ok: the bound is the full number of seconds and the caller's stdin reaches the command"
 
-# watcher_sleeps <bound> — how many watcher sleeps of that bound are running.
-# The bound is taken from this run's pid, so a concurrent run's watchers are
-# all but never counted as this one's leaks. It stays within six digits, the
-# runner's limit.
-watcher_sleeps() {
-  # shellcheck disable=SC2009 # pgrep is not on every host the suite runs on
-  ps -A -o args= 2>/dev/null | grep -c "^sleep $1\$" || :
+# own_group <command> [<arg>...] & — run the command as the leader of a
+# process group of its own, whose id is the job's $!, so what it leaves
+# running can be counted by group. Background only: it replaces the shell it
+# runs in.
+own_group() {
+  exec perl -e 'setpgrp(0, 0) or die "setpgrp: $!"; exec @ARGV or die "exec: $!"' "$@"
 }
+# group_left <pgid> — how many processes of that group are running.
+group_left() {
+  ps -A -o pgid= 2>/dev/null | awk -v g="$1" '$1 == g { n++ } END { print n + 0 }'
+}
+# group_drained <pgid> <tenths> — wait up to that long for the group to empty.
+group_drained() {
+  _gd_i=0
+  while [ "$(group_left "$1")" != 0 ]; do
+    [ "$_gd_i" -lt "$2" ] || return 1
+    sleep 0.1
+    _gd_i=$((_gd_i + 1))
+  done
+}
+# A long bound, taken from this run's pid and within the runner's six digits:
+# anything a call leaves running for the bound outlives every wait below.
 bound=$((100000 + $$ % 800000))
-# A ps that fails or cannot see args would count no leaks at all.
-sleep "$bound" &
+# A ps that fails or cannot show groups would count nothing left at all.
+own_group sleep 5 &
 probe=$!
 i=0
-while [ "$(watcher_sleeps "$bound")" != 1 ] && [ "$i" -lt 20 ]; do
+while [ "$(group_left "$probe")" != 1 ] && [ "$i" -lt 20 ]; do
   sleep 0.1
   i=$((i + 1))
 done
-seen=$(watcher_sleeps "$bound")
+seen=$(group_left "$probe")
 kill "$probe"
 wait "$probe" 2>/dev/null || :
-[ "$seen" = 1 ] || fail "prompt return: ps does not show a running sleep of the bound, so a leak would go uncounted"
+[ "$seen" = 1 ] || fail "prompt return: ps does not show a running process's group, so a leftover would go uncounted"
 
-# A command that ends at once ends the call at once, and the watcher leaves no
-# sleep behind. The watcher can be still forking its sleep when the command
+# A command that ends at once ends the call at once, and the call leaves
+# nothing running past the watcher's one-second sleep. Each instant command
+# is followed by one lasting a moment, by which time the watcher is surely
+# asleep. The watcher can be still forking its sleep when an instant command
 # ends, a window load widens, so a few lanes of calls run side by side too.
-# The window is narrow, so this catches a regression only now and then.
 start=$(date +%s)
-for _ in 1 2 3 4 5 6 7 8; do
-  br "$bound" true || fail "prompt return: a ${bound}s-bounded true failed"
-done
+# shellcheck disable=SC2016 # expanded by the inner shell
+own_group /bin/sh -c 'for _ in 1 2 3 4 5 6 7 8; do /bin/sh "$1" "$2" true && /bin/sh "$1" "$2" sleep 0.2 || exit 1; done' _ "$BR" "$bound" &
+lead=$!
+wait "$lead" || fail "prompt return: a ${bound}s-bounded call failed"
 took=$(($(date +%s) - start))
-[ "$took" -le 6 ] || fail "prompt return: eight instant commands took ${took}s"
+[ "$took" -le 6 ] || fail "prompt return: eight instant and eight brief commands took ${took}s"
+group_drained "$lead" 25 || fail "prompt return: $(group_left "$lead") process(es) outlived their runner past the watcher's one-second sleep"
 lanes=''
 for _ in 1 2 3 4; do
-  for _ in 1 2 3 4 5 6 7 8 9 10 11 12; do
-    br "$bound" true || exit 1
-  done &
+  # shellcheck disable=SC2016 # expanded by the inner shell
+  own_group /bin/sh -c 'for _ in 1 2 3 4 5 6 7 8 9 10 11 12; do /bin/sh "$1" "$2" true || exit 1; done' _ "$BR" "$bound" &
   lanes="$lanes $!"
 done
 for lane in $lanes; do
   wait "$lane" || fail "prompt return: a ${bound}s-bounded true failed in a lane"
 done
-# A KILLed sleep is gone within moments; a leaked one lives the whole bound.
-i=0
-while left=$(watcher_sleeps "$bound") && [ "$left" != 0 ] && [ "$i" -lt 20 ]; do
-  sleep 0.1
-  i=$((i + 1))
-done
-[ "$left" = 0 ] || fail "prompt return: $left watcher sleep(s) outlived their runner"
-echo "ok: a command that ends at once ends the call, and no watcher sleep is left"
-
-# A host without /proc (macOS) stops the watcher on ps reads alone. An empty
-# proc root stands that host in here, on the real script.
-mkdir "$tmp/noproc"
-lanes=''
-for _ in 1 2 3 4; do
-  for _ in 1 2 3 4 5 6; do
-    PLANWRIGHT_BOUNDED_RUN_PROC_ROOT="$tmp/noproc" br "$bound" true || exit 1
-  done &
-  lanes="$lanes $!"
-done
 for lane in $lanes; do
-  wait "$lane" || fail "no /proc: a ${bound}s-bounded true failed in a lane"
+  group_drained "$lane" 25 || fail "prompt return: $(group_left "$lane") process(es) of a lane outlived their runner past the watcher's one-second sleep"
 done
+echo "ok: a command that ends at once ends the call, and nothing outlives the runner past the watcher's one-second sleep"
+
+# --- nothing of the runner's is ever left stopped --------------------------------
+
+# When a process group becomes orphaned while one of its members is stopped,
+# the kernel sends every member SIGHUP, then SIGCONT. The runner shares its
+# caller's group (as it does for each test file on macOS CI, under
+# scripts/run-tests.sh), so anything it stops takes the caller with it. The
+# group here is orphaned while the runner ends its watcher, after a command
+# that ends at once: a ps slowed down for the stopped-state read it would take
+# then holds that moment open, and its marker times the orphaning.
+real_ps=$(command -v ps) || fail "no ps on PATH"
+mkdir "$tmp/slowps" "$tmp/hupgroup"
+cat >"$tmp/slowps/ps" <<EOF
+#!/bin/sh
+case " \$* " in
+  *" stat= "*) : >"$tmp/hupgroup/window"; sleep 2 ;;
+esac
+exec "$real_ps" "\$@"
+EOF
+chmod +x "$tmp/slowps/ps"
+# shellcheck disable=SC2016 # perl and inner-shell source
+PATH="$tmp/slowps:$PATH" perl -e '
+  my ($dir, $br, $bound) = @ARGV;
+  setpgrp(0, 0) or die "setpgrp: $!";
+  defined(my $kid = fork) or die "fork: $!";
+  if (!$kid) {
+    exec "/bin/sh", "-c", q{trap ": >\"$1/hup\"" HUP; /bin/sh "$2" "$3" true; echo "$?" >"$1/rc"}, "_", $dir, $br, $bound;
+    die "exec: $!";
+  }
+  for (1 .. 30) { last if -e "$dir/window"; select(undef, undef, undef, 0.1); }
+  exit 0;
+' "$tmp/hupgroup" "$BR" "$bound" || fail "orphaned group: could not start the group's leader"
 i=0
-while left=$(watcher_sleeps "$bound") && [ "$left" != 0 ] && [ "$i" -lt 20 ]; do
+while [ ! -s "$tmp/hupgroup/rc" ] && [ "$i" -lt 100 ]; do
   sleep 0.1
   i=$((i + 1))
 done
-[ "$left" = 0 ] || fail "no /proc: $left watcher sleep(s) outlived their runner"
-rc=0
-PLANWRIGHT_BOUNDED_RUN_PROC_ROOT=proc br 5 true 2>/dev/null || rc=$?
-[ "$rc" = 125 ] || fail "a relative proc root: exit $rc, expected 125"
-echo "ok: without /proc, no watcher sleep is left, and a relative proc root is refused"
+[ ! -e "$tmp/hupgroup/hup" ] || fail "orphaned group: the runner left a process stopped, and the orphaned group was hung up"
+rc=$(cat "$tmp/hupgroup/rc" 2>/dev/null) || rc=none
+[ "$rc" = 0 ] || fail "orphaned group: the runner exited $rc, expected the command's own 0"
+echo "ok: the runner stops nothing, so an orphaned group it runs in is never hung up"
 
 # --- an overrun: 124, promptly, the whole group ---------------------------------
 
@@ -225,7 +255,7 @@ echo "ok: a malformed bound or a missing command is a usage error (125), a 0 bou
 # --- a terminated runner takes its command with it ------------------------------
 
 # shellcheck disable=SC2016 # expanded by the inner shell
-/bin/sh "$BR" -k 1 "$bound" /bin/sh -c 'echo "$$" >"$1/cmd"; trap "" TERM; sleep 30 & echo "$!" >"$1/cmdchild"; wait' _ "$tmp" &
+own_group /bin/sh "$BR" -k 1 "$bound" /bin/sh -c 'echo "$$" >"$1/cmd"; trap "" TERM; sleep 30 & echo "$!" >"$1/cmdchild"; wait' _ "$tmp" &
 runner=$!
 i=0
 while [ ! -s "$tmp/cmdchild" ] && [ "$i" -lt 50 ]; do
@@ -249,12 +279,7 @@ while alive "$cc" && [ "$i" -lt 50 ]; do
   i=$((i + 1))
 done
 ! alive "$cc" || fail "terminated runner: its command's child $cc outlived it"
-i=0
-while left=$(watcher_sleeps "$bound") && [ "$left" != 0 ] && [ "$i" -lt 20 ]; do
-  sleep 0.1
-  i=$((i + 1))
-done
-[ "$left" = 0 ] || fail "terminated runner: $left watcher sleep(s) outlived it"
+group_drained "$runner" 25 || fail "terminated runner: $(group_left "$runner") process(es) outlived it past the watcher's one-second sleep"
 echo "ok: a runner that is terminated ends its command's tree, TERM-ignoring included, and its watcher's sleep"
 
 echo "all bounded-run tests passed"
