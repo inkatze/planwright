@@ -31,6 +31,12 @@ trap 'chmod -R u+rwx "$tmp" 2>/dev/null; rm -rf "$tmp"' EXIT
 
 stage_core_fixture "$REPO_ROOT" "$tmp/core" || fail "the core could not be staged as a fixture release"
 
+# The harness gives every case a fresh HOME, under which a host's gitleaks may
+# not run (a mise shim, say), so the step-record slice's screened text would
+# depend on the host. The built-in rules screen it the same everywhere.
+PLANWRIGHT_SECRET_SCREEN_TOOL=none
+export PLANWRIGHT_SECRET_SCREEN_TOOL
+
 # With no --root the harness checks the tree it lives in.
 rc=0
 "$H" check >"$tmp/out" 2>"$tmp/err" || rc=$?

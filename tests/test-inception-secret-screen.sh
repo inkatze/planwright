@@ -498,6 +498,24 @@ rc=$?
 assert_eq "gitleaks without --exit-code: still blocks" "1" "$rc"
 assert_contains "gitleaks without --exit-code: names the ambiguity" "no --exit-code" "$out"
 
+# A gitleaks on PATH that cannot run at all, not even --help (a version
+# manager's shim refusing an untrusted config under another HOME, say), is not
+# an older build without --exit-code: its failures are no verdict on anything.
+cat >"$glstub/gitleaks" <<'GLDEAD'
+#!/bin/sh
+echo "shim ERROR: config files are not trusted" >&2
+exit 1
+GLDEAD
+chmod 755 "$glstub/gitleaks"
+out="$(PATH="$glstub:$PATH" PLANWRIGHT_SECRET_SCREEN_TOOL=gitleaks "$SCREEN" "$gltree" 2>&1)"
+rc=$?
+assert_eq "gitleaks that cannot run: environment error, not a finding" "2" "$rc"
+assert_not_contains "gitleaks that cannot run: not mistaken for one without --exit-code" "no --exit-code" "$out"
+assert_contains "gitleaks that cannot run: says so" "gitleaks could not run" "$out"
+out="$(PATH="$glstub:$PATH" PLANWRIGHT_SECRET_SCREEN_TOOL=auto "$SCREEN" "$gltree" 2>&1)"
+rc=$?
+assert_eq "gitleaks that cannot run, auto: environment error, not a finding" "2" "$rc"
+
 # A subdirectory the walk cannot descend into. find skips it and exits non-zero
 # without ever running a child for those paths, so nothing lands in the status
 # file and an untraversed tree looks exactly like a clean one. The `|| printf`
