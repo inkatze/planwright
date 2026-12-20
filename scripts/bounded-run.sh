@@ -101,7 +101,7 @@ _br_term_then_kill() {
   _br_g=$!
   while kill -0 "$_br_g" 2>/dev/null; do
     if [ -z "$(_br_still "$_br_v")" ]; then
-      kill "$_br_g" 2>/dev/null
+      kill -KILL "$_br_g" 2>/dev/null
       return 0
     fi
     sleep 0.1 2>/dev/null || sleep 1

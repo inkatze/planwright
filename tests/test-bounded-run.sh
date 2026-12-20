@@ -313,6 +313,24 @@ done
 group_drained "$runner" 25 || fail "terminated runner: $(group_left "$runner") process(es) outlived it past the watcher's one-second sleep"
 echo "ok: a runner that is terminated ends its command's tree, TERM-ignoring included, and leaves nothing past its watcher's one-second sleep"
 
+# A command that honours TERM ends the grace early. The runner ignores TERM
+# while it tears down, and its children inherit that, so whatever times the
+# grace must still be ended with something TERM cannot be ignored for.
+# shellcheck disable=SC2016 # expanded by the inner shell
+own_group /bin/sh "$BR" -k "$bound" "$bound" /bin/sh -c 'echo "$$" >"$1/meek"; exec sleep 30' _ "$tmp" &
+runner=$!
+i=0
+while [ ! -s "$tmp/meek" ] && [ "$i" -lt 50 ]; do
+  sleep 0.1
+  i=$((i + 1))
+done
+[ -s "$tmp/meek" ] || fail "terminated runner, early grace: the command never started"
+kill -TERM "$runner"
+wait "$runner" 2>/dev/null || :
+# hermetic-exempt: a group id, not a live pid; none is reissued while it has members
+group_drained "$runner" 25 || fail "terminated runner, early grace: $(group_left "$runner") process(es) outlived it, the grace's timer among them"
+echo "ok: a terminated runner whose command honours TERM leaves nothing timing the grace"
+
 # A runner KILLed outright runs no trap, so its watcher alone ends the command.
 # shellcheck disable=SC2016 # expanded by the inner shell
 /bin/sh "$BR" 1 /bin/sh -c 'echo "$$" >"$1/killedcmd"; exec sleep 30' _ "$tmp" &
