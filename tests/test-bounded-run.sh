@@ -9,7 +9,7 @@
 #   - the runner stops no process, so a process group it runs in that becomes
 #     orphaned is never hung up;
 #   - the bound is the full number of seconds, never cut short nor a second
-#     over, and the caller's stdin reaches the command;
+#     over, slow forks included, and the caller's stdin reaches the command;
 #   - an overrun is ended within the bound and reads 124, and the bound takes
 #     the command's whole process tree, so a grandchild holding the output
 #     pipe cannot keep a command substitution waiting;
@@ -18,7 +18,7 @@
 #   - a malformed bound (leading zeros included) or a missing command is a
 #     usage error (125), and 0 runs the command unbounded;
 #   - a terminated runner takes its command's tree with it, leaving nothing
-#     past its watcher's one-second sleep; a KILLed runner's watcher ends it.
+#     running; a KILLed runner's watcher ends it.
 #
 # Runs standalone under /bin/bash (the bash 3.2 floor), and drives the runner
 # under /bin/sh, as the guards do:
@@ -70,10 +70,26 @@ for _ in 1 2 3 4 5; do
   br 2 sleep 1.3 || rc=$?
   [ "$rc" = 0 ] || fail "full bound: a 1.3s command under a 2s bound exited $rc"
 done
-# Nor does it run a second over, the off-by-one a per-second count invites.
+# Nor does it run a second over.
 rc=0
 br 2 sleep 2.7 || rc=$?
 [ "$rc" = 124 ] || fail "full bound: a 2.7s command under a 2s bound exited $rc, expected 124"
+# Nor late when every fork is slow, as on a loaded host: the watcher forks
+# once for the whole bound, where a sleep per second would pay each fork.
+real_sleep=$(command -v sleep) || fail "no sleep on PATH"
+mkdir "$tmp/laggysleep"
+cat >"$tmp/laggysleep/sleep" <<EOF
+#!/bin/sh
+"$real_sleep" 0.5
+exec "$real_sleep" "\$@"
+EOF
+chmod +x "$tmp/laggysleep/sleep"
+start=$(date +%s)
+rc=0
+PATH="$tmp/laggysleep:$PATH" /bin/sh "$BR" 4 sleep 30 || rc=$?
+took=$(($(date +%s) - start))
+[ "$rc" = 124 ] || fail "slow forks: exit $rc, expected 124"
+[ "$took" -le 5 ] || fail "slow forks: a 4s bound took ${took}s with each sleep forked 0.5s late"
 out=$(printf 'from stdin\n' | br 5 cat)
 [ "$out" = 'from stdin' ] || fail "stdin: the command read '$out', not the caller's stdin"
 rm -f "$tmp/ran"
@@ -119,7 +135,7 @@ wait "$probe" 2>/dev/null || :
 [ "$seen" = 1 ] || fail "prompt return: ps does not show a running process's group, so a leftover would go uncounted"
 
 # A command that ends at once ends the call at once, and the call leaves
-# nothing running past the watcher's one-second sleep. Each instant command
+# nothing running: the watcher takes its sleep with it. Each instant command
 # is followed by one lasting a moment, by which time the watcher is surely
 # asleep. The watcher can be still forking its sleep when an instant command
 # ends, a window load widens, so a few lanes of calls run side by side too.
@@ -131,7 +147,7 @@ wait "$lead" || fail "prompt return: a ${bound}s-bounded call failed"
 took=$(($(date +%s) - start))
 [ "$took" -le 6 ] || fail "prompt return: eight instant and eight brief commands took ${took}s"
 # hermetic-exempt: a group id, not a live pid; none is reissued while it has members
-group_drained "$lead" 25 || fail "prompt return: $(group_left "$lead") process(es) outlived their runner past the watcher's one-second sleep"
+group_drained "$lead" 25 || fail "prompt return: $(group_left "$lead") process(es) outlived their runner"
 lanes=''
 for _ in 1 2 3 4; do
   # shellcheck disable=SC2016 # expanded by the inner shell
@@ -142,9 +158,9 @@ for lane in $lanes; do
   wait "$lane" || fail "prompt return: a ${bound}s-bounded true failed in a lane"
 done
 for lane in $lanes; do
-  group_drained "$lane" 25 || fail "prompt return: $(group_left "$lane") process(es) of a lane outlived their runner past the watcher's one-second sleep"
+  group_drained "$lane" 25 || fail "prompt return: $(group_left "$lane") process(es) of a lane outlived their runner"
 done
-echo "ok: a command that ends at once ends the call, and nothing outlives the runner past the watcher's one-second sleep"
+echo "ok: a command that ends at once ends the call, and nothing outlives the runner"
 
 # --- nothing of the runner's is ever left stopped --------------------------------
 
@@ -310,8 +326,8 @@ while alive "$cc" && [ "$i" -lt 50 ]; do
 done
 ! alive "$cc" || fail "terminated runner: its command's child $cc outlived it"
 # hermetic-exempt: a group id, not a live pid; none is reissued while it has members
-group_drained "$runner" 25 || fail "terminated runner: $(group_left "$runner") process(es) outlived it past the watcher's one-second sleep"
-echo "ok: a runner that is terminated ends its command's tree, TERM-ignoring included, and leaves nothing past its watcher's one-second sleep"
+group_drained "$runner" 25 || fail "terminated runner: $(group_left "$runner") process(es) outlived it"
+echo "ok: a runner that is terminated ends its command's tree, TERM-ignoring included, and leaves nothing running"
 
 # A command that honours TERM ends the grace early. The runner ignores TERM
 # while it tears down, and its children inherit that, so whatever times the

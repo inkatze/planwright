@@ -109,10 +109,17 @@ _br_term_then_kill() {
   _br_signal KILL "$(_br_still "$_br_v")"
 }
 
-# _br_drop_watcher — KILL the watcher. The one-second sleep it may have
-# running, or be forking as the KILL lands, ends within that second on its own.
+# _br_drop_watcher — TERM the watcher, whose trap KILLs the sleep timing the
+# bound before it exits. Sent again until the watcher is gone: dash drops a
+# TERM that reaches a new subshell before its own trap is set. A TERM ignored
+# since the runner started cannot be trapped; that watcher is given up on and
+# sleeps out the bound.
 _br_drop_watcher() {
-  kill -KILL "$dog" 2>/dev/null
+  _br_n=0
+  while kill -TERM "$dog" 2>/dev/null && [ "$_br_n" -lt 20 ]; do
+    sleep 0.1 2>/dev/null || sleep 1
+    _br_n=$((_br_n + 1))
+  done
 }
 
 # _br_end <status> — the runner was signalled: end the command's tree as the
@@ -124,7 +131,7 @@ _br_end() {
   trap '' TERM INT HUP QUIT
   # A fired watcher already holds the TERM-time set and is spending the grace
   # on it; anything else is ended here. Nothing more is said on stderr, where
-  # a shell would report the watcher's KILL.
+  # a shell may report the signalled watcher.
   exec 2>/dev/null
   if [ "$fired" = 1 ]; then
     wait "$dog"
@@ -160,18 +167,19 @@ else
   pid=$!
 fi
 
-# The watcher sleeps the bound one second at a time, so the bound is never
-# cut short and a watcher KILLed mid-sleep leaves at most a second's sleep
-# behind, never the whole bound. Its streams are closed, so it never keeps a
-# caller's command substitution open. $$ is this runner's pid in the subshell
-# too.
+# The watcher sleeps the whole bound in one child: one fork, so neither load
+# nor a failed fork in mid-bound makes the bound late or lost. Until that
+# sleep is forked, $! is still the command's pid, inherited from the runner,
+# which the trap spares. Once the sleep is out the watcher ignores TERM, so a
+# fired watcher always finishes its grace. Its streams are closed, so it never
+# keeps a caller's command substitution open. $$ is this runner's pid in the
+# subshell too.
 (
-  trap - TERM INT HUP QUIT USR1
-  _br_left=$secs
-  while [ "$_br_left" -gt 0 ]; do
-    sleep 1
-    _br_left=$((_br_left - 1))
-  done
+  trap - INT QUIT USR1
+  trap '[ "$!" = "$pid" ] || kill -KILL "$!" 2>/dev/null; exit 0' TERM HUP
+  sleep "$secs" &
+  wait "$!"
+  trap '' TERM HUP
   kill -0 "$pid" 2>/dev/null || exit 0
   kill -USR1 "$$" 2>/dev/null
   _br_term_then_kill
@@ -186,12 +194,10 @@ if [ "$fired" = 1 ] && [ "$rc" -gt 128 ]; then
 fi
 reaped=1
 if [ "$fired" = 0 ]; then
-  # KILL, which no trap can lose, to the watcher, with stderr closed first:
-  # the command is done, and a shell reports the KILL.
   exec 2>/dev/null
   _br_drop_watcher
+  exit "$rc"
 fi
 # A fired watcher is left to finish its grace, which is bounded.
 wait "$dog" 2>/dev/null
-[ "$fired" = 0 ] || exit 124
-exit "$rc"
+exit 124
