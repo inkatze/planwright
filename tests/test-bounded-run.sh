@@ -239,7 +239,30 @@ while alive "$orph" && [ "$i" -lt 50 ]; do
   i=$((i + 1))
 done
 ! alive "$orph" || fail "TERM-dying overrun: its TERM-ignoring child $orph outlived the grace"
-echo "ok: -k kills a command that ignores TERM once the grace is spent"
+# On a loaded host every ps read is slow. The grace is still about a second:
+# one that counted its polls would stretch by the ps time of every poll.
+mkdir "$tmp/laggyps"
+cat >"$tmp/laggyps/ps" <<EOF
+#!/bin/sh
+sleep 0.8
+exec "$real_ps" "\$@"
+EOF
+chmod +x "$tmp/laggyps/ps"
+start=$(date +%s)
+rc=0
+# shellcheck disable=SC2016 # expanded by the inner shell
+PATH="$tmp/laggyps:$PATH" /bin/sh "$BR" -k 1 1 /bin/sh -c 'trap "" TERM; sleep 30 & echo "$!" >"$1/laggy"; wait; sleep 30' _ "$tmp" || rc=$?
+took=$(($(date +%s) - start))
+[ "$rc" = 124 ] || fail "slow ps: exit $rc, expected 124"
+[ "$took" -le 8 ] || fail "slow ps: took ${took}s with a 1s grace (the grace counted its ps polls)"
+lag=$(cat "$tmp/laggy")
+i=0
+while alive "$lag" && [ "$i" -lt 50 ]; do
+  sleep 0.1
+  i=$((i + 1))
+done
+! alive "$lag" || fail "slow ps: the TERM-ignoring child $lag outlived the grace"
+echo "ok: -k kills a command that ignores TERM once the grace is spent, however slow ps is"
 
 # --- usage ----------------------------------------------------------------------
 

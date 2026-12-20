@@ -91,16 +91,20 @@ _br_still() {
 
 # _br_term_then_kill — TERM the command's tree; with a grace, KILL what of it
 # is still running once the grace is spent. The grace ends early when nothing
-# of the set is left, so a tree that honours TERM costs no extra wait.
+# of the set is left, so a tree that honours TERM costs no extra wait. A sleep
+# of its own times the grace: counting polls would add every poll's ps time.
 _br_term_then_kill() {
   _br_v=$(_br_tree "$pid")
   _br_signal TERM "$_br_v"
   [ -n "$grace" ] || return 0
-  _br_ticks=$((grace * 10))
-  while [ "$_br_ticks" -gt 0 ]; do
-    [ -n "$(_br_still "$_br_v")" ] || return 0
+  sleep "$grace" >/dev/null 2>&1 &
+  _br_g=$!
+  while kill -0 "$_br_g" 2>/dev/null; do
+    if [ -z "$(_br_still "$_br_v")" ]; then
+      kill "$_br_g" 2>/dev/null
+      return 0
+    fi
     sleep 0.1 2>/dev/null || sleep 1
-    _br_ticks=$((_br_ticks - 1))
   done
   _br_signal KILL "$(_br_still "$_br_v")"
 }
