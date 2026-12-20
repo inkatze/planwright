@@ -563,7 +563,7 @@ jobs:
       # fails main's run; on a pull request both are skipped and this step
       # with them. A macOS job a newer push to main cancelled passes, so a
       # superseded run is not red beside the run carrying its macOS work;
-      # scripts/ci-mac-superseded.sh tells that from a timeout by main's tip.
+      # scripts/ci-mac-results.sh tells that from a timeout by main's tip.
       # check:workflow-posture holds the step to this shape.
       - name: macOS results
         if: ${{ github.event_name == 'push' }}
@@ -571,13 +571,8 @@ jobs:
           MACOS_SUITE_RESULT: ${{ needs.macos-suite.result }}
           MACOS_SMOKE_RESULT: ${{ needs.macos-smoke.result }}
         run: |
-          echo "macos-suite: $MACOS_SUITE_RESULT; macos-smoke: $MACOS_SMOKE_RESULT"
-          if [ "$MACOS_SUITE_RESULT" = success ] && [ "$MACOS_SMOKE_RESULT" = success ]; then
-            exit 0
-          fi
-          tip=$(git ls-remote --exit-code origin refs/heads/main | cut -f1)
-          /bin/sh scripts/ci-mac-superseded.sh "$GITHUB_SHA" "$tip" \
-            "$MACOS_SUITE_RESULT" "$MACOS_SMOKE_RESULT"
+          /bin/sh scripts/ci-mac-results.sh "macos-suite=$MACOS_SUITE_RESULT" \
+            "macos-smoke=$MACOS_SMOKE_RESULT"
 
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093  # v4.3.0
         with:

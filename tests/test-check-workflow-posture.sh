@@ -2079,6 +2079,23 @@ assert_contains "matrix: an inline on: list (names it)" "block-style" "$out"
     'M_CHECK_STEP_RUN=          [ "$MACOS_SUITE_RESULT" != failure ]'
   matrix_case "matrix: a macOS results step that swallows its failure fails" 1 "swallows a failure" \
     'M_CHECK_STEP_RUN=          [ "$MACOS_SUITE_RESULT" = success ] || true'
+  matrix_case "matrix: a macOS results step handing each result to the verdict script passes" 0 \
+    "holds the platform matrix" \
+    'M_CHECK_STEP_RUN=          /bin/sh scripts/ci-mac-results.sh \
+            "macos-suite=$MACOS_SUITE_RESULT"'
+  matrix_case "matrix: the verdict script on one run line passes" 0 "holds the platform matrix" \
+    'M_CHECK_STEP_RUN=          /bin/sh scripts/ci-mac-results.sh "macos-suite=$MACOS_SUITE_RESULT"'
+  matrix_case "matrix: the verdict script handed the result under another job's name fails" 1 \
+    "does not require \`needs.macos-suite.result\`" \
+    'M_CHECK_STEP_RUN=          /bin/sh scripts/ci-mac-results.sh "macos-smoke=$MACOS_SUITE_RESULT"'
+  matrix_case "matrix: the verdict script handed no result, the result echoed apart, fails" 1 \
+    "does not require \`needs.macos-suite.result\`" \
+    'M_CHECK_STEP_RUN=          /bin/sh scripts/ci-mac-results.sh
+          echo "macos-suite=$MACOS_SUITE_RESULT"'
+  matrix_case "matrix: the verdict script named only in a comment fails" 1 \
+    "does not require \`needs.macos-suite.result\`" \
+    'M_CHECK_STEP_RUN=          # /bin/sh scripts/ci-mac-results.sh "macos-suite=$MACOS_SUITE_RESULT"
+          true'
   matrix_case "matrix: a second macOS job the check job's step does not test fails" 1 \
     "does not require \`needs.macos-smoke.result\`" \
     "M_CHECK_NEEDS=    needs: [lint, macos-suite, macos-smoke, alpine-suite]" \

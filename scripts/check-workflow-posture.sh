@@ -215,7 +215,9 @@
 #     macOS job and carries a step named `macOS results`, whose `if:` is that
 #     same push gate, alone, and which binds each macOS job's
 #     `needs.<job>.result` to an env variable it tests with
-#     `[ "$<VAR>" = success ]`.
+#     `[ "$<VAR>" = success ]` or hands `/bin/sh scripts/ci-mac-results.sh`
+#     as `"<job>=$<VAR>"`, the verdict tests/test-ci-scripts.sh holds to
+#     passing only success, or a cancel by a newer push to main.
 # The scope is held by step name, so a step doing other work under a
 # `setup: ` name passes; the name is what a reviewer reads, and the guard
 # holds the list of names, not what each command does. The macOS rules are
@@ -1293,6 +1295,19 @@ END {
       }
       if (var != "") for (l = 1; l <= nx["check" SUBSEP cs]; l++)
         if (index(xl["check" SUBSEP cs SUBSEP l], "[ \"$" var "\" = success ]")) tested = 1
+      # Or a command line (continued over trailing backslashes) that runs the
+      # verdict script, handing it `"<job>=$<VAR>"`.
+      if (var != "" && !tested) {
+        cmd = ""
+        for (l = 1; l <= nx["check" SUBSEP cs]; l++) {
+          t = xl["check" SUBSEP cs SUBSEP l]
+          cmd = cmd " " t
+          if (t ~ /\\[ \t]*$/) continue
+          sub(/^[ \t]+/, "", cmd); sub(/^run:[ \t]*/, "", cmd)
+          if (index(cmd, "/bin/sh scripts/ci-mac-results.sh ") == 1 && index(cmd, "\"" m "=$" var "\"")) tested = 1
+          cmd = ""
+        }
+      }
       if (!tested) v(file ": the `macOS results` step of the `check` job does not require `needs." m ".result` to be success, so a failed or skipped macOS job would pass a main run")
     }
   }
