@@ -48,14 +48,20 @@ case $0 in
 esac
 root=$(cd -P -- "$self_dir/.." && pwd -P) || die "cannot resolve the plugin root from $0"
 
-# The repair command every refusal for want of a copy names: the defaults
-# file's, never an overlay's, and only a script of this tree.
-repair_rel=$(sed -n 's/^core_repair_command:[[:space:]]*\([^[:space:]#]*\).*/\1/p' "$root/config/defaults.yml" 2>/dev/null | sed -n 1p)
-case $repair_rel in
-  scripts/[a-z]*.sh) case ${repair_rel#scripts/} in *[!a-z0-9.-]*) repair_rel=scripts/core-fetch.sh ;; esac ;;
-  *) repair_rel=scripts/core-fetch.sh ;;
-esac
-repair=$root/$repair_rel
+# set_repair: set repair to the repair command every refusal for want of a
+# copy names: the defaults file's, never an overlay's, and only a script of
+# this tree. Read only where a message names it, so a call running a verified
+# copy starts no process for it.
+repair=''
+set_repair() {
+  [ -z "$repair" ] || return 0
+  repair_rel=$(sed -n 's/^core_repair_command:[[:space:]]*\([^[:space:]#]*\).*/\1/p' "$root/config/defaults.yml" 2>/dev/null | sed -n 1p)
+  case $repair_rel in
+    scripts/[a-z]*.sh) case ${repair_rel#scripts/} in *[!a-z0-9.-]*) repair_rel=scripts/core-fetch.sh ;; esac ;;
+    *) repair_rel=scripts/core-fetch.sh ;;
+  esac
+  repair=$root/$repair_rel
+}
 
 # json_text <text>: <text> as the inside of a JSON string.
 json_text() {
@@ -67,6 +73,7 @@ json_text() {
 # every other one skips with a warning. A list that cannot be read, or a
 # missing reader, blocks.
 no_copy() {
+  set_repair
   # shellcheck source=scripts/safety-hooks-lib.sh
   nc_list=$({ . "$root/scripts/safety-hooks-lib.sh" \
     && pw_safety_hooks "$root/config/defaults.yml"; } 2>/dev/null) || nc_list=unread
@@ -81,13 +88,14 @@ no_copy() {
 }
 early=1
 
-# manifest_fields <file>: the top-level string values of version, name and
-# repository, one per line in that order, each prefixed with x so an absent
-# one still holds its line. Read by brace depth so a nested key
-# (author.version) never matches; assumes one key and value per line, as
-# every serializer writes.
-manifest_fields() {
-  awk '
+# manifest_awk: the awk program printing a manifest's top-level string values
+# of version, name and repository, one per line in that order, each prefixed
+# with x so an absent one still holds its line. Read by brace depth so a
+# nested key (author.version) never matches; assumes one key and value per
+# line, as every serializer writes. A program, not a function: a function
+# run in $(...) costs a subshell beside awk on every call.
+# shellcheck disable=SC2016 # an awk program: the $ names are awk's
+manifest_awk='
     {
       line = $0
       while (match(line, /[{}]|"[A-Za-z]+"[ \t]*:[ \t]*"[^"]*"/)) {
@@ -102,8 +110,7 @@ manifest_fields() {
         }
       }
     }
-    END { print "x" v["version"]; print "x" v["name"]; print "x" v["repository"] }' "$1"
-}
+    END { print "x" v["version"]; print "x" v["name"]; print "x" v["repository"] }'
 
 # valid_version <v>: X.Y.Z, digits only, with an optional -suffix or +suffix
 # of letters, digits, dots and hyphens.
@@ -150,7 +157,7 @@ is_sha256() {
 manifest="$root/.claude-plugin/plugin.json"
 [ -r "$manifest" ] || manifest="$root/plugin.json"
 [ -r "$manifest" ] || die "no plugin manifest under $root"
-fields=$(manifest_fields "$manifest") || die "cannot read $manifest"
+fields=$(awk "$manifest_awk" "$manifest") || die "cannot read $manifest"
 {
   IFS= read -r version
   IFS= read -r name
@@ -701,12 +708,13 @@ fetch_settings() {
   esac
 }
 
-# hook_limit: core_hook_time_limit from this tree's defaults file alone, in
-# whole seconds rounded up (at least 1), or 10 when it is missing or no
-# duration. It runs on every hook call, where the four-layer resolver's
-# processes cost more than the core's own decision. Skipping the overlays only
-# makes the backstop stricter: the core still answers at an overlay's limit,
-# and one raised past the default is denied sooner, never allowed.
+# hook_limit: set hl to core_hook_time_limit from this tree's defaults file
+# alone, in whole seconds rounded up (at least 1), or 10 when it is missing or
+# no duration. It runs on every hook call, where the four-layer resolver's
+# processes cost more than the core's own decision, and sets rather than
+# prints so no subshell wraps it. Skipping the overlays only makes the
+# backstop stricter: the core still answers at an overlay's limit, and one
+# raised past the default is denied sooner, never allowed.
 hook_limit() {
   hl=$(awk '
     /^core_hook_time_limit:/ && !seen {
@@ -724,7 +732,6 @@ hook_limit() {
   case $hl in
     '' | *[!0-9]*) hl=10 ;;
   esac
-  printf '%s\n' "$hl"
 }
 
 # run_copy <exe> <args...>: run a verified copy. A hook call runs it as a
@@ -734,10 +741,10 @@ run_copy() {
   rc_exe=$1
   shift
   if [ -n "$hook_name" ]; then
-    rc_limit=$(hook_limit)
+    hook_limit
     # The core answers at its own limit; this bound only catches one that
     # does not.
-    rc_limit=$((rc_limit + 2))
+    rc_limit=$((hl + 2))
     trap 'cleanup; exit 2' INT TERM HUP
     restore_caller_env
     PLANWRIGHT_ROOT=$root
@@ -790,6 +797,7 @@ fetch_with_retries() {
 # core_fetch [--session-start]: the repair command's fetch, or the quiet
 # session-start pre-download behind it.
 core_fetch() {
+  set_repair
   if [ "${1-}" = --session-start ]; then
     # A record missing beside the executable is a fetch cut off mid-install.
     ! installed || exit 0
@@ -852,6 +860,7 @@ fi
 [ -z "$hook_name" ] || no_copy
 read_pin || die "$pin_err"
 fetch_settings
+set_repair
 [ "$offline" != true ] || die "no verified copy of the planwright core is on this machine, and core_offline is set, so nothing is fetched. Repair: unset core_offline and run $repair"
 installed || fetch
 check_copy "$exe" "$want" "$home/$version"

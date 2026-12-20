@@ -19,10 +19,10 @@ me=core-compare
 runs=21
 # The least excess a core median is allowed, as a percentage of the shell
 # median. The core's hook path starts more processes than the shell guard, so
-# CPU contention on a shared runner slows it more: an unchanged core measured
-# up to a quarter slower under load while the shell's interquartile range
-# stayed far narrower, so the range alone failed it.
-floor_pct=25
+# CPU contention on a shared runner slows it more than the shell's
+# interquartile range shows, and the range alone fails an unchanged core under
+# load. Lower it only on measurements under load that leave a margin.
+floor_pct=20
 # How many measurements a case judged slower gets in all: a burst of load on
 # a shared runner lands on one measurement, a slower core on every one.
 measurements=${PLANWRIGHT_CORE_COMPARE_MEASUREMENTS-3}
@@ -43,7 +43,7 @@ usage: core-compare.sh record  [--root <dir>] <slice-dir>
            regenerate identically, with no case differing
   speed    time each case on both sides, interleaved, and fail when the
            core's median exceeds the shell median by more than the shell
-           samples' interquartile range or 25% of the shell median, whichever
+           samples' interquartile range or 20% of the shell median, whichever
            is larger, on each of its measurements (a case judged slower is
            measured again, up to PLANWRIGHT_CORE_COMPARE_MEASUREMENTS in all)
   check    compare every slice under <root>/core/compare/, and speed each

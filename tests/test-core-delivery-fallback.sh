@@ -221,6 +221,8 @@ run_l "$t" "$tmp/h2" "$tmp/r2" --core-fetch --session-start
 [ "$rc" = 0 ] || fail "older copy: session start exited $rc"
 grep -q '"systemMessage"' "$tmp/out" && grep -q '1\.2\.3' "$tmp/out" && grep -q '1\.2\.2' "$tmp/out" \
   || fail "older copy: session start gave no warning naming both versions: $(cat "$tmp/out")"
+grep -q "Repair: $t/scripts/core-fetch.sh\"" "$tmp/out" \
+  || fail "older copy: the session-start warning names no repair command: $(cat "$tmp/out")"
 # ...and still starts the fetch behind the warning; it is let finish first.
 wait_for 10 grep -q 'failed after 3 attempt' "$tmp/h2/.session-fetch.log" \
   || fail "older copy: session start did not fetch behind its warning ($(attempts "$tmp/r2") attempts)"
@@ -599,7 +601,8 @@ run_l "$t" "$tmp/h8" "$tmp/r8" status
 [ "$rc" = 69 ] || fail "offline verb: exit $rc, want 69"
 grep -q 'core_offline' "$tmp/err" && grep -q "$t/scripts/core-fetch.sh" "$tmp/err" || fail "offline verb: $(cat "$tmp/err")"
 run_l "$t" "$tmp/h8" "$tmp/r8" --core-fetch
-[ "$rc" = 69 ] && grep -q 'core_offline' "$tmp/err" || fail "offline repair: exit $rc: $(cat "$tmp/err")"
+[ "$rc" = 69 ] && grep -q 'core_offline' "$tmp/err" && grep -q "$t/scripts/core-fetch.sh\$" "$tmp/err" \
+  || fail "offline repair: exit $rc: $(cat "$tmp/err")"
 STDIN=$tmp/payload run_l "$t" "$tmp/h8" "$tmp/r8" hook guarded
 [ "$rc" = 2 ] || fail "offline: a safety-listed hook exited $rc"
 STDIN=$tmp/payload run_l "$t" "$tmp/h8" "$tmp/r8" hook unlisted
