@@ -288,7 +288,7 @@ done
 ! alive "$cc" || fail "terminated runner: its command's child $cc outlived it"
 # hermetic-exempt: a group id, not a live pid; none is reissued while it has members
 group_drained "$runner" 25 || fail "terminated runner: $(group_left "$runner") process(es) outlived it past the watcher's one-second sleep"
-echo "ok: a runner that is terminated ends its command's tree, TERM-ignoring included, and its watcher's sleep"
+echo "ok: a runner that is terminated ends its command's tree, TERM-ignoring included, and leaves nothing past its watcher's one-second sleep"
 
 # A runner KILLed outright runs no trap, so its watcher alone ends the command.
 # shellcheck disable=SC2016 # expanded by the inner shell
