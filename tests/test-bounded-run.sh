@@ -8,8 +8,8 @@
 #     bound outlives its runner, with several calls side by side too;
 #   - the runner stops no process, so a process group it runs in that becomes
 #     orphaned is never hung up;
-#   - the bound is the full number of seconds, never cut short, and the
-#     caller's stdin reaches the command;
+#   - the bound is the full number of seconds, never cut short nor a second
+#     over, and the caller's stdin reaches the command;
 #   - an overrun is ended within the bound and reads 124, and the bound takes
 #     the command's whole process tree, so a grandchild holding the output
 #     pipe cannot keep a command substitution waiting;
@@ -70,6 +70,10 @@ for _ in 1 2 3 4 5; do
   br 2 sleep 1.3 || rc=$?
   [ "$rc" = 0 ] || fail "full bound: a 1.3s command under a 2s bound exited $rc"
 done
+# Nor does it run a second over, the off-by-one a per-second count invites.
+rc=0
+br 2 sleep 2.7 || rc=$?
+[ "$rc" = 124 ] || fail "full bound: a 2.7s command under a 2s bound exited $rc, expected 124"
 out=$(printf 'from stdin\n' | br 5 cat)
 [ "$out" = 'from stdin' ] || fail "stdin: the command read '$out', not the caller's stdin"
 rm -f "$tmp/ran"
