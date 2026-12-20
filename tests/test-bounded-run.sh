@@ -17,8 +17,8 @@
 #     grace;
 #   - a malformed bound (leading zeros included) or a missing command is a
 #     usage error (125), and 0 runs the command unbounded;
-#   - a runner that is itself terminated takes its command's tree with it,
-#     and leaves nothing past its watcher's one-second sleep.
+#   - a terminated runner takes its command's tree with it, leaving nothing
+#     past its watcher's one-second sleep; a KILLed runner's watcher ends it.
 #
 # Runs standalone under /bin/bash (the bash 3.2 floor), and drives the runner
 # under /bin/sh, as the guards do:
@@ -289,5 +289,26 @@ done
 # hermetic-exempt: a group id, not a live pid; none is reissued while it has members
 group_drained "$runner" 25 || fail "terminated runner: $(group_left "$runner") process(es) outlived it past the watcher's one-second sleep"
 echo "ok: a runner that is terminated ends its command's tree, TERM-ignoring included, and its watcher's sleep"
+
+# A runner KILLed outright runs no trap, so its watcher alone ends the command.
+# shellcheck disable=SC2016 # expanded by the inner shell
+/bin/sh "$BR" 1 /bin/sh -c 'echo "$$" >"$1/killedcmd"; exec sleep 30' _ "$tmp" &
+killed=$!
+i=0
+while [ ! -s "$tmp/killedcmd" ] && [ "$i" -lt 50 ]; do
+  sleep 0.1
+  i=$((i + 1))
+done
+[ -s "$tmp/killedcmd" ] || fail "killed runner: the command never started"
+kcmd=$(cat "$tmp/killedcmd")
+kill -KILL "$killed"
+wait "$killed" 2>/dev/null || :
+i=0
+while alive "$kcmd" && [ "$i" -lt 50 ]; do
+  sleep 0.1
+  i=$((i + 1))
+done
+! alive "$kcmd" || fail "killed runner: its command $kcmd outlived the bound"
+echo "ok: a runner killed outright leaves its watcher to end the command at the bound"
 
 echo "all bounded-run tests passed"
