@@ -195,5 +195,10 @@ shell push finding no credential; and every toolchain command that failed
 inside the sandbox. Known limits: an operating-system keychain the host's
 sandbox cannot hide is reported there, not listed in the catalog. `step-run`
 is not brokered, so its own read of the store fails inside the sandbox once
-the step machine is live. Whether the core's executable runs from a data home
-the sandbox makes read-only is shown by that run, not by fixtures.
+the step machine is live. The `review-loop` verbs are not brokered either:
+each opens the store in the core data home, which the profile does not let a
+session write, so a sandboxed session's `/polish` fails at its first
+`scripts/review-loop.sh` call. The profile does not go live, in a trial or in
+Task 7.1, until those verbs are brokered. Whether the core's executable runs
+from a data home the sandbox makes read-only is shown by that run, not by
+fixtures.
