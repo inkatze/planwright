@@ -1985,12 +1985,61 @@ assert_contains "matrix: an inline on: list (names it)" "block-style" "$out"
     "M_CANCEL=\${{ github.event_name == 'push' }}"
   matrix_case "matrix: an unreadable cancel-in-progress fails closed" 1 "cancels a run in progress" \
     "M_CANCEL=\${{ github.event_name != 'push' || github.ref == 'refs/heads/main' }}"
-  matrix_case "matrix: a job-level concurrency group fails" 1 "declares its own \`concurrency:\`" \
+  matrix_case "matrix: a one-line job-level concurrency group on a Linux job fails" 1 \
+    "declares its own \`concurrency:\`" \
+    'M_LINT_JOB=    concurrency: lint-${{ github.ref }}'
+  matrix_case "matrix: a block job-level concurrency group on a Linux job fails" 1 \
+    "declares its own \`concurrency:\`" \
+    "M_LINT_JOB=    concurrency:
+      group: lint-\${{ github.ref }}
+      cancel-in-progress: true"
+}
+
+# A newer push to main may cancel an older one's macOS jobs, and only those: a
+# macOS job's own group is keyed on the ref, per shard, and spares a release
+# commit, whose own run the release gates read.
+# shellcheck disable=SC2016 # literal GitHub expressions
+{
+  MAC_RELEASE="startsWith(github.event.head_commit.message, 'chore: release ')"
+  MAC_SHARDS='    strategy:
+      matrix:
+        shard: [1, 2]'
+  matrix_case "matrix: a macOS job superseded by a newer push to main passes" 0 "holds the platform matrix" \
+    "M_MAC_JOB=    concurrency:
+      group: >-
+        \${{ $MAC_RELEASE
+        && format('mac-push-{0}-{1}', github.ref, github.run_id)
+        || format('mac-push-{0}', github.ref) }}
+      cancel-in-progress: true"
+  matrix_case "matrix: a one-line macOS job group of that shape passes" 0 "holds the platform matrix" \
+    "M_MAC_JOB=    concurrency: \${{ $MAC_RELEASE && format('m-{0}-{1}', github.ref, github.run_id) || format('m-{0}', github.ref) }}"
+  matrix_case "matrix: a sharded macOS job keyed per shard passes" 0 "holds the platform matrix" \
+    "M_MAC_JOB=$MAC_SHARDS
+    concurrency:
+      group: >-
+        \${{ $MAC_RELEASE
+        && format('mac-push-{0}-{1}-{2}', github.ref, matrix.shard, github.run_id)
+        || format('mac-push-{0}-{1}', github.ref, matrix.shard) }}
+      cancel-in-progress: true"
+  matrix_case "matrix: a sharded macOS job whose shards share one group fails" 1 "each shard" \
+    "M_MAC_JOB=$MAC_SHARDS
+    concurrency:
+      group: >-
+        \${{ $MAC_RELEASE
+        && format('mac-push-{0}-{1}', github.ref, github.run_id)
+        || format('mac-push-{0}', github.ref) }}
+      cancel-in-progress: true"
+  matrix_case "matrix: a macOS job group not keyed on the ref fails" 1 "github.ref" \
+    "M_MAC_JOB=    concurrency:
+      group: \${{ $MAC_RELEASE && format('mac-push-{0}', github.run_id) || 'mac-push' }}
+      cancel-in-progress: true"
+  matrix_case "matrix: a macOS job group that cancels a release commit's run fails" 1 "release commit" \
     "M_MAC_JOB=    concurrency:
       group: mac-\${{ github.ref }}
       cancel-in-progress: true"
-  matrix_case "matrix: a one-line job-level concurrency group fails" 1 "declares its own \`concurrency:\`" \
-    'M_LINT_JOB=    concurrency: lint-${{ github.ref }}'
+  matrix_case "matrix: a macOS job concurrency with no group fails" 1 "no \`group\`" \
+    "M_MAC_JOB=    concurrency:
+      cancel-in-progress: true"
 }
 
 # The check job joins the macOS results on a main run.
