@@ -33,7 +33,7 @@ for r in "$@"; do
     success) ;;
     cancelled) cancelled=1 ;;
     *)
-      echo "macOS: a job ended '$r', which no newer push excuses"
+      printf '%s\n' "macOS: a job ended '$r', which no newer push excuses"
       exit 1
       ;;
   esac
@@ -45,8 +45,8 @@ if ! full_sha "$commit" || ! full_sha "$tip"; then
   exit 1
 fi
 if [ "$tip" = "$commit" ]; then
-  echo "macOS: a job was cancelled on main's newest commit ($commit), so no newer push superseded it"
+  printf '%s\n' "macOS: a job was cancelled on main's newest commit ($commit), so no newer push superseded it"
   exit 1
 fi
-echo "macOS: superseded; main has moved on to $tip, whose run carries the macOS jobs"
+printf '%s\n' "macOS: superseded; main has moved on to $tip, whose run carries the macOS jobs"
 exit 0
