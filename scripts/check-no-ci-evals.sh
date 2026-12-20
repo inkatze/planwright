@@ -273,7 +273,7 @@ grep_rc=$?
 mise_eval="$(printf '%s\n' "$mise_lines" | grep -aE '(^|[^[:alnum:]_-])eval:')"
 grep_rc=$?
 [ "$grep_rc" -le 1 ] || fail_closed "grep failed (exit $grep_rc) while matching the eval: namespace under '$dir'."
-direct="$(grep -aHnE '(^|[^[:alnum:]_-])(prompt-eval|behavioral-eval|review-backtest(-refresh|-reviewer|-annotate)?|review-cost|mc-eval-cadence)\.sh' -- "$@")"
+direct="$(grep -aHnE '(^|[^[:alnum:]_-])(prompt-eval|behavioral-eval|review-backtest(-refresh|-reviewer|-annotate)?|review-cost|review-time|mc-eval-cadence)\.sh' -- "$@")"
 grep_rc=$?
 [ "$grep_rc" -le 1 ] || fail_closed "grep failed (exit $grep_rc) while matching the eval runners under '$dir'."
 # A task name reaches CI without `mise` beside it whenever the invocation is
@@ -330,7 +330,7 @@ function tokmatch(line, name,   off, pos, before, after) {
 }
 function is_mise(s) { return s ~ /(^|[^[:alnum:]_-])mise[[:space:]]/ }
 function has_evalns(s) { return s ~ /(^|[^[:alnum:]_-])eval:/ }
-function is_runner(s) { return s ~ /(^|[^[:alnum:]_-])(prompt-eval|behavioral-eval|review-backtest(-refresh|-reviewer|-annotate)?|review-cost|mc-eval-cadence)\.sh/ }
+function is_runner(s) { return s ~ /(^|[^[:alnum:]_-])(prompt-eval|behavioral-eval|review-backtest(-refresh|-reviewer|-annotate)?|review-cost|review-time|mc-eval-cadence)\.sh/ }
 function bail(why) { if (parse_error == "") parse_error = why }
 
 # Every character outside a wildcard is escaped, so a crafted dependency

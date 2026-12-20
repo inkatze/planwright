@@ -98,11 +98,21 @@ stays the parent's.
    record of every finding the loop has already dispositioned (applied,
    resolved, applied pending sign-off, declined, queued); an entry applied on
    the branch also records the commit it landed in.
+5. **Start the core's loop**: `scripts/review-loop.sh start --base <base>
+   --gate-file <file>`, the file a `mktemp` file holding the project's full
+   suite command (the Wider-suite failure row's suite). Record the printed
+   `loop <id>` and `rule live` or `rule replaced`.
 
 ## Iteration loop
 
 Each iteration:
 
+0. **Ask the core for the pass**: `scripts/review-loop.sh begin --loop
+   <id>`. `stop <outcome>` ends the loop: exit to the handoff, naming it.
+   Under `rule live`, hand the pass its printed `file` and `class` lines
+   with the ledger: they replace its captured diff and code or spec lens
+   selection (inception and human-facing artifacts keep theirs), and
+   it runs no wider suite per fix, the gate at `end` being that check.
 1. **Run a `/self-review` pass, nested.** Invoke `/self-review --nested`
    in-session. The pass does its own discovery, validation, routing, and
    dispositions per the gate wiring, and returns the audit record. Its
@@ -130,12 +140,15 @@ Each iteration:
    elsewhere in this skill means only the three applied-on-branch kinds;
    the convergence counter deliberately counts all five.)
 3. **Check the safety conditions** (below). Any trigger: stop per its row.
-4. **Converged?** If the pass produced zero new dispositions (everything
-   found was already in the ledger, or nothing was found), the loop is
-   drained: exit to the handoff. Otherwise
+4. **End the pass**: `scripts/review-loop.sh end --loop <id>`, adding
+   `--new <count>` (the new dispositions) under `rule replaced`. Under `rule
+   live` the core runs the gates once here, never the pass per fix; on `gate
+   failed`, put it right, commit, and end again, or stop on Wider-suite
+   failure if it cannot be put right in the findings' scope. Then
    print the iteration summary (iteration number, mode, brief path, new
    dispositions by bucket, commits created, tooling result), increment the
-   iteration counter, and loop.
+   iteration counter, and loop: under either rule the next `begin` says
+   when the loop has drained.
 
 Finding fixes commit inside the pass per the `gate-wiring` commit
 discipline (loop-level writes, such as observation fragment writes, take
@@ -176,12 +189,15 @@ emits empty `none` tables):
 | Wider-suite failure | The project's full test/lint/type-check suite fails after an iteration's fixes and the failure cannot be resolved within the findings' own scope. |
 | Loop detection | A finding the ledger records as applied on the branch is re-discovered in a later iteration (same location, same rule or description; the ledger exception above). |
 | Self-regression | A new finding is a regression introduced by the previous iteration's own fix commit, as the ledger records it: the finding names that commit, or the defect it flags is absent at that commit's parent and present at the commit itself. A regression the run caused ranks above every other finding, so the run ends after that iteration, its handoff naming the commit, rather than iterating toward the cap. |
-| Iteration cap | Ten iterations completed without convergence. |
+| Iteration cap | The core printed `stop cap` or `stop budget`. |
 | Dirty tree | Pre-flight found uncommitted changes (stops before iteration one). |
 
-On any safety stop: write the latest audit record to the handoff file below,
-name the condition, and hand off its projection. A stop never resets,
-stashes, or rewrites committed dispositions.
+On any other safety stop after step 5 (Dirty tree comes before it), first
+`scripts/review-loop.sh finish --loop <id> --outcome <condition>`, the
+condition's name in lowercase words joined by hyphens. Then, on any safety
+stop: write the latest audit record to the handoff file below, name the
+condition, and hand off its projection. A stop never resets, stashes, or
+rewrites committed dispositions.
 
 ## Handoff
 

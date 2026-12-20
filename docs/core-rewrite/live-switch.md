@@ -144,9 +144,11 @@ interrupt or hangup.
 Besides `planwright live-switch`, the executable builds the mechanism in
 `planwright hook pretooluse`, for the question check, which calls `Rebase`,
 `Observe` and `Live`; in the step recorders, which ask `Live` on every call
-([the step machine](step-machine.md)); and in `planwright readiness judge`,
-which asks `Deciding` and calls `Observe` while the switch is off
-([readiness](readiness.md)).
+([the step machine](step-machine.md)); in `planwright review-loop`, which
+asks `Live` when a loop starts and calls `Observe` when a loop the replaced
+rule ran ends ([the review loop](review-loop.md)); and in `planwright
+readiness judge`, which asks `Deciding` and calls `Observe` while the switch
+is off ([readiness](readiness.md)).
 
 Nothing runs `planwright live-switch evaluate` on a schedule: the operator
 runs it, until the engine's supervisor and service mode take the turn on a

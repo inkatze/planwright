@@ -111,6 +111,10 @@ CREATE TABLE step_begins (
   worktree TEXT NOT NULL, run TEXT NOT NULL, point TEXT NOT NULL, step TEXT NOT NULL,
   at INTEGER NOT NULL, head TEXT NOT NULL, PRIMARY KEY (worktree, run, point, step)
 ) STRICT;
+`, `
+CREATE TABLE review_loops (
+  id INTEGER PRIMARY KEY, worktree TEXT NOT NULL, body TEXT NOT NULL, at INTEGER NOT NULL
+) STRICT;
 `}
 
 // prunable are the tables retention may trim. Work products and approval
