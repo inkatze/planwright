@@ -101,9 +101,9 @@ For a hook slice, each case runs on both sides in turns, one discarded
 warm-up and then a fixed count of timed runs each (the count is `runs` in the
 harness). A measurement is judged slower when the core's median call exceeds
 the shell median by more than the shell samples' interquartile range (nearest
-rank), its own run-to-run spread, or by more than 25% of the shell median
-when that is larger: the core's hook path starts more processes than the
-shell guard, so CPU contention on a shared runner slows it more than the
+rank), its own run-to-run spread, or by more than a floor share of the shell
+median (`floor_pct` in the harness) when that is larger: the core's hook
+path starts more processes than the shell guard, so CPU contention on a shared runner slows it more than the
 shell's own spread shows. A case judged slower is measured again, and fails
 only when each of three measurements is slower, since a burst of load on a
 shared runner lands on one measurement and a slower core on every one

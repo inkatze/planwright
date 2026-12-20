@@ -389,25 +389,26 @@ grep -q 'shell-median	11.500	shell-spread	5.000	core-median	16.500	allowed	5.000
   || fail "judge, even count: wrong statistics: $(cat "$tmp/out")"
 run_h judge "$tmp/shell4.ms" "$tmp/over.ms"
 [ "$rc" = 1 ] || fail "judge, even count past the limit: exit $rc, want 1"
-# A core median exactly at the limit (here the floor, 0.7 + 0.175) is within
+# A core median exactly at the limit (here the floor, 0.7 + 0.14) is within
 # it, whatever the float sum.
 printf '%s\n' 0.600 0.700 0.700 0.800 >"$tmp/shellf.ms"
-printf '%s\n' 0.875 0.875 0.875 0.875 >"$tmp/atlimit.ms"
+printf '%s\n' 0.840 0.840 0.840 0.840 >"$tmp/atlimit.ms"
 run_h judge "$tmp/shellf.ms" "$tmp/atlimit.ms"
 [ "$rc" = 0 ] || fail "judge, core exactly at the limit: exit $rc: $(cat "$tmp/out")"
-# A shell spread narrower than the floor, 25% of the shell median, gives way
+grep -q 'allowed	0.140	within' "$tmp/out" || fail "judge, core exactly at the limit: wrong row: $(cat "$tmp/out")"
+# A shell spread narrower than the floor, 20% of the shell median, gives way
 # to it: a runner's spread is narrower than what load shifts between the two
 # sides.
 printf '%s\n' 100 100 100 100 101 >"$tmp/tight.ms"
-printf '%s\n' 124 125 125 125 126 >"$tmp/atfloor.ms"
-printf '%s\n' 125 126 126 126 127 >"$tmp/pastfloor.ms"
+printf '%s\n' 119 120 120 120 121 >"$tmp/atfloor.ms"
+printf '%s\n' 120 121 121 121 122 >"$tmp/pastfloor.ms"
 run_h judge "$tmp/tight.ms" "$tmp/atfloor.ms"
 [ "$rc" = 0 ] || fail "judge, core at the floor past a tight spread: exit $rc: $(cat "$tmp/out")"
-grep -q 'shell-median	100.000	shell-spread	0.000	core-median	125.000	allowed	25.000	within' "$tmp/out" \
+grep -q 'shell-median	100.000	shell-spread	0.000	core-median	120.000	allowed	20.000	within' "$tmp/out" \
   || fail "judge, core at the floor: wrong row: $(cat "$tmp/out")"
 run_h judge "$tmp/tight.ms" "$tmp/pastfloor.ms"
 [ "$rc" = 1 ] || fail "judge, core past the floor: exit $rc, want 1: $(cat "$tmp/out")"
-grep -q 'allowed	25.000	slower' "$tmp/out" || fail "judge, core past the floor: wrong row: $(cat "$tmp/out")"
+grep -q 'allowed	20.000	slower' "$tmp/out" || fail "judge, core past the floor: wrong row: $(cat "$tmp/out")"
 for bad in x -1 1e3 .5 ''; do
   printf '%s\n' 10 "$bad" 11 >"$tmp/bad.ms"
   run_h judge "$tmp/shell.ms" "$tmp/bad.ms"
