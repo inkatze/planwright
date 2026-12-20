@@ -1425,3 +1425,9 @@ operator_facing_paths:
 # once on the final head and once after each fix round that changes code;
 # readiness reports any other run as a defect. Read the same way.
 hosted_review_checks:
+# Whether a worker or mission-control launch asks the core for the sandbox
+# profile: on or off. On, a launch the profile's live switch covers runs
+# under it beside a record broker; off, no launch asks. Read only here and
+# in the adopter overlay: a repository's planwright.yml and
+# planwright.local.yml are ignored for it, since a worker can write them.
+core_sandbox_launch: "off"

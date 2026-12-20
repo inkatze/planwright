@@ -37,7 +37,20 @@ func hook(t *testing.T, input string, args ...string) (rc int, out, errw string)
 	return rc, o.String(), e.String()
 }
 
+// logLines are the log's lines but the sandbox profile's shadow entries,
+// which sit beside the engine's for each shell and file-tool call.
 func logLines(t *testing.T, store string) []string {
+	t.Helper()
+	var out []string
+	for _, l := range allLogLines(t, store) {
+		if !strings.Contains(l, `"event":"sandbox"`) {
+			out = append(out, l)
+		}
+	}
+	return out
+}
+
+func allLogLines(t *testing.T, store string) []string {
 	t.Helper()
 	b, err := os.ReadFile(filepath.Join(store, "decisions.jsonl"))
 	if os.IsNotExist(err) {

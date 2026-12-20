@@ -495,7 +495,9 @@
 #   settings fragment of the launch's profile is missing or unreadable, or a
 #   recover finds its recorded profile unreadable, unknown, or (for a
 #   mission-control launch) absent, or its last run stopped for running
-#   without planwright (cause=hook-missing or cause=plugin-missing); 8 the
+#   without planwright (cause=hook-missing or cause=plugin-missing), or the
+#   sandbox profile applies to the launch and its launch under it was
+#   refused (scripts/sandbox-launch.sh); 8 the
 #   dispatch-env wrapper the launch goes through is missing or unreadable; 9
 #   the launch preflight could not prove the worker's auto-approve hook will
 #   approve its opening plugin-script call, or, for an opted-in launch or
@@ -3566,6 +3568,69 @@ cmd_launch() {
       esac
     fi
   fi
+
+  # The sandbox profile (scripts/sandbox-launch.sh): off unless the
+  # core_sandbox_launch setting and the profile's live switch are both on for
+  # this launch. Under it the launch's settings are swapped for the merged
+  # ones, and the session runs beside the record broker that writes the step
+  # records its sandbox denies it. A spool inherited from a launching session
+  # is never this one's.
+  unset PLANWRIGHT_RECORD_SPOOL
+  case $profile in
+    worker | mission-control)
+      sbx_rc=0
+      sbx_out=$(/bin/sh "$script_dir/sandbox-launch.sh" --kind "$profile" --worktree "$PWD" --scratch "${scratch_root:-}" \
+        --settings "$launch_settings" --state "$dir" </dev/null) || sbx_rc=$?
+      case $sbx_rc in
+        0)
+          sbx_settings=$(printf '%s\n' "$sbx_out" | awk -F '\t' '$1 == "settings" { print $2; exit }')
+          sbx_spool=$(printf '%s\n' "$sbx_out" | awk -F '\t' '$1 == "spool" { print $2; exit }')
+          sbx_n=$# sbx_next=0
+          for sbx_a in "$@"; do
+            if [ "$sbx_next" = 1 ]; then
+              sbx_a=$sbx_settings
+              sbx_next=0
+            fi
+            [ "$sbx_a" != --settings ] || sbx_next=1
+            set -- "$@" "$sbx_a"
+          done
+          shift "$sbx_n"
+          PLANWRIGHT_RECORD_SPOOL=$sbx_spool
+          export PLANWRIGHT_RECORD_SPOOL
+          # The session's own process starts the broker as its child and then
+          # execs the session, so worker.pid and the stop path's signals stay
+          # the session's, and the broker ends when its parent does. The
+          # broker holds none of the session's pipes, which would keep the
+          # supervisor from seeing the session end.
+          # shellcheck disable=SC2016 # expanded by the inner shell
+          # It waits for the broker's ready mark first: a broker that did
+          # not start ends the launch here, rather than every record call
+          # waiting out its limit. A dead broker stays a zombie until reaped,
+          # so the wait is bounded rather than keyed on its pid alone.
+          set -- /bin/sh -c '"$1" record-broker --spool "$2" --worktree "$3" --scratch "$4" --session "$$" \
+            </dev/null >>"$5" 2>&1 &
+i=0
+until [ -e "$2/.ready" ]; do
+  if [ "$i" -ge 200 ]; then
+    printf "%s\n" "fleet-streamjson: the record broker did not start; see $5" >&2
+    exit 7
+  fi
+  sleep 0.05
+  i=$((i + 1))
+done
+shift 5
+exec "$@"' record-broker "$script_dir/../libexec/planwright" "$sbx_spool" "$PWD" "$scratch_root" \
+            "$dir/record-broker.log" "$@"
+          ;;
+        3) ;;
+        *)
+          rm -f "$init_msg"
+          printf '%s\n' "$me: refusing to launch $worker: the sandbox profile applies to it and its launch under the profile was refused" >&2
+          exit 7
+          ;;
+      esac
+      ;;
+  esac
 
   if [ "$foreground" = 1 ]; then
     # This process becomes the supervisor, so it is its own death handle; the

@@ -4,9 +4,30 @@
 package clock
 
 import (
+	"context"
 	"sync"
 	"time"
 )
+
+// Within returns ctx cancelled once limit has passed on c, at once when no
+// time is left. The core takes its time from a Clock alone, so the bound is
+// kept there and not by a context deadline.
+func Within(ctx context.Context, c Clock, limit time.Duration) (context.Context, context.CancelFunc) {
+	bounded, cancel := context.WithCancel(ctx)
+	if limit <= 0 {
+		cancel()
+		return bounded, cancel
+	}
+	expired := c.After(limit)
+	go func() {
+		select {
+		case <-expired:
+			cancel()
+		case <-bounded.Done():
+		}
+	}()
+	return bounded, cancel
+}
 
 // Clock is the time source the core's code takes.
 type Clock interface {

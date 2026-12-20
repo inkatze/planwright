@@ -176,3 +176,16 @@ func TestRebaseRefusesAnUnknownSliceAndAnEmptyVersion(t *testing.T) {
 		t.Error("an empty version was recorded")
 	}
 }
+
+// Recording the version a switch already holds takes no write lock, so a
+// hook call judging under an unchanged check does not queue behind every
+// other writer for it.
+func TestAnUnchangedVersionTakesNoWriteLock(t *testing.T) {
+	f := build(t, question)
+	f.rebase(question, "sha256:a")
+	free := f.hold()
+	defer free()
+	if err := f.Rebase(context.Background(), question.Name, "sha256:a"); err != nil {
+		t.Errorf("the unchanged version waited on the write lock: %v", err)
+	}
+}
