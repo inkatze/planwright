@@ -91,7 +91,8 @@ type Delivery struct {
 	To   string
 }
 
-// Push is a timer's push to the operator.
+// Push is a timer's push to the operator. Item comes without its body; Text
+// says what is waiting.
 type Push struct {
 	Item Item
 	Text string
