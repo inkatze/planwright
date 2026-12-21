@@ -536,6 +536,17 @@ cmd_dispatch() {
   /bin/sh "$launch_env" --check claude </dev/null >/dev/null || exit 2
   launch_settings=''
   if [ "$backend" = tmux ]; then
+    cwd=$(pwd) || {
+      printf '%s\n' "$me: dispatch: cannot resolve the current directory" >&2
+      exit 2
+    }
+    # tmux does not take a `#` in a window's start directory literally.
+    case $cwd in
+      *'#'*)
+        printf '%s\n' "$me: dispatch: the working directory's path holds a '#', which tmux does not take literally: '$(sanitize_printable "$cwd" "(unprintable)")'; dispatch from a directory without one" >&2
+        exit 2
+        ;;
+    esac
     # A profile and the hooks it names come from this install: the wrapper
     # is pinned to the same root, which also drops a tower identity the tmux
     # server's environment may carry.
@@ -594,10 +605,6 @@ cmd_dispatch() {
   # SEPARATELY from the id: folding the streams together would turn a
   # successful spawn with stderr chatter into a false failure report over a
   # live, unreported worker.
-  cwd=$(pwd) || {
-    printf '%s\n' "$me: dispatch: cannot resolve the current directory" >&2
-    exit 2
-  }
   tmux_err=$(mktemp "${TMPDIR:-/tmp}/offload-dispatch-err.XXXXXX") || {
     printf '%s\n' "$me: dispatch: cannot create the stderr capture file" >&2
     exit 2

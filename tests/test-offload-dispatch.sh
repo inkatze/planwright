@@ -458,6 +458,24 @@ for form in '' '--name id-plain' '--profile tower --name id-tower' '--profile mi
 done
 ok "a plain window keeps none of the tmux server's identities and gets this install's root"
 
+# 4a4b. tmux does not take a `#` in a window's start directory literally, so a
+#       dispatch from a directory whose path holds one is refused before the
+#       launch tier resolves: no window, no record.
+mkdir -p "$tmp/odd#dir" "$tmp/odd-state" || exit 1
+for form in '' '--profile worker --name odd-worker'; do
+  : >"$tmp/tmux-argv"
+  rc=0
+  # shellcheck disable=SC2086 # the options and their values, split on purpose
+  out=$(cd "$tmp/odd#dir" && PATH="$stubbin:$PATH" sandbox_env env -u PLANWRIGHT_ROOT -u CLAUDE_PLUGIN_ROOT \
+    PLANWRIGHT_FLEET_STATE_DIR="$tmp/odd-state" /bin/sh "$script" dispatch tmux "$promptfile" $form 2>"$tmp/err") || rc=$?
+  [ "$rc" -eq 2 ] || fail "dispatch tmux ${form:-(plain)} from a directory holding #: expected exit 2, got $rc"
+  [ -z "$out" ] || fail "dispatch tmux ${form:-(plain)} from a directory holding #: still reported: $out"
+  grep -q 'working directory' "$tmp/err" || fail "dispatch tmux ${form:-(plain)} from a directory holding #: did not say why, got: $(cat "$tmp/err")"
+  [ ! -s "$tmp/tmux-argv" ] || fail "dispatch tmux ${form:-(plain)} from a directory holding #: tmux was still called"
+  [ -z "$(ls -A "$tmp/odd-state")" ] || fail "dispatch tmux ${form:-(plain)} from a directory holding #: something was recorded"
+done
+ok "a working directory tmux would not take literally refuses the dispatch before any record"
+
 # 4a5. Launched from a copy the installed record no longer names, a plain window
 #      is pinned to the installed root, not to the copy it was launched from.
 eq_scripts="$tmp/eq=install/scripts"
