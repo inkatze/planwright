@@ -255,8 +255,9 @@ var killGroup = func(pgid int, sig syscall.Signal) error { return syscall.Kill(-
 // Stop ends every process of the worker's group: the polite signal, then,
 // past the grace or once the leader has ended, the kill, so a member that
 // ignores the first or outlives the leader still ends. It returns any item
-// the worker could not store. A worker whose process had ended before stop is
-// not signalled.
+// the worker could not store. The exception is a worker already done when
+// stop is called: nothing is signalled, and a member of its group still
+// running is left running.
 func (w *Worker) Stop() error {
 	w.stopped.Do(func() {
 		pgid := w.cmd.Process.Pid
