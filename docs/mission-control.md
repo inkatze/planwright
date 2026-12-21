@@ -304,7 +304,11 @@ their run time or with no finished run yet, an idle session), saying
 
 When you update planwright and reload, mission control notices: the panel
 shows a short notice with the new version, and mission control rereads
-what changed before it next tells you how something works.
+what changed before it next tells you how something works. An update can
+also add safety rules that a mission control already running started
+without. It keeps working under the rules it was launched with and shows
+you the new ones once: its next handover starts with all of them, or you
+can add the lines it lists to the settings file it names.
 
 The fresh session rebuilds its picture from what is recorded (your rules,
 the program's folder, the code host, the specs and the sessions still

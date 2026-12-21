@@ -90,7 +90,11 @@ here; it sets the depth of every turn, not only the first run's.
 on every failsafe tick. On anything but `pass` (a check that did not run
 included), say why once in one plain line and stay read-only (no launch,
 no answer, no request; mission control's own stores stay writable) until a
-check passes; the launcher refuses on the same check. A typed start carries
+check passes; the launcher refuses on the same check. `raised` lines after
+a `pass` are floor entries an update added since this session launched:
+keep working and make them one operator item, every line verbatim, saying
+a successor starts with them all, or the operator adds each `deny` line to
+the file it names. A typed start carries
 no profile; name the start that does, run in the operator's own shell
 inside tmux: `scripts/mission-control-launch.sh`'s `launch`: `<p>`, kind
 `mission-control`, scope `attended`, tmux, no brief.

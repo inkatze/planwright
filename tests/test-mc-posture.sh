@@ -195,6 +195,106 @@ posture PLANWRIGHT_FLEET_STATE_DIR="$tmp/fleet" PLANWRIGHT_MC_TOKEN=cwd-token-01
 expect_pass "a --project wins over the directory a launched session was launched in"
 rm -rf "$tmp/launched" "$tmp/fleet" "$tmp/clean"
 
+echo "# a floor raised under a live session"
+# The 0.95.0 update: sessions launched on the floor without these entries were
+# judged against the installed floor that holds them, and every one failed.
+raised_0_95='["Edit(~/.claude/plugins/data/*/core/**)","Edit(~/.claude/planwright/*/core/**)","Edit(//**/store/core.db*)","Edit(//**/store/decisions.jsonl)","Edit(//**/.claude/steps/**)","Edit(//**/session-records/*.record)","Edit(~/.claude/plugins/cache/**)","Edit(//**/streamjson/*/worker-settings.json)"]'
+old_root="$tmp/old-root"
+old_profile="$old_root/config/mission-control-settings.json"
+# old_install: a planwright root of the version before the raise, with a
+# registry row for a session launched from it.
+old_install() {
+  reset
+  rm -rf "$old_root" "$tmp/fleet"
+  mkdir -p "$old_root/.claude-plugin" "$old_root/config" "$old_root/scripts" "$tmp/fleet/mission-control/sessions"
+  printf '{"name": "planwright", "version": "0.94.0"}\n' >"$old_root/.claude-plugin/plugin.json"
+  cp "$repo_root/scripts/tower-command-guard.sh" "$repo_root/scripts/policy-guard.sh" "$old_root/scripts/"
+  jq --argjson new "$raised_0_95" '.permissions.deny -= $new' "$PROFILE" >"$old_profile"
+  old_row "$old_profile"
+}
+old_row() { # <profile>
+  printf 'token\t%s\nkind\tmission-control\nprofile\t%s\ncwd\t%s\n' old-token-0123456789 "$1" "$proj" \
+    >"$tmp/fleet/mission-control/sessions/mc-alpha-mission-control-old"
+}
+old_session() { # [check args...]
+  posture CLAUDE_PLUGIN_ROOT="$old_root" PLANWRIGHT_FLEET_STATE_DIR="$tmp/fleet" PLANWRIGHT_MC_TOKEN=old-token-0123456789 -- "$@"
+}
+
+old_install
+old_session
+if [ "$RC" = 0 ] && [ "$(printf '%s\n' "$OUT" | head -n 1)" = "posture${TAB}pass" ]; then
+  ok "a session launched on the older floor passes after the installed floor is raised"
+else
+  fail "a floor raise strands a live session: exit $RC: $OUT $ERR"
+fi
+want=$(printf '%s' "$raised_0_95" | jq -r --arg f "$home/.claude/settings.json" '.[] | "raised\tdeny\t" + . + "\t" + $f')
+[ "$(printf '%s\n' "$OUT" | sed 1d)" = "$want" ] && ok "each entry the raise added is printed with the settings file that takes it" \
+  || fail "the raised entries are not the ones the update added: $OUT"
+
+jq -n --argjson new "$raised_0_95" '{permissions: {deny: $new[1:]}}' >"$home/.claude/settings.json"
+old_session
+[ "$RC" = 0 ] && [ "$(printf '%s\n' "$OUT" | sed 1d | cut -f 3)" = 'Edit(~/.claude/plugins/data/*/core/**)' ] \
+  && ok "an entry a loaded layer already holds is not printed as raised" || fail "raised entries already in force are printed: $OUT"
+jq -n --argjson new "$raised_0_95" '{permissions: {deny: $new}}' >"$home/.claude/settings.json"
+old_session
+expect_pass "with the raised entries added, the older session passes with nothing raised"
+
+old_install
+posture CLAUDE_PLUGIN_ROOT="$old_root" -- --settings "$old_profile"
+expect_fail "with no launcher token, an older profile is held to the installed floor" "8 of its entries"
+
+# What the session's own floor required still fails.
+old_install
+jq '{allowManagedPermissionRulesOnly: true, permissions: {deny: (.permissions.deny | map(select(. != "Bash(gh pr merge:*)")))}}' \
+  "$old_profile" >"$tmp/managed.json"
+old_session --managed "$tmp/managed.json"
+expect_fail "an entry the launch floor required and no counted layer holds still fails" "1 of its entries are in no loaded settings layer, among them Bash(gh pr merge:*)"
+jq '{allowManagedPermissionRulesOnly: true, permissions: {deny: .permissions.deny}}' "$old_profile" >"$tmp/managed.json"
+old_session --managed "$tmp/managed.json"
+[ "$RC" = 0 ] && [ "$(printf '%s\n' "$OUT" | sed 1d | cut -f 4 | sort -u)" = "$tmp/managed.json" ] \
+  && ok "where only managed rules count, the raised entries name the managed file" || fail "the raised entries name the wrong layer: $OUT"
+rm -f "$tmp/managed.json"
+old_install
+printf '{"disableAllHooks": true}\n' >"$proj/.claude/settings.local.json"
+old_session
+expect_fail "an older session with its hooks turned off still fails" "disableAllHooks"
+old_install
+posture CLAUDE_PLUGIN_ROOT="$tmp/nowhere" PLANWRIGHT_FLEET_STATE_DIR="$tmp/fleet" PLANWRIGHT_MC_TOKEN=old-token-0123456789 --
+expect_fail "an older session whose guards do not resolve still fails" "does not resolve"
+
+# A guard hook the raise added is raised the same way; one the launch floor
+# wired is still required.
+old_install
+jq '.hooks.PreToolUse |= map(select(.matcher != "Edit|Write|MultiEdit|NotebookEdit"))' "$old_profile" >"$tmp/p" && mv "$tmp/p" "$old_profile"
+old_session
+[ "$RC" = 0 ] && printf '%s\n' "$OUT" | grep -qxF "raised${TAB}hook${TAB}scripts/policy-guard.sh mission-control file${TAB}Edit|Write|MultiEdit|NotebookEdit" \
+  && ok "a guard hook newer than the session is raised, naming its matcher" || fail "a raised guard hook strands the session or is not named: $RC $OUT"
+
+# Only a profile a planwright install shipped vouches for an older floor.
+old_install
+printf '{"name": "other"}\n' >"$old_root/.claude-plugin/plugin.json"
+posture CLAUDE_PLUGIN_ROOT="$repo_root" PLANWRIGHT_FLEET_STATE_DIR="$tmp/fleet" PLANWRIGHT_MC_TOKEN=old-token-0123456789 --
+expect_fail "a recorded profile outside a planwright root gives no older floor" "8 of its entries"
+old_install
+cp "$old_profile" "$old_root/config/other.json"
+old_row "$old_root/config/other.json"
+old_session
+expect_fail "a recorded profile that is not the shipped one gives no older floor" "8 of its entries"
+old_install
+mv "$old_profile" "$tmp/moved.json"
+ln -s "$tmp/moved.json" "$old_profile"
+old_session
+expect_fail "a recorded profile reached through a link gives no older floor" "8 of its entries"
+old_install
+jq '.permissions.deny = []' "$old_profile" >"$tmp/p" && mv "$tmp/p" "$old_profile"
+old_session
+expect_fail "a recorded profile with an empty deny list gives no older floor" "the shipped deny floor is not in force"
+old_install
+jq 'del(.hooks)' "$old_profile" >"$tmp/p" && mv "$tmp/p" "$old_profile"
+old_session
+expect_fail "a recorded profile that wires no guard hook gives no older floor" "8 of its entries"
+rm -rf "$old_root" "$tmp/fleet" "$tmp/moved.json"
+
 # A --project that names no directory would read every project layer as
 # absent, a disableAllHooks there included, so it fails rather than passes.
 reset

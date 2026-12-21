@@ -342,6 +342,20 @@ ml launch --program alpha --kind worker --scope caller-posture --brief "$tmp/bri
 ML_MC_TOKEN=not-a-row-token ml launch --program alpha --kind mission-control --scope token-caller --brief "$tmp/brief.md"
 [ "$RC" = 4 ] && ok "a mission-control caller whose own posture fails launches no successor" \
   || fail "a mission-control caller failing its own posture launched a mission control (exit $RC): $ERR"
+# An update that raises the installed floor leaves a mission control launched
+# on the older one able to launch workers and its own successor.
+mkdir -p "$tmp/old-root/config" "$tmp/old-root/.claude-plugin"
+printf '{"name": "planwright"}\n' >"$tmp/old-root/.claude-plugin/plugin.json"
+jq '.permissions.deny |= .[1:]' "$tmp/posture-pass.json" >"$tmp/old-root/config/mission-control-settings.json"
+printf 'token\t%s\nkind\tmission-control\nprofile\t%s\ncwd\t%s\n' old-floor-token-0123456789 \
+  "$tmp/old-root/config/mission-control-settings.json" "$repo" >"$fleet/mission-control/sessions/mc-alpha-mission-control-oldfloor"
+ML_MC_TOKEN=old-floor-token-0123456789 ml launch --program alpha --kind worker --scope old-floor --brief "$tmp/brief.md"
+[ "$RC" = 0 ] && ok "a mission control launched before a floor raise still launches a worker" \
+  || fail "a mission control launched before a floor raise is refused a worker (exit $RC): $ERR"
+ML_MC_TOKEN=old-floor-token-0123456789 ml launch --program alpha --kind mission-control --scope old-floor --brief "$tmp/brief.md"
+[ "$RC" = 0 ] && ok "a mission control launched before a floor raise still launches its successor" \
+  || fail "a mission control launched before a floor raise is refused its successor (exit $RC): $ERR"
+rm -rf "$tmp/old-root" "$fleet/mission-control/sessions/mc-alpha-mission-control-oldfloor"
 cp "$tmp/posture-pass.json" "$posture_layer"
 mkdir -p "$tmp/mc-cwd/.claude"
 printf '%s\n' '{"disableAllHooks": true}' >"$tmp/mc-cwd/.claude/settings.local.json"
