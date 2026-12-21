@@ -32,7 +32,7 @@ func TestTheFirstVersionIsRecordedQuietly(t *testing.T) {
 	f := build(t, question)
 	f.rebase(question, "sha256:a")
 	if got := f.one("SELECT version FROM live_switches WHERE slice='question-check'"); got != "code sha256:c; rules sha256:a" {
-		t.Errorf("version %q, want sha256:a", got)
+		t.Errorf("version %q, want %q", got, "code sha256:c; rules sha256:a")
 	}
 	if len(f.logged()) != 0 || len(f.reports()) != 0 {
 		t.Error("recording the first version was logged or reported")
@@ -106,7 +106,7 @@ func TestAChangeWithNoWindowIsRecordedQuietly(t *testing.T) {
 	f.rebase(question, "sha256:a")
 	f.rebase(question, "sha256:b")
 	if got := f.one("SELECT version FROM live_switches WHERE slice='question-check'"); got != "code sha256:c; rules sha256:b" {
-		t.Errorf("version %q, want sha256:b", got)
+		t.Errorf("version %q, want %q", got, "code sha256:c; rules sha256:b")
 	}
 	if len(f.logged()) != 0 || len(f.reports()) != 0 {
 		t.Error("a change with no window open was logged or reported")
@@ -133,7 +133,7 @@ func TestAChangeKeepsAnUncleanWindow(t *testing.T) {
 		t.Error("keeping an unclean window was logged as a restart")
 	}
 	if got := f.one("SELECT version FROM live_switches WHERE slice='question-check'"); got != "code sha256:c; rules sha256:b" {
-		t.Errorf("version %q, want sha256:b recorded", got)
+		t.Errorf("version %q, want %q recorded", got, "code sha256:c; rules sha256:b")
 	}
 }
 
@@ -151,7 +151,7 @@ func TestAChangeKeepsTheOperatorsHold(t *testing.T) {
 		t.Errorf("held %q after a change, want the operator's hold kept", got)
 	}
 	if got := f.one("SELECT version FROM live_switches WHERE slice='question-check'"); got != "code sha256:c; rules sha256:b" {
-		t.Errorf("version %q, want sha256:b", got)
+		t.Errorf("version %q, want %q", got, "code sha256:c; rules sha256:b")
 	}
 	if len(f.logged()) != before {
 		t.Error("a change under the operator's hold was logged as a flip")
@@ -163,7 +163,7 @@ func TestAFlipKeepsTheVersion(t *testing.T) {
 	f := build(t, question)
 	f.liveOn(question)
 	if got := f.one("SELECT version FROM live_switches WHERE slice='question-check'"); got != "code sha256:c; rules sha256:a" {
-		t.Errorf("version %q after the flip on, want sha256:a", got)
+		t.Errorf("version %q after the flip on, want %q", got, "code sha256:c; rules sha256:a")
 	}
 }
 

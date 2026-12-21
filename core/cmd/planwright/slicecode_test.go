@@ -16,6 +16,7 @@ import (
 	"github.com/inkatze/planwright/core/internal/liveswitch"
 	"github.com/inkatze/planwright/core/internal/question"
 	"github.com/inkatze/planwright/core/internal/sandbox"
+	"github.com/inkatze/planwright/core/internal/slicecode"
 	"github.com/inkatze/planwright/core/internal/store"
 )
 
@@ -189,6 +190,16 @@ func seen(sw store.Switch, differs string) (n int64) {
 const shellCall = `{"session_id":"0ad12689-b3de-45f7-9020-92a59831d172","hook_event_name":"PreToolUse","tool_name":"Bash",` +
 	`"tool_use_id":"toolu_s","cwd":"/work","tool_input":{"command":"ls"}}`
 
+// REQ-H1.11: a registered digest is derived from every file of its package, so
+// neither a narrower embed nor a digest kept by hand can stand in for it.
+func TestARegisteredDigestIsItsPackagesFiles(t *testing.T) {
+	for name, code := range map[string]string{"question": question.Code, "sandbox": sandbox.Code} {
+		if want := slicecode.Digest(os.DirFS(filepath.Join(repo(t), "core", "internal", name))); code != want {
+			t.Errorf("package %s registers %q, want its files' digest %q", name, code, want)
+		}
+	}
+}
+
 // REQ-H1.11: a slice's window and its switch follow the slice's own code and
 // its rules, never the executable's build. Each fixture is built from a
 // source tree by the release's build, and the question check's sessions run
@@ -220,8 +231,13 @@ func TestAWindowFollowsItsSlicesOwnCode(t *testing.T) {
 			t.Fatalf("an open clean window became %+v (window %+v), want %q kept with all 4 inputs", open, open.Window, first.Version)
 		}
 		tr.age(t)
+		aged := tr.read(t, question.Slice)
 		tr.call(t, other, twoAsks)
 		tr.call(t, base, twoAsks)
+		closed := tr.read(t, question.Slice)
+		if closed.Version != first.Version || closed.Window == nil || !closed.Window.Opened.Equal(aged.Window.Opened) || seen(closed, "") != 6 {
+			t.Fatalf("a closed clean window became %+v (window %+v), want it kept with all 6 inputs", closed, closed.Window)
+		}
 		tr.goLive(t)
 		for _, bin := range []string{other, base, other} {
 			if out := tr.call(t, bin, twoAsks); !strings.Contains(out, question.OneAsk) {
