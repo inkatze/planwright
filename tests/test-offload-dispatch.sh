@@ -190,6 +190,8 @@ grep -q 'exec "$@" -- "$p"' "$tmp/tmux-argv" \
 grep -qx 'claude' "$tmp/tmux-argv" || fail "dispatch tmux: claude is not the launched command word"
 grep -qx -- '--settings' "$tmp/tmux-argv" \
   && fail "dispatch tmux: a petition with no --profile must launch with no profile"
+grep -qx -e '--inbound' -e '--identity' "$tmp/tmux-argv" \
+  && fail "dispatch tmux: a petition with no --profile must neither ask for inbound messages nor carry a worker identity"
 ok "dispatch tmux reports the spawned window handle; petition rides an absolutized file read behind --"
 
 # 4a. a session-kind launch: --profile goes through the dispatch-env wrapper
@@ -360,13 +362,21 @@ chmod +x "$tmp/pinbin/claude" || exit 1
 check_pinned() {
   [ "$(cat "$tmp/pin-suggestion" 2>&1)" = false ] \
     || fail "$1: the session starts with prompt suggestions '$(cat "$tmp/pin-suggestion" 2>&1)', not false"
-  # A plain launch resolves no flags, so its whole argv is the petition.
+  # A plain launch resolves no flags, so its whole argv is known: the petition,
+  # behind the session name when it was given one.
+  cp_name=''
   case $1 in
     *'(plain)') cp_argv=$(cat "$tmp/pin-argv" 2>&1) ;;
+    *' --name pin-plain')
+      cp_argv=$(cat "$tmp/pin-argv" 2>&1)
+      cp_name="--name
+pin-plain
+"
+      ;;
     *) cp_argv=$(tail -n 2 "$tmp/pin-argv" 2>&1) ;;
   esac
-  [ "$cp_argv" = "--
-$(cat "$promptfile")" ] || fail "$1: the session is not handed the petition behind --, got: $cp_argv"
+  [ "$cp_argv" = "$cp_name--
+$(cat "$promptfile")" ] || fail "$1: the session is not handed its name and the petition behind --, got: $cp_argv"
 }
 for form in '' '--name pin-plain' '--keep-config-env' '--key execution' \
   '--profile worker --name pin-worker' '--profile tower --name pin-tower' '--profile mission-control --name pin-mc'; do
@@ -427,7 +437,7 @@ EOF
 chmod +x "$tmp/idbin/claude" || exit 1
 id_vars='PLANWRIGHT_WORKER_HANDLE PLANWRIGHT_WORKER_SCOPE PLANWRIGHT_WORKER_LAUNCH_TOKEN PLANWRIGHT_SESSION_HANDLE
   PLANWRIGHT_TOWER_ID PLANWRIGHT_TOWER_SESSION_ID PLANWRIGHT_TOWER_CHECKOUT PLANWRIGHT_MC_TOKEN'
-for form in '' '--name id-plain' '--profile mission-control --name id-mc'; do
+for form in '' '--name id-plain' '--profile tower --name id-tower' '--profile mission-control --name id-mc'; do
   : >"$tmp/tmux-argv"
   rm -f "$tmp/id-env"
   # shellcheck disable=SC2086 # the options and their values, split on purpose
@@ -447,6 +457,58 @@ for form in '' '--name id-plain' '--profile mission-control --name id-mc'; do
   done
 done
 ok "a plain window keeps none of the tmux server's identities and gets this install's root"
+
+# 4a5. Launched from a copy the installed record no longer names, a plain window
+#      is pinned to the installed root, not to the copy it was launched from.
+eq_scripts="$tmp/eq=install/scripts"
+eq_state="$tmp/eq-state"
+run_eq() {
+  PATH="$stubbin:$PATH" sandbox_env env -u PLANWRIGHT_ROOT -u CLAUDE_PLUGIN_ROOT \
+    PLANWRIGHT_FLEET_STATE_DIR="$eq_state" /bin/sh "$eq_od" "$@"
+}
+mkdir -p "$tmp/installed-root" "$eq_state" || exit 1
+cat >"$eq_scripts/resolve-installed-roots.sh" <<EOF || exit 1
+#!/bin/sh
+printf '%s\n' "$tmp/installed-root"
+EOF
+: >"$tmp/tmux-argv"
+run_eq dispatch tmux "$promptfile" >/dev/null || fail "dispatch tmux from an older copy exited nonzero"
+eq_root=$(awk 'prev == "--root" { print; exit } { prev = $0 }' "$tmp/tmux-argv")
+[ "$eq_root" = "$tmp/installed-root" ] \
+  || fail "dispatch tmux from an older copy: the window is pinned to '$eq_root', not the installed root"
+ok "a plain window launched from an older copy is pinned to the installed root"
+
+# 4a6. A wrapper that cannot be used refuses the dispatch on both rungs, and one
+#      that cannot emit the print line leaves no fleet record of that launch.
+run_eq dispatch print "$promptfile" >/dev/null || fail "dispatch print from the copied install exited nonzero"
+grep -rq 'print-[0-9]' "$eq_state" || fail "a print dispatch left no fleet record, so the refusals below prove nothing"
+check_wrapper_refused() {
+  rm -rf "$eq_state"
+  mkdir -p "$eq_state" || exit 1
+  : >"$tmp/tmux-argv"
+  rc=0
+  out=$(run_eq dispatch "$1" "$promptfile" 2>"$tmp/err") || rc=$?
+  [ "$rc" -eq 2 ] || fail "$2: dispatch $1 exited $rc, not 2"
+  [ -z "$out" ] || fail "$2: dispatch $1 still reported: $out"
+  [ ! -s "$tmp/tmux-argv" ] || fail "$2: dispatch $1 still called tmux"
+  grep -rq 'print-[0-9]' "$eq_state" && fail "$2: dispatch $1 left a fleet record"
+  grep -q "$3" "$tmp/err" || fail "$2: dispatch $1 did not say why, got: $(cat "$tmp/err")"
+}
+cat >"$eq_scripts/fleet-dispatch-env.sh" <<'EOF' || exit 1
+#!/bin/sh
+[ "$1" != --emit-launch ] || {
+  echo 'cannot emit' >&2
+  exit 2
+}
+EOF
+check_wrapper_refused print "a wrapper that cannot emit the launch line" 'cannot emit'
+chmod -x "$eq_scripts/fleet-dispatch-env.sh" || exit 1
+check_wrapper_refused print "a wrapper that is not executable" 'missing or not executable'
+rm -f "$eq_scripts/fleet-dispatch-env.sh"
+for b in tmux print; do
+  check_wrapper_refused "$b" "a missing wrapper" 'missing or not executable'
+done
+ok "a wrapper that is missing, not executable or cannot emit refuses the dispatch before any record"
 
 # 4b. a RELATIVE prompt-file path is absolutized before dispatch. The
 #     expected form is pwd-normalized (a TMPDIR with a trailing slash makes
