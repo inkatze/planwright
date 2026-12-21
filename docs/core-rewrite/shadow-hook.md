@@ -60,7 +60,8 @@ raised in another layer is cut at the default's bound.
 
 Each call adds one line to `decisions.jsonl` in the store (a question call
 adds a second, below, and so does a shell or file-tool call, the sandbox
-profile's `sandbox` entry), indexed by the
+profile's `sandbox` entry; each guard run through `planwright guard` adds its
+own `shell-guard` entry), indexed by the
 store's `decisions` table. Beside the outcome, tier, class and reason, an
 entry carries:
 
@@ -133,8 +134,11 @@ matches only once the hook reads who has posted in the thread, which it does
 not yet, so today no reply matches.
 
 The floor judges every call first, so no class can allow one of its acts. A
-class entry the floor holds or may hold is refused when the file loads, and a
-file that does not load (malformed, or naming a floor act) leaves the last
+class entry the floor holds or may hold is refused when the file loads, and so
+is a `git` command listing `--output`, `--output-directory`, `--ext-diff` or
+`--textconv`, or a prefix of one: a `git` call using one matches no class. An
+option that takes a value never takes a following word that starts with `-`. A
+file that does not load (malformed, or naming a refused entry) leaves the last
 good policy, kept in the store, in force; the hook call then fails with the
 reason on stderr, still deciding and logging under the kept policy. A shell
 call matches only as literal words, commands joined by `&&` or newlines, with
@@ -158,7 +162,8 @@ marking the window unclean, and the version it records is the build and the
 routine policy's digest, so a policy edit returns the engine to shadow. Once
 the switch is on for a session's program the hook answers the harness with
 the engine's decision, allow, deny or ask; a question the question check
-returns is answered in its place. The entry script still passes on only a
+returns is answered in its place. A switch turned on for another build or
+policy counts as off for this one. The entry script still passes on only a
 one-line refusal, so until its go-live task widens that, only the engine's
 denials reach the harness.
 
@@ -167,17 +172,21 @@ The kill switch returns every session to the shell path in one act
 --commit <sha>` throws it, and `reset` returns it, each only on an operator
 approval record naming that act (`kill-switch-throw` or `kill-switch-reset`),
 target `core` and the commit; `status`
-prints it. Thrown, the engine stays in shadow whatever its switch says and
-the floor still denies in the log. A kill switch that cannot be read counts
-as thrown.
+prints it. Each needs a store that already exists: none makes one, and each
+exits 1 without it. Thrown, the engine stays in shadow whatever its switch
+says and the floor still denies in the log. A kill switch that cannot be read
+counts as thrown.
 
 `planwright guard <name> -- <command>` runs a shell guard on the hook payload
 and logs its answer beside the engine's for the same call, at event and tier
 `shell-guard` with the guard's name as class, an entry the shadow report
 does not count as a decision. While the engine is live the
 guard only logs and blocks nothing (core-rewrite REQ-D1.13); in shadow, with
-the kill switch thrown, or when the core cannot log, the guard's own answer
-is passed on. No hook routes a guard through it yet.
+the kill switch thrown, or when the core fails before it can tell whether the
+engine answers, the guard's own answer is passed on. The guard reads the whole
+payload, past the length the engine judges, and runs on what was read when the
+rest cannot be. Its answer goes out before the log is written, so a log write
+that fails changes no answer. No hook routes a guard through it yet.
 
 ## The sandbox profile's shadow
 

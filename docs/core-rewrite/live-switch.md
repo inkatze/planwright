@@ -161,9 +161,10 @@ loop the replaced rule ran ends ([the review loop](review-loop.md)); and
 the switch is off ([readiness](readiness.md)).
 
 For the engine, the hook and the guard read the kill switch, `Live` and the
-version the switch was turned for before anything is written, and answer only
-for that version; the hook rebases and records its shadow input once its
-answer is out. A `Rebase` to the version already held only reads.
+version the switch was turned for before the call's decision or shadow input
+is written, and answer only for that version; the hook rebases and records its
+shadow input once its answer is out. A `Rebase` to the version already held
+only reads.
 
 Nothing runs `planwright live-switch evaluate` on a schedule: the operator
 runs it, until the engine's supervisor and service mode take the turn on a
