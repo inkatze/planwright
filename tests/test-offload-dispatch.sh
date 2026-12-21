@@ -432,7 +432,7 @@ ok "an install path holding = still starts its sessions through the wrapper"
 mkdir -p "$tmp/idbin"
 cat >"$tmp/idbin/claude" <<EOF || exit 1
 #!/bin/sh
-env >"$tmp/id-env"
+env | grep -E '^(PLANWRIGHT_[A-Z_]*|CLAUDE_PLUGIN_ROOT)=' >"$tmp/id-env"
 EOF
 chmod +x "$tmp/idbin/claude" || exit 1
 id_vars='PLANWRIGHT_WORKER_HANDLE PLANWRIGHT_WORKER_SCOPE PLANWRIGHT_WORKER_LAUNCH_TOKEN PLANWRIGHT_SESSION_HANDLE
