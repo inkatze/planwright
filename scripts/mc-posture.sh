@@ -297,6 +297,12 @@ missing_deny() {
   awk 'FILENAME == ARGV[1] { have[$0] = 1; next } !($0 in have)' "$union_deny" "$tmpd/floor-deny"
 }
 
+# hooks_of <facts>: the guard hooks in <facts>, into $tmpd/floor-hooks; 1 when
+# there are none or they cannot be read.
+hooks_of() {
+  printf '%s\n' "$1" | sed -n 's/^H //p' >"$tmpd/floor-hooks" && [ -s "$tmpd/floor-hooks" ]
+}
+
 # hook_in_force <matcher>US<command>: 0 when the shipped guard hook is wired
 # and resolves; else 1 with the reason in why.
 hook_in_force() {
@@ -333,9 +339,13 @@ floor_in_force() {
     why="the shipped deny floor is not in force: $(printf '%s\n' "$missing" | awk 'END { print NR }') of its entries are in no loaded settings layer, among them ${missing%%"$NL"*}"
     return 1
   fi
+  hooks_of "$1" || {
+    why="the shipped guard hooks cannot be compared with the loaded settings layers"
+    return 1
+  }
   while IFS= read -r h; do
     hook_in_force "$h" || return 1
-  done < <(printf '%s\n' "$1" | sed -n 's/^H //p')
+  done <"$tmpd/floor-hooks"
 }
 
 while IFS= read -r h; do
@@ -353,17 +363,20 @@ if [ -z "$launched" ] || ! planwright_profile "$launched"; then
   fail "$why"
 fi
 for f in D H; do
-  printf '%s\n' "$launched_facts" | grep -q "^$f " || fail "$why"
+  printf '%s\n' "$launched_facts" | grep -q "^$f ." || fail "$why"
 done
 floor_in_force "$launched_facts" || fail "$why"
 
+if ! raised_deny=$(missing_deny "$floor_facts") || ! hooks_of "$floor_facts"; then
+  fail "what the installed floor adds to this session's launch floor cannot be listed"
+fi
 printf 'posture\tpass\n'
 deny_layer=$user_dir/settings.json
 [ "$managed_rules" = 0 ] || deny_layer=$managed
-missing_deny "$floor_facts" | while IFS= read -r d; do
+[ -z "$raised_deny" ] || while IFS= read -r d; do
   printf 'raised\tdeny\t%s\t%s\n' "$d" "$(printf '%s' "$deny_layer" | tr -d '\000-\037\177')"
-done
-printf '%s\n' "$floor_facts" | sed -n 's/^H //p' | while IFS= read -r h; do
+done <<<"$raised_deny"
+while IFS= read -r h; do
   hook_in_force "$h" || printf 'raised\thook\t%s\t%s\n' "$(invocation "${h#*"$US"}")" "${h%%"$US"*}"
-done
+done <"$tmpd/floor-hooks"
 exit 0

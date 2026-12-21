@@ -290,6 +290,32 @@ jq '.permissions.deny = []' "$old_profile" >"$tmp/p" && mv "$tmp/p" "$old_profil
 old_session
 expect_fail "a recorded profile with an empty deny list gives no older floor" "the shipped deny floor is not in force"
 old_install
+jq '.permissions.deny = [""]' "$old_profile" >"$tmp/p" && mv "$tmp/p" "$old_profile"
+old_session
+expect_fail "a recorded profile whose only deny entry is empty gives no older floor" "the shipped deny floor is not in force"
+# A reader that fails while the floors are compared refuses, never passes.
+real_sed=$(command -v sed)
+mkdir -p "$tmp/badsed"
+# shellcheck disable=SC2016 # stub source, expanded when the stub runs
+printf '#!/bin/sh\ncase $2 in "s/^H //p") [ ! -e "%s" ] || exit 2 ;; esac\nexec "%s" "$@"\n' "$tmp/fleet/mission-control/sessions" "$real_sed" >"$tmp/badsed/sed"
+chmod 755 "$tmp/badsed/sed"
+old_install
+posture PATH="$tmp/badsed:$PATH" CLAUDE_PLUGIN_ROOT="$old_root" PLANWRIGHT_FLEET_STATE_DIR="$tmp/fleet" PLANWRIGHT_MC_TOKEN=old-token-0123456789 --
+expect_fail "guard hooks that cannot be read fail" "cannot be"
+rm -rf "$tmp/badsed"
+# The deny comparison runs for the installed floor, then the launch floor,
+# then the raised list: only the last one fails here.
+real_awk=$(command -v awk)
+mkdir -p "$tmp/badawk"
+# shellcheck disable=SC2016 # stub source, expanded when the stub runs
+printf '#!/bin/sh\ncase $1 in *"in have"*) echo x >>"%s"; [ "$(wc -l <"%s")" -lt 3 ] || exit 2 ;; esac\nexec "%s" "$@"\n' \
+  "$tmp/awk-calls" "$tmp/awk-calls" "$real_awk" >"$tmp/badawk/awk"
+chmod 755 "$tmp/badawk/awk"
+old_install
+posture PATH="$tmp/badawk:$PATH" CLAUDE_PLUGIN_ROOT="$old_root" PLANWRIGHT_FLEET_STATE_DIR="$tmp/fleet" PLANWRIGHT_MC_TOKEN=old-token-0123456789 --
+expect_fail "raised entries that cannot be listed fail, never a pass with some missing" "cannot be listed"
+rm -rf "$tmp/badawk" "$tmp/awk-calls"
+old_install
 jq 'del(.hooks)' "$old_profile" >"$tmp/p" && mv "$tmp/p" "$old_profile"
 old_session
 expect_fail "a recorded profile that wires no guard hook gives no older floor" "8 of its entries"
