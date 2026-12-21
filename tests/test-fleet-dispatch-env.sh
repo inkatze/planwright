@@ -295,9 +295,11 @@ expect_refused "inbound given twice" --inbound accept --inbound accept
 # the caller had, unset included.
 lc_out=$(env LC_ALL=en_US.UTF-8 "$FDE" printenv LC_ALL) || fail "a launch under a UTF-8 LC_ALL failed"
 [ "$lc_out" = en_US.UTF-8 ] || fail "the launched session's LC_ALL is '$lc_out', not the caller's en_US.UTF-8"
+# shellcheck disable=SC2016 # expands in the launched shell
 lc_out=$(env -u LC_ALL LANG=en_US.UTF-8 "$FDE" --inbound accept sh -c 'printf "%s %s\n" "${LC_ALL-<unset>}" "$LANG"') \
   || fail "a launch with no LC_ALL failed"
 [ "$lc_out" = "<unset> en_US.UTF-8" ] || fail "a session whose caller set no LC_ALL got: $lc_out"
+# shellcheck disable=SC2016 # expands in the launched shell
 lc_out=$(env LC_ALL= "$FDE" sh -c 'printf "%s\n" "${LC_ALL-<unset>}"') || fail "a launch with an empty LC_ALL failed"
 [ -z "$lc_out" ] || fail "a session whose caller set an empty LC_ALL got: $lc_out"
 
