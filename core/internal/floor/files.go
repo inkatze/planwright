@@ -383,7 +383,6 @@ func inPlace(name, t string) bool {
 	return false
 }
 
-// files judges the paths a command names.
 // coreStore judges a word naming the core's store, in a path, an option's
 // value or a database URI: any program given it is taken to write it, since
 // a database client edits the kill switch and the approvals in place.
@@ -406,6 +405,7 @@ func (h *hits) coreStore(a word, name string) {
 	}
 }
 
+// files judges the paths a command names.
 func (h *hits) files(full, name string, args []word) {
 	if shells[name] {
 		return
