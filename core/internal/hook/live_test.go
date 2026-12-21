@@ -181,7 +181,7 @@ func TestALiveEngineAnswersBeforeItWrites(t *testing.T) {
 		t.Fatal(err)
 	}
 	out := &bytes.Buffer{}
-	sw := &answeredFirst{engineSwitch: engineSwitch{on: true}, out: out}
+	sw := &answeredFirst{on: true, out: out}
 	h := &Hook{Store: s, Decide: floorOnly(), Out: out, Live: &Live{Switch: sw, Version: "build 1",
 		Thrown: func(context.Context) (bool, error) { return false, nil }}}
 	armed = true
