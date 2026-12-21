@@ -251,13 +251,15 @@ grep -q '^PLANWRIGHT_CONFIG_STRICT_OVERLAYS=' "$tmp/tmux-argv" \
   && fail "dispatch tmux --keep-config-env: an overlay that is not set reached the window"
 # run_window <bin-dir> <server-env>: run the window's own command (everything
 # after `-c <dir>`) against the fake claude in <bin-dir>, under an assignment
-# the tmux server's environment would carry.
+# the tmux server's environment would carry. The stub logs every tmux call to
+# one file, so the read stops where the dispatcher's next call begins.
 run_window() {
   rw_bin=$1
   rw_env=$2
   rw_seen=0
   set --
   while IFS= read -r rw_a; do
+    [ "$rw_a" != display-message ] || break
     if [ "$rw_seen" = 0 ]; then
       [ "$rw_a" = /bin/sh ] || continue
       rw_seen=1
@@ -353,8 +355,13 @@ chmod +x "$tmp/pinbin/claude" || exit 1
 check_pinned() {
   [ "$(cat "$tmp/pin-suggestion" 2>&1)" = false ] \
     || fail "$1: the session starts with prompt suggestions '$(cat "$tmp/pin-suggestion" 2>&1)', not false"
-  [ "$(tail -n 2 "$tmp/pin-argv" 2>&1)" = "--
-$(cat "$promptfile")" ] || fail "$1: the session is not handed the petition behind --"
+  # A plain launch resolves no flags, so its whole argv is the petition.
+  case $1 in
+    *'(plain)') cp_argv=$(cat "$tmp/pin-argv" 2>&1) ;;
+    *) cp_argv=$(tail -n 2 "$tmp/pin-argv" 2>&1) ;;
+  esac
+  [ "$cp_argv" = "--
+$(cat "$promptfile")" ] || fail "$1: the session is not handed the petition behind --, got: $cp_argv"
 }
 for form in '' '--name pin-plain' '--keep-config-env' '--key execution' \
   '--profile worker --name pin-worker' '--profile tower --name pin-tower' '--profile mission-control --name pin-mc'; do
