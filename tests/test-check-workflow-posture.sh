@@ -2064,6 +2064,19 @@ assert_contains "matrix: an inline on: list (names it)" "block-style" "$out"
   matrix_case "matrix: a macOS job concurrency with no group fails" 1 "no \`group\`" \
     "M_MAC_JOB=    concurrency:
       cancel-in-progress: true"
+  # Every word in place, each in the wrong place.
+  MAC_SHAPE="outside the one shape"
+  matrix_case "matrix: a macOS job group with its branches swapped fails" 1 "$MAC_SHAPE" \
+    "M_MAC_JOB=    concurrency: \${{ $MAC_EXEMPT && format('m-{0}', github.ref) || format('m-{0}-{1}', github.ref, github.run_id) }}"
+  matrix_case "matrix: a macOS job group with its condition negated fails" 1 "$MAC_SHAPE" \
+    "M_MAC_JOB=    concurrency: \${{ !$MAC_EXEMPT && format('m-{0}-{1}', github.ref, github.run_id) || format('m-{0}', github.ref) }}"
+  matrix_case "matrix: a sharded macOS job keyed per shard in one branch only fails" 1 "$MAC_SHAPE" \
+    "M_MAC_JOB=$MAC_SHARDS
+    concurrency: \${{ $MAC_EXEMPT && format('m-{0}-{1}-{2}', github.ref, matrix.shard, github.run_id) || format('m-{0}', github.ref) }}"
+  matrix_case "matrix: a macOS job group naming the words only as text after a fixed group fails" 1 "$MAC_SHAPE" \
+    "M_MAC_JOB=    concurrency: mac-push \${{ '' }} $MAC_EXEMPT github.ref matrix.shard github.run_id"
+  matrix_case "matrix: a macOS job group whose run_id no placeholder uses fails" 1 "$MAC_SHAPE" \
+    "M_MAC_JOB=    concurrency: \${{ $MAC_EXEMPT && format('m-{0}', github.ref, github.run_id) || format('m-{0}', github.ref) }}"
 }
 
 # The check job joins the macOS results on a main run.

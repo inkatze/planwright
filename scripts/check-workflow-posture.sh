@@ -211,7 +211,8 @@
 #     `startsWith(github.event.head_commit.message, 'chore: release ')` and
 #     `github.run_attempt != '1'` with `github.run_id` (a release commit's
 #     run, which the release gates read, keeps its macOS jobs, and a re-run
-#     cannot cancel the newest run's);
+#     cannot cancel the newest run's), in exactly the shape ci.yml spells,
+#     only the group prefixes and the shard key varying;
 #   - the `check` job joins the macOS results on a main run: it needs every
 #     macOS job and carries a step named `macOS results`, whose `if:` is that
 #     same push gate, alone, and which binds each macOS job's
@@ -1267,6 +1268,22 @@ END {
       v(file ":" jconc[j] ": macOS job '" j "' has a concurrency group that does not give a release commit's run a group of its own (`startsWith(github.event.head_commit.message, 'chore: release ')` with `github.run_id`), so a newer push could cancel the macOS jobs the release gates read on that commit")
     if (!index(g, "github.run_attempt != '1'") || !index(g, "github.run_id"))
       v(file ":" jconc[j] ": macOS job '" j "' has a concurrency group that does not give a re-run a group of its own (`github.run_attempt != '1'` with `github.run_id`), so re-running an older run could cancel the newest run's macOS work")
+    # The words alone do not place them: a swapped or negated condition, a
+    # shard key in one branch only, or an argument no placeholder uses all
+    # carry every word. Only the prefixes and the shard key may vary.
+    lit = "[A-Za-z0-9_-]*"
+    exempt = "^[$][{][{] [(]startsWith[(]github[.]event[.]head_commit[.]message, 'chore: release '[)] [|][|] github[.]run_attempt != '1'[)] && format[(]'"
+    if (j in sharded) {
+      mk = "matrix[.][A-Za-z_]"
+      if (match(g, /matrix[.][A-Za-z_][A-Za-z0-9_-]*/)) { mk = substr(g, RSTART, RLENGTH); gsub(/[.]/, "[.]", mk) }
+      tpl = exempt lit "[{]0[}]" lit "[{]1[}]" lit "[{]2[}]" lit "', github[.]ref, " mk ", github[.]run_id[)] [|][|] format[(]'" lit "[{]0[}]" lit "[{]1[}]" lit "', github[.]ref, " mk "[)] [}][}]$"
+      shape = "${{ (startsWith(github.event.head_commit.message, 'chore: release ') || github.run_attempt != '1') && format('<p>{0}-{1}-{2}', github.ref, matrix.<key>, github.run_id) || format('<p>{0}-{1}', github.ref, matrix.<key>) }}"
+    } else {
+      tpl = exempt lit "[{]0[}]" lit "[{]1[}]" lit "', github[.]ref, github[.]run_id[)] [|][|] format[(]'" lit "[{]0[}]" lit "', github[.]ref[)] [}][}]$"
+      shape = "${{ (startsWith(github.event.head_commit.message, 'chore: release ') || github.run_attempt != '1') && format('<p>{0}-{1}', github.ref, github.run_id) || format('<p>{0}', github.ref) }}"
+    }
+    if (g !~ tpl)
+      v(file ":" jconc[j] ": macOS job '" j "' has a concurrency group outside the one shape the guard accepts, so a release commit's run, a re-run or one shard could still share a cancellable group; spell it `" shape "`")
   }
 
   # A group of its own for each push to main, and nothing cancelling it.
