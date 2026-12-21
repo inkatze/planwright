@@ -20,13 +20,16 @@
 #       Dispatch the petition in <prompt-file> to <backend> and emit the
 #       report. Drivable rungs:
 #         tmux   — `tmux new-window -d` running an interactive `claude` worker
-#                  in the caller's cwd; the window id is the handle. The
+#                  in the caller's cwd, through fleet-dispatch-env.sh, which
+#                  turns prompt suggestions off so a pane capture shows only
+#                  what someone typed; the window id is the handle. The
 #                  petition travels as a FILE READ inside the spawned shell
 #                  (`cat` of a fixed argv path), never spliced into the
 #                  command line, and no send-keys path exists here (the
 #                  never-impersonate discipline, orchestrate-relay.sh).
 #         print  — spawn deferred to the human: print the exact launch
-#                  command; no process exists until the human runs it.
+#                  command, through the same wrapper; no process exists until
+#                  the human runs it.
 #       Visibly refused (exit 2, diagnostic on stderr): `subagent` (harness-
 #       native — the skill dispatches via its harness Agent tool, then calls
 #       `report`), `in-session` (inline work, nothing to dispatch), and the
@@ -41,10 +44,10 @@
 #                    key instead of `offload`
 #         --strict-tier  refuse (exit 6) where an unreachable allocation store
 #                    would otherwise launch at the ambient tier
-#         --profile worker|tower|mission-control  (tmux only) launch through
-#                    fleet-dispatch-env.sh with that shipped settings profile,
-#                    resolved by scripts/fleet-launch-profile.sh; an
-#                    unreadable profile refuses the dispatch (exit 2)
+#         --profile worker|tower|mission-control  (tmux only) launch with
+#                    that shipped settings profile, resolved by
+#                    scripts/fleet-launch-profile.sh; an unreadable profile
+#                    refuses the dispatch (exit 2)
 #         --mc-token <token>  (tmux only) the mission-control launcher's
 #                    row token, letters, digits and . _ -; handed to a
 #                    mission-control-profile window alone, and the only
@@ -515,11 +518,18 @@ cmd_dispatch() {
     printf '%s\n' "$me: dispatch: --remote-control is for a mission-control profile session alone" >&2
     exit 2
   fi
+  launch_env="$script_dir/fleet-dispatch-env.sh"
+  # Every launch, profiled or not, runs through the wrapper: a pane capture
+  # carries no colour, so without its pin a supervisor can read a prompt
+  # suggestion as the operator's input.
+  if [ ! -f "$launch_env" ] || [ ! -x "$launch_env" ]; then
+    printf '%s\n' "$me: dispatch: $launch_env is missing or not executable, so the session would start with prompt suggestions on and no planwright root; refusing" >&2
+    exit 2
+  fi
   # Bare and safe mode skip every plugin hook. Neither rung takes launch
   # flags from the caller, so only the caller's environment can ask for one;
   # refused here, before anything is registered or spawned.
-  /bin/sh "$script_dir/fleet-dispatch-env.sh" --check claude </dev/null >/dev/null || exit 2
-  launch_env=''
+  /bin/sh "$launch_env" --check claude </dev/null >/dev/null || exit 2
   launch_settings=''
   if [ -n "$D_PROFILE" ]; then
     # The profile and the hooks it names come from this install: the wrapper
@@ -535,11 +545,6 @@ cmd_dispatch() {
       [ -z "$lr_fresh" ] || launch_root=$lr_fresh
     fi
     launch_settings=$(/bin/sh "$script_dir/fleet-launch-profile.sh" "$D_PROFILE" --root "$launch_root" </dev/null) || exit 2
-    launch_env="$script_dir/fleet-dispatch-env.sh"
-    if [ ! -f "$launch_env" ] || [ ! -x "$launch_env" ]; then
-      printf '%s\n' "$me: dispatch: $launch_env is missing or not executable, so the profile's hooks would find no planwright root; refusing" >&2
-      exit 2
-    fi
   fi
 
   [ -n "$unit" ] || unit=$(derive_unit "$promptfile")
@@ -547,6 +552,9 @@ cmd_dispatch() {
 
   case "$backend" in
     print)
+      # Built before the registration, so a wrapper that cannot emit it leaves
+      # no record of a launch nobody was given.
+      pf_launch=$(/bin/sh "$launch_env" --emit-launch claude </dev/null) || exit 2
       # A print-rung unit spawns nothing until a human runs the command, so its
       # dispatch record is the ONLY evidence it exists (REQ-D1.8) — which is
       # precisely why it is registered, with `none` as its death handle: this
@@ -563,7 +571,7 @@ cmd_dispatch() {
       pf_tier=''
       [ "$TIER_MODEL" = inherit ] || pf_tier="$pf_tier --model $TIER_MODEL"
       [ "$TIER_EFFORT" = inherit ] || pf_tier="$pf_tier --effort $TIER_EFFORT"
-      printf "launch\tclaude%s -- \"\$(cat -- '%s')\"\n" "$pf_tier" "$promptfile"
+      printf "launch\t%s%s -- \"\$(cat -- '%s')\"\n" "$pf_launch" "$pf_tier" "$promptfile"
       printf 'observe\tnone: spawn deferred to the human\n'
       printf 'attach\trun the launch command in your own terminal\n'
       return 0
@@ -592,8 +600,9 @@ cmd_dispatch() {
   # into the `sh -c` script text, which is what the argv-discipline clause of
   # REQ-B1.2 is about. Built with `set --` so each flag and its value stay
   # separate words with no re-splitting anywhere in the path.
-  # With --profile, the launch runs through the dispatch-env wrapper, which
-  # exports the planwright root the profile's hooks name, then the CLI.
+  # The launch runs through the dispatch-env wrapper, which turns prompt
+  # suggestions off and exports the planwright root a profile's hooks name,
+  # then the CLI.
   win_name="offload-$$"
   [ -z "$D_NAME" ] || win_name=$D_NAME
   set -- offload-worker "$promptfile"
@@ -610,7 +619,7 @@ cmd_dispatch() {
   # bare or safe mode that server carries from whichever session started it
   # is dropped here rather than checked above.
   set -- "$@" env -u CLAUDE_CODE_SIMPLE -u CLAUDE_CODE_SAFE_MODE
-  if [ -n "$launch_env" ]; then
+  if [ -n "$D_PROFILE" ]; then
     # The wrapper keeps an identity the tmux server's environment carries,
     # so a session that is no worker has it dropped here.
     [ "$D_PROFILE" = worker ] \
@@ -630,7 +639,7 @@ cmd_dispatch() {
     fi
     set -- "$@" claude --settings "$launch_settings"
   else
-    set -- "$@" claude
+    set -- "$@" "$launch_env" claude
   fi
   [ -z "$D_NAME" ] || set -- "$@" --name "$D_NAME"
   [ -z "$D_REMOTE_CONTROL" ] || set -- "$@" --remote-control "$D_REMOTE_CONTROL"

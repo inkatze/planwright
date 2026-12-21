@@ -2000,7 +2000,9 @@ the environment). When that line runs, the wrapper prefix sets the pin
 `CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION=false` in the launched process's
 environment — so the pin is guaranteed by the construction (the prefix is always
 there), not by a prose step the model must remember (D-5, D-10, REQ-B1.1,
-REQ-B1.2). This is prevention, not detection
+REQ-B1.2). `scripts/offload-dispatch.sh` runs both its rungs through the same
+wrapper, with or without `--profile`: the tmux window starts it, and the
+`print` rung's launch line carries it. This is prevention, not detection
 — an official disable switch applied at launch beats a per-capture heuristic
 every time.
 

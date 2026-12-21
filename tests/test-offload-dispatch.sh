@@ -23,7 +23,7 @@
 #     reason, `(no output)` when tmux was silent) and exit 1 — never a silent
 #     drop (REQ-C1.5).
 #   - `dispatch print <prompt-file>` prepares the manual launch: it prints the
-#     exact `claude -- "$(cat -- '<abs-path>')"` launch command, reports that
+#     exact wrapped `claude -- "$(cat -- '<abs-path>')"` launch command, reports that
 #     no process exists until the human runs it, and reports the
 #     spawn-deferred observe fact.
 #   - harness-native rungs (`subagent`) and inline work (`in-session`) are
@@ -188,8 +188,8 @@ grep -qF "$promptfile" "$tmp/tmux-argv" || fail "dispatch tmux: prompt-file path
 grep -q 'exec "$@" -- "$p"' "$tmp/tmux-argv" \
   || fail "dispatch tmux: the launch is not pinned with -- end-of-options"
 grep -qx 'claude' "$tmp/tmux-argv" || fail "dispatch tmux: claude is not the launched command word"
-grep -q 'fleet-dispatch-env.sh\|--settings' "$tmp/tmux-argv" \
-  && fail "dispatch tmux: a petition with no --profile must launch claude directly, with no profile"
+grep -qx -- '--settings' "$tmp/tmux-argv" \
+  && fail "dispatch tmux: a petition with no --profile must launch with no profile"
 ok "dispatch tmux reports the spawned window handle; petition rides an absolutized file read behind --"
 
 # 4a. a session-kind launch: --profile goes through the dispatch-env wrapper
@@ -249,9 +249,25 @@ if ! grep -qxF "PLANWRIGHT_ADOPTER_OVERLAY=$tmp/over lay" "$tmp/tmux-argv" \
 fi
 grep -q '^PLANWRIGHT_CONFIG_STRICT_OVERLAYS=' "$tmp/tmux-argv" \
   && fail "dispatch tmux --keep-config-env: an overlay that is not set reached the window"
-# Run the window's own command (everything after `-c <dir>`) against a fake
-# claude: the kept overlay must be in the launched session's environment,
-# not merely present on the argv.
+# run_window <bin-dir> <server-env>: run the window's own command (everything
+# after `-c <dir>`) against the fake claude in <bin-dir>, under an assignment
+# the tmux server's environment would carry.
+run_window() {
+  rw_bin=$1
+  rw_env=$2
+  rw_seen=0
+  set --
+  while IFS= read -r rw_a; do
+    if [ "$rw_seen" = 0 ]; then
+      [ "$rw_a" = /bin/sh ] || continue
+      rw_seen=1
+    fi
+    set -- "$@" "$rw_a"
+  done <"$tmp/tmux-argv"
+  env "PATH=$rw_bin:$PATH" "$rw_env" "$@"
+}
+# The kept overlay must be in the launched session's environment, not merely
+# present on the argv.
 : >"$tmp/tmux-argv"
 mkdir -p "$tmp/keepbin"
 cat >"$tmp/keepbin/claude" <<EOF || exit 1
@@ -262,18 +278,7 @@ chmod +x "$tmp/keepbin/claude" || exit 1
 PATH="$stubbin:$PATH" sandbox_env env PLANWRIGHT_ADOPTER_OVERLAY="$tmp/over lay" /bin/sh "$script" \
   dispatch tmux "$promptfile" --keep-config-env >/dev/null \
   || fail "dispatch tmux --keep-config-env without a profile exited nonzero"
-(
-  set --
-  kc_seen=0
-  while IFS= read -r kc_a; do
-    if [ "$kc_seen" = 0 ]; then
-      [ "$kc_a" = /bin/sh ] || continue
-      kc_seen=1
-    fi
-    set -- "$@" "$kc_a"
-  done <"$tmp/tmux-argv"
-  PATH="$tmp/keepbin:$PATH" PLANWRIGHT_ADOPTER_OVERLAY=from-the-server "$@"
-)
+run_window "$tmp/keepbin" PLANWRIGHT_ADOPTER_OVERLAY=from-the-server
 [ "$(cat "$tmp/keep-session-overlay" 2>&1)" = "$tmp/over lay" ] \
   || fail "dispatch tmux --keep-config-env: the launched session holds '$(cat "$tmp/keep-session-overlay" 2>&1)', not the kept overlay"
 : >"$tmp/tmux-argv"
@@ -333,6 +338,44 @@ PATH="$stubbin:$PATH" sandbox_env /bin/sh "$tmp/store6/scripts/offload-dispatch.
   >/dev/null 2>&1 || rc=$?
 [ "$rc" -eq 0 ] || fail "dispatch tmux without --strict-tier must degrade past an unreachable store, got $rc"
 ok "dispatch tmux --profile/--name/--key launch a session kind under its shipped fragment"
+
+# 4a2. REGRESSION: every launch form starts its session with prompt suggestions
+#      off, whatever the tmux server's (or the operator's) environment says, so
+#      a pane capture never shows text the operator did not type (fleet-autonomy
+#      REQ-D1.1). Asserted on the environment the session is handed.
+mkdir -p "$tmp/pinbin"
+cat >"$tmp/pinbin/claude" <<EOF || exit 1
+#!/bin/sh
+printf '%s\n' "\${CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION-<unset>}" >"$tmp/pin-suggestion"
+printf '%s\n' "\$@" >"$tmp/pin-argv"
+EOF
+chmod +x "$tmp/pinbin/claude" || exit 1
+check_pinned() {
+  [ "$(cat "$tmp/pin-suggestion" 2>&1)" = false ] \
+    || fail "$1: the session starts with prompt suggestions '$(cat "$tmp/pin-suggestion" 2>&1)', not false"
+  [ "$(tail -n 2 "$tmp/pin-argv" 2>&1)" = "--
+$(cat "$promptfile")" ] || fail "$1: the session is not handed the petition behind --"
+}
+for form in '' '--name pin-plain' '--keep-config-env' '--key execution' \
+  '--profile worker --name pin-worker' '--profile tower --name pin-tower' '--profile mission-control --name pin-mc'; do
+  : >"$tmp/tmux-argv"
+  rm -f "$tmp/pin-suggestion" "$tmp/pin-argv"
+  # shellcheck disable=SC2086 # the options and their values, split on purpose
+  run_stub dispatch tmux "$promptfile" $form >/dev/null || fail "dispatch tmux $form exited nonzero"
+  run_window "$tmp/pinbin" CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION=true \
+    || fail "dispatch tmux $form: the window's command exited nonzero"
+  check_pinned "dispatch tmux ${form:-(plain)}"
+done
+for form in '' '--key execution'; do
+  rm -f "$tmp/pin-suggestion" "$tmp/pin-argv"
+  # shellcheck disable=SC2086 # the option and its value, split on purpose
+  out=$(run dispatch print "$promptfile" $form) || fail "dispatch print $form exited nonzero"
+  env "PATH=$tmp/pinbin:$PATH" CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION=true \
+    /bin/sh -c "$(printf '%s\n' "$out" | sed -n 's/^launch	//p')" \
+    || fail "dispatch print $form: the launch line exited nonzero"
+  check_pinned "dispatch print ${form:-(plain)}"
+done
+ok "every launch form starts its session with prompt suggestions off"
 
 # 4b. a RELATIVE prompt-file path is absolutized before dispatch. The
 #     expected form is pwd-normalized (a TMPDIR with a trailing slash makes
@@ -417,7 +460,7 @@ ok "a silent tmux failure reports '(no output)', not a mislabel"
 out=$(run dispatch print "$promptfile") || fail "dispatch print exited nonzero"
 printf '%s\n' "$out" | grep -q "status	prepared" || fail "dispatch print: status line missing"
 printf '%s\n' "$out" | grep -q "backend	print" || fail "dispatch print: backend line missing"
-printf '%s\n' "$out" | grep -qF "launch	claude -- \"\$(cat -- '$promptfile')\"" || fail "dispatch print: exact launch form (claude -- + quoted cat of the abs path) not emitted"
+printf '%s\n' "$out" | grep -qF "launch	'$(cd "$here/../scripts" && pwd)/fleet-dispatch-env.sh' 'claude' -- \"\$(cat -- '$promptfile')\"" || fail "dispatch print: exact launch form (wrapped claude -- + quoted cat of the abs path) not emitted"
 printf '%s\n' "$out" | grep -qi 'no process' || fail "dispatch print: no-process-until-run fact missing"
 printf '%s\n' "$out" | grep -qi 'spawn deferred' || fail "dispatch print: spawn-deferred observe fact missing"
 printf '%s\n' "$out" | grep -q "attach	" || fail "dispatch print: attach line missing"

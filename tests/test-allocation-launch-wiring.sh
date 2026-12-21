@@ -132,7 +132,7 @@ set_knobs
 out=$(run_od dispatch print "$promptfile" --unit 'offload:d1') \
   || fail "print dispatch with defaults exited nonzero: $(cat "$tmp/err")"
 launch=$(printf '%s\n' "$out" | sed -n 's/^launch\t//p')
-[ "$launch" = "claude -- \"\$(cat -- '$promptfile')\"" ] \
+[ "$launch" = "'$REPO_ROOT/scripts/fleet-dispatch-env.sh' 'claude' -- \"\$(cat -- '$promptfile')\"" ] \
   || fail "the defaults-only print launch changed; got: $launch"
 [ "$(rows_for 'offload:d1' | awk 'END { print NR + 0 }')" = 1 ] \
   || fail "a defaults-only dispatch left no single audit row"
