@@ -23,7 +23,8 @@
 #                  in the caller's cwd, through fleet-dispatch-env.sh, which
 #                  turns prompt suggestions off so a pane capture shows only
 #                  what someone typed. With or without --profile, the session
-#                  is pinned to this install's root and drops the tower
+#                  is pinned to this install's root (the installed copy's,
+#                  when run from an older cached one) and drops the tower
 #                  identity, the mission-control row token and, unless it is a
 #                  worker-profile one, the worker identity the tmux server's
 #                  environment may carry. The window id is the handle. The
