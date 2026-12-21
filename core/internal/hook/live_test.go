@@ -4,10 +4,13 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/inkatze/planwright/core/internal/call"
+	"github.com/inkatze/planwright/core/internal/clock"
 	"github.com/inkatze/planwright/core/internal/engine"
 	"github.com/inkatze/planwright/core/internal/floor"
 	"github.com/inkatze/planwright/core/internal/liveswitch"
@@ -139,6 +142,58 @@ func TestALiveEngineAnswersTheHarness(t *testing.T) {
 	}
 	if a := answered(t, f.out); a == nil || a.Out.Decision != "ask" {
 		t.Errorf("a call no class allows: %q", f.out.String())
+	}
+}
+
+// answeredFirst is a live engine switch that notes a write to the shadow
+// record made before the harness had its answer.
+type answeredFirst struct {
+	engineSwitch
+	out   *bytes.Buffer
+	early bool
+}
+
+func (f *answeredFirst) Rebase(ctx context.Context, slice, version string) error {
+	f.early = f.early || f.out.Len() == 0
+	return f.engineSwitch.Rebase(ctx, slice, version)
+}
+
+func (f *answeredFirst) Observe(ctx context.Context, slice string, o liveswitch.Observation) error {
+	f.early = f.early || f.out.Len() == 0
+	return f.engineSwitch.Observe(ctx, slice, o)
+}
+
+// D-25: a live engine's answer is written before the shadow record and the
+// log are, so a log write that outlives the call's bound cannot cost it.
+func TestALiveEngineAnswersBeforeItWrites(t *testing.T) {
+	ctx, spend := context.WithCancel(context.Background())
+	defer spend()
+	armed := false
+	s, err := store.Open(context.Background(), store.Options{
+		Dir: t.TempDir() + "/core", BusyTimeout: 100 * time.Millisecond, Snapshots: 1,
+		Clock: spendingClock{Clock: clock.NewFake(epoch), armed: &armed, spend: spend},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { s.Close() })
+	if err := s.PutSession(t.Context(), store.Session{ID: sid, Type: call.HeadlessWorker, Program: "alpha", Branch: "planwright/alpha/task-1"}); err != nil {
+		t.Fatal(err)
+	}
+	out := &bytes.Buffer{}
+	sw := &answeredFirst{engineSwitch: engineSwitch{on: true}, out: out}
+	h := &Hook{Store: s, Decide: floorOnly(), Out: out, Live: &Live{Switch: sw, Version: "build 1",
+		Thrown: func(context.Context) (bool, error) { return false, nil }}}
+	armed = true
+	err = h.PreToolUse(ctx, bashCall(t, "gh pr merge 7 --squash"))
+	if a := answered(t, out); a == nil || a.Out.Decision != string(engine.Deny) {
+		t.Errorf("the answer was lost to a late log write: %q", out)
+	}
+	if !errors.Is(err, context.Canceled) {
+		t.Errorf("the failed log write was not reported: %v", err)
+	}
+	if sw.early || len(sw.observed) != 1 {
+		t.Errorf("the shadow record took %d inputs, one before the answer: %v", len(sw.observed), sw.early)
 	}
 }
 
