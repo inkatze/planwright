@@ -14,6 +14,8 @@ import (
 	"github.com/inkatze/planwright/core/internal/engine"
 	"github.com/inkatze/planwright/core/internal/floor"
 	"github.com/inkatze/planwright/core/internal/liveswitch"
+	"github.com/inkatze/planwright/core/internal/question"
+	"github.com/inkatze/planwright/core/internal/sandbox"
 	"github.com/inkatze/planwright/core/internal/store"
 )
 
@@ -277,5 +279,48 @@ func TestAGuardsTokenIsRedactedBeforeTheCut(t *testing.T) {
 	es := logged(t, f.s)
 	if len(es) != 1 || strings.Contains(es[0].Reason, "ghp_") || len(es[0].Reason) > maxReason+len("…") {
 		t.Errorf("the guard's logged reason ends %q", es[0].Reason[max(0, len(es[0].Reason)-40):])
+	}
+}
+
+// A token a logged reason's cut straddles is redacted whole in the entries
+// the hook writes beside the engine's.
+func TestATokenIsRedactedBeforeEachEntryIsCut(t *testing.T) {
+	token := "ghp_" + strings.Repeat("A", 36)
+	unread := newAsked(t, nil, question.Rules{}, false)
+	unread.Questions.Rules = func(context.Context) (question.Rules, error) {
+		const lead = "the question check cannot read its rules: "
+		return question.Rules{}, errors.New(strings.Repeat("x", maxReason-len(lead)-10) + " " + token)
+	}
+	if err := unread.PreToolUse(t.Context(), questionCall(t, goodQuestion)); err == nil {
+		t.Fatal("the unreadable rules were not reported")
+	}
+	p := newProfiled(t, call.HeadlessWorker)
+	s := layout(sandbox.Worker, "")
+	short := sandbox.Judge(s, call.Call{Tool: "Bash", Input: json.RawMessage(`{"command":"echo x > /etc/a"}`), Paths: map[string]string{"/etc/a": "/etc/a"}})
+	at := strings.Index(short.Reason, "/etc/a")
+	if at < 0 {
+		t.Fatalf("the profile's reason names no refused write: %q", short.Reason)
+	}
+	p.run(t, call.HeadlessWorker, "Bash", map[string]any{"command": "echo x > /etc/" + strings.Repeat("x", maxReason-at-len("/etc/")-11) + "/" + token})
+	for name, es := range map[string][]store.DecisionEntry{"question": questionEntries(t, unread.Store), "profile": profileEntries(t, p.Store)} {
+		if len(es) != 1 || len(es[0].Reason) < maxReason-20 {
+			t.Fatalf("%s: the entry does not reach the cut: %d entries", name, len(es))
+		}
+		if strings.Contains(es[0].Reason, "ghp_") {
+			t.Errorf("%s: the logged reason ends %q", name, es[0].Reason[len(es[0].Reason)-40:])
+		}
+	}
+}
+
+// A token opening a guard's standard output is redacted though its standard
+// error ends with no newline.
+func TestAGuardsTwoOutputsAreRedactedApart(t *testing.T) {
+	f := liveHook(t, floorOnly(), false, false)
+	token := "ghp_" + strings.Repeat("A", 36)
+	if _, err := f.h.Guard(t.Context(), bashCall(t, "git status"), "a-guard", GuardAnswer{Exit: 2, Stderr: []byte("refused"), Stdout: []byte(token)}); err != nil {
+		t.Fatal(err)
+	}
+	if es := logged(t, f.s); len(es) != 1 || strings.Contains(es[0].Reason, "ghp_") || !strings.Contains(es[0].Reason, "refused") {
+		t.Errorf("the guard's entry: %+v", es)
 	}
 }

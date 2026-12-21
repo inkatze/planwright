@@ -111,7 +111,7 @@ func (h *Hook) Guard(ctx context.Context, input []byte, name string, a GuardAnsw
 	}
 	e := j.entry
 	e.Event, e.Tier, e.Class, e.Outcome, e.Path, e.Floor = EventShellGuard, TierShellGuard, label(name), string(a.outcome()), "", ""
-	e.Reason = clip(redact.Text(string(bytes.TrimSpace(append(append([]byte{}, a.Stderr...), a.Stdout...)))), maxReason)
+	e.Reason = clip(redact.Text(string(bytes.TrimSpace(bytes.Join([][]byte{a.Stderr, a.Stdout}, []byte("\n"))))), maxReason)
 	return passed, errors.Join(liveErr, h.Store.LogDecision(ctx, e))
 }
 

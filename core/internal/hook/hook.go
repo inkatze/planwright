@@ -257,7 +257,7 @@ func (h *Hook) shadowProfile(ctx context.Context, j judged) error {
 		s.Kind = kind
 	}
 	v := sandbox.Judge(s, j.call)
-	e.Outcome, e.Reason = string(v.Outcome), clip(v.Reason, maxReason)
+	e.Outcome, e.Reason = string(v.Outcome), clip(redact.Text(v.Reason), maxReason)
 	differs := ""
 	if v.Outcome == sandbox.Allow {
 		// PreToolUse asked the floor already when the engine allowed the
@@ -324,7 +324,7 @@ func (h *Hook) ask(ctx context.Context, j judged) (store.DecisionEntry, bool, er
 				strings.Join(rules.Unknown, ", ")}, v.Reasons...)
 		}
 	}
-	e.Reason = clip(strings.Join(v.Reasons, "; "), maxReason)
+	e.Reason = clip(redact.Text(strings.Join(v.Reasons, "; ")), maxReason)
 	back := v.Refused() && holds && h.Out != nil && q.Switch.Live(ctx, question.Slice, program)
 	if back {
 		errs = append(errs, returned(h.Out, v.Reasons))
