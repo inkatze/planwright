@@ -14,8 +14,10 @@ usage: mc-posture.sh check [--settings <file>]... [--project <dir>]
                            [--managed <file>]
 
 The floor is config/mission-control-settings.json under this script's own
-root (never an overlay). Every entry of its .permissions.deny must be in the
-union of the loaded layers' deny lists, and every guard hook its
+root (never an overlay); a session the launcher started before an update
+raised it is held to its launch floor instead (below). Every entry of its
+.permissions.deny must be in the union of the loaded layers' deny lists, and
+every guard hook its
 .hooks.PreToolUse wires (each `scripts/<guard>.sh <args>` under its matcher)
 must be wired under the same matcher in some layer, its path resolving to an
 executable file: an absolute directory, or the CLAUDE_PLUGIN_ROOT token
@@ -49,9 +51,15 @@ An update can install a higher floor than the one a live session was
 launched with. A session the launcher started from a planwright root's own
 profile then passes while everything that profile requires is in force, and
 each entry or hook only the installed floor has follows as a raised line. A
-successor launched from the installed copy starts with all of them; to put a
-deny entry in force before that, the operator adds it to .permissions.deny
-of the file its line names. Any other session is held to the installed floor.
+successor launched from the installed copy starts with all of them, the
+route for a raised hook; where only managed rules or hooks count, it is refused
+until the managed file holds them. To put a deny entry in force before that,
+the operator can add it to .permissions.deny of the file its line names,
+where it binds every session that reads the file, workers included: the entry
+over .claude/steps stops workers writing their step records. Any other
+session is held to the installed floor. The launch floor is read from the
+recorded path, so an update that rewrites that file in place (a checkout)
+passes with no raised line.
 
 Every reason ends with (jq: <path>), the jq resolved from PATH when the
 check starts. A layer whose jq run fails is read once more before it fails;
@@ -276,7 +284,7 @@ planwright_guard() {
 }
 
 # planwright_profile <file>: 0 when <file> is the mission-control profile a
-# planwright root ships, reached through no symbolic link.
+# planwright root ships, neither it nor its config directory a symbolic link.
 planwright_profile() {
   local r=${1%/config/mission-control-settings.json}
   [ "$r" != "$1" ] && [ -f "$1" ] && [ ! -L "$1" ] && [ ! -L "$r/config" ] || return 1

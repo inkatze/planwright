@@ -92,9 +92,10 @@ included), say why once in one plain line and stay read-only (no launch,
 no answer, no request; mission control's own stores stay writable) until a
 check passes; the launcher refuses on the same check. `raised` lines after
 a `pass` are floor entries an update added since this session launched:
-keep working and make them one operator item, every line verbatim, saying
-a successor starts with them all, or the operator adds each `deny` line to
-the file it names. A typed start carries
+keep working and raise one operator item, once and not per tick, saying a
+successor starts with them all; a hook, said in plain words, comes only
+that way. A `deny` entry, quoted exactly, can go in the file its line
+names, where it binds every session, workers included. A typed start carries
 no profile; name the start that does, run in the operator's own shell
 inside tmux: `scripts/mission-control-launch.sh`'s `launch`: `<p>`, kind
 `mission-control`, scope `attended`, tmux, no brief.
