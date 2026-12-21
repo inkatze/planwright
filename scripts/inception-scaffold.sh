@@ -210,6 +210,10 @@ set -u
 LC_ALL=C
 export LC_ALL
 unset CDPATH
+# A replace ref would hand every read below a stand-in for the blob that is
+# staged and committed, so what is screened would not be what is committed.
+GIT_NO_REPLACE_OBJECTS=1
+export GIT_NO_REPLACE_OBJECTS
 
 top=$(git rev-parse --show-toplevel 2>/dev/null) || exit 0
 

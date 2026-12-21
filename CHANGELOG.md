@@ -1,5 +1,39 @@
 # Changelog
 
+## [0.95.0](https://github.com/inkatze/planwright/compare/v0.94.0...v0.95.0) (2026-12-21)
+
+
+### Features
+
+* **core:** a planwright live-switch command turns a slice on after a clean trial ([#1293](https://github.com/inkatze/planwright/issues/1293)) ([9818555](https://github.com/inkatze/planwright/commit/9818555c888b9e19fa9e3be799f7d0c2fcaf58f9))
+* **core:** readiness computed once for every unit kind, merged dark ([#1299](https://github.com/inkatze/planwright/issues/1299)) ([264c776](https://github.com/inkatze/planwright/commit/264c7769f4e9eab8b1754ba7732eb9e5af539770))
+* **core:** review loops sized to the diff and stopped by the core ([#1300](https://github.com/inkatze/planwright/issues/1300)) ([ccec6e8](https://github.com/inkatze/planwright/commit/ccec6e848493eceaaa3eb17c5df1ae5ae1523efa))
+* **core:** sandbox profile in shadow, an off-by-default sandboxed launch, and brokered step records ([#1304](https://github.com/inkatze/planwright/issues/1304)) ([90f6b3a](https://github.com/inkatze/planwright/commit/90f6b3a7cf8417c923833cdee4e15923500e9988))
+* **core:** sandboxed worker profile and parser tier, merged dark ([#1285](https://github.com/inkatze/planwright/issues/1285)) ([b43fc46](https://github.com/inkatze/planwright/commit/b43fc4634b8524423a744dd190a81a76414b84fd))
+* **core:** the step state machine and records stamped by the core ([#1284](https://github.com/inkatze/planwright/issues/1284)) ([d54c833](https://github.com/inkatze/planwright/commit/d54c833e059be99c6428fb1d09bf639999967093))
+
+
+### Bug Fixes
+
+* **bounded-run:** macOS test shards no longer die of SIGHUP when a file ends ([#1308](https://github.com/inkatze/planwright/issues/1308)) ([ffbedcc](https://github.com/inkatze/planwright/commit/ffbedcceaae206c4ee011b530e0ef70db5212f63))
+* **core:** the hook speed check allows for load on a shared runner ([#1296](https://github.com/inkatze/planwright/issues/1296)) ([a2ee67a](https://github.com/inkatze/planwright/commit/a2ee67aabd260f9f8808362d0918d3b17b670a15))
+* **fleet:** a worker answer no longer hangs on an unread input pipe ([#1303](https://github.com/inkatze/planwright/issues/1303)) ([a1f0757](https://github.com/inkatze/planwright/commit/a1f0757cbef65405663d22ef1f9355b223b2b09e))
+* **guard-wiring:** the test and guard agree with newer mise on the Mac host ([#1305](https://github.com/inkatze/planwright/issues/1305)) ([83dc246](https://github.com/inkatze/planwright/commit/83dc246f66996b8d1dd5c1734a046215c06ab814))
+* **inception:** the secret screen reads staged files gitleaks would skip or see converted ([#1295](https://github.com/inkatze/planwright/issues/1295)) ([fbe1d20](https://github.com/inkatze/planwright/commit/fbe1d20f93139b3352c99ee037272cfb5f797b76))
+* **merge:** base-sync keeps main's files as main has them, and in-session /polish records its step ([#1278](https://github.com/inkatze/planwright/issues/1278)) ([db0409e](https://github.com/inkatze/planwright/commit/db0409e4061de3a183af608908a0ff2ea2f779cb))
+* **secret-screen:** a gitleaks that cannot run is no longer reported as a secret ([#1307](https://github.com/inkatze/planwright/issues/1307)) ([803ec09](https://github.com/inkatze/planwright/commit/803ec091b268472fffcfb81231c354cd4a978a9f))
+
+
+### Performance Improvements
+
+* **core:** the hook launcher starts fewer processes, so the speed floor tightens to 20% ([#1306](https://github.com/inkatze/planwright/issues/1306)) ([ee82f35](https://github.com/inkatze/planwright/commit/ee82f352b4956607adf04ceb78f531e1d84f208b))
+* scope the step-events audit to the run's own sessions ([#1288](https://github.com/inkatze/planwright/issues/1288)) ([caacbb3](https://github.com/inkatze/planwright/commit/caacbb37d729558ea78f15599c7ad56614b3efbf))
+
+
+### Reverts
+
+* git revert this commit to fail a set-aside whose entry another call moved first ([d54c833](https://github.com/inkatze/planwright/commit/d54c833e059be99c6428fb1d09bf639999967093))
+
 ## [0.94.0](https://github.com/inkatze/planwright/compare/v0.93.0...v0.94.0) (2026-12-18)
 
 

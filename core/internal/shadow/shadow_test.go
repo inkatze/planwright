@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/inkatze/planwright/core/internal/call"
+	"github.com/inkatze/planwright/core/internal/hook"
 	"github.com/inkatze/planwright/core/internal/store"
 )
 
@@ -156,6 +157,19 @@ func TestOnlyToolCallDecisionsAreCounted(t *testing.T) {
 		map[string]Record{"toolu_a": {Decision: Rejected}})
 	if r.Decisions != 1 || r.Agreed != 1 || r.Untyped != 0 || r.Unrecorded != 0 {
 		t.Errorf("a switch flip was counted: %+v", r)
+	}
+}
+
+// The sandbox profile's shadow entry sits beside the engine's for the same
+// call; an allow carrying the floor mark there is the profile's window's to
+// judge, never a floor disagreement of the engine's.
+func TestTheProfilesShadowEntryIsNotCounted(t *testing.T) {
+	profile := entry("toolu_a", call.HeadlessWorker, "allow", "sandbox-profile")
+	profile.Event, profile.Floor = hook.EventSandbox, "merge"
+	r := Run([]store.DecisionEntry{profile, entry("toolu_a", call.HeadlessWorker, "deny", "floor")},
+		map[string]Record{"toolu_a": {Decision: Rejected}})
+	if r.Decisions != 1 || len(r.Floor) != 0 || r.Agreed != 1 {
+		t.Errorf("the profile's entry was counted: %+v", r)
 	}
 }
 

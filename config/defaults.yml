@@ -350,6 +350,14 @@ fleet_flailing_threshold: 3
 # death, REQ-A1.7).
 fleet_hung_heartbeat_seconds: 900
 
+# Seconds the open of a stream-json worker's input pipe for a frame (an
+# answer or a steer) may take before it is given up: a pipe nothing reads
+# blocks its opener, which holds the worker's journal lock. Once open, the
+# frame is written whole. A healthy worker's pipe opens at once, so the bound
+# only decides how soon a readerless pipe is reported; `pending` probes every
+# worker at once, waiting at most the same bound in all.
+fleet_input_write_timeout_seconds: 10
+
 # Crash-loop backoff (REQ-A1.4, D-3): the first relaunch delay in seconds;
 # each further consecutive crash doubles it (capped at 3600s) — the PM2 /
 # supervisord exponential-backoff shape.
@@ -1398,3 +1406,28 @@ core_shadow_window: 3d
 # How the operator may switch a slice live before its window closes:
 # approval-record (on a record naming the slice) or off (never).
 core_early_go_live: approval-record
+# The review loop's limits once its rule is live (core-rewrite Task 14), and
+# before then the limits its shadow comparison judges loops against: the
+# most passes it runs, and the wall-clock time after which it begins no
+# further pass. The cap is the polish skill's own; the budget is about the
+# third quartile of the polish runs measured before the rule (see
+# docs/core-rewrite/review-loop.md).
+review_loop_round_cap: 10
+review_loop_budget: 2h
+# Globs (whole path, `*` spans `/`) naming the files whose change is
+# operator-facing: a pull request touching one is not ready until an operator
+# approval record for its ready flip names its current head. Read from the
+# core and adopter layers joined with the repository layer the repository's
+# default branch commits, never the pull request's base or the judged
+# worktree; a value on the session's row wins.
+operator_facing_paths:
+# Globs naming the check of a hosted reviewer that bills per run, which runs
+# once on the final head and once after each fix round that changes code;
+# readiness reports any other run as a defect. Read the same way.
+hosted_review_checks:
+# Whether a worker or mission-control launch asks the core for the sandbox
+# profile: on or off. On, a launch the profile's live switch covers runs
+# under it beside a record broker; off, no launch asks. Read only here and
+# in the adopter overlay: a repository's planwright.yml and
+# planwright.local.yml are ignored for it, since a worker can write them.
+core_sandbox_launch: "off"

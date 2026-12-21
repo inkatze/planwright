@@ -1054,7 +1054,29 @@ request row it raised (a failure item stays), and prints
 `stream-json-worker-dead` event. While a launch, recover or relaunch of that
 worker is in flight, the scan neither settles nor escalates it, leaving its
 requests to a later scan. `answer` delivers the
-operator's recorded answer as the control_response; `recover` resumes a
+operator's recorded answer as the control_response. A worker that is alive
+but in which no process still holds its input pipe open for reading would
+block that write's open, with the worker's journal lock held and every later
+answer refused as lock-busy, so the open is
+given up after `fleet_input_write_timeout_seconds`: exit 4, a
+message naming the worker and "input pipe has no reader", nothing written, the
+lock released and the request still pending. Only the open is bounded: once a
+reader holds the pipe, the frame is written whole however slowly it drains,
+since a frame cut short would run into the next one. The remedy is a `relaunch` of the
+worker, whose resumed session asks the request again. A `steer` gives up the
+same way. A signal to the verb's process group (^C, a terminal hangup, or
+`kill -- -<pgid>`) during either send ends the verb with the signal's exit
+code, but only once what the frame did is recorded: a send interrupted before
+its frame begins writes nothing, leaving the request pending (a steer puts the
+previous turn's result back); one interrupted mid-frame lets the frame finish,
+so the request reads answered (a steer keeps its receipt). A signal sent to
+the verb's pid alone takes effect once the send settles: an open that is still
+waiting settles within `fleet_input_write_timeout_seconds`, but a frame already
+begun settles only once the reader has drained it, however long that takes, and
+the frame may still be delivered and recorded first. Until the send settles the
+lock stays held, so another `answer` or
+`steer` to that worker in the meantime waits out the lock's own budget (about
+5 seconds) and is refused as lock-busy. `recover` resumes a
 crashed worker's session via `--resume`, first restoring a mission-control
 launcher worker's registry row from the copy its launch kept (refusing, exit 3,
 where the row is gone and no copy covers it); `status` surfaces completion and
@@ -1138,13 +1160,30 @@ prints `-- request envelope unreadable` instead. A worker that is positively
 dead (every pid it recorded is gone, by `fleet-death-evidence.sh`, or its run
 ended: no pid file left beside a complete result record) gets a
 `-- worker dead` line under each header: nobody can answer those requests, and
-the next `alarm-scan` settles them. The request text is the worker's, so
+the next `alarm-scan` settles them. A live worker whose input pipe nothing opens
+for reading within `fleet_input_write_timeout_seconds` gets a
+`-- input pipe has no reader` line under each header instead, so the state
+shows before an answer is tried. Every worker is probed at once, under one
+deadline the knob sets, so several wedged workers cost one bound, not one
+each. The probes run as background jobs, which ignore ^C under dash, so an
+interrupted `pending` leaves them to run out the bound; they write nothing to
+the pipe and clear their own markers. The probe opens the pipe for writing and
+closes it with nothing written, and runs only once the worker's capture is
+newer than its supervisor's pid file: earlier, the supervisor may not yet hold
+its own write end, and the probe's close would end the worker's input. That
+gate compares wall-clock times, so a clock stepped backwards across a
+relaunch, or a relaunch landing mid-probe, can still end a starting worker's
+input; this is an accepted residual, since both need a relaunch inside one
+probe. The request text is the worker's, so
 it is treated as untrusted: control bytes are stripped (C1 bytes too, which
 mangles some non-ASCII punctuation, the same trade the script's echo
 sanitizer makes), a tool name that had to be altered carries a `:sanitized`
 suffix, and because every content line carries the prefix, a command
 containing a line that starts with `==` cannot pass for another request. The
-verb only reads. It never answers, locks, or re-queues anything; a named
+verb answers, locks and re-queues nothing, and writes only its probe's own
+open marker in each probed worker's directory, scratch that the probe removes
+and a close clears. A worker directory that takes no marker is left unprobed,
+with a warning on stderr naming the worker. A named
 worker with no runtime directory, or a journal it cannot read, is exit 2
 rather than an empty list. The shipped tower profile approves it through
 the tower command guard like any planwright script, provided the tower calls it
@@ -1371,7 +1410,12 @@ the call is spelled, so every skill, prompt and full-suite record a worker
 writes waits on an approver, who sees the hand-set times and can check them
 against the session's own events. Unattended, that prompt parks for the
 operator like any other the policy does not cover. Command steps are
-untouched: `step-run.sh` times their records itself. Every other step-script
+untouched: `step-run.sh` times their records itself. So it does for a skill
+step whose row is `in-session`, between `step-run.sh begin` and one
+`end --outcome`, which is how `/polish --nested --step-run <run>` records
+its convergence run with no prompt; such a record still answers to the
+window floor and to the session events audit, which holds its start to
+the Skill call. Every other step-script
 call passes only on the worktree the session record names, and only in the
 verbs the profile's `_about` lists. A call of a shim's retained shell body
 (`step-record-shell.sh`, `step-run-shell.sh`) never passes, however it is
@@ -1524,7 +1568,9 @@ mission-control session: workers are short-lived, so new scope and each new
 review round go to a fresh worker carrying a handover brief. `--retask
 <reason>` delivers it anyway and logs the override once delivered (an
 override that could not be logged is refused, exit 2);
-`scripts/retask-guard.sh --help` holds the rule.
+`scripts/retask-guard.sh --help` holds the rule. A steer to a worker whose
+input pipe no process holds open for reading is exit 4 with nothing written,
+as for `answer`.
 
 **Where the capture lives, and the secret-scan surface.** Each worker's
 event-stream capture (`events.jsonl`, plus its stderr log, session id,

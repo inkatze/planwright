@@ -1,11 +1,43 @@
 package clock
 
 import (
+	"context"
+	"errors"
+	"runtime"
 	"testing"
 	"time"
 )
 
 var start = time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
+
+// A bound is kept on the clock it is given, not by a context deadline.
+func TestABoundRunsOnItsClock(t *testing.T) {
+	clk := NewFake(start)
+	bounded, stop := Within(t.Context(), clk, time.Second)
+	defer stop()
+	clk.Advance(time.Second / 2)
+	// The bound's watcher runs apart; yielding gives one that wrongly ended
+	// early the turns it needs to show it.
+	for range 1000 {
+		runtime.Gosched()
+	}
+	if bounded.Err() != nil {
+		t.Fatal("the bound ended before its limit")
+	}
+	clk.Advance(2 * time.Second)
+	<-bounded.Done()
+	if !errors.Is(bounded.Err(), context.Canceled) {
+		t.Errorf("past its limit the bound ended with %v", bounded.Err())
+	}
+	early, stop := Within(t.Context(), clk, time.Hour)
+	stop()
+	<-early.Done()
+	spent, stop := Within(t.Context(), clk, 0)
+	defer stop()
+	if spent.Err() == nil {
+		t.Error("a bound with no time left did not end at once")
+	}
+}
 
 func fired(c <-chan time.Time) (time.Time, bool) {
 	select {

@@ -14,6 +14,7 @@ import (
 	"github.com/inkatze/planwright/core/internal/clock"
 	"github.com/inkatze/planwright/core/internal/liveswitch"
 	"github.com/inkatze/planwright/core/internal/mustallow"
+	"github.com/inkatze/planwright/core/internal/readiness"
 	"github.com/inkatze/planwright/core/internal/recorder"
 	"github.com/inkatze/planwright/core/internal/store"
 )
@@ -30,8 +31,9 @@ const (
 	storeSnapshots   = 7
 )
 
-// The seams a test stands in for: the running executable, the clock the
-// shell bodies read, and the replacing of this process by one of them.
+// The seams a test stands in for: the running executable, the host's clock
+// (what the shell bodies read, and what the record broker's and the sandbox
+// probe's waits run on), and the replacing of this process by one of them.
 var (
 	executable                 = os.Executable
 	bodyClock      clock.Clock = clock.Real{}
@@ -99,7 +101,7 @@ func mustAllowHolds(root string) error {
 func switches(root string) func(*store.Store) (*liveswitch.Mechanism, error) {
 	return func(st *store.Store) (*liveswitch.Mechanism, error) {
 		return liveswitch.New(st, liveswitch.Options{
-			Slices:      recorder.Slices(),
+			Slices:      append(recorder.Slices(), readiness.Slice),
 			Window:      liveswitch.ConfigWindow(root),
 			EarlyGoLive: liveswitch.ConfigEarlyGoLive(root),
 			MustAllow:   func() error { return mustAllowHolds(root) },
@@ -108,7 +110,12 @@ func switches(root string) func(*store.Store) (*liveswitch.Mechanism, error) {
 }
 
 // recorderCmd answers a call of scripts/step-record.sh or scripts/step-run.sh.
+// With the record spool named, a step-record call is a sandboxed session's
+// and goes to the broker beside it, never written here.
 func recorderCmd(ctx context.Context, script string, args []string, clk clock.Clock, out, errw io.Writer) int {
+	if spool := os.Getenv(recordSpool); spool != "" && script == recorder.StepRecord {
+		return recordRequest(ctx, spool, args, out, errw)
+	}
 	dir, err := os.Getwd()
 	if err != nil {
 		fmt.Fprintf(errw, "%s.sh: %v\n", script, err)

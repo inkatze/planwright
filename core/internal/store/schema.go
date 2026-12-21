@@ -112,6 +112,10 @@ CREATE TABLE step_begins (
   at INTEGER NOT NULL, head TEXT NOT NULL, PRIMARY KEY (worktree, run, point, step)
 ) STRICT;
 `, `
+CREATE TABLE review_loops (
+  id INTEGER PRIMARY KEY, worktree TEXT NOT NULL, body TEXT NOT NULL, at INTEGER NOT NULL
+) STRICT;
+`, `
 ALTER TABLE sessions ADD COLUMN launcher TEXT;
 ALTER TABLE sessions ADD COLUMN attended INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE sessions ADD COLUMN holds TEXT;

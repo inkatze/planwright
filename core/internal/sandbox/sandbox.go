@@ -230,6 +230,9 @@ func (s Session) check() error {
 			return fmt.Errorf("sandbox: the sibling git directory %q is not a plain absolute path", p)
 		case within(s.GitDir, p):
 			return fmt.Errorf("sandbox: the sibling git directory %s holds the session's own %s", p, s.GitDir)
+		case sib.Worktree == "":
+			// A sibling whose pointer cannot be read names no work tree; its
+			// git directory is denied all the same.
 		case !plain(sib.Worktree):
 			return fmt.Errorf("sandbox: the sibling worktree %q is not a plain absolute path", sib.Worktree)
 		// Inside a worker's worktree a sibling's files and its .git pointer

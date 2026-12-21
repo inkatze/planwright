@@ -1985,12 +1985,98 @@ assert_contains "matrix: an inline on: list (names it)" "block-style" "$out"
     "M_CANCEL=\${{ github.event_name == 'push' }}"
   matrix_case "matrix: an unreadable cancel-in-progress fails closed" 1 "cancels a run in progress" \
     "M_CANCEL=\${{ github.event_name != 'push' || github.ref == 'refs/heads/main' }}"
-  matrix_case "matrix: a job-level concurrency group fails" 1 "declares its own \`concurrency:\`" \
+  matrix_case "matrix: a one-line job-level concurrency group on a Linux job fails" 1 \
+    "declares its own \`concurrency:\`" \
+    'M_LINT_JOB=    concurrency: lint-${{ github.ref }}'
+  matrix_case "matrix: a block job-level concurrency group on a Linux job fails" 1 \
+    "declares its own \`concurrency:\`" \
+    "M_LINT_JOB=    concurrency:
+      group: lint-\${{ github.ref }}
+      cancel-in-progress: true"
+}
+
+# A newer push to main may cancel an older one's macOS jobs, and only those: a
+# macOS job's own group is keyed on the ref, per shard, and spares a release
+# commit, whose own run the release gates read, and a re-run, which must not
+# cancel the newest run's macOS work.
+# shellcheck disable=SC2016 # literal GitHub expressions
+{
+  MAC_RELEASE="startsWith(github.event.head_commit.message, 'chore: release ')"
+  MAC_EXEMPT="($MAC_RELEASE || github.run_attempt != '1')"
+  MAC_SHARDS='    strategy:
+      matrix:
+        shard: [1, 2]'
+  matrix_case "matrix: a macOS job superseded by a newer push to main passes" 0 "holds the platform matrix" \
+    "M_MAC_JOB=    concurrency:
+      group: >-
+        \${{ $MAC_EXEMPT
+        && format('mac-push-{0}-{1}', github.ref, github.run_id)
+        || format('mac-push-{0}', github.ref) }}
+      cancel-in-progress: true"
+  matrix_case "matrix: a one-line macOS job group of that shape passes" 0 "holds the platform matrix" \
+    "M_MAC_JOB=    concurrency: \${{ $MAC_EXEMPT && format('m-{0}-{1}', github.ref, github.run_id) || format('m-{0}', github.ref) }}"
+  matrix_case "matrix: a block-scalar macOS job group in the string form passes" 0 "holds the platform matrix" \
+    "M_MAC_JOB=    concurrency: >-
+      \${{ $MAC_EXEMPT
+      && format('m-{0}-{1}', github.ref, github.run_id)
+      || format('m-{0}', github.ref) }}"
+  matrix_case "matrix: a one-line macOS job group continued over lines passes" 0 "holds the platform matrix" \
+    "M_MAC_JOB=    concurrency: \${{ $MAC_EXEMPT
+      && format('m-{0}-{1}', github.ref, github.run_id)
+      || format('m-{0}', github.ref) }}"
+  matrix_case "matrix: a plain macOS job group continued over lines passes" 0 "holds the platform matrix" \
+    "M_MAC_JOB=    concurrency:
+      group: \${{ $MAC_EXEMPT
+        && format('m-{0}-{1}', github.ref, github.run_id)
+        || format('m-{0}', github.ref) }}
+      cancel-in-progress: true"
+  matrix_case "matrix: a sharded macOS job keyed per shard passes" 0 "holds the platform matrix" \
+    "M_MAC_JOB=$MAC_SHARDS
+    concurrency:
+      group: >-
+        \${{ $MAC_EXEMPT
+        && format('mac-push-{0}-{1}-{2}', github.ref, matrix.shard, github.run_id)
+        || format('mac-push-{0}-{1}', github.ref, matrix.shard) }}
+      cancel-in-progress: true"
+  matrix_case "matrix: a sharded macOS job whose shards share one group fails" 1 "each shard" \
+    "M_MAC_JOB=$MAC_SHARDS
+    concurrency:
+      group: >-
+        \${{ $MAC_EXEMPT
+        && format('mac-push-{0}-{1}', github.ref, github.run_id)
+        || format('mac-push-{0}', github.ref) }}
+      cancel-in-progress: true"
+  matrix_case "matrix: a macOS job group not keyed on the ref fails" 1 "github.ref" \
+    "M_MAC_JOB=    concurrency:
+      group: \${{ $MAC_EXEMPT && format('mac-push-{0}', github.run_id) || 'mac-push' }}
+      cancel-in-progress: true"
+  matrix_case "matrix: a macOS job group that cancels a release commit's run fails" 1 "release commit" \
     "M_MAC_JOB=    concurrency:
       group: mac-\${{ github.ref }}
       cancel-in-progress: true"
-  matrix_case "matrix: a one-line job-level concurrency group fails" 1 "declares its own \`concurrency:\`" \
-    'M_LINT_JOB=    concurrency: lint-${{ github.ref }}'
+  matrix_case "matrix: a macOS job group that lets a re-run join the shared group fails" 1 "re-run" \
+    "M_MAC_JOB=    concurrency:
+      group: >-
+        \${{ $MAC_RELEASE
+        && format('mac-push-{0}-{1}', github.ref, github.run_id)
+        || format('mac-push-{0}', github.ref) }}
+      cancel-in-progress: true"
+  matrix_case "matrix: a macOS job concurrency with no group fails" 1 "no \`group\`" \
+    "M_MAC_JOB=    concurrency:
+      cancel-in-progress: true"
+  # Every word in place, each in the wrong place.
+  MAC_SHAPE="outside the one shape"
+  matrix_case "matrix: a macOS job group with its branches swapped fails" 1 "$MAC_SHAPE" \
+    "M_MAC_JOB=    concurrency: \${{ $MAC_EXEMPT && format('m-{0}', github.ref) || format('m-{0}-{1}', github.ref, github.run_id) }}"
+  matrix_case "matrix: a macOS job group with its condition negated fails" 1 "$MAC_SHAPE" \
+    "M_MAC_JOB=    concurrency: \${{ !$MAC_EXEMPT && format('m-{0}-{1}', github.ref, github.run_id) || format('m-{0}', github.ref) }}"
+  matrix_case "matrix: a sharded macOS job keyed per shard in one branch only fails" 1 "$MAC_SHAPE" \
+    "M_MAC_JOB=$MAC_SHARDS
+    concurrency: \${{ $MAC_EXEMPT && format('m-{0}-{1}-{2}', github.ref, matrix.shard, github.run_id) || format('m-{0}', github.ref) }}"
+  matrix_case "matrix: a macOS job group naming the words only as text after a fixed group fails" 1 "$MAC_SHAPE" \
+    "M_MAC_JOB=    concurrency: mac-push \${{ '' }} $MAC_EXEMPT github.ref matrix.shard github.run_id"
+  matrix_case "matrix: a macOS job group whose run_id no placeholder uses fails" 1 "$MAC_SHAPE" \
+    "M_MAC_JOB=    concurrency: \${{ $MAC_EXEMPT && format('m-{0}', github.ref, github.run_id) || format('m-{0}', github.ref) }}"
 }
 
 # The check job joins the macOS results on a main run.
@@ -2030,6 +2116,38 @@ assert_contains "matrix: an inline on: list (names it)" "block-style" "$out"
     'M_CHECK_STEP_RUN=          [ "$MACOS_SUITE_RESULT" != failure ]'
   matrix_case "matrix: a macOS results step that swallows its failure fails" 1 "swallows a failure" \
     'M_CHECK_STEP_RUN=          [ "$MACOS_SUITE_RESULT" = success ] || true'
+  matrix_case "matrix: a macOS results step handing each result to the verdict script passes" 0 \
+    "holds the platform matrix" \
+    'M_CHECK_STEP_RUN=          /bin/sh scripts/ci-mac-results.sh \
+            "macos-suite=$MACOS_SUITE_RESULT"'
+  matrix_case "matrix: the verdict script on one run line passes" 0 "holds the platform matrix" \
+    'M_CHECK_STEP_RUN=          /bin/sh scripts/ci-mac-results.sh "macos-suite=$MACOS_SUITE_RESULT"'
+  matrix_case "matrix: the verdict script handed the result under another job's name fails" 1 \
+    "does not require \`needs.macos-suite.result\`" \
+    'M_CHECK_STEP_RUN=          /bin/sh scripts/ci-mac-results.sh "macos-smoke=$MACOS_SUITE_RESULT"'
+  matrix_case "matrix: the verdict script handed no result, the result echoed apart, fails" 1 \
+    "does not require \`needs.macos-suite.result\`" \
+    'M_CHECK_STEP_RUN=          /bin/sh scripts/ci-mac-results.sh
+          echo "macos-suite=$MACOS_SUITE_RESULT"'
+  matrix_case "matrix: the verdict script handed a constant, the result in a trailing comment, fails" 1 \
+    "does not require \`needs.macos-suite.result\`" \
+    'M_CHECK_STEP_RUN=          /bin/sh scripts/ci-mac-results.sh x=success # "macos-suite=$MACOS_SUITE_RESULT"'
+  matrix_case "matrix: the verdict script handed a constant, the result after a semicolon, fails" 1 \
+    "does not require \`needs.macos-suite.result\`" \
+    'M_CHECK_STEP_RUN=          /bin/sh scripts/ci-mac-results.sh x=success; : "macos-suite=$MACOS_SUITE_RESULT"'
+  matrix_case "matrix: a success test only echoed fails" 1 \
+    "does not require \`needs.macos-suite.result\`" \
+    "M_CHECK_STEP_RUN=          echo '[ \"\$MACOS_SUITE_RESULT\" = success ]'"
+  matrix_case "matrix: a success test behind a constant one that passes fails" 1 \
+    "does not require \`needs.macos-suite.result\`" \
+    'M_CHECK_STEP_RUN=          [ success = success ] || [ "$MACOS_SUITE_RESULT" = success ]'
+  matrix_case "matrix: success tests joined by && over a continued line pass" 0 "holds the platform matrix" \
+    'M_CHECK_STEP_RUN=          [ "$MACOS_SUITE_RESULT" = success ] && \
+            [ "$MACOS_SUITE_RESULT" = success ]'
+  matrix_case "matrix: the verdict script named only in a comment fails" 1 \
+    "does not require \`needs.macos-suite.result\`" \
+    'M_CHECK_STEP_RUN=          # /bin/sh scripts/ci-mac-results.sh "macos-suite=$MACOS_SUITE_RESULT"
+          true'
   matrix_case "matrix: a second macOS job the check job's step does not test fails" 1 \
     "does not require \`needs.macos-smoke.result\`" \
     "M_CHECK_NEEDS=    needs: [lint, macos-suite, macos-smoke, alpine-suite]" \

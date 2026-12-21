@@ -24,6 +24,7 @@ import (
 	"github.com/inkatze/planwright/core/internal/mustallow"
 	"github.com/inkatze/planwright/core/internal/policy"
 	"github.com/inkatze/planwright/core/internal/question"
+	"github.com/inkatze/planwright/core/internal/sandbox"
 	"github.com/inkatze/planwright/core/internal/shadow"
 	"github.com/inkatze/planwright/core/internal/store"
 )
@@ -57,10 +58,12 @@ const (
 
 const hookUsage = "usage: planwright hook pretooluse|permissiondenied [--store <dir>] [--root <dir>]"
 
-// registered are the slices whose live switches the mechanism holds.
+// registered are the slices whose live switches the mechanism holds. The
+// hook runs the sandbox profile in shadow only: nothing here asks its switch.
 var registered = []liveswitch.Slice{
 	{Name: question.Slice, GoLive: question.GoLive, Kind: liveswitch.NoPath},
 	{Name: corehook.EngineSlice, GoLive: engineGoLive, Kind: liveswitch.Permission, WindowKey: liveswitch.WindowEngine},
+	sandbox.Slice,
 }
 
 // engineGoLive is the task that turns the engine's switch on.
@@ -142,7 +145,7 @@ func runHook(ctx context.Context, args []string, clk clock.Clock, out io.Writer)
 	// The engine's decision and the question check's rules read share the
 	// hook's one time limit, run from the call's start.
 	b := budget{clk: clk, end: start.Add(p.limit), reserve: writeReserve(p)}
-	ctx, stop := within(ctx, clk, b.end.Add(callMargin).Sub(clk.Now()))
+	ctx, stop := clock.Within(ctx, clk, b.end.Add(callMargin).Sub(clk.Now()))
 	defer stop()
 	s, err := p.open(ctx, clk)
 	if err != nil {
@@ -163,8 +166,9 @@ func runHook(ctx context.Context, args []string, clk clock.Clock, out io.Writer)
 		if m, err = hookSwitches(*root, s, routine); err != nil {
 			return errors.Join(err, loadErr, s.Close())
 		}
-		h.Questions = questionsOver(b, *root, m)
+		h.Questions = questions(b, *root, m)
 		h.Live = &corehook.Live{Switch: m, Version: version + " " + revision() + "; policy " + routine.Digest, Thrown: s.KillSwitchThrown, Current: engineVersion(s)}
+		h.Profile = &corehook.Profile{Switch: m, Build: version + " " + revision(), Layout: profileLayout(p.dir, os.UserHomeDir)}
 		h.Out = out
 		err = h.PreToolUse(ctx, input)
 	} else {
@@ -173,19 +177,9 @@ func runHook(ctx context.Context, args []string, clk clock.Clock, out io.Writer)
 	return errors.Join(err, loadErr, s.Close())
 }
 
-// questions is the question check over the store's live switch: its rules
-// read from root within what is left of the hook's time limit less the write
-// reserve, and the must-allow set read only when a refused question needs it.
-func questions(b budget, root string, s *store.Store) (*corehook.Questions, error) {
-	m, err := hookSwitches(root, s, nil)
-	if err != nil {
-		return nil, err
-	}
-	return questionsOver(b, root, m), nil
-}
-
-// hookSwitches is the live-switch mechanism over the store, with every
-// registered slice.
+// hookSwitches is the live-switch mechanism over the store with every slice
+// the hook holds. Its must-allow check judges the engine with the routine
+// classes given; nil suits a caller that turns no switch.
 func hookSwitches(root string, s *store.Store, routine *policy.Policy) (*liveswitch.Mechanism, error) {
 	return liveswitch.New(s, liveswitch.Options{
 		Slices:      registered,
@@ -195,15 +189,44 @@ func hookSwitches(root string, s *store.Store, routine *policy.Policy) (*liveswi
 	})
 }
 
-// questionsOver is the question check over the mechanism m.
-func questionsOver(b budget, root string, m *liveswitch.Mechanism) *corehook.Questions {
+// profileLayout reads a session's layout for the profile's shadow: its
+// repository's from the working directory, the home, and the core's data
+// home, which holds the store at dir. Its scratch is not known here.
+func profileLayout(dir string, home func() (string, error)) func(sandbox.Kind, string) sandbox.Session {
+	return func(k sandbox.Kind, cwd string) sandbox.Session {
+		s := sandbox.Session{}
+		if filepath.IsAbs(cwd) {
+			s = sandbox.DiscoverGitDirs(cwd)
+		}
+		// Discover's paths are resolved, so these are too, as a launch
+		// resolves them, or a linked home would match nothing.
+		s.Kind, s.CoreHome = k, landed(filepath.Dir(dir))
+		if h, err := home(); err == nil && filepath.IsAbs(h) {
+			s.Home = landed(h)
+		}
+		return s
+	}
+}
+
+// landed is p through its links, or p as given where it cannot be followed.
+func landed(p string) string {
+	if r, err := filepath.EvalSymlinks(p); err == nil {
+		return r
+	}
+	return p
+}
+
+// questions is the question check over the store's live switch: its rules
+// read from root within what is left of the hook's time limit less the write
+// reserve, and the must-allow set read only when a refused question needs it.
+func questions(b budget, root string, m *liveswitch.Mechanism) *corehook.Questions {
 	return &corehook.Questions{
 		Rules: func(ctx context.Context) (question.Rules, error) {
 			left := b.left() - b.reserve
 			if left <= 0 {
 				return question.Rules{}, errors.New("the hook's time limit was spent before the question check could read its rules")
 			}
-			bounded, stop := within(ctx, b.clk, left)
+			bounded, stop := clock.Within(ctx, b.clk, left)
 			defer stop()
 			return question.Load(bounded, root)
 		},
@@ -281,7 +304,7 @@ func readPlace(ctx context.Context, clk clock.Clock, root, dir string) (place, e
 	if err := store.Admits(dir); err != nil {
 		return place{}, err
 	}
-	bounded, stop := within(ctx, clk, settingsLimit)
+	bounded, stop := clock.Within(ctx, clk, settingsLimit)
 	settings, err := knobs.Snapshot(bounded, clk, knobs.SnapshotOptions{
 		Root: root, Dir: filepath.Join(dir, "settings"), Scope: scope(), TTL: settingsLifetime, Keys: hookSettings,
 	})
@@ -300,26 +323,6 @@ func readPlace(ctx context.Context, clk clock.Clock, root, dir string) (place, e
 		return place{}, err
 	}
 	return p, nil
-}
-
-// within returns ctx cancelled once limit has passed on clk, at once when no
-// time is left. The core takes its time from clk alone, so the bound is kept
-// there and not by a context deadline.
-func within(ctx context.Context, clk clock.Clock, limit time.Duration) (context.Context, context.CancelFunc) {
-	bounded, cancel := context.WithCancel(ctx)
-	if limit <= 0 {
-		cancel()
-		return bounded, cancel
-	}
-	expired := clk.After(limit)
-	go func() {
-		select {
-		case <-expired:
-			cancel()
-		case <-bounded.Done():
-		}
-	}()
-	return bounded, cancel
 }
 
 // installedStore is the store beside the executable the launcher installed:

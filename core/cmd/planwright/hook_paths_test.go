@@ -1,16 +1,12 @@
 package main
 
 import (
-	"context"
 	"errors"
 	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
 	"testing"
-	"time"
-
-	"github.com/inkatze/planwright/core/internal/clock"
 )
 
 // resolved is dir with its links resolved, as a temporary directory's own path
@@ -161,28 +157,4 @@ func TestSettingsAreScopedToTheRepository(t *testing.T) {
 	if got := scope(); !strings.Contains(got, dir) || !strings.Contains(got, "/elsewhere/.git") {
 		t.Errorf("with a GIT_DIR the scope is %q, want the directory and the GIT_DIR", got)
 	}
-}
-
-// The bound on the settings lookup is kept on the core's clock.
-func TestTheSettingsBoundRunsOnTheClock(t *testing.T) {
-	clk := clock.NewFake(time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC))
-	bounded, stop := within(t.Context(), clk, time.Second)
-	defer stop()
-	clk.Advance(time.Second / 2)
-	// The bound's watcher runs apart; yielding gives one that wrongly ended
-	// early the turns it needs to show it.
-	for range 1000 {
-		runtime.Gosched()
-	}
-	if bounded.Err() != nil {
-		t.Fatal("the bound ended before its limit")
-	}
-	clk.Advance(2 * time.Second)
-	<-bounded.Done()
-	if !errors.Is(bounded.Err(), context.Canceled) {
-		t.Errorf("past its limit the bound ended with %v", bounded.Err())
-	}
-	early, stop := within(t.Context(), clk, time.Hour)
-	stop()
-	<-early.Done()
 }

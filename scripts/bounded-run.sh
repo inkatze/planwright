@@ -21,12 +21,12 @@
 # process that left the tree before the bound fired (it daemonized) is out of
 # reach, where timeout(1)'s process group would still hold it. A signal that ends the runner is passed on the same way. The
 # command's stdin is the caller's, by way of fd 9, which the command does not
-# inherit. A runner killed outright (KILL, which no trap sees) while it ends
-# its watcher can leave that watcher stopped, with its sleep, until something
-# continues or kills it.
+# inherit. A runner killed outright (KILL, which no trap sees) leaves its
+# watcher running, to end the command's tree once the bound is spent.
 #
-# PLANWRIGHT_BOUNDED_RUN_PROC_ROOT moves procfs (default /proc), so a test can
-# stand in a host with none; it must be an absolute path.
+# The runner never stops a process: it shares its caller's process group, and
+# a stopped member of a group that becomes orphaned has the kernel hang up the
+# whole group, the caller included.
 set -u
 
 _br_usage() {
@@ -53,32 +53,16 @@ fi
 secs=$1
 shift
 _br_secs "$secs" || _br_usage
-proc_root=${PLANWRIGHT_BOUNDED_RUN_PROC_ROOT:-/proc}
-case $proc_root in
-  /*) ;;
-  *)
-    printf '%s\n' 'bounded-run.sh: PLANWRIGHT_BOUNDED_RUN_PROC_ROOT must be an absolute path' >&2
-    exit 125
-    ;;
-esac
 [ "$secs" != 0 ] || exec "$@"
 [ "$grace" != 0 ] || grace=''
 
-# _br_tree <pid> [settled] — the pid, then every process under it, one per
-# line. The pid itself is printed whatever the process table says, so a host
-# without ps or awk still bounds the command. With settled, a read that finds
-# nothing under the pid returns 3 while the table shows the pid running and 4
-# once it shows it stopped; any other read returns 0.
+# _br_tree <pid> — the pid, then every process under it, one per line. The pid
+# itself is printed whatever the process table says, so a host without ps or
+# awk still bounds the command.
 _br_tree() {
   printf '%s\n' "$1"
-  # stat is not a POSIX ps field, so only the settled read asks for it: a ps
-  # without it still yields the tree the bound signals.
-  if [ -n "${2:-}" ]; then
-    ps -A -o pid= -o ppid= -o stat= 2>/dev/null
-  else
-    ps -A -o pid= -o ppid= 2>/dev/null
-  fi | awk -v root="$1" -v settled="${2:-}" '
-    { par[$1] = $2; st[$1] = $3; ids[NR] = $1 }
+  ps -A -o pid= -o ppid= 2>/dev/null | awk -v root="$1" '
+    { par[$1] = $2; ids[NR] = $1 }
     END {
       keep[root] = 1
       grew = 1
@@ -87,11 +71,7 @@ _br_tree() {
         for (i = 1; i <= NR; i++)
           if (!(ids[i] in keep) && (par[ids[i]] in keep)) { keep[ids[i]] = 1; grew = 1 }
       }
-      kids = 0
-      for (p in keep) if (p != root) { print p; kids++ }
-      if (settled == "" || kids) exit 0
-      if (st[root] ~ /^[RSDUIW]/) exit 3
-      if (st[root] ~ /^[Tt]/) exit 4
+      for (p in keep) if (p != root) print p
     }'
 }
 
@@ -111,77 +91,47 @@ _br_still() {
 
 # _br_term_then_kill — TERM the command's tree; with a grace, KILL what of it
 # is still running once the grace is spent. The grace ends early when nothing
-# of the set is left, so a tree that honours TERM costs no extra wait.
+# of the set is left, so a tree that honours TERM costs no extra wait. A sleep
+# of its own times the grace: counting polls would add every poll's ps time.
 _br_term_then_kill() {
   _br_v=$(_br_tree "$pid")
   _br_signal TERM "$_br_v"
   [ -n "$grace" ] || return 0
-  _br_ticks=$((grace * 10))
-  while [ "$_br_ticks" -gt 0 ]; do
-    [ -n "$(_br_still "$_br_v")" ] || return 0
+  sleep "$grace" >/dev/null 2>&1 &
+  _br_g=$!
+  while kill -0 "$_br_g" 2>/dev/null; do
+    if [ -z "$(_br_still "$_br_v")" ]; then
+      kill -KILL "$_br_g" 2>/dev/null
+      return 0
+    fi
     sleep 0.1 2>/dev/null || sleep 1
-    _br_ticks=$((_br_ticks - 1))
   done
   _br_signal KILL "$(_br_still "$_br_v")"
 }
 
-# _br_drop_watcher — KILL the watcher and the sleep under it. A running
-# watcher can fork its sleep between the read of its tree and the KILL, and
-# that sleep then outlives the runner by the whole bound, so the watcher is
-# stopped first, which ends its forking, and its tree is taken from a read
-# that cannot have missed the sleep: one that shows it (the only lasting
-# child a watcher forks), or one begun after an earlier read showed the
-# watcher stopped. A read that itself shows the stop does not do, since a
-# process table is not read in one instant. Where /proc shows the stop, a
-# read of the shell's own costing no fork, the first read is begun after it.
-# Both waits are capped so the runner stays bounded: past a cap, or with no
-# ps, the KILL goes to what the last read showed. A runner killed outright
-# between the STOP and the KILL leaves the watcher stopped, with its sleep,
-# until something continues or kills it.
+# _br_drop_watcher — TERM the watcher, whose trap KILLs the sleep timing the
+# bound before it exits. Sent again until the watcher is gone: dash drops a
+# TERM that reaches a new subshell before its own trap is set. A TERM ignored
+# since the runner started cannot be trapped; that watcher is given up on and
+# sleeps out the bound.
 _br_drop_watcher() {
-  kill -STOP "$dog" 2>/dev/null || return 0
-  _br_stopped=''
   _br_n=0
-  while [ "$_br_n" -lt 1000 ] && { read -r _br_s <"$proc_root/$dog/stat"; } 2>/dev/null; do
-    case ${_br_s##*') '} in
-      [Tt]*)
-        _br_stopped=1
-        break
-        ;;
-      [RSD]*) ;;
-      *) break ;;
-    esac
+  while kill -TERM "$dog" 2>/dev/null && [ "$_br_n" -lt 20 ]; do
+    sleep 0.1 2>/dev/null || sleep 1
     _br_n=$((_br_n + 1))
   done
-  _br_n=0
-  while
-    _br_v=$(_br_tree "$dog" settled)
-    _br_rc=$?
-    [ "$_br_n" -lt 100 ]
-  do
-    case $_br_rc in
-      3) ;;
-      4)
-        [ -z "$_br_stopped" ] || break
-        _br_stopped=1
-        ;;
-      *) break ;;
-    esac
-    _br_n=$((_br_n + 1))
-  done
-  _br_signal KILL "$_br_v"
 }
 
 # _br_end <status> — the runner was signalled: end the command's tree as the
 # bound would, then exit with the signal's status.
 # shellcheck disable=SC2329 # called from the traps below
 _br_end() {
-  # Ignored, not reset: a second signal that ended the runner mid-drop would
-  # leave the watcher stopped for good, where a running one ends at the bound.
+  # Ignored, not reset: a second signal must not cut the command's teardown
+  # short.
   trap '' TERM INT HUP QUIT
   # A fired watcher already holds the TERM-time set and is spending the grace
   # on it; anything else is ended here. Nothing more is said on stderr, where
-  # a shell would report the watcher's KILL.
+  # a shell may report the signalled watcher.
   exec 2>/dev/null
   if [ "$fired" = 1 ]; then
     wait "$dog"
@@ -217,13 +167,19 @@ else
   pid=$!
 fi
 
-# The watcher sleeps the bound itself, so the command's end is seen the moment
-# it happens and the bound is the full number of seconds. Its streams are
-# closed, so it never keeps a caller's command substitution open. $$ is this
-# runner's pid in the subshell too.
+# The watcher sleeps the whole bound in one child: one fork, so neither load
+# nor a failed fork in mid-bound makes the bound late or lost. Until that
+# sleep is forked, $! is still the command's pid, inherited from the runner,
+# which the trap spares. Once the sleep is out the watcher ignores TERM, so a
+# fired watcher always finishes its grace. Its streams are closed, so it never
+# keeps a caller's command substitution open. $$ is this runner's pid in the
+# subshell too.
 (
-  trap - TERM INT HUP QUIT USR1
-  sleep "$secs"
+  trap - INT QUIT USR1
+  trap '[ "$!" = "$pid" ] || kill -KILL "$!" 2>/dev/null; exit 0' TERM HUP
+  sleep "$secs" &
+  wait "$!"
+  trap '' TERM HUP
   kill -0 "$pid" 2>/dev/null || exit 0
   kill -USR1 "$$" 2>/dev/null
   _br_term_then_kill
@@ -238,12 +194,10 @@ if [ "$fired" = 1 ] && [ "$rc" -gt 128 ]; then
 fi
 reaped=1
 if [ "$fired" = 0 ]; then
-  # KILL, which no trap can lose, to the watcher and the sleep under it, with
-  # stderr closed first: the command is done, and a shell reports the KILL.
   exec 2>/dev/null
   _br_drop_watcher
+  exit "$rc"
 fi
 # A fired watcher is left to finish its grace, which is bounded.
 wait "$dog" 2>/dev/null
-[ "$fired" = 0 ] || exit 124
-exit "$rc"
+exit 124

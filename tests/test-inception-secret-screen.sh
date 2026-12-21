@@ -498,6 +498,24 @@ rc=$?
 assert_eq "gitleaks without --exit-code: still blocks" "1" "$rc"
 assert_contains "gitleaks without --exit-code: names the ambiguity" "no --exit-code" "$out"
 
+# A gitleaks on PATH that cannot run at all, not even --help (a version
+# manager's shim refusing an untrusted config under another HOME, say), is not
+# an older build without --exit-code: its failures are no verdict on anything.
+cat >"$glstub/gitleaks" <<'GLDEAD'
+#!/bin/sh
+echo "shim ERROR: config files are not trusted" >&2
+exit 1
+GLDEAD
+chmod 755 "$glstub/gitleaks"
+out="$(PATH="$glstub:$PATH" PLANWRIGHT_SECRET_SCREEN_TOOL=gitleaks "$SCREEN" "$gltree" 2>&1)"
+rc=$?
+assert_eq "gitleaks that cannot run: environment error, not a finding" "2" "$rc"
+assert_not_contains "gitleaks that cannot run: not mistaken for one without --exit-code" "no --exit-code" "$out"
+assert_contains "gitleaks that cannot run: says so" "gitleaks could not run" "$out"
+out="$(PATH="$glstub:$PATH" PLANWRIGHT_SECRET_SCREEN_TOOL=auto "$SCREEN" "$gltree" 2>&1)"
+rc=$?
+assert_eq "gitleaks that cannot run, auto: environment error, not a finding" "2" "$rc"
+
 # A subdirectory the walk cannot descend into. find skips it and exits non-zero
 # without ever running a child for those paths, so nothing lands in the status
 # file and an untraversed tree looks exactly like a clean one. The `|| printf`
@@ -539,8 +557,9 @@ PATH="$cfgstub:$PATH" PLANWRIGHT_SECRET_SCREEN_TOOL=gitleaks "$SCREEN" "$tmp/cle
 scans=$(grep -e '--no-banner' "$tmp/gl-args.log" | grep -c -v planwright-canary)
 named=$(grep -e '--no-banner' "$tmp/gl-args.log" | grep -c -F -e "--config $REPO_ROOT/config/inception-gitleaks.toml")
 # A clean file is scanned twice (its plain-name copy, then under its own name),
-# and the staged run once.
-assert_eq "gitleaks config: every scan ran" "3" "$scans"
+# and the staged run twice: the staged scan, then the staged files' copies,
+# since this stub writes no report to vouch for any name it read.
+assert_eq "gitleaks config: every scan ran" "4" "$scans"
 scans=$(grep -c -e '--no-banner' "$tmp/gl-args.log")
 assert_eq "gitleaks config: every scan names planwright's config" "$scans" "$named"
 
@@ -683,7 +702,7 @@ assert_eq "folded run: a clean file costs two gitleaks starts" "2" "$starts"
 assert_eq "folded run: every start names planwright's config" "$starts" \
   "$(grep -c -F -e "--config $REPO_ROOT/config/inception-gitleaks.toml" "$FASTGL_LOG")"
 assert_eq "folded run: the file is still scanned under its own name" "1" \
-  "$(grep -c -F -e "dir $tmp/fast-clean.md " "$FASTGL_LOG")"
+  "$(grep -c -F -e "/named/fast-clean.md " "$FASTGL_LOG")"
 
 fast_run normal "$tmp/fast-leak.md"
 assert_eq "folded run: a leak exits 1" "1" "$rc"
@@ -729,7 +748,9 @@ assert_contains "folded run: the leak before the missing path is still reported"
 (cd "$repo" && PATH="$fastgl:$PATH" PLANWRIGHT_SECRET_SCREEN_TOOL=gitleaks "$SCREEN" --staged) >/dev/null 2>&1
 rc=$?
 assert_eq "folded run: a clean staged scan exits 0" "0" "$rc"
-assert_eq "folded run: a staged scan costs two gitleaks starts" "2" \
+# The fold, the staged scan, the probe for the names it skips and, since this
+# stub's probe reports no name, a run over every staged file's copy.
+assert_eq "folded run: a staged scan costs four gitleaks starts" "4" \
   "$(wc -l <"$FASTGL_LOG" | tr -d ' ')"
 
 # The fold is trusted only when its report names the canary. Anything else
@@ -789,7 +810,7 @@ assert_contains "self-check setup fails: the refusal is the screen's own line" \
 assert_eq "self-check setup fails: gitleaks never starts on the blocked canary" "0" \
   "$(grep -c -e 'planwright-canary\.pem ' "$FASTGL_LOG")"
 assert_eq "self-check setup fails: no file was scanned" "0" \
-  "$(grep -c -F -e "dir $tmp/fast-clean.md " -e "/screened.txt " "$FASTGL_LOG")"
+  "$(grep -c -F -e "/named/fast-clean.md " -e "/screened.txt " "$FASTGL_LOG")"
 
 if command -v gitleaks >/dev/null 2>&1; then
   # The real binary behind two wrappers: one only counts starts, the other also
@@ -878,7 +899,9 @@ EOF
   : >"$tmp/wrapgl.log"
   (cd "$repo" && PATH="$wrapgl:$PATH" PLANWRIGHT_SECRET_SCREEN_TOOL=gitleaks "$SCREEN" --staged) >/dev/null 2>&1
   assert_eq "real gitleaks: a clean staged scan exits 0" "0" "$?"
-  assert_eq "real gitleaks: a staged scan costs two starts" "2" \
+  # The fold, the staged scan and the probe for the names it skips; every
+  # staged name is one gitleaks reads, so no copy is screened.
+  assert_eq "real gitleaks: a staged scan costs three starts" "3" \
     "$(wc -l <"$tmp/wrapgl.log" | tr -d ' ')"
 else
   echo "ok: fold against real gitleaks skipped (gitleaks absent)"

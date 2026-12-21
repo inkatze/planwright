@@ -477,8 +477,9 @@ covers:
   launch names (the record's `spec_branch`, or a `kickoff-<spec>` scope's
   branch) as on the unit branch, except that a sign-off branch
   (`planwright/<spec>/spec`) takes only `git merge [--no-edit] <base>`;
-- `scripts/converge-sync-main.sh` by its literal installed path, its one
-  target, when given, inside the recorded worktree;
+- `scripts/converge-sync-main.sh` by its literal installed path, with no flag
+  but `--need`, `--base` or `--commit-resolution`, its one target, when given,
+  inside the recorded worktree (`--commit-merge` stays outside the grant);
 - `scripts/base-merge-test.sh` (`--check`, `--task <name>` or `--test
   tests/test-<name>.sh`, optionally `--host <alias>` and `--timeout <secs>`),
   which builds the head merged with the base in a throwaway clone under the

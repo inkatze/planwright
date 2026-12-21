@@ -84,6 +84,166 @@ audit --through convergence
 [ "$RC" -eq 0 ]
 verdict $? "a start on the Skill call's second passes" "rc $RC: $(cat "$tmp/audit" "$tmp/audit.err")"
 
+# brec <run> <start> [<step> [<outcome>]]: a polish record step-run.sh end
+# wrote from a begin stamped inside the skill, its claimed begin standing in
+# for the real one.
+brec() {
+  _h=$(head_of)
+  _s=${3:-polish}
+  printf 'state\tnone\nkind\tskill\nstart\t%s\nhead\t%s\n' "$2" "$_h" \
+    >"$wt/.claude/steps/$1/runner-claimed-convergence-$_s"
+  sr write --run "$1" --point convergence --step "$_s" --kind skill --target polish --hosting in-session \
+    --backend in-session --head "$_h" --end-head "$_h" --start "$2" --end 2026-11-04T10:06:40Z \
+    --start-source begin --outcome "${4:-passed}" >"$tmp/srec.out" 2>&1 || fail "fixture: the begin record: $(cat "$tmp/srec.out")"
+  rm -f "$wt/.claude/steps/$1/runner-claimed-convergence-$_s"
+}
+fresh
+catalog "$POLISH"
+config 'steps_convergence: [polish]'
+session 2026-11-04T10:00:00
+call 2026-11-04T10:00:11 Skill planwright:polish
+call 2026-11-04T10:05:20 Agent
+r=$(sr new-run)
+brec "$r" 2026-11-04T10:00:19Z
+done_at "$r" convergence
+audit --through convergence
+[ "$RC" -eq 0 ]
+verdict $? "a begin-stamped start seconds after its Skill call passes" "rc $RC: $(cat "$tmp/audit" "$tmp/audit.err")"
+r=$(sr new-run)
+brec "$r" 2026-11-04T10:00:31Z
+done_at "$r" convergence
+audit --through convergence
+[ "$RC" -eq 1 ] && faulted convergence "start 2026-11-04T10:00:31Z.*Skill call at 2026-11-04T10:00:11Z already vouched for another step record"
+verdict $? "a Skill call vouches for one begin-stamped start, not a second one in a later run" "rc $RC: $(cat "$tmp/audit" "$tmp/audit.err")"
+# beg_fresh: a worktree whose one polish Skill call no record has used yet.
+beg_fresh() {
+  fresh
+  catalog "$POLISH"
+  config 'steps_convergence: [polish]'
+  session 2026-11-04T10:00:00
+  call 2026-11-04T10:00:11 Skill planwright:polish
+  call 2026-11-04T10:05:20 Agent
+}
+beg_fresh
+call 2026-11-04T10:02:00 Skill planwright:polish
+r=$(sr new-run)
+brec "$r" 2026-11-04T10:01:00Z
+r=$(sr new-run)
+brec "$r" 2026-11-04T10:02:05Z
+done_at "$r" convergence
+audit --through convergence
+[ "$RC" -eq 0 ]
+verdict $? "two begin-stamped starts each vouched by their own nearest Skill call pass" "rc $RC: $(cat "$tmp/audit" "$tmp/audit.err")"
+beg_fresh
+catalog "$POLISH" 'polish-b|kind: skill|target: polish|args: --nested'
+config 'steps_convergence: [polish, polish-b]'
+r=$(sr new-run)
+brec "$r" 2026-11-04T10:00:19Z
+brec "$r" 2026-11-04T10:00:40Z polish-b
+done_at "$r" convergence
+audit --through convergence
+[ "$RC" -eq 1 ] && faulted convergence "start 2026-11-04T10:00:40Z.*Skill call at 2026-11-04T10:00:11Z already vouched for another step record"
+verdict $? "two judged begin-stamped records cannot share one Skill call" "rc $RC: $(cat "$tmp/audit" "$tmp/audit.err")"
+! grep -q 'already vouched.*supersede' "$tmp/audit"
+verdict $? "and the shared-call fault does not send the record to a supersede" "$(cat "$tmp/audit")"
+beg_fresh
+r=$(sr new-run)
+brec "$r" 2026-11-04T10:00:19Z
+r=$(sr new-run)
+srec "$r" convergence polish /polish passed 2026-11-04T10:00:11Z 2026-11-04T10:05:47Z
+done_at "$r" convergence
+audit --through convergence
+[ "$RC" -eq 1 ] && faulted convergence "start 2026-11-04T10:00:11Z.*Skill call at 2026-11-04T10:00:11Z already vouched for another step record"
+verdict $? "a hand-written start on a call a begin-stamped record used is a fault" "rc $RC: $(cat "$tmp/audit" "$tmp/audit.err")"
+beg_fresh
+r=$(sr new-run)
+srec "$r" convergence polish /polish passed 2026-11-04T10:00:11Z 2026-11-04T10:05:47Z
+r=$(sr new-run)
+srec "$r" convergence polish /polish passed 2026-11-04T10:00:11Z 2026-11-04T10:05:47Z
+done_at "$r" convergence
+audit --through convergence
+[ "$RC" -eq 1 ] && faulted convergence "start 2026-11-04T10:00:11Z.*already vouched for another step record"
+verdict $? "two hand-written starts on one Skill call's second are a fault for the second" "rc $RC: $(cat "$tmp/audit" "$tmp/audit.err")"
+grep -q 'already vouched for another step record; one call stands behind one record, so this step needs a run of the skill of its own' "$tmp/audit"
+verdict $? "the shared-call fault names its own remedy" "$(cat "$tmp/audit")"
+beg_fresh
+catalog "$POLISH" 'polish-b|kind: skill|target: polish|args: --nested'
+config 'steps_convergence: [polish, polish-b]'
+r=$(sr new-run)
+srec "$r" convergence polish /polish passed 2026-11-04T10:00:11Z 2026-11-04T10:05:47Z
+srec "$r" convergence polish-b /polish passed 2026-11-04T10:00:11Z 2026-11-04T10:05:47Z
+done_at "$r" convergence
+audit --through convergence
+[ "$RC" -eq 1 ] && faulted convergence "polish-b: start 2026-11-04T10:00:11Z.*already vouched for another step record"
+verdict $? "two hand-written records in one run cannot share one Skill call" "rc $RC: $(cat "$tmp/audit" "$tmp/audit.err")"
+beg_fresh
+call 2026-11-04T10:00:11 Skill planwright:polish
+r=$(sr new-run)
+srec "$r" convergence polish /polish passed 2026-11-04T10:00:11Z 2026-11-04T10:05:47Z
+r=$(sr new-run)
+srec "$r" convergence polish /polish passed 2026-11-04T10:00:11Z 2026-11-04T10:05:47Z
+done_at "$r" convergence
+audit --through convergence
+[ "$RC" -eq 0 ]
+verdict $? "two Skill calls in one second vouch for two hand-written starts on it, the unused one taken" "rc $RC: $(cat "$tmp/audit" "$tmp/audit.err")"
+beg_fresh
+r=$(sr new-run)
+brec "$r" 2026-11-04T10:00:19Z
+r=$(sr new-run)
+brec "$r" 2026-11-04T10:00:25Z polish failed
+done_at "$r" convergence
+audit --through convergence
+! grep -q 'already vouched' "$tmp/audit"
+verdict $? "a failed record judged after a passing one on the same call is no shared-call fault" "rc $RC: $(cat "$tmp/audit" "$tmp/audit.err")"
+beg_fresh
+call 2026-11-04T10:00:11 Skill planwright:polish
+r=$(sr new-run)
+brec "$r" 2026-11-04T10:00:19Z
+r=$(sr new-run)
+brec "$r" 2026-11-04T10:00:20Z
+done_at "$r" convergence
+audit --through convergence
+[ "$RC" -eq 0 ]
+verdict $? "two Skill calls in one second vouch for two begin-stamped starts, the unused one taken on the tie" "rc $RC: $(cat "$tmp/audit" "$tmp/audit.err")"
+beg_fresh
+r=$(sr new-run)
+brec "$r" 2026-11-04T10:00:15Z polish failed
+brec "$r" 2026-11-04T10:00:19Z
+done_at "$r" convergence
+audit --through convergence
+[ "$RC" -eq 0 ]
+verdict $? "a failed begin-stamped record leaves its Skill call to the begin that follows it" "rc $RC: $(cat "$tmp/audit" "$tmp/audit.err")"
+beg_fresh
+r=$(sr new-run)
+brec "$r" 2026-11-04T10:00:15Z polish failed
+r=$(sr new-run)
+brec "$r" 2026-11-04T10:00:19Z
+done_at "$r" convergence
+audit --through convergence
+[ "$RC" -eq 0 ]
+verdict $? "and so does one in an earlier run" "rc $RC: $(cat "$tmp/audit" "$tmp/audit.err")"
+beg_fresh
+r=$(sr new-run)
+brec "$r" 2026-11-04T10:05:11Z
+done_at "$r" convergence
+audit --through convergence
+[ "$RC" -eq 0 ]
+verdict $? "a begin-stamped start exactly the lag after its Skill call passes" "rc $RC: $(cat "$tmp/audit" "$tmp/audit.err")"
+beg_fresh
+r=$(sr new-run)
+brec "$r" 2026-11-04T10:05:12Z
+done_at "$r" convergence
+audit --through convergence
+[ "$RC" -eq 1 ] && faulted convergence "start 2026-11-04T10:05:12Z .*polish Skill call nor within 300s after one"
+verdict $? "a begin-stamped start past the lag after its Skill call is a fault" "rc $RC: $(cat "$tmp/audit" "$tmp/audit.err")"
+beg_fresh
+r=$(sr new-run)
+brec "$r" 2026-11-04T10:00:09Z
+done_at "$r" convergence
+audit --through convergence
+[ "$RC" -eq 1 ] && faulted convergence "start 2026-11-04T10:00:09Z .*polish Skill call"
+verdict $? "a begin-stamped start before its Skill call is a fault" "rc $RC: $(cat "$tmp/audit" "$tmp/audit.err")"
+
 fresh
 catalog "$BOT"
 config 'steps_convergence: []' 'steps_post_pr: [cubic-pr]'
@@ -234,8 +394,9 @@ audit --through convergence
 [ "$RC" -eq 1 ] && faulted convergence "no Agent tool call between 2026-11-04T10:00:11Z and 2026-11-04T10:01:00Z"
 verdict $? "a polish passed with no Agent call inside its span is a fault naming the span" \
   "rc $RC: $(cat "$tmp/audit" "$tmp/audit.err")"
+call 2026-11-04T10:00:41 Skill polish
 r=$(sr new-run)
-srec "$r" convergence polish /polish passed 2026-11-04T10:00:11Z 2026-11-04T10:02:00Z
+srec "$r" convergence polish /polish passed 2026-11-04T10:00:41Z 2026-11-04T10:02:00Z
 done_at "$r" convergence
 audit --through convergence
 [ "$RC" -eq 0 ]
@@ -583,6 +744,29 @@ audit --through convergence
 [ "$RC" -eq 0 ] && ! grep -q -e "^gap" -e "^note" "$tmp/audit"
 verdict $? "the Agent call inside the reviewer's own session satisfies the span" "rc $RC: $(cat "$tmp/audit" "$tmp/audit.err")"
 
+# Two named sessions calling polish in the same second both vouch for the
+# start's Agent calls, though only one of the calls is spent.
+for agent_in in first second; do
+  two_worktrees
+  session 2026-11-04T10:20:00
+  names_b "step-record.sh --worktree $wtb list"
+  call 2026-11-04T10:30:11 Skill planwright:polish
+  [ "$agent_in" != first ] || call 2026-11-04T10:30:20 Agent
+  n=$((n + 1))
+  session 2026-11-04T10:20:00
+  names_b "git worktree list: $wtb  abcdef0 [review-b]"
+  call 2026-11-04T10:30:11 Skill planwright:polish
+  [ "$agent_in" != second ] || call 2026-11-04T10:30:20 Agent
+  wt=$wtb
+  r=$(sr new-run)
+  srec "$r" convergence polish /polish passed 2026-11-04T10:30:11Z 2026-11-04T10:30:47Z
+  done_at "$r" convergence
+  audit --through convergence
+  [ "$RC" -eq 0 ] && ! grep -q "^gap" "$tmp/audit"
+  verdict $? "an Agent call in the $agent_in of two sessions with a Skill call on the start's second satisfies the span" \
+    "rc $RC: $(cat "$tmp/audit" "$tmp/audit.err")"
+done
+
 # A named session never sets the fix-round floor: with no session launched in
 # B, a fix-round start is unverified, not passed.
 two_worktrees
@@ -597,6 +781,20 @@ done_at "$r" post-pr
 audit --through post-pr
 [ "$RC" -eq 0 ] && grep -q "^note${TAB}post-pr${TAB}unverified${TAB}.*fix-round-1: no session was launched in the worktree" "$tmp/audit"
 verdict $? "a fix round with only a named session is unverified, not silently passed" \
+  "rc $RC: $(cat "$tmp/audit" "$tmp/audit.err")"
+! grep -q 'residual scan' "$tmp/audit.err"
+verdict $? "a fix-round record alone takes no residual scan" "$(cat "$tmp/audit.err")"
+# An archive holding no session at all was read; one that is missing was not.
+mkdir -p "$tmp/fleet-empty/streamjson"
+PLANWRIGHT_FLEET_STATE_DIR="$tmp/fleet-empty" audit --through post-pr
+grep -q "^note${TAB}post-pr${TAB}unverified${TAB}.*fix-round-1: no session was launched in the worktree" "$tmp/audit" \
+  && ! grep -q 'residual scan' "$tmp/audit.err"
+verdict $? "an empty archive tells a fix round no session was launched in the worktree" \
+  "rc $RC: $(cat "$tmp/audit" "$tmp/audit.err")"
+PLANWRIGHT_FLEET_STATE_DIR="$tmp/fleet-missing" audit --through post-pr
+grep -q "^note${TAB}post-pr${TAB}unverified${TAB}.*fix-round-1: the session events are not reachable" "$tmp/audit" \
+  && ! grep -q 'residual scan' "$tmp/audit.err"
+verdict $? "a missing archive tells a fix round its session events are not reachable" \
   "rc $RC: $(cat "$tmp/audit" "$tmp/audit.err")"
 
 # With no session launched in B, a session that merely names it cannot prove a
@@ -717,6 +915,301 @@ for term in quote slash newline apostrophe semicolon paren; do
   [ "$RC" -eq 0 ] && ! grep -q -e "^gap" -e "^note" "$tmp/audit"
   verdict $? "a session naming B ending in a $term counts for B's records" "rc $RC: $(cat "$tmp/audit" "$tmp/audit.err")"
 done
+
+# --- the audit reads the run's own sessions, never the whole archive ----------
+# A shim in front of grep and jq logs every events file either is handed, so a
+# session the audit opens shows up even when the read itself fails.
+shim="$tmp/shim"
+mkdir -p "$shim"
+for tool in grep jq; do
+  real=$(command -v "$tool") || fail "fixture: no $tool"
+  cat >"$shim/$tool" <<EOF
+#!/bin/sh
+for a in "\$@"; do
+  case \$a in */streamjson/*/events.jsonl) printf '%s\n' "\$a" >>"$tmp/reads.log" ;; esac
+done
+exec "$real" "\$@"
+EOF
+  chmod +x "$shim/$tool"
+done
+shimmed_audit() {
+  : >"$tmp/reads.log"
+  PATH="$shim:$PATH" audit "$@"
+}
+# archive <count>: retired sessions of other worktrees, last written weeks
+# before the run, each naming this worktree's path and unreadable.
+archive() {
+  i=0
+  while [ "$i" -lt "$1" ]; do
+    i=$((i + 1))
+    d="$tmp/fleet/streamjson/retired$n-$i"
+    mkdir -p "$d"
+    printf '%s\n' "$tmp/elsewhere$i" >"$d/cwd"
+    printf '{"type":"assistant","timestamp":"2026-10-01T09:00:00.000Z","message":{"content":[{"type":"tool_use","name":"Bash","input":{"command":"ls %s/src"}}]}}\n' "$wt" >"$d/events.jsonl"
+    TZ=UTC0 touch -t 202610010900 "$d/events.jsonl" || fail "fixture: the retired session's time"
+    # hermetic-exempt: archive_unread's read log detects a touch; the mode only adds a fault where it binds
+    chmod 000 "$d/events.jsonl"
+  done
+}
+archive_unread() { ! grep -q '/streamjson/retired' "$tmp/reads.log"; }
+# edge <name> <touch -t stamp>: a session launched elsewhere that names this
+# worktree's path, last written at the stamp (UTC).
+edge() {
+  d="$tmp/fleet/streamjson/$1$n"
+  mkdir -p "$d"
+  printf '%s\n' "$tmp/elsewhere" >"$d/cwd"
+  printf '{"type":"assistant","timestamp":"2026-11-04T08:00:00.000Z","message":{"content":[{"type":"tool_use","name":"Bash","input":{"command":"ls %s/src"}}]}}\n' "$wt" >"$d/events.jsonl"
+  TZ=UTC0 touch -t "$2" "$d/events.jsonl" || fail "fixture: the $1 session's time"
+}
+
+fresh
+catalog "$POLISH"
+config 'steps_convergence: [polish]'
+archive 3
+# The bound is an hour before the misdated record's start (10:00:13).
+edge bound-before 202611040859.59
+edge bound-after 202611040900.30
+session 2026-11-04T10:00:00
+call 2026-11-04T10:00:11 Skill planwright:polish
+call 2026-11-04T10:00:20 Agent
+own_dir=$sdir
+r=$(sr new-run)
+srec "$r" convergence polish /polish passed 2026-11-04T10:00:11Z 2026-11-04T10:00:47Z
+done_at "$r" convergence
+shimmed_audit --through convergence
+[ "$RC" -eq 0 ] && ! grep -q -e "^gap" -e "^note" "$tmp/audit"
+verdict $? "beside a retired archive naming the worktree, the run's own session still passes the record" \
+  "rc $RC: $(cat "$tmp/audit" "$tmp/audit.err")"
+grep -qF "$own_dir/events.jsonl" "$tmp/reads.log" && archive_unread
+verdict $? "the run's own session is read and no retired session is opened" "$(cat "$tmp/reads.log")"
+! grep -q 'residual scan' "$tmp/audit.err" && ! grep -qF "/bound-after$n/" "$tmp/reads.log"
+verdict $? "a record its own session already vouches for takes no residual scan" \
+  "$(cat "$tmp/audit.err" "$tmp/reads.log")"
+call 2026-11-04T10:05:07 Skill planwright:polish
+r=$(sr new-run)
+srec "$r" convergence polish /polish passed 2026-11-04T10:05:07Z 2026-11-04T10:05:47Z
+done_at "$r" convergence
+shimmed_audit --through convergence
+[ "$RC" -eq 1 ] && faulted convergence "recorded passed, but .*no Agent tool call" && ! grep -q 'residual scan' "$tmp/audit.err"
+verdict $? "an Agent-span fault on a start its own session vouches for takes no residual scan" \
+  "rc $RC: $(cat "$tmp/audit" "$tmp/audit.err")"
+r=$(sr new-run)
+srec "$r" convergence polish /polish passed 2026-11-04T10:00:13Z 2026-11-04T10:00:47Z
+done_at "$r" convergence
+shimmed_audit --through convergence
+[ "$RC" -eq 1 ] && faulted convergence "start 2026-11-04T10:00:13Z .*polish Skill call.*nearest call at 2026-11-04T10:00:11Z" \
+  && archive_unread
+verdict $? "a misdated start keeps its fault, the archive unread" "rc $RC: $(cat "$tmp/audit" "$tmp/audit.err" "$tmp/reads.log")"
+grep -q '^step-events-audit: residual scan .*niced.*since 2026-11-04T09:00:13Z' "$tmp/audit.err"
+verdict $? "a record no named session vouches for takes a residual scan that names itself, its bound and its niceness" \
+  "$(cat "$tmp/audit.err")"
+grep -qF "/bound-after$n/events.jsonl" "$tmp/reads.log" && ! grep -qF "/bound-before$n/" "$tmp/reads.log"
+verdict $? "the scan opens a session written just after its bound and not one written just before" \
+  "$(cat "$tmp/reads.log")"
+[ "$(grep -cF "$own_dir/events.jsonl" "$tmp/reads.log")" -eq 1 ]
+verdict $? "the second judgement reads only the scanned sessions, not the own one again" "$(cat "$tmp/reads.log")"
+TZ=UTC0 touch -t 202611040900.13 "$tmp/bound" || fail "fixture: the bound's time"
+want=$(find "$tmp/fleet/streamjson" -maxdepth 2 -name events.jsonl -type f -newer "$tmp/bound" ! -path "$own_dir/*" | wc -l)
+want=$((want + 0))
+grep -q "residual scan (niced) of $want sessions" "$tmp/audit.err"
+verdict $? "the scan counts the sessions written since its bound, the worktree's own left out" \
+  "want $want: $(cat "$tmp/audit.err")"
+notouch="$tmp/notouch"
+mkdir -p "$notouch"
+printf '#!/bin/sh\nexit 1\n' >"$notouch/touch"
+chmod +x "$notouch/touch"
+: >"$tmp/reads.log"
+PATH="$notouch:$shim:$PATH" audit --through convergence
+[ "$RC" -eq 1 ] && faulted convergence "start 2026-11-04T10:00:13Z .*nearest call at 2026-11-04T10:00:11Z" \
+  && grep -q '^step-events-audit: residual scan .*unbounded' "$tmp/audit.err" \
+  && grep -qF "/bound-before$n/events.jsonl" "$tmp/reads.log"
+verdict $? "a bound that cannot be set as a file time scans the whole archive, says so, and keeps the verdict" \
+  "rc $RC: $(cat "$tmp/audit" "$tmp/audit.err" "$tmp/reads.log")"
+badjq="$tmp/badjq"
+mkdir -p "$badjq"
+printf '#!/bin/sh\nexit 2\n' >"$badjq/jq"
+chmod +x "$badjq/jq"
+PATH="$badjq:$PATH" audit --through convergence
+[ "$RC" -eq 0 ] && grep -q "^note${TAB}convergence${TAB}unverified${TAB}.*cannot be parsed" "$tmp/audit" \
+  && ! grep -q 'residual scan' "$tmp/audit.err"
+verdict $? "events jq cannot parse leave the record unverified and send no scan into the archive" \
+  "rc $RC: $(cat "$tmp/audit" "$tmp/audit.err")"
+
+# A record naming its session by stream-json name or by harness session id is
+# judged against that session with no residual scan.
+two_worktrees
+archive 3
+session 2026-11-04T10:20:00
+names_b "step-record.sh --worktree $wtb list"
+call 2026-11-04T10:30:11 Skill planwright:polish
+call 2026-11-04T10:30:20 Agent
+# One call vouches for one record, so each naming form gets a run of its own.
+call 2026-11-04T10:32:11 Skill planwright:polish
+call 2026-11-04T10:32:20 Agent
+printf 'c0ffee00-0000-4000-8000-000000000001\n' >"$sdir/session"
+reviewer=${sdir##*/}
+# A decoy launched in A, changed since the run began and naming B, that only a
+# residual scan reads.
+n=$((n + 1))
+session 2026-11-04T10:20:00
+names_b "ls $wtb/src"
+decoy=$sdir
+wt=$wtb
+for named in "$reviewer 30" "c0ffee00-0000-4000-8000-000000000001 32"; do
+  who=${named% *} mi=${named#* }
+  r=$(sr new-run)
+  sr write --run "$r" --point convergence --step polish --kind skill --target /polish --hosting in-session \
+    --backend in-session --session "$who" --start "2026-11-04T10:$mi:11Z" --end "2026-11-04T10:$mi:47Z" --outcome passed \
+    >"$tmp/srec.out" 2>&1 || fail "fixture: the named record: $(cat "$tmp/srec.out")"
+  done_at "$r" convergence
+  shimmed_audit --through convergence
+  [ "$RC" -eq 0 ] && ! grep -q -e "^gap" -e "^note" "$tmp/audit"
+  verdict $? "a record naming its session ($who) is judged against it and passes" "rc $RC: $(cat "$tmp/audit" "$tmp/audit.err")"
+  archive_unread && ! grep -qF "$decoy/events.jsonl" "$tmp/reads.log" && ! grep -q 'residual scan' "$tmp/audit.err"
+  verdict $? "and no other session is opened for it ($who)" "$(cat "$tmp/reads.log" "$tmp/audit.err")"
+done
+# A record naming the wrong session still passes on the session that holds its
+# call: what the named session leaves unmatched goes to the residual scan.
+n=$((n + 1))
+wt=$wta
+session 2026-11-04T10:20:00
+names_b "cd $wtb; ls"
+call 2026-11-04T10:40:11 Skill planwright:polish
+call 2026-11-04T10:40:20 Agent
+holder=$sdir
+wt=$wtb
+r=$(sr new-run)
+sr write --run "$r" --point convergence --step polish --kind skill --target /polish --hosting in-session \
+  --backend in-session --session "$reviewer" --start 2026-11-04T10:40:11Z --end 2026-11-04T10:40:47Z --outcome passed \
+  >"$tmp/srec.out" 2>&1 || fail "fixture: the misnamed record: $(cat "$tmp/srec.out")"
+done_at "$r" convergence
+shimmed_audit --through convergence
+[ "$RC" -eq 0 ] && ! grep -q -e "^gap" -e "^note" "$tmp/audit" && grep -q 'residual scan' "$tmp/audit.err" \
+  && grep -qF "$holder/events.jsonl" "$tmp/reads.log" && archive_unread
+verdict $? "a record naming the wrong session passes on the one holding its call, found by the residual scan" \
+  "rc $RC: $(cat "$tmp/audit" "$tmp/audit.err" "$tmp/reads.log")"
+[ "$(grep -cF "$tmp/fleet/streamjson/$reviewer/events.jsonl" "$tmp/reads.log")" \
+  -eq "$(grep -cF "$holder/events.jsonl" "$tmp/reads.log")" ]
+verdict $? "the scan leaves out the session the record names, read no more than the one it scans" \
+  "$(cat "$tmp/reads.log")"
+# A session named by a record must still name the worktree, as one found by
+# the scan must.
+printf '{"type":"user","timestamp":"2026-11-04T10:20:00.100Z","message":{"content":"go"}}\n' >"$tmp/fleet/streamjson/$reviewer/events.jsonl"
+printf '{"type":"assistant","timestamp":"2026-11-04T10:30:11.700Z","message":{"content":[{"type":"tool_use","name":"Skill","input":{"skill":"polish"}}]}}\n' >>"$tmp/fleet/streamjson/$reviewer/events.jsonl"
+r=$(sr new-run)
+sr write --run "$r" --point convergence --step polish --kind skill --target /polish --hosting in-session \
+  --backend in-session --session "$reviewer" --start 2026-11-04T10:30:11Z --end 2026-11-04T10:30:47Z --outcome passed \
+  >"$tmp/srec.out" 2>&1 || fail "fixture: the named record: $(cat "$tmp/srec.out")"
+done_at "$r" convergence
+shimmed_audit --through convergence
+[ "$RC" -eq 0 ] && grep -q "^note${TAB}convergence${TAB}unverified${TAB}.*polish: " "$tmp/audit" && archive_unread \
+  && grep -q 'residual scan' "$tmp/audit.err"
+verdict $? "a named session whose events never name the worktree does not vouch for its records" \
+  "rc $RC: $(cat "$tmp/audit" "$tmp/audit.err" "$tmp/reads.log")"
+# A record naming a session the archive does not hold takes the residual scan.
+r=$(sr new-run)
+sr write --run "$r" --point convergence --step polish --kind skill --target /polish --hosting in-session \
+  --backend in-session --session gone-0001 --start 2026-11-04T10:30:11Z --end 2026-11-04T10:30:47Z --outcome passed \
+  >"$tmp/srec.out" 2>&1 || fail "fixture: the record naming a gone session: $(cat "$tmp/srec.out")"
+done_at "$r" convergence
+shimmed_audit --through convergence
+grep -q 'residual scan' "$tmp/audit.err" && grep -qF "$decoy/events.jsonl" "$tmp/reads.log" && archive_unread
+verdict $? "a record naming a session the archive does not hold takes the residual scan" \
+  "rc $RC: $(cat "$tmp/audit" "$tmp/audit.err" "$tmp/reads.log")"
+PATH="$badjq:$PATH" audit --through convergence
+[ "$RC" -eq 0 ] && grep -q "^note${TAB}convergence${TAB}unverified${TAB}.*polish: the session events cannot be parsed" "$tmp/audit" \
+  && grep -q 'residual scan' "$tmp/audit.err"
+verdict $? "scanned sessions jq cannot parse leave the record unverified as unparsed, not unreachable" \
+  "rc $RC: $(cat "$tmp/audit" "$tmp/audit.err")"
+# Every tool on PATH but jq.
+nojq="$tmp/nojq"
+mkdir -p "$nojq"
+old_ifs=$IFS
+IFS=:
+for p in $PATH; do
+  [ ! -d "$p" ] || ln -s "$p"/* "$nojq"/ >"$tmp/ln.err" 2>&1
+done
+IFS=$old_ifs
+rm -f "$nojq/jq"
+PATH="$nojq" audit --through convergence
+[ "$RC" -eq 0 ] && grep -q "^note${TAB}convergence${TAB}unverified${TAB}.*polish: jq is not installed" "$tmp/audit" \
+  && ! grep -q 'residual scan' "$tmp/audit.err"
+verdict $? "without jq a record no own or named session holds is told so, and no scan runs" \
+  "rc $RC: $(cat "$tmp/audit" "$tmp/audit.err")"
+
+# A scanned session jq reads only partway adds none of its rows.
+fresh
+catalog "$POLISH"
+config 'steps_convergence: [polish]'
+session 2026-11-04T10:00:00
+call 2026-11-04T10:00:05 Skill planwright:execute-task
+pdir="$tmp/fleet/streamjson/partial$n"
+mkdir -p "$pdir"
+printf '%s\n' "$tmp/elsewhere" >"$pdir/cwd"
+printf '{"type":"assistant","timestamp":"2026-11-04T10:00:03.000Z","message":{"content":[{"type":"tool_use","name":"Bash","input":{"command":"ls %s/src"}}]}}\n' "$wt" >"$pdir/events.jsonl"
+printf '{"type":"assistant","timestamp":"2026-11-04T10:00:11.700Z","message":{"content":[{"type":"tool_use","name":"Skill","input":{"skill":"planwright:polish"}}]}}\n' >>"$pdir/events.jsonl"
+printf '{"type":"assistant","timestamp":"2026-11-04T10:00:20.700Z","message":{"content":[{"type":"tool_use","name":"Agent","input":{}}]}}\n' >>"$pdir/events.jsonl"
+r=$(sr new-run)
+srec "$r" convergence polish /polish passed 2026-11-04T10:00:11Z 2026-11-04T10:00:47Z
+done_at "$r" convergence
+audit --through convergence
+[ "$RC" -eq 0 ] && grep -q 'residual scan' "$tmp/audit.err"
+verdict $? "a session elsewhere holding the call passes the record through the scan" \
+  "rc $RC: $(cat "$tmp/audit" "$tmp/audit.err")"
+halfjq="$tmp/halfjq"
+mkdir -p "$halfjq"
+realjq=$(command -v jq) || fail "fixture: no jq"
+cat >"$halfjq/jq" <<EOF
+#!/bin/sh
+"$realjq" "\$@"
+st=\$?
+for a in "\$@"; do case \$a in "$pdir/events.jsonl") exit 3 ;; esac; done
+exit \$st
+EOF
+chmod +x "$halfjq/jq"
+PATH="$halfjq:$PATH" audit --through convergence
+[ "$RC" -eq 1 ] && faulted convergence "start 2026-11-04T10:00:11Z is not the second" && grep -q 'residual scan' "$tmp/audit.err"
+verdict $? "the rows a failed read of a scanned session printed are not judged" \
+  "rc $RC: $(cat "$tmp/audit" "$tmp/audit.err")"
+
+# A begin-stamped start whose nearest own call another record already spent
+# takes the residual scan, where its own nearer call vouches for it.
+beg_fresh
+r=$(sr new-run)
+brec "$r" 2026-11-04T10:00:19Z
+vdir="$tmp/fleet/streamjson/vouch$n"
+mkdir -p "$vdir"
+printf '%s\n' "$tmp/elsewhere" >"$vdir/cwd"
+printf '{"type":"assistant","timestamp":"2026-11-04T10:02:50.000Z","message":{"content":[{"type":"tool_use","name":"Bash","input":{"command":"ls %s/src"}}]}}\n' "$wt" >"$vdir/events.jsonl"
+printf '{"type":"assistant","timestamp":"2026-11-04T10:03:00.700Z","message":{"content":[{"type":"tool_use","name":"Skill","input":{"skill":"planwright:polish"}}]}}\n' >>"$vdir/events.jsonl"
+r=$(sr new-run)
+brec "$r" 2026-11-04T10:03:05Z
+done_at "$r" convergence
+audit --through convergence
+[ "$RC" -eq 0 ] && ! grep -q 'already vouched' "$tmp/audit" && grep -q 'residual scan' "$tmp/audit.err"
+verdict $? "a begin-stamped start whose nearest own call is spent is vouched by a nearer call the scan finds" \
+  "rc $RC: $(cat "$tmp/audit" "$tmp/audit.err")"
+
+# A begin-stamped start whose own call's session shows no Agent call in its
+# span takes the residual scan, where a nearer call's session holds one.
+fresh
+catalog "$POLISH"
+config 'steps_convergence: [polish]'
+session 2026-11-04T09:59:00
+call 2026-11-04T10:00:00 Skill planwright:polish
+adir="$tmp/fleet/streamjson/agents$n"
+mkdir -p "$adir"
+printf '%s\n' "$tmp/elsewhere" >"$adir/cwd"
+printf '{"type":"assistant","timestamp":"2026-11-04T10:02:50.000Z","message":{"content":[{"type":"tool_use","name":"Bash","input":{"command":"ls %s/src"}}]}}\n' "$wt" >"$adir/events.jsonl"
+printf '{"type":"assistant","timestamp":"2026-11-04T10:03:00.700Z","message":{"content":[{"type":"tool_use","name":"Skill","input":{"skill":"planwright:polish"}}]}}\n' >>"$adir/events.jsonl"
+printf '{"type":"assistant","timestamp":"2026-11-04T10:04:00.700Z","message":{"content":[{"type":"tool_use","name":"Agent","input":{}}]}}\n' >>"$adir/events.jsonl"
+r=$(sr new-run)
+brec "$r" 2026-11-04T10:03:05Z
+done_at "$r" convergence
+audit --through convergence
+[ "$RC" -eq 0 ] && ! grep -q 'no Agent tool call' "$tmp/audit" && grep -q 'residual scan' "$tmp/audit.err"
+verdict $? "a begin-stamped start's Agent-span fault takes the scan, where a nearer call's session holds the Agent call" \
+  "rc $RC: $(cat "$tmp/audit" "$tmp/audit.err")"
 
 if [ "$failures" -gt 0 ]; then
   printf '%s failure(s)\n' "$failures" >&2

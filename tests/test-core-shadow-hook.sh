@@ -334,14 +334,20 @@ call toolu_mission-control "$mc" 'ls' '' PLANWRIGHT_SESSION_BACKEND=stream-json
 call toolu_subagent "$other" 'ls' ',"agent_id":"agent-7","agent_type":"Explore"' PLANWRIGHT_SESSION_BACKEND=stream-json
 [ -r "$log" ] || fail "the real executable wrote no decision log at $log"
 for typ in headless-worker tmux-session tower mission-control subagent; do
-  got=$(jq -r --arg u "toolu_$typ" 'select(.tool_use == $u) | "\(.kind) \(.event) \(.outcome) \(.digest | test("^sha256:[0-9a-f]{64}$"))"' "$log")
+  got=$(jq -r --arg u "toolu_$typ" 'select(.tool_use == $u and .event == "pretooluse") | "\(.kind) \(.event) \(.outcome) \(.digest | test("^sha256:[0-9a-f]{64}$"))"' "$log")
   [ "$got" = "$typ pretooluse ask true" ] || fail "the $typ session's call is logged as '$got', want '$typ pretooluse ask true'"
+  # The sandbox profile's shadow logs its own entry for every session type; a
+  # tower launches under no profile, so its entry decides nothing.
+  sbx=$(jq -r --arg u "toolu_$typ" 'select(.tool_use == $u and .event == "sandbox") | "\(.kind) \(.outcome == "none")"' "$log")
+  want="$typ false"
+  [ "$typ" = tower ] && want="tower true"
+  [ "$sbx" = "$want" ] || fail "the $typ session's sandbox shadow entry is '$sbx', want '$want'"
 done
 
 # --- a floor act is logged refused, and the entry still says nothing: the
 # call's outcome stays the shell guards' (REQ-H1.5).
 call toolu_merge "$other" 'gh pr merge 12 --squash' '' PLANWRIGHT_WORKER_HANDLE=w-2
-got=$(jq -r 'select(.tool_use == "toolu_merge") | "\(.tier) \(.outcome)"' "$log")
+got=$(jq -r 'select(.tool_use == "toolu_merge" and .event == "pretooluse") | "\(.tier) \(.outcome)"' "$log")
 [ "$got" = "floor deny" ] || fail "a merge is logged as '$got', want 'floor deny'"
 
 # --- a denial event for a call that is no core verb writes nothing (REQ-E1.13).

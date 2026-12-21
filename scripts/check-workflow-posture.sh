@@ -202,13 +202,25 @@
 #     cancels: the top-level `concurrency.group` is `${{ github.event_name ==
 #     'push' && format('<prefix>{0}', github.run_id) || <the other events'
 #     group> }}`, `cancel-in-progress` is absent, `false`, or
-#     `${{ github.event_name != 'push' }}`, and no job declares a
-#     `concurrency:` of its own;
+#     `${{ github.event_name != 'push' }}`, and no Linux job declares a
+#     `concurrency:` of its own, so every push keeps its Linux results;
+#   - only a macOS job may declare a `concurrency:` of its own, which lets a
+#     newer push to main take over an older one's macOS work, and its `group`
+#     names `github.ref` (no other ref's run shares it), a `matrix.` value on
+#     a sharded job (the shards of one run do not cancel one another), and
+#     `startsWith(github.event.head_commit.message, 'chore: release ')` and
+#     `github.run_attempt != '1'` with `github.run_id` (a release commit's
+#     run, which the release gates read, keeps its macOS jobs, and a re-run
+#     cannot cancel the newest run's), in exactly the shape ci.yml spells,
+#     only the group prefixes and the shard key varying;
 #   - the `check` job joins the macOS results on a main run: it needs every
 #     macOS job and carries a step named `macOS results`, whose `if:` is that
 #     same push gate, alone, and which binds each macOS job's
-#     `needs.<job>.result` to an env variable it tests with
-#     `[ "$<VAR>" = success ]`.
+#     `needs.<job>.result` to an env variable it tests on a command line
+#     made only of `[ "$<VAR>" = success ]` tests joined by `&&`, or hands
+#     `/bin/sh scripts/ci-mac-results.sh` on a line of only such words as
+#     `"<job>=$<VAR>"`, the verdict tests/test-ci-scripts.sh holds to
+#     passing only success, or a cancel by a newer push to main.
 # The scope is held by step name, so a step doing other work under a
 # `setup: ` name passes; the name is what a reviewer reads, and the guard
 # holds the list of names, not what each command does. The macOS rules are
@@ -903,6 +915,8 @@ fi
 #   Q <key> <line> <text>           the top-level concurrency `group` or
 #                                   `cancel-in-progress`, one per value line
 #   QJ <job> <line>                 a job-level `concurrency:`
+#   QG <job> <line> <text>          its `group`, one per value line (the
+#                                   string form is the group)
 #   F <line> <value>                a continue-on-error, at any depth
 #   H <line> <value>                a shell:, at any depth
 #   T <line>                        a content line that swallows a failure
@@ -929,7 +943,8 @@ function emit_needs(v,   n, parts, i, t) {
   for (i = 1; i <= n; i++) { t = clean(unquote(trim(parts[i]))); if (t != "") printf "D\t%s\t%s\n", cur, t }
 }
 function emit_q(text) { printf "Q\t%s\t%d\t%s\n", q_kind, NR, clean(text) }
-BEGIN { section = ""; jobs_child = -1; job_body = -1; cur = ""; bs = 0; if_kind = ""; if_cont = 0; q_kind = ""; seq = 0 }
+function emit_qg(text) { printf "QG\t%s\t%d\t%s\n", cur, NR, clean(text) }
+BEGIN { section = ""; jobs_child = -1; job_body = -1; cur = ""; bs = 0; if_kind = ""; if_cont = 0; q_kind = ""; jq_kind = ""; in_jconc = 0; seq = 0 }
 {
   line = $0
   sub(/\r$/, "", line)
@@ -953,10 +968,11 @@ BEGIN { section = ""; jobs_child = -1; job_body = -1; cur = ""; bs = 0; if_kind 
     if (indent > bs_indent) {
       if (if_kind != "") emit_if(rest)
       else if (q_kind != "") emit_q(rest)
+      else if (jq_kind != "") emit_qg(rest)
       else if (section == "jobs" && in_steps && seq > 0) printf "X\t%s\t%d\t%s\n", cur, seq, clean(rest)
       next
     }
-    bs = 0; if_kind = ""; if (section != "concurrency") q_kind = ""
+    bs = 0; if_kind = ""; jq_kind = ""; if (section != "concurrency") q_kind = ""
   }
   if (if_cont) {
     if (indent > if_indent) { emit_if(rest); next }
@@ -1028,14 +1044,23 @@ BEGIN { section = ""; jobs_child = -1; job_body = -1; cur = ""; bs = 0; if_kind 
     cur = clean(key)
     if (cur !~ /^[A-Za-z_][A-Za-z0-9_-]*$/) printf "E\t%d\t%s\n", NR, "a job id outside GitHub's grammar"
     printf "J\t%s\n", cur
-    job_body = -1; in_steps = 0; in_container = 0; in_strategy = 0; in_needs = 0; steps_item = -1; step_key = -1; seq = 0
+    job_body = -1; in_steps = 0; in_container = 0; in_strategy = 0; in_needs = 0; in_jconc = 0; jq_kind = ""; steps_item = -1; step_key = -1; seq = 0
     next
   }
   if (job_body < 0) job_body = indent
   if (indent == job_body && !isseq) {
-    in_steps = 0; in_container = 0; in_strategy = 0; in_needs = 0
+    in_steps = 0; in_container = 0; in_strategy = 0; in_needs = 0; in_jconc = 0; jq_kind = ""
     if (key == "needs") { if (val == "") in_needs = 1; else emit_needs(val) }
-    if (key == "concurrency") printf "QJ\t%s\t%d\n", cur, NR
+    if (key == "concurrency") {
+      printf "QJ\t%s\t%d\n", cur, NR
+      if (val == "") { in_jconc = 1; jconc_child = -1 }
+      else if (scalar) { jq_kind = "group"; bs = 1; bs_indent = kindent; next }
+      else {
+        # The string form, which may continue as a plain scalar on deeper
+        # lines: no deeper line is a child key, so each is group text.
+        emit_qg(unquote(val)); jq_kind = "group"; in_jconc = 1; jconc_child = 1e9
+      }
+    }
     if (key == "strategy") { in_strategy = 1; if (val != "" && val !~ /^#/) printf "M\t%s\n", cur }
     if (key == "runs-on") printf "O\t%s\t%s\n", cur, clean(unquote(val))
     else if (key == "container") { if (val != "") printf "C\t%s\t%s\n", cur, clean(unquote(val)); else in_container = 1 }
@@ -1049,6 +1074,18 @@ BEGIN { section = ""; jobs_child = -1; job_body = -1; cur = ""; bs = 0; if_kind 
     next
   }
   if (in_needs && isseq) emit_needs(body)
+  if (in_jconc) {
+    if (jconc_child < 0) jconc_child = indent
+    if (indent == jconc_child) {
+      jq_kind = (haskey && !isseq && key == "group") ? "group" : ""
+      if (jq_kind != "" && scalar) { bs = 1; bs_indent = kindent; next }
+      if (jq_kind != "") emit_qg(unquote(val))
+    } else if (jq_kind != "") {
+      # A plain scalar continued on deeper lines.
+      emit_qg(rest)
+    }
+    next
+  }
   if (in_strategy && ((haskey && key == "matrix") || body ~ /^[{[]/)) printf "M\t%s\n", cur
   if (in_container && haskey && key == "image") { printf "C\t%s\t%s\n", cur, clean(unquote(val)); in_container = 0 }
   if (in_steps && indent >= job_body) {
@@ -1124,7 +1161,8 @@ $1 == "X" { nx[$2 SUBSEP $3]++; xl[$2 SUBSEP $3 SUBSEP nx[$2 SUBSEP $3]] = $4 }
 $1 == "V" { if ($3 == "(inline)") inline_on = 1; else trig[$3] = 1 }
 $1 == "VK" && $3 == "push" { npush++; if ($4 == "branches") { pb = $5; gsub(/[ \t]/, "", pb) } }
 $1 == "Q" { if (!($2 in qline)) qline[$2] = $3; q[$2] = q[$2] " " $4 }
-$1 == "QJ" { v(file ":" $3 ": job '" $2 "' declares its own `concurrency:`; only the top-level group, one per push to main, may hold a run back") }
+$1 == "QJ" { if (!($2 in jconc)) jconc[$2] = $3 }
+$1 == "QG" { jgroup[$2] = jgroup[$2] " " $4 }
 $1 == "I" {
   jif[$2] = $3
   if (mac_gate($4)) macgate[$2] = 1
@@ -1212,6 +1250,43 @@ END {
     }
   }
 
+  # A newer push to main may take over an older one's macOS work, and only
+  # that: every other job keeps a result for every push.
+  for (a = 1; a <= nj; a++) {
+    j = job[a]
+    if (!(j in jconc)) continue
+    if (kind[j] != "macos") {
+      v(file ":" jconc[j] ": job '" j "' declares its own `concurrency:`; only a macOS job may, so every push to main keeps its own Linux results")
+      continue
+    }
+    g = squeeze(jgroup[j])
+    if (g == "") { v(file ":" jconc[j] ": macOS job '" j "' declares a `concurrency:` with no `group` the guard can read (failing closed)"); continue }
+    if (g !~ /github[.]ref([^A-Za-z0-9_]|$)/)
+      v(file ":" jconc[j] ": macOS job '" j "' has a concurrency group not keyed on `github.ref`, so a run on another ref could cancel or replace main's macOS work")
+    if ((j in sharded) && g !~ /matrix[.][A-Za-z_]/)
+      v(file ":" jconc[j] ": macOS job '" j "' is sharded and its concurrency group names no `matrix.` value, so the shards of one run would cancel one another; key the group on each shard")
+    if (!index(g, "startsWith(github.event.head_commit.message, 'chore: release ')") || !index(g, "github.run_id"))
+      v(file ":" jconc[j] ": macOS job '" j "' has a concurrency group that does not give a release commit's run a group of its own (`startsWith(github.event.head_commit.message, 'chore: release ')` with `github.run_id`), so a newer push could cancel the macOS jobs the release gates read on that commit")
+    if (!index(g, "github.run_attempt != '1'") || !index(g, "github.run_id"))
+      v(file ":" jconc[j] ": macOS job '" j "' has a concurrency group that does not give a re-run a group of its own (`github.run_attempt != '1'` with `github.run_id`), so re-running an older run could cancel the newest run's macOS work")
+    # The words alone do not place them: a swapped or negated condition, a
+    # shard key in one branch only, or an argument no placeholder uses all
+    # carry every word. Only the prefixes and the shard key may vary.
+    lit = "[A-Za-z0-9_-]*"
+    exempt = "^[$][{][{] [(]startsWith[(]github[.]event[.]head_commit[.]message, 'chore: release '[)] [|][|] github[.]run_attempt != '1'[)] && format[(]'"
+    if (j in sharded) {
+      mk = "matrix[.][A-Za-z_]"
+      if (match(g, /matrix[.][A-Za-z_][A-Za-z0-9_-]*/)) { mk = substr(g, RSTART, RLENGTH); gsub(/[.]/, "[.]", mk) }
+      tpl = exempt lit "[{]0[}]" lit "[{]1[}]" lit "[{]2[}]" lit "', github[.]ref, " mk ", github[.]run_id[)] [|][|] format[(]'" lit "[{]0[}]" lit "[{]1[}]" lit "', github[.]ref, " mk "[)] [}][}]$"
+      shape = "${{ (startsWith(github.event.head_commit.message, 'chore: release ') || github.run_attempt != '1') && format('<p>{0}-{1}-{2}', github.ref, matrix.<key>, github.run_id) || format('<p>{0}-{1}', github.ref, matrix.<key>) }}"
+    } else {
+      tpl = exempt lit "[{]0[}]" lit "[{]1[}]" lit "', github[.]ref, github[.]run_id[)] [|][|] format[(]'" lit "[{]0[}]" lit "', github[.]ref[)] [}][}]$"
+      shape = "${{ (startsWith(github.event.head_commit.message, 'chore: release ') || github.run_attempt != '1') && format('<p>{0}-{1}', github.ref, github.run_id) || format('<p>{0}', github.ref) }}"
+    }
+    if (g !~ tpl)
+      v(file ":" jconc[j] ": macOS job '" j "' has a concurrency group outside the one shape the guard accepts, so a release commit's run, a re-run or one shard could still share a cancellable group; spell it `" shape "`")
+  }
+
   # A group of its own for each push to main, and nothing cancelling it.
   group = squeeze(q["group"]); cancel = squeeze(q["cancel-in-progress"])
   if (group == "") v(file ": no top-level `concurrency:` group, so nothing gives each push to main a group of its own")
@@ -1243,8 +1318,23 @@ END {
           if (var !~ /^[A-Za-z_][A-Za-z0-9_]*$/) var = ""
         }
       }
-      if (var != "") for (l = 1; l <= nx["check" SUBSEP cs]; l++)
-        if (index(xl["check" SUBSEP cs SUBSEP l], "[ \"$" var "\" = success ]")) tested = 1
+      # A command line (continued over trailing backslashes) made of nothing
+      # but `[ "$<VAR>" = success ]` tests joined by `&&`, or the verdict
+      # script handed nothing but `"<job>=$<VAR>"` words: a comment, a `;`
+      # or any other tail could carry the words while testing nothing.
+      if (var != "") {
+        cmd = ""
+        for (l = 1; l <= nx["check" SUBSEP cs]; l++) {
+          t = xl["check" SUBSEP cs SUBSEP l]
+          if (t ~ /\\[ \t]*$/) { sub(/\\[ \t]*$/, "", t); cmd = cmd " " t; continue }
+          cmd = squeeze(cmd " " t); sub(/^run: /, "", cmd)
+          if (cmd ~ /^[[] "[$][A-Za-z_][A-Za-z0-9_]*" = success []]( && [[] "[$][A-Za-z_][A-Za-z0-9_]*" = success []])*$/ &&
+              index(cmd, "[ \"$" var "\" = success ]")) tested = 1
+          if (cmd ~ /^\/bin\/sh scripts\/ci-mac-results[.]sh( "[A-Za-z0-9_-]+=[$][A-Za-z_][A-Za-z0-9_]*")+$/ &&
+              index(cmd, "\"" m "=$" var "\"")) tested = 1
+          cmd = ""
+        }
+      }
       if (!tested) v(file ": the `macOS results` step of the `check` job does not require `needs." m ".result` to be success, so a failed or skipped macOS job would pass a main run")
     }
   }

@@ -811,12 +811,13 @@ out="$(run_sh x '
 assert_eq "a second trap_install leaves the caller's handler in place" "mine" "$out"
 
 # ---------------------------------------------------------------------------
-# 25. INT and HUP release too, with the documented exit codes
+# 25. INT, HUP and QUIT release too, with the documented exit codes
 # ---------------------------------------------------------------------------
 
-for sig in INT HUP; do
+for sig in INT HUP QUIT; do
   case $sig in
     INT) want=130 ;;
+    QUIT) want=131 ;;
     *) want=129 ;;
   esac
   rm -f "$tmp/s.lock" "$tmp/s.ready"

@@ -1286,6 +1286,85 @@ done
 echo "ok: c9p --profile pins a shipped fragment by kind and a recover keeps it (mission-control REQ-G1.1)"
 
 # ---------------------------------------------------------------------------
+# c9s: the sandbox profile's launch hook. When scripts/sandbox-launch.sh admits
+#     a worker or mission-control launch, the session's own process starts the
+#     record broker as its child, then runs under the merged settings, with the broker's spool exported; when
+#     it says the profile does not apply, the launch is unchanged and an
+#     inherited spool is dropped; when it refuses, nothing starts. A tower
+#     never asks.
+# ---------------------------------------------------------------------------
+mkdir -p "$tmp/sbx/libexec" "$rec/sbx"
+cp -R "$here/../scripts" "$tmp/sbx/scripts"
+cp -R "$here/../config" "$tmp/sbx/config"
+cat >"$tmp/sbx/scripts/sandbox-launch.sh" <<'EOF'
+printf '%s\n' "$*" >"$SBX_REC/asked"
+[ "$SBX_RC" = 0 ] || exit "$SBX_RC"
+printf 'settings\t%s\n' "$SBX_REC/merged.json"
+printf 'spool\t%s\n' "$SBX_REC/spool"
+printf 'admitted\tsandbox\tstub\n'
+EOF
+cat >"$tmp/sbx/libexec/planwright" <<'EOF'
+#!/bin/sh
+printf '%s parent=%s\n' "$*" "$PPID" >"$SBX_REC/broker.tmp"
+mv "$SBX_REC/broker.tmp" "$SBX_REC/broker"
+[ "${SBX_BROKER_FAILS:-0}" = 1 ] && exit 1
+mkdir -p "$3" && : >"$3/.ready"
+EOF
+chmod +x "$tmp/sbx/libexec/planwright"
+sbx_launch() {
+  rm -rf "$rec/sbx/asked" "$rec/sbx/broker" "$rec/sbx/spool"
+  : >"$rec/argv"
+  : >"$rec/env"
+  sbx_rc=0
+  env "${env_scrub[@]}" PLANWRIGHT_FLEET_STATE_DIR="$home" PLANWRIGHT_FLEET_SCRATCH_BASE="$tmp/scratch-base" \
+    PLANWRIGHT_STREAMJSON_CLI="$tmp/bin/claude" SHIM_RECORD_DIR="$rec" SHIM_EVENTS="$ev" SBX_REC="$rec/sbx" SBX_RC="$1" \
+    PLANWRIGHT_RECORD_SPOOL="$tmp/inherited-spool" /bin/sh "$tmp/sbx/scripts/fleet-streamjson.sh" \
+    launch "sjw9s-$2-$1" mission-control:3 --prompt-file "$tmp/prompt9" --profile "$2" --foreground \
+    >"$tmp/sbx.out" 2>"$tmp/sbx.err" || sbx_rc=$?
+}
+for kind in worker mission-control; do
+  sbx_launch 0 "$kind"
+  [ "$sbx_rc" -eq 0 ] || fail "c9s: an admitted $kind launch failed ($sbx_rc): $(cat "$tmp/sbx.err")"
+  grep -q -- "--kind $kind " "$rec/sbx/asked" || fail "c9s: the $kind launch asked as $(cat "$rec/sbx/asked")"
+  poll_until --what "the $kind launch's record broker" -- test -s "$rec/sbx/broker" \
+    || fail "c9s: an admitted $kind launch started no record broker"
+  sbx_b=$(cat "$rec/sbx/broker")
+  sbx_session=$(printf '%s\n' "$sbx_b" | sed -n 's/^record-broker --spool [^ ]* --worktree [^ ]* --scratch [^ ]* --session \([0-9][0-9]*\) parent=.*/\1/p')
+  case $sbx_b in
+    "record-broker --spool $rec/sbx/spool "*" parent=$sbx_session") ;;
+    *) fail "c9s: an admitted $kind launch did not start the broker as the session's child: $sbx_b" ;;
+  esac
+  [ -n "$sbx_session" ] || fail "c9s: the broker names no session: $sbx_b"
+  grep -q -- "--settings $rec/sbx/merged.json " "$rec/argv" \
+    || fail "c9s: an admitted $kind launch kept its settings: $(cat "$rec/argv")"
+  grep -qx "record_spool=$rec/sbx/spool" "$rec/env" \
+    || fail "c9s: an admitted $kind launch did not export its spool: $(grep '^record_spool=' "$rec/env")"
+done
+sbx_launch 3 worker
+[ "$sbx_rc" -eq 0 ] || fail "c9s: a launch the profile does not cover failed ($sbx_rc): $(cat "$tmp/sbx.err")"
+[ -s "$rec/sbx/asked" ] || fail "c9s: a worker launch did not ask"
+[ ! -e "$rec/sbx/broker" ] || fail "c9s: a launch the profile does not cover started a broker"
+grep -q -- "--settings $rec/sbx/merged.json" "$rec/argv" && fail "c9s: a launch the profile does not cover took the merged settings"
+grep -qx 'record_spool=<unset>' "$rec/env" \
+  || fail "c9s: a launch the profile does not cover kept an inherited spool: $(grep '^record_spool=' "$rec/env")"
+# A broker that does not start stops the session before it runs, saying so.
+SBX_BROKER_FAILS=1
+export SBX_BROKER_FAILS
+sbx_launch 0 worker
+unset SBX_BROKER_FAILS
+[ ! -s "$rec/argv" ] || fail "c9s: the session ran with no record broker beside it"
+grep -q 'record broker did not start' "$home/streamjson/sjw9s-worker-0/stderr.log" \
+  || fail "c9s: a broker that did not start was not reported: $(cat "$home/streamjson/sjw9s-worker-0/stderr.log" 2>&1)"
+sbx_launch 1 worker
+[ "$sbx_rc" -eq 7 ] || fail "c9s: a refused launch must exit 7, got $sbx_rc"
+[ ! -s "$rec/argv" ] || fail "c9s: a refused launch started the session"
+grep -q 'sandbox profile' "$tmp/sbx.err" || fail "c9s: a refused launch did not say why: $(cat "$tmp/sbx.err")"
+sbx_launch 0 tower
+[ "$sbx_rc" -eq 0 ] || fail "c9s: a tower launch failed ($sbx_rc): $(cat "$tmp/sbx.err")"
+[ ! -e "$rec/sbx/asked" ] || fail "c9s: a tower launch asked about the sandbox profile"
+echo "ok: c9s a launch the sandbox profile admits starts beside the record broker; others are unchanged or refused"
+
+# ---------------------------------------------------------------------------
 # c39 (custom-spec-location REQ-E1.7): the spec-root hand-off. A worker whose
 #     work repository keeps its spec root outside it (here a plain store) gets
 #     that root as PLANWRIGHT_WORKER_SPEC_ROOT; a worker whose root is in its

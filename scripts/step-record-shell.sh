@@ -256,8 +256,13 @@
 #   --hosting      isolated | continue | in-session
 #   --backend      ^[a-z0-9][a-z0-9-]*$, at most 64 bytes (the backend
 #                  identifier charset)
-#   --session      [A-Za-z0-9._:-], 1 to 128 bytes; optional
-#   --head         a full commit id: 40 or 64 lowercase hex digits; at write,
+#   --session      [A-Za-z0-9._:-], 1 to 128 bytes; optional. On an in-session
+#                  skill step, the stream-json session name or harness session
+#                  id the events audit reads beside the worktree's own; a
+#                  record those leave unmatched sends the audit to the
+#                  sessions written since an hour before its start
+#                  (step-events-audit.sh)
+#   --head        a full commit id: 40 or 64 lowercase hex digits; at write,
 #                  one naming a commit object in the worktree's repository
 #                  (an abbreviated id, or one naming a tree, a blob, a tag, or
 #                  no object, is refused, as is any head when the worktree is
@@ -282,9 +287,13 @@
 #                  than --start or later than the moment of writing
 #   --start-source commit:<commit id> (verified at the write: the commit is in
 #                  the worktree's repository and its committer time is
-#                  --start), or comment:<id>, review:<id>, or check:<id> of
-#                  the unit's pull request (stored as given); stored in the
-#                  record. It lifts the made-up-start rules below.
+#                  --start), begin (verified at the write: a step-run.sh end
+#                  has claimed the begin for the run, point and step, stamped
+#                  with --start, --kind and --head: that end writes an
+#                  in-session skill step's record so), or comment:<id>, review:<id>, or
+#                  check:<id> of the unit's pull request (stored as given);
+#                  stored in the record. It lifts the made-up-start rules
+#                  below.
 #   The step-record truth check: write refuses (exit 2, naming the flag, the
 #                  rule and what would pass; nothing stored) a skill or prompt
 #                  record, outcome not skipped, that breaks a rule. Rules:
@@ -1084,6 +1093,17 @@ check_end() {
 check_start_source() {
   [ -n "$start_source" ] || return 0
   case $start_source in
+    begin)
+      _bf="$cache/$run/runner-claimed-$point-$step"
+      [ -f "$_bf" ] && [ ! -L "$_bf" ] \
+        || bad --start-source "names a begin, and no step-run.sh end has claimed one for the step"
+      [ "$(awk -F '\t' '$1 == "start" { print $2; exit }' "$_bf")" = "$start" ] \
+        || bad --start-source "the claimed begin's start is not --start"
+      [ "$(awk -F '\t' '$1 == "kind" { print $2; exit }' "$_bf")" = "$kind" ] \
+        || bad --start-source "the claimed begin's kind is not --kind"
+      [ -n "$head" ] && [ "$(awk -F '\t' '$1 == "head" { print $2; exit }' "$_bf")" = "$head" ] \
+        || bad --start-source "the claimed begin's head is not --head"
+      ;;
     comment:[0-9]* | review:[0-9]* | check:[0-9]*)
       case ${start_source#*:} in *[!0-9]*) bad --start-source "not commit:<commit>, comment:<id>, review:<id>, or check:<id>" ;; esac
       ;;
@@ -1552,7 +1572,7 @@ cwd_is_worktree() {
 
 # event_files: the events.jsonl of every stream-json session whose cwd is this
 # worktree, then of every other whose events name its path, one a line. The
-# patterns are scripts/step-events-audit.sh's (find_named_events); change both
+# patterns are scripts/step-events-audit.sh's (names_worktree); change both
 # together.
 event_files() {
   _root=$(/bin/sh "$script_dir/fleet-state.sh" root) || return 0

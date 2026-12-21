@@ -90,7 +90,9 @@ The slice gives its name, its go-live task, its kind, the fields it is compared
 on (a `replaces` slice), its first program (a two-step switch), and the
 setting holding its window's length. It asks `Live` before deciding and runs
 the replaced path whenever the answer is no; a switch that cannot be read
-answers no.
+answers no. A slice that must tell a switch read as off from one it could not
+read asks `Deciding` instead, which also returns the switch's state, and an
+error when the state cannot be read or is none it knows.
 
 ## Settings
 
@@ -144,15 +146,23 @@ interrupt or hangup.
 ## What it does not do yet
 
 Besides `planwright live-switch`, the executable builds the mechanism in
-`planwright hook pretooluse`, for the question check and the engine's own
-slice (`engine`, go-live task 8.1, window `core_shadow_window_engine`), which
-call `Rebase`, `Observe` and `Live`; in `planwright guard`, which asks the
-engine slice's `Live`; and in the step recorders, which ask `Live` on every
-call ([the step machine](step-machine.md)). For the engine, the hook and
-the guard read the kill switch, `Live` and the version the switch was turned
-for before anything is written, and answer only for that version; the hook
-rebases and records its shadow input once its answer is out. A `Rebase` to
-the version already held only reads.
+six places: `planwright hook pretooluse`, for the question check and the
+engine's own slice (`engine`, go-live task 8.1, window
+`core_shadow_window_engine`), which call `Rebase`, `Observe` and `Live`, and
+for the sandbox profile's shadow, which calls `Rebase` and `Observe` only
+([shadow-hook.md](shadow-hook.md)); `planwright guard`, which asks the engine
+slice's `Live`; the step recorders, which ask `Live` on every call ([the step
+machine](step-machine.md)); `planwright sandbox profile`, the launch path
+that asks the profile's `Live` ([sandbox.md](sandbox.md)); `planwright
+review-loop`, which asks `Live` when a loop starts and calls `Observe` when a
+loop the replaced rule ran ends ([the review loop](review-loop.md)); and
+`planwright readiness judge`, which asks `Deciding` and calls `Observe` while
+the switch is off ([readiness](readiness.md)).
+
+For the engine, the hook and the guard read the kill switch, `Live` and the
+version the switch was turned for before anything is written, and answer only
+for that version; the hook rebases and records its shadow input once its
+answer is out. A `Rebase` to the version already held only reads.
 
 Nothing runs `planwright live-switch evaluate` on a schedule: the operator
 runs it, until the engine's supervisor and service mode take the turn on a

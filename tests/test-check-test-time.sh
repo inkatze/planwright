@@ -724,8 +724,12 @@ alpine_smoke_block="$(job_block alpine-smoke)"
   assert_contains "the core smoke covers musl and busybox" "$(job_block core-smoke)" '"$MUSL_IMAGE" /bin/sh scripts/core-install-smoke.sh /release'
   assert_not_contains "the Alpine install smoke does not wait on the core build" "$alpine_smoke_block" 'core-dist'
   assert_contains "the check job fails unless the Alpine suite passed" "$gate_script" '"${ALPINE_RESULT-}"'
-  assert_contains "on a push to main the check job fails unless the macOS suite and smoke passed" "$check_block" \
-    '[ "$MACOS_SUITE_RESULT" = success ] && [ "$MACOS_SMOKE_RESULT" = success ]'
+  # tests/test-ci-scripts.sh holds the verdict script to passing only success,
+  # or a cancel by a newer push to main.
+  assert_contains "on a push to main the check job judges the macOS suite and smoke" "$check_block" \
+    '/bin/sh scripts/ci-mac-results.sh "macos-suite=$MACOS_SUITE_RESULT"'
+  assert_contains "the macOS verdict reads the smoke's result too" "$check_block" \
+    '"macos-smoke=$MACOS_SMOKE_RESULT"'
   assert_contains "the macOS suite runs on a push to main only" "$macos_block" "if: \${{ github.event_name == 'push' }}"
   assert_contains "the macOS smoke runs on a push to main only" "$smoke_block" "if: \${{ github.event_name == 'push' }}"
   assert_contains "the macOS shard list comes from the plan's runner choice" "$macos_block" \

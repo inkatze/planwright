@@ -195,9 +195,11 @@ prog='
   def skipping: any(.[]; . != "false");
   # The flags of a call, given the words of its first `:::` segment, the only
   # one whose flags mise reads: {stop, skip, envs, cds, task}. `--dry-run`
-  # and `--help` stop it; an attached short value (`-C.`, `-E=ci`), which
-  # mise reads as a task and fails on, stops it too. A flag taking a
-  # separate value skips that value; a call naming no task runs `default`.
+  # and `--help` stop it; an attached short value (`-C.`, `-E=ci`) stops it
+  # too, since older mise reads it as a task and fails while newer mise reads
+  # it as the value of the flag, so what it runs depends on the release. A
+  # flag taking a separate value skips that value; a call naming no task runs
+  # `default`.
   def call_flags:
     def go($acc):
       . as $ws
@@ -259,9 +261,11 @@ prog='
     elif type == "object" then (.task // tostring)
     elif type == "string" then (split(" ") | .[0])
     else tostring end;
-  # mise task-name globs, as measured against mise itself: a trailing `*` (or
-  # `**`) spans the `:` separator, an inner one and `?` do not, and `[...]`
-  # classes and `{a,b}` alternation are honoured.
+  # mise task-name globs, as measured against mise itself: `*`, `**` and `?`
+  # never span the `:` separator, and `[...]` classes and `{a,b}` alternation
+  # are honoured. Older mise (CI pins one) let a trailing `*` or `**` span it
+  # and newer mise does not, so a spanning match is one some release skips
+  # and the narrower reading is the one taken.
   def glob_re:
     split("") as $cs
     | reduce range(0; $cs | length) as $i ({re: "", br: 0, cls: false};
@@ -271,9 +275,7 @@ prog='
         | .re += (if $c == "!" and (.re | endswith("[")) then "^"
                   elif $c == "\\" then "\\\\" else $c end)
       elif $c == "*" then
-        .re += (if $i > 0 and $cs[$i - 1] == "*" then ""
-                elif ($cs[$i + 1:] | all(. == "*")) then ".*"
-                else "[^:]*" end)
+        .re += (if $i > 0 and $cs[$i - 1] == "*" then "" else "[^:]*" end)
       elif $c == "?" then .re += "[^:]"
       elif $c == "[" then .cls = true | .re += "["
       elif $c == "{" then .br += 1 | .re += "(?:"

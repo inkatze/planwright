@@ -32,6 +32,10 @@ fail() {
 PLANWRIGHT_CORE_COMPARE_TIMEOUT=bad /bin/bash -c \
   '. "$1/lib/hermetic-env.sh"; [ -z "${PLANWRIGHT_CORE_COMPARE_TIMEOUT+set}" ]' _ "$here" \
   || fail "tests/lib/hermetic-env.sh does not clear PLANWRIGHT_CORE_COMPARE_TIMEOUT"
+# shellcheck disable=SC2016 # expanded by the inner shell
+PLANWRIGHT_CORE_COMPARE_MEASUREMENTS=bad /bin/bash -c \
+  '. "$1/lib/hermetic-env.sh"; [ -z "${PLANWRIGHT_CORE_COMPARE_MEASUREMENTS+set}" ]' _ "$here" \
+  || fail "tests/lib/hermetic-env.sh does not clear PLANWRIGHT_CORE_COMPARE_MEASUREMENTS"
 
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/test-core-compare.XXXXXX") || fail "mktemp -d failed"
 [ -n "$tmp" ] && [ -d "$tmp" ] || fail "mktemp -d produced no directory"
@@ -359,10 +363,11 @@ grep -q '^words	143	none	.*	143	none	.*	same$' "$r/core/compare/killed/compariso
   || fail "record, a core ended by TERM: wrong row: $(cat "$r/core/compare/killed/comparison.tsv")"
 
 # --- the speed judgement: fail only when the core's median exceeds the
-# shell median by more than the shell samples' interquartile range.
-printf '%s\n' 10 10 11 12 14 >"$tmp/shell.ms"
-printf '%s\n' 12 13 13 13 13 >"$tmp/within.ms"
-printf '%s\n' 13 14 14 14 15 >"$tmp/beyond.ms"
+# shell median by more than the shell samples' interquartile range, here
+# wider than the floor (median 11, spread 4).
+printf '%s\n' 8 10 11 14 16 >"$tmp/shell.ms"
+printf '%s\n' 14 15 15 15 16 >"$tmp/within.ms"
+printf '%s\n' 15 16 16 16 17 >"$tmp/beyond.ms"
 printf '%s\n' 5 5 6 6 6 >"$tmp/faster.ms"
 run_h judge "$tmp/shell.ms" "$tmp/within.ms"
 [ "$rc" = 0 ] || fail "judge, core within the spread: exit $rc: $(cat "$tmp/out" "$tmp/err")"
@@ -374,21 +379,36 @@ run_h judge "$tmp/shell.ms" "$tmp/faster.ms"
 [ "$rc" = 0 ] || fail "judge, faster core: exit $rc: $(cat "$tmp/out" "$tmp/err")"
 grep -q 'faster' "$tmp/out" || fail "judge, faster core: no verdict: $(cat "$tmp/out")"
 # An even count: the median averages the middle pair and a quartile rank
-# falling on a whole number takes that sample (median 11.5, spread 2).
-printf '%s\n' 13 10 12 11 >"$tmp/shell4.ms"
-printf '%s\n' 13 14 >"$tmp/edge.ms"
-printf '%s\n' 14 14 >"$tmp/over.ms"
+# falling on a whole number takes that sample (median 11.5, spread 5).
+printf '%s\n' 15 8 13 10 >"$tmp/shell4.ms"
+printf '%s\n' 16 17 >"$tmp/edge.ms"
+printf '%s\n' 17 17 >"$tmp/over.ms"
 run_h judge "$tmp/shell4.ms" "$tmp/edge.ms"
 [ "$rc" = 0 ] || fail "judge, even count at the limit: exit $rc: $(cat "$tmp/out" "$tmp/err")"
-grep -q 'shell-median	11.500	shell-spread	2.000	core-median	13.500	within' "$tmp/out" \
+grep -q 'shell-median	11.500	shell-spread	5.000	core-median	16.500	allowed	5.000	within' "$tmp/out" \
   || fail "judge, even count: wrong statistics: $(cat "$tmp/out")"
 run_h judge "$tmp/shell4.ms" "$tmp/over.ms"
 [ "$rc" = 1 ] || fail "judge, even count past the limit: exit $rc, want 1"
-# A core median exactly at the limit is within it, whatever the float sum.
+# A core median exactly at the limit (here the floor, 0.7 + 0.14) is within
+# it, whatever the float sum.
 printf '%s\n' 0.600 0.700 0.700 0.800 >"$tmp/shellf.ms"
-printf '%s\n' 0.800 0.800 0.800 0.800 >"$tmp/atlimit.ms"
+printf '%s\n' 0.840 0.840 0.840 0.840 >"$tmp/atlimit.ms"
 run_h judge "$tmp/shellf.ms" "$tmp/atlimit.ms"
 [ "$rc" = 0 ] || fail "judge, core exactly at the limit: exit $rc: $(cat "$tmp/out")"
+grep -q 'allowed	0.140	within' "$tmp/out" || fail "judge, core exactly at the limit: wrong row: $(cat "$tmp/out")"
+# A shell spread narrower than the floor, 20% of the shell median, gives way
+# to it: a runner's spread is narrower than what load shifts between the two
+# sides.
+printf '%s\n' 100 100 100 100 101 >"$tmp/tight.ms"
+printf '%s\n' 119 120 120 120 121 >"$tmp/atfloor.ms"
+printf '%s\n' 120 121 121 121 122 >"$tmp/pastfloor.ms"
+run_h judge "$tmp/tight.ms" "$tmp/atfloor.ms"
+[ "$rc" = 0 ] || fail "judge, core at the floor past a tight spread: exit $rc: $(cat "$tmp/out")"
+grep -q 'shell-median	100.000	shell-spread	0.000	core-median	120.000	allowed	20.000	within' "$tmp/out" \
+  || fail "judge, core at the floor: wrong row: $(cat "$tmp/out")"
+run_h judge "$tmp/tight.ms" "$tmp/pastfloor.ms"
+[ "$rc" = 1 ] || fail "judge, core past the floor: exit $rc, want 1: $(cat "$tmp/out")"
+grep -q 'allowed	20.000	slower' "$tmp/out" || fail "judge, core past the floor: wrong row: $(cat "$tmp/out")"
 for bad in x -1 1e3 .5 ''; do
   printf '%s\n' 10 "$bad" 11 >"$tmp/bad.ms"
   run_h judge "$tmp/shell.ms" "$tmp/bad.ms"
@@ -408,17 +428,34 @@ fi
 # --- the speed check, measured on this runner: a fixture hook slower than
 # its shell original fails, and one whose status differs fails without being
 # judged on its time. A faster one passes under check below.
-hook_slice "$r" slow "$original" "sleep 0.05; $original"
+hook_slice "$r" slow "$original" "sleep 0.02; $original"
 run_h speed --root "$r" "$r/core/compare/slow"
 [ "$rc" = 1 ] || fail "speed, slower hook: exit $rc, want 1: $(cat "$tmp/out" "$tmp/err")"
 grep -q 'slow/words	.*slower' "$tmp/out" || fail "speed, slower hook: no slower row: $(cat "$tmp/out")"
+# A case judged slower is measured again, three measurements in all, and
+# fails only when each one is slower: a burst of load on a shared runner lands
+# on one measurement, a slower core on every one.
+[ "$(grep -c 'slow/words	.*slower' "$tmp/out")" = 3 ] || fail "speed, slower hook: not judged slower three times: $(cat "$tmp/out")"
+: >"$tmp/burst.calls"
+: >"$tmp/burst.shell"
+# Both sides count their calls, so they differ only in the first
+# measurement's sleep (its warm-up and timed runs: the first 22 calls).
+hook_slice "$r" burst "echo >>'$tmp/burst.shell'; [ \$((\$(wc -l <'$tmp/burst.shell'))) -gt 0 ] || sleep 0.02; $original" \
+  "echo >>'$tmp/burst.calls'; [ \$((\$(wc -l <'$tmp/burst.calls'))) -gt 22 ] || sleep 0.02; $original"
+run_h speed --root "$r" "$r/core/compare/burst"
+[ "$rc" = 0 ] || fail "speed, a core slower on its first measurement alone: exit $rc: $(cat "$tmp/out" "$tmp/err")"
+grep -q 'burst/words	.*slower' "$tmp/out" || fail "speed, a burst: the first measurement was not judged slower: $(cat "$tmp/out")"
+grep -Eq 'burst/words	.*	(within|faster)$' "$tmp/out" || fail "speed, a burst: no passing measurement: $(cat "$tmp/out")"
+grep -q 'burst/words: slower on measurement 1 of 3, measuring again' "$tmp/err" \
+  || fail "speed, a burst: the measuring again was not said: $(cat "$tmp/err")"
 hook_slice "$r" broken "$original" 'exit 1'
 run_h speed --root "$r" "$r/core/compare/broken"
 [ "$rc" = 1 ] || fail "speed, a core failing fast: exit $rc, want 1: $(cat "$tmp/out" "$tmp/err")"
 grep -q 'status differs' "$tmp/err" || fail "speed, a core failing fast: not reported: $(cat "$tmp/err")"
 grep -q 'broken/words' "$tmp/out" && fail "speed, a core failing fast: its time was judged: $(cat "$tmp/out")"
 # Each side runs the fixed run count plus the one warm-up, the two sides in
-# turns; the verdict on two equal sides is noise, so only the order is checked.
+# turns; the verdict on two equal sides is noise, so only the order is
+# checked, a measurement taken again repeating it whole.
 hook_slice "$r" count "echo s >>'$tmp/order'; $original" "echo c >>'$tmp/order'; $original"
 run_h speed --root "$r" "$r/core/compare/count"
 want_order=''
@@ -428,7 +465,10 @@ while [ "$i" -lt 22 ]; do
   i=$((i + 1))
 done
 got_order=$(tr -d '\n' <"$tmp/order")
-[ "$got_order" = "$want_order" ] || fail "speed: the sides did not run 22 times each in turns: $got_order"
+case $got_order in
+  "$want_order" | "$want_order$want_order" | "$want_order$want_order$want_order") ;;
+  *) fail "speed: the sides did not run 22 times each in turns: $got_order" ;;
+esac
 # A core that fails only after its first call is caught too.
 hook_slice "$r" flaky "$original" "if [ -e '$tmp/flaky.ran' ]; then exit 1; fi; : >'$tmp/flaky.ran'; $original"
 run_h speed --root "$r" "$r/core/compare/flaky"
@@ -451,7 +491,7 @@ grep -q 'status differs' "$tmp/err" || fail "speed, a core failing on its warm-u
 # slice; a slow script slice is never timed.
 cr=$tmp/check
 slice "$cr" same script "$original" "$original"
-hook_slice "$cr" fast "sleep 0.05; $original" "$original"
+hook_slice "$cr" fast "sleep 0.02; $original" "$original"
 slice "$cr" slowscript script "$original" "sleep 0.05; $original"
 for s in same fast slowscript; do
   run_h record --root "$cr" "$cr/core/compare/$s"
@@ -462,11 +502,12 @@ run_h check --root "$cr"
 grep -q '3 slice(s)' "$tmp/out" || fail "check, passing slices: no count: $(cat "$tmp/out")"
 grep -q 'fast/words	.*faster' "$tmp/out" || fail "check: the hook slice was not timed: $(cat "$tmp/out")"
 grep -q 'slowscript/' "$tmp/out" && fail "check: a script slice was timed: $(cat "$tmp/out")"
-put "$cr/fx/fast/core.sh" "sleep 0.05; $original"
+put "$cr/fx/fast/core.sh" "sleep 0.02; $original"
 put "$cr/fx/fast/shell.sh" "$original"
-run_h check --root "$cr"
+# One measurement is enough to see check fail on it, and keeps the suite short.
+PLANWRIGHT_CORE_COMPARE_MEASUREMENTS=1 run_h check --root "$cr"
 [ "$rc" = 1 ] || fail "check, a slower hook slice: exit $rc, want 1"
-grep -q 'fast/words	.*slower' "$tmp/out" || fail "check, a slower hook slice: no slower row: $(cat "$tmp/out")"
+[ "$(grep -c 'fast/words	.*slower' "$tmp/out")" = 1 ] || fail "check, a slower hook slice: not one slower row: $(cat "$tmp/out")"
 rm -r "$cr/core/compare/fast"
 printf 'stale\n' >"$cr/core/compare/same/comparison.tsv"
 mkdir -p "$cr/core/compare/aaa-stray/cases/x"
@@ -589,6 +630,13 @@ for t in 0 01 abc -1 100000 ''; do
 done
 PLANWRIGHT_CORE_COMPARE_TIMEOUT=99999 run_h judge "$tmp/shell.ms" "$tmp/shell.ms"
 [ "$rc" = 0 ] || fail "timeout 99999: exit $rc, want 0: $(cat "$tmp/err")"
+# --- so must the measurement count, of one digit.
+for m in 0 01 abc -1 10 ''; do
+  PLANWRIGHT_CORE_COMPARE_MEASUREMENTS=$m run_h judge "$tmp/shell.ms" "$tmp/shell.ms"
+  [ "$rc" = 5 ] || fail "measurements $m: exit $rc, want 5"
+done
+PLANWRIGHT_CORE_COMPARE_MEASUREMENTS=9 run_h judge "$tmp/shell.ms" "$tmp/shell.ms"
+[ "$rc" = 0 ] || fail "measurements 9: exit $rc, want 0: $(cat "$tmp/err")"
 run_h record --root "$r" "$tmp/shell.ms"
 [ "$rc" = 5 ] || fail "record, a slice argument that is no directory: exit $rc, want 5"
 

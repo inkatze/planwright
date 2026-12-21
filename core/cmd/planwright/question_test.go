@@ -180,7 +180,7 @@ func TestTheRulesReadTakesWhatIsLeft(t *testing.T) {
 	clk := &waitsClock{Fake: clock.NewFake(fixed.Now())}
 	b := budget{clk: clk, end: clk.Now().Add(time.Second)}
 	clk.Advance(400 * time.Millisecond)
-	q, err := questions(b, questionRoot(t), s)
+	q, err := questionsOf(b, questionRoot(t), s)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -202,7 +202,7 @@ func TestTheRulesReadLeavesTheWriteReserve(t *testing.T) {
 	defer s.Close()
 	clk := &waitsClock{Fake: clock.NewFake(fixed.Now())}
 	b := budget{clk: clk, end: clk.Now().Add(time.Second), reserve: 300 * time.Millisecond}
-	q, err := questions(b, questionRoot(t), s)
+	q, err := questionsOf(b, questionRoot(t), s)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -268,10 +268,10 @@ func TestOneDeadlineForTheHookCall(t *testing.T) {
 		t.Fatal(err)
 	}
 	launcher := string(b)
-	if !strings.Contains(launcher, "/^core_hook_time_limit:/") || !strings.Contains(launcher, "rc_limit=$(hook_limit)") {
+	if !strings.Contains(launcher, "/^core_hook_time_limit:/") || !regexp.MustCompile(`(?m)^[ \t]*hook_limit$`).MatchString(launcher) {
 		t.Error("the launcher's hook bound does not read core_hook_time_limit")
 	}
-	m := regexp.MustCompile(`rc_limit=\$\(\(rc_limit \+ ([0-9]+)\)\)`).FindStringSubmatch(launcher)
+	m := regexp.MustCompile(`rc_limit=\$\(\(hl \+ ([0-9]+)\)\)`).FindStringSubmatch(launcher)
 	if m == nil {
 		t.Fatal("the launcher's grace past the hook's limit was not found")
 	}
@@ -292,7 +292,7 @@ func TestASpentBudgetRefusesTheRulesRead(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer s.Close()
-	q, err := questions(budget{clk: fixed, end: fixed.Now()}, questionRoot(t), s)
+	q, err := questionsOf(budget{clk: fixed, end: fixed.Now()}, questionRoot(t), s)
 	if err != nil {
 		t.Fatal(err)
 	}
