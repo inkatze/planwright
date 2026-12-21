@@ -295,14 +295,27 @@ old_session
 expect_fail "a recorded profile whose only deny entry is empty gives no older floor" "the shipped deny floor is not in force"
 # A reader that fails while the floors are compared refuses, never passes.
 real_sed=$(command -v sed)
-mkdir -p "$tmp/badsed"
-# shellcheck disable=SC2016 # stub source, expanded when the stub runs
-printf '#!/bin/sh\ncase $2 in "s/^H //p") [ ! -e "%s" ] || exit 2 ;; esac\nexec "%s" "$@"\n' "$tmp/fleet/mission-control/sessions" "$real_sed" >"$tmp/badsed/sed"
-chmod 755 "$tmp/badsed/sed"
-old_install
-posture PATH="$tmp/badsed:$PATH" CLAUDE_PLUGIN_ROOT="$old_root" PLANWRIGHT_FLEET_STATE_DIR="$tmp/fleet" PLANWRIGHT_MC_TOKEN=old-token-0123456789 --
-expect_fail "guard hooks that cannot be read fail" "cannot be"
-rm -rf "$tmp/badsed"
+# bad_sed_session <D|H> <n>: the older session with a sed that fails its
+# <n>th read of that fact kind.
+bad_sed_session() {
+  old_install
+  rm -rf "$tmp/badsed"
+  mkdir -p "$tmp/badsed"
+  # shellcheck disable=SC2016 # stub source, expanded when the stub runs
+  printf '#!/bin/sh\ncase $2 in "s/^%s //p") echo x >>"%s"; [ "$(wc -l <"%s")" -ne %s ] || exit 2 ;; esac\nexec "%s" "$@"\n' \
+    "$1" "$tmp/badsed/calls" "$tmp/badsed/calls" "$2" "$real_sed" >"$tmp/badsed/sed"
+  chmod 755 "$tmp/badsed/sed"
+  posture PATH="$tmp/badsed:$PATH" CLAUDE_PLUGIN_ROOT="$old_root" PLANWRIGHT_FLEET_STATE_DIR="$tmp/fleet" PLANWRIGHT_MC_TOKEN=old-token-0123456789 --
+  rm -rf "$tmp/badsed"
+}
+# Two reads of each kind come before the launch floor's (the one loaded
+# layer, then the installed floor); the raised list reads the fourth.
+bad_sed_session D 3
+expect_fail "launch-floor deny entries that cannot be read fail" "the shipped deny floor cannot be compared"
+bad_sed_session H 3
+expect_fail "launch-floor guard hooks that cannot be read fail" "the shipped guard hooks cannot be compared"
+bad_sed_session H 4
+expect_fail "raised guard hooks that cannot be listed fail" "cannot be listed"
 # The deny comparison runs for the installed floor, then the launch floor,
 # then the raised list: only the last one fails here.
 real_awk=$(command -v awk)
