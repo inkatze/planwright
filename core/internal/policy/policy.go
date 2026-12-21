@@ -47,7 +47,8 @@ type Command struct {
 	Argv    []string `json:"argv"`
 	Options []string `json:"options,omitempty"`
 	// Args is "none" for no bare word, "any" for any bare word, and
-	// "unchecked" for any word at all, options included.
+	// "unchecked" for any word at all, options included, save in a git
+	// command the options that write a file or run a configured command.
 	Args string `json:"args"`
 	// Within is "worktree" when the command runs only from the session's
 	// worktree.
