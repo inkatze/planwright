@@ -216,9 +216,10 @@
 #   - the `check` job joins the macOS results on a main run: it needs every
 #     macOS job and carries a step named `macOS results`, whose `if:` is that
 #     same push gate, alone, and which binds each macOS job's
-#     `needs.<job>.result` to an env variable it tests with
-#     `[ "$<VAR>" = success ]` or hands `/bin/sh scripts/ci-mac-results.sh`
-#     as `"<job>=$<VAR>"`, the verdict tests/test-ci-scripts.sh holds to
+#     `needs.<job>.result` to an env variable it tests on a command line
+#     made only of `[ "$<VAR>" = success ]` tests joined by `&&`, or hands
+#     `/bin/sh scripts/ci-mac-results.sh` on a line of only such words as
+#     `"<job>=$<VAR>"`, the verdict tests/test-ci-scripts.sh holds to
 #     passing only success, or a cancel by a newer push to main.
 # The scope is held by step name, so a step doing other work under a
 # `setup: ` name passes; the name is what a reviewer reads, and the guard
@@ -1317,18 +1318,20 @@ END {
           if (var !~ /^[A-Za-z_][A-Za-z0-9_]*$/) var = ""
         }
       }
-      if (var != "") for (l = 1; l <= nx["check" SUBSEP cs]; l++)
-        if (index(xl["check" SUBSEP cs SUBSEP l], "[ \"$" var "\" = success ]")) tested = 1
-      # Or a command line (continued over trailing backslashes) that runs the
-      # verdict script, handing it `"<job>=$<VAR>"`.
-      if (var != "" && !tested) {
+      # A command line (continued over trailing backslashes) made of nothing
+      # but `[ "$<VAR>" = success ]` tests joined by `&&`, or the verdict
+      # script handed nothing but `"<job>=$<VAR>"` words: a comment, a `;`
+      # or any other tail could carry the words while testing nothing.
+      if (var != "") {
         cmd = ""
         for (l = 1; l <= nx["check" SUBSEP cs]; l++) {
           t = xl["check" SUBSEP cs SUBSEP l]
-          cmd = cmd " " t
-          if (t ~ /\\[ \t]*$/) continue
-          sub(/^[ \t]+/, "", cmd); sub(/^run:[ \t]*/, "", cmd)
-          if (index(cmd, "/bin/sh scripts/ci-mac-results.sh ") == 1 && index(cmd, "\"" m "=$" var "\"")) tested = 1
+          if (t ~ /\\[ \t]*$/) { sub(/\\[ \t]*$/, "", t); cmd = cmd " " t; continue }
+          cmd = squeeze(cmd " " t); sub(/^run: /, "", cmd)
+          if (cmd ~ /^[[] "[$][A-Za-z_][A-Za-z0-9_]*" = success []]( && [[] "[$][A-Za-z_][A-Za-z0-9_]*" = success []])*$/ &&
+              index(cmd, "[ \"$" var "\" = success ]")) tested = 1
+          if (cmd ~ /^\/bin\/sh scripts\/ci-mac-results[.]sh( "[A-Za-z0-9_-]+=[$][A-Za-z_][A-Za-z0-9_]*")+$/ &&
+              index(cmd, "\"" m "=$" var "\"")) tested = 1
           cmd = ""
         }
       }

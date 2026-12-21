@@ -2129,6 +2129,21 @@ assert_contains "matrix: an inline on: list (names it)" "block-style" "$out"
     "does not require \`needs.macos-suite.result\`" \
     'M_CHECK_STEP_RUN=          /bin/sh scripts/ci-mac-results.sh
           echo "macos-suite=$MACOS_SUITE_RESULT"'
+  matrix_case "matrix: the verdict script handed a constant, the result in a trailing comment, fails" 1 \
+    "does not require \`needs.macos-suite.result\`" \
+    'M_CHECK_STEP_RUN=          /bin/sh scripts/ci-mac-results.sh x=success # "macos-suite=$MACOS_SUITE_RESULT"'
+  matrix_case "matrix: the verdict script handed a constant, the result after a semicolon, fails" 1 \
+    "does not require \`needs.macos-suite.result\`" \
+    'M_CHECK_STEP_RUN=          /bin/sh scripts/ci-mac-results.sh x=success; : "macos-suite=$MACOS_SUITE_RESULT"'
+  matrix_case "matrix: a success test only echoed fails" 1 \
+    "does not require \`needs.macos-suite.result\`" \
+    "M_CHECK_STEP_RUN=          echo '[ \"\$MACOS_SUITE_RESULT\" = success ]'"
+  matrix_case "matrix: a success test behind a constant one that passes fails" 1 \
+    "does not require \`needs.macos-suite.result\`" \
+    'M_CHECK_STEP_RUN=          [ success = success ] || [ "$MACOS_SUITE_RESULT" = success ]'
+  matrix_case "matrix: success tests joined by && over a continued line pass" 0 "holds the platform matrix" \
+    'M_CHECK_STEP_RUN=          [ "$MACOS_SUITE_RESULT" = success ] && \
+            [ "$MACOS_SUITE_RESULT" = success ]'
   matrix_case "matrix: the verdict script named only in a comment fails" 1 \
     "does not require \`needs.macos-suite.result\`" \
     'M_CHECK_STEP_RUN=          # /bin/sh scripts/ci-mac-results.sh "macos-suite=$MACOS_SUITE_RESULT"
