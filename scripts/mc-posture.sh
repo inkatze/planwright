@@ -60,7 +60,7 @@ that reads the file, workers included: the entry over .claude/steps, which
 the worker profile leaves out on purpose, stops the file tools writing step
 output there. Any other session is held to the installed floor. The launch
 floor is read from the recorded path, so an update that rewrites that file in
-place (a checkout) passes with no raised line.
+place (a checkout) prints no raised line.
 
 Every reason ends with (jq: <path>), the jq resolved from PATH when the
 check starts. A layer whose jq run fails is read once more before it fails;

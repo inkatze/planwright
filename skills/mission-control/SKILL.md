@@ -94,12 +94,13 @@ check passes; the launcher refuses on the same check. `raised` lines after
 a `pass` are floor entries an update added since this session launched:
 keep working and raise one operator item, once and not per tick (again only
 for a line not yet reported), covering every line and saying a successor
-starts with them all; a hook, said in plain words, comes only that way. The
-operator, never you, can add a `deny` entry, quoted exactly, to the file its
-line names, where it binds every session, workers included. A typed start carries
-no profile; name the start that does, run in the operator's own shell
-inside tmux: `scripts/mission-control-launch.sh`'s `launch`: `<p>`, kind
-`mission-control`, scope `attended`, tmux, no brief.
+starts with them all (where only managed settings count, not until the
+managed file holds them); a hook, said in plain words, comes only that way.
+The operator, never you, can add a `deny` entry, quoted exactly, to the file
+its line names, where it binds every session that reads it, workers
+included. A typed start carries no profile; name the start that does, run in
+the operator's own shell inside tmux: `scripts/mission-control-launch.sh`'s
+`launch`: `<p>`, kind `mission-control`, scope `attended`, tmux, no brief.
 
 1. **Rebuild from durable evidence only (REQ-A1.2).** The rules
    (`scripts/mc-rules.sh`'s `load <p>`, loaded whole: the rule digest the
