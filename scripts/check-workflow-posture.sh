@@ -208,9 +208,10 @@
 #     newer push to main take over an older one's macOS work, and its `group`
 #     names `github.ref` (no other ref's run shares it), a `matrix.` value on
 #     a sharded job (the shards of one run do not cancel one another), and
-#     `startsWith(github.event.head_commit.message, 'chore: release ')` with
-#     `github.run_id` (a release commit's run, which the release gates read,
-#     keeps its macOS jobs);
+#     `startsWith(github.event.head_commit.message, 'chore: release ')` and
+#     `github.run_attempt != '1'` with `github.run_id` (a release commit's
+#     run, which the release gates read, keeps its macOS jobs, and a re-run
+#     cannot cancel the newest run's);
 #   - the `check` job joins the macOS results on a main run: it needs every
 #     macOS job and carries a step named `macOS results`, whose `if:` is that
 #     same push gate, alone, and which binds each macOS job's
@@ -1260,6 +1261,8 @@ END {
       v(file ":" jconc[j] ": macOS job '" j "' is sharded and its concurrency group names no `matrix.` value, so the shards of one run would cancel one another; key the group on each shard")
     if (!index(g, "startsWith(github.event.head_commit.message, 'chore: release ')") || !index(g, "github.run_id"))
       v(file ":" jconc[j] ": macOS job '" j "' has a concurrency group that does not give a release commit's run a group of its own (`startsWith(github.event.head_commit.message, 'chore: release ')` with `github.run_id`), so a newer push could cancel the macOS jobs the release gates read on that commit")
+    if (!index(g, "github.run_attempt != '1'") || !index(g, "github.run_id"))
+      v(file ":" jconc[j] ": macOS job '" j "' has a concurrency group that does not give a re-run a group of its own (`github.run_attempt != '1'` with `github.run_id`), so re-running an older run could cancel the newest run's macOS work")
   }
 
   # A group of its own for each push to main, and nothing cancelling it.
