@@ -553,7 +553,7 @@ cmd_dispatch() {
   case "$backend" in
     print)
       # Built before the registration, so a wrapper that cannot emit it leaves
-      # no fleet record of a launch nobody was given (the launch tier's audit
+      # no fleet record of a launch nobody was given (any launch-tier audit
       # row is already written).
       pf_launch=$(/bin/sh "$launch_env" --emit-launch claude </dev/null) || exit 2
       # A print-rung unit spawns nothing until a human runs the command, so its
