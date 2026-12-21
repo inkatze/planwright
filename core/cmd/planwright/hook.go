@@ -70,12 +70,12 @@ var registered = []liveswitch.Slice{
 const engineGoLive = "8.1"
 
 // hookCmd runs one harness hook event: it decides and logs, and prints no
-// decision but the live question check's return of a question. A failure
-// must refuse nothing, so it exits exitFailed, usage errors included, never
-// the 2 the harness reads as a refusal. Once a question's return is written
-// the call exits exitOK whatever failed beside it, the failure on stderr:
-// the shadow-hook entry drops the answer of a call that did not exit cleanly,
-// and the question would be shown unchecked.
+// decision but the live question check's return of a question or the live
+// engine's answer. A failure must refuse nothing, so it exits exitFailed,
+// usage errors included, never the 2 the harness reads as a refusal. Once an
+// answer is written the call exits exitOK whatever failed beside it, the
+// failure on stderr: the shadow-hook entry drops the answer of a call that
+// did not exit cleanly, and the call would go on without it.
 func hookCmd(ctx context.Context, args []string, clk clock.Clock, out, errw io.Writer) int {
 	answer := &counted{w: out}
 	if err := runHook(ctx, args, clk, answer); err != nil {
