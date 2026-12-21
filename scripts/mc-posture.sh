@@ -52,10 +52,10 @@ launched with. A session the launcher started from a planwright root's own
 profile then passes while everything that profile requires is in force, and
 each entry or hook only the installed floor has follows as a raised line. A
 successor launched from the installed copy starts with all of them, the
-route for a raised hook; where only managed rules or hooks count, it is refused
-until the managed file holds them. To put a deny entry in force before that,
-the operator can add it to .permissions.deny of the file its line names,
-where it binds every session that reads the file, workers included: the entry
+route for a raised hook; where only managed deny entries count, it is refused
+until the managed file holds the raised ones, and likewise for hooks. To put
+a deny entry in force before that, the operator can add it to
+.permissions.deny of the file its line names, where it binds every session that reads the file, workers included: the entry
 over .claude/steps stops workers writing their step records. Any other
 session is held to the installed floor. The launch floor is read from the
 recorded path, so an update that rewrites that file in place (a checkout)
