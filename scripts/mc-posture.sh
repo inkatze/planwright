@@ -55,11 +55,12 @@ successor launched from the installed copy starts with all of them, the
 route for a raised hook; where only managed deny entries count, it is refused
 until the managed file holds the raised ones, and likewise for hooks. To put
 a deny entry in force before that, the operator can add it to
-.permissions.deny of the file its line names, where it binds every session that reads the file, workers included: the entry
-over .claude/steps stops workers writing their step records. Any other
-session is held to the installed floor. The launch floor is read from the
-recorded path, so an update that rewrites that file in place (a checkout)
-passes with no raised line.
+.permissions.deny of the file its line names, where it binds every session
+that reads the file, workers included: the entry over .claude/steps, which
+the worker profile leaves out on purpose, stops the file tools writing step
+output there. Any other session is held to the installed floor. The launch
+floor is read from the recorded path, so an update that rewrites that file in
+place (a checkout) passes with no raised line.
 
 Every reason ends with (jq: <path>), the jq resolved from PATH when the
 check starts. A layer whose jq run fails is read once more before it fails;
