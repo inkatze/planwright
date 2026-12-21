@@ -521,12 +521,24 @@ cat >"$eq_scripts/fleet-dispatch-env.sh" <<'EOF' || exit 1
 EOF
 check_wrapper_refused print "a wrapper that cannot emit the launch line" 'cannot emit'
 chmod -x "$eq_scripts/fleet-dispatch-env.sh" || exit 1
-check_wrapper_refused print "a wrapper that is not executable" 'missing or not executable'
+check_wrapper_refused print "a wrapper that is not executable" 'not executable'
+# The window hands the wrapper to /bin/sh, so it needs no execute bit there.
+: >"$tmp/tmux-argv"
+run_eq dispatch tmux "$promptfile" >/dev/null 2>"$tmp/err" \
+  || fail "a wrapper that is not executable: dispatch tmux was refused: $(cat "$tmp/err")"
+[ -s "$tmp/tmux-argv" ] || fail "a wrapper that is not executable: dispatch tmux opened no window"
+# Root reads any file, so the unreadable case means nothing there.
+if [ "$(id -u)" != 0 ]; then
+  chmod 300 "$eq_scripts/fleet-dispatch-env.sh" || exit 1
+  for b in tmux print; do
+    check_wrapper_refused "$b" "an unreadable wrapper" 'missing or unreadable'
+  done
+fi
 rm -f "$eq_scripts/fleet-dispatch-env.sh"
 for b in tmux print; do
-  check_wrapper_refused "$b" "a missing wrapper" 'missing or not executable'
+  check_wrapper_refused "$b" "a missing wrapper" 'missing or unreadable'
 done
-ok "a wrapper that is missing, not executable or cannot emit refuses the dispatch before any record"
+ok "a wrapper the rung cannot use refuses the dispatch before any record"
 
 # 4b. a RELATIVE prompt-file path is absolutized before dispatch. The
 #     expected form is pwd-normalized (a TMPDIR with a trailing slash makes

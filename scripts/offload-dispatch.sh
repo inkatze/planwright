@@ -526,8 +526,14 @@ cmd_dispatch() {
   # Every launch, profiled or not, runs through the wrapper: a pane capture
   # carries no colour, so without its pin a supervisor can read a prompt
   # suggestion as the operator's input.
-  if [ ! -f "$launch_env" ] || [ ! -x "$launch_env" ]; then
-    printf '%s\n' "$me: dispatch: $launch_env is missing or not executable, so the session would start with prompt suggestions on and no planwright root; refusing" >&2
+  if [ ! -f "$launch_env" ] || [ ! -r "$launch_env" ]; then
+    printf '%s\n' "$me: dispatch: $launch_env is missing or unreadable, so the session would start with prompt suggestions on and no planwright root; refusing" >&2
+    exit 2
+  fi
+  # The tmux window hands the wrapper to /bin/sh; the printed line names it as
+  # the command itself.
+  if [ "$backend" = print ] && [ ! -x "$launch_env" ]; then
+    printf '%s\n' "$me: dispatch: $launch_env is not executable, so the printed launch line would not run; refusing" >&2
     exit 2
   fi
   # Bare and safe mode skip every plugin hook. Neither rung takes launch
