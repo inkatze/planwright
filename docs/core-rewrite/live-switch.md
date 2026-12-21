@@ -78,8 +78,9 @@ and its switch as they were.
   carries the same digest, whatever its path, platform or version.
 - **Not counted**: the code the slice imports, the code that calls it, and the
   Go toolchain. A change there that should restart a trial takes the
-  operator's return to the trial, or that code moves into the slice's own
-  package.
+  operator's return to the trial, which a trial with no unclean window
+  refuses until the operator has switched the slice off, or that code moves
+  into the slice's own package.
 
 During an upgrade, sessions on the old and new plugin versions share one
 store, each running its own copy of the slice and reading its own rules. Where
@@ -88,8 +89,9 @@ differ, each alternation is a changed check: a live switch turns off, and a
 window in shadow keeps restarting. The direction is safe (back to shadow),
 though the log is noisy; it settles once the old sessions end, and the check
 then needs a full clean window to go live again. The first release recording
-versions in this form differs from every release before it, so it restarts
-each window once this way.
+versions in this form differs from every release before it, so for the
+question check and the sandbox profile that upgrade is a changed check even
+where their code and rules are the same.
 
 ## Two steps
 
@@ -105,9 +107,10 @@ A slice's code task declares a `liveswitch.Slice`, which its go-live task
 adds to the list the mechanism is built with: its name, its go-live task, its kind, the fields it is compared
 on (a `replaces` slice), its first program (a two-step switch), the
 setting holding its window's length, and the digest its package exports of its
-own code, without which `Rebase` refuses it. Its shadow run calls `Rebase` with
-the digest of the rules it read (empty when it reads none) before it calls
-`Observe`. It asks `Live` before deciding and runs
+own code, without which `Rebase` refuses it. It calls `Rebase` with
+the digest of the rules it read (empty when it reads none) whether its switch
+is on or off, before it asks `Live` or calls `Observe`: `Live` alone does not
+notice a changed check. It asks `Live` before deciding and runs
 the replaced path whenever the answer is no; a switch that cannot be read
 answers no. A slice that must tell a switch read as off from one it could not
 read asks `Deciding` instead, which also returns the switch's state, and an
