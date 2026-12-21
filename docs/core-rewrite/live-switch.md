@@ -108,9 +108,12 @@ adds to the list the mechanism is built with: its name, its go-live task, its ki
 on (a `replaces` slice), its first program (a two-step switch), the
 setting holding its window's length, and the digest its package exports of its
 own code, without which `Rebase` refuses it. It calls `Rebase` with
-the digest of the rules it read (empty when it reads none) whether its switch
-is on or off, before it asks `Live` or calls `Observe`: `Live` alone does not
-notice a changed check. It asks `Live` before deciding and runs
+the digest of the rules it read (empty only for a slice that has none)
+whether its switch is on or off, before it asks `Live` or calls `Observe`:
+`Live` alone does not notice a changed check. When `Rebase` fails, the slice
+takes its switch as off and observes nothing. A slice that cannot read its
+rules does not call `Rebase`; the question check then asks `Live` alone and,
+while live, returns the question. A slice asks `Live` before deciding and runs
 the replaced path whenever the answer is no; a switch that cannot be read
 answers no. A slice that must tell a switch read as off from one it could not
 read asks `Deciding` instead, which also returns the switch's state, and an
@@ -179,7 +182,9 @@ loop the replaced rule ran ends ([the review loop](review-loop.md)); and
 `planwright readiness judge`, which asks `Deciding` and calls `Observe` while
 the switch is off ([readiness](readiness.md)). The step recorders, the review
 loop and readiness do not call `Rebase`, so a change to their code restarts no
-window yet.
+window yet. Nor does the sandbox launch path: the hook's shadow run records a
+changed profile, so a launch before that run's next input still finds the
+switch as it was.
 
 Nothing runs `planwright live-switch evaluate` on a schedule: the operator
 runs it, until the engine's supervisor and service mode take the turn on a
