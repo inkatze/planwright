@@ -1053,7 +1053,11 @@ BEGIN { section = ""; jobs_child = -1; job_body = -1; cur = ""; bs = 0; if_kind 
       printf "QJ\t%s\t%d\n", cur, NR
       if (val == "") { in_jconc = 1; jconc_child = -1 }
       else if (scalar) { jq_kind = "group"; bs = 1; bs_indent = kindent; next }
-      else emit_qg(unquote(val))
+      else {
+        # The string form, which may continue as a plain scalar on deeper
+        # lines: no deeper line is a child key, so each is group text.
+        emit_qg(unquote(val)); jq_kind = "group"; in_jconc = 1; jconc_child = 1e9
+      }
     }
     if (key == "strategy") { in_strategy = 1; if (val != "" && val !~ /^#/) printf "M\t%s\n", cur }
     if (key == "runs-on") printf "O\t%s\t%s\n", cur, clean(unquote(val))
