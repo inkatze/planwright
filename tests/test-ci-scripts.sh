@@ -1,8 +1,9 @@
 #!/bin/sh
 # test-ci-scripts.sh — the CI step scripts: scripts/ci-check-gate.sh passes
-# only when every job result it reads is `success`, and scripts/ci-core.sh
-# runs only the two core Go gates. POSIX sh; the `test` mise task also runs
-# it under /bin/bash.
+# only when every job result it reads is `success`, scripts/ci-core.sh runs
+# only the two core Go gates, and scripts/ci-mac-results.sh passes a main
+# run only when its macOS jobs succeeded or a newer push to main cancelled
+# them. POSIX sh; the `test` mise task also runs it under /bin/bash.
 set -eu
 LC_ALL=C
 export LC_ALL
@@ -86,16 +87,120 @@ for arg in '' check:test-time check check:go-racex 'check:go check:go-race'; do
 done
 echo "ok: ci-core.sh refuses any other argument, running nothing"
 
+# ci-mac-results.sh: the check job's macOS verdict on a push to main. Every
+# job's success passes; a job a newer push to main cancelled passes too, told
+# from a timeout by main's tip (a stub git answers ls-remote with MAIN_TIP and
+# log with SUBJECT), unless the run is a re-run (ATTEMPT) or on a release
+# commit, which no newer push can cancel.
+mac="$here/../scripts/ci-mac-results.sh"
+this=1111111111111111111111111111111111111111
+newer=2222222222222222222222222222222222222222
+mkdir "$scratch/gitbin"
+# shellcheck disable=SC2016 # the stub expands its variables when it runs
+printf '%s\n' '#!/bin/sh' 'printf "%s\n" "$*" >>"$GIT_LOG"' \
+  'if [ "$1" = log ]; then' \
+  '  [ "${LOG_RC:-0}" = 0 ] || exit "$LOG_RC"' \
+  '  printf "%s\n" "$SUBJECT"' \
+  '  exit 0' \
+  'fi' \
+  '[ "${GIT_RC:-0}" = 0 ] || exit "$GIT_RC"' \
+  '[ -z "${MAIN_TIP:-}" ] || printf "%s\trefs/heads/main\n" "$MAIN_TIP"' >"$scratch/gitbin/git"
+chmod +x "$scratch/gitbin/git"
+# mac_rc <commit> <main-tip> <arg>...: the script's exit status, its output in
+# $scratch/out and each git call in $scratch/git.log. ATTEMPT (default 1),
+# SUBJECT (default a non-release subject) and LOG_RC set before it, inside the
+# command substitution, shape the run.
+mac_rc() {
+  rc=0
+  : >"$scratch/git.log"
+  c=$1 t=$2
+  shift 2
+  GITHUB_SHA=$c GITHUB_RUN_ATTEMPT=${ATTEMPT-1} MAIN_TIP=$t GIT_LOG="$scratch/git.log" \
+    SUBJECT=${SUBJECT-feat: a change} LOG_RC=${LOG_RC:-0} \
+    PATH="$scratch/gitbin:$PATH" sh "$mac" "$@" >"$scratch/out" 2>&1 || rc=$?
+  printf '%s\n' "$rc"
+}
+
+[ "$(mac_rc "$this" "$this" macos-suite=success macos-smoke=success)" = 0 ] \
+  || fail "every macOS job green did not pass: $(cat "$scratch/out")"
+grep -q "macos-suite: success" "$scratch/out" || fail "the verdict did not print each result: $(cat "$scratch/out")"
+[ ! -s "$scratch/git.log" ] || fail "every macOS job green still read main's tip"
+echo "ok: every macOS job green passes without reading main's tip"
+
+[ "$(mac_rc "$this" "$newer" macos-suite=cancelled macos-smoke=cancelled)" = 0 ] \
+  || fail "macOS jobs cancelled by a newer push to main did not pass: $(cat "$scratch/out")"
+grep -q "superseded" "$scratch/out" || fail "a superseded run did not say so: $(cat "$scratch/out")"
+grep -q "ls-remote --exit-code origin refs/heads/main" "$scratch/git.log" \
+  || fail "the verdict did not read main's tip from origin: $(cat "$scratch/git.log")"
+[ "$(mac_rc "$this" "$newer" macos-suite=success macos-smoke=cancelled)" = 0 ] \
+  || fail "one macOS job cancelled by a newer push, the other green, did not pass"
+echo "ok: macOS jobs a newer push to main cancelled pass the main run"
+
+[ "$(mac_rc "$this" "$this" macos-suite=cancelled macos-smoke=success)" = 1 ] \
+  || fail "a cancelled macOS job on main's newest commit passed"
+echo "ok: a cancelled macOS job with main still at this commit (a timeout) fails"
+
+for bad in failure skipped timed_out ''; do
+  [ "$(mac_rc "$this" "$newer" macos-suite=cancelled "macos-smoke=$bad")" = 1 ] \
+    || fail "a macOS result '$bad' beside a superseded one passed"
+  [ "$(mac_rc "$this" "$this" macos-suite=success "macos-smoke=$bad")" = 1 ] \
+    || fail "a macOS result '$bad' beside a green one passed"
+done
+echo "ok: a failed, skipped or empty macOS result fails, superseded or not"
+
+for tip in '' not-a-sha 222222222222222222222222222222222222222 \
+  22222222222222222222222222222222222222222 2222222222222222222222222222222222222Z22; do
+  [ "$(mac_rc "$this" "$tip" macos-suite=cancelled macos-smoke=cancelled)" = 1 ] \
+    || fail "an unreadable main tip '$tip' passed"
+done
+[ "$(mac_rc '' "$newer" macos-suite=cancelled macos-smoke=cancelled)" = 1 ] || fail "an unset commit passed"
+rc=0
+: >"$scratch/git.log"
+GITHUB_SHA=$this GITHUB_RUN_ATTEMPT=1 MAIN_TIP=$newer GIT_RC=128 GIT_LOG="$scratch/git.log" \
+  SUBJECT='feat: a change' PATH="$scratch/gitbin:$PATH" sh "$mac" macos-suite=cancelled macos-smoke=cancelled >"$scratch/out" 2>&1 || rc=$?
+[ "$rc" = 1 ] || fail "a failed read of main's tip exited $rc"
+echo "ok: a main tip or commit that cannot be read as a full SHA fails closed"
+
+for attempt in 2 3 ''; do
+  [ "$(ATTEMPT=$attempt mac_rc "$this" "$newer" macos-suite=cancelled macos-smoke=success)" = 1 ] \
+    || fail "a cancelled macOS job in run attempt '$attempt' passed with main moved on"
+done
+grep -q "re-run" "$scratch/out" || fail "a cancel in a re-run did not say so: $(cat "$scratch/out")"
+[ "$(ATTEMPT=2 mac_rc "$this" "$this" macos-suite=success macos-smoke=success)" = 0 ] \
+  || fail "a green re-run did not pass"
+echo "ok: a cancelled macOS job in a re-run fails, main moved on or not"
+
+[ "$(SUBJECT='chore: release 0.95.0 (#1300)' mac_rc "$this" "$newer" macos-suite=cancelled macos-smoke=success)" = 1 ] \
+  || fail "a cancelled macOS job on a release commit passed with main moved on"
+grep -q "release commit" "$scratch/out" || fail "a cancel on a release commit did not say so: $(cat "$scratch/out")"
+grep -q "log -1 --format=%s $this" "$scratch/git.log" \
+  || fail "the verdict did not read this run's commit subject: $(cat "$scratch/git.log")"
+[ "$(SUBJECT='fix: chore: release wording' mac_rc "$this" "$newer" macos-suite=cancelled macos-smoke=cancelled)" = 0 ] \
+  || fail "a subject naming a release past its start was read as a release commit"
+echo "ok: a cancelled macOS job on a release commit fails; only the subject's start marks one"
+
+[ "$(SUBJECT='' mac_rc "$this" "$newer" macos-suite=cancelled macos-smoke=cancelled)" = 1 ] \
+  || fail "an empty commit subject passed"
+[ "$(LOG_RC=128 mac_rc "$this" "$newer" macos-suite=cancelled macos-smoke=cancelled)" = 1 ] \
+  || fail "an unreadable commit subject passed"
+echo "ok: a commit subject that cannot be read fails closed"
+
+[ "$(mac_rc "$this" "$newer")" = 2 ] || fail "no results was not a usage error"
+[ "$(mac_rc "$this" "$newer" success)" = 2 ] || fail "a result with no job name was not a usage error"
+echo "ok: ci-mac-results.sh refuses no results, or a result with no job name"
+
 # A job's steps start from an empty workspace, so a step running one of these
 # scripts must come after that job's checkout.
 early=$(awk '
   /^  [A-Za-z0-9_-]+:$/ { job = $1; checked = 0 }
   /uses: actions\/checkout@/ { checked = 1 }
-  /scripts\/ci-(check-gate|core)\.sh/ && !checked { print job " line " NR }
+  /scripts\/ci-(check-gate|core|mac-results)\.sh/ && !checked { print job " line " NR }
 ' "$here/../.github/workflows/ci.yml")
 [ -z "$early" ] || fail "a CI step runs a ci script before its job's checkout: $early"
 grep -q 'scripts/ci-check-gate\.sh' "$here/../.github/workflows/ci.yml" \
   || fail "ci.yml no longer runs scripts/ci-check-gate.sh"
+grep -q 'scripts/ci-mac-results\.sh' "$here/../.github/workflows/ci.yml" \
+  || fail "ci.yml's macOS results step no longer runs scripts/ci-mac-results.sh"
 echo "ok: every ci.yml step running these scripts follows its job's checkout"
 
 echo "PASS: test-ci-scripts.sh"
