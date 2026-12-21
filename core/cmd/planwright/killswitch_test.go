@@ -333,3 +333,44 @@ func TestAGuardsLoggingKeepsToTheHookLimit(t *testing.T) {
 		t.Errorf("a spent call logged %d entries", n)
 	}
 }
+
+// A routine policy the store could not give, read once in error, is not a
+// changed engine: the engine's trial window and version stay as they were,
+// and a live switch stays on.
+func TestAnUnreadPolicyIsNoChangedEngine(t *testing.T) {
+	for _, state := range []string{"off", "on"} {
+		dir := filepath.Join(t.TempDir(), "store")
+		root := settingsRoot(t)
+		worker(t, dir)
+		status := payload("Bash", `{"command":"git status"}`)
+		if rc, _, errw := hook(t, status, "pretooluse", "--store", dir, "--root", root); rc != exitOK {
+			t.Fatalf("the first call: exit %d, %q", rc, errw)
+		}
+		db := storeDB(t, dir)
+		for _, q := range []string{"UPDATE live_switches SET state='" + state + "' WHERE slice='engine'", "ALTER TABLE policies RENAME TO away"} {
+			if _, err := db.ExecContext(t.Context(), q); err != nil {
+				t.Fatal(err)
+			}
+		}
+		read := func() (got string) {
+			t.Helper()
+			if err := db.QueryRowContext(t.Context(), `SELECT s.state || ' ' || s.version || ' ' ||
+				(SELECT count(*) FROM shadow_windows w WHERE w.slice='engine' AND w.ended IS NULL)
+				FROM live_switches s WHERE s.slice='engine'`).Scan(&got); err != nil {
+				t.Fatal(err)
+			}
+			return got
+		}
+		before := read()
+		if !strings.HasPrefix(before, state+" ") || !strings.HasSuffix(before, " 1") {
+			t.Fatalf("before the failed read the engine's switch is %q", before)
+		}
+		rc, out, errw := hook(t, status, "pretooluse", "--store", dir, "--root", root)
+		if rc != exitFailed || out != "" || !strings.Contains(errw, "reading the kept policy") {
+			t.Errorf("%s: a call that could not read the policy: exit %d, %q, %q", state, rc, out, errw)
+		}
+		if after := read(); after != before {
+			t.Errorf("a failed read moved the engine's switch from %q to %q", before, after)
+		}
+	}
+}

@@ -26,7 +26,8 @@ const TierShellGuard = "shell-guard"
 type Live struct {
 	Switch Switch
 	// Version is the engine as its shadow record judges it: the build and the
-	// policy it decides with.
+	// policy it decides with. An empty one is not known: the engine is then
+	// not live, and its shadow record takes nothing.
 	Version string
 	// Thrown reports whether the kill switch is thrown. One that cannot be
 	// read counts as thrown: the shell path runs.
@@ -40,7 +41,7 @@ type Live struct {
 // it runs once the harness has its answer.
 func (h *Hook) shadowRecord(ctx context.Context, j judged) error {
 	l := h.Live
-	if l == nil || !call.KnownType(j.entry.Kind) {
+	if l == nil || l.Version == "" || !call.KnownType(j.entry.Kind) {
 		return nil
 	}
 	if err := l.Switch.Rebase(ctx, EngineSlice, l.Version); err != nil {
@@ -121,7 +122,7 @@ func (h *Hook) Guard(ctx context.Context, input []byte, name string, a GuardAnsw
 // write, so a busy store cannot leave the call with neither the engine nor a
 // guard answering.
 func (h *Hook) guardLive(ctx context.Context, j judged) (bool, error) {
-	if h.Live == nil {
+	if h.Live == nil || h.Live.Version == "" {
 		return false, nil
 	}
 	thrown, err := h.Live.Thrown(ctx)

@@ -358,3 +358,21 @@ func TestTheDecisionIsLoggedBeforeTheShadowRecord(t *testing.T) {
 		}
 	}
 }
+
+// An engine whose version is not known answers no call and feeds no shadow
+// record, whatever its switch says, and a guard beside it holds.
+func TestAnEngineOfNoKnownVersionIsNotLive(t *testing.T) {
+	f := liveHook(t, floorOnly(), true, false)
+	f.h.Live.Version = ""
+	f.h.Live.Current = func(context.Context) (string, error) { return "", nil }
+	if err := f.h.PreToolUse(t.Context(), bashCall(t, "make deploy")); err != nil {
+		t.Fatal(err)
+	}
+	got, err := f.h.Guard(t.Context(), bashCall(t, "make deploy"), "a-guard", GuardAnswer{Exit: 2})
+	if err != nil || got.Exit != 2 {
+		t.Errorf("the guard passed on %+v, %v", got, err)
+	}
+	if f.out.Len() != 0 || len(f.sw.versions) != 0 || len(f.sw.observed) != 0 {
+		t.Errorf("answered %q, versions %v, observed %+v", f.out, f.sw.versions, f.sw.observed)
+	}
+}

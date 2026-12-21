@@ -159,9 +159,10 @@ The engine is a slice of its own, `engine`, with a `permission` switch that is
 off when merged ([live-switch.md](live-switch.md)). Every decision from a
 session of a known type goes into its shadow record, an allow of a floor act
 marking the window unclean, and the version it records is the build and the
-routine policy's digest, so a policy edit returns the engine to shadow. Once
-the switch is on for a session's program the hook answers the harness with
-the engine's decision, allow, deny or ask; a question the question check
+routine policy's digest, so a policy edit returns the engine to shadow. A call
+that could read no policy records nothing there, and its engine is not live.
+Once the switch is on for a session's program the hook answers the harness
+with the engine's decision, allow, deny or ask; a question the question check
 returns is answered in its place. A switch turned on for another build or
 policy counts as off for this one. The entry script still passes on only a
 one-line refusal, so until its go-live task widens that, only the engine's

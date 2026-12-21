@@ -167,7 +167,7 @@ func runHook(ctx context.Context, args []string, clk clock.Clock, out io.Writer)
 			return errors.Join(err, loadErr, s.Close())
 		}
 		h.Questions = questions(b, *root, m)
-		h.Live = &corehook.Live{Switch: m, Version: version + " " + revision() + "; policy " + routine.Digest, Thrown: s.KillSwitchThrown, Current: engineVersion(s)}
+		h.Live = &corehook.Live{Switch: m, Version: runningEngine(routine), Thrown: s.KillSwitchThrown, Current: engineVersion(s)}
 		h.Profile = &corehook.Profile{Switch: m, Build: version + " " + revision(), Layout: profileLayout(p.dir, os.UserHomeDir)}
 		h.Out = out
 		err = h.PreToolUse(ctx, input)
@@ -460,6 +460,16 @@ func shadowCmd(ctx context.Context, args []string, clk clock.Clock, out, errw io
 		return fail(errors.New(why))
 	}
 	return exitOK
+}
+
+// runningEngine names the engine a call decides with: the build and its
+// routine policy. It is empty when no policy could be read, since an engine
+// not known to be another must not be taken for a changed one.
+func runningEngine(routine *policy.Policy) string {
+	if routine.Digest == "" {
+		return ""
+	}
+	return version + " " + revision() + "; policy " + routine.Digest
 }
 
 // engineVersion reads the engine version the engine's switch was turned for.
