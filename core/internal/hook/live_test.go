@@ -168,10 +168,14 @@ func (f *answeredFirst) Observe(ctx context.Context, slice string, o liveswitch.
 func TestALiveEngineAnswersBeforeItWrites(t *testing.T) {
 	ctx, spend := context.WithCancel(context.Background())
 	defer spend()
-	armed := false
+	out := &bytes.Buffer{}
+	armed, logEarly := false, false
 	s, err := store.Open(context.Background(), store.Options{
 		Dir: t.TempDir() + "/core", BusyTimeout: 100 * time.Millisecond, Snapshots: 1,
-		Clock: spendingClock{Clock: clock.NewFake(epoch), armed: &armed, spend: spend},
+		Clock: spendingClock{Clock: clock.NewFake(epoch), armed: &armed, spend: func() {
+			logEarly = logEarly || out.Len() == 0
+			spend()
+		}},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -180,7 +184,6 @@ func TestALiveEngineAnswersBeforeItWrites(t *testing.T) {
 	if err := s.PutSession(t.Context(), store.Session{ID: sid, Type: call.HeadlessWorker, Program: "alpha", Branch: "planwright/alpha/task-1"}); err != nil {
 		t.Fatal(err)
 	}
-	out := &bytes.Buffer{}
 	sw := &answeredFirst{on: true, out: out}
 	h := &Hook{Store: s, Decide: floorOnly(), Out: out, Live: &Live{Switch: sw, Version: "build 1",
 		Thrown: func(context.Context) (bool, error) { return false, nil }}}
@@ -191,6 +194,9 @@ func TestALiveEngineAnswersBeforeItWrites(t *testing.T) {
 	}
 	if !errors.Is(err, context.Canceled) {
 		t.Errorf("the failed log write was not reported: %v", err)
+	}
+	if logEarly {
+		t.Error("the log write started before the answer was out")
 	}
 	if sw.early || len(sw.observed) != 1 {
 		t.Errorf("the shadow record took %d inputs, one before the answer: %v", len(sw.observed), sw.early)
