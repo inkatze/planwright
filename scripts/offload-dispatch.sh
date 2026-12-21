@@ -22,7 +22,11 @@
 #         tmux   — `tmux new-window -d` running an interactive `claude` worker
 #                  in the caller's cwd, through fleet-dispatch-env.sh, which
 #                  turns prompt suggestions off so a pane capture shows only
-#                  what someone typed; the window id is the handle. The
+#                  what someone typed. With or without --profile, the session
+#                  is pinned to this install's root and drops the tower
+#                  identity, the mission-control row token and, unless it is a
+#                  worker-profile one, the worker identity the tmux server's
+#                  environment may carry. The window id is the handle. The
 #                  petition travels as a FILE READ inside the spawned shell
 #                  (`cat` of a fixed argv path), never spliced into the
 #                  command line, and no send-keys path exists here (the
@@ -46,8 +50,9 @@
 #                    would otherwise launch at the ambient tier
 #         --profile worker|tower|mission-control  (tmux only) launch with
 #                    that shipped settings profile, resolved by
-#                    scripts/fleet-launch-profile.sh; an unreadable profile
-#                    refuses the dispatch (exit 2)
+#                    scripts/fleet-launch-profile.sh, and accept inbound
+#                    messages, which a launch without it does not ask for; an
+#                    unreadable profile refuses the dispatch (exit 2)
 #         --mc-token <token>  (tmux only) the mission-control launcher's
 #                    row token, letters, digits and . _ -; handed to a
 #                    mission-control-profile window alone, and the only
@@ -67,9 +72,7 @@
 #                    server's environment
 #         --scope <scope>  (tmux only) the worker scope a worker-profile
 #                    session's identity carries beside --name (default
-#                    offload); the wrapper is pinned to this install's root
-#                    and accepts inbound messages, and only a worker-profile
-#                    session carries the worker identity
+#                    offload); no other session is given a worker identity
 #
 #       A unit session launched headless (its launch record, read through
 #       PLANWRIGHT_WORKER_SESSION_RECORD, says launch_backend=stream-json or
