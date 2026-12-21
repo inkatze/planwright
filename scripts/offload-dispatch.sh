@@ -603,7 +603,8 @@ cmd_dispatch() {
   # separate words with no re-splitting anywhere in the path.
   # The launch runs through the dispatch-env wrapper, which turns prompt
   # suggestions off and exports the planwright root a profile's hooks name,
-  # then the CLI.
+  # then the CLI. It is named to /bin/sh, never as `env`'s own command word:
+  # `env` takes a word holding `=` for an assignment and would run the CLI bare.
   win_name="offload-$$"
   [ -z "$D_NAME" ] || win_name=$D_NAME
   set -- offload-worker "$promptfile"
@@ -626,7 +627,7 @@ cmd_dispatch() {
     [ "$D_PROFILE" = worker ] \
       || set -- "$@" env -u PLANWRIGHT_WORKER_HANDLE -u PLANWRIGHT_WORKER_SCOPE -u PLANWRIGHT_WORKER_LAUNCH_TOKEN \
         -u PLANWRIGHT_SESSION_HANDLE
-    set -- "$@" "$launch_env" --root "$launch_root" --inbound accept
+    set -- "$@" /bin/sh "$launch_env" --root "$launch_root" --inbound accept
     # Only a worker carries the worker identity its hooks key on.
     [ "$D_PROFILE" != worker ] || [ -z "$D_NAME" ] || set -- "$@" --identity "$D_NAME" "$D_SCOPE"
     # The mission-control launcher's row token is taken only as its explicit
@@ -640,7 +641,7 @@ cmd_dispatch() {
     fi
     set -- "$@" claude --settings "$launch_settings"
   else
-    set -- "$@" "$launch_env" claude
+    set -- "$@" /bin/sh "$launch_env" claude
   fi
   [ -z "$D_NAME" ] || set -- "$@" --name "$D_NAME"
   [ -z "$D_REMOTE_CONTROL" ] || set -- "$@" --remote-control "$D_REMOTE_CONTROL"

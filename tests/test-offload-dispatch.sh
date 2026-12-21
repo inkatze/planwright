@@ -389,6 +389,32 @@ for form in '' '--key execution'; do
 done
 ok "every launch form starts its session with prompt suggestions off"
 
+# 4a3. REGRESSION: `env` takes a command word holding `=` for an assignment, so
+#      an install path with one in it must not cost the session its wrapper.
+eq_od="$tmp/eq=install/scripts/offload-dispatch.sh"
+mkdir -p "$tmp/eq=install" || exit 1
+cp -R "$here/../scripts" "$here/../config" "$tmp/eq=install/" || exit 1
+for form in 'tmux' 'tmux --profile worker --name eq-worker' 'print'; do
+  : >"$tmp/tmux-argv"
+  rm -f "$tmp/pin-suggestion" "$tmp/pin-argv"
+  # shellcheck disable=SC2086 # the options and their values, split on purpose
+  set -- $form
+  eq_backend=$1
+  shift
+  out=$(PATH="$stubbin:$PATH" sandbox_env env -u PLANWRIGHT_ROOT -u CLAUDE_PLUGIN_ROOT /bin/sh "$eq_od" \
+    dispatch "$eq_backend" "$promptfile" "$@") || fail "dispatch $form from a path holding =: exited nonzero"
+  if [ "$eq_backend" = tmux ]; then
+    run_window "$tmp/pinbin" CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION=true \
+      || fail "dispatch $form from a path holding =: the window's command exited nonzero"
+  else
+    env "PATH=$tmp/pinbin:$PATH" CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION=true \
+      /bin/sh -c "$(printf '%s\n' "$out" | sed -n 's/^launch	//p')" \
+      || fail "dispatch $form from a path holding =: the launch line exited nonzero"
+  fi
+  check_pinned "dispatch $form from a path holding ="
+done
+ok "an install path holding = still starts its sessions through the wrapper"
+
 # 4b. a RELATIVE prompt-file path is absolutized before dispatch. The
 #     expected form is pwd-normalized (a TMPDIR with a trailing slash makes
 #     $tmp itself carry a double slash pwd would not).
