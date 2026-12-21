@@ -266,6 +266,11 @@ run_window() {
     fi
     set -- "$@" "$rw_a"
   done <"$tmp/tmux-argv"
+  # With no command, env would print the whole environment and exit 0.
+  [ "$#" -gt 0 ] || {
+    fail "run_window: no window command was recorded"
+    return 1
+  }
   env "PATH=$rw_bin:$PATH" "$rw_env" "$@"
 }
 # The kept overlay must be in the launched session's environment, not merely
