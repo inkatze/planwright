@@ -168,7 +168,7 @@ func logGuard(ctx context.Context, clk clock.Clock, start time.Time, root, dir, 
 	if err != nil {
 		return false, err
 	}
-	ctx, stop := within(ctx, clk, start.Add(p.limit+callMargin).Sub(clk.Now()))
+	ctx, stop := clock.Within(ctx, clk, start.Add(p.limit+callMargin).Sub(clk.Now()))
 	defer stop()
 	s, err := p.open(ctx, clk)
 	if err != nil {

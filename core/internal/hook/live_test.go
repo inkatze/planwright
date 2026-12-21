@@ -142,6 +142,24 @@ func TestALiveEngineAnswersTheHarness(t *testing.T) {
 	}
 }
 
+// A live engine answers the harness once, and the sandbox profile still logs
+// and counts its would-be decision for the same call.
+func TestALiveEngineKeepsTheProfilesShadow(t *testing.T) {
+	p := newProfiled(t, call.HeadlessWorker)
+	sw := &engineSwitch{on: true}
+	p.Live = &Live{Switch: sw, Version: "build 1; policy sha256:x", Thrown: func(context.Context) (bool, error) { return false, nil }}
+	p.run(t, call.HeadlessWorker, "Bash", map[string]any{"command": "gh pr merge 7 --squash"})
+	if a := answered(t, p.out); a == nil || a.Out.Decision != string(engine.Deny) {
+		t.Errorf("the live engine answered %q", p.out.String())
+	}
+	if es := logged(t, p.Store); len(es) != 2 || es[0].Event != EventPreToolUse || es[1].Event != EventSandbox {
+		t.Errorf("logged %+v, want the engine's entry, then the profile's", es)
+	}
+	if len(sw.observed) != 1 || len(p.sw.seen) != 1 {
+		t.Errorf("the engine's window took %d inputs and the profile's %d, want 1 each", len(sw.observed), len(p.sw.seen))
+	}
+}
+
 // REQ-H1.3: with the kill switch thrown the engine stays in shadow whatever
 // its switch says, and the floor still denies in the log.
 func TestAThrownKillSwitchLeavesTheEngineInShadow(t *testing.T) {

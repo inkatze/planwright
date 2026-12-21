@@ -138,7 +138,7 @@ type launchRequest struct {
 }
 
 func launch(ctx context.Context, st *store.Store, r launchRequest, out io.Writer) (int, error) {
-	m, err := hookSwitches(r.root, st)
+	m, err := hookSwitches(r.root, st, nil)
 	if err != nil {
 		return exitFailed, err
 	}

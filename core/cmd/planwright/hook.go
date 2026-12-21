@@ -464,8 +464,5 @@ func shadowCmd(ctx context.Context, args []string, clk clock.Clock, out, errw io
 
 // engineVersion reads the engine version the engine's switch was turned for.
 func engineVersion(s *store.Store) func(context.Context) (string, error) {
-	return func(ctx context.Context) (string, error) {
-		sw, err := s.ReadSwitch(ctx, corehook.EngineSlice)
-		return sw.Version, err
-	}
+	return func(ctx context.Context) (string, error) { return s.SwitchVersion(ctx, corehook.EngineSlice) }
 }
