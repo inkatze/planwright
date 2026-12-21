@@ -2015,6 +2015,17 @@ assert_contains "matrix: an inline on: list (names it)" "block-style" "$out"
       cancel-in-progress: true"
   matrix_case "matrix: a one-line macOS job group of that shape passes" 0 "holds the platform matrix" \
     "M_MAC_JOB=    concurrency: \${{ $MAC_EXEMPT && format('m-{0}-{1}', github.ref, github.run_id) || format('m-{0}', github.ref) }}"
+  matrix_case "matrix: a block-scalar macOS job group in the string form passes" 0 "holds the platform matrix" \
+    "M_MAC_JOB=    concurrency: >-
+      \${{ $MAC_EXEMPT
+      && format('m-{0}-{1}', github.ref, github.run_id)
+      || format('m-{0}', github.ref) }}"
+  matrix_case "matrix: a plain macOS job group continued over lines passes" 0 "holds the platform matrix" \
+    "M_MAC_JOB=    concurrency:
+      group: \${{ $MAC_EXEMPT
+        && format('m-{0}-{1}', github.ref, github.run_id)
+        || format('m-{0}', github.ref) }}
+      cancel-in-progress: true"
   matrix_case "matrix: a sharded macOS job keyed per shard passes" 0 "holds the platform matrix" \
     "M_MAC_JOB=$MAC_SHARDS
     concurrency:
