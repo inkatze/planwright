@@ -672,8 +672,8 @@ func TestPlacingAnAddressee(t *testing.T) {
 	}
 }
 
-// REQ-E1.15: a session in no program lists only its own items, never another
-// programless session's.
+// REQ-E1.15: a session in no program lists only the items it sent or owns,
+// never another programless session's.
 func TestASessionInNoProgramListsOnlyItsOwn(t *testing.T) {
 	s := open(t, options(t))
 	p := people{t, s}
@@ -682,12 +682,46 @@ func TestASessionInNoProgramListsOnlyItsOwn(t *testing.T) {
 	rt := routing("")
 	s.raise(t, rt, "px", KindPrompt, "wx", "x's question")
 	s.raise(t, rt, "py", KindPrompt, "wy", "y's question")
+	if _, err := s.Send(t.Context(), "to-x", "wy", "wx", "for x"); err != nil {
+		t.Fatal(err)
+	}
 	ls, err := s.Listing(t.Context(), rt, "wx")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(ls) != 1 || ls[0].Item.ID != "px" {
+	got := map[string]bool{}
+	for _, l := range ls {
+		got[l.Item.ID] = true
+	}
+	if len(ls) != 2 || !got["px"] || !got["to-x"] {
 		t.Errorf("wx lists %+v", ls)
+	}
+}
+
+// A message to a mission control whose name no one holds for now stays
+// queued, and reaches the session that takes the name next.
+func TestAMessageToAnUnheldRoleWaitsForItsNextHolder(t *testing.T) {
+	s := open(t, options(t))
+	p := people{t, s}
+	ctx := t.Context()
+	rt := routing("")
+	p.mc("mc-a", "alpha")
+	p.worker("wa", "alpha", "")
+	if _, err := s.Send(ctx, "m1", "wa", RoleOwner("alpha"), "for the hub"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Collect(ctx, "mc-a"); err != nil {
+		t.Fatal(err)
+	}
+	if ds, err := s.Deliveries(ctx, rt); err != nil || len(ds) != 0 {
+		t.Fatalf("delivered with no holder: %+v, %v", ds, err)
+	}
+	if it, err := s.Item(ctx, "m1"); err != nil || it.State != "queued" {
+		t.Fatalf("with no holder the message is %+v, %v", it, err)
+	}
+	p.mc("mc-b", "alpha")
+	if ds, err := s.Deliveries(ctx, rt); err != nil || len(ds) != 1 || ds[0].To != "mc-b" {
+		t.Errorf("the next holder was given %+v, %v", ds, err)
 	}
 }
 
@@ -754,8 +788,8 @@ func TestAMessageNoSessionTakesIsStoredUndeliverable(t *testing.T) {
 	}
 }
 
-// Read items age out of the inbox under a retention limit; an open item and an
-// answer not yet sent to its asking session stay.
+// Read items and answers sent to their asking session age out of the inbox
+// under a retention limit; an open item and an answer not yet sent stay.
 func TestReadInboxItemsArePruned(t *testing.T) {
 	s := open(t, options(t))
 	p := people{t, s}
@@ -772,13 +806,22 @@ func TestReadInboxItemsArePruned(t *testing.T) {
 	if err := s.Answer(ctx, "asked", "mc-alpha", "yes", 100); err != nil {
 		t.Fatal(err)
 	}
+	s.raise(t, rt, "told", KindPrompt, "wa", "and this?")
+	if err := s.Answer(ctx, "told", "mc-alpha", "yes", 100); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.AnswerSent(ctx, "told"); err != nil {
+		t.Fatal(err)
+	}
 	fake(s).Advance(48 * time.Hour)
 	n, err := s.Prune(ctx, "inbox_items", Limit{MaxAge: 24 * time.Hour})
-	if err != nil || n != 1 {
+	if err != nil || n != 2 {
 		t.Fatalf("pruned %d, %v", n, err)
 	}
-	if _, err := s.Item(ctx, "read"); err == nil {
-		t.Error("the read item stayed")
+	for _, id := range []string{"read", "told"} {
+		if _, err := s.Item(ctx, id); err == nil {
+			t.Errorf("%s stayed", id)
+		}
 	}
 	for _, id := range []string{"open", "asked"} {
 		if _, err := s.Item(ctx, id); err != nil {
