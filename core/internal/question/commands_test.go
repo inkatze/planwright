@@ -19,7 +19,8 @@ func asked(t *testing.T, question string, options ...Option) json.RawMessage {
 }
 
 // REQ-E1.17: a question holds a command when its text has a fenced code
-// block, or a code span the shell parser reads as a command with an argument.
+// block, untagged or in a shell language, or a code span the shell parser
+// reads as a command with an argument.
 func TestTheCommandsAQuestionHolds(t *testing.T) {
 	for _, c := range []struct {
 		name string
@@ -39,6 +40,7 @@ func TestTheCommandsAQuestionHolds(t *testing.T) {
 		{"a shell tag in capitals", asked(t, "Run this?\n```Bash\ngit push origin x\n```"), []string{"git push origin x\n"}},
 		{"an inline triple-backtick span", asked(t, "May I run ```git push origin x``` now?"), []string{"git push origin x"}},
 		{"a triple-backtick span opening a line", asked(t, "```git push origin x``` now?"), []string{"git push origin x"}},
+		{"a longer fence holding a shorter one", asked(t, "Run this?\n````go\n```\ngit push origin x\n```\n````"), nil},
 		{"in an option's label", asked(t, "Which?", Option{Label: "`gh pr merge 3`", Description: "merges; protects nothing"}),
 			[]string{"gh pr merge 3"}},
 	} {
