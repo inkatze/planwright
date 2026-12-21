@@ -12,10 +12,10 @@ import (
 const fence = "```"
 
 // Commands are the commands a question's text holds, in the order the
-// operator reads them: each fenced code block's body, and each code span the
-// shell parser reads as a command with an argument. A question that cannot
-// be parsed, or holds a fence that never closes, is an error: what it holds
-// cannot be worked out.
+// operator reads them: the body of each fenced code block that is untagged or
+// tagged with one of shellTags, and each code span the shell parser reads as
+// a command with an argument. A question that cannot be parsed, or holds a
+// fence that never closes, is an error: what it holds cannot be worked out.
 func Commands(input json.RawMessage) ([]string, error) {
 	qs, err := parse(input)
 	if err != nil {
