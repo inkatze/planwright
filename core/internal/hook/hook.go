@@ -216,8 +216,10 @@ func (h *Hook) PreToolUse(ctx context.Context, input []byte) error {
 	// Whether the engine answers is read first and the answer written before
 	// the decision or its shadow record is: a write a busy store holds up
 	// cannot cost the call its answer, and a log write that outlives the
-	// call's bound cannot either. A question is the exception: its check
-	// records first, since its return goes in place of the engine's answer.
+	// call's bound cannot either. The decision is logged before the engine's
+	// shadow record is written, so a slow shadow write cannot cost the log
+	// its entry. A question is the exception: its check records first, since
+	// its return goes in place of the engine's answer.
 	live, liveErr := h.guardLive(ctx, j)
 	answer := func() error {
 		if !live || h.Out == nil {
@@ -227,7 +229,7 @@ func (h *Hook) PreToolUse(ctx context.Context, input []byte) error {
 	}
 	if j.call.Tool != question.Tool || h.Questions == nil {
 		err := answer()
-		err = errors.Join(liveErr, err, h.shadowRecord(ctx, j), h.Store.LogDecision(ctx, j.entry))
+		err = errors.Join(liveErr, err, h.Store.LogDecision(ctx, j.entry), h.shadowRecord(ctx, j))
 		if h.Profile != nil && sandbox.Judges(j.call.Tool) {
 			err = errors.Join(err, h.shadowProfile(ctx, j))
 		}
@@ -239,7 +241,7 @@ func (h *Hook) PreToolUse(ctx context.Context, input []byte) error {
 	if !returned {
 		err = errors.Join(err, answer())
 	}
-	return errors.Join(liveErr, err, h.shadowRecord(ctx, j), h.Store.LogDecision(ctx, j.entry), h.Store.LogDecision(ctx, asked))
+	return errors.Join(liveErr, err, h.Store.LogDecision(ctx, j.entry), h.Store.LogDecision(ctx, asked), h.shadowRecord(ctx, j))
 }
 
 // shadowProfile logs what the sandbox profile would do with the call and

@@ -324,3 +324,37 @@ func TestAGuardsTwoOutputsAreRedactedApart(t *testing.T) {
 		t.Errorf("the guard's entry: %+v", es)
 	}
 }
+
+// spendingSwitch is a slice's switch whose first write spends the call's time,
+// as one waiting on a busy store does.
+type spendingSwitch struct {
+	engineSwitch
+	spend func()
+}
+
+func (f *spendingSwitch) Rebase(ctx context.Context, slice, version string) error {
+	f.spend()
+	return f.engineSwitch.Rebase(ctx, slice, version)
+}
+
+// The decision is logged before the engine's shadow record is written, so a
+// shadow write that uses up the call's time cannot cost the log its entry.
+func TestTheDecisionIsLoggedBeforeTheShadowRecord(t *testing.T) {
+	for name, in := range map[string][]byte{"a shell call": bashCall(t, "make deploy"), "a question": questionCall(t, goodQuestion)} {
+		a := newAsked(t, map[string]string{"PLANWRIGHT_SESSION_BACKEND": "stream-json", "PLANWRIGHT_WORKER_HANDLE": "w-1"}, rulesOf(t, allRules...), false)
+		ctx, spend := context.WithCancel(t.Context())
+		a.Live = &Live{Switch: &spendingSwitch{spend: spend}, Version: "build 1; policy sha256:x",
+			Thrown: func(context.Context) (bool, error) { return false, nil }}
+		err := a.PreToolUse(ctx, in)
+		if ctx.Err() == nil {
+			t.Fatalf("%s: the shadow record was never written: %v", name, err)
+		}
+		es := logged(t, a.Store)
+		if len(es) == 0 || es[0].Event != EventPreToolUse {
+			t.Errorf("%s: the log lost the decision: %+v, %v", name, es, err)
+		}
+		if name == "a question" && len(questionEntries(t, a.Store)) != 1 {
+			t.Errorf("%s: the log lost the question check's entry: %v", name, err)
+		}
+	}
+}
