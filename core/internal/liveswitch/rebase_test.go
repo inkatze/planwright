@@ -8,17 +8,17 @@ import (
 	"github.com/inkatze/planwright/core/internal/store"
 )
 
-func (f *fixture) rebase(s Slice, version string) {
+func (f *fixture) rebase(s Slice, rules string) {
 	f.t.Helper()
-	if err := f.Rebase(context.Background(), s.Name, version); err != nil {
+	if err := f.Rebase(context.Background(), s.Name, rules); err != nil {
 		f.t.Fatal(err)
 	}
 }
 
-// liveOn brings a slice live on its own checks under version.
-func (f *fixture) liveOn(s Slice, version string) {
+// liveOn brings a slice live on its own checks under the rules sha256:a.
+func (f *fixture) liveOn(s Slice) {
 	f.t.Helper()
-	f.rebase(s, version)
+	f.rebase(s, "sha256:a")
 	f.see(s, "")
 	f.clk.Advance(windows[s.windowKey()])
 	if out := f.eval(); len(out.Flips) != 1 || !f.live(s, "") {
@@ -31,7 +31,7 @@ func (f *fixture) liveOn(s Slice, version string) {
 func TestTheFirstVersionIsRecordedQuietly(t *testing.T) {
 	f := build(t, question)
 	f.rebase(question, "sha256:a")
-	if got := f.one("SELECT version FROM live_switches WHERE slice='question-check'"); got != "sha256:a" {
+	if got := f.one("SELECT version FROM live_switches WHERE slice='question-check'"); got != "code sha256:c; rules sha256:a" {
 		t.Errorf("version %q, want sha256:a", got)
 	}
 	if len(f.logged()) != 0 || len(f.reports()) != 0 {
@@ -47,7 +47,7 @@ func TestTheFirstVersionIsRecordedQuietly(t *testing.T) {
 // goes live again only once its new window closes clean.
 func TestAChangedCheckDropsBackToShadow(t *testing.T) {
 	f := build(t, question)
-	f.liveOn(question, "sha256:a")
+	f.liveOn(question)
 	f.rebase(question, "sha256:b")
 	if f.live(question, "") {
 		t.Fatal("a changed check stayed live")
@@ -105,7 +105,7 @@ func TestAChangeWithNoWindowIsRecordedQuietly(t *testing.T) {
 	f := build(t, question)
 	f.rebase(question, "sha256:a")
 	f.rebase(question, "sha256:b")
-	if got := f.one("SELECT version FROM live_switches WHERE slice='question-check'"); got != "sha256:b" {
+	if got := f.one("SELECT version FROM live_switches WHERE slice='question-check'"); got != "code sha256:c; rules sha256:b" {
 		t.Errorf("version %q, want sha256:b", got)
 	}
 	if len(f.logged()) != 0 || len(f.reports()) != 0 {
@@ -132,7 +132,7 @@ func TestAChangeKeepsAnUncleanWindow(t *testing.T) {
 	if len(f.logged()) != 0 {
 		t.Error("keeping an unclean window was logged as a restart")
 	}
-	if got := f.one("SELECT version FROM live_switches WHERE slice='question-check'"); got != "sha256:b" {
+	if got := f.one("SELECT version FROM live_switches WHERE slice='question-check'"); got != "code sha256:c; rules sha256:b" {
 		t.Errorf("version %q, want sha256:b recorded", got)
 	}
 }
@@ -140,7 +140,7 @@ func TestAChangeKeepsAnUncleanWindow(t *testing.T) {
 // A switch the operator turned off stays off; the new version is recorded.
 func TestAChangeKeepsTheOperatorsHold(t *testing.T) {
 	f := build(t, question)
-	f.liveOn(question, "sha256:a")
+	f.liveOn(question)
 	f.approve("ap-off", ActOff, question.Name)
 	if _, err := f.act(ActOff, question, "ap-off"); err != nil {
 		t.Fatal(err)
@@ -150,7 +150,7 @@ func TestAChangeKeepsTheOperatorsHold(t *testing.T) {
 	if got := f.one("SELECT held FROM live_switches WHERE slice='question-check'"); got != "1" {
 		t.Errorf("held %q after a change, want the operator's hold kept", got)
 	}
-	if got := f.one("SELECT version FROM live_switches WHERE slice='question-check'"); got != "sha256:b" {
+	if got := f.one("SELECT version FROM live_switches WHERE slice='question-check'"); got != "code sha256:c; rules sha256:b" {
 		t.Errorf("version %q, want sha256:b", got)
 	}
 	if len(f.logged()) != before {
@@ -161,19 +161,51 @@ func TestAChangeKeepsTheOperatorsHold(t *testing.T) {
 // Other writes keep the recorded version.
 func TestAFlipKeepsTheVersion(t *testing.T) {
 	f := build(t, question)
-	f.liveOn(question, "sha256:a")
-	if got := f.one("SELECT version FROM live_switches WHERE slice='question-check'"); got != "sha256:a" {
+	f.liveOn(question)
+	if got := f.one("SELECT version FROM live_switches WHERE slice='question-check'"); got != "code sha256:c; rules sha256:a" {
 		t.Errorf("version %q after the flip on, want sha256:a", got)
 	}
 }
 
-func TestRebaseRefusesAnUnknownSliceAndAnEmptyVersion(t *testing.T) {
+// REQ-H1.11: a slice's version is its own code with its rules, so a release
+// changing either is a changed check and one changing neither is the same.
+func TestTheVersionIsTheSlicesCodeAndRules(t *testing.T) {
 	f := build(t, question)
+	f.liveOn(question)
+	release := func(code string) *Mechanism {
+		t.Helper()
+		s := question
+		s.Code = code
+		m, err := New(f.st, Options{Slices: []Slice{s}, Window: f.opts.Window, EarlyGoLive: f.opts.EarlyGoLive, MustAllow: f.opts.MustAllow})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return m
+	}
+	if err := release(question.Code).Rebase(context.Background(), question.Name, "sha256:a"); err != nil || !f.live(question, "") {
+		t.Fatalf("a release changing neither turned the switch off: %v", err)
+	}
+	if err := release("sha256:d").Rebase(context.Background(), question.Name, "sha256:a"); err != nil || f.live(question, "") {
+		t.Errorf("a release changing the slice's code left it live: %v", err)
+	}
+}
+
+// A slice that reads no rules is judged on its code alone.
+func TestASliceWithNoRulesIsItsCode(t *testing.T) {
+	f := build(t, question)
+	f.rebase(question, "")
+	if got := f.one("SELECT version FROM live_switches WHERE slice='question-check'"); got != "code sha256:c" {
+		t.Errorf("version %q, want the slice's code alone", got)
+	}
+}
+
+func TestRebaseRefusesAnUnknownSliceAndOneWithNoCode(t *testing.T) {
+	f := build(t, question, sessions)
 	if err := f.Rebase(context.Background(), "nope", "sha256:a"); err == nil {
 		t.Error("an unknown slice was rebased")
 	}
-	if err := f.Rebase(context.Background(), question.Name, ""); err == nil {
-		t.Error("an empty version was recorded")
+	if err := f.Rebase(context.Background(), sessions.Name, "sha256:a"); err == nil {
+		t.Error("a slice registered with no digest of its code was rebased")
 	}
 }
 

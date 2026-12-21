@@ -37,18 +37,18 @@ var allRules = []string{question.NoIdentifiers, question.NoSectionTags, question
 type fakeSwitch struct {
 	live      bool
 	rebaseErr error
-	versions  []string
+	rules     []string
 	seen      []liveswitch.Observation
 }
 
-func (f *fakeSwitch) Rebase(_ context.Context, slice, version string) error {
+func (f *fakeSwitch) Rebase(_ context.Context, slice, rules string) error {
 	if slice != question.Slice {
 		return errors.New("wrong slice")
 	}
 	if f.rebaseErr != nil {
 		return f.rebaseErr
 	}
-	f.versions = append(f.versions, version)
+	f.rules = append(f.rules, rules)
 	return nil
 }
 
@@ -133,8 +133,8 @@ func TestAFailingQuestionInShadowIsLoggedNotHeld(t *testing.T) {
 	if len(logged(t, a.Store)) != 2 {
 		t.Error("the engine's own entry for the call is not beside the question's")
 	}
-	if len(a.sw.seen) != 1 || a.sw.seen[0].Differs != "" || len(a.sw.versions) != 1 || !strings.HasSuffix(a.sw.versions[0], rulesOf(t, allRules...).Digest) {
-		t.Errorf("the switch saw %+v under versions %v", a.sw.seen, a.sw.versions)
+	if len(a.sw.seen) != 1 || a.sw.seen[0].Differs != "" || len(a.sw.rules) != 1 || a.sw.rules[0] != rulesOf(t, allRules...).Digest {
+		t.Errorf("the switch saw %+v under rules %q", a.sw.seen, a.sw.rules)
 	}
 }
 
@@ -266,7 +266,7 @@ func TestUnreadableRules(t *testing.T) {
 		if held := a.out.Len() != 0; held != live {
 			t.Errorf("live=%v: held=%v", live, held)
 		}
-		if len(a.sw.versions) != 0 || len(a.sw.seen) != 0 {
+		if len(a.sw.rules) != 0 || len(a.sw.seen) != 0 {
 			t.Errorf("live=%v: an unread check was recorded on the switch", live)
 		}
 	}
@@ -294,7 +294,7 @@ func TestAnUnrecordedVersionHoldsNothing(t *testing.T) {
 func mechanism(t *testing.T, s *store.Store) *liveswitch.Mechanism {
 	t.Helper()
 	m, err := liveswitch.New(s, liveswitch.Options{
-		Slices:      []liveswitch.Slice{{Name: question.Slice, GoLive: question.GoLive, Kind: liveswitch.NoPath}},
+		Slices:      []liveswitch.Slice{{Name: question.Slice, GoLive: question.GoLive, Kind: liveswitch.NoPath, Code: question.Code}},
 		Window:      func(context.Context, string) (time.Duration, error) { return 72 * time.Hour, nil },
 		EarlyGoLive: func(context.Context) (string, error) { return liveswitch.EarlyOff, nil },
 		MustAllow:   func() error { return nil },
@@ -412,23 +412,6 @@ func TestALogWritePastTheBoundKeepsTheReturn(t *testing.T) {
 	}
 }
 
-// REQ-H1.5: a new build is a changed check: the version the switch records
-// names the build beside the rules, so a changed judge drops back to shadow.
-func TestANewBuildIsAChangedCheck(t *testing.T) {
-	a := newAsked(t, nil, rulesOf(t, allRules...), false)
-	a.Questions.Build = "1.0.0 abc"
-	if err := a.PreToolUse(context.Background(), questionCall(t, goodQuestion)); err != nil {
-		t.Fatal(err)
-	}
-	a.Questions.Build = "1.0.1 def"
-	if err := a.PreToolUse(context.Background(), questionCall(t, goodQuestion)); err != nil {
-		t.Fatal(err)
-	}
-	if len(a.sw.versions) != 2 || a.sw.versions[0] == a.sw.versions[1] || !strings.Contains(a.sw.versions[1], "1.0.1 def") {
-		t.Errorf("versions %q do not tell the builds apart", a.sw.versions)
-	}
-}
-
 // A block naming a rule this build cannot judge keeps the check in shadow:
 // the known rules are judged and logged with the unknown one named, nothing
 // is held though the switch reads live, and nothing feeds the window.
@@ -448,8 +431,8 @@ func TestAnUnknownRuleKeepsTheCheckInShadow(t *testing.T) {
 	if a.out.Len() != 0 {
 		t.Errorf("a check with an unknown rule held a question: %s", a.out)
 	}
-	if len(a.sw.versions) != 1 || len(a.sw.seen) != 0 {
-		t.Errorf("versions %v, observations %+v; want the version recorded and nothing observed", a.sw.versions, a.sw.seen)
+	if len(a.sw.rules) != 1 || len(a.sw.seen) != 0 {
+		t.Errorf("rebased on %q, observations %+v; want the check rebased and nothing observed", a.sw.rules, a.sw.seen)
 	}
 	es := questionEntries(t, a.Store)
 	if len(es) != 1 || es[0].Outcome != "deny" || !strings.Contains(es[0].Reason, "selector-from-the-future") ||

@@ -157,19 +157,26 @@ func (m *Mechanism) Observe(ctx context.Context, slice string, o Observation) er
 	return m.st.ObserveShadow(ctx, s.Name, o.SessionType, o.Differs)
 }
 
-// Rebase records the version of the slice's check its shadow record judges.
-// The first version is recorded as it is. A different one is a changed
+// Rebase records the version of the slice's check its shadow record judges:
+// the digest of the slice's own code with rules, the digest of the rules the
+// check reads, empty for a slice that reads none. The executable's build is
+// no part of it, so a release that changes neither is the same check. The
+// first version is recorded as it is. A different one is a changed
 // check, which drops back to shadow until its window closes again: a live
 // switch turns off, logged and reported, and an open clean window ends,
 // logged, a new one opening with the next input. An unclean window and a
 // switch the operator turned off stay as they are.
-func (m *Mechanism) Rebase(ctx context.Context, slice, version string) error {
+func (m *Mechanism) Rebase(ctx context.Context, slice, rules string) error {
 	s, err := m.slice(slice)
 	if err != nil {
 		return err
 	}
-	if version == "" {
-		return fmt.Errorf("liveswitch: slice %s: an empty version", s.Name)
+	if s.Code == "" {
+		return fmt.Errorf("liveswitch: slice %s is registered with no digest of its own code", s.Name)
+	}
+	version := "code " + s.Code
+	if rules != "" {
+		version += "; rules " + rules
 	}
 	// The common case, a version already recorded, is read without the write
 	// lock; a change is decided again under it.

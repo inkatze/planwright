@@ -23,8 +23,9 @@ REQ-H1.5).
   off, and a return to the trial of one already off and not held that has no
   unclean window, open or closed.
 - **The core, on a changed check.** `Rebase` records the version of a slice's
-  check its shadow record judges (the question check's names the executable's
-  build and its rules' digest). A different version turns a live switch off
+  check its shadow record judges: the digest of the slice's own code, with the
+  digest of the rules it reads where it reads any
+  ([below](#what-a-changed-check-is)). A different version turns a live switch off
   and ends its window, so the check is back in shadow until a new window
   closes clean; in shadow it ends an open clean window, logged, and a new one
   opens with the next input. An unclean window stays as it is, and so does a
@@ -64,12 +65,31 @@ length is raised once, as an Awaiting-input entry for the slice's go-live
 task; `Evaluate` returns the entry and reports it, and the session running
 that task records it.
 
+## What a changed check is
+
+A slice's version is its own code and its rules, never the executable's build
+(core-rewrite REQ-H1.11), so a release that changes neither leaves its window
+and its switch as they were.
+
+- **Its own code** is every file directly in the package its registration
+  names, a comment included, but not the `_test.go` files and nothing in a
+  directory below, `testdata/` among them. The package embeds those files and
+  exports their digest (`core/internal/slicecode`), so every build of one tree
+  carries the same digest, whatever its path, platform or version.
+- **Not counted**: the code the slice imports, the code that calls it, and the
+  Go toolchain. A change there that should restart a trial takes the
+  operator's return to the trial, or that code moves into the slice's own
+  package.
+
 During an upgrade, sessions on the old and new plugin versions share one
-store but run their own build and read their own rule block, so each
-alternation is a changed check: a live switch turns off, and a window in
-shadow keeps restarting. The direction is safe (back to shadow), though the
-log is noisy; it settles once the old sessions end, and the check then needs
-a full clean window to go live again.
+store, each running its own copy of the slice and reading its own rules. Where
+the two versions hold the same code and rules, nothing restarts. Where they
+differ, each alternation is a changed check: a live switch turns off, and a
+window in shadow keeps restarting. The direction is safe (back to shadow),
+though the log is noisy; it settles once the old sessions end, and the check
+then needs a full clean window to go live again. The first release recording
+versions in this form differs from every release before it, so it restarts
+each window once this way.
 
 ## Two steps
 
@@ -83,8 +103,11 @@ rule.
 
 A slice's code task declares a `liveswitch.Slice`, which its go-live task
 adds to the list the mechanism is built with: its name, its go-live task, its kind, the fields it is compared
-on (a `replaces` slice), its first program (a two-step switch), and the
-setting holding its window's length. It asks `Live` before deciding and runs
+on (a `replaces` slice), its first program (a two-step switch), the
+setting holding its window's length, and the digest its package exports of its
+own code, without which `Rebase` refuses it. Its shadow run calls `Rebase` with
+the digest of the rules it read (empty when it reads none) before it calls
+`Observe`. It asks `Live` before deciding and runs
 the replaced path whenever the answer is no; a switch that cannot be read
 answers no. A slice that must tell a switch read as off from one it could not
 read asks `Deciding` instead, which also returns the switch's state, and an
@@ -151,7 +174,9 @@ that asks the profile's `Live` ([sandbox.md](sandbox.md)); `planwright
 review-loop`, which asks `Live` when a loop starts and calls `Observe` when a
 loop the replaced rule ran ends ([the review loop](review-loop.md)); and
 `planwright readiness judge`, which asks `Deciding` and calls `Observe` while
-the switch is off ([readiness](readiness.md)).
+the switch is off ([readiness](readiness.md)). The step recorders, the review
+loop and readiness do not call `Rebase`, so a change to their code restarts no
+window yet.
 
 Nothing runs `planwright live-switch evaluate` on a schedule: the operator
 runs it, until the engine's supervisor and service mode take the turn on a
