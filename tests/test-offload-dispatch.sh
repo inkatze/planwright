@@ -415,6 +415,39 @@ for form in 'tmux' 'tmux --profile worker --name eq-worker' 'print'; do
 done
 ok "an install path holding = still starts its sessions through the wrapper"
 
+# 4a4. A window starts from the tmux server's environment, which may carry the
+#      identity, row token and planwright root of whichever session started it.
+#      A plain launch is none of those sessions, so it keeps none of them and
+#      gets this install's root, as a profiled one does.
+mkdir -p "$tmp/idbin"
+cat >"$tmp/idbin/claude" <<EOF || exit 1
+#!/bin/sh
+env >"$tmp/id-env"
+EOF
+chmod +x "$tmp/idbin/claude" || exit 1
+id_vars='PLANWRIGHT_WORKER_HANDLE PLANWRIGHT_WORKER_SCOPE PLANWRIGHT_WORKER_LAUNCH_TOKEN PLANWRIGHT_SESSION_HANDLE
+  PLANWRIGHT_TOWER_ID PLANWRIGHT_TOWER_SESSION_ID PLANWRIGHT_TOWER_CHECKOUT PLANWRIGHT_MC_TOKEN'
+for form in '' '--name id-plain' '--profile mission-control --name id-mc'; do
+  : >"$tmp/tmux-argv"
+  rm -f "$tmp/id-env"
+  # shellcheck disable=SC2086 # the options and their values, split on purpose
+  PATH="$stubbin:$PATH" sandbox_env env -u PLANWRIGHT_ROOT -u CLAUDE_PLUGIN_ROOT /bin/sh "$script" \
+    dispatch tmux "$promptfile" $form >/dev/null || fail "dispatch tmux $form exited nonzero"
+  (
+    for v in $id_vars; do export "$v=from-the-server"; done
+    export CLAUDE_PLUGIN_ROOT="$tmp/server-root"
+    run_window "$tmp/idbin" "PLANWRIGHT_ROOT=$tmp/server-root"
+  ) || fail "dispatch tmux ${form:-(plain)}: the window's command exited nonzero"
+  for v in $id_vars; do
+    grep -q "^$v=" "$tmp/id-env" && fail "dispatch tmux ${form:-(plain)}: the session keeps the tmux server's $v"
+  done
+  for v in PLANWRIGHT_ROOT CLAUDE_PLUGIN_ROOT; do
+    grep -qxF "$v=$root_real" "$tmp/id-env" \
+      || fail "dispatch tmux ${form:-(plain)}: $v is '$(sed -n "s/^$v=//p" "$tmp/id-env")', not this install's root"
+  done
+done
+ok "a plain window keeps none of the tmux server's identities and gets this install's root"
+
 # 4b. a RELATIVE prompt-file path is absolutized before dispatch. The
 #     expected form is pwd-normalized (a TMPDIR with a trailing slash makes
 #     $tmp itself carry a double slash pwd would not).

@@ -531,12 +531,12 @@ cmd_dispatch() {
   # refused here, before anything is registered or spawned.
   /bin/sh "$launch_env" --check claude </dev/null >/dev/null || exit 2
   launch_settings=''
-  if [ -n "$D_PROFILE" ]; then
-    # The profile and the hooks it names come from this install: the wrapper
+  if [ "$backend" = tmux ]; then
+    # A profile and the hooks it names come from this install: the wrapper
     # is pinned to the same root, which also drops a tower identity the tmux
     # server's environment may carry.
     launch_root=$(cd -- "$script_dir/.." 2>/dev/null && pwd -P) || {
-      printf '%s\n' "$me: dispatch: cannot resolve this install's root for the profile launch" >&2
+      printf '%s\n' "$me: dispatch: cannot resolve this install's root for the launch" >&2
       exit 2
     }
     # Run from an older cached copy, the launch still pins the installed one.
@@ -544,6 +544,8 @@ cmd_dispatch() {
       lr_fresh=$(/bin/sh "$script_dir/resolve-installed-roots.sh" --fresh "$launch_root" 2>/dev/null </dev/null) || lr_fresh=''
       [ -z "$lr_fresh" ] || launch_root=$lr_fresh
     fi
+  fi
+  if [ -n "$D_PROFILE" ]; then
     launch_settings=$(/bin/sh "$script_dir/fleet-launch-profile.sh" "$D_PROFILE" --root "$launch_root" </dev/null) || exit 2
   fi
 
@@ -621,28 +623,26 @@ cmd_dispatch() {
   # bare or safe mode that server carries from whichever session started it
   # is dropped here rather than checked above.
   set -- "$@" env -u CLAUDE_CODE_SIMPLE -u CLAUDE_CODE_SAFE_MODE
-  if [ -n "$D_PROFILE" ]; then
-    # The wrapper keeps an identity the tmux server's environment carries,
-    # so a session that is no worker has it dropped here.
-    [ "$D_PROFILE" = worker ] \
-      || set -- "$@" env -u PLANWRIGHT_WORKER_HANDLE -u PLANWRIGHT_WORKER_SCOPE -u PLANWRIGHT_WORKER_LAUNCH_TOKEN \
-        -u PLANWRIGHT_SESSION_HANDLE
-    set -- "$@" /bin/sh "$launch_env" --root "$launch_root" --inbound accept
-    # Only a worker carries the worker identity its hooks key on.
-    [ "$D_PROFILE" != worker ] || [ -z "$D_NAME" ] || set -- "$@" --identity "$D_NAME" "$D_SCOPE"
-    # The mission-control launcher's row token is taken only as its explicit
-    # --mc-token, never from this environment, and rides the argv into a
-    # mission-control session alone: a tmux window starts from the server's
-    # environment, so every other window drops one that carries it.
-    if [ "$D_PROFILE" = mission-control ] && [ -n "$D_MC_TOKEN" ]; then
-      set -- "$@" env "PLANWRIGHT_MC_TOKEN=$D_MC_TOKEN"
-    else
-      set -- "$@" env -u PLANWRIGHT_MC_TOKEN
-    fi
-    set -- "$@" claude --settings "$launch_settings"
+  # The wrapper keeps an identity the tmux server's environment carries,
+  # so a session that is no worker has it dropped here.
+  [ "$D_PROFILE" = worker ] \
+    || set -- "$@" env -u PLANWRIGHT_WORKER_HANDLE -u PLANWRIGHT_WORKER_SCOPE -u PLANWRIGHT_WORKER_LAUNCH_TOKEN \
+      -u PLANWRIGHT_SESSION_HANDLE
+  set -- "$@" /bin/sh "$launch_env" --root "$launch_root"
+  [ -z "$D_PROFILE" ] || set -- "$@" --inbound accept
+  # Only a worker carries the worker identity its hooks key on.
+  [ "$D_PROFILE" != worker ] || [ -z "$D_NAME" ] || set -- "$@" --identity "$D_NAME" "$D_SCOPE"
+  # The mission-control launcher's row token is taken only as its explicit
+  # --mc-token, never from this environment, and rides the argv into a
+  # mission-control session alone: a tmux window starts from the server's
+  # environment, so every other window drops one that carries it.
+  if [ "$D_PROFILE" = mission-control ] && [ -n "$D_MC_TOKEN" ]; then
+    set -- "$@" env "PLANWRIGHT_MC_TOKEN=$D_MC_TOKEN"
   else
-    set -- "$@" /bin/sh "$launch_env" claude
+    set -- "$@" env -u PLANWRIGHT_MC_TOKEN
   fi
+  set -- "$@" claude
+  [ -z "$D_PROFILE" ] || set -- "$@" --settings "$launch_settings"
   [ -z "$D_NAME" ] || set -- "$@" --name "$D_NAME"
   [ -z "$D_REMOTE_CONTROL" ] || set -- "$@" --remote-control "$D_REMOTE_CONTROL"
   [ "$TIER_MODEL" = inherit ] || set -- "$@" --model "$TIER_MODEL"
