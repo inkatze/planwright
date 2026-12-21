@@ -4,7 +4,9 @@
 # by a newer push to main, shown by main's tip on origin having moved past
 # this run's commit (GITHUB_SHA); that push's run carries the macOS work. A
 # cancelled job on main's newest commit (a timeout can read as cancelled)
-# fails, as does any other result and a tip that cannot be read.
+# fails, as does one in a re-run (GITHUB_RUN_ATTEMPT not 1) or on a release
+# commit, whose macOS jobs ci.yml keeps out of the shared group, any other
+# result, and a tip or subject that cannot be read.
 #
 # Usage: ci-mac-results.sh <job>=<result>...
 # Exit codes: 0 pass; 1 fail; 2 usage.
@@ -43,6 +45,21 @@ done
 [ "$cancelled" -eq 1 ] || exit 0
 
 commit=${GITHUB_SHA-}
+if [ "${GITHUB_RUN_ATTEMPT-}" != 1 ]; then
+  printf '%s\n' "macOS: a job was cancelled in a re-run (attempt ${GITHUB_RUN_ATTEMPT-unset}), whose macOS jobs no newer push can cancel"
+  exit 1
+fi
+full_sha "$commit" && subject=$(git log -1 --format=%s "$commit") || subject=""
+case $subject in
+  '')
+    echo "macOS: a job was cancelled, and this run's commit subject could not be read to tell whether it is a release commit"
+    exit 1
+    ;;
+  'chore: release '*)
+    printf '%s\n' "macOS: a job was cancelled on a release commit ($commit), whose macOS jobs no newer push can cancel"
+    exit 1
+    ;;
+esac
 tip=$(git ls-remote --exit-code origin refs/heads/main) || tip=""
 tip=${tip%%[!0-9a-f]*}
 if ! full_sha "$commit" || ! full_sha "$tip"; then

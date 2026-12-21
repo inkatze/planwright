@@ -89,25 +89,35 @@ echo "ok: ci-core.sh refuses any other argument, running nothing"
 
 # ci-mac-results.sh: the check job's macOS verdict on a push to main. Every
 # job's success passes; a job a newer push to main cancelled passes too, told
-# from a timeout by main's tip (a stub git answers ls-remote with MAIN_TIP).
+# from a timeout by main's tip (a stub git answers ls-remote with MAIN_TIP and
+# log with SUBJECT), unless the run is a re-run (ATTEMPT) or on a release
+# commit, which no newer push can cancel.
 mac="$here/../scripts/ci-mac-results.sh"
 this=1111111111111111111111111111111111111111
 newer=2222222222222222222222222222222222222222
 mkdir "$scratch/gitbin"
 # shellcheck disable=SC2016 # the stub expands its variables when it runs
 printf '%s\n' '#!/bin/sh' 'printf "%s\n" "$*" >>"$GIT_LOG"' \
+  'if [ "$1" = log ]; then' \
+  '  [ "${LOG_RC:-0}" = 0 ] || exit "$LOG_RC"' \
+  '  printf "%s\n" "$SUBJECT"' \
+  '  exit 0' \
+  'fi' \
   '[ "${GIT_RC:-0}" = 0 ] || exit "$GIT_RC"' \
   '[ -z "${MAIN_TIP:-}" ] || printf "%s\trefs/heads/main\n" "$MAIN_TIP"' >"$scratch/gitbin/git"
 chmod +x "$scratch/gitbin/git"
 # mac_rc <commit> <main-tip> <arg>...: the script's exit status, its output in
-# $scratch/out and each git call in $scratch/git.log.
+# $scratch/out and each git call in $scratch/git.log. ATTEMPT (default 1),
+# SUBJECT (default a non-release subject) and LOG_RC set before it, inside the
+# command substitution, shape the run.
 mac_rc() {
   rc=0
   : >"$scratch/git.log"
   c=$1 t=$2
   shift 2
-  GITHUB_SHA=$c MAIN_TIP=$t GIT_LOG="$scratch/git.log" PATH="$scratch/gitbin:$PATH" \
-    sh "$mac" "$@" >"$scratch/out" 2>&1 || rc=$?
+  GITHUB_SHA=$c GITHUB_RUN_ATTEMPT=${ATTEMPT-1} MAIN_TIP=$t GIT_LOG="$scratch/git.log" \
+    SUBJECT=${SUBJECT-feat: a change} LOG_RC=${LOG_RC:-0} \
+    PATH="$scratch/gitbin:$PATH" sh "$mac" "$@" >"$scratch/out" 2>&1 || rc=$?
   printf '%s\n' "$rc"
 }
 
@@ -146,10 +156,34 @@ done
 [ "$(mac_rc '' "$newer" macos-suite=cancelled macos-smoke=cancelled)" = 1 ] || fail "an unset commit passed"
 rc=0
 : >"$scratch/git.log"
-GITHUB_SHA=$this MAIN_TIP=$newer GIT_RC=128 GIT_LOG="$scratch/git.log" PATH="$scratch/gitbin:$PATH" \
-  sh "$mac" macos-suite=cancelled macos-smoke=cancelled >"$scratch/out" 2>&1 || rc=$?
+GITHUB_SHA=$this GITHUB_RUN_ATTEMPT=1 MAIN_TIP=$newer GIT_RC=128 GIT_LOG="$scratch/git.log" \
+  SUBJECT='feat: a change' PATH="$scratch/gitbin:$PATH" sh "$mac" macos-suite=cancelled macos-smoke=cancelled >"$scratch/out" 2>&1 || rc=$?
 [ "$rc" = 1 ] || fail "a failed read of main's tip exited $rc"
 echo "ok: a main tip or commit that cannot be read as a full SHA fails closed"
+
+for attempt in 2 3 ''; do
+  [ "$(ATTEMPT=$attempt mac_rc "$this" "$newer" macos-suite=cancelled macos-smoke=success)" = 1 ] \
+    || fail "a cancelled macOS job in run attempt '$attempt' passed with main moved on"
+done
+grep -q "re-run" "$scratch/out" || fail "a cancel in a re-run did not say so: $(cat "$scratch/out")"
+[ "$(ATTEMPT=2 mac_rc "$this" "$this" macos-suite=success macos-smoke=success)" = 0 ] \
+  || fail "a green re-run did not pass"
+echo "ok: a cancelled macOS job in a re-run fails, main moved on or not"
+
+[ "$(SUBJECT='chore: release 0.95.0 (#1300)' mac_rc "$this" "$newer" macos-suite=cancelled macos-smoke=success)" = 1 ] \
+  || fail "a cancelled macOS job on a release commit passed with main moved on"
+grep -q "release commit" "$scratch/out" || fail "a cancel on a release commit did not say so: $(cat "$scratch/out")"
+grep -q "log -1 --format=%s $this" "$scratch/git.log" \
+  || fail "the verdict did not read this run's commit subject: $(cat "$scratch/git.log")"
+[ "$(SUBJECT='fix: chore: release wording' mac_rc "$this" "$newer" macos-suite=cancelled macos-smoke=cancelled)" = 0 ] \
+  || fail "a subject naming a release past its start was read as a release commit"
+echo "ok: a cancelled macOS job on a release commit fails; only the subject's start marks one"
+
+[ "$(SUBJECT='' mac_rc "$this" "$newer" macos-suite=cancelled macos-smoke=cancelled)" = 1 ] \
+  || fail "an empty commit subject passed"
+[ "$(LOG_RC=128 mac_rc "$this" "$newer" macos-suite=cancelled macos-smoke=cancelled)" = 1 ] \
+  || fail "an unreadable commit subject passed"
+echo "ok: a commit subject that cannot be read fails closed"
 
 [ "$(mac_rc "$this" "$newer")" = 2 ] || fail "no results was not a usage error"
 [ "$(mac_rc "$this" "$newer" success)" = 2 ] || fail "a result with no job name was not a usage error"
