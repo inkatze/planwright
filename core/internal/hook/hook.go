@@ -56,8 +56,8 @@ const (
 	TierSandbox  = "sandbox-profile"
 )
 
-// MaxPayload is the most bytes of a hook payload that are read. A longer one
-// is cut there, which leaves it unreadable.
+// MaxPayload is the most bytes of a hook payload the engine judges. A longer
+// one is cut there, which leaves it unreadable; a shell guard gets it whole.
 const MaxPayload = 1 << 20
 
 // maxLabel bounds a name the payload supplies before it is logged, and
