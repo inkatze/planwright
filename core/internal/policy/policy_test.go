@@ -150,6 +150,10 @@ func TestAValuedOptionNeverSwallowsAnOption(t *testing.T) {
 		"git diff --unified --ext-diff",
 		"git show --pretty --textconv HEAD",
 		"git log -n --output-directory=/tmp/x",
+		// Options the class allows, so only the rule on values refuses them.
+		"git log --pretty --all",
+		"git diff -U --stat",
+		"gh pr list --search --draft",
 	} {
 		if got, ok := p.Match(row, bash(cmd)); ok {
 			t.Errorf("%q matched %q", cmd, got)
