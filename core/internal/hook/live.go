@@ -96,10 +96,9 @@ func (a GuardAnswer) outcome() engine.Outcome {
 }
 
 // Guard logs a shell guard's answer beside the engine's decision for the
-// same call, and gives the answer to pass on: the guard's own while the
-// engine is in shadow or the kill switch is thrown, and nothing while the
-// engine is live, when the guard only logs. The answer goes to PassOn before
-// anything is logged.
+// same call, and gives the answer to pass on: nothing while the engine is
+// live as guardLive reads it, when the guard only logs, and the guard's own
+// otherwise. The answer goes to PassOn before anything is logged.
 func (h *Hook) Guard(ctx context.Context, input []byte, name string, a GuardAnswer) (GuardAnswer, error) {
 	j := h.judge(ctx, input)
 	live, liveErr := h.guardLive(ctx, j)
