@@ -82,9 +82,9 @@ deny closes it to the shell. The shipped profiles cannot name a home moved at
 launch, so for them a moved home is held only by the store's file names.
 The floor also guards the store's and the decision log's files by name, so a
 shell write to them is a floor act wherever the data home was moved. So is a
-write to the operator's `routine-classes.json`, and any command naming the
-store's database as `store/core.db`, a read included. It holds
-git's and gh's path operands to its credential check, which knows every
+write to the operator's `routine-classes.json`, and a command given the
+store's database, `store/core.db`, as an argument, a read included. The floor
+holds git's and gh's path operands to its credential check, which knows every
 catalog source by name, and passes over message and pattern values. Records
 are written through the core's verbs, which run outside the session.
 
