@@ -293,6 +293,53 @@ old_install
 jq 'del(.hooks)' "$old_profile" >"$tmp/p" && mv "$tmp/p" "$old_profile"
 old_session
 expect_fail "a recorded profile that wires no guard hook gives no older floor" "8 of its entries"
+old_install
+mv "$old_root/config" "$tmp/moved-config"
+ln -s "$tmp/moved-config" "$old_root/config"
+old_session
+expect_fail "a recorded profile whose config directory is a link gives no older floor" "8 of its entries"
+rm -rf "$old_root" "$tmp/moved-config"
+old_install
+jq '.hooks.PreToolUse = [{matcher: "Bash", hooks: [{type: "command", command: "true"}]}]' "$old_profile" >"$tmp/p" && mv "$tmp/p" "$old_profile"
+old_session
+expect_fail "a recorded profile whose only hook is no planwright guard gives no older floor" "is not wired for Bash"
+
+file_guard='Edit|Write|MultiEdit|NotebookEdit'
+raised_file_guard="raised${TAB}hook${TAB}scripts/policy-guard.sh mission-control file${TAB}$file_guard"
+old_install
+jq --arg m "$file_guard" '{allowManagedHooksOnly: true, hooks: {PreToolUse: (.hooks.PreToolUse | map(select(.matcher != $m)))}}' \
+  "$old_profile" >"$tmp/managed.json"
+old_session --managed "$tmp/managed.json"
+expect_fail "a guard the launch floor wired still fails where only managed hooks count and they lack it" "policy-guard.sh mission-control file is not wired for $file_guard"
+jq --arg m "$file_guard" '.hooks.PreToolUse |= map(select(.matcher != $m))' "$old_profile" >"$tmp/p" && mv "$tmp/p" "$old_profile"
+absolute_profile | jq '{hooks}' >"$home/.claude/settings.json"
+old_session --managed "$tmp/managed.json"
+[ "$RC" = 0 ] && [ "$(printf '%s\n' "$OUT" | sed 1d)" = "$want
+$raised_file_guard" ] \
+  && ok "where only managed hooks count, a guard another layer wires is raised and the deny entries name the user file" \
+  || fail "raised lines under allowManagedHooksOnly are wrong: $RC $OUT"
+rm -f "$tmp/managed.json"
+
+old_install
+jq --arg m "$file_guard" '.hooks.PreToolUse |= map(select(.matcher != $m))' "$PROFILE" >"$old_profile"
+old_session
+[ "$RC" = 0 ] && [ "$OUT" = "posture${TAB}pass
+$raised_file_guard" ] \
+  && ok "a raise that adds only a guard hook prints that hook alone" || fail "a hook-only raise is reported wrongly: $RC $OUT"
+
+old_install
+posture CLAUDE_CONFIG_DIR="$tmp/config${TAB}dir" CLAUDE_PLUGIN_ROOT="$old_root" PLANWRIGHT_FLEET_STATE_DIR="$tmp/fleet" PLANWRIGHT_MC_TOKEN=old-token-0123456789 --
+[ "$RC" = 0 ] && [ "$(printf '%s\n' "$OUT" | sed 1d | cut -f 4- | sort -u)" = "$tmp/configdir/settings.json" ] \
+  && ok "raised entries name the CLAUDE_CONFIG_DIR settings file, control characters dropped" || fail "raised entries name the wrong user file: $RC $OUT"
+
+reset
+absolute_profile >"$home/.claude/settings.json"
+mkdir -p "$tmp/badawk"
+printf '#!/bin/sh\nexit 2\n' >"$tmp/badawk/awk"
+chmod 755 "$tmp/badawk/awk"
+posture PATH="$tmp/badawk:$PATH" --
+expect_fail "a deny comparison that did not run fails" "cannot be compared with the loaded settings layers"
+rm -rf "$tmp/badawk"
 rm -rf "$old_root" "$tmp/fleet" "$tmp/moved.json"
 
 # A --project that names no directory would read every project layer as

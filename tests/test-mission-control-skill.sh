@@ -180,6 +180,8 @@ need "REQ-G1.4: never a settings edit" "edit a settings file or widen its own po
 need "REQ-G1.5: the posture is checked at bring-up and on every tick" "scripts/mc-posture.sh\`'s \`check\` now and on every failsafe tick"
 need "REQ-G1.5: anything but a pass holds read-only" "On anything but \`pass\` (a check that did not run included), say why once in one plain line and stay read-only"
 need "REQ-G1.5: read-only until a check passes, and the launcher refuses on the same check" "until a check passes; the launcher refuses on the same check"
+need "REQ-G1.5: floor entries an update added do not stop the session" "keep working and raise one operator item, once and not per tick"
+need "REQ-G1.5: the raised item says how the entries take effect" "a successor starts with them all"
 need "REQ-I1.6: the program home is never committed" "the program home is never committed"
 
 # Probes: each need-check fails on a string without its property.

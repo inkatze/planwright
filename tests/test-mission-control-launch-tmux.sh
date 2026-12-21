@@ -352,9 +352,14 @@ printf 'token\t%s\nkind\tmission-control\nprofile\t%s\ncwd\t%s\n' old-floor-toke
 ML_MC_TOKEN=old-floor-token-0123456789 ml launch --program alpha --kind worker --scope old-floor --brief "$tmp/brief.md"
 [ "$RC" = 0 ] && ok "a mission control launched before a floor raise still launches a worker" \
   || fail "a mission control launched before a floor raise is refused a worker (exit $RC): $ERR"
+wait_done "$(field name)"
 ML_MC_TOKEN=old-floor-token-0123456789 ml launch --program alpha --kind mission-control --scope old-floor --brief "$tmp/brief.md"
 [ "$RC" = 0 ] && ok "a mission control launched before a floor raise still launches its successor" \
   || fail "a mission control launched before a floor raise is refused its successor (exit $RC): $ERR"
+grep -qxF "profile$(printf '\t')$core/config/mission-control-settings.json" "$fleet/mission-control/sessions/$(field name)" \
+  && ok "the successor starts on the installed floor, not its launcher's" \
+  || fail "the successor's row records another profile: $(grep '^profile' "$fleet/mission-control/sessions/$(field name)")"
+wait_done "$(field name)"
 rm -rf "$tmp/old-root" "$fleet/mission-control/sessions/mc-alpha-mission-control-oldfloor"
 cp "$tmp/posture-pass.json" "$posture_layer"
 mkdir -p "$tmp/mc-cwd/.claude"
