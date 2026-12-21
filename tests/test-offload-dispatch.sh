@@ -427,8 +427,8 @@ ok "an install path holding = still starts its sessions through the wrapper"
 
 # 4a4. A window starts from the tmux server's environment, which may carry the
 #      identity, row token and planwright root of whichever session started it.
-#      A plain launch is none of those sessions, so it keeps none of them and
-#      gets this install's root, as a profiled one does.
+#      No launch is one of those sessions, so none keeps them, and each gets
+#      this install's root. A named worker carries its own identity instead.
 mkdir -p "$tmp/idbin"
 cat >"$tmp/idbin/claude" <<EOF || exit 1
 #!/bin/sh
@@ -437,7 +437,8 @@ EOF
 chmod +x "$tmp/idbin/claude" || exit 1
 id_vars='PLANWRIGHT_WORKER_HANDLE PLANWRIGHT_WORKER_SCOPE PLANWRIGHT_WORKER_LAUNCH_TOKEN PLANWRIGHT_SESSION_HANDLE
   PLANWRIGHT_TOWER_ID PLANWRIGHT_TOWER_SESSION_ID PLANWRIGHT_TOWER_CHECKOUT PLANWRIGHT_MC_TOKEN'
-for form in '' '--name id-plain' '--profile tower --name id-tower' '--profile mission-control --name id-mc'; do
+for form in '' '--name id-plain' '--profile worker' '--profile worker --name id-worker --scope id-scope' \
+  '--profile tower --name id-tower' '--profile mission-control --name id-mc'; do
   : >"$tmp/tmux-argv"
   rm -f "$tmp/id-env"
   # shellcheck disable=SC2086 # the options and their values, split on purpose
@@ -449,14 +450,18 @@ for form in '' '--name id-plain' '--profile tower --name id-tower' '--profile mi
     run_window "$tmp/idbin" "PLANWRIGHT_ROOT=$tmp/server-root"
   ) || fail "dispatch tmux ${form:-(plain)}: the window's command exited nonzero"
   for v in $id_vars; do
-    grep -q "^$v=" "$tmp/id-env" && fail "dispatch tmux ${form:-(plain)}: the session keeps the tmux server's $v"
+    grep -q "^$v=from-the-server" "$tmp/id-env" && fail "dispatch tmux ${form:-(plain)}: the session keeps the tmux server's $v"
   done
+  id_want=''
+  case $form in *id-worker*) id_want='PLANWRIGHT_WORKER_HANDLE=id-worker PLANWRIGHT_WORKER_SCOPE=id-scope ' ;; esac
+  id_got=$(grep -E '^PLANWRIGHT_WORKER_(HANDLE|SCOPE|LAUNCH_TOKEN)=' "$tmp/id-env" | sort | tr '\n' ' ')
+  [ "$id_got" = "$id_want" ] || fail "dispatch tmux ${form:-(plain)}: the session's worker identity is '$id_got', not '$id_want'"
   for v in PLANWRIGHT_ROOT CLAUDE_PLUGIN_ROOT; do
     grep -qxF "$v=$root_real" "$tmp/id-env" \
       || fail "dispatch tmux ${form:-(plain)}: $v is '$(sed -n "s/^$v=//p" "$tmp/id-env")', not this install's root"
   done
 done
-ok "a plain window keeps none of the tmux server's identities and gets this install's root"
+ok "no window keeps the tmux server's identities, and each gets this install's root"
 
 # 4a4b. tmux does not take a `#` in a window's start directory literally, so a
 #       dispatch from a directory whose path holds one is refused before the

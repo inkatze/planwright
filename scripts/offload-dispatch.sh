@@ -25,13 +25,12 @@
 #                  what someone typed. With or without --profile, the session
 #                  is pinned to this install's root (the installed copy's,
 #                  when run from an older cached one) and drops the tower
-#                  identity, the mission-control row token and, unless it is a
-#                  worker-profile one, the worker identity the tmux server's
-#                  environment may carry. The window id is the handle. The
-#                  petition travels as a FILE READ inside the spawned shell
-#                  (`cat` of a fixed argv path), never spliced into the
-#                  command line, and no send-keys path exists here (the
-#                  never-impersonate discipline, orchestrate-relay.sh).
+#                  and worker identities and the mission-control row token the
+#                  tmux server's environment may carry. The window id is the
+#                  handle. The petition travels as a FILE READ inside the
+#                  spawned shell (`cat` of a fixed argv path), never spliced
+#                  into the command line, and no send-keys path exists here
+#                  (the never-impersonate discipline, orchestrate-relay.sh).
 #         print  — spawn deferred to the human: print the exact launch
 #                  command, through the same wrapper; no process exists until
 #                  the human runs it.
@@ -640,11 +639,10 @@ cmd_dispatch() {
   # bare or safe mode that server carries from whichever session started it
   # is dropped here rather than checked above.
   set -- "$@" env -u CLAUDE_CODE_SIMPLE -u CLAUDE_CODE_SAFE_MODE
-  # The wrapper keeps an identity the tmux server's environment carries,
-  # so a session that is no worker has it dropped here.
-  [ "$D_PROFILE" = worker ] \
-    || set -- "$@" env -u PLANWRIGHT_WORKER_HANDLE -u PLANWRIGHT_WORKER_SCOPE -u PLANWRIGHT_WORKER_LAUNCH_TOKEN \
-      -u PLANWRIGHT_SESSION_HANDLE
+  # The wrapper keeps an identity the tmux server's environment carries, so
+  # it is dropped here; a named worker's own is set by --identity below.
+  set -- "$@" env -u PLANWRIGHT_WORKER_HANDLE -u PLANWRIGHT_WORKER_SCOPE -u PLANWRIGHT_WORKER_LAUNCH_TOKEN \
+    -u PLANWRIGHT_SESSION_HANDLE
   set -- "$@" /bin/sh "$launch_env" --root "$launch_root"
   [ -z "$D_PROFILE" ] || set -- "$@" --inbound accept
   # Only a worker carries the worker identity its hooks key on.
