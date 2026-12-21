@@ -214,8 +214,10 @@ func (h *Hook) PreToolUse(ctx context.Context, input []byte) error {
 		j.entry.Floor = held(floor.New().Classify(j.row, j.call))
 	}
 	// Whether the engine answers is read first and the answer written before
-	// anything is: a write a busy store holds up cannot cost the call its
-	// answer, and a log write that outlives the call's bound cannot either.
+	// the decision or its shadow record is: a write a busy store holds up
+	// cannot cost the call its answer, and a log write that outlives the
+	// call's bound cannot either. A question is the exception: its check
+	// records first, since its return goes in place of the engine's answer.
 	live, liveErr := h.guardLive(ctx, j)
 	answer := func() error {
 		if !live || h.Out == nil {
