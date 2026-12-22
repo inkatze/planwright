@@ -461,7 +461,7 @@ case $ERR in *"left $pred_win open, but it could not be marked: rename it"*) ok 
 split_runs && ok "a handover take leaves the operator's pane and its command running" || fail "the take killed the operator's pane: $OUT $ERR"
 [ "$RC" = 0 ] && ! pane_open "$pred_pane" && ! row_there "$pred" && ok "and closes the predecessor's own pane and row" \
   || fail "the take: rc $RC, $OUT, $ERR"
-case $ERR in *"left $pred_win open"*) ok "and says the window stays open" ;; *) fail "the take said nothing of the window: $ERR" ;; esac
+case $ERR in *"left $pred_win open: "*) ok "and says the window stays open" ;; *) fail "the take said nothing of the window: $ERR" ;; esac
 # The next handover's retire is only partial: a directory stands where the
 # fleet marker was, so that record cannot be released.
 pred=$succ pred_win=$(row_field "$succ" handle) pred_pane=$(row_field "$succ" pane)
