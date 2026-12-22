@@ -205,6 +205,29 @@ for cols in "1 5" "" " " "1 1"; do
   fi
 done
 
+# named_columns <file>...: the columns the files' replay_columns calls name.
+named_columns() {
+  sed -n 's/^[[:space:]]*replay_columns //p' "$@" | tr ' ' '\n' | sort | tr '\n' ' '
+}
+printf 'replay_columns %s\n' 4 1 >"$SANDBOX/columns-a"
+printf 'replay_columns %s\n' 2 3 >"$SANDBOX/columns-b"
+printf '  replay_columns 4\n' >"$SANDBOX/columns-repeat"
+if [ "$(named_columns "$SANDBOX/columns-a" "$SANDBOX/columns-b")" = "1 2 3 4 " ]; then
+  pass "self-check: files that split the columns between them name each once"
+else
+  fail "self-check: a complete split of the columns was misread"
+fi
+if [ "$(named_columns "$SANDBOX/columns-a")" = "1 4 " ]; then
+  pass "self-check: a column no file replays is missing from the named columns"
+else
+  fail "self-check: a column no file replays went unnoticed"
+fi
+if [ "$(named_columns "$SANDBOX/columns-a" "$SANDBOX/columns-b" "$SANDBOX/columns-repeat")" = "1 2 3 4 4 " ]; then
+  pass "self-check: a repeated column is named twice, indented or not"
+else
+  fail "self-check: a repeated column went unnoticed"
+fi
+
 # The replay waits for its own hook calls only, never the caller's jobs.
 f=$(synthetic bg-wait "$(row live allow allow allow allow true)")
 sleep 300 &
@@ -501,11 +524,11 @@ EOF
 # --- the replay ----------------------------------------------------------
 # Columns 2 to 4 run in tests/test-worker-guard-corpus-*.sh. A column that no
 # file replays, or that a file repeats, would go unnoticed.
-columns=$(sed -n 's/^replay_columns //p' "$REPO_ROOT"/tests/test-worker-guard-corpus*.sh | tr ' ' '\n' | sort | tr '\n' ' ')
+columns=$(named_columns "$REPO_ROOT"/tests/test-worker-guard-corpus*.sh)
 if [ "$columns" = "1 2 3 4 " ]; then
-  pass "corpus: the test files replay each policy column exactly once"
+  pass "corpus: the test files name each policy column exactly once"
 else
-  fail "corpus: the test files replay columns '$columns', expected each of 1 to 4 once"
+  fail "corpus: the test files name columns '$columns', expected each of 1 to 4 once"
 fi
 replay_columns 1
 
