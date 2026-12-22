@@ -1102,3 +1102,14 @@ Every finding is folded into the draft except these:
   bound leaves no room for the settled text on top of Task 4's unmerged work.
 - **Outside this amendment: the same bound on `validation-rigor.md`,** which
   Task 4's unmerged work already exceeds.
+
+#### The walk (settled ending)
+
+Each answer is the operator's own words, relayed by mission control.
+
+1. **The name.** Offered: `settled`, another name, or no separate name.
+   Answer (2026-12-22): "“Settled” (Recommended)". The name stands.
+2. **A confirmed fault.** Offered: it keeps the review open until fixed,
+   disproved with recorded evidence, or turned down by the operator; or strike
+   the rule. Answer (2026-12-22): "No, it stays open (Recommended)". The rule
+   stands.
