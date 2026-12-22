@@ -255,7 +255,9 @@ tmux_launch_panes() {
       return index(c, "/bin/sh -c ") == 1 && named(after(c " ", "offload-worker "))
     }
     function maybe(c) {
-      gsub(/\\[nrt]/, " ", c)
+      # tmux escapes a control character, whose letter is no part of a word.
+      gsub(/\\[abfnrtv]/, " ", c)
+      gsub(/\\[0-7][0-7][0-7]/, " ", c)
       gsub(/[^A-Za-z0-9-]/, " ", c)
       if (index(" " c " ", " " ENVIRON["N"] " ")) return 1
       gsub(/-/, " ", c)

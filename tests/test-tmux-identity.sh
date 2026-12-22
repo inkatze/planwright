@@ -295,6 +295,12 @@ typed='exec sleep 600 # "$HOME"'
 says_panes "tmux's default-command may have it too" "$win unknown $extra" "$sess" "$win"
 "$T" set-option -u -t hub default-command
 says_panes "that same command is something else where it is not the default" "$win none" "$sess" "$win"
+for ctl in '\033' '\007' '\013' '\n'; do
+  for word in claude "$sess"; do
+    "$T" respawn-pane -k -t "$extra" "exec sleep 600 #$(printf "$ctl%s" "$word") y"
+    says_panes "'$word' straight after a $ctl may be the session's" "$win unknown $extra" "$sess" "$win"
+  done
+done
 "$T" respawn-pane -k -t "$extra" "exec sleep 600 # claudette myclaude"
 says_panes "a word that only contains claude is something else" "$win none" "$sess" "$win"
 other=$extra
