@@ -43,8 +43,8 @@
 #                          store's tasks.md holds, so concurrent halts all land
 #   scripts/step-record-shell.sh   the record-cache lock that run ids and records
 #                          are issued under
-#   scripts/orchestrate-lock.sh   the per-spec orchestration lock
-#   scripts/fleet-state.sh        the fleet state registry and its counters
+#   scripts/orchestrate-lock-shell.sh   the per-spec orchestration lock
+#   scripts/fleet-state-shell.sh   the fleet state registry and its counters
 #   scripts/allocation-ledger.sh  the per-unit allocation ledgers
 #   scripts/quota-hold.sh         the per-vendor hold store and usage ledger
 #   scripts/fleet-streamjson.sh   the supervisor's journal/launch/recover locks
