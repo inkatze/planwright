@@ -219,6 +219,17 @@ case $ERR in *"left $WIN open"*) ok "and that the recorded window stays open" ;;
 "$T" kill-window -t "${twin%% *}" 2>/dev/null
 "$T" kill-window -t "$WIN" 2>/dev/null
 
+# --- The caller's own pane id, recorded by a server that is gone: the id was
+# issued again, so the retire is not one of the caller's own session.
+seed reissued yes
+own_pane=$("$T" display-message -p -t hub:hub-window '#{pane_id}')
+awk -F '\t' -v OFS='\t' -v p="$own_pane" '$1 == "pane" { $2 = p } $1 == "server" { sub(/[.].*/, ".1", $2) } { print }' "$(rowfile "$NAME")" >"$tmp/oldrow" \
+  && cat "$tmp/oldrow" >"$(rowfile "$NAME")"
+RUN_TMUX_PANE=$own_pane retire "$NAME"
+[ "$RC" = 0 ] && pane_open "$own_pane" && window_open "$WIN" && ! row_there "$NAME" && ok "a row whose pane id an earlier server issued is retired from the pane that has it now, closing nothing" \
+  || fail "the reissued retire: rc $RC, $OUT, $ERR"
+"$T" kill-window -t "$WIN" 2>/dev/null
+
 # --- A row that records no pane id: one pane closes, more than one never.
 seed old-one no
 retire "$NAME"
