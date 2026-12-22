@@ -1,0 +1,5 @@
+register w1 demo:1 --owner tower-a
+register w1 demo:1 --owner tower-a --if-changed
+register w1 demo:1 --owner tower-b --if-changed
+register w1 demo:1 --owner tower-a --heal
+register w2 demo:2 --heal

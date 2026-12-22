@@ -1,0 +1,5 @@
+acquire specs/demo --owner-pid @PID@
+acquire specs/demo --owner-pid @PID@
+sweep specs/demo
+release specs/demo
+release specs/demo --owner-pid @PID@

@@ -58,6 +58,7 @@ run_g "$tmp/ok"
 # --- every shipped shim finds its launcher when scripts/ is reached through a
 # link: the libexec/ beside the real directory, not beside the link.
 mkdir -p "$tmp/inst/libexec" "$tmp/inst/scripts" "$tmp/elsewhere"
+# shellcheck disable=SC2016 # expanded by the stub at run time
 printf '#!/bin/sh\nprintf "%%s\\n" "$1"\n' >"$tmp/inst/libexec/planwright"
 chmod +x "$tmp/inst/libexec/planwright"
 ln -s "$tmp/inst/scripts" "$tmp/elsewhere/linked"

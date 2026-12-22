@@ -1,0 +1,5 @@
+acquire specs/demo
+acquire specs/demo
+release specs/demo
+release specs/demo
+acquire specs/demo

@@ -1,0 +1,14 @@
+case	shell-exit	shell-error-kind	shell-stdout	core-exit	core-error-kind	core-stdout	verdict
+acquire-release	0	none	cksum:1648990084:179	0	none	cksum:1648990084:179	same
+bad-owner-pid	0	owner-pid	cksum:3589368368:42	0	owner-pid	cksum:3589368368:42	same
+malformed-id	0	refused-value	cksum:3147542612:28	0	refused-value	cksum:3147542612:28	same
+no-spec-dir	0	no-spec-dir	cksum:2757357487:30	0	no-spec-dir	cksum:2757357487:30	same
+not-a-lock	0	not-a-lock	cksum:1915770578:121	0	not-a-lock	cksum:1915770578:121	same
+outside-root	0	outside-root	cksum:758789406:32	0	outside-root	cksum:758789406:32	same
+owned	0	refused	cksum:3755196352:198	0	refused	cksum:3755196352:198	same
+owner-gone	0	none	cksum:1723664045:119	0	none	cksum:1723664045:119	same
+reserved-id	0	refused-value	cksum:932902916:30	0	refused-value	cksum:932902916:30	same
+sweep	0	none	cksum:298430231:161	0	none	cksum:298430231:161	same
+unknown-option	0	unknown-option	cksum:30957739:35	0	unknown-option	cksum:30957739:35	same
+unknown-verb	0	refused	cksum:4072706353:26	0	refused	cksum:4072706353:26	same
+usage	0	usage	cksum:2701366915:17	0	usage	cksum:2701366915:17	same

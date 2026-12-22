@@ -1,0 +1,6 @@
+register w1 demo:1 --owner tower-a --state-dir /srv/w1
+retire w1 demo:1 --owner tower-b --state-dir /srv/w1
+retire w1 demo:1 --owner tower-a --state-dir /srv/w1
+retire w1 demo:1 --owner tower-a --state-dir /srv/w1
+register w1 demo:1 --owner tower-a --state-dir /srv/w1 --heal
+register w1 demo:1 --owner tower-b --state-dir /srv/w1

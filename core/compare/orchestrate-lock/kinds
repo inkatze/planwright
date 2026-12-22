@@ -1,0 +1,8 @@
+usage	^usage:
+refused-value	refusing (malformed|the reserved|spec id)
+outside-root	not contained under a resolved spec root
+no-spec-dir	no such spec dir
+not-a-lock	is not a readable lock
+unknown-option	unknown option
+owner-pid	--owner-pid
+refused	^orchestrate-lock: 

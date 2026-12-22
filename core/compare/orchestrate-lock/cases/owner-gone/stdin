@@ -1,0 +1,3 @@
+acquire specs/demo --owner-pid @GONE@
+acquire specs/demo --owner-pid @PID@
+break specs/demo
