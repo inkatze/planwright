@@ -273,9 +273,10 @@ in any window is the session's, or one in a window of its name cannot be told
 from it, and released once every pane there was started by something else.
 stderr names each window left open and why; nobody has to close it, and a later
 retire looks again. When tmux does not answer, the row is held too. So is one
-that names no window while a fleet record carries the session's name: that
-record is left for the registry reconcile, and a retire after it releases the
-row. A session with no row
+that names no window while a fleet record carries the session's name. What
+clears that record is scripts/fleet-registry-reconcile.sh, which a tower's sweep
+runs, or you by hand, but never mission control, and which needs a running tmux
+server; a retire after it releases the row. A session with no row
 (one an older planwright, a /orchestrate outside a program's session or a
 hand launch started, named by its worker handle) is retired through its
 stream-json runtime directory: the rung's final close, then its fleet
@@ -1932,12 +1933,12 @@ cmd_retire() {
     # handle: the session name on stream-json, the window id on tmux.
     # A tmux row the launch never completed names no window, and the marker may
     # be that of a session of this name still running on another tmux server. So
-    # it is left for the registry reconcile (scripts/fleet-registry-reconcile.sh),
-    # which takes it once its window is gone, and holds the row until then.
+    # it is left, and holds the row, until scripts/fleet-registry-reconcile.sh
+    # takes it; mission control does not run that.
     reg_ok=1
     if [ "$backend" = tmux ] && [ "${handle:=-}" = - ] && fleet_marker_named "$name"; then
       reg_ok=0
-      printf '%s\n' "$me: retire $name again once the registry reconcile has taken its fleet record: its row names no window, so nothing here says that record's window is gone" >&2
+      printf '%s\n' "$me: $name stays registered over its fleet record: its row names no window, so nothing here says that record's window is gone. With a tmux server running, run scripts/fleet-registry-reconcile.sh to clear the record (a tower's sweep runs it too, mission control does not), then retire $name again" >&2
     fi
     marker="$FH/dispatch-markers/${handle:=-}"
     if [ "$handle" != - ] && { [ -e "$marker" ] || [ -L "$marker" ]; }; then

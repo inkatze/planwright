@@ -3170,8 +3170,13 @@ server that is.
 A launch that died before its row recorded a window may have left its fleet
 record behind. `retire` does not clear that one, since it may be the record of a
 session of the same name on another tmux server: it reports `registry` and the
-row as held and says why. The registry reconcile takes the record once its
-window is gone, and the next `retire` releases the row.
+row as held and says why. Until the record is cleared, every later `retire` says
+the same, the name cannot be launched again, and, unless it is a mission
+control's, the row takes a slot of the host-wide bound. What clears the record
+is `scripts/fleet-registry-reconcile.sh`, once the record's window is gone. It
+needs a running tmux server, and a tower's sweep runs it, or you do by hand;
+mission control does not. Run it on the tmux server the session was started on:
+from another one it takes the session for gone. Then `retire` the session again.
 
 A session whose row is held keeps running beside your pane until a later
 `retire` finds it alone: the keeper tries a landed or idle one again on each
