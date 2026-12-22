@@ -1,0 +1,368 @@
+package sessions
+
+import (
+	"bufio"
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"os/exec"
+	"os/signal"
+	"runtime"
+	"slices"
+	"strconv"
+	"strings"
+	"sync"
+	"syscall"
+	"testing"
+	"time"
+
+	"github.com/inkatze/planwright/core/internal/clock"
+	"github.com/inkatze/planwright/core/internal/proc"
+	"github.com/inkatze/planwright/core/internal/store"
+)
+
+const fixtureEnv = "PLANWRIGHT_SESSIONS_FIXTURE"
+
+var epoch = time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
+
+// TestMain runs this test binary as a fixture process: a worker that starts
+// the children its mode lists, prints their pids and its own, and waits for
+// a signal nothing sends.
+func TestMain(m *testing.M) {
+	mode := os.Getenv(fixtureEnv)
+	if mode == "" {
+		os.Exit(m.Run())
+	}
+	if err := fixture(mode); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(4)
+	}
+}
+
+func fixture(mode string) error {
+	if strings.Contains(mode, "deaf") {
+		signal.Ignore(syscall.SIGTERM)
+	}
+	self, err := os.Executable()
+	if err != nil {
+		return err
+	}
+	pids := []string{strconv.Itoa(os.Getpid())}
+	for child := range strings.FieldsSeq(strings.TrimPrefix(mode, "deaf")) {
+		// stray leaves the group, and other is a worker of its own.
+		c := exec.CommandContext(context.Background(), self)
+		c.Env = append(os.Environ(), fixtureEnv+"=deaf")
+		if child == "stray" {
+			c.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+		}
+		if child == "other" {
+			c.Env = append(c.Env, HandleVar+"=another")
+		}
+		out, err := c.StdoutPipe()
+		if err != nil {
+			return err
+		}
+		if err := c.Start(); err != nil {
+			return err
+		}
+		if _, err := bufio.NewReader(out).ReadString('\n'); err != nil {
+			return err
+		}
+		pids = append(pids, strconv.Itoa(c.Process.Pid))
+	}
+	c := make(chan os.Signal, 1)
+	signal.Notify(c, syscall.SIGUSR1)
+	if _, err := fmt.Println(strings.Join(pids, " ")); err != nil {
+		return err
+	}
+	<-c
+	return nil
+}
+
+// started is a fixture worker the test started in a group of its own, and the
+// processes it started.
+type started struct {
+	cmd    *exec.Cmd
+	record store.Process
+	pids   []int
+	// ids are the same processes by identity, which is all a test signals by.
+	ids []proc.ID
+	dir string
+}
+
+// start starts a fixture worker in dir and reads what it started. Whatever is
+// left of it at the test's end is killed by its identity: a child's number may
+// be another process's by then.
+func start(t *testing.T, dir, handle, mode string) *started {
+	t.Helper()
+	self, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := exec.CommandContext(context.Background(), self)
+	c.Dir, c.Env = dir, append(os.Environ(), fixtureEnv+"="+mode, HandleVar+"="+handle)
+	c.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	out, err := c.StdoutPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Start(); err != nil {
+		t.Fatal(err)
+	}
+	s := &started{cmd: c, dir: dir}
+	t.Cleanup(func() {
+		for _, id := range s.ids {
+			if (proc.System{}).Signal(id, syscall.SIGKILL) == nil {
+				ended(id)
+			}
+		}
+		_ = c.Process.Kill()
+		_ = c.Wait()
+	})
+	line, err := bufio.NewReader(out).ReadString('\n')
+	if err != nil {
+		t.Fatalf("the fixture worker said %q: %v", line, err)
+	}
+	for f := range strings.FieldsSeq(line) {
+		pid, err := strconv.Atoi(f)
+		if err != nil || pid <= 1 {
+			t.Fatalf("the fixture worker gave the pid %q", f)
+		}
+		// Its parent is still waiting, so a child that ended keeps its number.
+		child, err := proc.System{}.Read(pid)
+		if err != nil {
+			t.Fatal(err)
+		}
+		s.pids, s.ids = append(s.pids, pid), append(s.ids, child.ID)
+	}
+	in, err := proc.System{}.Read(c.Process.Pid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.record = store.Process{ID: in.ID, PGID: in.PGID, Kind: store.ProcessSession, Session: handle, Root: "/plugin/1", Seen: epoch}
+	return s
+}
+
+// ended waits for a process the test signalled to end.
+func ended(id proc.ID) {
+	for proc.Check(proc.System{}, id) == proc.Alive {
+		runtime.Gosched()
+	}
+}
+
+// watched is the machine's processes, noting each signal sent, and never
+// sending one a test did not start the target of.
+type watched struct {
+	proc.System
+	mu     sync.Mutex
+	allow  []proc.ID
+	sent   map[proc.ID][]syscall.Signal
+	refuse map[int]bool
+	foul   []int
+}
+
+func (w *watched) Signal(id proc.ID, sig syscall.Signal) error {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if !slices.Contains(w.allow, id) {
+		w.foul = append(w.foul, id.PID)
+		return errors.New("not a process of this test")
+	}
+	if w.refuse[id.PID] {
+		return syscall.EPERM
+	}
+	if w.sent == nil {
+		w.sent = map[proc.ID][]syscall.Signal{}
+	}
+	w.sent[id] = append(w.sent[id], sig)
+	return w.System.Signal(id, sig)
+}
+
+// due is a clock on which a wait passes at once, but never before a process
+// killed so far has ended.
+type due struct {
+	*clock.Fake
+	w *watched
+}
+
+func (d due) After(time.Duration) <-chan time.Time {
+	d.w.mu.Lock()
+	for id, sent := range d.w.sent {
+		if slices.Contains(sent, syscall.SIGKILL) {
+			ended(id)
+		}
+	}
+	d.w.mu.Unlock()
+	c := make(chan time.Time, 1)
+	c <- d.Now()
+	return c
+}
+
+func ender(ws ...*started) (*Ender, *watched) {
+	w := &watched{refuse: map[int]bool{}}
+	for _, s := range ws {
+		w.allow = append(w.allow, s.ids...)
+	}
+	return &Ender{Host: w, Clock: due{clock.NewFake(epoch), w}, Grace: time.Second}, w
+}
+
+func alive(id proc.ID) bool { return proc.Check(proc.System{}, id) == proc.Alive }
+
+// REQ-F1.5: ending a worker ends its process, its group and what it started
+// outside the group, and leaves another worker it launched alone.
+func TestEndingAWorkerEndsEverythingItStarted(t *testing.T) {
+	s := start(t, t.TempDir(), "w1", "group stray other")
+	bystander := start(t, t.TempDir(), "w2", "group")
+	e, w := ender(s, bystander)
+	left, err := e.End(t.Context(), "w1", []store.Process{s.record})
+	if err != nil || len(left) != 0 {
+		t.Fatalf("left %v, %v", left, err)
+	}
+	for i, id := range s.ids {
+		if want := i == 3; alive(id) != want {
+			t.Errorf("process %d of the worker: alive is %t", i, !want)
+		}
+	}
+	for _, id := range bystander.ids {
+		if !alive(id) {
+			t.Error("another worker's process was ended")
+		}
+	}
+	if len(w.foul) != 0 {
+		t.Errorf("signalled processes the test did not start: %v", w.foul)
+	}
+}
+
+// REQ-F1.5: what a worker started is found after the worker itself exited.
+func TestWhatADeadWorkerStartedIsEnded(t *testing.T) {
+	s := start(t, t.TempDir(), "w1", "group stray")
+	if err := s.cmd.Process.Kill(); err != nil {
+		t.Fatal(err)
+	}
+	ended(s.ids[0])
+	e, _ := ender(s)
+	if left, err := e.End(t.Context(), "w1", []store.Process{s.record}); err != nil || len(left) != 0 {
+		t.Fatalf("left %v, %v", left, err)
+	}
+	for _, id := range s.ids[1:] {
+		if alive(id) {
+			t.Errorf("%d outlived the collection", id.PID)
+		}
+	}
+}
+
+// REQ-F1.5: a process that could not be stopped is named.
+func TestAProcessThatWillNotEndIsNamed(t *testing.T) {
+	s := start(t, t.TempDir(), "w1", "stray")
+	e, w := ender(s)
+	w.refuse[s.pids[1]] = true
+	left, err := e.End(t.Context(), "w1", []store.Process{s.record})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(left) != 1 || left[0].PID != s.pids[1] || alive(s.ids[0]) {
+		t.Errorf("left %+v, want pid %d alone", left, s.pids[1])
+	}
+}
+
+// REQ-F1.5: a process under the recorded pid with another start time, and
+// the group it leads, are another's.
+func TestAReusedPidIsNeverEnded(t *testing.T) {
+	s := start(t, t.TempDir(), "", "group")
+	e, w := ender(s)
+	was := s.record
+	was.Start += "0"
+	left, err := e.End(t.Context(), "w1", []store.Process{was})
+	if err != nil || len(left) != 0 || len(w.sent) != 0 || len(w.foul) != 0 {
+		t.Errorf("left %v, signalled %v and %v, %v", left, w.sent, w.foul, err)
+	}
+}
+
+// A caller the worker started, or runs inside, is never ended, and says so.
+func TestTheCallerIsNeverEnded(t *testing.T) {
+	in, err := proc.System{}.Read(os.Getpid())
+	if err != nil {
+		t.Fatal(err)
+	}
+	e, w := ender()
+	_, err = e.End(t.Context(), "w1", []store.Process{{ID: in.ID, PGID: in.PGID}})
+	if !errors.Is(err, ErrOwnProcess) || len(w.sent)+len(w.foul) != 0 {
+		t.Errorf("ending the caller: %v, signalled %v and %v", err, w.sent, w.foul)
+	}
+}
+
+func pidsOf(ps []proc.Info) []int {
+	var out []int
+	for _, p := range ps {
+		out = append(out, p.PID)
+	}
+	return out
+}
+
+// scripted is a process table a test writes.
+type scripted struct {
+	proc.Host
+	all     []proc.Info
+	markers map[int]string
+}
+
+func (s scripted) List() ([]proc.Info, error) { return s.all, nil }
+
+func (s scripted) Env(pid int, name string) (string, bool) {
+	v, ok := s.markers[pid]
+	if name != HandleVar {
+		return "", ok
+	}
+	return v, ok
+}
+
+// Whose a process is, where the table alone would mislead.
+func TestWhoseAProcessIs(t *testing.T) {
+	const me = 900
+	info := func(pid, ppid, pgid int, age time.Duration) proc.Info {
+		return proc.Info{PID: pid, Start: "s" + strconv.Itoa(pid), PPID: ppid, PGID: pgid, Started: epoch.Add(-age)}
+	}
+	record := store.Process{PID: 100, Start: "s100", PGID: 100, Seen: epoch}
+	self := info(me, 1, me, time.Hour)
+	for name, c := range map[string]struct {
+		all          []proc.Info
+		markers      map[int]string
+		ours, unsure []int
+	}{
+		"the group of a live leader": {
+			all: []proc.Info{info(100, 1, 100, time.Hour), info(101, 1, 100, time.Minute)}, ours: []int{100, 101},
+		},
+		"a leaderless group from while the leader ran": {
+			all: []proc.Info{info(101, 1, 100, time.Minute)}, ours: []int{101},
+		},
+		"a leaderless group from after, unmarked": {
+			all: []proc.Info{info(101, 1, 100, -time.Minute)}, unsure: []int{101},
+		},
+		"a leaderless group from after, marked": {
+			all: []proc.Info{info(101, 1, 100, -time.Minute)}, markers: map[int]string{101: "w1"}, ours: []int{101},
+		},
+		"a leaderless group another worker's": {
+			all: []proc.Info{info(101, 1, 100, time.Minute)}, markers: map[int]string{101: "w2"},
+		},
+		"a group whose number is reused": {
+			all: []proc.Info{{PID: 100, Start: "later", PPID: 1, PGID: 100, Started: epoch.Add(time.Minute)}, info(101, 100, 100, -2*time.Minute)},
+		},
+		"a grandchild that left the group": {
+			all: []proc.Info{info(100, 1, 100, time.Hour), info(101, 100, 101, time.Minute), info(102, 101, 102, time.Minute)}, ours: []int{100, 101, 102},
+		},
+		"a worker it launched, and that one's child": {
+			all:     []proc.Info{info(100, 1, 100, time.Hour), info(101, 100, 101, time.Minute), info(102, 101, 102, time.Minute)},
+			markers: map[int]string{101: "w2"}, ours: []int{100},
+		},
+		"nothing of it left": {all: []proc.Info{info(300, 1, 300, time.Hour)}},
+	} {
+		got := belonging(scripted{markers: c.markers}, append(c.all, self), "w1", []store.Process{record}, nil)
+		for what, pair := range map[string][2][]int{"ours": {pidsOf(got.ours), c.ours}, "unsure": {pidsOf(got.unsure), c.unsure}} {
+			slices.Sort(pair[0])
+			if !slices.Equal(pair[0], pair[1]) {
+				t.Errorf("%s: %s are %v, want %v", name, what, pair[0], pair[1])
+			}
+		}
+	}
+}
