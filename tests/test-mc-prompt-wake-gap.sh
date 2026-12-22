@@ -374,6 +374,28 @@ expect_no_out "its settled neighbour does not" "- pending-prompt old-2"
 expect_out "and one that names no request is kept" "- pending-prompt somebody"
 settle old-1 cccc3333-bbbb-cccc-dddd-000000000001 answered 9110
 
+# The overdue event of a prompt is judged by its request too.
+mc_run fleet-state.sh register old-3 mission-control:alpha --backend stream-json
+overdue_text() { printf 'stream-json worker %s has waited 200s on request x; fleet-streamjson.sh pending %s shows it, fleet-streamjson.sh answer %s %s --allow or --deny settles it' "$1" "$1" "$1" "$2"; }
+mc_run mc-event.sh emit --program alpha --now 2200 -- pending-prompt-overdue old-3 "$(overdue_text old-3 cccc3333-bbbb-cccc-dddd-000000000003)"
+mc_run mc-event.sh emit --program alpha --now 2201 -- pending-prompt-overdue gap-live "$(overdue_text gap-live "$live")"
+compose fresh-overdue
+expect_out "an overdue prompt still waiting wakes" "- pending-prompt-overdue gap-live"
+expect_no_out "and one answered since does not" "- pending-prompt-overdue old-3"
+
+# A worker directory that cannot be searched hides its journal, which is not
+# the same as nothing waiting there.
+chmod 000 "$fleet/streamjson/gap-live"
+if hermetic_access_denied r "$fleet/streamjson/gap-live"; then
+  compose fresh-hidden
+  chmod 755 "$fleet/streamjson/gap-live"
+  expect_out "a prompt of a worker whose directory cannot be read still wakes" "- pending-prompt gap-live"
+  expect_no_out "ahead of others' settled ones, which are dropped all the same" "- pending-prompt old-"
+else
+  chmod 755 "$fleet/streamjson/gap-live"
+  echo "skip: the unsearchable worker directory case (the mode does not deny reading here)"
+fi
+
 count_tools "$tmp/count.a"
 compose fresh-three
 uncount_tools
