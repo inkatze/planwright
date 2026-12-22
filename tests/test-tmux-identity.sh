@@ -138,61 +138,40 @@ E /bin/sh "$FDE" tmux-window hub "$work" not-a-server work-1 >/dev/null 2>&1 || 
 
 # --- tmux_pin_close: a mismatch is never a target.
 pin_close() { E /bin/sh -c '. "$1"; shift; tmux_pin_close "$@"; rc=$?; printf "%s\n" "$TP_WHY"; exit $rc' sh "$LIB" "$@"; }
+pane_alive() { "$T" list-panes -a -F '#{pane_id}' | grep -qx -- "$1"; }
+hub_pane=$("$T" display-message -p -t "$hub" '#{pane_id}')
 rc=0
-why=$(pin_close window "$hub" "$old_srv" hub-window) || rc=$?
-[ "$rc" = 1 ] && alive "$hub" && ok "closing an id pinned to an earlier server kills nothing: $why" \
-  || fail "the earlier-server close: rc $rc, hub alive: $(alive "$hub" && echo yes || echo no)"
+why=$(pin_close "$hub_pane" "$old_srv" hub-window) || rc=$?
+[ "$rc" = 1 ] && pane_alive "$hub_pane" && ok "closing an id pinned to an earlier server kills nothing: $why" \
+  || fail "the earlier-server close: rc $rc, $why"
 rc=0
-why=$(pin_close window "$hub" "$srv" work-1) || rc=$?
-[ "$rc" = 1 ] && alive "$hub" && ok "closing an id whose window has another name kills nothing" \
+why=$(pin_close "$hub_pane" "$srv" work-1) || rc=$?
+[ "$rc" = 1 ] && pane_alive "$hub_pane" && ok "closing an id whose window has another name kills nothing" \
   || fail "the renamed close: rc $rc"
 rc=0
-why=$(pin_close window "$hub" - -) || rc=$?
-[ "$rc" = 1 ] && alive "$hub" && ok "an id recorded without its server is never closed by id" || fail "the unpinned close: rc $rc"
-closeme=$("$T" new-window -d -P -F '#{window_id}' -t hub: -n close-me 'sleep 600')
-rc=0
-pin_close window "$closeme" "$srv" close-me >/dev/null || rc=$?
-[ "$rc" = 0 ] && ! alive "$closeme" && alive "$hub" && ok "a window whose pin holds is closed, and nothing else" \
-  || fail "the matching close: rc $rc"
-rc=0
-pin_close window "$closeme" "$srv" close-me >/dev/null || rc=$?
-[ "$rc" = 3 ] && ok "a window already gone is reported gone" || fail "closing a gone window: rc $rc"
-shared=$("$T" new-window -d -P -F '#{window_id}' -t hub: -n shared 'sleep 600')
+why=$(pin_close "$hub_pane" - -) || rc=$?
+[ "$rc" = 1 ] && pane_alive "$hub_pane" && ok "an id recorded without its server is never closed by id" || fail "the unpinned close: rc $rc"
+read -r shared first <<EOF
+$("$T" new-window -d -P -F '#{window_id} #{pane_id}' -t hub: -n shared 'sleep 600')
+EOF
 second=$("$T" split-window -d -P -F '#{pane_id}' -t "$shared" 'sleep 600')
 rc=0
-why=$(pin_close window "$shared" "$srv" shared) || rc=$?
-[ "$rc" = 4 ] && [ "$why" = "$shared holds 2 panes" ] && [ "$("$T" display-message -p -t "$shared" '#{window_panes}')" = 2 ] \
-  && ok "a window holding a second pane is left open, both panes in it" || fail "the shared-window close: rc $rc, $why"
-"$T" kill-pane -t "$second"
+why=$(pin_close "$first" "$srv" shared "$hub") || rc=$?
+[ "$rc" = 1 ] && pane_alive "$first" && ok "a pane that is not in the window recorded with it is not closed" || fail "the other-window close: rc $rc, $why"
 rc=0
-pin_close window "$shared" "$srv" shared >/dev/null || rc=$?
-[ "$rc" = 0 ] && ! alive "$shared" && ok "and closes once it holds one" || fail "the no longer shared close: rc $rc"
+pin_close "$first" "$srv" shared "$shared" >/dev/null || rc=$?
+[ "$rc" = 0 ] && ! pane_alive "$first" && pane_alive "$second" && alive "$shared" && ok "a pane whose pin holds is closed, and the one beside it stays" \
+  || fail "the matching close: rc $rc"
+rc=0
+pin_close "$first" "$srv" shared "$shared" >/dev/null || rc=$?
+[ "$rc" = 3 ] && ok "a pane already gone is reported gone" || fail "closing a gone pane: rc $rc"
+"$T" kill-window -t "$shared"
 for id in %0 %12345; do
   E /bin/sh -c '. "$1"; tmux_valid_pane "$2"' sh "$LIB" "$id" && ok "$id is a pane id" || fail "$id was refused as a pane id"
 done
 for id in '' - % 1 @1 %1x '%1;x' '%1 2' %123456789012; do
   ! E /bin/sh -c '. "$1"; tmux_valid_pane "$2"' sh "$LIB" "$id" && ok "'$id' is no pane id" || fail "'$id' passed as a pane id"
 done
-# --- tmux_mark_left: only the window its pin names is ever marked.
-mark_left() { E /bin/sh -c '. "$1"; shift; tmux_mark_left "$@"' sh "$LIB" "$@"; }
-mark_of() { "$T" show-options -wqv -t "$1" @planwright_left_open; }
-left=$("$T" new-window -d -P -F '#{window_id}' -t hub: -n left-over 'sleep 600')
-! mark_left "$left" "$old_srv" left-over && [ -z "$(mark_of "$left")" ] && ok "an id an earlier server issued is not marked" \
-  || fail "the earlier-server mark: '$(mark_of "$left")'"
-! mark_left "$left" "$srv" work-1 && [ -z "$(mark_of "$left")" ] && ok "nor a window that has another name" \
-  || fail "the renamed mark: '$(mark_of "$left")'"
-mark_left "$left" "$srv" left-over && [ -n "$(mark_of "$left")" ] && [ -z "$(mark_of "$work")" ] \
-  && ok "a window whose pin holds is marked, and no other" || fail "the matching mark: '$(mark_of "$left")', work-1 '$(mark_of "$work")'"
-"$T" kill-window -t "$left"
-pwin=$("$T" new-window -d -P -F '#{window_id}' -t hub: -n pane-host 'sleep 600')
-pane=$("$T" display-message -p -t "$pwin" '#{pane_id}')
-rc=0
-pin_close pane "$pane" "$old_srv" pane-host >/dev/null || rc=$?
-[ "$rc" = 1 ] && "$T" display-message -p -t "$pane" '#{pane_id}' | grep -qx -- "$pane" \
-  && ok "a pane pinned to an earlier server is left" || fail "the earlier-server pane close: rc $rc"
-rc=0
-pin_close pane "$pane" "$srv" pane-host >/dev/null || rc=$?
-[ "$rc" = 0 ] && ! alive "$pwin" && ok "a pane whose pin holds is closed" || fail "the matching pane close: rc $rc"
 
 # --- The pane listing mission control reads parses under LC_ALL=C.
 pane_pid=$("$T" display-message -p -t "$work" '#{pane_pid}')
@@ -228,9 +207,8 @@ fidelity "the stall probe" mc-stall.sh '"#{pane_pid} $TMUX_SERVER_FORMAT/#{windo
 fidelity "the cleanup's self lookup" fleet-cleanup.sh '"#{window_id} #{window_index} #{session_name}:#{window_name}"' \
   "$(E tmux display-message -p -t "$spaced" '#{window_id} #{window_index} #{session_name}:#{window_name}')" \
   "$spaced $("$T" display-message -p -t "$spaced" '#{window_index}') hub:my work"
-fidelity "the launcher's by-name listing" mission-control-launch.sh '"#{==:#{@planwright_left_open},#{window_id}}/$TMUX_SERVER_FORMAT #{window_id} #{window_name}"' \
-  "$(E tmux list-windows -a -F '#{==:#{@planwright_left_open},#{window_id}}/#{pid}.#{start_time} #{window_id} #{window_name}' | grep " $spaced ")" \
-  "0/$srv $spaced my work"
+fidelity "the launcher's by-name listing" mission-control-launch.sh "'#{window_id} #{window_name}'" \
+  "$(E tmux list-windows -a -F '#{window_id} #{window_name}' | grep "^$spaced ")" "$spaced my work"
 fidelity "the death predicate's listing" fleet-death-evidence.sh "'#{window_id} #{window_name}'" \
   "$(E tmux list-windows -a -F '#{window_id} #{window_name}' | grep "^$spaced ")" "$spaced my work"
 fidelity "the pane listing (mc-pane-answer)" mc-pane-answer.sh "'#{pane_id} #{pane_pid}'" \
@@ -253,11 +231,12 @@ fidelity "the worktree seam's creation line" fleet-dispatch-worktree.sh '"#{wind
 FH=$(E /bin/sh "$repo_root/scripts/fleet-state.sh" root) || fail "fixture: no fleet home"
 reg="$FH/mission-control/sessions"
 mkdir -p "$reg"
-launch_row() { # <name> <handle> <server or -> (omitted: a row written before the pin)
+launch_row() { # <name> <handle> <server or -> <pane> (omitted: a row written before each was recorded)
   {
     printf 'format\t1\nname\t%s\nstate\tlaunched\ntoken\tt-%s\npid\t1\nprogram\talpha\n' "$1" "$1"
     printf 'owner\tmission-control:alpha\nkind\tworker\nscope\ts\nbackend\ttmux\nhandle\t%s\n' "$2"
     [ "$#" -lt 3 ] || printf 'server\t%s\n' "$3"
+    [ "$#" -lt 4 ] || printf 'pane\t%s\n' "$4"
     printf 'profile\tworker\ntier\t-\nreserved\t-\nbrief\t-\ncwd\t-\ntask\t-\nprimary\t-\nmarker\t-\nlaunched\t0\n'
   } >"$reg/$1"
 }
@@ -266,27 +245,26 @@ ml() {
   OUT=$(E /bin/sh "$repo_root/scripts/mission-control-launch.sh" "$@" 2>"$tmp/ml.err") || RC=$?
   ERR=$(cat "$tmp/ml.err")
 }
-launch_row mc-alpha-worker-stale "$hub" "$old_srv"
+launch_row mc-alpha-worker-stale "$hub" "$old_srv" "$hub_pane"
 ml retire mc-alpha-worker-stale
 [ "$RC" = 0 ] && alive "$hub" && [ ! -e "$reg/mc-alpha-worker-stale" ] \
   && ok "retiring a row whose id an earlier server issued kills nothing (the reused id survives) and releases the row" \
   || fail "the stale retire: rc $RC, $OUT, $ERR"
-case $ERR in *"not closing $hub"*) ok "and says so in one plain line" ;; *) fail "the stale retire said nothing: $ERR" ;; esac
+case $ERR in *"not closing $hub_pane"*) ok "and says so in one plain line" ;; *) fail "the stale retire said nothing: $ERR" ;; esac
 launch_row mc-alpha-worker-legacy "$hub"
 ml retire mc-alpha-worker-legacy
 [ "$RC" = 0 ] && alive "$hub" && [ ! -e "$reg/mc-alpha-worker-legacy" ] && ok "a row recorded without its server is never killed by its id, and its row is released" \
   || fail "the legacy retire: rc $RC, $OUT, $ERR"
-case $ERR in *"not closing $hub by id"*) ok "and says it closes only windows carrying the session's name" ;; *) fail "the legacy retire said nothing: $ERR" ;; esac
 mine=$("$T" new-window -d -P -F '#{window_id}' -t hub: -n mc-alpha-worker-live 'sleep 600')
-launch_row mc-alpha-worker-live "$mine" "$srv"
+launch_row mc-alpha-worker-live "$mine" "$srv" "$("$T" display-message -p -t "$mine" '#{pane_id}')"
 ml retire mc-alpha-worker-live
 [ "$RC" = 0 ] && ! alive "$mine" && alive "$hub" && ok "a row whose server, id and name hold is still closed by retire" \
   || fail "the live retire: rc $RC, $OUT, $ERR"
 byname=$("$T" new-window -d -P -F '#{window_id}' -t hub: -n mc-alpha-worker-byname 'sleep 600')
 launch_row mc-alpha-worker-byname "$hub"
 ml retire mc-alpha-worker-byname
-[ "$RC" = 0 ] && ! alive "$byname" && alive "$hub" \
-  && ok "a row recorded without its server closes the window carrying its name, never the recorded id" \
+[ "$RC" = 1 ] && alive "$byname" && alive "$hub" && [ -e "$reg/mc-alpha-worker-byname" ] \
+  && ok "a row recorded without its server closes neither the recorded id nor the window carrying its name, and stays" \
   || fail "the by-name retire: rc $RC, $OUT, $ERR"
 
 # --- The sweep: the registry reconcile drops markers whose pin names an

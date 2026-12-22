@@ -141,12 +141,6 @@ case $1 in
       exit 1
     fi
     case $all in
-      *'/#{pid}.#{start_time} #{window_id} #{window_name}'*)
-        for w in "$TMUX_STUB"/@*; do
-          [ -f "$w" ] && printf '0/%s %s %s\n' "$srv" "${w##*/}" "$(cat "$w")"
-        done
-        exit 0
-        ;;
       *'#{window_id} #{window_name}'*) ;;
       *)
         for w in "$TMUX_STUB"/@*; do
@@ -178,10 +172,6 @@ case $1 in
         ;;
       *'#{pane_id} #{window_id}'*)
         echo "$t @${t#%}"
-        exit 0
-        ;;
-      *'#{window_panes}'*)
-        echo 1
         exit 0
         ;;
       *'#{pid}.#{start_time}'*)

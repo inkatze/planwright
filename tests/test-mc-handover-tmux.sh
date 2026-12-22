@@ -56,8 +56,16 @@ if [ "$1" = -S ]; then
   shift 2
   printf 'sock %s: ' "$sock" >>"$d/tmux.log"
 fi
-# The server's identity is tmux.server; every pane's window is op-window.
+# The server's identity is tmux.server. A pane in the panes file sits in a
+# window named op-window; the window @n a launch opened holds pane %10n.
 srv=$(cat "$d/tmux.server" 2>/dev/null || echo 4242.1700000000)
+# pane_of <pane>: set pw and pn to the window that holds it and its name.
+pane_of() {
+  pw=@999 pn=op-window
+  grep -qx -- "$1" "$d/tmux.panes" && return 0
+  pw="@${1#%10}"
+  [ "$pw" != "@$1" ] && [ -f "$d/tmuxw/$pw" ] && pn=$(cat "$d/tmuxw/$pw")
+}
 case $1 in
   if-shell) printf '%s\n' "if-shell $4" >>"$d/tmux.log" ;;
   *) printf '%s\n' "$*" >>"$d/tmux.log" ;;
@@ -66,10 +74,12 @@ mkdir -p "$d/tmuxw"
 case $1 in
   if-shell)
     # if-shell -F -t <target> <condition> <command>: the command runs only
-    # when the target's server, id and window name match the condition's pin.
+    # when the target's server, id and window name match the condition's pin,
+    # and its window the one the condition names, if it names one.
     want=${5##*,}
     want=${want%%\}*}
-    grep -qx -- "$4" "$d/tmux.panes" && [ "$want" = "$srv/$4/op-window" ] || exit 0
+    pane_of "$4" && [ "$want" = "$srv/$4/$pn" ] || exit 0
+    case $5 in *'{window_id},'*) case $5 in *"{window_id},$pw}"*) ;; *) exit 0 ;; esac ;; esac
     # shellcheck disable=SC2086 # the command's words
     exec "$0" ${sock:+-S "$sock"} $6
     ;;
@@ -78,13 +88,18 @@ case $1 in
     for a in "$@"; do [ "$prev" = -t ] && t=$a; prev=$a; done
     case $*:$t in
       *'#{pid}.#{start_time}/#{pane_id}/#{window_name}'*:%*)
-        grep -qx -- "$t" "$d/tmux.panes" || { echo "can't find pane: $t" >&2; exit 1; }
-        printf '%s/%s/op-window\n' "$srv" "$t"
+        pane_of "$t" || { echo "can't find pane: $t" >&2; exit 1; }
+        printf '%s/%s/%s\n' "$srv" "$t" "$pn"
+        exit 0
+        ;;
+      *'#{pane_id} #{window_id}'*:%*)
+        pane_of "$t" || exit 1
+        printf '%s %s\n' "$t" "$pw"
         exit 0
         ;;
     esac
     case $t in
-      %*) grep -qx -- "$t" "$d/tmux.panes" && printf '%s\n' "$t" && exit 0 ;;
+      %*) pane_of "$t" && printf '%s\n' "$t" && exit 0 ;;
       @*) if [ -e "$d/tmuxw/$t" ]; then
         case $* in *session_name*) echo stub ;; *) echo "$t" ;; esac
         exit 0
@@ -103,7 +118,7 @@ case $1 in
       shift
     done
     printf '%s\n' "$wname" >"$d/tmuxw/@$n"
-    echo "@$n"
+    printf '%s %s %s %s\n' "@$n" "$srv" "%10$n" "$wname"
     exit 0
     ;;
   list-windows)
@@ -119,6 +134,8 @@ case $1 in
     ;;
   kill-pane)
     id=$3
+    pane_of "$id" || exit 1
+    [ "$pw" = @999 ] || { rm -f "$d/tmuxw/$pw"; exit 0; }
     grep -vx -- "$id" "$d/tmux.panes" >"$d/tmux.panes.new"
     mv "$d/tmux.panes.new" "$d/tmux.panes"
     exit 0

@@ -408,7 +408,7 @@ close_pred_pane() {
   command -v tmux >/dev/null 2>&1 || return 0
   cp_rc=0
   TID_SOCK=$2
-  tmux_pin_close pane "$1" "$3" "$4" || cp_rc=$?
+  tmux_pin_close "$1" "$3" "$4" || cp_rc=$?
   TID_SOCK=''
   case $cp_rc in
     0) printf 'pane\t%s\tclosed\n' "$1" ;;

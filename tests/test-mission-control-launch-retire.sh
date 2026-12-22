@@ -147,7 +147,7 @@ fi
 [ -f "$fleet/mission-control/sessions/$pane_name" ] && ok "a partial release keeps the row for a retry" || fail "a partial release dropped the row"
 : >"$tmp/tmux/calls"
 TMUX_LIST_FAIL=1 ml retire "$pane_name"
-if [ "$RC" = 1 ] && printf '%s\n' "$OUT" | grep -q 'held=pane' && ! grep -q '^kill-window' "$tmp/tmux/calls"; then
+if [ "$RC" = 1 ] && printf '%s\n' "$OUT" | grep -q 'held=pane' && ! grep -q '^kill-' "$tmp/tmux/calls"; then
   ok "a tmux server that cannot be listed holds the pane rather than reading it as gone"
 else
   fail "an unlistable tmux server was read as released: exit $RC, $OUT"
@@ -167,44 +167,44 @@ printf 'other-session\n' >"$tmp/tmux/@99"
 printf 'format\t1\nname\tmc-alpha-ad-hoc-1111111111\nstate\tlaunched\nbackend\ttmux\nhandle\t@99\n' >"$reuse_row"
 : >"$tmp/tmux/calls"
 ml retire mc-alpha-ad-hoc-1111111111
-if [ "$RC" = 0 ] && [ -e "$tmp/tmux/@99" ] && ! grep -q 'kill-window' "$tmp/tmux/calls"; then
+if [ "$RC" = 0 ] && [ -e "$tmp/tmux/@99" ] && ! grep -q 'kill-' "$tmp/tmux/calls"; then
   ok "a window id recorded without its server and live under another name is not killed"
 else
   fail "a window id under another name: exit $RC, $OUT"
 fi
-case $ERR in *"not closing @99 by id"*) ok "and the retire says it did not close it" ;; *) fail "the retire said nothing of @99: $ERR" ;; esac
-# A row pinned to an earlier tmux server, its id reissued to another window:
-# that window is not killed, and the row is released.
-printf 'format\t1\nname\tmc-alpha-ad-hoc-1111111111\nstate\tlaunched\nbackend\ttmux\nhandle\t@99\nserver\t4242.1600000000\n' >"$reuse_row"
+# A row pinned to an earlier tmux server, its ids reissued to another window:
+# that pane is not killed, and the row is released.
+printf 'format\t1\nname\tmc-alpha-ad-hoc-1111111111\nstate\tlaunched\nbackend\ttmux\nhandle\t@99\nserver\t4242.1600000000\npane\t%%99\n' >"$reuse_row"
 : >"$tmp/tmux/calls"
 ml retire mc-alpha-ad-hoc-1111111111
-if [ "$RC" = 0 ] && [ -e "$tmp/tmux/@99" ] && ! grep -q 'kill-window' "$tmp/tmux/calls" && [ ! -e "$reuse_row" ]; then
-  ok "a window id pinned to an earlier server is not killed, and its row is released"
+if [ "$RC" = 0 ] && [ -e "$tmp/tmux/@99" ] && ! grep -q 'kill-' "$tmp/tmux/calls" && [ ! -e "$reuse_row" ]; then
+  ok "a pane id pinned to an earlier server is not killed, and its row is released"
 else
-  fail "a window id from an earlier server: exit $RC, $OUT, $ERR"
+  fail "a pane id from an earlier server: exit $RC, $OUT, $ERR"
 fi
-case $ERR in *"not closing @99: that id now belongs to a tmux server started after it was recorded"*) ok "and the retire says why in one line" ;; *) fail "the pinned retire said nothing: $ERR" ;; esac
+case $ERR in *"not closing %99: that id now belongs to a tmux server started after it was recorded"*) ok "and the retire says why in one line" ;; *) fail "the pinned retire said nothing: $ERR" ;; esac
 rm -f "$tmp/tmux/@99"
 printf 'format\t1\nname\tmc-alpha-ad-hoc-1111111111\nstate\tlaunched\nbackend\ttmux\nhandle\t@99\n' >"$reuse_row"
 TMUX_NO_SERVER=1 ml retire mc-alpha-ad-hoc-1111111111
 [ "$RC" = 0 ] && [ ! -e "$reuse_row" ] && ok "with no tmux server the window is gone and retire completes" \
   || fail "a retire with no tmux server: exit $RC, $OUT"
 
-# A tmux reservation that never recorded its window: retire closes the window
-# by name and retires the marker under its id.
+# A tmux reservation that never recorded its window: retire closes nothing and
+# holds the row while a window has its name, then releases it.
 nh_name=mc-alpha-ad-hoc-4444444444
 printf '%s\n' "$nh_name" >"$tmp/tmux/@77"
-mkdir -p "$fleet/dispatch-markers"
 printf 'format\t1\nname\t%s\nstate\tlaunching\ntoken\tx\nbackend\ttmux\nhandle\t-\n' "$nh_name" >"$fleet/mission-control/sessions/$nh_name"
-env PLANWRIGHT_FLEET_STATE_DIR="$fleet" /bin/sh "$repo_root/scripts/fleet-register.sh" --handle @77 --backend tmux \
-  --scope offload --death-handle 'tmux-window stub @77' >/dev/null 2>&1
-[ -f "$fleet/dispatch-markers/@77" ] || fail "fixture: no marker for @77"
+: >"$tmp/tmux/calls"
 ml retire "$nh_name"
-if [ "$RC" = 0 ] && [ ! -e "$tmp/tmux/@77" ] && [ ! -e "$fleet/dispatch-markers/@77" ]; then
-  ok "a reservation with no window id closes its window by name and retires its marker"
+if [ "$RC" = 1 ] && [ -e "$tmp/tmux/@77" ] && ! grep -q '^kill-' "$tmp/tmux/calls" && [ -e "$fleet/mission-control/sessions/$nh_name" ]; then
+  ok "a reservation with no window id closes no window of its name and stays"
 else
-  fail "a no-handle tmux reservation: exit $RC, $OUT, marker $(ls "$fleet/dispatch-markers" 2>/dev/null)"
+  fail "a no-handle tmux reservation: exit $RC, $OUT, $ERR"
 fi
+rm -f "$tmp/tmux/@77"
+ml retire "$nh_name"
+[ "$RC" = 0 ] && [ ! -e "$fleet/mission-control/sessions/$nh_name" ] && ok "and is released once that window is gone" \
+  || fail "the no-handle retry: exit $RC, $OUT, $ERR"
 
 # A launch that died after its reservation: retire finishes it; a launch
 # still in flight is refused.
@@ -342,14 +342,15 @@ fi
   || fail "the stopped session's fleet marker was left behind"
 rm -f "$fleet/mission-control/sessions/$rw_name"
 
-# A window the rung created but could not name is closed by name before the
-# reservation is released.
+# A window the rung created but could not name is left, and holds the
+# reservation.
 bad_before=$(cat "$tmp/tmux/next" 2>/dev/null)
 TMUX_BAD_ID=1 ml launch --program alpha --kind ad-hoc --scope bad-window --brief "$tmp/brief.md" --backend tmux
 bad_rc=$RC
 ml name --program alpha --kind ad-hoc --scope bad-window
-if [ "$bad_rc" = 1 ] && [ ! -e "$tmp/tmux/@$bad_before" ] && [ ! -e "$fleet/mission-control/sessions/$OUT" ]; then
-  ok "a window the rung could not name is closed and the name released (exit 1)"
+if [ "$bad_rc" = 1 ] && [ -e "$tmp/tmux/@$bad_before" ] && [ -e "$fleet/mission-control/sessions/$OUT" ]; then
+  ok "a window the rung could not name is left open and the name stays held (exit 1)"
+  rm -f "$tmp/tmux/@$bad_before" "$fleet/mission-control/sessions/$OUT"
 else
   fail "a window with an unusable id: exit $bad_rc, window $(ls "$tmp/tmux/@$bad_before" 2>&1), row $(cat "$fleet/mission-control/sessions/$OUT" 2>/dev/null)"
 fi

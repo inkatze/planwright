@@ -35,15 +35,14 @@ cat >"$tmp/bin/tmux" <<'STUB'
 verb=$1
 shift
 # The server's identity is $TMUX_STUB/server. if-shell -F -t <window>
-# <condition> <command> runs its command only when the window's server, id
+# <condition> <command> runs its command only when the target's server, id
 # and name match the pin the condition carries.
 srv=$(cat "$TMUX_STUB/server" 2>/dev/null || echo 4242.1700000000)
 if [ "$verb" = if-shell ]; then
   t=$3 want=${4##*,}
   want=${want%%\}*}
-  [ -f "$TMUX_STUB/${t#@}.name" ] && [ "$want" = "$srv/$t/$(cat "$TMUX_STUB/${t#@}.name")" ] || exit 0
-  # A window with a .panes file holds that many panes, one otherwise.
-  case $4 in *window_panes*) [ ! -f "$TMUX_STUB/${t#@}.panes" ] || exit 0 ;; esac
+  n=${t#[@%]}
+  [ -f "$TMUX_STUB/$n.name" ] && [ "$want" = "$srv/$t/$(cat "$TMUX_STUB/$n.name")" ] || exit 0
   # shellcheck disable=SC2086 # the command's words
   exec "$0" $5
 fi
@@ -55,27 +54,25 @@ while [ "$#" -gt 0 ]; do
     *) fmt=$1; shift ;;
   esac
 done
-n=${w#@}
+n=${w#[@%]}
 case $verb in
   ls) exit 0 ;;
   list-windows)
     for f in "$TMUX_STUB"/*.name; do
       [ -f "$f" ] || continue
       id=${f##*/}
-      case $fmt in
-        *'/#{pid}.#{start_time} '*) printf '0/%s @%s %s\n' "$srv" "${id%.name}" "$(cat "$f")" ;;
-        *) printf '@%s %s\n' "${id%.name}" "$(cat "$f")" ;;
-      esac
+      printf '@%s %s\n' "${id%.name}" "$(cat "$f")"
     done
     ;;
   display-message)
     [ -n "$w" ] || { printf '%s\n' "$srv"; exit 0; }
     [ -f "$TMUX_STUB/$n.name" ] || { echo "can't find window: $w" >&2; exit 1; }
+    case $w in %*) [ ! -e "$TMUX_STUB/$n.closed" ] || { echo "can't find pane: $w" >&2; exit 1; } ;; esac
     pin="$srv/$w/$(cat "$TMUX_STUB/$n.name")"
     case $fmt in
       '#{pane_pid} '*) printf '%s %s\n' "$(cat "$TMUX_STUB/$n.pid")" "$pin" ;;
       *window_name*) printf '%s\n' "$pin" ;;
-      '#{window_panes}') cat "$TMUX_STUB/$n.panes" 2>/dev/null || echo 1 ;;
+      '#{pane_id} #{window_id}') printf '%s @%s\n' "$w" "$n" ;;
       *) cat "$TMUX_STUB/$n.pid" ;;
     esac
     ;;
@@ -89,6 +86,8 @@ case $verb in
     fi
     cat "$TMUX_STUB/$n.pane"
     ;;
+  # Window @<n> holds the pane %<n>, and another one with a .split file.
+  kill-pane) if [ -e "$TMUX_STUB/$n.split" ]; then : >"$TMUX_STUB/$n.closed"; else rm -f "$TMUX_STUB/$n.name"; fi ;;
   kill-window) rm -f "$TMUX_STUB/$n.name" ;;
   *) exit 1 ;;
 esac
@@ -126,8 +125,8 @@ mkdir -p "$sessions"
 # bound_row <name> <kind> <window n> <launched> <pane> [<scope>]: a launched
 # tmux session, its window live in the stub.
 bound_row() {
-  printf 'format\t1\nname\t%s\nstate\tlaunched\ntoken\tt\npid\t1\nprogram\talpha\nowner\tmission-control:alpha\nkind\t%s\nscope\t%s\nbackend\ttmux\nhandle\t@%s\nprofile\tworker\ntier\t-\nbrief\t-\ncwd\t-\ntask\t-\nprimary\t-\nmarker\t-\nlaunched\t%s\n' \
-    "$1" "$2" "${6:-s-$3}" "$3" "$4" >"$sessions/$1"
+  printf 'format\t1\nname\t%s\nstate\tlaunched\ntoken\tt\npid\t1\nprogram\talpha\nowner\tmission-control:alpha\nkind\t%s\nscope\t%s\nbackend\ttmux\nhandle\t@%s\nserver\t4242.1700000000\npane\t%%%s\nprofile\tworker\ntier\t-\nbrief\t-\ncwd\t-\ntask\t-\nprimary\t-\nmarker\t-\nlaunched\t%s\n' \
+    "$1" "$2" "${6:-s-$3}" "$3" "$3" "$4" >"$sessions/$1"
   printf '%s\n' "$1" >"$tmp/tmux/$3.name"
   printf '%s\n' "$bound_pid" >"$tmp/tmux/$3.pid"
   cp "$5" "$tmp/tmux/$3.pane"
@@ -158,7 +157,7 @@ bound_row mc-alpha-worker-old worker 26 0 "$tmp/busy.pane"
 bound_row mc-alpha-worker-kickoff worker 27 0 "$tmp/idle.pane" kickoff-demo
 bound_row mc-alpha-worker-again worker 28 "$t1" "$tmp/idle.pane"
 bound_row mc-alpha-worker-split worker 40 "$t1" "$tmp/idle.pane"
-echo 2 >"$tmp/tmux/40.panes"
+: >"$tmp/tmux/40.split"
 sj_row mc-alpha-worker-sjidle "$t1" "$t1" "Done: the pull request is open."
 sj_row mc-alpha-worker-sjasks "$t1" "$t1" "Two readings fit.
 Should I take the narrower one?  "
@@ -268,7 +267,7 @@ rm -rf "$fleet/streamjson/mc-alpha-worker-sjlanded"
 # stuck behind a directory: the sweep names the window, and holds the session
 # for what the retire held, never for the window.
 bound_row mc-alpha-worker-tmuxlanded worker 41 "$t1" "$tmp/idle.pane"
-echo 2 >"$tmp/tmux/41.panes"
+: >"$tmp/tmux/41.split"
 mkdir -p "$fleet/dispatch-markers/@41/held"
 mc_run mc-keeper.sh track --program alpha --session mc-alpha-worker-tmuxlanded --repo acme/web --pr 7
 OUT=$(bound_env /bin/bash "$repo_root/scripts/mc-keeper.sh" sweep --program alpha 2>"$tmp/stderr")
