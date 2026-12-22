@@ -2,6 +2,10 @@ package store
 
 import (
 	"errors"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -221,5 +225,56 @@ func TestAnOverKeenGateSaysSo(t *testing.T) {
 	w, err := s.Wake(t.Context(), "mc", time.Hour)
 	if err != nil || w == nil || len(w.Events) != 1 || w.Events[0].Kind != KindEventGate {
 		t.Errorf("woke on %+v, %v", w, err)
+	}
+}
+
+// eventWrite is a statement that writes an event.
+var eventWrite = regexp.MustCompile("(?i)(insert|replace)[a-z ]* into events *\\([^)]*\\)|update events set [^`\"]*")
+
+func writesKeyed(source string) []string {
+	return slices.DeleteFunc(eventWrite.FindAllString(source, -1), func(w string) bool { return !strings.Contains(w, "subject") })
+}
+
+// control-plane REQ-D1.1: every writer of an event a session is woken by goes
+// through the gate. An event wakes a session only by its subject, and no
+// writer but the gate's own file gives one.
+func TestOnlyTheGateWritesAnEventThatWakes(t *testing.T) {
+	for sample, keyed := range map[string]int{
+		`"INSERT INTO events (session,kind,subject,at) VALUES (?,?,?,?)"`:  1,
+		"`insert or ignore into events (kind,\n\t\tsubject) VALUES (?,?)`": 1,
+		`"UPDATE events SET subject=? WHERE id=?"`:                         1,
+		`"INSERT INTO events (session,kind,body,at) VALUES (?,?,?,?)"`:     0,
+		`"INSERT INTO event_subjects (kind,subject) VALUES (?,?)"`:         0,
+	} {
+		if got := writesKeyed(sample); len(got) != keyed {
+			t.Errorf("%s reads as %v", sample, got)
+		}
+	}
+	gate := 0
+	err := filepath.WalkDir(filepath.Join("..", ".."), func(p string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() || filepath.Ext(p) != ".go" || strings.HasSuffix(p, "_test.go") {
+			return err
+		}
+		b, err := os.ReadFile(p)
+		if err != nil {
+			return err
+		}
+		keyed := writesKeyed(string(b))
+		if filepath.Base(p) == "events.go" && filepath.Base(filepath.Dir(p)) == "store" {
+			gate = len(keyed)
+		} else if len(keyed) > 0 {
+			t.Errorf("%s writes an event past the gate: %v", p, keyed)
+		}
+		return nil
+	})
+	if err != nil || gate == 0 {
+		t.Fatalf("the gate's own writes: %d, %v", gate, err)
+	}
+	s := open(t, options(t))
+	if err := s.AddEvent(t.Context(), "w", "note", "no subject"); err != nil {
+		t.Fatal(err)
+	}
+	if w, err := s.Wake(t.Context(), "w", time.Hour); err != nil || w != nil {
+		t.Errorf("an event of no subject woke %+v, %v", w, err)
 	}
 }
