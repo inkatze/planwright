@@ -53,8 +53,8 @@ func parentOf(pid int) (int, error) {
 	return strconv.Atoi(f[1])
 }
 
-// scopeOf is the control group a process runs in, which it keeps however it
-// leaves its parent.
+// scopeOf is the control group a process runs in, which it keeps when it
+// leaves its parent. Its user can still move it to another.
 func scopeOf(pid int) (string, error) {
 	b, err := os.ReadFile(fmt.Sprintf("/proc/%d/cgroup", pid))
 	return strings.TrimSpace(string(b)) + "/", err

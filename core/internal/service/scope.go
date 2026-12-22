@@ -18,8 +18,8 @@ const scopeLimit = 10 * time.Second
 func scopeName(session string) string { return "planwright-worker-" + session }
 
 // Systemd is the user's systemd manager, which holds each worker in a scope
-// of its own: a process the worker started stays in it however it leaves its
-// parent or its process group.
+// of its own: a process the worker started stays in it when it leaves its
+// parent or its process group, and leaves it only when its user moves it out.
 type Systemd struct {
 	Clock clock.Clock
 	// Run and Control are systemd-run and systemctl.
