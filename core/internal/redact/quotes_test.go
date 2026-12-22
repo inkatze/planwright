@@ -195,8 +195,8 @@ func TestAValueNoShellReadsAgainRunsToItsClose(t *testing.T) {
 func TestQuotedNamesLeavesANameInsideALeftValue(t *testing.T) {
 	s := `echo "TOKEN=ab'PASSWORD=cd ef'$(id)"`
 	names := nameEnd.FindAllStringIndex(s, -1)
-	if out, changed := quotedNames(s, names, false, ""); changed {
-		t.Errorf("%s became %s", s, out)
+	if out, changed := quotedNames(draft{s: s}, names, false, ""); changed {
+		t.Errorf("%s became %s", s, out.s)
 	}
 }
 

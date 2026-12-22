@@ -38,21 +38,25 @@ mkdir -p "$tmp/fakebin"
 cat >"$tmp/fakebin/gh" <<'GHEOF'
 #!/bin/sh
 # gh pr view <n> --repo <slug> --json state --jq .state
-[ "$1 $2" = "pr view" ] || exit 2
+[ "$1 $2" = "pr view" ] || {
+  [ ! -f "$GH_SLOW" ] || exec sleep 60
+  exit 2
+}
 printf '%s\n' "$3" >>"$GH_LOG"
 [ "$4 $5" = "--repo acme/widgets" ] || exit 1
 [ ! -f "$GH_FAIL" ] || exit 1
+[ ! -f "$GH_SLOW" ] || exec sleep 60
 awk -v n="$3" '$1 == n { print $2; f = 1 } END { exit !f }' "$GH_STATES"
 GHEOF
 chmod +x "$tmp/fakebin/gh"
-export GH_STATES="$tmp/gh-states" GH_FAIL="$tmp/gh-fail" GH_LOG="$tmp/gh-log"
+export GH_STATES="$tmp/gh-states" GH_FAIL="$tmp/gh-fail" GH_LOG="$tmp/gh-log" GH_SLOW="$tmp/gh-slow"
 printf '%s\n' "11 OPEN" "12 MERGED" "13 CLOSED" >"$GH_STATES"
 PATH="$tmp/fakebin:$PATH"
 
 setup() {
   reset_mc_fixture
   rm -rf "$fleet"
-  rm -f "$GH_FAIL"
+  rm -f "$GH_FAIL" "$GH_SLOW"
   cat >"$tracked" <<EOF
 mission_control_programs: [alpha]
 program_alpha_repositories: [$repo]
@@ -170,6 +174,22 @@ case $OUT in
   *) fail "a pull request event was dropped on a failed forge read: $OUT" ;;
 esac
 
+# A forge that hangs never holds a wake past the time the panel mod gives a
+# script: the wake still comes, with every unjudged event in it. The merge-ready
+# one naming a head is checked apart from the others and left for a later wake.
+setup
+backlog
+emit merge-ready acme:widgets:14 "acme/widgets#14 is ready: --match-head-commit 1111111111111111111111111111111111111111"
+hung=$OUT
+: >"$GH_SLOW"
+slow_from=$SECONDS
+mc_run mc-wake.sh compose --program alpha tw
+slow_took=$((SECONDS - slow_from))
+rm -f "$GH_SLOW"
+case $OUT in *"$live_a"*) ok "a hung forge does not cost the session its wake" ;; *) fail "no wake with a hung forge: $OUT" ;; esac
+case $OUT in *"$hung"*) fail "a merge-ready event nothing could check was sent" ;; *) ok "and the merge-ready event it could not check waits" ;; esac
+if [ "$slow_took" -lt 50 ]; then ok "and does not wait out the hung reads"; else fail "the wake took ${slow_took}s behind a hung forge"; fi
+
 # No holder record keeps the handover and announce events.
 setup
 backlog
@@ -206,6 +226,21 @@ else
   echo "skip: unreadable registry: the running user still reads $fleet/registry under mode 000"
 fi
 chmod 600 "$fleet/registry"
+
+# An event that cannot be opened is never listed under the fields of the one
+# before it, which would have it judged by that one's subject.
+setup
+emit merge-ready acme:widgets:12 "merged pr"
+emit pending-prompt mc-live-1 "a live prompt"
+shut=$OUT
+chmod 000 "$fleet/attention/mission-control/alpha/events/$shut"
+if [ ! -r "$fleet/attention/mission-control/alpha/events/$shut" ]; then
+  mc_run mc-event.sh list --program alpha
+  case $OUT in *"$shut"*) fail "an unreadable event was listed with another's fields: $OUT" ;; *) ok "an unreadable event takes no other event's fields" ;; esac
+else
+  echo "skip: unreadable event: the running user still reads it under mode 000"
+fi
+chmod 600 "$fleet/attention/mission-control/alpha/events/$shut"
 
 if [ "$failures" -ne 0 ]; then
   echo "test-mc-event-gone: $failures failure(s)" >&2

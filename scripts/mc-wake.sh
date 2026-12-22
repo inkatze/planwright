@@ -86,24 +86,25 @@ already acted and nothing in it is for the operator; it stays listable.
 With the table unreadable every event wakes, said on stderr.
 AN EVENT WHOSE SUBJECT IS GONE never wakes either: relay, tick and compose
 mark it submitted unsent (mc-event.sh prune --gone, run by hand, clears the
-same ones from the store). Gone is a pending-prompt-overdue or
-worker-retire-held for a session scripts/mc-session-names.sh does not name,
-a handover-requested or mission-control-announce naming a session that is not
-the program's holder,
-and a merged or closed pull request (merge-ready, readiness-due,
-ready-to-merge, ready-offer), judged before the merge-ready check below. A
-pending-prompt is never judged gone, since one carries several workers'
-requests under the first one's name. A read that fails or comes back empty,
-or a subject that cannot be resolved, keeps the event: it is not dropped as
-gone.
+same ones from the store). Gone is a pending-prompt-overdue whose
+request is no longer pending or, where that cannot be told, whose session
+scripts/mc-session-names.sh does not name, a worker-retire-held for such a
+session, a handover-requested or mission-control-announce naming a session
+that is not the program's holder,
+a merged or closed pull request (merge-ready, readiness-due,
+ready-to-merge, ready-offer), judged before the merge-ready check below, and
+a pending-prompt none of whose requests, whichever workers', is still
+pending. A read that fails or comes back empty, or a subject that cannot be
+resolved, keeps the event: it is not dropped as gone.
 A merge-ready event is checked against the forge before it wakes
 (scripts/mc-merge-ready.sh fresh): one whose pull request merged, closed
 or moved to another head is marked submitted unsent; one whose bot round is
-unfinished, or whose state cannot be read, is left out of that wake and
-stays pending for a later one.
-One wake per target carries 20 of its pending events, oldest first and,
-in the tick, never-sent ones ahead of staged ones (the rest wait for a
-later wake), naming each one's kind and subject, re-checked against
+unfinished, whose state cannot be read, or that the time one wake may spend
+on these checks did not reach, is left out of that wake and stays pending
+for a later one.
+One wake per target carries 20 of its pending events, oldest first but
+the prompts waiting on a decision ahead of the others and, in the tick,
+never-sent ones ahead of staged ones (the rest wait for a later wake), naming each one's kind and subject, re-checked against
 their grammar, never its free text, which the session reads through the
 `mc-event.sh list --program <p> <id>...` command the wake prints. A wake
 carrying a usage-reset event also names the `mc-usage.sh report` command
@@ -292,52 +293,67 @@ require_mc_caller() {
   exit 4
 }
 
+# How long one wake may spend asking the forge which events are gone
+# (mc_event_gone) and which merge-ready ones still hold
+# (drop_stale_merge_ready), in seconds. The two together stay well inside the
+# time the panel mod gives a script (SCRIPT_TIMEOUT_MS in
+# hooks/mission-control/register.tsx): a compose killed there has printed and
+# marked nothing, so its session would never be woken.
+GONE_SECONDS=5
+FRESH_SECONDS=8
+
 # drop_stale_merge_ready <target>: SEL_ROWS without the merge-ready events
 # that must not be pushed now, each checked against the forge once more
 # (scripts/mc-merge-ready.sh fresh). One whose pull request merged, closed
 # or moved on is marked submitted unsent, so it never wakes; one whose bot
 # round is unfinished, or whose state cannot be read, is left out of this
 # wake and unmarked, so a later wake can still carry it, the unreadable one
-# named on stderr. An event whose text names no pull request and head is
+# named on stderr, and so is one FRESH_SECONDS ran out before. The checks start
+# at a random event, or the same held ones could use up that time on every
+# wake and the rest never be reached. An event whose text names no pull request and head is
 # left as it is.
 drop_stale_merge_ready() {
-  ds_keep="" ds_gone=""
-  while IFS= read -r ds_row; do
-    [ -n "$ds_row" ] || continue
-    ds_kind=$(printf '%s\n' "$ds_row" | cut -f3)
-    if [ "$ds_kind" = merge-ready ]; then
-      ds_text=$(printf '%s\n' "$ds_row" | cut -f5)
-      ds_pr=${ds_text%% *}
-      ds_head=$(printf '%s\n' "$ds_text" | sed -n 's/.*--match-head-commit \([0-9a-f]\{40\}\).*/\1/p')
-      case $ds_pr in
-        */*#[0-9]*) ;;
-        *) ds_head="" ;;
-      esac
-      if [ -n "$ds_head" ]; then
-        ds_why=$(/bin/bash "$script_dir/mc-merge-ready.sh" fresh --program "$program" \
-          --repo "${ds_pr%#*}" --pr "${ds_pr##*#}" --head "$ds_head" 2>/dev/null </dev/null)
-        ds_rc=$?
-        case $ds_rc in
-          0) ;;
-          4)
-            ds_gone="$ds_gone $(printf '%s\n' "$ds_row" | cut -f1)"
-            continue
-            ;;
-          5) continue ;;
-          *)
-            printf '%s: %s: held: %s\n' "$prog" "$(sanitize_printable "$ds_pr" -)" \
-              "$(sanitize_printable "${ds_why#*	}" "fresh exited $ds_rc")" >&2
-            continue
-            ;;
-        esac
-      fi
+  ds_gone="" ds_out="" ds_late=0
+  ds_from=$SECONDS
+  while IFS='	' read -r ds_id ds_pr ds_head; do
+    [ -n "$ds_id" ] || continue
+    ds_left=$((FRESH_SECONDS - (SECONDS - ds_from)))
+    if [ "$ds_left" -le 0 ]; then
+      ds_out="$ds_out $ds_id"
+      ds_late=$((ds_late + 1))
+      continue
     fi
-    ds_keep="$ds_keep$ds_row
-"
+    ds_why=$(/bin/sh "$script_dir/bounded-run.sh" "$ds_left" /bin/bash "$script_dir/mc-merge-ready.sh" fresh --program "$program" \
+      --repo "${ds_pr%#*}" --pr "${ds_pr##*#}" --head "$ds_head" 2>/dev/null </dev/null)
+    ds_rc=$?
+    case $ds_rc in
+      0) ;;
+      4) ds_gone="$ds_gone $ds_id" ;;
+      5) ds_out="$ds_out $ds_id" ;;
+      *)
+        printf '%s: %s: held: %s\n' "$prog" "$(sanitize_printable "$ds_pr" -)" \
+          "$(sanitize_printable "${ds_why#*	}" "fresh exited $ds_rc")" >&2
+        ds_out="$ds_out $ds_id"
+        ;;
+    esac
   done <<EOF
-$SEL_ROWS
+$(printf '%s\n' "$SEL_ROWS" | R=$RANDOM awk -F '\t' '
+  $3 == "merge-ready" {
+    pr = $5; sub(/ .*/, "", pr)
+    if (pr !~ /\/.*#[0-9]/ || !match($5, /--match-head-commit [0-9a-f]+/)) next
+    head = substr($5, RSTART + 20, 40)
+    if (length(head) == 40 && head !~ /[^0-9a-f]/) row[n++] = $1 "\t" pr "\t" head
+  }
+  END { for (i = 0; i < n; i++) print row[(i + ENVIRON["R"]) % n] }')
 EOF
-  SEL_ROWS=$(printf '%s' "$ds_keep")
+  [ "$ds_late" -eq 0 ] || printf '%s\n' "$prog: $ds_late merge-ready event(s) not checked within ${FRESH_SECONDS}s are left for a later wake" >&2
+  if [ -n "$ds_gone$ds_out" ]; then
+    # One stream, the ids on its first line: an environment string is one a
+    # large backlog would outgrow.
+    SEL_ROWS=$(printf '%s\n%s\n' "$ds_gone$ds_out" "$SEL_ROWS" | awk -F '\t' '
+      NR == 1 { n = split($0, d, " "); for (i = 1; i <= n; i++) drop[d[i]] = 1; next }
+      NF && !($1 in drop)') || return 1
+  fi
   if [ -n "$ds_gone" ]; then
     # shellcheck disable=SC2086 # one event id per word
     mc_event mark --program "$program" --target "$1" submitted $ds_gone
@@ -356,7 +372,7 @@ select_events() {
   # Marked in batches, so a large backlog never outgrows the argument list
   # and holds back the events that do wake.
   sel_routine=$(printf '%s\n' "$SEL_ROWS" | mc_event_wakes --routine | awk -F '\t' '{ print $1 }')
-  sel_gone=$(printf '%s\n' "$SEL_ROWS" | mc_event_wakes | mc_event_gone "$program")
+  sel_gone=$(printf '%s\n' "$SEL_ROWS" | mc_event_wakes | mc_event_gone "$program" "$GONE_SECONDS")
   sel_ids=$(printf '%s\n%s\n' "$sel_routine" "$sel_gone" | awk 'NF && !seen[$0]++')
   if [ -n "$sel_ids" ]; then
     printf '%s\n' "$sel_ids" | awk '{ printf "%s%s", (NR % 200 != 1 ? " " : (NR > 1 ? "\n" : "")), $0 } END { print "" }' \
@@ -379,13 +395,16 @@ select_events() {
   fi
   SEL_ROWS=$(printf '%s\n' "$SEL_ROWS" | mc_event_wakes)
   drop_stale_merge_ready "$1" || return 1
-  if [ "$2" = unsubmitted ]; then
-    # Never-sent events first, so a backlog of staged ones nobody has
-    # acknowledged cannot keep a newer event out of every wake.
-    SEL_ROWS=$(printf '%s\n' "$SEL_ROWS" | awk -F '\t' 'NF && $NF == "-"; NF && $NF != "-" { s[++n] = $0 } END { for (i = 1; i <= n; i++) print s[i] }')
-  else
-    SEL_ROWS=$(printf '%s\n' "$SEL_ROWS" | awk -F '\t' '$NF == "-"')
-  fi
+  # Never-sent events first, so a backlog of staged ones nobody has
+  # acknowledged cannot keep a newer event out of every wake; and among those
+  # the prompts, since a worker stands still until each is answered, and
+  # older events than one wake carries would hold one back.
+  SEL_ROWS=$(printf '%s\n' "$SEL_ROWS" | W=$2 awk -F '\t' '
+    !NF { next }
+    $NF == "-" && ($3 == "pending-prompt" || $3 == "pending-prompt-overdue") { print; next }
+    $NF == "-" { r[++m] = $0; next }
+    ENVIRON["W"] == "unsubmitted" { s[++n] = $0 }
+    END { for (i = 1; i <= m; i++) print r[i]; for (i = 1; i <= n; i++) print s[i] }')
   SEL_TOTAL=$(printf '%s' "$SEL_ROWS" | awk 'NF { n++ } END { print n + 0 }')
   # One wake carries the first LISTED_MAX; the rest wait for a later wake.
   SEL_ROWS=$(printf '%s\n' "$SEL_ROWS" | M=$LISTED_MAX awk 'NF && ++n <= ENVIRON["M"] + 0')

@@ -428,19 +428,21 @@ markPullRequestReadyForReview convertPullRequestToDraft mergeBranch updatePullRe
 updateRef updateRefs createCommitOnBranch createRelease updateRelease deleteRelease`)
 
 func (h *hits) graphql(r apiCall) {
-	for k, v := range r.fields {
+	// Every field is looked at for a file before the query is judged: a map's
+	// order is random, and so would be the reason a request wrong both ways got.
+	for _, v := range r.fields {
 		if strings.Contains(v.text, "\x00file") {
 			h.unsure("a GraphQL field is read from a file", Kinds...)
 			return
 		}
-		if k == "query" && !v.lit {
-			h.unsure("the GraphQL query is an expansion", Kinds...)
-			return
-		}
 	}
 	q, ok := r.fields["query"]
-	if !ok {
+	switch {
+	case !ok:
 		h.unsure("the GraphQL request has no readable query", Kinds...)
+		return
+	case !q.lit:
+		h.unsure("the GraphQL query is an expansion", Kinds...)
 		return
 	}
 	// A document that does not lex is still scanned whole, so its mutations
