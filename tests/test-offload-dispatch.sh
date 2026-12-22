@@ -438,7 +438,7 @@ chmod +x "$tmp/idbin/claude" || exit 1
 id_vars='PLANWRIGHT_WORKER_HANDLE PLANWRIGHT_WORKER_SCOPE PLANWRIGHT_WORKER_LAUNCH_TOKEN PLANWRIGHT_SESSION_HANDLE
   PLANWRIGHT_TOWER_ID PLANWRIGHT_TOWER_SESSION_ID PLANWRIGHT_TOWER_CHECKOUT PLANWRIGHT_MC_TOKEN'
 for form in '' '--name id-plain' '--profile worker' '--profile worker --name id-worker --scope id-scope' \
-  '--profile tower --name id-tower' '--profile mission-control --name id-mc'; do
+  '--profile worker --name id-default' '--profile tower --name id-tower' '--profile mission-control --name id-mc'; do
   : >"$tmp/tmux-argv"
   rm -f "$tmp/id-env"
   # shellcheck disable=SC2086 # the options and their values, split on purpose
@@ -453,7 +453,10 @@ for form in '' '--name id-plain' '--profile worker' '--profile worker --name id-
     grep -q "^$v=from-the-server" "$tmp/id-env" && fail "dispatch tmux ${form:-(plain)}: the session keeps the tmux server's $v"
   done
   id_want=''
-  case $form in *id-worker*) id_want='PLANWRIGHT_WORKER_HANDLE=id-worker PLANWRIGHT_WORKER_SCOPE=id-scope ' ;; esac
+  case $form in
+    *id-worker*) id_want='PLANWRIGHT_WORKER_HANDLE=id-worker PLANWRIGHT_WORKER_SCOPE=id-scope ' ;;
+    *id-default*) id_want='PLANWRIGHT_WORKER_HANDLE=id-default PLANWRIGHT_WORKER_SCOPE=offload ' ;;
+  esac
   id_got=$(grep -E '^PLANWRIGHT_WORKER_(HANDLE|SCOPE|LAUNCH_TOKEN)=' "$tmp/id-env" | sort | tr '\n' ' ')
   [ "$id_got" = "$id_want" ] || fail "dispatch tmux ${form:-(plain)}: the session's worker identity is '$id_got', not '$id_want'"
   for v in PLANWRIGHT_ROOT CLAUDE_PLUGIN_ROOT; do
