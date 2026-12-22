@@ -468,7 +468,10 @@ FD_FLAGS=capture-fails PLANWRIGHT_FLEET_STATE_DIR="$tmp/relay-fleet" fake_delive
 rc_is retask-unpasted 3 "an override deliver to an unreadable pane"
 [ "$(wc -l <"$tmp/relay-fleet/mission-control/retasks.log")" = "$rt_rows" ] || fail "an override that pasted nothing was logged"
 # A re-task check that cannot run refuses the deliver, pasting nothing.
+# shellcheck source=tests/lib/core-shims.sh
+. "$here/lib/core-shims.sh"
 cp -R "$here/../scripts" "$tmp/relay-broken"
+stage_shell_bodies "$tmp/relay-broken"
 printf '#!/bin/sh\nexit 3\n' >"$tmp/relay-broken/retask-guard.sh"
 rt_keep=$RELAY
 RELAY="$tmp/relay-broken/orchestrate-relay.sh"

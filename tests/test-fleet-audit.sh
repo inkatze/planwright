@@ -36,6 +36,8 @@ unset CDPATH
 here=$(cd "$(dirname "$0")" && pwd)
 # shellcheck source=tests/lib/hermetic-env.sh
 . "$here/lib/hermetic-env.sh"
+# shellcheck source=tests/lib/core-shims.sh
+. "$here/lib/core-shims.sh"
 FA="$here/../scripts/fleet-audit.sh"
 
 fail() {
@@ -297,7 +299,7 @@ fresh_home="$tmp/fresh-fleet"
 rc=0
 out=$(PLANWRIGHT_FLEET_STATE_DIR="$fresh_home" /bin/bash "$FA" query 2>&1) || rc=$?
 [ "$rc" = 0 ] || fail "query on an empty store: exit $rc, expected 0"
-[ -z "$out" ] || fail "query on an empty store produced output: '$out'"
+[ -z "$(printf '%s\n' "$out" | without_core_notice)" ] || fail "query on an empty store produced output: '$out'"
 echo "ok: an empty store queries clean"
 
 # 8b. A fleet home whose audit PATH exists as a regular file (a corrupted

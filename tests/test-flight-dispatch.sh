@@ -694,7 +694,10 @@ esac
 # A copy of the plugin whose allocation-apply.sh answers per ALLOC_STUB.
 stubroot="$tmp/stubroot"
 mkdir -p "$stubroot"
+# shellcheck source=tests/lib/core-shims.sh
+. "$ROOT/tests/lib/core-shims.sh"
 cp -R "$ROOT/scripts" "$ROOT/skills" "$ROOT/config" "$ROOT/doctrine" "$ROOT/.claude-plugin" "$stubroot/"
+stage_shell_bodies "$stubroot/"
 cat >"$stubroot/scripts/allocation-apply.sh" <<'EOF'
 #!/bin/sh
 case ${ALLOC_STUB:-} in

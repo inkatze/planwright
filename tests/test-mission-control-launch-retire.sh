@@ -265,7 +265,10 @@ rm -rf "${fleet:?}/streamjson/$rf_name"
 # A rung that fails for another reason (here its dispatch wrapper is
 # missing, exit 8) has nothing running, so the name is released.
 mkdir -p "$tmp/s8"
+# shellcheck source=tests/lib/core-shims.sh
+. "$repo_root/tests/lib/core-shims.sh"
 cp -R "$repo_root/scripts" "$tmp/s8/scripts"
+stage_shell_bodies "$tmp/s8/scripts"
 mkdir -p "$tmp/s8/config" && cp "$repo_root/config/mission-control-settings.json" "$tmp/s8/config/"
 rm -f "$tmp/s8/scripts/fleet-dispatch-env.sh"
 LAUNCH="$tmp/s8/scripts/mission-control-launch.sh" ml launch --program alpha --kind reviewer --scope rung-fails-2 --brief "$tmp/brief.md"

@@ -38,6 +38,8 @@ unset CDPATH
 here=$(cd "$(dirname "$0")" && pwd)
 # shellcheck source=tests/lib/hermetic-env.sh
 . "$here/lib/hermetic-env.sh"
+# shellcheck source=tests/lib/core-shims.sh
+. "$here/lib/core-shims.sh"
 FS="$here/../scripts/fleet-state.sh"
 # shellcheck source=tests/lib/poll-until.sh
 . "$here/lib/poll-until.sh"
@@ -164,8 +166,11 @@ echo "ok: the registry round-trips a worker/scope record"
 #     empty and exits 0.
 # ---------------------------------------------------------------------------
 renv() {
+  renv_rc=0
   env -u CLAUDE_PLUGIN_DATA -u CLAUDE_PLUGIN_ROOT -u CLAUDE_DIR -u HOME \
-    PLANWRIGHT_FLEET_STATE_DIR="$1" /bin/sh "$FS" registry 2>"$tmp/reg.err"
+    PLANWRIGHT_FLEET_STATE_DIR="$1" /bin/sh "$FS" registry 2>"$tmp/reg.raw" || renv_rc=$?
+  without_core_notice <"$tmp/reg.raw" >"$tmp/reg.err"
+  return "$renv_rc"
 }
 # expect_read_failure <home> <case> — the read exits 2, prints no record and
 # names its reason on exactly one stderr line.
@@ -348,7 +353,9 @@ done
 [ "$others" = 0 ] || fail "bound race: $others invocations failed closed (exit 2/other) under contention, expected 0"
 # And none of them wrote to stderr: a clean grant and a clean at-bound refusal
 # are both silent there; only a fail-closed error diagnoses to stderr.
-errfiles=$(find "$errdir" -type f ! -empty)
+errfiles=$(for f in "$errdir"/*; do
+  [ -z "$(without_core_notice <"$f")" ] || printf '%s\n' "$f"
+done)
 [ -z "$errfiles" ] || fail "bound race: invocation(s) wrote to stderr under contention: $errfiles"
 counter=$(cat "$home_bound/concurrency")
 [ "$counter" = "$MAX" ] || fail "bound race: counter landed on $counter, expected $MAX"
@@ -704,7 +711,7 @@ mkdir -p "$shim2"
 cp "$here/../scripts/echo-safety.sh" "$here/../scripts/config-get.sh" \
   "$here/../scripts/lock-lib.sh" "$shim2/"
 sed 's/^  sa_rc=\$?$/  sa_rc=$?\
-  sleep 3/' "$here/../scripts/fleet-state.sh" >"$shim2/fleet-state.sh"
+  sleep 3/' "$here/../scripts/fleet-state-shell.sh" >"$shim2/fleet-state.sh"
 chmod +x "$shim2/fleet-state.sh"
 [ "$(grep -c '^  sleep 3$' "$shim2/fleet-state.sh")" = 1 ] \
   || fail "the acquire-window fault injection did not apply; its anchor in spin_acquire moved"
@@ -759,7 +766,7 @@ norl_env() {
   norl_home=$1
   shift
   env -u CLAUDE_PLUGIN_DATA -u CLAUDE_DIR -u HOME \
-    PATH="$norl_bin" PLANWRIGHT_FLEET_STATE_DIR="$norl_home" /bin/sh "$FS" "$@"
+    PATH="$norl_bin" PLANWRIGHT_FLEET_STATE_DIR="$norl_home" /bin/sh "$here/../scripts/fleet-state-shell.sh" "$@"
 }
 
 # Every verb that takes the lock: refuse with exit 2 and a diagnostic naming the
@@ -959,13 +966,13 @@ assert_no_cntrl() {
   [ "$aic_stripped" = "$1" ] || fail "$2: leaked control bytes to stderr (terminal/log injection)"
 }
 inj_err=$(env -u CLAUDE_PLUGIN_DATA -u CLAUDE_DIR -u HOME \
-  PLANWRIGHT_FLEET_STATE_DIR="$home_inj" /bin/sh "$FS" "$esc" 2>&1 >/dev/null) || true
+  PLANWRIGHT_FLEET_STATE_DIR="$home_inj" /bin/sh "$FS" "$esc" 2>&1 >/dev/null | without_core_notice) || true
 assert_no_cntrl "$inj_err" "unknown-command diagnostic"
 inj_err=$(env -u CLAUDE_PLUGIN_DATA -u CLAUDE_DIR -u HOME \
-  PLANWRIGHT_FLEET_STATE_DIR="$home_inj" /bin/sh "$FS" register "$esc" "scope-ok" 2>&1 >/dev/null) || true
+  PLANWRIGHT_FLEET_STATE_DIR="$home_inj" /bin/sh "$FS" register "$esc" "scope-ok" 2>&1 >/dev/null | without_core_notice) || true
 assert_no_cntrl "$inj_err" "register worker diagnostic"
 inj_err=$(env -u CLAUDE_PLUGIN_DATA -u CLAUDE_DIR -u HOME \
-  PLANWRIGHT_FLEET_STATE_DIR="$home_inj" /bin/sh "$FS" register "worker-ok" "$esc" 2>&1 >/dev/null) || true
+  PLANWRIGHT_FLEET_STATE_DIR="$home_inj" /bin/sh "$FS" register "worker-ok" "$esc" 2>&1 >/dev/null | without_core_notice) || true
 assert_no_cntrl "$inj_err" "register scope diagnostic"
 echo "ok: untrusted diagnostics are stripped of control/escape bytes (no terminal/log injection)"
 

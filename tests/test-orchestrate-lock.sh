@@ -416,9 +416,9 @@ code_fields() {
   grep -v '^[[:space:]]*#' "$1" | grep -o "#{window_[a-z]*}" | sort -u
 }
 evid_fields=$(code_fields "$here/../scripts/fleet-death-evidence.sh")
-asked=$(code_fields "$LOCK")
+asked=$(code_fields "$here/../scripts/orchestrate-lock-shell.sh")
 [ -n "$evid_fields" ] || fail "window-field pin: found no window fields in fleet-death-evidence.sh"
-[ -n "$asked" ] || fail "window-field pin: orchestrate-lock.sh asks tmux for no window field"
+[ -n "$asked" ] || fail "window-field pin: orchestrate-lock-shell.sh asks tmux for no window field"
 for f in $asked; do
   case "$evid_fields" in
     *"$f"*) ;;

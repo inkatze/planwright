@@ -17,7 +17,10 @@ t=1000000
 
 pinned="$tmp/pinned-root"
 mkdir -p "$pinned"
+# shellcheck source=tests/lib/core-shims.sh
+. "$ROOT/tests/lib/core-shims.sh"
 cp -R "$ROOT/scripts" "$ROOT/doctrine" "$ROOT/config" "$pinned/"
+stage_shell_bodies "$pinned/"
 V=race-aaaaaab4
 HV="tmux-flight-$V"
 gitc "$repo" worktree add -q -b "planwright/flight/$V" "$repo/.claude/worktrees/flight-$V" HEAD

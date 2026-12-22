@@ -121,7 +121,10 @@ foreign_loop() { # foreign_loop <mc-watch.sh path>: hand the alpha-watch slot to
 }
 other_install="$tmp/other-install/scripts"
 mkdir -p "$tmp/other-install"
+# shellcheck source=tests/lib/core-shims.sh
+. "$repo_root/tests/lib/core-shims.sh"
 cp -R "$repo_root/scripts" "$other_install" || fail "cannot copy the scripts as another install"
+stage_shell_bodies "$other_install"
 foreign_loop "$other_install/mc-watch.sh"
 mc_run mc-watch.sh pass --program alpha
 expect_out "a live loop from another install is restarted on this runner's own" "updated${tab}alpha-duty${tab}scripts/alpha-watch.sh"
@@ -227,6 +230,7 @@ expect_no_out "is not counted twice toward a failure" "failing${tab}"
 # scripts whose event writer refuses one watcher-failing.
 flaky="$tmp/flaky"
 cp -R "$repo_root/scripts" "$flaky"
+stage_shell_bodies "$flaky"
 mv "$flaky/mc-event.sh" "$flaky/mc-event-real.sh"
 cat >"$flaky/mc-event.sh" <<FLAKY
 #!/bin/bash

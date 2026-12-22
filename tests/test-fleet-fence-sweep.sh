@@ -34,7 +34,10 @@ trap 'rm -rf "$tmp"' EXIT
 # --- stub script dir: the sibling-resolved death predicate is a fixture -----
 stubbin="$tmp/stub-scripts"
 mkdir -p "$stubbin"
+# shellcheck source=tests/lib/core-shims.sh
+. "$here/lib/core-shims.sh"
 cp "$here/../scripts/"*.sh "$stubbin/"
+stage_shell_bodies "$stubbin/"
 cat >"$stubbin/fleet-death-evidence.sh" <<EOF
 #!/bin/sh
 verdict=\$(cat "$tmp/evidence-verdict")

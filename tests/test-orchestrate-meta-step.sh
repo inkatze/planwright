@@ -202,6 +202,9 @@ brief() {
   gitc "$P" push -q origin main
 }
 
+# shellcheck source=tests/lib/core-shims.sh
+. "$SCRIPTS/../tests/lib/core-shims.sh"
+
 # copy_root — a copy of the scripts and config trees under $C/root, so a case
 # can replace one sibling primitive with a stub. The trees are copied by
 # content into fresh directories: copying a symlinked tree as a link would
@@ -209,6 +212,7 @@ brief() {
 copy_root() {
   mkdir -p "$C/root/scripts" "$C/root/config"
   cp -R "$SCRIPTS/." "$C/root/scripts/"
+  stage_shell_bodies "$C/root"
   cp -R "$CONFIG/." "$C/root/config/"
   if [ -L "$C/root/scripts" ] || [ -L "$C/root/config" ]; then
     echo "FAIL: copy_root produced a symlinked tree; refusing to stub through it" >&2

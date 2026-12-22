@@ -476,7 +476,10 @@ echo "ok: a new progress token resets the no-progress streak"
 # ---------------------------------------------------------------------------
 stubbin="$tmp/stub-scripts"
 mkdir -p "$stubbin"
+# shellcheck source=tests/lib/core-shims.sh
+. "$here/lib/core-shims.sh"
 cp "$here/../scripts/"*.sh "$stubbin/"
+stage_shell_bodies "$stubbin/"
 cat >"$stubbin/fleet-death-evidence.sh" <<EOF
 #!/bin/sh
 printf '%s\n' "\$*" >>"$tmp/evidence-calls"
@@ -797,6 +800,7 @@ echo "ok: tmux-window evidence passes through; a predicate refusal fails closed"
 brokenbin="$tmp/broken-scripts"
 mkdir -p "$brokenbin"
 cp "$here/../scripts/"*.sh "$brokenbin/"
+stage_shell_bodies "$brokenbin/"
 printf '#!/bin/sh\nexit 2\n' >"$brokenbin/fleet-attention.sh"
 chmod +x "$brokenbin/fleet-attention.sh"
 rc=0
@@ -970,6 +974,7 @@ fi
 noresolver="$tmp/noresolver-scripts"
 mkdir -p "$noresolver"
 cp "$here/../scripts/"*.sh "$noresolver/"
+stage_shell_bodies "$noresolver/"
 rm -f "$noresolver/resolve-config-knob.sh"
 rc=0
 env PLANWRIGHT_FLEET_STATE_DIR="$tmp/h33" \
@@ -987,6 +992,7 @@ echo "ok: a missing knob resolver fails as a broken install (exit 5)"
 noaudit="$tmp/noaudit-scripts"
 mkdir -p "$noaudit"
 cp "$here/../scripts/"*.sh "$noaudit/"
+stage_shell_bodies "$noaudit/"
 printf '#!/bin/sh\nexit 2\n' >"$noaudit/fleet-audit.sh"
 chmod +x "$noaudit/fleet-audit.sh"
 home34="$tmp/h34"
@@ -1045,6 +1051,7 @@ echo "ok: awaiting-input observations never count toward the flailing streak"
 noaudit2="$tmp/noaudit2-scripts"
 mkdir -p "$noaudit2"
 cp "$here/../scripts/"*.sh "$noaudit2/"
+stage_shell_bodies "$noaudit2/"
 printf '#!/bin/sh\nexit 2\n' >"$noaudit2/fleet-audit.sh"
 chmod +x "$noaudit2/fleet-audit.sh"
 home36="$tmp/h36"
@@ -1087,6 +1094,7 @@ echo "ok: the disable audits before it queues, and crash-check heals the queue e
 nogate="$tmp/nogate-scripts"
 mkdir -p "$nogate"
 cp "$here/../scripts/"*.sh "$nogate/"
+stage_shell_bodies "$nogate/"
 rm -f "$nogate/fleet-daemon-gate.sh"
 rc=0
 env PLANWRIGHT_FLEET_STATE_DIR="$tmp/h37" \
@@ -1096,6 +1104,7 @@ env PLANWRIGHT_FLEET_STATE_DIR="$tmp/h37" \
 gate4="$tmp/gate4-scripts"
 mkdir -p "$gate4"
 cp "$here/../scripts/"*.sh "$gate4/"
+stage_shell_bodies "$gate4/"
 printf '#!/bin/sh\nexit 4\n' >"$gate4/fleet-daemon-gate.sh"
 chmod +x "$gate4/fleet-daemon-gate.sh"
 rc=0

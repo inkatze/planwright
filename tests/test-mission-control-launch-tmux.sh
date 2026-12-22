@@ -315,7 +315,10 @@ SHIM_RECORD_DIR=$rec ml launch --program alpha --kind worker --scope posture-flo
 wait_done "$(field name)"
 # A posture check that could not run (any exit but pass or fail) refuses too.
 mkdir -p "$tmp/sp"
+# shellcheck source=tests/lib/core-shims.sh
+. "$repo_root/tests/lib/core-shims.sh"
 cp -R "$repo_root/scripts" "$tmp/sp/scripts"
+stage_shell_bodies "$tmp/sp/scripts"
 printf '#!/bin/bash\necho "mc-posture: jq is required" >&2\nexit 2\n' >"$tmp/sp/scripts/mc-posture.sh"
 LAUNCH="$tmp/sp/scripts/mission-control-launch.sh" ml launch --program alpha --kind worker --scope posture-norun --brief "$tmp/brief.md"
 [ "$RC" = 4 ] && ok "a launch whose posture check did not run is refused (exit 4)" || fail "a launch whose posture check did not run exited $RC: $ERR"
@@ -387,6 +390,7 @@ cp "$tmp/tracked.bak" "$tracked"
 # The allocation seam's own refusals keep their reasons.
 mkdir -p "$tmp/s3"
 cp -R "$repo_root/scripts" "$tmp/s3/scripts"
+stage_shell_bodies "$tmp/s3/scripts"
 mkdir -p "$tmp/s3/config" && cp "$repo_root/config/mission-control-settings.json" "$tmp/s3/config/"
 for code in 3 5; do
   printf '#!/bin/sh\nexit %s\n' "$code" >"$tmp/s3/scripts/allocation-apply.sh"

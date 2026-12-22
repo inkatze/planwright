@@ -21,6 +21,8 @@ export LC_ALL
 unset CDPATH
 
 here=$(cd "$(dirname "$0")" && pwd)
+# shellcheck source=tests/lib/core-shims.sh
+. "$here/lib/core-shims.sh"
 SJ="$here/../scripts/fleet-streamjson.sh"
 FS="$here/../scripts/fleet-state.sh"
 
@@ -148,6 +150,7 @@ echo "ok: o2 a non-owner answer is refused with the owner named"
 cat "$w/in.fifo" >"$tmp/got3" &
 reader=$!
 out=$(sj "$home" "$other" answer sjo2 "$id1" --allow --takeover 2>&1) || fail "o3: takeover answer failed: $out"
+out=$(printf "%s\n" "$out" | without_core_notice)
 case $out in
   "answered sjo2 $id1") : ;;
   *) fail "o3: unexpected output: $out" ;;
@@ -166,6 +169,7 @@ mkreq "$w" "$id2"
 cat "$w/in.fifo" >"$tmp/got4" &
 reader=$!
 out=$(sj "$home" "$sup" answer sjo2 "$id2" --allow 2>&1) || fail "o4: the owner was refused: $out"
+out=$(printf "%s\n" "$out" | without_core_notice)
 wait "$reader"
 reader=''
 grep -q "\"request_id\":\"$id2\"" "$tmp/got4" || fail "o4: the owner's answer did not reach the worker"
@@ -174,6 +178,7 @@ mkreq "$w" "$id3"
 cat "$w/in.fifo" >"$tmp/got5" &
 reader=$!
 out=$(sj "$home" - answer sjo2 "$id3" --allow 2>&1) || fail "o4: a caller with no identity was refused: $out"
+out=$(printf "%s\n" "$out" | without_core_notice)
 wait "$reader"
 reader=''
 
@@ -185,6 +190,7 @@ live_channel "$w"
 cat "$w/in.fifo" >"$tmp/got6" &
 reader=$!
 out=$(sj "$home" "$other" answer sjo4 "$id4" --allow 2>&1) || fail "o4: an ownerless worker refused an answer: $out"
+out=$(printf "%s\n" "$out" | without_core_notice)
 wait "$reader"
 reader=''
 echo "ok: o4 the owner, an unidentified caller and an ownerless worker answer freely"

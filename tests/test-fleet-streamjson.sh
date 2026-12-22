@@ -623,7 +623,10 @@ done
 # config/ sibling has no mode source, and must refuse rather than launch a
 # worker that inherits the operator's permission mode.
 mkdir -p "$tmp/nocfg"
+# shellcheck source=tests/lib/core-shims.sh
+. "$here/lib/core-shims.sh"
 cp -R "$here/../scripts" "$tmp/nocfg/scripts"
+stage_shell_bodies "$tmp/nocfg/scripts"
 : >"$rec/argv"
 env "${env_scrub[@]}" PLANWRIGHT_FLEET_STATE_DIR="$home" \
   PLANWRIGHT_STREAMJSON_CLI="$tmp/bin/claude" SHIM_RECORD_DIR="$rec" \
@@ -1136,6 +1139,7 @@ done
 # open outside the worktree once the broad denies are gone: the launch refuses.
 mkdir -p "$tmp/oldeh"
 cp -R "$here/../scripts" "$tmp/oldeh/scripts"
+stage_shell_bodies "$tmp/oldeh/scripts"
 cp -R "$here/../config" "$tmp/oldeh/config"
 mv "$tmp/oldeh/scripts/worker-mise-edit-guard.sh" "$tmp/oldeh/scripts/worker-mise-edit-guard.real.sh"
 # shellcheck disable=SC2016 # expanded by the stub when it runs
@@ -1270,6 +1274,7 @@ grep -qx 'mc_token=<unset>' "$rec/env" \
 # The preflight proves the worker guard, so only a worker launch needs it.
 mkdir -p "$tmp/nowg"
 cp -R "$here/../scripts" "$tmp/nowg/scripts"
+stage_shell_bodies "$tmp/nowg/scripts"
 cp -R "$here/../config" "$tmp/nowg/config"
 rm -f "$tmp/nowg/scripts/worker-command-guard.sh"
 for kind in worker tower; do
@@ -1295,6 +1300,7 @@ echo "ok: c9p --profile pins a shipped fragment by kind and a recover keeps it (
 # ---------------------------------------------------------------------------
 mkdir -p "$tmp/sbx/libexec" "$rec/sbx"
 cp -R "$here/../scripts" "$tmp/sbx/scripts"
+stage_shell_bodies "$tmp/sbx/scripts"
 cp -R "$here/../config" "$tmp/sbx/config"
 cat >"$tmp/sbx/scripts/sandbox-launch.sh" <<'EOF'
 printf '%s\n' "$*" >"$SBX_REC/asked"

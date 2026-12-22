@@ -226,7 +226,10 @@ sr_rc=$?
 [ "$sr_rc" = 3 ] || fail "s1r: an override steer to a dead channel must exit 3, got $sr_rc"
 [ "$(lines_of "$home/mission-control/retasks.log")" = "$sr_rows" ] || fail "s1r: an undelivered override was logged"
 # A re-task check that cannot run refuses the steer rather than skipping it.
+# shellcheck source=tests/lib/core-shims.sh
+. "$here/lib/core-shims.sh"
 cp -R "$here/../scripts" "$tmp/sj-broken"
+stage_shell_bodies "$tmp/sj-broken"
 printf '#!/bin/sh\nexit 3\n' >"$tmp/sj-broken/retask-guard.sh"
 sr_keep=$SJ
 SJ="$tmp/sj-broken/fleet-streamjson.sh"

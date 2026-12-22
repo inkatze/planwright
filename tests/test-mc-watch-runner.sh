@@ -58,7 +58,10 @@ expect_no_out "and leaves the runner lock free" "busy"
 # A runner installed under a path with a space still recognizes its loops.
 setup '[alpha-duty]'
 mkdir -p "$tmp/with space"
+# shellcheck source=tests/lib/core-shims.sh
+. "$repo_root/tests/lib/core-shims.sh"
 cp -R "$repo_root/scripts" "$tmp/with space/scripts"
+stage_shell_bodies "$tmp/with space/scripts"
 (mc_env /bin/bash "$tmp/with space/scripts/mc-watch.sh" pass --program alpha) >"$tmp/space.out" 2>&1
 (mc_env /bin/bash "$tmp/with space/scripts/mc-watch.sh" pass --program alpha) >"$tmp/space.out" 2>&1
 if grep -q "^running${tab}alpha-duty${tab}scripts/alpha-watch.sh" "$tmp/space.out"; then

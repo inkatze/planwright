@@ -410,6 +410,7 @@ cp "$AP" "$REPO_ROOT/scripts/echo-safety.sh" "$REPO_ROOT/scripts/lock-lib.sh" "$
   "$REPO_ROOT/scripts/fleet-daemon-gate.sh" "$REPO_ROOT/scripts/fleet-audit.sh" \
   "$REPO_ROOT/scripts/fleet-allocate.sh" "$REPO_ROOT/scripts/resolve-overlay-root.sh" \
   "$skew/" 2>/dev/null || true
+cp "$REPO_ROOT/scripts/fleet-state-shell.sh" "$skew/fleet-state.sh"
 cat >"$skew/orchestrate-backends.sh" <<'SKEW'
 #!/bin/sh
 # A stale sibling: the pre-extension eight-field answer.
@@ -446,6 +447,7 @@ cp "$AP" "$REPO_ROOT/scripts/echo-safety.sh" "$REPO_ROOT/scripts/lock-lib.sh" "$
   "$REPO_ROOT/scripts/fleet-daemon-gate.sh" "$REPO_ROOT/scripts/fleet-audit.sh" \
   "$REPO_ROOT/scripts/fleet-allocate.sh" "$REPO_ROOT/scripts/resolve-overlay-root.sh" \
   "$noadmit/" 2>/dev/null || true
+cp "$REPO_ROOT/scripts/fleet-state-shell.sh" "$noadmit/fleet-state.sh"
 # A pre-admission-gate engine: it resolves a tier, and never answers `admit`.
 cat >"$noadmit/allocation-adapt.sh" <<'NOADMIT'
 #!/bin/sh

@@ -690,7 +690,10 @@ check $(($? == 2 ? 0 : 1)) "a take for an owner that is not running is refused" 
 # read dead.
 perm_root="$tmp/worker-permission-ergonomics-not-permitted"
 mkdir -p "$perm_root"
+# shellcheck source=tests/lib/core-shims.sh
+. "$repo_root/tests/lib/core-shims.sh"
 cp -R "$repo_root/scripts" "$repo_root/config" "$perm_root/"
+stage_shell_bodies "$perm_root/"
 sp_saved=$SP
 SP="$perm_root/scripts/step-pool.sh"
 dead=$(owner)

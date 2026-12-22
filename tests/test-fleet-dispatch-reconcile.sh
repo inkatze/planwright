@@ -210,8 +210,11 @@ dead_pid() {
 # fields the seam tried to write, and passes everything else to the real one.
 sup="$tmp/sup"
 mkdir -p "$sup"
+# shellcheck source=tests/lib/core-shims.sh
+. "$REPO_ROOT/tests/lib/core-shims.sh"
 cp -R "$REPO_ROOT/scripts" "$REPO_ROOT/config" "$REPO_ROOT/hooks" "$REPO_ROOT/skills" \
   "$REPO_ROOT/doctrine" "$REPO_ROOT/.claude-plugin" "$sup/"
+stage_shell_bodies "$sup/"
 mv "$sup/scripts/fleet-state.sh" "$sup/scripts/fleet-state-real.sh"
 cat >"$sup/scripts/fleet-state.sh" <<'STUB'
 #!/bin/sh
@@ -521,6 +524,7 @@ printf '%s\n' "$out" | grep -q "^keep${tab}w-unknown${tab}" || fail "r2: an unkn
 ert="$tmp/err-tree"
 mkdir -p "$ert"
 cp -R "$S" "$ert/"
+stage_shell_bodies "$ert/"
 printf '#!/bin/sh\nexit 2\n' >"$ert/scripts/fleet-death-evidence.sh"
 chmod +x "$ert/scripts/fleet-death-evidence.sh"
 dp=$(dead_pid)
@@ -770,6 +774,7 @@ done
 slow="$tmp/slow-store"
 mkdir -p "$slow"
 cp -R "$S" "$slow/"
+stage_shell_bodies "$slow/"
 mv "$slow/scripts/fleet-state.sh" "$slow/scripts/fleet-state-real.sh"
 cat >"$slow/scripts/fleet-state.sh" <<STUB
 #!/bin/sh
@@ -957,6 +962,7 @@ ok s1 "the sweep heals and audits in either reap mode, and the kill-switch pause
 nocd="$tmp/nocd-tree"
 mkdir -p "$nocd"
 cp -R "$S" "$nocd/"
+stage_shell_bodies "$nocd/"
 srepo2="$tmp/sweep-repo-2"
 cp -R "$srepo" "$srepo2"
 cat >"$nocd/scripts/fleet-stuck-detector.sh" <<STUB

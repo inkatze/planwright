@@ -318,7 +318,10 @@ expect_out "the handover names the successor launch where no handover path is in
 # through it, so the session hands over at its own next safe point. A
 # relaunch under the name is a new launch, so it is raised again; a session
 # already raised for its launch is not.
+# shellcheck source=tests/lib/core-shims.sh
+. "$repo_root/tests/lib/core-shims.sh"
 cp -R "$repo_root/scripts" "$tmp/scripts-alt"
+stage_shell_bodies "$tmp/scripts-alt"
 cat >"$tmp/scripts-alt/session-handover.sh" <<EOF
 #!/bin/bash
 printf '%s\n' "\$*" >>"$tmp/handover-requests"

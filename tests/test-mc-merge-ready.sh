@@ -51,7 +51,10 @@ mkdir -p "$mchome"
 # ready, which writes to a file ending in .unf.
 pw="$tmp/pw"
 mkdir -p "$pw"
+# shellcheck source=tests/lib/core-shims.sh
+. "$repo_root/tests/lib/core-shims.sh"
 cp -R "$repo_root/scripts" "$pw/scripts"
+stage_shell_bodies "$pw/scripts"
 cat >"$pw/scripts/mc-readiness.sh" <<EOF
 #!/bin/bash
 verb=\$1

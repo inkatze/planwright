@@ -872,7 +872,10 @@ echo "ok: with no timeout binary the bundled runner bounds the query (stall refu
 # must NOT silently mean "run unbounded". It refuses the evidence path before
 # gh is consulted at all; the gh-args assertion pins that ordering.
 fc_bare="$tmp/bare-scripts"
+# shellcheck source=tests/lib/core-shims.sh
+. "$here/lib/core-shims.sh"
 cp -R "$here/../scripts" "$fc_bare"
+stage_shell_bodies "$fc_bare"
 rm -f "$fc_bare/bounded-run.sh"
 wt_norun=$(make_merged_wt wt-norun)
 rm -f "$tmp/gh-args"

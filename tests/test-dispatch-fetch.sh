@@ -854,7 +854,10 @@ c18() {
   }
   tmp=$(mktemp -d "${TMPDIR:-/tmp}/dispatch-fetch.c18.XXXXXX")
   trap 'rm -rf "$tmp"' RETURN
+  # shellcheck source=tests/lib/core-shims.sh
+  . "$here/lib/core-shims.sh"
   cp -R "$here/../scripts" "$tmp/scripts"
+  stage_shell_bodies "$tmp/scripts"
   rm -f "$tmp/scripts/echo-safety.sh"
   mkdir "$tmp/scripts/echo-safety.sh"
   set +e

@@ -661,7 +661,10 @@ reset_state
 adaptation_on
 brokendir="$tmp/broken"
 mkdir -p "$brokendir"
+# shellcheck source=tests/lib/core-shims.sh
+. "$here/lib/core-shims.sh"
 cp "$here/../scripts/"*.sh "$brokendir/"
+stage_shell_bodies "$brokendir/"
 rm -f "$brokendir/obs-record.sh"
 set +e
 PATH="$stubbin:$PATH" PLANWRIGHT_FLEET_STATE_DIR="$fleet_home" \

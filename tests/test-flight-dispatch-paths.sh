@@ -97,7 +97,10 @@ PLANWRIGHT_FLEET_STATE_DIR=$lockhome "$STATE" unlock
 # A print launch that cannot be built ends the report on a failed line.
 elroot="$tmp/elroot"
 mkdir -p "$elroot"
+# shellcheck source=tests/lib/core-shims.sh
+. "$ROOT/tests/lib/core-shims.sh"
 cp -R "$ROOT/scripts" "$ROOT/skills" "$ROOT/config" "$ROOT/doctrine" "$ROOT/.claude-plugin" "$elroot/"
+stage_shell_bodies "$elroot/"
 # Only the launch construction fails: the bare- and safe-mode check the
 # dispatch asks first still passes.
 # shellcheck disable=SC2016 # the stub's own $1, expanded when it runs
@@ -285,6 +288,7 @@ RC=$?
 wlroot="$tmp/wlroot"
 mkdir -p "$wlroot"
 cp -R "$ROOT/scripts" "$ROOT/skills" "$ROOT/config" "$ROOT/doctrine" "$ROOT/.claude-plugin" "$wlroot/"
+stage_shell_bodies "$wlroot/"
 cat >"$wlroot/scripts/fleet-dispatch-worktree.sh" <<'EOF'
 #!/bin/sh
 : >"$WTLIST_FAIL_FLAG"

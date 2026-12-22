@@ -507,7 +507,10 @@ else
 fi
 # A copy of the scripts with no class table beside them: every event wakes.
 mkdir -p "$tmp/noconf"
+# shellcheck source=tests/lib/core-shims.sh
+. "$repo_root/tests/lib/core-shims.sh"
 cp -R "$repo_root/scripts" "$tmp/noconf/scripts"
+stage_shell_bodies "$tmp/noconf/scripts"
 mc_run mc-event.sh emit --program alpha watcher-stopped gamma-duty "scripts/gamma-watch.sh stopped"
 OUT=$(mc_env /bin/bash "$tmp/noconf/scripts/mc-wake.sh" compose --program alpha tw 2>"$tmp/stderr")
 ERR=$(cat "$tmp/stderr")
