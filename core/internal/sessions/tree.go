@@ -112,6 +112,45 @@ func fact(yes bool) Fact {
 
 var remoteName = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9._-]*$`)
 
+// standing is a worktree with what it has checked out: its branch, that
+// branch's head and the address of the remote it is pushed to.
+type standing struct {
+	*place
+	branch, head, url string
+}
+
+// stands reads what the worktree at dir has checked out, nil when dir is gone
+// or no linked worktree of its own.
+func (t *Trees) stands(ctx context.Context, dir string) (*standing, error) {
+	p, err := t.find(ctx, dir)
+	if errors.Is(err, fs.ErrNotExist) || (err == nil && p == nil) {
+		return nil, nil //nolint:nilnil // no worktree is an answer, not a failure
+	}
+	if err != nil {
+		return nil, err
+	}
+	s := &standing{place: p}
+	if s.head, err = t.git(ctx, p.dir, "rev-parse", "--verify", "HEAD^{commit}"); err != nil {
+		return nil, err
+	}
+	remote := "origin"
+	if s.branch, err = t.git(ctx, p.dir, "symbolic-ref", "--quiet", "--short", "HEAD"); err == nil {
+		remote = t.remoteOf(ctx, p.dir, s.branch)
+	}
+	if s.url, err = t.git(ctx, p.dir, "config", "--get", "remote."+remote+".url"); err != nil {
+		s.url = ""
+	}
+	return s, nil
+}
+
+// remoteOf names the remote a branch is pushed to.
+func (t *Trees) remoteOf(ctx context.Context, dir, branch string) string {
+	if remote, err := t.git(ctx, dir, "config", "--get", "branch."+branch+".remote"); err == nil {
+		return remote
+	}
+	return "origin"
+}
+
 // pushed asks the remote itself whether its branch is at the local head.
 func (t *Trees) pushed(ctx context.Context, dir string) Fact {
 	head, err := t.git(ctx, dir, "rev-parse", "--verify", "HEAD^{commit}")
@@ -122,10 +161,7 @@ func (t *Trees) pushed(ctx context.Context, dir string) Fact {
 	if err != nil {
 		return Unknown
 	}
-	remote, err := t.git(ctx, dir, "config", "--get", "branch."+name+".remote")
-	if err != nil {
-		remote = "origin"
-	}
+	remote := t.remoteOf(ctx, dir, name)
 	if !remoteName.MatchString(remote) {
 		return Unknown
 	}

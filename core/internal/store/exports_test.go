@@ -1,6 +1,7 @@
 package store
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -137,5 +138,11 @@ func TestWorkProductsAreRebuiltFromTheirExports(t *testing.T) {
 	}
 	if err := f.Restore(ctx, o.Dir); err == nil {
 		t.Error("restored over a store that already holds work products")
+	}
+	if err := f.Restore(ctx, fresh.Dir); err == nil || !strings.Contains(err.Error(), "another directory") {
+		t.Errorf("a store restored from itself: %v", err)
+	}
+	if err := f.Restore(ctx, filepath.Join(o.Dir, "none")); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("a store restored from no directory: %v", err)
 	}
 }

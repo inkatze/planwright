@@ -164,6 +164,14 @@ func (s *Store) replaceExport(name string, b []byte) error {
 // used, and a host capability as disabled, each for the operator to give
 // again.
 func (s *Store) Restore(ctx context.Context, from string) error {
+	old, err := os.Stat(from)
+	if err != nil {
+		return err
+	}
+	// Its own log would be read and written again behind itself.
+	if own, err := os.Stat(s.opts.Dir); err != nil || os.SameFile(old, own) {
+		return errors.Join(err, errors.New("store: a store is restored from another directory than its own"))
+	}
 	log, err := readLines(filepath.Join(from, logName))
 	if err != nil {
 		return err

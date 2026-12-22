@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/inkatze/planwright/core/internal/clock"
+	"github.com/inkatze/planwright/core/internal/forge"
 	"github.com/inkatze/planwright/core/internal/knobs"
 	"github.com/inkatze/planwright/core/internal/proc"
 	"github.com/inkatze/planwright/core/internal/sessions"
@@ -27,7 +28,8 @@ import (
 const (
 	sessionsUsage = "usage: planwright sessions turn [--store <dir>] [--root <dir>]" +
 		" | sessions record --program <name> --kind runner|loop --name <name> --pid <pid> [--store <dir>] [--root <dir>]" +
-		" | sessions move --program <name> [--store <dir>] [--root <dir>]"
+		" | sessions move --program <name> [--store <dir>] [--root <dir>]" +
+		" | sessions rebuild --from <dir> [--store <dir>] [--root <dir>]"
 	doctorProcessesUsage = "usage: planwright doctor processes [--store <dir>] [--root <dir>]"
 
 	// turnLimit bounds one turn, and is how long after it was taken a turn
@@ -99,6 +101,7 @@ func sessionsCmd(ctx context.Context, args []string, clk clock.Clock, out, errw 
 	flags.StringVar(&p.Kind, "kind", "", "what kind of process it is")
 	flags.StringVar(&p.Name, "name", "", "the process's name in its program")
 	flags.IntVar(&p.PID, "pid", 0, "its pid")
+	from := flags.String("from", "", "the store directory whose exports and log are read")
 	usage := func() int {
 		fmt.Fprintln(errw, sessionsUsage)
 		return exitUsage
@@ -108,7 +111,7 @@ func sessionsCmd(ctx context.Context, args []string, clk clock.Clock, out, errw 
 	}
 	verb, given := args[0], map[string]bool{}
 	flags.Visit(func(f *flag.Flag) { given[f.Name] = f.Name != "root" && f.Name != "store" })
-	want := map[string][]string{"turn": {}, "record": {"program", "kind", "name", "pid"}, "move": {"program"}}
+	want := map[string][]string{"turn": {}, "record": {"program", "kind", "name", "pid"}, "move": {"program"}, "rebuild": {"from"}}
 	names, known := want[verb]
 	for name, own := range given {
 		known = known && (!own || slices.Contains(names, name))
@@ -139,6 +142,8 @@ func sessionsCmd(ctx context.Context, args []string, clk clock.Clock, out, errw 
 	case "record":
 		p.Root = *root
 		err = loopsOf(clk, s).Record(ctx, p)
+	case "rebuild":
+		err = rebuildOf(clk, s, *root, *from).Run(ctx)
 	case "move":
 		var stuck bool
 		if stuck, err = moveLoops(ctx, clk, s, p.Program, *root, out); stuck {
@@ -227,10 +232,10 @@ func takeTurn(ctx context.Context, clk clock.Clock, s *store.Store, root, dir st
 }
 
 func collectorOf(clk clock.Clock, s *store.Store, set turnSettings, live bool, root, dir string) *sessions.Collector {
-	shim := &sessions.Shim{Host: proc.System{}, Root: root, Dir: "/", Env: os.Environ(), In: strings.NewReader(""), Out: io.Discard, Err: io.Discard}
+	shim := registryOf(root)
 	return &sessions.Collector{
 		Store: s, Host: proc.System{}, Clock: clk, Ender: enderOf(clk, s), Live: live, Routing: set.routing,
-		Trees:    &sessions.Trees{Host: proc.System{}, Clock: clk, Env: os.Environ(), Limit: remoteLimit},
+		Trees:    treesOf(clk),
 		Interval: set.interval, RaiseAfter: set.raiseAfter, Idle: set.idle,
 		Sync: func(ctx context.Context, only ...string) ([]string, error) { return shim.Sync(ctx, s, live, only...) },
 		Home: func(ctx context.Context, program string) (string, error) {
@@ -238,6 +243,25 @@ func collectorOf(clk clock.Clock, s *store.Store, set turnSettings, live bool, r
 		},
 		Close: func(ctx context.Context, id string) error { return shim.Export(ctx, s, id) },
 	}
+}
+
+// rebuildOf fills an empty store from the store directory at from and what the
+// host still has. Its rows are shadow rows, as a new store's switches are off.
+func rebuildOf(clk clock.Clock, s *store.Store, root, from string) *sessions.Rebuild {
+	shim := registryOf(root)
+	return &sessions.Rebuild{
+		Store: s, From: from, Trees: treesOf(clk), Host: forgeHost, Pulls: forge.NewGH(gh).PullsFor,
+		Sync: func(ctx context.Context, only ...string) ([]string, error) { return shim.Sync(ctx, s, false, only...) },
+	}
+}
+
+// registryOf reads the worker registry the way the shell bodies at root do.
+func registryOf(root string) *sessions.Shim {
+	return &sessions.Shim{Host: proc.System{}, Root: root, Dir: "/", Env: os.Environ(), In: strings.NewReader(""), Out: io.Discard, Err: io.Discard}
+}
+
+func treesOf(clk clock.Clock) *sessions.Trees {
+	return &sessions.Trees{Host: proc.System{}, Clock: clk, Env: os.Environ(), Limit: remoteLimit}
 }
 
 // programHome is the home of a program, or the store's own directory for a

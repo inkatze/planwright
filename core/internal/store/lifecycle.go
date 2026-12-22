@@ -449,3 +449,19 @@ func (s *Store) CollectProven(ctx context.Context, id string, evidence func(Work
 		return s.retire(ctx, tx, id)
 	})
 }
+
+// Place is where a worker works: its worktree, the branch checked out there,
+// and the repository and pull request that branch is on.
+type Place struct {
+	Worktree, Branch, Repo, PR string
+}
+
+// PlaceWorker writes where a worker works. What its row already says stays.
+func (s *Store) PlaceWorker(ctx context.Context, id string, p Place) error {
+	if _, _, err := rowValues(Session{ID: id, Type: "headless-worker", Repo: p.Repo}); err != nil {
+		return err
+	}
+	return s.exec(ctx, `UPDATE sessions SET worktree=coalesce(nullif(worktree,''),nullif(?,'')), branch=coalesce(nullif(branch,''),nullif(?,'')),
+		repo=coalesce(nullif(repo,''),nullif(?,'')), pr=coalesce(nullif(pr,''),nullif(?,'')), updated=? WHERE id=?`,
+		p.Worktree, p.Branch, p.Repo, p.PR, s.clock.Now().Unix(), id)
+}

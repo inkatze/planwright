@@ -448,3 +448,25 @@ func TestAMalformedSessionsCallIsRefused(t *testing.T) {
 		t.Errorf("a refused call recorded %q", got)
 	}
 }
+
+// REQ-B1.6: the rebuild takes in the exports of a lost store and the worker
+// registry, and only into an empty store.
+func TestTheRebuildVerbFillsAnEmptyStore(t *testing.T) {
+	h := newHost(t)
+	old := h.open()
+	h.must(old.PutRule(t.Context(), "r-1", "a rule"))
+	h.must(os.WriteFile(filepath.Join(h.fleet, "registry"), []byte("1\tw\talpha:task-1\tmission-control:alpha\tstream-json\t-\tnone\n"), 0o600))
+	lost := h.dir
+	h.dir = filepath.Join(t.TempDir(), "store")
+	if rc, _, _ := h.run(h.clock, "sessions", "rebuild"); rc != exitUsage {
+		t.Errorf("a rebuild from nowhere: exit %d", rc)
+	}
+	h.want(h.clock, "sessions", "rebuild", "--from", lost)
+	w, err := h.open().Worker(t.Context(), "w")
+	if err != nil || w == nil || w.Scope != "alpha:task-1" || w.OwnerRole != "alpha" || w.State != store.ShadowState {
+		t.Errorf("the worker came back as %+v, %v", w, err)
+	}
+	if rc, _, errw := h.run(h.clock, "sessions", "rebuild", "--from", lost); rc != exitFailed || !strings.Contains(errw, "empty store") {
+		t.Errorf("a second rebuild: exit %d, %s", rc, errw)
+	}
+}
