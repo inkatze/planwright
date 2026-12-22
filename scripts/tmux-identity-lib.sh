@@ -116,8 +116,8 @@ tmux_pane_in() {
 # match checked by tmux itself in the command that closes, so a server
 # restarted in between is never acted on. A pane given with the window it was
 # recorded in goes only while it is in that window, checked in the same
-# command: two windows can share a name. There is no closing a whole window: it
-# may hold a pane nobody recorded. TP_WHY says why nothing was done. 0 closed;
+# command: two windows can share a name. It never takes a whole window, which
+# may hold a pane nobody recorded (tmux_launch_close does). TP_WHY says why nothing was done. 0 closed;
 # 1 not a target (a mismatch, or no pin recorded), and nothing was done to
 # tmux; 2 unknown, left as it is; 3 already gone.
 tmux_pin_close() {
@@ -172,5 +172,111 @@ tmux_pin_close() {
       ;;
   esac
   TP_WHY="tmux did not answer for $1 after closing it"
+  return 2
+}
+
+# tmux keeps the command each pane was started with, through a renamed window, a
+# move to another window and the death of its process, so it says which session's
+# launch started a pane where no pane id was recorded. The two helpers below
+# look for the tmux rung's launch line (scripts/offload-dispatch.sh) by its
+# words, in order, the session's name whole: one as tmux's own pattern, so tmux
+# can check it in the command that closes, one in awk, which also says of a pane
+# that does not match whether that proves anything. Change them together with
+# that line. The environment and the window's name prove nothing: a pane split
+# in inherits the one, and anybody can use the other.
+
+# tmux_launch_name <name>: a session name that is safe inside a tmux pattern.
+tmux_launch_name() {
+  case $1 in '' | -* | *[!A-Za-z0-9-]*) return 1 ;; esac
+  [ "${#1}" -le 128 ]
+}
+
+# tmux_launch_panes <name> <window ids> [<pane>]: say what each of those windows
+# (one id per line) holds, one line each:
+#   <window> all <n>            every one of its <n> panes was started by the
+#                               launch of <name>
+#   <window> own                the same, <pane> among them
+#   <window> some <pane> <other>  <pane> was, <other> was not or cannot be told
+#   <window> unknown <pane>     none is known to be, and <pane> cannot be told
+#   <window> none               every pane was started by something else
+# and `<window> astray <pane>` for a pane of that launch in any other window. A
+# pane cannot be told when tmux gives no start command for it (a plain split, or
+# a tmux that does not know the format) or when that command names the session
+# without being its launch. 1 when tmux does not list its panes.
+tmux_launch_panes() {
+  tmux_launch_name "$1" || return 1
+  if ! tlp_out=$(tid_tmux list-panes -a -F '#{window_id} #{pane_id} #{pane_start_command}' 2>&1 </dev/null); then
+    case $tlp_out in
+      *'no server running'* | *'error connecting to'*'No such file or directory'*) return 0 ;;
+    esac
+    return 1
+  fi
+  printf '%s\n' "$tlp_out" | N=$1 W=$2 OWN=${3:-} awk '
+    function after(s, word,   i) {
+      i = index(s, word)
+      return i ? substr(s, i + length(word)) : ""
+    }
+    function launched(c) {
+      c = after(after(after(c " ", "/bin/sh -c "), "offload-worker "), " claude ")
+      return index(c, "--name " ENVIRON["N"] " ") > 0
+    }
+    function names(c) {
+      gsub(/\\[nrt]/, " ", c)
+      gsub(/[^A-Za-z0-9-]/, " ", c)
+      return index(" " c " ", " " ENVIRON["N"] " ") > 0
+    }
+    BEGIN { nw = split(ENVIRON["W"], w, "\n"); for (i = 1; i <= nw; i++) listed[w[i]] = 1 }
+    # A command that spans lines, where tmux prints it raw, stays one pane.
+    /^@[0-9]+ %[0-9]+ / || /^@[0-9]+ %[0-9]+$/ { np++; win[np] = $1; pane[np] = $2; cmd[np] = substr($0, length($1 " " $2 " ") + 1); next }
+    np { cmd[np] = cmd[np] " " $0 }
+    END {
+      for (i = 1; i <= np; i++) {
+        id = win[i]
+        if (launched(cmd[i])) {
+          if (!(id in listed)) { print id " astray " pane[i]; continue }
+          ours[id]++
+          if (!(id in first)) first[id] = pane[i]
+          if (pane[i] == ENVIRON["OWN"]) own[id] = 1
+        } else if (id in listed) {
+          if (!(id in other)) other[id] = pane[i]
+          if (!(id in unclear) && (cmd[i] ~ /^ *$/ || names(cmd[i]))) unclear[id] = pane[i]
+        }
+      }
+      for (i = 1; i <= nw; i++) {
+        id = w[i]
+        if (id in done) continue
+        done[id] = 1
+        if ((id in ours) && (id in other)) print id " some " first[id] " " other[id]
+        else if (id in own) print id " own"
+        else if (id in ours) print id " all " ours[id]
+        else if (id in unclear) print id " unknown " unclear[id]
+        else if (id in other) print id " none"
+      }
+    }'
+}
+
+# tmux_launch_close <window> <server> <name> <n>: close the window only while
+# the running server, the id and its name match and it holds exactly <n> panes,
+# every one started by the launch of <name>, all of it checked by tmux itself in
+# the command that closes. The panes have to spell the answer out: a tmux that
+# does not know part of the condition gives something else, and closes nothing.
+# 0 closed or already gone; 1 left as it is; 2 tmux did not answer.
+tmux_launch_close() {
+  tmux_valid_server "$2" && tmux_launch_name "$3" || return 1
+  case $4 in '' | 0* | *[!0-9]*) return 1 ;; esac
+  tlc_want='' tlc_n=0
+  while [ "$tlc_n" -lt "$4" ]; do
+    tlc_want="${tlc_want}y" tlc_n=$((tlc_n + 1))
+  done
+  tlc_pane="#{m:*/bin/sh -c *offload-worker * claude *--name $3 *,#{pane_start_command} }"
+  tid_tmux if-shell -F -t "$1" \
+    "#{==:$TMUX_SERVER_FORMAT/#{window_id}/#{window_name}/#{window_panes}/#{P:#{?$tlc_pane,y,n}},$2/$1/$3/$4/$tlc_want}" \
+    "kill-window -t $1" >/dev/null 2>&1 </dev/null || :
+  tlc_rc=0
+  tmux_pin_read window "$1" || tlc_rc=$?
+  case $tlc_rc in
+    0) return 1 ;;
+    1) return 0 ;;
+  esac
   return 2
 }

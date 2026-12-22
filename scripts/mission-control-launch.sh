@@ -250,8 +250,8 @@ A launch reserves the name with a complete row (backend, launcher pid and a
 token) before it starts anything, and a session that started but could not
 be recorded is stopped. On tmux it is stopped by the pane id the rung
 reported; where the stop is not proven, the row takes the window and pane for
-the retire the launch asks for, and where they are not known the launch names
-the window to close first. A mission-control session starts holding that token
+the retire the launch asks for, which finds the session by what started its
+pane where they are not known. A mission-control session starts holding that token
 as PLANWRIGHT_MC_TOKEN, which no other kind is handed. A retire refuses a session with a live operator, ci or ready-flip wait
 (exit 4, naming the wait) unless given --force-parked: a parked session
 is waiting on someone, and its finished-looking turn is not a finished
@@ -265,17 +265,22 @@ still runs it in the recorded window under the session's name, and counts as
 gone once tmux no longer has it or it is no longer that one (another server,
 window or name: nothing is closed then and stderr says so). A row that does
 not record its window, server and pane (an older launcher's, or a launch's
-that died) closes nothing: while tmux has a window of the session's name the
-row is held and stderr names each one to close, or to rename only if the
-session is not running in it; a retire once none is left releases the row. When
-tmux does not answer, the row is held too. A session with no row
+that died) closes a window of the session's name only while the command tmux
+keeps for each of its panes is this session's launch, checked and closed in one
+tmux command. Any other pane, or one tmux says nothing about, keeps the whole
+window open and untouched. The row follows the session: it is held while a pane
+in any window is the session's, or one in a window of its name cannot be told
+from it, and released once every pane there was started by something else.
+stderr names each window left open and why; nobody has to close it, and a later
+retire looks again. When tmux does not answer, the row is held too. A session
+with no row
 (one an older planwright, a /orchestrate outside a program's session or a
 hand launch started, named by its worker handle) is retired through its
 stream-json runtime directory: the rung's final close, then its fleet
 record and attention row, over the classes
 process, registry and attention, refused while the rung's own launch,
 recover or relaunch of it is in flight; with no such directory either, the
-refusal names the headless and tmux stops.
+refusal names the headless stop, and a tmux window is left open.
 
 Exit codes: 0 done; 1 the rung failed to start the session (or it started,
 could not be recorded, and was stopped), or it started or may have and could
@@ -1468,7 +1473,9 @@ cmd_launch() {
           if stop_session tmux -; then
             refuse "the tmux rung did not start $name" 1
           fi
-          [ -z "$RP_HELD" ] || die "$(close_first "$RP_HELD"): the tmux rung did not start it, but may have created a window of that name" 1
+          # Readers downstream cut a line (the queue drain in scripts/mc-usage.sh
+          # keeps the last one's first part), so what to run comes first.
+          [ -z "$RP_HELD" ] || die "retire $name later: the tmux rung did not start it, but may have created $RP_HELD" 1
           die "retire $name once tmux answers: the tmux rung did not start it, but may have created a window" 1
           ;;
         3) refuse "refusing to launch $name: the admission gate withholds it (offload-dispatch exit 3)" 4 ;;
@@ -1495,10 +1502,11 @@ cmd_launch() {
       release_fleet_entry "$name" "$handle" || :
       refuse "$name started but its registry row could not be completed, so it was stopped" 1
     fi
-    # The reservation names no window or pane, so a retire could close nothing.
+    # The reservation names no window or pane, so the row takes them for the
+    # retire to close by.
     if [ "$backend" = tmux ]; then
-      row_write "$row" "$token" launching || RP_HELD=${RP_HELD:-$handle}
-      [ -z "$RP_HELD" ] || die "$(close_first "$RP_HELD"): it started, but its registry row could not be completed and its stop is not proven" 1
+      row_write "$row" "$token" launching || :
+      die "retire $name: it started in $handle, but its registry row could not be completed and its stop is not proven" 1
     fi
     die "retire $name: it started, but its registry row could not be completed and its stop is not proven" 1
   fi
@@ -1644,8 +1652,8 @@ cmd_adopt() {
 }
 
 # windows_named <name> — print the id of each tmux window named <name>, or
-# return 1 when tmux cannot list them. The ids are for a message only: a
-# window's name does not say whose panes it holds, so nothing is closed by it.
+# return 1 when tmux cannot list them. A window's name does not say whose panes
+# it holds, so nothing is closed by it alone.
 windows_named() {
   if ! wn_list=$(tmux list-windows -a -F '#{window_id} #{window_name}' 2>&1); then
     # No server means no window: positive evidence, unlike other errors.
@@ -1659,51 +1667,83 @@ windows_named() {
     $0 == ENVIRON["N"] && i ~ /^@[0-9]+$/ { print i }'
 }
 
-# close_first <window ids> — print what a person does before a retire can
-# release $name. A message opens with it: readers downstream cut the line
-# (the queue drain in scripts/mc-usage.sh keeps the last one's first part).
-close_first() {
-  case $1 in
-    *' '*) printf 'close windows %s, or rename one only if the session is not running in it, then retire %s' "$1" "$name" ;;
-    *) printf 'close window %s, or rename it only if the session in it has ended, then retire %s' "$1" "$name" ;;
-  esac
-}
-
 # release_pane <name> <window-id or -> <server or -> <pane id or -> — close
 # the pane the launch created and nothing else: any other pane is the
 # operator's. It is closed only through its pin (tmux_pin_close); one whose
 # server, window or name no longer match is gone, and nothing is done to tmux.
-# With any of the three not recorded there is no telling whose a pane is, so
-# nothing is closed: 1 while tmux has a window named <name> or does not
-# answer, RP_HELD naming those windows.
+# With any of the three not recorded, release_windows looks for the session by
+# what started each pane. 1 while the session may still run; RP_HELD names the
+# windows left open over it.
 release_pane() {
   RP_HELD=''
-  if [ "$2" != - ] && tmux_valid_server "$3" && tmux_valid_pane "$4"; then
-    rp_rc=0
-    tmux_pin_close "$4" "$3" "$1" "$2" || rp_rc=$?
-    case $rp_rc in 1 | 2) printf '%s\n' "$me: $TP_WHY" >&2 ;; esac
-    [ "$rp_rc" != 2 ] || return 1
-    if tmux_pin_read window "$2" && [ "$TP_SERVER/$TP_NAME" = "$3/$1" ]; then
-      printf '%s\n' "$me: left $2 open: it holds a pane this launch did not create" >&2
-    fi
-    return 0
+  if [ "$2" = - ] || ! tmux_valid_server "$3" || ! tmux_valid_pane "$4"; then
+    release_windows "$1"
+    return
   fi
-  if ! rp_ids=$(windows_named "$1"); then
-    printf '%s\n' "$me: retire $1 again once tmux answers: tmux did not list its windows, so one may still run the session" >&2
+  rp_rc=0
+  tmux_pin_close "$4" "$3" "$1" "$2" || rp_rc=$?
+  case $rp_rc in 1 | 2) printf '%s\n' "$me: $TP_WHY" >&2 ;; esac
+  [ "$rp_rc" != 2 ] || return 1
+  if tmux_pin_read window "$2" && [ "$TP_SERVER/$TP_NAME" = "$3/$1" ]; then
+    printf '%s\n' "$me: left $2 open: it holds a pane this launch did not create; nothing needs doing" >&2
+  fi
+  return 0
+}
+
+# release_windows <name> — close each window named <name> whose every pane was
+# started by the launch of <name>, and no other: a pane that is not the
+# session's, or cannot be told from it, keeps its whole window open. 0 once no
+# pane can be the session's; 1 while one is or may be, or tmux does not answer.
+release_windows() {
+  rw_free='' rw_why='' rw_one=''
+  # The server is read before its windows are, so a close is pinned to the one
+  # whose panes were looked at.
+  rw_srv=$(tmux_server_id) || rw_srv=''
+  if ! rw_ids=$(windows_named "$1") || ! rw_said=$(tmux_launch_panes "$1" "$rw_ids" "${TMUX_PANE:-}") \
+    || { [ -n "$rw_said" ] && [ -z "$rw_srv" ]; }; then
+    printf '%s\n' "$me: retire $1 again once tmux answers: tmux did not list its windows and panes, so one may still run the session" >&2
     return 1
   fi
-  [ -n "$rp_ids" ] || return 0
-  rp_how='it, or rename it only if the session in it has ended'
-  for rp_id in $rp_ids; do
-    case " $RP_HELD " in *" $rp_id "*) continue ;; esac
-    [ -z "$RP_HELD" ] || rp_how='each, or rename one only if the session is not running in it'
-    RP_HELD="${RP_HELD:+$RP_HELD }$rp_id"
+  while read -r rw_win rw_is rw_a rw_b; do
+    [ -n "$rw_win" ] || continue
+    rw_now=''
+    case $rw_is in
+      none)
+        rw_free="${rw_free:+$rw_free }$rw_win"
+        continue
+        ;;
+      all)
+        rw_rc=0
+        tmux_launch_close "$rw_win" "$rw_srv" "$1" "$rw_a" || rw_rc=$?
+        case $rw_rc in
+          0) continue ;;
+          1) rw_now="it changed while it was being closed" ;;
+          *) rw_now="tmux did not say whether it closed" ;;
+        esac
+        ;;
+      own) rw_now="this command runs inside it" ;;
+      some) rw_now="it holds the session's pane $rw_a and pane $rw_b, which is not known to be the session's" ;;
+      unknown) rw_now="its pane $rw_a cannot be told from the session's" ;;
+      astray) rw_now="the session's pane $rw_a is in it, under another window name" ;;
+    esac
+    RP_HELD="${RP_HELD:+$RP_HELD }$rw_win"
+    rw_one=$rw_now
+    rw_why="${rw_why:+$rw_why; }$rw_win: $rw_now"
+  done <<EOF
+$rw_said
+EOF
+  # One line names every window that holds the row, ahead of any other: the
+  # keeper and the handover pass on the lines that open with `left @`, and take
+  # the first as the reason a retire held its pane.
+  case $RP_HELD in
+    '') ;;
+    *' '*) printf '%s\n' "$me: left $RP_HELD open: $rw_why; nothing needs doing: $1 stays registered, and a later retire looks again" >&2 ;;
+    *) printf '%s\n' "$me: left $RP_HELD open: $rw_one; nothing needs doing: $1 stays registered, and a later retire looks again" >&2 ;;
+  esac
+  for rw_win in $rw_free; do
+    printf '%s\n' "$me: left $rw_win open: no pane in it is the session's; nothing needs doing" >&2
   done
-  # One line names every window, and opens with `left @`: the keeper and the
-  # handover pass on only such lines, and raise only the first that asks for a
-  # close.
-  printf '%s\n' "$me: left $RP_HELD open: close $rp_how, then retire $1; its row records no tmux pane id with the window and server, so the session's pane cannot be told from another's" >&2
-  return 1
+  [ -z "$RP_HELD" ]
 }
 
 # retire_unregistered <name> — retire a session this launcher holds no row
@@ -1715,7 +1755,7 @@ release_pane() {
 # directory the refusal names the stop that applies.
 retire_unregistered() {
   if [ -L "$FH/streamjson/$1" ] || [ ! -d "$FH/streamjson/$1" ]; then
-    die "no registered session and no stream-json worker is named $1; a headless worker closes with scripts/fleet-dispatch-headless.sh stop $1, a tmux window with tmux kill-window -t <window id>, only once every pane in it is known to be the session's" 3
+    die "no registered session and no stream-json worker is named $1; a headless worker closes with scripts/fleet-dispatch-headless.sh stop $1, and a tmux window no row records is left open, since nothing here says whose panes it holds" 3
   fi
   name_lock "$1"
   # A launch reserves its row under this same lock, so a row that appeared

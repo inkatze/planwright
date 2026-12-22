@@ -173,6 +173,117 @@ for id in '' - % 1 @1 %1x '%1;x' '%1 2' %123456789012; do
   ! E /bin/sh -c '. "$1"; tmux_valid_pane "$2"' sh "$LIB" "$id" && ok "'$id' is no pane id" || fail "'$id' passed as a pane id"
 done
 
+# --- tmux_launch_panes and tmux_launch_close: whose launch started each pane,
+# and a window closed only when every one is the session's.
+printf 'petition\n' >"$tmp/prompt"
+printf '#!/bin/sh\nexec sleep 600\n' >"$tmp/bin/claude"
+chmod +x "$tmp/bin/claude"
+sess=mc-alpha-worker-one
+# started_as <window name> <session name>: a window whose pane was started as
+# the tmux rung starts that session (scripts/offload-dispatch.sh). tmux takes a
+# new pane's PATH from the client asking for it.
+started_as() {
+  PATH="$tmp/bin:$PATH" "$T" new-window -d -P -F '#{window_id} #{pane_id}' -t hub: -n "$1" \
+    /bin/sh -c 'p=$(cat -- "$1") || exit 1; shift; exec "$@" -- "$p"' \
+    offload-worker "$tmp/prompt" env claude --settings x --name "$2"
+}
+launch_panes() { E /bin/sh -c '. "$1"; shift; tmux_launch_panes "$@"' sh "$LIB" "$@"; }
+launch_close() { E /bin/sh -c '. "$1"; shift; tmux_launch_close "$@"' sh "$LIB" "$@"; }
+says_panes() { # <label> <expected> <args to tmux_launch_panes>
+  sp_l=$1 sp_w=$2
+  shift 2
+  sp_got=$(launch_panes "$@")
+  [ "$sp_got" = "$sp_w" ] && ok "$sp_l" || fail "$sp_l: '$sp_got', not '$sp_w'"
+}
+# keeps <label> <args to tmux_launch_close>: it closes nothing and says so.
+keeps() {
+  kp_l=$1 kp_rc=0
+  shift
+  launch_close "$@" || kp_rc=$?
+  [ "$kp_rc" = 1 ] && alive "$win" && ok "$kp_l" || fail "$kp_l: rc $kp_rc, open: $(alive "$win" && echo yes || echo no)"
+}
+read -r win ours <<EOF
+$(started_as "$sess" "$sess")
+EOF
+says_panes "a window holding only the session's pane reads as all the session's" "$win all 1" "$sess" "$win"
+says_panes "and as the caller's own when the caller's pane is that one" "$win own" "$sess" "$win" "$ours"
+says_panes "in a window not asked about, that pane is astray" "$win astray $ours" "$sess" ""
+says_panes "a name this one begins with has no pane there" "" mc-alpha-worker-on ""
+says_panes "nor has a name that begins with it" "" "$sess-2" ""
+keeps "a server that is not the running one closes nothing" "$win" "$old_srv" "$sess" 1
+keeps "nor does another count of panes" "$win" "$srv" "$sess" 2
+keeps "nor a name the session's begins with" "$win" "$srv" mc-alpha-worker-on 1
+for bad in '*' 'mc-*' 'x},y' '#{pane_id}' 'a b' ''; do
+  keeps "nor '$bad' for a name" "$win" "$srv" "$bad" 1
+  ! launch_panes "$bad" "$win" >/dev/null && ok "and '$bad' is not looked for" || fail "'$bad' was taken for a session name"
+done
+for bad in '' 0 1x; do keeps "nor '$bad' for a count" "$win" "$srv" "$sess" "$bad"; done
+"$T" rename-window -t "$win" renamed
+keeps "a renamed window is not closed" "$win" "$srv" "$sess" 1
+"$T" rename-window -t "$win" "$sess"
+# beside <command>: another pane in that window, started by it; sets extra.
+beside() {
+  extra=$("$T" split-window -d -P -F '#{pane_id}' -t "$win" "$@") || fail "fixture: no pane started by: $*"
+}
+beside 'exec sleep 600'
+says_panes "another command beside it is told from it" "$win some $ours $extra" "$sess" "$win"
+keeps "and closes nothing, counted" "$win" "$srv" "$sess" 2
+keeps "or not" "$win" "$srv" "$sess" 1
+"$T" kill-pane -t "$extra"
+# Commands written to end the condition early, or to look like the launch.
+for hostile in "exec sleep 600 # ,y,y}},#{==:1,1}" "exec sleep 600 # #{pane_id} *}/1/y" \
+  "exec sleep 600 # offload-worker p claude --name $sess y"; do
+  beside "$hostile"
+  keeps "a pane started by '$hostile' closes nothing" "$win" "$srv" "$sess" 2
+  "$T" kill-pane -t "$extra"
+done
+beside
+keeps "a plain shell closes nothing" "$win" "$srv" "$sess" 2
+"$T" swap-pane -d -s "$extra" -t "$ours"
+"$T" kill-pane -t "$ours"
+says_panes "a plain shell alone cannot be told" "$win unknown $extra" "$sess" "$win"
+"$T" respawn-pane -k -t "$extra" "exec sleep 600 # $sess"
+says_panes "nor can a command that names the session" "$win unknown $extra" "$sess" "$win"
+"$T" respawn-pane -k -t "$extra" "exec sleep 600 # $sess-2 my$sess"
+says_panes "one that names only longer ones is something else" "$win none" "$sess" "$win"
+"$T" kill-window -t "$win"
+says_panes "a window that is gone says nothing" "" "$sess" "$win"
+read -r win ours <<EOF
+$(started_as "$sess" "$sess")
+EOF
+PATH="$tmp/bin:$PATH" "$T" split-window -d -t "$win" /bin/sh -c 'p=$(cat -- "$1") || exit 1; shift; exec "$@" -- "$p"' \
+  offload-worker "$tmp/prompt" env claude --settings x --name "$sess" --model opus
+says_panes "two panes of the session's are both its own" "$win all 2" "$sess" "$win"
+rc=0
+launch_close "$win" "$srv" "$sess" 2 || rc=$?
+[ "$rc" = 0 ] && ! alive "$win" && alive "$hub" && ok "and their window closes" || fail "the two-pane close: rc $rc"
+rc=0
+launch_close "$win" "$srv" "$sess" 2 || rc=$?
+[ "$rc" = 0 ] && ok "a window already gone counts as closed" || fail "closing a gone window: rc $rc"
+# A tmux that does not know a format prints nothing for it.
+mkdir "$tmp/old"
+cat >"$tmp/old/tmux" <<EOF
+#!/bin/sh
+n=\$#
+while [ "\$n" -gt 0 ]; do
+  a=\$(printf '%s\n' "\$1" | sed 's/#{pane_start_command}//g; s/#{P:/#{no_such_/g')
+  shift
+  set -- "\$@" "\$a"
+  n=\$((n - 1))
+done
+exec '$tmp/bin/tmux' "\$@"
+EOF
+chmod +x "$tmp/old/tmux"
+read -r win ours <<EOF
+$(started_as "$sess" "$sess")
+EOF
+got=$(E env PATH="$tmp/old:$tmp/bin:/usr/bin:/bin" /bin/sh -c '. "$1"; tmux_launch_panes "$2" "$3"' sh "$LIB" "$sess" "$win")
+[ "$got" = "$win unknown $ours" ] && ok "a tmux without the start command cannot tell any pane" || fail "the older tmux's panes: '$got'"
+rc=0
+E env PATH="$tmp/old:$tmp/bin:/usr/bin:/bin" /bin/sh -c '. "$1"; tmux_launch_close "$2" "$3" "$4" 1' sh "$LIB" "$win" "$srv" "$sess" || rc=$?
+[ "$rc" = 1 ] && alive "$win" && ok "and closes nothing" || fail "the older tmux's close: rc $rc"
+"$T" kill-window -t "$win"
+
 # --- The pane listing mission control reads parses under LC_ALL=C.
 pane_pid=$("$T" display-message -p -t "$work" '#{pane_pid}')
 work_pane=$("$T" display-message -p -t "$work" '#{pane_id}')
@@ -260,11 +371,11 @@ launch_row mc-alpha-worker-live "$mine" "$srv" "$("$T" display-message -p -t "$m
 ml retire mc-alpha-worker-live
 [ "$RC" = 0 ] && ! alive "$mine" && alive "$hub" && ok "a row whose server, id and name hold is still closed by retire" \
   || fail "the live retire: rc $RC, $OUT, $ERR"
-byname=$("$T" new-window -d -P -F '#{window_id}' -t hub: -n mc-alpha-worker-byname 'sleep 600')
+byname=$("$T" new-window -d -P -F '#{window_id}' -t hub: -n mc-alpha-worker-byname 'sleep 600 # mc-alpha-worker-byname')
 launch_row mc-alpha-worker-byname "$hub"
 ml retire mc-alpha-worker-byname
 [ "$RC" = 1 ] && alive "$byname" && alive "$hub" && [ -e "$reg/mc-alpha-worker-byname" ] \
-  && ok "a row recorded without its server closes neither the recorded id nor the window carrying its name, and stays" \
+  && ok "a row recorded without its server closes neither the recorded id nor a window carrying its name that names it in its command, and stays" \
   || fail "the by-name retire: rc $RC, $OUT, $ERR"
 
 # --- The sweep: the registry reconcile drops markers whose pin names an

@@ -151,11 +151,12 @@ Usage:
       (mission_control_handover_window) for that release, moves the
       holder record and retires the predecessor's registry row through
       the launcher (one that did not release is retired all the same; on
-      tmux only its own pane closes, a window left open over another pane
-      is named on stderr, and one whose row records no pane id is held
-      until its window is closed by hand, the item raised saying which),
+      tmux only its own pane closes, or, where its row records no pane id,
+      a window tmux shows to hold nothing else; a window left open is
+      named on stderr with the reason, and one that keeps the row held is
+      a worker-retire-held event too, which nobody has to act on),
       waits up to --exit-wait (default 30s) for the predecessor's process
-      to exit (one held for its window is not waited for), closes the
+      to exit (one left running in such a window is not waited for), closes the
       predecessor's recorded tmux pane (that pane id
       on that socket only, never found by name, and only while the tmux
       server there is the one that issued the id and the pane's window
@@ -205,8 +206,8 @@ then take and resume print, in order:
       own session, which has no row and ends itself once it releases
       (release, above); gone, the row was already absent;
       alive, the predecessor's process still ran when the exit wait
-      closed (after a partial retire too, but for one held until its
-      window is closed by hand), so it is not reported retired
+      closed (after a partial retire too, but for one left running in a
+      window that stays open), so it is not reported retired
       and an item (event handover-predecessor-alive) names the process
       to close. Without a recorded process, released, attended and gone
       do not confirm that the session's process has exited
@@ -697,36 +698,44 @@ await_exit() {
 
 # retire_row <name> <kind>: retire a session the launcher registered, setting
 # RS_STATE to released, gone, attended (no row to retire) or partial, which
-# also raises an item. RS_ASKED is 1 when that item asks for a tmux window to
-# be closed by hand: the session was left running. The launcher's word on a window it left open is passed
-# on to stderr, and is the item where it asks for that window to be closed; its
-# other lines are not.
+# also raises an item. The launcher's word on a window it left open is passed
+# on to stderr; its other lines are not. RS_OPEN is 1 when such a window kept
+# the row: the session may still run in it, and what is raised is that word, as
+# a worker-retire-held event, which asks nobody for anything.
 retire_row() {
-  RS_ASKED=0
+  RS_OPEN=0
   if [ "$2" != registry ]; then
     RS_STATE=attended
   elif ! row_exists "$1"; then
     RS_STATE=gone
   else
     rr_rc=0
-    rr_err=$(/bin/sh "$script_dir/mission-control-launch.sh" retire "$1" --force-parked 2>&1 >/dev/null </dev/null) || rr_rc=$?
-    rr_act=''
+    rr_out=$(/bin/sh "$script_dir/mission-control-launch.sh" retire "$1" --force-parked 2>&1 </dev/null) || rr_rc=$?
+    rr_left=''
     while IFS= read -r rr_line; do
-      case $rr_line in "mission-control-launch: left @"*) ;; *) continue ;; esac
-      rr_line=${rr_line#*: }
-      say "$rr_line"
-      case $rr_line in *" open: close "*) rr_act=${rr_act:-$rr_line} ;; esac
+      case $rr_line in
+        "mission-control-launch: left @"*)
+          rr_line=${rr_line#*: }
+          say "$rr_line"
+          rr_left=${rr_left:-$rr_line}
+          ;;
+        "retire	$1	partial	"*"	held=pane,"*) RS_OPEN=1 ;;
+      esac
     done <<EOF
-$rr_err
+$rr_out
 EOF
+    [ -n "$rr_left" ] || RS_OPEN=0
     if [ "$rr_rc" -eq 0 ]; then
       RS_STATE=released
     elif ! row_exists "$1"; then
       RS_STATE=gone
     else
       RS_STATE=partial
-      [ -z "$rr_act" ] || RS_ASKED=1
-      raise handover-retire-failed "$1" "${rr_act:-$1 could not be retired; retire it by name}"
+      if [ "$RS_OPEN" = 1 ]; then
+        raise worker-retire-held "$1" "$rr_left"
+      else
+        raise handover-retire-failed "$1" "$1 could not be retired; retire it by name"
+      fi
     fi
   fi
 }
@@ -811,8 +820,8 @@ drop_targets() {
 # (empty for none); then <from>, and any pending successor the move strands,
 # stop being wake targets and are retired, the backlog before the cutoff is
 # marked for <to> (mark_backlog), and the process <from>'s holder record
-# names is waited for, unless <from> is held for its window to be closed by
-# hand. RETIRE_OK is 0 when a retirement was only partial or
+# names is waited for, unless <from> was left running in a window that stays
+# open. RETIRE_OK is 0 when a retirement was only partial or
 # that process still runs.
 succeed() {
   s_to=$1 s_kind=$2 s_from=$3 s_from_kind=$4 s_expect=$5 s_wait=$6 s_cutoff=$7
@@ -859,10 +868,10 @@ succeed() {
   printf 'took\t%s\t%s\t%s\n' "$s_to" "$s_from" "$s_how"
   RETIRE_OK=1
   drop_targets "$s_to" "$s_from" "${s_stranded:--}"
-  s_from_state='' s_from_asked=0 s_stranded_state=''
+  s_from_state='' s_from_open=0 s_stranded_state=''
   if [ "$s_from" != - ]; then
     retire_row "$s_from" "$s_from_kind"
-    s_from_state=$RS_STATE s_from_asked=$RS_ASKED
+    s_from_state=$RS_STATE s_from_open=$RS_OPEN
   fi
   if [ -n "$s_stranded" ]; then
     retire_row "$s_stranded" registry
@@ -872,9 +881,9 @@ succeed() {
   # for the old backlog while it lasts.
   mark_backlog "$s_to" "$s_cutoff"
   if [ -n "$s_from_state" ]; then
-    # A session held for its window to be closed by hand is not waited for: it
-    # was not stopped, and the item raised already says what to do.
-    if [ "$s_from_asked" = 0 ] && [ -n "$s_pid" ] && ! await_exit "$s_pid" "$s_start"; then
+    # A session left in a window that stays open is not waited for: it was not
+    # stopped, and the event raised already says why.
+    if [ "$s_from_open" = 0 ] && [ -n "$s_pid" ] && ! await_exit "$s_pid" "$s_start"; then
       printf 'retire\t%s\talive\t%s\n' "$s_from" "$s_pid"
       raise handover-predecessor-alive "$s_from" "$s_from was retired from program $program but still runs (process $s_pid); close that session"
       RETIRE_OK=0

@@ -110,7 +110,7 @@ ml retire orch-busy
 rm -rf "$busy"
 ml retire nosuch-worker
 [ "$RC" = 3 ] && ok "a name with neither a row nor a stream-json worker exits 3" || fail "retire of an unknown name exited $RC"
-case $ERR in *"fleet-dispatch-headless.sh stop nosuch-worker"*"tmux kill-window"*) ok "and names the stops that apply" ;; *) fail "the refusal names no stop: $ERR" ;; esac
+case $ERR in *"kill-window"*) fail "the refusal hands over a window to close: $ERR" ;; *"fleet-dispatch-headless.sh stop nosuch-worker"*"left open"*) ok "and names the headless stop, a tmux window being left open" ;; *) fail "the refusal names no stop: $ERR" ;; esac
 ml retire mc-alpha-worker-9999999999
 [ "$RC" = 3 ] && ok "a launcher name with no row and no worker exits 3" || fail "retire of an unknown launcher name exited $RC"
 ml retire "../x"
@@ -189,21 +189,20 @@ TMUX_NO_SERVER=1 ml retire mc-alpha-ad-hoc-1111111111
 [ "$RC" = 0 ] && [ ! -e "$reuse_row" ] && ok "with no tmux server the window is gone and retire completes" \
   || fail "a retire with no tmux server: exit $RC, $OUT"
 
-# A tmux reservation that never recorded its window: retire closes nothing and
-# holds the row while a window has its name, then releases it.
+# A tmux reservation that never recorded its window, over a window of its name
+# that something else started: retire closes nothing and releases the row.
 nh_name=mc-alpha-ad-hoc-4444444444
 printf '%s\n' "$nh_name" >"$tmp/tmux/@77"
 printf 'format\t1\nname\t%s\nstate\tlaunching\ntoken\tx\nbackend\ttmux\nhandle\t-\n' "$nh_name" >"$fleet/mission-control/sessions/$nh_name"
 : >"$tmp/tmux/calls"
 ml retire "$nh_name"
-if [ "$RC" = 1 ] && [ -e "$tmp/tmux/@77" ] && ! grep -q '^kill-' "$tmp/tmux/calls" && [ -e "$fleet/mission-control/sessions/$nh_name" ]; then
-  ok "a reservation with no window id closes no window of its name and stays"
+if [ "$RC" = 0 ] && [ -e "$tmp/tmux/@77" ] && ! grep -q '^kill-' "$tmp/tmux/calls"; then
+  ok "a reservation with no window id closes no window its launch did not start"
 else
   fail "a no-handle tmux reservation: exit $RC, $OUT, $ERR"
 fi
 rm -f "$tmp/tmux/@77"
-ml retire "$nh_name"
-[ "$RC" = 0 ] && [ ! -e "$fleet/mission-control/sessions/$nh_name" ] && ok "and is released once that window is gone" \
+[ ! -e "$fleet/mission-control/sessions/$nh_name" ] && ok "and its row is released" \
   || fail "the no-handle retry: exit $RC, $OUT, $ERR"
 
 # A launch that died after its reservation: retire finishes it; a launch
@@ -342,15 +341,14 @@ fi
   || fail "the stopped session's fleet marker was left behind"
 rm -f "$fleet/mission-control/sessions/$rw_name"
 
-# A window the rung created but could not name is left, and holds the
-# reservation.
+# A window the rung created but could not name is found by what started its pane
+# and closed with the reservation.
 bad_before=$(cat "$tmp/tmux/next" 2>/dev/null)
 TMUX_BAD_ID=1 ml launch --program alpha --kind ad-hoc --scope bad-window --brief "$tmp/brief.md" --backend tmux
 bad_rc=$RC
 ml name --program alpha --kind ad-hoc --scope bad-window
-if [ "$bad_rc" = 1 ] && [ -e "$tmp/tmux/@$bad_before" ] && [ -e "$fleet/mission-control/sessions/$OUT" ]; then
-  ok "a window the rung could not name is left open and the name stays held (exit 1)"
-  rm -f "$tmp/tmux/@$bad_before" "$fleet/mission-control/sessions/$OUT"
+if [ "$bad_rc" = 1 ] && [ ! -e "$tmp/tmux/@$bad_before" ] && [ ! -e "$fleet/mission-control/sessions/$OUT" ]; then
+  ok "a window the rung could not name is closed and the name released (exit 1)"
 else
   fail "a window with an unusable id: exit $bad_rc, window $(ls "$tmp/tmux/@$bad_before" 2>&1), row $(cat "$fleet/mission-control/sessions/$OUT" 2>/dev/null)"
 fi
