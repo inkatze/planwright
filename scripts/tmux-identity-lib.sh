@@ -227,9 +227,15 @@ tmux_launch_panes() {
       return index(" " c " ", " " ENVIRON["N"] " ") > 0
     }
     BEGIN { nw = split(ENVIRON["W"], w, "\n"); for (i = 1; i <= nw; i++) listed[w[i]] = 1 }
-    # A command that spans lines, where tmux prints it raw, stays one pane.
-    /^@[0-9]+ %[0-9]+ / || /^@[0-9]+ %[0-9]+$/ { np++; win[np] = $1; pane[np] = $2; cmd[np] = substr($0, length($1 " " $2 " ") + 1); next }
-    np { cmd[np] = cmd[np] " " $0 }
+    # A pane is listed once per tmux session that shows its window. A command
+    # that spans lines, where tmux prints it raw, stays one pane.
+    /^@[0-9]+ %[0-9]+ / || /^@[0-9]+ %[0-9]+$/ {
+      again = ($2 in seen)
+      seen[$2] = 1
+      if (!again) { np++; win[np] = $1; pane[np] = $2; cmd[np] = substr($0, length($1 " " $2 " ") + 1) }
+      next
+    }
+    np && !again { cmd[np] = cmd[np] " " $0 }
     END {
       for (i = 1; i <= np; i++) {
         id = win[i]

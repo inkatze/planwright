@@ -210,6 +210,16 @@ EOF
 says_panes "a window holding only the session's pane reads as all the session's" "$win all 1" "$sess" "$win"
 says_panes "and as the caller's own when the caller's pane is that one" "$win own" "$sess" "$win" "$ours"
 says_panes "in a window not asked about, that pane is astray" "$win astray $ours" "$sess" ""
+"$T" new-session -d -t hub -s grouped
+[ "$("$T" list-panes -a -F '#{pane_id}' | grep -cx -- "$ours")" = 2 ] || fail "fixture: the grouped session does not list $ours again"
+says_panes "a pane two tmux sessions show is counted once" "$win all 1" "$sess" "$win"
+rc=0
+launch_close "$win" "$srv" "$sess" 1 || rc=$?
+[ "$rc" = 0 ] && ! alive "$win" && alive "$hub" && ok "and its window closes in both" || fail "the grouped close: rc $rc"
+"$T" kill-session -t grouped
+read -r win ours <<EOF
+$(started_as "$sess" "$sess")
+EOF
 says_panes "a name this one begins with has no pane there" "" mc-alpha-worker-on ""
 says_panes "nor has a name that begins with it" "" "$sess-2" ""
 keeps "a server that is not the running one closes nothing" "$win" "$old_srv" "$sess" 1
