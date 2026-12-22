@@ -1690,12 +1690,20 @@ release_pane() {
   return 0
 }
 
+# rw_hold <window> <why>: count it among those release_windows leaves open over
+# the session.
+rw_hold() {
+  RP_HELD="${RP_HELD:+$RP_HELD }$1"
+  rw_one=$2
+  rw_why="${rw_why:+$rw_why; }$1: $2"
+}
+
 # release_windows <name> <brief or -> — close each window named <name> whose every
 # pane was started by the launch of <name> on <brief>, and no other: a pane that is not the
 # session's, or cannot be told from it, keeps its whole window open. 0 once no
 # pane can be the session's; 1 while one is or may be, or tmux does not answer.
 release_windows() {
-  rw_free='' rw_why='' rw_one=''
+  rw_free='' rw_why='' rw_one='' rw_shut=''
   # The server is read before its windows are, so a close is pinned to the one
   # whose panes were looked at.
   rw_srv=$(tmux_server_id) || rw_srv=''
@@ -1716,7 +1724,10 @@ release_windows() {
         rw_rc=0
         tmux_launch_close "$rw_win" "$rw_srv" "$1" "$rw_a" "$2" || rw_rc=$?
         case $rw_rc in
-          0) continue ;;
+          0)
+            rw_shut="${rw_shut:+$rw_shut }$rw_win"
+            continue
+            ;;
           1) rw_now="it changed while it was being closed" ;;
           *) rw_now="tmux did not say whether it closed" ;;
         esac
@@ -1726,12 +1737,24 @@ release_windows() {
       unknown) rw_now="its pane $rw_a cannot be told from the session's" ;;
       astray) rw_now="the session's pane $rw_a is in it, under another window name" ;;
     esac
-    RP_HELD="${RP_HELD:+$RP_HELD }$rw_win"
-    rw_one=$rw_now
-    rw_why="${rw_why:+$rw_why; }$rw_win: $rw_now"
+    rw_hold "$rw_win" "$rw_now"
   done <<EOF
 $rw_said
 EOF
+  # A window that is gone does not say its pane is: one moved out just before
+  # the close still runs elsewhere, so the panes are looked at once more.
+  if [ -n "$rw_shut" ]; then
+    if ! rw_said=$(tmux_launch_panes "$1" '' '' "$2"); then
+      printf '%s\n' "$me: retire $1 again once tmux answers: $rw_shut is gone, but tmux did not say whether the session moved out of it first" >&2
+      return 1
+    fi
+    while read -r rw_win rw_is rw_a; do
+      case " $RP_HELD " in *" $rw_win "*) continue ;; esac
+      [ "$rw_is" != astray ] || rw_hold "$rw_win" "the session's pane $rw_a moved into it while its own window was being closed"
+    done <<EOF
+$rw_said
+EOF
+  fi
   # One line names every window that holds the row, ahead of any other: the
   # keeper and the handover pass on the lines that open with `left @`, and take
   # the first as the reason a retire held its pane.
@@ -1741,6 +1764,7 @@ EOF
     *) printf '%s\n' "$me: left $RP_HELD open: $rw_one; nothing needs doing: $1 stays registered, and a later retire looks again" >&2 ;;
   esac
   for rw_win in $rw_free; do
+    case " $RP_HELD " in *" $rw_win "*) continue ;; esac
     printf '%s\n' "$me: left $rw_win open: no pane in it is the session's; nothing needs doing" >&2
   done
   [ -z "$RP_HELD" ]

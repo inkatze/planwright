@@ -50,8 +50,11 @@ T="$tmp/bin/tmux"
 # Faults, each a file in $tmp:
 #   race         a window to split in front of the next conditional close, as
 #                an operator splitting between the look and the close would
+#   moved        a pane to move to the hub's window in front of the next
+#                conditional close
 #   deaf         every query fails while it exists, as an unreachable server's
-#   deaf-panes   the next listing of panes fails
+#   deaf-panes   the next listing of panes fails, or the next one after a
+#                conditional close when the file says closed
 #   deaf-window  the next look at a window's pin fails
 #   deaf-pane    the next look at a pane's pin fails
 #   bad-id       the next window is created, split (unless the file says alone)
@@ -69,10 +72,15 @@ if [ "\$1" = if-shell ] && [ -s '$tmp/race' ]; then
   t split-window -d -P -F '#{pane_pid}' -t "\$(cat '$tmp/race')" 'exec sleep 600' >'$tmp/race.pid'
   : >'$tmp/race'
 fi
+if [ "\$1" = if-shell ] && [ -s '$tmp/moved' ]; then
+  t join-pane -d -s "\$(cat '$tmp/moved')" -t hub:hub-window
+  rm -f '$tmp/moved'
+fi
+if [ "\$1" = if-shell ] && [ -s '$tmp/deaf-panes' ]; then : >'$tmp/deaf-panes'; fi
 if [ -e '$tmp/deaf' ]; then
   case "\$1" in display-message | list-windows | list-panes) echo 'lost server' >&2; exit 1 ;; esac
 fi
-if [ "\$1" = list-panes ] && [ -e '$tmp/deaf-panes' ]; then
+if [ "\$1" = list-panes ] && [ -e '$tmp/deaf-panes' ] && [ ! -s '$tmp/deaf-panes' ]; then
   rm -f '$tmp/deaf-panes'
   echo 'lost server' >&2
   exit 1
@@ -561,6 +569,26 @@ held "a pane split in between the look and the close keeps the row" "$NAME"
 stays "saying the window changed" "$WIN" "changed"
 "$T" kill-window -t "$WIN"
 rm -f "$(rowfile "$NAME")"
+
+# The session's pane moved out in that same gap: its window is gone, not it.
+seed old-left no
+printf '%s\n' "$PANE" >"$tmp/moved"
+retire "$NAME"
+[ ! -e "$tmp/moved" ] && ! window_open "$WIN" || fail "fixture: the pane was not moved out of $WIN"
+held "a session moved out of its window before the close keeps its row" "$NAME"
+pane_open "$PANE" && ok "and keeps running" || fail "the retire of a session that moved closed $PANE: $OUT $ERR"
+stays "saying where it is" "$("$T" display-message -p -t "$PANE" '#{window_id}')" "$PANE"
+"$T" kill-pane -t "$PANE"
+retire "$NAME"
+[ "$RC" = 0 ] && ! row_there "$NAME" && ok "and is released once that pane is gone" || fail "the retire after the move: rc $RC, $OUT, $ERR"
+seed old-left no
+printf 'closed\n' >"$tmp/deaf-panes"
+retire "$NAME"
+[ ! -e "$tmp/deaf-panes" ] || fail "fixture: the retire never listed the panes after its close"
+held "a tmux that does not list the panes after the close keeps the row" "$NAME"
+case $ERR in *"tmux did not say"*) ok "saying so" ;; *) fail "the retire gave no reason: $ERR" ;; esac
+retire "$NAME"
+[ "$RC" = 0 ] && ! row_there "$NAME" && ok "until one that does" || fail "the retry after the close: rc $RC, $OUT, $ERR"
 
 # The session's pane moved out, the operator's left behind under its name.
 seed old-moved no
