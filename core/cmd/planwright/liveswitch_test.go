@@ -193,7 +193,8 @@ func TestTheCoreTurnWaitsWhileTheMustAllowCheckFails(t *testing.T) {
 
 // REQ-H1.5, REQ-H1.6: the go-live gate judges the policy the hook enforces,
 // the operator's routine classes in the data home over the shipped ones, and
-// names it when the must-allow check fails.
+// names it when the must-allow check fails. It leaves keeping that policy to
+// the hook.
 func TestTheGoLiveGateJudgesTheEnforcedPolicy(t *testing.T) {
 	clk := newClock()
 	dir, m := switchStore(t, clk)
@@ -213,6 +214,10 @@ func TestTheGoLiveGateJudgesTheEnforcedPolicy(t *testing.T) {
 	rc, out, errw := liveSwitch(t.Context(), t, clk, "evaluate", question.Slice, "--store", dir, "--root", root)
 	if rc != exitOK || !strings.Contains(out, question.Slice+": no change:") || !strings.Contains(out, "sha256:"+hex.EncodeToString(sum[:])) {
 		t.Errorf("exit %d, stdout %q, stderr %q; want no change, naming the operator's policy as the one judged", rc, out, errw)
+	}
+	var kept int
+	if err := storeDB(t, dir).QueryRowContext(t.Context(), "SELECT count(*) FROM policies").Scan(&kept); err != nil || kept != 0 {
+		t.Errorf("the check kept %d policies, %v; want none", kept, err)
 	}
 	if got := switchState(t, dir); got != store.SwitchOff {
 		t.Errorf("the switch is %s", got)
