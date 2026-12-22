@@ -449,16 +449,13 @@ for form in '' '--name id-plain' '--profile worker' '--profile worker --name id-
     export CLAUDE_PLUGIN_ROOT="$tmp/server-root"
     run_window "$tmp/idbin" "PLANWRIGHT_ROOT=$tmp/server-root"
   ) || fail "dispatch tmux ${form:-(plain)}: the window's command exited nonzero"
-  for v in $id_vars; do
-    grep -q "^$v=from-the-server" "$tmp/id-env" && fail "dispatch tmux ${form:-(plain)}: the session keeps the tmux server's $v"
-  done
   id_want=''
   case $form in
     *id-worker*) id_want='PLANWRIGHT_WORKER_HANDLE=id-worker PLANWRIGHT_WORKER_SCOPE=id-scope ' ;;
     *id-default*) id_want='PLANWRIGHT_WORKER_HANDLE=id-default PLANWRIGHT_WORKER_SCOPE=offload ' ;;
   esac
-  id_got=$(grep -E '^PLANWRIGHT_WORKER_(HANDLE|SCOPE|LAUNCH_TOKEN)=' "$tmp/id-env" | sort | tr '\n' ' ')
-  [ "$id_got" = "$id_want" ] || fail "dispatch tmux ${form:-(plain)}: the session's worker identity is '$id_got', not '$id_want'"
+  id_got=$(for v in $id_vars; do grep "^$v=" "$tmp/id-env"; done | sort | tr '\n' ' ')
+  [ "$id_got" = "$id_want" ] || fail "dispatch tmux ${form:-(plain)}: the session's identity is '$id_got', not '$id_want'"
   for v in PLANWRIGHT_ROOT CLAUDE_PLUGIN_ROOT; do
     grep -qxF "$v=$root_real" "$tmp/id-env" \
       || fail "dispatch tmux ${form:-(plain)}: $v is '$(sed -n "s/^$v=//p" "$tmp/id-env")', not this install's root"
