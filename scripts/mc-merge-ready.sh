@@ -335,9 +335,9 @@ fresh_check() {
 }
 
 if [ "$verb" = fresh ]; then
-  # The wake that asks cuts this short when the forge hangs.
-  fc_err=""
-  trap 'rm -f "$fc_err"' EXIT
+  # The wake that asks cuts this short when the forge hangs. No trap cleans up
+  # after that: with one set, even on EXIT, bash 3.2 acts on the TERM only
+  # once gh has ended, which costs the wake; the scratch file costs little.
   fresh_check "$f_repo" "$f_pr" "$f_head"
   exit $?
 fi

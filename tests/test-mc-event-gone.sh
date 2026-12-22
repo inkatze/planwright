@@ -181,13 +181,11 @@ emit merge-ready acme:widgets:14 "acme/widgets#14 is ready: --match-head-commit 
 hung=$OUT
 : >"$GH_SLOW"
 slow_from=$SECONDS
-mkdir "$tmp/scratch"
-OUT=$(TMPDIR="$tmp/scratch" mc_env /bin/bash "$repo_root/scripts/mc-wake.sh" compose --program alpha tw 2>/dev/null)
+mc_run mc-wake.sh compose --program alpha tw
 slow_took=$((SECONDS - slow_from))
 rm -f "$GH_SLOW"
 case $OUT in *"$live_a"*) ok "a hung forge does not cost the session its wake" ;; *) fail "no wake with a hung forge: $OUT" ;; esac
 case $OUT in *"$hung"*) fail "a merge-ready event nothing could check was sent" ;; *) ok "and the merge-ready event it could not check waits" ;; esac
-if [ -z "$(ls -A "$tmp/scratch")" ]; then ok "nor does the check it cut off leave a file behind"; else fail "a cut-off check left files behind: $(ls -A "$tmp/scratch")"; fi
 if [ "$slow_took" -lt 50 ]; then ok "and does not wait out the hung reads"; else fail "the wake took ${slow_took}s behind a hung forge"; fi
 
 # No holder record keeps the handover and announce events.
