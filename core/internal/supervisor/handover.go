@@ -65,7 +65,13 @@ func (w *Worker) Suspend() (State, error) {
 	return st, errors.Join(w.in.Close(), w.out.Close())
 }
 
-// inheritable duplicates a file's descriptor; the copy survives an exec.
+// lowestHanded is the lowest descriptor a handover uses. The program between
+// the two supervisors is a shell script, which opens low descriptors of its
+// own by number and would close a pipe it found there.
+const lowestHanded = 64
+
+// inheritable duplicates a file's descriptor to one no lower than
+// lowestHanded; the copy survives an exec.
 func inheritable(f *os.File) (int, error) {
 	raw, err := f.SyscallConn()
 	if err != nil {
@@ -73,10 +79,28 @@ func inheritable(f *os.File) (int, error) {
 	}
 	var fd int
 	var dupErr error
-	if err := raw.Control(func(from uintptr) { fd, dupErr = syscall.Dup(int(from)) }); err != nil {
+	if err := raw.Control(func(from uintptr) { fd, dupErr = dupHigh(int(from)) }); err != nil {
 		return 0, err
 	}
 	return fd, dupErr
+}
+
+// dupHigh duplicates until the lowest free descriptor is high enough, then
+// closes the copies it passed. The standard library has no call that asks for
+// a lowest descriptor on every platform.
+func dupHigh(from int) (fd int, err error) {
+	var passed []int
+	defer func() {
+		for _, p := range passed {
+			err = errors.Join(err, syscall.Close(p))
+		}
+	}()
+	for {
+		if fd, err = syscall.Dup(from); err != nil || fd >= lowestHanded {
+			return fd, err
+		}
+		passed = append(passed, fd)
+	}
 }
 
 // Adopt goes on supervising a worker Suspend handed over. The worker is a

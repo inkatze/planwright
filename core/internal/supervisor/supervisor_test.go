@@ -516,6 +516,11 @@ func TestAWorkerIsHandedOverWithItsPipesAndTurn(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// The launcher between the two is a shell script, which opens low
+	// descriptors by number.
+	if st.In < 64 || st.Out < 64 {
+		t.Errorf("the pipes were handed over as descriptors %d and %d", st.In, st.Out)
+	}
 	b, err := json.Marshal(st)
 	if err != nil {
 		t.Fatal(err)
