@@ -6,8 +6,8 @@
 **Execution:** derived — see the status render
 
 Coverage mix: `[test]` for the harness, the handoff builder, the guards,
-the metric scripts, and the instruction-budget checks, all run by
-`mise run check` and the repository CI; `[Gherkin]` for the skill-wired
+the metric scripts, the loop's endings, and the instruction-budget checks,
+all run by `mise run check` and the repository CI; `[Gherkin]` for the skill-wired
 behaviours a fixture unit exercises end to end, recorded in the PR body;
 `[design-level]` for each doctrine rule's presence in its named doc;
 `[manual]` for the closeout measurement window, which needs PRs merged
@@ -238,17 +238,44 @@ loop, and
 the PR body's presentation is unchanged. The gate-wiring doctrine states
 the form. Task 4, Task 9.
 
-### REQ-D1.5 — Convergence criterion [design-level + Gherkin]
+### REQ-D1.7 — Convergence criterion and the settled ending [test + design-level + Gherkin]
 
-The gate-wiring doctrine states convergence as a quiet iteration followed
-back to back by a clean blind pass. Scenario: given an iteration producing
-nothing new, when polish proceeds, then it invokes the blind skill with no
-other step between them in the audit record, and no further self-review
+Supersedes REQ-D1.5's entry. The gate-wiring doctrine states convergence as a
+quiet iteration followed back to back by a clean blind pass, the settled
+ending beside it, and the items that block both. The tests assert, under each
+loop rule the core carries:
+
+- an iteration that applied nothing and only declined findings, with or
+  without a recorded follow-up, ends the loop as `settled`, never
+  `converged`; a quiet one ends it as `converged`, never `settled`;
+- neither ending is reached, in that iteration or a later quiet one, with a
+  confirmed behaviour fault in range, a paused hard-disqualifier finding, a
+  queued question or an unrecorded follow-up open, one case each; the loop
+  ends as `unfinished`, the item named, its step `halted`;
+- a behaviour fault the loop itself declined or filed as a follow-up still
+  blocks; one fixed, refuted with evidence, or declined by the operator or a
+  standing rule does not; one not shown present at the merge base is in range;
+- a commit that only adds observation fragments does not count as applying,
+  and one that also touches any other file does;
+- an iteration that applied a fix never settles, and a lens row still
+  `failed` keeps a loop from settling;
+- either ending completed by the last allowed pass keeps its name, at the cap
+  and at the time budget, and one still owed its blind pass ends as the limit;
+- where no blind pass runs, either ending rests on the iteration alone;
+- a session cannot name `settled` or `unfinished` itself when it stops a loop;
+- readiness and the ready-flip helper accept a settled loop and print that
+  name, and refuse a capped or unfinished one.
+
+Scenario: given an iteration producing nothing new, or one meeting the
+settled condition, when polish proceeds, then it invokes the blind skill with
+no other step between them in the audit record, and no further self-review
 fan-out runs; given the blind pass raises a finding that is applied, then
-polish iterates until quiet, the next blind pass is directed at the delta
-since the previous one, and the audit record counts each blind pass toward
-the cap; given the blind pass raises a finding that is declined, then the
-loop ends converged. Task 4, Task 9.
+polish iterates again, the next blind pass is directed at the delta since the
+previous one, and the audit record counts each blind pass toward the cap;
+given the blind pass raises only findings that are declined, none of them a
+confirmed behaviour fault in range, then the loop keeps the ending its last
+iteration earned, and the handoff names it. The closeout's results file
+states how many loops ended settled. Task 4, Task 9, Task 10, Task 14.
 
 ### REQ-D1.6 — Resume after kill [Gherkin]
 
@@ -266,10 +293,11 @@ family only; the doctrine index lists it. Task 5.
 
 ### REQ-E1.2 — The blind pass as polish's confirming pass [Gherkin + test]
 
-Scenario: given polish reaching a quiet iteration, when it proceeds, then
-the blind skill runs the reviewer-basics gate without the re-verification
-step and the full lens set from the bundle over the whole branch, and its
-findings enter disposition with the decline ledger absent from its inputs.
+Scenario: given polish reaching a quiet iteration or one that meets the
+settled condition, when it proceeds, then the blind skill runs the
+reviewer-basics gate without the re-verification step and the full lens set
+from the bundle over the whole branch, and its findings enter disposition
+with the decline ledger absent from its inputs.
 The steps resolver test asserts the catalog entry resolves for standalone
 use. Task 8, Task 9.
 

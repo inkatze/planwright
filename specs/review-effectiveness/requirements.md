@@ -53,7 +53,8 @@ scripts are the mechanisms filling them (D-1, the altitude record).
 - Loop economics: a bounded fresh context for every review pass, doctrine
   and brief resolved once per loop, the full suite once per iteration with
   a diff-scoped check per fix, the audit record written as deltas, the loop
-  bounds restated around the blind pass, and resume after a killed loop.
+  bounds restated around the blind pass, the settled ending, and resume
+  after a killed loop.
 - Blind review: the concept defined in doctrine on the context and
   generator axes, a blind pass as the convergence's confirming pass
   realized through a handoff bundle and a fresh agent on every backend,
@@ -321,7 +322,58 @@ scripts are the mechanisms filling them (D-1, the altitude record).
   whole-branch handoff; a blind finding dispositioned without a change
   counts as nothing new. Each blind pass SHALL count as an iteration
   against the cap; the cap and loop detection SHALL be otherwise unchanged.
+  **Superseded-by: REQ-D1.7** (2026-12-22) — a loop whose last iteration
+  only declined findings or recorded follow-ups ends as settled.
   *(Cites: D-5, the polish loop-bounds line (Sources), kickoff §3 REQ-D (2026-09-24).)*
+- **REQ-D1.7** (supersedes REQ-D1.5) Convergence SHALL be an iteration
+  producing zero new dispositions followed, back to back, by a blind pass
+  that raises nothing new. The blind pass SHALL run as `/polish`'s confirming
+  pass: the iteration before it is delta-directed (REQ-B1.5), so the blind
+  pass is the only whole-branch pass after the first. A blind finding that is
+  applied SHALL return the loop to iterating until an iteration produces
+  nothing new or meets the settled condition below, followed by a new blind
+  pass directed at the delta since the previous blind pass over the
+  whole-branch handoff; a blind finding dispositioned without a change counts
+  as nothing new. Each blind pass SHALL count as an iteration against the
+  cap.
+
+  A loop SHALL also end as `settled`, a finished outcome distinct from
+  convergence, when its last iteration before the blind pass applied nothing
+  and made at least one new disposition, every one of them a decline, with
+  or without a recorded follow-up (an observation fragment or a gated
+  Deferred entry). The same blind pass SHALL come first, as it does for
+  convergence; where `/polish` runs no blind pass (before Task 9 lands, or
+  under an adopter's shadowed criterion, D-5) either ending rests on the
+  iteration alone. A commit that only adds observation fragments applies
+  nothing, the corrections their own review makes (REQ-I1.2) included.
+
+  A loop SHALL NOT end as converged or as settled while any of these is
+  open: a confirmed behaviour fault in the reviewed range, a paused
+  hard-disqualifier finding, a queued question, or a follow-up not yet
+  recorded; so a later quiet pass clears none of them. A behaviour fault is
+  a defect that makes the change, instructions an agent follows included, do
+  something other than its contract states. The reviewed range is the
+  branch's own change: a fault is outside it only when shown present and
+  reachable at the merge base. A fault stays open until it is fixed, refuted
+  by recorded evidence, or declined by the operator, their answer quoted (a
+  standing rule's decision, REQ-J1.3, counts as theirs); a paused finding or
+  a question, until the operator answers it. The loop's own decline or
+  follow-up closes none of these. A loop with nothing left to apply and one
+  of them open SHALL end as `unfinished`, its handoff naming what is open
+  and its step recorded as `halted`; a loop stopped by a limit or a safety
+  condition keeps that name.
+
+  A loop whose last allowed pass completes either ending, its blind pass
+  included, SHALL end under that name and not as the cap or the time budget
+  (core-rewrite REQ-G1.2); one still owed its blind pass there ends as the
+  limit that stopped it. Loop detection SHALL be unchanged. The loop's
+  record, its handoff and the readiness output SHALL show `settled` by that
+  name and never as converged. Readiness, human-gates REQ-C1.2's review
+  precondition, REQ-B1.6, REQ-E1.5, REQ-E1.6 and REQ-H1.6 SHALL treat a
+  settled loop as they treat a converged one, REQ-H1.6's record also stating
+  how many loops in its window ended settled.
+  *(Cites: D-5, D-23, the settled-ending decision (Sources), the polish
+  loop-bounds line (Sources), kickoff §3 REQ-D (2026-09-24).)*
 - **REQ-D1.6** The loop ledger SHALL persist across a killed session, and
   a resumed loop SHALL continue from the last recorded iteration with its
   dispositions intact.
@@ -717,6 +769,11 @@ scripts are the mechanisms filling them (D-1, the altitude record).
   at most 150 words above each doc's pre-amendment count, shared by Tasks 3
   and 3.1 for `discovery-rigor.md` and `artifact-lenses.md`. Skill
   start-loads stay unchanged (REQ-G1.3, D-12); no REQ or D-ID changes.
+- 2026-12-22 — Amendment 3 (`kickoff-brief.md` §9), meaning-class: REQ-D1.7
+  supersedes REQ-D1.5, adding the `settled` ending for a loop whose last
+  iteration only declined findings or recorded follow-ups, and naming the
+  open items that keep a loop from either ending; new D-23; Tasks 4, 9, 10
+  and 14 carry it; the REQ-D1.7 test-spec entry replaces REQ-D1.5's.
 
 ## Sources
 
@@ -860,7 +917,8 @@ scripts are the mechanisms filling them (D-1, the altitude record).
   standing rule's disposition maps onto (REQ-J1.1, REQ-J1.3); the routing
   of a finding carrying new evidence to Needs sign-off is this bundle's
   own (REQ-C1.3's reopen rule, kickoff §9), not a rule that doc states.
-- **human-gates** (Ready) — the owner of the ready-flip preconditions;
+- **human-gates** (Ready) — the owner of the ready-flip preconditions
+  (REQ-C1.2, whose review precondition a settled loop meets, REQ-D1.7);
   obs:3d66ac61 (a worker handing off before the bot's review of its final
   head lands) stays live for it.
 - **obs:d59a0763**, **obs:20e044ff**, **obs:b6c6fedb**, **obs:aaf2fd57**,
@@ -869,3 +927,10 @@ scripts are the mechanisms filling them (D-1, the altitude record).
   case-insensitive matching surfaces defeating case-sensitive guards, the
   adversarial shell lens asked for at drafting, and a symlinked temporary
   root failing tests on one platform only.
+- **The settled-ending decision** — the operator's answer of 2026-12-22,
+  "Yes, count it", to whether a review whose last pass only declines findings
+  or files follow-ups counts as finished; it follows their rule of 2026-11-06
+  that a pull request is ready once its review has converged or reached
+  diminishing returns.
+- **core-rewrite** (Ready) — REQ-G1.1 and REQ-G1.2, the loop's stop rule and
+  its limits, which D-23 builds on.

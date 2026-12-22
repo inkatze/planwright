@@ -171,8 +171,10 @@ replays the backtest rows in the classes it targets before it lands (D-9).
   `doctrine/gate-wiring.md` with the audit record as per-iteration deltas
   regenerated at loop end and the convergence criterion stated around
   the blind pass as polish's confirming pass (an applied blind finding
-  returns the loop to iterating; each blind pass counts against the cap);
-  the doctrine index rows.
+  returns the loop to iterating; each blind pass counts against the cap)
+  and the settled ending and its blocking items beside it (REQ-D1.7);
+  `doctrine/review-independence.md`'s miss definition covering a settled
+  loop; the doctrine index rows.
 - **Done when:** prose-disposition Task 1 and human-gates Task 1 are
   merged on main; every rule a
   `[design-level]` test-spec entry assigns to these docs appears in them;
@@ -181,7 +183,7 @@ replays the backtest rows in the classes it targets before it lands (D-9).
   `finding-categorization.md` 1492, `gate-wiring.md` 2639); `check:doctrine-index`, `check:links`, `lint:md`,
   and `check:instructions` pass with no new exception.
 - **Dependencies:** 2
-- **Citations:** D-11, D-12, D-14 · REQ-C1.1, REQ-C1.2, REQ-C1.4, REQ-C1.5, REQ-D1.3, REQ-D1.4, REQ-D1.5
+- **Citations:** D-11, D-12, D-14, D-23 · REQ-C1.1, REQ-C1.2, REQ-C1.4, REQ-C1.5, REQ-D1.3, REQ-D1.4, REQ-D1.7
 - **Estimated effort:** 1 day
 
 ### Task 5 — The blind-review rule doc and the miss-ledger grammar
@@ -363,16 +365,23 @@ replays the backtest rows in the classes it targets before it lands (D-9).
   resume-when-present); `/polish`
   invoking the blind skill as its confirming pass, looping back on an
   applied blind finding with the next blind pass delta-directed, each
-  blind pass counted against the cap; the replay of the corpus rows in the
+  blind pass counted against the cap, and running it before a settled
+  ending too; the settled and unfinished endings, their blocking items and
+  the blind pass in the core's loop rule, polish's step outcomes, and the
+  ending's name in the readiness output (the core's and
+  `scripts/ready-flip.sh`'s), with the tests the REQ-D1.7 entry lists and
+  `docs/core-rewrite/`'s loop and readiness pages updated, any part main
+  already carries checked against that entry; the replay of the corpus rows in the
   runtime-tracing and pruned classes, with recall recorded.
 - **Done when:** every Gherkin scenario `test-spec.md` assigns to this task
   is recorded in the PR body; every skill-side rule a `[design-level]`
-  entry assigns to this task appears in the skills; both start-loads are
+  entry assigns to this task appears in the skills; the tests the REQ-D1.7
+  entry lists pass; both start-loads are
   no larger than before the task; the targeted replay passes the no-drop
   gate against the baseline.
 - **Dependencies:** 3, 4, 6, 7, 8
-- **Citations:** D-3, D-4, D-5, D-9, D-11, D-12, D-14 · REQ-A1.7, REQ-B1.1, REQ-B1.2, REQ-B1.3, REQ-B1.4, REQ-B1.5, REQ-B1.6, REQ-B1.7, REQ-B1.8, REQ-C1.1, REQ-C1.2, REQ-C1.3, REQ-C1.4, REQ-C1.5, REQ-D1.1, REQ-D1.2, REQ-D1.3, REQ-D1.4, REQ-D1.5, REQ-D1.6, REQ-E1.2, REQ-G1.3, REQ-H1.3
-- **Estimated effort:** 2.5 days
+- **Citations:** D-3, D-4, D-5, D-9, D-11, D-12, D-14, D-23 · REQ-A1.7, REQ-B1.1, REQ-B1.2, REQ-B1.3, REQ-B1.4, REQ-B1.5, REQ-B1.6, REQ-B1.7, REQ-B1.8, REQ-C1.1, REQ-C1.2, REQ-C1.3, REQ-C1.4, REQ-C1.5, REQ-D1.1, REQ-D1.2, REQ-D1.3, REQ-D1.4, REQ-D1.6, REQ-D1.7, REQ-E1.2, REQ-G1.3, REQ-H1.3
+- **Estimated effort:** 3.5 days
 
 ### Task 10 — Convergence wiring in execute-task
 
@@ -383,14 +392,16 @@ replays the backtest rows in the classes it targets before it lands (D-9).
   handling recording each attached external step's prompt inventory at
   dispatch, applying `scripts/review-step-verify.sh` to its output, and
   recording a miss through the observation helper under D-8's grammar
-  when a post-pr step's fix lands; this repository's convergence setting
+  when a post-pr step's fix lands; the convergence exit's outcome read from
+  the loop's ending, settled as converged and unfinished as `halted`
+  (REQ-D1.7); this repository's convergence setting
   in `.claude/planwright.yml` changed to run `/polish` (which carries the
   blind pass), with its comment updated.
 - **Done when:** custom-steps Task 5 and prose-disposition Task 12 are
   merged on main; every Gherkin scenario `test-spec.md` assigns to this
   task is recorded in the PR body; the execute-task start-load is no larger than before the task.
 - **Dependencies:** 4, 5
-- **Citations:** D-5, D-8 · REQ-E1.3, REQ-E1.4, REQ-E1.5, REQ-E1.6, REQ-G1.3
+- **Citations:** D-5, D-8, D-23 · REQ-D1.7, REQ-E1.3, REQ-E1.4, REQ-E1.5, REQ-E1.6, REQ-G1.3
 - **Estimated effort:** 1.5 days
 
 ### Task 11 — Shell guard rules and emitter output linting
@@ -527,6 +538,7 @@ replays the backtest rows in the classes it targets before it lands (D-9).
   with the window's first and last PR and the run date stated; the
   post-convergence finding rate and tokens per convergence run recorded
   against the baselines in the corpus fixture's results file, with the
+  number of loops that ended settled (REQ-D1.7) and the
   bar's verdict (both below baseline); on a missed bar, a miss observation
   through the observation helper and a gated Deferred follow-up naming the
   metric that missed; a Changelog entry naming the window and the verdict.
@@ -534,7 +546,7 @@ replays the backtest rows in the classes it targets before it lands (D-9).
   carries both metrics and the verdict; a missed bar has its observation
   and follow-up; the Changelog entry exists; `mise run check` passes.
 - **Dependencies:** 13, 11, 11.1, 11.2, 12, 12.1
-- **Citations:** D-7 · REQ-H1.6
+- **Citations:** D-7, D-23 · REQ-D1.7, REQ-H1.6
 - **Estimated effort:** half day
 
 ### Task 15 — Reword merged observation fragments to role terms
