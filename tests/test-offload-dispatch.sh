@@ -549,8 +549,8 @@ run_eq dispatch tmux "$promptfile" >/dev/null 2>"$tmp/err" \
   || fail "a wrapper that is not executable: dispatch tmux was refused: $(cat "$tmp/err")"
 [ -s "$tmp/tmux-argv" ] || fail "a wrapper that is not executable: dispatch tmux opened no window"
 # Root reads any file, so the unreadable case means nothing there.
-if [ "$(id -u)" != 0 ]; then
-  chmod 300 "$eq_scripts/fleet-dispatch-env.sh" || exit 1
+chmod 300 "$eq_scripts/fleet-dispatch-env.sh" || exit 1
+if [ ! -r "$eq_scripts/fleet-dispatch-env.sh" ]; then
   for b in tmux print; do
     check_wrapper_refused "$b" "an unreadable wrapper" 'missing or unreadable'
   done
