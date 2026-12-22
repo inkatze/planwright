@@ -63,7 +63,7 @@ case $verb in
       [ -f "$f" ] || continue
       id=${f##*/}
       case $fmt in
-        '#{pid}.#{start_time} '*) printf '%s @%s %s\n' "$srv" "${id%.name}" "$(cat "$f")" ;;
+        *'/#{pid}.#{start_time} '*) printf '/%s @%s %s\n' "$srv" "${id%.name}" "$(cat "$f")" ;;
         *) printf '@%s %s\n' "${id%.name}" "$(cat "$f")" ;;
       esac
     done

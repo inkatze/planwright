@@ -130,6 +130,14 @@ EOF
   } >"$(rowfile "$NAME")"
 }
 retire() { run mission-control-launch.sh retire "$1"; }
+# spared <label> <name>: a later launch of <name> died before its row recorded
+# a window, so its retire looks for windows by name; the operator's pane, alone
+# by now in the window an earlier retire left open, is not that launch's.
+spared() {
+  printf 'format\t1\nname\t%s\nstate\tlaunching\ntoken\tx\npid\t1\nbackend\ttmux\nhandle\t-\n' "$2" >"$(rowfile "$2")"
+  retire "$2"
+  [ "$RC" = 0 ] && split_runs && ! row_there "$2" && ok "$1" || fail "$1: rc $RC, $OUT, $ERR"
+}
 
 # --- A window holding only the session's pane still closes.
 seed plain yes
@@ -166,6 +174,7 @@ split_runs && ok "a retire leaves the operator's pane and its command running" |
 [ "$RC" = 0 ] && ! pane_open "$PANE" && ! row_there "$NAME" && ok "and closes the session's own pane and its row" \
   || fail "the split retire: rc $RC, pane open: $(pane_open "$PANE" && echo yes || echo no), $OUT, $ERR"
 case $ERR in *"left $WIN open"*) ok "and says the window stays open" ;; *) fail "the split retire said nothing of the window: $ERR" ;; esac
+spared "a later retire of the same name does not close the pane the first one spared" "$NAME"
 
 # --- The session's pane already gone: what is left is the operator's.
 seed exited yes
@@ -196,6 +205,8 @@ split_runs && pane_open "$PANE" && ok "a row with no pane id never closes a wind
   || fail "the old two-pane retire closed a pane: $OUT, $ERR"
 [ "$RC" = 0 ] && ! row_there "$NAME" && ok "and its row is released" || fail "the old two-pane row stayed: rc $RC, $OUT"
 case $ERR in *"left $WIN open"*"no pane id"*) ok "and the retire says it was left open, and why" ;; *) fail "the old two-pane retire gave no reason: $ERR" ;; esac
+"$T" kill-pane -t "$PANE"
+spared "nor one left open for want of a pane id, once the session is gone from it" "$NAME"
 seed old-race no
 rm -f "$tmp/race.pid"
 printf '%s\n' "$WIN" >"$tmp/race"

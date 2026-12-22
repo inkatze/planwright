@@ -217,9 +217,9 @@ fidelity "the stall probe" mc-stall.sh '"#{pane_pid} $TMUX_SERVER_FORMAT/#{windo
 fidelity "the cleanup's self lookup" fleet-cleanup.sh '"#{window_id} #{window_index} #{session_name}:#{window_name}"' \
   "$(E tmux display-message -p -t "$spaced" '#{window_id} #{window_index} #{session_name}:#{window_name}')" \
   "$spaced $("$T" display-message -p -t "$spaced" '#{window_index}') hub:my work"
-fidelity "the launcher's by-name listing" mission-control-launch.sh '"$TMUX_SERVER_FORMAT #{window_id} #{window_name}"' \
-  "$(E tmux list-windows -a -F '#{pid}.#{start_time} #{window_id} #{window_name}' | grep " $spaced ")" \
-  "$srv $spaced my work"
+fidelity "the launcher's by-name listing" mission-control-launch.sh '"#{@planwright_left_open}/$TMUX_SERVER_FORMAT #{window_id} #{window_name}"' \
+  "$(E tmux list-windows -a -F '#{@planwright_left_open}/#{pid}.#{start_time} #{window_id} #{window_name}' | grep " $spaced ")" \
+  "/$srv $spaced my work"
 fidelity "the death predicate's listing" fleet-death-evidence.sh "'#{window_id} #{window_name}'" \
   "$(E tmux list-windows -a -F '#{window_id} #{window_name}' | grep "^$spaced ")" "$spaced my work"
 fidelity "the pane listing (mc-pane-answer)" mc-pane-answer.sh "'#{pane_id} #{pane_pid}'" \

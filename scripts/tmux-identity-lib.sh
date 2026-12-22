@@ -100,6 +100,16 @@ tmux_pin_read() {
   TP_NAME=${tpr_rest#*/}
 }
 
+# tmux_mark_left <window> <server> <name>: mark a window its session's retire
+# left open, while the pin holds. It keeps the session's name, so without the
+# mark a later lookup by that name would take what is left in it for its own.
+# 0 once the mark reads back.
+tmux_mark_left() {
+  tid_tmux if-shell -F -t "$1" "#{==:$TMUX_SERVER_FORMAT/#{window_id}/#{window_name},$2/$1/$3}" \
+    "set-option -w -t $1 @planwright_left_open 1" >/dev/null 2>&1 </dev/null || :
+  [ "$(tid_tmux display-message -p -t "$1" '#{@planwright_left_open}' 2>/dev/null </dev/null)" = 1 ]
+}
+
 # tmux_pin_close <window|pane> <target> <server> <name>: close the target
 # only while the running server, the id and its window name all match the
 # pin, the match checked by tmux itself in the command that closes, so a

@@ -256,7 +256,9 @@ job. A retire refuses a launch still in flight, closes the
 process or tmux pane first, and releases the fleet record, the attention row
 and the row only once it is gone. On tmux it closes the pane the launch
 created and no other, so the window closes with it only when nothing else was
-split into it; a window left open is named on stderr. The pane is closed only
+split into it; a window left open is named on stderr and marked with the
+tmux window option @planwright_left_open, so a later session of the same name
+never closes it. The pane is closed only
 while the tmux server that issued its id still runs it under the session's
 name, and counts as gone once tmux no longer has it or it is no longer that
 one (another server, or another name: nothing is done to tmux then, and
@@ -1635,10 +1637,11 @@ cmd_adopt() {
 
 # windows_named <name> — print `<server> <id>` for each tmux window named
 # <name>, the server being the one that listed it, or return 1 when tmux
-# cannot list them. No tab in the format: tmux prints one as `_` under
-# LC_ALL=C.
+# cannot list them. One an earlier retire left open (tmux_mark_left) is not
+# listed: its session was released, and what it holds is not a later one's. No
+# tab in the format: tmux prints one as `_` under LC_ALL=C.
 windows_named() {
-  if ! wn_list=$(tmux list-windows -a -F "$TMUX_SERVER_FORMAT #{window_id} #{window_name}" 2>&1); then
+  if ! wn_list=$(tmux list-windows -a -F "#{@planwright_left_open}/$TMUX_SERVER_FORMAT #{window_id} #{window_name}" 2>&1); then
     # No server means no window: positive evidence, unlike other errors.
     case $wn_list in
       *'no server running'* | *'error connecting to'*'No such file or directory'*) return 0 ;;
@@ -1647,19 +1650,23 @@ windows_named() {
   fi
   printf '%s\n' "$wn_list" | N=$1 awk '
     { s = $1; i = $2; sub(/^[^ ]* [^ ]* /, "") }
-    $0 == ENVIRON["N"] && i ~ /^@[0-9]+$/ && s ~ /^[0-9]+[.][0-9]+$/ { print s " " i }'
+    $0 == ENVIRON["N"] && i ~ /^@[0-9]+$/ && s ~ /^\/[0-9]+[.][0-9]+$/ { print substr(s, 2) " " i }'
 }
 
-# left_open <window id> <why>: say on stderr that a window stays open.
+# left_open <window id> <server> <session> <why>: mark a window that stays open
+# and say so on stderr.
 left_open() {
-  printf '%s\n' "$me: left $1 open: $2" >&2
+  tmux_mark_left "$1" "$2" "$3" \
+    || set -- "$1" "$2" "$3" "$4; it could not be marked, so rename it before a session named $3 is launched again"
+  printf '%s\n' "$me: left $1 open: $4" >&2
 }
 
-# left_unsure <window id> <session>: say so of a window the close found over
-# more than one pane, none recorded as the session's, and set RP_UNSURE.
+# left_unsure <window id> <server> <session>: the same for a window the close
+# found over more than one pane, none recorded as the session's, setting
+# RP_UNSURE.
 left_unsure() {
   RP_UNSURE=1
-  left_open "$1" "$TP_WHY and $2's row records no pane id, so its own cannot be told from another's; close it by hand if it still runs"
+  left_open "$1" "$2" "$3" "$TP_WHY and $3's row records no pane id, so its own cannot be told from another's; close it by hand if it still runs"
 }
 
 # release_pane <name> <window-id or -> <server or -> <pane id or -> — close
@@ -1673,7 +1680,8 @@ left_unsure() {
 # its server is never closed by the recorded id, which a restarted server may
 # have reissued to another window: only the windows named <name> in a fresh
 # listing are, each pinned to the server that listed it. Released only once
-# none but the left-open ones remains.
+# none but the left-open ones remains. A window left open is marked, so no
+# later lookup by this name takes it for a session's.
 release_pane() {
   RP_IDS='' RP_UNSURE=''
   if [ "$2" != - ] && tmux_valid_server "$3"; then
@@ -1687,12 +1695,12 @@ release_pane() {
       0 | 3)
         RP_IDS=$2
         if tmux_valid_pane "$4" && tmux_pin_read window "$2" && [ "$TP_SERVER/$TP_NAME" = "$3/$1" ]; then
-          left_open "$2" "it holds a pane this launch did not create"
+          left_open "$2" "$3" "$1" "it holds a pane this launch did not create"
         fi
         return 0
         ;;
       4)
-        left_unsure "$2" "$1"
+        left_unsure "$2" "$3" "$1"
         RP_IDS=$2
         return 0
         ;;
@@ -1715,7 +1723,7 @@ release_pane() {
     case $rp_rc in
       0 | 3) rp_ids="$rp_ids $rp_id" ;;
       4)
-        left_unsure "$rp_id" "$1"
+        left_unsure "$rp_id" "$rp_srv" "$1"
         rp_ids="$rp_ids $rp_id" rp_open="$rp_open$rp_srv $rp_id$NL"
         ;;
       *) return 1 ;;
