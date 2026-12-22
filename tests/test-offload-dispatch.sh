@@ -479,6 +479,10 @@ for form in '' '--profile worker --name odd-worker'; do
   [ ! -s "$tmp/tmux-argv" ] || fail "dispatch tmux ${form:-(plain)} from a directory holding #: tmux was still called"
   [ -z "$(ls -A "$tmp/odd-state")" ] || fail "dispatch tmux ${form:-(plain)} from a directory holding #: something was recorded"
 done
+out=$(cd "$tmp/odd#dir" && run dispatch print "$promptfile") \
+  || fail "dispatch print from a directory holding #: was refused"
+printf '%s\n' "$out" | grep -qx "status	prepared" \
+  || fail "dispatch print from a directory holding #: prepared no launch"
 ok "a working directory tmux would not take literally refuses the dispatch before any record"
 
 # 4a5. Launched from a copy the installed record no longer names, a plain window
