@@ -299,14 +299,9 @@ run mission-control-launch.sh launch --program alpha --kind tower --scope bad-al
 bad_rc=$RC bad_err=$ERR bad_win=$(cat "$tmp/bad-window")
 run mission-control-launch.sh name --program alpha --kind tower --scope bad-alone
 bad_name=$OUT
-[ "$bad_rc" = 1 ] && ! window_open "$bad_win" && row_there "$bad_name" && ok "a failed launch closes the window it created when nothing else is in it" \
+[ "$bad_rc" = 1 ] && ! window_open "$bad_win" && ! row_there "$bad_name" && ok "a failed launch closes the window it created when nothing else is in it, and gives up its name" \
   || fail "the failed launch alone in $bad_win: rc $bad_rc, $bad_err"
-case $(printf '%s\n' "$bad_err" | tail -n 1 | cut -c1-200) in
-  *": retire $bad_name: "*"($bad_win) is closed"*) ok "and asks for the retire that releases its row" ;;
-  *) fail "the failed launch's last line: $bad_err" ;;
-esac
-retire "$bad_name"
-released "which it does" "$bad_name"
+case $bad_err in *"retire $bad_name"*) fail "it asks for a retire all the same: $bad_err" ;; *) ok "asking for no retire" ;; esac
 
 # With a window of that name already open, both may be the launch's, and the
 # reason says which holds the session's pane.
@@ -389,11 +384,7 @@ held "a retire of it closes nothing while the operator's pane is beside the sess
 split_runs && pane_open "$PANE" && ok "and both keep running" || fail "the retire over a split window closed a pane: $OUT $ERR"
 "$T" kill-pane -t "$SPLIT_PANE"
 retire "$NAME"
-[ "$RC" = 1 ] && ! window_open "$WIN" && row_there "$NAME" && ok "and the next one closes the window once the session is alone in it" \
-  || fail "the retire of a session alone in its window: rc $RC, $OUT, $ERR"
-case $ERR in *"closed $WIN, "*"nothing records which tmux server"*) ok "saying why the row stays for one more" ;; *) fail "that retire gave no reason: $ERR" ;; esac
-retire "$NAME"
-released "which releases it" "$NAME"
+gone_closed "and the next one closes the window once the session is alone in it" "$NAME" "$WIN"
 
 # --- A pane the operator split in survives a retire; the session's closes.
 launch_tmux tower split
@@ -700,10 +691,7 @@ pane_open "$PANE" && ok "and is not closed" || fail "the retire on another serve
 stays "saying why" "$WIN" "is not the one $NAME was started on"
 row_set "$NAME" server -
 retire "$NAME"
-[ "$RC" = 1 ] && ! window_open "$WIN" && row_there "$NAME" && ok "a row recording no server closes it and stays for one more retire" \
-  || fail "the retire with no server: rc $RC, $OUT, $ERR"
-retire "$NAME"
-released "which releases it" "$NAME"
+gone_closed "a row recording no server closes it, which shows the session was there" "$NAME" "$WIN"
 
 # --- The handover: a predecessor on tmux whose window the operator split.
 run mc-rules.sh add alpha --text "Never hand the operator a pane" --subject panes --source "operator, fixture" --date 2026-10-26

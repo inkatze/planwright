@@ -3155,9 +3155,10 @@ A window on one tmux server says nothing about a session on another. When the
 server that answers is not the one the row records, a window of the session's
 name closes nothing and holds the row. When the row records no server (a launch
 that died early, or one older than that record), a window that is all the
-session's is closed but the row stays, and the next `retire`, finding no such
-window, releases it. With no window of the name and no pane of the session's on
-the server that answers, the row is released whichever server that is.
+session's shows the session was here, so it is closed and the row released; any
+other window of the name holds the row. With no window of the name and no pane
+of the session's on the server that answers, the row is released whichever
+server that is.
 
 A session whose row is held keeps running beside your pane until a later
 `retire` finds it alone: the keeper tries a landed or idle one again on each

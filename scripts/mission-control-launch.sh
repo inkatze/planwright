@@ -1476,7 +1476,6 @@ cmd_launch() {
           # Readers downstream cut a line (the queue drain in scripts/mc-usage.sh
           # keeps the last one's first part), so what to run comes first.
           [ -z "$RP_HELD" ] || die "retire $name later: the tmux rung did not start it, but may have created a window left open ($RP_HELD)" 1
-          [ -z "$RP_SHUT" ] || die "retire $name: the tmux rung did not start it, and the window it created ($RP_SHUT) is closed, but its row records no tmux server to be sure by" 1
           die "retire $name once tmux answers: the tmux rung did not start it, but may have created a window" 1
           ;;
         3) refuse "refusing to launch $name: the admission gate withholds it (offload-dispatch exit 3)" 4 ;;
@@ -1674,10 +1673,9 @@ windows_named() {
 # server, window or name no longer match is gone, and nothing is done to tmux.
 # With any of the three not recorded, release_windows looks for the session by
 # what started each pane. 1 while the session may still run; RP_HELD names the
-# windows left open over it, and RP_SHUT those closed without proof that they
-# were all of it.
+# windows left open over it.
 release_pane() {
-  RP_HELD='' RP_SHUT=''
+  RP_HELD=''
   if [ "$2" = - ] || ! tmux_valid_server "$3" || ! tmux_valid_pane "$4"; then
     release_windows "$1" "$3" "$5"
     return
@@ -1706,9 +1704,9 @@ rw_hold() {
 # whole window open. 0 once no pane can be the session's; 1 while one is or may
 # be, or tmux does not answer.
 # What one tmux server shows proves nothing of a session on another. While the
-# one answering is not <server>, a window of the name closes nothing and gives 1;
-# with no <server> known, one that is all the session's still closes, and gives 1
-# for a later look to find it gone.
+# one answering is not <server>, a window of the name closes nothing and gives 1.
+# With no <server> known, only a window that is all the session's says it was on
+# this one; any other gives 1.
 release_windows() {
   rw_free='' rw_why='' rw_one='' rw_shut=''
   # The server is read before its windows are, so a close is pinned to the one
@@ -1787,11 +1785,6 @@ EOF
     case " $RP_HELD " in *" $rw_win "*) continue ;; esac
     printf '%s\n' "$me: left $rw_win open: no pane in it is the session's; nothing needs doing" >&2
   done
-  if [ -n "$rw_shut" ] && [ -n "$rw_other" ]; then
-    RP_SHUT=$rw_shut
-    printf '%s\n' "$me: closed $rw_shut, which held only the session; $1 stays registered until a later retire, since $rw_other" >&2
-    return 1
-  fi
   [ -z "$RP_HELD" ]
 }
 

@@ -344,18 +344,15 @@ fi
 rm -f "$fleet/mission-control/sessions/$rw_name"
 
 # A window the rung created but could not name is found by what started its pane
-# and closed; its row, with no server recorded, goes with the next retire.
+# and closed with the reservation.
 bad_before=$(cat "$tmp/tmux/next" 2>/dev/null)
 TMUX_BAD_ID=1 ml launch --program alpha --kind ad-hoc --scope bad-window --brief "$tmp/brief.md" --backend tmux
 bad_rc=$RC
 ml name --program alpha --kind ad-hoc --scope bad-window
-bad_name=$OUT
-[ -e "$fleet/mission-control/sessions/$bad_name" ] && bad_kept=1 || bad_kept=0
-ml retire "$bad_name"
-if [ "$bad_rc$bad_kept" = 11 ] && [ ! -e "$tmp/tmux/@$bad_before" ] && [ "$RC" = 0 ] && [ ! -e "$fleet/mission-control/sessions/$bad_name" ]; then
-  ok "a window the rung could not name is closed (exit 1), and the retire it asks for releases the name"
+if [ "$bad_rc" = 1 ] && [ ! -e "$tmp/tmux/@$bad_before" ] && [ ! -e "$fleet/mission-control/sessions/$OUT" ]; then
+  ok "a window the rung could not name is closed and the name released (exit 1)"
 else
-  fail "a window with an unusable id: exit $bad_rc, window $(ls "$tmp/tmux/@$bad_before" 2>&1), row kept $bad_kept, then exit $RC, $OUT, $ERR"
+  fail "a window with an unusable id: exit $bad_rc, window $(ls "$tmp/tmux/@$bad_before" 2>&1), row $(cat "$fleet/mission-control/sessions/$OUT" 2>/dev/null)"
 fi
 
 # A row whose window id is not @ and digits never reaches tmux.
