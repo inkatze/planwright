@@ -291,6 +291,16 @@ fi
 
 launcher() { /bin/bash "$script_dir/mission-control-launch.sh" "$@"; }
 
+# left_open_said <launcher output>: pass on to stderr the launcher's word on a
+# tmux window its retire left open, where the session may still run unrecorded.
+left_open_said() {
+  printf '%s\n' "$1" | while IFS= read -r lo_line; do
+    case $lo_line in
+      "mission-control-launch: left @"*) printf '%s\n' "$prog: $(printf '%s' "${lo_line#*: }" | mc_clean)" >&2 ;;
+    esac
+  done
+}
+
 # A forge read that hangs must not stall the stall scan sharing this run.
 GH_BOUND=60
 gh_bounded() { /bin/sh "$script_dir/bounded-run.sh" "$GH_BOUND" gh "$@"; }
@@ -380,6 +390,7 @@ EOF
       # A landed unit ends any wait its session held, so the wait never holds it.
       sw_out=$(launcher retire "$sw_s" --force-parked 2>&1)
       sw_retire=$?
+      left_open_said "$sw_out"
       case $sw_retire in
         0) ;;
         3)
@@ -1288,7 +1299,9 @@ EOF
         fi
         still_due "$ab_s" "$ab_l" "$ab_b" "$ab_cut" "$ab_gcut" || continue
         ab_r=$(launcher retire "$ab_s" 2>&1)
-        case $? in
+        ab_retire=$?
+        left_open_said "$ab_r"
+        case $ab_retire in
           4)
             # Parked since the check: the launcher refuses, and the session is
             # left alone. Not a failure.

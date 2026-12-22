@@ -42,6 +42,8 @@ if [ "$verb" = if-shell ]; then
   t=$3 want=${4##*,}
   want=${want%%\}*}
   [ -f "$TMUX_STUB/${t#@}.name" ] && [ "$want" = "$srv/$t/$(cat "$TMUX_STUB/${t#@}.name")" ] || exit 0
+  # A window with a .panes file holds that many panes, one otherwise.
+  case $4 in *window_panes*) [ ! -f "$TMUX_STUB/${t#@}.panes" ] || exit 0 ;; esac
   # shellcheck disable=SC2086 # the command's words
   exec "$0" $5
 fi
@@ -73,6 +75,7 @@ case $verb in
     case $fmt in
       '#{pane_pid} '*) printf '%s %s\n' "$(cat "$TMUX_STUB/$n.pid")" "$pin" ;;
       *window_name*) printf '%s\n' "$pin" ;;
+      '#{window_panes}') cat "$TMUX_STUB/$n.panes" 2>/dev/null || echo 1 ;;
       *) cat "$TMUX_STUB/$n.pid" ;;
     esac
     ;;
@@ -154,6 +157,8 @@ bound_row mc-alpha-tower-old tower 25 0 "$tmp/idle.pane"
 bound_row mc-alpha-worker-old worker 26 0 "$tmp/busy.pane"
 bound_row mc-alpha-worker-kickoff worker 27 0 "$tmp/idle.pane" kickoff-demo
 bound_row mc-alpha-worker-again worker 28 "$t1" "$tmp/idle.pane"
+bound_row mc-alpha-worker-split worker 40 "$t1" "$tmp/idle.pane"
+echo 2 >"$tmp/tmux/40.panes"
 sj_row mc-alpha-worker-sjidle "$t1" "$t1" "Done: the pull request is open."
 sj_row mc-alpha-worker-sjasks "$t1" "$t1" "Two readings fit.
 Should I take the narrower one?  "
@@ -280,6 +285,12 @@ if [ ! -e "$sessions/mc-alpha-worker-idle" ] && [ ! -e "$tmp/tmux/21.name" ]; th
 else
   fail "the idle session was not retired: $(ls "$sessions") $ERR"
 fi
+case $ERR in
+  *"left @40 open: "*)
+    if [ -e "$tmp/tmux/40.name" ]; then ok "a window its retire left open over a second pane is named on stderr"; else fail "the split window closed: $ERR"; fi
+    ;;
+  *) fail "the watch said nothing of the window left open: $ERR" ;;
+esac
 expect_out "an idle stream-json session is retired too" "announced${tab}worker-retired-idle${tab}mc-alpha-worker-sjidle"
 if [ ! -e "$sessions/mc-alpha-worker-sjidle" ]; then ok "and its row released"; else fail "the stream-json session's row stayed: $ERR"; fi
 expect_no_out "a parked session is not retired by the watch" "worker-retired-idle${tab}mc-alpha-worker-sjparked"
