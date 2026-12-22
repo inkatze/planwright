@@ -293,6 +293,31 @@ assert_exit "the harness exits 143 on TERM" 143 "$hrc"
 sleep 5
 if [ -e "$T/slow.started" ] && [ ! -e "$T/slow.finished" ]; then ok "TERM to the harness ends the running reviewer"; else fail "the reviewer outlived the harness"; fi
 
+# The harness's own TERM trap, with one row ending just as the signal lands
+# (tried often, since only some tries hit that moment) and one still running.
+# A trap that never ends writes its error without end: head stops it at the
+# first lines, the CPU limit if it writes nothing.
+{
+  printf 'set -eu\npids=\n'
+  sed -n '/^stop_rows() {/,/^}/p; /^trap .* TERM$/p' "$HARNESS"
+  cat <<'EOF'
+{ (:); kill -TERM $$; } &
+pids="$pids $!"
+sleep 5 &
+pids="$pids $!"
+wait
+wait
+EOF
+} >"$T/stop-rows.sh"
+tries=0
+stop_rc=143
+while [ "$tries" -lt 60 ] && [ "$stop_rc" -eq 143 ]; do
+  tries=$((tries + 1))
+  (ulimit -t 5 && exec /bin/bash "$T/stop-rows.sh" 2>&1) | head -c 4096 >"$T/stop-rows.out"
+  stop_rc=${PIPESTATUS[0]}
+done
+if [ "$stop_rc" -eq 143 ]; then ok "a TERM as a row ends stops the harness"; else fail "try $tries of a TERM as a row ends exited $stop_rc: $(head -n 1 "$T/stop-rows.out")"; fi
+
 # --- refusals that would otherwise let a gate pass on nothing ---
 run --reviewer-stub "$stub" --model stub-model-1 --seed 7 --classes , >/dev/null 2>&1
 assert_exit "an empty --classes is refused" 2 $?

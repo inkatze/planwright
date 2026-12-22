@@ -167,6 +167,49 @@ kill "$run_pid" 2>/dev/null
 check "the retrying runner exits on TERM once its pass ends" poll_until --deadline 60 --what "the runner's exit" -- pid_gone "$run_pid"
 run_pid=""
 
+# The runner's own signal handler, around a pass that ends just as the signal
+# lands (tried often, since only some tries hit that moment) and around one
+# signalled twice. A handler that never ends writes its error without end:
+# head stops it at the first lines, the CPU limit if it writes nothing.
+cat >"$tmp/stop-wait.sh" <<EOF
+prog=stop-wait script_dir="$repo_root/scripts"
+. "\$script_dir/echo-safety.sh"
+. "\$script_dir/mc-lib.sh"
+pw_lock_release_all() { : >"$tmp/stop-wait.released"; }
+runner_sleeping=0
+$(sed -n '/^runner_exit() {/,/^}/p' "$repo_root/scripts/mc-watch.sh")
+trap 'runner_exit 143' TERM
+case \$1 in
+  race) { (:); kill -TERM \$\$; } & ;;
+  twice) { kill -TERM \$\$; sleep 1; kill -TERM \$\$; sleep 1; : >"$tmp/stop-wait.finished"; } & ;;
+esac
+wait "\$!"
+wait "\$!"
+EOF
+stop_wait() { # stop_wait <case>: sw_rc is 143 when it exits 143, its lock released
+  rm -f "$tmp/stop-wait.released"
+  (ulimit -t 5 && exec /bin/bash "$tmp/stop-wait.sh" "$1" 2>&1) | head -c 4096 >"$tmp/stop-wait.out"
+  sw_rc=${PIPESTATUS[0]}
+  [ -e "$tmp/stop-wait.released" ] || sw_rc="$sw_rc with the lock held"
+}
+sw_tries=0
+sw_rc=143
+while [ "$sw_tries" -lt 60 ] && [ "$sw_rc" = 143 ]; do
+  sw_tries=$((sw_tries + 1))
+  stop_wait race
+done
+if [ "$sw_rc" = 143 ]; then
+  ok "a runner told to stop as its pass ends stops"
+else
+  fail "try $sw_tries of a stop as the pass ends exited $sw_rc: $(head -n 1 "$tmp/stop-wait.out")"
+fi
+stop_wait twice
+if [ "$sw_rc" = 143 ] && [ -e "$tmp/stop-wait.finished" ]; then
+  ok "a second signal does not cut the wait for the pass short"
+else
+  fail "a runner signalled twice exited $sw_rc before its pass finished, or never"
+fi
+
 setup '[alpha-duty]'
 mc_run mc-watch.sh pass --program alpha
 pids=$(cut -f1 "$wdir"/*.rec)
