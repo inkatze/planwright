@@ -244,6 +244,45 @@ func TestTheUnitsLinkReplacesNoFile(t *testing.T) {
 	}
 }
 
+// REQ-B1.4: a host whose link cannot be made is not enabled, and the
+// operator's record is still there to use once it can. A refused record leaves
+// no part of a link.
+func TestAHostThatCannotBeLinkedSpendsNoRecord(t *testing.T) {
+	h := newService(t)
+	enable := []string{"host", "enable", "service", "--approval", "yes", "--commit", "c0ffee"}
+	left := func() []string {
+		t.Helper()
+		got, err := filepath.Glob(filepath.Join(h.home, currentName+"*"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return got
+	}
+	if rc, _, _ := h.run(t, enable...); rc != exitFailed || len(left()) != 0 {
+		t.Errorf("with no record: exit %d, leaving %q", rc, left())
+	}
+	approval(t, h.store, "yes", store.ActHostEnable, store.CapabilityService, "c0ffee", h.clk.Now())
+	at := filepath.Join(h.home, currentName)
+	writeFile(t, at, "mine")
+	if rc, out, errw := h.run(t, enable...); rc != exitFailed || out != "" || !strings.Contains(errw, "not a link") {
+		t.Errorf("over a file: exit %d, %q, %q", rc, out, errw)
+	}
+	h.open(t, func(s *store.Store) {
+		if yes, err := s.Capability(t.Context(), store.CapabilityService); err != nil || yes.Enabled {
+			t.Errorf("a host with no link is enabled: %+v, %v", yes, err)
+		}
+	})
+	if err := os.Remove(at); err != nil {
+		t.Fatal(err)
+	}
+	if rc, _, errw := h.run(t, enable...); rc != exitOK {
+		t.Errorf("the record was spent: exit %d, %q", rc, errw)
+	}
+	if got := left(); !slices.Equal(got, []string{at}) {
+		t.Errorf("the enabling left %q", got)
+	}
+}
+
 func TestTheServiceCommandsAreChecked(t *testing.T) {
 	h := newService(t)
 	for _, args := range [][]string{{"service"}, {"service", "start"}, {"service", "run", "now"}, {"host"}, {"host", "enable"},

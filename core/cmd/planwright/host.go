@@ -73,34 +73,54 @@ func setHost(ctx context.Context, clk clock.Clock, root, dir string, on bool, ap
 		return err
 	}
 	defer func() { err = errors.Join(err, s.Close()) }()
-	if err := s.SetCapability(ctx, store.CapabilityService, on, approval, commit); err != nil {
-		return err
-	}
 	home := filepath.Dir(dir)
-	if on {
-		if root, err = filepath.Abs(root); err != nil {
+	if !on {
+		if err := s.SetCapability(ctx, store.CapabilityService, false, approval, commit); err != nil {
 			return err
 		}
-		return pointCurrent(home, landed(root))
+		return dropCurrent(home)
 	}
-	return dropCurrent(home)
+	if root, err = filepath.Abs(root); err != nil {
+		return err
+	}
+	// Made before the record is spent, since a record is good for one use and
+	// the host may not take the link.
+	next, err := readyCurrent(home, landed(root))
+	if err != nil {
+		return err
+	}
+	if err := s.SetCapability(ctx, store.CapabilityService, true, approval, commit); err != nil {
+		return errors.Join(err, os.Remove(next))
+	}
+	return placeCurrent(home, next)
 }
 
 // pointCurrent makes the link name root, in one step, so nothing reads it
 // missing. Anything there that is no link is not the core's to replace.
 func pointCurrent(home, root string) error {
-	link := filepath.Join(home, currentName)
-	switch at, err := os.Readlink(link); {
-	case err == nil && at == root:
+	if at, err := os.Readlink(filepath.Join(home, currentName)); err == nil && at == root {
 		return nil
-	case err != nil && !errors.Is(err, fs.ErrNotExist):
-		return fmt.Errorf("%s is not a link the core made: %w", link, err)
 	}
-	next := fmt.Sprintf("%s.%d", link, os.Getpid())
-	if err := os.Symlink(root, next); err != nil {
+	next, err := readyCurrent(home, root)
+	if err != nil {
 		return err
 	}
-	if err := os.Rename(next, link); err != nil {
+	return placeCurrent(home, next)
+}
+
+// readyCurrent makes the link to root beside its place, for placeCurrent to
+// put there, and gives where it is.
+func readyCurrent(home, root string) (string, error) {
+	link := filepath.Join(home, currentName)
+	if _, err := os.Readlink(link); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return "", fmt.Errorf("%s is not a link the core made: %w", link, err)
+	}
+	next := fmt.Sprintf("%s.%d", link, os.Getpid())
+	return next, os.Symlink(root, next)
+}
+
+func placeCurrent(home, next string) error {
+	if err := os.Rename(next, filepath.Join(home, currentName)); err != nil {
 		return errors.Join(err, os.Remove(next))
 	}
 	return nil
