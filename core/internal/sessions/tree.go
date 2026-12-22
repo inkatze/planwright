@@ -1,0 +1,315 @@
+package sessions
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"time"
+
+	"github.com/inkatze/planwright/core/internal/clock"
+	"github.com/inkatze/planwright/core/internal/gitargs"
+	"github.com/inkatze/planwright/core/internal/proc"
+)
+
+// reclaimed is the folder of a program's home that keeps a removed worktree's
+// files.
+const reclaimed = "reclaimed"
+
+// Trees reads and removes workers' worktrees.
+type Trees struct {
+	Host  proc.Host
+	Clock clock.Clock
+	// Env is the environment git runs in, less its GIT_* selectors.
+	Env []string
+	// Limit bounds the question asked of the remote.
+	Limit time.Duration
+}
+
+// gitSettings keep git from running a command the repository names: the
+// remote is asked over ordinary transports, with git's and ssh's own programs.
+var gitSettings = []string{
+	"GIT_ALLOW_PROTOCOL=file:https:ssh", "GIT_TERMINAL_PROMPT=0", "GIT_NO_LAZY_FETCH=1", "GIT_NO_REPLACE_OBJECTS=1",
+	"GIT_OPTIONAL_LOCKS=0", "GIT_SSH_COMMAND=ssh -oBatchMode=yes",
+}
+
+func (t *Trees) git(ctx context.Context, dir string, args ...string) (string, error) {
+	c := exec.CommandContext(ctx, "git", append([]string{"-c", "core.hooksPath=/dev/null"}, gitargs.Hardened(args...)...)...) //nolint:gosec // G204: git by name, with arguments this package fixes
+	c.Dir = dir
+	for _, v := range t.Env {
+		if !strings.HasPrefix(v, "GIT_") || strings.HasPrefix(v, "GIT_CONFIG_NOSYSTEM=") {
+			c.Env = append(c.Env, v)
+		}
+	}
+	c.Env = append(c.Env, gitSettings...)
+	out, err := c.Output()
+	return strings.TrimSuffix(string(out), "\n"), err
+}
+
+// place is a linked worktree: its directory, and the checkout it was made
+// from.
+type place struct {
+	dir, common, repo string
+}
+
+// find reads dir as a linked worktree, nil when it is anything else.
+func (t *Trees) find(ctx context.Context, dir string) (*place, error) {
+	at, err := filepath.EvalSymlinks(dir)
+	if err != nil {
+		return nil, err
+	}
+	out, err := t.git(ctx, at, "rev-parse", "--path-format=absolute", "--show-toplevel", "--absolute-git-dir", "--git-common-dir")
+	if _, refused := errors.AsType[*exec.ExitError](err); refused {
+		return nil, nil //nolint:nilnil // no repository is an answer, not a failure
+	}
+	if err != nil {
+		return nil, err
+	}
+	f := strings.Split(out, "\n")
+	if len(f) != 3 || f[0] != at || f[1] == f[2] {
+		return nil, nil //nolint:nilnil // the main checkout, or a directory inside one, is no worker's own worktree
+	}
+	name := filepath.Base(f[2])
+	if name == ".git" {
+		name = filepath.Base(filepath.Dir(f[2]))
+	}
+	return &place{dir: at, common: f[2], repo: strings.TrimSuffix(name, ".git")}, nil
+}
+
+// Look reads the evidence of the worktree at dir, nil when dir is no linked
+// worktree of its own. since is when the worker was registered.
+func (t *Trees) Look(ctx context.Context, dir string, since time.Time) (*Tree, error) {
+	if _, err := os.Lstat(dir); errors.Is(err, fs.ErrNotExist) {
+		return &Tree{Gone: true}, nil
+	}
+	p, err := t.find(ctx, dir)
+	if err != nil || p == nil {
+		return nil, err
+	}
+	out := &Tree{}
+	if changes, err := t.git(ctx, p.dir, "status", "--porcelain", "--untracked-files=no"); err == nil {
+		out.Clean = fact(changes == "")
+	}
+	out.Pushed = t.pushed(ctx, p.dir)
+	if holders, err := t.Host.Holding(ctx, p.dir, since); err == nil {
+		out.Free = fact(len(holders) == 0)
+	}
+	return out, nil
+}
+
+func fact(yes bool) Fact {
+	if yes {
+		return Yes
+	}
+	return No
+}
+
+var remoteName = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9._-]*$`)
+
+// pushed asks the remote itself whether its branch is at the local head.
+func (t *Trees) pushed(ctx context.Context, dir string) Fact {
+	head, err := t.git(ctx, dir, "rev-parse", "--verify", "HEAD^{commit}")
+	if err != nil {
+		return Unknown
+	}
+	name, err := t.git(ctx, dir, "symbolic-ref", "--quiet", "--short", "HEAD")
+	if err != nil {
+		return Unknown
+	}
+	remote, err := t.git(ctx, dir, "config", "--get", "branch."+name+".remote")
+	if err != nil {
+		remote = "origin"
+	}
+	if !remoteName.MatchString(remote) {
+		return Unknown
+	}
+	ctx, stop := clock.Within(ctx, t.Clock, t.Limit)
+	defer stop()
+	ref := "refs/heads/" + name
+	out, err := t.git(ctx, dir, "ls-remote", "--upload-pack=git-upload-pack", remote, ref)
+	if err != nil {
+		return Unknown
+	}
+	for line := range strings.Lines(out) {
+		if oid, at, ok := strings.Cut(strings.TrimSpace(line), "\t"); ok && at == ref {
+			return fact(oid == head)
+		}
+	}
+	return No
+}
+
+// Remove copies the worktree's untracked and ignored files into the reclaim
+// folder of the home given, then removes the worktree, and gives the folder.
+// Nothing is removed unless every file was copied and none changed meanwhile.
+func (t *Trees) Remove(ctx context.Context, dir, home string) (kept string, err error) {
+	p, err := t.find(ctx, dir)
+	if err != nil {
+		return "", err
+	}
+	if p == nil {
+		return "", fmt.Errorf("sessions: %s is not a linked worktree", dir)
+	}
+	name, err := t.git(ctx, p.dir, "symbolic-ref", "--quiet", "--short", "HEAD")
+	if err != nil {
+		return "", fmt.Errorf("sessions: %s is on no branch", dir)
+	}
+	before, err := t.files(ctx, p.dir)
+	if err != nil {
+		return "", err
+	}
+	kept, drop, err := copyOut(p, name, home, before)
+	if err != nil {
+		return "", err
+	}
+	after, err := t.files(ctx, p.dir)
+	if err == nil && !sameFiles(before, after) {
+		err = fmt.Errorf("sessions: %s changed while its files were copied", dir)
+	}
+	if err == nil {
+		_, err = t.git(ctx, p.dir, "--git-dir="+p.common, "worktree", "remove", "--force", p.dir)
+		if exit, refused := errors.AsType[*exec.ExitError](err); refused {
+			err = fmt.Errorf("sessions: git did not remove %s: %s", dir, strings.TrimSpace(string(exit.Stderr)))
+		}
+	}
+	if err != nil {
+		// A removal that stopped part way may have deleted what was copied.
+		if now, again := t.files(ctx, p.dir); again == nil && sameFiles(before, now) {
+			err = errors.Join(err, drop())
+		}
+		return "", err
+	}
+	return kept, nil
+}
+
+// file is one untracked or ignored file, by its path in the worktree.
+type file struct {
+	path string
+	info fs.FileInfo
+}
+
+func sameFiles(a, b []file) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if a[i].path != b[i].path || !os.SameFile(a[i].info, b[i].info) || a[i].info.Size() != b[i].info.Size() || !a[i].info.ModTime().Equal(b[i].info.ModTime()) {
+			return false
+		}
+	}
+	return true
+}
+
+// files lists the worktree's untracked and ignored files, in git's order.
+func (t *Trees) files(ctx context.Context, dir string) ([]file, error) {
+	out, err := t.git(ctx, dir, "ls-files", "--others", "-z")
+	if err != nil {
+		return nil, fmt.Errorf("sessions: listing the files git does not track: %w", err)
+	}
+	var found []file
+	for rel := range strings.SplitSeq(out, "\x00") {
+		if rel == "" {
+			continue
+		}
+		if nested, is := strings.CutSuffix(rel, "/"); is {
+			return nil, fmt.Errorf("sessions: %s holds a repository of its own", nested)
+		}
+		if !filepath.IsLocal(rel) {
+			return nil, fmt.Errorf("sessions: git lists %q, outside the worktree", rel)
+		}
+		info, err := os.Lstat(filepath.Join(dir, rel))
+		if err != nil {
+			return nil, err
+		}
+		found = append(found, file{rel, info})
+	}
+	return found, nil
+}
+
+// copyOut copies files into a folder of their own under the home's reclaim
+// folder, and gives the folder and what takes the copies back. The copies are
+// reached through the home alone, so a link planted below it leads nowhere.
+func copyOut(p *place, branch, home string, all []file) (kept string, drop func() error, err error) {
+	rel := filepath.Join(reclaimed, p.repo, branch)
+	if !filepath.IsLocal(rel) || p.repo == "" {
+		return "", nil, fmt.Errorf("sessions: %q and %q name no folder", p.repo, branch)
+	}
+	if err := os.MkdirAll(home, 0o700); err != nil {
+		return "", nil, err
+	}
+	root, err := os.OpenRoot(home)
+	if err != nil {
+		return "", nil, err
+	}
+	defer func() { err = errors.Join(err, root.Close()) }()
+	if err := root.MkdirAll(filepath.Dir(rel), 0o700); err != nil {
+		return "", nil, err
+	}
+	// "~" is in no branch's name, so a later copy's folder is no branch's.
+	at := rel
+	for n := 2; ; n++ {
+		err := root.Mkdir(at, 0o700)
+		if err == nil {
+			break
+		}
+		if !errors.Is(err, fs.ErrExist) {
+			return "", nil, err
+		}
+		at = fmt.Sprintf("%s~%d", rel, n)
+	}
+	kept = filepath.Join(home, at)
+	drop = func() error { return os.RemoveAll(kept) }
+	source, err := os.OpenRoot(p.dir)
+	if err == nil {
+		for _, f := range all {
+			if err = copyFile(source, root, f, filepath.Join(at, f.path)); err != nil {
+				err = fmt.Errorf("sessions: copying %q: %w", f.path, err)
+				break
+			}
+		}
+		err = errors.Join(err, source.Close())
+	}
+	if err != nil {
+		return "", nil, errors.Join(err, root.RemoveAll(at))
+	}
+	return kept, drop, nil
+}
+
+func copyFile(from, to *os.Root, f file, name string) error {
+	if err := to.MkdirAll(filepath.Dir(name), 0o700); err != nil {
+		return err
+	}
+	switch mode := f.info.Mode(); {
+	case mode&fs.ModeSymlink != 0:
+		target, err := from.Readlink(f.path)
+		if err != nil {
+			return err
+		}
+		return to.Symlink(target, name)
+	case !mode.IsRegular():
+		// A socket or a pipe holds nothing to keep.
+		return nil
+	}
+	in, err := from.Open(f.path)
+	if err != nil {
+		return err
+	}
+	defer in.Close()
+	out, err := to.OpenFile(name, os.O_CREATE|os.O_EXCL|os.O_WRONLY, f.info.Mode().Perm()|0o600)
+	if err != nil {
+		return err
+	}
+	n, err := io.Copy(out, in)
+	if err := errors.Join(err, out.Sync(), out.Close()); err != nil {
+		return err
+	}
+	if n != f.info.Size() {
+		return fmt.Errorf("%d bytes were copied of %d", n, f.info.Size())
+	}
+	return nil
+}
