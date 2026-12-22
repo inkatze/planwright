@@ -95,8 +95,8 @@ func TestABadOperatorPolicyKeepsThePreviousOne(t *testing.T) {
 }
 
 // A new routine policy is written to the store only once the call is
-// answered and logged, so a store slow to take it holds up neither, and it is
-// kept for a later load that fails.
+// answered and logged, so a store slow to take it costs the call neither, and
+// it is kept for a later load that fails.
 func TestAPolicyIsKeptAfterTheDecisionIsLogged(t *testing.T) {
 	for name, verb := range map[string]func(t *testing.T, dir, root string){
 		"the hook": func(t *testing.T, dir, root string) {
@@ -130,5 +130,19 @@ func TestAPolicyIsKeptAfterTheDecisionIsLogged(t *testing.T) {
 		if logged == 0 {
 			t.Errorf("%s: the policy was written before the decision was logged", name)
 		}
+	}
+}
+
+// The hook keeps a new routine policy on the harness's refusal of a call too,
+// though it logs no decision for one.
+func TestARefusedCallKeepsThePolicy(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "store")
+	worker(t, dir)
+	if rc, _, errw := hook(t, payload("Bash", `{"command":"git status"}`), "permissiondenied", "--store", dir, "--root", settingsRoot(t)); rc != exitOK {
+		t.Fatalf("exit %d, %q", rc, errw)
+	}
+	var kept int
+	if err := storeDB(t, dir).QueryRowContext(t.Context(), "SELECT count(*) FROM policies").Scan(&kept); err != nil || kept != 1 {
+		t.Errorf("the store holds %d policies, %v; want the one loaded", kept, err)
 	}
 }
