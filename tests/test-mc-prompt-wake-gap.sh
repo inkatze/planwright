@@ -415,6 +415,14 @@ expect_no_out "and is not overdue from its first ask" "announced${tab}pending-pr
 watch_at 9700
 expect_out "but is once the second ask has waited" "announced${tab}pending-prompt-overdue${tab}gap-held"
 settle gap-held "$held" answered 9710
+# So is one whose first ask is already past the operator's own age.
+settle gap-held "$held" pending 10300
+watch_at 10305
+expect_out "asked again long after its first ask it is raised" "announced${tab}pending-prompt${tab}gap-held"
+expect_no_out "and is not overdue either" "announced${tab}pending-prompt-overdue"
+watch_at 10520
+expect_out "until the second ask has waited" "announced${tab}pending-prompt-overdue${tab}gap-held"
+settle gap-held "$held" answered 10530
 
 # A request whose arrival was lost, first seen by a pass minutes later, is
 # raised once by that pass and is overdue only for the next.
