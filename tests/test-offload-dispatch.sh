@@ -466,7 +466,8 @@ ok "no window keeps the tmux server's identities, and each gets this install's r
 # 4a4b. tmux does not take a `#` in a window's start directory literally, so a
 #       dispatch from a directory whose path holds one is refused before the
 #       launch tier resolves: no window, no record.
-odd_dir="$tmp/odd#dir"
+esc=$(printf '\033')
+odd_dir="$tmp/odd$esc#dir"
 mkdir -p "$odd_dir/sub" "$tmp/odd-state" || exit 1
 for form in '' '--profile worker --name odd-worker'; do
   # The plain form runs below the directory holding the #, the other in it.
@@ -480,6 +481,7 @@ for form in '' '--profile worker --name odd-worker'; do
   [ "$rc" -eq 2 ] || fail "dispatch tmux ${form:-(plain)} from a directory holding #: expected exit 2, got $rc"
   [ -z "$out" ] || fail "dispatch tmux ${form:-(plain)} from a directory holding #: still reported: $out"
   grep -q 'working directory' "$tmp/err" || fail "dispatch tmux ${form:-(plain)} from a directory holding #: did not say why, got: $(cat "$tmp/err")"
+  grep -q "$esc" "$tmp/err" && fail "dispatch tmux ${form:-(plain)} from a directory holding #: the refusal prints a raw control byte"
   [ ! -s "$tmp/tmux-argv" ] || fail "dispatch tmux ${form:-(plain)} from a directory holding #: tmux was still called"
   [ -z "$(ls -A "$tmp/odd-state")" ] || fail "dispatch tmux ${form:-(plain)} from a directory holding #: something was recorded"
 done
