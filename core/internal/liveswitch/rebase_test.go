@@ -4,6 +4,7 @@ import (
 	"context"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/inkatze/planwright/core/internal/store"
 )
@@ -237,11 +238,23 @@ func TestCurrentIsTheSlicesCodeAndRules(t *testing.T) {
 	if current(f.Mechanism, question.Name, "sha256:b") || current(other, question.Name, "sha256:a") {
 		t.Error("other rules or other code are current")
 	}
+	// The version a slice with no digest would spell, which Rebase never
+	// records.
+	if err := f.st.UpdateSwitch(context.Background(), sessions.Name, nil, func(sw store.Switch, _ time.Time) (*store.SwitchWrite, error) {
+		return &store.SwitchWrite{State: sw.State, Version: sessions.version("")}, nil
+	}); err != nil {
+		t.Fatal(err)
+	}
 	if current(f.Mechanism, sessions.Name, "") {
 		t.Error("a slice with no digest of its code is current")
 	}
 	if _, err := f.Current(context.Background(), "nope", ""); err == nil {
 		t.Error("an unknown slice was judged")
+	}
+	ended, end := context.WithCancel(context.Background())
+	end()
+	if ok, err := f.Current(ended, question.Name, "sha256:a"); err == nil || ok {
+		t.Errorf("a version that could not be read: current %v, %v", ok, err)
 	}
 }
 
