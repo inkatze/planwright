@@ -13,7 +13,6 @@ import (
 	"time"
 
 	"github.com/inkatze/planwright/core/internal/clock"
-	corehook "github.com/inkatze/planwright/core/internal/hook"
 	"github.com/inkatze/planwright/core/internal/liveswitch"
 	"github.com/inkatze/planwright/core/internal/question"
 	"github.com/inkatze/planwright/core/internal/store"
@@ -71,24 +70,19 @@ func TestALiveQuestionCheckAnswersTheHarness(t *testing.T) {
 }
 
 // liveStore is a store whose question check the core turned on, at the
-// version this build records for root's rules.
+// version the hook recorded for root's rules.
 func liveStore(t *testing.T, root string) string {
 	t.Helper()
 	dir := filepath.Join(t.TempDir(), "store")
 	if rc, _, errw := hook(t, twoAsks, "pretooluse", "--store", dir, "--root", root); rc != exitOK {
 		t.Fatalf("exit %d: %s", rc, errw)
 	}
-	rules, err := question.Load(t.Context(), root)
-	if err != nil {
-		t.Fatal(err)
-	}
 	s, err := store.Open(t.Context(), store.Options{Dir: dir, BusyTimeout: time.Second, Snapshots: 1, Clock: fixed})
 	if err != nil {
 		t.Fatal(err)
 	}
-	v := corehook.CheckVersion(version+" "+revision(), rules)
 	err = s.UpdateSwitch(t.Context(), question.Slice, nil, func(store.Switch, time.Time) (*store.SwitchWrite, error) {
-		return &store.SwitchWrite{State: store.SwitchOn, Version: v}, nil
+		return &store.SwitchWrite{State: store.SwitchOn}, nil
 	})
 	if err = errors.Join(err, s.Close()); err != nil {
 		t.Fatal(err)
@@ -305,10 +299,10 @@ func TestASpentBudgetRefusesTheRulesRead(t *testing.T) {
 // replaces no path, judged on the default window, going live under its own
 // task.
 func TestTheQuestionCheckIsRegistered(t *testing.T) {
-	want := liveswitch.Slice{Name: question.Slice, GoLive: question.GoLive, Kind: liveswitch.NoPath}
+	want := liveswitch.Slice{Name: question.Slice, GoLive: question.GoLive, Kind: liveswitch.NoPath, Code: question.Code}
 	for _, s := range registered {
 		if s.Name == want.Name {
-			if s.GoLive != want.GoLive || s.Kind != want.Kind || s.WindowKey != "" || s.Program != "" {
+			if s.GoLive != want.GoLive || s.Kind != want.Kind || s.WindowKey != "" || s.Program != "" || s.Code != want.Code {
 				t.Errorf("registered %+v, want %+v", s, want)
 			}
 			return

@@ -61,7 +61,7 @@ const hookUsage = "usage: planwright hook pretooluse|permissiondenied [--store <
 // registered are the slices whose live switches the mechanism holds. The
 // hook runs the sandbox profile in shadow only: nothing here asks its switch.
 var registered = []liveswitch.Slice{
-	{Name: question.Slice, GoLive: question.GoLive, Kind: liveswitch.NoPath},
+	{Name: question.Slice, GoLive: question.GoLive, Kind: liveswitch.NoPath, Code: question.Code},
 	{Name: corehook.EngineSlice, GoLive: engineGoLive, Kind: liveswitch.Permission, WindowKey: liveswitch.WindowEngine},
 	sandbox.Slice,
 }
@@ -168,7 +168,7 @@ func runHook(ctx context.Context, args []string, clk clock.Clock, out io.Writer)
 		}
 		h.Questions = questions(b, *root, m)
 		h.Live = &corehook.Live{Switch: m, Version: runningEngine(routine), Thrown: s.KillSwitchThrown, Current: engineVersion(s)}
-		h.Profile = &corehook.Profile{Switch: m, Build: version + " " + revision(), Layout: profileLayout(p.dir, os.UserHomeDir)}
+		h.Profile = &corehook.Profile{Switch: m, Layout: profileLayout(p.dir, os.UserHomeDir)}
 		h.Out = out
 		err = h.PreToolUse(ctx, input)
 	} else {
@@ -231,7 +231,6 @@ func questions(b budget, root string, m *liveswitch.Mechanism) *corehook.Questio
 			return question.Load(bounded, root)
 		},
 		Switch: m,
-		Build:  version + " " + revision(),
 		MustAllow: func(c call.Call) bool {
 			cases, _, err := mustallow.Load()
 			return err == nil && mustallow.Holds(cases, c)

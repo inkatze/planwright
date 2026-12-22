@@ -30,7 +30,7 @@ var (
 
 	engine   = Slice{Name: "engine", GoLive: "8.1", Kind: Permission, WindowKey: WindowEngine}
 	sessions = Slice{Name: "session-path", GoLive: "10.1", Kind: Replaces, Fields: []string{"state", "owner"}, WindowKey: WindowAfterEngine}
-	question = Slice{Name: "question-check", GoLive: "5.2", Kind: NoPath}
+	question = Slice{Name: "question-check", GoLive: "5.2", Kind: NoPath, Code: "sha256:c"}
 	profile  = Slice{Name: "sandbox-profile", GoLive: "7.1", Kind: Permission, Program: "planwright", WindowKey: WindowSandboxProfile}
 
 	// No two settings share a length, so a mix-up between two keys shows.

@@ -21,19 +21,19 @@ type sliceSwitch struct {
 	slice     string
 	live      bool
 	rebaseErr error
-	versions  []string
+	rules     []string
 	seen      []liveswitch.Observation
 	asked     int
 }
 
-func (f *sliceSwitch) Rebase(_ context.Context, slice, version string) error {
+func (f *sliceSwitch) Rebase(_ context.Context, slice, rules string) error {
 	if slice != f.slice {
 		return errors.New("wrong slice " + slice)
 	}
 	if f.rebaseErr != nil {
 		return f.rebaseErr
 	}
-	f.versions = append(f.versions, version)
+	f.rules = append(f.rules, rules)
 	return nil
 }
 
@@ -81,7 +81,7 @@ func newProfiled(t *testing.T, typ string) profiled {
 	out := &bytes.Buffer{}
 	h := &Hook{Store: open(t), Decide: floorOnly(), Getenv: env(vars), Out: out,
 		Resolve: func(p string) (string, bool) { return p, true },
-		Profile: &Profile{Switch: sw, Build: "v1 abc", Layout: layout}}
+		Profile: &Profile{Switch: sw, Layout: layout}}
 	return profiled{h, sw, out}
 }
 
@@ -136,8 +136,8 @@ func TestAShellCallIsObservedForEverySessionType(t *testing.T) {
 			if len(p.sw.seen) != 1 || p.sw.seen[0] != (liveswitch.Observation{SessionType: typ}) {
 				t.Errorf("the switch saw %+v", p.sw.seen)
 			}
-			if len(p.sw.versions) != 1 || p.sw.versions[0] != "build v1 abc" {
-				t.Errorf("the check's version reached the switch as %v", p.sw.versions)
+			if len(p.sw.rules) != 1 || p.sw.rules[0] != "" {
+				t.Errorf("the profile, which reads no rules, was rebased on %q", p.sw.rules)
 			}
 		})
 	}
@@ -186,7 +186,7 @@ func TestAFileToolWriteToTheStoreIsRefused(t *testing.T) {
 func TestOtherToolsAreNotObserved(t *testing.T) {
 	p := newProfiled(t, call.HeadlessWorker)
 	p.run(t, call.HeadlessWorker, "Read", map[string]any{"file_path": "/etc/hosts"})
-	if es := profileEntries(t, p.Store); len(es) != 0 || len(p.sw.seen) != 0 || len(p.sw.versions) != 0 {
+	if es := profileEntries(t, p.Store); len(es) != 0 || len(p.sw.seen) != 0 || len(p.sw.rules) != 0 {
 		t.Errorf("a read was observed: %+v, %+v", es, p.sw.seen)
 	}
 }
