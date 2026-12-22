@@ -209,6 +209,7 @@ retire "$NAME"
 [ ! -e "$tmp/deaf-window" ] || fail "fixture: the retire never asked about the window"
 [ "$RC" = 1 ] && split_runs && ! pane_open "$PANE" && row_there "$NAME" && ok "a retire that cannot tell whether the window stays open keeps the row" \
   || fail "the unsaid retire: rc $RC, $OUT, $ERR"
+case $ERR in *"did not say whether $WIN stays open"*) ok "and says why" ;; *) fail "the unsaid retire gave no reason: $ERR" ;; esac
 rm -f "$tmp/deaf-window"
 if row_there "$NAME"; then retire "$NAME"; fi
 [ "$RC" = 0 ] && split_runs && ! row_there "$NAME" && ok "and a retry releases it, the operator's pane still running" \
