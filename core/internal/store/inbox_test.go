@@ -831,14 +831,41 @@ func TestReadInboxItemsArePruned(t *testing.T) {
 }
 
 // The inbox is indexed by its items' source and program, which listings and
-// answers select by.
-func TestTheInboxIsIndexedBySourceAndProgram(t *testing.T) {
+// answers select by, and by when each was raised, which every scan orders by
+// and retention trims by.
+func TestTheInboxIsIndexed(t *testing.T) {
 	s := open(t, options(t))
-	for _, col := range []string{"source", "program"} {
+	for _, col := range []string{"source", "program", "at"} {
 		var n int
 		if err := s.db.QueryRowContext(t.Context(), `SELECT count(*) FROM sqlite_master m, pragma_index_info(m.name) i
 			WHERE m.type='index' AND m.tbl_name='inbox_items' AND i.seqno=0 AND i.name=?`, col).Scan(&n); err != nil || n == 0 {
 			t.Errorf("no index leads with %s: %d, %v", col, n, err)
 		}
+	}
+}
+
+// An item's two texts are its last columns, the body after the answer: a row
+// holds its columns in order, so a scan that leaves bodies out but reads a
+// column after one reads the body's pages all the same.
+func TestTheInboxHoldsItsTextsLast(t *testing.T) {
+	s := open(t, options(t))
+	rows, err := s.db.QueryContext(t.Context(), "SELECT name FROM pragma_table_info('inbox_items') ORDER BY cid")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	var cols []string
+	for rows.Next() {
+		var c string
+		if err := rows.Scan(&c); err != nil {
+			t.Fatal(err)
+		}
+		cols = append(cols, c)
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
+	if n := len(cols); n < 2 || cols[n-2] != "answer" || cols[n-1] != "body" {
+		t.Errorf("the inbox's columns are %v, want answer and body last", cols)
 	}
 }

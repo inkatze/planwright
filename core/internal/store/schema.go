@@ -125,14 +125,16 @@ CREATE UNIQUE INDEX sessions_holds ON sessions(holds) WHERE holds IS NOT NULL AN
 CREATE TABLE inbox_items (
   id TEXT PRIMARY KEY,
   kind TEXT NOT NULL CHECK (kind IN ('prompt','result','message','question','answer','escalation','failure','readiness')),
-  program TEXT, source TEXT NOT NULL, owner TEXT NOT NULL, body TEXT NOT NULL, answer TEXT,
+  program TEXT, source TEXT NOT NULL, owner TEXT NOT NULL,
   state TEXT NOT NULL DEFAULT 'queued' CHECK (state IN ('queued','delivered','undeliverable','read','answered')),
   attempts INTEGER NOT NULL DEFAULT 0, delivered_to TEXT, at INTEGER NOT NULL, delivered INTEGER,
-  done INTEGER, sent INTEGER, raised_to TEXT, raised INTEGER, pushed INTEGER, refers TEXT
+  done INTEGER, sent INTEGER, raised_to TEXT, raised INTEGER, pushed INTEGER, refers TEXT,
+  answer TEXT, body TEXT NOT NULL
 ) STRICT;
 CREATE INDEX inbox_items_open ON inbox_items(state, owner);
 CREATE INDEX inbox_items_source ON inbox_items(source);
 CREATE INDEX inbox_items_program ON inbox_items(program);
+CREATE INDEX inbox_items_at ON inbox_items(at, id);
 CREATE TABLE verb_failures (
   program TEXT NOT NULL, kind TEXT NOT NULL, verb TEXT NOT NULL, first INTEGER NOT NULL,
   refusals INTEGER NOT NULL, PRIMARY KEY (program, kind, verb)
