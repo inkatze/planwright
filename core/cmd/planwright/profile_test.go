@@ -14,7 +14,7 @@ import (
 
 // questionsOf is the question check over the hook's switches on s.
 func questionsOf(b budget, root string, s *store.Store) (*corehook.Questions, error) {
-	m, err := hookSwitches(root, s)
+	m, err := hookSwitches(root, s, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -27,7 +27,7 @@ func TestTheProfileIsRegistered(t *testing.T) {
 	for _, s := range registered {
 		if s.Name == sandbox.Slice.Name {
 			if s.GoLive != sandbox.Slice.GoLive || s.Kind != sandbox.Slice.Kind || s.Program != sandbox.Slice.Program ||
-				s.WindowKey != sandbox.Slice.WindowKey {
+				s.WindowKey != sandbox.Slice.WindowKey || s.Code != sandbox.Code {
 				t.Errorf("registered %+v, want %+v", s, sandbox.Slice)
 			}
 			return

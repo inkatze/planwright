@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/inkatze/planwright/core/internal/liveswitch"
+	"github.com/inkatze/planwright/core/internal/policy"
 	"github.com/inkatze/planwright/core/internal/question"
 	"github.com/inkatze/planwright/core/internal/store"
 )
@@ -23,7 +24,7 @@ func TestATurnStoppedAtItsWriteSaysSo(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	old := mustAllowCheck
-	mustAllowCheck = func(string) error { cancel(); return nil }
+	mustAllowCheck = func(string, *policy.Policy) error { cancel(); return nil }
 	t.Cleanup(func() { mustAllowCheck = old })
 	rc, _, errw := liveSwitch(ctx, t, clk, "evaluate", "--store", dir, "--root", switchRoot(t))
 	if rc != exitFailed || !strings.Contains(errw, "planwright: live-switch: stopped before it finished") {
@@ -94,7 +95,7 @@ func TestEachUsageErrorSaysWhy(t *testing.T) {
 // A two-step switch's first step is said to be on for its one program only.
 func TestAFirstStepIsSaidToBeForItsProgramOnly(t *testing.T) {
 	passing(t, nil)
-	profile := liveswitch.Slice{Name: "sandbox-profile", GoLive: "7.1", Kind: liveswitch.NoPath, Program: "planwright"}
+	profile := liveswitch.Slice{Name: "sandbox-profile", GoLive: "7.1", Kind: liveswitch.NoPath, Program: "planwright", Code: "c"}
 	registering(t, profile)
 	clk := newClock()
 	dir, m := switchStore(t, clk)
@@ -158,7 +159,7 @@ func TestTheSwitchesSitBesideTheInstalledExecutable(t *testing.T) {
 func TestATurnSaysEachSliceInItsOrder(t *testing.T) {
 	passing(t, nil)
 	slice := func(name string) liveswitch.Slice {
-		return liveswitch.Slice{Name: name, GoLive: "9.1", Kind: liveswitch.NoPath}
+		return liveswitch.Slice{Name: name, GoLive: "9.1", Kind: liveswitch.NoPath, Code: "c"}
 	}
 	registering(t, slice("d-idle"), slice("b-check"), slice("c-idle"), slice("a-check"))
 	clk := newClock()

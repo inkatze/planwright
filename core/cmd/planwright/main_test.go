@@ -178,7 +178,7 @@ func TestReplayNamesItsWindowSettingAndCode(t *testing.T) {
 func TestAWindowLookupStopsOnAnInterrupt(t *testing.T) {
 	pipes := t.TempDir()
 	root, started, alive := t.TempDir(), filepath.Join(pipes, "started"), filepath.Join(pipes, "alive")
-	for _, d := range []string{"doctrine", "tests"} {
+	for _, d := range []string{"config", "doctrine", "tests"} {
 		if err := os.Symlink(filepath.Join(repo(t), d), filepath.Join(root, d)); err != nil {
 			t.Fatal(err)
 		}

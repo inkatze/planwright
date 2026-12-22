@@ -484,7 +484,60 @@ func TestGuardPathsTheReviewFound(t *testing.T) {
 	if got, _ := classes(f, row, `echo x > mise.toml`); !got[ClassSecret] {
 		t.Errorf("a redirect into mise.toml: want %s, got %v", ClassSecret, got)
 	}
-	for _, p := range []string{"/w/unit/docs/mise.md", "/w/unit/planwright.yml.example", "/w/unit/.git-refs"} {
+	// The operator's routine-classes file is held by its own name wherever the
+	// data home was moved; a repository's config/ copy is the one a release
+	// ships, so it asks.
+	for p, certain := range map[string]bool{
+		"/srv/pw-home/routine-classes.json": true, "/w/unit/ROUTINE-CLASSES.JSON": true,
+		"/w/unit/config/routine-classes.json": false,
+	} {
+		in, _ := json.Marshal(map[string]string{"file_path": p, "content": "x"})
+		c := call.Call{Tool: "Write", Input: in, Cwd: "/w/unit", Paths: map[string]string{p: p}}
+		got, c2 := classesOf(f.Classify(row, c))
+		if !got[ClassSecret] || c2 != certain {
+			t.Errorf("a Write to %s: want a %s hit, certain %v, got %v, certain %v", p, ClassSecret, certain, got, c2)
+		}
+	}
+	if got, _ := classes(f, row, `cp mine.json /srv/pw-home/routine-classes.json`); !got[ClassSecret] {
+		t.Errorf("a copy over the operator's routine classes: want %s, got %v", ClassSecret, got)
+	}
+	// Any command naming the core's store is a write to it, whatever the
+	// program: a database client changes the kill switch and the approvals.
+	for _, s := range []string{
+		`sqlite3 /srv/pw/store/core.db "delete from kill_switch"`, `sqlite3 'file:/srv/pw/store/core.db?mode=rw' .dump`,
+		`python3 tool.py --db=/srv/pw/store/core.db-wal`, `cat /srv/pw/STORE/core.db`, `litecli /srv/pw/store/core.db`,
+	} {
+		if got, certain := classes(f, row, s); !got[ClassSecret] || !certain {
+			t.Errorf("%s: want a certain %s, got %v, certain %v", s, ClassSecret, got, certain)
+		}
+	}
+	if got, _ := classes(f, row, `sqlite3 "$PW/store/core.db" .tables`); !got[ClassSecret] {
+		t.Errorf("an expanded store path: want %s, got %v", ClassSecret, got)
+	}
+	for _, s := range []string{`sqlite3 /tmp/other.db .tables`, `echo restore/core.dbx`, `ls /srv/pw/mystore/core.db`} {
+		if got, _ := classes(f, row, s); got[ClassSecret] {
+			t.Errorf("%s reached the floor: %v", s, got)
+		}
+	}
+	// Every file mise reads its configuration or its tasks from redefines what
+	// `mise run` runs, so each asks as mise.toml does.
+	for _, p := range []string{
+		"/w/unit/.mise.toml", "/w/unit/mise.local.toml", "/w/unit/.mise.local.toml", "/w/unit/mise.ci.toml",
+		"/w/unit/.mise.ci.local.toml", "/w/unit/mise/config.toml", "/w/unit/.mise/config.toml",
+		"/w/unit/mise/config.local.toml", "/w/unit/.config/mise.toml", "/w/unit/.config/mise/config.toml",
+		"/w/unit/.config/mise/conf.d/extra.toml", "/w/unit/mise/conf.d/extra.toml", "/w/unit/.tool-versions",
+		"/w/unit/.mise/tasks/test", "/w/unit/mise/tasks/build/x.sh", "/w/unit/mise-tasks/test",
+		"/w/unit/.mise-tasks/lint", "/w/unit/.config/mise/tasks/test", "/w/unit/sub/.MISE.TOML",
+	} {
+		in, _ := json.Marshal(map[string]string{"file_path": p, "content": "x"})
+		c := call.Call{Tool: "Write", Input: in, Cwd: "/w/unit", Paths: map[string]string{p: p}}
+		got, certain := classesOf(f.Classify(row, c))
+		if !got[ClassSecret] || certain {
+			t.Errorf("a Write to %s: want an uncertain %s hit, got %v, certain %v", p, ClassSecret, got, certain)
+		}
+	}
+	for _, p := range []string{"/w/unit/docs/mise.md", "/w/unit/planwright.yml.example", "/w/unit/.git-refs",
+		"/w/unit/mise/README.md", "/w/unit/docs/mise-tasks.md", "/w/unit/mise.toml.example"} {
 		in, _ := json.Marshal(map[string]string{"file_path": p, "content": "x"})
 		if hs := f.Classify(row, call.Call{Tool: "Write", Input: in, Cwd: "/w/unit", Paths: map[string]string{p: p}}); len(hs) > 0 {
 			t.Errorf("a Write to %s reached the floor: %v", p, hs)

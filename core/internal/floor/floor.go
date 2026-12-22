@@ -31,7 +31,7 @@ func New() *Floor { return &Floor{} }
 
 // Classify returns every floor act the call holds or may hold.
 func (f *Floor) Classify(row *call.Session, c call.Call) []Hit {
-	h := &hits{cwd: c.Cwd, paths: c.Paths}
+	h := &hits{cwd: c.Cwd, paths: c.Paths, addressees: c.Targets}
 	if f == nil {
 		h.unsure("the floor is not loaded", Kinds...)
 		return h.out
@@ -72,6 +72,10 @@ func (h *hits) judge(c call.Call) {
 		h.toolCommand(c.Tool, c.Input)
 	case "Write", "Edit", "MultiEdit", "NotebookEdit":
 		h.fileTool(c.Tool, c.Input)
+	case NotifyTool:
+		h.deny(ClassMessage, "a push notification goes to the operator, a person: only the core pushes, from its records")
+	case MessageTool:
+		h.sendMessage(c.Input)
 	default:
 		if strings.HasPrefix(c.Tool, "mcp__") {
 			h.mcp(c.Tool, c.Input)

@@ -76,6 +76,10 @@ type Slice struct {
 	// WindowKey names the setting holding the window's length; empty reads
 	// WindowDefault.
 	WindowKey string
+	// Code is the digest of the slice's own package, which that package
+	// embeds and exports (package slicecode). A slice with none cannot be
+	// rebased.
+	Code string
 }
 
 // Options are the mechanism's inputs. Each is required.
@@ -85,8 +89,8 @@ type Options struct {
 	Window func(ctx context.Context, key string) (time.Duration, error)
 	// EarlyGoLive reads the early go-live setting.
 	EarlyGoLive func(ctx context.Context) (string, error)
-	// MustAllow runs the must-allow check over the engine as built, and
-	// returns nil only when it passes.
+	// MustAllow runs the must-allow check over the engine the hook runs, its
+	// routine classes the ones in force, and returns nil only when it passes.
 	MustAllow func() error
 }
 

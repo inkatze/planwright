@@ -1,0 +1,434 @@
+package supervisor
+
+import (
+	"bufio"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"os/exec"
+	"os/signal"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"sync"
+	"syscall"
+	"testing"
+	"time"
+
+	"github.com/inkatze/planwright/core/internal/call"
+	"github.com/inkatze/planwright/core/internal/clock"
+	"github.com/inkatze/planwright/core/internal/store"
+)
+
+const fixtureEnv = "PLANWRIGHT_SUPERVISOR_FIXTURE"
+
+// TestMain runs this test binary as the fixture worker when the environment
+// names a mode, standing in for the installed claude.
+func TestMain(m *testing.M) {
+	if mode := os.Getenv(fixtureEnv); mode != "" {
+		os.Exit(fixture(mode))
+	}
+	os.Exit(m.Run())
+}
+
+type frame struct {
+	Type      string          `json:"type"`
+	Subtype   string          `json:"subtype,omitempty"`
+	IsError   bool            `json:"is_error,omitempty"`
+	Result    string          `json:"result,omitempty"`
+	Errors    []string        `json:"errors,omitempty"`
+	RequestID string          `json:"request_id,omitempty"`
+	Request   json.RawMessage `json:"request,omitempty"`
+	Response  json.RawMessage `json:"response,omitempty"`
+	Message   *struct {
+		Content string `json:"content"`
+	} `json:"message,omitempty"`
+	PIDs []int `json:"pids,omitempty"`
+}
+
+func emit(f frame) {
+	b, err := json.Marshal(f)
+	if err != nil {
+		panic(err)
+	}
+	if _, err := os.Stdout.Write(append(b, '\n')); err != nil {
+		panic(err)
+	}
+}
+
+// fixture is the worker each mode plays: it reads stream-json frames on its
+// standard input and answers on its standard output, and gives the status
+// it exits with.
+func fixture(mode string) int {
+	in := bufio.NewReader(os.Stdin)
+	next := func() (frame, bool) {
+		line, err := in.ReadBytes('\n')
+		if err != nil {
+			return frame{}, false
+		}
+		var f frame
+		if json.Unmarshal(line, &f) != nil {
+			emit(frame{Type: "result", Result: "broken: a frame that is not one JSON line"})
+			return frame{}, true
+		}
+		return f, true
+	}
+	switch mode {
+	case "echo":
+		for {
+			f, ok := next()
+			if !ok {
+				return 0
+			}
+			if f.Message == nil || f.Message.Content == "" {
+				continue
+			}
+			c := f.Message.Content
+			verdict := "intact"
+			if strings.Trim(c, c[:1]) != "" {
+				verdict = "broken"
+			}
+			emit(frame{Type: "result", Subtype: "success", Result: fmt.Sprintf("%s %s %d", verdict, c[:1], len(c))})
+		}
+	case "long":
+		next()
+		emit(frame{Type: "result", Subtype: "success", Result: strings.Repeat("x", 300<<10) + " ghp_" + strings.Repeat("A", 36) + " end"})
+		next()
+	case "error":
+		next()
+		emit(frame{Type: "result", Subtype: "error_during_execution", IsError: true, Errors: []string{"the model refused the request"}})
+		next()
+	case "die":
+		next()
+		return 3
+	case "queued":
+		next()
+		next()
+		emit(frame{Type: "result", Subtype: "success", Result: "the first turn"})
+		return 3
+	case "ask":
+		next()
+		emit(frame{Type: "control_request", RequestID: "req-1", Request: json.RawMessage(`{"subtype":"can_use_tool","tool_name":"Bash","input":{"command":"make deploy"}}`)})
+		f, _ := next()
+		var r struct {
+			RequestID string `json:"request_id"`
+			Response  struct {
+				Behavior string `json:"behavior"`
+			} `json:"response"`
+		}
+		if json.Unmarshal(f.Response, &r) != nil {
+			return 6
+		}
+		emit(frame{Type: "result", Subtype: "success", Result: "answered " + r.RequestID + " " + r.Response.Behavior})
+		next()
+	case "group":
+		signal.Ignore(syscall.SIGTERM)
+		self, err := os.Executable()
+		if err != nil {
+			return 4
+		}
+		child := exec.CommandContext(context.Background(), self)
+		child.Env = append(os.Environ(), fixtureEnv+"=sleep")
+		if child.Start() != nil {
+			return 4
+		}
+		emit(frame{Type: "system", Subtype: "fixture", PIDs: []int{os.Getpid(), child.Process.Pid}})
+		hang()
+	case "sleep":
+		signal.Ignore(syscall.SIGTERM)
+		hang()
+	case "escape":
+		self, err := os.Executable()
+		if err != nil {
+			return 4
+		}
+		child := exec.CommandContext(context.Background(), self)
+		child.Env = append(os.Environ(), fixtureEnv+"=sleep")
+		child.Stdout = os.Stdout
+		child.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+		if child.Start() != nil {
+			return 4
+		}
+		emit(frame{Type: "system", Subtype: "fixture", PIDs: []int{child.Process.Pid}})
+		hang()
+	}
+	return 0
+}
+
+// hang blocks until a signal ends the process. A bare select {} would not:
+// with no other goroutine the runtime aborts it as a deadlock, so the process
+// ends with no signal sent. Waiting on a notified signal keeps the runtime's
+// signal goroutine alive, and SIGUSR1 is one nothing sends.
+func hang() {
+	c := make(chan os.Signal, 1)
+	signal.Notify(c, syscall.SIGUSR1)
+	<-c
+}
+
+// launched is a store holding program alpha's mission control and a worker,
+// w1, it launched, whose items go to the mission-control role.
+func launched(t *testing.T) *store.Store {
+	t.Helper()
+	s, err := store.Open(t.Context(), store.Options{Dir: filepath.Join(t.TempDir(), "store"), BusyTimeout: time.Second, Snapshots: 1,
+		Clock: clock.NewFake(time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC))})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { s.Close() })
+	if err := s.RegisterSelf(t.Context(), store.Session{ID: "mc", Type: call.MissionControl, Program: "alpha"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.LaunchSession(t.Context(), store.Session{ID: "w1", Type: call.HeadlessWorker, Program: "alpha"}, store.Launch{Launcher: "mc"}); err != nil {
+		t.Fatal(err)
+	}
+	return s
+}
+
+// spent is a clock on which every wait has already passed, so stop kills the
+// group straight after its polite signal.
+type spent struct{ *clock.Fake }
+
+func (s spent) After(time.Duration) <-chan time.Time {
+	c := make(chan time.Time, 1)
+	c <- s.Now()
+	return c
+}
+
+// start runs the fixture in mode as w1, its items announced on the channel.
+func start(t *testing.T, s *store.Store, mode string, frames func([]byte)) (*Worker, <-chan store.Item) {
+	t.Helper()
+	self, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	items := make(chan store.Item, 64)
+	w, err := Start(t.Context(), Options{
+		Claude: self, Env: append(os.Environ(), fixtureEnv+"="+mode), Session: "w1",
+		Items: s, Routing: store.Routing{Hub: "hub", Timer: time.Hour, Redeliver: time.Minute},
+		Grace: time.Second, Clock: spent{clock.NewFake(time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC))}, OnItem: func(it store.Item) { items <- it }, OnFrame: frames,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := w.Stop(); err != nil {
+			t.Error(err)
+		}
+	})
+	return w, items
+}
+
+// REQ-C1.6: frames written at once from many callers reach the worker
+// whole, one per line, a large one never interleaved with another.
+func TestALargeFrameWriteDoesNotInterleave(t *testing.T) {
+	w, items := start(t, launched(t), "echo", nil)
+	letters := "abcdefgh"
+	var wg sync.WaitGroup
+	for _, l := range letters {
+		wg.Go(func() {
+			if err := w.Say(strings.Repeat(string(l), 1<<20)); err != nil {
+				t.Error(err)
+			}
+		})
+	}
+	wg.Wait()
+	seen := map[string]bool{}
+	for range letters {
+		it := <-items
+		var verdict, letter string
+		var n int
+		if _, err := fmt.Sscanf(it.Body, "%s %s %d", &verdict, &letter, &n); err != nil || verdict != "intact" || n != 1<<20 {
+			t.Fatalf("the worker read %q", it.Body)
+		}
+		seen[letter] = true
+	}
+	if len(seen) != len(letters) {
+		t.Errorf("frames reached the worker as %v", seen)
+	}
+}
+
+// REQ-C1.6: stop ends every process of the worker's group, a grandchild
+// that ignores the polite signal included.
+func TestStopEndsTheWholeGroup(t *testing.T) {
+	pids := make(chan []int, 1)
+	w, _ := start(t, launched(t), "group", func(line []byte) {
+		var f frame
+		if json.Unmarshal(line, &f) == nil && len(f.PIDs) > 0 {
+			pids <- f.PIDs
+		}
+	})
+	got := <-pids
+	if err := w.Stop(); err != nil {
+		t.Fatal(err)
+	}
+	for _, pid := range got {
+		gone(pid)
+	}
+}
+
+// A process that left the worker's group, still holding its output open,
+// does not keep stop from returning once the group is killed. A stop that
+// never returns hangs the test, as gone does.
+func TestStopReturnsPastAnEscapedHolderOfTheOutput(t *testing.T) {
+	pids := make(chan []int, 1)
+	w, _ := start(t, launched(t), "escape", func(line []byte) {
+		var f frame
+		if json.Unmarshal(line, &f) == nil && len(f.PIDs) > 0 {
+			pids <- f.PIDs
+		}
+	})
+	escaped := (<-pids)[0]
+	t.Cleanup(func() {
+		if err := syscall.Kill(escaped, syscall.SIGKILL); err != nil && !errors.Is(err, syscall.ESRCH) {
+			t.Error(err)
+		}
+	})
+	if err := w.Stop(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// gone waits until pid has ended: no such process, or one only its parent's
+// reaping is left to clear. A process that never ends hangs the test rather
+// than fail it: a test bounds no wait on the real clock.
+func gone(pid int) {
+	for {
+		if errors.Is(syscall.Kill(pid, 0), syscall.ESRCH) {
+			return
+		}
+		if b, err := os.ReadFile(fmt.Sprintf("/proc/%d/stat", pid)); err == nil {
+			s := string(b)
+			if f := strings.Fields(s[strings.LastIndexByte(s, ')')+1:]); len(f) > 0 && f[0] == "Z" {
+				return
+			}
+		}
+		runtime.Gosched()
+	}
+}
+
+// REQ-F1.6: what ended a worker's turn is an item for its owner, whole with
+// a token-shaped value redacted.
+func TestATurnsResultIsInItsOwnersInboxWhole(t *testing.T) {
+	s := launched(t)
+	w, items := start(t, s, "long", nil)
+	if err := w.Say("go"); err != nil {
+		t.Fatal(err)
+	}
+	it := <-items
+	stored, err := s.Item(t.Context(), it.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if stored.Kind != store.KindResult || stored.Owner != store.RoleOwner("alpha") || stored.Source != "w1" {
+		t.Errorf("the item: %+v", stored)
+	}
+	if len(stored.Body) < 300<<10 || !strings.HasSuffix(stored.Body, " end") || strings.Contains(stored.Body, "ghp_"+strings.Repeat("A", 36)) {
+		t.Errorf("the result is not whole and redacted: %d bytes, ending %q", len(stored.Body), stored.Body[max(0, len(stored.Body)-80):])
+	}
+}
+
+// REQ-F1.6: a turn ended by an error, or by the process ending, leaves an
+// item saying so.
+func TestATurnEndedByAnErrorOrTheProcessLeavesAnItem(t *testing.T) {
+	for mode, want := range map[string]string{"error": "the model refused the request", "die": "exit status 3"} {
+		w, items := start(t, launched(t), mode, nil)
+		if err := w.Say("go"); err != nil {
+			t.Fatal(err)
+		}
+		if it := <-items; it.Kind != store.KindResult || !strings.Contains(it.Body, want) {
+			t.Errorf("%s: the item: %+v", mode, it)
+		}
+	}
+}
+
+// REQ-F1.6: a message sent while an earlier turn is still open opens a turn
+// of its own, so a process ending after the earlier turn's result still
+// leaves an item for the later one.
+func TestAQueuedTurnCutShortLeavesAnItem(t *testing.T) {
+	w, items := start(t, launched(t), "queued", nil)
+	for _, text := range []string{"first", "second"} {
+		if err := w.Say(text); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if it := <-items; it.Body != "the first turn" {
+		t.Fatalf("the first item: %+v", it)
+	}
+	<-w.Done()
+	select {
+	case it := <-items:
+		if !strings.Contains(it.Body, "exit status 3") {
+			t.Errorf("the second item: %+v", it)
+		}
+	default:
+		t.Error("the second turn ended with the process and left no item")
+	}
+}
+
+// REQ-F1.6: a worker supervised again under the same session stores its own
+// turns' results, not the earlier run's under the same turn number.
+func TestASecondRunStoresItsOwnResults(t *testing.T) {
+	s := launched(t)
+	for _, text := range []string{"aaa", "bb"} {
+		w, items := start(t, s, "echo", nil)
+		if err := w.Say(text); err != nil {
+			t.Fatal(err)
+		}
+		want := fmt.Sprintf("intact %s %d", text[:1], len(text))
+		if it := <-items; it.Body != want {
+			t.Errorf("the run saying %q stored %q", text, it.Body)
+		}
+		if err := w.Stop(); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// REQ-E1.9: a permission prompt is stored with its full payload for the
+// worker's owner, and its answer is written back whole as the control
+// response.
+func TestAPromptIsStoredAndItsAnswerWritten(t *testing.T) {
+	var mu sync.Mutex
+	var raw string
+	w, items := start(t, launched(t), "ask", func(line []byte) {
+		if strings.Contains(string(line), "control_request") {
+			mu.Lock()
+			raw = string(line)
+			mu.Unlock()
+		}
+	})
+	if err := w.Say("go"); err != nil {
+		t.Fatal(err)
+	}
+	prompt := <-items
+	mu.Lock()
+	defer mu.Unlock()
+	if prompt.Kind != store.KindPrompt || prompt.ID != "w1:req-1" || prompt.Body != strings.TrimSpace(raw) {
+		t.Fatalf("the prompt: %+v", prompt)
+	}
+	if err := w.Respond("req-1", json.RawMessage(`{"behavior":"allow","updatedInput":{"command":"make deploy"}}`)); err != nil {
+		t.Fatal(err)
+	}
+	if done := <-items; done.Body != "answered req-1 allow" {
+		t.Errorf("the worker read the answer as %q", done.Body)
+	}
+}
+
+// A worker whose process ended before stop is signalled no more: its group id
+// may already name another process's group.
+func TestStopSignalsNoGroupWhoseLeaderEndedFirst(t *testing.T) {
+	w, _ := start(t, launched(t), "exit", nil)
+	<-w.Done()
+	var sent []syscall.Signal
+	old := killGroup
+	killGroup = func(_ int, sig syscall.Signal) error { sent = append(sent, sig); return nil }
+	t.Cleanup(func() { killGroup = old })
+	if err := w.Stop(); err != nil {
+		t.Fatal(err)
+	}
+	if len(sent) != 0 {
+		t.Errorf("stop signalled an ended worker's group: %v", sent)
+	}
+}

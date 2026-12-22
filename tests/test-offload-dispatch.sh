@@ -23,7 +23,7 @@
 #     reason, `(no output)` when tmux was silent) and exit 1 — never a silent
 #     drop (REQ-C1.5).
 #   - `dispatch print <prompt-file>` prepares the manual launch: it prints the
-#     exact `claude -- "$(cat -- '<abs-path>')"` launch command, reports that
+#     exact wrapped `claude -- "$(cat -- '<abs-path>')"` launch command, reports that
 #     no process exists until the human runs it, and reports the
 #     spawn-deferred observe fact.
 #   - harness-native rungs (`subagent`) and inline work (`in-session`) are
@@ -188,8 +188,10 @@ grep -qF "$promptfile" "$tmp/tmux-argv" || fail "dispatch tmux: prompt-file path
 grep -q 'exec "$@" -- "$p"' "$tmp/tmux-argv" \
   || fail "dispatch tmux: the launch is not pinned with -- end-of-options"
 grep -qx 'claude' "$tmp/tmux-argv" || fail "dispatch tmux: claude is not the launched command word"
-grep -q 'fleet-dispatch-env.sh\|--settings' "$tmp/tmux-argv" \
-  && fail "dispatch tmux: a petition with no --profile must launch claude directly, with no profile"
+grep -qx -- '--settings' "$tmp/tmux-argv" \
+  && fail "dispatch tmux: a petition with no --profile must launch with no profile"
+grep -qx -e '--inbound' -e '--identity' "$tmp/tmux-argv" \
+  && fail "dispatch tmux: a petition with no --profile must neither ask for inbound messages nor carry a worker identity"
 ok "dispatch tmux reports the spawned window handle; petition rides an absolutized file read behind --"
 
 # 4a. a session-kind launch: --profile goes through the dispatch-env wrapper
@@ -249,9 +251,32 @@ if ! grep -qxF "PLANWRIGHT_ADOPTER_OVERLAY=$tmp/over lay" "$tmp/tmux-argv" \
 fi
 grep -q '^PLANWRIGHT_CONFIG_STRICT_OVERLAYS=' "$tmp/tmux-argv" \
   && fail "dispatch tmux --keep-config-env: an overlay that is not set reached the window"
-# Run the window's own command (everything after `-c <dir>`) against a fake
-# claude: the kept overlay must be in the launched session's environment,
-# not merely present on the argv.
+# run_window <bin-dir> <server-env>: run the window's own command (everything
+# after `-c <dir>`) against the fake claude in <bin-dir>, under an assignment
+# the tmux server's environment would carry. The stub logs every tmux call to
+# one file, so the read stops where the dispatcher's next call begins.
+run_window() {
+  rw_bin=$1
+  rw_env=$2
+  rw_seen=0
+  set --
+  while IFS= read -r rw_a; do
+    [ "$rw_a" != display-message ] || break
+    if [ "$rw_seen" = 0 ]; then
+      [ "$rw_a" = /bin/sh ] || continue
+      rw_seen=1
+    fi
+    set -- "$@" "$rw_a"
+  done <"$tmp/tmux-argv"
+  # With no command, env would print the whole environment and exit 0.
+  [ "$#" -gt 0 ] || {
+    fail "run_window: no window command was recorded"
+    return 1
+  }
+  env "PATH=$rw_bin:$PATH" "$rw_env" "$@"
+}
+# The kept overlay must be in the launched session's environment, not merely
+# present on the argv.
 : >"$tmp/tmux-argv"
 mkdir -p "$tmp/keepbin"
 cat >"$tmp/keepbin/claude" <<EOF || exit 1
@@ -262,18 +287,7 @@ chmod +x "$tmp/keepbin/claude" || exit 1
 PATH="$stubbin:$PATH" sandbox_env env PLANWRIGHT_ADOPTER_OVERLAY="$tmp/over lay" /bin/sh "$script" \
   dispatch tmux "$promptfile" --keep-config-env >/dev/null \
   || fail "dispatch tmux --keep-config-env without a profile exited nonzero"
-(
-  set --
-  kc_seen=0
-  while IFS= read -r kc_a; do
-    if [ "$kc_seen" = 0 ]; then
-      [ "$kc_a" = /bin/sh ] || continue
-      kc_seen=1
-    fi
-    set -- "$@" "$kc_a"
-  done <"$tmp/tmux-argv"
-  PATH="$tmp/keepbin:$PATH" PLANWRIGHT_ADOPTER_OVERLAY=from-the-server "$@"
-)
+run_window "$tmp/keepbin" PLANWRIGHT_ADOPTER_OVERLAY=from-the-server
 [ "$(cat "$tmp/keep-session-overlay" 2>&1)" = "$tmp/over lay" ] \
   || fail "dispatch tmux --keep-config-env: the launched session holds '$(cat "$tmp/keep-session-overlay" 2>&1)', not the kept overlay"
 : >"$tmp/tmux-argv"
@@ -334,6 +348,219 @@ PATH="$stubbin:$PATH" sandbox_env /bin/sh "$tmp/store6/scripts/offload-dispatch.
 [ "$rc" -eq 0 ] || fail "dispatch tmux without --strict-tier must degrade past an unreachable store, got $rc"
 ok "dispatch tmux --profile/--name/--key launch a session kind under its shipped fragment"
 
+# 4a2. REGRESSION: every launch form starts its session with prompt suggestions
+#      off, whatever the tmux server's (or the operator's) environment says, so
+#      a pane capture never shows text the operator did not type (fleet-autonomy
+#      REQ-D1.1). Asserted on the environment the session is handed.
+mkdir -p "$tmp/pinbin"
+cat >"$tmp/pinbin/claude" <<EOF || exit 1
+#!/bin/sh
+printf '%s\n' "\${CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION-<unset>}" >"$tmp/pin-suggestion"
+printf '%s\n' "\$@" >"$tmp/pin-argv"
+EOF
+chmod +x "$tmp/pinbin/claude" || exit 1
+check_pinned() {
+  [ "$(cat "$tmp/pin-suggestion" 2>&1)" = false ] \
+    || fail "$1: the session starts with prompt suggestions '$(cat "$tmp/pin-suggestion" 2>&1)', not false"
+  # A plain launch resolves no flags, so its whole argv is known: the petition,
+  # behind the session name when it was given one.
+  cp_name=''
+  case $1 in
+    *'(plain)') cp_argv=$(cat "$tmp/pin-argv" 2>&1) ;;
+    *' --name pin-plain')
+      cp_argv=$(cat "$tmp/pin-argv" 2>&1)
+      cp_name="--name
+pin-plain
+"
+      ;;
+    *) cp_argv=$(tail -n 2 "$tmp/pin-argv" 2>&1) ;;
+  esac
+  [ "$cp_argv" = "$cp_name--
+$(cat "$promptfile")" ] || fail "$1: the session is not handed its name and the petition behind --, got: $cp_argv"
+}
+for form in '' '--name pin-plain' '--keep-config-env' '--key execution' \
+  '--profile worker --name pin-worker' '--profile tower --name pin-tower' '--profile mission-control --name pin-mc'; do
+  : >"$tmp/tmux-argv"
+  rm -f "$tmp/pin-suggestion" "$tmp/pin-argv"
+  # shellcheck disable=SC2086 # the options and their values, split on purpose
+  run_stub dispatch tmux "$promptfile" $form >/dev/null || fail "dispatch tmux $form exited nonzero"
+  run_window "$tmp/pinbin" CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION=true \
+    || fail "dispatch tmux $form: the window's command exited nonzero"
+  check_pinned "dispatch tmux ${form:-(plain)}"
+done
+for form in '' '--key execution'; do
+  rm -f "$tmp/pin-suggestion" "$tmp/pin-argv"
+  # shellcheck disable=SC2086 # the option and its value, split on purpose
+  out=$(run dispatch print "$promptfile" $form) || fail "dispatch print $form exited nonzero"
+  env "PATH=$tmp/pinbin:$PATH" CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION=true \
+    /bin/sh -c "$(printf '%s\n' "$out" | sed -n 's/^launch	//p')" \
+    || fail "dispatch print $form: the launch line exited nonzero"
+  check_pinned "dispatch print ${form:-(plain)}"
+done
+ok "every launch form starts its session with prompt suggestions off"
+
+# 4a3. REGRESSION: `env` takes a command word holding `=` for an assignment, so
+#      an install path with one in it must not cost the session its wrapper.
+eq_od="$tmp/eq=install/scripts/offload-dispatch.sh"
+mkdir -p "$tmp/eq=install" || exit 1
+cp -R "$here/../scripts" "$here/../config" "$tmp/eq=install/" || exit 1
+for form in 'tmux' 'tmux --profile worker --name eq-worker' 'print'; do
+  : >"$tmp/tmux-argv"
+  rm -f "$tmp/pin-suggestion" "$tmp/pin-argv"
+  # shellcheck disable=SC2086 # the options and their values, split on purpose
+  set -- $form
+  eq_backend=$1
+  shift
+  out=$(PATH="$stubbin:$PATH" sandbox_env env -u PLANWRIGHT_ROOT -u CLAUDE_PLUGIN_ROOT /bin/sh "$eq_od" \
+    dispatch "$eq_backend" "$promptfile" "$@") || fail "dispatch $form from a path holding =: exited nonzero"
+  if [ "$eq_backend" = tmux ]; then
+    run_window "$tmp/pinbin" CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION=true \
+      || fail "dispatch $form from a path holding =: the window's command exited nonzero"
+  else
+    env "PATH=$tmp/pinbin:$PATH" CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION=true \
+      /bin/sh -c "$(printf '%s\n' "$out" | sed -n 's/^launch	//p')" \
+      || fail "dispatch $form from a path holding =: the launch line exited nonzero"
+  fi
+  check_pinned "dispatch $form from a path holding ="
+done
+ok "an install path holding = still starts its sessions through the wrapper"
+
+# 4a4. A window starts from the tmux server's environment, which may carry the
+#      identity, row token and planwright root of whichever session started it.
+#      No launch is one of those sessions, so none keeps them, and each gets
+#      this install's root. A named worker carries its own identity instead.
+mkdir -p "$tmp/idbin"
+cat >"$tmp/idbin/claude" <<EOF || exit 1
+#!/bin/sh
+env | grep -E '^(PLANWRIGHT_[A-Z_]*|CLAUDE_PLUGIN_ROOT)=' >"$tmp/id-env"
+EOF
+chmod +x "$tmp/idbin/claude" || exit 1
+id_vars='PLANWRIGHT_WORKER_HANDLE PLANWRIGHT_WORKER_SCOPE PLANWRIGHT_WORKER_LAUNCH_TOKEN PLANWRIGHT_SESSION_HANDLE
+  PLANWRIGHT_TOWER_ID PLANWRIGHT_TOWER_SESSION_ID PLANWRIGHT_TOWER_CHECKOUT PLANWRIGHT_MC_TOKEN'
+for form in '' '--name id-plain' '--profile worker' '--profile worker --name id-worker --scope id-scope' \
+  '--profile worker --name id-default' '--profile tower --name id-tower' '--profile mission-control --name id-mc'; do
+  : >"$tmp/tmux-argv"
+  rm -f "$tmp/id-env"
+  # shellcheck disable=SC2086 # the options and their values, split on purpose
+  PATH="$stubbin:$PATH" sandbox_env env -u PLANWRIGHT_ROOT -u CLAUDE_PLUGIN_ROOT /bin/sh "$script" \
+    dispatch tmux "$promptfile" $form >/dev/null || fail "dispatch tmux $form exited nonzero"
+  (
+    for v in $id_vars; do export "$v=from-the-server"; done
+    export CLAUDE_PLUGIN_ROOT="$tmp/server-root"
+    run_window "$tmp/idbin" "PLANWRIGHT_ROOT=$tmp/server-root"
+  ) || fail "dispatch tmux ${form:-(plain)}: the window's command exited nonzero"
+  id_want=''
+  case $form in
+    *id-worker*) id_want='PLANWRIGHT_WORKER_HANDLE=id-worker PLANWRIGHT_WORKER_SCOPE=id-scope ' ;;
+    *id-default*) id_want='PLANWRIGHT_WORKER_HANDLE=id-default PLANWRIGHT_WORKER_SCOPE=offload ' ;;
+  esac
+  id_got=$(for v in $id_vars; do grep "^$v=" "$tmp/id-env"; done | sort | tr '\n' ' ')
+  [ "$id_got" = "$id_want" ] || fail "dispatch tmux ${form:-(plain)}: the session's identity is '$id_got', not '$id_want'"
+  for v in PLANWRIGHT_ROOT CLAUDE_PLUGIN_ROOT; do
+    grep -qxF "$v=$root_real" "$tmp/id-env" \
+      || fail "dispatch tmux ${form:-(plain)}: $v is '$(sed -n "s/^$v=//p" "$tmp/id-env")', not this install's root"
+  done
+done
+ok "no window keeps the tmux server's identities, and each gets this install's root"
+
+# 4a4b. tmux does not take a `#` in a window's start directory literally, so a
+#       dispatch from a directory whose path holds one is refused before the
+#       launch tier resolves: no window, no record.
+esc=$(printf '\033')
+odd_dir="$tmp/odd$esc#dir"
+mkdir -p "$odd_dir/sub" "$tmp/odd-state" || exit 1
+for form in '' '--profile worker --name odd-worker'; do
+  # The plain form runs below the directory holding the #, the other in it.
+  odd_cwd=$odd_dir
+  [ -n "$form" ] || odd_cwd=$odd_dir/sub
+  : >"$tmp/tmux-argv"
+  rc=0
+  # shellcheck disable=SC2086 # the options and their values, split on purpose
+  out=$(cd "$odd_cwd" && PATH="$stubbin:$PATH" sandbox_env env -u PLANWRIGHT_ROOT -u CLAUDE_PLUGIN_ROOT \
+    PLANWRIGHT_FLEET_STATE_DIR="$tmp/odd-state" /bin/sh "$script" dispatch tmux "$promptfile" $form 2>"$tmp/err") || rc=$?
+  [ "$rc" -eq 2 ] || fail "dispatch tmux ${form:-(plain)} from a directory holding #: expected exit 2, got $rc"
+  [ -z "$out" ] || fail "dispatch tmux ${form:-(plain)} from a directory holding #: still reported: $out"
+  grep -q 'working directory' "$tmp/err" || fail "dispatch tmux ${form:-(plain)} from a directory holding #: did not say why, got: $(cat "$tmp/err")"
+  grep -q "$esc" "$tmp/err" && fail "dispatch tmux ${form:-(plain)} from a directory holding #: the refusal prints a raw control byte"
+  [ ! -s "$tmp/tmux-argv" ] || fail "dispatch tmux ${form:-(plain)} from a directory holding #: tmux was still called"
+  [ -z "$(ls -A "$tmp/odd-state")" ] || fail "dispatch tmux ${form:-(plain)} from a directory holding #: something was recorded"
+done
+out=$(cd "$odd_dir" && run dispatch print "$promptfile") \
+  || fail "dispatch print from a directory holding #: was refused"
+printf '%s\n' "$out" | grep -qx "status	prepared" \
+  || fail "dispatch print from a directory holding #: prepared no launch"
+ok "a working directory tmux would not take literally refuses the dispatch before any record"
+
+# 4a5. Launched from a copy the installed record no longer names, a plain window
+#      is pinned to the installed root, not to the copy it was launched from.
+eq_scripts="$tmp/eq=install/scripts"
+eq_state="$tmp/eq-state"
+run_eq() {
+  PATH="$stubbin:$PATH" sandbox_env env -u PLANWRIGHT_ROOT -u CLAUDE_PLUGIN_ROOT \
+    PLANWRIGHT_FLEET_STATE_DIR="$eq_state" /bin/sh "$eq_od" "$@"
+}
+mkdir -p "$tmp/installed-root" "$eq_state" || exit 1
+cat >"$eq_scripts/resolve-installed-roots.sh" <<EOF || exit 1
+#!/bin/sh
+printf '%s\n' "$tmp/installed-root"
+EOF
+: >"$tmp/tmux-argv"
+run_eq dispatch tmux "$promptfile" >/dev/null || fail "dispatch tmux from an older copy exited nonzero"
+eq_root=$(awk 'prev == "--root" { print; exit } { prev = $0 }' "$tmp/tmux-argv")
+[ "$eq_root" = "$tmp/installed-root" ] \
+  || fail "dispatch tmux from an older copy: the window is pinned to '$eq_root', not the installed root"
+ok "a plain window launched from an older copy is pinned to the installed root"
+
+# 4a6. A wrapper the rung cannot use refuses the dispatch: missing or unreadable
+#      on both rungs, not executable on print alone. One that cannot emit the
+#      print line leaves no fleet record of that launch.
+run_eq dispatch print "$promptfile" >/dev/null || fail "dispatch print from the copied install exited nonzero"
+grep -rq 'print-[0-9]' "$eq_state" || fail "a print dispatch left no fleet record, so the refusals below prove nothing"
+check_wrapper_refused() {
+  rm -rf "$eq_state"
+  mkdir -p "$eq_state" || exit 1
+  : >"$tmp/tmux-argv"
+  rc=0
+  out=$(run_eq dispatch "$1" "$promptfile" 2>"$tmp/err") || rc=$?
+  [ "$rc" -eq 2 ] || fail "$2: dispatch $1 exited $rc, not 2"
+  [ -z "$out" ] || fail "$2: dispatch $1 still reported: $out"
+  [ ! -s "$tmp/tmux-argv" ] || fail "$2: dispatch $1 still called tmux"
+  # A launch line that cannot be emitted fails after the launch tier's row.
+  if [ "$3" = 'cannot emit' ]; then
+    grep -rq 'print-[0-9]' "$eq_state" && fail "$2: dispatch $1 left a fleet record"
+  else
+    [ -z "$(ls -A "$eq_state")" ] || fail "$2: dispatch $1 recorded something"
+  fi
+  grep -q "$3" "$tmp/err" || fail "$2: dispatch $1 did not say why, got: $(cat "$tmp/err")"
+}
+cat >"$eq_scripts/fleet-dispatch-env.sh" <<'EOF' || exit 1
+#!/bin/sh
+[ "$1" != --emit-launch ] || {
+  echo 'cannot emit' >&2
+  exit 2
+}
+EOF
+check_wrapper_refused print "a wrapper that cannot emit the launch line" 'cannot emit'
+chmod -x "$eq_scripts/fleet-dispatch-env.sh" || exit 1
+check_wrapper_refused print "a wrapper that is not executable" 'is not executable'
+# The window hands the wrapper to /bin/sh, so it needs no execute bit there.
+: >"$tmp/tmux-argv"
+run_eq dispatch tmux "$promptfile" >/dev/null 2>"$tmp/err" \
+  || fail "a wrapper that is not executable: dispatch tmux was refused: $(cat "$tmp/err")"
+[ -s "$tmp/tmux-argv" ] || fail "a wrapper that is not executable: dispatch tmux opened no window"
+# Root reads any file, so the unreadable case means nothing there.
+chmod 300 "$eq_scripts/fleet-dispatch-env.sh" || exit 1
+if [ ! -r "$eq_scripts/fleet-dispatch-env.sh" ]; then
+  for b in tmux print; do
+    check_wrapper_refused "$b" "an unreadable wrapper" 'missing or unreadable'
+  done
+fi
+rm -f "$eq_scripts/fleet-dispatch-env.sh"
+for b in tmux print; do
+  check_wrapper_refused "$b" "a missing wrapper" 'missing or unreadable'
+done
+ok "a wrapper the rung cannot use refuses the dispatch before any record"
+
 # 4b. a RELATIVE prompt-file path is absolutized before dispatch. The
 #     expected form is pwd-normalized (a TMPDIR with a trailing slash makes
 #     $tmp itself carry a double slash pwd would not).
@@ -342,6 +569,7 @@ printf 'relative petition\n' >"$tmp/rel-petition.txt"
 tmp_norm=$(cd "$tmp" && pwd)
 (cd "$tmp" && PATH="$stubbin:$PATH" sandbox_env /bin/sh "$script" dispatch tmux rel-petition.txt >/dev/null) || fail "relative-path dispatch exited nonzero"
 grep -qF "$tmp_norm/rel-petition.txt" "$tmp/tmux-argv" || fail "relative prompt path was not absolutized in the worker argv"
+grep -A1 -x -- '-c' "$tmp/tmux-argv" | grep -qxF "$tmp_norm" || fail "the window does not open in the caller's directory"
 ok "a relative prompt-file path is absolutized before dispatch"
 
 # 4b2. REGRESSION: a dash-leading RELATIVE prompt path must absolutize against
@@ -417,7 +645,7 @@ ok "a silent tmux failure reports '(no output)', not a mislabel"
 out=$(run dispatch print "$promptfile") || fail "dispatch print exited nonzero"
 printf '%s\n' "$out" | grep -q "status	prepared" || fail "dispatch print: status line missing"
 printf '%s\n' "$out" | grep -q "backend	print" || fail "dispatch print: backend line missing"
-printf '%s\n' "$out" | grep -qF "launch	claude -- \"\$(cat -- '$promptfile')\"" || fail "dispatch print: exact launch form (claude -- + quoted cat of the abs path) not emitted"
+printf '%s\n' "$out" | grep -qF "launch	'$(cd "$here/../scripts" && pwd)/fleet-dispatch-env.sh' 'claude' -- \"\$(cat -- '$promptfile')\"" || fail "dispatch print: exact launch form (wrapped claude -- + quoted cat of the abs path) not emitted"
 printf '%s\n' "$out" | grep -qi 'no process' || fail "dispatch print: no-process-until-run fact missing"
 printf '%s\n' "$out" | grep -qi 'spawn deferred' || fail "dispatch print: spawn-deferred observe fact missing"
 printf '%s\n' "$out" | grep -q "attach	" || fail "dispatch print: attach line missing"

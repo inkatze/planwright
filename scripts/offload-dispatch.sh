@@ -20,13 +20,22 @@
 #       Dispatch the petition in <prompt-file> to <backend> and emit the
 #       report. Drivable rungs:
 #         tmux   — `tmux new-window -d` running an interactive `claude` worker
-#                  in the caller's cwd; the window id is the handle. The
-#                  petition travels as a FILE READ inside the spawned shell
-#                  (`cat` of a fixed argv path), never spliced into the
-#                  command line, and no send-keys path exists here (the
-#                  never-impersonate discipline, orchestrate-relay.sh).
+#                  in the caller's cwd, through fleet-dispatch-env.sh, which
+#                  turns prompt suggestions off so a pane capture shows only
+#                  what someone typed. With or without --profile, the session
+#                  is pinned to this install's root (the installed copy's,
+#                  when run from an older cached one) and drops the tower
+#                  and worker identities and the mission-control row token the
+#                  tmux server's environment may carry. The window id is the
+#                  handle. The petition travels as a FILE READ inside the
+#                  spawned shell (`cat` of a fixed argv path), never spliced
+#                  into the command line, and no send-keys path exists here
+#                  (the never-impersonate discipline, orchestrate-relay.sh).
+#                  Refused (exit 2, nothing recorded) from a working directory
+#                  whose path holds a `#`, which tmux does not take literally.
 #         print  — spawn deferred to the human: print the exact launch
-#                  command; no process exists until the human runs it.
+#                  command, through the same wrapper; no process exists until
+#                  the human runs it.
 #       Visibly refused (exit 2, diagnostic on stderr): `subagent` (harness-
 #       native — the skill dispatches via its harness Agent tool, then calls
 #       `report`), `in-session` (inline work, nothing to dispatch), and the
@@ -41,9 +50,10 @@
 #                    key instead of `offload`
 #         --strict-tier  refuse (exit 6) where an unreachable allocation store
 #                    would otherwise launch at the ambient tier
-#         --profile worker|tower|mission-control  (tmux only) launch through
-#                    fleet-dispatch-env.sh with that shipped settings profile,
-#                    resolved by scripts/fleet-launch-profile.sh; an
+#         --profile worker|tower|mission-control  (tmux only) launch with
+#                    that shipped settings profile, resolved by
+#                    scripts/fleet-launch-profile.sh, and accept inbound
+#                    messages, which a launch without it does not ask for; an
 #                    unreadable profile refuses the dispatch (exit 2)
 #         --mc-token <token>  (tmux only) the mission-control launcher's
 #                    row token, letters, digits and . _ -; handed to a
@@ -64,9 +74,7 @@
 #                    server's environment
 #         --scope <scope>  (tmux only) the worker scope a worker-profile
 #                    session's identity carries beside --name (default
-#                    offload); the wrapper is pinned to this install's root
-#                    and accepts inbound messages, and only a worker-profile
-#                    session carries the worker identity
+#                    offload); no other session is given a worker identity
 #
 #       A unit session launched headless (its launch record, read through
 #       PLANWRIGHT_WORKER_SESSION_RECORD, says launch_backend=stream-json or
@@ -116,8 +124,10 @@
 # launch-tier resolver and the second also raised here when its plan is missing
 # a row this reads or carries an out-of-enum tier; 2 usage /
 # hostile input / refused backend / missing, empty, unreadable, or unsafe
-# prompt file / a missing sibling helper / internal resolution failure; 6 the
-# allocation store is unreachable under --strict-tier.
+# prompt file / a working directory the tmux rung refuses / a missing or
+# unreadable sibling helper, or for print a launch wrapper that is not
+# executable / internal resolution failure; 6 the allocation store is
+# unreachable under --strict-tier.
 #
 # Portable POSIX sh + coreutils (bash 3.2 / BSD compatible): no eval, input
 # treated as data only (REQ-K1.5). Pathname expansion is disabled (set -f) so
@@ -516,18 +526,42 @@ cmd_dispatch() {
     printf '%s\n' "$me: dispatch: --remote-control is for a mission-control profile session alone" >&2
     exit 2
   fi
+  launch_env="$script_dir/fleet-dispatch-env.sh"
+  # Every launch, profiled or not, runs through the wrapper: a pane capture
+  # carries no colour, so without its pin a supervisor can read a prompt
+  # suggestion as the operator's input.
+  if [ ! -f "$launch_env" ] || [ ! -r "$launch_env" ]; then
+    printf '%s\n' "$me: dispatch: $launch_env is missing or unreadable, so the session would start with prompt suggestions on and no planwright root; refusing" >&2
+    exit 2
+  fi
+  # The tmux window hands the wrapper to /bin/sh; the printed line names it as
+  # the command itself.
+  if [ "$backend" = print ] && [ ! -x "$launch_env" ]; then
+    printf '%s\n' "$me: dispatch: $launch_env is not executable, so the printed launch line would not run; refusing" >&2
+    exit 2
+  fi
   # Bare and safe mode skip every plugin hook. Neither rung takes launch
   # flags from the caller, so only the caller's environment can ask for one;
   # refused here, before anything is registered or spawned.
-  /bin/sh "$script_dir/fleet-dispatch-env.sh" --check claude </dev/null >/dev/null || exit 2
-  launch_env=''
+  /bin/sh "$launch_env" --check claude </dev/null >/dev/null || exit 2
   launch_settings=''
-  if [ -n "$D_PROFILE" ]; then
-    # The profile and the hooks it names come from this install: the wrapper
+  if [ "$backend" = tmux ]; then
+    cwd=$(pwd) || {
+      printf '%s\n' "$me: dispatch: cannot resolve the current directory" >&2
+      exit 2
+    }
+    # tmux does not take a `#` in a window's start directory literally.
+    case $cwd in
+      *'#'*)
+        printf '%s\n' "$me: dispatch: the working directory's path holds a '#', which tmux does not take literally: '$(sanitize_printable "$cwd" "(unprintable)")'; dispatch from a directory without one" >&2
+        exit 2
+        ;;
+    esac
+    # A profile and the hooks it names come from this install: the wrapper
     # is pinned to the same root, which also drops a tower identity the tmux
     # server's environment may carry.
     launch_root=$(cd -- "$script_dir/.." 2>/dev/null && pwd -P) || {
-      printf '%s\n' "$me: dispatch: cannot resolve this install's root for the profile launch" >&2
+      printf '%s\n' "$me: dispatch: cannot resolve this install's root for the launch" >&2
       exit 2
     }
     # Run from an older cached copy, the launch still pins the installed one.
@@ -535,12 +569,9 @@ cmd_dispatch() {
       lr_fresh=$(/bin/sh "$script_dir/resolve-installed-roots.sh" --fresh "$launch_root" 2>/dev/null </dev/null) || lr_fresh=''
       [ -z "$lr_fresh" ] || launch_root=$lr_fresh
     fi
+  fi
+  if [ -n "$D_PROFILE" ]; then
     launch_settings=$(/bin/sh "$script_dir/fleet-launch-profile.sh" "$D_PROFILE" --root "$launch_root" </dev/null) || exit 2
-    launch_env="$script_dir/fleet-dispatch-env.sh"
-    if [ ! -f "$launch_env" ] || [ ! -x "$launch_env" ]; then
-      printf '%s\n' "$me: dispatch: $launch_env is missing or not executable, so the profile's hooks would find no planwright root; refusing" >&2
-      exit 2
-    fi
   fi
 
   [ -n "$unit" ] || unit=$(derive_unit "$promptfile")
@@ -548,6 +579,10 @@ cmd_dispatch() {
 
   case "$backend" in
     print)
+      # Built before the registration, so a wrapper that cannot emit it leaves
+      # no fleet record of a launch nobody was given (any launch-tier audit
+      # row is already written).
+      pf_launch=$(/bin/sh "$launch_env" --emit-launch claude </dev/null) || exit 2
       # A print-rung unit spawns nothing until a human runs the command, so its
       # dispatch record is the ONLY evidence it exists (REQ-D1.8) — which is
       # precisely why it is registered, with `none` as its death handle: this
@@ -564,7 +599,7 @@ cmd_dispatch() {
       pf_tier=''
       [ "$TIER_MODEL" = inherit ] || pf_tier="$pf_tier --model $TIER_MODEL"
       [ "$TIER_EFFORT" = inherit ] || pf_tier="$pf_tier --effort $TIER_EFFORT"
-      printf "launch\tclaude%s -- \"\$(cat -- '%s')\"\n" "$pf_tier" "$promptfile"
+      printf "launch\t%s%s -- \"\$(cat -- '%s')\"\n" "$pf_launch" "$pf_tier" "$promptfile"
       printf 'observe\tnone: spawn deferred to the human\n'
       printf 'attach\trun the launch command in your own terminal\n'
       return 0
@@ -580,10 +615,6 @@ cmd_dispatch() {
   # SEPARATELY from the id: folding the streams together would turn a
   # successful spawn with stderr chatter into a false failure report over a
   # live, unreported worker.
-  cwd=$(pwd) || {
-    printf '%s\n' "$me: dispatch: cannot resolve the current directory" >&2
-    exit 2
-  }
   tmux_err=$(mktemp "${TMPDIR:-/tmp}/offload-dispatch-err.XXXXXX") || {
     printf '%s\n' "$me: dispatch: cannot create the stderr capture file" >&2
     exit 2
@@ -593,8 +624,10 @@ cmd_dispatch() {
   # into the `sh -c` script text, which is what the argv-discipline clause of
   # REQ-B1.2 is about. Built with `set --` so each flag and its value stay
   # separate words with no re-splitting anywhere in the path.
-  # With --profile, the launch runs through the dispatch-env wrapper, which
-  # exports the planwright root the profile's hooks name, then the CLI.
+  # The launch runs through the dispatch-env wrapper, which turns prompt
+  # suggestions off and exports the planwright root a profile's hooks name,
+  # then the CLI. It is named to /bin/sh, never as `env`'s own command word:
+  # `env` takes a word holding `=` for an assignment and would run the CLI bare.
   win_name="offload-$$"
   [ -z "$D_NAME" ] || win_name=$D_NAME
   set -- offload-worker "$promptfile"
@@ -611,28 +644,25 @@ cmd_dispatch() {
   # bare or safe mode that server carries from whichever session started it
   # is dropped here rather than checked above.
   set -- "$@" env -u CLAUDE_CODE_SIMPLE -u CLAUDE_CODE_SAFE_MODE
-  if [ -n "$launch_env" ]; then
-    # The wrapper keeps an identity the tmux server's environment carries,
-    # so a session that is no worker has it dropped here.
-    [ "$D_PROFILE" = worker ] \
-      || set -- "$@" env -u PLANWRIGHT_WORKER_HANDLE -u PLANWRIGHT_WORKER_SCOPE -u PLANWRIGHT_WORKER_LAUNCH_TOKEN \
-        -u PLANWRIGHT_SESSION_HANDLE
-    set -- "$@" "$launch_env" --root "$launch_root" --inbound accept
-    # Only a worker carries the worker identity its hooks key on.
-    [ "$D_PROFILE" != worker ] || [ -z "$D_NAME" ] || set -- "$@" --identity "$D_NAME" "$D_SCOPE"
-    # The mission-control launcher's row token is taken only as its explicit
-    # --mc-token, never from this environment, and rides the argv into a
-    # mission-control session alone: a tmux window starts from the server's
-    # environment, so every other window drops one that carries it.
-    if [ "$D_PROFILE" = mission-control ] && [ -n "$D_MC_TOKEN" ]; then
-      set -- "$@" env "PLANWRIGHT_MC_TOKEN=$D_MC_TOKEN"
-    else
-      set -- "$@" env -u PLANWRIGHT_MC_TOKEN
-    fi
-    set -- "$@" claude --settings "$launch_settings"
+  # The wrapper keeps an identity the tmux server's environment carries, so
+  # it is dropped here; a named worker's own is set by --identity below.
+  set -- "$@" env -u PLANWRIGHT_WORKER_HANDLE -u PLANWRIGHT_WORKER_SCOPE -u PLANWRIGHT_WORKER_LAUNCH_TOKEN \
+    -u PLANWRIGHT_SESSION_HANDLE
+  set -- "$@" /bin/sh "$launch_env" --root "$launch_root"
+  [ -z "$D_PROFILE" ] || set -- "$@" --inbound accept
+  # Only a worker carries the worker identity its hooks key on.
+  [ "$D_PROFILE" != worker ] || [ -z "$D_NAME" ] || set -- "$@" --identity "$D_NAME" "$D_SCOPE"
+  # The mission-control launcher's row token is taken only as its explicit
+  # --mc-token, never from this environment, and rides the argv into a
+  # mission-control session alone: a tmux window starts from the server's
+  # environment, so every other window drops one that carries it.
+  if [ "$D_PROFILE" = mission-control ] && [ -n "$D_MC_TOKEN" ]; then
+    set -- "$@" env "PLANWRIGHT_MC_TOKEN=$D_MC_TOKEN"
   else
-    set -- "$@" claude
+    set -- "$@" env -u PLANWRIGHT_MC_TOKEN
   fi
+  set -- "$@" claude
+  [ -z "$D_PROFILE" ] || set -- "$@" --settings "$launch_settings"
   [ -z "$D_NAME" ] || set -- "$@" --name "$D_NAME"
   [ -z "$D_REMOTE_CONTROL" ] || set -- "$@" --remote-control "$D_REMOTE_CONTROL"
   [ "$TIER_MODEL" = inherit ] || set -- "$@" --model "$TIER_MODEL"

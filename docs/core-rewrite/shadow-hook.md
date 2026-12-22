@@ -1,13 +1,14 @@
 # The shadow hook
 
-While the core's decision engine is being built, it runs beside the shell
+While the core's decision engine is in shadow, it runs beside the shell
 guards and decides nothing: at every tool call it works out what it would
 answer, writes that to its decision log, and says nothing to the harness. The
 shell guards still decide every call, so no session's permission outcome
 changes, save one: once the question check's live switch is on, a question
 bound for the operator that fails the check is returned to its session (see
 [The question check](#the-question-check)). The log is what a later go-live
-is judged on (core-rewrite REQ-H1.5).
+is judged on (core-rewrite REQ-H1.5), and the engine answers only once its own
+live switch is on ([The engine's switch](#the-engines-switch-and-the-kill-switch)).
 
 ## Where it is registered
 
@@ -37,7 +38,8 @@ the one refusal below, whatever the executable did:
   proceeds.
 - It drops whatever the executable prints on stdout, so no decision can reach
   the harness, except a single line holding a `PreToolUse` refusal printed by
-  an executable that exited 0: the question check's return of a question. The
+  an executable that exited 0: the question check's return of a question, or,
+  once the engine's switch is on, the engine's own refusal. The
   line must be exactly the refusal's fixed opening, a reason holding no quote
   or backslash, and its fixed close, so no key can follow the refusal's own.
 - Any failure goes to stderr with its exit code, and the entry still exits 0.
@@ -58,12 +60,17 @@ raised in another layer is cut at the default's bound.
 
 Each call adds one line to `decisions.jsonl` in the store (a question call
 adds a second, below, and so does a shell or file-tool call, the sandbox
-profile's `sandbox` entry), indexed by the
+profile's `sandbox` entry; each guard run through `planwright guard` adds its
+own `shell-guard` entry), indexed by the
 store's `decisions` table. Beside the outcome, tier, class and reason, an
 entry carries:
 
 - `digest`: the digest of the decision's inputs (the session's row, the tool,
-  its input, the working directory and the resolved write targets);
+  its input, the working directory, the resolved write targets, and, for a
+  message or a thread reply, how its addressees were placed and who has posted
+  in the thread);
+- `path`: on an engine refusal outside the floor, where the act goes instead,
+  as `kind:name`;
 - `session` and `tool_use`: the harness's own ids for the session and the
   call, which is how the report matches a decision to what the session
   recorded;
@@ -104,14 +111,89 @@ unknown one named in the entry, and keeps the check in shadow: it holds
 nothing and feeds no window. The report does not count these entries.
 
 The check is logged always and holds a question only while its live switch is
-on. Each question records the executable's build and the digest of the rules
-it was judged by as the switch's version; a different version, a new release
-or a changed block, returns the check to shadow
-([live-switch.md](live-switch.md)). Once live, a refused question is answered
-with a `PreToolUse` deny whose reason tells the session to rewrite it, and is
-never shown to the operator. Once that answer is written the executable exits
-0 whatever else failed in the call, naming the failure on stderr, so the
-entry passes the answer on.
+on. Each question records the digest of the check's own package and of the
+rules it was judged by as the switch's version; a different version, a changed
+package or a changed block, returns the check to shadow, and a release that
+changes neither leaves it as it was
+([live-switch.md](live-switch.md#what-a-changed-check-is)). Once live, a
+refused question is answered with a `PreToolUse` deny whose reason tells the
+session to rewrite it, and is never shown to the operator. Once that answer is
+written the executable exits 0 whatever else failed in the call, naming the
+failure on stderr, so the entry passes the answer on.
+
+## Routine classes
+
+The engine allows with no prompt the calls a routine class names: read-only
+`git` and `gh`, writes landing in the session's worktree or scratch
+directory, planwright's own record scripts and record verb, the project's
+checks run from its worktree, replies on a thread only automated reviewers
+have posted in, and questions to the operator (core-rewrite REQ-E1.1). The
+classes are data, in `config/routine-classes.json`; a `routine-classes.json`
+in the core's data home (the directory holding its store) replaces it whole,
+which is how an operator tunes them without a code change. A thread reply
+matches only once the hook reads who has posted in the thread, which it does
+not yet, so today no reply matches.
+
+The floor judges every call first, so no class can allow one of its acts. A
+class entry the floor holds or may hold is refused when the file loads, and so
+is a `git` command listing `--output`, `--output-directory`, `--ext-diff` or
+`--textconv`, or a prefix of one: a `git` call using one matches no class. An
+option that takes a value never takes a following word that starts with `-`. A
+file that does not load (malformed, or naming a refused entry) leaves the last
+good policy, kept in the store, in force; the hook call then fails with the
+reason on stderr, still deciding and logging under the kept policy. The hook
+keeps a new policy last, after the call's answer and its log entry; a go-live
+check judges the policy but never keeps it. A shell call matches only as
+literal words, commands joined by `&&` or newlines, with no expansion,
+redirect, assignment or pipe, and every command in it must match. An allowed
+call is logged with tier `parser` and the class as its class.
+
+The same tier returns to its session a question bound for the operator that
+holds a command (a fenced block tagged sh, bash, shell or console, or
+untagged, or a code span that reads as a command with
+an argument) the floor does not hold for the asking session: the session can
+run it itself. The refusal carries its path, `session:<kind>`, as every
+engine refusal outside the floor does (core-rewrite REQ-D1.16).
+
+## The engine's switch and the kill switch
+
+The engine is a slice of its own, `engine`, with a `permission` switch that is
+off when merged ([live-switch.md](live-switch.md)). Every decision from a
+session of a known type goes into its shadow record, an allow of a floor act
+marking the window unclean, and the version it records is the digest of the
+engine's own package and of the routine policy, so a change to either returns
+the engine to shadow. The code the engine decides through (the floor, the
+parser and the routine classes' matcher) is not counted, so a change there
+restarts no trial ([live-switch.md](live-switch.md#what-a-changed-check-is)). A call
+that could read no policy records nothing there, and its engine is not live.
+Once the switch is on for a session's program the hook answers the harness
+with the engine's decision, allow, deny or ask; a question the question check
+returns is answered in its place. A switch turned on for other engine code or
+another policy counts as off for this one. The entry script still passes on only a
+one-line refusal, so until its go-live task widens that, only the engine's
+denials reach the harness.
+
+The kill switch returns every session to the shell path in one act
+(core-rewrite REQ-H1.3): `planwright kill-switch throw --approval <record>
+--commit <sha>` throws it, and `reset` returns it, each only on an operator
+approval record naming that act (`kill-switch-throw` or `kill-switch-reset`),
+target `core` and the commit; `status`
+prints it. Each needs a store that already exists: none makes one, and each
+exits 1 without it. Thrown, the engine stays in shadow whatever its switch
+says and the floor still denies in the log. A kill switch that cannot be read
+counts as thrown.
+
+`planwright guard <name> -- <command>` runs a shell guard on the hook payload
+and logs its answer beside the engine's for the same call, at event and tier
+`shell-guard` with the guard's name as class, an entry the shadow report
+does not count as a decision. While the engine is live the
+guard only logs and blocks nothing (core-rewrite REQ-D1.13); in shadow, with
+the kill switch thrown, when no routine policy could be read, or when the core
+fails before it can tell whether the engine answers, the guard's own answer is
+passed on. The guard reads the whole payload, past the length the engine
+judges, and runs on what was read when the rest cannot be. Its answer goes out
+before the log is written, so a log write that fails changes no answer. No
+hook routes a guard through it yet.
 
 ## The sandbox profile's shadow
 
@@ -141,8 +223,9 @@ Task 7.1's go-live waits on.
   whose floor check names any kind, the entry's `floor` field naming it. A
   floor act the hidden credentials would make fail still counts: the window
   judges what the profile allows, not what the OS would leave of the act.
-  The check's version is the executable's build, so each release restarts an
-  open clean window. A session of no known type is logged and feeds no
+  The check's version is the digest of the profile's own package, so a release
+  that changes that package restarts an open clean window and one that does
+  not leaves it open. A session of no known type is logged and feeds no
   window.
 
 The shadow report reads only the engine's entries, so these neither add to
@@ -154,7 +237,11 @@ On `PermissionDenied` the hook decides the refused call again. When the
 engine's verb tier allows it (the call runs one of the core's own verbs) it
 writes an entry with event `permission-denied`, tier `harness`, the verb, the
 session, and the harness's reason with credentials redacted (core-rewrite
-REQ-E1.13). A refusal of any other call writes nothing. The engine offers no
+REQ-E1.13). For a session whose kind is known, the entry also counts a
+refusal of that verb for its kind in its program: the first of a spell raises
+a failure record for the operator, and `planwright doctor failures` prints it
+until the verb next succeeds for that kind there. A refusal of any other call
+writes nothing. The engine offers no
 verbs yet, so today no denial writes an entry.
 
 ## The store and the settings

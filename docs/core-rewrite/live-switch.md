@@ -10,8 +10,11 @@ REQ-H1.5).
 
 - **The core, on its own checks.** `Evaluate` turns a switch on once the
   slice's shadow window has closed clean and the must-allow check passes
-  (`planwright must-allow`, core-rewrite REQ-H1.6). It runs both checks again
-  at every step.
+  (core-rewrite REQ-H1.6). The check judges the engine the hook runs, with
+  the routine classes in force: the operator's file in the data home, else
+  the shipped one, and the one kept when that file does not load. A failing
+  check names the policy it judged. (`planwright must-allow` judges the
+  shipped file.) It runs both checks again at every step.
 - **The operator, on an approval record.** `Act` takes the record's id and
   performs one of three acts only when the record names that act, the slice
   and the commit, is unused and has not expired: `live-switch-on` (an early
@@ -23,8 +26,9 @@ REQ-H1.5).
   off, and a return to the trial of one already off and not held that has no
   unclean window, open or closed.
 - **The core, on a changed check.** `Rebase` records the version of a slice's
-  check its shadow record judges (the question check's names the executable's
-  build and its rules' digest). A different version turns a live switch off
+  check its shadow record judges: the digest of the slice's own code, with the
+  digest of the rules it reads where it reads any
+  ([below](#what-a-changed-check-is)). A different version turns a live switch off
   and ends its window, so the check is back in shadow until a new window
   closes clean; in shadow it ends an open clean window, logged, and a new one
   opens with the next input. An unclean window stays as it is, and so does a
@@ -64,12 +68,33 @@ length is raised once, as an Awaiting-input entry for the slice's go-live
 task; `Evaluate` returns the entry and reports it, and the session running
 that task records it.
 
+## What a changed check is
+
+A slice's version is its own code and its rules, never the executable's build
+(core-rewrite REQ-H1.11), so a release that changes neither leaves its window
+and its switch as they were.
+
+- **Its own code** is every file directly in the package its registration
+  names, a comment included, but not the `_test.go` files and nothing in a
+  directory below, `testdata/` among them. The package embeds those files and
+  exports their digest (`core/internal/slicecode`), so every build of one tree
+  carries the same digest, whatever its path, platform or version.
+- **Not counted**: the code the slice imports, the code that calls it, and the
+  Go toolchain. A change there that should restart a trial takes the
+  operator's return to the trial, which a trial with no unclean window
+  refuses until the operator has switched the slice off, or that code moves
+  into the slice's own package.
+
 During an upgrade, sessions on the old and new plugin versions share one
-store but run their own build and read their own rule block, so each
-alternation is a changed check: a live switch turns off, and a window in
-shadow keeps restarting. The direction is safe (back to shadow), though the
-log is noisy; it settles once the old sessions end, and the check then needs
-a full clean window to go live again.
+store, each running its own copy of the slice and reading its own rules. Where
+the two versions hold the same code and rules, nothing restarts. Where they
+differ, each alternation is a changed check: a live switch turns off, and a
+window in shadow keeps restarting. The direction is safe (back to shadow),
+though the log is noisy; it settles once the old sessions end, and the check
+then needs a full clean window to go live again. The first release recording
+versions in this form differs from every release before it, so for the
+question check and the sandbox profile that upgrade is a changed check even
+where their code and rules are the same.
 
 ## Two steps
 
@@ -81,10 +106,23 @@ rule.
 
 ## Registering a slice
 
-A slice's code task declares a `liveswitch.Slice`, which its go-live task
-adds to the list the mechanism is built with: its name, its go-live task, its kind, the fields it is compared
-on (a `replaces` slice), its first program (a two-step switch), and the
-setting holding its window's length. It asks `Live` before deciding and runs
+A slice's code task declares a `liveswitch.Slice` and adds it, its switch
+off, to the list the mechanism is built with; its go-live task turns it on.
+The slice gives its name, its go-live task, its kind, the fields it is compared
+on (a `replaces` slice), its first program (a two-step switch), the
+setting holding its window's length, and the digest its package exports of its
+own code, without which `Rebase` refuses it. It calls `Rebase` with
+the digest of the rules it read (empty only for a slice that has none)
+whether its switch is on or off, before it asks `Live` or calls `Observe`:
+`Live` alone does not notice a changed check. When `Rebase` fails, the slice
+takes its switch as off and observes nothing. The engine is the exception: it
+rebases only once its answer is out, so a failed `Rebase` costs it that call's
+shadow input and not the answer. Before the answer it asks `Current`, which
+says whether the switch was turned for this check, and then `Live`, in that
+order: a switch another session turns off between the two is then read as off.
+A `Current` that fails leaves the engine not live. A slice that cannot read its
+rules does not call `Rebase`; the question check then asks `Live` alone and,
+while live, returns the question. A slice asks `Live` before deciding and runs
 the replaced path whenever the answer is no; a switch that cannot be read
 answers no. A slice that must tell a switch read as off from one it could not
 read asks `Deciding` instead, which also returns the switch's state, and an
@@ -98,8 +136,9 @@ defaults in the [options reference](../options-reference.md):
 `core_shadow_window_after_engine`, `core_shadow_window` (the question check
 and any slice added later) and `core_early_go_live`. A window length that cannot
 be read stops an `Evaluate` turn judging a slice keyed on it from turning on
-or raising any switch, until it reads again; an early go-live setting that cannot be read refuses every early
-go-live. Neither stops a switch back off or back to the trial.
+or raising any switch, until it reads again; an early go-live setting that
+cannot be read refuses every early go-live. Neither stops a switch back off
+or back to the trial.
 
 ## The command
 
@@ -142,16 +181,28 @@ interrupt or hangup.
 ## What it does not do yet
 
 Besides `planwright live-switch`, the executable builds the mechanism in
-five places: `planwright hook pretooluse`, for the question check, which
-calls `Rebase`, `Observe` and `Live`, and for the sandbox profile's shadow,
-which calls `Rebase` and `Observe` only ([shadow-hook.md](shadow-hook.md));
-the step recorders, which ask `Live` on every call ([the step
+six places: `planwright hook pretooluse`, for the question check and the
+engine's own slice (`engine`, go-live task 8.1, window
+`core_shadow_window_engine`), which call `Rebase`, `Observe` and `Live`, and
+for the sandbox profile's shadow, which calls `Rebase` and `Observe` only
+([shadow-hook.md](shadow-hook.md)); `planwright guard`, which asks the engine
+slice's `Live`; the step recorders, which ask `Live` on every call ([the step
 machine](step-machine.md)); `planwright sandbox profile`, the launch path
 that asks the profile's `Live` ([sandbox.md](sandbox.md)); `planwright
 review-loop`, which asks `Live` when a loop starts and calls `Observe` when a
 loop the replaced rule ran ends ([the review loop](review-loop.md)); and
 `planwright readiness judge`, which asks `Deciding` and calls `Observe` while
-the switch is off ([readiness](readiness.md)).
+the switch is off ([readiness](readiness.md)). The step recorders, the review
+loop and readiness do not call `Rebase`, so a change to their code restarts no
+window yet. Nor does the sandbox launch path: the hook's shadow run records a
+changed profile, so a launch before that run's next input still finds the
+switch as it was.
+
+For the engine, the hook and the guard read the kill switch, `Live` and the
+version the switch was turned for before the call's decision or shadow input
+is written, and answer only for that version; the hook rebases and records its
+shadow input once its answer is out. A `Rebase` to the version already held
+only reads.
 
 Nothing runs `planwright live-switch evaluate` on a schedule: the operator
 runs it, until the engine's supervisor and service mode take the turn on a

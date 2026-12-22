@@ -195,6 +195,9 @@ set -u
 
 # Pin C for byte-stable behavior, consistent with the sibling scripts. A
 # CDPATH-resolved cd would echo its destination into a command substitution.
+# The caller's LC_ALL is kept for the session, which this pin is not for.
+caller_lc_all_set=${LC_ALL+x}
+caller_lc_all=${LC_ALL-}
 LC_ALL=C
 export LC_ALL
 unset CDPATH
@@ -760,4 +763,9 @@ if [ -n "$opt_inbound" ]; then
   export PLANWRIGHT_MESSAGING_INBOUND
 fi
 export_root_vars
+if [ -n "$caller_lc_all_set" ]; then
+  LC_ALL=$caller_lc_all
+else
+  unset LC_ALL
+fi
 exec "$@"

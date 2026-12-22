@@ -81,11 +81,6 @@ func (s *Store) FlipApprovals(ctx context.Context, target string) ([]FlipApprova
 	return out, nil
 }
 
-// querier is a database or a transaction.
-type querier interface {
-	QueryContext(ctx context.Context, q string, args ...any) (*sql.Rows, error)
-}
-
 // textPairs reads a query of two text columns.
 func textPairs(ctx context.Context, db querier, q string, args ...any) ([][2]string, error) {
 	rows, err := db.QueryContext(ctx, q, args...)
