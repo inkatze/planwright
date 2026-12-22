@@ -82,12 +82,12 @@ Each `core_service_update_interval` the daemon reads the installed version from
 Claude Code's own record. A new one is first proved: its launcher must find,
 verify and run its executable, which must fit the store's schema and read its
 settings (`planwright service check`, which migrates nothing). The daemon
-fetches no executable: a session start does. Then the daemon hands its workers over, their
-pipes left open, and becomes the new version in the same process, so the
-service manager and the workers see no restart. A version that is not proved, or
-cannot be moved to, leaves the daemon where it was, the reason in `doctor
-host`. It needs `jq`, and
-a planwright installed as a plugin; run from a checkout, it stays there.
+fetches no executable: a session start does. Then the daemon hands its workers
+over, their pipes left open, and becomes the new version in the same process,
+so the service manager and the workers see no restart. A version that is not
+proved, or cannot be moved to, leaves the daemon where it was, the reason in
+`doctor host`. It needs `jq`, and a planwright installed as a plugin; run from
+a checkout, it stays there.
 
 A unit starts the daemon from the link `current` beside the store, which the
 daemon keeps on its own version. If the daemon was down until the version the

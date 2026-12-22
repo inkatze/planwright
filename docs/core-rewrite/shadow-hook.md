@@ -197,12 +197,13 @@ hook routes a guard through it yet.
 
 ## Service mode
 
-Once a call is answered and logged, the hook does one more thing for
-[service mode](service-mode.md), inside what is left of its time limit: with
-that switch on it records the session's root and, with no live daemon serving, takes
-the inbox's turn; with it off it compares its decision with a serving daemon's.
-Taking the turn, it reads service mode's settings through a snapshot of their own,
-`settings-service/` in the store's directory. What goes wrong there is a note on stderr and changes no answer.
+Once a call is answered and logged, the hook does one more thing for [service
+mode](service-mode.md), inside what is left of its time limit: with that switch
+on it records the session's root and, with no live daemon serving, takes the
+inbox's turn; with it off it compares its decision with a serving daemon's.
+Taking the turn, it reads service mode's settings through a snapshot of their
+own, `settings-service/` in the store's directory. What goes wrong there is a
+note on stderr and changes no answer.
 
 ## The sandbox profile's shadow
 
