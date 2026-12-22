@@ -338,7 +338,6 @@ if [ "$verb" = fresh ]; then
   # The wake that asks cuts this short when the forge hangs.
   fc_err=""
   trap 'rm -f "$fc_err"' EXIT
-  trap 'exit 143' TERM
   fresh_check "$f_repo" "$f_pr" "$f_head"
   exit $?
 fi

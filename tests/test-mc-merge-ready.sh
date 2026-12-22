@@ -29,6 +29,8 @@ trap 'rm -rf "$tmp"' EXIT
 
 # shellcheck source=tests/lib/mission-control-fixture.sh
 . "$here/lib/mission-control-fixture.sh"
+# shellcheck source=tests/lib/poll-until.sh
+. "$here/lib/poll-until.sh"
 
 tab=$(printf '\t')
 reset_mc_fixture
@@ -804,6 +806,28 @@ expect_eq "and nothing to count" "0${tab}all"
 
 run list
 expect_rc "list needs a program" 2
+# The wake cuts a check short with a TERM. The check ends on it even while the
+# gh it waits for does not, and takes its scratch file with it.
+mkdir "$tmp/deaf" "$tmp/scratch"
+cat >"$tmp/deaf/gh" <<EOF
+#!/bin/sh
+trap '' TERM
+printf '%s\n' "\$\$" >"$tmp/deaf.pid"
+exec sleep 40
+EOF
+chmod +x "$tmp/deaf/gh"
+(PATH="$tmp/deaf:$PATH" TMPDIR="$tmp/scratch" mc_env /bin/bash "$pw/scripts/mc-merge-ready.sh" fresh \
+  --program alpha --repo acme/web --pr 39 --head "$H" >/dev/null 2>&1) &
+cut_pid=$!
+poll_until --what "the check's forge read" -- test -s "$tmp/deaf.pid" || fail "the check never reached the forge"
+cut_from=$SECONDS
+kill -TERM "$cut_pid"
+wait "$cut_pid" 2>/dev/null
+cut_took=$((SECONDS - cut_from))
+if [ "$cut_took" -lt 20 ]; then ok "a check cut short does not wait for a gh that ignores it"; else fail "a check cut short took ${cut_took}s to end"; fi
+kill -KILL "$(cat "$tmp/deaf.pid")" 2>/dev/null
+if [ -z "$(ls -A "$tmp/scratch")" ]; then ok "and leaves no scratch file"; else fail "a check cut short left $(ls -A "$tmp/scratch")"; fi
+
 run --help
 expect_rc "help" 0
 
