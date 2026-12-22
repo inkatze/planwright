@@ -218,6 +218,12 @@ func TestAPassOverSomeSessionsMovesNoOthers(t *testing.T) {
 	p.worker("other", "alpha", "")
 	rt := routing("")
 	rt.Sources = []string{"w"}
+	if _, err := s.Raise(t.Context(), routing(""), "earlier", KindPrompt, "other", "body"); err != nil {
+		t.Fatal(err)
+	}
+	if due, err := s.Due(t.Context(), rt); err != nil || due {
+		t.Errorf("due for another session's prompt: %v, %v", due, err)
+	}
 	s.raise(t, rt, "mine", KindPrompt, "w", "body")
 	s.raise(t, rt, "theirs", KindPrompt, "other", "body")
 	fake(s).Advance(timer)

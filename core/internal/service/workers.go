@@ -183,7 +183,7 @@ func (d *Daemon) own(ctx context.Context, w *supervisor.Worker, queue, sent []st
 func (d *Daemon) begin(ctx context.Context, o *owned, before <-chan struct{}) {
 	o.answers, o.quit, o.idle = make(chan struct{}, 1), make(chan struct{}), make(chan struct{})
 	d.mu.Lock()
-	d.workers[o.session] = o
+	d.workers[o.session], d.ran[o.session] = o, true
 	d.mu.Unlock()
 	ctx = context.WithoutCancel(ctx)
 	w := o.w
@@ -235,10 +235,12 @@ func (d *Daemon) ended(ctx context.Context, o *owned) {
 }
 
 // retire retires the rows of the workers that ended, trying again at each
-// turn one the store would not take. A row retired already needs nothing.
+// turn one the store would not take. A row retired already needs nothing. Each
+// is one call's to retire: two at once would find it live, and one fail.
 func (d *Daemon) retire(ctx context.Context) {
 	d.mu.Lock()
 	left := slices.Collect(maps.Keys(d.unretired))
+	clear(d.unretired)
 	d.mu.Unlock()
 	for _, session := range left {
 		at, err := d.o.Store.Place(ctx, session)
@@ -246,30 +248,38 @@ func (d *Daemon) retire(ctx context.Context) {
 			err = d.o.Store.Collect(ctx, session)
 		}
 		d.report("retiring "+session, err)
-		if err == nil {
+		if err != nil {
 			d.mu.Lock()
-			delete(d.unretired, session)
+			d.unretired[session] = true
 			d.mu.Unlock()
 		}
 	}
 }
 
-// sessions are the sessions of the workers the daemon runs.
+// sessions are the sessions of the workers the daemon runs or has run.
 func (d *Daemon) sessions() []string {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	return slices.Sorted(maps.Keys(d.workers))
+	return slices.Sorted(maps.Keys(d.ran))
 }
 
-// runs reports whether the item is one of a worker the daemon runs.
-func (d *Daemon) runs(ctx context.Context, item string) (bool, error) {
+// asker reports whether the item is one of a worker the daemon has run, and
+// whether that worker's process is still there to read an answer.
+func (d *Daemon) asker(ctx context.Context, item string) (ours, there bool, err error) {
 	it, err := d.o.Store.Item(ctx, item)
 	if err != nil {
-		return false, err
+		return false, false, err
 	}
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	return d.workers[it.Source] != nil, nil
+	if o := d.workers[it.Source]; o != nil {
+		select {
+		case <-o.w.Done():
+		default:
+			there = true
+		}
+	}
+	return d.ran[it.Source], there, nil
 }
 
 func (d *Daemon) owned() []*owned {
@@ -424,7 +434,7 @@ func (d *Daemon) Adopt(ctx context.Context, given []Handover) error {
 		if err != nil {
 			errs = append(errs, err, supervisor.End(h.State, d.o.Grace, d.o.Clock, o.Scope))
 			d.mu.Lock()
-			d.unretired[h.Session] = true
+			d.unretired[h.Session], d.ran[h.Session] = true, true
 			d.mu.Unlock()
 			continue
 		}

@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"database/sql"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/url"
@@ -145,12 +146,18 @@ const placed = `(owner NOT LIKE 'role:%' OR EXISTS (SELECT 1 FROM sessions AS h 
 // write lock.
 func (s *Store) Due(ctx context.Context, rt Routing) (bool, error) {
 	now := s.clock.Now()
+	// No list is every session: null, unlike an empty one.
+	sources, err := json.Marshal(rt.Sources)
+	if err != nil {
+		return false, err
+	}
 	var due bool
-	err := s.db.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM inbox_items WHERE (state='queued' AND `+placed+`)
+	err = s.db.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM inbox_items
+		WHERE (json_type(?)='null' OR source IN (SELECT value FROM json_each(?))) AND ((state='queued' AND `+placed+`)
 		OR (state='delivered' AND delivered <= ? AND `+placed+`)
 		OR (kind IN ('prompt','result') AND state IN ('queued','delivered') AND pushed IS NULL AND at <= ? AND (raised_to IS NULL OR at <= ?))
-		OR (`+owed+`))`,
-		now.Add(-rt.Redeliver).Unix(), now.Add(-rt.Timer).Unix(), now.Add(-2*rt.Timer).Unix(),
+		OR (`+owed+`)))`,
+		string(sources), string(sources), now.Add(-rt.Redeliver).Unix(), now.Add(-rt.Timer).Unix(), now.Add(-2*rt.Timer).Unix(),
 		now.Add(-rt.Redeliver).Unix()).Scan(&due)
 	return due, busy(err)
 }
@@ -174,8 +181,11 @@ func Fits(ctx context.Context, dir string, wait time.Duration) (err error) {
 	if have > len(migrations) {
 		return fmt.Errorf("%w: the store has schema %d, this executable supports %d", ErrNewerStore, have, len(migrations))
 	}
+	if len(recorded) != have {
+		return fmt.Errorf("%w: schema %d records %d migration(s)", ErrMigrationDiffers, have, len(recorded))
+	}
 	for i, d := range recorded {
-		if i >= have || d != digest(migrations[i]) {
+		if d != digest(migrations[i]) {
 			return fmt.Errorf("%w: migration %d", ErrMigrationDiffers, i+1)
 		}
 	}

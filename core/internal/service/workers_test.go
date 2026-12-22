@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -122,7 +123,7 @@ type countedScope struct{ kills *atomic.Int32 }
 func (countedScope) Wrap(name string, args []string) (string, []string) { return name, args }
 func (s countedScope) Kill() error                                      { s.kills.Add(1); return nil }
 
-// REQ-E1.9: what a worker started ends with it, also when the worker ends by
+// REQ-F1.2: what a worker started ends with it, also when the worker ends by
 // itself.
 func TestAWorkerThatEndsLeavesNothingInItsScope(t *testing.T) {
 	r := newRig(t)
@@ -263,7 +264,11 @@ func TestAHeldUpMoveWritesAnAnswerOnce(t *testing.T) {
 		t.Fatal(err)
 	}
 	o := r.d.owned()[0]
-	for len(o.answers) > 0 {
+	// A token still there is one more wake for a writer already in the write.
+	for range 1000 {
+		if len(o.answers) == 0 {
+			break
+		}
 		time.Sleep(time.Millisecond)
 	}
 	r.moves(Install{Root: "/roots/2.0.0", Version: "2.0.0"})
@@ -462,4 +467,216 @@ func TestAnItemNotStoredIsAFailure(t *testing.T) {
 	if why := r.failing("items of nobody"); why == "" {
 		t.Error("the lost item is in no one's status")
 	}
+}
+
+// kill ends a running worker as a crash does.
+func (r *rig) kill(worker string) {
+	r.t.Helper()
+	for _, o := range r.d.owned() {
+		if o.session == worker {
+			if err := syscall.Kill(o.pid, syscall.SIGKILL); err != nil {
+				r.t.Fatal(err)
+			}
+			return
+		}
+	}
+	r.t.Fatalf("the daemon does not run %s", worker)
+}
+
+// REQ-E1.15: with the switch off no one else carries the items of a worker the
+// daemon ran, so its end does not leave them waiting.
+func TestAnEndedWorkersItemsAreStillCarried(t *testing.T) {
+	r := newRig(t)
+	r.hub = ""
+	r.start()
+	w := r.launch("ask")
+	r.asked(w)
+	r.live.Store(false)
+	r.step(bound)
+	r.kill(w)
+	r.over(w)
+	r.step(timer + bound)
+	r.step(timer + bound)
+	if got := r.pushed(); len(got) != 2 {
+		t.Errorf("the pushes are %v, want its open prompt's and its last result's", got)
+	}
+	if _, err := r.ask(Request{Op: OpRead, Hook: as("mc"), Item: w + ":req-1"}); err != nil {
+		t.Errorf("the item cannot be acknowledged: %v", err)
+	}
+}
+
+type slowScope struct{ asked, held chan struct{} }
+
+func (slowScope) Wrap(name string, args []string) (string, []string) { return name, args }
+func (s slowScope) Kill() error                                      { close(s.asked); <-s.held; return nil }
+
+// REQ-E1.9: a worker whose process is gone reads no answer, however long its
+// scope takes to end.
+func TestAnAnswerIsRefusedWhileAWorkerIsCleanedUp(t *testing.T) {
+	r := newRig(t)
+	scope := slowScope{make(chan struct{}), make(chan struct{})}
+	r.o.Scope = func(string) supervisor.Scope { return scope }
+	r.start()
+	w := r.launch("ask")
+	r.asked(w)
+	r.kill(w)
+	<-scope.asked
+	_, err := r.ask(Request{Op: OpAnswer, Hook: as("mc"), Item: w + ":req-1", Text: "{}"})
+	close(scope.held)
+	if !errors.Is(err, ErrRefused) {
+		t.Errorf("the sender was told %v", err)
+	}
+	r.over(w)
+}
+
+// Workers that end together are each retired once, with none left failing.
+func TestWorkersEndingTogetherAreRetiredOnce(t *testing.T) {
+	r := newRig(t)
+	r.start()
+	var all []string
+	for range 6 {
+		w := r.launch("tell")
+		r.result(w, "told go")
+		all = append(all, w)
+	}
+	for _, w := range all {
+		r.kill(w)
+	}
+	for _, w := range all {
+		r.over(w)
+	}
+	r.step(bound)
+	for _, w := range all {
+		if why := r.failing("retiring " + w); why != "" {
+			t.Errorf("%s is still failing: %s", w, why)
+		}
+	}
+}
+
+// REQ-E1.14: the store's upkeep, however slow, holds up no delivery.
+func TestSlowUpkeepHoldsUpNoDelivery(t *testing.T) {
+	r := newRig(t)
+	turning := make(chan struct{}, 8)
+	r.o.Turn = func(ctx context.Context) error {
+		turning <- struct{}{}
+		<-ctx.Done()
+		return ctx.Err()
+	}
+	r.unsettled = true
+	r.start()
+	<-turning
+	r.worker("w", "alpha", "mc")
+	r.raise()
+	r.step(bound)
+	if it := r.item("p"); it.State != "delivered" {
+		t.Errorf("with the upkeep under way the prompt is %s", it.State)
+	}
+}
+
+// REQ-E1.9, REQ-F1.4: an answer written before a move, and not yet marked so,
+// is not written again after it.
+func TestAnAnswerWrittenBeforeAMoveIsNotWrittenAgain(t *testing.T) {
+	r := newRig(t)
+	r.start()
+	w := r.launch("ask")
+	r.asked(w)
+	r.moves(Install{Root: "/roots/2.0.0", Version: "2.0.0"})
+	given, err := r.d.Suspend(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := w + ":req-1"
+	if err := r.s.Answer(t.Context(), id, "mc", "{}", MaxAnswer); err != nil {
+		t.Fatal(err)
+	}
+	given[0].Sent = []string{id}
+	if r.d, err = New(r.o); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.d.Adopt(t.Context(), given); err != nil {
+		t.Fatal(err)
+	}
+	r.mu.Lock()
+	r.at = r.o.Install
+	r.mu.Unlock()
+	r.run()
+	r.until(func() bool {
+		left, err := r.s.Answers(t.Context(), w)
+		return err == nil && len(left) == 0
+	})
+	r.d.deliver(store.Delivery{Item: store.Item{ID: "last", Kind: store.KindResult, Source: "x", Body: "last"}, To: w})
+	r.result(w, "told planwright inbox")
+	if got := r.results(w, "answered "); len(got) != 0 {
+		t.Errorf("the worker was written the answer again: %v", got)
+	}
+}
+
+// REQ-F1.4: a session is stale beside an installed version, never beside the
+// checkout a daemon was started from.
+func TestADaemonOfACheckoutFindsNoSessionStale(t *testing.T) {
+	for _, checkout := range []bool{false, true} {
+		r := newRig(t)
+		r.at = Install{Root: "/src/planwright", Version: "dev"}
+		r.o.Install, r.o.Checkout = r.at, checkout
+		r.start()
+		r.step(bound)
+		ls, err := r.s.Listing(t.Context(), r.routing(), "mc")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if raised := slices.ContainsFunc(ls, func(l store.Listed) bool { return strings.HasPrefix(l.Item.ID, "stale-root:") }); raised == checkout {
+			t.Errorf("run from a checkout %v, sessions raised as stale: %v", checkout, raised)
+		}
+	}
+}
+
+// A worker handed over that cannot be taken is ended, not left running with no
+// one reading it.
+func TestAWorkerThatCannotBeAdoptedIsEnded(t *testing.T) {
+	r := newRig(t)
+	r.start()
+	worker := exec.CommandContext(t.Context(), "/bin/sh", "-c", "read -r line")
+	worker.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	in, err := worker.StdinPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer in.Close()
+	if err := worker.Start(); err != nil {
+		t.Fatal(err)
+	}
+	var given Handover
+	given.Session, given.PID, given.In, given.Out = "gone", worker.Process.Pid, -1, -1
+	if err := r.d.Adopt(t.Context(), []Handover{given}); err == nil {
+		t.Error("a worker with no pipes was taken over")
+	}
+	if err := syscall.Kill(worker.Process.Pid, 0); !errors.Is(err, syscall.ESRCH) {
+		t.Errorf("the worker still runs: %v", err)
+		_ = worker.Process.Kill()
+	}
+}
+
+type dead struct{ net.Listener }
+
+func (dead) Accept() (net.Conn, error) { return nil, &net.OpError{Op: "accept", Err: syscall.EMFILE} }
+
+// A socket that never takes a call again ends the daemon, for its service
+// manager to start afresh.
+func TestASocketThatStaysRefusedEndsTheDaemon(t *testing.T) {
+	r := newRig(t)
+	r.wrap = func(ln net.Listener) net.Listener { return dead{ln} }
+	r.start()
+	for range patience {
+		select {
+		case e := <-r.ended:
+			if !errors.Is(e.err, syscall.EMFILE) {
+				t.Errorf("the daemon ended as %+v", e)
+			}
+			return
+		case <-r.clk.waiting:
+		default:
+			r.clk.Advance(acceptWait)
+		}
+	}
+	t.Error("the daemon goes on with a dead socket")
 }

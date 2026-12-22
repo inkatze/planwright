@@ -342,17 +342,17 @@ func (d *Daemon) answer(ctx context.Context, c *net.UnixConn, raw []byte, res *R
 		if err != nil {
 			return err
 		}
-		runs, err := d.runs(ctx, r.Item)
+		ours, there, err := d.asker(ctx, r.Item)
 		if err != nil {
 			return err
 		}
-		if !live && !runs {
+		if !live && !ours {
 			return errors.New("service mode's live switch is off, so the daemon acts for no session but the workers it runs")
 		}
 		if r.Op == OpRead {
 			return d.o.Store.MarkRead(ctx, r.Item, by)
 		}
-		if !runs {
+		if !there {
 			return errors.New("the item's session is not a session this daemon runs, or it has ended, so no answer would reach it")
 		}
 		return d.takeAnswer(ctx, r.Item, by, r.Text)

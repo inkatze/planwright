@@ -91,6 +91,9 @@ type Daemon struct {
 	mu      sync.Mutex
 	workers map[string]*owned
 	failing map[string]string
+	// ran are the sessions of every worker the daemon has run, whose items it
+	// carries with the switch off.
+	ran map[string]bool
 	// unretired are workers that ended with their rows not yet retired.
 	unretired map[string]bool
 	// set is nil until the settings have been read once.
@@ -118,7 +121,7 @@ func New(o Options) (*Daemon, error) {
 		return nil, errors.New("service: a daemon needs its store, clock, install, settings, switch, engine, notification seam and grace")
 	}
 	return &Daemon{o: o, since: o.Clock.Now(), workers: map[string]*owned{}, failing: map[string]string{},
-		unretired: map[string]bool{}, running: map[string]bool{}}, nil
+		ran: map[string]bool{}, unretired: map[string]bool{}, running: map[string]bool{}}, nil
 }
 
 // Run serves calls on ln and takes a turn often enough to keep the delivery
@@ -222,8 +225,8 @@ func (d *Daemon) turn(ctx context.Context, set Settings) (End, Install, bool) {
 			d.read = now
 		}
 	}
-	// Off, it acts for the workers it still runs alone: no one else carries
-	// their prompts and answers.
+	// Off, it acts for the workers it runs and those it ran alone: no one else
+	// carries what they raised.
 	rt := set.Routing
 	if !live {
 		if rt.Sources = d.sessions(); len(rt.Sources) == 0 {

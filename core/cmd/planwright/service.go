@@ -49,10 +49,10 @@ var serviceSettings = map[string]string{
 const (
 	// noHub is the escalation hub setting's word for none.
 	noHub = "none"
-	// askLimit is the most a hook waits on the daemon while its trial runs.
+	// askLimit is the most a hook, or the doctor, waits on the daemon.
 	askLimit = time.Second
 	// seamLimit bounds one call on a script of the install, and verifyLimit
-	// each run of a new install's executable.
+	// each run of a new install's executable, the first of which may fetch it.
 	seamLimit   = 30 * time.Second
 	verifyLimit = 10 * time.Minute
 	// classLate and classCancelled are the engine's own words for a decision
