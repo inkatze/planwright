@@ -965,8 +965,8 @@ becomes a high-priority queue item, is pushed once (the tick and `--once` share
 one mark per request; a plain scan pushes on every call). The
 mission-control session is woken well before that, three minutes after the
 request, by one `pending-prompt-overdue` event, so a prompt whose first wake
-was lost or passed over costs it a turn and the operator nothing. A request that has
-just arrived wakes it sooner as a `pending-prompt` event, one per pass so a
+was lost or passed over costs it a turn and the operator nothing. A request
+that has just arrived wakes it sooner as a `pending-prompt` event, one per pass so a
 burst is one wake (a batch whose names outgrow one event's text spans a
 few). The event names every request still waiting, worker and request id,
 and a request that arrives later is always a new event, never folded into
@@ -1010,9 +1010,9 @@ every request still waiting, whoever it reads as its owner, so one that cannot
 read a worker's journal drops the worker's entries, and the next healthy pass
 raises them again; one that cannot read the program list drops none. A request
 asked again under its own id after it was settled, its answer lost with a
-killed worker, is a new request and is raised as one. And a watcher's pass that cannot read the launcher list takes a worker
-nothing else owns as its own program's, raising requests the program that
-owns the worker raises too.
+killed worker, is a new request and is raised as one. And a watcher's pass
+that cannot read the launcher list takes a worker nothing else owns as its own
+program's, raising requests the program that owns the worker raises too.
 Each event goes to the worker's own program: its launcher row's, else the
 owner its dispatch record keeps while that program is configured, else its
 parent's row or record read the same way (the parent being the session it was
