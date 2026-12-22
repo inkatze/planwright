@@ -123,6 +123,17 @@ func fixture(mode string) int {
 		}
 		emit(frame{Type: "result", Subtype: "success", Result: "answered " + r.RequestID + " " + r.Response.Behavior})
 		next()
+	case "part":
+		next()
+		emit(frame{Type: "system", Subtype: "fixture"})
+		if _, err := os.Stdout.WriteString(`{"type":"result","subtype":"success","result":"one line`); err != nil {
+			return 5
+		}
+		next()
+		if _, err := os.Stdout.WriteString(" in two parts\"}\n"); err != nil {
+			return 5
+		}
+		next()
 	case "group":
 		signal.Ignore(syscall.SIGTERM)
 		self, err := os.Executable()
@@ -199,16 +210,23 @@ func (s spent) After(time.Duration) <-chan time.Time {
 // start runs the fixture in mode as w1, its items announced on the channel.
 func start(t *testing.T, s *store.Store, mode string, frames func([]byte)) (*Worker, <-chan store.Item) {
 	t.Helper()
+	return startWith(t, s, mode, func(o *Options) { o.OnFrame = frames })
+}
+
+func startWith(t *testing.T, s *store.Store, mode string, set func(*Options)) (*Worker, <-chan store.Item) {
+	t.Helper()
 	self, err := os.Executable()
 	if err != nil {
 		t.Fatal(err)
 	}
 	items := make(chan store.Item, 64)
-	w, err := Start(t.Context(), Options{
+	o := Options{
 		Claude: self, Env: append(os.Environ(), fixtureEnv+"="+mode), Session: "w1",
 		Items: s, Routing: store.Routing{Hub: "hub", Timer: time.Hour, Redeliver: time.Minute},
-		Grace: time.Second, Clock: spent{clock.NewFake(time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC))}, OnItem: func(it store.Item) { items <- it }, OnFrame: frames,
-	})
+		Grace: time.Second, Clock: spent{clock.NewFake(time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC))}, OnItem: func(it store.Item) { items <- it },
+	}
+	set(&o)
+	w, err := Start(t.Context(), o)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -430,5 +448,151 @@ func TestStopSignalsNoGroupWhoseLeaderEndedFirst(t *testing.T) {
 	}
 	if len(sent) != 0 {
 		t.Errorf("stop signalled an ended worker's group: %v", sent)
+	}
+}
+
+// fakeScope stands in for a cgroup scope: it starts the command through env,
+// so the wrapping is seen to run, and ends the processes it was told of.
+type fakeScope struct {
+	mu    sync.Mutex
+	kills []int
+	ended int
+}
+
+func (f *fakeScope) Wrap(name string, args []string) (string, []string) {
+	return "/usr/bin/env", append([]string{"PLANWRIGHT_FIXTURE_SCOPED=1", name}, args...)
+}
+
+func (f *fakeScope) Kill() error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.ended++
+	for _, pid := range f.kills {
+		if err := syscall.Kill(pid, syscall.SIGKILL); err != nil && !errors.Is(err, syscall.ESRCH) {
+			return err
+		}
+	}
+	return nil
+}
+
+// D-13: under a scope, stop ends a process that left the worker's group,
+// which the group's signal does not reach.
+func TestStopEndsTheWorkersScope(t *testing.T) {
+	scope := &fakeScope{}
+	pids := make(chan int, 1)
+	w, _ := startWith(t, launched(t), "escape", func(o *Options) {
+		o.Scope = scope
+		o.OnFrame = func(line []byte) {
+			var f frame
+			if json.Unmarshal(line, &f) == nil && len(f.PIDs) > 0 {
+				scope.mu.Lock()
+				scope.kills = f.PIDs
+				scope.mu.Unlock()
+				pids <- f.PIDs[0]
+			}
+		}
+	})
+	escaped := <-pids
+	if err := w.Stop(); err != nil {
+		t.Fatal(err)
+	}
+	if scope.ended != 1 {
+		t.Errorf("the scope was ended %d times, want once", scope.ended)
+	}
+	gone(escaped)
+}
+
+// REQ-F1.4: a worker handed from one supervisor to the next keeps its
+// process, its pipes and its open turn: the answer written after the move
+// reaches it, and what ends its turn is still stored.
+func TestAWorkerIsHandedOverWithItsPipesAndTurn(t *testing.T) {
+	s := launched(t)
+	w, items := start(t, s, "ask", nil)
+	if err := w.Say("go"); err != nil {
+		t.Fatal(err)
+	}
+	prompt := <-items
+	st, err := w.Suspend()
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := json.Marshal(st)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var moved State
+	if err := json.Unmarshal(b, &moved); err != nil {
+		t.Fatal(err)
+	}
+	after := make(chan store.Item, 8)
+	a, err := Adopt(t.Context(), Options{Items: s, Routing: store.Routing{Timer: time.Hour, Redeliver: time.Minute}, Grace: time.Second,
+		Clock: spent{clock.NewFake(time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC))}, OnItem: func(it store.Item) { after <- it }}, moved)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if a.Session() != "w1" || a.PID() != w.PID() {
+		t.Errorf("adopted %s as %d, want w1 as %d", a.Session(), a.PID(), w.PID())
+	}
+	_, id, _ := strings.Cut(prompt.ID, ":")
+	if err := a.Respond(id, json.RawMessage(`{"behavior":"allow"}`)); err != nil {
+		t.Fatal(err)
+	}
+	if done := <-after; done.Body != "answered req-1 allow" || !strings.HasSuffix(done.ID, ":1") {
+		t.Errorf("the turn open at the move ended as %+v", done)
+	}
+	if err := a.Stop(); err != nil {
+		t.Fatal(err)
+	}
+	gone(a.PID())
+}
+
+// A line the worker was part way through writing when it was handed over is
+// read whole after it.
+func TestAPartLineSurvivesTheHandover(t *testing.T) {
+	s := launched(t)
+	parts := make(chan struct{})
+	w, _ := startWith(t, s, "part", func(o *Options) {
+		o.OnFrame = func(line []byte) {
+			if strings.Contains(string(line), "fixture") {
+				close(parts)
+			}
+		}
+	})
+	if err := w.Say("go"); err != nil {
+		t.Fatal(err)
+	}
+	<-parts
+	st, err := w.Suspend()
+	if err != nil {
+		t.Fatal(err)
+	}
+	after := make(chan store.Item, 1)
+	a, err := Adopt(t.Context(), Options{Items: s, Routing: store.Routing{Timer: time.Hour, Redeliver: time.Minute}, Grace: time.Second,
+		Clock: spent{clock.NewFake(time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC))}, OnItem: func(it store.Item) { after <- it }}, st)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := a.Say("rest"); err != nil {
+		t.Fatal(err)
+	}
+	if it := <-after; it.Body != "one line in two parts" {
+		t.Errorf("the split line was read as %+v", it)
+	}
+	if err := a.Stop(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// A worker that ended before it could be handed over is not: its last item is
+// stored and there is nothing to adopt.
+func TestAnEndedWorkerIsNotHandedOver(t *testing.T) {
+	w, items := start(t, launched(t), "die", nil)
+	if err := w.Say("go"); err != nil {
+		t.Fatal(err)
+	}
+	<-items
+	<-w.Done()
+	if _, err := w.Suspend(); !errors.Is(err, ErrEnded) {
+		t.Errorf("an ended worker was handed over: %v", err)
 	}
 }
