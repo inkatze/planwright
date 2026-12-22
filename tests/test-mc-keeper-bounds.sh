@@ -131,6 +131,10 @@ bound_row() {
   printf '%s\n' "$bound_pid" >"$tmp/tmux/$3.pid"
   cp "$5" "$tmp/tmux/$3.pane"
 }
+# no_pane_row <name>: its row as an older launcher wrote it, with no pane id.
+no_pane_row() {
+  grep -v '^pane' "$sessions/$1" >"$sessions/$1.new" && mv -f "$sessions/$1.new" "$sessions/$1"
+}
 # relaunch_row <name> <launched>: the same name, a later launch.
 relaunch_row() {
   awk -v l="$2" -F '\t' 'BEGIN { OFS = "\t" } $1 == "launched" { $2 = l } { print }' "$sessions/$1" >"$sessions/$1.new" \
@@ -158,6 +162,8 @@ bound_row mc-alpha-worker-kickoff worker 27 0 "$tmp/idle.pane" kickoff-demo
 bound_row mc-alpha-worker-again worker 28 "$t1" "$tmp/idle.pane"
 bound_row mc-alpha-worker-split worker 40 "$t1" "$tmp/idle.pane"
 : >"$tmp/tmux/40.split"
+bound_row mc-alpha-worker-older worker 42 "$t1" "$tmp/idle.pane"
+no_pane_row mc-alpha-worker-older
 sj_row mc-alpha-worker-sjidle "$t1" "$t1" "Done: the pull request is open."
 sj_row mc-alpha-worker-sjasks "$t1" "$t1" "Two readings fit.
 Should I take the narrower one?  "
@@ -278,6 +284,18 @@ rm -rf "$fleet/dispatch-markers/@41"
 OUT=$(bound_env /bin/bash "$repo_root/scripts/mc-keeper.sh" sweep --program alpha 2>"$tmp/stderr")
 expect_out "and is retired once nothing is held" "retired${tab}mc-alpha-worker-tmuxlanded"
 rm -f "$tmp/tmux/41.name"
+
+# A landed tmux session whose row records no pane id: held until its window is
+# closed by hand, the held line saying which.
+bound_row mc-alpha-worker-oldlanded worker 43 "$t1" "$tmp/idle.pane"
+no_pane_row mc-alpha-worker-oldlanded
+mc_run mc-keeper.sh track --program alpha --session mc-alpha-worker-oldlanded --repo acme/web --pr 7
+OUT=$(bound_env /bin/bash "$repo_root/scripts/mc-keeper.sh" sweep --program alpha 2>"$tmp/stderr")
+expect_out "a landed session with no pane id is held for the window to close" "held${tab}mc-alpha-worker-oldlanded${tab}session (left @43 open: close it, or rename it only if the session in it has ended, then retire mc-alpha-worker-oldlanded"
+if [ -e "$tmp/tmux/43.name" ]; then ok "and the sweep closes nothing"; else fail "the sweep closed @43"; fi
+rm -f "$tmp/tmux/43.name"
+OUT=$(bound_env /bin/bash "$repo_root/scripts/mc-keeper.sh" sweep --program alpha 2>"$tmp/stderr")
+expect_out "and is retired by the next sweep once that window is closed" "retired${tab}mc-alpha-worker-oldlanded"
 for s in mc-alpha-worker-sjunread mc-alpha-worker-sjrunning mc-alpha-worker-tmuxgrace; do rm -f "$sessions/$s" && rm -rf "$fleet/streamjson/$s"; done
 
 # The bounds are knobs.
@@ -306,6 +324,9 @@ case $ERR in
     ;;
   *) fail "the watch said nothing of the window left open: $ERR" ;;
 esac
+expect_out "an idle session whose row records no pane id raises its held close" "announced${tab}worker-retire-held${tab}mc-alpha-worker-older"
+expect_no_out "and is not announced as retired" "worker-retired-idle${tab}mc-alpha-worker-older"
+if [ -e "$sessions/mc-alpha-worker-older" ] && [ -e "$tmp/tmux/42.name" ]; then ok "its row and window staying"; else fail "the older session was closed: $ERR"; fi
 expect_out "an idle stream-json session is retired too" "announced${tab}worker-retired-idle${tab}mc-alpha-worker-sjidle"
 if [ ! -e "$sessions/mc-alpha-worker-sjidle" ]; then ok "and its row released"; else fail "the stream-json session's row stayed: $ERR"; fi
 expect_no_out "a parked session is not retired by the watch" "worker-retired-idle${tab}mc-alpha-worker-sjparked"
@@ -328,13 +349,14 @@ if [ -e "$sessions/mc-alpha-reviewer-old" ] && [ -e "$sessions/mc-alpha-worker-k
 else
   fail "a session that should stay was retired: $(ls "$sessions")"
 fi
-case $ERR in
+case $(printf '%s\n' "$ERR" | grep -v 'mc-alpha-worker-older') in
   *"not fully retired"* | *"could not be requested"* | *"bounds lock"* | *"left for a pass"* | *"cannot be listed"*)
     fail "the happy path's bounds reported an error: $ERR"
     ;;
   *) ok "the happy path's bounds report no error" ;;
 esac
 mc_run mc-event.sh list --program alpha
+expect_out "the held close's event opens with the window and what to do" "worker-retire-held${tab}mc-alpha-worker-older${tab}left @42 open: close it, or rename it only if the session in it has ended, then retire mc-alpha-worker-older"
 expect_out "the retire lands in the event store" "worker-retired-idle${tab}mc-alpha-worker-idle${tab}mc-alpha-worker-idle retired: idle 1900s, bound 1800s"
 expect_out "the completed worker's retire event names it and its last result" "worker-retired-idle${tab}mc-alpha-worker-sjgrace${tab}mc-alpha-worker-sjgrace retired: completed result=success 1900s ago, grace 300s"
 if [ "$(printf '%s\n' "$OUT" | grep -c "worker-retired-idle${tab}mc-alpha-worker-sjgrace${tab}")" = 1 ]; then ok "and it is raised once, under the owning program"; else fail "the completed worker's event count: $OUT"; fi
@@ -357,6 +379,7 @@ expect_out "a retire event the store refused earlier is raised" "announced${tab}
 if [ ! -s "$fleet/mission-control/alpha/keeper-retired-owed" ]; then ok "and no longer owed"; else fail "the owed event stayed owed"; fi
 expect_out "a relaunch past its lifetime is raised again, through the installed path" "announced${tab}worker-handover-due${tab}mc-alpha-reviewer-old"
 expect_no_out "the handover is raised once per launch" "worker-handover-due${tab}mc-alpha-worker-old"
+expect_no_out "and so is a held close" "worker-retire-held"
 if grep -q "^request --session mc-alpha-reviewer-old --reason lived " "$tmp/handover-requests" 2>/dev/null \
   && ! grep -q "mc-alpha-worker-old" "$tmp/handover-requests"; then
   ok "the lifetime bound requests the session's own handover, once per launch"
@@ -410,7 +433,7 @@ kill "$bound_pid" 2>/dev/null
 rm -rf "$tmp/scripts-alt"
 for s in mc-alpha-reviewer-old mc-alpha-worker-young mc-alpha-worker-asks mc-alpha-tower-old mc-alpha-worker-old \
   mc-alpha-worker-kickoff mc-alpha-worker-again mc-alpha-worker-idle2 mc-beta-worker-idle mc-alpha-worker-sjidle2 \
-  mc-alpha-worker-sjgone mc-alpha-worker-typed; do
+  mc-alpha-worker-sjgone mc-alpha-worker-typed mc-alpha-worker-older; do
   rm -f "$sessions/$s" && rm -rf "$fleet/streamjson/$s"
 done
 

@@ -57,7 +57,8 @@ Usage:
       and drop its exact line once both are done and, under the runner,
       the landing is in the event store; a line a later track replaced
       meanwhile is left alone; a tmux window the retire left open is named
-      on stderr; one line per act:
+      on stderr, and where it has to be closed by hand first the held line
+      says so; one line per act:
         landed<TAB><session><TAB><state>
         retired<TAB><session>                the retire just done
         reclaimed<TAB><session><TAB><worktree>
@@ -161,13 +162,14 @@ Usage:
       first, a tmux pane sampled again; no tmux one on a pass whose stall
       scan failed) one worker-retired-idle event, raised again on a later
       pass when the store refused it, a tmux window it left open named on
-      stderr, and
+      stderr, one held until its window is closed by hand raised once per
+      launch as a worker-retire-held event saying which window, and
       each handover one worker-handover-due event, the handover requested
       once per launch through scripts/session-handover.sh request where it
       is installed (mission control retires the session and launches its
       successor otherwise),
       printing
-        announced<TAB>worker-retired-idle|worker-handover-due<TAB><session>
+        announced<TAB>worker-retired-idle|worker-retire-held|worker-handover-due<TAB><session>
       then sweep, each landing one session-landed event in the
       program's event store, subject the session, text
       `<owner/name>#<pr> <state>, retired|held[: <what stayed>]`, printing
@@ -312,6 +314,12 @@ retire_said() {
     END { print (said == "" ? first : said) }'
 }
 
+# held_act <launcher output>: the launcher's line asking for a window to be
+# closed by hand before a retire can release its session; nothing without one.
+held_act() {
+  printf '%s\n' "$1" | sed -n 's/^mission-control-launch: \(left @[0-9]* open: close it, .*\)/\1/p' | head -n 1 | mc_clean
+}
+
 # A forge read that hangs must not stall the stall scan sharing this run.
 GH_BOUND=60
 gh_bounded() { /bin/sh "$script_dir/bounded-run.sh" "$GH_BOUND" gh "$@"; }
@@ -421,7 +429,10 @@ EOF
             fi
           fi
           ;;
-        *) sw_held="session ($(retire_said "$sw_out" | mc_clean))" ;;
+        *)
+          sw_held=$(held_act "$sw_out")
+          sw_held="session (${sw_held:-$(retire_said "$sw_out" | mc_clean)})"
+          ;;
       esac
       if [ -z "$sw_held" ]; then
         [ "$events" = 1 ] || printf 'retired\t%s\n' "$sw_s"
@@ -1278,6 +1289,7 @@ EOF
   fi
   ab_seen="$runtime/keeper-bounds"
   ab_req="$runtime/keeper-handover-requested"
+  ab_held="$runtime/keeper-retire-held"
   ab_out=$(bounds) || {
     pw_lock_release "$runtime/keeper-bounds.lock" >/dev/null 2>&1
     return 1
@@ -1337,6 +1349,11 @@ EOF
             ;;
           *)
             printf '%s\n' "$prog: the idle session $ab_s was not fully retired: $(retire_said "$ab_r" | mc_clean)" >&2
+            # Nothing later closes that window, so its close is asked for once
+            # per launch rather than left on a watcher's stderr.
+            ab_act=$(held_act "$ab_r")
+            [ -z "$ab_act" ] \
+              || mc_announce "$program" "$ab_held" "$ab_key" worker-retire-held "$ab_s" "$ab_act ($ab_s: $ab_why)" || :
             ab_rc=1
             ;;
         esac
@@ -1371,6 +1388,7 @@ $ab_out
 EOF
   mc_announce_prune "$ab_seen" "$ab_live" || ab_rc=1
   mc_announce_prune "$ab_req" "$ab_live" || ab_rc=1
+  mc_announce_prune "$ab_held" "$ab_live" || ab_rc=1
   pw_lock_release "$runtime/keeper-bounds.lock" >/dev/null 2>&1
   return "$ab_rc"
 }

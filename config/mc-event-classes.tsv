@@ -20,6 +20,7 @@ pending-prompt-overdue	blocker
 conflict-predicted	blocker
 throughput-bottleneck	blocker
 keeper-sweep-failed	blocker
+worker-retire-held	blocker
 throughput-unknown	failure
 pipeline-stalled	failure
 main-red	failure
