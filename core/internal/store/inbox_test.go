@@ -831,8 +831,8 @@ func TestReadInboxItemsArePruned(t *testing.T) {
 }
 
 // The inbox is indexed by its items' source and program, which listings and
-// answers select by, and by when each was raised, which every scan orders by
-// and retention trims by.
+// answers select by, and by when each was raised, for the listings that walk
+// the whole inbox in that order and for trimming it to a number of rows.
 func TestTheInboxIsIndexed(t *testing.T) {
 	s := open(t, options(t))
 	for _, col := range []string{"source", "program", "at"} {
