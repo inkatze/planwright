@@ -368,16 +368,30 @@ for f in D H; do
 done
 floor_in_force "$launched_facts" || fail "$why"
 
+unlisted="what the installed floor adds to this session's launch floor cannot be listed"
 if ! raised_deny=$(missing_deny "$floor_facts") || ! hooks_of "$floor_facts"; then
-  fail "what the installed floor adds to this session's launch floor cannot be listed"
+  fail "$unlisted"
 fi
-printf 'posture\tpass\n'
 deny_layer=$user_dir/settings.json
 [ "$managed_rules" = 0 ] || deny_layer=$managed
-[ -z "$raised_deny" ] || while IFS= read -r d; do
-  printf 'raised\tdeny\t%s\t%s\n' "$d" "$(printf '%s' "$deny_layer" | tr -d '\000-\037\177')"
-done <<<"$raised_deny"
+deny_layer=$(printf '%s' "$deny_layer" | tr -d '\000-\037\177') || fail "$unlisted"
+# The lines are built before the pass is printed, so one that cannot be read
+# refuses instead of going missing under a pass.
+raised=''
+while [ -n "$raised_deny" ]; do
+  raised="${raised}raised${TAB}deny${TAB}${raised_deny%%"$NL"*}$TAB$deny_layer$NL"
+  case $raised_deny in
+    *"$NL"*) raised_deny=${raised_deny#*"$NL"} ;;
+    *) raised_deny='' ;;
+  esac
+done
 while IFS= read -r h; do
-  hook_in_force "$h" || printf 'raised\thook\t%s\t%s\n' "$(invocation "${h#*"$US"}")" "${h%%"$US"*}"
-done <"$tmpd/floor-hooks"
+  # The launch floor's own hooks were just found in force.
+  case $NL$launched_facts$NL in *"${NL}H $h$NL"*) continue ;; esac
+  hook_in_force "$h" && continue
+  inv=$(invocation "${h#*"$US"}")
+  [ -n "$inv" ] || fail "$unlisted"
+  raised="${raised}raised${TAB}hook$TAB$inv$TAB${h%%"$US"*}$NL"
+done <"$tmpd/floor-hooks" || fail "$unlisted"
+printf 'posture\tpass\n%s' "$raised" || exit 1
 exit 0

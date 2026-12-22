@@ -316,6 +316,58 @@ bad_sed_session H 3
 expect_fail "launch-floor guard hooks that cannot be read fail" "the shipped guard hooks cannot be compared"
 bad_sed_session H 4
 expect_fail "raised guard hooks that cannot be listed fail" "cannot be listed"
+# A raised line that cannot be built refuses, never a pass without it.
+mkdir -p "$tmp/badtool"
+# shellcheck disable=SC2016 # stub source, expanded when the stub runs
+printf '#!/bin/sh\n[ "$1" != -d ] || exit 1\nexec "%s" "$@"\n' "$(command -v tr)" >"$tmp/badtool/tr"
+chmod 755 "$tmp/badtool/tr"
+old_install
+posture PATH="$tmp/badtool:$PATH" CLAUDE_PLUGIN_ROOT="$old_root" PLANWRIGHT_FLEET_STATE_DIR="$tmp/fleet" PLANWRIGHT_MC_TOKEN=old-token-0123456789 --
+[ "$RC" = 1 ] && [ "${OUT#*pass}" = "$OUT" ] && ok "a settings file name that cannot be cleaned refuses" \
+  || fail "raised lines without their settings file are printed under a pass: $RC $OUT"
+rm -f "$tmp/badtool/tr"
+# The raised hook's script name is read by the name check, by the hook check,
+# then for its line: only the last one fails here.
+# shellcheck disable=SC2016 # stub source, expanded when the stub runs
+printf '#!/bin/sh\ncase $2 in "s|^"*) in=$(cat); case $in in *"mission-control file"*) echo x >>"%s"; [ "$(wc -l <"%s")" -ne 3 ] || exit 2 ;; esac; printf "%%s\\n" "$in" | "%s" "$@"; exit ;; esac\nexec "%s" "$@"\n' \
+  "$tmp/badtool/calls" "$tmp/badtool/calls" "$real_sed" "$real_sed" >"$tmp/badtool/sed"
+chmod 755 "$tmp/badtool/sed"
+old_install
+jq '.hooks.PreToolUse |= map(select(.matcher != "Edit|Write|MultiEdit|NotebookEdit"))' "$old_profile" >"$tmp/p" && mv "$tmp/p" "$old_profile"
+posture PATH="$tmp/badtool:$PATH" CLAUDE_PLUGIN_ROOT="$old_root" PLANWRIGHT_FLEET_STATE_DIR="$tmp/fleet" PLANWRIGHT_MC_TOKEN=old-token-0123456789 --
+expect_fail "a raised guard hook whose name cannot be read refuses" "cannot be listed"
+rm -f "$tmp/badtool/sed" "$tmp/badtool/calls"
+# A guard lookup that fails once, after the launch floor's hooks were found in
+# force (one lookup for the profile, one for each hook), raises none of them.
+real_jq=$(command -v jq)
+old_install
+hooks=$(jq '[.hooks.PreToolUse[].hooks[]] | length' "$old_profile")
+# shellcheck disable=SC2016 # stub source, expanded when the stub runs
+printf '#!/bin/sh\ncase $1 in -e) echo x >>"%s"; [ "$(wc -l <"%s")" -ne %s ] || exit 5 ;; esac\nexec "%s" "$@"\n' \
+  "$tmp/badtool/calls" "$tmp/badtool/calls" "$((hooks + 2))" "$real_jq" >"$tmp/badtool/jq"
+chmod 755 "$tmp/badtool/jq"
+posture PATH="$tmp/badtool:$PATH" CLAUDE_PLUGIN_ROOT="$old_root" PLANWRIGHT_FLEET_STATE_DIR="$tmp/fleet" PLANWRIGHT_MC_TOKEN=old-token-0123456789 --
+[ "$RC" = 0 ] && [ "$(printf '%s\n' "$OUT" | sed 1d)" = "$want" ] && ok "a hook the session was launched with is never printed as raised" \
+  || fail "a hook in force since launch is printed as raised: $RC $OUT"
+rm -rf "$tmp/badtool"
+# The report itself failing to print is not a pass: its pipe has no reader,
+# and SIGPIPE is ignored so the write fails instead of killing the check.
+old_install
+rm -f "$tmp/no-reader" "$tmp/write-rc"
+(
+  trap '' PIPE
+  while [ ! -e "$tmp/no-reader" ]; do sleep 0.1; done
+  posture_pipe=(env -u CLAUDE_CONFIG_DIR -u PLANWRIGHT_ROOT -u CLAUDE_PROJECT_DIR HOME="$home" CLAUDE_PLUGIN_ROOT="$old_root"
+    PLANWRIGHT_FLEET_STATE_DIR="$tmp/fleet" PLANWRIGHT_MC_TOKEN=old-token-0123456789)
+  cd "$proj" && "${posture_pipe[@]}" /bin/bash "$POSTURE" check --managed "$absent" 2>"$tmp/err"
+  echo "$?" >"$tmp/write-rc"
+) | {
+  exec 0<&-
+  : >"$tmp/no-reader"
+}
+RC=$(cat "$tmp/write-rc")
+[ "$RC" = 1 ] && grep -q "Broken pipe" "$tmp/err" && ok "a raised report that cannot be written exits 1" \
+  || fail "a raised report that could not be written exited $RC: $(cat "$tmp/err")"
 # The deny comparison runs for the installed floor, then the launch floor,
 # then the raised list: only the last one fails here.
 real_awk=$(command -v awk)
