@@ -1398,6 +1398,7 @@ EOF
     if ab_listed=$(launcher list 2>/dev/null); then
       mc_announce_prune "$ab_held" "$(printf '%s\n' "$ab_listed" | awk -F '\t' 'NF { print $1 "\t" $6 }')" || ab_rc=1
     else
+      printf '%s\n' "$prog: the launcher's sessions cannot be listed" >&2
       ab_rc=1
     fi
   fi
