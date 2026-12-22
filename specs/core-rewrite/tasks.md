@@ -1137,18 +1137,26 @@ working time; a go-live task's calendar time is also its shadow window
   not passed (CI on the PR head is the gate). Question: how should the
   enforcement lens treat a superseded pointer, and is the last lens commit
   kept or reverted?
-- **Task 8** — point `convergence`, step `polish`, outcome `halted` on the
-  hard-disqualifier zone screen after iteration 1 drained every finding
-  outside the zones; the findings and recommended fixes are in the polish
-  audit record the convergence handoff carries. Question: which of the zone
-  fixes to apply,
-  chiefly the routine-class option matcher taking a bare valued git option's
-  next word (`--pretty`, `--format`, `-U`, `--unified`) as its value, so
-  `git log --pretty --output=<file>` is allowed and writes the file; mise
-  config and task files other than `mise.toml` allowed as worktree writes;
-  the `.git` exclusion being case-sensitive; and the operator's
-  `routine-classes.json` and the store's kill-switch row not held by name by
-  the floor.
+- **Task 5.2** — before the question check goes live, settle how a very large
+  question is logged: its whole refusal reason is redacted before the answer
+  goes out, which on a loaded host can use up the hook's time limit.
+  Recommended: log a fixed note in place of a reason over a set size. Settled
+  with the review findings listed under Task 8.1.
+- **Task 8.1** — review findings on Task 8 that wait for this task, to be
+  settled before the engine's switch is turned on, `planwright live-switch
+  evaluate` included; the review audits hold the detail. Recommended for the
+  three found last: store a routine policy as the fallback only when the one
+  last stored is still the one the call loaded beside; store it after the log
+  entry and before the engine's trial record; write the sandbox profile's and
+  the question check's log entries before their trial records. Also open: the
+  floor's and the routine classes' remaining path and option cases, the
+  inbox's delivery and pruning, the supervisor's stop, the guard wrapper's
+  answer when the engine is slow or the payload cannot be read, a guard's
+  refusal of a call the live engine only asks about, and a trial input counted
+  under another build's version. Question: is the engine's own package enough
+  to say when its trial restarts (REQ-H1.11), when it decides mostly through
+  the floor, the parser and the routine classes' matcher, whose changes now
+  restart nothing?
 
 ## Deferred
 
