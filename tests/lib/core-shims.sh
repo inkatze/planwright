@@ -7,6 +7,8 @@
 #                              <dir>/scripts. A copy has no libexec/ beside it,
 #                              so a shim in it has no core to run; a suite that
 #                              makes one tests the scripts around the shim.
+#   inherited_planwright_names print the caller's PLANWRIGHT_* names, the core's own
+#                              left out, for a suite that clears the rest
 #   without_core_notice        copy stdin to stdout less the launcher's notice
 #                              that the runner's own core release is in use
 stage_shell_bodies() {
@@ -18,4 +20,13 @@ stage_shell_bodies() {
 
 without_core_notice() {
   awk '!/^planwright: WARNING: using the test-only fixture release /'
+}
+
+# inherited_planwright_names: every PLANWRIGHT_* variable the caller exports,
+# one name a line, less the ones that point a shim at the runner's core. A
+# suite that clears the rest and runs a shim without these would reach the
+# published core.
+inherited_planwright_names() {
+  env | sed -n 's/^\(PLANWRIGHT_[A-Za-z0-9_]*\)=.*/\1/p' \
+    | grep -vxE 'PLANWRIGHT_CORE_(FIXTURE_RELEASE|FIXTURE_OPT_IN|HOME)'
 }

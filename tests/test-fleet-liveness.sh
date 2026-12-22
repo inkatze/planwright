@@ -1722,8 +1722,9 @@ attn "$home46b" heartbeat "$w" "$s" working >/dev/null || fail "46b setup: worki
 out=$(orun "$home46b" "$oshim" classify "$w" "$s" --now 1000 --heartbeat 990 --oracle-cwd /wt/nope 2>"$tmp/err46b") \
   || fail "46b absent-fresh: non-zero exit"
 [ "$out" = working ] || fail "46b absent-fresh: got '$out', expected working (absence is no evidence)"
-[ ! -s "$tmp/err46b" ] \
-  || fail "46b absent-fresh: absence must be silent on stderr (reconcile-cadence noise), got: $(cat "$tmp/err46b")"
+err46b=$(without_core_notice <"$tmp/err46b")
+[ -z "$err46b" ] \
+  || fail "46b absent-fresh: absence must be silent on stderr (reconcile-cadence noise), got: $err46b"
 out=$(orun "$home46b" "$oshim" classify "$w" "$s" --now 100000 --heartbeat 90000 --oracle-cwd /wt/nope) \
   || fail "46b absent-stale: non-zero exit"
 [ "$out" = hung ] || fail "46b absent-stale: got '$out', expected hung (the elapsed-time boundary is unchanged)"

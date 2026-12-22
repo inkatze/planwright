@@ -1381,7 +1381,7 @@ echo "ok: c9s a launch the sandbox profile admits starts beside the record broke
 # ---------------------------------------------------------------------------
 launch_c39() {
   (
-    for _v in $(env | sed -n 's/^\(PLANWRIGHT_[A-Za-z0-9_]*\)=.*/\1/p'); do
+    for _v in $(inherited_planwright_names); do
       unset "$_v"
     done
     export PLANWRIGHT_WORKER_SPEC_ROOT=/stale PLANWRIGHT_WORKER_SESSION_RECORD=/stale \
@@ -1450,7 +1450,7 @@ fi
 : >"$root39/kept"
 recover39() {
   (
-    for _v in $(env | sed -n 's/^\(PLANWRIGHT_[A-Za-z0-9_]*\)=.*/\1/p'); do
+    for _v in $(inherited_planwright_names); do
       unset "$_v"
     done
     cd "$tmp/wt39" && senv "$tmp/h39" "$tmp/r39" GIT_CEILING_DIRECTORIES="$tmp" \
