@@ -1,0 +1,278 @@
+package store
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/inkatze/planwright/core/internal/redact"
+)
+
+// The kinds of work product kept in one table.
+const (
+	FollowUp = "follow-up"
+	Request  = "request"
+)
+
+// WorkProduct is a follow-up or a request-ledger row.
+type WorkProduct struct {
+	Kind, ID, Program, Text string
+}
+
+// exportsDir holds the text exports, beside the store's database.
+const exportsDir = "exports"
+
+// exported are the tables with a text export, by the export's name, each
+// written one JSON object a row in the order given. The decision log is the
+// decisions' own text form and needs none.
+var exported = map[string]struct{ table, where, order string }{
+	"rules":        {"rules", "1", "id"},
+	"approvals":    {"approvals", "1", "at, id"},
+	"capabilities": {"capabilities", "1", "name"},
+	"follow-ups":   {"work_products", "kind='follow-up'", "at, id"},
+	"requests":     {"work_products", "kind='request'", "at, id"},
+}
+
+// OpenProduct records a new follow-up or request.
+func (s *Store) OpenProduct(ctx context.Context, p WorkProduct) error {
+	if p.ID == "" || p.Text == "" {
+		return errors.New("store: a work product needs an id and a text")
+	}
+	return s.exec(ctx, "INSERT INTO work_products (kind,id,program,text,at) VALUES (?,?,?,?,?)",
+		p.Kind, p.ID, p.Program, redact.Text(p.Text), s.clock.Now().Unix())
+}
+
+// CloseProduct closes a follow-up or a request on the evidence given.
+func (s *Store) CloseProduct(ctx context.Context, kind, id, evidence string) error {
+	if evidence == "" {
+		return fmt.Errorf("store: the %s %s closes on evidence", kind, id)
+	}
+	return s.write(ctx, func(tx *sql.Tx) error {
+		r, err := tx.ExecContext(ctx, "UPDATE work_products SET state='closed', evidence=? WHERE kind=? AND id=?", redact.Text(evidence), kind, id)
+		if err != nil {
+			return err
+		}
+		if n, err := r.RowsAffected(); err != nil || n == 0 {
+			return errors.Join(err, fmt.Errorf("store: no %s %q", kind, id))
+		}
+		return nil
+	})
+}
+
+// ExportsDue names the exports a change is still waiting to reach.
+func (s *Store) ExportsDue(ctx context.Context) ([]string, error) {
+	return texts(ctx, s.db, "SELECT name FROM exports_due ORDER BY name")
+}
+
+// flushExports writes every export due. A trigger marks one due inside the
+// change's own transaction, so a crash or a failure here leaves it due for
+// the next write or open.
+func (s *Store) flushExports(ctx context.Context) error {
+	due, err := s.ExportsDue(ctx)
+	if err != nil || len(due) == 0 {
+		return err
+	}
+	for _, name := range due {
+		err = errors.Join(err, s.transact(ctx, func(tx *sql.Tx) error {
+			b, err := render(ctx, tx, name)
+			if err != nil {
+				return err
+			}
+			if err := s.replaceExport(name, b); err != nil {
+				return err
+			}
+			_, err = tx.ExecContext(ctx, "DELETE FROM exports_due WHERE name=?", name)
+			return err
+		}))
+	}
+	return err
+}
+
+func render(ctx context.Context, tx *sql.Tx, name string) ([]byte, error) {
+	e, ok := exported[name]
+	if !ok {
+		return nil, fmt.Errorf("store: %q is not an export", name)
+	}
+	rows, err := tx.QueryContext(ctx, "SELECT * FROM "+e.table+" WHERE "+e.where+" ORDER BY "+e.order) //nolint:gosec // G202: the table is one of this package's own
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	columns, err := rows.Columns()
+	if err != nil {
+		return nil, err
+	}
+	var out bytes.Buffer
+	enc := json.NewEncoder(&out)
+	enc.SetEscapeHTML(false)
+	for rows.Next() {
+		values := make([]any, len(columns))
+		into := make([]any, len(columns))
+		for i := range values {
+			into[i] = &values[i]
+		}
+		if err := rows.Scan(into...); err != nil {
+			return nil, err
+		}
+		row := map[string]any{}
+		for i, c := range columns {
+			if values[i] != nil {
+				row[c] = values[i]
+			}
+		}
+		if err := enc.Encode(row); err != nil {
+			return nil, err
+		}
+	}
+	return out.Bytes(), rows.Err()
+}
+
+// replaceExport writes an export beside its name and renames it over, so a
+// reader never sees part of one.
+func (s *Store) replaceExport(name string, b []byte) error {
+	dir := filepath.Join(s.opts.Dir, exportsDir)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return err
+	}
+	f, err := os.CreateTemp(dir, "."+name+".*")
+	if err != nil {
+		return err
+	}
+	_, err = f.Write(b)
+	if err = errors.Join(err, f.Close()); err == nil {
+		err = os.Rename(f.Name(), filepath.Join(dir, name+".jsonl"))
+	}
+	if err != nil {
+		return errors.Join(err, os.Remove(f.Name()))
+	}
+	return nil
+}
+
+// Restore fills an empty store with the work products and decisions another
+// store directory exported. A text file can be edited by anyone who can write
+// it, so nothing it says lets an act through: an approval comes back as
+// used, and a host capability as disabled, each for the operator to give
+// again.
+func (s *Store) Restore(ctx context.Context, from string) error {
+	log, err := readLines(filepath.Join(from, logName))
+	if err != nil {
+		return err
+	}
+	rows := map[string][]map[string]any{}
+	names := make([]string, 0, len(exported))
+	for name := range exported {
+		names = append(names, name)
+		lines, err := readLines(filepath.Join(from, exportsDir, name+".jsonl"))
+		if err != nil {
+			return err
+		}
+		for _, l := range lines {
+			row := map[string]any{}
+			dec := json.NewDecoder(bytes.NewReader(l))
+			dec.UseNumber()
+			if err := dec.Decode(&row); err != nil {
+				return fmt.Errorf("store: the %s export: %w", name, err)
+			}
+			rows[name] = append(rows[name], row)
+		}
+	}
+	slices.Sort(names)
+	now := s.clock.Now()
+	return s.write(ctx, func(tx *sql.Tx) error {
+		var held bool
+		if err := tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM rules) OR EXISTS (SELECT 1 FROM approvals) OR EXISTS (SELECT 1 FROM capabilities)
+			OR EXISTS (SELECT 1 FROM work_products) OR EXISTS (SELECT 1 FROM decisions)`).Scan(&held); err != nil {
+			return err
+		}
+		if held {
+			return errors.New("store: exports are restored into an empty store only")
+		}
+		for _, name := range names {
+			for _, row := range rows[name] {
+				if err := restoreRow(ctx, tx, exported[name].table, row, now); err != nil {
+					return fmt.Errorf("store: the %s export: %w", name, err)
+				}
+			}
+		}
+		for _, l := range log {
+			var d DecisionEntry
+			// A part line a crash left is no entry and was never indexed.
+			if json.Unmarshal(l, &d) != nil || d.Outcome == "" || d.Digest == "" {
+				continue
+			}
+			at, err := time.Parse(time.RFC3339, d.At)
+			if err != nil {
+				return fmt.Errorf("store: the decision log: %w", err)
+			}
+			if err := s.appendDecision(ctx, tx, d, at); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}
+
+func restoreRow(ctx context.Context, tx *sql.Tx, table string, row map[string]any, now time.Time) error {
+	columns, err := texts(ctx, tx, "SELECT name FROM pragma_table_info(?)", table)
+	if err != nil {
+		return err
+	}
+	switch table {
+	case "approvals":
+		if row["used"] == nil {
+			row["used"] = now.Unix()
+		}
+	case "capabilities":
+		row["enabled"] = 0
+	}
+	var names, marks []string
+	var values []any
+	for name, v := range row {
+		if !slices.Contains(columns, name) {
+			return fmt.Errorf("the %s table has no column %q", table, name)
+		}
+		if n, ok := v.(json.Number); ok {
+			if v, err = n.Int64(); err != nil {
+				return err
+			}
+		}
+		names, marks, values = append(names, name), append(marks, "?"), append(values, v)
+	}
+	_, err = tx.ExecContext(ctx, "INSERT INTO "+table+" ("+strings.Join(names, ",")+") VALUES ("+strings.Join(marks, ",")+")", values...) //nolint:gosec // G202: the table is this package's own and each column one of its
+	return err
+}
+
+// readLines reads a file's lines, none when there is no file.
+func readLines(path string) ([][]byte, error) {
+	f, err := os.Open(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	var out [][]byte
+	for r := bufio.NewReader(f); ; {
+		line, err := r.ReadBytes('\n')
+		if line = bytes.TrimSpace(line); len(line) > 0 {
+			out = append(out, line)
+		}
+		if errors.Is(err, io.EOF) {
+			return out, nil
+		}
+		if err != nil {
+			return nil, err
+		}
+	}
+}
