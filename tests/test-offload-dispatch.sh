@@ -537,7 +537,7 @@ cat >"$eq_scripts/fleet-dispatch-env.sh" <<'EOF' || exit 1
 EOF
 check_wrapper_refused print "a wrapper that cannot emit the launch line" 'cannot emit'
 chmod -x "$eq_scripts/fleet-dispatch-env.sh" || exit 1
-check_wrapper_refused print "a wrapper that is not executable" 'not executable'
+check_wrapper_refused print "a wrapper that is not executable" 'is not executable'
 # The window hands the wrapper to /bin/sh, so it needs no execute bit there.
 : >"$tmp/tmux-argv"
 run_eq dispatch tmux "$promptfile" >/dev/null 2>"$tmp/err" \
