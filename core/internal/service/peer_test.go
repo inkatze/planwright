@@ -84,3 +84,19 @@ func TestACallerTooDeepToTraceIsRefused(t *testing.T) {
 		t.Errorf("one deeper is placed under %q", got)
 	}
 }
+
+// REQ-B1.9: a caller in the scope of a worker the daemon does not run is no
+// outside caller, whether or not the daemon runs another.
+func TestACallerInAnEndedWorkersScopeIsRefused(t *testing.T) {
+	host := table{310: 1, 110: 100, 100: 1}
+	for name, workers := range map[string][]*owned{"with no worker left": nil, "beside another worker": {{session: "a", pid: 100}}} {
+		for _, pid := range []int{310, 110} {
+			if got, err := place(workers, calling{pid: pid, group: pid, scope: inScope("gone"), parent: host.parent}); err == nil {
+				t.Errorf("%s, process %d is placed under %q", name, pid, got)
+			}
+		}
+		if got, err := place(workers, calling{pid: 310, group: 310, scope: noScope, parent: host.parent}); err != nil || got != "" {
+			t.Errorf("%s, an outside caller is placed under %q, %v", name, got, err)
+		}
+	}
+}

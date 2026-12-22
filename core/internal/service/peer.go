@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net"
+	"slices"
 	"strings"
 	"syscall"
 
@@ -28,13 +29,9 @@ func control(c *net.UnixConn, f func(fd int) error) error {
 
 // workerOf is the session of the daemon's own worker the caller runs under,
 // "" for none. The daemon started that worker, so its record names the
-// session whatever the call says. While the daemon owns workers a caller it
-// cannot place is refused: it may be one of theirs.
+// session whatever the call says. A caller the daemon cannot place is refused:
+// it may be a worker's, one that ended among them.
 func (d *Daemon) workerOf(c *net.UnixConn) (string, error) {
-	workers := d.owned()
-	if len(workers) == 0 {
-		return "", nil
-	}
 	pid, err := peerPID(c)
 	if err != nil || pid <= 0 {
 		return "", errors.New("the daemon cannot tell which process is calling")
@@ -47,7 +44,7 @@ func (d *Daemon) workerOf(c *net.UnixConn) (string, error) {
 	if err != nil {
 		return "", errors.New("the calling process ended before the daemon could place it")
 	}
-	return place(workers, calling{pid: pid, group: group, scope: scope, parent: parentOf})
+	return place(d.owned(), calling{pid: pid, group: group, scope: scope, parent: parentOf})
 }
 
 // calling is where the calling process runs, as the kernel tells it.
@@ -60,9 +57,19 @@ type calling struct {
 
 // place is the session of the worker the caller runs under, "" for none. A
 // process can join another's group, so one that its scope, its parents and its
-// group do not all leave to a single worker is refused.
+// group do not all leave to a single worker is refused, as is one in the scope
+// of a worker the daemon does not run now.
 func place(workers []*owned, c calling) (string, error) {
 	named := map[string]bool{}
+	for _, session := range scopedTo(c.scope) {
+		if !slices.ContainsFunc(workers, func(w *owned) bool { return w.session == session }) {
+			return "", errors.New("the calling process was started by a worker this daemon does not run")
+		}
+		named[session] = true
+	}
+	if len(workers) == 0 {
+		return "", nil
+	}
 	under, err := above(workers, c)
 	if err != nil {
 		return "", err
@@ -71,7 +78,7 @@ func place(workers []*owned, c calling) (string, error) {
 		named[under] = true
 	}
 	for _, w := range workers {
-		if w.pid == c.group || (c.scope != "" && strings.Contains(c.scope, "/"+scopeName(w.session)+".scope")) {
+		if w.pid == c.group {
 			named[w.session] = true
 		}
 	}

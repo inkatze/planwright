@@ -14,8 +14,24 @@ import (
 // scopeLimit bounds one call on the user's service manager.
 const scopeLimit = 10 * time.Second
 
+const scopePrefix = "planwright-worker-"
+
 // scopeName is the unit name of a session's control group scope.
-func scopeName(session string) string { return "planwright-worker-" + session }
+func scopeName(session string) string { return scopePrefix + session }
+
+// scopedTo are the sessions whose worker scopes a control group's path runs
+// through.
+func scopedTo(group string) []string {
+	var out []string
+	for _, unit := range strings.FieldsFunc(group, func(r rune) bool { return r == '/' || r == '\n' }) {
+		if session, ok := strings.CutPrefix(unit, scopePrefix); ok {
+			if session, ok = strings.CutSuffix(session, ".scope"); ok {
+				out = append(out, session)
+			}
+		}
+	}
+	return out
+}
 
 // Systemd is the user's systemd manager, which holds each worker in a scope
 // of its own: a process the worker started stays in it when it leaves its
