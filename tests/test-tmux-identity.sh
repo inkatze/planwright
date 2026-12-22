@@ -283,6 +283,18 @@ for resumed in 'claude --resume some-id' '/opt/bin/claude' "claude-next -c" "sh 
   "$T" respawn-pane -k -t "$extra" "exec sleep 600 # $resumed"
   says_panes "'$resumed' may be the session resumed by hand" "$win unknown $extra" "$sess" "$win"
 done
+for typed in sh '/bin/sh -i' 'exec bash --norc'; do
+  "$T" respawn-pane -k -t "$extra" "$typed"
+  says_panes "'$typed' may have the session resumed in it" "$win unknown $extra" "$sess" "$win"
+done
+"$T" respawn-pane -k -t "$extra" "sh -c 'exec sleep 600'"
+says_panes "a shell given something to run is something else" "$win none" "$sess" "$win"
+typed='exec sleep 600 # "$HOME"'
+"$T" set-option -t hub default-command "$typed"
+"$T" respawn-pane -k -t "$extra" "$typed"
+says_panes "tmux's default-command may have it too" "$win unknown $extra" "$sess" "$win"
+"$T" set-option -u -t hub default-command
+says_panes "that same command is something else where it is not the default" "$win none" "$sess" "$win"
 "$T" respawn-pane -k -t "$extra" "exec sleep 600 # claudette myclaude"
 says_panes "a word that only contains claude is something else" "$win none" "$sess" "$win"
 other=$extra

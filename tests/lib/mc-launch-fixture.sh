@@ -151,6 +151,7 @@ case $1 in
       printf '%s %%%s %s\n' "$id" "${id#@}" "$(started "$id")"
     done
     ;;
+  list-sessions) echo '' ;;
   list-windows)
     [ "${TMUX_LIST_FAIL:-0}" = 1 ] && exit 1
     if [ "${TMUX_NO_SERVER:-0}" = 1 ]; then

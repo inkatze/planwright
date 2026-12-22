@@ -215,10 +215,10 @@ tmux_launch_brief() {
 #   <window> none               every pane was started by something else
 # and `<window> astray <pane>` for a pane in any other window that a launch of
 # <name> started, whatever its brief. A pane cannot be told when tmux gives no
-# start command for it (a plain split, or a tmux that does not know the format)
-# or when that command names the session without being its launch, or has the word
-# claude in it: a session resumed by hand is started that way. No pane can
-# without a usable <brief>. 1 when tmux does not list its panes.
+# start command for it (a plain split, or a tmux that does not know the format),
+# or when that command is only a shell, which may have the session resumed in it,
+# names the session without being its launch, or has the word claude in it. No
+# pane can without a usable <brief>. 1 when tmux does not list its panes.
 tmux_launch_panes() {
   tmux_launch_name "$1" || return 1
   tlp_brief=${4:-}
@@ -229,7 +229,8 @@ tmux_launch_panes() {
     esac
     return 1
   fi
-  printf '%s\n' "$tlp_out" | N=$1 W=$2 OWN=${3:-} B=$tlp_brief L=$TMUX_LAUNCH_START awk '
+  tlp_shells=$(tid_tmux list-sessions -F '#{default-command}' 2>&1 </dev/null) || return 1
+  printf '%s\n' "$tlp_out" | N=$1 W=$2 OWN=${3:-} B=$tlp_brief L=$TMUX_LAUNCH_START S=$tlp_shells awk '
     function after(s, word,   i) {
       i = index(s, word)
       return i ? substr(s, i + length(word)) : ""
@@ -260,7 +261,26 @@ tmux_launch_panes() {
       gsub(/-/, " ", c)
       return index(" " c " ", " claude ") > 0
     }
-    BEGIN { brief = ENVIRON["B"]; nw = split(ENVIRON["W"], w, "\n"); for (i = 1; i <= nw; i++) listed[w[i]] = 1 }
+    function plain(c) {
+      gsub(/["\\]/, "", c)
+      gsub(/^ +| +$/, "", c)
+      return c
+    }
+    # A split somebody types in: tmux gives default-command as its command, and a
+    # shell by itself says as little.
+    function typed_in(c) {
+      c = plain(c)
+      if (c in shells) return 1
+      sub(/^exec +/, "", c)
+      return c ~ /^([^ ]*\/)?[a-z]*sh( +-[^ ]*)*$/
+    }
+    BEGIN {
+      brief = ENVIRON["B"]
+      nw = split(ENVIRON["W"], w, "\n")
+      for (i = 1; i <= nw; i++) listed[w[i]] = 1
+      ns = split(ENVIRON["S"], s, "\n")
+      for (i = 1; i <= ns; i++) if (plain(s[i]) != "") shells[plain(s[i])] = 1
+    }
     # A pane is listed once per tmux session that shows its window. A command
     # that spans lines, where tmux prints it raw, stays one pane.
     /^@[0-9]+ %[0-9]+ / || /^@[0-9]+ %[0-9]+$/ {
@@ -283,7 +303,7 @@ tmux_launch_panes() {
           if (pane[i] == ENVIRON["OWN"]) own[id] = 1
         } else {
           if (!(id in other)) other[id] = pane[i]
-          if (!(id in unclear) && (brief == "" || cmd[i] ~ /^ *$/ || maybe(cmd[i]))) unclear[id] = pane[i]
+          if (!(id in unclear) && (brief == "" || cmd[i] ~ /^ *$/ || typed_in(cmd[i]) || maybe(cmd[i]))) unclear[id] = pane[i]
         }
       }
       for (i = 1; i <= nw; i++) {

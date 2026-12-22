@@ -3139,13 +3139,14 @@ windows of the session's name, each on its own, and closes one only when the
 command tmux keeps for every pane in it is that session's launch, down to the
 brief its row records, checked and closed in one tmux command. A command you
 started inside the session's own pane is part of it and ends with it. If any
-pane was started by something else, or tmux says nothing about it (a split with
-no command of its own), the window stays open and nothing in it is touched. The
-message names the window and the reason; you have nothing to close.
+pane was started by something else, or as a plain shell, the window stays open
+and nothing in it is touched. The message names the window and the reason; you
+have nothing to close.
 
 The row follows the session, not the window. It is released only when tmux says
 what started every pane in those windows, and none is the session's or could be.
-A pane could be when tmux has no command for it, when its command names the
+A pane could be when it was started as a plain shell (tmux has no command for
+it, or only a shell or its `default-command`), when its command names the
 session or contains the word `claude` (a session you resumed there by hand), or
 when the row records no brief. The row is also held while a pane of the
 session's is open in any other window.

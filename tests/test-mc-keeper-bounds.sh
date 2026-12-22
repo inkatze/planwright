@@ -60,7 +60,7 @@ while [ "$#" -gt 0 ]; do
 done
 n=${w#[@%]}
 case $verb in
-  ls) exit 0 ;;
+  ls | list-sessions) exit 0 ;;
   list-windows)
     [ ! -e "$TMUX_STUB/deaf" ] || { echo "lost server" >&2; exit 1; }
     for f in "$TMUX_STUB"/*.name; do
