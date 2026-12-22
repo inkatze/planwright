@@ -85,9 +85,13 @@ func place(workers []*owned, c calling) (string, error) {
 }
 
 // above is the session of the worker that is the caller or the nearest of its
-// parents, "" for none.
+// parents, "" for none. One with more parents than the walk takes may be a
+// worker's, so it is refused.
 func above(workers []*owned, c calling) (string, error) {
-	for at, n := c.pid, 0; at > 1 && n < maxAncestors; n++ {
+	for at, n := c.pid, 0; at > 1; n++ {
+		if n == maxAncestors {
+			return "", errors.New("the calling process has more parents than the daemon looks through")
+		}
 		for _, w := range workers {
 			if w.pid == at {
 				return w.session, nil

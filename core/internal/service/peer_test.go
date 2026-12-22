@@ -65,3 +65,22 @@ func TestACallerOfTwoWorkersIsRefused(t *testing.T) {
 		}
 	}
 }
+
+// REQ-B1.9: a caller with more parents than the daemon looks through may be a
+// worker's, so it is refused.
+func TestACallerTooDeepToTraceIsRefused(t *testing.T) {
+	workers := []*owned{{session: "a", pid: 100}}
+	host := table{100: 1}
+	const first = 1000
+	// The process at depth n has n parents up to the worker.
+	for n := 1; n <= maxAncestors; n++ {
+		host[first+n] = first + n - 1
+	}
+	host[first+1] = 100
+	if got, err := place(workers, calling{pid: first + maxAncestors - 1, parent: host.parent}); err != nil || got != "a" {
+		t.Errorf("the deepest caller the daemon looks through is placed under %q, %v", got, err)
+	}
+	if got, err := place(workers, calling{pid: first + maxAncestors, parent: host.parent}); err == nil {
+		t.Errorf("one deeper is placed under %q", got)
+	}
+}
