@@ -1663,7 +1663,10 @@ windows_named() {
 # release $name. A message opens with it: readers downstream cut the line
 # (the queue drain in scripts/mc-usage.sh keeps the last one's first part).
 close_first() {
-  printf 'close window %s, or rename it only if the session in it has ended, then retire %s' "$1" "$name"
+  case $1 in
+    *' '*) printf 'close windows %s, or rename one only if the session is not running in it, then retire %s' "$1" "$name" ;;
+    *) printf 'close window %s, or rename it only if the session in it has ended, then retire %s' "$1" "$name" ;;
+  esac
 }
 
 # release_pane <name> <window-id or -> <server or -> <pane id or -> — close
@@ -1690,16 +1693,16 @@ release_pane() {
     return 1
   fi
   [ -n "$rp_ids" ] || return 0
-  rp_which=it rp_one=it
+  rp_how='it, or rename it only if the session in it has ended'
   for rp_id in $rp_ids; do
     case " $RP_HELD " in *" $rp_id "*) continue ;; esac
-    [ -z "$RP_HELD" ] || rp_which=each rp_one=one
+    [ -z "$RP_HELD" ] || rp_how='each, or rename one only if the session is not running in it'
     RP_HELD="${RP_HELD:+$RP_HELD }$rp_id"
   done
   # One line names every window, and opens with `left @`: the keeper and the
   # handover pass on only such lines, and raise only the first that asks for a
   # close.
-  printf '%s\n' "$me: left $RP_HELD open: close $rp_which, or rename $rp_one only if the session in it has ended, then retire $1; its row records no tmux pane id with the window and server, so the session's pane cannot be told from another's" >&2
+  printf '%s\n' "$me: left $RP_HELD open: close $rp_how, then retire $1; its row records no tmux pane id with the window and server, so the session's pane cannot be told from another's" >&2
   return 1
 }
 

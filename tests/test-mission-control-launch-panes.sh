@@ -186,7 +186,7 @@ asks() {
 }
 # asks_both <label> <window> <window> <name> <text>: one line names both.
 asks_both() {
-  ab_want="open: close each, or rename one only if the session in it has ended, then retire $4"
+  ab_want="open: close each, or rename one only if the session is not running in it, then retire $4"
   case $5 in
     *"left $2 $3 $ab_want"* | *"left $3 $2 $ab_want"*) ok "$1" ;;
     *) fail "$1: $5" ;;

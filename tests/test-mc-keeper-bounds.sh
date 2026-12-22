@@ -292,7 +292,7 @@ no_pane_row mc-alpha-worker-oldlanded
 printf '%s\n' mc-alpha-worker-oldlanded >"$tmp/tmux/44.name"
 mc_run mc-keeper.sh track --program alpha --session mc-alpha-worker-oldlanded --repo acme/web --pr 7
 OUT=$(bound_env /bin/bash "$repo_root/scripts/mc-keeper.sh" sweep --program alpha 2>"$tmp/stderr")
-expect_out "a landed session with no pane id is held for every window of its name to close" "held${tab}mc-alpha-worker-oldlanded${tab}session (left @43 @44 open: close each, or rename one only if the session in it has ended, then retire mc-alpha-worker-oldlanded"
+expect_out "a landed session with no pane id is held for every window of its name to close" "held${tab}mc-alpha-worker-oldlanded${tab}session (left @43 @44 open: close each, or rename one only if the session is not running in it, then retire mc-alpha-worker-oldlanded"
 if [ -e "$tmp/tmux/43.name" ]; then ok "and the sweep closes nothing"; else fail "the sweep closed @43"; fi
 rm -f "$tmp/tmux/43.name" "$tmp/tmux/44.name"
 OUT=$(bound_env /bin/bash "$repo_root/scripts/mc-keeper.sh" sweep --program alpha 2>"$tmp/stderr")
