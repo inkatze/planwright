@@ -207,7 +207,7 @@ stop_wait twice
 if [ "$sw_rc" = 143 ]; then
   ok "a second signal does not cut the wait for the pass short"
 else
-  fail "a runner signalled twice exited $sw_rc"
+  fail "a runner signalled twice exited $sw_rc: $(head -n 1 "$tmp/stop-wait.out")"
 fi
 
 setup '[alpha-duty]'
