@@ -123,8 +123,10 @@
 # launch-tier resolver and the second also raised here when its plan is missing
 # a row this reads or carries an out-of-enum tier; 2 usage /
 # hostile input / refused backend / missing, empty, unreadable, or unsafe
-# prompt file / a missing sibling helper / internal resolution failure; 6 the
-# allocation store is unreachable under --strict-tier.
+# prompt file / a working directory the tmux rung refuses / a missing or
+# unreadable sibling helper, or for print a launch wrapper that is not
+# executable / internal resolution failure; 6 the allocation store is
+# unreachable under --strict-tier.
 #
 # Portable POSIX sh + coreutils (bash 3.2 / BSD compatible): no eval, input
 # treated as data only (REQ-K1.5). Pathname expansion is disabled (set -f) so
