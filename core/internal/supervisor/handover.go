@@ -7,6 +7,8 @@ import (
 	"os"
 	"syscall"
 	"time"
+
+	"github.com/inkatze/planwright/core/internal/clock"
 )
 
 // ErrEnded is a handover asked of a worker whose process has ended.
@@ -29,46 +31,160 @@ type State struct {
 
 // Suspend stops reading the worker and gives what Adopt needs to go on with
 // it. The worker keeps running, its output waiting in its pipe. The caller
-// starts no process between the two: the descriptors would leak into it.
+// starts no process between the two: the descriptors would leak into it. One
+// that cannot be handed over stays this supervisor's, as it was.
 func (w *Worker) Suspend() (State, error) {
-	w.handing.Store(true)
-	// Any time in the past ends a read under way at once.
-	if err := w.out.SetReadDeadline(time.Unix(1, 0)); err != nil {
-		select {
-		case <-w.done:
-			// Waiting for the process closed the pipe already.
-			return State{}, ErrEnded
-		default:
-			w.handing.Store(false)
-			return State{}, err
-		}
+	st, err := w.suspend()
+	if err != nil {
+		return State{}, err
 	}
-	<-w.done
-	if !w.handed.Load() {
+	// The copies are the next supervisor's; these are done with, whatever
+	// closing them says.
+	_, _ = w.in.Close(), w.out.Close()
+	return st, nil
+}
+
+func (w *Worker) suspend() (st State, err error) {
+	select {
+	case <-w.done:
+		// Waiting for the process closed the pipes already.
 		return State{}, ErrEnded
+	default:
+	}
+	// Copied while the reader still runs, so a host with no descriptor left
+	// costs the worker nothing.
+	if st.In, err = inheritable(w.in); err != nil {
+		return State{}, w.unlessEnded(err)
+	}
+	defer func() {
+		if err != nil {
+			err = errors.Join(err, syscall.Close(st.In))
+		}
+	}()
+	if st.Out, err = inheritable(w.out); err != nil {
+		return st, w.unlessEnded(err)
+	}
+	defer func() {
+		if err != nil {
+			err = errors.Join(err, syscall.Close(st.Out))
+		}
+	}()
+	if err := w.stopReading(); err != nil {
+		return st, err
 	}
 	w.write.Lock()
 	defer w.write.Unlock()
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	st := State{Session: w.o.Session, PID: w.pid, Run: w.run, Open: w.open, Turn: w.turn, Rest: w.rest}
+	st.Session, st.PID, st.Run, st.Open, st.Turn, st.Rest = w.o.Session, w.pid, w.run, w.open, w.turn, w.rest
 	for _, e := range w.errs {
 		st.Errs = append(st.Errs, e.Error())
 	}
-	var err error
-	if st.In, err = inheritable(w.in); err != nil {
-		return State{}, err
+	return st, nil
+}
+
+// unlessEnded is err, or ErrEnded for a worker whose end closed the pipe under
+// the call that failed. The library names that no way a caller can test, so it
+// is told by what it is not: the system's own refusal.
+func (w *Worker) unlessEnded(err error) error {
+	var refusal syscall.Errno
+	if errors.As(err, &refusal) || errors.Is(err, os.ErrNoDeadline) {
+		return err
 	}
-	if st.Out, err = inheritable(w.out); err != nil {
-		return State{}, errors.Join(err, syscall.Close(st.In))
+	select {
+	case <-w.done:
+		return ErrEnded
+	case <-w.o.Clock.After(w.o.Grace):
+		return err
 	}
-	return st, errors.Join(w.in.Close(), w.out.Close())
+}
+
+// stopReading has the reader stop for a handover. A worker that closed its
+// output and still runs has no reader to stop, only one waiting for its end:
+// past the grace it is kept.
+func (w *Worker) stopReading() error {
+	w.mu.Lock()
+	w.handing = true
+	w.mu.Unlock()
+	// Any time in the past ends a read under way at once.
+	err := w.out.SetReadDeadline(time.Unix(1, 0))
+	if err != nil {
+		err = w.unlessEnded(err)
+	} else {
+		select {
+		case <-w.done:
+		case <-w.o.Clock.After(w.o.Grace):
+			err = fmt.Errorf("supervisor: worker %s closed its output and has not ended", w.o.Session)
+		}
+	}
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.handed {
+		return nil
+	}
+	w.handing = false
+	select {
+	case <-w.done:
+		return ErrEnded
+	default:
+	}
+	if err != nil {
+		// Its reader, if it still has one, goes on.
+		_ = w.out.SetReadDeadline(time.Time{})
+	}
+	return err
+}
+
+// handOff stops the reader for a handover still asked for, keeping the part
+// line it holds.
+func (w *Worker) handOff(line []byte) bool {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.handing {
+		w.rest, w.handed = line, true
+	}
+	return w.handing
+}
+
+// End ends the processes of a handed-over worker that no one will adopt: the
+// polite signal to its group, then, once it has ended or past the grace, the
+// kill, and what is left in its scope. Its pipes end with this process.
+func End(st State, grace time.Duration, clk clock.Clock, scope Scope) error {
+	if st.PID <= 1 {
+		return fmt.Errorf("supervisor: the handed-over worker %s names no process", st.Session)
+	}
+	signal := func(sig syscall.Signal) error {
+		if err := killGroup(st.PID, sig); err != nil && !errors.Is(err, syscall.ESRCH) {
+			return err
+		}
+		return nil
+	}
+	errs := []error{signal(syscall.SIGTERM)}
+	over := make(chan struct{})
+	go func() {
+		defer close(over)
+		if p, err := os.FindProcess(st.PID); err == nil {
+			_, _ = p.Wait()
+		}
+	}()
+	select {
+	case <-over:
+	case <-clk.After(grace):
+	}
+	errs = append(errs, signal(syscall.SIGKILL))
+	if scope != nil {
+		errs = append(errs, scope.Kill())
+	}
+	return errors.Join(errs...)
 }
 
 // lowestHanded is the lowest descriptor a handover uses. The program between
 // the two supervisors is a shell script, which opens low descriptors of its
 // own by number and would close a pipe it found there.
 const lowestHanded = 64
+
+// dup copies a descriptor; a test stands in for a host with none left.
+var dup = syscall.Dup
 
 // inheritable duplicates a file's descriptor to one no lower than
 // lowestHanded; the copy survives an exec.
@@ -96,7 +212,7 @@ func dupHigh(from int) (fd int, err error) {
 		}
 	}()
 	for {
-		if fd, err = syscall.Dup(from); err != nil || fd >= lowestHanded {
+		if fd, err = dup(from); err != nil || fd >= lowestHanded {
 			return fd, err
 		}
 		passed = append(passed, fd)

@@ -19,7 +19,6 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -74,16 +73,17 @@ type Worker struct {
 	write sync.Mutex
 	in    *os.File
 	out   *os.File
-	// rest is the part of a line read before a handover; handing is set while
-	// one is asked for, and handed once the pipes are another supervisor's.
-	rest    []byte
-	handing atomic.Bool
-	handed  atomic.Bool
 
 	// run tells this run's turn items from an earlier run's under the same
 	// session: an item id already stored is not stored again.
-	run  string
-	mu   sync.Mutex
+	run string
+	mu  sync.Mutex
+	// rest is the part of a line read before a handover; handing is set while
+	// one is asked for, and handed once the reader has stopped for it.
+	rest    []byte
+	handing bool
+	handed  bool
+
 	open int
 	turn int
 	errs []error
@@ -202,10 +202,13 @@ func (w *Worker) read(ctx context.Context, rest []byte) {
 		if len(rest) > 0 {
 			line, rest = append(rest, line...), nil
 		}
-		if w.handing.Load() && errors.Is(err, os.ErrDeadlineExceeded) {
-			w.rest = line
-			w.handed.Store(true)
-			return
+		if errors.Is(err, os.ErrDeadlineExceeded) {
+			if w.handOff(line) {
+				return
+			}
+			// The handover was given up; its deadline goes with it.
+			rest = line
+			continue
 		}
 		if len(bytes.TrimSpace(line)) > 0 {
 			w.line(ctx, bytes.TrimSpace(line))
@@ -304,7 +307,10 @@ var killGroup = func(pgid int, sig syscall.Signal) error { return syscall.Kill(-
 // another supervisor's, so stop does nothing.
 func (w *Worker) Stop() error {
 	w.stopped.Do(func() {
-		if w.handed.Load() {
+		w.mu.Lock()
+		handed := w.handed
+		w.mu.Unlock()
+		if handed {
 			return
 		}
 		pgid := w.pid

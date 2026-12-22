@@ -147,6 +147,12 @@ func fixture(mode string) int {
 		}
 		emit(frame{Type: "system", Subtype: "fixture", PIDs: []int{os.Getpid(), child.Process.Pid}})
 		hang()
+	case "mute":
+		emit(frame{Type: "system", Subtype: "fixture"})
+		if os.Stdout.Close() != nil {
+			return 5
+		}
+		next()
 	case "sleep":
 		signal.Ignore(syscall.SIGTERM)
 		hang()
@@ -206,6 +212,9 @@ func (s spent) After(time.Duration) <-chan time.Time {
 	c <- s.Now()
 	return c
 }
+
+// patient gives a handover all the time it takes: its clock never moves.
+func patient(o *Options) { o.Clock = clock.NewFake(time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)) }
 
 // start runs the fixture in mode as w1, its items announced on the channel.
 func start(t *testing.T, s *store.Store, mode string, frames func([]byte)) (*Worker, <-chan store.Item) {
@@ -507,7 +516,7 @@ func TestStopEndsTheWorkersScope(t *testing.T) {
 // reaches it, and what ends its turn is still stored.
 func TestAWorkerIsHandedOverWithItsPipesAndTurn(t *testing.T) {
 	s := launched(t)
-	w, items := start(t, s, "ask", nil)
+	w, items := startWith(t, s, "ask", patient)
 	if err := w.Say("go"); err != nil {
 		t.Fatal(err)
 	}
@@ -557,6 +566,7 @@ func TestAPartLineSurvivesTheHandover(t *testing.T) {
 	s := launched(t)
 	parts := make(chan struct{})
 	w, _ := startWith(t, s, "part", func(o *Options) {
+		patient(o)
 		o.OnFrame = func(line []byte) {
 			if strings.Contains(string(line), "fixture") {
 				close(parts)
@@ -599,5 +609,94 @@ func TestAnEndedWorkerIsNotHandedOver(t *testing.T) {
 	<-w.Done()
 	if _, err := w.Suspend(); !errors.Is(err, ErrEnded) {
 		t.Errorf("an ended worker was handed over: %v", err)
+	}
+}
+
+// A worker that closed its output and still runs has no reader to stop: the
+// handover is given up at the grace, and the worker is still this one's.
+func TestAWorkerWithItsOutputClosedIsKept(t *testing.T) {
+	s := launched(t)
+	w, _ := start(t, s, "mute", nil)
+	// Asked before its reader came to the output's end, it is handed over as
+	// any other; the next supervisor's reader is then the one at the end.
+	for range 1000 {
+		st, err := w.Suspend()
+		if err != nil {
+			if errors.Is(err, ErrEnded) {
+				t.Fatal("the worker ended")
+			}
+			if err := w.Say("go"); err != nil {
+				t.Errorf("the kept worker cannot be written to: %v", err)
+			}
+			<-w.Done()
+			return
+		}
+		if w, err = Adopt(t.Context(), w.o, st); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Error("a worker with no output was handed over every time")
+}
+
+// A host with no descriptor left costs a worker nothing but the move.
+func TestAWorkerThatCannotBeHandedOverGoesOn(t *testing.T) {
+	w, items := startWith(t, launched(t), "echo", patient)
+	old := dup
+	t.Cleanup(func() { dup = old })
+	for name, spare := range map[string]int{"either pipe": 0, "the second": 1} {
+		copied := 0
+		dup = func(from int) (int, error) {
+			if copied > spare-1 {
+				return -1, syscall.EMFILE
+			}
+			fd, err := old(from)
+			if fd >= lowestHanded {
+				copied++
+			}
+			return fd, err
+		}
+		if _, err := w.Suspend(); !errors.Is(err, syscall.EMFILE) {
+			t.Errorf("with no descriptor for %s: %v", name, err)
+		}
+		if err := w.Say("aa"); err != nil {
+			t.Fatal(err)
+		}
+		if it := <-items; it.Body != "intact a 2" {
+			t.Errorf("after it, the worker answered %+v", it)
+		}
+	}
+}
+
+// A handed-over worker no one adopts is ended with its group and its scope.
+func TestAHandedOverWorkerNoOneAdoptsIsEnded(t *testing.T) {
+	pids := make(chan []int, 1)
+	w, _ := startWith(t, launched(t), "group", func(o *Options) {
+		patient(o)
+		o.OnFrame = func(line []byte) {
+			var f frame
+			if json.Unmarshal(line, &f) == nil && len(f.PIDs) > 0 {
+				pids <- f.PIDs
+			}
+		}
+	})
+	got := <-pids
+	st, err := w.Suspend()
+	if err != nil {
+		t.Fatal(err)
+	}
+	scope := &fakeScope{}
+	if err := End(st, time.Second, spent{clock.NewFake(time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC))}, scope); err != nil {
+		t.Fatal(err)
+	}
+	for _, pid := range got {
+		gone(pid)
+	}
+	if scope.ended != 1 {
+		t.Errorf("its scope was ended %d times, want once", scope.ended)
+	}
+	for _, pid := range []int{-1, 0, 1} {
+		if err := End(State{Session: "w1", PID: pid}, time.Second, spent{}, scope); err == nil {
+			t.Errorf("a handover naming process %d was acted on", pid)
+		}
 	}
 }
