@@ -456,7 +456,8 @@ hand_over() {
   succ=$(col successor 2)
   ho verify --program alpha --session "$succ" --picture "$tmp/picture" --digest "$digest" --ledger "$led"
   [ "$RC" = 0 ] || fail "fixture: the successor's verify exited $RC: $OUT $ERR"
-  ho take --program alpha --session "$succ" --window 1s --exit-wait 2s
+  ho take --program alpha --session "$succ" --window 1s --exit-wait 2s \
+    --pid "$("$T" display-message -p -t "$(row_field "$succ" pane)" '#{pane_pid}')"
 }
 hand_over
 split_runs && ok "a handover take leaves the operator's pane and its command running" || fail "the take killed the operator's pane: $OUT $ERR"
@@ -482,6 +483,8 @@ hand_over
 [ "$(col took 2)" = "$succ" ] && ok "and the successor took the name all the same" || fail "the held take did not move the name: $OUT $ERR"
 holder_is "and holds it" "$succ"
 asks_both "and the item raised names every window to close" "$pred_win" "$twin" "$pred" "$(events_of handover-retire-failed | tail -n 1)"
+[ "$(col retire 3)" = partial ] && [ -z "$(events_of handover-predecessor-alive)" ] && ok "and is the only item, the retire reported as partial" \
+  || fail "the held take also reported a retired session still running: $OUT $(events_of handover-predecessor-alive)"
 "$T" kill-window -t "$pred_win"
 "$T" kill-window -t "$twin"
 retire "$pred"

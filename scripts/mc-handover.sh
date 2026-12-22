@@ -695,10 +695,12 @@ await_exit() {
 
 # retire_row <name> <kind>: retire a session the launcher registered, setting
 # RS_STATE to released, gone, attended (no row to retire) or partial, which
-# also raises an item. The launcher's word on a window it left open is passed
+# also raises an item. RS_ASKED is 1 when that item asks for a tmux window to
+# be closed by hand: the session was left running. The launcher's word on a window it left open is passed
 # on to stderr, and is the item where it asks for that window to be closed; its
 # other lines are not.
 retire_row() {
+  RS_ASKED=0
   if [ "$2" != registry ]; then
     RS_STATE=attended
   elif ! row_exists "$1"; then
@@ -721,6 +723,7 @@ EOF
       RS_STATE=gone
     else
       RS_STATE=partial
+      [ -z "$rr_act" ] || RS_ASKED=1
       raise handover-retire-failed "$1" "${rr_act:-$1 could not be retired; retire it by name}"
     fi
   fi
@@ -853,10 +856,10 @@ succeed() {
   printf 'took\t%s\t%s\t%s\n' "$s_to" "$s_from" "$s_how"
   RETIRE_OK=1
   drop_targets "$s_to" "$s_from" "${s_stranded:--}"
-  s_from_state='' s_stranded_state=''
+  s_from_state='' s_from_asked=0 s_stranded_state=''
   if [ "$s_from" != - ]; then
     retire_row "$s_from" "$s_from_kind"
-    s_from_state=$RS_STATE
+    s_from_state=$RS_STATE s_from_asked=$RS_ASKED
   fi
   if [ -n "$s_stranded" ]; then
     retire_row "$s_stranded" registry
@@ -866,7 +869,9 @@ succeed() {
   # for the old backlog while it lasts.
   mark_backlog "$s_to" "$s_cutoff"
   if [ -n "$s_from_state" ]; then
-    if [ -n "$s_pid" ] && ! await_exit "$s_pid" "$s_start"; then
+    # A session held for its window to be closed by hand is not waited for: it
+    # was not stopped, and the item raised already says what to do.
+    if [ "$s_from_asked" = 0 ] && [ -n "$s_pid" ] && ! await_exit "$s_pid" "$s_start"; then
       printf 'retire\t%s\talive\t%s\n' "$s_from" "$s_pid"
       raise handover-predecessor-alive "$s_from" "$s_from was retired from program $program but still runs (process $s_pid); close that session"
       RETIRE_OK=0
