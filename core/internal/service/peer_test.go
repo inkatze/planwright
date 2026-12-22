@@ -2,7 +2,10 @@ package service
 
 import (
 	"errors"
+	"strings"
 	"testing"
+
+	"github.com/inkatze/planwright/core/internal/store"
 )
 
 // table is a host's processes for place: each one's parent.
@@ -99,4 +102,28 @@ func TestACallerInAnEndedWorkersScopeIsRefused(t *testing.T) {
 			t.Errorf("%s, an outside caller is placed under %q, %v", name, got, err)
 		}
 	}
+}
+
+// refusedFor has a caller outside every worker make each call under a session
+// name, over an item it could settle, and wants each refused with the reason.
+func (r *rig) refusedFor(session, item, why string) {
+	r.t.Helper()
+	before := r.item(item)
+	for _, op := range []string{OpHook, OpAnswer, OpRead} {
+		if _, err := r.ask(Request{Op: op, Hook: as(session), Item: item, Text: "{}"}); !errors.Is(err, ErrRefused) || !strings.Contains(err.Error(), why) {
+			r.t.Errorf("%s as %s: %v, want it refused: %s", op, session, err, why)
+		}
+	}
+	if it := r.item(item); it.State != before.State || it.Answer != "" {
+		r.t.Errorf("%s left the item %s with %q", session, it.State, it.Answer)
+	}
+}
+
+// REQ-B1.9: the operator is no session, so no caller of the socket is one.
+func TestNoCallerIsTheOperator(t *testing.T) {
+	r := newRig(t)
+	r.start()
+	w := r.launch("ask")
+	r.asked(w)
+	r.refusedFor(store.Operator, w+":req-1", "not a session")
 }

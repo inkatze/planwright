@@ -325,6 +325,11 @@ func (d *Daemon) answer(ctx context.Context, c *net.UnixConn, raw []byte, res *R
 	if err != nil {
 		return err
 	}
+	if worker == "" {
+		if err := d.mayClaim(r.Hook); err != nil {
+			return err
+		}
+	}
 	switch r.Op {
 	case OpHook:
 		dec, err := d.o.Judge(ctx, asSession(r.Hook, worker))

@@ -3,6 +3,7 @@ package service
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net"
 	"slices"
 	"strings"
@@ -110,6 +111,19 @@ func above(workers []*owned, c calling) (string, error) {
 		}
 	}
 	return "", nil
+}
+
+// mayClaim refuses a caller outside every worker a name that is not its own to
+// give. A payload that names no session is left to the operation.
+func (d *Daemon) mayClaim(payload []byte) error {
+	id, err := store.SessionID(payload)
+	if err != nil {
+		return nil //nolint:nilerr // Judged as unreadable, or refused, by the operation itself.
+	}
+	if id == store.Operator {
+		return fmt.Errorf("%q is not a session, so no caller acts for it", id)
+	}
+	return nil
 }
 
 // caller is the session a call acts for: the daemon's own worker it runs
