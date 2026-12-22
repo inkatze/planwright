@@ -359,6 +359,35 @@ func TestTheDecisionIsLoggedBeforeTheShadowRecord(t *testing.T) {
 	}
 }
 
+// An engine its switch was not turned for, or one the hook could not tell,
+// answers no call whatever the switch says, and a guard beside it holds. The
+// failed read is reported.
+func TestAnEngineItsSwitchWasNotTurnedForIsNotLive(t *testing.T) {
+	unread := errors.New("unread")
+	for name, c := range map[string]struct {
+		current bool
+		err     error
+	}{"another engine": {false, nil}, "a failed read": {true, unread}} {
+		f := liveHook(t, floorOnly(), true, false)
+		f.h.Live.Current = func(_ context.Context, rules string) (bool, error) {
+			if rules != f.h.Live.Rules {
+				t.Errorf("%s: asked about rules %q", name, rules)
+			}
+			return c.current, c.err
+		}
+		if err := f.h.PreToolUse(t.Context(), bashCall(t, "make deploy")); !errors.Is(err, c.err) {
+			t.Errorf("%s: the hook returned %v, want %v", name, err, c.err)
+		}
+		if f.out.Len() != 0 {
+			t.Errorf("%s: the engine answered %q", name, f.out)
+		}
+		got, err := f.h.Guard(t.Context(), bashCall(t, "make deploy"), "a-guard", GuardAnswer{Exit: 2})
+		if !errors.Is(err, c.err) || got.Exit != 2 {
+			t.Errorf("%s: the guard passed on %+v, %v", name, got, err)
+		}
+	}
+}
+
 // An engine whose policy is not known answers no call and feeds no shadow
 // record, whatever its switch says, and a guard beside it holds.
 func TestAnEngineOfNoKnownPolicyIsNotLive(t *testing.T) {
