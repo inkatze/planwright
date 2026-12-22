@@ -357,75 +357,179 @@ mc_event_wakes() {
     NF && (($3 in r) == ENVIRON["MEW_ROUTINE"] + 0)'
 }
 
-# mc_event_gone <program>: the ids of the event rows on stdin (`mc-event.sh
-# list` lines) whose subject no longer exists, one per line: a
-# pending-prompt-overdue whose session is not among mc-session-names.sh's
-# names, a handover-requested or mission-control-announce naming a session
-# that is not the program's holder, a pull request that is merged or closed
+# mc_pending_rows <fleet home>: every request a stream-json worker's journal
+# reads pending, one `<worker><TAB><id><TAB><received><TAB><asked again>`
+# line each, the last field the epoch a settled request was asked again under
+# its own id, else empty. The journals are read in as few awk runs as the
+# argument list allows: finished workers pile up by the thousand, and a
+# process for each kept the keeper's lock from the prompts of the live ones.
+# Returns 1 when one cannot be read (the others' rows still print;
+# mc_unread_workers names them), 2 when the read itself failed and rows may be
+# missing, 3 when there is no journal at all.
+mc_pending_rows() {
+  # awk takes a relative operand holding an = as an assignment, and reads nothing.
+  mpr_root=$1
+  case $mpr_root in /*) ;; *) mpr_root=./$mpr_root ;; esac
+  if [ -d "$mpr_root/streamjson" ] && { [ ! -r "$mpr_root/streamjson" ] || [ ! -x "$mpr_root/streamjson" ]; }; then
+    return 2
+  fi
+  # shellcheck disable=SC2016 # awk's own fields
+  (
+    set +f
+    for mpr_j in "$mpr_root/streamjson"/*/journal; do
+      [ -f "$mpr_j" ] && [ -r "$mpr_j" ] || continue
+      printf '%s\0' "$mpr_j"
+    done
+  ) | xargs -0 awk -F '\t' '
+    $4 == "pending" { n = split(FILENAME, p, "/"); print p[n - 1] "\t" $1 "\t" $3 "\t" $5 }'
+  [ "${PIPESTATUS[1]}" -eq 0 ] || return 2
+  [ -z "$(mc_unread_workers "$1")" ] || return 1
+  (
+    set +f
+    for mpr_j in "$mpr_root/streamjson"/*/journal; do
+      [ ! -f "$mpr_j" ] || exit 0
+    done
+    exit 3
+  )
+}
+
+# mc_unread_workers <fleet home>: the stream-json workers whose journal cannot
+# be read, one per line. No journal shows through a directory that cannot be
+# searched, which would read as nothing waiting there, so that counts too.
+mc_unread_workers() {
+  (
+    set +f
+    for muw_d in "$1/streamjson"/*; do
+      [ -d "$muw_d" ] || continue
+      if [ -r "$muw_d" ] && [ -x "$muw_d" ]; then
+        [ -e "$muw_d/journal" ] || [ -L "$muw_d/journal" ] || continue
+        [ ! -f "$muw_d/journal" ] || [ ! -r "$muw_d/journal" ] || continue
+      fi
+      printf '%s\n' "${muw_d##*/}"
+    done
+  )
+}
+
+# mc_event_gone <program> [<seconds>]: the ids of the event rows on stdin
+# (`mc-event.sh list` lines) whose subject no longer exists, one per line: a
+# pending-prompt-overdue whose request no longer waits or, where that cannot be
+# told, whose session is not among mc-session-names.sh's names, a
+# pending-prompt none of whose requests still waits, a handover-requested or
+# mission-control-announce naming a session that is not the program's holder,
+# a pull request that is merged or closed
 # (named <owner>:<name>:<n>). Every read that fails or comes back empty (no
-# holder, no session), and every subject it cannot resolve, keeps its event:
-# a wrong keep costs a turn, a wrong drop hides a live alert.
-# A pending-prompt is never judged: one event carries a whole chunk of
-# requests, other workers' included, under its first worker's name.
+# holder, no session, no journal), and every subject it cannot resolve, keeps
+# its event: a wrong keep costs a turn, a wrong drop hides a live alert.
+# A pending-prompt is judged by the requests its text names, other workers'
+# included, never by its subject, the first of them, and an overdue one by the
+# request its text says how to answer; one whose text is not whole, or not the
+# keeper's (scripts/mc-keeper.sh pending_arrivals_pass and pending_prompts), is
+# kept, and so is one naming a worker whose journal cannot be read. <seconds> is all it may spend asking the forge, the events it does not
+# get to being kept; without it every pull request is asked about.
 mc_event_gone() {
   meg_prog=$1
+  meg_max=${2:-}
   meg_rows=$(cat)
   [ -n "$meg_rows" ] || return 0
-  meg_sess_state=0 meg_sess=""
-  meg_hold_state=0 meg_hold=""
-  meg_prs="" meg_forge_down=0
-  while IFS='	' read -r meg_id _ meg_kind meg_subject _; do
-    [ -n "$meg_id" ] || continue
-    case $meg_kind in
-      pending-prompt-overdue)
-        if [ "$meg_sess_state" -eq 0 ]; then
-          meg_sess_state=2
-          if meg_n=$(/bin/sh "$script_dir/mc-session-names.sh" 2>/dev/null </dev/null); then
-            meg_sess=$(printf '%s\n' "$meg_n" | awk 'NF { printf " %s", $0 } END { print " " }')
-            meg_sess_state=1
-          fi
-        fi
-        [ "$meg_sess_state" -eq 1 ] || continue
-        case $meg_sess in *" $meg_subject "*) ;; *) printf '%s\n' "$meg_id" ;; esac
-        ;;
-      handover-requested | mission-control-announce)
-        if [ "$meg_hold_state" -eq 0 ]; then
-          meg_hold_state=2
-          if meg_h=$(/bin/bash "$script_dir/mc-handover.sh" holder --program "$meg_prog" 2>/dev/null </dev/null); then
-            meg_hold=$(printf '%s\n' "$meg_h" | awk -F '\t' '$1 == "holder" { print $2; exit }')
-            case $meg_hold in '' | -) ;; *) meg_hold_state=1 ;; esac
-          fi
-        fi
-        [ "$meg_hold_state" -eq 1 ] || continue
-        [ "$meg_hold" = "$meg_subject" ] || printf '%s\n' "$meg_id"
-        ;;
-      merge-ready | readiness-due | ready-to-merge | ready-offer)
-        meg_num=${meg_subject##*:}
-        meg_rest=${meg_subject%:*}
-        meg_owner=${meg_rest%%:*}
-        meg_name=${meg_rest#*:}
-        case $meg_subject in *:*:*) ;; *) continue ;; esac
-        case $meg_num in '' | *[!0-9]*) continue ;; esac
-        case $meg_name in '' | *:*) continue ;; esac
-        [ -n "$meg_owner" ] || continue
-        meg_state=$(printf '%s' "$meg_prs" | S=$meg_subject awk -F '\t' '$1 == ENVIRON["S"] { print $2; exit }')
-        # After one failed read the rest are kept unread: a hung forge must
-        # not hold a wake past the panel mod's compose timeout.
-        if [ -z "$meg_state" ] && [ "$meg_forge_down" -eq 0 ]; then
-          meg_state=$(/bin/sh "$script_dir/bounded-run.sh" 10 gh pr view "$meg_num" --repo "$meg_owner/$meg_name" --json state --jq .state 2>/dev/null </dev/null) || meg_state=""
-          [ -n "$meg_state" ] || {
-            meg_state=unknown
-            meg_forge_down=1
-          }
-          meg_prs="$meg_prs$meg_subject	$meg_state
-"
-        fi
-        case $meg_state in MERGED | CLOSED) printf '%s\n' "$meg_id" ;; esac
-        ;;
+  meg_kinds=$(printf '%s\n' "$meg_rows" | awk -F '\t' '!seen[$3]++ { printf " %s", $3 } END { print " " }')
+  meg_sess="" meg_hold="" meg_wait="" meg_unread="" meg_judged=0
+  case $meg_kinds in
+    *" pending-prompt-overdue "*)
+      meg_sess=$(/bin/sh "$script_dir/mc-session-names.sh" 2>/dev/null </dev/null) || meg_sess=""
+      ;;
+  esac
+  case $meg_kinds in
+    *" pending-prompt "* | *" pending-prompt-overdue "*)
+      # Asked before and after the read, so a journal that opens or shuts
+      # meanwhile is never taken for one with nothing waiting.
+      if meg_home=$(mc_fleet_home); then
+        meg_unread=$(mc_unread_workers "$meg_home")
+        meg_wait=$(mc_pending_rows "$meg_home" 2>/dev/null)
+        case $? in 0 | 1) meg_judged=1 ;; esac
+        meg_unread="$meg_unread
+$(mc_unread_workers "$meg_home")"
+      fi
+      ;;
+  esac
+  case $meg_kinds in
+    *" handover-requested "* | *" mission-control-announce "*)
+      if meg_h=$(/bin/bash "$script_dir/mc-handover.sh" holder --program "$meg_prog" 2>/dev/null </dev/null); then
+        meg_hold=$(printf '%s\n' "$meg_h" | awk -F '\t' '$1 == "holder" { print $2; exit }')
+        [ "$meg_hold" != - ] || meg_hold=""
+      fi
+      ;;
+  esac
+  # Each pull request once, <owner>:<name>:<n>. After one failed read, or past
+  # the time allowed, the rest are kept unread.
+  meg_prs=""
+  meg_from=$SECONDS
+  while IFS= read -r meg_subject; do
+    [ -n "$meg_subject" ] || continue
+    meg_left=10
+    if [ -n "$meg_max" ]; then
+      meg_left=$((meg_max - (SECONDS - meg_from)))
+      [ "$meg_left" -gt 0 ] || break
+      [ "$meg_left" -le 10 ] || meg_left=10
+    fi
+    meg_num=${meg_subject##*:}
+    meg_repo=${meg_subject%:*}
+    meg_state=$(/bin/sh "$script_dir/bounded-run.sh" "$meg_left" gh pr view "$meg_num" --repo "${meg_repo%%:*}/${meg_repo#*:}" --json state --jq .state 2>/dev/null </dev/null) || meg_state=""
+    [ -n "$meg_state" ] || break
+    case $meg_state in
+      MERGED | CLOSED) meg_prs="$meg_prs$meg_subject
+" ;;
     esac
   done <<EOF
-$meg_rows
+$(printf '%s\n' "$meg_rows" | awk -F '\t' '
+  ($3 == "merge-ready" || $3 == "readiness-due" || $3 == "ready-to-merge" || $3 == "ready-offer") \
+    && $4 ~ /^[^:]+:[^:]+:[0-9]+$/ && !seen[$4]++ { print $4 }')
 EOF
+  # The rows and what they are judged by are one stream: a long history
+  # outgrows an argument or an environment string.
+  {
+    printf '%s\n' "$meg_sess" | awk 'NF { print "S\t" $0 }'
+    printf '%s\n' "$meg_wait" | awk 'NF { print "W\t" $0 }'
+    printf '%s\n' "$meg_unread" | awk 'NF { print "U\t" $0 }'
+    printf '%s\n' "$meg_prs" | awk 'NF { print "P\t" $0 }'
+    printf 'H\t%s\nJ\t%s\n' "$meg_hold" "$meg_judged"
+    printf '%s\n' "$meg_rows" | awk 'NF { print "E\t" $0 }'
+  } | awk -F '\t' '
+    # waits(text): 0 only when the text names its requests whole and none of
+    # them is pending.
+    function waits(t,   n, i, head, tail, part, c, w) {
+      if (!judged || !match(t, /^[0-9]+ requests? waiting on a decision: /)) return 1
+      head = substr(t, 1, RLENGTH)
+      t = substr(t, RLENGTH + 1)
+      tail = "; fleet-streamjson.sh answer <worker> <id> --allow or --deny settles one"
+      if (length(t) <= length(tail) || substr(t, length(t) - length(tail) + 1) != tail) return 1
+      n = split(substr(t, 1, length(t) - length(tail)), part, "; ")
+      if (n != head + 0) return 1
+      for (i = 1; i <= n; i++) {
+        c = split(part[i], w, " ")
+        if (c < 2 || w[c] !~ /^[A-Za-z0-9-]+$/ || (w[1] in unread) || ((w[1] "\t" w[c]) in wait)) return 1
+      }
+      return 0
+    }
+    # overdue(text, session): 0 when the request its text names is settled, 1
+    # when it waits; the session, listed or not, settles what cannot be told.
+    function overdue(t, s,   w) {
+      if (judged && match(t, /fleet-streamjson\.sh answer [^ ]+ [A-Za-z0-9-]+ --allow or --deny settles it$/)) {
+        split(substr(t, RSTART), w, " ")
+        if (!(w[3] in unread)) return ((w[3] "\t" w[4]) in wait)
+      }
+      return !named || (s in sess)
+    }
+    $1 == "S" { sess[$2] = 1; named = 1; next }
+    $1 == "W" { wait[$2 "\t" $3] = 1; next }
+    $1 == "U" { unread[$2] = 1; next }
+    $1 == "P" { landed[$2] = 1; next }
+    $1 == "H" { hold = $2; next }
+    $1 == "J" { judged = $2 + 0; next }
+    $1 != "E" { next }
+    $4 == "pending-prompt-overdue" { if (!overdue($6, $5)) print $2; next }
+    $4 == "pending-prompt" { if (!waits($6)) print $2; next }
+    $4 == "handover-requested" || $4 == "mission-control-announce" { if (hold != "" && hold != $5) print $2; next }
+    ($4 == "merge-ready" || $4 == "readiness-due" || $4 == "ready-to-merge" || $4 == "ready-offer") && ($5 in landed) { print $2 }'
 }
 
 mc_kb() { /bin/bash "$script_dir/mc-kb.sh" "$@"; }
