@@ -287,7 +287,7 @@ unsent() {
     4:*"$2"*) ok "$1" ;;
     *) fail "$1: expected exit 4 saying '$2', got $CODE: $ERR" ;;
   esac
-  [ ! -s "$FAKE_SSH_LOG" ] && ok "$1: nothing was sent" || fail "$1: ssh was called: $(cat "$FAKE_SSH_LOG")"
+  if [ ! -s "$FAKE_SSH_LOG" ]; then ok "$1: nothing was sent"; else fail "$1: ssh was called: $(cat "$FAKE_SSH_LOG")"; fi
 }
 printf '{}\n' >"$nhome/.claude/settings.json"
 for k in worker reviewer ad-hoc; do
