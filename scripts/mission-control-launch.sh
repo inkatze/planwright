@@ -69,7 +69,7 @@ usage:
       [--cwd <abs-dir>] [--repo <abs-dir>] [--operator-asked]
       [--remote-control <name>] [--model <alias>] [--effort <level>]
       [--reserved] [--keep-config-env] [--mise-task-edit] [--lefthook-edit]
-      [--spec-branch <branch>] [--pr <number>]
+      [--spec-branch <branch>] [--pr <number>] [--from-remote]
   mission-control-launch.sh name --program <p> --kind <kind> --scope <s>
   mission-control-launch.sh adopt <name> --scope <s> [--plan]
   mission-control-launch.sh retire <name>|<worker> [--force-parked]
@@ -145,6 +145,15 @@ new session starts under: its profile, the user and managed layers, and
 the project layer of the directory it starts in. Every other kind, and a
 mission control's successor (a caller holding PLANWRIGHT_MC_TOKEN), is held
 to the caller's own posture.
+
+--from-remote, which scripts/fleet-remote.sh passes for a launch arriving
+from another host, adds a check of the worker about to start and removes
+none: its settings profile must be byte for byte this install's shipped
+worker profile, and that profile's deny list and guard hooks must be in
+force under the user, managed and project layers the session loads. It runs
+before anything is reserved, and again on the worktree the session starts
+in. It takes a worker-profile kind on the stream-json rung only, and neither
+--mise-task-edit nor --lefthook-edit, whose profiles are not the shipped one.
 
 While the program's usage hold lasts
 (scripts/mc-usage.sh held) every kind but mission-control is refused unless
@@ -947,14 +956,37 @@ valid_alloc_value() {
   ) >/dev/null 2>&1
 }
 
-# posture_gate <command...> — run a posture check; die on anything but a pass.
-posture_gate() {
+# posture_run <command...> — run a posture check; on anything but a pass,
+# return 1 with the reason in pg_why.
+posture_run() {
+  pg_why=''
   pg_out=$("$@" </dev/null 2>&1)
   case $? in
-    0) ;;
-    1) die "refusing to launch: the posture check failed: $(sanitize_printable "$(printf '%s\n' "$pg_out" | awk -F '\t' '$2 == "fail" { print $3; exit }')")" 4 ;;
-    *) die "refusing to launch: the posture check did not run: $(sanitize_printable "$pg_out")" 4 ;;
+    0) return 0 ;;
+    1) pg_why="the posture check failed: $(sanitize_printable "$(printf '%s\n' "$pg_out" | awk -F '\t' '$2 == "fail" { print $3; exit }')")" ;;
+    *) pg_why="the posture check did not run: $(sanitize_printable "$pg_out")" ;;
   esac
+  return 1
+}
+
+# posture_gate <command...> — run a posture check; die on anything but a pass.
+posture_gate() {
+  posture_run "$@" || die "refusing to launch: $pg_why" 4
+}
+
+# worker_posture <dir> — for a launch from another host: 0 when a worker
+# started in <dir> runs under the shipped worker profile with its deny list
+# and guard hooks in force; else 1 with the reason in pg_why. The plugin root
+# is the one the stream-json rung hands the session, read in <dir>.
+worker_posture() {
+  if ! cmp -s "$profile" "$script_dir/../config/worker-settings.json"; then
+    pg_why="its settings profile $(sanitize_printable "$profile") is not this install's shipped worker profile"
+    return 1
+  fi
+  wp_root=$(cd -- "$1" 2>/dev/null && /bin/sh "$script_dir/fleet-dispatch-env.sh" --print </dev/null 2>/dev/null \
+    | sed -n 's/^CLAUDE_PLUGIN_ROOT=//p' | head -n 1)
+  posture_run env -u PLANWRIGHT_MC_TOKEN CLAUDE_PLUGIN_ROOT="$wp_root" \
+    /bin/bash "$script_dir/mc-posture.sh" check --floor worker --settings "$profile" --project "$1"
 }
 
 # --------------------------------------------------------------------------
@@ -962,7 +994,7 @@ posture_gate() {
 cmd_launch() {
   program='' kind='' scope='' brief='' backend='' cwd='' rules='' repo='' task='' operator_asked=0
   remote_control='' rc_given=0 mise_edit=0 lefthook_edit=0 spec_branch='' ovr_model='' ovr_effort='' ovr_reserved=0 keep_env=''
-  pr='' pr_branch='' pr_oid='' pr_ok=0
+  pr='' pr_branch='' pr_oid='' pr_ok=0 from_remote=0
   PLACED_MARKER='' BRANCH_LOCK='' placed_primary=''
   while [ "$#" -gt 0 ]; do
     case $1 in
@@ -1017,6 +1049,10 @@ cmd_launch() {
         pr=$2
         shift 2
         ;;
+      --from-remote)
+        from_remote=1
+        shift
+        ;;
       --reserved)
         ovr_reserved=1
         shift
@@ -1047,6 +1083,11 @@ cmd_launch() {
     [ "$kind" = mission-control ] || die "--remote-control names a mission-control session only"
     /bin/sh "$script_dir/orchestrate-relay.sh" validate-handle stream-json-persistent "$remote_control" 2>/dev/null \
       || die "refusing the --remote-control name '$(sanitize_printable "$remote_control")': outside the session-name grammar"
+  fi
+  if [ "$from_remote" = 1 ]; then
+    [ "$K_PROFILE" = worker ] || die "--from-remote applies to a worker-profile session only"
+    [ "$mise_edit$lefthook_edit" = 00 ] \
+      || die "--from-remote starts the shipped worker profile, so it takes neither --mise-task-edit nor --lefthook-edit"
   fi
   if [ -n "$brief" ] || [ "$kind" != mission-control ]; then
     [ -n "$brief" ] && [ -f "$brief" ] && [ -r "$brief" ] && [ -s "$brief" ] \
@@ -1092,6 +1133,12 @@ cmd_launch() {
   # the way the skill reads it; so is a mission control's successor.
   if [ "$kind" != mission-control ] || [ -n "${PLANWRIGHT_MC_TOKEN:-}" ]; then
     posture_gate /bin/bash "$script_dir/mc-posture.sh" check
+  fi
+  if [ "$from_remote" = 1 ]; then
+    resolve_backend
+    [ "$backend" = stream-json ] || die "--from-remote needs the stream-json rung"
+    worker_posture "${cwd:-${repo:-$(pwd -P)}}" \
+      || die "refusing to launch: for the worker this host would start, $pg_why" 4
   fi
   if [ "$kind" = mission-control ]; then
     # The posture the new session starts under: its profile, the user and
@@ -1318,6 +1365,9 @@ cmd_launch() {
     # concurrent launch for the same branch finds it in use.
     row_write "$row" "$token" launching || refuse "cannot record the worktree of $name" 2
     [ -z "${BRANCH_LOCK:-}" ] || pw_lock_release "$BRANCH_LOCK" || :
+    # The worktree's own project layer can differ from the one checked above.
+    [ "$from_remote" = 0 ] || worker_posture "$cwd" \
+      || refuse "refusing to launch $name: for the worker this host would start, $pg_why" 4
   fi
 
   # not-a-lock: the reservation is the row above; this only creates the directory it owns
