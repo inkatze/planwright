@@ -31,6 +31,8 @@
 #                  spawned shell (`cat` of a fixed argv path), never spliced
 #                  into the command line, and no send-keys path exists here
 #                  (the never-impersonate discipline, orchestrate-relay.sh).
+#                  Refused (exit 2, nothing recorded) from a working directory
+#                  whose path holds a `#`, which tmux does not take literally.
 #         print  — spawn deferred to the human: print the exact launch
 #                  command, through the same wrapper; no process exists until
 #                  the human runs it.
