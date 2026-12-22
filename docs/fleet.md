@@ -3131,17 +3131,27 @@ The launcher's `retire <name>` closes what it launched from its registry row.
 On tmux that is the one pane the launch created, recorded in the row: a pane
 you split into that window keeps running, the window stays open for it, and
 `retire` (or the handover `take` or keeper pass that ran it) names the window
-on stderr. Nothing is ever closed by a window's name.
+on stderr. Nothing is ever closed by a window's name alone.
 
-A tmux session started by an older launcher has no pane recorded, so its
-`retire` closes nothing, and needs one manual close: it names the window and
-holds the row until you close that window, or rename it if the session in it has
-ended. Renaming it while the session still runs releases the row and loses
-track of the session. The next `retire` releases the row. Until then the
-handover's successor still takes the name, a landed worker's worktree is not
-reclaimed, and its row counts against the host-wide bound; the handover's item,
-the landing's event and the idle check's `worker-retire-held` event each say
-which window. A launch that could not record its window asks for the same.
+A tmux session started by an older launcher has no pane recorded, and neither
+has one whose launch could not record its window. `retire` then looks at the
+windows of the session's name, each on its own, and closes one only when the
+command tmux keeps for every pane in it is that session's launch, checked and
+closed in one tmux command. A command you started inside the session's own pane
+is part of it and ends with it. If any pane was started by something else, or
+tmux says nothing about it (a split with no command of its own), the window
+stays open and nothing in it is touched. The message names the window, the pane
+and the reason; you have nothing to close.
+
+The row follows the session, not the window. It is released once every pane in
+those windows was started by something else, and held while a pane of the
+session's is still open in any window, or one there cannot be told from it. A
+session held this way keeps running beside your pane until a later `retire`
+finds it alone: the keeper tries a landed or idle one again on each pass and
+says so once, in the landing's event or a `worker-retire-held` event, which
+wakes nobody. Until then a
+landed worker's worktree is not reclaimed and its row counts against the
+host-wide bound; a handover's successor takes the name all the same.
 
 A worker an orchestrator or tower mission control launched dispatches on the
 stream-json rung has a row too: every stream-json session holds its own
@@ -3160,9 +3170,8 @@ has no row, so `retire <worker>` takes it by its
 handle instead: `fleet-streamjson.sh stop <worker> --final`, then its fleet
 record and attention row, printing the same `retire` line over the classes
 `process`, `registry` and `attention`. A name with neither a row nor a
-stream-json runtime directory is exit 3, and the refusal names the headless
-rung's `stop` and `tmux kill-window` as the closes that apply, the latter only
-once every pane in the window is known to be the session's.
+stream-json runtime directory is exit 3: the refusal names the headless rung's
+`stop`, and a tmux window no row records is left open.
 
 A session with a live `operator`, `ci` or `ready-flip` wait (set with
 `wait <name> --on <why>`) is parked, not finished: `retire` refuses it with
