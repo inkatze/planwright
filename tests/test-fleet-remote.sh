@@ -401,6 +401,25 @@ case $OUT in *"tmp=$rhome/dev/.planwright-compute/run."*"/tmp"*) ok "compute giv
 run --host mac compute --worktree "$lrepo" --test tests/test-fail.sh
 assert_eq "compute passes the command's exit status through" 3 "$CODE"
 
+# A repository whose scripts run a core it builds: one suite run alone gets the
+# core staged from the shipped commit, as the whole-suite runner stages it.
+crepo="$tmp/crepo"
+cp -R "$lrepo" "$crepo"
+mkdir -p "$crepo/scripts"
+# shellcheck disable=SC2016 # expanded by the stub at run time
+printf '#!/bin/sh\nmkdir -p "$1" && echo staged >"$1/release.sha256"\n' >"$crepo/scripts/stage-core-release.sh"
+# shellcheck disable=SC2016 # expanded by the suite at run time
+printf 'cat "$PLANWRIGHT_TEST_CORE_RELEASE/release.sha256"\n[ -d "$PLANWRIGHT_TEST_CORE_HOME" ] && echo "core home"\n[ "$PLANWRIGHT_CORE_FIXTURE_RELEASE" = "$PLANWRIGHT_TEST_CORE_RELEASE" ] && echo armed\n' >"$crepo/tests/test-core.sh"
+git -C "$crepo" add scripts tests
+git -C "$crepo" commit -q -m core
+run --host mac compute --worktree "$crepo" --test tests/test-core.sh
+assert_eq "compute stages the commit's core for a single suite" "0 staged core home armed" "$CODE $(printf '%s' "$OUT" | tr '\n' ' ' | sed 's/ $//')"
+printf '#!/bin/sh\necho "no compiler here" >&2\nexit 1\n' >"$crepo/scripts/stage-core-release.sh"
+git -C "$crepo" commit -q -am broken
+run --host mac compute --worktree "$crepo" --test tests/test-core.sh
+assert_eq "a core that does not build is a setup failure" 3 "$CODE"
+case $ERR in *"no compiler here"*) ok "a core that does not build says why" ;; *) fail "a core that does not build says why ($ERR)" ;; esac
+
 started=$(date +%s)
 run --host mac compute --worktree "$lrepo" --test tests/test-slow.sh --timeout 1
 assert_eq "compute stops a run at its timeout" 143 "$CODE"
