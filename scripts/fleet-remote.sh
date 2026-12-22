@@ -31,8 +31,10 @@ Verbs (each runs on the remote host, through its own planwright and tools):
                                 A worker, reviewer or ad-hoc launch first runs
                                 mission control's posture check (mc-posture.sh)
                                 on this host and is not sent unless it passes;
-                                the remote is told with --from-remote, and
-                                checks the worker it starts
+                                the remote is told with --from-remote, checks
+                                the worker it starts, and takes the launch only
+                                where its account opted in (docs/fleet.md,
+                                "Setting up the remote host")
   pending [<worker>...]         fleet-streamjson.sh pending
   answer <worker> <request-id> (--allow | --deny [--message <text>])
   steer <worker>                fleet-streamjson.sh steer, the message read
