@@ -130,6 +130,8 @@ func (h *Hook) guardLive(ctx context.Context, j judged) (bool, error) {
 	if err != nil || thrown {
 		return false, err
 	}
+	// Asked before the switch: a session that rebases it between the two reads
+	// turns it off, which the later read sees.
 	if h.Live.Current != nil {
 		current, err := h.Live.Current(ctx, h.Live.Rules)
 		if err != nil || !current {
