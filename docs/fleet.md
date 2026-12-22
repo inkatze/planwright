@@ -3148,9 +3148,19 @@ what started every pane in those windows, and none is the session's or could be.
 A pane could be when tmux has no command for it, when its command names the
 session or contains the word `claude` (a session you resumed there by hand), or
 when the row records no brief. The row is also held while a pane of the
-session's is open in any other window. A session held this way keeps running beside your pane until a later `retire`
-finds it alone: the keeper tries a landed or idle one again on each pass and
-says so once, for a landed one in the landing's event and for an idle one in a
+session's is open in any other window.
+
+A window on one tmux server says nothing about a session on another. When the
+server that answers is not the one the row records, a window of the session's
+name closes nothing and holds the row. When the row records no server (a launch
+that died early, or one older than that record), a window that is all the
+session's is closed but the row stays, and the next `retire`, finding no such
+window, releases it. With no window of the name and no pane of the session's on
+the server that answers, the row is released whichever server that is.
+
+A session whose row is held keeps running beside your pane until a later
+`retire` finds it alone: the keeper tries a landed or idle one again on each
+pass and says so once, for a landed one in the landing's event and for an idle one in a
 `worker-retire-held` event, which wakes nobody. A handover's successor takes
 the name all the same, but nothing retries the predecessor it left running:
 that takes another `retire` of it by name. Until then a landed worker's

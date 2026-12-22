@@ -229,15 +229,23 @@ held() {
   [ "$RC" = 1 ] && row_there "$2" && [ "${OUT##*released=}" = "-	held=pane,registry,attention,row" ] && ok "$1" \
     || fail "$1: rc $RC, $OUT, $ERR"
 }
+# released <label> <name>: the last retire released the row.
+released() {
+  [ "$RC" = 0 ] && ! row_there "$2" && ok "$1" || fail "$1: rc $RC, $OUT, $ERR"
+}
 # spared <label> <name>: a later launch of <name> died before its row recorded
-# a window, while the operator's pane is alone in the one an earlier retire
-# left open: its retire releases the row and leaves that pane alone.
+# a window or server, while the operator's pane is alone in the window an earlier
+# retire left open: its retire leaves that pane alone, and holds the row until
+# the window is gone.
 spared() {
   no_ids "$2"
   retire "$2"
-  [ "$RC" = 0 ] && split_runs && ! row_there "$2" && ok "$1" || fail "$1: rc $RC, $OUT, $ERR"
-  stays "and says that window is not the session's" "$("$T" display-message -p -t "$SPLIT_PANE" '#{window_id}')" "no pane in it"
+  held "$1" "$2"
+  split_runs && ok "and it keeps running" || fail "$1: the pane was closed: $OUT $ERR"
+  stays "saying why the row is held" "$("$T" display-message -p -t "$SPLIT_PANE" '#{window_id}')" "nothing records which tmux server"
   "$T" kill-pane -t "$SPLIT_PANE"
+  retire "$2"
+  released "and is released once that window is gone" "$2"
 }
 
 # --- A window holding only the session's pane still closes.
@@ -271,29 +279,37 @@ bad_name=$OUT
   || fail "the failed launch recorded pane '$(row_field "$bad_name" pane)'"
 # The queue drain keeps the last line alone, cut.
 case $(printf '%s\n' "$bad_err" | tail -n 1 | cut -c1-200) in
-  *": retire $bad_name later: the tmux rung did not start it, but may have created $bad_win"*) ok "and its last line opens with the retire and names the window" ;;
+  *": retire $bad_name later: the tmux rung did not start it, but may have created a window left open ($bad_win)"*) ok "and its last line opens with the retire and names the window" ;;
   *) fail "the failed launch did not name its window: $bad_err" ;;
 esac
 ERR=$bad_err
 stays "and an earlier one says why it stays open" "$bad_win" "holds the session's pane"
 "$T" kill-pane -t "$("$T" list-panes -t "$bad_win" -F '#{pane_id}' | head -n 1)"
 retire "$bad_name"
-[ "$RC" = 0 ] && ! row_there "$bad_name" && ok "the retire it asks for releases the row once the session's own pane is gone" \
-  || fail "the retire of the failed launch: rc $RC, $OUT, $ERR"
-window_open "$bad_win" && ok "and spares the pane left alone in it" || fail "the retire of the failed launch closed $bad_win: $OUT $ERR"
-stays "and says so" "$bad_win" "no pane in it"
+held "the retire it asks for holds the row over the pane left alone there, the launch having recorded no server" "$bad_name"
+window_open "$bad_win" && ok "and spares that pane" || fail "the retire of the failed launch closed $bad_win: $OUT $ERR"
+stays "and says so" "$bad_win" "nothing records which tmux server"
 "$T" kill-window -t "$bad_win"
+retire "$bad_name"
+released "and releases it once that window is gone" "$bad_name"
 
 # The same failure with nothing split in: the window is the launch's alone.
 printf 'alone\n' >"$tmp/bad-id"
 run mission-control-launch.sh launch --program alpha --kind tower --scope bad-alone --brief "$tmp/brief.md" --backend tmux --cwd "$repo"
 bad_rc=$RC bad_err=$ERR bad_win=$(cat "$tmp/bad-window")
 run mission-control-launch.sh name --program alpha --kind tower --scope bad-alone
-[ "$bad_rc" = 1 ] && ! window_open "$bad_win" && ! row_there "$OUT" && ok "a failed launch closes the window it created when nothing else is in it" \
+bad_name=$OUT
+[ "$bad_rc" = 1 ] && ! window_open "$bad_win" && row_there "$bad_name" && ok "a failed launch closes the window it created when nothing else is in it" \
   || fail "the failed launch alone in $bad_win: rc $bad_rc, $bad_err"
+case $(printf '%s\n' "$bad_err" | tail -n 1 | cut -c1-200) in
+  *": retire $bad_name: "*"($bad_win) is closed"*) ok "and asks for the retire that releases its row" ;;
+  *) fail "the failed launch's last line: $bad_err" ;;
+esac
+retire "$bad_name"
+released "which it does" "$bad_name"
 
-# With a window of that name already open, only the one holding the session's
-# pane is given as the launch's own.
+# With a window of that name already open, both may be the launch's, and the
+# reason says which holds the session's pane.
 run mission-control-launch.sh name --program alpha --kind tower --scope bad-pair
 pair_name=$OUT
 pair_old=$("$T" new-window -d -P -F '#{window_id}' -t hub: -n "$pair_name" 'exec sleep 600')
@@ -303,11 +319,10 @@ pair_new=$(cat "$tmp/bad-window")
 [ "$RC" = 1 ] && [ "$pair_new" != "$bad_win" ] && window_open "$pair_old" && window_open "$pair_new" && row_there "$pair_name" \
   && ok "a failed launch beside a window of its name closes neither" || fail "the failed launch beside $pair_old: rc $RC, $OUT, $ERR"
 case $(printf '%s\n' "$ERR" | tail -n 1) in
-  *"$pair_old"*) fail "the failed launch took $pair_old for its own: $ERR" ;;
-  *"may have created $pair_new"*) ok "and names the one that is its own" ;;
+  *"a window left open ($pair_old $pair_new)"*) ok "and names both" ;;
   *) fail "the failed launch's last line: $ERR" ;;
 esac
-stays "saying the other is not the session's" "$pair_old" "no pane in it"
+case $ERR in *"$pair_new: it holds the session's pane"*"nothing needs doing"*) ok "saying which holds its session" ;; *) fail "the failed launch did not tell the two apart: $ERR" ;; esac
 "$T" kill-window -t "$pair_old"
 "$T" kill-window -t "$pair_new"
 rm -f "$(rowfile "$pair_name")"
@@ -374,7 +389,11 @@ held "a retire of it closes nothing while the operator's pane is beside the sess
 split_runs && pane_open "$PANE" && ok "and both keep running" || fail "the retire over a split window closed a pane: $OUT $ERR"
 "$T" kill-pane -t "$SPLIT_PANE"
 retire "$NAME"
-gone_closed "and the next one closes the window once the session is alone in it" "$NAME" "$WIN"
+[ "$RC" = 1 ] && ! window_open "$WIN" && row_there "$NAME" && ok "and the next one closes the window once the session is alone in it" \
+  || fail "the retire of a session alone in its window: rc $RC, $OUT, $ERR"
+case $ERR in *"closed $WIN, "*"nothing records which tmux server"*) ok "saying why the row stays for one more" ;; *) fail "that retire gave no reason: $ERR" ;; esac
+retire "$NAME"
+released "which releases it" "$NAME"
 
 # --- A pane the operator split in survives a retire; the session's closes.
 launch_tmux tower split
@@ -632,6 +651,8 @@ window_open "$WIN" && ok "and the window" || fail "a retire closed the window it
 stays "saying so" "$WIN" "inside it"
 
 # --- Several windows of one name: each is judged on its own.
+"$T" kill-window -t "$WIN"
+seed old-two no
 other=$("$T" new-window -d -P -F '#{window_id}' -t hub: -n "$NAME" 'exec sleep 600')
 retire "$NAME"
 [ "$RC" = 0 ] && ! window_open "$WIN" && window_open "$other" && ! row_there "$NAME" && ok "of two windows of one name the session's closes and the other stays" \
@@ -655,6 +676,34 @@ esac
 "$T" kill-window -t "$WIN"
 "$T" kill-window -t "$other"
 rm -f "$(rowfile "$NAME")"
+
+# --- A server that is not the one the row records says nothing of a session on
+# that one, whatever windows of its name it has.
+for recorded in 1.1 -; do
+  seed old-server no
+  row_set "$NAME" server "$recorded"
+  split "$WIN"
+  "$T" kill-pane -t "$PANE"
+  retire "$NAME"
+  held "with '$recorded' for the server, a window that is not the session's keeps the row" "$NAME"
+  split_runs && ok "and its pane" || fail "the retire on the server '$recorded' closed $SPLIT_PANE: $OUT $ERR"
+  stays "saying it is about the server" "$WIN" "tmux server"
+  "$T" kill-window -t "$WIN"
+  retire "$NAME"
+  released "and no such window releases it" "$NAME"
+done
+seed old-server no
+row_set "$NAME" server 1.1
+retire "$NAME"
+held "a window that is all the session's, on a server the row does not record, keeps the row" "$NAME"
+pane_open "$PANE" && ok "and is not closed" || fail "the retire on another server closed $PANE: $OUT $ERR"
+stays "saying why" "$WIN" "is not the one $NAME was started on"
+row_set "$NAME" server -
+retire "$NAME"
+[ "$RC" = 1 ] && ! window_open "$WIN" && row_there "$NAME" && ok "a row recording no server closes it and stays for one more retire" \
+  || fail "the retire with no server: rc $RC, $OUT, $ERR"
+retire "$NAME"
+released "which releases it" "$NAME"
 
 # --- The handover: a predecessor on tmux whose window the operator split.
 run mc-rules.sh add alpha --text "Never hand the operator a pane" --subject panes --source "operator, fixture" --date 2026-10-26

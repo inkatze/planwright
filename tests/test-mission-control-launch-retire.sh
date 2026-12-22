@@ -190,19 +190,21 @@ TMUX_NO_SERVER=1 ml retire mc-alpha-ad-hoc-1111111111
   || fail "a retire with no tmux server: exit $RC, $OUT"
 
 # A tmux reservation that never recorded its window, over a window of its name
-# that something else started: retire closes nothing and releases the row.
+# that something else started: retire closes nothing, and releases the row once
+# that window is gone.
 nh_name=mc-alpha-ad-hoc-4444444444
 printf '%s\n' "$nh_name" >"$tmp/tmux/@77"
 printf 'format\t1\nname\t%s\nstate\tlaunching\ntoken\tx\nbackend\ttmux\nhandle\t-\nbrief\t%s\n' "$nh_name" "$tmp/brief.md" >"$fleet/mission-control/sessions/$nh_name"
 : >"$tmp/tmux/calls"
 ml retire "$nh_name"
-if [ "$RC" = 0 ] && [ -e "$tmp/tmux/@77" ] && ! grep -q '^kill-' "$tmp/tmux/calls"; then
+if [ "$RC" = 1 ] && [ -e "$fleet/mission-control/sessions/$nh_name" ] && [ -e "$tmp/tmux/@77" ] && ! grep -q '^kill-' "$tmp/tmux/calls"; then
   ok "a reservation with no window id closes no window its launch did not start"
 else
   fail "a no-handle tmux reservation: exit $RC, $OUT, $ERR"
 fi
 rm -f "$tmp/tmux/@77"
-[ ! -e "$fleet/mission-control/sessions/$nh_name" ] && ok "and its row is released" \
+ml retire "$nh_name"
+[ "$RC" = 0 ] && [ ! -e "$fleet/mission-control/sessions/$nh_name" ] && ok "and its row is released" \
   || fail "the no-handle retry: exit $RC, $OUT, $ERR"
 
 # A launch that died after its reservation: retire finishes it; a launch
@@ -342,15 +344,18 @@ fi
 rm -f "$fleet/mission-control/sessions/$rw_name"
 
 # A window the rung created but could not name is found by what started its pane
-# and closed with the reservation.
+# and closed; its row, with no server recorded, goes with the next retire.
 bad_before=$(cat "$tmp/tmux/next" 2>/dev/null)
 TMUX_BAD_ID=1 ml launch --program alpha --kind ad-hoc --scope bad-window --brief "$tmp/brief.md" --backend tmux
 bad_rc=$RC
 ml name --program alpha --kind ad-hoc --scope bad-window
-if [ "$bad_rc" = 1 ] && [ ! -e "$tmp/tmux/@$bad_before" ] && [ ! -e "$fleet/mission-control/sessions/$OUT" ]; then
-  ok "a window the rung could not name is closed and the name released (exit 1)"
+bad_name=$OUT
+[ -e "$fleet/mission-control/sessions/$bad_name" ] && bad_kept=1 || bad_kept=0
+ml retire "$bad_name"
+if [ "$bad_rc$bad_kept" = 11 ] && [ ! -e "$tmp/tmux/@$bad_before" ] && [ "$RC" = 0 ] && [ ! -e "$fleet/mission-control/sessions/$bad_name" ]; then
+  ok "a window the rung could not name is closed (exit 1), and the retire it asks for releases the name"
 else
-  fail "a window with an unusable id: exit $bad_rc, window $(ls "$tmp/tmux/@$bad_before" 2>&1), row $(cat "$fleet/mission-control/sessions/$OUT" 2>/dev/null)"
+  fail "a window with an unusable id: exit $bad_rc, window $(ls "$tmp/tmux/@$bad_before" 2>&1), row kept $bad_kept, then exit $RC, $OUT, $ERR"
 fi
 
 # A row whose window id is not @ and digits never reaches tmux.

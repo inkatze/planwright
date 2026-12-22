@@ -1475,7 +1475,8 @@ cmd_launch() {
           fi
           # Readers downstream cut a line (the queue drain in scripts/mc-usage.sh
           # keeps the last one's first part), so what to run comes first.
-          [ -z "$RP_HELD" ] || die "retire $name later: the tmux rung did not start it, but may have created $RP_HELD" 1
+          [ -z "$RP_HELD" ] || die "retire $name later: the tmux rung did not start it, but may have created a window left open ($RP_HELD)" 1
+          [ -z "$RP_SHUT" ] || die "retire $name: the tmux rung did not start it, and the window it created ($RP_SHUT) is closed, but its row records no tmux server to be sure by" 1
           die "retire $name once tmux answers: the tmux rung did not start it, but may have created a window" 1
           ;;
         3) refuse "refusing to launch $name: the admission gate withholds it (offload-dispatch exit 3)" 4 ;;
@@ -1673,11 +1674,12 @@ windows_named() {
 # server, window or name no longer match is gone, and nothing is done to tmux.
 # With any of the three not recorded, release_windows looks for the session by
 # what started each pane. 1 while the session may still run; RP_HELD names the
-# windows left open over it.
+# windows left open over it, and RP_SHUT those closed without proof that they
+# were all of it.
 release_pane() {
-  RP_HELD=''
+  RP_HELD='' RP_SHUT=''
   if [ "$2" = - ] || ! tmux_valid_server "$3" || ! tmux_valid_pane "$4"; then
-    release_windows "$1" "$5"
+    release_windows "$1" "$3" "$5"
     return
   fi
   rp_rc=0
@@ -1698,16 +1700,27 @@ rw_hold() {
   rw_why="${rw_why:+$rw_why; }$1: $2"
 }
 
-# release_windows <name> <brief or -> — close each window named <name> whose every
-# pane was started by the launch of <name> on <brief>, and no other: a pane that is not the
-# session's, or cannot be told from it, keeps its whole window open. 0 once no
-# pane can be the session's; 1 while one is or may be, or tmux does not answer.
+# release_windows <name> <server or -> <brief or -> — close each window named
+# <name> whose every pane was started by the launch of <name> on <brief>, and no
+# other: a pane that is not the session's, or cannot be told from it, keeps its
+# whole window open. 0 once no pane can be the session's; 1 while one is or may
+# be, or tmux does not answer.
+# What one tmux server shows proves nothing of a session on another. While the
+# one answering is not <server>, a window of the name closes nothing and gives 1;
+# with no <server> known, one that is all the session's still closes, and gives 1
+# for a later look to find it gone.
 release_windows() {
   rw_free='' rw_why='' rw_one='' rw_shut=''
   # The server is read before its windows are, so a close is pinned to the one
   # whose panes were looked at.
   rw_srv=$(tmux_server_id) || rw_srv=''
-  if ! rw_ids=$(windows_named "$1") || ! rw_said=$(tmux_launch_panes "$1" "$rw_ids" "${TMUX_PANE:-}" "$2") \
+  rw_other=''
+  if ! tmux_valid_server "$2"; then
+    rw_other="nothing records which tmux server $1 was started on"
+  elif [ "$2" != "$rw_srv" ]; then
+    rw_other="the tmux server that answers is not the one $1 was started on"
+  fi
+  if ! rw_ids=$(windows_named "$1") || ! rw_said=$(tmux_launch_panes "$1" "$rw_ids" "${TMUX_PANE:-}" "$3") \
     || { [ -n "$rw_said" ] && [ -z "$rw_srv" ]; }; then
     printf '%s\n' "$me: retire $1 again once tmux answers: tmux did not list its windows and panes, so one may still run the session" >&2
     return 1
@@ -1717,20 +1730,27 @@ release_windows() {
     rw_now=''
     case $rw_is in
       none)
-        rw_free="${rw_free:+$rw_free }$rw_win"
-        continue
+        if [ -z "$rw_other" ]; then
+          rw_free="${rw_free:+$rw_free }$rw_win"
+          continue
+        fi
+        rw_now=$rw_other
         ;;
       all)
-        rw_rc=0
-        tmux_launch_close "$rw_win" "$rw_srv" "$1" "$rw_a" "$2" || rw_rc=$?
-        case $rw_rc in
-          0)
-            rw_shut="${rw_shut:+$rw_shut }$rw_win"
-            continue
-            ;;
-          1) rw_now="it changed while it was being closed" ;;
-          *) rw_now="tmux did not say whether it closed" ;;
-        esac
+        if [ -n "$rw_other" ] && tmux_valid_server "$2"; then
+          rw_now=$rw_other
+        else
+          rw_rc=0
+          tmux_launch_close "$rw_win" "$rw_srv" "$1" "$rw_a" "$3" || rw_rc=$?
+          case $rw_rc in
+            0)
+              rw_shut="${rw_shut:+$rw_shut }$rw_win"
+              continue
+              ;;
+            1) rw_now="it changed while it was being closed" ;;
+            *) rw_now="tmux did not say whether it closed" ;;
+          esac
+        fi
         ;;
       own) rw_now="this command runs inside it" ;;
       some) rw_now="it holds the session's pane $rw_a and pane $rw_b, which is not known to be the session's" ;;
@@ -1744,7 +1764,7 @@ EOF
   # A window that is gone does not say its pane is: one moved out just before
   # the close still runs elsewhere, so the panes are looked at once more.
   if [ -n "$rw_shut" ]; then
-    if ! rw_said=$(tmux_launch_panes "$1" '' '' "$2"); then
+    if ! rw_said=$(tmux_launch_panes "$1" '' '' "$3"); then
       printf '%s\n' "$me: retire $1 again once tmux answers: $rw_shut is gone, but tmux did not say whether the session moved out of it first" >&2
       return 1
     fi
@@ -1767,6 +1787,11 @@ EOF
     case " $RP_HELD " in *" $rw_win "*) continue ;; esac
     printf '%s\n' "$me: left $rw_win open: no pane in it is the session's; nothing needs doing" >&2
   done
+  if [ -n "$rw_shut" ] && [ -n "$rw_other" ]; then
+    RP_SHUT=$rw_shut
+    printf '%s\n' "$me: closed $rw_shut, which held only the session; $1 stays registered until a later retire, since $rw_other" >&2
+    return 1
+  fi
   [ -z "$RP_HELD" ]
 }
 
