@@ -147,13 +147,25 @@ mission control's successor (a caller holding PLANWRIGHT_MC_TOKEN), is held
 to the caller's own posture.
 
 --from-remote, which scripts/fleet-remote.sh passes for a launch arriving
-from another host, adds a check of the worker about to start and removes
-none: its settings profile must be byte for byte this install's shipped
-worker profile, and that profile's deny list and guard hooks must be in
-force under the user, managed and project layers the session loads. It runs
-before anything is reserved, and again on the worktree the session starts
-in. It takes a worker-profile kind on the stream-json rung only, and neither
+from another host, adds a check of the worker about to start: its settings
+profile must be byte for byte this install's shipped worker profile, and
+that profile's deny list and guard hooks must be in force under the user,
+managed and project layers the session loads. It runs before anything is
+reserved, and again on the worktree the session starts in. It takes a
+worker-profile kind on the stream-json rung only, and neither
 --mise-task-edit nor --lefthook-edit, whose profiles are not the shipped one.
+
+The caller's own posture check still applies to such a launch, and a plain
+SSH shell fails it, unless this account opted in with the file
+~/.config/planwright/accept-remote-launch: a regular file, not a symbolic
+link, owned by the account, writable by nobody else, holding exactly the
+line `accept-remote-worker-launch 1`. No script writes it. With it, the
+launching host's check of its own mission control stands in, and the
+launcher says on stderr that this host cannot verify that check ran: whoever
+can run a command as this account can pass the flag. The file changes
+nothing for a launch without the flag, nor for a caller that is itself a
+session on this host (CLAUDECODE, PLANWRIGHT_SESSION_HANDLE,
+PLANWRIGHT_WORKER_HANDLE or PLANWRIGHT_MC_TOKEN in its environment).
 
 While the program's usage hold lasts
 (scripts/mc-usage.sh held) every kind but mission-control is refused unless
@@ -974,6 +986,28 @@ posture_gate() {
   posture_run "$@" || die "refusing to launch: $pg_why" 4
 }
 
+# remote_launch_accepted — 0 when this account opted in to worker launches from
+# another host and the caller is no session here; else 1 with why in ra_why.
+remote_launch_accepted() {
+  ra_file="${HOME:-}/.config/planwright/accept-remote-launch"
+  ra_name=$(sanitize_printable "$ra_file")
+  if [ -n "${CLAUDECODE:-}${PLANWRIGHT_SESSION_HANDLE:-}${PLANWRIGHT_WORKER_HANDLE:-}${PLANWRIGHT_MC_TOKEN:-}" ]; then
+    ra_why="the caller is a session on this host"
+  elif [ -L "$ra_file" ]; then
+    ra_why="$ra_name is a symbolic link"
+  elif [ ! -e "$ra_file" ]; then
+    ra_why="there is no $ra_name"
+  elif [ ! -f "$ra_file" ]; then
+    ra_why="$ra_name is not a regular file"
+  elif ra_loose=$(find "$ra_file" -prune \( ! -user "$(id -u)" -o -perm -020 -o -perm -002 \) -print 2>&1) && [ -z "$ra_loose" ]; then
+    printf '%s\n' 'accept-remote-worker-launch 1' | cmp -s - "$ra_file" && return 0
+    ra_why="$ra_name does not hold exactly the line 'accept-remote-worker-launch 1'"
+  else
+    ra_why="$ra_name must belong to this account and be writable by nobody else"
+  fi
+  return 1
+}
+
 # worker_posture <dir> — for a launch from another host: 0 when a worker
 # started in <dir> runs under the shipped worker profile with its deny list
 # and guard hooks in force; else 1 with the reason in pg_why. The plugin root
@@ -1131,7 +1165,14 @@ cmd_launch() {
   # A failure refuses before anything is reserved or started. Every kind but
   # mission control is launched by a mission control, held to its own posture
   # the way the skill reads it; so is a mission control's successor.
-  if [ "$kind" != mission-control ] || [ -n "${PLANWRIGHT_MC_TOKEN:-}" ]; then
+  if [ "$from_remote" = 1 ]; then
+    if remote_launch_accepted; then
+      printf '%s\n' "$me: this host cannot verify that the launching session's posture check ran; it takes the launch because of $ra_name, and checks the worker it starts itself" >&2
+    else
+      posture_run /bin/bash "$script_dir/mc-posture.sh" check \
+        || die "refusing to launch: $pg_why. This host takes no launch from another host: $ra_why (--help holds the opt-in)" 4
+    fi
+  elif [ "$kind" != mission-control ] || [ -n "${PLANWRIGHT_MC_TOKEN:-}" ]; then
     posture_gate /bin/bash "$script_dir/mc-posture.sh" check
   fi
   if [ "$from_remote" = 1 ]; then
