@@ -295,13 +295,14 @@ and use engineering judgment.
 
 ### Run the full project CI (REQ-E1.2)
 
-**A unit adding a migration** looks for a twin: in a test database parallel
-units share, a version a sibling took counts as applied, so the second
-migration silently never runs. Commit, fetch, list every branch's migrations
+**When adding a migration:** in a test database parallel units share, a
+version a sibling took counts as applied, so the second migration silently
+never runs. Commit, fetch, list every branch's migrations
 (`git log --all -m --no-renames --diff-filter=A --name-only --format= --
 <migrations-dir>`), then confirm by output or schema change, never the recorded
 version, that each migration in the diff ran. If one shares another's version or
-is unconfirmed, renumber it and repeat.
+is unconfirmed, undo it if it ran, renumber it and repeat once; if that
+persists, halt.
 
 Run the `pre-ci` point, then pre-flight step 9's command, saved to a `mktemp`
 file; each attempt is `scripts/detached-run.sh start -- scripts/full-suite-run.sh
@@ -376,7 +377,7 @@ classify the edit on the amendment axis:
 - **Meaning-class** (contradicts an accepted decision, alters a REQ's meaning,
   or adds a REQ/D-ID): **contract drift** — do not edit the contract from
   execution. Halt, surface the drift with the conflicting reading, and route the
-  human to a `/spec-kickoff` delta re-walkthrough. There is no silent proceed.
+  human to a `/spec-kickoff` delta re-walkthrough.
 
 ## PR creation (REQ-E1.5, D-21)
 

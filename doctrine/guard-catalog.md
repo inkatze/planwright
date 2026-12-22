@@ -199,10 +199,10 @@ each wired into `check` here.
 `parallel-test-database` (category `breadth`) recommends one test database
 per worktree wherever units run in parallel against a database: worktrees
 isolate files, not a database whose name the test config fixes. The variable
-is the stack's own where that name reads it (`MIX_TEST_PARTITION` for Elixir,
-`TEST_ENV_NUMBER` for `parallel_tests`), else a suffix on the name, each a
-short hash of the worktree path, since one env file at the repo root gives
-every worktree the same one. Recommend only; the test config is the project's.
+is the stack's own where that name reads it (`MIX_TEST_PARTITION` for
+unpartitioned Elixir runs), else a suffix on the name, each a short hash of
+the worktree path, since one env file at the repo root gives every worktree
+the same value. Recommend only; the test config is the project's.
 
 ## Extension
 
