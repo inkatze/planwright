@@ -543,17 +543,30 @@ mrfresh 52 OPEN
 mrfresh 54 OPEN "$mrh" FAILURE
 mrfresh 55 OPEN 2222222222222222222222222222222222222222
 mremit() { mc_run mc-event.sh emit --program alpha merge-ready "acme:web:$1" "acme/web#$1 is ready to merge: gh pr merge $1 --repo acme/web --squash --match-head-commit $mrh"; }
+# A few to a wake, since one spends only so long on its checks, which a loaded
+# host stretches.
+mr_said="" ERR=""
+mrcompose() {
+  mr_said="$mr_said
+$(PATH="$ghbin:$PATH" mc_env /bin/bash "$repo_root/scripts/mc-wake.sh" compose --program alpha tw 2>"$tmp/stderr")"
+  ERR="$ERR
+$(cat "$tmp/stderr")"
+}
 mremit 51
 mr_ev_51=$OUT
 mremit 52
+mr_ev_52=$OUT
+mrcompose
+mc_run mc-event.sh mark --program alpha --target tw submitted "$mr_ev_52"
 mremit 53
 mr_ev_53=$OUT
-mremit 54
-mr_ev_54=$OUT
 mremit 55
 mr_ev_55=$OUT
-OUT=$(PATH="$ghbin:$PATH" mc_env /bin/bash "$repo_root/scripts/mc-wake.sh" compose --program alpha tw 2>"$tmp/stderr")
-ERR=$(cat "$tmp/stderr")
+mrcompose
+mremit 54
+mr_ev_54=$OUT
+mrcompose
+OUT=$mr_said
 expect_out "a merge-ready event for a live pull request wakes" "- merge-ready acme:web:52"
 expect_no_out "one for a merged pull request is not pushed" "acme:web:51"
 expect_no_out "nor one whose state cannot be read" "acme:web:53"
