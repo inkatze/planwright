@@ -993,7 +993,8 @@ arrival's read ends there, where a watcher's pass whose layers lack that
 program too goes on to the parent or the name. An arrival that
 cannot read one of these names what it could not read in the worker's
 `supervisor.log`. The supervisor, and so every arrival, keeps its scratch files
-under `<fleet-home>/tmp`, never in the directory it inherited, which is the
+under `<fleet-home>/tmp` (the system's own temporary directory where that one
+cannot be written), never in the directory it inherited, which is the
 launching session's and goes when that session is retired while the worker
 runs on. An arrival that
 fails or is cut short partway may have raised the event without relaying its

@@ -146,6 +146,11 @@ if poll_until --what "the first prompt's event" -- raised "$req1"; then
 else
   fail "the first prompt was never raised: $(cat "$tmp/w.out")"
 fi
+if [ -d "$fleet/tmp" ]; then
+  ok "while the launcher's scratch directory still stands, the supervisor already keeps its own"
+else
+  fail "the supervisor still uses the scratch directory of the session that launched it"
+fi
 poll_until --what "the first prompt's wake" -- grep -q "pending-prompt $w_name" "$tmp/rec-mc/stdin" \
   || fail "the first prompt never woke mission control"
 wakes_before=$(grep -c "pending-prompt $w_name" "$tmp/rec-mc/stdin")
@@ -352,7 +357,7 @@ compose fresh-one
 expect_rc "a new target's first wake" 0
 expect_out "names the prompt waiting now, behind more events than one wake carries" "- pending-prompt gap-live"
 expect_no_out "and no prompt already settled" "- pending-prompt old-"
-expect_out "and still counts every other event" "wake${tab}20${tab}"
+expect_out "and still counts every other event" "26 event(s) pending, 20 of them here"
 mc_run mc-event.sh list --program alpha --target fresh-one --pending
 case $OUT in
   *"${tab}old-"*) fail "settled prompts stay pending for the new target" ;;

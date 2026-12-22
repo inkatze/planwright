@@ -2180,7 +2180,6 @@ supervise() {
   sv_stop_cause=''
   PLANWRIGHT_HOOK_HEARTBEAT=$sv_hb "$@" <"$sv_dir/in.fifo" >"$sv_dir/out.fifo" 2>>"$sv_dir/stderr.log" &
   sv_pid=$!
-  supervisor_tmpdir
   record_start "$sv_dir" worker.pid "$sv_pid"
   if ! write_pidfile "$sv_dir/worker.pid" "$sv_pid"; then
     # Fatal, like its sibling one line above, and for a sharper reason than
@@ -2210,6 +2209,9 @@ supervise() {
     printf '%s\n' "$me: could not publish worker.pid for $sv_worker; the worker was closed rather than left unrecorded" >&2
     return 2
   fi
+  # Only now: until its pid file is published the worker is invisible to
+  # `recover`, so nothing slower comes between the two.
+  supervisor_tmpdir
   # The ESCALATION TICK (see the header): a background scan of this worker's
   # own journal, so a receipt pending past the threshold surfaces within one
   # tick of crossing it whether or not anything else ever runs `alarm-scan`.
