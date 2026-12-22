@@ -276,7 +276,9 @@ resolve_identity() {
     err "the presence surface could not resolve this loop's identity: $(sanitize_printable "$ri_out" "(no diagnosis)")"
     return 2
   fi
-  ri_id=$(printf '%s\n' "$ri_out" | head -n 1)
+  # Both streams are captured, for the diagnosis above, so a warning can come
+  # ahead of the identity: take the first line that has an identity's shape.
+  ri_id=$(printf '%s\n' "$ri_out" | grep -E '^[A-Za-z0-9_][A-Za-z0-9._-]*$' | head -n 1)
   is_tower "$ri_id" || {
     err "the presence surface returned no usable identity"
     return 2
