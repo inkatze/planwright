@@ -181,7 +181,8 @@ target `core` and the commit; `status`
 prints it. Each needs a store that already exists: none makes one, and each
 exits 1 without it. Thrown, the engine stays in shadow whatever its switch
 says and the floor still denies in the log. A kill switch that cannot be read
-counts as thrown.
+counts as thrown. The registry and lock calls go back to their shell bodies, and no
+call sets off the core's turn ([sessions](sessions.md)).
 
 `planwright guard <name> -- <command>` runs a shell guard on the hook payload
 and logs its answer beside the engine's for the same call, at event and tier
@@ -194,6 +195,13 @@ passed on. The guard reads the whole payload, past the length the engine
 judges, and runs on what was read when the rest cannot be. Its answer goes out
 before the log is written, so a log write that fails changes no answer. No
 hook routes a guard through it yet.
+
+## The core's turn
+
+Once a `PreToolUse` call has its answer, it may set off the core's turn, a
+detached process the call does not wait for, when one is due and the session
+path is live ([sessions](sessions.md#the-cores-turn)). A turn that cannot start
+is named on stderr and changes no answer.
 
 ## The sandbox profile's shadow
 

@@ -76,3 +76,6 @@ allowed from the user's or the system's git configuration.
   first refused and how often. A failure stays open until the verb next
   succeeds for that kind there; with none open it prints `failures none`. It
   exits 0 either way, and 1 on a store that does not exist.
+- `planwright doctor processes [--store <dir>]` prints each program's recorded
+  runners and loops with the install root each runs from, and `none` for a
+  program with none ([sessions](sessions.md#long-lived-processes)).

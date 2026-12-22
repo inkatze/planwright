@@ -181,7 +181,7 @@ interrupt or hangup.
 ## What it does not do yet
 
 Besides `planwright live-switch`, the executable builds the mechanism in
-six places: `planwright hook pretooluse`, for the question check and the
+these places: `planwright hook pretooluse`, for the question check and the
 engine's own slice (`engine`, go-live task 8.1, window
 `core_shadow_window_engine`), which call `Rebase`, `Observe` and `Live`, and
 for the sandbox profile's shadow, which calls `Rebase` and `Observe` only
@@ -190,9 +190,12 @@ slice's `Live`; the step recorders, which ask `Live` on every call ([the step
 machine](step-machine.md)); `planwright sandbox profile`, the launch path
 that asks the profile's `Live` ([sandbox.md](sandbox.md)); `planwright
 review-loop`, which asks `Live` when a loop starts and calls `Observe` when a
-loop the replaced rule ran ends ([the review loop](review-loop.md)); and
+loop the replaced rule ran ends ([the review loop](review-loop.md));
 `planwright readiness judge`, which asks `Deciding` and calls `Observe` while
-the switch is off ([readiness](readiness.md)). The step recorders, the review
+the switch is off ([readiness](readiness.md)); the registry and lock shims,
+which call `Rebase` and `Observe` and ask `Deciding`; and the session path's
+turn, the call that sets it off and `planwright sessions move`, which ask
+`Deciding` and `Current` ([sessions](sessions.md)). The step recorders, the review
 loop and readiness do not call `Rebase`, so a change to their code restarts no
 window yet. Nor does the sandbox launch path: the hook's shadow run records a
 changed profile, so a launch before that run's next input still finds the
