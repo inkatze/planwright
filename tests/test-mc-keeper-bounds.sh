@@ -263,6 +263,22 @@ expect_out "a landed session with a stale wait is retired by the landing sweep" 
 expect_no_out "and is not held as parked" "held${tab}mc-alpha-worker-sjlanded"
 if [ ! -e "$sessions/mc-alpha-worker-sjlanded" ]; then ok "and its row released"; else fail "the landed parked session's row stayed: $OUT $ERR"; fi
 rm -rf "$fleet/streamjson/mc-alpha-worker-sjlanded"
+
+# A landed tmux session whose window the operator split, its fleet record
+# stuck behind a directory: the sweep names the window, and holds the session
+# for what the retire held, never for the window.
+bound_row mc-alpha-worker-tmuxlanded worker 41 "$t1" "$tmp/idle.pane"
+echo 2 >"$tmp/tmux/41.panes"
+mkdir -p "$fleet/dispatch-markers/@41/held"
+mc_run mc-keeper.sh track --program alpha --session mc-alpha-worker-tmuxlanded --repo acme/web --pr 7
+OUT=$(bound_env /bin/bash "$repo_root/scripts/mc-keeper.sh" sweep --program alpha 2>"$tmp/stderr")
+ERR=$(cat "$tmp/stderr")
+expect_out "a partial landing retire is held for what it held" "held${tab}mc-alpha-worker-tmuxlanded${tab}session (retire"
+case $ERR in *"left @41 open: "*) ok "and the sweep names the window left open on stderr" ;; *) fail "the sweep said nothing of the window left open: $ERR" ;; esac
+rm -rf "$fleet/dispatch-markers/@41"
+OUT=$(bound_env /bin/bash "$repo_root/scripts/mc-keeper.sh" sweep --program alpha 2>"$tmp/stderr")
+expect_out "and is retired once nothing is held" "retired${tab}mc-alpha-worker-tmuxlanded"
+rm -f "$tmp/tmux/41.name"
 for s in mc-alpha-worker-sjunread mc-alpha-worker-sjrunning mc-alpha-worker-tmuxgrace; do rm -f "$sessions/$s" && rm -rf "$fleet/streamjson/$s"; done
 
 # The bounds are knobs.

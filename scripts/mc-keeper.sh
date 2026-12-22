@@ -301,6 +301,15 @@ left_open_said() {
   done
 }
 
+# retire_said <launcher output>: the line that says how a retire ended: its own
+# record where it printed one, which a word on stderr may precede.
+retire_said() {
+  printf '%s\n' "$1" | awk -F '\t' '
+    NR == 1 { first = $0 }
+    $1 == "retire" { said = $0; exit }
+    END { print (said == "" ? first : said) }'
+}
+
 # A forge read that hangs must not stall the stall scan sharing this run.
 GH_BOUND=60
 gh_bounded() { /bin/sh "$script_dir/bounded-run.sh" "$GH_BOUND" gh "$@"; }
@@ -410,7 +419,7 @@ EOF
             fi
           fi
           ;;
-        *) sw_held="session ($(printf '%s' "$sw_out" | head -n 1 | mc_clean))" ;;
+        *) sw_held="session ($(retire_said "$sw_out" | mc_clean))" ;;
       esac
       if [ -z "$sw_held" ]; then
         [ "$events" = 1 ] || printf 'retired\t%s\n' "$sw_s"
@@ -1325,9 +1334,7 @@ EOF
             ab_rc=1
             ;;
           *)
-            ab_first=$(printf '%s\n' "$ab_r" | awk -F '\t' '$1 == "retire" { print; f = 1; exit } END { if (!f) exit 1 }') \
-              || ab_first=$(printf '%s\n' "$ab_r" | head -n 1)
-            printf '%s\n' "$prog: the idle session $ab_s was not fully retired: $(printf '%s' "$ab_first" | mc_clean)" >&2
+            printf '%s\n' "$prog: the idle session $ab_s was not fully retired: $(retire_said "$ab_r" | mc_clean)" >&2
             ab_rc=1
             ;;
         esac
