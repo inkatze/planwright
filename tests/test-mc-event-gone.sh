@@ -103,8 +103,10 @@ backlog() {
   live_h=$OUT
   emit pending-prompt-overdue retw "a retired registry worker"
   gone_e=$OUT
+  emit worker-retire-held mc-retired-7 "a close asked for a session since released"
+  gone_f=$OUT
   live_ids="$live_a $live_b $live_c $live_d $live_e $live_f $live_g $live_h $live_i"
-  gone_ids="$gone_a $gone_b $gone_c $gone_d $gone_e"
+  gone_ids="$gone_a $gone_b $gone_c $gone_d $gone_e $gone_f"
 }
 
 count_events() {

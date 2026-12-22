@@ -359,7 +359,7 @@ mc_event_wakes() {
 
 # mc_event_gone <program>: the ids of the event rows on stdin (`mc-event.sh
 # list` lines) whose subject no longer exists, one per line: a
-# pending-prompt-overdue whose session is not among mc-session-names.sh's
+# pending-prompt-overdue or worker-retire-held whose session is not among mc-session-names.sh's
 # names, a handover-requested or mission-control-announce naming a session
 # that is not the program's holder, a pull request that is merged or closed
 # (named <owner>:<name>:<n>). Every read that fails or comes back empty (no
@@ -377,7 +377,7 @@ mc_event_gone() {
   while IFS='	' read -r meg_id _ meg_kind meg_subject _; do
     [ -n "$meg_id" ] || continue
     case $meg_kind in
-      pending-prompt-overdue)
+      pending-prompt-overdue | worker-retire-held)
         if [ "$meg_sess_state" -eq 0 ]; then
           meg_sess_state=2
           if meg_n=$(/bin/sh "$script_dir/mc-session-names.sh" 2>/dev/null </dev/null); then

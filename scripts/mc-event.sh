@@ -89,8 +89,8 @@ Usage:
       drop the events matching every filter given (their kind, older than a
       duration such as 1h, or submitted by the target and by every target
       that holds marks for the store, so no target loses an event it has not
-      received; or whose subject is gone: a pending-prompt-overdue for a
-      session neither listed by the launcher nor live in the fleet
+      received; or whose subject is gone: a pending-prompt-overdue or
+      worker-retire-held for a session neither listed by the launcher nor live in the fleet
       registry, a handover-requested or mission-control-announce naming a
       session that is not the program's holder, a merge-ready,
       readiness-due, ready-to-merge or ready-offer whose pull request
