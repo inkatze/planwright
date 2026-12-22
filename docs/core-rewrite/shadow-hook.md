@@ -195,6 +195,14 @@ judges, and runs on what was read when the rest cannot be. Its answer goes out
 before the log is written, so a log write that fails changes no answer. No
 hook routes a guard through it yet.
 
+## Service mode
+
+Once a call is answered and logged, the hook does one more thing for
+[service mode](service-mode.md), inside what is left of its time limit: with
+that switch on it records the session's root and, with no daemon serving, takes
+the inbox's turn; with it off it compares its decision with a serving daemon's.
+What goes wrong there is a note on stderr and changes no answer.
+
 ## The sandbox profile's shadow
 
 A shell call, and a call of a file tool (`Write`, `Edit`, `MultiEdit`,

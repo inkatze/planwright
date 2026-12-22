@@ -230,7 +230,9 @@ func (d *Daemon) look(ctx context.Context) {
 	d.checking = true
 	d.checks.Go(func() {
 		at, err := d.o.Installed(ctx)
-		moved := err == nil && at.Root != "" && at.Root != d.o.Install.Root
+		// The same root under another version is an install whose executable
+		// arrived after this daemon started on the last verified one.
+		moved := err == nil && at.Root != "" && at != d.o.Install
 		if moved {
 			err = d.o.Verify(ctx, at)
 		}

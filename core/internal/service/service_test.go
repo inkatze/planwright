@@ -548,21 +548,7 @@ func TestAnUpdateMovesTheDaemonAndRaisesStaleSessions(t *testing.T) {
 	r.worker("old", "alpha", "mc")
 	r.asked(w)
 	next := Install{Root: "/roots/2.0.0", Version: "2.0.0"}
-	r.mu.Lock()
-	r.at = next
-	r.mu.Unlock()
-	var e ending
-	for moved := false; !moved; {
-		r.clk.Advance(time.Minute)
-		select {
-		case <-r.clk.waiting:
-		case e = <-r.ended:
-			moved = true
-		}
-	}
-	if e.why != Moved || e.to != next || e.err != nil {
-		t.Fatalf("the daemon ended as %+v, want it moved to %v", e, next)
-	}
+	r.moves(next)
 	given, err := r.d.Suspend(t.Context())
 	if err != nil || len(given) != 1 {
 		t.Fatalf("handed over %d workers, %v", len(given), err)
@@ -601,6 +587,34 @@ func TestAnUpdateMovesTheDaemonAndRaisesStaleSessions(t *testing.T) {
 		}
 		return raised[w] && raised["old"] && raised["mc"]
 	})
+}
+
+// moves installs next and waits for the daemon to end on its way there.
+func (r *rig) moves(next Install) {
+	r.t.Helper()
+	r.mu.Lock()
+	r.at = next
+	r.mu.Unlock()
+	for {
+		r.clk.Advance(time.Minute)
+		select {
+		case <-r.clk.waiting:
+		case e := <-r.ended:
+			if e.why != Moved || e.to != next || e.err != nil {
+				r.t.Fatalf("the daemon ended as %+v, want it moved to %v", e, next)
+			}
+			return
+		}
+	}
+}
+
+// A daemon started on an older executable, the installed version's not yet
+// there, moves once it is: the root is the same and the version is not.
+func TestADaemonMovesOntoItsOwnRootsVersion(t *testing.T) {
+	r := newRig(t)
+	r.o.Install.Version = "0.9.0"
+	r.start()
+	r.moves(r.at)
 }
 
 // A new install whose executable does not run is not moved to: the daemon

@@ -25,6 +25,7 @@ import (
 	"github.com/inkatze/planwright/core/internal/policy"
 	"github.com/inkatze/planwright/core/internal/question"
 	"github.com/inkatze/planwright/core/internal/sandbox"
+	"github.com/inkatze/planwright/core/internal/service"
 	"github.com/inkatze/planwright/core/internal/shadow"
 	"github.com/inkatze/planwright/core/internal/store"
 )
@@ -64,6 +65,7 @@ var registered = []liveswitch.Slice{
 	{Name: question.Slice, GoLive: question.GoLive, Kind: liveswitch.NoPath, Code: question.Code},
 	{Name: corehook.EngineSlice, GoLive: engineGoLive, Kind: liveswitch.Permission, WindowKey: liveswitch.WindowEngine, Code: engine.Code},
 	sandbox.Slice,
+	service.Slice,
 }
 
 // engineGoLive is the task that turns the engine's switch on.
@@ -78,7 +80,7 @@ const engineGoLive = "8.1"
 // did not exit cleanly, and the call would go on without it.
 func hookCmd(ctx context.Context, args []string, clk clock.Clock, out, errw io.Writer) int {
 	answer := &counted{w: out}
-	if err := runHook(ctx, args, clk, answer); err != nil {
+	if err := runHook(ctx, args, clk, answer, errw); err != nil {
 		fmt.Fprintln(errw, "planwright: hook:", err)
 		if answer.n == 0 {
 			return exitFailed
@@ -115,7 +117,7 @@ func (b budget) left() time.Duration { return b.end.Sub(b.clk.Now()) }
 // time.
 func writeReserve(p place) time.Duration { return min(p.busy, p.limit/2) }
 
-func runHook(ctx context.Context, args []string, clk clock.Clock, out io.Writer) error {
+func runHook(ctx context.Context, args []string, clk clock.Clock, out, errw io.Writer) error {
 	start := clk.Now()
 	if len(args) == 0 {
 		return errors.New(hookUsage)
@@ -154,13 +156,7 @@ func runHook(ctx context.Context, args []string, clk clock.Clock, out io.Writer)
 	// A policy that does not load leaves the last one kept in force, and its
 	// error is the hook's.
 	routine, loadErr := policy.Load(ctx, floor.New(), s, *root, policy.File(*root, filepath.Dir(p.dir)))
-	e := engine.New(engine.FloorTier(floor.New()), engine.ParserTier(routine, floor.New()))
-	h := &corehook.Hook{
-		Store: s, Verbs: e.Verbs(), Getenv: os.Getenv, Resolve: landing,
-		Decide: func(row *call.Session, c call.Call) engine.Decision {
-			return e.DecideWithin(ctx, clk, b.left(), row, c)
-		},
-	}
+	h := decider(ctx, b, s, routine)
 	if event == "pretooluse" {
 		var m *liveswitch.Mechanism
 		if m, err = hookSwitches(*root, s, routine); err != nil {
@@ -170,6 +166,11 @@ func runHook(ctx context.Context, args []string, clk clock.Clock, out io.Writer)
 		h.Live = engineLive(s, m, routine)
 		h.Profile = &corehook.Profile{Switch: m, Layout: profileLayout(p.dir, os.UserHomeDir)}
 		h.Out = out
+		h.After = afterCall{b: b, p: p, root: *root, s: s, m: m, rules: routine.Digest, input: input, note: func(err error) {
+			if err != nil {
+				fmt.Fprintln(errw, "planwright: hook: service mode, which changes no answer:", oneLine(err.Error()))
+			}
+		}}.run
 		err = h.PreToolUse(ctx, input)
 	} else {
 		err = h.PermissionDenied(ctx, input)

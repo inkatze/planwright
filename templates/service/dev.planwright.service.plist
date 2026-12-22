@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- The launchd agent for planwright's service mode. README.md beside this
+     file says how to install it; planwright never does. Replace each
+     /Users/YOU with your home: launchd expands nothing. -->
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>dev.planwright.service</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/Users/YOU/.claude/plugins/data/planwright-planwright/core/current/libexec/planwright</string>
+    <string>service</string>
+    <string>run</string>
+  </array>
+  <key>WorkingDirectory</key>
+  <string>/</string>
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>PATH</key>
+    <string>/Users/YOU/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin</string>
+  </dict>
+  <!-- The link exists only while service mode is enabled on this host. -->
+  <key>KeepAlive</key>
+  <dict>
+    <key>PathState</key>
+    <dict>
+      <key>/Users/YOU/.claude/plugins/data/planwright-planwright/core/current</key>
+      <true/>
+    </dict>
+  </dict>
+  <key>ThrottleInterval</key>
+  <integer>60</integer>
+  <key>ExitTimeOut</key>
+  <integer>60</integer>
+  <key>StandardErrorPath</key>
+  <string>/Users/YOU/Library/Logs/planwright-service.log</string>
+</dict>
+</plist>

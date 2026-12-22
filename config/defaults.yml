@@ -1395,6 +1395,17 @@ core_events_max_age: 7d
 # pending prompt or one still in an inbox: about twice the prompts one busy
 # host had recorded when this was set.
 core_retention_max_rows: 200000
+# Service mode (docs/core-rewrite/service-mode.md): how long an owner may wait
+# for a prompt, answer or report the core delivers; how long one stays
+# unacknowledged before it is delivered again; how often the daemon runs the
+# store's upkeep and the live switches' turn; and how often it looks for a new
+# install. These, the store's limits above and the two
+# mission_control_escalation settings rule the whole host, so the core reads
+# them from this file and the adopter overlay alone.
+core_delivery_bound: 5s
+core_redelivery_interval: 5m
+core_service_duty_interval: 1h
+core_service_update_interval: 1m
 # How long a slice's shadow window runs beside the path it replaces before
 # the core may turn its live switch on: the sandbox profile's, the decision
 # engine's, that of each slice built after the engine, and that of the

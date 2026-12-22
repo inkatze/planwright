@@ -83,9 +83,12 @@ func (r *repos) Set(s string) error {
 }
 
 func doctorCmd(ctx context.Context, args []string, clk clock.Clock, out, errw io.Writer) int {
-	usage := "usage: planwright doctor forge-rules --repo <owner/name> [--repo <owner/name>]... | doctor failures --store <dir> [--root <dir>]"
+	usage := "usage: planwright doctor forge-rules --repo <owner/name> [--repo <owner/name>]... | doctor failures --store <dir> [--root <dir>] | doctor host [--store <dir>] [--root <dir>]"
 	if len(args) > 0 && args[0] == "failures" {
 		return doctorFailures(ctx, args[1:], clk, out, errw)
+	}
+	if len(args) > 0 && args[0] == "host" {
+		return doctorHost(ctx, args[1:], clk, out, errw)
 	}
 	if len(args) == 0 || args[0] != "forge-rules" {
 		fmt.Fprintln(errw, usage)
