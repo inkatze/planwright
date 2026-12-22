@@ -107,8 +107,13 @@ func (h serviceSetup) hook(t *testing.T, input string) (rc int, out, errw string
 func (h serviceSetup) allow(t *testing.T) {
 	t.Helper()
 	approval(t, h.store, "yes", store.ActHostEnable, store.CapabilityService, "c0ffee", h.clk.Now())
-	if rc, _, errw := h.run(t, "host", "enable", "service", "--approval", "yes", "--commit", "c0ffee"); rc != exitOK {
+	rc, out, errw := h.run(t, "host", "enable", "service", "--approval", "yes", "--commit", "c0ffee")
+	if rc != exitOK {
 		t.Fatalf("host enable: exit %d: %s", rc, errw)
+	}
+	// The operator is told which install the unit will start.
+	if want := "host\tservice\tenabled\t" + h.root + "\n"; out != want {
+		t.Errorf("host enable said %q, want %q", out, want)
 	}
 }
 

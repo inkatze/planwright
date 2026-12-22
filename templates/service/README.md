@@ -26,8 +26,9 @@ Enable service mode on the host, on your own approval record:
 `planwright` command below too.
 
 That records your yes and makes the link the units start from,
-`core/current` in the plugin's data directory. The daemon keeps the link on the
-installed version after an update. With no record the daemon refuses to run,
+`core/current` in the plugin's data directory. It prints the install the link
+names, which the units will start: check that it is the one you mean. The daemon
+keeps the link on the installed version after an update. With no record the daemon refuses to run,
 exiting 3.
 
 The paths in both files are those of a plugin installed from the `planwright`

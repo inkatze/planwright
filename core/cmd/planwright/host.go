@@ -48,51 +48,59 @@ func hostCmd(ctx context.Context, args []string, clk clock.Clock, out, errw io.W
 	if err != nil || len(named) != 1 || named[0] != store.CapabilityService {
 		return usage()
 	}
-	if err := setHost(ctx, clk, *root, *dir, args[0] == "enable", *approval, *commit); err != nil {
+	linked, err := setHost(ctx, clk, *root, *dir, args[0] == "enable", *approval, *commit)
+	if err != nil {
 		fmt.Fprintln(errw, "planwright: host:", err)
 		return exitFailed
 	}
-	fmt.Fprintf(out, "host\t%s\t%sd\n", store.CapabilityService, args[0])
+	said := []string{"host", store.CapabilityService, args[0] + "d"}
+	if linked != "" {
+		said = append(said, oneLine(linked))
+	}
+	fmt.Fprintln(out, strings.Join(said, "\t"))
 	return exitOK
 }
 
-func setHost(ctx context.Context, clk clock.Clock, root, dir string, on bool, approval, commit string) (err error) {
+// setHost enables or disables service mode, and gives the install it linked for
+// the unit to start, "" when it disabled.
+func setHost(ctx context.Context, clk clock.Clock, root, dir string, on bool, approval, commit string) (linked string, err error) {
 	if root == "" {
-		return errNoRoot
+		return "", errNoRoot
 	}
 	if dir == "" {
 		if dir, err = installedStore(); err != nil {
-			return err
+			return "", err
 		}
 	}
 	if err := store.Present(dir); err != nil {
-		return err
+		return "", err
 	}
 	s, err := openStore(ctx, clk, root, dir)
 	if err != nil {
-		return err
+		return "", err
 	}
 	defer func() { err = errors.Join(err, s.Close()) }()
 	home := filepath.Dir(dir)
 	if !on {
 		if err := s.SetCapability(ctx, store.CapabilityService, false, approval, commit); err != nil {
-			return err
+			return "", err
 		}
-		return dropCurrent(home)
+		return "", dropCurrent(home)
 	}
 	if root, err = filepath.Abs(root); err != nil {
-		return err
+		return "", err
 	}
+	root = landed(root)
 	// Made before the record is spent, since a record is good for one use and
 	// the host may not take the link.
-	next, err := readyCurrent(home, landed(root))
+	next, err := readyCurrent(home, root)
 	if err != nil {
-		return err
+		return "", err
 	}
 	if err := s.SetCapability(ctx, store.CapabilityService, true, approval, commit); err != nil {
-		return errors.Join(err, os.Remove(next))
+		return "", errors.Join(err, os.Remove(next))
 	}
-	return placeCurrent(home, next)
+	return root, placeCurrent(home, next)
 }
 
 // pointCurrent makes the link name root, in one step, so nothing reads it
