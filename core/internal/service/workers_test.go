@@ -329,7 +329,11 @@ func TestAFailedAcceptEndsNoDaemon(t *testing.T) {
 	var failed atomic.Bool
 	r.wrap = func(ln net.Listener) net.Listener { return flaky{ln, &failed} }
 	r.start()
-	<-r.clk.backoff
+	select {
+	case <-r.clk.backoff:
+	case e := <-r.ended:
+		t.Fatalf("the daemon ended as %+v", e)
+	}
 	for range 3 {
 		r.step(bound)
 	}
@@ -686,17 +690,31 @@ func TestAWorkerThatCannotBeAdoptedIsEnded(t *testing.T) {
 	}
 }
 
-type dead struct{ net.Listener }
+// dead is a socket that fails every call until it is closed.
+type dead struct {
+	net.Listener
+	closed atomic.Bool
+}
 
-func (dead) Accept() (net.Conn, error) { return nil, &net.OpError{Op: "accept", Err: syscall.EMFILE} }
+func (d *dead) Accept() (net.Conn, error) {
+	if d.closed.Load() {
+		return nil, net.ErrClosed
+	}
+	return nil, &net.OpError{Op: "accept", Err: syscall.EMFILE}
+}
+
+func (d *dead) Close() error {
+	d.closed.Store(true)
+	return d.Listener.Close()
+}
 
 // A socket that never takes a call again ends the daemon, for its service
 // manager to start afresh.
 func TestASocketThatStaysRefusedEndsTheDaemon(t *testing.T) {
 	r := newRig(t)
-	r.wrap = func(ln net.Listener) net.Listener { return dead{ln} }
+	r.wrap = func(ln net.Listener) net.Listener { return &dead{Listener: ln} }
 	r.start()
-	for range patience {
+	for range 10 * maxRefusals {
 		select {
 		case e := <-r.ended:
 			if !errors.Is(e.err, syscall.EMFILE) {
@@ -704,6 +722,7 @@ func TestASocketThatStaysRefusedEndsTheDaemon(t *testing.T) {
 			}
 			return
 		case <-r.clk.waiting:
+			r.clk.Advance(bound / 2)
 		case <-r.clk.backoff:
 			r.clk.Advance(acceptWait)
 		}
