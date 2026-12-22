@@ -273,6 +273,7 @@ while [ $# -gt 0 ]; do
   esac
 done
 [ "$verb" != watch ] || [ -n "$program" ] || program=${PLANWRIGHT_MC_PROGRAM:-}
+mc_usable_tmpdir
 # keeper_paths: the program's runtime directory and the stores under it.
 keeper_paths() {
   runtime=$(mc_runtime "$program") || mc_fail "cannot resolve the runtime directory"
@@ -1010,12 +1011,17 @@ EOF
 # queue. An overdue prompt of a worker the launcher records for another
 # program is that program's to announce, owner_of deciding whose; each
 # request of one nothing owns, or of one whose program has no live mission
-# control, is raised once as unowned, never to every program.
+# control, is raised once as unowned, never to every program. The event comes
+# at PROMPT_REWAKE seconds, well inside the pending age: a prompt whose first
+# raise or wake was lost has only this left, and it costs mission control a
+# turn, not the operator a push. Unowned requests that young are
+# pending_arrivals' to raise.
+PROMPT_REWAKE=180
 pending_prompts() {
   NL='
 '
   pp_seen="$runtime/keeper-prompts"
-  pp_out=$(/bin/sh "$script_dir/fleet-streamjson.sh" alarm-scan --once ${now:+--now "$now"} 2>/dev/null) || return 1
+  pp_out=$(/bin/sh "$script_dir/fleet-streamjson.sh" alarm-scan --once --waiting "$PROMPT_REWAKE" ${now:+--now "$now"} 2>/dev/null) || return 1
   pp_home=$(mc_fleet_home) || return 1
   pp_listed=1
   if pp_list=$(launcher list 2>/dev/null); then
@@ -1028,7 +1034,7 @@ pending_prompts() {
   pp_rc=0
   while read -r pp_tag pp_w pp_id pp_age; do
     case $pp_tag in
-      alarm | dead) ;;
+      alarm | waiting | dead) ;;
       *) continue ;;
     esac
     mc_valid_handle "$pp_w" || continue
@@ -1042,10 +1048,10 @@ pending_prompts() {
     fi
     owner_of "$pp_w" "$pp_list" "$pp_listed" "$pp_home" || pp_rc=1
     if [ -z "$OW_PROGRAM" ]; then
-      announce_unowned "$pp_w" "$pp_home" "$pp_id" || pp_rc=1
+      [ "$pp_tag" = waiting ] || announce_unowned "$pp_w" "$pp_home" "$pp_id" || pp_rc=1
       continue
     fi
-    if [ -n "$pp_listed" ] && ! owner_reachable "$OW_PROGRAM" "$pp_list"; then
+    if [ "$pp_tag" = alarm ] && [ -n "$pp_listed" ] && ! owner_reachable "$OW_PROGRAM" "$pp_list"; then
       announce_unowned "$pp_w" "$pp_home" "$pp_id" "$OW_PROGRAM" || pp_rc=1
     fi
     [ "$OW_PROGRAM" = "$program" ] || continue
@@ -1378,6 +1384,14 @@ pending_arrivals() {
   return "$pa_rc"
 }
 
+# PENDING_ROWS: the awk program printing a journal's pending requests, one
+# `<id><TAB><received>` line each. One asked again under its own id after it
+# was settled (its answer was lost with a killed worker) is a new prompt: the
+# epoch it was asked again at stands as its received time and is a third
+# field, which keeps the first ask's announced key from passing for its own.
+# shellcheck disable=SC2016 # awk's own fields
+PENDING_ROWS='$4 == "pending" { print $1 "\t" ($5 == "" ? $3 : $5 "\t" $5) }'
+
 # pending_arrivals_pass [<worker>]: the pass, under the arrivals lock. Given a
 # worker (an arrival), only that worker's journal is read: its requests alone
 # are raised and named, since only the watch has settled the dead workers
@@ -1405,26 +1419,41 @@ pending_arrivals_pass() {
   pa_live=""
   pa_pend=""
   if [ -n "$pa_only" ]; then
-    set -- "$pa_root/streamjson/$pa_only/journal"
+    set -- "$pa_only"
   else
-    # The glob needs pathname expansion, which this script turns off (set -f).
+    # Every worker with a request waiting, or with a claim one may have left.
+    # The lock is held here, and an arrival waits on it with a prompt in
+    # hand, so finished workers must cost nothing.
+    pa_waits=$(mc_pending_rows "$pa_root")
+    pa_read=$?
+    # The globs need pathname expansion, which this script turns off (set -f).
     set +f
-    set -- "$pa_root"/streamjson/*/journal
+    if [ "$pa_read" -eq 2 ]; then
+      set -- "$pa_root"/streamjson/*/journal
+    else
+      set -- "$pa_root"/streamjson/*/unowned-announced*
+    fi
     set -f
+    # shellcheck disable=SC2046 # one worker name per word
+    set -- $({
+      printf '%s\n' "$pa_waits" | awk -F '\t' 'NF { print $1 }'
+      printf '%s\n' "$@" | awk -F/ 'NF > 1 { print $(NF - 1) }'
+    } | awk '$0 ~ /^[A-Za-z0-9._=@:-]+$/ && !seen[$0]++')
   fi
-  for pa_j in "$@"; do
+  for pa_w in "$@"; do
+    pa_j="$pa_root/streamjson/$pa_w/journal"
     [ -f "$pa_j" ] && [ -r "$pa_j" ] || continue
-    pa_w=${pa_j%/journal}
-    pa_w=${pa_w##*/}
     mc_valid_handle "$pa_w" || continue
-    pa_rows=$(awk -F '\t' '$4 == "pending" { print $1 "\t" $3 }' "$pa_j") || continue
+    pa_rows=$(awk -F '\t' "$PENDING_ROWS" "$pa_j") || continue
     [ -n "$pa_only" ] || unowned_claims_prune "${pa_j%/journal}" "$(printf '%s\n' "$pa_rows" | awk -F '\t' 'NF { print $1 }')"
     [ -n "$pa_rows" ] || continue
     owner_of "$pa_w" "$pa_list" "$pa_listed" "$pa_root" "$pa_only" || pa_rc=1
     [ "$OW_PROGRAM" != "$program" ] || [ -z "$OW_LABEL" ] || pa_labels="$pa_labels$pa_w	$OW_LABEL$NL"
-    while IFS='	' read -r pa_id pa_recv; do
+    while IFS='	' read -r pa_id pa_recv pa_again; do
       [ -n "$pa_id" ] || continue
       pa_pend="$pa_pend$pa_w	$pa_id$NL"
+      pa_key="$pa_w	$pa_id${pa_again:+	$pa_again}"
+      pa_live="$pa_live$pa_key$NL"
       mc_valid_uint "$pa_recv" || continue
       # An unowned worker's overdue request is pending_prompts' to raise,
       # since only its scan knows whether the worker is still alive.
@@ -1437,8 +1466,6 @@ pending_arrivals_pass() {
         announce_unowned "$pa_w" "$pa_root" "$pa_id" "$OW_PROGRAM" || pa_rc=1
       fi
       [ "$OW_PROGRAM" = "$program" ] || continue
-      pa_key="$pa_w	$pa_id"
-      pa_live="$pa_live$pa_key$NL"
       pa_all="$pa_all$pa_key$NL"
       [ $((pa_now - pa_recv)) -le "$pa_thr" ] || continue
       grep -Fxq -- "$pa_key" "$pa_seen" 2>/dev/null && continue
@@ -1467,7 +1494,7 @@ EOF
           len += w
           if (len > 370 && started) { c++; len = w }
           started = 1
-          print c + 0 "\t" (pass ? "-" : "F") "\t" kv[1] "\t" kv[2] "\t" lab[kv[1]]
+          print c + 0 "\t" (pass ? "-" : "F") "\t" kv[1] "\t" kv[2] "\t" lab[kv[1]] "\t" kv[3]
         }
     }' <<EOF
 $pa_all
@@ -1478,7 +1505,7 @@ EOF
     pa_rowsc=$(printf '%s\n' "$pa_chunks" | C=$pa_c awk -F '\t' '$1 == ENVIRON["C"]')
     pa_n=$(printf '%s\n' "$pa_rowsc" | awk 'NF { n++ } END { print n + 0 }')
     pa_names=$(printf '%s\n' "$pa_rowsc" | awk -F '\t' 'NF { printf "%s%s%s %s", sep, $3, $5, $4; sep = "; " }')
-    pa_fresh_c=$(printf '%s\n' "$pa_rowsc" | awk -F '\t' '$2 == "F" { print $3 "\t" $4 }')
+    pa_fresh_c=$(printf '%s\n' "$pa_rowsc" | awk -F '\t' '$2 == "F" { print $3 "\t" $4 ($6 == "" ? "" : "\t" $6) }')
     pa_first=$(printf '%s\n' "$pa_fresh_c" | awk 'NF { print; exit }')
     pa_fw=${pa_first%%	*}
     pa_plural=s
@@ -1494,6 +1521,8 @@ EOF
     fi
   done
   [ -z "$pa_only" ] || return "$pa_rc"
+  # Whoever owns it: a pass that could not read an owner must not forget a
+  # request it had announced, or the next pass would raise it again.
   mc_announce_prune "$pa_seen" "$pa_live" || pa_rc=1
   # Any keeper may raise into this program's unowned set, so it keeps every
   # request still pending fleet-wide; a request's claim, not this set, is what
@@ -1648,15 +1677,21 @@ case $verb in
     PLANWRIGHT_LOCAL_CONFIG=''
     export PLANWRIGHT_REPO_ROOT PLANWRIGHT_LOCAL_CONFIG
     mc_gate_or_exit mc-keeper
-    # Anything unreadable here is left to the watch's pass, which says so.
-    ar_home=$(/bin/sh "$script_dir/fleet-state.sh" root 2>/dev/null) || exit 0
+    # Anything unreadable here is left to the watch's pass, and said on
+    # stderr (the worker's supervisor.log): the watch reads it from another
+    # environment, so it may never meet the failure.
+    ar_leave() {
+      printf '%s\n' "$prog: arrival: $1; the request of $worker is left to the keeper's watch" >&2
+      exit 0
+    }
+    ar_home=$(/bin/sh "$script_dir/fleet-state.sh" root 2>/dev/null) || ar_leave "the fleet state home cannot be resolved"
     ar_journal="$ar_home/streamjson/$worker/journal"
     [ -f "$ar_journal" ] && [ ! -L "$ar_journal" ] || exit 0
-    ar_pending=$(awk -F '\t' '$4 == "pending" { print $1 }' "$ar_journal" 2>/dev/null) || exit 0
+    ar_pending=$(awk -F '\t' "$PENDING_ROWS" "$ar_journal" 2>/dev/null) || ar_leave "its journal cannot be read"
     [ -n "$ar_pending" ] || exit 0
-    ar_list=$(launcher list 2>/dev/null) || exit 0
+    ar_list=$(launcher list 2>/dev/null) || ar_leave "the launcher's sessions cannot be listed"
     owner_inputs
-    [ -n "$OI_OK" ] || exit 0
+    [ -n "$OI_OK" ] || ar_leave "the program list or the session kinds cannot be read"
     # A record naming a program these layers lack is left to the watches: that
     # program's where a repository configures it; for one removed everywhere,
     # the program a watch reaches through the parent or the name, if any.
@@ -1670,9 +1705,11 @@ case $verb in
     # lock, so an arrival queued behind the pass that announced them stops
     # there too.
     ar_unannounced() {
-      for ar_id in $ar_pending; do
-        has_key "$runtime/keeper-arrivals" "$worker	$ar_id" || return 0
-      done
+      while IFS='	' read -r ar_id _ ar_again; do
+        has_key "$runtime/keeper-arrivals" "$worker	$ar_id${ar_again:+	$ar_again}" || return 0
+      done <<EOF
+$ar_pending
+EOF
       return 1
     }
     ar_unannounced || exit 0

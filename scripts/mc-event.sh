@@ -91,7 +91,8 @@ Usage:
       that holds marks for the store, so no target loses an event it has not
       received; or whose subject is gone: a pending-prompt-overdue for a
       session neither listed by the launcher nor live in the fleet
-      registry, a handover-requested or mission-control-announce naming a
+      registry, a pending-prompt none of whose requests a worker's journal
+      still reads pending, a handover-requested or mission-control-announce naming a
       session that is not the program's holder, a merge-ready,
       readiness-due, ready-to-merge or ready-offer whose pull request
       (<owner>:<name>:<n>) is merged or closed; a read that fails or comes
@@ -251,11 +252,21 @@ case $verb in
       valid_id "$id" || mc_usage_fail "invalid event id '$(sanitize_printable "$id")'"
       only="$only$id "
     done
-    set +f
-    for f in "$store/events"/e*; do
-      [ -f "$f" ] || [ -L "$f" ] || continue
-      id=${f##*/}
+    # A target that has been sent nearly everything reads only what is left:
+    # one listing of the marks names the ids already submitted, and an id it
+    # misses is only read below. The names are one per line, so one holding a
+    # newline is checked again as the event file it claims to be.
+    names=$(
+      set +f
+      for f in "$store/events"/e*; do printf '%s\n' "${f##*/}"; done
+      if [ "$pending" -eq 1 ] && [ -d "$store/marks/$target" ]; then
+        find "$store/marks/$target" -type f -name 'e*' -exec grep -lx submitted {} + 2>/dev/null | sed 's,.*/,- ,'
+      fi
+    )
+    while IFS= read -r id; do
       valid_id "$id" || continue
+      f="$store/events/$id"
+      [ -f "$f" ] || [ -L "$f" ] || continue
       [ "$only" = " " ] || case $only in *" $id "*) ;; *) continue ;; esac
       # A dangling link is named too, not passed over in silence.
       if [ -L "$f" ]; then
@@ -289,8 +300,9 @@ case $verb in
         printf '%s\t%s\n' "$id" "$line"
       fi
       shown=$((shown + 1))
-    done
-    set -f
+    done <<EOF
+$(printf '%s\n' "$names" | awk '/^- / { sent[substr($0, 3)] = 1; next } { name[++n] = $0 } END { for (i = 1; i <= n; i++) if (!(name[i] in sent)) print name[i] }')
+EOF
     [ "$total" -le "$shown" ] || printf '%s\n' "$prog: listed the first $shown of $total events (--limit $limit); prune the store or raise --limit" >&2
     ;;
   mark)
@@ -312,6 +324,17 @@ case $verb in
         continue
       fi
       if [ "$state" = submitted ]; then
+        # A mark not there yet is created in place, with no process of its
+        # own: a new target's backlog is marked by the thousand. One that is
+        # there, or appears meanwhile, is replaced whole.
+        if [ ! -e "$store/marks/$target/$id" ] && [ ! -L "$store/marks/$target/$id" ]; then
+          set -C
+          if { printf 'submitted\n' >"$store/marks/$target/$id"; } 2>/dev/null; then
+            set +C
+            continue
+          fi
+          set +C
+        fi
         printf 'submitted\n' | mc_write "$store/marks/$target/$id" || mc_fail "cannot mark $id"
       elif [ ! -e "$store/marks/$target/$id" ]; then
         # Created only where no mark exists, so a staging that races a

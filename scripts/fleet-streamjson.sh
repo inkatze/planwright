@@ -384,6 +384,7 @@
 #       run; any other stop failure passes its exit code through. Prints
 #       `relaunched <worker> session <id>` after the two verbs' own lines.
 #   fleet-streamjson.sh alarm-scan [--now <epoch>] [--threshold <secs>] [--once]
+#       [--waiting <secs>]
 #       Scan every worker journal for pending items older than the
 #       threshold (default 900s; PLANWRIGHT_STREAMJSON_PENDING_AGE
 #       overrides, the flag wins) and escalate each to a high-priority
@@ -392,7 +393,9 @@
 #       Prints `alarm <worker> <id> <age>` per firing. Every runtime directory
 #       is scanned, whatever planwright version launched its worker. --once
 #       pushes each overdue request once (the periodic form; the supervisor
-#       tick shares its mark) where a plain scan pushes on every call. A
+#       tick shares its mark) where a plain scan pushes on every call.
+#       --waiting also prints `waiting <worker> <id> <age>` for each request
+#       older than that and not yet past the threshold, escalating nothing. A
 #       worker positively dead (every recorded pid dead through
 #       fleet-death-evidence.sh, or no pidfile left beside a complete result
 #       record, the run's recorded end) is never escalated: nobody can
@@ -471,7 +474,9 @@
 #       every worker is probed at once, under one deadline.
 #       Request content is untrusted: control bytes are stripped and the
 #       prefixes keep it from forging a header. A named worker with no runtime
-#       dir, or a journal or worker dir that cannot be read, is exit 2.
+#       dir is a warning on stderr, and a journal or worker dir that cannot be
+#       read an error there; the rest are listed all the same, and the call
+#       exits 2.
 #       Answers, locks and re-queues nothing; writes only the probe's own
 #       open marker (`.frame.open.*` scratch, removed after) in each probed
 #       worker dir. A dir that takes no marker is left unprobed, with a
@@ -638,7 +643,7 @@ usage() {
     echo "       fleet-streamjson.sh steer <worker> --message-file <file> [--retask <reason>]"
     echo "       fleet-streamjson.sh recover <worker> [--cwd <dir>] [--foreground] [-- <extra args>...]"
     echo "       fleet-streamjson.sh relaunch <worker> [--grace <secs>]"
-    echo "       fleet-streamjson.sh alarm-scan [--now <epoch>] [--threshold <secs>] [--once]"
+    echo "       fleet-streamjson.sh alarm-scan [--now <epoch>] [--threshold <secs>] [--once] [--waiting <secs>]"
     echo "       fleet-streamjson.sh stop <worker> [--grace <secs>] [--observe] [--final]"
     echo "       fleet-streamjson.sh status <worker>"
     echo "       fleet-streamjson.sh pending [<worker>...]"
@@ -2101,6 +2106,22 @@ handle_line() {
   esac
 }
 
+# supervisor_tmpdir — give this process, and what it starts from here on, a
+# TMPDIR that outlives the launching session: a supervisor inherits that
+# session's scratch root, which goes with its final close while the worker
+# runs on, and every prompt arrival's mktemp under it then fails. Called after
+# the worker is spawned, whose own TMPDIR stays what the launch gave it.
+supervisor_tmpdir() {
+  if st_home=$(/bin/sh "$FS" root 2>/dev/null) && [ -n "$st_home" ] \
+    && { [ -d "$st_home/tmp" ] || (umask 077 && mkdir -p -- "$st_home/tmp") 2>/dev/null || [ -d "$st_home/tmp" ]; } \
+    && [ -w "$st_home/tmp" ]; then
+    TMPDIR=$st_home/tmp
+    export TMPDIR
+  else
+    unset TMPDIR
+  fi
+}
+
 # supervise <worker> <dir> <initial-msg-file> <claude-argv...> — run the
 # worker owning both stdio ends; capture every stdout line; return the
 # worker's exit code. Runs in the process that IS the supervisor (launch
@@ -2159,6 +2180,7 @@ supervise() {
   sv_stop_cause=''
   PLANWRIGHT_HOOK_HEARTBEAT=$sv_hb "$@" <"$sv_dir/in.fifo" >"$sv_dir/out.fifo" 2>>"$sv_dir/stderr.log" &
   sv_pid=$!
+  supervisor_tmpdir
   record_start "$sv_dir" worker.pid "$sv_pid"
   if ! write_pidfile "$sv_dir/worker.pid" "$sv_pid"; then
     # Fatal, like its sibling one line above, and for a sharper reason than
@@ -4821,10 +4843,48 @@ cmd__tick() {
   done
 }
 
+# streamjson_with <root> <awk program> <file>... — the workers the program
+# prints a path of, reading the named files of every worker, in the order
+# given, in as few awk runs as the argument list allows. Finished workers pile
+# up by the thousand, and a process for each held a pass over them for minutes.
+# Only regular, readable files are handed on: opening a fifo would block.
+# Non-zero when a read failed, so the caller looks at every worker instead.
+streamjson_with() {
+  sw_root=$1 sw_prog=$2
+  shift 2
+  sw_out=$(
+    set +f
+    for sw_d in "$sw_root/streamjson"/*; do
+      for sw_f in "$@"; do
+        [ -f "$sw_d/$sw_f" ] && [ ! -L "$sw_d/$sw_f" ] && [ -r "$sw_d/$sw_f" ] || continue
+        printf '%s\0' "$sw_d/$sw_f"
+      done
+    done | xargs -0 awk -F'\t' "$sw_prog"
+  ) || return 1
+  printf '%s\n' "$sw_out" | awk -F/ 'NF > 1 { print $(NF - 1) }'
+}
+
+# The programs: a journal with a request still pending, and a steer no
+# acknowledgement names (steer_scan judges it; most workers have none).
+# shellcheck disable=SC2016 # awk's own fields
+journal_waits='$4 == "pending" && !(FILENAME in hit) { hit[FILENAME] = 1; print FILENAME }'
+# shellcheck disable=SC2016 # awk's own fields
+steers_unread='FILENAME ~ /\/steer-acks$/ { seen[$2] = 1; next }
+  NF >= 4 && !($4 in seen) && !(FILENAME in hit) { hit[FILENAME] = 1; print FILENAME }'
+
+# listed_worker <newline-separated names> <worker>
+listed_worker() {
+  case "$NL$1$NL" in
+    *"$NL$2$NL"*) return 0 ;;
+  esac
+  return 1
+}
+
 cmd_alarm_scan() {
   now=''
   threshold=${PLANWRIGHT_STREAMJSON_PENDING_AGE:-900}
   once=''
+  waiting=''
   while [ $# -gt 0 ]; do
     case $1 in
       --once)
@@ -4841,6 +4901,11 @@ cmd_alarm_scan() {
         threshold=$2
         shift 2
         ;;
+      --waiting)
+        [ $# -ge 2 ] || usage
+        waiting=$2
+        shift 2
+        ;;
       *)
         usage
         ;;
@@ -4848,6 +4913,10 @@ cmd_alarm_scan() {
   done
   valid_posnum "$threshold" || {
     printf '%s\n' "$me: invalid threshold" >&2
+    exit 2
+  }
+  [ -z "$waiting" ] || valid_posnum "$waiting" || {
+    printf '%s\n' "$me: invalid --waiting" >&2
     exit 2
   }
   if [ -z "$now" ]; then
@@ -4860,6 +4929,9 @@ cmd_alarm_scan() {
   as_root=$(/bin/sh "$FS" root) || exit 2
   [ -d "$as_root/streamjson" ] || return 0
   as_grace=$(steer_grace)
+  as_all=''
+  as_waits=$(streamjson_with "$as_root" "$journal_waits" journal) || as_all=1
+  as_steers=$(streamjson_with "$as_root" "$steers_unread" steer-acks steers) || as_all=1
   pw_lock_trap_install
   # An intentional glob, like cmd_pending's: enumerate worker dirs (pathname
   # expansion is otherwise disabled by set -f).
@@ -4871,14 +4943,29 @@ cmd_alarm_scan() {
     valid_field "$as_worker" || continue
     # Before the journal check: a worker that died after a steer it never
     # read has no tick left to report it, and may have no journal at all.
-    steer_scan "$as_worker" "$as_dir" "$now" "$as_grace"
+    if [ -n "$as_all" ] || listed_worker "$as_steers" "$as_worker"; then
+      steer_scan "$as_worker" "$as_dir" "$now" "$as_grace"
+    fi
     # Readable, not merely present: an awk that cannot read it reads as
     # nothing pending, which would prune every mark.
     [ -f "$as_dir/journal" ] && [ -r "$as_dir/journal" ] || continue
     # The scan reads every runtime directory, whatever planwright version
-    # launched it. Most hold only settled rows, so one read decides whether
-    # there is anything to scan at all.
-    if ! awk -F'\t' '$4 == "pending" { f = 1; exit } END { exit !f }' "$as_dir/journal" 2>/dev/null; then
+    # launched it. Most hold only settled rows, and those want only their
+    # marks dropped, judged by the journal as it reads now.
+    if [ -z "$as_all" ] && ! listed_worker "$as_waits" "$as_worker"; then
+      set +f
+      for as_mark in "$as_dir"/alarmed-*; do
+        [ -f "$as_mark" ] || break
+        if as_ids=$(journal_pending_ids "$as_dir" 2>/dev/null); then
+          alarm_marks_prune "$as_dir" "$as_ids"
+        fi
+        break
+      done
+      set -f
+      continue
+    fi
+    as_ids=$(journal_pending_ids "$as_dir" 2>/dev/null) || continue
+    if [ -z "$as_ids" ]; then
       alarm_marks_prune "$as_dir" ''
       continue
     fi
@@ -4889,6 +4976,9 @@ cmd_alarm_scan() {
       continue
     fi
     alarm_scan_worker "$as_worker" "$as_dir" "$now" "$threshold" '' "$once"
+    [ -z "$waiting" ] || awk -F'\t' -v w="$as_worker" -v now="$now" -v from="$waiting" -v thr="$threshold" \
+      '$4 == "pending" && now - $3 > from + 0 && now - $3 <= thr + 0 { print "waiting", w, $1, now - $3 }' \
+      "$as_dir/journal" || :
   done
   set -f
 }
@@ -5639,20 +5729,36 @@ cmd_pending() {
       printf '%s\n' "$me: cannot list the stream-json workers under $pd_root" >&2
       exit 2
     }
+    # Only the workers something is waiting on, and those whose journal cannot
+    # be read, which pending_worker reports.
+    pd_all=''
+    pd_waits=$(streamjson_with "$pd_root" "$journal_waits" journal) || pd_all=1
     set +f
     for pd_dir in "$pd_root/streamjson"/*; do
       [ -d "$pd_dir" ] || continue
       pd_w=${pd_dir##*/}
       valid_field "$pd_w" || continue
+      if [ -z "$pd_all" ] && [ -r "$pd_dir" ] && [ -x "$pd_dir" ] && ! listed_worker "$pd_waits" "$pd_w"; then
+        [ -e "$pd_dir/journal" ] || [ -L "$pd_dir/journal" ] || continue
+        [ ! -f "$pd_dir/journal" ] || [ -L "$pd_dir/journal" ] || [ ! -r "$pd_dir/journal" ] || continue
+      fi
       set -- "$@" "$pd_w"
     done
     set -f
   else
-    for pd_w in "$@"; do
-      [ -d "$pd_root/streamjson/$pd_w" ] || {
-        printf '%s\n' "$me: no stream-json worker $pd_w" >&2
-        exit 2
-      }
+    # An unknown name is one worker's fault, said and skipped: a session not
+    # registered yet, or already gone, must not hide the others' prompts.
+    pd_i=$#
+    while [ "$pd_i" -gt 0 ]; do
+      pd_w=$1
+      shift
+      pd_i=$((pd_i - 1))
+      if [ -d "$pd_root/streamjson/$pd_w" ]; then
+        set -- "$@" "$pd_w"
+      else
+        printf '%s\n' "$me: warning: no stream-json worker $pd_w; skipped" >&2
+        pd_rc=2
+      fi
     done
   fi
   pending_probe "$pd_root" "$@"
