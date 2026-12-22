@@ -202,9 +202,11 @@ then take and resume print, in order:
   retire<TAB><session><TAB>alive<TAB><pid>
       for the predecessor, then for a pending successor the handover
       left behind: released, the launcher retired its row; partial, it
-      retired only part and an item is raised; attended, the operator's
-      own session, which has no row and ends itself once it releases
-      (release, above); gone, the row was already absent;
+      retired only part and an item is raised, or, for a session held by a
+      window that stays open, the worker-retire-held event alone;
+      attended, the operator's own session, which has no row and ends
+      itself once it releases (release, above); gone, the row was already
+      absent;
       alive, the predecessor's process still ran when the exit wait
       closed (after a partial retire too, but for one left running in a
       window that stays open), so it is not reported retired

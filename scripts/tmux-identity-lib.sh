@@ -4,7 +4,8 @@
 # and %0 again, so a bare recorded id can name an unrelated window, mission
 # control's own included. Every id planwright records is pinned to the server
 # that issued it (TMUX_SERVER_FORMAT: its pid and start time) and to the
-# window's name, and these helpers read that pin and act only through it.
+# window's name, and these helpers read that pin and act only through it, but
+# for the tmux_launch_* pair, which serves a session with no pane recorded.
 # Sourced, never executed; POSIX sh.
 #
 # tmux prints a tab in a format as `_` under LC_ALL=C, which every caller

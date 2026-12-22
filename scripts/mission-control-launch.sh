@@ -1485,8 +1485,8 @@ cmd_launch() {
       esac
       handle=$(printf '%s\n' "$out" | awk -F '\t' '$1 == "handle" { print $2; exit }')
       valid_window "$handle" || refuse "the tmux rung reported no usable window for $name" 1
-      # The server that issued the ids: without it a later retire closes
-      # nothing.
+      # The server that issued the ids: without it a later retire cannot use
+      # them, and goes by what started each pane.
       tmux_server=$(printf '%s\n' "$out" | awk -F '\t' '$1 == "server" { print $2; exit }')
       tmux_valid_server "$tmux_server" || tmux_server=-
       tmux_pane=$(printf '%s\n' "$out" | awk -F '\t' '$1 == "pane" { print $2; exit }')

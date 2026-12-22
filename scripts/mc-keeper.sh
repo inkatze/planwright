@@ -221,9 +221,9 @@ Usage:
 
 Exit codes: 0 done; 1 a store, a read, a retire or reclaim that failed or
 is still held (a launch or retire in flight, a worktree not yet
-reclaimable), an event the store refused, a lock held past its budget, a
-relay that failed, or a blocked daemon gate; 2 usage; 3 the program is not
-configured (never for arrival).
+reclaimable; not an idle session its tmux window holds), an event the store
+refused, a lock held past its budget, a relay that failed, or a blocked
+daemon gate; 2 usage; 3 the program is not configured (never for arrival).
 
 Portable bash 3.2 / BSD tooling.
 HELP
