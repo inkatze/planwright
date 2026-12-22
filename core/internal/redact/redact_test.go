@@ -804,7 +804,7 @@ func TestAFallbackHidesWhatItsOwnReadingHid(t *testing.T) {
 		twice("Authorization: Bearer ", strings.Repeat("A", 20)+"%2Bhunter2xyz on"):                           first + "Authorization: Bearer [redacted] on",
 		twice("Authorization: Bearer ", strings.Repeat("A", 20)+"secret=a|hunter2xyz on"):                     first + "Authorization: Bearer [redacted] on",
 		// A run hidden right before a placeholder gets none of its own.
-		`PASSWORD=PASSWORD="\"PASSWORD= `: `PASSWORD=[redacted]"[redacted]`,
+		`PASSWORD=PASSWORD="\"PASSWORD=` + " ": `PASSWORD=[redacted]"[redacted]`,
 		// More names than the reading's bound: it redacts the text whole, and
 		// that answer stays valid JSON.
 		`{"c":"` + strings.Repeat("token=", maxNames+1) + ` PASSWORD=ab run cd run AKIAQQQQQQQQQQQQQQQQ x"}`: `"[redacted]"`,
