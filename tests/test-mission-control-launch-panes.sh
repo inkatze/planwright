@@ -205,6 +205,18 @@ EOF
   } >"$(rowfile "$NAME")"
 }
 retire() { run mission-control-launch.sh retire "$1"; }
+# died_early <name>: turn a real launch's row into the one it reserved, as a
+# launcher that died before it recorded the window leaves it.
+died_early() {
+  row_set "$1" state launching
+  for f in handle server pane; do row_set "$1" "$f" -; done
+}
+# kept_record <label> <name> <marker> <copy>: the last retire closed the session,
+# left its fleet record as the copy has it, and held registry and the row for it.
+kept_record() {
+  [ "$RC" = 1 ] && row_there "$2" && cmp -s "$3" "$4" && [ "${OUT##*released=}" = "pane,attention	held=registry,row" ] \
+    && ok "$1" || fail "$1: rc $RC, $OUT, $ERR"
+}
 # no_ids <name>: strip its row to one that records no window, server or pane, as
 # a launch that died before it could does. The brief is recorded from the start.
 no_ids() {
@@ -479,6 +491,42 @@ launch_tmux tower old-real
 awk -F '\t' '$1 != "pane"' "$(rowfile "$NAME")" >"$tmp/oldrow" && cat "$tmp/oldrow" >"$(rowfile "$NAME")"
 retire "$NAME"
 gone_closed "and so does the window of a real launch whose row lost its pane id" "$NAME" "$WIN"
+
+# --- A launch that died after its dispatch was registered and before its row
+# recorded a window. Nothing says whose window id the fleet record carries, so
+# the retire leaves it, and says so, until the registry reconcile takes it.
+launch_tmux tower died-early
+died_early "$NAME"
+marker="$fleet/dispatch-markers/$WIN"
+[ -f "$marker" ] || fail "fixture: the launch left no fleet record at $marker"
+cat "$marker" >"$tmp/marker-kept"
+retire "$NAME"
+kept_record "the fleet record of a launch that died early is reported held, with the row" "$NAME" "$marker" "$tmp/marker-kept"
+window_open "$WIN" && fail "the launch that died early keeps its window: $OUT $ERR" || ok "and its window closes"
+case $ERR in *"retire $NAME again"*) ok "and stderr says when to retire it again" ;; *) fail "nothing says what holds the row: $ERR" ;; esac
+# One a session of that name left on another server is no less its.
+awk -F '\t' -v OFS='\t' '{ sub(/ [0-9]+\.[0-9]+ /, " 1.1 "); print }' "$tmp/marker-kept" >"$marker"
+cmp -s "$marker" "$tmp/marker-kept" && fail "fixture: the fleet record names no tmux server"
+cat "$marker" >"$tmp/marker-other"
+retire "$NAME"
+kept_record "and so is one that names another tmux server" "$NAME" "$marker" "$tmp/marker-other"
+cat "$tmp/marker-kept" >"$marker"
+run fleet-registry-reconcile.sh
+[ "$RC" = 0 ] && [ ! -e "$marker" ] || fail "fixture: the reconcile kept $marker: rc $RC, $OUT, $ERR"
+retire "$NAME"
+released "and the row goes once the registry reconcile has taken it" "$NAME"
+
+# A record under the same window id that another session's dispatch wrote is not
+# this one's: it is left alone and holds nothing.
+launch_tmux tower died-first
+died_early "$NAME"
+marker="$fleet/dispatch-markers/$WIN"
+sed "s/$NAME/$NAME-b/g" "$marker" >"$tmp/marker-kept"
+cat "$tmp/marker-kept" >"$marker"
+retire "$NAME"
+gone_closed "another session's fleet record does not hold the row" "$NAME" "$WIN"
+cmp -s "$marker" "$tmp/marker-kept" && ok "and stays as it was" || fail "the retire touched another session's fleet record: $OUT"
+rm -f "$marker"
 
 # The same line on another brief is a launch of that name from another fleet
 # home; a row that records no brief cannot say which it is.
