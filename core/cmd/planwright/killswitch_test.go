@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/inkatze/planwright/core/internal/clock"
+	"github.com/inkatze/planwright/core/internal/engine"
 	corehook "github.com/inkatze/planwright/core/internal/hook"
 	"github.com/inkatze/planwright/core/internal/liveswitch"
 	"github.com/inkatze/planwright/core/internal/store"
@@ -236,6 +237,21 @@ func TestASwitchOnForAnotherEngineLeavesTheGuardHolding(t *testing.T) {
 	if rc, _, errw := guardRun(t, merge, dir, root, script); rc != 2 {
 		t.Errorf("the guard beside a switch on for another engine: exit %d, %q", rc, errw)
 	}
+}
+
+// REQ-H1.11: the engine's slice is registered under its own package's digest,
+// so a change to another slice's package is not taken for a changed engine.
+func TestTheEngineIsRegistered(t *testing.T) {
+	want := liveswitch.Slice{Name: corehook.EngineSlice, GoLive: engineGoLive, Kind: liveswitch.Permission, WindowKey: liveswitch.WindowEngine, Code: engine.Code}
+	for _, s := range registered {
+		if s.Name == want.Name {
+			if s.GoLive != want.GoLive || s.Kind != want.Kind || s.WindowKey != want.WindowKey || s.Program != "" || s.Code != want.Code {
+				t.Errorf("registered %+v, want %+v", s, want)
+			}
+			return
+		}
+	}
+	t.Errorf("no slice %s is registered", want.Name)
 }
 
 func guardWith(t *testing.T, in io.Reader, clk clock.Clock, errw io.Writer, dir, root, script string) (rc int, out string) {
