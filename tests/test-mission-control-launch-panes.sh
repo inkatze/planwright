@@ -193,6 +193,29 @@ race_pid=$(cat "$tmp/race.pid")
 [ "$RC" = 0 ] && [ -n "$race_pid" ] && kill -0 "$race_pid" 2>/dev/null && ! pane_open "$PANE" \
   && ok "a pane split in between the check and the close survives it" || fail "the racing split: rc $RC, pid '$race_pid', $OUT, $ERR"
 
+# --- A row naming a pane that is not in its own window.
+seed astray yes
+twin=$("$T" new-window -d -P -F '#{window_id} #{pane_id}' -t hub: -n "$NAME" 'exec sleep 600')
+twin_pane=${twin#* }
+astray_row() {
+  awk -F '\t' -v OFS='\t' -v p="$twin_pane" '$1 == "pane" { $2 = p } { print }' "$(rowfile "$NAME")" >"$tmp/oldrow" \
+    && cat "$tmp/oldrow" >"$(rowfile "$NAME")"
+}
+astray_row
+RUN_TMUX_PANE=$twin_pane retire "$NAME"
+[ "$RC" = 3 ] && pane_open "$twin_pane" && row_there "$NAME" && ok "a retire run from the recorded pane is refused, whatever window it is in" \
+  || fail "the retire from its own pane: rc $RC, $OUT, $ERR"
+[ -e "$(rowfile "$NAME")" ] || {
+  seed astray yes
+  astray_row
+}
+retire "$NAME"
+pane_open "$twin_pane" && ok "a recorded pane found in another window of the same name is not closed" || fail "the astray retire closed $twin_pane: $OUT $ERR"
+case $ERR in *"not closing $twin_pane"*) ok "and the retire says so" ;; *) fail "the astray retire gave no reason: $ERR" ;; esac
+case $ERR in *"left $WIN open"*) ok "and that the recorded window stays open" ;; *) fail "the astray retire said nothing of $WIN: $ERR" ;; esac
+"$T" kill-window -t "${twin%% *}" 2>/dev/null
+"$T" kill-window -t "$WIN" 2>/dev/null
+
 # --- A row that records no pane id: one pane closes, more than one never.
 seed old-one no
 retire "$NAME"

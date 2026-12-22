@@ -110,12 +110,25 @@ tmux_mark_left() {
   [ "$(tid_tmux display-message -p -t "$1" '#{@planwright_left_open}' 2>/dev/null </dev/null)" = 1 ]
 }
 
-# tmux_pin_close <window|pane> <target> <server> <name>: close the target
+# tmux_pane_in <pane> <window>: 0 while the pane is in that window, 1 while it
+# is in another, 2 when tmux did not say.
+tmux_pane_in() {
+  tpi_now=$(tid_tmux display-message -p -t "$1" '#{pane_id} #{window_id}' 2>/dev/null </dev/null) || return 2
+  case $tpi_now in
+    "$1 $2") return 0 ;;
+    "$1 @"*) return 1 ;;
+  esac
+  return 2
+}
+
+# tmux_pin_close <window|pane> <target> <server> <name> [<window>]: close the target
 # only while the running server, the id and its window name all match the
 # pin, the match checked by tmux itself in the command that closes, so a
 # server restarted in between is never acted on. A window goes only while it
 # holds one pane, checked in that same command: a second one is work nobody
-# recorded, so a caller that knows its pane closes the pane instead. TP_WHY
+# recorded, so a caller that knows its pane closes the pane instead. A pane
+# given with the window it was recorded in goes only while it is in that
+# window, checked in the same command too: two windows can share a name. TP_WHY
 # says why nothing was done. 0 closed; 1 not a target (a mismatch, or no pin
 # recorded), and nothing was done to tmux; 2 unknown, left as it is; 3 already
 # gone; 4 a window left open over more than one pane.
@@ -131,7 +144,10 @@ tmux_pin_close() {
   fi
   case $1 in
     window) tpc_c=kill-window tpc_f='#{window_id}' tpc_one='#{==:#{window_panes},1}' ;;
-    pane) tpc_c=kill-pane tpc_f='#{pane_id}' tpc_one=1 ;;
+    pane)
+      tpc_c=kill-pane tpc_f='#{pane_id}' tpc_one=1
+      [ -z "${5:-}" ] || tpc_one="#{==:#{window_id},$5}"
+      ;;
     *) return 2 ;;
   esac
   tpc_rc=0
@@ -167,6 +183,14 @@ tmux_pin_close() {
               return 4
               ;;
           esac
+        fi
+        if [ "$1" = pane ] && [ -n "${5:-}" ]; then
+          tpc_rc=0
+          tmux_pane_in "$2" "$5" || tpc_rc=$?
+          if [ "$tpc_rc" = 1 ]; then
+            TP_WHY="not closing $2: it is not in $5, the window recorded with it"
+            return 1
+          fi
         fi
         TP_WHY="$2 did not close"
         return 2

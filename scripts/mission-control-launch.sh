@@ -258,11 +258,11 @@ and the row only once it is gone. On tmux it closes the pane the launch
 created and no other, so the window closes with it only when nothing else was
 split into it; a window left open is named on stderr and marked with the
 tmux window option @planwright_left_open, so a later session of the same name
-never closes it. The pane is closed only
-while the tmux server that issued its id still runs it under the session's
-name, and counts as gone once tmux no longer has it or it is no longer that
-one (another server, or another name: nothing is done to tmux then, and
-stderr says so in one line). A row that records no pane id closes its window
+never closes it. The pane is closed only while the tmux server that issued its
+id still runs it in the recorded window under the session's name, and counts
+as gone once tmux no longer has it or it is no longer that one (another
+server, window or name: nothing is done to tmux then, and stderr says so in
+one line). A row that records no pane id closes its window
 only while that holds a single pane; one holding more is left open, stderr
 says why, and the row is released. A row recorded without its server is never
 closed by its id, only the windows carrying the session's name are, under the
@@ -284,7 +284,7 @@ is in flight, a live session uses its worktree, another launch is placing
 its branch, or a dispatch holds it or cannot say (launch), or there is
 neither a row nor a stream-json worker of that name, a launch, recover,
 relaunch or another retire of it is in flight, or the caller runs inside
-its window (retire); 4 a retire of a session holding a live wait without
+its window or pane (retire); 4 a retire of a session holding a live wait without
 --force-parked, or a launch refused before it started: a posture check
 (scripts/mc-posture.sh) that failed or did not run, no readable profile, an
 unresolvable rung knob with no --backend, no resolvable tier (an
@@ -1687,12 +1687,13 @@ release_pane() {
   if [ "$2" != - ] && tmux_valid_server "$3"; then
     rp_rc=0
     if tmux_valid_pane "$4"; then
-      tmux_pin_close pane "$4" "$3" "$1" || rp_rc=$?
+      tmux_pin_close pane "$4" "$3" "$1" "$2" || rp_rc=$?
     else
       tmux_pin_close window "$2" "$3" "$1" || rp_rc=$?
     fi
     case $rp_rc in
-      0 | 3)
+      0 | 1 | 3)
+        [ "$rp_rc" != 1 ] || printf '%s\n' "$me: $TP_WHY" >&2
         RP_IDS=$2
         if tmux_valid_pane "$4" && tmux_pin_read window "$2" && [ "$TP_SERVER/$TP_NAME" = "$3/$1" ]; then
           left_open "$2" "$3" "$1" "it holds a pane this launch did not create"
@@ -1701,11 +1702,6 @@ release_pane() {
         ;;
       4)
         left_unsure "$2" "$3" "$1"
-        RP_IDS=$2
-        return 0
-        ;;
-      1)
-        printf '%s\n' "$me: $TP_WHY" >&2
         RP_IDS=$2
         return 0
         ;;
@@ -1844,6 +1840,9 @@ cmd_retire() {
       if [ -n "${TMUX_PANE:-}" ] && [ "$handle" != - ]; then
         self=$(tmux display-message -p -t "$TMUX_PANE" '#{window_id}' 2>/dev/null) || self=''
         [ "$self" != "$handle" ] || die "refusing to retire $name from inside its own window" 3
+        if [ "$TMUX_PANE" = "$tmux_pane" ] && [ "$(tmux_server_id)" = "$tmux_server" ]; then
+          die "refusing to retire $name from inside its own pane" 3
+        fi
       fi
       if release_pane "$name" "$handle" "${tmux_server:--}" "${tmux_pane:--}"; then add_released pane; else add_held pane; fi
       ;;

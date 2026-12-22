@@ -176,6 +176,10 @@ case $1 in
         echo "$srv/$t/$(cat "$TMUX_STUB/$w")"
         exit 0
         ;;
+      *'#{pane_id} #{window_id}'*)
+        echo "$t @${t#%}"
+        exit 0
+        ;;
       *'#{window_panes}'*)
         echo 1
         exit 0
