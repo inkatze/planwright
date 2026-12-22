@@ -311,6 +311,18 @@ split_runs && ok "a window found by name is not closed over a second pane" || fa
 [ "$RC" = 0 ] && ! row_there "$NAME" && ok "and the row is released" || fail "the by-name row stayed: rc $RC, $OUT"
 case $ERR in *"left $WIN open"*) ok "and it is reported left open" ;; *) fail "the by-name retire gave no reason: $ERR" ;; esac
 
+# --- Two windows of one name, both left open by the same retire.
+seed by-name-two no
+awk -F '\t' -v OFS='\t' '$1 == "handle" || $1 == "server" { $2 = "-" } { print }' "$(rowfile "$NAME")" >"$tmp/oldrow" \
+  && cat "$tmp/oldrow" >"$(rowfile "$NAME")"
+split "$WIN"
+other=$("$T" new-window -d -P -F '#{window_id}' -t hub: -n "$NAME" 'exec sleep 600')
+split "$other"
+retire "$NAME"
+mark_of() { "$T" show-options -wqv -t "$1" @planwright_left_open; }
+[ "$RC" = 0 ] && [ "$(mark_of "$WIN")" = "$WIN" ] && [ "$(mark_of "$other")" = "$other" ] && ok "each of two windows a retire leaves open is marked" \
+  || fail "the two-window retire: rc $RC, marks '$(mark_of "$WIN")' and '$(mark_of "$other")', $OUT, $ERR"
+
 # --- The handover: a predecessor on tmux whose window the operator split.
 run mc-rules.sh add alpha --text "Never hand the operator a pane" --subject panes --source "operator, fixture" --date 2026-10-26
 [ "$RC" = 0 ] || fail "fixture: the rule was not added: $ERR"
