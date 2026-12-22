@@ -1,8 +1,8 @@
 # shellcheck shell=bash
 # worker-guard-corpus-suite.sh — what the worker-guard corpus test files share
 # (sourced, never executed). Each replays the policy columns its own
-# `replay_columns` line names, so the columns run as separate files, on
-# separate CI shards. Sourcing builds the sandbox.
+# `replay_columns` line names, so each column has the per-file time limit to
+# itself. Sourcing builds the sandbox.
 unset CDPATH
 LC_ALL=C
 export LC_ALL

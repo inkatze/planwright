@@ -7,10 +7,10 @@
 # column; a pending class's stalls are reported only, and a false-allow fails
 # in every class.
 #
-# The harness checks itself first against small synthetic corpora, because a
-# replay that never fails reads exactly like a green one: a shipped miss must
-# fail, a pending stall must not, a false-allow always must, and a malformed
-# corpus must refuse to run.
+# The harness (tests/lib/worker-guard-corpus.sh) checks itself first against
+# small synthetic corpora, because a replay that never fails reads exactly like
+# a green one: a shipped miss must fail, a pending stall must not, a false-allow
+# always must, and a malformed corpus must refuse to run.
 set -u
 unset CDPATH
 # shellcheck source=tests/lib/worker-guard-corpus-suite.sh
