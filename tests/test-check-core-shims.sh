@@ -39,7 +39,7 @@ new_tree() {
 #!/bin/sh
 # planwright-core-shim: replay
 # Replays a window of recorded prompts through the core.
-libexec=$(CDPATH='' cd -- "$(dirname -- "$0")/../libexec" && pwd -P) || exit 69
+libexec=$(CDPATH='' cd -P -- "$(dirname -- "$0")/../libexec" && pwd -P) || exit 69
 exec "$libexec/planwright" replay "$@"
 EOF
   chmod +x "$1/scripts/plain.sh" "$1/scripts/replay.sh"
@@ -54,6 +54,23 @@ run_g() {
 new_tree "$tmp/ok"
 run_g "$tmp/ok"
 [ "$rc" = 0 ] || fail "good tree: exit $rc: $(cat "$tmp/err")"
+
+# --- every shipped shim finds its launcher when scripts/ is reached through a
+# link: the libexec/ beside the real directory, not beside the link.
+mkdir -p "$tmp/inst/libexec" "$tmp/inst/scripts" "$tmp/elsewhere"
+printf '#!/bin/sh\nprintf "%%s\\n" "$1"\n' >"$tmp/inst/libexec/planwright"
+chmod +x "$tmp/inst/libexec/planwright"
+ln -s "$tmp/inst/scripts" "$tmp/elsewhere/linked"
+linked=0
+for shim in "$REPO_ROOT"/scripts/*.sh; do
+  verb=$(sed -n 's/^# planwright-core-shim: //p' "$shim")
+  [ -n "$verb" ] || continue
+  cp "$shim" "$tmp/inst/scripts/"
+  got=$(/bin/sh "$tmp/elsewhere/linked/${shim##*/}" 2>&1) || :
+  [ "$got" = "$verb" ] || fail "${shim##*/} through a linked scripts/: $got"
+  linked=1
+done
+[ "$linked" = 1 ] || fail "no shipped shim was run through a link"
 
 # --- a shim that execs the executable by its versioned path fails.
 new_tree "$tmp/bypass"

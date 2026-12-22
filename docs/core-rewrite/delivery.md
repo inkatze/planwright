@@ -221,7 +221,7 @@ becomes a shim of exactly this form, which `check:core-shims` enforces:
 ```sh
 #!/bin/sh
 # planwright-core-shim: <verb>
-libexec=$(CDPATH='' cd -- "$(dirname -- "$0")/../libexec" && pwd -P) || exit 69
+libexec=$(CDPATH='' cd -P -- "$(dirname -- "$0")/../libexec" && pwd -P) || exit 69
 exec "$libexec/planwright" <verb> "$@"
 ```
 
