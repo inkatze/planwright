@@ -1761,11 +1761,9 @@ $rw_said
 EOF
   # A window that is gone does not say its pane is: one moved out just before
   # the close still runs elsewhere, so the panes are looked at once more.
+  rw_said='' rw_deaf=''
   if [ -n "$rw_shut" ]; then
-    if ! rw_said=$(tmux_launch_panes "$1" '' '' "$3"); then
-      printf '%s\n' "$me: retire $1 again once tmux answers: $rw_shut is gone, but tmux did not say whether the session moved out of it first" >&2
-      return 1
-    fi
+    rw_said=$(tmux_launch_panes "$1" '' '' "$3") || rw_said='' rw_deaf=1
     while read -r rw_win rw_is rw_a; do
       case " $RP_HELD " in *" $rw_win "*) continue ;; esac
       [ "$rw_is" != astray ] || rw_hold "$rw_win" "the session's pane $rw_a moved into it while its own window was being closed"
@@ -1785,6 +1783,10 @@ EOF
     case " $RP_HELD " in *" $rw_win "*) continue ;; esac
     printf '%s\n' "$me: left $rw_win open: no pane in it is the session's; nothing needs doing" >&2
   done
+  if [ -n "$rw_deaf" ]; then
+    printf '%s\n' "$me: retire $1 again once tmux answers: $rw_shut is gone, but tmux did not say whether the session moved out of it first" >&2
+    return 1
+  fi
   [ -z "$RP_HELD" ]
 }
 

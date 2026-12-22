@@ -599,6 +599,19 @@ held "a tmux that does not list the panes after the close keeps the row" "$NAME"
 case $ERR in *"tmux did not say"*) ok "saying so" ;; *) fail "the retire gave no reason: $ERR" ;; esac
 retire "$NAME"
 [ "$RC" = 0 ] && ! row_there "$NAME" && ok "until one that does" || fail "the retry after the close: rc $RC, $OUT, $ERR"
+# With another window of its name left open, that one is still named.
+seed old-left no
+read -r other _ <<EOF
+$(started_as "$NAME" "$NAME")
+EOF
+"$T" split-window -d -t "$other" 'exec sleep 600'
+printf 'closed\n' >"$tmp/deaf-panes"
+retire "$NAME"
+[ ! -e "$tmp/deaf-panes" ] && ! window_open "$WIN" || fail "fixture: the retire closed no window before the listing failed"
+held "and so it does beside a window left open" "$NAME"
+stays "which it still names" "$other" "holds the session's pane"
+"$T" kill-window -t "$other"
+rm -f "$(rowfile "$NAME")"
 
 # The session's pane moved out, the operator's left behind under its name.
 seed old-moved no
