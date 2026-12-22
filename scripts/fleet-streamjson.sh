@@ -4869,8 +4869,9 @@ streamjson_with() {
 # shellcheck disable=SC2016 # awk's own fields
 journal_waits='$4 == "pending" && !(FILENAME in hit) { hit[FILENAME] = 1; print FILENAME }'
 # shellcheck disable=SC2016 # awk's own fields
-steers_unread='FILENAME ~ /\/steer-acks$/ { seen[$2] = 1; next }
-  NF >= 4 && !($4 in seen) && !(FILENAME in hit) { hit[FILENAME] = 1; print FILENAME }'
+steers_unread='FNR == 1 { dir = FILENAME; sub(/[^\/]*$/, "", dir) }
+  FILENAME ~ /\/steer-acks$/ { seen[dir $2] = 1; next }
+  NF >= 4 && !((dir $4) in seen) && !(FILENAME in hit) { hit[FILENAME] = 1; print FILENAME }'
 
 # listed_worker <newline-separated names> <worker>
 listed_worker() {
@@ -4951,8 +4952,9 @@ cmd_alarm_scan() {
     [ -f "$as_dir/journal" ] && [ -r "$as_dir/journal" ] || continue
     # The scan reads every runtime directory, whatever planwright version
     # launched it. Most hold only settled rows, and those want only their
-    # marks dropped, judged by the journal as it reads now.
-    if [ -z "$as_all" ] && ! listed_worker "$as_waits" "$as_worker"; then
+    # marks dropped, judged by the journal as it reads now. A linked journal
+    # was not in the bulk read, so it is looked at here.
+    if [ -z "$as_all" ] && [ ! -L "$as_dir/journal" ] && ! listed_worker "$as_waits" "$as_worker"; then
       set +f
       for as_mark in "$as_dir"/alarmed-*; do
         [ -f "$as_mark" ] || break

@@ -162,6 +162,13 @@ ln -s "$tmp/w3-fifo" "$live/alarmed-$id1"
   || fail "w3: a mark linked to a fifo must not block the scan"
 [ "$(pushes "$home")" = 3 ] || fail "w3: a mark linked to a fifo must claim nothing, pushed $(pushes "$home")"
 rm -f "$live/alarmed-$id1"
+# A journal reached through a link is scanned like any other.
+mv "$live/journal" "$tmp/w3-journal"
+ln -s "$tmp/w3-journal" "$live/journal"
+out=$(fenv "$home" "$SJ" alarm-scan --now 5600 --threshold 900) || fail "w3: scan over a linked journal exited non-zero"
+printf '%s\n' "$out" | grep -qx "alarm sjold $id1 4600" || fail "w3: an overdue request behind a linked journal must alarm, got: $out"
+rm -f "$live/journal"
+mv "$tmp/w3-journal" "$live/journal"
 echo "ok: w3 an overdue request no tick watches reaches the queue high and --once pushes it once"
 
 # ---------------------------------------------------------------------------
