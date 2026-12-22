@@ -3129,12 +3129,12 @@ The launcher's `retire <name>` closes what it launched from its registry row.
 On tmux that is the one pane the launch created, recorded in the row: a pane
 you split into that window keeps running, the window stays open for it, and
 `retire` (or the handover `take` or keeper pass that ran it) names the window
-on stderr and, as the row goes, marks it, so a later session of the same name
-never closes it. When tmux does not say whether the window stays open, the row
-is held for another `retire`, though the pane may have closed. A row from an
-older launcher records no pane, so its window closes only while it holds a
-single pane; with more, it is left open with the reason and the row is
-released all the same.
+on stderr and, once the row is gone, marks it, so a later session of the same
+name never closes it (a crash between the two leaves it unmarked). When tmux
+does not say whether the window stays open, the row is held for another
+`retire`, though the pane may have closed. A row from an older launcher
+records no pane, so its window closes only while it holds a single pane; with
+more, it is left open with the reason and the row is released all the same.
 
 A worker an orchestrator or tower mission control launched dispatches on the
 stream-json rung has a row too: every stream-json session holds its own

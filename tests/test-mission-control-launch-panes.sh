@@ -188,6 +188,21 @@ retire "$bad_name"
 [ "$RC" = 0 ] && ! window_open "$bad_win" && ! row_there "$bad_name" && ok "and the next one closes the session's window, whatever the option's global value" \
   || fail "the retire a failed launch asks for: rc $RC, $OUT, $ERR"
 
+# --- A row that cannot be removed: its windows stay findable by name, since
+# the session may still run in one.
+seed stuck no
+awk -F '\t' -v OFS='\t' '$1 == "handle" || $1 == "server" { $2 = "-" } { print }' "$(rowfile "$NAME")" >"$tmp/oldrow" \
+  && cat "$tmp/oldrow" >"$(rowfile "$NAME")"
+split "$WIN"
+chmod 500 "$fleet/mission-control/sessions"
+retire "$NAME"
+chmod 700 "$fleet/mission-control/sessions"
+[ "$RC" = 1 ] && row_there "$NAME" && [ -z "$("$T" show-options -wqv -t "$WIN" @planwright_left_open)" ] && ok "a retire that cannot remove the row leaves its window unmarked" \
+  || fail "the stuck retire: rc $RC, mark '$("$T" show-options -wqv -t "$WIN" @planwright_left_open)', $OUT, $ERR"
+retire "$NAME"
+[ "$RC" = 0 ] && split_runs && ! row_there "$NAME" && ok "and the retry releases it" || fail "the stuck retry: rc $RC, $OUT, $ERR"
+case $ERR in *"left $WIN open"*) ok "and names the window again" ;; *) fail "the stuck retry said nothing of the window: $ERR" ;; esac
+
 # --- A pane the operator split in survives a retire; the session's closes.
 launch_tmux tower split
 [ "$(row_field "$NAME" pane)" = "$PANE" ] && ok "a tmux launch records the pane it created" \

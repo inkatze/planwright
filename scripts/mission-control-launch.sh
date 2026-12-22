@@ -256,9 +256,10 @@ job. A retire refuses a launch still in flight, closes the
 process or tmux pane first, and releases the fleet record, the attention row
 and the row only once it is gone. On tmux it closes the pane the launch
 created and no other, so the window closes with it only when nothing else was
-split into it; a window left open is named on stderr and, as the row goes,
-marked with the tmux window option @planwright_left_open, so a later session
-of the same name never closes it. When tmux does not say whether the window
+split into it; a window left open is named on stderr and, once the row is
+gone, marked with the tmux window option @planwright_left_open, so a later
+session of the same name never closes it (a crash between the two leaves it
+unmarked). When tmux does not say whether the window
 stays open, the row is held though the pane may have closed; retire again.
 The pane is closed only while the tmux server that issued its
 id still runs it in the recorded window under the session's name, and counts
@@ -1663,9 +1664,10 @@ left_open() {
   printf '%s\n' "$me: left $1 open: $3" >&2
 }
 
-# mark_left <session>: mark the windows its close left open. Only as its row
-# goes: while the row stays, a retry has to find them by name again. The
-# keeper and the handover pass on only lines that open with `left @`.
+# mark_left <session>: mark the windows its close left open. Only once its row
+# is gone or its stop is proven: until then the session may still run in one,
+# and a retry has to find it by name again. The keeper and the handover pass on
+# only lines that open with `left @`.
 mark_left() {
   while read -r ml_srv ml_id; do
     [ -n "$ml_id" ] || continue
@@ -1923,9 +1925,15 @@ cmd_retire() {
     if [ -e "$LAUNCHES/$name" ] || [ -n "$copy_left" ]; then
       add_held row
     else
-      [ "$backend" != tmux ] || mark_left "$name"
       rm -f "$row"
-      if [ -e "$row" ]; then add_held row; else add_released row; fi
+      if [ -e "$row" ]; then
+        add_held row
+      else
+        add_released row
+        # Never before the row is gone (mark_left); a crash between the two
+        # leaves the window unmarked.
+        [ "$backend" != tmux ] || mark_left "$name"
+      fi
     fi
   else
     add_held row
