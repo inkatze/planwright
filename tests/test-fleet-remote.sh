@@ -123,6 +123,15 @@ run --host mac answer w1 r1 --deny --message "$(printf 'a\nb')"
 assert_eq "a newline argument is refused" 2 "$CODE"
 run --host mac launch --brief /x --program p
 assert_eq "launch refuses a caller --brief" 2 "$CODE"
+for mc in '--kind mission-control' '--kind worker --kind mission-control' '--kind mission-control --kind worker'; do
+  # shellcheck disable=SC2086 # the options and their values, split on purpose
+  run --host mac launch --program p --scope s $mc
+  assert_eq "launch refuses $mc" 2 "$CODE"
+  case $ERR in
+    *"never starts a mission control on another host"*) ok "the refusal of $mc says why" ;;
+    *) fail "the refusal of $mc does not say why ($ERR)" ;;
+  esac
+done
 run --host mac --root /x root
 assert_eq "no caller can choose the remote root" 2 "$CODE"
 run --host mac frobnicate

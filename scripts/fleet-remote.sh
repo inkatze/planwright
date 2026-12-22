@@ -26,7 +26,7 @@ Verbs (each runs on the remote host, through its own planwright and tools):
   launch <launch-args>...       mission-control-launch.sh launch on the remote,
                                 the brief read from this script's stdin into a
                                 remote temp file (--brief is supplied, never
-                                accepted)
+                                accepted); --kind mission-control is refused
   pending [<worker>...]         fleet-streamjson.sh pending
   answer <worker> <request-id> (--allow | --deny [--message <text>])
   steer <worker>                fleet-streamjson.sh steer, the message read
@@ -189,8 +189,14 @@ case $verb in
     ;;
   launch)
     [ $# -ge 1 ] || usage
+    launch_kind='' prev=''
     for a in "$@"; do
       case $a in --brief | --brief=*) die "launch takes the brief on stdin, never --brief" ;; esac
+      if [ "$prev" = --kind ]; then
+        launch_kind=$a
+        [ "$a" != mission-control ] || die "launch never starts a mission control on another host; start it from a session there"
+      fi
+      prev=$a
     done
     stdin_verb=1
     ;;
