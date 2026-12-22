@@ -16,11 +16,11 @@ CORPUS="$REPO_ROOT/tests/fixtures/worker-guard-corpus.tsv"
 failures=0
 passes=0
 pass() {
-  echo "ok: $1"
+  printf 'ok: %s\n' "$1"
   passes=$((passes + 1))
 }
 fail() {
-  echo "FAIL: $1" >&2
+  printf 'FAIL: %s\n' "$1" >&2
   failures=$((failures + 1))
 }
 
@@ -29,7 +29,7 @@ command -v jq >/dev/null 2>&1 || {
   exit 1
 }
 
-SANDBOX="$(mktemp -d)" || exit 1
+SANDBOX="$(mktemp -d "${TMPDIR:-/tmp}/worker-guard-corpus.XXXXXX")" || exit 1
 trap 'rm -rf "$SANDBOX"' EXIT
 corpus_sandbox "$SANDBOX/box" "$REPO_ROOT" || {
   echo "FAIL: could not build the corpus sandbox" >&2
@@ -57,6 +57,6 @@ replay_columns() {
 # finish_corpus_suite <name>: print the counts and set the exit status.
 finish_corpus_suite() {
   echo
-  echo "$1: $passes passed, $failures failed"
+  printf '%s: %s passed, %s failed\n' "$1" "$passes" "$failures"
   [ "$failures" -eq 0 ]
 }

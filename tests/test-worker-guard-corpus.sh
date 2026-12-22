@@ -12,6 +12,7 @@
 # fail, a pending stall must not, a false-allow always must, and a malformed
 # corpus must refuse to run.
 set -u
+unset CDPATH
 # shellcheck source=tests/lib/worker-guard-corpus-suite.sh
 . "$(cd "$(dirname "$0")" && pwd)/lib/worker-guard-corpus-suite.sh"
 
