@@ -19,6 +19,7 @@ import (
 	"github.com/inkatze/planwright/core/internal/call"
 	"github.com/inkatze/planwright/core/internal/clock"
 	"github.com/inkatze/planwright/core/internal/corpus"
+	"github.com/inkatze/planwright/core/internal/engine"
 	"github.com/inkatze/planwright/core/internal/liveswitch"
 	"github.com/inkatze/planwright/core/internal/mustallow"
 	"github.com/inkatze/planwright/core/internal/sandbox"
@@ -44,9 +45,16 @@ func newService(t *testing.T) serviceSetup {
 	t.Cleanup(func() { os.RemoveAll(dir) })
 	dir = resolved(t, dir)
 	h := serviceSetup{home: filepath.Join(dir, "core"), store: filepath.Join(dir, "core", "store"), pushes: filepath.Join(dir, "pushes"), clk: newClock()}
-	h.root = switchRootWith(t, `*mission_control_escalation_window*) echo 15m ;;
-*globlist*) echo none ;;
-*core_service_*|*_max_age*|*core_snapshot_interval*) echo 1h ;;
+	// The first arm refuses a host-wide setting read with a checkout's layers.
+	h.root = switchRootWith(t, `*mission_control_*|*core_service_*|*core_delivery_*|*core_redelivery_*)
+  [ "${PLANWRIGHT_REPO_ROOT:-}" = none ] || exit 4
+  case "$*" in
+  *escalation_window*) echo 15m ;;
+  *globlist*) echo none ;;
+  *core_service_*) echo 1h ;;
+  *) echo 5s ;;
+  esac ;;
+*_max_age*|*core_snapshot_interval*) echo 1h ;;
 `)
 	h.root = resolved(t, h.root)
 	for name, body := range map[string]string{
@@ -678,5 +686,28 @@ func TestTheUnitTemplatesStartThisDaemon(t *testing.T) {
 func TestALineIsPrintable(t *testing.T) {
 	if got, want := oneLine("a\x1b[31m\n\tb\u009b \xff c"), "a[31m b c"; got != want {
 		t.Errorf("printed %q, want %q", got, want)
+	}
+}
+
+// A decision the time limit cut short, or one made with no policy, is
+// compared with nothing: it says nothing about what the engine decides.
+func TestACutShortDecisionJoinsNoTrial(t *testing.T) {
+	whole := store.DecisionEntry{Outcome: "ask", Tier: string(engine.TierAsk), Class: "unmatched"}
+	entry := func(d engine.Decision) store.DecisionEntry {
+		return store.DecisionEntry{Outcome: string(d.Outcome), Tier: string(d.Tier), Class: d.Class}
+	}
+	e := engine.New()
+	cut := entry(e.DecideWithin(t.Context(), fixed, 0, nil, call.Call{}))
+	ended, end := context.WithCancel(t.Context())
+	end()
+	stopped := entry(e.DecideWithin(ended, fixed, time.Second, nil, call.Call{}))
+	for name, c := range map[string]struct {
+		entry    store.DecisionEntry
+		rules    string
+		compared bool
+	}{"a whole one": {whole, "rules", true}, "a late one": {cut, "rules", false}, "a cancelled one": {stopped, "rules", false}, "one with no policy": {whole, "", false}} {
+		if got := decisionOf(c.entry, "/root", c.rules).Check != ""; got != c.compared {
+			t.Errorf("%s names a check: %v, want %v", name, got, c.compared)
+		}
 	}
 }

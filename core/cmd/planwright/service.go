@@ -55,6 +55,10 @@ const (
 	// the first run of a new install's executable, which may fetch it.
 	seamLimit   = 30 * time.Second
 	verifyLimit = 10 * time.Minute
+	// classLate and classCancelled are the engine's own words for a decision
+	// it did not reach, named here because a change to its package, even a
+	// new name in it, restarts its trial.
+	classLate, classCancelled = "time-limit", "cancelled"
 	// workerGrace is how long a worker has to end once told to.
 	workerGrace = 10 * time.Second
 )
@@ -263,7 +267,7 @@ func (p place) judge(clk clock.Clock, s *store.Store, root string) func(context.
 // so it names no check and is compared with nothing.
 func decisionOf(e store.DecisionEntry, root, rules string) service.Decision {
 	d := service.Decision{Session: e.Session, Outcome: engine.Outcome(e.Outcome), Tier: engine.TierName(e.Tier), Class: e.Class, Digest: e.Digest}
-	cut := d.Tier == engine.TierAsk && (d.Class == "time-limit" || d.Class == "cancelled")
+	cut := d.Tier == engine.TierAsk && (d.Class == classLate || d.Class == classCancelled)
 	if rules != "" && !cut {
 		d.Check = strings.Join([]string{version, revision(), engine.Code, service.Code, rules, landed(root)}, " ")
 	}
