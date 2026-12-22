@@ -280,6 +280,9 @@ case $verb in
       if [ "$pending" -eq 1 ] && [ "$mark" = submitted ]; then
         continue
       fi
+      # Cleared first: a file that cannot be opened (pruned since the listing)
+      # leaves the event before it in these, which would lend it that subject.
+      ev_at="" ev_kind="" ev_subject="" ev_text=""
       IFS='	' read -r ev_at ev_kind ev_subject ev_text <"$f" || [ -n "$ev_at" ] || continue
       # Every field was checked on write, but the store is a file anyone
       # running as the operator can edit, and a wake carries its kind and

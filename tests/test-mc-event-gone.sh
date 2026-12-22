@@ -205,6 +205,21 @@ else
 fi
 chmod 600 "$fleet/registry"
 
+# An event that cannot be opened is never listed under the fields of the one
+# before it, which would have it judged by that one's subject.
+setup
+emit merge-ready acme:widgets:12 "merged pr"
+emit pending-prompt mc-live-1 "a live prompt"
+shut=$OUT
+chmod 000 "$fleet/attention/mission-control/alpha/events/$shut"
+if [ ! -r "$fleet/attention/mission-control/alpha/events/$shut" ]; then
+  mc_run mc-event.sh list --program alpha
+  case $OUT in *"$shut"*) fail "an unreadable event was listed with another's fields: $OUT" ;; *) ok "an unreadable event takes no other event's fields" ;; esac
+else
+  echo "skip: unreadable event: the running user still reads it under mode 000"
+fi
+chmod 600 "$fleet/attention/mission-control/alpha/events/$shut"
+
 if [ "$failures" -ne 0 ]; then
   echo "test-mc-event-gone: $failures failure(s)" >&2
   exit 1
