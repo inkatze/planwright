@@ -243,6 +243,27 @@ bad_row row-stuck stuck
 [ "$RC" = 1 ] && split_runs && ! pane_open "$PANE" && row_there "$NAME" || fail "fixture: the stuck launch: rc $RC, $OUT, $ERR"
 spared "nor does the retire of a row that launch could not remove" "$NAME"
 
+# With tmux silent on the window too, the stop is not proven and the launch asks
+# for a retire by name, which has to know the window and pane.
+: >"$tmp/deaf-window"
+bad_row row-unsaid once
+[ "$RC" = 1 ] && split_runs && [ "$(row_field "$NAME" handle)/$(row_field "$NAME" pane)" = "$WIN/$PANE" ] && tmux_srv=$(row_field "$NAME" server) \
+  && [ "$tmux_srv" = "$("$T" display-message -p '#{pid}.#{start_time}')" ] && ok "a launch that asks for a retire by name records its window, server and pane first" \
+  || fail "the unproven launch: rc $RC, row $(cat "$(rowfile "$NAME")" 2>/dev/null), $ERR"
+case $ERR in *"retire it by name"*) ok "and asks for that retire" ;; *) fail "the unproven launch asked for no retire: $ERR" ;; esac
+retire "$NAME"
+[ "$RC" = 0 ] && split_runs && ! row_there "$NAME" && ok "and that retire spares the operator's pane, alone in the window" \
+  || fail "the retire an unproven launch asks for: rc $RC, $OUT, $ERR"
+
+# The second write failing too: the row cannot help, so the message says so.
+: >"$tmp/deaf-window"
+bad_row row-lacking always
+[ "$RC" = 1 ] && row_there "$NAME" && [ "$(row_field "$NAME" handle)" = - ] && ok "a launch that cannot record its window either keeps the row" \
+  || fail "the launch with a row lacking its window: rc $RC, $ERR"
+case $ERR in *"does not record its window $WIN or pane $PANE"*) ok "and says the row lacks the window and pane" ;; *) fail "the launch did not say what its row lacks: $ERR" ;; esac
+rm -f "$(rowfile "$NAME")"
+"$T" kill-window -t "$WIN" 2>/dev/null
+
 # --- A row that cannot be removed: its windows stay findable by name, since
 # the session may still run in one.
 seed stuck no

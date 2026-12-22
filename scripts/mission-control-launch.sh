@@ -1499,6 +1499,11 @@ cmd_launch() {
       release_fleet_entry "$name" "$handle" || :
       refuse "$name started but its registry row could not be completed, so it was stopped" 1
     fi
+    # The reservation names no window, and a retire going by the name alone
+    # would take a pane left alone in it for the session's.
+    if [ "$backend" = tmux ] && ! row_write "$row" "$token" launching; then
+      die "$name started but its registry row could not be completed and it could not be stopped; the row does not record its window $handle or pane $tmux_pane, so close that pane by hand if it still runs and rename the window before retiring $name" 1
+    fi
     die "$name started but its registry row could not be completed and it could not be stopped; retire it by name" 1
   fi
   # A headless mission control loads no mod to claim a wake target, so the
