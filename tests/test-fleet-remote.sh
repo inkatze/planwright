@@ -87,6 +87,26 @@ export FAKE_REMOTE_HOME="$rhome"
 export FAKE_REMOTE_SHELL=/bin/sh
 export PATH="$bin:$PATH"
 
+# The launching host: a HOME whose settings pass mission control's posture
+# check, and nothing of the session running this suite.
+nhome="$tmp/nhome"
+mkdir -p "$nhome/.claude" "$tmp/nproj"
+near_root=$(cd "$here/.." && pwd -P)
+jq --arg r "$near_root" '(.. | objects | select(has("command")) | .command) |= gsub("\"\\$CLAUDE_PLUGIN_ROOT\""; $r)' \
+  "$near_root/config/mission-control-settings.json" >"$tmp/posture-pass.json" || exit 1
+cp "$tmp/posture-pass.json" "$nhome/.claude/settings.json"
+script="$near_root/scripts/fleet-remote.sh"
+# near_launch <brief text> <args...>: the launch verb from that host. Sets
+# OUT, CODE and ERR.
+near_launch() {
+  nl_brief=$1
+  shift
+  OUT=$(cd "$tmp/nproj" && printf '%s' "$nl_brief" | env -u CLAUDE_CONFIG_DIR -u CLAUDE_PLUGIN_ROOT -u CLAUDE_PROJECT_DIR \
+    -u PLANWRIGHT_MC_TOKEN -u PLANWRIGHT_ROOT HOME="$nhome" /bin/sh "${NEAR_SCRIPT:-$script}" --host mac launch "$@" 2>"$tmp/err")
+  CODE=$?
+  ERR=$(cat "$tmp/err")
+}
+
 run() {
   OUT=$(/bin/sh "$script" "$@" 2>"$tmp/err")
   CODE=$?
@@ -248,15 +268,50 @@ for sh in /bin/sh bash zsh fish; do
     "$(printf 'fleet-streamjson\n[steer]\n[w1]\n[--message-file]\n[%s]\nfile:%s\nline one\n%s' "$f" "$f" "$hostile")" "$OUT"
   if [ -n "$f" ] && [ ! -e "$f" ]; then ok "[$sh] steer removes its temp file"; else fail "[$sh] steer removes its temp file ($f)"; fi
 
-  OUT=$(printf 'brief body\n' | /bin/sh "$script" --host mac launch --program p --kind worker --scope 's:a b' 2>"$tmp/err")
+  near_launch 'brief body' --program p --kind worker --scope 's:a b'
   f=$(printf '%s\n' "$OUT" | sed -n 's/^file://p')
   assert_eq "[$sh] launch sends stdin as the brief" \
-    "$(printf 'mission-control-launch\n[launch]\n[--program]\n[p]\n[--kind]\n[worker]\n[--scope]\n[s:a b]\n[--brief]\n[%s]\nfile:%s\nbrief body' "$f" "$f")" "$OUT"
+    "$(printf 'mission-control-launch\n[launch]\n[--program]\n[p]\n[--kind]\n[worker]\n[--scope]\n[s:a b]\n[--from-remote]\n[--brief]\n[%s]\nfile:%s\nbrief body' "$f" "$f")" "$OUT"
 
   OUT=$(/bin/sh "$script" --host mac steer w1 </dev/null 2>"$tmp/err")
   CODE=$?
   assert_eq "[$sh] steer with empty stdin is refused remotely" 2 "$CODE"
 done
+
+# --- launch: this host's own posture check, before anything is sent -------------
+FAKE_REMOTE_SHELL=/bin/sh
+export FAKE_REMOTE_SHELL
+# unsent <label> <needle>: refused with exit 4 saying why, ssh never called.
+unsent() {
+  case $CODE:$ERR in
+    4:*"$2"*) ok "$1" ;;
+    *) fail "$1: expected exit 4 saying '$2', got $CODE: $ERR" ;;
+  esac
+  [ ! -s "$FAKE_SSH_LOG" ] && ok "$1: nothing was sent" || fail "$1: ssh was called: $(cat "$FAKE_SSH_LOG")"
+}
+printf '{}\n' >"$nhome/.claude/settings.json"
+for k in worker reviewer ad-hoc; do
+  : >"$FAKE_SSH_LOG"
+  near_launch 'brief' --program p --kind "$k" --scope s
+  unsent "a $k launch from a session whose posture fails" "posture check failed: the shipped deny floor is not in force"
+done
+near_launch 'brief' --program p --kind orchestrator --scope s
+case $CODE:$OUT in
+  0:*'[--from-remote]'*) fail "another kind was sent as a worker launch: $OUT" ;;
+  0:*) ok "another kind goes to the remote's own check, as before" ;;
+  *) fail "an orchestrator launch exited $CODE: $ERR" ;;
+esac
+cp "$tmp/posture-pass.json" "$nhome/.claude/settings.json"
+cp -R "$near_root/scripts" "$tmp/nscripts"
+printf '#!/bin/bash\necho "mc-posture: jq is required" >&2\nexit 2\n' >"$tmp/nscripts/mc-posture.sh"
+: >"$FAKE_SSH_LOG"
+NEAR_SCRIPT="$tmp/nscripts/fleet-remote.sh" near_launch 'brief' --program p --kind worker --scope s
+unsent "a worker launch whose posture check did not run" "posture check did not run: mc-posture: jq is required"
+rm -f "$tmp/nscripts/mission-control-launch.sh"
+: >"$FAKE_SSH_LOG"
+NEAR_SCRIPT="$tmp/nscripts/fleet-remote.sh" near_launch 'brief' --program p --kind worker --scope s
+unsent "a launch whose kind cannot be looked up" "cannot list the session kinds"
+rm -rf "$tmp/nscripts"
 
 # --- version: what an older or partial remote reports ---------------------------
 FAKE_REMOTE_SHELL=/bin/sh

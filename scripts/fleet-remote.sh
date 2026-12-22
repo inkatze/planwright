@@ -15,6 +15,7 @@ export LC_ALL
 unset CDPATH
 
 prog=fleet-remote
+script_dir=$(cd "$(dirname "$0")" && pwd -P) || exit 2
 ssh_opts='-T -o ConnectTimeout=15 -o BatchMode=yes -o ForwardAgent=no -o ForwardX11=no -o ClearAllForwardings=yes'
 
 help_text() {
@@ -26,7 +27,12 @@ Verbs (each runs on the remote host, through its own planwright and tools):
   launch <launch-args>...       mission-control-launch.sh launch on the remote,
                                 the brief read from this script's stdin into a
                                 remote temp file (--brief is supplied, never
-                                accepted); --kind mission-control is refused
+                                accepted); --kind mission-control is refused.
+                                A worker, reviewer or ad-hoc launch first runs
+                                mission control's posture check (mc-posture.sh)
+                                on this host and is not sent unless it passes;
+                                the remote is told with --from-remote, and
+                                checks the worker it starts
   pending [<worker>...]         fleet-streamjson.sh pending
   answer <worker> <request-id> (--allow | --deny [--message <text>])
   steer <worker>                fleet-streamjson.sh steer, the message read
@@ -94,7 +100,8 @@ upstream, since the remote runs the worktree's own HEAD, not the upstream's.
 Exit codes: 2 usage error or a refused argument; 3 the remote is not set up
 (no planwright root, an env file that fails, or for compute no clone, no
 perl, or no mise or /bin/bash for the chosen command); 4 compute could not
-ship HEAD (no clone there, or SSH failed); 255 SSH could not connect;
+ship HEAD (no clone there, or SSH failed), or a launch this host's posture check
+refused; 255 SSH could not connect;
 otherwise the remote verb's own exit. compute exits with the command's own
 status, 143 when the timeout stopped it, 129 when the caller went away (this
 side was killed or the connection dropped) and the command was stopped, and says on stderr which happened; a
@@ -307,6 +314,23 @@ esac
 for a in "$@"; do
   safe_arg "$a" || die "refusing an argument holding a backslash or a control character"
 done
+
+# A worker is launched by a mission control held to its own posture, which only
+# this host can read, so it is checked here, before anything is sent. Which
+# kinds are workers is the launcher's table.
+if [ "$verb" = launch ]; then
+  kinds=$(/bin/sh "$script_dir/mission-control-launch.sh" kinds 2>/dev/null </dev/null) || kinds=''
+  [ -n "$kinds" ] || die "refusing to launch: cannot list the session kinds (mission-control-launch.sh kinds), so nothing was sent" 4
+  if printf '%s\n' "$kinds" | awk -F '\t' -v k="$launch_kind" '$1 == k && $2 == "worker" { f = 1 } END { exit !f }'; then
+    posture=$(/bin/bash "$script_dir/mc-posture.sh" check </dev/null 2>&1)
+    case $? in
+      0) ;;
+      1) die "refusing to launch: this session's posture check failed: $(printf '%s\n' "$posture" | awk -F '\t' '$2 == "fail" { print $3; exit }'); nothing was sent" 4 ;;
+      *) die "refusing to launch: this session's posture check did not run: $(printf '%s' "$posture" | tr -d '\000-\037\177'); nothing was sent" 4 ;;
+    esac
+    set -- "$@" --from-remote
+  fi
+fi
 
 # The remote program. $1 root (may be empty), $2 verb, the rest the verb's
 # arguments. A function rather than a $( ) heredoc, which bash 3.2 misparses.
