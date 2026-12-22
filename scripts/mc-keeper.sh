@@ -1023,17 +1023,21 @@ EOF
 # gives it.
 PROMPT_REWAKE=180
 
-# unread_keys <seen file> <fleet home>: the file's request keys of the workers
-# whose journal cannot be read. A prune keeps them, or their requests would be
-# raised again once the journal reads; every other key it still judges, since
-# one that settled must be forgotten for its worker's next request to be heard.
-unread_keys() {
+# prune_waiting <seen file> <live keys> <unreadable workers>: mc_announce_prune,
+# keeping also the file's request keys of the workers whose journal could not
+# be read, or their requests would be raised again once it reads; every other
+# key it still judges, since one that settled must be forgotten for its
+# worker's next request to be heard. The workers are listed both before the
+# journals are read and at the prune: one whose journal opened in between is
+# in neither the live keys nor the later list. Without either list, or the
+# keys to keep, nothing is pruned.
+prune_waiting() {
   [ -f "$1" ] || return 0
-  uk_names=$(mc_unread_workers "$2")
-  [ -n "$uk_names" ] || return 0
-  U=$uk_names awk -F '\t' '
-    BEGIN { n = split(ENVIRON["U"], u, "\n"); for (i = 1; i <= n; i++) unread[u[i]] = 1 }
-    $1 in unread' "$1"
+  pw_keep=$(U=$3 awk -F '\t' '
+    BEGIN { n = split(ENVIRON["U"], u, "\n"); for (i = 1; i <= n; i++) if (u[i] != "") unread[u[i]] = 1 }
+    $1 in unread' "$1") || return 1
+  mc_announce_prune "$1" "$2
+$pw_keep"
 }
 
 pending_prompts() {
@@ -1047,8 +1051,10 @@ pending_prompts() {
   # What is remembered as announced is judged by the journals, whoever owns
   # the worker: a pass that could not read an owner, or whose scan passed a
   # busy worker over, must not forget a request and raise it again.
+  pp_known=1
+  pp_unread=$(mc_unread_workers "$pp_home") || pp_known=''
   pp_rows=$(mc_pending_rows "$pp_home")
-  pp_read=$?
+  [ $? -ne 2 ] || pp_known=''
   pp_live=$(printf '%s\n' "$pp_rows" | awk -F '\t' 'NF { print $1 "\t" $2 ($4 == "" ? "" : "\t" $4) }')
   pp_listed=1
   if pp_list=$(launcher list 2>/dev/null); then
@@ -1098,8 +1104,8 @@ pending_prompts() {
   done <<EOF
 $pp_out
 EOF
-  [ "$pp_read" -eq 2 ] || mc_announce_prune "$pp_seen" "$pp_live
-$(unread_keys "$pp_seen" "$pp_home")" || pp_rc=1
+  pp_late=$(mc_unread_workers "$pp_home") || pp_known=''
+  [ -z "$pp_known" ] || prune_waiting "$pp_seen" "$pp_live" "$pp_unread$NL$pp_late" || pp_rc=1
   return "$pp_rc"
 }
 
@@ -1460,6 +1466,8 @@ pending_arrivals_pass() {
     # Every worker with a request waiting, or with a claim one may have left.
     # The lock is held here, and an arrival waits on it with a prompt in
     # hand, so finished workers must cost nothing.
+    pa_known=1
+    pa_unread=$(mc_unread_workers "$pa_root") || pa_known=''
     pa_waits=$(mc_pending_rows "$pa_root")
     pa_read=$?
     # The globs need pathname expansion, which this script turns off (set -f).
@@ -1560,12 +1568,14 @@ EOF
   # Whoever owns it: a pass that could not read an owner, or a journal, must
   # not forget a request it had announced, or the next pass would raise it
   # again.
-  [ "$pa_read" -ne 2 ] || return "$pa_rc"
-  mc_announce_prune "$pa_seen" "$pa_live$(unread_keys "$pa_seen" "$pa_root")" || pa_rc=1
+  pa_late=$(mc_unread_workers "$pa_root") || pa_known=''
+  [ -n "$pa_known" ] && [ "$pa_read" -ne 2 ] || return "$pa_rc"
+  pa_unread="$pa_unread$NL$pa_late"
+  prune_waiting "$pa_seen" "$pa_live" "$pa_unread" || pa_rc=1
   # Any keeper may raise into this program's unowned set, so it keeps every
   # request still pending fleet-wide; a request's claim, not this set, is what
   # stops a second raise.
-  mc_announce_prune "$runtime/keeper-unowned" "$pa_pend$(unread_keys "$runtime/keeper-unowned" "$pa_root")" || pa_rc=1
+  prune_waiting "$runtime/keeper-unowned" "$pa_pend" "$pa_unread" || pa_rc=1
   return "$pa_rc"
 }
 

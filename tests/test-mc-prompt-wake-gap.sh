@@ -364,7 +364,41 @@ if hermetic_access_denied r "$fleet/streamjson/gap-held"; then
   watch_at 9449
   expect_out "and raised again when it is asked again" "announced${tab}stream-json-worker-unowned${tab}gap-nobody"
   settle gap-nobody ffff6666-bbbb-cccc-dddd-000000000007 answered 9450
+  # One that opens during a pass, right after either sweep's bulk read missed
+  # it, is forgotten by neither.
+  for nth in 1 2; do
+    chmod 000 "$fleet/streamjson/gap-held"
+    : >"$tmp/bulk"
+    cat >"$tmp/bin/xargs" <<EOF
+#!/bin/sh
+"$(command -v xargs)" "\$@"
+rc=\$?
+case "\$*" in
+  *'split(FILENAME'*)
+    echo x >>"$tmp/bulk"
+    [ "\$(grep -c x "$tmp/bulk")" -ne $nth ] || chmod 755 "$fleet/streamjson/gap-held"
+    ;;
+esac
+exit \$rc
+EOF
+    chmod +x "$tmp/bin/xargs"
+    watch_at "945$nth"
+    rm -f "$tmp/bin/xargs"
+    [ -r "$fleet/streamjson/gap-held" ] || fail "the directory never opened, so the case below proves nothing"
+    chmod 755 "$fleet/streamjson/gap-held"
+    watch_at "945$((nth + 2))"
+    expect_no_out "nor after a pass whose bulk read $nth just missed the journal" "announced"
+  done
+  # Nor is anything forgotten when what is unreadable cannot be worked out.
+  chmod 000 "$fleet/streamjson/gap-held"
+  # shellcheck disable=SC2016 # the shim's own expansion
+  printf '#!/bin/sh\n[ -z "${U:-}" ] || exit 1\nexec "%s" "$@"\n' "$real_awk" >"$tmp/bin/awk"
+  chmod +x "$tmp/bin/awk"
+  watch_at 9455
+  rm -f "$tmp/bin/awk"
   chmod 755 "$fleet/streamjson/gap-held"
+  watch_at 9456
+  expect_no_out "nor after one that could not tell whose requests to keep" "announced"
 else
   chmod 755 "$fleet/streamjson/gap-held"
   echo "skip: the unreadable worker directory case (the mode does not deny reading here)"
