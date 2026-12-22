@@ -964,7 +964,8 @@ watcher runs it as `alarm-scan --once` on every pass: an overdue request
 becomes a high-priority queue item, is pushed once (the tick and `--once` share
 one mark per request; a plain scan pushes on every call). The
 mission-control session is woken well before that, three minutes after the
-request, by one `pending-prompt-overdue` event, so a prompt whose first wake
+request, by one `pending-prompt-overdue` event (a request no pass had raised
+yet gets its `pending-prompt` first), so a prompt whose first wake
 was lost or passed over costs it a turn and the operator nothing. A request
 that has just arrived wakes it sooner as a `pending-prompt` event, one per pass so a
 burst is one wake (a batch whose names outgrow one event's text spans a
@@ -1007,9 +1008,8 @@ twice. A request still inside the pending age can be raised again all the
 same. A pass, an arrival's or the watcher's, that stores a request's event
 but stops or fails before recording the request as announced leaves the next
 pass for that worker to raise it again. A watcher's pass keeps in that record
-every request still waiting, whoever it reads as its owner, so one that cannot
-read a worker's journal drops the worker's entries, and the next healthy pass
-raises them again; one that cannot read the program list drops none. A request
+every request still waiting, whoever it reads as its owner, and drops nothing
+when it cannot read a worker's journal or the program list. A request
 asked again under its own id after it was settled, its answer lost with a
 killed worker, is a new request and is raised as one. And a watcher's pass
 that cannot read the launcher list takes a worker nothing else owns as its own

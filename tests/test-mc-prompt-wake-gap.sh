@@ -325,6 +325,52 @@ else
 fi
 settle gap-slow "$slow" answered 8960
 
+# A pass that cannot read the program list, or a journal, does not have the
+# overdue event raised twice either.
+held=ffff6666-bbbb-cccc-dddd-000000000005
+request gap-held "$held" 9200
+watch_at 9210
+watch_at 9400
+expect_out "a waiting request is raised as overdue" "announced${tab}pending-prompt-overdue${tab}gap-held"
+printf 'mission_control_programs: [alpha\n' >"$tracked"
+OUT=$(cd "$repo" && mc_env env PATH="$tmp/bin:$PATH" PLANWRIGHT_MC_CHECKED=alpha PLANWRIGHT_MC_PROGRAM=alpha PLANWRIGHT_STREAMJSON_PENDING_AGE=900 \
+  /bin/bash "$repo_root/scripts/mc-keeper.sh" watch --now 9410 2>/dev/null)
+: >"$tracked"
+watch_at 9420
+expect_no_out "and not again after a pass that could not read the program list" "announced${tab}pending-prompt-overdue"
+chmod 000 "$fleet/streamjson/gap-held"
+if hermetic_access_denied r "$fleet/streamjson/gap-held"; then
+  watch_at 9430
+  chmod 755 "$fleet/streamjson/gap-held"
+  watch_at 9440
+  expect_no_out "nor after one that could not read the worker's journal" "announced"
+else
+  chmod 755 "$fleet/streamjson/gap-held"
+  echo "skip: the unreadable worker directory case (the mode does not deny reading here)"
+fi
+
+# Asked again under its own id, it is a new request to the backstop as well:
+# aged from the second ask, and raised as overdue once more.
+settle gap-held "$held" answered 9450
+settle gap-held "$held" pending 9460
+watch_at 9465
+expect_out "asked again it is raised again" "announced${tab}pending-prompt${tab}gap-held"
+expect_no_out "and is not overdue from its first ask" "announced${tab}pending-prompt-overdue"
+watch_at 9700
+expect_out "but is once the second ask has waited" "announced${tab}pending-prompt-overdue${tab}gap-held"
+settle gap-held "$held" answered 9710
+
+# A request whose arrival was lost, first seen by a pass minutes later, is
+# raised once by that pass and is overdue only for the next.
+late=ffff6666-bbbb-cccc-dddd-000000000006
+request gap-late "$late" 9800
+watch_at 10000
+expect_out "a request first seen minutes late is raised" "announced${tab}pending-prompt${tab}gap-late"
+expect_no_out "as one event, not two" "announced${tab}pending-prompt-overdue"
+watch_at 10010
+expect_out "and as overdue at the next pass" "announced${tab}pending-prompt-overdue${tab}gap-late"
+settle gap-late "$late" answered 10020
+
 # ---------------------------------------------------------------------------
 # A wake target that joins a program with a long history: what is waiting now
 # leads its first wake, prompts long settled are never sent to it, and the

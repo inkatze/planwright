@@ -395,7 +395,8 @@
 #       pushes each overdue request once (the periodic form; the supervisor
 #       tick shares its mark) where a plain scan pushes on every call.
 #       --waiting also prints `waiting <worker> <id> <age>` for each request
-#       older than that and not yet past the threshold, escalating nothing. A
+#       older than that and not yet past the threshold, escalating nothing; a
+#       request asked again under its own id is that old from the second ask. A
 #       worker positively dead (every recorded pid dead through
 #       fleet-death-evidence.sh, or no pidfile left beside a complete result
 #       record, the run's recorded end) is never escalated: nobody can
@@ -4981,7 +4982,10 @@ cmd_alarm_scan() {
     fi
     alarm_scan_worker "$as_worker" "$as_dir" "$now" "$threshold" '' "$once"
     [ -z "$waiting" ] || awk -F'\t' -v w="$as_worker" -v now="$now" -v from="$waiting" -v thr="$threshold" \
-      '$4 == "pending" && now - $3 > from + 0 && now - $3 <= thr + 0 { print "waiting", w, $1, now - $3 }' \
+      '$4 == "pending" && now - $3 <= thr + 0 && $1 ~ /^[A-Za-z0-9-]+$/ {
+        age = now - ($5 == "" ? $3 : $5)
+        if (age > from + 0) print "waiting", w, $1, age
+      }' \
       "$as_dir/journal" || :
   done
   set -f

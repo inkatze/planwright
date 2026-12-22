@@ -110,10 +110,11 @@ Usage:
       events); the removal of every panel activation record whose session
       has no live process (scripts/mc-panel.sh prune); the pending-prompt
       sweep (scripts/fleet-streamjson.sh alarm-scan --once over every stream-json worker on the machine,
-      whatever version or verb launched it, so an overdue request is a high
-      queue item pushed once and a dead worker's is settled), each request
-      still overdue one pending-prompt-overdue event, subject the worker,
-      announced once per request (a worker the launcher records for
+      whatever version or verb launched it, so a request past the pending age
+      is a high queue item pushed once and a dead worker's is settled), each
+      request still waiting three minutes on, well inside that age, one
+      pending-prompt-overdue event, subject the worker, announced once per
+      request (a worker the launcher records for
       another program left to that program, a row-less one's program being
       the owner its dispatch record keeps while that program is configured,
       else its parent's row or record read the same way, else the
@@ -207,8 +208,9 @@ Usage:
       this verb, for: a worker no program owns or whose program those
       layers do not configure; one with nothing waiting, every waiting
       request already announced or past the pending age, or whose journal
-      is missing, unreadable or a link; a fleet state home, launcher list,
-      launcher session kinds or program list that cannot be read; and a
+      is missing or a link; a journal, fleet state home, launcher list,
+      launcher session kinds or program list that cannot be read, which
+      stderr (the worker's supervisor.log) names; and a
       paused fleet daemon gate, which prints `paused`. A broken gate
       prints `blocked<TAB><exit>` and exits 1.
 
@@ -1014,8 +1016,11 @@ EOF
 # control, is raised once as unowned, never to every program. The event comes
 # at PROMPT_REWAKE seconds, well inside the pending age: a prompt whose first
 # raise or wake was lost has only this left, and it costs mission control a
-# turn, not the operator a push. Unowned requests that young are
-# pending_arrivals' to raise.
+# turn, not the operator a push. It is a second raise, so a request inside the
+# pending age that no pass has announced yet is left to pending_arrivals,
+# which runs next, and so are unowned requests that young. One asked again
+# under its own id is a new request here too, by the age and key PENDING_ROWS
+# gives it.
 PROMPT_REWAKE=180
 pending_prompts() {
   NL='
@@ -1023,6 +1028,14 @@ pending_prompts() {
   pp_seen="$runtime/keeper-prompts"
   pp_out=$(/bin/sh "$script_dir/fleet-streamjson.sh" alarm-scan --once --waiting "$PROMPT_REWAKE" ${now:+--now "$now"} 2>/dev/null) || return 1
   pp_home=$(mc_fleet_home) || return 1
+  pp_now=${now:-$(mc_now)}
+  pp_thr=${PLANWRIGHT_STREAMJSON_PENDING_AGE:-900}
+  # What is remembered as announced is judged by the journals, whoever owns
+  # the worker: a pass that could not read an owner, or whose scan passed a
+  # busy worker over, must not forget a request and raise it again.
+  pp_rows=$(mc_pending_rows "$pp_home")
+  pp_read=$?
+  pp_live=$(printf '%s\n' "$pp_rows" | awk -F '\t' 'NF { print $1 "\t" $2 ($4 == "" ? "" : "\t" $4) }')
   pp_listed=1
   if pp_list=$(launcher list 2>/dev/null); then
     keeper_list=$pp_list
@@ -1030,7 +1043,6 @@ pending_prompts() {
     pp_list=""
     pp_listed=''
   fi
-  pp_live=""
   pp_rc=0
   while read -r pp_tag pp_w pp_id pp_age; do
     case $pp_tag in
@@ -1055,15 +1067,22 @@ pending_prompts() {
       announce_unowned "$pp_w" "$pp_home" "$pp_id" "$OW_PROGRAM" || pp_rc=1
     fi
     [ "$OW_PROGRAM" = "$program" ] || continue
-    pp_key="$pp_w	$pp_id"
-    pp_live="$pp_live$pp_key$NL"
+    pp_again=$(printf '%s\n' "$pp_rows" | W=$pp_w I=$pp_id awk -F '\t' '$1 == ENVIRON["W"] && $2 == ENVIRON["I"] { print $4; exit }')
+    pp_key="$pp_w	$pp_id${pp_again:+	$pp_again}"
+    if mc_valid_uint "$pp_again"; then pp_age=$((pp_now - pp_again)); fi
+    if [ "$pp_age" -le "$pp_thr" ] \
+      && { [ "$pp_age" -le "$PROMPT_REWAKE" ] || ! has_key "$runtime/keeper-arrivals" "$pp_key"; }; then
+      continue
+    fi
     mc_announce "$program" "$pp_seen" "$pp_key" pending-prompt-overdue "$pp_w" \
       "stream-json worker $pp_w$OW_LABEL has waited ${pp_age}s on request $(printf '%s' "$pp_id" | cut -c1-8); fleet-streamjson.sh pending $pp_w shows it, fleet-streamjson.sh answer $pp_w $pp_id --allow or --deny settles it" \
       || pp_rc=1
   done <<EOF
 $pp_out
 EOF
-  mc_announce_prune "$pp_seen" "$pp_live" || pp_rc=1
+  case $pp_read in
+    0 | 3) mc_announce_prune "$pp_seen" "$pp_live" || pp_rc=1 ;;
+  esac
   return "$pp_rc"
 }
 
@@ -1521,8 +1540,10 @@ EOF
     fi
   done
   [ -z "$pa_only" ] || return "$pa_rc"
-  # Whoever owns it: a pass that could not read an owner must not forget a
-  # request it had announced, or the next pass would raise it again.
+  # Whoever owns it: a pass that could not read an owner, or a journal, must
+  # not forget a request it had announced, or the next pass would raise it
+  # again.
+  case $pa_read in 1 | 2) return "$pa_rc" ;; esac
   mc_announce_prune "$pa_seen" "$pa_live" || pa_rc=1
   # Any keeper may raise into this program's unowned set, so it keeps every
   # request still pending fleet-wide; a request's claim, not this set, is what
