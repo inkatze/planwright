@@ -150,7 +150,9 @@ Usage:
       to release (event handover-requested), waits up to the window
       (mission_control_handover_window) for that release, moves the
       holder record and retires the predecessor's registry row through
-      the launcher (one that did not release is retired all the same),
+      the launcher (one that did not release is retired all the same; on
+      tmux only its own pane closes, and a window left open over another
+      pane is named on stderr),
       waits up to --exit-wait (default 30s) for the predecessor's process
       to exit, closes the predecessor's recorded tmux pane (that pane id
       on that socket only, never found by name, and only while the tmux
@@ -692,14 +694,20 @@ await_exit() {
 
 # retire_row <name> <kind>: retire a session the launcher registered, setting
 # RS_STATE to released, gone, attended (no row to retire) or partial, which
-# also raises an item.
+# also raises an item. The launcher's word on a window it left open is passed
+# on to stderr; its other lines are not.
 retire_row() {
   if [ "$2" != registry ]; then
     RS_STATE=attended
   elif ! row_exists "$1"; then
     RS_STATE=gone
-  elif /bin/sh "$script_dir/mission-control-launch.sh" retire "$1" --force-parked >/dev/null 2>&1 </dev/null; then
+  elif rr_err=$(/bin/sh "$script_dir/mission-control-launch.sh" retire "$1" --force-parked 2>&1 >/dev/null </dev/null); then
     RS_STATE=released
+    while IFS= read -r rr_line; do
+      case $rr_line in "mission-control-launch: left @"*) say "${rr_line#*: }" ;; esac
+    done <<EOF
+$rr_err
+EOF
   elif ! row_exists "$1"; then
     RS_STATE=gone
   else

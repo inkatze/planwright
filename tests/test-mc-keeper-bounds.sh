@@ -40,7 +40,7 @@ shift
 srv=$(cat "$TMUX_STUB/server" 2>/dev/null || echo 4242.1700000000)
 if [ "$verb" = if-shell ]; then
   t=$3 want=${4##*,}
-  want=${want%\}}
+  want=${want%%\}*}
   [ -f "$TMUX_STUB/${t#@}.name" ] && [ "$want" = "$srv/$t/$(cat "$TMUX_STUB/${t#@}.name")" ] || exit 0
   # shellcheck disable=SC2086 # the command's words
   exec "$0" $5

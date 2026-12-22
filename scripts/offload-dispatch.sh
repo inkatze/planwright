@@ -90,6 +90,7 @@
 #   handle    <handle>  (or the no-process fact for `print`)
 #   server    <pid>.<start time> of the tmux server that issued the window
 #             id (tmux dispatch only, when tmux reported it)
+#   pane      <id of the pane the window was created with> (with server only)
 #   observe   <read command, or the no-observe-surface fact>
 #   attach    <attach hint, or the not-attachable fact>
 #   launch    <exact command>            (print only)
@@ -641,21 +642,24 @@ cmd_dispatch() {
   # no content splicing.
   # The id comes back with the server that issued it and the name the window
   # got, so every record of it is pinned to both: a restarted tmux server
-  # reissues ids from @0.
-  created=$(tmux new-window -d -P -F "#{window_id} $TMUX_SERVER_FORMAT #{window_name}" -n "$win_name" -c "$cwd" \
+  # reissues ids from @0. The pane id is read here because a later look can
+  # find a pane split in since, which is not the worker's.
+  created=$(tmux new-window -d -P -F "#{window_id} $TMUX_SERVER_FORMAT #{pane_id} #{window_name}" -n "$win_name" -c "$cwd" \
     /bin/sh -c 'p=$(cat -- "$1") || exit 1; shift; exec "$@" -- "$p"' \
     "$@" 2>"$tmux_err")
   rc=$?
-  # Anything but `<id> <server> <name>` is taken whole, so an unusable
+  # Anything but `<id> <server> <pane> <name>` is taken whole, so an unusable
   # reply still fails the id check below.
-  handle=$created server='' tname=''
+  handle=$created server='' tname='' pane=''
   case $created in
     *' '*' '*)
       c_rest=${created#* }
       if tmux_valid_server "${c_rest%% *}"; then
         handle=${created%% *}
-        if [ "${c_rest#* }" = "$win_name" ] && tmux_valid_name "$win_name"; then
+        c_tail=${c_rest#* }
+        if [ "${c_tail#* }" = "$win_name" ] && tmux_valid_name "$win_name"; then
           server=${c_rest%% *} tname=$win_name
+          [ "$c_tail" = "$win_name" ] || ! tmux_valid_pane "${c_tail%% *}" || pane=${c_tail%% *}
         fi
       fi
       ;;
@@ -709,6 +713,7 @@ cmd_dispatch() {
   printf 'backend\ttmux\n'
   printf 'handle\t%s\n' "$handle"
   [ -z "$server" ] || printf 'server\t%s\n' "$server"
+  [ -z "$pane" ] || printf 'pane\t%s\n' "$pane"
   emit_hints tmux "$handle"
 }
 

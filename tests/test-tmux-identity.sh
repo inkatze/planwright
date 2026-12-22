@@ -157,6 +157,16 @@ pin_close window "$closeme" "$srv" close-me >/dev/null || rc=$?
 rc=0
 pin_close window "$closeme" "$srv" close-me >/dev/null || rc=$?
 [ "$rc" = 3 ] && ok "a window already gone is reported gone" || fail "closing a gone window: rc $rc"
+shared=$("$T" new-window -d -P -F '#{window_id}' -t hub: -n shared 'sleep 600')
+second=$("$T" split-window -d -P -F '#{pane_id}' -t "$shared" 'sleep 600')
+rc=0
+why=$(pin_close window "$shared" "$srv" shared) || rc=$?
+[ "$rc" = 4 ] && [ "$why" = "$shared holds 2 panes" ] && [ "$("$T" display-message -p -t "$shared" '#{window_panes}')" = 2 ] \
+  && ok "a window holding a second pane is left open, both panes in it" || fail "the shared-window close: rc $rc, $why"
+"$T" kill-pane -t "$second"
+rc=0
+pin_close window "$shared" "$srv" shared >/dev/null || rc=$?
+[ "$rc" = 0 ] && ! alive "$shared" && ok "and closes once it holds one" || fail "the no longer shared close: rc $rc"
 pwin=$("$T" new-window -d -P -F '#{window_id}' -t hub: -n pane-host 'sleep 600')
 pane=$("$T" display-message -p -t "$pwin" '#{pane_id}')
 rc=0
@@ -212,9 +222,9 @@ fidelity "the pane listing (mc-pane-answer)" mc-pane-answer.sh "'#{pane_id} #{pa
 fidelity "the pane listing (mc-escalate)" mc-escalate.sh "'#{pane_id} #{pane_pid}'" \
   "$(E tmux list-panes -a -F '#{pane_id} #{pane_pid}' | grep " $spaced_pid\$")" \
   "$("$T" display-message -p -t "$spaced" '#{pane_id}') $spaced_pid"
-od_out=$(E tmux new-window -d -P -F '#{window_id} #{pid}.#{start_time} #{window_name}' -t hub: -n od-win 'sleep 600')
-fidelity "the offload rung's creation line" offload-dispatch.sh '"#{window_id} $TMUX_SERVER_FORMAT #{window_name}"' \
-  "${od_out#@* }" "$srv od-win"
+od_out=$(E tmux new-window -d -P -F '#{window_id} #{pid}.#{start_time} #{pane_id} #{window_name}' -t hub: -n od-win 'sleep 600')
+fidelity "the offload rung's creation line" offload-dispatch.sh '"#{window_id} $TMUX_SERVER_FORMAT #{pane_id} #{window_name}"' \
+  "${od_out#@* }" "$srv $("$T" display-message -p -t "${od_out%% *}" '#{pane_id}') od-win"
 fdw_out=$(E tmux new-session -d -s fdw-sess -P -F '#{window_id} #{pid}.#{start_time} #{session_name}:#{window_name}' -n fdw-sess 'sleep 600')
 fidelity "the worktree seam's creation line" fleet-dispatch-worktree.sh '"#{window_id} $TMUX_SERVER_FORMAT #{session_name}:#{window_name}"' \
   "${fdw_out#@* }" "$srv fdw-sess:fdw-sess"

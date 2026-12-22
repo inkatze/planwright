@@ -253,13 +253,18 @@ as PLANWRIGHT_MC_TOKEN, which no other kind is handed. A retire refuses a sessio
 (exit 4, naming the wait) unless given --force-parked: a parked session
 is waiting on someone, and its finished-looking turn is not a finished
 job. A retire refuses a launch still in flight, closes the
-process or window first, and releases the fleet record, the attention row
-and the row only once it is gone. A window is closed only while the tmux
-server that issued its id still runs it under the session's name, and counts
-as gone once tmux no longer has it or it is no longer that window (another
-server, or another name: nothing is done to tmux then, and stderr says so in
-one line); one recorded without its server is never closed by its id, only
-the windows carrying the session's name are. A session with no row
+process or tmux pane first, and releases the fleet record, the attention row
+and the row only once it is gone. On tmux it closes the pane the launch
+created and no other, so the window closes with it only when nothing else was
+split into it; a window left open is named on stderr. The pane is closed only
+while the tmux server that issued its id still runs it under the session's
+name, and counts as gone once tmux no longer has it or it is no longer that
+one (another server, or another name: nothing is done to tmux then, and
+stderr says so in one line). A row that records no pane id closes its window
+only while that holds a single pane; one holding more is left open, stderr
+says why, and the row is released. A row recorded without its server is never
+closed by its id, only the windows carrying the session's name are, under the
+same single-pane limit. A session with no row
 (one an older planwright, a /orchestrate outside a program's session or a
 hand launch started, named by its worker handle) is retired through its
 stream-json runtime directory: the rung's final close, then its fleet
@@ -518,6 +523,7 @@ row_write() {
     printf 'backend\t%s\n' "$backend"
     printf 'handle\t%s\n' "$handle"
     printf 'server\t%s\n' "${tmux_server:--}"
+    printf 'pane\t%s\n' "${tmux_pane:--}"
     printf 'profile\t%s\n' "$profile"
     printf 'tier\t%s\n' "$tier"
     printf 'reserved\t%s\n' "$([ "${ovr_reserved:-0}" = 1 ] && echo yes || echo -)"
@@ -564,7 +570,7 @@ stop_session() {
       return 1
       ;;
     tmux)
-      release_pane "$name" "$2" "${tmux_server:--}"
+      release_pane "$name" "$2" "${tmux_server:--}" "${tmux_pane:--}" && [ -z "$RP_UNSURE" ]
       return
       ;;
   esac
@@ -1471,6 +1477,8 @@ cmd_launch() {
       # never closes the window by its id.
       tmux_server=$(printf '%s\n' "$out" | awk -F '\t' '$1 == "server" { print $2; exit }')
       tmux_valid_server "$tmux_server" || tmux_server=-
+      tmux_pane=$(printf '%s\n' "$out" | awk -F '\t' '$1 == "pane" { print $2; exit }')
+      tmux_valid_pane "$tmux_pane" || tmux_pane=-
       tier=rung
       ;;
   esac
@@ -1605,7 +1613,7 @@ cmd_adopt() {
     /*) ;;
     *) cwd=- ;;
   esac
-  backend=stream-json handle=$name tmux_server=- tier=- composed=- task='' placed_primary='' PLACED_MARKER=''
+  backend=stream-json handle=$name tmux_server=- tmux_pane=- tier=- composed=- task='' placed_primary='' PLACED_MARKER=''
   profile=$(/bin/sh "$script_dir/fleet-launch-profile.sh" worker </dev/null 2>/dev/null) || profile=-
   launched=$(date +%s)
   token=$(new_token)
@@ -1642,21 +1650,49 @@ windows_named() {
     $0 == ENVIRON["N"] && i ~ /^@[0-9]+$/ && s ~ /^[0-9]+[.][0-9]+$/ { print s " " i }'
 }
 
-# release_pane <name> <window-id or -> [<server or ->] — close the session's
-# window, setting RP_IDS to the ids it released. A window recorded with the
-# server that issued its id is closed only through that pin
-# (tmux_pin_close): one whose server, id or name no longer match is gone,
-# and nothing is done to tmux. One recorded without its server is never
-# closed by the recorded id, which a restarted server may have reissued to
-# another window: only the windows named <name> in a fresh listing are,
-# each pinned to the server that listed it. Released only once none is left.
+# left_open <window id> <why>: say on stderr that a window stays open.
+left_open() {
+  printf '%s\n' "$me: left $1 open: $2" >&2
+}
+
+# left_unsure <window id> <session>: say so of a window the close found over
+# more than one pane, none recorded as the session's, and set RP_UNSURE.
+left_unsure() {
+  RP_UNSURE=1
+  left_open "$1" "$TP_WHY and $2's row records no pane id, so its own cannot be told from another's; close it by hand if it still runs"
+}
+
+# release_pane <name> <window-id or -> <server or -> <pane id or -> — close
+# the pane the launch created, setting RP_IDS to the window ids it released.
+# Only that pane: another one in the window is the operator's. A window
+# recorded with the server that issued its id is acted on only through that
+# pin (tmux_pin_close): one whose server, id or name no longer match is gone,
+# and nothing is done to tmux. With no pane recorded the window closes only
+# while it holds one pane; more is left open and released all the same, with
+# RP_UNSURE set since the session may still run there. One recorded without
+# its server is never closed by the recorded id, which a restarted server may
+# have reissued to another window: only the windows named <name> in a fresh
+# listing are, each pinned to the server that listed it. Released only once
+# none but the left-open ones remains.
 release_pane() {
-  RP_IDS=''
-  if [ "$2" != - ] && tmux_valid_server "${3:--}"; then
+  RP_IDS='' RP_UNSURE=''
+  if [ "$2" != - ] && tmux_valid_server "$3"; then
     rp_rc=0
-    tmux_pin_close window "$2" "$3" "$1" || rp_rc=$?
+    if tmux_valid_pane "$4"; then
+      tmux_pin_close pane "$4" "$3" "$1" || rp_rc=$?
+    else
+      tmux_pin_close window "$2" "$3" "$1" || rp_rc=$?
+    fi
     case $rp_rc in
       0 | 3)
+        RP_IDS=$2
+        if tmux_valid_pane "$4" && tmux_pin_read window "$2" && [ "$TP_SERVER/$TP_NAME" = "$3/$1" ]; then
+          left_open "$2" "it holds a pane this launch did not create"
+        fi
+        return 0
+        ;;
+      4)
+        left_unsure "$2" "$1"
         RP_IDS=$2
         return 0
         ;;
@@ -1671,13 +1707,17 @@ release_pane() {
   fi
   [ "$2" = - ] || printf '%s\n' "$me: not closing $2 by id: it was recorded without its tmux server; only windows named $1 are closed" >&2
   rp_list=$(windows_named "$1") || return 1
-  rp_ids=''
+  rp_ids='' rp_open=$NL
   while read -r rp_srv rp_id; do
     [ -n "$rp_id" ] || continue
     rp_rc=0
     tmux_pin_close window "$rp_id" "$rp_srv" "$1" || rp_rc=$?
     case $rp_rc in
       0 | 3) rp_ids="$rp_ids $rp_id" ;;
+      4)
+        left_unsure "$rp_id" "$1"
+        rp_ids="$rp_ids $rp_id" rp_open="$rp_open$rp_srv $rp_id$NL"
+        ;;
       *) return 1 ;;
     esac
   done <<EOF
@@ -1685,7 +1725,11 @@ $rp_list
 EOF
   RP_IDS=${rp_ids# }
   rp_left=$(windows_named "$1") || return 1
-  [ -z "$rp_left" ]
+  while read -r rp_one; do
+    case $rp_open in *"$NL$rp_one$NL"*) ;; *) [ -z "$rp_one" ] || return 1 ;; esac
+  done <<EOF
+$rp_left
+EOF
 }
 
 # retire_unregistered <name> — retire a session this launcher holds no row
@@ -1763,6 +1807,7 @@ cmd_retire() {
   backend=$(row_get "$row" backend)
   handle=$(row_get "$row" handle)
   tmux_server=$(row_get "$row" server)
+  tmux_pane=$(row_get "$row" pane)
   parked_on=$(row_get "$row" waiting)
   if [ -n "$parked_on" ] && [ "$force_parked" != 1 ]; then
     die "refusing to retire $name: it is parked, waiting on $(sanitize_printable "$parked_on") (unwait it first, or pass --force-parked to retire it anyway)" 4
@@ -1792,7 +1837,7 @@ cmd_retire() {
         self=$(tmux display-message -p -t "$TMUX_PANE" '#{window_id}' 2>/dev/null) || self=''
         [ "$self" != "$handle" ] || die "refusing to retire $name from inside its own window" 3
       fi
-      if release_pane "$name" "$handle" "${tmux_server:--}"; then add_released pane; else add_held pane; fi
+      if release_pane "$name" "$handle" "${tmux_server:--}" "${tmux_pane:--}"; then add_released pane; else add_held pane; fi
       ;;
     *) die "the registry row for $name names an unknown backend" 2 ;;
   esac

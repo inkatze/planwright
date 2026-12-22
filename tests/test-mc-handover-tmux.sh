@@ -68,7 +68,7 @@ case $1 in
     # if-shell -F -t <target> <condition> <command>: the command runs only
     # when the target's server, id and window name match the condition's pin.
     want=${5##*,}
-    want=${want%\}}
+    want=${want%%\}*}
     grep -qx -- "$4" "$d/tmux.panes" && [ "$want" = "$srv/$4/op-window" ] || exit 0
     # shellcheck disable=SC2086 # the command's words
     exec "$0" ${sock:+-S "$sock"} $6

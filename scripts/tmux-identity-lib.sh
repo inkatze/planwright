@@ -38,6 +38,13 @@ tmux_valid_name() {
   [ "${#1}" -le 128 ]
 }
 
+# tmux_valid_pane <id>: a tmux pane id, % and digits only.
+tmux_valid_pane() {
+  case $1 in %[0-9]*) ;; *) return 1 ;; esac
+  case ${1#%} in *[!0-9]*) return 1 ;; esac
+  [ "${#1}" -le 12 ]
+}
+
 # tmux_server_id: print the running server's identity; 1 when none answers.
 tmux_server_id() {
   tsi=$(tid_tmux display-message -p "$TMUX_SERVER_FORMAT" 2>/dev/null </dev/null) || return 1
@@ -96,9 +103,12 @@ tmux_pin_read() {
 # tmux_pin_close <window|pane> <target> <server> <name>: close the target
 # only while the running server, the id and its window name all match the
 # pin, the match checked by tmux itself in the command that closes, so a
-# server restarted in between is never acted on. TP_WHY says why nothing was
-# done. 0 closed; 1 not a target (a mismatch, or no pin recorded), and
-# nothing was done to tmux; 2 unknown, left as it is; 3 already gone.
+# server restarted in between is never acted on. A window goes only while it
+# holds one pane, checked in that same command: a second one is work nobody
+# recorded, so a caller that knows its pane closes the pane instead. TP_WHY
+# says why nothing was done. 0 closed; 1 not a target (a mismatch, or no pin
+# recorded), and nothing was done to tmux; 2 unknown, left as it is; 3 already
+# gone; 4 a window left open over more than one pane.
 tmux_pin_close() {
   TP_WHY=''
   if ! tmux_valid_server "$3"; then
@@ -110,8 +120,8 @@ tmux_pin_close() {
     return 1
   fi
   case $1 in
-    window) tpc_c=kill-window tpc_f='#{window_id}' ;;
-    pane) tpc_c=kill-pane tpc_f='#{pane_id}' ;;
+    window) tpc_c=kill-window tpc_f='#{window_id}' tpc_one='#{==:#{window_panes},1}' ;;
+    pane) tpc_c=kill-pane tpc_f='#{pane_id}' tpc_one=1 ;;
     *) return 2 ;;
   esac
   tpc_rc=0
@@ -131,13 +141,23 @@ tmux_pin_close() {
     TP_WHY="not closing $2: its window is no longer named $4"
     return 1
   fi
-  tid_tmux if-shell -F -t "$2" "#{==:$TMUX_SERVER_FORMAT/$tpc_f/#{window_name},$3/$2/$4}" "$tpc_c -t $2" >/dev/null 2>&1 </dev/null || :
+  tid_tmux if-shell -F -t "$2" "#{&&:$tpc_one,#{==:$TMUX_SERVER_FORMAT/$tpc_f/#{window_name},$3/$2/$4}}" "$tpc_c -t $2" >/dev/null 2>&1 </dev/null || :
   tpc_rc=0
   tmux_pin_read "$1" "$2" || tpc_rc=$?
   case $tpc_rc in
     1) return 0 ;;
     0)
       if [ "$TP_NOW" = "$3/$2/$4" ]; then
+        if [ "$1" = window ]; then
+          tpc_n=$(tid_tmux display-message -p -t "$2" '#{window_panes}' 2>/dev/null </dev/null) || tpc_n=''
+          case $tpc_n in
+            '' | *[!0-9]* | 0 | 1) ;;
+            *)
+              TP_WHY="$2 holds $tpc_n panes"
+              return 4
+              ;;
+          esac
+        fi
         TP_WHY="$2 did not close"
         return 2
       fi

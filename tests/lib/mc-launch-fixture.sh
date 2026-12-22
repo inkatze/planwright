@@ -93,8 +93,8 @@ SHIM
 # holding its name), argv recorded per call. The server's identity is
 # $TMUX_STUB/server when that exists. TMUX_LIST_FAIL makes every query fail,
 # as an unreachable server does; TMUX_NO_SERVER answers that none runs.
-# if-shell evaluates the pin a close carries and runs its command only when
-# the window's server, id and name match it.
+# Window @<n> holds the one pane %<n>. if-shell evaluates the pin a close
+# carries and runs its command only when the server, id and name match it.
 cat >"$tmp/bin/tmux" <<'STUB'
 #!/bin/sh
 all="$*"
@@ -129,7 +129,7 @@ case $1 in
       echo 'not a window id'
     else
       case $all in
-        *'#{window_id} #{pid}.#{start_time} #{window_name}'*) echo "@$n $srv $wname" ;;
+        *'#{window_id} #{pid}.#{start_time} #{pane_id} #{window_name}'*) echo "@$n $srv %$n $wname" ;;
         *) echo "@$n" ;;
       esac
     fi
@@ -167,12 +167,17 @@ case $1 in
       shift
     done
     case $all in
-      *'#{pid}.#{start_time}/#{window_id}/#{window_name}'*)
-        [ -f "$TMUX_STUB/$t" ] || {
+      *'#{pid}.#{start_time}/#{window_id}/#{window_name}'* | *'#{pid}.#{start_time}/#{pane_id}/#{window_name}'*)
+        w="@${t#[@%]}"
+        [ -f "$TMUX_STUB/$w" ] || {
           echo "can't find window: $t" >&2
           exit 1
         }
-        echo "$srv/$t/$(cat "$TMUX_STUB/$t")"
+        echo "$srv/$t/$(cat "$TMUX_STUB/$w")"
+        exit 0
+        ;;
+      *'#{window_panes}'*)
+        echo 1
         exit 0
         ;;
       *'#{pid}.#{start_time}'*)
@@ -187,14 +192,15 @@ case $1 in
     # if-shell -F -t <target> <condition> <command>
     t=$4 cond=$5 cmd=$6
     want=${cond##*,}
-    want=${want%\}}
-    [ -f "$TMUX_STUB/$t" ] && [ "$want" = "$srv/$t/$(cat "$TMUX_STUB/$t")" ] || exit 0
+    want=${want%%\}*}
+    w="@${t#[@%]}"
+    [ -f "$TMUX_STUB/$w" ] && [ "$want" = "$srv/$t/$(cat "$TMUX_STUB/$w")" ] || exit 0
     # shellcheck disable=SC2086 # the command's words
     exec "$0" $cmd
     ;;
-  kill-window)
+  kill-window | kill-pane)
     [ "${TMUX_KILL_FAIL:-0}" = 1 ] && exit 1
-    rm -f "$TMUX_STUB/$3"
+    rm -f "$TMUX_STUB/@${3#[@%]}"
     ;;
   has-session)
     # The worktree primitive's liveness probe: the stub runs no sessions.
