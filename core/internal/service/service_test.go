@@ -279,10 +279,10 @@ func (r *rig) item(id string) store.Item {
 	return it
 }
 
-// raise has source ask the prompt "p".
-func (r *rig) raise(source string) {
+// raise has worker "w" ask the prompt "p".
+func (r *rig) raise() {
 	r.t.Helper()
-	if _, err := r.s.Raise(r.t.Context(), r.routing(), "p", store.KindPrompt, source, "secret text"); err != nil {
+	if _, err := r.s.Raise(r.t.Context(), r.routing(), "p", store.KindPrompt, "w", "secret text"); err != nil {
 		r.t.Fatal(err)
 	}
 }
@@ -349,7 +349,7 @@ func TestAPromptReachesItsOwnerWithinTheBound(t *testing.T) {
 		r.start()
 		r.worker("w", "alpha", "mc")
 		r.clk.Advance(late)
-		r.raise("w")
+		r.raise()
 		r.step(bound - late)
 		if it := r.item("p"); it.State != "delivered" || it.DeliveredTo != "mc" {
 			t.Errorf("raised %s into a round, a bound later the prompt is %s, delivered to %q", late, it.State, it.DeliveredTo)
@@ -374,7 +374,7 @@ func TestAnUnansweredPromptEscalatesOnTime(t *testing.T) {
 		r.hub = c.hub
 		r.start()
 		r.worker("w", c.program, c.launcher)
-		r.raise("w")
+		r.raise()
 		r.step(bound)
 		r.step(timer - 2*bound)
 		if got := r.pushed(); len(got) != 0 {
@@ -413,7 +413,7 @@ func TestWithTheSwitchOffTheDaemonActsForNoSession(t *testing.T) {
 	r.live.Store(false)
 	r.start()
 	r.worker("w", "alpha", "mc")
-	r.raise("w")
+	r.raise()
 	r.step(3 * timer)
 	if it := r.item("p"); it.State != "queued" || it.RaisedTo != "" || len(r.pushed()) != 0 {
 		t.Errorf("the prompt is %+v with pushes %v, want it untouched", it, r.pushed())
@@ -484,7 +484,7 @@ func TestACallNamingAnotherSessionIsTheHarnesssSession(t *testing.T) {
 	r := newRig(t)
 	r.start()
 	r.worker("w", "alpha", "mc")
-	r.raise("w")
+	r.raise()
 	r.step(bound)
 	raw := func(op, item string) Response {
 		t.Helper()
@@ -724,7 +724,7 @@ func TestADeliveryIsWrittenToAnOwnedSession(t *testing.T) {
 	lead := r.launch("tell")
 	r.result(lead, "told go")
 	r.worker("w", "alpha", lead)
-	r.raise("w")
+	r.raise()
 	if got := r.result(lead, "told planwright inbox"); !strings.Contains(got.Body, "item p:") || !strings.HasSuffix(got.Body, "secret text") {
 		t.Errorf("the owner read %q", got.Body)
 	}
