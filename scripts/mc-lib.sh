@@ -370,6 +370,9 @@ mc_pending_rows() {
   # awk takes a relative operand holding an = as an assignment, and reads nothing.
   mpr_root=$1
   case $mpr_root in /*) ;; *) mpr_root=./$mpr_root ;; esac
+  if [ -d "$mpr_root/streamjson" ] && { [ ! -r "$mpr_root/streamjson" ] || [ ! -x "$mpr_root/streamjson" ]; }; then
+    return 2
+  fi
   # shellcheck disable=SC2016 # awk's own fields
   (
     set +f

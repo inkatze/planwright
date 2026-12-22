@@ -201,8 +201,8 @@ Usage:
       read one record of what was announced, so the two never race to
       raise one request twice. A request can still be raised again after
       a pass that stores its event and stops or fails before recording it
-      announced, or after a watch pass that drops it from that record or
-      cannot read the launcher list (docs/fleet.md names the cases). The
+      announced, or after a watch pass that cannot read the launcher list
+      (docs/fleet.md names the cases). The
       arrival prints nothing more and exits 0, leaving the watch's pass to
       raise what is left, unowned requests included, as it does without
       this verb, for: a worker no program owns or whose program those
@@ -1022,6 +1022,20 @@ EOF
 # under its own id is a new request here too, by the age and key PENDING_ROWS
 # gives it.
 PROMPT_REWAKE=180
+
+# unread_keys <seen file> <fleet home>: the file's request keys of the workers
+# whose journal cannot be read. A prune keeps them, or their requests would be
+# raised again once the journal reads; every other key it still judges, since
+# one that settled must be forgotten for its worker's next request to be heard.
+unread_keys() {
+  [ -f "$1" ] || return 0
+  uk_names=$(mc_unread_workers "$2")
+  [ -n "$uk_names" ] || return 0
+  U=$uk_names awk -F '\t' '
+    BEGIN { n = split(ENVIRON["U"], u, "\n"); for (i = 1; i <= n; i++) unread[u[i]] = 1 }
+    $1 in unread' "$1"
+}
+
 pending_prompts() {
   NL='
 '
@@ -1067,7 +1081,11 @@ pending_prompts() {
       announce_unowned "$pp_w" "$pp_home" "$pp_id" "$OW_PROGRAM" || pp_rc=1
     fi
     [ "$OW_PROGRAM" = "$program" ] || continue
-    pp_again=$(printf '%s\n' "$pp_rows" | W=$pp_w I=$pp_id awk -F '\t' '$1 == ENVIRON["W"] && $2 == ENVIRON["I"] { print $4; exit }')
+    # From the worker's own journal: the bulk read may have failed, and a
+    # request that no longer waits there was settled since the scan.
+    pp_row=$(awk -F '\t' "$PENDING_ROWS" "$pp_home/streamjson/$pp_w/journal" 2>/dev/null | I=$pp_id awk -F '\t' '$1 == ENVIRON["I"] { print "row\t" $3; exit }')
+    [ -n "$pp_row" ] || continue
+    pp_again=${pp_row#*	}
     pp_key="$pp_w	$pp_id${pp_again:+	$pp_again}"
     if mc_valid_uint "$pp_again"; then pp_age=$((pp_now - pp_again)); fi
     if [ "$pp_age" -le "$pp_thr" ] \
@@ -1080,9 +1098,8 @@ pending_prompts() {
   done <<EOF
 $pp_out
 EOF
-  case $pp_read in
-    0 | 3) mc_announce_prune "$pp_seen" "$pp_live" || pp_rc=1 ;;
-  esac
+  [ "$pp_read" -eq 2 ] || mc_announce_prune "$pp_seen" "$pp_live
+$(unread_keys "$pp_seen" "$pp_home")" || pp_rc=1
   return "$pp_rc"
 }
 
@@ -1543,12 +1560,12 @@ EOF
   # Whoever owns it: a pass that could not read an owner, or a journal, must
   # not forget a request it had announced, or the next pass would raise it
   # again.
-  case $pa_read in 1 | 2) return "$pa_rc" ;; esac
-  mc_announce_prune "$pa_seen" "$pa_live" || pa_rc=1
+  [ "$pa_read" -ne 2 ] || return "$pa_rc"
+  mc_announce_prune "$pa_seen" "$pa_live$(unread_keys "$pa_seen" "$pa_root")" || pa_rc=1
   # Any keeper may raise into this program's unowned set, so it keeps every
   # request still pending fleet-wide; a request's claim, not this set, is what
   # stops a second raise.
-  mc_announce_prune "$runtime/keeper-unowned" "$pa_pend" || pa_rc=1
+  mc_announce_prune "$runtime/keeper-unowned" "$pa_pend$(unread_keys "$runtime/keeper-unowned" "$pa_root")" || pa_rc=1
   return "$pa_rc"
 }
 

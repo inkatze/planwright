@@ -344,6 +344,27 @@ if hermetic_access_denied r "$fleet/streamjson/gap-held"; then
   chmod 755 "$fleet/streamjson/gap-held"
   watch_at 9440
   expect_no_out "nor after one that could not read the worker's journal" "announced"
+  chmod 000 "$fleet/streamjson"
+  hermetic_access_denied r "$fleet/streamjson" || fail "the worker directories still read, so the case below proves nothing"
+  watch_at 9442
+  chmod 755 "$fleet/streamjson"
+  watch_at 9444
+  expect_no_out "nor after one that could not read any" "announced"
+  # A journal that stays unreadable keeps no other worker's settled request
+  # remembered: one nothing owns, asked again, is raised again.
+  request gap-nobody ffff6666-bbbb-cccc-dddd-000000000007 9440
+  rm -f "$fleet/dispatch-markers/gap-nobody"
+  chmod 000 "$fleet/streamjson/gap-held"
+  hermetic_access_denied r "$fleet/streamjson/gap-held" || fail "the worker directory still reads, so the case below proves nothing"
+  watch_at 9445
+  expect_out "a request nothing owns is raised beside an unreadable journal" "announced${tab}stream-json-worker-unowned${tab}gap-nobody"
+  settle gap-nobody ffff6666-bbbb-cccc-dddd-000000000007 answered 9446
+  watch_at 9447
+  settle gap-nobody ffff6666-bbbb-cccc-dddd-000000000007 pending 9448
+  watch_at 9449
+  expect_out "and raised again when it is asked again" "announced${tab}stream-json-worker-unowned${tab}gap-nobody"
+  settle gap-nobody ffff6666-bbbb-cccc-dddd-000000000007 answered 9450
+  chmod 755 "$fleet/streamjson/gap-held"
 else
   chmod 755 "$fleet/streamjson/gap-held"
   echo "skip: the unreadable worker directory case (the mode does not deny reading here)"

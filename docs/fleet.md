@@ -1008,8 +1008,8 @@ twice. A request still inside the pending age can be raised again all the
 same. A pass, an arrival's or the watcher's, that stores a request's event
 but stops or fails before recording the request as announced leaves the next
 pass for that worker to raise it again. A watcher's pass keeps in that record
-every request still waiting, whoever it reads as its owner, and drops nothing
-when it cannot read a worker's journal or the program list. A request
+every request still waiting, whoever it reads as its owner, and every one of a
+worker whose journal it cannot read. A request
 asked again under its own id after it was settled, its answer lost with a
 killed worker, is a new request and is raised as one. And a watcher's pass
 that cannot read the launcher list takes a worker nothing else owns as its own
