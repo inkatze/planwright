@@ -608,6 +608,12 @@ func (c *call) stampWritten(path, run string, st steps.Stamps, end string) error
 		rec, err = parseRecord(name, body)
 	}
 	if err == nil {
+		err = rec.named()
+	}
+	if err == nil && rec.Type != "step" {
+		err = fmt.Errorf("%w: the shell body printed a %s record, not a step's", steps.ErrUnreadable, rec.Type)
+	}
+	if err == nil {
 		err = c.put(filepath.Join(run, name), restamp(body, stampsOf(rec, st, end)))
 	}
 	if err != nil {
