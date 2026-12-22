@@ -194,16 +194,21 @@ pred=$NAME pred_win=$WIN pred_pane=$PANE
 ho resume --program alpha --kind registry --session "$pred" --pid "$("$T" display-message -p -t "$PANE" '#{pane_pid}')" \
   --picture "$tmp/picture" --digest "$digest" --durable "$tmp/picture" --window 1s --exit-wait 2s
 [ "$RC" = 0 ] || fail "fixture: the predecessor's resume exited $RC: $OUT $ERR"
-split "$pred_win"
-ho write --program alpha --session "$pred" --picture "$tmp/picture" --digest "$digest"
-[ "$RC" = 0 ] || fail "fixture: the handover file was not written: $OUT $ERR"
-led=$(col handover 3)
-ho launch --program alpha --brief "$tmp/brief.md" --handover --backend tmux
-[ "$RC" = 0 ] || fail "fixture: the handover launch exited $RC: $OUT $ERR"
-succ=$(col successor 2)
-ho verify --program alpha --session "$succ" --picture "$tmp/picture" --digest "$digest" --ledger "$led"
-[ "$RC" = 0 ] || fail "fixture: the successor's verify exited $RC: $OUT $ERR"
-ho take --program alpha --session "$succ" --window 1s --exit-wait 2s
+# hand_over: split the window of $pred, then hand over to a new successor;
+# sets succ, and leaves the take's result in RC, OUT and ERR.
+hand_over() {
+  split "$pred_win"
+  ho write --program alpha --session "$pred" --picture "$tmp/picture" --digest "$digest"
+  [ "$RC" = 0 ] || fail "fixture: the handover file was not written: $OUT $ERR"
+  led=$(col handover 3)
+  ho launch --program alpha --brief "$tmp/brief.md" --handover --backend tmux
+  [ "$RC" = 0 ] || fail "fixture: the handover launch exited $RC: $OUT $ERR"
+  succ=$(col successor 2)
+  ho verify --program alpha --session "$succ" --picture "$tmp/picture" --digest "$digest" --ledger "$led"
+  [ "$RC" = 0 ] || fail "fixture: the successor's verify exited $RC: $OUT $ERR"
+  ho take --program alpha --session "$succ" --window 1s --exit-wait 2s
+}
+hand_over
 split_runs && ok "a handover take leaves the operator's pane and its command running" || fail "the take killed the operator's pane: $OUT $ERR"
 [ "$RC" = 0 ] && ! pane_open "$pred_pane" && ! row_there "$pred" && ok "and closes the predecessor's own pane and row" \
   || fail "the take: rc $RC, $OUT, $ERR"
@@ -215,3 +220,12 @@ window_open "$("$T" display-message -p -t hub:hub-window '#{window_id}')" && ok 
   exit 1
 }
 echo "$suite: all passed"
+# The next handover's retire is only partial: a directory stands where the
+# fleet marker was, so that record cannot be released.
+pred=$succ pred_win=$(row_field "$succ" handle) pred_pane=$(row_field "$succ" pane)
+rm -f "$fleet/dispatch-markers/$pred_win"
+mkdir -p "$fleet/dispatch-markers/$pred_win/held"
+hand_over
+[ "$RC" = 1 ] && split_runs && ! pane_open "$pred_pane" && row_there "$pred" && ok "a take whose retire is partial still closes only the predecessor's pane" \
+  || fail "the partial take: rc $RC, $OUT, $ERR"
+case $ERR in *"left $pred_win open"*) ok "and still says the window stays open" ;; *) fail "the partial take said nothing of the window: $ERR" ;; esac

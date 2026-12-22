@@ -701,18 +701,22 @@ retire_row() {
     RS_STATE=attended
   elif ! row_exists "$1"; then
     RS_STATE=gone
-  elif rr_err=$(/bin/sh "$script_dir/mission-control-launch.sh" retire "$1" --force-parked 2>&1 >/dev/null </dev/null); then
-    RS_STATE=released
+  else
+    rr_rc=0
+    rr_err=$(/bin/sh "$script_dir/mission-control-launch.sh" retire "$1" --force-parked 2>&1 >/dev/null </dev/null) || rr_rc=$?
     while IFS= read -r rr_line; do
       case $rr_line in "mission-control-launch: left @"*) say "${rr_line#*: }" ;; esac
     done <<EOF
 $rr_err
 EOF
-  elif ! row_exists "$1"; then
-    RS_STATE=gone
-  else
-    RS_STATE=partial
-    raise handover-retire-failed "$1" "$1 could not be retired; retire it by name"
+    if [ "$rr_rc" -eq 0 ]; then
+      RS_STATE=released
+    elif ! row_exists "$1"; then
+      RS_STATE=gone
+    else
+      RS_STATE=partial
+      raise handover-retire-failed "$1" "$1 could not be retired; retire it by name"
+    fi
   fi
 }
 
