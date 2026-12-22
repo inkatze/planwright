@@ -1,7 +1,7 @@
 # shellcheck shell=bash
 # worker-guard-corpus.sh — the worker guard's real-prompt corpus: its grammar,
 # the sandbox its rows run in, and the replay (sourced, never executed).
-# tests/test-worker-guard-corpus.sh replays every policy column through the
+# tests/test-worker-guard-corpus*.sh replay every policy column through the
 # guard script; tests/smoke-worker-dispatch.sh replays the empty-policy column
 # through the hook command as the settings fragment spells it.
 #
