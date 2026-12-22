@@ -3167,6 +3167,12 @@ other window of the name holds the row. With no window of the name and no pane
 of the session's on the server that answers, the row is released whichever
 server that is.
 
+A launch that died before its row recorded a window may have left its fleet
+record behind. `retire` does not clear that one, since it may be the record of a
+session of the same name on another tmux server: it reports `registry` and the
+row as held and says why. The registry reconcile takes the record once its
+window is gone, and the next `retire` releases the row.
+
 A session whose row is held keeps running beside your pane until a later
 `retire` finds it alone: the keeper tries a landed or idle one again on each
 pass and says so once, for a landed one in the landing's event and for an idle

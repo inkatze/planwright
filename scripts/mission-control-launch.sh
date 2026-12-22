@@ -272,8 +272,10 @@ window open and untouched. The row follows the session: it is held while a pane
 in any window is the session's, or one in a window of its name cannot be told
 from it, and released once every pane there was started by something else.
 stderr names each window left open and why; nobody has to close it, and a later
-retire looks again. When tmux does not answer, the row is held too. A session
-with no row
+retire looks again. When tmux does not answer, the row is held too. So is one
+that names no window while a fleet record carries the session's name: that
+record is left for the registry reconcile, and a retire after it releases the
+row. A session with no row
 (one an older planwright, a /orchestrate outside a program's session or a
 hand launch started, named by its worker handle) is retired through its
 stream-json runtime directory: the rung's final close, then its fleet
@@ -583,6 +585,23 @@ stop_session() {
       return
       ;;
   esac
+  return 1
+}
+
+# fleet_marker_named <name> — 0 when a fleet registry marker was written for a
+# tmux window dispatched under the session name <name>.
+fleet_marker_named() {
+  set +f
+  set -- "$1" "$FH/dispatch-markers"/@*
+  set -f
+  fm_name=$1
+  shift
+  for fm_file in "$@"; do
+    [ -f "$fm_file" ] && [ ! -L "$fm_file" ] || continue
+    N=$fm_name awk -F '\t' '
+      { for (i = 1; i <= NF; i++) if (split($i, w, " ") == 5 && w[1] == "tmux-window" && w[5] == ENVIRON["N"]) f = 1 }
+      END { exit !f }' "$fm_file" 2>/dev/null && return 0
+  done
   return 1
 }
 
@@ -1911,10 +1930,15 @@ cmd_retire() {
   else
     # The rung registered the session in the fleet registry under its own
     # handle: the session name on stream-json, the window id on tmux.
-    # A tmux row the launch never completed names no window; the registry
-    # reconcile (scripts/fleet-registry-reconcile.sh) takes that marker once
-    # its window is gone.
+    # A tmux row the launch never completed names no window, and the marker may
+    # be that of a session of this name still running on another tmux server. So
+    # it is left for the registry reconcile (scripts/fleet-registry-reconcile.sh),
+    # which takes it once its window is gone, and holds the row until then.
     reg_ok=1
+    if [ "$backend" = tmux ] && [ "${handle:=-}" = - ] && fleet_marker_named "$name"; then
+      reg_ok=0
+      printf '%s\n' "$me: retire $name again once the registry reconcile has taken its fleet record: its row names no window, so nothing here says that record's window is gone" >&2
+    fi
     marker="$FH/dispatch-markers/${handle:=-}"
     if [ "$handle" != - ] && { [ -e "$marker" ] || [ -L "$marker" ]; }; then
       fields=$(cat "$marker" 2>/dev/null) || fields=''
