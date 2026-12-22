@@ -280,7 +280,7 @@ split "$WIN"
 chmod 500 "$fleet/mission-control/sessions"
 if hermetic_access_denied w "$fleet/mission-control/sessions"; then
   retire "$NAME"
-  [ "$RC" = 1 ] && row_there "$NAME" && [ -z "$("$T" show-options -wqv -t "$WIN" @planwright_left_open)" ] && ok "a retire that cannot remove the row leaves its window unmarked" \
+  [ "$RC" = 1 ] && row_there "$NAME" && [ "${OUT##*held=}" = row ] && [ -z "$("$T" show-options -wqv -t "$WIN" @planwright_left_open)" ] && ok "a retire that cannot remove the row leaves its window unmarked" \
     || fail "the stuck retire: rc $RC, mark '$("$T" show-options -wqv -t "$WIN" @planwright_left_open)', $OUT, $ERR"
 else
   ok "skip: mode 500 does not stop this user removing a row, so no retire met one it could not remove"
