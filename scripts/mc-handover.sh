@@ -811,7 +811,8 @@ drop_targets() {
 # (empty for none); then <from>, and any pending successor the move strands,
 # stop being wake targets and are retired, the backlog before the cutoff is
 # marked for <to> (mark_backlog), and the process <from>'s holder record
-# names is waited for. RETIRE_OK is 0 when a retirement was only partial or
+# names is waited for, unless <from> is held for its window to be closed by
+# hand. RETIRE_OK is 0 when a retirement was only partial or
 # that process still runs.
 succeed() {
   s_to=$1 s_kind=$2 s_from=$3 s_from_kind=$4 s_expect=$5 s_wait=$6 s_cutoff=$7

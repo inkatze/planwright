@@ -175,7 +175,8 @@ Usage:
       `<owner/name>#<pr> <state>, retired|held[: <what stayed>]`, printing
         announced<TAB>session-landed<TAB><session>
       once per pull request, state and outcome while it stays tracked,
-      so a landing held run after run wakes the session once (that record,
+      so a landing held run after run wakes the session once, and once more
+      when it comes to ask for a window to be closed by hand (that record,
       <runtime>/keeper-announced, is also what the panel's health line reads
       for a worker still live after its landing); the program from
       PLANWRIGHT_MC_PROGRAM when --program is absent
