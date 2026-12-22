@@ -569,6 +569,7 @@ printf 'relative petition\n' >"$tmp/rel-petition.txt"
 tmp_norm=$(cd "$tmp" && pwd)
 (cd "$tmp" && PATH="$stubbin:$PATH" sandbox_env /bin/sh "$script" dispatch tmux rel-petition.txt >/dev/null) || fail "relative-path dispatch exited nonzero"
 grep -qF "$tmp_norm/rel-petition.txt" "$tmp/tmux-argv" || fail "relative prompt path was not absolutized in the worker argv"
+grep -A1 -x -- '-c' "$tmp/tmux-argv" | grep -qxF "$tmp_norm" || fail "the window does not open in the caller's directory"
 ok "a relative prompt-file path is absolutized before dispatch"
 
 # 4b2. REGRESSION: a dash-leading RELATIVE prompt path must absolutize against
