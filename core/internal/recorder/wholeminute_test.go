@@ -129,3 +129,23 @@ func TestOnlyASessionStepsBeginIsNamedItsSource(t *testing.T) {
 		t.Errorf("a command step names the source %q", got["start-source"])
 	}
 }
+
+// The core reads a write's outcome as the body does, the last one given: a
+// step that ran needs its begin, and a skip needs none.
+func TestTheOutcomeReadIsTheBodys(t *testing.T) {
+	t.Parallel()
+	f := build(t, repoRoot(t))
+	run := f.must(StepRecord, "new-run")
+	ran := session(run, "convergence", "review", steps.KindSkill, "skipped", "--outcome", "passed")
+	f.refused([]string{"--start"}, StepRecord, ran...)
+	began := f.atWholeMinute()
+	f.must(StepRecord, "begin", "--run", run, "--point", "convergence", "--step", "review")
+	f.clk.Advance(time.Minute)
+	if got := f.fields(f.must(StepRecord, ran...)); got["start"] != began.Format(stamp) || got["start-source"] != "begin" {
+		t.Errorf("a step that ran: start %q, source %q", got["start"], got["start-source"])
+	}
+	skip := f.fields(f.must(StepRecord, session(run, "convergence", "other", steps.KindSkill, "passed", "--outcome", "skipped", "--skip-code", "missing")...))
+	if skip["start"] != f.clk.Now().Format(stamp) || skip["start-source"] != "" {
+		t.Errorf("a skip: start %q, source %q", skip["start"], skip["start-source"])
+	}
+}

@@ -160,3 +160,37 @@ func TestAnOffWriteTakesOnlyAStepRecord(t *testing.T) {
 		t.Errorf("the record of another type was not set aside: %v", err)
 	}
 }
+
+// ranBody stands in for a step-record body that answers a skip's write with a
+// skill record that passed.
+const ranBody = `#!/bin/sh
+wt=$(git rev-parse --show-toplevel) || exit 2
+case " $* " in
+  *" write "*)
+    rec=$wt/.claude/steps/000001/001-step-pre-ci.rec
+    printf 'type\tstep\npoint\tpre-ci\nstep\treview\nkind\tskill\noutcome\tpassed\nstart\tplaceholder\nstart-source\t\n' >"$rec"
+    printf '%s\n' "$rec"
+    ;;
+esac
+`
+
+// A record names a begin as its start's source only where one was read,
+// whatever outcome the body gave it.
+func TestARecordWithNoBeginNamesNoSource(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(root, "scripts"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "scripts", "step-record-shell.sh"), []byte(ranBody), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	f := build(t, root)
+	if err := os.MkdirAll(f.runDir("000001"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	got := f.fields(f.must(StepRecord, session("000001", "pre-ci", "review", "skill", "skipped", "--skip-code", "missing")...))
+	if got["start"] != f.clk.Now().Format(stamp) || got["start-source"] != "" {
+		t.Errorf("a record with no begin: start %q, source %q", got["start"], got["start-source"])
+	}
+}
