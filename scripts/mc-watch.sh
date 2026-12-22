@@ -54,7 +54,16 @@ A loop re-checks the fleet daemon gate before each run and skips the run
 while the gate is closed, doubles its cadence at any budget rung above
 normal (and when the budget file cannot be read), and exits once its
 record is gone. Stopping a loop stops the watcher run it is waiting on,
-with that run's own children where setsid is available.
+with that run's own children where setsid or perl can give the loop a
+session of its own.
+
+THE CORE keeps a record of the runner and of each loop with the install it
+runs from (`planwright sessions record`; `planwright doctor processes`
+prints them). Before a runner takes its lock it has the core end this
+program's runner and loops of any other install, with all they started, and
+does not start beside one that would not end (exit 1). The core does that
+only once its session path is live; until then, and with no core installed,
+the runner starts as it always did.
 
 THE RECORD of an armed watcher is <runtime>/watchers/<slot>.rec, the slot
 derived from the duty and the script:
@@ -123,8 +132,8 @@ Usage:
 
 Exit codes: 0 done; 1 a catalog, budget or store failure, an unresolvable
 watcher, a blocked daemon gate, an event, snapshot or wake step that
-failed, or stop beside a live runner; 2 usage; 3 the program is not
-configured.
+failed, a process of another install that would not end, or stop beside a
+live runner; 2 usage; 3 the program is not configured.
 
 Portable bash 3.2 / BSD tooling.
 HELP
@@ -285,11 +294,46 @@ flapping() {
   printf '%s\n' "$fl_kept" | mc_write "$fl_file"
 }
 
+# core_sessions <args...>: one `planwright sessions` call, never waiting on a
+# download. Its status is the core's, or the launcher's with none to run.
+core_sessions() {
+  cs_exe="$script_dir/../libexec/planwright"
+  [ -x "$cs_exe" ] || return 1
+  PLANWRIGHT_CORE_NO_FETCH=1 "$cs_exe" sessions "$@" 2>"$runtime/core.log"
+}
+
+# record_self <kind> <name>: have the core record this process. Nothing here
+# depends on the record, so a core that cannot write one stops nothing.
+record_self() {
+  core_sessions record --program "$program" --kind "$1" --name "$2" --pid "$$" >/dev/null || :
+}
+
+# end_other_installs: have the core end this program's runner and loops of
+# another install, and drop the record of each loop that ended, which is no
+# stop to report. 1 when one would not end.
+end_other_installs() {
+  eo_out=$(core_sessions move --program "$program")
+  eo_rc=$?
+  while IFS='	' read -r eo_state eo_kind eo_name eo_pid; do
+    case $eo_state/$eo_kind/$eo_name in
+      */*/*[!a-z0-9.-]*) continue ;;
+      ended/loop/?*) [ "$(record_pid "$eo_name")" != "$eo_pid" ] || rm -f "$wdir/$eo_name.rec" ;;
+    esac
+  done <<EOF
+$eo_out
+EOF
+  [ "$eo_rc" -ne 3 ]
+}
+
 # arm <slot> <duty> <script> <cadence> <cost>: start the loop and record it.
 arm() {
   rm -f "$wdir/$1.last"
   if command -v setsid >/dev/null 2>&1; then
     ar_detach=(setsid)
+  elif command -v perl >/dev/null 2>&1; then
+    # macOS has no setsid command. The exec keeps the pid the record holds.
+    # shellcheck disable=SC2016 # perl's variables, not the shell's
+    ar_detach=(perl -e 'use POSIX "setsid"; setsid(); exec { $ARGV[0] } @ARGV; exit 127')
   else
     ar_detach=(nohup)
   fi
@@ -481,6 +525,7 @@ loop() {
   done
   IFS='	' read -r _ _ duty script cadence _ <"$wdir/$slot.rec" || exit 1
   secs=$(mc_seconds "$cadence") || exit 1
+  record_self loop "$slot"
   path=$(mc_resolve_script "$script" "$program") || {
     printf '%s\n' "$prog: watcher script '$script' not found" >&2
     exit 1
@@ -537,7 +582,10 @@ case $verb in
   run)
     interval=$(mc_knob mission_control_runner_interval mc_parse_cadence) || exit 1
     secs=$(mc_seconds "$interval")
+    # Ahead of the lock, which the runner of the other install holds.
+    end_other_installs || mc_fail "a runner or watcher of another planwright install could not be ended, so this one does not start beside it (planwright doctor processes names it)"
     take_runner_lock
+    record_self runner runner
     while :; do
       # A subshell, so a failure that exits inside the pass ends the pass,
       # not the daemon; in the background and waited for, so a TERM is

@@ -208,6 +208,75 @@ expect_rc "a program that never ran here has nothing to stop" 3
 # shellcheck disable=SC2086 # one pid per word
 check "its watchers end" poll_until --what "the dropped program's watchers' exit" -- pid_gone $pids
 
+# ---------------------------------------------------------------------------
+# core-rewrite REQ-F1.7: each loop is a recorded process naming the install it
+# runs from.
+# ---------------------------------------------------------------------------
+setup '[alpha-duty]'
+# A core that is no release keeps a store only where it is told to.
+PLANWRIGHT_CORE_STORE="$tmp/core-store"
+export PLANWRIGHT_CORE_STORE
+mc_run mc-watch.sh pass --program alpha
+sweep_slot=$(slot_for alpha-sweep.sh)
+sweep_pid=$(rec_pid "$sweep_slot")
+recorded() {
+  (mc_env "$repo_root/libexec/planwright" doctor processes) >"$tmp/processes" 2>"$tmp/processes.err"
+  grep -qxF "process${tab}alpha${tab}loop${tab}$sweep_slot${tab}$sweep_pid${tab}alive${tab}$real_root" "$tmp/processes"
+}
+real_root=$(cd "$repo_root" && pwd -P)
+if poll_until --what "the loop's record" -- recorded; then
+  ok "REQ-F1.7: the core records a loop with the install it runs from"
+else
+  fail "the core has no record of the loop: $(cat "$tmp/processes" "$tmp/processes.err")"
+fi
+if [ "$(ps -o pgid= -p "$sweep_pid" | tr -d ' ')" = "$sweep_pid" ]; then
+  ok "REQ-F1.7: a loop leads a process group of its own"
+else
+  fail "a loop shares the runner's process group"
+fi
+
+# Another install's processes are the core's to end, ahead of the lock. A
+# stand-in core answers here: the real one ends nothing before its go-live.
+setup '[alpha-duty]'
+mkdir -p "$tmp/fresh/libexec"
+cp -R "$repo_root/scripts" "$tmp/fresh/scripts"
+stage_shell_bodies "$tmp/fresh/scripts"
+cat >"$tmp/fresh/libexec/planwright" <<'EOF'
+#!/bin/sh
+printf '%s\n' "$*" >>"$CORE_CALLS"
+[ "$2" = move ] || exit 0
+[ -z "${CORE_MOVED:-}" ] || printf '%s\n' "$CORE_MOVED"
+exit "${CORE_MOVE_EXIT:-0}"
+EOF
+chmod +x "$tmp/fresh/libexec/planwright"
+fresh_run() {
+  : >"$tmp/core-calls"
+  RC=0
+  OUT=$(CORE_CALLS="$tmp/core-calls" mc_env /bin/bash "$tmp/fresh/scripts/mc-watch.sh" run --program alpha --once 2>"$tmp/stderr") || RC=$?
+  ERR=$(cat "$tmp/stderr")
+}
+CORE_MOVE_EXIT=3 fresh_run
+expect_rc "REQ-F1.7: a runner does not start beside another install's process that would not end" 1
+if ls "$wdir"/*.rec >/dev/null 2>&1; then fail "it armed a watcher all the same"; else ok "and arms nothing"; fi
+
+fresh_run
+expect_rc "with nothing in its way it makes its pass" 0
+if [ "$(grep -c "^sessions move --program alpha\$" "$tmp/core-calls")" -eq 1 ] \
+  && [ "$(head -n 1 "$tmp/core-calls")" = "sessions move --program alpha" ] \
+  && grep -q "^sessions record --program alpha --kind runner --name runner --pid [0-9]" "$tmp/core-calls"; then
+  ok "REQ-F1.7: a runner has the other installs' processes ended, then records itself"
+else
+  fail "the runner's calls of the core were: $(cat "$tmp/core-calls")"
+fi
+
+sweep_slot=$(slot_for alpha-sweep.sh)
+sweep_pid=$(rec_pid "$sweep_slot")
+kill "$sweep_pid"
+check "the moved loop ends" poll_until --what "the moved loop's exit" -- pid_gone "$sweep_pid"
+CORE_MOVED="ended${tab}loop${tab}$sweep_slot${tab}$sweep_pid" fresh_run
+expect_out "a loop the core ended is armed anew" "armed${tab}alpha-duty${tab}scripts/alpha-sweep.sh"
+expect_no_out "and is no stop to report" "stopped${tab}"
+
 if [ "$failures" -ne 0 ]; then
   echo "test-mc-watch-runner: $failures failure(s)" >&2
   exit 1
