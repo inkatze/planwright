@@ -261,8 +261,9 @@ tmux window option @planwright_left_open, so a later session of the same name
 never closes it. The pane is closed only while the tmux server that issued its
 id still runs it in the recorded window under the session's name, and counts
 as gone once tmux no longer has it or it is no longer that one (another
-server, window or name: nothing is done to tmux then, and stderr says so in
-one line). A row that records no pane id closes its window
+server, window or name: nothing is closed then and stderr says so, and the
+recorded window, where it still runs under the session's name, is marked and
+named as one left open). A row that records no pane id closes its window
 only while that holds a single pane; one holding more is left open, stderr
 says why, and the row is released. A row recorded without its server is never
 closed by its id, only the windows carrying the session's name are, under the
