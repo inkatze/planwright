@@ -194,6 +194,16 @@ unsets `CDPATH` masks the regression. planwright's is `check:cdpath`. The
 `shell-*` entries and `emitter-output-lint` are guards of the same shape,
 each wired into `check` here.
 
+### Parallel test database
+
+`parallel-test-database` (category `breadth`) recommends one test database
+per worktree wherever units run in parallel against a database: worktrees
+isolate files, not a database whose name the test config fixes. The variable
+is the stack's own where that name reads it (`MIX_TEST_PARTITION` for Elixir,
+`TEST_ENV_NUMBER` for Rails), else a suffix on the name, its value derived
+from the worktree, since one env file at the repo root gives every worktree
+the same one. Recommend only; the test config is the project's.
+
 ## Extension
 
 Two growth paths, both without editing the consuming script (the

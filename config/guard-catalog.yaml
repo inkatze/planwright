@@ -424,3 +424,11 @@ breadth:
     tool: test-vacuity-check
     detect: "manual"
     core: false
+  # Parallel test database: one test database per worktree, by the stack's own
+  # mechanism, where units run in parallel. Recommended, never applied: the
+  # test config is the project's (doctrine/guard-catalog.md).
+  - id: parallel-test-database
+    category: breadth
+    tool: per-worktree-test-database
+    detect: "manual"
+    core: false
