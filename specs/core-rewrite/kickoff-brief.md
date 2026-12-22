@@ -621,6 +621,37 @@ Recorded while building; not part of the signed register above.
 
 ## Sign-off
 
+### Execution findings (Task 9)
+
+Recorded while building; not part of the signed register above.
+
+- **Research.** From the standard library's and the kernel's own text and local
+  runs, no web page: a socket under a directory only its user enters, with the
+  peer's user id asked of the kernel where it says; a file lock held by the
+  daemon, which goes with the process and with an exec; an exec in place, which
+  keeps the process id and the children. No dependency was added.
+- **Security pass** (socket, authorization, subprocesses, paths, the handover
+  file). The caller is the harness's session or, for a process the daemon
+  started, its worker, never a field. The handover file is its user's alone,
+  tied to one process and one nonce, and removed when read. Lines a daemon or a
+  script gives are printed without control characters. **Accepted:** a process
+  of the same user that the daemon did not start can send a payload naming any
+  session, as it can write the store's file directly; the sandbox profile is
+  what keeps a session from either. On macOS the daemon tells its own workers
+  apart by parent process alone.
+- **Health signals** (risk 9 above). The daemon being down, a store that does
+  not open, and each duty that keeps failing are lines of `planwright doctor
+  host`. Nothing pushes them: with no daemon the timers run at core calls. The
+  hook's self-check stays with session start.
+- **Risk: nothing can enable a host yet.** The operator's yes is an approval
+  record, and no command writes one until the approvals task lands. Early
+  signal: Task 9.1 ready with no enabled host.
+- **Risk: nothing launches a worker through the daemon yet.** The launch is a
+  call inside the core with no command or socket operation, so a real host's
+  daemon owns no worker until a launch path uses it.
+- **Risk: a host with no daemon gathers no trial**, so its timers stay off
+  until the switch goes live by the operator's act.
+
 ### Lens review
 
 Artifact class: **spec** (the spec lens set). Path: parallel fan-out, one

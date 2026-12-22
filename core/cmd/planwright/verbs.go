@@ -13,6 +13,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"unicode"
 
 	"github.com/inkatze/planwright/core/internal/act"
 	"github.com/inkatze/planwright/core/internal/call"
@@ -136,7 +137,16 @@ func doctorForgeRules(ctx context.Context, f forge.Forge, rs []string, out io.Wr
 	return found
 }
 
-func oneLine(s string) string { return strings.Join(strings.Fields(s), " ") }
+// oneLine is s as one line a terminal can show: its spaces single, and nothing
+// in it that is not printable.
+func oneLine(s string) string {
+	return strings.Map(func(r rune) rune {
+		if !unicode.IsPrint(r) {
+			return -1
+		}
+		return r
+	}, strings.Join(strings.Fields(strings.ToValidUTF8(s, "")), " "))
+}
 
 // gh runs the forge's command line.
 func gh(ctx context.Context, stdin []byte, args ...string) ([]byte, error) {

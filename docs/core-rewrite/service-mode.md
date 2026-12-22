@@ -56,8 +56,8 @@ turn.
 `lacking` with what was found: the store, the yes, the daemon, control groups,
 the sandbox, the notification channel, `claude`, and whether updates can be
 followed. A running daemon's failing duties come after, one line each. It
-changes nothing, and a host it cannot read is shown as lacking, not as an
-error.
+never makes a store, though like every command it migrates an older one it
+opens, and what it cannot read is shown as lacking, not as an error.
 
 ## The socket
 

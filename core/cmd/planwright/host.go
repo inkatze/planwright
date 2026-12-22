@@ -128,7 +128,8 @@ const doctorHostUsage = "usage: planwright doctor host [--store <dir>] [--root <
 
 // doctorHost prints each capability of this host for service mode and each
 // lack: capability, its name, present or lacking, and what was found. A
-// running daemon's failing duties follow, one line each. It changes nothing.
+// running daemon's failing duties follow, one line each. It makes no store, and
+// opening one migrates it as every command does.
 func doctorHost(ctx context.Context, args []string, clk clock.Clock, out, errw io.Writer) int {
 	flags := flag.NewFlagSet("doctor host", flag.ContinueOnError)
 	flags.SetOutput(io.Discard)

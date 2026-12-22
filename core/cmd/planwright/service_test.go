@@ -673,3 +673,10 @@ func TestTheUnitTemplatesStartThisDaemon(t *testing.T) {
 		t.Errorf("the launchd agent is kept alive by %q, want %q", agent.Dict.Keys, want)
 	}
 }
+
+// What a daemon or a script says reaches a terminal as text alone.
+func TestALineIsPrintable(t *testing.T) {
+	if got, want := oneLine("a\x1b[31m\n\tb\u009b \xff c"), "a[31m b c"; got != want {
+		t.Errorf("printed %q, want %q", got, want)
+	}
+}

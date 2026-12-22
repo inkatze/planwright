@@ -207,10 +207,10 @@ is written, and answer only for that version; the hook rebases and records its
 shadow input once its answer is out. A `Rebase` to the version already held
 only reads.
 
-Nothing runs `planwright live-switch evaluate` on a schedule: the operator
-runs it, until the engine's supervisor and service mode take the turn on a
-cadence. No command writes an approval record, so `on`, `off` and `trial`
-refuse every act until the approval records go live; a session must never be
-able to write one. Reports are stored for delivery, which the supervisor and
-service mode add. The store itself is write-denied to sessions by the sandbox
+Nothing runs `planwright live-switch evaluate` on a schedule until service
+mode is live and its daemon takes the turn ([service mode](service-mode.md)):
+the operator runs it. No command writes an approval record, so `on`, `off` and
+`trial` refuse every act until the approval records go live; a session must
+never be able to write one. Reports are stored as events, which nothing
+delivers yet. The store itself is write-denied to sessions by the sandbox
 profile, not by this package.
