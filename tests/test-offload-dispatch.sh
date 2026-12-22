@@ -525,7 +525,12 @@ check_wrapper_refused() {
   [ "$rc" -eq 2 ] || fail "$2: dispatch $1 exited $rc, not 2"
   [ -z "$out" ] || fail "$2: dispatch $1 still reported: $out"
   [ ! -s "$tmp/tmux-argv" ] || fail "$2: dispatch $1 still called tmux"
-  grep -rq 'print-[0-9]' "$eq_state" && fail "$2: dispatch $1 left a fleet record"
+  # A launch line that cannot be emitted fails after the launch tier's row.
+  if [ "$3" = 'cannot emit' ]; then
+    grep -rq 'print-[0-9]' "$eq_state" && fail "$2: dispatch $1 left a fleet record"
+  else
+    [ -z "$(ls -A "$eq_state")" ] || fail "$2: dispatch $1 recorded something"
+  fi
   grep -q "$3" "$tmp/err" || fail "$2: dispatch $1 did not say why, got: $(cat "$tmp/err")"
 }
 cat >"$eq_scripts/fleet-dispatch-env.sh" <<'EOF' || exit 1
