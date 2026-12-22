@@ -630,11 +630,12 @@ Recorded while building; not part of the signed register above.
   keeps the process id and the children. No dependency was added.
 - **Security pass** (socket, authorization, subprocesses, paths, the handover
   file). The caller is the harness's session or, for a process the daemon
-  started, its worker, never a field. The handover file is its user's alone,
-  tied to one process and one nonce, and removed when read. Lines a daemon or a
-  script gives are printed without control characters. **Accepted:** a process
-  of the same user that the daemon did not start can send a payload naming any
-  session, as it can write the store's file directly; the sandbox profile is
+  started, its worker, never a field; a caller the daemon cannot place is
+  refused. The handover file is its user's alone, tied to one process and one
+  nonce, and removed when read. Lines a daemon or a script gives are printed
+  without control characters. **Accepted:** a process of the same user that the
+  daemon did not start can send a payload naming any session the daemon does
+  not run, as it can write the store's file directly; the sandbox profile is
   what keeps a session from either. On macOS, and on Linux without control
   group scopes, the daemon tells its own workers apart by process group and
   parent process alone.

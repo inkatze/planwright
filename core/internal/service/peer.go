@@ -114,7 +114,8 @@ func above(workers []*owned, c calling) (string, error) {
 }
 
 // mayClaim refuses a caller outside every worker a name that is not its own to
-// give. A payload that names no session is left to the operation.
+// give: the operator's, or that of a worker, which the daemon knows by its
+// process. A payload that names no session is left to the operation.
 func (d *Daemon) mayClaim(payload []byte) error {
 	id, err := store.SessionID(payload)
 	if err != nil {
@@ -122,6 +123,11 @@ func (d *Daemon) mayClaim(payload []byte) error {
 	}
 	if id == store.Operator {
 		return fmt.Errorf("%q is not a session, so no caller acts for it", id)
+	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.workers[id] != nil {
+		return fmt.Errorf("this daemon runs session %s, and the calling process is not one of its processes", id)
 	}
 	return nil
 }

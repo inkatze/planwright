@@ -127,3 +127,21 @@ func TestNoCallerIsTheOperator(t *testing.T) {
 	r.asked(w)
 	r.refusedFor(store.Operator, w+":req-1", "not a session")
 }
+
+// REQ-B1.9: a session the daemon runs is known by its process, so a caller
+// outside it that names it is refused, and one naming another session is not.
+func TestAnOutsideCallerIsNoneOfTheDaemonsWorkers(t *testing.T) {
+	r := newRig(t)
+	r.start()
+	lead := r.launch("tell")
+	r.worker("w", "alpha", lead)
+	r.raise()
+	r.step(bound)
+	if it := r.item("p"); it.DeliveredTo != lead {
+		t.Fatalf("the prompt went to %q, want the daemon's own %s", it.DeliveredTo, lead)
+	}
+	r.refusedFor(lead, "p", "this daemon runs")
+	if _, err := r.ask(Request{Op: OpHook, Hook: as("w")}); err != nil {
+		t.Errorf("a session the daemon does not run: %v", err)
+	}
+}

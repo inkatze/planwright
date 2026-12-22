@@ -510,12 +510,15 @@ func TestAnAnswerTheChannelCannotCarryIsRefused(t *testing.T) {
 		"no JSON":         {"mc", "yes", "not delivered"},
 		"two values":      {"mc", "{} {}", "not delivered"},
 		"another session": {"mc-hub", "{}", "not the owner"},
-		"the asker":       {w, "{}", "cannot answer its own"},
+		"the asker":       {w, "{}", "this daemon runs"},
 	} {
 		_, err := r.ask(Request{Op: OpAnswer, Hook: as(c.by), Item: id, Text: c.text})
 		if !errors.Is(err, ErrRefused) || !strings.Contains(err.Error(), c.want) {
 			t.Errorf("%s: %v, want the sender told %q", name, err, c.want)
 		}
+	}
+	if err := r.d.takeAnswer(t.Context(), id, w, "{}"); err == nil || !strings.Contains(err.Error(), "cannot answer its own") {
+		t.Errorf("the asker, from its own process: %v", err)
 	}
 	if _, err := r.ask(Request{Op: OpAnswer, Hook: as("mc"), Item: id, Text: strings.Repeat("a", MaxRequest)}); !errors.Is(err, ErrTooLong) {
 		t.Errorf("a request past the socket's bound: %v", err)

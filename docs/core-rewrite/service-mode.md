@@ -75,7 +75,12 @@ hook payload, or, for a process the daemon started, the worker it belongs to,
 whatever the payload says. A field naming a session is not read. The daemon
 knows a worker's processes by its control group scope; on macOS, and on a Linux
 host without scopes, by process group and parent processes only, so one that
-left both is judged by its payload.
+left both counts as an outside caller.
+
+It refuses a caller it cannot place: one these give to two workers, one with
+more parents than it looks through, and one in the scope of a worker it does
+not run now. An outside caller is refused the operator's name and the name of
+any session the daemon runs.
 
 ## Following an update
 
