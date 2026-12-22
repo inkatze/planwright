@@ -481,10 +481,11 @@ hand_over
 [ "$RC" = 1 ] && split_runs && pane_open "$pred_pane" && row_there "$pred" && ok "a take over a predecessor with no pane id closes nothing and holds its row" \
   || fail "the held take: rc $RC, $OUT, $ERR"
 [ "$(col took 2)" = "$succ" ] && ok "and the successor took the name all the same" || fail "the held take did not move the name: $OUT $ERR"
+[ "$(col retire 3)" = partial ] && ok "the retire reported as partial" || fail "the held take's retire: $OUT"
 holder_is "and holds it" "$succ"
 asks_both "and the item raised names every window to close" "$pred_win" "$twin" "$pred" "$(events_of handover-retire-failed | tail -n 1)"
-[ "$(col retire 3)" = partial ] && [ -z "$(events_of handover-predecessor-alive)" ] && ok "and is the only item, the retire reported as partial" \
-  || fail "the held take also reported a retired session still running: $OUT $(events_of handover-predecessor-alive)"
+[ -z "$(events_of handover-predecessor-alive)" ] && ok "and is the only item" \
+  || fail "the held take also said a retired session still runs: $(events_of handover-predecessor-alive)"
 "$T" kill-window -t "$pred_win"
 "$T" kill-window -t "$twin"
 retire "$pred"

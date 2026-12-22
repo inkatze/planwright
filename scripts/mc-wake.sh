@@ -87,8 +87,9 @@ With the table unreadable every event wakes, said on stderr.
 AN EVENT WHOSE SUBJECT IS GONE never wakes either: relay, tick and compose
 mark it submitted unsent (mc-event.sh prune --gone, run by hand, clears the
 same ones from the store). Gone is a pending-prompt-overdue or
-worker-retire-held for a session scripts/mc-session-names.sh does not name, a handover-requested or
-mission-control-announce naming a session that is not the program's holder,
+worker-retire-held for a session scripts/mc-session-names.sh does not name,
+a handover-requested or mission-control-announce naming a session that is not
+the program's holder,
 and a merged or closed pull request (merge-ready, readiness-due,
 ready-to-merge, ready-offer), judged before the merge-ready check below. A
 pending-prompt is never judged gone, since one carries several workers'

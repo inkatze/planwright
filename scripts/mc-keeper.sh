@@ -367,7 +367,7 @@ say() {
     *) return 0 ;;
   esac
   say_key=$1
-  case ${3:-} in "session (left @"*) say_key=held-close ;; esac
+  case ${3:-} in "session (left @"*) say_key='held-close' ;; esac
   mc_announce "$program" "$seen" "$2	$sw_r#$sw_p	$sw_state	$say_key" session-landed "$2" "$sw_r#$sw_p $sw_state, $1${3:+: $3}"
 }
 

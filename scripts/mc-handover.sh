@@ -155,7 +155,8 @@ Usage:
       is named on stderr, and one whose row records no pane id is held
       until its window is closed by hand, the item raised saying which),
       waits up to --exit-wait (default 30s) for the predecessor's process
-      to exit, closes the predecessor's recorded tmux pane (that pane id
+      to exit (one held for its window is not waited for), closes the
+      predecessor's recorded tmux pane (that pane id
       on that socket only, never found by name, and only while the tmux
       server there is the one that issued the id and the pane's window
       keeps the recorded name; printing pane<TAB><id><TAB>closed|held, or
@@ -204,7 +205,8 @@ then take and resume print, in order:
       own session, which has no row and ends itself once it releases
       (release, above); gone, the row was already absent;
       alive, the predecessor's process still ran when the exit wait
-      closed (after a partial retire too), so it is not reported retired
+      closed (after a partial retire too, but for one held until its
+      window is closed by hand), so it is not reported retired
       and an item (event handover-predecessor-alive) names the process
       to close. Without a recorded process, released, attended and gone
       do not confirm that the session's process has exited
