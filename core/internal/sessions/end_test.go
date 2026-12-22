@@ -24,6 +24,9 @@ import (
 
 const fixtureEnv = "PLANWRIGHT_SESSIONS_FIXTURE"
 
+// alone is the mode of a fixture worker that starts nothing.
+const alone = "alone"
+
 var epoch = time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
 
 // TestMain runs this test binary as a fixture process: a worker that starts
@@ -50,6 +53,9 @@ func fixture(mode string) error {
 	}
 	pids := []string{strconv.Itoa(os.Getpid())}
 	for child := range strings.FieldsSeq(strings.TrimPrefix(mode, "deaf")) {
+		if child == alone {
+			break
+		}
 		// stray leaves the group, and other is a worker of its own.
 		c := exec.CommandContext(context.Background(), self)
 		c.Env = append(os.Environ(), fixtureEnv+"=deaf")
@@ -96,6 +102,9 @@ type started struct {
 // be another process's by then.
 func start(t *testing.T, dir, handle, mode string) *started {
 	t.Helper()
+	if mode == "" {
+		t.Fatal("a fixture with no mode would run the tests again")
+	}
 	self, err := os.Executable()
 	if err != nil {
 		t.Fatal(err)
@@ -160,6 +169,12 @@ type watched struct {
 	sent   map[proc.ID][]syscall.Signal
 	refuse map[int]bool
 	foul   []int
+}
+
+// Holding answers from the processes it can see into: what else runs on the
+// host as the same user is no part of a test.
+func (w *watched) Holding(ctx context.Context, dir string, _ time.Time) ([]int, error) {
+	return w.System.Holding(ctx, dir, epoch.AddDate(100, 0, 0))
 }
 
 func (w *watched) Signal(id proc.ID, sig syscall.Signal) error {

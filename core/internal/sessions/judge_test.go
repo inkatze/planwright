@@ -23,7 +23,7 @@ func TestWorkIsDeadOnlyOnProof(t *testing.T) {
 		"exited, worktree already gone":       {Evidence{Process: proc.Exited, Owner: OwnerLive, Tree: &Tree{Gone: true}}, Dead, "exited"},
 		"exited, not pushed":                  {Evidence{Process: proc.Exited, Owner: OwnerLive, Tree: tree(Yes, No, Yes)}, Left, "not pushed"},
 		"exited, changes":                     {Evidence{Process: proc.Exited, Owner: OwnerLive, Tree: tree(No, Yes, Yes)}, Left, "uncommitted"},
-		"exited, held open":                   {Evidence{Process: proc.Exited, Owner: OwnerLive, Tree: tree(Yes, Yes, No)}, Left, "holds"},
+		"exited, held open":                   {Evidence{Process: proc.Exited, Owner: OwnerLive, Tree: tree(Yes, Yes, No)}, Dead, "exited"},
 		"exited, push unclear":                {Evidence{Process: proc.Exited, Owner: OwnerLive, Tree: tree(Yes, Unknown, Yes)}, Left, "pushed"},
 		"alive, owner live":                   {Evidence{Process: proc.Alive, Owner: OwnerLive, Tree: ok}, Left, "runs"},
 		"alive, owner unclear":                {Evidence{Process: proc.Alive, Owner: OwnerUnclear, Tree: ok}, Left, "runs"},

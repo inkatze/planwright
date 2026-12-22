@@ -3,6 +3,7 @@ package store
 import (
 	"errors"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -180,5 +181,45 @@ func TestAnUnkeyedEventIsRefused(t *testing.T) {
 	}
 	if _, err := s.GateEvent(t.Context(), prEvent("w", "aaa", 1), nil); err == nil || errors.Is(err, ErrBusy) {
 		t.Errorf("an event passed no gate: %v", err)
+	}
+}
+
+// Control-plane REQ-D1.6: a gate that drops more than its share of a class
+// says so, once for the span, and a few events are no share of anything.
+func TestAnOverKeenGateSaysSo(t *testing.T) {
+	s := open(t, options(t))
+	since := s.clock.Now()
+	gate := func(n int, drop string) {
+		t.Helper()
+		_, err := s.GateEvent(t.Context(), Event{Session: "w", Kind: "ci", Subject: "pr:" + drop + strconv.Itoa(n), Version: "a", Seq: int64(n),
+			Class: RoutineEvent, Body: "x"}, func(EventPrior) Verdict { return Verdict{Drop: drop} })
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	report := func(share int) bool {
+		t.Helper()
+		said, err := s.ReportOverKeen(t.Context(), "mc", RoutineEvent, since, share, 4)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return said
+	}
+	gate(1, "stale")
+	gate(2, "stale")
+	gate(3, "stale")
+	if report(50) {
+		t.Error("three events were enough to report")
+	}
+	gate(4, "")
+	if report(75) {
+		t.Error("a share that was only reached was reported")
+	}
+	if !report(74) || report(74) {
+		t.Error("a passed share is reported once")
+	}
+	w, err := s.Wake(t.Context(), "mc", time.Hour)
+	if err != nil || w == nil || len(w.Events) != 1 || w.Events[0].Kind != KindEventGate {
+		t.Errorf("woke on %+v, %v", w, err)
 	}
 }

@@ -240,7 +240,7 @@ func (s *Store) retire(ctx context.Context, tx *sql.Tx, id string) error {
 	if n, err := r.RowsAffected(); err != nil || n == 0 {
 		return errors.Join(err, fmt.Errorf("store: session %q has no row to retire", id))
 	}
-	return nil
+	return oweRegistry(ctx, tx, id)
 }
 
 // Place says what a messaging call's addressee is: the operator, an attended

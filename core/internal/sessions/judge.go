@@ -1,6 +1,10 @@
 package sessions
 
-import "github.com/inkatze/planwright/core/internal/proc"
+import (
+	"cmp"
+
+	"github.com/inkatze/planwright/core/internal/proc"
+)
 
 // Fact is an answer to one question of evidence. Unknown, the zero Fact, is a
 // question that could not be answered and never counts as a yes.
@@ -60,30 +64,32 @@ type Judgement struct {
 }
 
 // Judge says whether the evidence proves the work dead: its process exited
-// and nothing in its worktree would be lost, or its owner is gone and its
-// worktree is clean, pushed and let go.
+// and its worktree holds nothing that would be lost, or its owner is gone and
+// its worktree is clean, pushed and let go. What holds the worktree of a
+// worker that exited may be what the worker started, so that is read again
+// once those are ended.
 func Judge(e Evidence) Judgement {
-	lost := ""
+	lost, held := "", ""
 	if e.Tree != nil && !e.Tree.Gone {
-		lost = e.Tree.keeps()
+		lost, held = e.Tree.loses(), e.Tree.held()
 	}
 	switch {
 	case e.Process == proc.Exited && lost == "":
 		return Judgement{Dead, "its recorded process has exited"}
 	case e.Process == proc.Exited:
 		return Judgement{Left, "its recorded process has exited, but " + lost}
-	case e.Owner == OwnerGone && e.Tree != nil && !e.Tree.Gone && lost == "":
+	case e.Owner == OwnerGone && lost+held != "":
+		return Judgement{Left, "its owner is gone, but " + cmp.Or(lost, held)}
+	case e.Owner == OwnerGone && e.Tree != nil && !e.Tree.Gone:
 		return Judgement{Dead, "its owner is gone and nothing holds its clean, pushed worktree"}
-	case e.Owner == OwnerGone && lost != "":
-		return Judgement{Left, "its owner is gone, but " + lost}
 	case e.Process == proc.Alive:
 		return Judgement{Left, "its recorded process runs"}
 	}
 	return Judgement{Left, "whether its process runs is unclear"}
 }
 
-// keeps says what stands against removing the worktree, "" for nothing.
-func (t *Tree) keeps() string {
+// loses says what removing the worktree would lose, "" for nothing.
+func (t *Tree) loses() string {
 	switch {
 	case t.Clean == No:
 		return "its worktree has uncommitted changes"
@@ -93,10 +99,18 @@ func (t *Tree) keeps() string {
 		return "its branch is not pushed"
 	case t.Pushed != Yes:
 		return "whether its branch is pushed is unclear"
-	case t.Free == No:
-		return "a process holds its worktree open"
-	case t.Free != Yes:
-		return "whether a process holds its worktree open is unclear"
 	}
 	return ""
+}
+
+// held says what holds the worktree open, "" for nothing.
+func (t *Tree) held() string {
+	switch t.Free {
+	case Yes:
+		return ""
+	case No:
+		return "a process holds its worktree open"
+	default:
+		return "whether a process holds its worktree open is unclear"
+	}
 }

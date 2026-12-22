@@ -173,6 +173,7 @@ ALTER TABLE events ADD COLUMN version TEXT;
 ALTER TABLE events ADD COLUMN seq INTEGER;
 ALTER TABLE events ADD COLUMN class TEXT;
 ALTER TABLE events ADD COLUMN woke INTEGER;
+CREATE INDEX events_session ON events(session, at);
 CREATE INDEX events_waiting ON events(session, at) WHERE subject IS NOT NULL AND woke IS NULL;
 CREATE TABLE event_subjects (
   kind TEXT NOT NULL, subject TEXT NOT NULL, version TEXT NOT NULL, seq INTEGER NOT NULL, at INTEGER NOT NULL,
@@ -220,7 +221,7 @@ CREATE TRIGGER work_products_removed AFTER DELETE ON work_products BEGIN
 INSERT OR IGNORE INTO exports_due (name) SELECT 'rules' WHERE EXISTS (SELECT 1 FROM rules);
 INSERT OR IGNORE INTO exports_due (name) SELECT 'approvals' WHERE EXISTS (SELECT 1 FROM approvals);
 INSERT OR IGNORE INTO exports_due (name) SELECT 'capabilities' WHERE EXISTS (SELECT 1 FROM capabilities);
-CREATE TABLE registry_exports_due (session TEXT PRIMARY KEY, args TEXT NOT NULL) STRICT;
+CREATE TABLE registry_exports_due (session TEXT PRIMARY KEY) STRICT;
 CREATE TABLE passes (name TEXT PRIMARY KEY, at INTEGER NOT NULL) STRICT;
 CREATE TABLE collection_candidates (
   session TEXT PRIMARY KEY, reason TEXT NOT NULL, intervals INTEGER NOT NULL, first INTEGER NOT NULL

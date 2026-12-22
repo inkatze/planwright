@@ -1,0 +1,359 @@
+package sessions
+
+import (
+	"context"
+	"errors"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/inkatze/planwright/core/internal/clock"
+	"github.com/inkatze/planwright/core/internal/proc"
+	"github.com/inkatze/planwright/core/internal/store"
+)
+
+// looked is Trees with a step of the test's own after each look.
+type looked struct {
+	*Trees
+	then  func(n int, t *Tree)
+	looks int
+}
+
+func (l *looked) Look(ctx context.Context, dir string, since time.Time) (*Tree, error) {
+	t, err := l.Trees.Look(ctx, dir, since)
+	l.looks++
+	if l.then != nil {
+		l.then(l.looks, t)
+	}
+	return t, err
+}
+
+// yard is a fixture host: a store, a collector over it and the workers the
+// test started.
+type yard struct {
+	t      *testing.T
+	s      *store.Store
+	c      *Collector
+	host   *watched
+	trees  *looked
+	clock  *clock.Fake
+	home   string
+	closed []string
+}
+
+func newYard(t *testing.T, r *repo, ws ...*started) *yard {
+	t.Helper()
+	at := clock.NewFake(epoch)
+	s, err := store.Open(t.Context(), store.Options{Dir: filepath.Join(t.TempDir(), "store"), BusyTimeout: 5 * time.Second, Snapshots: 1, Clock: at})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := s.Close(); err != nil {
+			t.Error(err)
+		}
+	})
+	e, w := ender(ws...)
+	y := &yard{t: t, s: s, host: w, clock: at, home: t.TempDir()}
+	y.trees = &looked{Trees: &Trees{Host: w, Clock: at, Limit: time.Minute}}
+	if r != nil {
+		y.trees.Env = r.env
+	}
+	y.c = &Collector{Store: s, Host: w, Trees: y.trees, Ender: e, Clock: at, Routing: store.Routing{Timer: time.Hour, Redeliver: time.Minute},
+		Interval: time.Hour, RaiseAfter: 3, Idle: 24 * time.Hour, Live: true,
+		Home:  func(context.Context, string) (string, error) { return y.home, nil },
+		Close: func(_ context.Context, id string) error { y.closed = append(y.closed, id); return nil }}
+	y.must(s.LaunchSession(t.Context(), store.Session{ID: "mc", Type: "mission-control", Program: "alpha"}, store.Launch{}))
+	return y
+}
+
+func (y *yard) must(err error) {
+	y.t.Helper()
+	if err != nil {
+		y.t.Fatal(err)
+	}
+}
+
+// worker registers a worker with the process given, nil for one with none.
+func (y *yard) worker(id, launcher, dir string, s *started) {
+	y.t.Helper()
+	var p *store.Process
+	if s != nil {
+		p = &s.record
+	}
+	y.must(y.s.Register(y.t.Context(), store.Session{ID: id, Type: "headless-worker", Program: "alpha", Worktree: dir},
+		store.Launch{Launcher: launcher}, store.Registration{Scope: "alpha:task-1"}, p))
+}
+
+// pass makes the next interval's pass and gives what it logged.
+func (y *yard) pass() []store.Collection {
+	y.t.Helper()
+	y.clock.Advance(y.c.Interval)
+	y.must(y.c.Pass(y.t.Context()))
+	got, err := y.s.Collections(y.t.Context(), y.clock.Now())
+	y.must(err)
+	return got
+}
+
+func (y *yard) one(outcome, why string) {
+	y.t.Helper()
+	got := y.pass()
+	if len(got) != 1 || got[0].Outcome != outcome || !strings.Contains(got[0].Reason, why) {
+		y.t.Errorf("logged %+v, want one %s (%s)", got, outcome, why)
+	}
+}
+
+func (y *yard) state(id string) string {
+	y.t.Helper()
+	w, err := y.s.Worker(y.t.Context(), id)
+	y.must(err)
+	return w.State
+}
+
+func (y *yard) reports() []store.Listed {
+	y.t.Helper()
+	all, err := y.s.Listing(y.t.Context(), y.c.Routing, "mc")
+	y.must(err)
+	return all
+}
+
+func (s *started) exit(t *testing.T) {
+	t.Helper()
+	if err := s.cmd.Process.Kill(); err != nil {
+		t.Fatal(err)
+	}
+	ended(s.ids[0])
+}
+
+func present(dir string) bool { _, err := os.Lstat(dir); return !errors.Is(err, os.ErrNotExist) }
+
+// REQ-F1.5: a worker whose process exited and whose branch is pushed is
+// collected at the next interval, with what it started, its worktree's loose
+// files kept. An unread item does not hold it, and stays (REQ-F1.6).
+func TestAnExitedWorkerIsCollected(t *testing.T) {
+	r := newRepo(t)
+	r.write("notes.md", "mine")
+	s := start(t, r.worktree, "w", "group stray")
+	y := newYard(t, &r, s)
+	y.worker("w", "mc", r.worktree, s)
+	it, err := y.s.Raise(t.Context(), y.c.Routing, "w:turn:1", store.KindResult, "w", "done")
+	y.must(err)
+	if got := y.pass(); len(got) != 0 {
+		t.Errorf("a worker that runs was logged: %+v", got)
+	}
+	s.exit(t)
+	y.one(store.Collected, "exited")
+	if y.state("w") != store.RetiredState || present(r.worktree) || len(y.closed) != 1 {
+		t.Errorf("the row is %s, the worktree there: %t, closed %v", y.state("w"), present(r.worktree), y.closed)
+	}
+	for _, id := range s.ids {
+		if alive(id) {
+			t.Errorf("%d outlived its worker", id.PID)
+		}
+	}
+	if b, err := os.ReadFile(filepath.Join(y.home, "reclaimed", "widgets", branch, "notes.md")); err != nil || string(b) != "mine" {
+		t.Errorf("the reclaim folder has %q, %v", b, err)
+	}
+	if kept, err := y.s.Item(t.Context(), it.ID); err != nil || kept.State != "queued" {
+		t.Errorf("the unread item is %+v, %v", kept, err)
+	}
+	if got := y.pass(); len(got) != 0 {
+		t.Errorf("collected twice: %+v", got)
+	}
+}
+
+// REQ-F1.5: a worker whose owner is gone is collected only once nothing holds
+// its clean, pushed worktree open.
+func TestAnOwnerlessWorkerIsCollectedOnceLetGo(t *testing.T) {
+	r := newRepo(t)
+	inside, outside := start(t, r.worktree, "x", alone), start(t, t.TempDir(), "w", "group")
+	y := newYard(t, &r, inside, outside)
+	y.worker("boss", "mc", "", nil)
+	y.worker("w", "boss", r.worktree, outside)
+	if got := y.pass(); len(got) != 0 {
+		t.Errorf("a worker with an owner was logged: %+v", got)
+	}
+	y.must(y.s.Retire(t.Context(), "boss"))
+	y.one(store.LeftAlone, "holds its worktree")
+	if !alive(outside.ids[0]) || !present(r.worktree) {
+		t.Fatal("a held worktree's worker was touched")
+	}
+	inside.exit(t)
+	y.one(store.Collected, "owner is gone")
+	if alive(outside.ids[0]) || alive(outside.ids[1]) || present(r.worktree) || y.state("w") != store.RetiredState {
+		t.Error("the worker or its worktree is still there")
+	}
+}
+
+// REQ-F1.5: old, idle, completed or unclear is not dead. Such a worker is
+// reported to its owner, left running, and reported again only after the
+// configured number of intervals.
+func TestAnUnprovenWorkerIsReportedAndLeft(t *testing.T) {
+	s := start(t, t.TempDir(), "w", alone)
+	y := newYard(t, nil, s)
+	y.worker("w", "mc", "", s)
+	y.clock.Advance(365 * 24 * time.Hour)
+	for i, want := range []int{1, 1, 1, 2} {
+		y.one(store.LeftAlone, "last heard of")
+		if got := y.reports(); len(got) != want {
+			t.Errorf("after %d intervals there are %d reports, want %d", i+1, len(got), want)
+		}
+	}
+	if !alive(s.ids[0]) || len(y.host.sent) != 0 || y.state("w") != store.LiveState {
+		t.Error("an idle worker was touched")
+	}
+	y.worker("fresh", "mc", "", nil)
+	y.must(y.s.Complete(t.Context(), "fresh"))
+	found := false
+	for _, l := range y.pass() {
+		found = found || (l.Session == "fresh" && l.Outcome == store.LeftAlone && strings.Contains(l.Reason, "unclear"))
+	}
+	if !found || y.state("fresh") != store.LiveState {
+		t.Error("a completed worker with no process recorded was not left and logged")
+	}
+}
+
+// REQ-F1.5: a process with the worker's pid and another start time is not the
+// worker, which has exited, and is never signalled.
+func TestAReusedPidIsNotTheWorker(t *testing.T) {
+	s := start(t, t.TempDir(), "", alone)
+	y := newYard(t, nil, s)
+	was := *s
+	was.record.Start += "0"
+	y.worker("w", "mc", "", &was)
+	y.one(store.Collected, "exited")
+	if !alive(s.ids[0]) || len(y.host.sent) != 0 {
+		t.Error("the process that took the pid was signalled")
+	}
+}
+
+// REQ-F1.5: evidence that changes between the check and the act stops the
+// collection.
+func TestEvidenceThatChangesStopsTheCollection(t *testing.T) {
+	for name, c := range map[string]struct {
+		at     int
+		change func(*yard, *started, *Tree)
+	}{
+		"launched again before the act": {1, func(y *yard, next *started, _ *Tree) {
+			y.must(y.s.Relaunch(y.t.Context(), y.host, "w", next.record))
+		}},
+		"a commit before the act":     {2, func(_ *yard, _ *started, seen *Tree) { seen.Pushed = No }},
+		"a commit after it was ended": {3, func(_ *yard, _ *started, seen *Tree) { seen.Pushed = No }},
+		"opened after it was ended":   {3, func(_ *yard, _ *started, seen *Tree) { seen.Free = No }},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newRepo(t)
+			s, next := start(t, t.TempDir(), "w", alone), start(t, t.TempDir(), "w", alone)
+			y := newYard(t, &r, s, next)
+			y.worker("w", "mc", r.worktree, s)
+			s.exit(t)
+			if c.at != 1 {
+				next.exit(t)
+			}
+			y.trees.then = func(n int, seen *Tree) {
+				if n == c.at {
+					c.change(y, next, seen)
+				}
+			}
+			for _, l := range y.pass() {
+				if l.Outcome != store.LeftAlone {
+					t.Errorf("logged %+v", l)
+				}
+			}
+			if !present(r.worktree) || y.state("w") != store.LiveState {
+				t.Error("collected on evidence that had changed")
+			}
+			if c.at == 1 && !alive(next.ids[0]) {
+				t.Error("the worker launched again was ended")
+			}
+		})
+	}
+}
+
+// REQ-F1.5: what could not be stopped is named, and its worker stays.
+func TestAWorkerThatWillNotEndIsNamedAndKept(t *testing.T) {
+	s := start(t, t.TempDir(), "w", "stray")
+	y := newYard(t, nil, s)
+	y.worker("w", "mc", "", s)
+	s.exit(t)
+	y.host.refuse[s.pids[1]] = true
+	name := "pid " + strconv.Itoa(s.pids[1])
+	y.one(store.LeftAlone, name)
+	if got := y.reports(); len(got) != 1 || !strings.Contains(got[0].Item.Body, name) || y.state("w") != store.LiveState {
+		t.Errorf("reported %+v", got)
+	}
+	y.host.refuse[s.pids[1]] = false
+	y.one(store.Collected, "exited")
+}
+
+// Two workers in one worktree: the one that runs keeps it.
+func TestAWorktreeAnotherWorkerUsesStays(t *testing.T) {
+	r := newRepo(t)
+	s, other := start(t, t.TempDir(), "w", alone), start(t, t.TempDir(), "v", alone)
+	y := newYard(t, &r, s, other)
+	y.worker("w", "mc", r.worktree, s)
+	y.worker("v", "mc", r.worktree, other)
+	s.exit(t)
+	y.one(store.LeftAlone, "holds its worktree")
+	if !present(r.worktree) || !alive(other.ids[0]) {
+		t.Error("another worker's worktree was removed")
+	}
+}
+
+// REQ-H1.7: with the switch off a pass logs what it would do, and does
+// nothing.
+func TestAPassWithTheSwitchOffOnlyLogs(t *testing.T) {
+	r := newRepo(t)
+	s := start(t, r.worktree, "w", "group")
+	y := newYard(t, &r, s)
+	y.c.Live = false
+	y.worker("w", "mc", r.worktree, s)
+	y.worker("idle", "mc", "", nil)
+	y.must(y.s.Complete(t.Context(), "idle"))
+	s.exit(t)
+	got := map[string]string{}
+	for _, l := range y.pass() {
+		got[l.Session] = l.Outcome
+	}
+	if len(got) != 2 || got["w"] != store.WouldCollect || got["idle"] != store.LeftAlone {
+		t.Errorf("logged %v", got)
+	}
+	if !present(r.worktree) || !alive(s.ids[1]) || len(y.host.sent) != 0 || y.state("w") != store.LiveState || len(y.reports()) != 0 {
+		t.Error("a pass with the switch off acted")
+	}
+}
+
+// One pass is made at a time, and only when it is due. A lease lost while
+// the pass ran is an error of the pass.
+func TestOnePassAtATime(t *testing.T) {
+	r := newRepo(t)
+	s := start(t, t.TempDir(), "w", alone)
+	y := newYard(t, &r, s)
+	y.worker("w", "mc", r.worktree, s)
+	s.exit(t)
+	self, err := proc.System{}.Read(os.Getpid())
+	y.must(err)
+	other := store.Lease{ID: self.ID, Name: collection, Token: "theirs", Holder: "another pass"}
+	y.must(y.s.TakeLease(t.Context(), y.host, other))
+	if got := y.pass(); len(got) != 0 {
+		t.Errorf("two passes at once: %+v", got)
+	}
+	y.must(y.s.ReleaseLease(t.Context(), collection, "theirs"))
+	y.must(y.c.Pass(t.Context()))
+	if y.state("w") != store.LiveState {
+		t.Error("a pass was made before it was due")
+	}
+	y.trees.then = func(n int, _ *Tree) {
+		if n == 1 {
+			y.must(y.s.BreakLease(t.Context(), collection))
+			y.must(y.s.TakeLease(t.Context(), y.host, other))
+		}
+	}
+	y.clock.Advance(y.c.Interval)
+	if err := y.c.Pass(t.Context()); !errors.Is(err, store.ErrHeld) {
+		t.Errorf("the lost lease was not reported: %v", err)
+	}
+}
