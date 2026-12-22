@@ -57,6 +57,7 @@ func newYard(t *testing.T, r *repo, ws ...*started) *yard {
 		}
 	})
 	e, w := ender(ws...)
+	e.Kept = Kept(s)
 	y := &yard{t: t, s: s, host: w, clock: at, home: t.TempDir()}
 	y.trees = &looked{Trees: &Trees{Host: w, Clock: at, Limit: time.Minute}}
 	if r != nil {

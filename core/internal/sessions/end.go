@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"slices"
 	"syscall"
 	"time"
 
@@ -30,6 +31,10 @@ type Ender struct {
 	// Grace is how long a process told to end politely has, and then how long
 	// one killed has to go.
 	Grace time.Duration
+	// Kept lists the long-lived processes that are no session's. They outlive
+	// the session that started them, whose handle they carry, so they are
+	// ended only when asked for by name.
+	Kept func(ctx context.Context) ([]store.Process, error)
 }
 
 // End ends the recorded processes, their groups and everything they started,
@@ -37,14 +42,26 @@ type Ender struct {
 // process is signalled by its own identity, never a group by its number.
 // handle is the worker's own, "" for a process that is no session's.
 func (e *Ender) End(ctx context.Context, handle string, recorded []store.Process) ([]proc.Info, error) {
-	known := map[proc.ID]bool{}
+	known, keep := map[proc.ID]bool{}, map[proc.ID]bool{}
+	if e.Kept != nil {
+		kept, err := e.Kept(ctx)
+		if err != nil {
+			return nil, err
+		}
+		for _, p := range kept {
+			keep[p.ID] = true
+		}
+		for _, p := range recorded {
+			delete(keep, p.ID)
+		}
+	}
 	var b belongings
 	scan := func() (running []proc.Info, err error) {
 		all, err := e.Host.List()
 		if err != nil {
 			return nil, err
 		}
-		b = belonging(e.Host, all, handle, recorded, known)
+		b = belonging(e.Host, all, handle, recorded, known, keep)
 		if b.own {
 			return nil, fmt.Errorf("%w: pid %d", ErrOwnProcess, os.Getpid())
 		}
@@ -114,22 +131,64 @@ type belongings struct {
 	own          bool
 }
 
+// spared are the pids of the kept processes, their groups and all they
+// started, short of a recorded process one of them started.
+func spared(all []proc.Info, children map[int][]proc.Info, keep map[proc.ID]bool, recorded []store.Process) map[int]bool {
+	kept, groups := map[int]bool{}, map[int]bool{}
+	var spare func(p proc.Info)
+	spare = func(p proc.Info) {
+		if kept[p.PID] || slices.ContainsFunc(recorded, func(r store.Process) bool { return r.PID == p.PID }) {
+			return
+		}
+		kept[p.PID] = true
+		for _, c := range children[p.PID] {
+			spare(c)
+		}
+	}
+	for _, p := range all {
+		if keep[p.ID] {
+			groups[p.PID] = true
+		}
+	}
+	for _, p := range all {
+		if keep[p.ID] || groups[p.PGID] {
+			spare(p)
+		}
+	}
+	return kept
+}
+
 // belonging sorts out whose each process is. A worker's are the recorded
-// ones, the ones in a recorded one's group, the ones carrying the worker's
-// handle, the ones already known as its, and whatever any of these started.
-// One carrying another worker's handle is that worker's, with all it started,
-// unless it is the recorded process itself.
-func belonging(host proc.Host, all []proc.Info, handle string, recorded []store.Process, known map[proc.ID]bool) belongings {
+// ones, the ones in a group a recorded one leads, the ones carrying the
+// worker's handle, the ones already known as its, and whatever any of these
+// started. One carrying another worker's handle is that worker's, with all it
+// started, unless it is the recorded process itself, and one of keep is
+// nobody's, with its group and all it started.
+func belonging(host proc.Host, all []proc.Info, handle string, recorded []store.Process, known, keep map[proc.ID]bool) belongings {
 	byPID, children := map[int]proc.Info{}, map[int][]proc.Info{}
 	for _, p := range all {
 		byPID[p.PID] = p
 		children[p.PPID] = append(children[p.PPID], p)
 	}
 	var b belongings
+	// A process that is no session's carries the handle of whichever session
+	// started it, and so does what it started.
+	handles := []string{"", handle}
+	for _, r := range recorded {
+		if p, there := byPID[r.PID]; there && p.Start == r.Start {
+			marker, _ := host.Env(p.PID, HandleVar)
+			handles = append(handles, marker)
+		}
+	}
+	kept := spared(all, children, keep, recorded)
+	anothers := func(p proc.Info) bool {
+		marker, _ := host.Env(p.PID, HandleVar)
+		return kept[p.PID] || !slices.Contains(handles, marker)
+	}
 	taken := map[int]bool{}
 	var take func(p proc.Info, recorded bool)
 	take = func(p proc.Info, recorded bool) {
-		if taken[p.PID] || p.PID <= 1 || (!recorded && anothers(host, p, handle)) {
+		if taken[p.PID] || p.PID <= 1 || (!recorded && anothers(p)) {
 			return
 		}
 		taken[p.PID] = true
@@ -147,17 +206,17 @@ func belonging(host proc.Host, all []proc.Info, handle string, recorded []store.
 		}
 	}
 	for _, r := range recorded {
-		leader, there := byPID[r.PID]
-		if there && leader.Start == r.Start {
-			take(leader, true)
+		head, led := byPID[r.PID]
+		if led && head.Start == r.Start {
+			take(head, true)
 		}
-		if r.PGID <= 1 {
+		// A group another process leads holds more than the recorded one's.
+		if r.PGID != r.PID {
 			continue
 		}
-		head, led := byPID[r.PGID]
 		for _, p := range all {
 			switch {
-			case p.PGID != r.PGID || taken[p.PID] || p.Zombie || anothers(host, p, handle):
+			case p.PGID != r.PGID || taken[p.PID] || p.Zombie || anothers(p):
 			case led && head.Start == r.Start:
 				take(p, false)
 			case led:
@@ -175,10 +234,4 @@ func belonging(host proc.Host, all []proc.Info, handle string, recorded []store.
 		b.own = taken[pid]
 	}
 	return b
-}
-
-// anothers says whether a process carries the handle of another worker.
-func anothers(host proc.Host, p proc.Info, handle string) bool {
-	marker, known := host.Env(p.PID, HandleVar)
-	return known && marker != "" && marker != handle
 }

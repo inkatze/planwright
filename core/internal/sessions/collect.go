@@ -331,9 +331,7 @@ func (c *Collector) stillDead(was, now store.Worker) error {
 
 // stuck records and reports what of a dead worker could not be ended.
 func (c *Collector) stuck(ctx context.Context, w store.Worker, left []proc.Info) error {
-	var named []string
 	for _, p := range left {
-		named = append(named, fmt.Sprintf("pid %d (group %d, started %s)", p.PID, p.PGID, p.Started.UTC().Format(time.RFC3339)))
 		for _, r := range w.Processes {
 			if r.ID == p.ID {
 				if err := c.Store.EndProcess(ctx, r.Number, store.ProcessStuck); err != nil {
@@ -342,7 +340,16 @@ func (c *Collector) stuck(ctx context.Context, w store.Worker, left []proc.Info)
 			}
 		}
 	}
-	return c.leave(ctx, w, "its work is dead, but these processes could not be ended or are not known to be its own: "+strings.Join(named, ", "))
+	return c.leave(ctx, w, "its work is dead, but these processes could not be ended or are not known to be its own: "+list(left))
+}
+
+// list names processes for a report.
+func list(ps []proc.Info) string {
+	named := make([]string, 0, len(ps))
+	for _, p := range ps {
+		named = append(named, fmt.Sprintf("pid %d (group %d, started %s)", p.PID, p.PGID, p.Started.UTC().Format(time.RFC3339)))
+	}
+	return strings.Join(named, ", ")
 }
 
 // leave logs a candidate left running, and reports it to its owner in its

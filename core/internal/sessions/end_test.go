@@ -370,9 +370,17 @@ func TestWhoseAProcessIs(t *testing.T) {
 			all:     []proc.Info{info(100, 1, 100, time.Hour), info(101, 100, 101, time.Minute), info(102, 101, 102, time.Minute)},
 			markers: map[int]string{101: "w2"}, ours: []int{100},
 		},
+		"a long-lived process it started, and that one's child": {
+			all:     []proc.Info{info(100, 1, 100, time.Hour), info(400, 100, 100, time.Minute), info(401, 400, 401, time.Minute)},
+			markers: map[int]string{400: "w1"}, ours: []int{100},
+		},
+		"a worker a long-lived process started, and that one's child": {
+			all:     []proc.Info{info(400, 1, 400, time.Hour), info(100, 400, 400, time.Minute), info(101, 100, 101, time.Minute), info(402, 400, 400, time.Minute)},
+			markers: map[int]string{400: "w1", 402: "w1"}, ours: []int{100, 101},
+		},
 		"nothing of it left": {all: []proc.Info{info(300, 1, 300, time.Hour)}},
 	} {
-		got := belonging(scripted{markers: c.markers}, append(c.all, self), "w1", []store.Process{record}, nil)
+		got := belonging(scripted{markers: c.markers}, append(c.all, self), "w1", []store.Process{record}, nil, map[proc.ID]bool{{PID: 400, Start: "s400"}: true})
 		for what, pair := range map[string][2][]int{"ours": {pidsOf(got.ours), c.ours}, "unsure": {pidsOf(got.unsure), c.unsure}} {
 			slices.Sort(pair[0])
 			if !slices.Equal(pair[0], pair[1]) {

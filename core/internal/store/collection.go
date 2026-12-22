@@ -129,3 +129,15 @@ func (s *Store) RaiseAbout(ctx context.Context, rt Routing, id, session, body st
 	})
 	return out, err
 }
+
+// RaiseFailure stores a failure the core found that is about no session, for
+// the operator. Raised again by its id it is left as it is.
+func (s *Store) RaiseFailure(ctx context.Context, id, program, body string) error {
+	return s.write(ctx, func(tx *sql.Tx) error {
+		if it, err := itemOf(ctx, tx, id); err != nil || it != nil {
+			return err
+		}
+		return s.insertItem(ctx, tx, Item{ID: id, Kind: KindFailure, Program: program, Source: CoreSource, Owner: Operator,
+			Body: redact.Text(body), State: "queued", At: s.clock.Now().UTC()})
+	})
+}
