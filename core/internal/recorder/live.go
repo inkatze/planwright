@@ -551,7 +551,7 @@ func (c *call) offWrite(ctx context.Context) int {
 	now := c.Clock.Now()
 	st := steps.Stamps{Start: now, End: now, StartHead: end}
 	began := false
-	if value(c.rest, "--outcome") != steps.OutcomeSkipped {
+	if f["--outcome"] != steps.OutcomeSkipped {
 		at, head, ok, err := c.st.StepBegin(ctx, c.worktree, f["--run"], f["--point"], f["--step"])
 		if err != nil {
 			return c.fail(exitFailed, err)
@@ -571,7 +571,7 @@ func (c *call) offWrite(ctx context.Context) int {
 	if err := c.sameCache(); err != nil {
 		return c.fail(exitFailed, err)
 	}
-	if err := c.stampWritten(strings.TrimSuffix(out.String(), "\n"), f["--run"], st, end); err != nil {
+	if err := c.stampWritten(strings.TrimSuffix(out.String(), "\n"), f["--run"], st, end, began); err != nil {
 		return c.fail(exitFailed, err)
 	}
 	if began {
@@ -591,8 +591,8 @@ func (c *call) offWrite(ctx context.Context) int {
 
 // stampWritten puts the core's stamps in the record an off write's body
 // printed, or sets that record aside: unstamped, it carries the start the
-// body was handed.
-func (c *call) stampWritten(path, run string, st steps.Stamps, end string) error {
+// body was handed. began says the start was read at a begin.
+func (c *call) stampWritten(path, run string, st steps.Stamps, end string, began bool) error {
 	name := filepath.Base(path)
 	if filepath.Dir(path) != filepath.Join(c.cache(), run) || !recordName.MatchString(name) {
 		err := fmt.Errorf("the shell body printed %q, no record of run %s", path, run)
@@ -614,7 +614,11 @@ func (c *call) stampWritten(path, run string, st steps.Stamps, end string) error
 		err = fmt.Errorf("%w: the shell body printed a %s record, not a step's", steps.ErrUnreadable, rec.Type)
 	}
 	if err == nil {
-		err = c.put(filepath.Join(run, name), restamp(body, stampsOf(rec, st, end)))
+		set := stampsOf(rec, st, end)
+		if !began {
+			delete(set, "start-source")
+		}
+		err = c.put(filepath.Join(run, name), restamp(body, set))
 	}
 	if err != nil {
 		if linkErr := unlinked(c.dir, run); linkErr != nil {
