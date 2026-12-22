@@ -2,10 +2,12 @@
 # The worker guard's real-prompt corpus, replayed
 # (REQ-H1.3, REQ-A1.11): every row of tests/fixtures/worker-guard-corpus.tsv
 # runs through scripts/worker-command-guard.sh with a session record injected,
-# here under the empty policy and in tests/test-worker-guard-corpus-*.sh under
-# the others. A row of a shipped class must reach its expected verdict in every
-# column; a pending class's stalls are reported only, and a false-allow fails
-# in every class.
+# here under the empty policy and under the others in
+# tests/test-worker-guard-corpus-own-branch.sh,
+# tests/test-worker-guard-corpus-scratch.sh and
+# tests/test-worker-guard-corpus-both-arms.sh. A row of a shipped class must
+# reach its expected verdict in every column; a pending class's stalls are
+# reported only, and a false-allow fails in every class.
 #
 # The harness (tests/lib/worker-guard-corpus.sh) checks itself first against
 # small synthetic corpora, because a replay that never fails reads exactly like
