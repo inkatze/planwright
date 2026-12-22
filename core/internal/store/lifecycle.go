@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -95,11 +96,15 @@ func (s *Store) putProcess(ctx context.Context, tx *sql.Tx, p Process) (int64, e
 		return 0, err
 	}
 	at := s.clock.Now().Unix()
+	seen := at
+	if !p.Seen.IsZero() {
+		seen = p.Seen.Unix()
+	}
 	r, err := tx.ExecContext(ctx, `INSERT INTO processes (session,program,kind,name,root,pid,start,pgid,at,seen)
 		VALUES (nullif(?,''),nullif(?,''),?,?,?,?,?,?,?,?)
 		ON CONFLICT (pid,start) DO UPDATE SET session=excluded.session, program=excluded.program, kind=excluded.kind,
 		name=excluded.name, root=excluded.root, pgid=excluded.pgid, state='running', seen=excluded.seen`,
-		p.Session, p.Program, p.Kind, p.Name, p.Root, p.PID, p.Start, p.PGID, at, at)
+		p.Session, p.Program, p.Kind, p.Name, p.Root, p.PID, p.Start, p.PGID, at, seen)
 	if err != nil {
 		return 0, err
 	}
@@ -184,6 +189,113 @@ func (s *Store) putRegistration(ctx context.Context, tx *sql.Tx, id string, reg 
 		return err
 	}
 	return oweRegistry(ctx, tx, id)
+}
+
+// Mirrored is what the shell registry says of a worker.
+type Mirrored struct {
+	ID string
+	// Owner is a session's id and OwnerRole a program, one of them or neither.
+	Owner, OwnerRole string
+	Registration
+	// Process is the worker's own, nil when the registry names none that runs.
+	Process *Process
+	// Closed is a worker the registry retired, and Live a row the core is to
+	// act on, which a shadow row is not.
+	Closed, Live bool
+}
+
+// Mirror writes a registry row into the store. The owner recorded for a
+// worker not retired stays, whoever writes its row again. A session the core
+// launched has a row of its own, which only a live mirror adds to.
+func (s *Store) Mirror(ctx context.Context, host proc.Reader, m Mirrored) error {
+	protected, policy, err := rowValues(Session{ID: m.ID, Type: "headless-worker"})
+	if err != nil {
+		return err
+	}
+	fresh := ShadowState
+	if m.Live {
+		fresh = LiveState
+	}
+	if same, err := s.mirrors(ctx, m, fresh); err != nil || same {
+		return err
+	}
+	return s.write(ctx, func(tx *sql.Tx) error {
+		var state string
+		var registered bool
+		err := tx.QueryRowContext(ctx, "SELECT state, registered IS NOT NULL FROM sessions WHERE id=?", m.ID).Scan(&state, &registered)
+		at := s.clock.Now().Unix()
+		switch {
+		case errors.Is(err, sql.ErrNoRows):
+			if m.Closed {
+				return nil
+			}
+			if _, err := tx.ExecContext(ctx, `INSERT INTO sessions (id,type,program,owner,owner_role,protected,policy,attended,state,created,updated)
+				VALUES (?,'headless-worker',?,nullif(?,''),nullif(?,''),?,?,0,?,?,?)`,
+				m.ID, m.OwnerRole, m.Owner, m.OwnerRole, protected, policy, fresh, at, at); err != nil {
+				return err
+			}
+		case err != nil:
+			return err
+		case !registered && !m.Live:
+			return nil
+		case m.Closed:
+			_, err := tx.ExecContext(ctx, "UPDATE sessions SET state='retired', holds=NULL, updated=? WHERE id=? AND state<>'retired'", at, m.ID)
+			return err
+		case state == RetiredState:
+			if _, err := tx.ExecContext(ctx, `UPDATE sessions SET state=?1, completed=NULL, updated=?2,
+				owner=CASE WHEN ?3||?4='' THEN owner ELSE nullif(?3,'') END,
+				owner_role=CASE WHEN ?3||?4='' THEN owner_role ELSE nullif(?4,'') END WHERE id=?5`, fresh, at, m.Owner, m.OwnerRole, m.ID); err != nil {
+				return err
+			}
+		default:
+			if _, err := tx.ExecContext(ctx, `UPDATE sessions SET state=CASE WHEN ?1 THEN 'live' ELSE state END, updated=?2,
+				owner=CASE WHEN owner IS NULL AND owner_role IS NULL THEN nullif(?3,'') ELSE owner END,
+				owner_role=CASE WHEN owner IS NULL AND owner_role IS NULL THEN nullif(?4,'') ELSE owner_role END WHERE id=?5`,
+				m.Live, at, m.Owner, m.OwnerRole, m.ID); err != nil {
+				return err
+			}
+		}
+		if err := s.putRegistration(ctx, tx, m.ID, m.Registration); err != nil || m.Process == nil {
+			return err
+		}
+		before, err := processes(ctx, tx, ProcessQuery{Session: m.ID, Running: true})
+		if err != nil {
+			return err
+		}
+		for _, was := range before {
+			if was.Kind == ProcessSession && was.ID != m.Process.ID && proc.Check(host, was.ID) == proc.Exited {
+				if _, err := tx.ExecContext(ctx, "UPDATE processes SET state='ended' WHERE id=?", was.Number); err != nil {
+					return err
+				}
+			}
+		}
+		p := *m.Process
+		p.Session, p.Kind = m.ID, ProcessSession
+		_, err = s.putProcess(ctx, tx, p)
+		return err
+	})
+}
+
+// mirrors says whether the store already has what the registry says, so a row
+// read again changes nothing, the time it last changed included.
+func (s *Store) mirrors(ctx context.Context, m Mirrored, fresh string) (bool, error) {
+	w, err := s.Worker(ctx, m.ID)
+	if err != nil || w == nil {
+		return w == nil && m.Closed, err
+	}
+	if m.Closed {
+		return w.State == RetiredState, nil
+	}
+	if (w.State != fresh && (m.Live || w.State != LiveState)) || w.Registration != m.Registration ||
+		(w.Owner == "" && w.OwnerRole == "" && m.Owner+m.OwnerRole != "") {
+		return false, nil
+	}
+	return m.Process == nil || slices.ContainsFunc(w.Processes, func(p Process) bool { return p.ID == m.Process.ID }), nil
+}
+
+// GoLive turns every shadow row into one the core acts on.
+func (s *Store) GoLive(ctx context.Context) error {
+	return s.exec(ctx, "UPDATE sessions SET state='live' WHERE state='shadow'")
 }
 
 // oweRegistry marks a registered session's line of the shell registry as one

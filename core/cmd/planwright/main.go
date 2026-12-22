@@ -24,6 +24,7 @@ import (
 	"github.com/inkatze/planwright/core/internal/policy"
 	"github.com/inkatze/planwright/core/internal/recorder"
 	"github.com/inkatze/planwright/core/internal/replay"
+	"github.com/inkatze/planwright/core/internal/sessions"
 )
 
 // version is stamped at build time.
@@ -65,6 +66,9 @@ func run(ctx context.Context, args []string, clk clock.Clock, out, errw io.Write
 	if len(args) > 0 && (args[0] == recorder.StepRecord || args[0] == recorder.StepRun) {
 		return recorderCmd(ctx, args[0], args[1:], clk, out, errw)
 	}
+	if len(args) > 0 && (args[0] == sessions.FleetState || args[0] == sessions.OrchestrateLock) {
+		return sessionsShim(clk, out, errw).Run(ctx, args[0], args[1:])
+	}
 	rec := &recorded{w: out}
 	rc := dispatch(ctx, args, clk, rec, errw)
 	if rec.err != nil {
@@ -76,7 +80,7 @@ func run(ctx context.Context, args []string, clk clock.Clock, out, errw io.Write
 
 func dispatch(ctx context.Context, args []string, clk clock.Clock, out, errw io.Writer) int {
 	if len(args) == 0 {
-		fmt.Fprintln(errw, "usage: planwright --version | replay | fixtures | must-allow | workflow-steps | step-record | step-run | hook | shadow | live-switch | verb | verbs-live | pre-push-check | kickoff-publish | doctor | review-loop | readiness | sandbox | record-broker | kill-switch | guard")
+		fmt.Fprintln(errw, "usage: planwright --version | replay | fixtures | must-allow | workflow-steps | step-record | step-run | fleet-state | orchestrate-lock | hook | shadow | live-switch | verb | verbs-live | pre-push-check | kickoff-publish | doctor | review-loop | readiness | sandbox | record-broker | kill-switch | guard")
 		return exitUsage
 	}
 	switch args[0] {

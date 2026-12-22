@@ -1,0 +1,443 @@
+package sessions
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/inkatze/planwright/core/internal/clock"
+	"github.com/inkatze/planwright/core/internal/liveswitch"
+	"github.com/inkatze/planwright/core/internal/proc"
+	"github.com/inkatze/planwright/core/internal/store"
+)
+
+// repoRoot is the planwright root this package sits in, whose scripts/ holds
+// the shell bodies.
+func repoRoot(t *testing.T) string {
+	t.Helper()
+	dir, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for ; dir != filepath.Dir(dir); dir = filepath.Dir(dir) {
+		if _, err := os.Stat(filepath.Join(dir, "scripts", FleetState+"-shell.sh")); err == nil {
+			return dir
+		}
+	}
+	t.Fatal("no planwright root above the package")
+	return ""
+}
+
+// booth is a fleet home, a spec to lock and a shim over a store.
+type booth struct {
+	t           *testing.T
+	home, spec  string
+	st          *store.Store
+	shim        *Shim
+	out, errs   bytes.Buffer
+	replacement []string
+}
+
+func newBooth(t *testing.T) *booth {
+	t.Helper()
+	base, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	b := &booth{t: t, home: filepath.Join(base, "fleet"), spec: filepath.Join(base, "specs", "alpha")}
+	for _, d := range []string{b.home, b.spec} {
+		if err := os.MkdirAll(d, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// The lock script takes a spec only under a repository's own spec root.
+	c := exec.CommandContext(t.Context(), "git", "init", "-q", base)
+	c.Env = []string{"PATH=" + os.Getenv("PATH"), "HOME=" + base, "GIT_CONFIG_NOSYSTEM=1"}
+	if out, err := c.CombinedOutput(); err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	at, dir := clock.NewFake(epoch), filepath.Join(t.TempDir(), "store")
+	open := func(ctx context.Context) (*store.Store, error) {
+		return store.Open(ctx, store.Options{Dir: dir, BusyTimeout: 5 * time.Second, Snapshots: 1, Clock: at})
+	}
+	if b.st, err = open(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := b.st.Close(); err != nil {
+			t.Error(err)
+		}
+	})
+	b.shim = &Shim{
+		Host: proc.System{}, Root: repoRoot(t), Dir: base, In: strings.NewReader(""),
+		Env: []string{"PATH=" + os.Getenv("PATH"), "HOME=" + base, "TMPDIR=" + base, "LC_ALL=C", "GIT_CONFIG_NOSYSTEM=1",
+			"PLANWRIGHT_FLEET_STATE_DIR=" + b.home},
+		Store: open,
+		Switch: func(st *store.Store) (*liveswitch.Mechanism, error) {
+			return liveswitch.New(st, liveswitch.Options{
+				Slices:      []liveswitch.Slice{Slice},
+				Window:      func(context.Context, string) (time.Duration, error) { return time.Hour, nil },
+				EarlyGoLive: func(context.Context) (string, error) { return liveswitch.EarlyByRecord, nil },
+				MustAllow:   func() error { return nil },
+			})
+		},
+		Replace: func(_ string, argv, _ []string) error { b.replacement = argv; return errors.New("replaced") },
+	}
+	return b
+}
+
+func (b *booth) run(script string, args ...string) int {
+	b.t.Helper()
+	b.out.Reset()
+	b.errs.Reset()
+	b.shim.Out, b.shim.Err = &b.out, &b.errs
+	return b.shim.Run(b.t.Context(), script, args)
+}
+
+func (b *booth) want(rc int, args ...string) {
+	b.t.Helper()
+	if got := b.run(FleetState, args...); got != rc {
+		b.t.Fatalf("%v: exit %d, want %d: %s", args, got, rc, b.errs.String())
+	}
+}
+
+// line is the registry's line for the worker w.
+func (b *booth) line() *Row {
+	b.t.Helper()
+	text, err := readRegistry(b.home)
+	if err != nil {
+		b.t.Fatal(err)
+	}
+	return Last(text, "w")
+}
+
+func (b *booth) worker(id string) *store.Worker {
+	b.t.Helper()
+	w, err := b.st.Worker(b.t.Context(), id)
+	if err != nil {
+		b.t.Fatal(err)
+	}
+	return w
+}
+
+// tally is what the live switch's shadow record holds: the calls judged, and
+// the ones that differed.
+func (b *booth) tally() (all, differ int) {
+	b.t.Helper()
+	sw, err := b.st.ReadSwitch(b.t.Context(), Slice.Name)
+	if err != nil {
+		b.t.Fatal(err)
+	}
+	if sw.Window == nil {
+		return 0, 0
+	}
+	for _, y := range sw.Window.Tallies {
+		all += int(y.Seen)
+		if y.Differs != "" {
+			differ += int(y.Seen)
+		}
+	}
+	return all, differ
+}
+
+// turnOn turns the fixture's switch on, writing the store itself.
+func (b *booth) turnOn() {
+	b.t.Helper()
+	err := b.st.UpdateSwitch(b.t.Context(), Slice.Name, nil, func(store.Switch, time.Time) (*store.SwitchWrite, error) {
+		return &store.SwitchWrite{State: store.SwitchOn, EndWindow: true}, nil
+	})
+	if err != nil {
+		b.t.Fatal(err)
+	}
+}
+
+func process(pid int) string { return "process " + strconv.Itoa(pid) }
+
+// REQ-H1.7: while the switch is off the shell body's answers and its file are
+// what a caller gets, whatever the core would have said, and the store's copy
+// is one no reader of live sessions sees.
+func TestWithTheSwitchOffTheBodyDecides(t *testing.T) {
+	b := newBooth(t)
+	s := start(t, t.TempDir(), "w", alone)
+	b.want(0, "register", "w", "alpha:task-1", "--owner", "mission-control:alpha", "--backend", "stream-json", "--death-handle", process(s.pids[0]))
+	b.want(3, "register", "w", "alpha:task-1", "--if-changed", "--owner", "mission-control:alpha", "--backend", "stream-json", "--death-handle", process(s.pids[0]))
+	b.want(0, "amend", "w", "--name", "one", "--inbox", "one.sock")
+	b.want(2, "register", "../w", "alpha")
+	b.want(3, "retire", "w", "alpha:task-2")
+	if all, differ := b.tally(); all != 5 || differ != 0 {
+		t.Errorf("%d calls judged, %d differ, want 5 and none", all, differ)
+	}
+	w := b.worker("w")
+	if w == nil || w.State != store.ShadowState || w.OwnerRole != "alpha" || w.Name != "one" || len(w.Processes) != 1 || w.Processes[0].ID != s.ids[0] {
+		t.Fatalf("the store's copy is %+v", w)
+	}
+	if live, err := b.st.Session(t.Context(), "w"); err != nil || live != nil {
+		t.Errorf("a shadow row is read as a live session: %+v, %v", live, err)
+	}
+	b.want(0, "retire", "w", "alpha:task-1", "--owner", "mission-control:alpha", "--backend", "stream-json", "--death-handle", process(s.pids[0]))
+	if r := b.line(); r == nil || !r.Closed || b.worker("w").State != store.RetiredState {
+		t.Errorf("after the retire the line is %+v", r)
+	}
+	if _, err := os.Lstat(filepath.Join(b.home, liveMark)); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("a home the core never decided in is marked: %v", err)
+	}
+}
+
+// A verb that writes nothing the core holds goes to the body whole, and no
+// store is opened for it.
+func TestOtherVerbsGoToTheBody(t *testing.T) {
+	b := newBooth(t)
+	b.shim.Store = func(context.Context) (*store.Store, error) {
+		t.Error("a store was opened")
+		return nil, errors.New("no")
+	}
+	for _, args := range [][]string{{"root"}, {"registry"}, {"bound-incr", "3"}, {}, {"nothing"}} {
+		b.run(FleetState, args...)
+		want := append([]string{filepath.Join(b.shim.Root, "scripts", FleetState+"-shell.sh")}, args...)
+		if !slices.Equal(b.replacement, want) {
+			t.Errorf("%v ran %v", args, b.replacement)
+		}
+	}
+}
+
+// REQ-H1.7: a difference is recorded by its field, and one another writer or
+// the host made is not a difference.
+func TestACallIsComparedByWhatItLeft(t *testing.T) {
+	row := func(worker, scope string) string {
+		return fmt.Sprintf("100\t%s\t%s\t-\t-\t-\t-\t-\t-\n", worker, scope)
+	}
+	args := []string{"w", "alpha"}
+	for name, c := range map[string]struct {
+		after   string
+		rc      int
+		said    string
+		differs string
+		judged  bool
+	}{
+		"agrees":                       {after: row("v", "x") + row("w", "alpha"), judged: true},
+		"another exit":                 {after: row("v", "x"), rc: 3, differs: FieldExit, judged: true},
+		"another line":                 {after: row("v", "x") + row("w", "beta"), differs: FieldState, judged: true},
+		"no line":                      {after: row("v", "x"), differs: FieldState, judged: true},
+		"another worker wrote too":     {after: row("v", "x") + row("u", "y") + row("w", "alpha"), judged: true},
+		"written twice meanwhile":      {after: row("v", "x") + row("w", "beta") + row("w", "alpha")},
+		"the registry was replaced":    {after: row("w", "alpha")},
+		"the lock was not to be had":   {after: row("v", "x"), rc: 2, said: "fleet-state: gave up acquiring the lock"},
+		"refused for the call's sake":  {after: row("v", "x"), rc: 2, said: "fleet-state: refusing malformed scope", differs: FieldExit, judged: true},
+		"ended by a signal":            {after: row("v", "x"), rc: 143},
+		"another's line, this refused": {after: row("v", "x") + row("w", "beta"), rc: 3},
+	} {
+		differs, judged := compare(row("v", "x"), c.after, verbRegister, args, c.rc, c.said)
+		if differs != c.differs || judged != c.judged {
+			t.Errorf("%s: %q, judged %t, want %q, %t", name, differs, judged, c.differs, c.judged)
+		}
+	}
+}
+
+// REQ-F1.1: with the switch on, a recover keeps the worker's owner, and the
+// registry's line says what the store does.
+func TestARecoverKeepsTheOwner(t *testing.T) {
+	b := newBooth(t)
+	b.want(0, "register", "w", "alpha:task-1", "--owner", "mission-control:alpha")
+	b.turnOn()
+	b.want(0, "register", "w", "alpha:task-1", "--owner", "somebody", "--backend", "tmux")
+	w, r := b.worker("w"), b.line()
+	if w.State != store.LiveState || w.OwnerRole != "alpha" || w.Backend != "tmux" || r.Owner != "mission-control:alpha" || r.Backend != "tmux" {
+		t.Errorf("the row is %+v, the line %+v", w, r)
+	}
+	b.want(0, "amend", "w", "--name", "one")
+	b.want(0, "retire", "w", "alpha:task-1", "--owner", "mission-control:alpha", "--backend", "tmux")
+	b.want(0, "register", "w", "alpha:task-1", "--backend", "tmux")
+	if w, r := b.worker("w"), b.line(); w.State != store.LiveState || w.OwnerRole != "alpha" || r.Closed || r.Owner != "mission-control:alpha" {
+		t.Errorf("brought back, the row is %+v, the line %+v", w, r)
+	}
+	if due, err := b.st.RegistryDue(t.Context()); err != nil || len(due) != 0 {
+		t.Errorf("lines still due: %v, %v", due, err)
+	}
+}
+
+// REQ-F1.6: a session's retire of a worker with an unread item is refused,
+// naming it, whatever its status, and passes once the item is read.
+func TestARetireWaitsForTheUnreadItem(t *testing.T) {
+	b := newBooth(t)
+	b.turnOn()
+	b.want(0, "register", "w", "alpha")
+	it, err := b.st.Raise(t.Context(), store.Routing{Timer: time.Hour, Redeliver: time.Hour}, "w:turn:1", store.KindResult, "w", "done")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := b.st.Complete(t.Context(), "w"); err != nil {
+		t.Fatal(err)
+	}
+	b.want(2, "retire", "w", "alpha")
+	if !strings.Contains(b.errs.String(), it.ID) || b.line().Closed || b.worker("w").State != store.LiveState {
+		t.Errorf("refused with %q, the line is %+v", b.errs.String(), b.line())
+	}
+	// A store that cannot be read is no leave to retire either.
+	opens := b.shim.Store
+	b.shim.Store = func(context.Context) (*store.Store, error) { return nil, errors.New("no store") }
+	b.want(2, "retire", "w", "alpha")
+	b.shim.Store = opens
+	if b.replacement != nil || b.line().Closed {
+		t.Error("a retire went to the body with no store read")
+	}
+	if err := b.st.MarkRead(t.Context(), it.ID, store.Operator); err != nil {
+		t.Fatal(err)
+	}
+	b.want(0, "retire", "w", "alpha")
+	if !b.line().Closed || b.worker("w").State != store.RetiredState {
+		t.Error("a retire with every item read did not go through")
+	}
+}
+
+// With the switch on, a line that could not be written is written by the next
+// call, and one a shell body wrote by itself is taken in.
+func TestTheRegistryCatchesUp(t *testing.T) {
+	b := newBooth(t)
+	b.turnOn()
+	b.want(0, "register", "w", "alpha")
+	if err := b.st.Retire(t.Context(), "w"); err != nil {
+		t.Fatal(err)
+	}
+	if err := b.shim.Sync(t.Context(), b.st, true); err != nil {
+		t.Fatal(err)
+	}
+	if !b.line().Closed {
+		t.Error("the line of a retired worker is still open")
+	}
+	if rc := b.shim.child(t.Context(), FleetState, []string{"register", "v", "beta"}, &b.out, &b.errs); rc != 0 {
+		t.Fatalf("exit %d: %s", rc, b.errs.String())
+	}
+	if err := b.shim.Sync(t.Context(), b.st, true); err != nil {
+		t.Fatal(err)
+	}
+	if w := b.worker("v"); w == nil || w.State != store.LiveState || w.Scope != "beta" {
+		t.Errorf("a line the shell wrote is %+v", w)
+	}
+}
+
+// REQ-F1.5: a registry row has a pid and no start time, so a pid that is gone
+// or was taken since is a worker that exited, and never the one that has it.
+func TestARowsProcessIsReadByWhenItWasWritten(t *testing.T) {
+	b := newBooth(t)
+	s := start(t, t.TempDir(), "", alone)
+	d := &desk{Shim: b.shim}
+	in, err := proc.System{}.Read(s.pids[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p, err := d.recorded(s.pids[0], in.Started.Add(time.Minute)); err != nil || p.ID != s.ids[0] {
+		t.Errorf("a process older than its row is %+v, %v", p, err)
+	}
+	p, err := d.recorded(s.pids[0], in.Started.Add(-time.Minute))
+	if err != nil || proc.Check(proc.System{}, p.ID) != proc.Exited {
+		t.Errorf("a process younger than its row is %+v, %v", p, err)
+	}
+	s.exit(t)
+	if err := s.cmd.Wait(); err == nil {
+		t.Fatal("the killed process ended well")
+	}
+	if p, err := d.recorded(s.pids[0], in.Started.Add(time.Minute)); err != nil || proc.Check(proc.System{}, p.ID) != proc.Exited {
+		t.Errorf("a process that is gone is %+v, %v", p, err)
+	}
+}
+
+// The lock verbs answer as the body does with the switch off, and with it on
+// the hold is a lease as well, which goes when the lock does.
+func TestTheLockVerbs(t *testing.T) {
+	for _, live := range []bool{false, true} {
+		t.Run(fmt.Sprintf("live %t", live), func(t *testing.T) {
+			b := newBooth(t)
+			if live {
+				b.turnOn()
+			}
+			s := start(t, t.TempDir(), "", alone)
+			pid := strconv.Itoa(s.pids[0])
+			path := filepath.Join(b.home, ".fleet.lock")
+			lease := func() string {
+				t.Helper()
+				l, err := b.st.Lease(t.Context(), path)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if l == nil {
+					return ""
+				}
+				return l.Token
+			}
+			b.want(0, "lock", "--owner-pid", pid)
+			token := strings.TrimSpace(b.out.String())
+			if got := lease(); token == "" || (live && got != token) || (!live && got != "") {
+				t.Errorf("the token is %q and the lease %q", token, got)
+			}
+			b.want(1, "lock", "--owner-pid", pid)
+			b.want(1, "unlock", "other-token")
+			b.want(0, "unlock", token)
+			if holderOf(path) != "" || lease() != "" {
+				t.Errorf("given back, the link is %q and the lease %q", holderOf(path), lease())
+			}
+			b.want(0, "lock")
+			b.want(1, "lock")
+			b.want(0, "unlock")
+			// A lock another road cleared leaves no lease that blocks it.
+			b.want(0, "lock")
+			if err := os.Remove(path); err != nil {
+				t.Fatal(err)
+			}
+			b.want(0, "lock", "--owner-pid", pid)
+			b.want(0, "unlock")
+			if got := lease(); got != "" {
+				t.Errorf("a lease is left: %q", got)
+			}
+			if _, differ := b.tally(); differ != 0 {
+				t.Errorf("%d lock calls differ", differ)
+			}
+
+			if rc := b.run(OrchestrateLock, "acquire", b.spec, "--owner-pid", pid); rc != 0 {
+				t.Fatalf("acquire: exit %d: %s", rc, b.errs.String())
+			}
+			if rc := b.run(OrchestrateLock, "acquire", b.spec); rc != 1 {
+				t.Errorf("a held spec lock was taken: exit %d", rc)
+			}
+			if rc := b.run(OrchestrateLock, "release", b.spec, "--owner-pid", pid); rc != 0 {
+				t.Errorf("release: exit %d: %s", rc, b.errs.String())
+			}
+			if l, err := b.st.Lease(t.Context(), filepath.Join(b.spec, ".orchestrate.lock")); err != nil || l != nil {
+				t.Errorf("the spec's lease is %+v, %v", l, err)
+			}
+		})
+	}
+}
+
+// What the lease rules say of a lock is compared, except where the lock moved
+// during the call.
+func TestALockCallIsCompared(t *testing.T) {
+	for name, c := range map[string]struct {
+		want, rc      int
+		taking        bool
+		before, after string
+		differs       string
+	}{
+		"taken":                           {taking: true, after: "a"},
+		"held":                            {want: 1, rc: 1, taking: true, before: "a", after: "a"},
+		"given back in between":           {want: 1, rc: 0, taking: true, before: "a", after: "b"},
+		"taken by another in between":     {want: 0, rc: 1, taking: true, after: "b"},
+		"refused though free":             {want: 0, rc: 1, taking: true, differs: FieldExit},
+		"taken with no link":              {taking: true, differs: FieldState},
+		"given back and still there":      {before: "a", after: "a", differs: FieldState},
+		"not given back, though its own":  {rc: 1, before: "a", after: "a", differs: FieldExit},
+		"given back, then another's hold": {before: "a", after: "b"},
+	} {
+		if got := lockDiffers(c.want, c.rc, c.taking, c.before, c.after); got != c.differs {
+			t.Errorf("%s: %q, want %q", name, got, c.differs)
+		}
+	}
+}
