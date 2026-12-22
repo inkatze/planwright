@@ -402,7 +402,12 @@ held "a retire of it closes nothing while the operator's pane is beside the sess
 split_runs && pane_open "$PANE" && ok "and both keep running" || fail "the retire over a split window closed a pane: $OUT $ERR"
 "$T" kill-pane -t "$SPLIT_PANE"
 retire "$NAME"
-gone_closed "and the next one closes the window once the session is alone in it" "$NAME" "$WIN"
+[ "$RC" = 1 ] && ! window_open "$WIN" && row_there "$NAME" && [ "${OUT##*released=}" = "pane,attention	held=registry,row" ] \
+  && ok "and the next one closes the window once the session is alone in it, and holds the row over its fleet record" \
+  || fail "the retire of a session alone in its unrecorded window: rc $RC, $OUT, $ERR"
+run fleet-registry-reconcile.sh
+retire "$NAME"
+released "which goes once the registry reconcile has taken that record" "$NAME"
 
 # --- A pane the operator split in survives a retire; the session's closes.
 launch_tmux tower split
