@@ -270,6 +270,11 @@ old_session
 [ "$RC" = 0 ] && printf '%s\n' "$OUT" | grep -qxF "raised${TAB}hook${TAB}scripts/policy-guard.sh mission-control file${TAB}Edit|Write|MultiEdit|NotebookEdit" \
   && ok "a guard hook newer than the session is raised, naming its matcher" || fail "a raised guard hook strands the session or is not named: $RC $OUT"
 
+absolute_profile | jq '{hooks}' >"$home/.claude/settings.json"
+old_session
+[ "$RC" = 0 ] && [ "$(printf '%s\n' "$OUT" | sed 1d)" = "$want" ] \
+  && ok "a newer guard hook a loaded layer already wires is not printed as raised" || fail "a raised guard hook already in force is printed: $RC $OUT"
+
 # Only a profile a planwright install shipped vouches for an older floor.
 old_install
 printf '{"name": "other"}\n' >"$old_root/.claude-plugin/plugin.json"
@@ -316,16 +321,28 @@ bad_sed_session H 3
 expect_fail "launch-floor guard hooks that cannot be read fail" "the shipped guard hooks cannot be compared"
 bad_sed_session H 4
 expect_fail "raised guard hooks that cannot be listed fail" "cannot be listed"
-# A raised line that cannot be built refuses, never a pass without it.
+# A raised line that cannot be built refuses, never a pass without it. The
+# stub fails once only: the refusal cleans its own reason with the same call.
 mkdir -p "$tmp/badtool"
+real_tr=$(command -v tr)
 # shellcheck disable=SC2016 # stub source, expanded when the stub runs
-printf '#!/bin/sh\n[ "$1" != -d ] || exit 1\nexec "%s" "$@"\n' "$(command -v tr)" >"$tmp/badtool/tr"
+printf '#!/bin/sh\nif [ "$1" = -d ] && [ ! -e "%s" ]; then : >"%s"; exit 1; fi\nexec "%s" "$@"\n' \
+  "$tmp/badtool/failed" "$tmp/badtool/failed" "$real_tr" >"$tmp/badtool/tr"
 chmod 755 "$tmp/badtool/tr"
 old_install
 posture PATH="$tmp/badtool:$PATH" CLAUDE_PLUGIN_ROOT="$old_root" PLANWRIGHT_FLEET_STATE_DIR="$tmp/fleet" PLANWRIGHT_MC_TOKEN=old-token-0123456789 --
-[ "$RC" = 1 ] && [ "${OUT#*pass}" = "$OUT" ] && ok "a settings file name that cannot be cleaned refuses" \
-  || fail "raised lines without their settings file are printed under a pass: $RC $OUT"
-rm -f "$tmp/badtool/tr"
+expect_fail "a settings file name that cannot be cleaned refuses" "cannot be listed"
+rm -f "$tmp/badtool/tr" "$tmp/badtool/failed"
+# The hook list goes missing after it was written, just before it is read.
+mkdir -p "$tmp/badtool/scratch"
+# shellcheck disable=SC2016 # stub source, expanded when the stub runs
+printf '#!/bin/sh\n[ "$1" != -d ] || rm -f "%s"/mc-posture.*/floor-hooks\nexec "%s" "$@"\n' \
+  "$tmp/badtool/scratch" "$real_tr" >"$tmp/badtool/tr"
+chmod 755 "$tmp/badtool/tr"
+old_install
+posture PATH="$tmp/badtool:$PATH" TMPDIR="$tmp/badtool/scratch" CLAUDE_PLUGIN_ROOT="$old_root" PLANWRIGHT_FLEET_STATE_DIR="$tmp/fleet" PLANWRIGHT_MC_TOKEN=old-token-0123456789 --
+expect_fail "a raised hook list that cannot be opened refuses" "cannot be listed"
+rm -rf "$tmp/badtool/tr" "$tmp/badtool/scratch"
 # The raised hook's script name is read by the name check, by the hook check,
 # then for its line: only the last one fails here.
 # shellcheck disable=SC2016 # stub source, expanded when the stub runs
@@ -354,12 +371,21 @@ rm -rf "$tmp/badtool"
 # and SIGPIPE is ignored so the write fails instead of killing the check.
 old_install
 rm -f "$tmp/no-reader" "$tmp/write-rc"
+raised_check=(env -u CLAUDE_CONFIG_DIR -u PLANWRIGHT_ROOT -u CLAUDE_PROJECT_DIR HOME="$home" CLAUDE_PLUGIN_ROOT="$old_root"
+  PLANWRIGHT_FLEET_STATE_DIR="$tmp/fleet" PLANWRIGHT_MC_TOKEN=old-token-0123456789 /bin/bash "$POSTURE" check --managed "$absent")
+# A refusal exits 1 too, so the same call must first pass with a reader.
+OUT=$(cd "$proj" && "${raised_check[@]}" 2>"$tmp/err")
+RC=$?
+[ "$RC" = 0 ] && [ "$(printf '%s\n' "$OUT" | sed 1d)" = "$want" ] \
+  || fail "the report the next case cannot write does not pass when it can: $RC $OUT"
 (
   trap '' PIPE
-  while [ ! -e "$tmp/no-reader" ]; do sleep 0.1; done
-  posture_pipe=(env -u CLAUDE_CONFIG_DIR -u PLANWRIGHT_ROOT -u CLAUDE_PROJECT_DIR HOME="$home" CLAUDE_PLUGIN_ROOT="$old_root"
-    PLANWRIGHT_FLEET_STATE_DIR="$tmp/fleet" PLANWRIGHT_MC_TOKEN=old-token-0123456789)
-  cd "$proj" && "${posture_pipe[@]}" /bin/bash "$POSTURE" check --managed "$absent" 2>"$tmp/err"
+  polls=0
+  while [ ! -e "$tmp/no-reader" ] && [ "$polls" -lt 600 ]; do
+    sleep 0.1
+    polls=$((polls + 1))
+  done
+  cd "$proj" && "${raised_check[@]}" 2>"$tmp/err"
   echo "$?" >"$tmp/write-rc"
 ) | {
   exec 0<&-
