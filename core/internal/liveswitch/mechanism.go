@@ -157,6 +157,27 @@ func (m *Mechanism) Observe(ctx context.Context, slice string, o Observation) er
 	return m.st.ObserveShadow(ctx, s.Name, o.SessionType, o.Differs)
 }
 
+// version names the slice's check as its shadow record judges it.
+func (s Slice) version(rules string) string {
+	v := "code " + s.Code
+	if rules != "" {
+		v += "; rules " + rules
+	}
+	return v
+}
+
+// Current reports whether the version recorded for the slice is this build's
+// own, reading rules as Rebase does. It writes nothing. A slice with no digest
+// of its own code has no version, so it is never current.
+func (m *Mechanism) Current(ctx context.Context, slice, rules string) (bool, error) {
+	s, err := m.slice(slice)
+	if err != nil {
+		return false, err
+	}
+	v, err := m.st.SwitchVersion(ctx, s.Name)
+	return err == nil && s.Code != "" && v == s.version(rules), err
+}
+
 // Rebase records the version of the slice's check its shadow record judges:
 // the digest of the slice's own code with rules, the digest of the rules the
 // check reads, empty for a slice that reads none. The executable's build is
@@ -174,10 +195,7 @@ func (m *Mechanism) Rebase(ctx context.Context, slice, rules string) error {
 	if s.Code == "" {
 		return fmt.Errorf("liveswitch: slice %s is registered with no digest of its own code", s.Name)
 	}
-	version := "code " + s.Code
-	if rules != "" {
-		version += "; rules " + rules
-	}
+	version := s.version(rules)
 	// The common case, a version already recorded, is read without the write
 	// lock; a change is decided again under it.
 	if cur, err := m.st.SwitchVersion(ctx, s.Name); err == nil && cur == version {

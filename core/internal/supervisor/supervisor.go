@@ -1,0 +1,310 @@
+// Package supervisor runs one worker: the installed claude in stream-json
+// mode, in a process group of its own, its standard input written by one
+// writer. What ends each turn, and each permission prompt, is stored as an
+// item for the worker's owner.
+package supervisor
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"sync"
+	"syscall"
+	"time"
+
+	"github.com/inkatze/planwright/core/internal/clock"
+	"github.com/inkatze/planwright/core/internal/store"
+)
+
+// Items is where the worker's items are stored.
+type Items interface {
+	Raise(ctx context.Context, rt store.Routing, id string, kind store.Kind, source, body string) (store.Item, error)
+}
+
+// Options are one worker's launch.
+type Options struct {
+	// Claude is the installed claude's absolute path.
+	Claude string
+	Args   []string
+	Dir    string
+	Env    []string
+	// Session is the worker's session id, the source of its items.
+	Session string
+	Items   Items
+	Routing store.Routing
+	// Grace is how long stop waits, on Clock, after the polite signal before
+	// it kills the group.
+	Grace time.Duration
+	Clock clock.Clock
+	// OnItem and OnFrame, when set, see each item stored and each line the
+	// worker writes.
+	OnItem  func(store.Item)
+	OnFrame func([]byte)
+	Stderr  io.Writer
+}
+
+// Worker is one running worker.
+type Worker struct {
+	o   Options
+	cmd *exec.Cmd
+	// write is the one writer's lock: a frame goes out whole before the next.
+	write sync.Mutex
+	in    io.WriteCloser
+	out   io.Closer
+
+	// run tells this run's turn items from an earlier run's under the same
+	// session: an item id already stored is not stored again.
+	run  string
+	mu   sync.Mutex
+	open int
+	turn int
+	errs []error
+
+	done    chan struct{}
+	stopped sync.Once
+	stopErr error
+}
+
+// Start launches the worker.
+func Start(ctx context.Context, o Options) (*Worker, error) {
+	switch {
+	case !filepath.IsAbs(o.Claude):
+		return nil, fmt.Errorf("supervisor: claude must be named by its absolute path, not %q", o.Claude)
+	case o.Session == "" || o.Items == nil || o.Clock == nil:
+		return nil, errors.New("supervisor: a worker needs its session id, a store for its items and a clock")
+	}
+	// The worker outlives the call that starts it: Stop ends it, and ends its
+	// whole group, which a cancelled context would not.
+	//nolint:gosec // the installed claude, named by its absolute path
+	cmd := exec.CommandContext(context.WithoutCancel(ctx), o.Claude, o.Args...)
+	cmd.Dir, cmd.Env, cmd.Stderr = o.Dir, o.Env, o.Stderr
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	in, err := cmd.StdinPipe()
+	if err != nil {
+		return nil, err
+	}
+	out, err := cmd.StdoutPipe()
+	if err != nil {
+		return nil, err
+	}
+	run := make([]byte, 8)
+	if _, err := rand.Read(run); err != nil {
+		return nil, err
+	}
+	if err := cmd.Start(); err != nil {
+		return nil, fmt.Errorf("supervisor: starting the worker: %w", err)
+	}
+	w := &Worker{o: o, cmd: cmd, in: in, out: out, run: hex.EncodeToString(run), done: make(chan struct{})}
+	go w.read(context.WithoutCancel(ctx), out)
+	return w, nil
+}
+
+// Say writes a user message and opens a turn. A message sent while a turn is
+// open queues a turn of its own, ended by its own result.
+func (w *Worker) Say(text string) error {
+	b, err := json.Marshal(map[string]any{"type": "user", "message": map[string]string{"role": "user", "content": text}})
+	if err != nil {
+		return err
+	}
+	// Opened before the write, so a result read straight after it never
+	// closes a turn not yet counted.
+	w.mu.Lock()
+	w.open++
+	w.mu.Unlock()
+	if err := w.frame(b); err != nil {
+		w.mu.Lock()
+		w.open = max(0, w.open-1)
+		w.mu.Unlock()
+		return err
+	}
+	return nil
+}
+
+// Respond answers a permission prompt by its request id, whole.
+func (w *Worker) Respond(requestID string, response json.RawMessage) error {
+	if !json.Valid(response) {
+		return errors.New("supervisor: the answer is not one JSON value")
+	}
+	b, err := json.Marshal(map[string]any{"type": "control_response",
+		"response": map[string]any{"subtype": "success", "request_id": requestID, "response": response}})
+	if err != nil {
+		return err
+	}
+	return w.frame(b)
+}
+
+// frame writes one frame and its newline in one write, under the one
+// writer's lock.
+func (w *Worker) frame(b []byte) error {
+	var compact bytes.Buffer
+	if err := json.Compact(&compact, b); err != nil {
+		return err
+	}
+	compact.WriteByte('\n')
+	w.write.Lock()
+	defer w.write.Unlock()
+	_, err := w.in.Write(compact.Bytes())
+	return err
+}
+
+// read takes the worker's frames until its output ends, then waits for the
+// process and stores what ended an open turn.
+func (w *Worker) read(ctx context.Context, out io.Reader) {
+	defer close(w.done)
+	r := bufio.NewReader(out)
+	for {
+		line, err := r.ReadBytes('\n')
+		if len(bytes.TrimSpace(line)) > 0 {
+			w.line(ctx, bytes.TrimSpace(line))
+		}
+		if err != nil {
+			break
+		}
+	}
+	exit := w.cmd.Wait()
+	w.mu.Lock()
+	open := w.open
+	w.mu.Unlock()
+	if open > 0 {
+		status := "it exited cleanly"
+		if exit != nil {
+			status = exit.Error()
+		}
+		w.endTurn(ctx, "the worker's process ended ("+status+") before its turn ended, with no result")
+	}
+}
+
+type outFrame struct {
+	Type      string          `json:"type"`
+	Subtype   string          `json:"subtype"`
+	IsError   bool            `json:"is_error"`
+	Result    string          `json:"result"`
+	Errors    []string        `json:"errors"`
+	RequestID string          `json:"request_id"`
+	Request   json.RawMessage `json:"request"`
+}
+
+func (w *Worker) line(ctx context.Context, line []byte) {
+	if w.o.OnFrame != nil {
+		w.o.OnFrame(line)
+	}
+	var f outFrame
+	if json.Unmarshal(line, &f) != nil {
+		return
+	}
+	switch f.Type {
+	case "result":
+		body := f.Result
+		if f.IsError {
+			why := strings.Join(f.Errors, "; ")
+			if why == "" {
+				why = f.Result
+			}
+			body = fmt.Sprintf("the turn ended with an error (%s): %s", f.Subtype, why)
+		}
+		w.endTurn(ctx, body)
+	case "control_request":
+		var req struct {
+			Subtype string `json:"subtype"`
+		}
+		if json.Unmarshal(f.Request, &req) == nil && req.Subtype == "can_use_tool" && f.RequestID != "" {
+			w.raise(ctx, w.o.Session+":"+f.RequestID, store.KindPrompt, string(line))
+		}
+	}
+}
+
+func (w *Worker) endTurn(ctx context.Context, body string) {
+	w.mu.Lock()
+	w.open = max(0, w.open-1)
+	w.turn++
+	n := w.turn
+	w.mu.Unlock()
+	w.raise(ctx, fmt.Sprintf("%s:turn:%s:%d", w.o.Session, w.run, n), store.KindResult, body)
+}
+
+func (w *Worker) raise(ctx context.Context, id string, kind store.Kind, body string) {
+	it, err := w.o.Items.Raise(ctx, w.o.Routing, id, kind, w.o.Session, body)
+	if err != nil {
+		w.mu.Lock()
+		w.errs = append(w.errs, fmt.Errorf("supervisor: storing %s: %w", id, err))
+		w.mu.Unlock()
+		return
+	}
+	if w.o.OnItem != nil {
+		w.o.OnItem(it)
+	}
+}
+
+// Done is closed once the worker's process has ended and its last item is
+// stored.
+func (w *Worker) Done() <-chan struct{} { return w.done }
+
+// killGroup signals every process of a group; a test stands in for it.
+var killGroup = func(pgid int, sig syscall.Signal) error { return syscall.Kill(-pgid, sig) }
+
+// Stop ends every process of the worker's group: the polite signal, then,
+// past the grace or once the leader has ended, the kill, so a member that
+// ignores the first or outlives the leader still ends. It returns any item
+// the worker could not store. The exception is a worker already done when
+// stop is called: nothing is signalled, and a member of its group still
+// running is left running.
+func (w *Worker) Stop() error {
+	w.stopped.Do(func() {
+		pgid := w.cmd.Process.Pid
+		// A leader already reaped before stop frees its id: the group may be
+		// gone and the id another process's, so it is signalled no more.
+		ended := false
+		select {
+		case <-w.done:
+			ended = true
+		default:
+		}
+		signal := func(sig syscall.Signal) error {
+			if ended {
+				return nil
+			}
+			if err := killGroup(pgid, sig); err != nil && !errors.Is(err, syscall.ESRCH) {
+				return err
+			}
+			return nil
+		}
+		errs := []error{signal(syscall.SIGTERM)}
+		select {
+		case <-w.done:
+		case <-w.o.Clock.After(w.o.Grace):
+		}
+		errs = append(errs, signal(syscall.SIGKILL))
+		// A process that left the group can still hold the worker's output
+		// open, so its end never reaches the reader: past the grace, the read
+		// end is closed under it.
+		select {
+		case <-w.done:
+		case <-w.o.Clock.After(w.o.Grace):
+			if err := w.out.Close(); err != nil && !errors.Is(err, os.ErrClosed) {
+				errs = append(errs, err)
+			}
+		}
+		<-w.done
+		w.write.Lock()
+		// Waiting for the process closed it already.
+		if err := w.in.Close(); err != nil && !errors.Is(err, os.ErrClosed) {
+			errs = append(errs, err)
+		}
+		w.write.Unlock()
+		w.mu.Lock()
+		errs = append(errs, w.errs...)
+		w.mu.Unlock()
+		w.stopErr = errors.Join(errs...)
+	})
+	return w.stopErr
+}

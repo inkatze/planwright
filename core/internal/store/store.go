@@ -554,32 +554,42 @@ func (s *Store) SnapshotIfDue(ctx context.Context, interval time.Duration) (bool
 	return true, s.Snapshot(ctx)
 }
 
-// PutSession writes a session row.
-func (s *Store) PutSession(ctx context.Context, r Session) error {
+// rowValues checks a session row and gives its list columns as stored.
+func rowValues(r Session) (protected, policy string, err error) {
 	if r.ID == "" || !call.KnownType(r.Type) {
-		return errors.New("store: a session row needs an id and a known type")
+		return "", "", errors.New("store: a session row needs an id and a known type")
 	}
-	protected, err := json.Marshal(r.Protected)
+	p, err := json.Marshal(r.Protected)
 	if err != nil {
-		return err
+		return "", "", err
 	}
 	if r.Protected == nil {
-		protected = []byte("[]")
+		p = []byte("[]")
 	}
 	for k, v := range r.Policy {
 		if !policyKey.MatchString(k) || v == "" || strings.ContainsFunc(v, unicode.IsControl) {
-			return fmt.Errorf("store: policy value for %q is malformed", k)
+			return "", "", fmt.Errorf("store: policy value for %q is malformed", k)
 		}
 	}
-	policy, err := json.Marshal(r.Policy)
+	q, err := json.Marshal(r.Policy)
 	if err != nil {
-		return err
+		return "", "", err
 	}
 	if r.Policy == nil {
-		policy = []byte("{}")
+		q = []byte("{}")
 	}
 	if (r.Repo != "" && !verb.WellFormed(verb.Repo, r.Repo)) || (r.Release != "" && !sessionRelease.MatchString(r.Release)) {
-		return errors.New("store: a session row's repository is owner/name and its release a version")
+		return "", "", errors.New("store: a session row's repository is owner/name and its release a version")
+	}
+	return string(p), string(q), nil
+}
+
+// PutSession writes a session row. It writes no launch record and no
+// attended mark: those come from LaunchSession and RegisterSelf alone.
+func (s *Store) PutSession(ctx context.Context, r Session) error {
+	protected, policy, err := rowValues(r)
+	if err != nil {
+		return err
 	}
 	at := s.clock.Now().Unix()
 	return s.exec(ctx, `INSERT INTO sessions (id,type,program,owner,unit,branch,pr,worktree,protected,policy,repo,release,created,updated)
@@ -587,7 +597,7 @@ func (s *Store) PutSession(ctx context.Context, r Session) error {
 		owner=excluded.owner, unit=excluded.unit, branch=excluded.branch, pr=excluded.pr,
 		worktree=excluded.worktree, protected=excluded.protected, policy=excluded.policy, repo=excluded.repo,
 		release=excluded.release, updated=excluded.updated`,
-		r.ID, r.Type, r.Program, r.Owner, r.Unit, r.Branch, r.PR, r.Worktree, string(protected), string(policy),
+		r.ID, r.Type, r.Program, r.Owner, r.Unit, r.Branch, r.PR, r.Worktree, protected, policy,
 		r.Repo, r.Release, at, at)
 }
 
@@ -607,9 +617,10 @@ func (s *Store) Session(ctx context.Context, id string) (*Session, error) {
 	var r Session
 	var protected, policy string
 	err := s.db.QueryRowContext(ctx, `SELECT id,type,coalesce(program,''),coalesce(owner,''),coalesce(unit,''),
-		coalesce(branch,''),coalesce(pr,''),coalesce(worktree,''),protected,policy,coalesce(repo,''),coalesce(release,'')
-		FROM sessions WHERE id=? AND state='live'`, id).
-		Scan(&r.ID, &r.Type, &r.Program, &r.Owner, &r.Unit, &r.Branch, &r.PR, &r.Worktree, &protected, &policy, &r.Repo, &r.Release)
+		coalesce(branch,''),coalesce(pr,''),coalesce(worktree,''),protected,policy,coalesce(repo,''),coalesce(release,''),
+		coalesce(scratch,'') FROM sessions WHERE id=? AND state='live'`, id).
+		Scan(&r.ID, &r.Type, &r.Program, &r.Owner, &r.Unit, &r.Branch, &r.PR, &r.Worktree, &protected, &policy, &r.Repo, &r.Release,
+			&r.Scratch)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil //nolint:nilnil // no row is the engine's "no-row" input, not a failure
 	}
@@ -696,7 +707,10 @@ type DecisionEntry struct {
 	Tier    string `json:"tier"`
 	Class   string `json:"class,omitempty"`
 	Reason  string `json:"reason,omitempty"`
-	Digest  string `json:"digest"`
+	// Path is where a refusal outside the floor sends the act instead, as
+	// kind:name.
+	Path   string `json:"path,omitempty"`
+	Digest string `json:"digest"`
 	// Floor names the floor acts an allowed call holds: a floor disagreement.
 	Floor string `json:"floor,omitempty"`
 }
@@ -840,8 +854,13 @@ func (s *Store) Prune(ctx context.Context, table string, l Limit) (int64, error)
 			return err
 		}
 		keep := ""
-		if table == "prompts" {
+		switch table {
+		case "prompts":
 			keep = "state<>'pending' AND id NOT IN (SELECT prompt FROM inbox) AND "
+		case "inbox_items":
+			// Only what its owner has read, and an answer once its asking
+			// session has it.
+			keep = "(state='read' OR (state='answered' AND sent IS NOT NULL)) AND "
 		}
 		if l.MaxAge > 0 {
 			if err := del("DELETE FROM "+table+" WHERE "+keep+"at < ?", now.Add(-l.MaxAge).Unix()); err != nil {

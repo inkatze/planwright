@@ -89,8 +89,8 @@ type Options struct {
 	Window func(ctx context.Context, key string) (time.Duration, error)
 	// EarlyGoLive reads the early go-live setting.
 	EarlyGoLive func(ctx context.Context) (string, error)
-	// MustAllow runs the must-allow check over the engine as built, and
-	// returns nil only when it passes.
+	// MustAllow runs the must-allow check over the engine the hook runs, its
+	// routine classes the ones in force, and returns nil only when it passes.
 	MustAllow func() error
 }
 

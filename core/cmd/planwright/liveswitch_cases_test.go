@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/inkatze/planwright/core/internal/liveswitch"
+	"github.com/inkatze/planwright/core/internal/policy"
 	"github.com/inkatze/planwright/core/internal/question"
 	"github.com/inkatze/planwright/core/internal/store"
 )
@@ -23,7 +24,7 @@ func TestATurnStoppedAtItsWriteSaysSo(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	old := mustAllowCheck
-	mustAllowCheck = func(string) error { cancel(); return nil }
+	mustAllowCheck = func(string, *policy.Policy) error { cancel(); return nil }
 	t.Cleanup(func() { mustAllowCheck = old })
 	rc, _, errw := liveSwitch(ctx, t, clk, "evaluate", "--store", dir, "--root", switchRoot(t))
 	if rc != exitFailed || !strings.Contains(errw, "planwright: live-switch: stopped before it finished") {

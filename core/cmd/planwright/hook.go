@@ -15,12 +15,14 @@ import (
 
 	"github.com/inkatze/planwright/core/internal/call"
 	"github.com/inkatze/planwright/core/internal/clock"
+	"github.com/inkatze/planwright/core/internal/corpus"
 	"github.com/inkatze/planwright/core/internal/engine"
 	"github.com/inkatze/planwright/core/internal/floor"
 	corehook "github.com/inkatze/planwright/core/internal/hook"
 	"github.com/inkatze/planwright/core/internal/knobs"
 	"github.com/inkatze/planwright/core/internal/liveswitch"
 	"github.com/inkatze/planwright/core/internal/mustallow"
+	"github.com/inkatze/planwright/core/internal/policy"
 	"github.com/inkatze/planwright/core/internal/question"
 	"github.com/inkatze/planwright/core/internal/sandbox"
 	"github.com/inkatze/planwright/core/internal/shadow"
@@ -60,16 +62,20 @@ const hookUsage = "usage: planwright hook pretooluse|permissiondenied [--store <
 // hook runs the sandbox profile in shadow only: nothing here asks its switch.
 var registered = []liveswitch.Slice{
 	{Name: question.Slice, GoLive: question.GoLive, Kind: liveswitch.NoPath, Code: question.Code},
+	{Name: corehook.EngineSlice, GoLive: engineGoLive, Kind: liveswitch.Permission, WindowKey: liveswitch.WindowEngine, Code: engine.Code},
 	sandbox.Slice,
 }
 
+// engineGoLive is the task that turns the engine's switch on.
+const engineGoLive = "8.1"
+
 // hookCmd runs one harness hook event: it decides and logs, and prints no
-// decision but the live question check's return of a question. A failure
-// must refuse nothing, so it exits exitFailed, usage errors included, never
-// the 2 the harness reads as a refusal. Once a question's return is written
-// the call exits exitOK whatever failed beside it, the failure on stderr:
-// the shadow-hook entry drops the answer of a call that did not exit cleanly,
-// and the question would be shown unchecked.
+// decision but the live question check's return of a question or the live
+// engine's answer. A failure must refuse nothing, so it exits exitFailed,
+// usage errors included, never the 2 the harness reads as a refusal. Once an
+// answer is written the call exits exitOK whatever failed beside it, the
+// failure on stderr: the shadow-hook entry drops the answer of a call that
+// did not exit cleanly, and the call would go on without it.
 func hookCmd(ctx context.Context, args []string, clk clock.Clock, out, errw io.Writer) int {
 	answer := &counted{w: out}
 	if err := runHook(ctx, args, clk, answer); err != nil {
@@ -145,7 +151,10 @@ func runHook(ctx context.Context, args []string, clk clock.Clock, out io.Writer)
 	if err != nil {
 		return err
 	}
-	e := engine.New(engine.FloorTier(floor.New()))
+	// A policy that does not load leaves the last one kept in force, and its
+	// error is the hook's.
+	routine, loadErr := policy.Load(ctx, floor.New(), s, *root, policy.File(*root, filepath.Dir(p.dir)))
+	e := engine.New(engine.FloorTier(floor.New()), engine.ParserTier(routine, floor.New()))
 	h := &corehook.Hook{
 		Store: s, Verbs: e.Verbs(), Getenv: os.Getenv, Resolve: landing,
 		Decide: func(row *call.Session, c call.Call) engine.Decision {
@@ -154,27 +163,29 @@ func runHook(ctx context.Context, args []string, clk clock.Clock, out io.Writer)
 	}
 	if event == "pretooluse" {
 		var m *liveswitch.Mechanism
-		if m, err = hookSwitches(*root, s); err != nil {
-			return errors.Join(err, s.Close())
+		if m, err = hookSwitches(*root, s, routine); err != nil {
+			return errors.Join(err, loadErr, s.Close())
 		}
 		h.Questions = questions(b, *root, m)
+		h.Live = engineLive(s, m, routine)
 		h.Profile = &corehook.Profile{Switch: m, Layout: profileLayout(p.dir, os.UserHomeDir)}
 		h.Out = out
 		err = h.PreToolUse(ctx, input)
 	} else {
 		err = h.PermissionDenied(ctx, input)
 	}
-	return errors.Join(err, s.Close())
+	return errors.Join(err, loadErr, routine.Keep(ctx, s), s.Close())
 }
 
 // hookSwitches is the live-switch mechanism over the store with every slice
-// the hook holds.
-func hookSwitches(root string, s *store.Store) (*liveswitch.Mechanism, error) {
+// the hook holds. Its must-allow check judges the engine with the routine
+// classes given; nil suits a caller that turns no switch.
+func hookSwitches(root string, s *store.Store, routine *policy.Policy) (*liveswitch.Mechanism, error) {
 	return liveswitch.New(s, liveswitch.Options{
 		Slices:      registered,
 		Window:      liveswitch.ConfigWindow(root),
 		EarlyGoLive: liveswitch.ConfigEarlyGoLive(root),
-		MustAllow:   func() error { return mustAllowPasses(root) },
+		MustAllow:   func() error { return mustAllowPasses(root, routine) },
 	})
 }
 
@@ -227,9 +238,14 @@ func questions(b budget, root string, m *liveswitch.Mechanism) *corehook.Questio
 	}
 }
 
-// mustAllowPasses runs the must-allow check over the engine as built.
-func mustAllowPasses(root string) error {
-	e, fixtures, err := build(root)
+// mustAllowPasses runs the must-allow check over the engine the hook runs:
+// its routine classes the policy in force, not the shipped file. A failure
+// names the policy it judged.
+func mustAllowPasses(root string, routine *policy.Policy) error {
+	if root == "" {
+		return errNoRoot
+	}
+	fixtures, err := corpus.Load(root)
 	if err != nil {
 		return err
 	}
@@ -237,8 +253,13 @@ func mustAllowPasses(root string) error {
 	if err != nil {
 		return err
 	}
+	e := engine.New(engine.FloorTier(floor.New()), engine.ParserTier(routine, floor.New()))
 	if why := mustallow.Check(e, cases, fixtures).Failure(); why != "" {
-		return errors.New(why)
+		digest := "none"
+		if routine != nil && routine.Digest != "" {
+			digest = routine.Digest
+		}
+		return fmt.Errorf("%s (routine classes %s)", why, digest)
 	}
 	return nil
 }
@@ -438,4 +459,14 @@ func shadowCmd(ctx context.Context, args []string, clk clock.Clock, out, errw io
 		return fail(errors.New(why))
 	}
 	return exitOK
+}
+
+// engineLive is the engine's live switch over the store, for an engine that
+// decides with the routine policy given. A policy that could not be read has
+// no digest, which leaves the engine unknown and not live.
+func engineLive(s *store.Store, m *liveswitch.Mechanism, routine *policy.Policy) *corehook.Live {
+	return &corehook.Live{Switch: m, Rules: routine.Digest, Thrown: s.KillSwitchThrown,
+		Current: func(ctx context.Context, rules string) (bool, error) {
+			return m.Current(ctx, corehook.EngineSlice, rules)
+		}}
 }

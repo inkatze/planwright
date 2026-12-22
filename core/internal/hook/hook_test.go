@@ -319,6 +319,31 @@ func TestARefusedCoreVerbIsRecorded(t *testing.T) {
 	}
 }
 
+// REQ-E1.13: two refusals of one verb for a program's mission control raise
+// one failure naming the program, the kind and the verb.
+func TestTwoRefusalsOfOneVerbRaiseOneFailure(t *testing.T) {
+	s := open(t)
+	ctx := context.Background()
+	if err := s.PutSession(ctx, store.Session{ID: sid, Type: call.MissionControl, Program: "dotfiles"}); err != nil {
+		t.Fatal(err)
+	}
+	h := &Hook{Store: s, Decide: verbs("push", "planwright verb push"), Verbs: []string{"push"}, Getenv: env(nil)}
+	for range 2 {
+		in := payload(t, map[string]any{
+			"session_id": sid, "hook_event_name": "PermissionDenied", "tool_name": "Bash", "tool_use_id": "toolu_push",
+			"tool_input": map[string]any{"command": "/p/libexec/planwright verb push --repo a/b --branch x"},
+			"reason":     "refused",
+		})
+		if err := h.PermissionDenied(ctx, in); err != nil {
+			t.Fatal(err)
+		}
+	}
+	fs, err := s.VerbFailures(ctx)
+	if err != nil || len(fs) != 1 || fs[0] != (store.VerbFailure{Program: "dotfiles", Kind: call.MissionControl, Verb: "push", Since: epoch, Refusals: 2}) {
+		t.Errorf("open failures %+v, %v", fs, err)
+	}
+}
+
 // A reason longer than the hook keeps is cut, so one refusal cannot write an
 // unbounded line.
 func TestALongRefusalReasonIsCut(t *testing.T) {
@@ -521,5 +546,43 @@ func TestAnUnreadableDenialWritesNothing(t *testing.T) {
 	}
 	if es := logged(t, s); len(es) != 0 {
 		t.Errorf("an unreadable denial wrote %+v", es)
+	}
+}
+
+// REQ-E1.17: a call to the harness's messaging tool aimed at an attended
+// session, or to its notification tool, is refused by the engine; one to a
+// launched session is not.
+func TestMessagingToolsAimedAtAPersonAreRefused(t *testing.T) {
+	s := open(t)
+	ctx := context.Background()
+	if err := s.RegisterSelf(ctx, store.Session{ID: "pane", Type: call.MissionControl, Program: "alpha"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.LaunchSession(ctx, store.Session{ID: sid, Type: call.HeadlessWorker, Program: "alpha"}, store.Launch{Launcher: "pane"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.LaunchSession(ctx, store.Session{ID: "peer", Type: call.HeadlessWorker, Program: "alpha"}, store.Launch{Launcher: "pane"}); err != nil {
+		t.Fatal(err)
+	}
+	h := &Hook{Store: s, Decide: floorOnly(), Getenv: env(nil)}
+	for _, c := range []struct {
+		tool string
+		in   map[string]any
+		want engine.Outcome
+	}{
+		{"SendMessage", map[string]any{"to": "pane", "message": "a relay"}, engine.Deny},
+		{"SendMessage", map[string]any{"to": "operator", "message": "a relay"}, engine.Deny},
+		{"PushNotification", map[string]any{"message": "done"}, engine.Deny},
+		{"SendMessage", map[string]any{"to": "peer", "message": "a steer"}, engine.Ask},
+	} {
+		in := payload(t, map[string]any{"session_id": sid, "hook_event_name": "PreToolUse", "tool_name": c.tool, "tool_input": c.in})
+		if err := h.PreToolUse(ctx, in); err != nil {
+			t.Fatal(err)
+		}
+		es := logged(t, s)
+		e := es[len(es)-1]
+		if e.Outcome != string(c.want) || (c.want == engine.Deny && (e.Tier != string(engine.TierFloor) || e.Class != "message")) {
+			t.Errorf("%s %v: %+v, want %s", c.tool, c.in, e, c.want)
+		}
 	}
 }

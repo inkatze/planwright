@@ -8,13 +8,16 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"syscall"
 	"time"
 
 	"github.com/inkatze/planwright/core/internal/clock"
+	"github.com/inkatze/planwright/core/internal/floor"
 	"github.com/inkatze/planwright/core/internal/liveswitch"
+	"github.com/inkatze/planwright/core/internal/policy"
 	"github.com/inkatze/planwright/core/internal/store"
 )
 
@@ -149,7 +152,12 @@ func openSwitches(ctx context.Context, clk clock.Clock, root, dir string) (*stor
 		Slices:      registered,
 		Window:      liveswitch.ConfigWindow(root),
 		EarlyGoLive: liveswitch.ConfigEarlyGoLive(root),
-		MustAllow:   func() error { return mustAllowCheck(root) },
+		MustAllow: func() error {
+			// The policy in force, as the hook loads it; one that does not load
+			// leaves the kept one, which is the one judged.
+			routine, _ := policy.Load(ctx, floor.New(), s, root, policy.File(root, filepath.Dir(dir)))
+			return mustAllowCheck(root, routine)
+		},
 	})
 	if err != nil {
 		return nil, nil, errors.Join(err, s.Close())

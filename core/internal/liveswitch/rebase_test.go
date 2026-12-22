@@ -4,6 +4,7 @@ import (
 	"context"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/inkatze/planwright/core/internal/store"
 )
@@ -206,6 +207,54 @@ func TestRebaseRefusesAnUnknownSliceAndOneWithNoCode(t *testing.T) {
 	}
 	if err := f.Rebase(context.Background(), sessions.Name, "sha256:a"); err == nil {
 		t.Error("a slice registered with no digest of its code was rebased")
+	}
+}
+
+// A check that asks whether its switch was turned for it, before it rebases,
+// is told yes only for the same code and the same rules.
+func TestCurrentIsTheSlicesCodeAndRules(t *testing.T) {
+	f := build(t, question, sessions)
+	changed := question
+	changed.Code = "sha256:d"
+	other, err := New(f.st, Options{Slices: []Slice{changed}, Window: f.opts.Window, EarlyGoLive: f.opts.EarlyGoLive, MustAllow: f.opts.MustAllow})
+	if err != nil {
+		t.Fatal(err)
+	}
+	current := func(m *Mechanism, slice, rules string) bool {
+		t.Helper()
+		ok, err := m.Current(context.Background(), slice, rules)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return ok
+	}
+	if current(f.Mechanism, question.Name, "sha256:a") {
+		t.Error("a switch with no version recorded is current")
+	}
+	f.rebase(question, "sha256:a")
+	if !current(f.Mechanism, question.Name, "sha256:a") {
+		t.Error("the version just recorded is not current")
+	}
+	if current(f.Mechanism, question.Name, "sha256:b") || current(other, question.Name, "sha256:a") {
+		t.Error("other rules or other code are current")
+	}
+	// The version a slice with no digest would spell, which Rebase never
+	// records.
+	if err := f.st.UpdateSwitch(context.Background(), sessions.Name, nil, func(sw store.Switch, _ time.Time) (*store.SwitchWrite, error) {
+		return &store.SwitchWrite{State: sw.State, Version: sessions.version("")}, nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if current(f.Mechanism, sessions.Name, "") {
+		t.Error("a slice with no digest of its code is current")
+	}
+	if _, err := f.Current(context.Background(), "nope", ""); err == nil {
+		t.Error("an unknown slice was judged")
+	}
+	ended, end := context.WithCancel(context.Background())
+	end()
+	if ok, err := f.Current(ended, question.Name, "sha256:a"); err == nil || ok {
+		t.Errorf("a version that could not be read: current %v, %v", ok, err)
 	}
 }
 

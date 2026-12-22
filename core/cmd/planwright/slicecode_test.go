@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/inkatze/planwright/core/internal/clock"
+	"github.com/inkatze/planwright/core/internal/engine"
 	"github.com/inkatze/planwright/core/internal/liveswitch"
 	"github.com/inkatze/planwright/core/internal/question"
 	"github.com/inkatze/planwright/core/internal/sandbox"
@@ -193,7 +194,7 @@ const shellCall = `{"session_id":"0ad12689-b3de-45f7-9020-92a59831d172","hook_ev
 // REQ-H1.11: a registered digest is derived from every file of its package, so
 // neither a narrower embed nor a digest kept by hand can stand in for it.
 func TestARegisteredDigestIsItsPackagesFiles(t *testing.T) {
-	for name, code := range map[string]string{"question": question.Code, "sandbox": sandbox.Code} {
+	for name, code := range map[string]string{"engine": engine.Code, "question": question.Code, "sandbox": sandbox.Code} {
 		if want := slicecode.Digest(os.DirFS(filepath.Join(repo(t), "core", "internal", name))); code != want {
 			t.Errorf("package %s registers %q, want its files' digest %q", name, code, want)
 		}

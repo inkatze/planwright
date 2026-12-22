@@ -3,7 +3,9 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"database/sql"
+	"encoding/hex"
 	"errors"
 	"net/url"
 	"os"
@@ -15,6 +17,7 @@ import (
 	"github.com/inkatze/planwright/core/internal/call"
 	"github.com/inkatze/planwright/core/internal/clock"
 	"github.com/inkatze/planwright/core/internal/liveswitch"
+	"github.com/inkatze/planwright/core/internal/policy"
 	"github.com/inkatze/planwright/core/internal/question"
 	"github.com/inkatze/planwright/core/internal/store"
 )
@@ -51,7 +54,7 @@ esac
 func passing(t *testing.T, err error) {
 	t.Helper()
 	old := mustAllowCheck
-	mustAllowCheck = func(string) error { return err }
+	mustAllowCheck = func(string, *policy.Policy) error { return err }
 	t.Cleanup(func() { mustAllowCheck = old })
 }
 
@@ -182,6 +185,39 @@ func TestTheCoreTurnWaitsWhileTheMustAllowCheckFails(t *testing.T) {
 	rc, out, errw := liveSwitch(t.Context(), t, clk, "evaluate", "--store", dir, "--root", switchRoot(t))
 	if rc != exitOK || !strings.Contains(out, question.Slice+": no change:") || !strings.Contains(out, "case ma-3 is asked") {
 		t.Errorf("exit %d, stdout %q, stderr %q; want no change, naming the failing check", rc, out, errw)
+	}
+	if got := switchState(t, dir); got != store.SwitchOff {
+		t.Errorf("the switch is %s", got)
+	}
+}
+
+// REQ-H1.5, REQ-H1.6: the go-live gate judges the policy the hook enforces,
+// the operator's routine classes in the data home over the shipped ones, and
+// names it when the must-allow check fails. It leaves keeping that policy to
+// the hook.
+func TestTheGoLiveGateJudgesTheEnforcedPolicy(t *testing.T) {
+	clk := newClock()
+	dir, m := switchStore(t, clk)
+	root := switchRoot(t)
+	for _, d := range []string{"config", "tests"} {
+		if err := os.Symlink(filepath.Join(repo(t), d), filepath.Join(root, d)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	own := []byte(`{"version":1,"classes":[]}`)
+	if err := os.WriteFile(filepath.Join(filepath.Dir(dir), "routine-classes.json"), own, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	sum := sha256.Sum256(own)
+	shadowInput(t, m, question.Slice, "v1", liveswitch.Observation{SessionType: call.Subagent})
+	clk.Advance(time.Hour)
+	rc, out, errw := liveSwitch(t.Context(), t, clk, "evaluate", question.Slice, "--store", dir, "--root", root)
+	if rc != exitOK || !strings.Contains(out, question.Slice+": no change:") || !strings.Contains(out, "sha256:"+hex.EncodeToString(sum[:])) {
+		t.Errorf("exit %d, stdout %q, stderr %q; want no change, naming the operator's policy as the one judged", rc, out, errw)
+	}
+	var kept int
+	if err := storeDB(t, dir).QueryRowContext(t.Context(), "SELECT count(*) FROM policies").Scan(&kept); err != nil || kept != 0 {
+		t.Errorf("the check kept %d policies, %v; want none", kept, err)
 	}
 	if got := switchState(t, dir); got != store.SwitchOff {
 		t.Errorf("the switch is %s", got)
@@ -378,5 +414,18 @@ func TestLiveSwitchUsage(t *testing.T) {
 	_, _, errw := liveSwitch(t.Context(), t, newClock(), "evaluate", "no-such-slice", "--store", dir, "--root", switchRoot(t))
 	if !strings.Contains(errw, question.Slice) {
 		t.Errorf("an unknown slice's usage %q does not name the registered ones", errw)
+	}
+}
+
+// A rebase to the version the switch already holds takes no write lock, so a
+// busy store does not hold up the hook that asks for it.
+func TestARebaseToTheSameVersionTakesNoLock(t *testing.T) {
+	dir, m := switchStore(t, newClock())
+	if err := m.Rebase(t.Context(), question.Slice, "v1"); err != nil {
+		t.Fatal(err)
+	}
+	holdLock(t, dir)
+	if err := m.Rebase(t.Context(), question.Slice, "v1"); err != nil {
+		t.Errorf("a rebase to the same version: %v", err)
 	}
 }

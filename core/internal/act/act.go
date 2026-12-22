@@ -67,6 +67,8 @@ type Runner struct {
 	Remote string
 	// Host is the forge's host, which the remote's URL must name.
 	Host string
+	// Succeeded hears of each verb that completed its act; nil hears none.
+	Succeeded func(ctx context.Context, verb string) error
 }
 
 // ErrAct is an act the verb passed that the forge or git did not complete.
@@ -80,6 +82,14 @@ const (
 // Run performs one verb call. It returns the refusal of a call the verb does
 // not pass, or an error wrapping ErrAct for an act that failed.
 func (r *Runner) Run(ctx context.Context, name string, argv []string) (*verb.Refusal, error) {
+	refusal, err := r.run(ctx, name, argv)
+	if refusal == nil && err == nil && r.Succeeded != nil {
+		err = r.Succeeded(ctx, name)
+	}
+	return refusal, err
+}
+
+func (r *Runner) run(ctx context.Context, name string, argv []string) (*verb.Refusal, error) {
 	a, refusal := verb.Parse(name, argv)
 	if refusal != nil {
 		return refusal, nil

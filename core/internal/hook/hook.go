@@ -1,8 +1,9 @@
-// Package hook is what the core does at a harness hook event while it runs in
-// shadow: it decides the call and logs the decision, and answers the harness
-// nothing, so no session's permission outcome changes. The one answer it
-// gives is the question check's, returning a question bound for the operator
-// to its session, and only once that check's live switch is on.
+// Package hook is what the core does at a harness hook event: it decides the
+// call and logs the decision. While the engine's live switch is off, or the
+// kill switch is thrown, it answers the harness nothing of the engine's, so
+// no session's permission outcome changes; the one answer it gives then is
+// the question check's, returning a question bound for the operator to its
+// session, and only once that check's live switch is on.
 package hook
 
 import (
@@ -30,6 +31,9 @@ import (
 const (
 	EventPreToolUse       = "pretooluse"
 	EventPermissionDenied = "permission-denied"
+	// EventShellGuard is a shell guard's answer, logged beside the engine's
+	// entry for the same call; the shadow report counts it as no decision.
+	EventShellGuard = "shell-guard"
 )
 
 // TierHarness is the tier of an entry recording a refusal the harness made,
@@ -52,8 +56,8 @@ const (
 	TierSandbox  = "sandbox-profile"
 )
 
-// MaxPayload is the most bytes of a hook payload that are read. A longer one
-// is cut there, which leaves it unreadable.
+// MaxPayload is the most bytes of a hook payload the engine judges. A longer
+// one is cut there, which leaves it unreadable; a shell guard gets it whole.
 const MaxPayload = 1 << 20
 
 // maxLabel bounds a name the payload supplies before it is logged, and
@@ -80,6 +84,12 @@ type Hook struct {
 	Questions *Questions
 	// Out takes the hook's answer to the harness; nil answers nothing.
 	Out io.Writer
+	// PassOn takes a shell guard's answer to pass on, before it is logged;
+	// nil takes none.
+	PassOn func(GuardAnswer)
+	// Live is the engine's live switch and the kill switch; nil keeps the
+	// engine in shadow.
+	Live *Live
 	// Profile is the sandbox profile's shadow run; nil runs none.
 	Profile *Profile
 }
@@ -156,6 +166,9 @@ func (h *Hook) judge(ctx context.Context, input []byte) judged {
 		resolve = func(string) (string, bool) { return "", false }
 	}
 	c = floor.Resolve(c, resolve)
+	if c.Tool == floor.MessageTool {
+		c.Targets = h.place(ctx, c.Input)
+	}
 	j := judged{row: row, call: c, decision: h.Decide(row, c), reason: p.Reason}
 	j.entry = store.DecisionEntry{
 		Session: label(id), Kind: h.kind(row, id, p.AgentID), Tool: label(p.Tool), ToolUse: label(p.ToolUse),
@@ -165,7 +178,23 @@ func (h *Hook) judge(ctx context.Context, input []byte) judged {
 	if row != nil {
 		j.entry.Program = row.Program
 	}
+	if p := j.decision.Path; p != nil {
+		j.entry.Path = string(p.Kind) + ":" + p.Name
+	}
 	return j
+}
+
+// place places each addressee of a messaging call through the store. One it
+// cannot place, or a store it cannot read, is left out, which the floor asks
+// about.
+func (h *Hook) place(ctx context.Context, input json.RawMessage) map[string]string {
+	targets := map[string]string{}
+	for _, to := range floor.Addressees(input) {
+		if t, err := h.Store.Place(ctx, to); err == nil && t != "" {
+			targets[to] = t
+		}
+	}
+	return targets
 }
 
 // PreToolUse decides one tool call and logs the decision.
@@ -178,17 +207,36 @@ func (h *Hook) PreToolUse(ctx context.Context, input []byte) error {
 		// when its own floor tier is what broke.
 		j.entry.Floor = held(floor.New().Classify(j.row, j.call))
 	}
-	if j.call.Tool == question.Tool && h.Questions != nil {
-		// A question's return is written before anything is logged, so a log
-		// write that outlives the call's bound cannot cost it.
-		asked, err := h.ask(ctx, j)
-		return errors.Join(err, h.Store.LogDecision(ctx, j.entry), h.Store.LogDecision(ctx, asked))
+	// Whether the engine answers is read first and the answer written before
+	// the decision or its shadow record is: a write a busy store holds up
+	// cannot cost the call its answer, and a log write that outlives the
+	// call's bound cannot either. The decision is logged before the engine's
+	// shadow record is written, so a slow shadow write cannot cost the log
+	// its entry. On a question the check's own shadow record is written before
+	// both the answer and the log, since its return goes in place of the
+	// engine's answer.
+	live, liveErr := h.guardLive(ctx, j)
+	answer := func() error {
+		if !live || h.Out == nil {
+			return nil
+		}
+		return decided(h.Out, j.decision)
 	}
-	err := h.Store.LogDecision(ctx, j.entry)
-	if h.Profile != nil && sandbox.Judges(j.call.Tool) {
-		err = errors.Join(err, h.shadowProfile(ctx, j))
+	if j.call.Tool != question.Tool || h.Questions == nil {
+		err := answer()
+		err = errors.Join(liveErr, err, h.Store.LogDecision(ctx, j.entry), h.shadowRecord(ctx, j))
+		if h.Profile != nil && sandbox.Judges(j.call.Tool) {
+			err = errors.Join(err, h.shadowProfile(ctx, j))
+		}
+		return err
 	}
-	return err
+	// A question's return, the stricter answer, goes in place of the
+	// engine's.
+	asked, returned, err := h.ask(ctx, j)
+	if !returned {
+		err = errors.Join(err, answer())
+	}
+	return errors.Join(liveErr, err, h.Store.LogDecision(ctx, j.entry), h.Store.LogDecision(ctx, asked), h.shadowRecord(ctx, j))
 }
 
 // shadowProfile logs what the sandbox profile would do with the call and
@@ -206,7 +254,7 @@ func (h *Hook) shadowProfile(ctx context.Context, j judged) error {
 		s.Kind = kind
 	}
 	v := sandbox.Judge(s, j.call)
-	e.Outcome, e.Reason = string(v.Outcome), clip(v.Reason, maxReason)
+	e.Outcome, e.Reason = string(v.Outcome), clip(redact.Text(v.Reason), maxReason)
 	differs := ""
 	if v.Outcome == sandbox.Allow {
 		// PreToolUse asked the floor already when the engine allowed the
@@ -232,7 +280,7 @@ func (h *Hook) shadowProfile(ctx context.Context, j judged) error {
 // ask runs the question check on a question bound for the operator, held
 // only while the check's switch is live and then returned to its session
 // with the reasons, and gives the entry that logs it.
-func (h *Hook) ask(ctx context.Context, j judged) (store.DecisionEntry, error) {
+func (h *Hook) ask(ctx context.Context, j judged) (store.DecisionEntry, bool, error) {
 	q := h.Questions
 	e := j.entry
 	e.Event, e.Tier, e.Class, e.Floor = EventQuestion, TierQuestion, question.Slice, ""
@@ -273,11 +321,12 @@ func (h *Hook) ask(ctx context.Context, j judged) (store.DecisionEntry, error) {
 				strings.Join(rules.Unknown, ", ")}, v.Reasons...)
 		}
 	}
-	e.Reason = clip(strings.Join(v.Reasons, "; "), maxReason)
-	if v.Refused() && holds && h.Out != nil && q.Switch.Live(ctx, question.Slice, program) {
+	e.Reason = clip(redact.Text(strings.Join(v.Reasons, "; ")), maxReason)
+	back := v.Refused() && holds && h.Out != nil && q.Switch.Live(ctx, question.Slice, program)
+	if back {
 		errs = append(errs, returned(h.Out, v.Reasons))
 	}
-	return e, errors.Join(errs...)
+	return e, back, errors.Join(errs...)
 }
 
 // observe adds the verdict to the check's shadow record: unclean only when it
@@ -342,7 +391,15 @@ func (h *Hook) PermissionDenied(ctx context.Context, input []byte) error {
 	}
 	j.entry.Event, j.entry.Verb = EventPermissionDenied, d.Class
 	j.entry.Outcome, j.entry.Tier, j.entry.Reason = string(engine.Deny), TierHarness, clip(redact.Text(j.reason), maxReason)
-	return h.Store.LogDecision(ctx, j.entry)
+	if err := h.Store.LogDecision(ctx, j.entry); err != nil {
+		return err
+	}
+	// A session nothing marks has no kind to hold the failure to.
+	if j.entry.Kind == "" {
+		return nil
+	}
+	_, err := h.Store.VerbRefused(ctx, j.entry.Program, j.entry.Kind, d.Class)
+	return err
 }
 
 // held names the floor classes the hits hold, in the order found.

@@ -14,7 +14,7 @@ import (
 
 // questionsOf is the question check over the hook's switches on s.
 func questionsOf(b budget, root string, s *store.Store) (*corehook.Questions, error) {
-	m, err := hookSwitches(root, s)
+	m, err := hookSwitches(root, s, nil)
 	if err != nil {
 		return nil, err
 	}
