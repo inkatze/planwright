@@ -151,8 +151,9 @@ Usage:
       (mission_control_handover_window) for that release, moves the
       holder record and retires the predecessor's registry row through
       the launcher (one that did not release is retired all the same; on
-      tmux only its own pane closes, and a window left open over another
-      pane is named on stderr),
+      tmux only its own pane closes, a window left open over another pane
+      is named on stderr, and one whose row records no pane id is held
+      until its window is closed by hand, the item raised saying which),
       waits up to --exit-wait (default 30s) for the predecessor's process
       to exit, closes the predecessor's recorded tmux pane (that pane id
       on that socket only, never found by name, and only while the tmux
@@ -695,7 +696,8 @@ await_exit() {
 # retire_row <name> <kind>: retire a session the launcher registered, setting
 # RS_STATE to released, gone, attended (no row to retire) or partial, which
 # also raises an item. The launcher's word on a window it left open is passed
-# on to stderr; its other lines are not.
+# on to stderr, and is the item where it asks for that window to be closed; its
+# other lines are not.
 retire_row() {
   if [ "$2" != registry ]; then
     RS_STATE=attended
@@ -704,8 +706,12 @@ retire_row() {
   else
     rr_rc=0
     rr_err=$(/bin/sh "$script_dir/mission-control-launch.sh" retire "$1" --force-parked 2>&1 >/dev/null </dev/null) || rr_rc=$?
+    rr_act=''
     while IFS= read -r rr_line; do
-      case $rr_line in "mission-control-launch: left @"*) say "${rr_line#*: }" ;; esac
+      case $rr_line in "mission-control-launch: left @"*) ;; *) continue ;; esac
+      rr_line=${rr_line#*: }
+      say "$rr_line"
+      case $rr_line in *" open: close it, "*) rr_act=${rr_act:-$rr_line} ;; esac
     done <<EOF
 $rr_err
 EOF
@@ -715,7 +721,7 @@ EOF
       RS_STATE=gone
     else
       RS_STATE=partial
-      raise handover-retire-failed "$1" "$1 could not be retired; retire it by name"
+      raise handover-retire-failed "$1" "${rr_act:-$1 could not be retired; retire it by name}"
     fi
   fi
 }

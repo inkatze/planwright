@@ -465,6 +465,21 @@ hand_over
 [ "$RC" = 1 ] && split_runs && ! pane_open "$pred_pane" && row_there "$pred" && ok "a take whose retire is partial still closes only the predecessor's pane" \
   || fail "the partial take: rc $RC, $OUT, $ERR"
 case $ERR in *"left $pred_win open"*) ok "and still says the window stays open" ;; *) fail "the partial take said nothing of the window: $ERR" ;; esac
+# A predecessor whose row, from an older launcher, records no pane id.
+pred=$succ pred_win=$(row_field "$succ" handle) pred_pane=$(row_field "$succ" pane)
+grep -v '^pane	' "$(rowfile "$pred")" >"$tmp/oldrow" && cat "$tmp/oldrow" >"$(rowfile "$pred")"
+hand_over
+[ "$RC" = 1 ] && split_runs && pane_open "$pred_pane" && row_there "$pred" && ok "a take over a predecessor with no pane id closes nothing and holds its row" \
+  || fail "the held take: rc $RC, $OUT, $ERR"
+[ "$(col took 2)" = "$succ" ] && ok "and the successor took the name all the same" || fail "the held take did not move the name: $OUT $ERR"
+holder_is "and holds it" "$succ"
+case $(events_of handover-retire-failed | tail -n 1) in
+  *"left $pred_win open: close it, or rename it only if the session in it has ended, then retire $pred"*) ok "and the item raised says what to do" ;;
+  *) fail "no item asks for the window: $(events_of handover-retire-failed)" ;;
+esac
+"$T" kill-window -t "$pred_win"
+retire "$pred"
+[ "$RC" = 0 ] && ! row_there "$pred" && ok "and a retire once the window is closed releases the row" || fail "the retire after the held take: rc $RC, $OUT, $ERR"
 window_open "$("$T" display-message -p -t hub:hub-window '#{window_id}')" && ok "no other window was touched" || fail "the hub window died"
 
 [ "$failures" -eq 0 ] || {
