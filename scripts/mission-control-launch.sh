@@ -1720,7 +1720,7 @@ release_windows() {
   fi
   if ! rw_ids=$(windows_named "$1") || ! rw_said=$(tmux_launch_panes "$1" "$rw_ids" "${TMUX_PANE:-}" "$3") \
     || { [ -n "$rw_said" ] && [ -z "$rw_srv" ]; }; then
-    printf '%s\n' "$me: retire $1 again once tmux answers: tmux did not list its windows and panes, so one may still run the session" >&2
+    printf '%s\n' "$me: retire $1 again once tmux answers: tmux did not say what it is or which panes it has, so one may still run the session" >&2
     return 1
   fi
   while read -r rw_win rw_is rw_a rw_b; do

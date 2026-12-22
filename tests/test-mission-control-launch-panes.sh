@@ -55,6 +55,7 @@ T="$tmp/bin/tmux"
 #   deaf         every query fails while it exists, as an unreachable server's
 #   deaf-panes   the next listing of panes fails, or the next one after a
 #                conditional close when the file says closed
+#   deaf-server  the next query of the server's identity alone fails
 #   deaf-window  the next look at a window's pin fails
 #   deaf-pane    the next look at a pane's pin fails
 #   bad-id       the next window is created, split (unless the file says alone)
@@ -82,6 +83,11 @@ if [ -e '$tmp/deaf' ]; then
 fi
 if [ "\$1" = list-panes ] && [ -e '$tmp/deaf-panes' ] && [ ! -s '$tmp/deaf-panes' ]; then
   rm -f '$tmp/deaf-panes'
+  echo 'lost server' >&2
+  exit 1
+fi
+if [ "\$*" = 'display-message -p #{pid}.#{start_time}' ] && [ -e '$tmp/deaf-server' ]; then
+  rm -f '$tmp/deaf-server'
   echo 'lost server' >&2
   exit 1
 fi
@@ -515,6 +521,11 @@ retire "$NAME"
 [ ! -e "$tmp/deaf-panes" ] || fail "fixture: the retire never listed the panes"
 held "or its panes" "$NAME"
 case $ERR in *"tmux did not"*) ok "saying so too" ;; *) fail "the unlisted panes gave no reason: $ERR" ;; esac
+: >"$tmp/deaf-server"
+retire "$NAME"
+[ ! -e "$tmp/deaf-server" ] || fail "fixture: the retire never asked which server answers"
+held "or which server it is" "$NAME"
+case $ERR in *"tmux did not say what it is"*) ok "saying that" ;; *) fail "the unnamed server gave no reason: $ERR" ;; esac
 "$T" kill-pane -t "$PANE"
 retire "$NAME"
 [ "$RC" = 0 ] && split_runs && ! row_there "$NAME" && ok "the operator's pane alone releases the row and keeps running" \
