@@ -1392,7 +1392,15 @@ $ab_out
 EOF
   mc_announce_prune "$ab_seen" "$ab_live" || ab_rc=1
   mc_announce_prune "$ab_req" "$ab_live" || ab_rc=1
-  mc_announce_prune "$ab_held" "$ab_live" || ab_rc=1
+  # A held launch keeps its key while it is listed, idle or not: input into its
+  # window would otherwise raise the same close again.
+  if [ -s "$ab_held" ]; then
+    if ab_listed=$(launcher list 2>/dev/null); then
+      mc_announce_prune "$ab_held" "$(printf '%s\n' "$ab_listed" | awk -F '\t' 'NF { print $1 "\t" $6 }')" || ab_rc=1
+    else
+      ab_rc=1
+    fi
+  fi
   pw_lock_release "$runtime/keeper-bounds.lock" >/dev/null 2>&1
   return "$ab_rc"
 }

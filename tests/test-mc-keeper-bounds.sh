@@ -34,7 +34,7 @@ cat >"$tmp/bin/tmux" <<'STUB'
 #!/bin/sh
 verb=$1
 shift
-# The server's identity is $TMUX_STUB/server. if-shell -F -t <window>
+# The server's identity is $TMUX_STUB/server. if-shell -F -t <pane>
 # <condition> <command> runs its command only when the target's server, id
 # and name match the pin the condition carries.
 srv=$(cat "$TMUX_STUB/server" 2>/dev/null || echo 4242.1700000000)
