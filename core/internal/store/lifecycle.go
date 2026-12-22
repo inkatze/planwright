@@ -239,24 +239,18 @@ func (s *Store) Worker(ctx context.Context, id string) (*Worker, error) {
 	return workerOf(ctx, s.db, id)
 }
 
-// Workers lists the sessions the core launched or a registration named, still
-// live, oldest first. An attended session is a person's and is never one.
-func (s *Store) Workers(ctx context.Context) ([]Worker, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT id FROM sessions WHERE state='live' AND attended=0
-		AND (launcher IS NOT NULL OR registered IS NOT NULL) ORDER BY created, id`)
+// ShadowState is the state of a row kept while the session path's live switch
+// is off. It is a copy of the shell registry's row, and no reader of live
+// sessions sees it.
+const ShadowState = "shadow"
+
+// Workers lists the sessions in a state, live or shadow, that the core
+// launched or a registration named, oldest first. An attended session is a
+// person's and is never one.
+func (s *Store) Workers(ctx context.Context, state string) ([]Worker, error) {
+	ids, err := texts(ctx, s.db, `SELECT id FROM sessions WHERE state=? AND attended=0
+		AND (launcher IS NOT NULL OR registered IS NOT NULL) ORDER BY created, id`, state)
 	if err != nil {
-		return nil, busy(err)
-	}
-	defer rows.Close()
-	var ids []string
-	for rows.Next() {
-		var id string
-		if err := rows.Scan(&id); err != nil {
-			return nil, err
-		}
-		ids = append(ids, id)
-	}
-	if err := rows.Err(); err != nil {
 		return nil, err
 	}
 	var out []Worker
@@ -265,7 +259,7 @@ func (s *Store) Workers(ctx context.Context) ([]Worker, error) {
 		if err != nil {
 			return nil, err
 		}
-		if w != nil && w.State == "live" {
+		if w != nil && w.State == state {
 			out = append(out, *w)
 		}
 	}

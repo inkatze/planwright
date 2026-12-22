@@ -221,6 +221,7 @@ INSERT OR IGNORE INTO exports_due (name) SELECT 'rules' WHERE EXISTS (SELECT 1 F
 INSERT OR IGNORE INTO exports_due (name) SELECT 'approvals' WHERE EXISTS (SELECT 1 FROM approvals);
 INSERT OR IGNORE INTO exports_due (name) SELECT 'capabilities' WHERE EXISTS (SELECT 1 FROM capabilities);
 CREATE TABLE registry_exports_due (session TEXT PRIMARY KEY, args TEXT NOT NULL) STRICT;
+CREATE TABLE passes (name TEXT PRIMARY KEY, at INTEGER NOT NULL) STRICT;
 CREATE TABLE collection_candidates (
   session TEXT PRIMARY KEY, reason TEXT NOT NULL, intervals INTEGER NOT NULL, first INTEGER NOT NULL
 ) STRICT;
