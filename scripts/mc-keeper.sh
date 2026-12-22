@@ -317,7 +317,7 @@ retire_said() {
 # held_act <launcher output>: the launcher's line asking for a window to be
 # closed by hand before a retire can release its session; nothing without one.
 held_act() {
-  printf '%s\n' "$1" | sed -n 's/^mission-control-launch: \(left @[0-9]* open: close it, .*\)/\1/p' | head -n 1 | mc_clean
+  printf '%s\n' "$1" | sed -n 's/^mission-control-launch: \(left @[0-9 @]* open: close .*\)/\1/p' | head -n 1 | mc_clean
 }
 
 # A forge read that hangs must not stall the stall scan sharing this run.

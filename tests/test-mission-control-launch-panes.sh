@@ -184,6 +184,14 @@ asks() {
     *) fail "$1: $ERR" ;;
   esac
 }
+# asks_both <label> <window> <window> <name> <text>: one line names both.
+asks_both() {
+  ab_want="open: close each, or rename one only if the session in it has ended, then retire $4"
+  case $5 in
+    *"left $2 $3 $ab_want"* | *"left $3 $2 $ab_want"*) ok "$1" ;;
+    *) fail "$1: $5" ;;
+  esac
+}
 # held <label> <name>: the last retire closed and released nothing.
 held() {
   [ "$RC" = 1 ] && row_there "$2" && [ "${OUT##*released=}" = "-	held=pane,registry,attention,row" ] && ok "$1" \
@@ -418,8 +426,7 @@ other=$("$T" new-window -d -P -F '#{window_id}' -t hub: -n "$NAME" 'exec sleep 6
 retire "$NAME"
 held "a row with no window id holds over two windows of its name" "$NAME"
 window_open "$WIN" && window_open "$other" && ok "and closes neither" || fail "the two-window retire closed one: $OUT $ERR"
-asks "and asks for the first" "$WIN" "$NAME"
-asks "and for the second" "$other" "$NAME"
+asks_both "and asks for both in one line" "$WIN" "$other" "$NAME" "$ERR"
 "$T" kill-window -t "$WIN"
 "$T" kill-window -t "$other"
 rm -f "$(rowfile "$NAME")"
@@ -468,16 +475,15 @@ case $ERR in *"left $pred_win open"*) ok "and still says the window stays open" 
 # A predecessor whose row, from an older launcher, records no pane id.
 pred=$succ pred_win=$(row_field "$succ" handle) pred_pane=$(row_field "$succ" pane)
 grep -v '^pane	' "$(rowfile "$pred")" >"$tmp/oldrow" && cat "$tmp/oldrow" >"$(rowfile "$pred")"
+twin=$("$T" new-window -d -P -F '#{window_id}' -t hub: -n "$pred" 'exec sleep 600')
 hand_over
 [ "$RC" = 1 ] && split_runs && pane_open "$pred_pane" && row_there "$pred" && ok "a take over a predecessor with no pane id closes nothing and holds its row" \
   || fail "the held take: rc $RC, $OUT, $ERR"
 [ "$(col took 2)" = "$succ" ] && ok "and the successor took the name all the same" || fail "the held take did not move the name: $OUT $ERR"
 holder_is "and holds it" "$succ"
-case $(events_of handover-retire-failed | tail -n 1) in
-  *"left $pred_win open: close it, or rename it only if the session in it has ended, then retire $pred"*) ok "and the item raised says what to do" ;;
-  *) fail "no item asks for the window: $(events_of handover-retire-failed)" ;;
-esac
+asks_both "and the item raised names every window to close" "$pred_win" "$twin" "$pred" "$(events_of handover-retire-failed | tail -n 1)"
 "$T" kill-window -t "$pred_win"
+"$T" kill-window -t "$twin"
 retire "$pred"
 [ "$RC" = 0 ] && ! row_there "$pred" && ok "and a retire once the window is closed releases the row" || fail "the retire after the held take: rc $RC, $OUT, $ERR"
 window_open "$("$T" display-message -p -t hub:hub-window '#{window_id}')" && ok "no other window was touched" || fail "the hub window died"

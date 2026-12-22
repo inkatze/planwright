@@ -289,13 +289,14 @@ rm -f "$tmp/tmux/41.name"
 # closed by hand, the held line saying which.
 bound_row mc-alpha-worker-oldlanded worker 43 "$t1" "$tmp/idle.pane"
 no_pane_row mc-alpha-worker-oldlanded
+printf '%s\n' mc-alpha-worker-oldlanded >"$tmp/tmux/44.name"
 mc_run mc-keeper.sh track --program alpha --session mc-alpha-worker-oldlanded --repo acme/web --pr 7
 OUT=$(bound_env /bin/bash "$repo_root/scripts/mc-keeper.sh" sweep --program alpha 2>"$tmp/stderr")
-expect_out "a landed session with no pane id is held for the window to close" "held${tab}mc-alpha-worker-oldlanded${tab}session (left @43 open: close it, or rename it only if the session in it has ended, then retire mc-alpha-worker-oldlanded"
+expect_out "a landed session with no pane id is held for every window of its name to close" "held${tab}mc-alpha-worker-oldlanded${tab}session (left @43 @44 open: close each, or rename one only if the session in it has ended, then retire mc-alpha-worker-oldlanded"
 if [ -e "$tmp/tmux/43.name" ]; then ok "and the sweep closes nothing"; else fail "the sweep closed @43"; fi
-rm -f "$tmp/tmux/43.name"
+rm -f "$tmp/tmux/43.name" "$tmp/tmux/44.name"
 OUT=$(bound_env /bin/bash "$repo_root/scripts/mc-keeper.sh" sweep --program alpha 2>"$tmp/stderr")
-expect_out "and is retired by the next sweep once that window is closed" "retired${tab}mc-alpha-worker-oldlanded"
+expect_out "and is retired by the next sweep once they are closed" "retired${tab}mc-alpha-worker-oldlanded"
 for s in mc-alpha-worker-sjunread mc-alpha-worker-sjrunning mc-alpha-worker-tmuxgrace; do rm -f "$sessions/$s" && rm -rf "$fleet/streamjson/$s"; done
 
 # The bounds are knobs.

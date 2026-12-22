@@ -1690,12 +1690,16 @@ release_pane() {
     return 1
   fi
   [ -n "$rp_ids" ] || return 0
-  # The line opens with `left @`: the keeper and the handover pass on only such
-  # lines, and take the act from one that asks for a close.
+  rp_which=it rp_one=it
   for rp_id in $rp_ids; do
+    case " $RP_HELD " in *" $rp_id "*) continue ;; esac
+    [ -z "$RP_HELD" ] || rp_which=each rp_one=one
     RP_HELD="${RP_HELD:+$RP_HELD }$rp_id"
-    printf '%s\n' "$me: left $rp_id open: close it, or rename it only if the session in it has ended, then retire $1; its row records no tmux pane id with the window and server, so the session's pane cannot be told from another's" >&2
   done
+  # One line names every window, and opens with `left @`: the keeper and the
+  # handover pass on only such lines, and raise only the first that asks for a
+  # close.
+  printf '%s\n' "$me: left $RP_HELD open: close $rp_which, or rename $rp_one only if the session in it has ended, then retire $1; its row records no tmux pane id with the window and server, so the session's pane cannot be told from another's" >&2
   return 1
 }
 

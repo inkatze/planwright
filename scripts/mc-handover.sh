@@ -711,7 +711,7 @@ retire_row() {
       case $rr_line in "mission-control-launch: left @"*) ;; *) continue ;; esac
       rr_line=${rr_line#*: }
       say "$rr_line"
-      case $rr_line in *" open: close it, "*) rr_act=${rr_act:-$rr_line} ;; esac
+      case $rr_line in *" open: close "*) rr_act=${rr_act:-$rr_line} ;; esac
     done <<EOF
 $rr_err
 EOF
