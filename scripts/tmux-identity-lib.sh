@@ -189,8 +189,10 @@ tmux_pin_close() {
 # in inherits the one, and anybody can use the other.
 
 # TMUX_LAUNCH_START: how that line begins, up to the brief, a `?` for each
-# character tmux may quote with.
+# character tmux may quote with. TMUX_LAUNCH_START_34 is the same line from tmux
+# 3.4, which puts one backslash more before the `$` of a name.
 TMUX_LAUNCH_START='/bin/sh -c ?p=?(cat -- ???1??) || exit 1; shift; exec ???@?? -- ????p??? offload-worker '
+TMUX_LAUNCH_START_34='/bin/sh -c ?p=?(cat -- ???1??) || exit 1; shift; exec ???@?? -- ?????p??? offload-worker '
 
 # tmux_launch_name <name>: a session name that is safe inside a tmux pattern.
 tmux_launch_name() {
@@ -230,7 +232,7 @@ tmux_launch_panes() {
     return 1
   fi
   tlp_shells=$(tid_tmux list-sessions -F '#{default-command}' 2>&1 </dev/null) || return 1
-  printf '%s\n' "$tlp_out" | N=$1 W=$2 OWN=${3:-} B=$tlp_brief L=$TMUX_LAUNCH_START S=$tlp_shells awk '
+  printf '%s\n' "$tlp_out" | N=$1 W=$2 OWN=${3:-} B=$tlp_brief L=$TMUX_LAUNCH_START L34=$TMUX_LAUNCH_START_34 S=$tlp_shells awk '
     function after(s, word,   i) {
       i = index(s, word)
       return i ? substr(s, i + length(word)) : ""
@@ -245,9 +247,10 @@ tmux_launch_panes() {
     function named(c) {
       return index(after(c, " claude "), "--name " ENVIRON["N"] " ") > 0
     }
-    function launched(c) {
-      if (brief == "" || !starts(c, ENVIRON["L"])) return 0
-      c = substr(c " ", length(ENVIRON["L"]) + 1)
+    function launched(c,   line) {
+      line = starts(c, ENVIRON["L"]) ? ENVIRON["L"] : ENVIRON["L34"]
+      if (brief == "" || !starts(c, line)) return 0
+      c = substr(c " ", length(line) + 1)
       return index(c, brief " ") == 1 && named(substr(c, length(brief " ") + 1))
     }
     # Looser on purpose: a pane elsewhere only ever holds the row.
@@ -337,7 +340,8 @@ tmux_launch_close() {
   while [ "$tlc_n" -lt "$4" ]; do
     tlc_want="${tlc_want}y" tlc_n=$((tlc_n + 1))
   done
-  tlc_pane="#{m:$TMUX_LAUNCH_START$5 * claude *--name $3 *,#{pane_start_command} }"
+  tlc_rest="$5 * claude *--name $3 *,#{pane_start_command} }"
+  tlc_pane="#{||:#{m:$TMUX_LAUNCH_START$tlc_rest,#{m:$TMUX_LAUNCH_START_34$tlc_rest}"
   tid_tmux if-shell -F -t "$1" \
     "#{==:$TMUX_SERVER_FORMAT/#{window_id}/#{window_name}/#{window_panes}/#{P:#{?$tlc_pane,y,n}},$2/$1/$3/$4/$tlc_want}" \
     "kill-window -t $1" >/dev/null 2>&1 </dev/null || :

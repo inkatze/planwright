@@ -585,6 +585,7 @@ seed old-left no
 printf '%s\n' "$PANE" >"$tmp/moved"
 retire "$NAME"
 [ ! -e "$tmp/moved" ] && ! window_open "$WIN" || fail "fixture: the pane was not moved out of $WIN"
+rm -f "$tmp/moved"
 held "a session moved out of its window before the close keeps its row" "$NAME"
 pane_open "$PANE" && ok "and keeps running" || fail "the retire of a session that moved closed $PANE: $OUT $ERR"
 stays "saying where it is" "$("$T" display-message -p -t "$PANE" '#{window_id}')" "$PANE"
@@ -595,6 +596,7 @@ seed old-left no
 printf 'closed\n' >"$tmp/deaf-panes"
 retire "$NAME"
 [ ! -e "$tmp/deaf-panes" ] || fail "fixture: the retire never listed the panes after its close"
+rm -f "$tmp/deaf-panes"
 held "a tmux that does not list the panes after the close keeps the row" "$NAME"
 case $ERR in *"tmux did not say"*) ok "saying so" ;; *) fail "the retire gave no reason: $ERR" ;; esac
 retire "$NAME"
@@ -608,6 +610,7 @@ EOF
 printf 'closed\n' >"$tmp/deaf-panes"
 retire "$NAME"
 [ ! -e "$tmp/deaf-panes" ] && ! window_open "$WIN" || fail "fixture: the retire closed no window before the listing failed"
+rm -f "$tmp/deaf-panes"
 held "and so it does beside a window left open" "$NAME"
 stays "which it still names" "$other" "holds the session's pane"
 "$T" kill-window -t "$other"

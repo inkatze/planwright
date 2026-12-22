@@ -336,6 +336,10 @@ raw_says() { # <label> <expected>
 launch_line="/bin/sh -c \"p=\$(cat -- \\\"\$1\\\") || exit 1; shift; exec \\\"\$@\\\" -- \\\"\\\$p\\\"\" offload-worker $tmp/prompt env claude --name $sess"
 printf '%s\n' "@6 %9 $launch_line" >"$tmp/raw/panes"
 raw_says "a launch listed there is the session's" "@6 all 1"
+# As tmux 3.4 prints it.
+printf '%s\n' "@6 %9 $launch_line" | sed 's/\\\$p/\\&/' >"$tmp/raw/panes"
+grep -qF ' -- \"\\$p\"" offload-worker ' "$tmp/raw/panes" || fail "fixture: the 3.4 line reads '$(cat "$tmp/raw/panes")'"
+raw_says "and so is one tmux 3.4 lists" "@6 all 1"
 printf '%s\n' '@5 %8 foo' '@5 %9 bar' "@6 %9 exec sleep 600 # $sess" >"$tmp/raw/panes"
 raw_says "a line of another pane's command does not hide the session's name" "@6 unknown %9"
 printf '%s\n' '@5 %8 foo' '@6 %9 bar' '@6 %9' >"$tmp/raw/panes"
