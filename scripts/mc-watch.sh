@@ -446,7 +446,7 @@ runner_exit() {
     # Every child: a pass started a moment ago may not be recorded yet. The
     # pass runs in a subshell, so the watcher loops it arms are that
     # subshell's children, never this shell's, and this wait ends with it.
-    wait
+    mc_wait_children
   fi
   pw_lock_release_all
   exit "$1"

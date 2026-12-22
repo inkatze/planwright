@@ -175,22 +175,22 @@ cat >"$tmp/stop-wait.sh" <<EOF
 prog=stop-wait script_dir="$repo_root/scripts"
 . "\$script_dir/echo-safety.sh"
 . "\$script_dir/mc-lib.sh"
-pw_lock_release_all() { : >"$tmp/stop-wait.released"; }
+pw_lock_release_all() { [ ! -e "$tmp/stop-wait.finished" ] || : >"$tmp/stop-wait.released"; }
 runner_sleeping=0
 $(sed -n '/^runner_exit() {/,/^}/p' "$repo_root/scripts/mc-watch.sh")
 trap 'runner_exit 143' TERM
 case \$1 in
-  race) { (:); kill -TERM \$\$; } & ;;
+  race) { : >"$tmp/stop-wait.finished"; (:); kill -TERM \$\$; } & ;;
   twice) { kill -TERM \$\$; sleep 1; kill -TERM \$\$; sleep 1; : >"$tmp/stop-wait.finished"; } & ;;
 esac
 wait "\$!"
 wait "\$!"
 EOF
-stop_wait() { # stop_wait <case>: sw_rc is 143 when it exits 143, its lock released
-  rm -f "$tmp/stop-wait.released"
+stop_wait() { # stop_wait <case>: sw_rc is 143 for an exit 143 that released the lock after the pass
+  rm -f "$tmp/stop-wait.released" "$tmp/stop-wait.finished"
   (ulimit -t 5 && exec /bin/bash "$tmp/stop-wait.sh" "$1" 2>&1) | head -c 4096 >"$tmp/stop-wait.out"
   sw_rc=${PIPESTATUS[0]}
-  [ -e "$tmp/stop-wait.released" ] || sw_rc="$sw_rc with the lock held"
+  [ -e "$tmp/stop-wait.released" ] || sw_rc="$sw_rc, its lock not released after its pass"
 }
 sw_tries=0
 sw_rc=143
@@ -204,10 +204,10 @@ else
   fail "try $sw_tries of a stop as the pass ends exited $sw_rc: $(head -n 1 "$tmp/stop-wait.out")"
 fi
 stop_wait twice
-if [ "$sw_rc" = 143 ] && [ -e "$tmp/stop-wait.finished" ]; then
+if [ "$sw_rc" = 143 ]; then
   ok "a second signal does not cut the wait for the pass short"
 else
-  fail "a runner signalled twice exited $sw_rc before its pass finished, or never"
+  fail "a runner signalled twice exited $sw_rc"
 fi
 
 setup '[alpha-duty]'
