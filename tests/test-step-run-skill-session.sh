@@ -328,7 +328,7 @@ grep -q 'step-record.sh begin before the launch' "$tmp/err"
 verdict $? "that refusal sends its caller to the recorder's own begin" "out=$(cat "$tmp/out" "$tmp/err")"
 srun begin --run "$r" --point convergence --step deep --degraded stream-json-persistent >"$tmp/out" 2>"$tmp/err"
 [ "$?" -eq 2 ] && [ ! -e "$wt/.claude/steps/$r/runner-pending-convergence-deep" ]
-verdict $? "begin takes no --degraded: a degraded run keeps the hand-written record" "out=$(cat "$tmp/out" "$tmp/err")"
+verdict $? "begin takes no --degraded: a degraded run is recorded through step-record.sh" "out=$(cat "$tmp/out" "$tmp/err")"
 srun begin --run "$r" --point convergence --step ask >"$tmp/out" 2>"$tmp/err"
 [ "$?" -eq 2 ] && [ ! -e "$wt/.claude/steps/$r/runner-pending-convergence-ask" ]
 verdict $? "begin refuses a prompt step, which no window floor or events audit covers" "out=$(cat "$tmp/out" "$tmp/err")"
