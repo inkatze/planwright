@@ -336,11 +336,11 @@ rm -f "$tmp/badtool/tr" "$tmp/badtool/failed"
 # The hook list goes missing after it was written, just before it is read.
 mkdir -p "$tmp/badtool/scratch"
 # shellcheck disable=SC2016 # stub source, expanded when the stub runs
-printf '#!/bin/sh\n[ "$1" != -d ] || rm -f "%s"/mc-posture.*/floor-hooks\nexec "%s" "$@"\n' \
-  "$tmp/badtool/scratch" "$real_tr" >"$tmp/badtool/tr"
+printf '#!/bin/sh\n[ "$1" != -d ] || rm -f "${STUB_SCRATCH:?}"/mc-posture.*/floor-hooks\nexec "%s" "$@"\n' \
+  "$real_tr" >"$tmp/badtool/tr"
 chmod 755 "$tmp/badtool/tr"
 old_install
-posture PATH="$tmp/badtool:$PATH" TMPDIR="$tmp/badtool/scratch" CLAUDE_PLUGIN_ROOT="$old_root" PLANWRIGHT_FLEET_STATE_DIR="$tmp/fleet" PLANWRIGHT_MC_TOKEN=old-token-0123456789 --
+posture PATH="$tmp/badtool:$PATH" TMPDIR="$tmp/badtool/scratch" STUB_SCRATCH="$tmp/badtool/scratch" CLAUDE_PLUGIN_ROOT="$old_root" PLANWRIGHT_FLEET_STATE_DIR="$tmp/fleet" PLANWRIGHT_MC_TOKEN=old-token-0123456789 --
 expect_fail "a raised hook list that cannot be opened refuses" "cannot be listed"
 rm -rf "$tmp/badtool/tr" "$tmp/badtool/scratch"
 # The raised hook's script name is read by the name check, by the hook check,
