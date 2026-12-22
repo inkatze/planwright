@@ -143,7 +143,7 @@ case $1 in
     case $all in
       *'/#{pid}.#{start_time} #{window_id} #{window_name}'*)
         for w in "$TMUX_STUB"/@*; do
-          [ -f "$w" ] && printf '/%s %s %s\n' "$srv" "${w##*/}" "$(cat "$w")"
+          [ -f "$w" ] && printf '0/%s %s %s\n' "$srv" "${w##*/}" "$(cat "$w")"
         done
         exit 0
         ;;

@@ -45,7 +45,8 @@ host_sock=${TMUX:-}
 T="$tmp/bin/tmux"
 # PANE_RACE names a window split in front of the next conditional close, as an
 # operator splitting between the close's look and its act would. While
-# $tmp/deaf exists every query fails, as an unreachable server's do. With
+# $tmp/deaf exists every query fails, as an unreachable server's do; with
+# $tmp/deaf-window only the next one about a window does. With
 # $tmp/bad-id the next window is created, split and reported under an
 # unusable id, its real one left in $tmp/bad-window.
 cat >"$T" <<EOF
@@ -57,6 +58,9 @@ if [ "\$1" = if-shell ] && [ -s '$tmp/race' ]; then
 fi
 if [ -e '$tmp/deaf' ]; then
   case "\$1" in display-message | list-windows) echo 'lost server' >&2; exit 1 ;; esac
+fi
+if [ "\$1" = display-message ] && [ -e '$tmp/deaf-window' ]; then
+  case "\$*" in *' -t @'*) rm -f '$tmp/deaf-window'; echo 'lost server' >&2; exit 1 ;; esac
 fi
 if [ "\$1" = new-window ] && [ -e '$tmp/bad-id' ]; then
   rm -f '$tmp/bad-id'
@@ -167,6 +171,23 @@ run mission-control-launch.sh name --program alpha --kind tower --scope bad-id
   || fail "the failed launch recorded pane '$(row_field "$OUT" pane)'"
 case $bad_err in *"could not be closed"*) ok "and says it could not be closed" ;; *) fail "the failed launch gave no reason: $bad_err" ;; esac
 
+# The retire that message asks for: partial at first, a directory standing
+# where the fleet marker would, then with the session alone in its window and
+# the option set for every window.
+bad_name=$OUT
+mkdir -p "$fleet/dispatch-markers/$bad_win/held"
+retire "$bad_name"
+[ "$RC" = 1 ] && window_open "$bad_win" && row_there "$bad_name" && ok "a partial retire of it keeps the row" \
+  || fail "the partial retire of the failed launch: rc $RC, $OUT, $ERR"
+case $ERR in *"left $bad_win open"*) ok "and names the window" ;; *) fail "the partial retire said nothing of the window: $ERR" ;; esac
+"$T" kill-pane -t "$("$T" list-panes -t "$bad_win" -F '#{pane_id}' | tail -n 1)"
+rm -rf "$fleet/dispatch-markers/$bad_win"
+"$T" set-option -gw @planwright_left_open 1
+retire "$bad_name"
+"$T" set-option -gwu @planwright_left_open
+[ "$RC" = 0 ] && ! window_open "$bad_win" && ! row_there "$bad_name" && ok "and the next one closes the session's window, whatever the option's global value" \
+  || fail "the retire a failed launch asks for: rc $RC, $OUT, $ERR"
+
 # --- A pane the operator split in survives a retire; the session's closes.
 launch_tmux tower split
 [ "$(row_field "$NAME" pane)" = "$PANE" ] && ok "a tmux launch records the pane it created" \
@@ -178,6 +199,22 @@ split_runs && ok "a retire leaves the operator's pane and its command running" |
   || fail "the split retire: rc $RC, pane open: $(pane_open "$PANE" && echo yes || echo no), $OUT, $ERR"
 case $ERR in *"left $WIN open"*) ok "and says the window stays open" ;; *) fail "the split retire said nothing of the window: $ERR" ;; esac
 spared "a later retire of the same name does not close the pane the first one spared" "$NAME"
+
+# --- tmux silent on the window once the session's pane has closed: whether it
+# stays open is unknown, so the row is held until a retry can say.
+seed unsaid yes
+split "$WIN"
+: >"$tmp/deaf-window"
+retire "$NAME"
+[ ! -e "$tmp/deaf-window" ] || fail "fixture: the retire never asked about the window"
+[ "$RC" = 1 ] && split_runs && ! pane_open "$PANE" && row_there "$NAME" && ok "a retire that cannot tell whether the window stays open keeps the row" \
+  || fail "the unsaid retire: rc $RC, $OUT, $ERR"
+rm -f "$tmp/deaf-window"
+if row_there "$NAME"; then retire "$NAME"; fi
+[ "$RC" = 0 ] && split_runs && ! row_there "$NAME" && ok "and a retry releases it, the operator's pane still running" \
+  || fail "the unsaid retry: rc $RC, $OUT, $ERR"
+case $ERR in *"left $WIN open"*) ok "and names the window" ;; *) fail "the unsaid retry said nothing of the window: $ERR" ;; esac
+spared "and a later retire of that name still spares it" "$NAME"
 
 # --- The session's pane already gone: what is left is the operator's.
 seed exited yes
@@ -229,6 +266,16 @@ RUN_TMUX_PANE=$own_pane retire "$NAME"
 [ "$RC" = 0 ] && pane_open "$own_pane" && window_open "$WIN" && ! row_there "$NAME" && ok "a row whose pane id an earlier server issued is retired from the pane that has it now, closing nothing" \
   || fail "the reissued retire: rc $RC, $OUT, $ERR"
 "$T" kill-window -t "$WIN" 2>/dev/null
+
+# --- The option set for every window marks none of them: a session's lone
+# window found by name still closes.
+seed global no
+printf 'format\t1\nname\t%s\nstate\tlaunching\ntoken\tx\npid\t1\nbackend\ttmux\nhandle\t-\n' "$NAME" >"$(rowfile "$NAME")"
+"$T" set-option -gw @planwright_left_open 1
+retire "$NAME"
+"$T" set-option -gwu @planwright_left_open
+[ "$RC" = 0 ] && ! window_open "$WIN" && ! row_there "$NAME" && ok "a global value of the left-open option hides no window from a retire by name" \
+  || fail "the retire under a global option: rc $RC, $OUT, $ERR"
 
 # --- A row that records no pane id: one pane closes, more than one never.
 seed old-one no

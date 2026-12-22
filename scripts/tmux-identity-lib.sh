@@ -103,11 +103,13 @@ tmux_pin_read() {
 # tmux_mark_left <window> <server> <name>: mark a window its session's retire
 # left open, while the pin holds. It keeps the session's name, so without the
 # mark a later lookup by that name would take what is left in it for its own.
+# The mark is the window's own id: a format also reads the option from the
+# pane, session and server scopes, where any other value would mark them all.
 # 0 once the mark reads back.
 tmux_mark_left() {
   tid_tmux if-shell -F -t "$1" "#{==:$TMUX_SERVER_FORMAT/#{window_id}/#{window_name},$2/$1/$3}" \
-    "set-option -w -t $1 @planwright_left_open 1" >/dev/null 2>&1 </dev/null || :
-  [ "$(tid_tmux display-message -p -t "$1" '#{@planwright_left_open}' 2>/dev/null </dev/null)" = 1 ]
+    "set-option -w -t $1 @planwright_left_open $1" >/dev/null 2>&1 </dev/null || :
+  [ "$(tid_tmux display-message -p -t "$1" '#{@planwright_left_open}' 2>/dev/null </dev/null)" = "$1" ]
 }
 
 # tmux_pane_in <pane> <window>: 0 while the pane is in that window, 1 while it

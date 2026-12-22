@@ -1642,7 +1642,7 @@ cmd_adopt() {
 # listed: its session was released, and what it holds is not a later one's. No
 # tab in the format: tmux prints one as `_` under LC_ALL=C.
 windows_named() {
-  if ! wn_list=$(tmux list-windows -a -F "#{@planwright_left_open}/$TMUX_SERVER_FORMAT #{window_id} #{window_name}" 2>&1); then
+  if ! wn_list=$(tmux list-windows -a -F "#{==:#{@planwright_left_open},#{window_id}}/$TMUX_SERVER_FORMAT #{window_id} #{window_name}" 2>&1); then
     # No server means no window: positive evidence, unlike other errors.
     case $wn_list in
       *'no server running'* | *'error connecting to'*'No such file or directory'*) return 0 ;;
@@ -1651,15 +1651,26 @@ windows_named() {
   fi
   printf '%s\n' "$wn_list" | N=$1 awk '
     { s = $1; i = $2; sub(/^[^ ]* [^ ]* /, "") }
-    $0 == ENVIRON["N"] && i ~ /^@[0-9]+$/ && s ~ /^\/[0-9]+[.][0-9]+$/ { print substr(s, 2) " " i }'
+    $0 == ENVIRON["N"] && i ~ /^@[0-9]+$/ && s ~ /^0\/[0-9]+[.][0-9]+$/ { print substr(s, 3) " " i }'
 }
 
-# left_open <window id> <server> <session> <why>: mark a window that stays open
-# and say so on stderr.
+# left_open <window id> <server> <why>: say on stderr that a window stays open,
+# and add it to RP_LEFT for mark_left.
 left_open() {
-  tmux_mark_left "$1" "$2" "$3" \
-    || set -- "$1" "$2" "$3" "$4; it could not be marked, so rename it before a session named $3 is launched again"
-  printf '%s\n' "$me: left $1 open: $4" >&2
+  RP_LEFT="$RP_LEFT$2 $1$NL"
+  printf '%s\n' "$me: left $1 open: $3" >&2
+}
+
+# mark_left <session>: mark the windows its close left open. Only as its row
+# goes: while the row stays, a retry has to find them by name again.
+mark_left() {
+  while read -r ml_srv ml_id; do
+    [ -n "$ml_id" ] || continue
+    tmux_mark_left "$ml_id" "$ml_srv" "$1" \
+      || printf '%s\n' "$me: $ml_id could not be marked as left open, so rename it before a session named $1 is launched again" >&2
+  done <<EOF
+$RP_LEFT
+EOF
 }
 
 # left_unsure <window id> <server> <session>: the same for a window the close
@@ -1667,7 +1678,7 @@ left_open() {
 # RP_UNSURE.
 left_unsure() {
   RP_UNSURE=1
-  left_open "$1" "$2" "$3" "$TP_WHY and $3's row records no pane id, so its own cannot be told from another's; close it by hand if it still runs"
+  left_open "$1" "$2" "$TP_WHY and $3's row records no pane id, so its own cannot be told from another's; close it by hand if it still runs"
 }
 
 # release_pane <name> <window-id or -> <server or -> <pane id or -> — close
@@ -1681,10 +1692,9 @@ left_unsure() {
 # its server is never closed by the recorded id, which a restarted server may
 # have reissued to another window: only the windows named <name> in a fresh
 # listing are, each pinned to the server that listed it. Released only once
-# none but the left-open ones remains. A window left open is marked, so no
-# later lookup by this name takes it for a session's.
+# none but the left-open ones remains, those named in RP_LEFT.
 release_pane() {
-  RP_IDS='' RP_UNSURE=''
+  RP_IDS='' RP_UNSURE='' RP_LEFT=''
   if [ "$2" != - ] && tmux_valid_server "$3"; then
     rp_rc=0
     if tmux_valid_pane "$4"; then
@@ -1696,8 +1706,15 @@ release_pane() {
       0 | 1 | 3)
         [ "$rp_rc" != 1 ] || printf '%s\n' "$me: $TP_WHY" >&2
         RP_IDS=$2
-        if tmux_valid_pane "$4" && tmux_pin_read window "$2" && [ "$TP_SERVER/$TP_NAME" = "$3/$1" ]; then
-          left_open "$2" "$3" "$1" "it holds a pane this launch did not create"
+        tmux_valid_pane "$4" || return 0
+        rp_rc=0
+        tmux_pin_read window "$2" || rp_rc=$?
+        if [ "$rp_rc" = 2 ]; then
+          printf '%s\n' "$me: tmux did not say whether $2 stays open" >&2
+          return 1
+        fi
+        if [ "$rp_rc" = 0 ] && [ "$TP_SERVER/$TP_NAME" = "$3/$1" ]; then
+          left_open "$2" "$3" "it holds a pane this launch did not create"
         fi
         return 0
         ;;
@@ -1902,6 +1919,7 @@ cmd_retire() {
     if [ -e "$LAUNCHES/$name" ] || [ -n "$copy_left" ]; then
       add_held row
     else
+      [ "$backend" != tmux ] || mark_left "$name"
       rm -f "$row"
       if [ -e "$row" ]; then add_held row; else add_released row; fi
     fi
