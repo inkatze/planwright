@@ -58,13 +58,35 @@ type calling struct {
 	parent func(pid int) (int, error)
 }
 
-// place is the session of the worker the caller runs under, "" for none.
+// place is the session of the worker the caller runs under, "" for none. A
+// process can join another's group, so one that its scope, its parents and its
+// group do not all leave to a single worker is refused.
 func place(workers []*owned, c calling) (string, error) {
+	named := map[string]bool{}
+	under, err := above(workers, c)
+	if err != nil {
+		return "", err
+	}
+	if under != "" {
+		named[under] = true
+	}
 	for _, w := range workers {
 		if w.pid == c.group || (c.scope != "" && strings.Contains(c.scope, "/"+scopeName(w.session)+".scope")) {
-			return w.session, nil
+			named[w.session] = true
 		}
 	}
+	if len(named) > 1 {
+		return "", errors.New("the calling process runs under two of the daemon's workers, so the daemon cannot tell which one calls")
+	}
+	for session := range named {
+		return session, nil
+	}
+	return "", nil
+}
+
+// above is the session of the worker that is the caller or the nearest of its
+// parents, "" for none.
+func above(workers []*owned, c calling) (string, error) {
 	for at, n := c.pid, 0; at > 1 && n < maxAncestors; n++ {
 		for _, w := range workers {
 			if w.pid == at {

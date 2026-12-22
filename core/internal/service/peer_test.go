@@ -47,3 +47,21 @@ func TestACallerIsPlacedUnderItsWorker(t *testing.T) {
 		}
 	}
 }
+
+// REQ-B1.9: a caller whose scope, parents and group name two workers is
+// neither's.
+func TestACallerOfTwoWorkersIsRefused(t *testing.T) {
+	workers := []*owned{{session: "a", pid: 100}, {session: "b", pid: 200}}
+	host := table{100: 50, 110: 100, 200: 50, 210: 200, 310: 1, 50: 1}
+	for name, at := range map[string]calling{
+		"its scope and its group":   {pid: 310, group: 200, scope: inScope("a")},
+		"its parents and its group": {pid: 110, group: 200},
+		"its scope and its parents": {pid: 210, group: 310, scope: inScope("a")},
+		"two scopes":                {pid: 310, group: 310, scope: inScope("a") + scopeName("b") + ".scope/"},
+	} {
+		at.parent = host.parent
+		if got, err := place(workers, at); err == nil {
+			t.Errorf("%s name two workers, and it was placed under %q", name, got)
+		}
+	}
+}
