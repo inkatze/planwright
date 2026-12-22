@@ -202,6 +202,43 @@ absolute_profile >"$home/.claude/settings.json"
 posture -- --project "$tmp/no-such-project"
 expect_fail "a --project naming no directory fails" "the project root $tmp/no-such-project is not a directory"
 
+echo "# the worker floor"
+# --floor worker holds the layers to the shipped worker profile instead: what a
+# launch arriving from another host checks of the worker it starts.
+WORKER="$repo_root/config/worker-settings.json"
+reset
+posture CLAUDE_PLUGIN_ROOT="$repo_root" -- --floor worker --settings "$WORKER"
+expect_pass "the shipped worker profile under its plugin root passes the worker floor"
+posture CLAUDE_PLUGIN_ROOT="$repo_root" -- --settings "$WORKER"
+expect_fail "without --floor, the worker profile does not stand for mission control's" "the shipped deny floor is not in force"
+absolute_profile >"$home/.claude/settings.json"
+posture CLAUDE_PLUGIN_ROOT="$repo_root" -- --floor worker
+expect_fail "mission control's settings do not stand for the worker floor" "the shipped deny floor is not in force"
+posture -- --floor mission-control
+expect_pass "--floor mission-control is the default check"
+
+reset
+jq '.permissions.deny |= .[1:]' "$WORKER" >"$tmp/worker.json"
+posture CLAUDE_PLUGIN_ROOT="$repo_root" -- --floor worker --settings "$tmp/worker.json"
+expect_fail "a worker profile without one shipped deny entry fails" "the shipped deny floor is not in force: 1 of its entries"
+for g in worker-command-guard.sh "policy-guard.sh worker bash" worker-hooks-edit-guard.sh "policy-guard.sh worker mcp"; do
+  jq --arg g "scripts/$g" '.hooks.PreToolUse |= map(.hooks |= map(select(.command | contains($g) | not)))' "$WORKER" >"$tmp/worker.json"
+  posture CLAUDE_PLUGIN_ROOT="$repo_root" -- --floor worker --settings "$tmp/worker.json"
+  expect_fail "a worker profile without $g fails" "the guard hook scripts/$g is not wired"
+done
+posture CLAUDE_PLUGIN_ROOT="$tmp/nowhere" -- --floor worker --settings "$WORKER"
+expect_fail "worker guards wired through a root without them fail" "does not resolve"
+printf '%s\n' '{"disableAllHooks": true}' >"$proj/.claude/settings.json"
+posture CLAUDE_PLUGIN_ROOT="$repo_root" -- --floor worker --settings "$WORKER"
+expect_fail "a project layer turning every hook off fails the worker floor" "disableAllHooks"
+reset
+printf '%s\n' '{"allowManagedHooksOnly": true}' >"$tmp/managed.json"
+posture CLAUDE_PLUGIN_ROOT="$repo_root" -- --floor worker --settings "$WORKER" --managed "$tmp/managed.json"
+expect_fail "under allowManagedHooksOnly the worker profile's own guards do not count" "is not wired for"
+posture -- --floor tower
+[ "$RC" = 2 ] && [ -z "$OUT" ] && ok "an unknown --floor is a usage error" || fail "an unknown --floor exited $RC: $OUT $ERR"
+rm -f "$tmp/worker.json" "$tmp/managed.json"
+
 echo "# the shipped profile"
 # A copy of the check under a root whose own shipped profile is broken.
 floor_root="$tmp/floor-root"

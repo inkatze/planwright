@@ -11,10 +11,12 @@ export LC_ALL
 help_text() {
   cat <<'HELP'
 usage: mc-posture.sh check [--settings <file>]... [--project <dir>]
-                           [--managed <file>]
+                           [--managed <file>] [--floor <profile>]
 
 The floor is config/mission-control-settings.json under this script's own
-root (never an overlay). Every entry of its .permissions.deny must be in the
+root (never an overlay), or, with --floor worker, config/worker-settings.json
+there: the check a launch arriving from another host makes of the worker it
+starts. Every entry of its .permissions.deny must be in the
 union of the loaded layers' deny lists, and every guard hook its
 .hooks.PreToolUse wires (each `scripts/<guard>.sh <args>` under its matcher)
 must be wired under the same matcher in some layer, its path resolving to an
@@ -38,6 +40,8 @@ either set in another layer changes nothing.
              CLAUDE_PROJECT_DIR; else the current directory, never a git
              top level above it)
   --managed  the managed settings file (default: the platform's path)
+  --floor    mission-control (the default) or worker: the shipped profile
+             the layers are held to
 
 Output, tab separated, one line:
   posture  pass
@@ -54,11 +58,11 @@ HELP
 me=mc-posture
 script_dir=$(cd "$(dirname "$0")" && pwd -P) || exit 2
 root=$(cd "$script_dir/.." && pwd -P) || exit 2
-floor=$root/config/mission-control-settings.json
+floor_kind=mission-control
 TAB=$(printf '\t')
 
 usage() {
-  printf '%s\n' "usage: $me check [--settings <file>]... [--project <dir>] [--managed <file>]" >&2
+  printf '%s\n' "usage: $me check [--settings <file>]... [--project <dir>] [--managed <file>] [--floor <profile>]" >&2
   exit 2
 }
 
@@ -96,18 +100,25 @@ layers=()
 project='' managed=''
 while [ "$#" -gt 0 ]; do
   case $1 in
-    --settings | --project | --managed)
+    --settings | --project | --managed | --floor)
       [ "$#" -ge 2 ] && [ -n "$2" ] || usage
       case $1 in
         --settings) layers+=("$2") ;;
         --project) project=$2 ;;
         --managed) managed=$2 ;;
+        --floor)
+          case $2 in
+            mission-control | worker) floor_kind=$2 ;;
+            *) usage ;;
+          esac
+          ;;
       esac
       shift 2
       ;;
     *) usage ;;
   esac
 done
+floor=$root/config/$floor_kind-settings.json
 if [ -z "$managed" ]; then
   case $(uname -s 2>/dev/null) in
     Darwin) managed='/Library/Application Support/ClaudeCode/managed-settings.json' ;;
@@ -154,7 +165,7 @@ fi
 layers+=("$user_dir/settings.json" "$project/.claude/settings.json" "$project/.claude/settings.local.json")
 [ -z "$launched" ] || layers+=("$launched")
 
-[ -f "$floor" ] && [ -r "$floor" ] || fail "the shipped mission-control profile ${floor#"$root"/} cannot be read"
+[ -f "$floor" ] && [ -r "$floor" ] || fail "the shipped $floor_kind profile ${floor#"$root"/} cannot be read"
 
 US=$(printf '\037')
 NL='
