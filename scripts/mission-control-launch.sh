@@ -586,6 +586,23 @@ stop_session() {
   return 1
 }
 
+# fleet_markers_named <name> — print the window id of each fleet registry marker
+# whose tmux window was dispatched under the session name <name>.
+fleet_markers_named() {
+  set +f
+  set -- "$1" "$FH/dispatch-markers"/@*
+  set -f
+  fm_name=$1
+  shift
+  for fm_file in "$@"; do
+    [ -f "$fm_file" ] && [ ! -L "$fm_file" ] || continue
+    N=$fm_name awk -F '\t' '
+      { for (i = 1; i <= NF; i++) if (split($i, w, " ") == 5 && w[1] == "tmux-window" && w[5] == ENVIRON["N"]) f = 1 }
+      END { exit !f }' "$fm_file" 2>/dev/null && printf '%s\n' "${fm_file##*/}"
+  done
+  return 0
+}
+
 # release_fleet_entry <name> <handle> — retire the fleet registry marker the
 # rung wrote under <handle> and clear the session's attention row; 0 only
 # when both are gone.
@@ -1911,16 +1928,19 @@ cmd_retire() {
   else
     # The rung registered the session in the fleet registry under its own
     # handle: the session name on stream-json, the window id on tmux.
-    # A tmux row the launch never completed names no window; the registry
-    # reconcile (scripts/fleet-registry-reconcile.sh) takes that marker once
-    # its window is gone.
+    # A tmux row the launch never completed names no window, so its marker is
+    # found by the session name it is pinned to, or by the window just closed.
+    ids=${handle:=-}
+    [ "$backend" != tmux ] || [ "$handle" != - ] || ids="${rw_shut:-} $(fleet_markers_named "$name")"
     reg_ok=1
-    marker="$FH/dispatch-markers/${handle:=-}"
-    if [ "$handle" != - ] && { [ -e "$marker" ] || [ -L "$marker" ]; }; then
-      fields=$(cat "$marker" 2>/dev/null) || fields=''
-      /bin/sh "$script_dir/fleet-register.sh" --retire-marker "$marker" --expect "$fields" >/dev/null 2>&1 </dev/null || :
-      if [ -e "$marker" ] || [ -L "$marker" ]; then reg_ok=0; fi
-    fi
+    for id in $ids; do
+      marker="$FH/dispatch-markers/$id"
+      if [ "$id" != - ] && { [ -e "$marker" ] || [ -L "$marker" ]; }; then
+        fields=$(cat "$marker" 2>/dev/null) || fields=''
+        /bin/sh "$script_dir/fleet-register.sh" --retire-marker "$marker" --expect "$fields" >/dev/null 2>&1 </dev/null || :
+        if [ -e "$marker" ] || [ -L "$marker" ]; then reg_ok=0; fi
+      fi
+    done
     if [ "$reg_ok" = 1 ]; then add_released registry; else add_held registry; fi
     if /bin/sh "$script_dir/fleet-attention.sh" clear "$name" >/dev/null 2>&1 </dev/null; then
       add_released attention

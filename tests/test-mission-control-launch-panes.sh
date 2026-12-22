@@ -205,6 +205,12 @@ EOF
   } >"$(rowfile "$NAME")"
 }
 retire() { run mission-control-launch.sh retire "$1"; }
+# died_early <name>: turn a real launch's row into the one it reserved, as a
+# launcher that died before it recorded the window leaves it.
+died_early() {
+  row_set "$1" state launching
+  for f in handle server pane; do row_set "$1" "$f" -; done
+}
 # no_ids <name>: strip its row to one that records no window, server or pane, as
 # a launch that died before it could does. The brief is recorded from the start.
 no_ids() {
@@ -479,6 +485,36 @@ launch_tmux tower old-real
 awk -F '\t' '$1 != "pane"' "$(rowfile "$NAME")" >"$tmp/oldrow" && cat "$tmp/oldrow" >"$(rowfile "$NAME")"
 retire "$NAME"
 gone_closed "and so does the window of a real launch whose row lost its pane id" "$NAME" "$WIN"
+
+# --- A launch that died after its dispatch was registered and before its row
+# recorded a window: the fleet record goes in the same retire, and no other
+# session's does.
+launch_tmux tower died-early
+died_early "$NAME"
+marker="$fleet/dispatch-markers/$WIN" bystander="$fleet/dispatch-markers/@999999"
+[ -f "$marker" ] || fail "fixture: the launch left no fleet record at $marker"
+sed "s/$NAME/$NAME-b/g; s/$WIN/@999999/g" "$marker" >"$bystander"
+retire "$NAME"
+gone_closed "a row that records no window closes its launch's window" "$NAME" "$WIN"
+[ ! -e "$marker" ] && ok "and clears the fleet record its launch left" || fail "the retire left $marker and said: $OUT"
+[ -e "$bystander" ] && ok "and no other session's" || fail "the retire cleared another session's fleet record: $OUT"
+rm -f "$bystander"
+
+# The same with its window already gone, and first with a record the registry
+# refuses to retire.
+launch_tmux tower died-gone
+died_early "$NAME"
+marker="$fleet/dispatch-markers/$WIN"
+"$T" kill-window -t "$WIN"
+cat "$marker" >"$tmp/marker-kept"
+awk -F '\t' -v OFS='\t' '{ $2 = "spec:tampered"; print }' "$tmp/marker-kept" >"$marker"
+retire "$NAME"
+[ "$RC" = 1 ] && row_there "$NAME" && [ -e "$marker" ] && case $OUT in *"held=registry,row"*) true ;; *) false ;; esac \
+  && ok "a fleet record that cannot be retired is reported held, with the row" || fail "the retire over a refused fleet record: rc $RC, $OUT, $ERR"
+cat "$tmp/marker-kept" >"$marker"
+retire "$NAME"
+released "and the next retire releases the row" "$NAME"
+[ ! -e "$marker" ] && ok "with that record" || fail "the second retire left $marker and said: $OUT"
 
 # The same line on another brief is a launch of that name from another fleet
 # home; a row that records no brief cannot say which it is.
