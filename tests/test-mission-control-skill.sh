@@ -146,6 +146,7 @@ done
 
 # Acting on the operator's behalf, decisions and proposals.
 need "REQ-A1.4: never a per-session step" "never hand the operator a per-session step"
+need "REQ-A1.4: a held tmux window is the operator's to close" "Name the window; never close it yourself"
 need "REQ-A1.5: only the operator's own words count" "Only the operator's own words count"
 need "REQ-F1.6: a question to the operator never blocks the turn" "never blocks its turn on a question to the operator"
 need "REQ-F1.6: a question goes out as an item, not a blocking selector" "goes out as an item in the turn's text, never through a blocking question selector"
