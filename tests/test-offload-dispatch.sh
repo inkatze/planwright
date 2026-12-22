@@ -466,12 +466,16 @@ ok "no window keeps the tmux server's identities, and each gets this install's r
 # 4a4b. tmux does not take a `#` in a window's start directory literally, so a
 #       dispatch from a directory whose path holds one is refused before the
 #       launch tier resolves: no window, no record.
-mkdir -p "$tmp/odd#dir" "$tmp/odd-state" || exit 1
+odd_dir="$tmp/odd#dir"
+mkdir -p "$odd_dir/sub" "$tmp/odd-state" || exit 1
 for form in '' '--profile worker --name odd-worker'; do
+  # The plain form runs below the directory holding the #, the other in it.
+  odd_cwd=$odd_dir
+  [ -n "$form" ] || odd_cwd=$odd_dir/sub
   : >"$tmp/tmux-argv"
   rc=0
   # shellcheck disable=SC2086 # the options and their values, split on purpose
-  out=$(cd "$tmp/odd#dir" && PATH="$stubbin:$PATH" sandbox_env env -u PLANWRIGHT_ROOT -u CLAUDE_PLUGIN_ROOT \
+  out=$(cd "$odd_cwd" && PATH="$stubbin:$PATH" sandbox_env env -u PLANWRIGHT_ROOT -u CLAUDE_PLUGIN_ROOT \
     PLANWRIGHT_FLEET_STATE_DIR="$tmp/odd-state" /bin/sh "$script" dispatch tmux "$promptfile" $form 2>"$tmp/err") || rc=$?
   [ "$rc" -eq 2 ] || fail "dispatch tmux ${form:-(plain)} from a directory holding #: expected exit 2, got $rc"
   [ -z "$out" ] || fail "dispatch tmux ${form:-(plain)} from a directory holding #: still reported: $out"
@@ -479,7 +483,7 @@ for form in '' '--profile worker --name odd-worker'; do
   [ ! -s "$tmp/tmux-argv" ] || fail "dispatch tmux ${form:-(plain)} from a directory holding #: tmux was still called"
   [ -z "$(ls -A "$tmp/odd-state")" ] || fail "dispatch tmux ${form:-(plain)} from a directory holding #: something was recorded"
 done
-out=$(cd "$tmp/odd#dir" && run dispatch print "$promptfile") \
+out=$(cd "$odd_dir" && run dispatch print "$promptfile") \
   || fail "dispatch print from a directory holding #: was refused"
 printf '%s\n' "$out" | grep -qx "status	prepared" \
   || fail "dispatch print from a directory holding #: prepared no launch"
