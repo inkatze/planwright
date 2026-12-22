@@ -265,9 +265,6 @@ operator's statements and links, never a polled state.
 ## Acting on the operator's behalf (REQ-A1.4)
 
 Launch, message, answer, retire; never hand the operator a per-session step.
-One exception: a tmux window a retire holds (`worker-retire-held`, or a held
-landing or handover) is theirs to close, as only they know which panes are
-theirs. Name the window; never close it yourself.
 
 - **Launch** every session through
   `scripts/mission-control-launch.sh`'s `launch`, which delivers the brief
