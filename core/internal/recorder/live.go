@@ -272,7 +272,9 @@ func (c *call) passable() string {
 }
 
 // stampsOf is the lines of a record the core stamps: a step's times and
-// heads, and a completion's head. end is the head git holds now.
+// heads, the source of a session step's start, and a completion's head. end
+// is the head git holds now. The truth check over stored records reads a
+// start with no source as a caller's claim.
 func stampsOf(rec record, st steps.Stamps, end string) map[string]string {
 	set := map[string]string{}
 	switch rec.Type {
@@ -283,6 +285,9 @@ func stampsOf(rec record, st steps.Stamps, end string) map[string]string {
 		set["head"], set["end-head"] = st.StartHead, end
 		if st.StartHead == "" {
 			set["head"] = end
+		}
+		if (rec.Kind == steps.KindSkill || rec.Kind == steps.KindPrompt) && rec.Outcome != steps.OutcomeSkipped {
+			set["start-source"] = "begin"
 		}
 	}
 	if end == "" {
@@ -598,8 +603,12 @@ func (c *call) stampWritten(path, run string, st steps.Stamps, end string) error
 		return err
 	}
 	body, err := c.dir.ReadFile(filepath.Join(run, name))
+	var rec record
 	if err == nil {
-		err = c.put(filepath.Join(run, name), restamp(body, stampsOf(record{Type: "step"}, st, end)))
+		rec, err = parseRecord(name, body)
+	}
+	if err == nil {
+		err = c.put(filepath.Join(run, name), restamp(body, stampsOf(rec, st, end)))
 	}
 	if err != nil {
 		if linkErr := unlinked(c.dir, run); linkErr != nil {
