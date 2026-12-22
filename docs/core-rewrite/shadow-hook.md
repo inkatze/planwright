@@ -140,11 +140,12 @@ is a `git` command listing `--output`, `--output-directory`, `--ext-diff` or
 option that takes a value never takes a following word that starts with `-`. A
 file that does not load (malformed, or naming a refused entry) leaves the last
 good policy, kept in the store, in force; the hook call then fails with the
-reason on stderr, still deciding and logging under the kept policy. A shell
-call matches only as literal words, commands joined by `&&` or newlines, with
-no expansion, redirect, assignment or pipe, and every command in it must
-match. An allowed call is logged with tier `parser` and the class as its
-class.
+reason on stderr, still deciding and logging under the kept policy. The hook
+keeps a new policy last, after the call's answer and its log entry; a go-live
+check judges the policy but never keeps it. A shell call matches only as
+literal words, commands joined by `&&` or newlines, with no expansion,
+redirect, assignment or pipe, and every command in it must match. An allowed
+call is logged with tier `parser` and the class as its class.
 
 The same tier returns to its session a question bound for the operator that
 holds a command (a fenced block tagged sh, bash, shell or console, or
@@ -183,11 +184,12 @@ and logs its answer beside the engine's for the same call, at event and tier
 `shell-guard` with the guard's name as class, an entry the shadow report
 does not count as a decision. While the engine is live the
 guard only logs and blocks nothing (core-rewrite REQ-D1.13); in shadow, with
-the kill switch thrown, or when the core fails before it can tell whether the
-engine answers, the guard's own answer is passed on. The guard reads the whole
-payload, past the length the engine judges, and runs on what was read when the
-rest cannot be. Its answer goes out before the log is written, so a log write
-that fails changes no answer. No hook routes a guard through it yet.
+the kill switch thrown, when no routine policy could be read, or when the core
+fails before it can tell whether the engine answers, the guard's own answer is
+passed on. The guard reads the whole payload, past the length the engine
+judges, and runs on what was read when the rest cannot be. Its answer goes out
+before the log is written, so a log write that fails changes no answer. No
+hook routes a guard through it yet.
 
 ## The sandbox profile's shadow
 
