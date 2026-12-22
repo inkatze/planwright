@@ -24,12 +24,12 @@ import (
 type engineSwitch struct {
 	on       bool
 	observed []liveswitch.Observation
-	versions []string
+	rules    []string
 }
 
-func (f *engineSwitch) Rebase(_ context.Context, slice, version string) error {
+func (f *engineSwitch) Rebase(_ context.Context, slice, rules string) error {
 	if slice == EngineSlice {
-		f.versions = append(f.versions, version)
+		f.rules = append(f.rules, rules)
 	}
 	return nil
 }
@@ -109,8 +109,8 @@ func TestWithTheEngineSwitchOffNoOutcomeChanges(t *testing.T) {
 		if f.out.Len() != 0 {
 			t.Errorf("%s: the hook answered the harness with its switch off: %q", name, f.out.String())
 		}
-		if len(f.sw.observed) != 2 || f.sw.observed[0].SessionType != call.HeadlessWorker || len(f.sw.versions) == 0 {
-			t.Errorf("%s: the shadow record holds %+v, versions %v", name, f.sw.observed, f.sw.versions)
+		if len(f.sw.observed) != 2 || f.sw.observed[0].SessionType != call.HeadlessWorker || len(f.sw.rules) == 0 {
+			t.Errorf("%s: the shadow record holds %+v, rules %q", name, f.sw.observed, f.sw.rules)
 		}
 		wantDiffers := ""
 		if name == "an allow-all engine" {
@@ -155,9 +155,9 @@ type answeredFirst struct {
 	early bool
 }
 
-func (f *answeredFirst) Rebase(ctx context.Context, slice, version string) error {
+func (f *answeredFirst) Rebase(ctx context.Context, slice, rules string) error {
 	f.early = f.early || f.out.Len() == 0
-	return f.engineSwitch.Rebase(ctx, slice, version)
+	return f.engineSwitch.Rebase(ctx, slice, rules)
 }
 
 func (f *answeredFirst) Observe(ctx context.Context, slice string, o liveswitch.Observation) error {
@@ -332,9 +332,9 @@ type spendingSwitch struct {
 	spend func()
 }
 
-func (f *spendingSwitch) Rebase(ctx context.Context, slice, version string) error {
+func (f *spendingSwitch) Rebase(ctx context.Context, slice, rules string) error {
 	f.spend()
-	return f.engineSwitch.Rebase(ctx, slice, version)
+	return f.engineSwitch.Rebase(ctx, slice, rules)
 }
 
 // The decision is logged before the engine's shadow record is written, so a
@@ -401,7 +401,7 @@ func TestAnEngineOfNoKnownPolicyIsNotLive(t *testing.T) {
 	if err != nil || got.Exit != 2 {
 		t.Errorf("the guard passed on %+v, %v", got, err)
 	}
-	if f.out.Len() != 0 || len(f.sw.versions) != 0 || len(f.sw.observed) != 0 {
-		t.Errorf("answered %q, versions %v, observed %+v", f.out, f.sw.versions, f.sw.observed)
+	if f.out.Len() != 0 || len(f.sw.rules) != 0 || len(f.sw.observed) != 0 {
+		t.Errorf("answered %q, rebased on %q, observed %+v", f.out, f.sw.rules, f.sw.observed)
 	}
 }
