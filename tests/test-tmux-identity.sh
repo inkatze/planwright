@@ -272,6 +272,12 @@ says_panes "a plain shell alone cannot be told" "$win unknown $extra" "$sess" "$
 says_panes "nor can a command that names the session" "$win unknown $extra" "$sess" "$win"
 "$T" respawn-pane -k -t "$extra" "exec sleep 600 # $sess-2 my$sess"
 says_panes "one that names only longer ones is something else" "$win none" "$sess" "$win"
+for resumed in 'claude --resume some-id' '/opt/bin/claude' "claude-next -c" "sh -c 'x;claude'"; do
+  "$T" respawn-pane -k -t "$extra" "exec sleep 600 # $resumed"
+  says_panes "'$resumed' may be the session resumed by hand" "$win unknown $extra" "$sess" "$win"
+done
+"$T" respawn-pane -k -t "$extra" "exec sleep 600 # claudette myclaude"
+says_panes "a word that only contains claude is something else" "$win none" "$sess" "$win"
 other=$extra
 beside
 says_panes "a plain shell after another command still cannot be told" "$win unknown $extra" "$sess" "$win"

@@ -213,7 +213,8 @@ tmux_launch_brief() {
 # and `<window> astray <pane>` for a pane in any other window that a launch of
 # <name> started, whatever its brief. A pane cannot be told when tmux gives no
 # start command for it (a plain split, or a tmux that does not know the format)
-# or when that command names the session without being its launch; no pane can
+# or when that command names the session without being its launch, or has the word
+# claude in it: a session resumed by hand is started that way. No pane can
 # without a usable <brief>. 1 when tmux does not list its panes.
 tmux_launch_panes() {
   tmux_launch_name "$1" || return 1
@@ -235,10 +236,12 @@ tmux_launch_panes() {
       c = after(after(c " ", "offload-worker " brief), " claude ")
       return index(c, "--name " ENVIRON["N"] " ") > 0
     }
-    function names(c) {
+    function maybe(c) {
       gsub(/\\[nrt]/, " ", c)
       gsub(/[^A-Za-z0-9-]/, " ", c)
-      return index(" " c " ", " " ENVIRON["N"] " ") > 0
+      if (index(" " c " ", " " ENVIRON["N"] " ")) return 1
+      gsub(/-/, " ", c)
+      return index(" " c " ", " claude ") > 0
     }
     BEGIN { brief = ENVIRON["B"]; nw = split(ENVIRON["W"], w, "\n"); for (i = 1; i <= nw; i++) listed[w[i]] = 1 }
     # A pane is listed once per tmux session that shows its window. A command
@@ -263,7 +266,7 @@ tmux_launch_panes() {
           if (pane[i] == ENVIRON["OWN"]) own[id] = 1
         } else {
           if (!(id in other)) other[id] = pane[i]
-          if (!(id in unclear) && (brief == "" || cmd[i] ~ /^ *$/ || names(cmd[i]))) unclear[id] = pane[i]
+          if (!(id in unclear) && (brief == "" || cmd[i] ~ /^ *$/ || maybe(cmd[i]))) unclear[id] = pane[i]
         }
       }
       for (i = 1; i <= nw; i++) {

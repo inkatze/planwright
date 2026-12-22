@@ -3143,10 +3143,12 @@ tmux says nothing about it (a split with no command of its own), the window
 stays open and nothing in it is touched. The message names the window and the
 reason; you have nothing to close.
 
-The row follows the session, not the window. It is released once every pane in
-those windows was started by something else, and held while a pane of the
-session's is still open in any window, or one there cannot be told from it,
-which is every one when the row records no brief. A session held this way keeps running beside your pane until a later `retire`
+The row follows the session, not the window. It is released only when tmux says
+what started every pane in those windows, and none is the session's or could be.
+A pane could be when tmux has no command for it, when its command names the
+session or contains the word `claude` (a session you resumed there by hand), or
+when the row records no brief. The row is also held while a pane of the
+session's is open in any other window. A session held this way keeps running beside your pane until a later `retire`
 finds it alone: the keeper tries a landed or idle one again on each pass and
 says so once, for a landed one in the landing's event and for an idle one in a
 `worker-retire-held` event, which wakes nobody. A handover's successor takes

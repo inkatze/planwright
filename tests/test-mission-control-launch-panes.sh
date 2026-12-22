@@ -530,13 +530,24 @@ window_open "$WIN" && ok "and stays open" || fail "a pane that mentions the sess
 "$T" kill-window -t "$WIN"
 rm -f "$(rowfile "$NAME")"
 
+# The session resumed by hand in its own pane: tmux keeps only the new command.
+seed old-resumed no
+"$T" respawn-pane -k -t "$PANE" 'exec sleep 600 # claude --resume some-id'
+retire "$NAME"
+held "a pane somebody resumed a session in keeps the row" "$NAME"
+pane_open "$PANE" && ok "and stays open" || fail "a resumed session was closed: $OUT $ERR"
+stays "saying it cannot tell" "$WIN" "cannot be told"
+"$T" kill-window -t "$WIN"
+rm -f "$(rowfile "$NAME")"
+
 # A session whose name begins with this one's, and one this one's begins with.
 for other_name in mc-alpha-tower-whole-2 mc-alpha-tower-who; do
   seed whole no "$other_name"
   retire "$NAME"
-  [ "$RC" = 0 ] && window_open "$WIN" && pane_open "$PANE" && ! row_there "$NAME" && ok "$other_name's pane is not taken for $NAME's" \
-    || fail "the retire of $NAME over $other_name: rc $RC, $OUT, $ERR"
+  held "$other_name's pane keeps $NAME's row, as any claude there does" "$NAME"
+  window_open "$WIN" && pane_open "$PANE" && ok "and is not taken for $NAME's" || fail "the retire of $NAME closed $other_name's pane: $OUT $ERR"
   "$T" kill-window -t "$WIN"
+  rm -f "$(rowfile "$NAME")"
 done
 
 # A pane split in between the look and the close.
