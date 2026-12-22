@@ -267,7 +267,7 @@ window or name: nothing is closed then and stderr says so). A row that does
 not record its window, server and pane (an older launcher's, or a launch's
 that died) closes nothing: while tmux has a window of the session's name the
 row is held and stderr names each one to close, or to rename only if the
-session in it has ended; a retire once none is left releases the row. When
+session is not running in it; a retire once none is left releases the row. When
 tmux does not answer, the row is held too. A session with no row
 (one an older planwright, a /orchestrate outside a program's session or a
 hand launch started, named by its worker handle) is retired through its
