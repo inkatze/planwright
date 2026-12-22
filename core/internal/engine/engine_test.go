@@ -13,6 +13,7 @@ import (
 
 	"github.com/inkatze/planwright/core/internal/call"
 	"github.com/inkatze/planwright/core/internal/clock"
+	"github.com/inkatze/planwright/core/internal/floor"
 )
 
 // fake judges once hold is closed; a nil hold judges at once.
@@ -422,5 +423,28 @@ func TestVerbsAreTheTiersOwn(t *testing.T) {
 	vs := New(says(TierFloor, Deny), verbTier{[]string{"push", "message"}}).Verbs()
 	if len(vs) != 2 || vs[0] != "message" || vs[1] != "push" {
 		t.Errorf("verbs %v, want [message push]", vs)
+	}
+}
+
+// A call the floor refuses for more than one reason gets the same one each
+// time.
+func TestOneCallKeepsOneReason(t *testing.T) {
+	e := New(FloorTier(floor.New()))
+	for command, want := range map[string]string{
+		`gh api graphql -F x=@file -f query={viery'quewer{login}}'`: "a GraphQL field is read from a file",
+		`gh api graphql -F x=@file -f query="$Q"`:                   "a GraphQL field is read from a file",
+		`gh api graphql -f x=y -f query="$Q"`:                       "the GraphQL query is an expansion",
+	} {
+		input, err := json.Marshal(map[string]string{"command": command})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for range 200 {
+			d := e.Decide(row, call.Call{Tool: "Bash", Input: input, Cwd: "/w/unit"})
+			if d.Outcome != Ask || !strings.HasPrefix(d.Reason, want+";") {
+				t.Errorf("%s: %+v, want the reason %q", command, d, want)
+				break
+			}
+		}
 	}
 }

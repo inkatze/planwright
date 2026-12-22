@@ -32,7 +32,8 @@ const keyBreak = `(?:(?:[ \t]|\\+t)*(?:\r\n?|\n|(?:\\+r)?\\+n|\\+r|(?:\\+u000[dD
 // letter. It is captured, and the replacement keeps it.
 const start = `(^|[^A-Za-z0-9_]|\\[nrtfb]|\\u[0-9A-Fa-f]{4}|%[0-9A-Fa-f]{2})`
 
-// rule is one credential pattern and what replaces it. Every match holds one
+// rule is one credential pattern and the placeholder that replaces its
+// match, or its value alone where that is set. Every match holds one
 // of its hints, so text holding none skips the expression: a hint must stay a
 // literal its expression requires, and a folded rule's hints are lower case.
 // Where a rule's matches take ordinary text too, which redaction may, shaped
@@ -60,31 +61,31 @@ var rules = []rule{
 	},
 	{
 		re:    regexp.MustCompile(start + `(eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]+)`),
-		with:  "${1}[redacted:jwt]",
+		with:  "[redacted:jwt]",
 		hints: []string{"eyJ"},
 		value: 2,
 	},
 	{
 		re:    regexp.MustCompile(start + `((?:gh[pousr]_|github_pat_|glpat-|sk-ant-|xox[abeprs]-|xapp-|ops_)[A-Za-z0-9_-]{10,})`),
-		with:  "${1}[redacted:token]",
+		with:  "[redacted:token]",
 		hints: []string{"ghp_", "gho_", "ghu_", "ghs_", "ghr_", "github_pat_", "glpat-", "sk-ant-", "xox", "xapp-", "ops_"},
 		value: 2,
 	},
 	{
 		re:    regexp.MustCompile(start + `(sk-[A-Za-z0-9_-]{20,})`),
-		with:  "${1}[redacted:token]",
+		with:  "[redacted:token]",
 		hints: []string{"sk-"},
 		value: 2,
 	},
 	{
 		re:    regexp.MustCompile(start + `((?:AKIA|ASIA)[0-9A-Z]{16})`),
-		with:  "${1}[redacted:aws-key-id]",
+		with:  "[redacted:aws-key-id]",
 		hints: []string{"AKIA", "ASIA"},
 		value: 2,
 	},
 	{
 		re:    regexp.MustCompile(start + `(AIza[A-Za-z0-9_-]{35})`),
-		with:  "${1}[redacted:token]",
+		with:  "[redacted:token]",
 		hints: []string{"AIza"},
 		value: 2,
 		again: true,
@@ -95,7 +96,7 @@ var rules = []rule{
 	// also takes the Kelvin sign and the long s.
 	{
 		re:     regexp.MustCompile(start + `((?i:bearer|basic|token))((?:\s|\\[nrt]|%20)+)((?i:[A-Za-z0-9._~+/=-]|\\/|%[0-9A-Fa-f]{2}){20,})`),
-		with:   "${1}${2}${3}[redacted]",
+		with:   "[redacted]",
 		hints:  []string{"bearer", "basic", "token"},
 		fold:   true,
 		shaped: schemeShaped,
@@ -103,7 +104,7 @@ var rules = []rule{
 	},
 	{
 		re:    regexp.MustCompile(`(:(?://|\\/\\/)[^/\s:@"']*:)([^@\s/"']+)(@)`),
-		with:  "$1[redacted]$3",
+		with:  "[redacted]",
 		hints: []string{"://", `:\/\/`},
 		value: 2,
 	},
@@ -354,69 +355,201 @@ const (
 )
 
 // Text returns s with every credential it recognises replaced. Where its
-// own reading leaves in view a byte main's rule table hides, it reads main's
-// output instead, so it never hides less than main did.
+// own reading leaves in view a byte main's rule table hides, or may, it reads
+// main's output as well and hides what either reading does, so it never hides
+// less than main did. Main's output alone would not do: its narrower rules
+// can take a credential's start and leave a rest that reads as ordinary text.
 func Text(s string) string {
 	out := text(s)
 	floor := floorText(s)
 	if floor == s || covers(s, floor, out) {
 		return out
 	}
-	return text(floor)
+	return hideBoth(read(floorDraft(traced(s))), read(traced(s)), len(s)).s
 }
 
-// text is Text's own reading. Text holding a name is redacted whole when it
-// is past a bound on the reading's cost, or holds every placeholder mark.
-func text(s string) string {
-	cut := false
-	for _, r := range rules {
-		for more := mayHold(s, r.hints, r.fold); more; {
-			t, c := r.replace(s)
-			cut = cut || c
-			more = r.again && t != s
-			s = t
+// written is where a byte of a draft came from when redaction wrote it.
+const written = -1
+
+// draft is a text part way through redaction. from, on a traced draft, is
+// the input byte each of its bytes came from, or written.
+type draft struct {
+	s    string
+	from []int
+}
+
+// traced is an input as the first draft of itself, traced.
+func traced(s string) draft {
+	from := make([]int, len(s))
+	for i := range from {
+		from[i] = i
+	}
+	return draft{s, from}
+}
+
+// edit builds the draft after one: runs of it kept and text written between
+// them, left to right.
+type edit struct {
+	of   draft
+	s    strings.Builder
+	from []int
+}
+
+func (d draft) edit() *edit {
+	e := &edit{of: d}
+	if d.from != nil {
+		e.from = make([]int, 0, len(d.from))
+	}
+	return e
+}
+
+func (e *edit) keep(from, to int) {
+	e.s.WriteString(e.of.s[from:to])
+	if e.of.from != nil {
+		e.from = append(e.from, e.of.from[from:to]...)
+	}
+}
+
+func (e *edit) write(s string) {
+	e.s.WriteString(s)
+	if e.of.from != nil {
+		for range len(s) {
+			e.from = append(e.from, written)
 		}
 	}
-	if !strings.Contains(s, "=") || !mayHold(s, nameHints, true) {
-		return s
+}
+
+func (e *edit) draft() draft { return draft{e.s.String(), e.from} }
+
+// replaceAll is d with each match of re replaced by with, after the first
+// submatch where re has one.
+func (d draft) replaceAll(re *regexp.Regexp, with string) draft {
+	ms := re.FindAllStringSubmatchIndex(d.s, -1)
+	if ms == nil {
+		return d
 	}
-	names := nameEnd.FindAllStringIndex(s, -1)
+	e, done := d.edit(), 0
+	for _, m := range ms {
+		e.keep(done, m[0])
+		if len(m) > 2 {
+			e.keep(m[2], m[3])
+		}
+		e.write(with)
+		done = m[1]
+	}
+	e.keep(done, len(d.s))
+	return e.draft()
+}
+
+// hideBoth is d without the input's bytes that other hides, both being
+// traced readings of one input of n bytes; a placeholder stands for each run
+// of them that has none beside it. Where other shows none of the input, it is
+// the answer.
+func hideBoth(d, other draft, n int) draft {
+	shown, some := make([]bool, n), false
+	for _, at := range other.from {
+		if at != written {
+			shown[at], some = true, true
+		}
+	}
+	if !some {
+		return other
+	}
+	hides := func(i int) bool { return d.from[i] != written && !shown[d.from[i]] }
+	e := d.edit()
+	for i := 0; i < len(d.s); {
+		if !hides(i) {
+			e.keep(i, i+1)
+			i++
+			continue
+		}
+		start := i
+		for i < len(d.s) && hides(i) {
+			i++
+		}
+		after := start > 0 && d.from[start-1] == written && d.s[start-1] == ']'
+		before := i < len(d.s) && d.from[i] == written && strings.HasPrefix(d.s[i:], "[redacted")
+		if !after && !before {
+			e.write("[redacted]")
+		}
+	}
+	return e.draft()
+}
+
+// text is Text's own reading.
+func text(s string) string { return read(draft{s: s}).s }
+
+// read is d with the rules and then the names' readings applied. Text
+// holding a name is redacted whole when it is past a bound on the reading's
+// cost, or holds every placeholder mark.
+func read(d draft) draft {
+	cut := false
+	for _, r := range rules {
+		for more := mayHold(d.s, r.hints, r.fold); more; {
+			t, c := r.replace(d)
+			cut = cut || c
+			more = r.again && t.s != d.s
+			d = t
+		}
+	}
+	if !strings.Contains(d.s, "=") || !mayHold(d.s, nameHints, true) {
+		return d
+	}
+	names := nameEnd.FindAllStringIndex(d.s, -1)
 	if names == nil {
-		return s
+		return d
 	}
-	isJSON := json.Valid([]byte(s))
+	isJSON := json.Valid([]byte(d.s))
 	// A quoted name's value is read first, as the nested shell reads it; its
 	// placeholder carries a mark the shapes leave alone, so none runs past
 	// where that shell ends the value. Text holding every mark has none, and
 	// the shapes alone would leave part of a quoted value.
-	mark := freeMark(s)
-	if mark == "" || len(s) > maxNamedLen || len(names) > maxNames || len(s)*len(names) > maxNamedWork {
+	mark := freeMark(d.s)
+	if mark == "" || len(d.s) > maxNamedLen || len(names) > maxNames || len(d.s)*len(names) > maxNamedWork {
+		e := d.edit()
 		if isJSON {
-			return `"[redacted]"`
+			e.write(`"[redacted]"`)
+		} else {
+			e.write("[redacted]")
 		}
-		return "[redacted]"
+		return e.draft()
 	}
-	if t, changed := quotedNames(s, names, isJSON, mark); changed {
-		s, names = t, nameEnd.FindAllStringIndex(t, -1)
+	if t, changed := quotedNames(d, names, isJSON, mark); changed {
+		d, names = t, nameEnd.FindAllStringIndex(t.s, -1)
 	}
 	// Shape by shape, so a quoted value is taken before a bare one, which
 	// would otherwise run into the quoted value's name. The names are found
 	// again only when a shape changed the text.
 	for _, sh := range shapesFor(isJSON) {
-		if t, changed := assign(s, names, sh, isJSON, mark); changed {
-			s, names = t, nameEnd.FindAllStringIndex(t, -1)
+		if t, changed := assign(d, names, sh, isJSON, mark); changed {
+			d, names = t, nameEnd.FindAllStringIndex(t.s, -1)
 		}
 	}
-	s = strings.ReplaceAll(s, mark, "")
+	d = d.without(mark)
 	if cut {
-		s = gluedNames.ReplaceAllString(s, "$1")
+		d = d.replaceAll(gluedNames, "")
 	}
-	return s
+	return d
+}
+
+// without is d with each mark in it dropped.
+func (d draft) without(mark string) draft {
+	at := markAt(d.s, mark)
+	if len(at) == 1 {
+		return d
+	}
+	e, done := d.edit(), 0
+	for _, i := range at {
+		e.keep(done, i)
+		done = min(i+len(mark), len(d.s))
+	}
+	return e.draft()
 }
 
 // floorKeyBody and floorRules are main's rule table as it stood when this
 // redaction replaced it. Text never hides less than they do, so a reading of
-// its own that misses what one of them took still leaves nothing in view.
+// its own that misses what one of them took still leaves nothing in view. A
+// match keeps its first submatch, where it has one, before the rule's text.
 const floorKeyBody = `(?:[A-Za-z0-9+/=:,.-]|(?:(?:[ \t]|\\t)*(?:\r?\n|(?:\\r)?\\n|\\r))+(?:[ \t]|\\t)*|: )`
 
 var floorRules = []rule{
@@ -426,19 +559,21 @@ var floorRules = []rule{
 	{re: regexp.MustCompile(`\bsk-[A-Za-z0-9_-]{20,}`), with: "[redacted:token]", hints: []string{"sk-"}, fold: false},
 	{re: regexp.MustCompile(`\b(?:AKIA|ASIA)[0-9A-Z]{16}`), with: "[redacted:aws-key-id]", hints: []string{"AKIA", "ASIA"}, fold: false},
 	{re: regexp.MustCompile(`\bAIza[A-Za-z0-9_-]{35}`), with: "[redacted:token]", hints: []string{"AIza"}, fold: false},
-	{re: regexp.MustCompile(`(?i)\b(bearer|basic|token)\s+[A-Za-z0-9._~+/=-]{20,}`), with: "$1 [redacted]", hints: []string{"bearer", "basic", "token"}, fold: true},
-	{re: regexp.MustCompile(`(://[^/\s:@"']*:)[^@\s/"']+@`), with: "$1[redacted]@", hints: []string{"://"}, fold: false},
-	{re: regexp.MustCompile(`(?i)\b([a-z0-9_]*(?:password|passwd|secret|token|api_?key|access_?key)[a-z0-9_]*)=[^\s"'\\&;$]{6,}`), with: "$1=[redacted]", hints: nameHints, fold: true},
+	{re: regexp.MustCompile(`(?i)\b(bearer|basic|token)\s+[A-Za-z0-9._~+/=-]{20,}`), with: " [redacted]", hints: []string{"bearer", "basic", "token"}, fold: true},
+	{re: regexp.MustCompile(`(://[^/\s:@"']*:)[^@\s/"']+@`), with: "[redacted]@", hints: []string{"://"}, fold: false},
+	{re: regexp.MustCompile(`(?i)\b([a-z0-9_]*(?:password|passwd|secret|token|api_?key|access_?key)[a-z0-9_]*)=[^\s"'\\&;$]{6,}`), with: "=[redacted]", hints: nameHints, fold: true},
 }
 
 // floorText is s with floorRules applied in turn, as main applied them.
-func floorText(s string) string {
+func floorText(s string) string { return floorDraft(draft{s: s}).s }
+
+func floorDraft(d draft) draft {
 	for _, r := range floorRules {
-		if mayHold(s, r.hints, r.fold) {
-			s = r.re.ReplaceAllString(s, r.with)
+		if mayHold(d.s, r.hints, r.fold) {
+			d = d.replaceAll(r.re, r.with)
 		}
 	}
-	return s
+	return d
 }
 
 // placeholders is what a rule puts in a credential's place, with the space
@@ -506,7 +641,7 @@ func covers(in, floor, out string) bool {
 	return true
 }
 
-// replace redacts r's matches in s, reporting whether it cut one short. A
+// replace redacts r's matches in d, reporting whether it cut one short. A
 // credential's text that runs into a credential name, as a token glued to an
 // assignment does, ends before the name, which gluedAs stands in for, so the
 // name's reading takes the value; Text then drops the stand-in and its `=`
@@ -516,15 +651,16 @@ func covers(in, floor, out string) bool {
 // redacted in place, so a value too short for the name's reading still does
 // not show. A scheme's word the credential's text takes has its value hidden
 // with it (swallowed).
-func (r rule) replace(s string) (string, bool) {
+func (r rule) replace(d draft) (draft, bool) {
 	if r.value == 0 {
-		return r.re.ReplaceAllString(s, r.with), false
+		return d.replaceAll(r.re, r.with), false
 	}
+	s := d.s
 	ms := r.re.FindAllStringSubmatchIndex(s, -1)
 	if ms == nil {
-		return s, false
+		return d, false
 	}
-	var b strings.Builder
+	b := d.edit()
 	done, cut := 0, false
 	for _, m := range ms {
 		// A match inside a name an earlier one ran into ends before the
@@ -532,31 +668,27 @@ func (r rule) replace(s string) (string, bool) {
 		if m[0] < done {
 			continue
 		}
-		b.WriteString(s[done:m[0]])
 		from, end := m[2*r.value], m[2*r.value+1]
+		b.keep(done, from)
+		b.write(r.with)
 		n, eq := gluedName(s, from, end)
 		if n < 0 {
-			b.Write(r.re.ExpandString(nil, r.with, s, m))
-			done = swallowed(&b, s, from, end, m[1])
+			b.keep(end, m[1])
+			done = swallowed(b, from, end, m[1])
 			continue
 		}
 		cut = true
 		// What follows the credential's own text in the match is left to
 		// the name's reading with the rest.
-		head := append([]int(nil), m...)
-		for i := 2*r.value + 2; i < len(head); i++ {
-			head[i] = -1
-		}
-		b.Write(r.re.ExpandString(nil, r.with, s, head))
-		b.WriteString(gluedAs)
+		b.write(gluedAs)
 		done = eq - 1
 		if eq < end {
-			b.WriteString("=[redacted]")
-			done = swallowed(&b, s, from, end, end)
+			b.write("=[redacted]")
+			done = swallowed(b, from, end, end)
 		}
 	}
-	b.WriteString(s[done:])
-	return b.String(), cut
+	b.keep(done, len(s))
+	return b.draft(), cut
 }
 
 // schemeWord is a scheme's word, as the scheme rule reads one after its
@@ -576,15 +708,16 @@ const maxStart = len(`\u0000`)
 // included.
 const maxSchemeWord = len("to\u212aen")
 
-// swallowed hides the value of a scheme's word inside a credential's text
-// s[from:end] where that value starts at or past t, the redaction's end:
-// the scheme rule never sees a word another match took, and the value would
-// show. It writes what lies between t and the value, the rest of the word
-// and its separator, then a placeholder, and returns where the redaction now
-// ends, t when there is no such word. The word ends at t or past it, or
-// before encoded spaces running up to t, since nothing else that separates a
-// value is part of a credential's text.
-func swallowed(b *strings.Builder, s string, from, end, t int) int {
+// swallowed hides the value of a scheme's word inside a credential's text,
+// from:end in the draft b edits, where that value starts at or past t, the
+// redaction's end: the scheme rule never sees a word another match took, and
+// the value would show. It writes what lies between t and the value, the rest
+// of the word and its separator, then a placeholder, and returns where the
+// redaction now ends, t when there is no such word. The word ends at t or
+// past it, or before encoded spaces running up to t, since nothing else that
+// separates a value is part of a credential's text.
+func swallowed(b *edit, from, end, t int) int {
+	s := b.of.s
 	lo := t
 	for lo-3 >= from && s[lo-3:lo] == "%20" {
 		lo -= 3
@@ -598,8 +731,8 @@ func swallowed(b *strings.Builder, s string, from, end, t int) int {
 			continue
 		}
 		if v, e := schemeValue(s, p+w[1], t); v >= 0 {
-			b.WriteString(s[t:v])
-			b.WriteString("[redacted]")
+			b.keep(t, v)
+			b.write("[redacted]")
 			return e
 		}
 	}
@@ -726,12 +859,12 @@ func freeMark(s string) string {
 	return ""
 }
 
-// assign redacts each value in s that follows one of the credential names
+// assign redacts each value in d that follows one of the credential names
 // found at names in shape, reporting whether it redacted any. No value runs
 // into a mark: the quotes a placeholder replaced may have bounded it. One
 // that starts at a mark was redacted already and is left.
-func assign(s string, names [][]int, sh shape, inJSON bool, mark string) (string, bool) {
-	var b strings.Builder
+func assign(d draft, names [][]int, sh shape, inJSON bool, mark string) (draft, bool) {
+	s, b := d.s, d.edit()
 	outer, inner := openQuotes(s, names, inJSON)
 	marks := markAt(s, mark)
 	done, skip := 0, 0
@@ -778,15 +911,15 @@ func assign(s string, names [][]int, sh shape, inJSON bool, mark string) (string
 		if end <= at+len(quote) {
 			continue
 		}
-		b.WriteString(s[done:at])
-		b.WriteString(quote + "[redacted]")
+		b.keep(done, at+len(quote))
+		b.write("[redacted]")
 		done = end
 	}
 	if done == 0 {
-		return s, false
+		return d, false
 	}
-	b.WriteString(s[done:])
-	return b.String(), true
+	b.keep(done, len(s))
+	return b.draft(), true
 }
 
 // closesNamesQuote reports whether the quote at s[at], right after a name's
@@ -1119,29 +1252,29 @@ const (
 	valueEnds = " \t\n&;"
 )
 
-// quotedNames redacts the value of each name in s that sits inside a quoted
+// quotedNames redacts the value of each name in d that sits inside a quoted
 // string, read as nestedValue reads it, and reports whether it redacted any.
 // In a command string, as `bash -c "..."` hands to a nested shell, it leaves
 // what follows the value's first space, `&` or `;` outside the quotes
 // opened within it; in any other quoted string the value runs to the
 // string's close. Either way it leaves text the shell glues on after the
 // close of a quote the name sits in.
-func quotedNames(s string, names [][]int, inJSON bool, mark string) (string, bool) {
-	var b strings.Builder
+func quotedNames(d draft, names [][]int, inJSON bool, mark string) (draft, bool) {
+	s, b := d.s, d.edit()
 	done := 0
 	for i, end := range quotedValues(s, names, inJSON) {
 		if end < 0 {
 			continue
 		}
-		b.WriteString(s[done:names[i][1]])
-		b.WriteString(mark + "[redacted]")
+		b.keep(done, names[i][1])
+		b.write(mark + "[redacted]")
 		done = end
 	}
 	if done == 0 {
-		return s, false
+		return d, false
 	}
-	b.WriteString(s[done:])
-	return b.String(), true
+	b.keep(done, len(s))
+	return b.draft(), true
 }
 
 // shapeReach is the furthest any shape reads a value starting at s[at].

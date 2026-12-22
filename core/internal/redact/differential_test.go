@@ -1,6 +1,7 @@
 package redact
 
 import (
+	"encoding/json"
 	"math/rand/v2"
 	"os"
 	"path/filepath"
@@ -67,6 +68,50 @@ func TestNothingMainRedactedShowsOnRandomInputs(t *testing.T) {
 	}
 	if failed > 5 {
 		t.Errorf("%d of %d random inputs show a byte main redacts", failed, n)
+	}
+}
+
+// Hiding what either of two readings hides leaves every byte both show, so
+// the text around a credential stays, and valid JSON stays valid.
+func TestHideBothHidesWhatEitherReadingHides(t *testing.T) {
+	n := 1000
+	if raceEnabled {
+		n = 100
+	}
+	rng := rand.New(rand.NewPCG(1314, 2026))
+	inputs := append(fuzzCorpus(t), mainProbes...)
+	for range n {
+		in := randomInput(rng)
+		inputs = append(inputs, in, `{"c":`+strconv.Quote(in)+`}`)
+	}
+	shows := func(d draft, size int) []bool {
+		out := make([]bool, size)
+		if len(d.from) != len(d.s) {
+			t.Fatalf("a draft of %d bytes traces %d", len(d.s), len(d.from))
+		}
+		for _, at := range d.from {
+			if at != written {
+				out[at] = true
+			}
+		}
+		return out
+	}
+	for _, in := range inputs {
+		floor, own := read(floorDraft(traced(in))), read(traced(in))
+		if own.s != text(in) || floor.s != text(floorText(in)) {
+			t.Fatalf("%s: tracing a reading changed it", printable(in))
+		}
+		both := hideBoth(floor, own, len(in))
+		a, b, got := shows(floor, len(in)), shows(own, len(in)), shows(both, len(in))
+		for i := range got {
+			if got[i] != (a[i] && b[i]) {
+				t.Errorf("%s: byte %d shown %v, by the readings %v and %v", printable(in), i, got[i], a[i], b[i])
+				break
+			}
+		}
+		if json.Valid([]byte(in)) && json.Valid([]byte(floor.s)) && !json.Valid([]byte(both.s)) {
+			t.Errorf("%s is JSON and became %q", printable(in), both.s)
+		}
 	}
 }
 
