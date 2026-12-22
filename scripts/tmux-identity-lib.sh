@@ -101,8 +101,9 @@ tmux_pin_read() {
 }
 
 # tmux_mark_left <window> <server> <name>: mark a window its session's retire
-# left open, while the pin holds. It keeps the session's name, so without the
-# mark a later lookup by that name would take what is left in it for its own.
+# or failed launch left open, while the pin holds. It keeps the session's
+# name, so without the mark a later lookup by that name would take what is
+# left in it for its own.
 # The mark is the window's own id: a format also reads the option from the
 # pane, session and server scopes, where any other value would mark them all.
 # 0 once the mark reads back.

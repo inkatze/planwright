@@ -249,9 +249,9 @@ Output, tab separated:
 A launch reserves the name with a complete row (backend, launcher pid and a
 token) before it starts anything, and a session that started but could not
 be recorded is stopped. On tmux a window that stop leaves open is marked as
-a retire's is; where the stop is not proven, the row takes the window and pane
-for the retire the launch asks for, or the launch says that it lacks them. A
-mission-control session starts holding that token
+a retire's is, but before the row goes; where the stop is not proven, the row
+takes the window and pane for the retire the launch asks for, or the launch
+says that it lacks them. A mission-control session starts holding that token
 as PLANWRIGHT_MC_TOKEN, which no other kind is handed. A retire refuses a session with a live operator, ci or ready-flip wait
 (exit 4, naming the wait) unless given --force-parked: a parked session
 is waiting on someone, and its finished-looking turn is not a finished
@@ -1652,8 +1652,8 @@ cmd_adopt() {
 
 # windows_named <name> — print `<server> <id>` for each tmux window named
 # <name>, the server being the one that listed it, or return 1 when tmux
-# cannot list them. One an earlier retire left open (tmux_mark_left) is not
-# listed: its session was released, and what it holds is not a later one's. No
+# cannot list them. One an earlier retire or failed launch left open
+# (tmux_mark_left) is not listed: what it holds is not a later session's. No
 # tab in the format: tmux prints one as `_` under LC_ALL=C.
 windows_named() {
   if ! wn_list=$(tmux list-windows -a -F "#{==:#{@planwright_left_open},#{window_id}}/$TMUX_SERVER_FORMAT #{window_id} #{window_name}" 2>&1); then
