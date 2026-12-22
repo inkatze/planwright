@@ -88,11 +88,12 @@ const guardUsage = "usage: planwright guard <name> [--store <dir>] [--root <dir>
 // guardCmd runs one shell guard on the hook payload and logs its answer
 // beside the engine's. The guard's answer is passed on as it gave it while
 // the engine is in shadow, its switch was turned for another build or
-// policy, or the kill switch is thrown; while the engine is live the guard
-// only logs. When the core fails before it can tell which of the two holds,
-// the guard's answer is passed on; a log write that fails after that changes
-// no answer. The guard reads the whole payload, and runs on what was read
-// when the rest cannot be; the answer goes out before the log is written.
+// policy, no policy could be read, or the kill switch is thrown; while the
+// engine is live the guard only logs. When the core fails before it can tell
+// which of the two holds, the guard's answer is passed on; a log write that
+// fails after that changes no answer. The guard reads the whole payload, and
+// runs on what was read when the rest cannot be; the answer goes out before
+// the log is written.
 func guardCmd(ctx context.Context, args []string, clk clock.Clock, out, errw io.Writer) int {
 	start := clk.Now()
 	if len(args) == 0 {
