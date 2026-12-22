@@ -187,14 +187,19 @@ EOF
     printf 'format\t1\nname\t%s\nstate\tlaunched\ntoken\tt\npid\t1\nprogram\talpha\n' "$NAME"
     printf 'owner\tmission-control:alpha\nkind\ttower\nscope\ts\nbackend\ttmux\nhandle\t%s\nserver\t%s\n' "$WIN" "$SRV"
     [ "$2" = no ] || printf 'pane\t%s\n' "$PANE"
-    printf 'profile\ttower\ntier\t-\nreserved\t-\nbrief\t-\ncwd\t-\ntask\t-\nprimary\t-\nmarker\t-\nlaunched\t0\n'
+    printf 'profile\ttower\ntier\t-\nreserved\t-\nbrief\t%s\ncwd\t-\ntask\t-\nprimary\t-\nmarker\t-\nlaunched\t0\n' "$tmp/brief.md"
   } >"$(rowfile "$NAME")"
 }
 retire() { run mission-control-launch.sh retire "$1"; }
 # no_ids <name>: strip its row to one that records no window, server or pane, as
-# a launch that died before it could does.
+# a launch that died before it could does. The brief is recorded from the start.
 no_ids() {
-  printf 'format\t1\nname\t%s\nstate\tlaunching\ntoken\tx\npid\t1\nbackend\ttmux\nhandle\t-\n' "$1" >"$(rowfile "$1")"
+  printf 'format\t1\nname\t%s\nstate\tlaunching\ntoken\tx\npid\t1\nbackend\ttmux\nhandle\t-\nbrief\t%s\n' "$1" "$tmp/brief.md" >"$(rowfile "$1")"
+}
+# row_set <name> <field> <value>: write that field of its row again.
+row_set() {
+  awk -F '\t' -v OFS='\t' -v k="$2" -v v="$3" '$1 == k { $2 = v } { print }' "$(rowfile "$1")" >"$tmp/setrow" \
+    && cat "$tmp/setrow" >"$(rowfile "$1")"
 }
 # stays <label> <window> <why>: the last command said on one line that the window
 # stays open, why, and that nobody has to do anything.
@@ -450,6 +455,19 @@ launch_tmux tower old-real
 awk -F '\t' '$1 != "pane"' "$(rowfile "$NAME")" >"$tmp/oldrow" && cat "$tmp/oldrow" >"$(rowfile "$NAME")"
 retire "$NAME"
 gone_closed "and so does the window of a real launch whose row lost its pane id" "$NAME" "$WIN"
+
+# The same line on another brief is a launch of that name from another fleet
+# home; a row that records no brief cannot say which it is.
+for other_brief in "$tmp/other/brief.md" -; do
+  seed old-brief no
+  row_set "$NAME" brief "$other_brief"
+  retire "$NAME"
+  held "a row recording the brief '$other_brief' keeps itself" "$NAME"
+  pane_open "$PANE" && ok "and closes no session started on another" || fail "the retire on the brief '$other_brief' closed $PANE: $OUT $ERR"
+  stays "saying it cannot tell" "$WIN" "cannot be told"
+  "$T" kill-window -t "$WIN"
+done
+rm -f "$(rowfile "$NAME")"
 
 seed old-dead no
 "$T" set-option -w -t "$WIN" remain-on-exit on

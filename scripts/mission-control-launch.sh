@@ -579,7 +579,7 @@ stop_session() {
       return 1
       ;;
     tmux)
-      release_pane "$name" "$2" "${tmux_server:--}" "${tmux_pane:--}"
+      release_pane "$name" "$2" "${tmux_server:--}" "${tmux_pane:--}" "${composed:--}"
       return
       ;;
   esac
@@ -1667,8 +1667,8 @@ windows_named() {
     $0 == ENVIRON["N"] && i ~ /^@[0-9]+$/ { print i }'
 }
 
-# release_pane <name> <window-id or -> <server or -> <pane id or -> — close
-# the pane the launch created and nothing else: any other pane is the
+# release_pane <name> <window-id or -> <server or -> <pane id or -> <brief or ->
+# — close the pane the launch created and nothing else: any other pane is the
 # operator's. It is closed only through its pin (tmux_pin_close); one whose
 # server, window or name no longer match is gone, and nothing is done to tmux.
 # With any of the three not recorded, release_windows looks for the session by
@@ -1677,7 +1677,7 @@ windows_named() {
 release_pane() {
   RP_HELD=''
   if [ "$2" = - ] || ! tmux_valid_server "$3" || ! tmux_valid_pane "$4"; then
-    release_windows "$1"
+    release_windows "$1" "$5"
     return
   fi
   rp_rc=0
@@ -1690,8 +1690,8 @@ release_pane() {
   return 0
 }
 
-# release_windows <name> — close each window named <name> whose every pane was
-# started by the launch of <name>, and no other: a pane that is not the
+# release_windows <name> <brief or -> — close each window named <name> whose every
+# pane was started by the launch of <name> on <brief>, and no other: a pane that is not the
 # session's, or cannot be told from it, keeps its whole window open. 0 once no
 # pane can be the session's; 1 while one is or may be, or tmux does not answer.
 release_windows() {
@@ -1699,7 +1699,7 @@ release_windows() {
   # The server is read before its windows are, so a close is pinned to the one
   # whose panes were looked at.
   rw_srv=$(tmux_server_id) || rw_srv=''
-  if ! rw_ids=$(windows_named "$1") || ! rw_said=$(tmux_launch_panes "$1" "$rw_ids" "${TMUX_PANE:-}") \
+  if ! rw_ids=$(windows_named "$1") || ! rw_said=$(tmux_launch_panes "$1" "$rw_ids" "${TMUX_PANE:-}" "$2") \
     || { [ -n "$rw_said" ] && [ -z "$rw_srv" ]; }; then
     printf '%s\n' "$me: retire $1 again once tmux answers: tmux did not list its windows and panes, so one may still run the session" >&2
     return 1
@@ -1714,7 +1714,7 @@ release_windows() {
         ;;
       all)
         rw_rc=0
-        tmux_launch_close "$rw_win" "$rw_srv" "$1" "$rw_a" || rw_rc=$?
+        tmux_launch_close "$rw_win" "$rw_srv" "$1" "$rw_a" "$2" || rw_rc=$?
         case $rw_rc in
           0) continue ;;
           1) rw_now="it changed while it was being closed" ;;
@@ -1854,7 +1854,7 @@ cmd_retire() {
           die "refusing to retire $name from inside its own pane" 3
         fi
       fi
-      if release_pane "$name" "$handle" "${tmux_server:--}" "${tmux_pane:--}"; then add_released pane; else add_held pane; fi
+      if release_pane "$name" "$handle" "${tmux_server:--}" "${tmux_pane:--}" "$(row_get "$row" brief)"; then add_released pane; else add_held pane; fi
       ;;
     *) die "the registry row for $name names an unknown backend" 2 ;;
   esac

@@ -189,15 +189,18 @@ started_as() {
     /bin/sh -c 'p=$(cat -- "$1") || exit 1; shift; exec "$@" -- "$p"' \
     offload-worker "$tmp/prompt" env claude --settings x --name "$2"
 }
-launch_panes() { E /bin/sh -c '. "$1"; shift; tmux_launch_panes "$@"' sh "$LIB" "$@"; }
-launch_close() { E /bin/sh -c '. "$1"; shift; tmux_launch_close "$@"' sh "$LIB" "$@"; }
-says_panes() { # <label> <expected> <args to tmux_launch_panes>
+# launch_panes <name> <window ids> [<pane> [<brief>]] and
+# launch_close <window> <server> <name> <n> [<brief>]: on the fixture's brief
+# unless another is given.
+launch_panes() { E /bin/sh -c '. "$1"; shift; tmux_launch_panes "$@"' sh "$LIB" "$1" "$2" "${3:-}" "${4-$tmp/prompt}"; }
+launch_close() { E /bin/sh -c '. "$1"; shift; tmux_launch_close "$@"' sh "$LIB" "$1" "$2" "$3" "$4" "${5-$tmp/prompt}"; }
+says_panes() { # <label> <expected> <args to launch_panes>
   sp_l=$1 sp_w=$2
   shift 2
   sp_got=$(launch_panes "$@")
   [ "$sp_got" = "$sp_w" ] && ok "$sp_l" || fail "$sp_l: '$sp_got', not '$sp_w'"
 }
-# keeps <label> <args to tmux_launch_close>: it closes nothing and says so.
+# keeps <label> <args to launch_close>: it closes nothing and says so.
 keeps() {
   kp_l=$1 kp_rc=0
   shift
@@ -230,6 +233,13 @@ for bad in '*' 'mc-*' 'x},y' '#{pane_id}' 'a b' ''; do
   ! launch_panes "$bad" "$win" >/dev/null && ok "and '$bad' is not looked for" || fail "'$bad' was taken for a session name"
 done
 for bad in '' 0 1x; do keeps "nor '$bad' for a count" "$win" "$srv" "$sess" "$bad"; done
+# The same line on another brief is a launch of that name from another home, and
+# without a brief to look for no pane can be told.
+for bad in "$tmp/prompt-2" "$tmp/promp" "$tmp/prom*" "$tmp/prompt * claude" prompt - ''; do
+  says_panes "with '$bad' for the brief that pane cannot be told" "$win unknown $ours" "$sess" "$win" '' "$bad"
+  keeps "and its window is not closed" "$win" "$srv" "$sess" 1 "$bad"
+  says_panes "though it is still astray in a window not asked about" "$win astray $ours" "$sess" "" '' "$bad"
+done
 "$T" rename-window -t "$win" renamed
 keeps "a renamed window is not closed" "$win" "$srv" "$sess" 1
 "$T" rename-window -t "$win" "$sess"
@@ -297,10 +307,10 @@ chmod +x "$tmp/old/tmux"
 read -r win ours <<EOF
 $(started_as "$sess" "$sess")
 EOF
-got=$(E env PATH="$tmp/old:$tmp/bin:/usr/bin:/bin" /bin/sh -c '. "$1"; tmux_launch_panes "$2" "$3"' sh "$LIB" "$sess" "$win")
+got=$(E env PATH="$tmp/old:$tmp/bin:/usr/bin:/bin" /bin/sh -c '. "$1"; tmux_launch_panes "$2" "$3" "" "$4"' sh "$LIB" "$sess" "$win" "$tmp/prompt")
 [ "$got" = "$win unknown $ours" ] && ok "a tmux without the start command cannot tell any pane" || fail "the older tmux's panes: '$got'"
 rc=0
-E env PATH="$tmp/old:$tmp/bin:/usr/bin:/bin" /bin/sh -c '. "$1"; tmux_launch_close "$2" "$3" "$4" 1' sh "$LIB" "$win" "$srv" "$sess" || rc=$?
+E env PATH="$tmp/old:$tmp/bin:/usr/bin:/bin" /bin/sh -c '. "$1"; tmux_launch_close "$2" "$3" "$4" 1 "$5"' sh "$LIB" "$win" "$srv" "$sess" "$tmp/prompt" || rc=$?
 [ "$rc" = 1 ] && alive "$win" && ok "and closes nothing" || fail "the older tmux's close: rc $rc"
 "$T" kill-window -t "$win"
 

@@ -193,7 +193,7 @@ TMUX_NO_SERVER=1 ml retire mc-alpha-ad-hoc-1111111111
 # that something else started: retire closes nothing and releases the row.
 nh_name=mc-alpha-ad-hoc-4444444444
 printf '%s\n' "$nh_name" >"$tmp/tmux/@77"
-printf 'format\t1\nname\t%s\nstate\tlaunching\ntoken\tx\nbackend\ttmux\nhandle\t-\n' "$nh_name" >"$fleet/mission-control/sessions/$nh_name"
+printf 'format\t1\nname\t%s\nstate\tlaunching\ntoken\tx\nbackend\ttmux\nhandle\t-\nbrief\t%s\n' "$nh_name" "$tmp/brief.md" >"$fleet/mission-control/sessions/$nh_name"
 : >"$tmp/tmux/calls"
 ml retire "$nh_name"
 if [ "$RC" = 0 ] && [ -e "$tmp/tmux/@77" ] && ! grep -q '^kill-' "$tmp/tmux/calls"; then

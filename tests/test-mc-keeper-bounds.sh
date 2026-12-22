@@ -146,7 +146,7 @@ mkdir -p "$sessions"
 # bound_row <name> <kind> <window n> <launched> <pane> [<scope>]: a launched
 # tmux session, its window live in the stub.
 bound_row() {
-  printf 'format\t1\nname\t%s\nstate\tlaunched\ntoken\tt\npid\t1\nprogram\talpha\nowner\tmission-control:alpha\nkind\t%s\nscope\t%s\nbackend\ttmux\nhandle\t@%s\nserver\t4242.1700000000\npane\t%%%s\nprofile\tworker\ntier\t-\nbrief\t-\ncwd\t-\ntask\t-\nprimary\t-\nmarker\t-\nlaunched\t%s\n' \
+  printf 'format\t1\nname\t%s\nstate\tlaunched\ntoken\tt\npid\t1\nprogram\talpha\nowner\tmission-control:alpha\nkind\t%s\nscope\t%s\nbackend\ttmux\nhandle\t@%s\nserver\t4242.1700000000\npane\t%%%s\nprofile\tworker\ntier\t-\nbrief\t/p\ncwd\t-\ntask\t-\nprimary\t-\nmarker\t-\nlaunched\t%s\n' \
     "$1" "$2" "${6:-s-$3}" "$3" "$3" "$4" >"$sessions/$1"
   printf '%s\n' "$1" >"$tmp/tmux/$3.name"
   printf '%s\n' "$bound_pid" >"$tmp/tmux/$3.pid"

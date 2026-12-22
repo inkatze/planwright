@@ -3136,8 +3136,8 @@ on stderr. Nothing is ever closed by a window's name alone.
 A tmux session started by an older launcher has no pane recorded, and neither
 has one whose launch could not record its window. `retire` then looks at the
 windows of the session's name, each on its own, and closes one only when the
-command tmux keeps for every pane in it is that session's launch, checked and
-closed in one tmux command. A command you started inside the session's own pane
+command tmux keeps for every pane in it is that session's launch, down to the
+brief its row records, checked and closed in one tmux command. A command you started inside the session's own pane
 is part of it and ends with it. If any pane was started by something else, or
 tmux says nothing about it (a split with no command of its own), the window
 stays open and nothing in it is touched. The message names the window and the
@@ -3145,8 +3145,8 @@ reason; you have nothing to close.
 
 The row follows the session, not the window. It is released once every pane in
 those windows was started by something else, and held while a pane of the
-session's is still open in any window, or one there cannot be told from it. A
-session held this way keeps running beside your pane until a later `retire`
+session's is still open in any window, or one there cannot be told from it,
+which is every one when the row records no brief. A session held this way keeps running beside your pane until a later `retire`
 finds it alone: the keeper tries a landed or idle one again on each pass and
 says so once, for a landed one in the landing's event and for an idle one in a
 `worker-retire-held` event, which wakes nobody. A handover's successor takes
