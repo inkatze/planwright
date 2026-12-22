@@ -41,7 +41,9 @@ tab_formats=$(grep -rnE '#\{[a-z_]+\}' "$repo_root/scripts" "$repo_root/hooks" "
 [ -z "$tab_formats" ] && ok "no tmux format separates its fields with a tab" \
   || fail "tmux formats with a tab between fields (tmux prints it as _ under LC_ALL=C): $tab_formats"
 
-if ! host_tmux=$(command -v tmux 2>/dev/null); then
+# A mise shim reads its configuration from HOME, which the cases replace, so the
+# tool behind one is named instead.
+if ! host_tmux=$(mise which tmux 2>/dev/null || command -v tmux 2>/dev/null); then
   echo "skip: tmux not installed, the fixture-server cases did not run"
   [ "$failures" -eq 0 ] || exit 1
   exit 0

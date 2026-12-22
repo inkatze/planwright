@@ -28,7 +28,9 @@ fail() {
 ok() { echo "ok: $1"; }
 suite=test-mission-control-launch-panes
 
-if ! host_tmux=$(command -v tmux 2>/dev/null); then
+# A mise shim reads its configuration from HOME, which the cases replace, so the
+# tool behind one is named instead.
+if ! host_tmux=$(mise which tmux 2>/dev/null || command -v tmux 2>/dev/null); then
   echo "skip: tmux not installed, the fixture-server cases did not run"
   exit 0
 fi
