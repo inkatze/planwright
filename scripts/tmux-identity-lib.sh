@@ -180,7 +180,8 @@ tmux_pin_close() {
 # move to another window and the death of its process, so it says which session's
 # launch started a pane where no pane id was recorded. The two helpers below
 # look for the tmux rung's launch line (scripts/offload-dispatch.sh) by its
-# words, in order, the session's name whole: one as tmux's own pattern, so tmux
+# words, in order, the shell that runs it first and the session's name whole, so
+# a command that only quotes the line is not taken for it: one as tmux's own pattern, so tmux
 # can check it in the command that closes, one in awk, which also says of a pane
 # that does not match whether that proves anything. Change them together with
 # that line. The environment and the window's name prove nothing: a pane split
@@ -218,7 +219,8 @@ tmux_launch_panes() {
       return i ? substr(s, i + length(word)) : ""
     }
     function launched(c) {
-      c = after(after(after(c " ", "/bin/sh -c "), "offload-worker "), " claude ")
+      if (index(c, "/bin/sh -c ") != 1) return 0
+      c = after(after(c " ", "offload-worker "), " claude ")
       return index(c, "--name " ENVIRON["N"] " ") > 0
     }
     function names(c) {
@@ -275,7 +277,7 @@ tmux_launch_close() {
   while [ "$tlc_n" -lt "$4" ]; do
     tlc_want="${tlc_want}y" tlc_n=$((tlc_n + 1))
   done
-  tlc_pane="#{m:*/bin/sh -c *offload-worker * claude *--name $3 *,#{pane_start_command} }"
+  tlc_pane="#{m:/bin/sh -c *offload-worker * claude *--name $3 *,#{pane_start_command} }"
   tid_tmux if-shell -F -t "$1" \
     "#{==:$TMUX_SERVER_FORMAT/#{window_id}/#{window_name}/#{window_panes}/#{P:#{?$tlc_pane,y,n}},$2/$1/$3/$4/$tlc_want}" \
     "kill-window -t $1" >/dev/null 2>&1 </dev/null || :

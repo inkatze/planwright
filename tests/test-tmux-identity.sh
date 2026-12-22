@@ -242,8 +242,12 @@ says_panes "another command beside it is told from it" "$win some $ours $extra" 
 keeps "and closes nothing, counted" "$win" "$srv" "$sess" 2
 keeps "or not" "$win" "$srv" "$sess" 1
 "$T" kill-pane -t "$extra"
-# Commands written to end the condition early, or to look like the launch.
-for hostile in "exec sleep 600 # ,y,y}},#{==:1,1}" "exec sleep 600 # #{pane_id} *}/1/y" \
+# Commands written to end the condition early, or to look like the launch. The
+# last quotes the whole line as tmux prints it.
+quoted=$("$T" display-message -p -t "$ours" '#{pane_start_command}')
+case $quoted in "/bin/sh -c "*" --name $sess") ;; *) fail "fixture: the launch line reads '$quoted'" ;; esac
+printf 'note: this tmux keeps a command given as one string as %s\n' "$("$T" display-message -p -t "$hub" '#{pane_start_command}')"
+for hostile in "exec sleep 600 # $quoted y" "exec sleep 600 # ,y,y}},#{==:1,1}" "exec sleep 600 # #{pane_id} *}/1/y" \
   "exec sleep 600 # offload-worker p claude --name $sess y"; do
   beside "$hostile"
   keeps "a pane started by '$hostile' closes nothing" "$win" "$srv" "$sess" 2
