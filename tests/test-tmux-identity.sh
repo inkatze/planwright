@@ -167,6 +167,12 @@ why=$(pin_close window "$shared" "$srv" shared) || rc=$?
 rc=0
 pin_close window "$shared" "$srv" shared >/dev/null || rc=$?
 [ "$rc" = 0 ] && ! alive "$shared" && ok "and closes once it holds one" || fail "the no longer shared close: rc $rc"
+for id in %0 %12345; do
+  E /bin/sh -c '. "$1"; tmux_valid_pane "$2"' sh "$LIB" "$id" && ok "$id is a pane id" || fail "$id was refused as a pane id"
+done
+for id in '' - % 1 @1 %1x '%1;x' '%1 2' %123456789012; do
+  ! E /bin/sh -c '. "$1"; tmux_valid_pane "$2"' sh "$LIB" "$id" && ok "'$id' is no pane id" || fail "'$id' passed as a pane id"
+done
 pwin=$("$T" new-window -d -P -F '#{window_id}' -t hub: -n pane-host 'sleep 600')
 pane=$("$T" display-message -p -t "$pwin" '#{pane_id}')
 rc=0

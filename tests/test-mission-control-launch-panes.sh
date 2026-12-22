@@ -44,13 +44,27 @@ host_sock=${TMUX:-}
 }
 T="$tmp/bin/tmux"
 # PANE_RACE names a window split in front of the next conditional close, as an
-# operator splitting between the close's look and its act would.
+# operator splitting between the close's look and its act would. While
+# $tmp/deaf exists every query fails, as an unreachable server's do. With
+# $tmp/bad-id the next window is created, split and reported under an
+# unusable id, its real one left in $tmp/bad-window.
 cat >"$T" <<EOF
 #!/bin/sh
 t() { env -u TMUX -u TMUX_PANE '$host_tmux' -S '$sock' "\$@"; }
 if [ "\$1" = if-shell ] && [ -s '$tmp/race' ]; then
   t split-window -d -P -F '#{pane_pid}' -t "\$(cat '$tmp/race')" 'exec sleep 600' >'$tmp/race.pid'
   : >'$tmp/race'
+fi
+if [ -e '$tmp/deaf' ]; then
+  case "\$1" in display-message | list-windows) echo 'lost server' >&2; exit 1 ;; esac
+fi
+if [ "\$1" = new-window ] && [ -e '$tmp/bad-id' ]; then
+  rm -f '$tmp/bad-id'
+  made=\$(t "\$@")
+  t split-window -d -t "\${made%% *}" 'exec sleep 600'
+  printf '%s\n' "\${made%% *}" >'$tmp/bad-window'
+  echo 'not a window id'
+  exit 0
 fi
 t "\$@"
 EOF
@@ -122,6 +136,25 @@ seed plain yes
 retire "$NAME"
 [ "$RC" = 0 ] && ! window_open "$WIN" && ! row_there "$NAME" && ok "a window holding only the session's pane closes with it" \
   || fail "the plain retire: rc $RC, $OUT, $ERR"
+case $ERR in *"left @"*) fail "the plain retire named a window left open: $ERR" ;; *) ok "and no window is said to stay open" ;; esac
+
+# --- A server that does not answer: nothing is closed, and the row is held.
+seed deaf yes
+: >"$tmp/deaf"
+retire "$NAME"
+rm -f "$tmp/deaf"
+[ "$RC" = 1 ] && pane_open "$PANE" && row_there "$NAME" && ok "a server that does not answer keeps the pane and the row" \
+  || fail "the unanswered retire: rc $RC, $OUT, $ERR"
+"$T" kill-pane -t "$PANE"
+
+# --- A failed launch whose window was split already: not proven stopped.
+: >"$tmp/bad-id"
+run mission-control-launch.sh launch --program alpha --kind tower --scope bad-id --brief "$tmp/brief.md" --backend tmux --cwd "$repo"
+bad_rc=$RC bad_err=$ERR bad_win=$(cat "$tmp/bad-window")
+run mission-control-launch.sh name --program alpha --kind tower --scope bad-id
+[ "$bad_rc" = 1 ] && window_open "$bad_win" && row_there "$OUT" && ok "a failed launch that leaves its split window open keeps the row" \
+  || fail "the failed launch: rc $bad_rc, window '$bad_win', $bad_err"
+case $bad_err in *"could not be closed"*) ok "and says it could not be closed" ;; *) fail "the failed launch gave no reason: $bad_err" ;; esac
 
 # --- A pane the operator split in survives a retire; the session's closes.
 launch_tmux tower split
@@ -144,6 +177,7 @@ retire "$NAME"
 
 # --- A pane split in between the check and the close.
 seed race yes
+rm -f "$tmp/race.pid"
 printf '%s\n' "$WIN" >"$tmp/race"
 retire "$NAME"
 race_pid=$(cat "$tmp/race.pid")
@@ -163,6 +197,7 @@ split_runs && pane_open "$PANE" && ok "a row with no pane id never closes a wind
 [ "$RC" = 0 ] && ! row_there "$NAME" && ok "and its row is released" || fail "the old two-pane row stayed: rc $RC, $OUT"
 case $ERR in *"left $WIN open"*"no pane id"*) ok "and the retire says it was left open, and why" ;; *) fail "the old two-pane retire gave no reason: $ERR" ;; esac
 seed old-race no
+rm -f "$tmp/race.pid"
 printf '%s\n' "$WIN" >"$tmp/race"
 retire "$NAME"
 race_pid=$(cat "$tmp/race.pid")
@@ -213,13 +248,6 @@ split_runs && ok "a handover take leaves the operator's pane and its command run
 [ "$RC" = 0 ] && ! pane_open "$pred_pane" && ! row_there "$pred" && ok "and closes the predecessor's own pane and row" \
   || fail "the take: rc $RC, $OUT, $ERR"
 case $ERR in *"left $pred_win open"*) ok "and says the window stays open" ;; *) fail "the take said nothing of the window: $ERR" ;; esac
-window_open "$("$T" display-message -p -t hub:hub-window '#{window_id}')" && ok "no other window was touched" || fail "the hub window died"
-
-[ "$failures" -eq 0 ] || {
-  echo "$suite: $failures failure(s)" >&2
-  exit 1
-}
-echo "$suite: all passed"
 # The next handover's retire is only partial: a directory stands where the
 # fleet marker was, so that record cannot be released.
 pred=$succ pred_win=$(row_field "$succ" handle) pred_pane=$(row_field "$succ" pane)
@@ -229,3 +257,10 @@ hand_over
 [ "$RC" = 1 ] && split_runs && ! pane_open "$pred_pane" && row_there "$pred" && ok "a take whose retire is partial still closes only the predecessor's pane" \
   || fail "the partial take: rc $RC, $OUT, $ERR"
 case $ERR in *"left $pred_win open"*) ok "and still says the window stays open" ;; *) fail "the partial take said nothing of the window: $ERR" ;; esac
+window_open "$("$T" display-message -p -t hub:hub-window '#{window_id}')" && ok "no other window was touched" || fail "the hub window died"
+
+[ "$failures" -eq 0 ] || {
+  echo "$suite: $failures failure(s)" >&2
+  exit 1
+}
+echo "$suite: all passed"
