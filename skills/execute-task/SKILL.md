@@ -296,13 +296,13 @@ and use engineering judgment.
 ### Run the full project CI (REQ-E1.2)
 
 **When adding a migration:** in a test database parallel units share, a
-version a sibling took counts as applied, so the second migration silently
-never runs. Commit, fetch, list every branch's migrations
+version a sibling took counts as applied, so the second silently never runs.
+Commit, fetch, list every branch's migrations
 (`git log --all -m --no-renames --diff-filter=A --name-only --format= --
 <migrations-dir>`), then confirm by output or schema change, never the recorded
 version, that each migration in the diff ran. If one shares another's version or
-is unconfirmed, undo it if it ran, renumber it and repeat once; if that
-persists, halt.
+is unconfirmed, undo it if it ran, renumber, repeat once; persisting is a stop
+condition.
 
 Run the `pre-ci` point, then pre-flight step 9's command, saved to a `mktemp`
 file; each attempt is `scripts/detached-run.sh start -- scripts/full-suite-run.sh
@@ -435,9 +435,9 @@ Apply artifact data-hygiene to everything surfaced.
 ## Stop conditions (mandatory human handoff)
 
 Halt and hand back when any of these fires, recording the unit to `tasks.md`
-Awaiting input with the reason; each is
-described at its point of use: every pre-flight halt;
-a test that cannot fail for the right reason; a CI logic failure, or transient
+Awaiting input with the reason; each is described at its point of use: every
+pre-flight halt; a test that cannot fail for the right reason; a migration
+clashing or unconfirmed after renumbering; a CI logic failure, or transient
 retries exhausted; research revealing a risk the brief did not anticipate;
 contract drift (route to `/spec-kickoff`); `Done when:` or `Deliverables:`
 admitting multiple valid interpretations; a point ending the unit (*Points*);
@@ -473,14 +473,13 @@ These hold at every step, each list rule labelled with its
 
 When something outside the unit's scope surfaces during implementation or
 convergence (complexity growth, an outdated pattern, a newly available
-dependency feature, an uncatalogued decision domain), record it as its own
-fragment through the shared helper: `scripts/obs-record.sh --slug <topic>
---scope <repo> --text '<observation>'` (resolved under the planwright root; it
-writes into the spec root's `_observations/entries/`). Commit the fragment
-within the iteration that produced it so the tree returns to clean; on a
-non-zero helper exit, surface the failure rather than dropping it. Do not act on
-observations during the unit; they are seed material for `/spec-draft`
-(REQ-E2.1, REQ-H1.6).
+dependency feature), record it as its own fragment through the shared helper:
+`scripts/obs-record.sh --slug <topic> --scope <repo> --text '<observation>'`
+(resolved under the planwright root; it writes into the spec root's
+`_observations/entries/`). Commit the fragment within the iteration that
+produced it so the tree returns to clean; on a non-zero helper exit, surface the
+failure rather than dropping it. Do not act on observations during the unit;
+they are seed material for `/spec-draft` (REQ-E2.1, REQ-H1.6).
 
 ## Maintenance
 
