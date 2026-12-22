@@ -467,6 +467,13 @@ watch_at() {
   OUT=$(cd "$repo" && bound_env PLANWRIGHT_MC_PROGRAM=alpha /bin/bash "${2:-$repo_root/scripts}/mc-keeper.sh" watch --now "$1" 2>"$tmp/stderr")
   ERR=$(cat "$tmp/stderr")
 }
+# A pass costs time for every session it judges, so the ones no later case
+# reads go first.
+for s in mc-alpha-reviewer-old mc-alpha-worker-young mc-alpha-worker-asks mc-alpha-tower-old mc-alpha-worker-old \
+  mc-alpha-worker-kickoff mc-alpha-worker-again mc-alpha-worker-idle2 mc-beta-worker-idle mc-alpha-worker-sjidle2 \
+  mc-alpha-worker-sjgone mc-alpha-worker-typed; do
+  rm -f "$sessions/$s" && rm -rf "$fleet/streamjson/$s"
+done
 # The older session's window was named in the first watch. Someone types in it,
 # then it idles past the bound again: the same launch is said no more.
 cp "$tmp/busy.pane" "$tmp/tmux/42.pane"
@@ -521,11 +528,7 @@ mc_run mc-event.sh list --program alpha
 expect_out "the second event naming the window" "session-landed${tab}mc-alpha-worker-deaf${tab}acme/web#7 MERGED, held: session (left @45 open: it holds the session's pane %45 and pane %945"
 
 kill "$bound_pid" 2>/dev/null
-for s in mc-alpha-reviewer-old mc-alpha-worker-young mc-alpha-worker-asks mc-alpha-tower-old mc-alpha-worker-old \
-  mc-alpha-worker-kickoff mc-alpha-worker-again mc-alpha-worker-idle2 mc-beta-worker-idle mc-alpha-worker-sjidle2 \
-  mc-alpha-worker-sjgone mc-alpha-worker-typed mc-alpha-worker-older mc-alpha-worker-deaf; do
-  rm -f "$sessions/$s" && rm -rf "$fleet/streamjson/$s"
-done
+rm -f "$sessions/mc-alpha-worker-older" "$sessions/mc-alpha-worker-deaf"
 
 if [ "$failures" -ne 0 ]; then
   echo "test-mc-keeper-bounds: $failures failure(s)" >&2
