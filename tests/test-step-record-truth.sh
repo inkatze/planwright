@@ -124,6 +124,10 @@ err=$(wr --hosting isolated --backend headless --head "$H1" --end-head "$H1" \
   --start 2026-11-01T10:03:00Z --end 2026-11-01T10:09:41Z --outcome passed 2>&1 >/dev/null)
 printf '%s' "$err" | grep -q 'rule start-round-minute: .*step-record.sh begin'
 verdict "the refusal of a :00 start names the begin that needs no start named" "the :00 refusal reads: $err"
+err=$(wr --hosting isolated --backend headless --head "$H1" --end-head "$H1" \
+  --start 2026-11-01T10:03:00Z --end 2026-11-01T10:17:00Z --outcome passed 2>&1 >/dev/null)
+printf '%s' "$err" | grep -q 'rule window-round-minutes: .*step-record.sh begin'
+verdict "so does the refusal of a window of whole minutes, which a :00 start can meet first" "the window refusal reads: $err"
 # Not polish: write refuses a polish passed over a moved head by its own rule
 # first, checked below.
 refuses_full "passed over a moved head" outcome-heads --outcome \

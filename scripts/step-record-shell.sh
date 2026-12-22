@@ -1994,11 +1994,11 @@ function truth(mode, kind, outcome, hosting, backend, start, end, head, endhead,
     return "--start" TAB "window-floor" TAB "a skill step that ran is under " FLOOR " seconds from --start to --end; give the run real start and end times"
   if (source == "") {
     if (mode == "write" && (NOW - s <= TOL && s - NOW <= TOL))
-      return "--start" TAB "start-from-clock" TAB "--start is the clock at writing; give the time the step began, or --start-source commit:<commit>"
+      return "--start" TAB "start-from-clock" TAB "--start is the clock at writing; step-record.sh begin before the step and a write naming no times or heads record its true start, or --start-source commit:<commit>"
     if (mode == "write" && NOW > s && NOW - s <= 3600 && (NOW - s) % 60 == 0)
-      return "--start" TAB "start-round-minutes" TAB "--start lies a whole number of minutes before the clock; give the time the step began, or --start-source commit:<commit>"
+      return "--start" TAB "start-round-minutes" TAB "--start lies a whole number of minutes before the clock, which reads as typed; step-record.sh begin before the step and a write naming no times or heads record its true start, or --start-source commit:<commit>"
     if (mode == "write" && w % 60 == 0)
-      return "--start" TAB "window-round-minutes" TAB "--end lies a whole number of minutes after --start; give the times the step really began and ended, or --start-source commit:<commit>"
+      return "--start" TAB "window-round-minutes" TAB "--end lies a whole number of minutes after --start, which reads as typed; step-record.sh begin before the step and a write naming no times or heads record its true times, or --start-source commit:<commit>"
     if (mode == "write" && substr(start, 18, 2) == "00")
       return "--start" TAB "start-round-minute" TAB "--start is on seconds :00, which reads as typed; step-record.sh begin before the step and a write naming no times or heads record its true start, or --start-source commit:<commit>"
     # A stored record is judged on the coincidence of both, which an honest
