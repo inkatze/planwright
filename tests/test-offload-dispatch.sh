@@ -501,8 +501,9 @@ eq_root=$(awk 'prev == "--root" { print; exit } { prev = $0 }' "$tmp/tmux-argv")
   || fail "dispatch tmux from an older copy: the window is pinned to '$eq_root', not the installed root"
 ok "a plain window launched from an older copy is pinned to the installed root"
 
-# 4a6. A wrapper that cannot be used refuses the dispatch on both rungs, and one
-#      that cannot emit the print line leaves no fleet record of that launch.
+# 4a6. A wrapper the rung cannot use refuses the dispatch: missing or unreadable
+#      on both rungs, not executable on print alone. One that cannot emit the
+#      print line leaves no fleet record of that launch.
 run_eq dispatch print "$promptfile" >/dev/null || fail "dispatch print from the copied install exited nonzero"
 grep -rq 'print-[0-9]' "$eq_state" || fail "a print dispatch left no fleet record, so the refusals below prove nothing"
 check_wrapper_refused() {
