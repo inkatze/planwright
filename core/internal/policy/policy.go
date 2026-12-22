@@ -29,6 +29,8 @@ type Policy struct {
 	// root reads it, so installs sharing a store judge the engine as one.
 	Digest string `json:"-"`
 	root   string
+	// unkept is the text of a policy that loaded and is not in the keeper.
+	unkept string
 }
 
 // Class is one routine class: what it allows, by command, tool, verb or the

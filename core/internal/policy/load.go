@@ -38,8 +38,8 @@ func digest(body []byte) string {
 	return "sha256:" + hex.EncodeToString(s[:])
 }
 
-// Load reads and validates the policy file and keeps it. A file that does
-// not load returns the error with the policy kept before it, or with an
+// Load reads and validates the policy file; Keep then keeps it. A file that
+// does not load returns the error with the policy kept before it, or with an
 // empty policy, which allows nothing, when none was kept. A file whose text
 // the keeper already holds is not judged again.
 func Load(ctx context.Context, f *floor.Floor, k Keeper, root, file string) (*Policy, error) {
@@ -72,8 +72,20 @@ func Load(ctx context.Context, f *floor.Floor, k Keeper, root, file string) (*Po
 	if err := p.Validate(f); err != nil {
 		return fallback(err)
 	}
-	if err := k.KeepPolicy(ctx, d, string(body)); err != nil {
-		return p, fmt.Errorf("routine classes: keeping the policy: %w", err)
-	}
+	p.unkept = string(body)
 	return p, nil
+}
+
+// Keep keeps a policy Load read that k does not hold yet, and is a no-op for
+// any other. It writes, so a caller answering a call keeps the policy once
+// the answer is out and logged.
+func (p *Policy) Keep(ctx context.Context, k Keeper) error {
+	if p.unkept == "" {
+		return nil
+	}
+	if err := k.KeepPolicy(ctx, p.Digest, p.unkept); err != nil {
+		return fmt.Errorf("routine classes: keeping the policy: %w", err)
+	}
+	p.unkept = ""
+	return nil
 }

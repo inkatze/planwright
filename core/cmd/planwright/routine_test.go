@@ -93,3 +93,42 @@ func TestABadOperatorPolicyKeepsThePreviousOne(t *testing.T) {
 		t.Errorf("the second call was not decided under the kept policy: %v", lines)
 	}
 }
+
+// A new routine policy is written to the store only once the call is
+// answered and logged, so a store slow to take it holds up neither, and it is
+// kept for a later load that fails.
+func TestAPolicyIsKeptAfterTheDecisionIsLogged(t *testing.T) {
+	for name, verb := range map[string]func(t *testing.T, dir, root string){
+		"the hook": func(t *testing.T, dir, root string) {
+			t.Helper()
+			if rc, _, errw := hook(t, payload("Bash", `{"command":"git status"}`), "pretooluse", "--store", dir, "--root", root); rc != exitOK {
+				t.Fatalf("exit %d, %q", rc, errw)
+			}
+		},
+		"a guard": func(t *testing.T, dir, root string) {
+			t.Helper()
+			if rc, _, errw := guardRun(t, payload("Bash", `{"command":"git status"}`), dir, root, guardScript(t, "cat >/dev/null\nexit 0\n")); rc != exitOK {
+				t.Fatalf("exit %d, %q", rc, errw)
+			}
+		},
+	} {
+		dir := filepath.Join(t.TempDir(), "store")
+		root := settingsRoot(t)
+		worker(t, dir)
+		db := storeDB(t, dir)
+		// The log's length as the policy lands: nothing was logged yet when
+		// the policy goes first.
+		if _, err := db.ExecContext(t.Context(), `CREATE TABLE kept_after (n INTEGER);
+			CREATE TRIGGER kept AFTER INSERT ON policies BEGIN INSERT INTO kept_after SELECT count(*) FROM decisions; END`); err != nil {
+			t.Fatal(err)
+		}
+		verb(t, dir, root)
+		var logged int
+		if err := db.QueryRowContext(t.Context(), "SELECT n FROM kept_after").Scan(&logged); err != nil {
+			t.Fatalf("%s: the policy was not kept: %v", name, err)
+		}
+		if logged == 0 {
+			t.Errorf("%s: the policy was written before the decision was logged", name)
+		}
+	}
+}

@@ -256,6 +256,12 @@ func TestAFailedLoadKeepsThePreviousPolicy(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if k.body != "" {
+		t.Error("loading wrote the policy, which waits for Keep")
+	}
+	if err := p.Keep(t.Context(), k); err != nil {
+		t.Fatal(err)
+	}
 	if _, ok := p.Match(row, bash("mise run test")); !ok || k.body != good {
 		t.Fatal("the good policy did not load, or was not kept")
 	}
@@ -273,7 +279,7 @@ func TestAFailedLoadKeepsThePreviousPolicy(t *testing.T) {
 		if _, ok := p.Match(row, bash("mise run test")); !ok {
 			t.Errorf("%s: the previous policy was not kept", name)
 		}
-		if k.body != good {
+		if err := p.Keep(t.Context(), k); err != nil || k.body != good {
 			t.Errorf("%s: the bad policy replaced the kept one", name)
 		}
 	}
@@ -315,8 +321,14 @@ func TestThePolicyDigestIgnoresTheInstallRoot(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if err := a.Keep(t.Context(), k); err != nil {
+		t.Fatal(err)
+	}
 	b, err := Load(t.Context(), floor.New(), k, "/opt/planwright-b", file)
 	if err != nil {
+		t.Fatal(err)
+	}
+	if err := errors.Join(a.Keep(t.Context(), k), b.Keep(t.Context(), k)); err != nil {
 		t.Fatal(err)
 	}
 	if a.Digest != b.Digest || k.kept != 1 {

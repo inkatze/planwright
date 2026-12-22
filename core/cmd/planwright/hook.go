@@ -174,7 +174,7 @@ func runHook(ctx context.Context, args []string, clk clock.Clock, out io.Writer)
 	} else {
 		err = h.PermissionDenied(ctx, input)
 	}
-	return errors.Join(err, loadErr, s.Close())
+	return errors.Join(err, loadErr, routine.Keep(ctx, s), s.Close())
 }
 
 // hookSwitches is the live-switch mechanism over the store with every slice

@@ -189,5 +189,5 @@ func logGuard(ctx context.Context, clk clock.Clock, start time.Time, root, dir, 
 	if _, err := h.Guard(ctx, input, name, a); err != nil {
 		return false, errors.Join(loadErr, err)
 	}
-	return true, loadErr
+	return true, errors.Join(loadErr, routine.Keep(ctx, s))
 }
