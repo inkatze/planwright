@@ -31,8 +31,8 @@ func control(c *net.UnixConn, f func(fd int) error) error {
 // session whatever the call says. While the daemon owns workers a caller it
 // cannot place is refused: it may be one of theirs.
 func (d *Daemon) workerOf(c *net.UnixConn) (string, error) {
-	owned := d.owned()
-	if len(owned) == 0 {
+	workers := d.owned()
+	if len(workers) == 0 {
 		return "", nil
 	}
 	pid, err := peerPID(c)
@@ -43,22 +43,36 @@ func (d *Daemon) workerOf(c *net.UnixConn) (string, error) {
 	if err != nil {
 		return "", errors.New("the calling process ended before the daemon could place it")
 	}
-	pgid, err := syscall.Getpgid(pid)
+	group, err := syscall.Getpgid(pid)
 	if err != nil {
 		return "", errors.New("the calling process ended before the daemon could place it")
 	}
-	for _, w := range owned {
-		if w.pid == pgid || (scope != "" && strings.Contains(scope, "/"+scopeName(w.session)+".scope")) {
+	return place(workers, calling{pid: pid, group: group, scope: scope, parent: parentOf})
+}
+
+// calling is where the calling process runs, as the kernel tells it.
+type calling struct {
+	pid, group int
+	// scope is its control group, "" on a host that has none.
+	scope  string
+	parent func(pid int) (int, error)
+}
+
+// place is the session of the worker the caller runs under, "" for none.
+func place(workers []*owned, c calling) (string, error) {
+	for _, w := range workers {
+		if w.pid == c.group || (c.scope != "" && strings.Contains(c.scope, "/"+scopeName(w.session)+".scope")) {
 			return w.session, nil
 		}
 	}
-	for at, n := pid, 0; at > 1 && n < maxAncestors; n++ {
-		for _, w := range owned {
+	for at, n := c.pid, 0; at > 1 && n < maxAncestors; n++ {
+		for _, w := range workers {
 			if w.pid == at {
 				return w.session, nil
 			}
 		}
-		if at, err = parentOf(at); err != nil {
+		var err error
+		if at, err = c.parent(at); err != nil {
 			return "", errors.New("the daemon cannot trace the calling process")
 		}
 	}
