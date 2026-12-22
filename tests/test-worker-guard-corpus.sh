@@ -1,50 +1,22 @@
 #!/bin/bash
 # The worker guard's real-prompt corpus, replayed
 # (REQ-H1.3, REQ-A1.11): every row of tests/fixtures/worker-guard-corpus.tsv
-# runs through scripts/worker-command-guard.sh under each policy value with a
-# session record injected. A row of a shipped class must reach its expected
-# verdict in every column; a pending class's stalls are reported only, and a
-# false-allow fails in every class.
+# runs through scripts/worker-command-guard.sh with a session record injected,
+# here under the empty policy and under the others in
+# tests/test-worker-guard-corpus-own-branch.sh,
+# tests/test-worker-guard-corpus-scratch.sh and
+# tests/test-worker-guard-corpus-both-arms.sh. A row of a shipped class must
+# reach its expected verdict in every column; a pending class's stalls are
+# reported only, and a false-allow fails in every class.
 #
-# The harness checks itself first against small synthetic corpora, because a
-# replay that never fails reads exactly like a green one: a shipped miss must
-# fail, a pending stall must not, a false-allow always must, and a malformed
-# corpus must refuse to run.
+# The harness (tests/lib/worker-guard-corpus.sh) checks itself first against
+# small synthetic corpora, because a replay that never fails reads exactly like
+# a green one: a shipped miss must fail, a pending stall must not, a false-allow
+# always must, and a malformed corpus must refuse to run.
 set -u
 unset CDPATH
-LC_ALL=C
-export LC_ALL
-
-REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-HOOK="$REPO_ROOT/scripts/worker-command-guard.sh"
-CORPUS="$REPO_ROOT/tests/fixtures/worker-guard-corpus.tsv"
-# shellcheck source=tests/lib/worker-guard-corpus.sh
-. "$REPO_ROOT/tests/lib/worker-guard-corpus.sh"
-
-failures=0
-passes=0
-pass() {
-  echo "ok: $1"
-  passes=$((passes + 1))
-}
-fail() {
-  echo "FAIL: $1" >&2
-  failures=$((failures + 1))
-}
-
-command -v jq >/dev/null 2>&1 || {
-  echo "FAIL: jq is required to run this suite" >&2
-  exit 1
-}
-
-SANDBOX="$(mktemp -d)" || exit 1
-trap 'rm -rf "$SANDBOX"' EXIT
-corpus_sandbox "$SANDBOX/box" "$REPO_ROOT" || {
-  echo "FAIL: could not build the corpus sandbox" >&2
-  exit 1
-}
-
-run_guard() { /bin/bash "$HOOK"; }
+# shellcheck source=tests/lib/worker-guard-corpus-suite.sh
+. "$(cd "$(dirname "$0")" && pwd)/lib/worker-guard-corpus-suite.sh"
 
 # A stand-in guard for the self-checks: approves exactly `true`.
 fake_guard() {
@@ -234,6 +206,30 @@ for cols in "1 5" "" " " "1 1"; do
     fail "self-check: the column list '$cols' was replayed"
   fi
 done
+
+# named_columns <file>...: the columns the files' replay_columns calls name;
+# it reads only a call that starts its line.
+named_columns() {
+  sed -n 's/^[[:space:]]*replay_columns //p' "$@" | tr ' ' '\n' | sort | tr '\n' ' '
+}
+printf 'replay_columns 4 1\n' >"$SANDBOX/columns-a"
+printf 'replay_columns %s\n' 2 3 >"$SANDBOX/columns-b"
+printf '  replay_columns 4\n' >"$SANDBOX/columns-repeat"
+if [ "$(named_columns "$SANDBOX/columns-a" "$SANDBOX/columns-b")" = "1 2 3 4 " ]; then
+  pass "self-check: files that split the columns between them name each once"
+else
+  fail "self-check: a complete split of the columns was misread"
+fi
+if [ "$(named_columns "$SANDBOX/columns-a")" = "1 4 " ]; then
+  pass "self-check: a column no file replays is missing from the named columns"
+else
+  fail "self-check: a column no file replays went unnoticed"
+fi
+if [ "$(named_columns "$SANDBOX/columns-a" "$SANDBOX/columns-b" "$SANDBOX/columns-repeat")" = "1 2 3 4 4 " ]; then
+  pass "self-check: a repeated column is named twice, indented or not"
+else
+  fail "self-check: a repeated column went unnoticed"
+fi
 
 # The replay waits for its own hook calls only, never the caller's jobs.
 f=$(synthetic bg-wait "$(row live allow allow allow allow true)")
@@ -529,18 +525,14 @@ $prefixes
 EOF
 
 # --- the replay ----------------------------------------------------------
-corpus_replay "$CORPUS" run_guard
-rc=$?
-if [ "$rc" -eq 2 ]; then
-  fail "corpus: refused to replay (malformed corpus, unusable sandbox, or a failed hook call)"
-elif [ "$CORPUS_ROWS" -lt "$CORPUS_MIN_ROWS" ]; then
-  fail "corpus: replayed $CORPUS_ROWS rows, below the minimum of $CORPUS_MIN_ROWS"
-elif [ "$rc" -eq 0 ]; then
-  pass "corpus: $CORPUS_ROWS rows replayed, none failed ($CORPUS_PENDING pending stall(s) reported)"
+# Columns 2 to 4 run in tests/test-worker-guard-corpus-*.sh. A column that no
+# file replays, or that a file repeats, would go unnoticed.
+columns=$(named_columns "$REPO_ROOT"/tests/test-worker-guard-corpus*.sh)
+if [ "$columns" = "1 2 3 4 " ]; then
+  pass "corpus: the test files name each policy column exactly once"
 else
-  fail "corpus: $CORPUS_FAILED row(s) failed, $CORPUS_FALSE_ALLOWS of them false-allows"
+  fail "corpus: the test files name columns '$columns', expected each of 1 to 4 once"
 fi
+replay_columns 1
 
-echo
-echo "worker-guard-corpus: $passes passed, $failures failed"
-[ "$failures" -eq 0 ]
+finish_corpus_suite worker-guard-corpus
