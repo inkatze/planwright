@@ -391,6 +391,7 @@ EOF
   done
   # Nor is anything forgotten when what is unreadable cannot be worked out.
   chmod 000 "$fleet/streamjson/gap-held"
+  hermetic_access_denied r "$fleet/streamjson/gap-held" || fail "the worker directory still reads, so the case below proves nothing"
   # shellcheck disable=SC2016 # the shim's own expansion
   printf '#!/bin/sh\n[ -z "${U:-}" ] || exit 1\nexec "%s" "$@"\n' "$real_awk" >"$tmp/bin/awk"
   chmod +x "$tmp/bin/awk"
