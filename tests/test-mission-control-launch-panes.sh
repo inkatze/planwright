@@ -338,7 +338,11 @@ hand_over() {
   [ "$RC" = 0 ] || fail "fixture: the successor's verify exited $RC: $OUT $ERR"
   ho take --program alpha --session "$succ" --window 1s --exit-wait 2s
 }
+# A server-scope value of the option keeps the mark from reading back.
+"$T" set-option -s @planwright_left_open x
 hand_over
+"$T" set-option -su @planwright_left_open
+case $ERR in *"left $pred_win open, but it could not be marked: rename it"*) ok "a take passes on that the window could not be marked" ;; *) fail "the take said nothing of the failed mark: $ERR" ;; esac
 split_runs && ok "a handover take leaves the operator's pane and its command running" || fail "the take killed the operator's pane: $OUT $ERR"
 [ "$RC" = 0 ] && ! pane_open "$pred_pane" && ! row_there "$pred" && ok "and closes the predecessor's own pane and row" \
   || fail "the take: rc $RC, $OUT, $ERR"

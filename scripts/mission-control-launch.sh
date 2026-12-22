@@ -1662,12 +1662,13 @@ left_open() {
 }
 
 # mark_left <session>: mark the windows its close left open. Only as its row
-# goes: while the row stays, a retry has to find them by name again.
+# goes: while the row stays, a retry has to find them by name again. The
+# keeper and the handover pass on only lines that open with `left @`.
 mark_left() {
   while read -r ml_srv ml_id; do
     [ -n "$ml_id" ] || continue
     tmux_mark_left "$ml_id" "$ml_srv" "$1" \
-      || printf '%s\n' "$me: $ml_id could not be marked as left open, so rename it before a session named $1 is launched again" >&2
+      || printf '%s\n' "$me: left $ml_id open, but it could not be marked: rename it before a session named $1 is launched again" >&2
   done <<EOF
 $RP_LEFT
 EOF
