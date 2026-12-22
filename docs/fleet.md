@@ -3164,9 +3164,11 @@ A session whose row is held keeps running beside your pane until a later
 `retire` finds it alone: the keeper tries a landed or idle one again on each
 pass and says so once, for a landed one in the landing's event and for an idle
 one in a `worker-retire-held` event, which wakes nobody. A handover's successor
-takes the name all the same, but nothing retries the predecessor it left
-running: that takes another `retire` of it by name. Until then a landed worker's
-worktree is not reclaimed and the row counts against the host-wide bound.
+takes the name all the same, and the predecessor it left running is raised as a
+`handover-retire-failed` event, which wakes mission control: nothing retries that
+one by itself, so mission control retires it again by name. Until a held row is
+released, a landed worker's worktree is not reclaimed and the row counts against
+the host-wide bound.
 
 A worker an orchestrator or tower mission control launched dispatches on the
 stream-json rung has a row too: every stream-json session holds its own

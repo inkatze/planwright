@@ -154,7 +154,8 @@ Usage:
       tmux only its own pane closes, or, where its row records no pane id,
       a window tmux shows to hold nothing else; a window left open is
       named on stderr with the reason, and one that keeps the row held is
-      a worker-retire-held event too, which nobody has to act on),
+      a handover-retire-failed event too, since nothing retries it: retire
+      the predecessor again by name),
       waits up to --exit-wait (default 30s) for the predecessor's process
       to exit (one left running in such a window is not waited for), closes the
       predecessor's recorded tmux pane (that pane id
@@ -202,8 +203,9 @@ then take and resume print, in order:
   retire<TAB><session><TAB>alive<TAB><pid>
       for the predecessor, then for a pending successor the handover
       left behind: released, the launcher retired its row; partial, it
-      retired only part and an item is raised, or, for a session held by a
-      window that stays open, the worker-retire-held event alone;
+      retired only part and an item is raised (event
+      handover-retire-failed), which for a session held by a window that
+      stays open names the window;
       attended, the operator's own session, which has no row and ends
       itself once it releases (release, above); gone, the row was already
       absent;
@@ -702,8 +704,9 @@ await_exit() {
 # RS_STATE to released, gone, attended (no row to retire) or partial, which
 # also raises an item. The launcher's word on a window it left open is passed
 # on to stderr; its other lines are not. RS_OPEN is 1 when such a window kept
-# the row: the session may still run in it, and what is raised is that word, as
-# a worker-retire-held event, which asks nobody for anything.
+# the row: the session may still run in it. The launcher then says nothing needs
+# doing, which holds for a session the keeper retries and not for this one, so
+# what is said and raised here is to retire it again.
 retire_row() {
   RS_OPEN=0
   if [ "$2" != registry ]; then
@@ -713,13 +716,19 @@ retire_row() {
   else
     rr_rc=0
     rr_out=$(/bin/sh "$script_dir/mission-control-launch.sh" retire "$1" --force-parked 2>&1 </dev/null) || rr_rc=$?
-    rr_left=''
+    rr_left='' rr_again="$1 may still run and nothing retries it: retire $1 again by name"
     while IFS= read -r rr_line; do
       case $rr_line in
         "mission-control-launch: left @"*)
           rr_line=${rr_line#*: }
+          case $rr_line in
+            *'; nothing needs doing: '*)
+              rr_line=${rr_line%%; nothing needs doing: *}
+              rr_left=${rr_left:-$rr_line}
+              rr_line="$rr_line; $rr_again"
+              ;;
+          esac
           say "$rr_line"
-          rr_left=${rr_left:-$rr_line}
           ;;
         "retire	$1	partial	"*"	held=pane,"*) RS_OPEN=1 ;;
       esac
@@ -734,7 +743,7 @@ EOF
     else
       RS_STATE=partial
       if [ "$RS_OPEN" = 1 ]; then
-        raise worker-retire-held "$1" "$rr_left"
+        raise handover-retire-failed "$1" "$rr_again ($rr_left)"
       else
         raise handover-retire-failed "$1" "$1 could not be retired; retire it by name"
       fi

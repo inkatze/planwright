@@ -772,17 +772,25 @@ twin=$("$T" new-window -d -P -F '#{window_id}' -t hub: -n "$pred" 'exec sleep 60
 hand_over
 [ "$RC" = 1 ] && split_runs && pane_open "$pred_pane" && row_there "$pred" && ok "a take over a predecessor with no pane id closes nothing and holds its row" \
   || fail "the held take: rc $RC, $OUT, $ERR"
+case $(printf '%s\n' "$ERR" | grep -F "left $pred_win open: ") in
+  *"nothing needs doing"*) fail "the take says nothing needs doing: $ERR" ;;
+  *"retire $pred again by name"*) ok "and says on stderr that it may still run, and what to do" ;;
+  *) fail "the held take's word on the window: $ERR" ;;
+esac
 [ "$(col took 2)" = "$succ" ] && ok "and the successor took the name all the same" || fail "the held take did not move the name: $OUT $ERR"
 [ "$(col retire 3)" = partial ] && ok "the retire reported as partial" || fail "the held take's retire: $OUT"
 holder_is "and holds it" "$succ"
-held_event=$(events_of worker-retire-held | tail -n 1)
+held_event=$(events_of handover-retire-failed | grep "$pred")
 case $held_event in
   *"$twin"*) fail "the event names a window that is not the predecessor's: $held_event" ;;
-  *"$pred"*"left $pred_win open: "*"nothing needs doing"*) ok "and an event says which window stays open, for nobody to act on" ;;
+  *"nothing needs doing"*) fail "the event says nothing needs doing: $held_event" ;;
+  *"retire $pred again by name"*"left $pred_win open: "*) ok "and an event says the predecessor may still run, in which window, and what to do" ;;
   *) fail "the held take's event: $held_event" ;;
 esac
-[ -z "$(events_of handover-predecessor-alive)" ] && [ "$(events_of handover-retire-failed | grep -c "$pred")" = 0 ] && ok "and is the only one" \
-  || fail "the held take also raised: $(events_of handover-predecessor-alive) $(events_of handover-retire-failed)"
+awk -F '\t' '$1 == "handover-retire-failed" && $2 == "failure" { f = 1 } END { exit !f }' "$repo_root/config/mc-event-classes.tsv" \
+  && ok "which wakes mission control" || fail "handover-retire-failed is not a failure event"
+[ "$(events_of handover-retire-failed | grep -c "$pred")" = 1 ] && [ -z "$(events_of handover-predecessor-alive)$(events_of worker-retire-held)" ] && ok "and is the only one" \
+  || fail "the held take raised: $(events_of handover-retire-failed) $(events_of handover-predecessor-alive) $(events_of worker-retire-held)"
 "$T" kill-window -t "$twin"
 "$T" kill-pane -t "$SPLIT_PANE"
 retire "$pred"
