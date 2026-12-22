@@ -71,7 +71,7 @@ func TestACapabilityNeedsTheOperatorsRecord(t *testing.T) {
 
 func (s *Store) waiting(t *testing.T) []string {
 	t.Helper()
-	ps, err := s.Notifications(t.Context())
+	ps, err := s.Notifications(t.Context(), routing(""))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -101,9 +101,17 @@ func TestAPushIsOwedUntilTheSeamTakesIt(t *testing.T) {
 	if got := s.waiting(t); len(got) != 1 || got[0] != "unowned" {
 		t.Fatalf("after delivery the pushes owed are %v, want the operator's own item", got)
 	}
+	if got := s.waiting(t); len(got) != 0 {
+		t.Fatalf("a push just claimed was claimed again: %v", got)
+	}
+	fake(s).Advance(redeliver)
+	if got := s.waiting(t); len(got) != 1 {
+		t.Fatalf("a push the seam did not take is not owed again: %v", got)
+	}
 	if err := s.Notified(t.Context(), "unowned"); err != nil {
 		t.Fatal(err)
 	}
+	fake(s).Advance(redeliver)
 	if got := s.waiting(t); len(got) != 0 {
 		t.Fatalf("a push the seam took is still owed: %v", got)
 	}
@@ -114,11 +122,10 @@ func TestAPushIsOwedUntilTheSeamTakesIt(t *testing.T) {
 	if got := s.waiting(t); len(got) != 2 {
 		t.Fatalf("at the timer the pushes owed are %v, want both items", got)
 	}
-	for range 2 {
-		if err := s.Notified(t.Context(), "owned"); err != nil {
-			t.Fatal(err)
-		}
+	if err := s.Notified(t.Context(), "owned"); err != nil {
+		t.Fatal(err)
 	}
+	fake(s).Advance(redeliver)
 	if err := s.MarkRead(t.Context(), "unowned", Operator); err != nil {
 		t.Fatal(err)
 	}
@@ -157,6 +164,10 @@ func TestDueSaysWhetherAPassHasWork(t *testing.T) {
 		t.Fatal(err)
 	}
 	due(true, "with a push owed")
+	if got := s.waiting(t); len(got) != 1 {
+		t.Fatalf("claimed %v", got)
+	}
+	due(false, "with the push claimed")
 	if err := s.Notified(t.Context(), "p"); err != nil {
 		t.Fatal(err)
 	}

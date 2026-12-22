@@ -149,7 +149,8 @@ CREATE TABLE kill_switch (
 `, `
 ALTER TABLE sessions ADD COLUMN root TEXT;
 CREATE TABLE inbox_notices (
-  item TEXT PRIMARY KEY REFERENCES inbox_items(id) ON DELETE CASCADE, at INTEGER NOT NULL
+  item TEXT PRIMARY KEY REFERENCES inbox_items(id) ON DELETE CASCADE, tried INTEGER NOT NULL,
+  at INTEGER
 ) STRICT;
 `}
 

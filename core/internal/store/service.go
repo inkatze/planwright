@@ -92,29 +92,40 @@ func (s *Store) SetCapability(ctx context.Context, name string, enabled bool, ap
 
 // owed selects the items a push to the operator is owed for: one its timer
 // pushed since the seam last took a push for it, and one the operator owns
-// once it is delivered.
+// once it is delivered. Its argument is the time a push tried since then
+// may be tried again from.
 const owed = `state IN ('queued','delivered') AND (pushed IS NOT NULL OR (owner='operator' AND kind<>'message' AND state='delivered'))
-	AND NOT EXISTS (SELECT 1 FROM inbox_notices WHERE item=inbox_items.id AND inbox_notices.at >= coalesce(pushed,0))`
+	AND NOT EXISTS (SELECT 1 FROM inbox_notices AS n WHERE n.item=inbox_items.id
+		AND (n.at >= coalesce(pushed,0) OR (n.tried >= coalesce(pushed,0) AND n.tried > ?)))`
 
-// Notifications are the pushes owed to the operator now, without the items'
-// text. Each stays owed until Notified says the notification seam took it.
-func (s *Store) Notifications(ctx context.Context) ([]Push, error) {
-	its, err := scan(ctx, s.db, owed)
-	if err != nil {
-		return nil, err
-	}
-	now := s.clock.Now()
-	out := make([]Push, 0, len(its))
-	for _, it := range its {
-		out = append(out, Push{Item: it, Text: summary(it, now.Sub(it.At))})
-	}
-	return out, nil
+// Notifications claims, and returns, the pushes owed to the operator now,
+// without the items' text. One claimed is not given again until the
+// redelivery interval has passed, and stays owed until Notified says the
+// notification seam took it.
+func (s *Store) Notifications(ctx context.Context, rt Routing) ([]Push, error) {
+	var out []Push
+	err := s.write(ctx, func(tx *sql.Tx) error {
+		now := s.clock.Now()
+		its, err := scan(ctx, tx, owed, now.Add(-rt.Redeliver).Unix())
+		if err != nil {
+			return err
+		}
+		out = make([]Push, 0, len(its))
+		for _, it := range its {
+			if _, err := tx.ExecContext(ctx, `INSERT INTO inbox_notices (item, tried) VALUES (?,?)
+				ON CONFLICT (item) DO UPDATE SET tried=excluded.tried`, it.ID, now.Unix()); err != nil {
+				return err
+			}
+			out = append(out, Push{Item: it, Text: summary(it, now.Sub(it.At))})
+		}
+		return nil
+	})
+	return out, err
 }
 
 // Notified records that the notification seam took the push owed for an item.
 func (s *Store) Notified(ctx context.Context, id string) error {
-	return s.exec(ctx, `INSERT INTO inbox_notices (item, at) SELECT id, ? FROM inbox_items WHERE id=?
-		ON CONFLICT (item) DO UPDATE SET at=excluded.at`, s.clock.Now().Unix(), id)
+	return s.exec(ctx, "UPDATE inbox_notices SET at=? WHERE item=?", s.clock.Now().Unix(), id)
 }
 
 // Due reports whether an inbox pass has work: an item to deliver, a timer to
@@ -127,7 +138,8 @@ func (s *Store) Due(ctx context.Context, rt Routing) (bool, error) {
 		OR (state='delivered' AND delivered <= ?)
 		OR (kind IN ('prompt','result') AND state='delivered' AND pushed IS NULL AND at <= ? AND (raised_to IS NULL OR at <= ?))
 		OR (`+owed+`))`,
-		now.Add(-rt.Redeliver).Unix(), now.Add(-rt.Timer).Unix(), now.Add(-2*rt.Timer).Unix()).Scan(&due)
+		now.Add(-rt.Redeliver).Unix(), now.Add(-rt.Timer).Unix(), now.Add(-2*rt.Timer).Unix(),
+		now.Add(-rt.Redeliver).Unix()).Scan(&due)
 	return due, busy(err)
 }
 
