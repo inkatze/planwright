@@ -263,6 +263,13 @@ for hostile in "exec sleep 600 # $quoted y" "exec sleep 600 # ,y,y}},#{==:1,1}" 
   keeps "a pane started by '$hostile' closes nothing" "$win" "$srv" "$sess" 2
   "$T" kill-pane -t "$extra"
 done
+# A shell given another script, with the line's words in it or after it.
+for script in "exec sleep 600; : offload-worker $tmp/prompt env claude --settings x --name $sess --model y" 'exec sleep 600'; do
+  beside /bin/sh -c "$script" offload-worker "$tmp/prompt" env claude --name "$sess"
+  says_panes "a shell given '$script' is not the launch" "$win some $ours $extra" "$sess" "$win"
+  keeps "and closes nothing" "$win" "$srv" "$sess" 2
+  "$T" kill-pane -t "$extra"
+done
 beside
 keeps "a plain shell closes nothing" "$win" "$srv" "$sess" 2
 "$T" swap-pane -d -s "$extra" -t "$ours"

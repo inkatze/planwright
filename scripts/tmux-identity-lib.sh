@@ -182,11 +182,15 @@ tmux_pin_close() {
 # look for the tmux rung's launch line (scripts/offload-dispatch.sh) by its
 # words, in order: one as tmux's own pattern, so tmux can check it in the command
 # that closes, one in awk, which also says of a pane that does not match whether
-# that proves anything. Change them together with that line. The shell that runs
-# it has to come first, so a command that only quotes the line is not taken for
-# it. The brief has to be the row's, since a launch from another fleet home can
-# have the same name. The environment and the window's name prove nothing: a pane split
+# that proves anything. Change them together with that line. Its own script has to
+# come first, so a command that only quotes the line, or a shell given another
+# script, is not taken for it. The brief has to be the row's, since a launch from
+# another fleet home can have the same name. The environment and the window's name prove nothing: a pane split
 # in inherits the one, and anybody can use the other.
+
+# TMUX_LAUNCH_START: how that line begins, up to the brief, a `?` for each
+# character tmux may quote with.
+TMUX_LAUNCH_START='/bin/sh -c ?p=?(cat -- ???1??) || exit 1; shift; exec ???@?? -- ????p??? offload-worker '
 
 # tmux_launch_name <name>: a session name that is safe inside a tmux pattern.
 tmux_launch_name() {
@@ -225,15 +229,29 @@ tmux_launch_panes() {
     esac
     return 1
   fi
-  printf '%s\n' "$tlp_out" | N=$1 W=$2 OWN=${3:-} B=$tlp_brief awk '
+  printf '%s\n' "$tlp_out" | N=$1 W=$2 OWN=${3:-} B=$tlp_brief L=$TMUX_LAUNCH_START awk '
     function after(s, word,   i) {
       i = index(s, word)
       return i ? substr(s, i + length(word)) : ""
     }
-    function launched(c, brief) {
-      if (index(c, "/bin/sh -c ") != 1) return 0
-      c = after(after(c " ", "offload-worker " brief), " claude ")
-      return index(c, "--name " ENVIRON["N"] " ") > 0
+    function starts(s, line,   i, l) {
+      for (i = 1; i <= length(line); i++) {
+        l = substr(line, i, 1)
+        if (l != "?" && l != substr(s, i, 1)) return 0
+      }
+      return 1
+    }
+    function named(c) {
+      return index(after(c, " claude "), "--name " ENVIRON["N"] " ") > 0
+    }
+    function launched(c) {
+      if (brief == "" || !starts(c, ENVIRON["L"])) return 0
+      c = substr(c " ", length(ENVIRON["L"]) + 1)
+      return index(c, brief " ") == 1 && named(substr(c, length(brief " ") + 1))
+    }
+    # Looser on purpose: a pane elsewhere only ever holds the row.
+    function maybe_astray(c) {
+      return index(c, "/bin/sh -c ") == 1 && named(after(c " ", "offload-worker "))
     }
     function maybe(c) {
       gsub(/\\[nrt]/, " ", c)
@@ -256,10 +274,10 @@ tmux_launch_panes() {
       for (i = 1; i <= np; i++) {
         id = win[i]
         if (!(id in listed)) {
-          if (launched(cmd[i], "")) print id " astray " pane[i]
+          if (maybe_astray(cmd[i])) print id " astray " pane[i]
           continue
         }
-        if (brief != "" && launched(cmd[i], brief " ")) {
+        if (launched(cmd[i])) {
           ours[id]++
           if (!(id in first)) first[id] = pane[i]
           if (pane[i] == ENVIRON["OWN"]) own[id] = 1
@@ -294,7 +312,7 @@ tmux_launch_close() {
   while [ "$tlc_n" -lt "$4" ]; do
     tlc_want="${tlc_want}y" tlc_n=$((tlc_n + 1))
   done
-  tlc_pane="#{m:/bin/sh -c *offload-worker $5 * claude *--name $3 *,#{pane_start_command} }"
+  tlc_pane="#{m:$TMUX_LAUNCH_START$5 * claude *--name $3 *,#{pane_start_command} }"
   tid_tmux if-shell -F -t "$1" \
     "#{==:$TMUX_SERVER_FORMAT/#{window_id}/#{window_name}/#{window_panes}/#{P:#{?$tlc_pane,y,n}},$2/$1/$3/$4/$tlc_want}" \
     "kill-window -t $1" >/dev/null 2>&1 </dev/null || :

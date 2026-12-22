@@ -73,6 +73,7 @@ case $verb in
   list-panes)
     [ ! -e "$TMUX_STUB/deaf" ] || { echo "lost server" >&2; exit 1; }
     echo listed >>"$TMUX_STUB/listed"
+    launch='/bin/sh -c "p=$(cat -- \"$1\") || exit 1; shift; exec \"$@\" -- \"\$p\""'
     for f in "$TMUX_STUB"/*.name; do
       [ -f "$f" ] || continue
       id=${f##*/}
@@ -80,7 +81,7 @@ case $verb in
       if [ -e "$TMUX_STUB/$id.other" ]; then
         printf '@%s %%%s sleep 600\n' "$id" "$id"
       else
-        printf '@%s %%%s /bin/sh -c "x" offload-worker /p env claude --settings s --name %s\n' "$id" "$id" "$(cat "$f")"
+        printf '@%s %%%s %s offload-worker /p env claude --settings s --name %s\n' "$id" "$id" "$launch" "$(cat "$f")"
       fi
       [ ! -e "$TMUX_STUB/$id.split" ] || printf '@%s %%9%s sleep 600\n' "$id" "$id"
     done

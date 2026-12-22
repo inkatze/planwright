@@ -103,7 +103,7 @@ all="$*"
 printf '%s\n' "$all" >>"$TMUX_STUB/calls"
 srv=$(cat "$TMUX_STUB/server" 2>/dev/null || echo 4242.1700000000)
 started() {
-  if [ -f "$TMUX_STUB/argv-$1" ]; then sed -n '/^\/bin\/sh$/,$p' "$TMUX_STUB/argv-$1" | tr '\n' ' '; else echo 'sleep 600'; fi
+  if [ -f "$TMUX_STUB/argv-$1" ]; then sed -n '/^\/bin\/sh$/,$p' "$TMUX_STUB/argv-$1" | sed -e '3s/"/\\"/g' -e '3s/\$p/\\$p/' -e '3s/.*/"&"/' | tr '\n' ' '; else echo 'sleep 600'; fi
 }
 case $1 in
   display-message | if-shell)
