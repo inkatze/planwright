@@ -256,9 +256,11 @@ job. A retire refuses a launch still in flight, closes the
 process or tmux pane first, and releases the fleet record, the attention row
 and the row only once it is gone. On tmux it closes the pane the launch
 created and no other, so the window closes with it only when nothing else was
-split into it; a window left open is named on stderr and marked with the
-tmux window option @planwright_left_open, so a later session of the same name
-never closes it. The pane is closed only while the tmux server that issued its
+split into it; a window left open is named on stderr and, as the row goes,
+marked with the tmux window option @planwright_left_open, so a later session
+of the same name never closes it. When tmux does not say whether the window
+stays open, the row is held though the pane may have closed; retire again.
+The pane is closed only while the tmux server that issued its
 id still runs it in the recorded window under the session's name, and counts
 as gone once tmux no longer has it or it is no longer that one (another
 server, window or name: nothing is closed then and stderr says so, and the
@@ -1693,7 +1695,8 @@ left_unsure() {
 # its server is never closed by the recorded id, which a restarted server may
 # have reissued to another window: only the windows named <name> in a fresh
 # listing are, each pinned to the server that listed it. Released only once
-# none but the left-open ones remains, those named in RP_LEFT.
+# none but the left-open ones remains, those named in RP_LEFT; not released
+# when tmux does not say whether the window stays open, its pane closed or not.
 release_pane() {
   RP_IDS='' RP_UNSURE='' RP_LEFT=''
   if [ "$2" != - ] && tmux_valid_server "$3"; then
