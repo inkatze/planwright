@@ -502,6 +502,15 @@ mc_write() {
   return 1
 }
 
+# mc_wait_children: wait for every child of this shell, each once. For a trap,
+# where a bare `wait` never returns once a child ends as the signal lands: bash
+# keeps the job listed, and asks for the reaped pid again and again.
+mc_wait_children() {
+  for mwc_pid in $(jobs -p); do
+    wait "$mwc_pid" 2>/dev/null
+  done
+}
+
 # mc_upsert <file> <key> [<line>]: rewrite a key<TAB>... store with every
 # line for <key> dropped and <line> added. A store that exists but cannot be
 # read fails rather than being replaced. The caller holds the lock.

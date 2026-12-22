@@ -55,6 +55,33 @@ check "and finishes its steps first" grep -q "^wake${tab}" "$tmp/term-pass.out"
 mc_run mc-watch.sh pass --program alpha
 expect_no_out "and leaves the runner lock free" "busy"
 
+# The wait a signalled runner makes for its pass ends when the pass ends as the
+# signal lands. The file size limit ends one that spins on its error instead.
+cat >"$tmp/race.sh" <<EOF
+prog=race script_dir="$repo_root/scripts"
+. "\$script_dir/echo-safety.sh"
+. "\$script_dir/mc-lib.sh"
+on_term() {
+  trap '' TERM
+  mc_wait_children
+  exit 143
+}
+trap on_term TERM
+{ (:); kill -TERM \$\$; } &
+wait "\$!"
+wait "\$!"
+EOF
+spun=0
+for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25; do
+  (ulimit -f 64 && ulimit -c 0 && exec /bin/bash "$tmp/race.sh") >"$tmp/race.out" 2>&1
+  [ "$?" -eq 143 ] || spun=$((spun + 1))
+done
+if [ "$spun" -eq 0 ]; then
+  ok "a runner's wait ends with a pass that ends as the signal lands"
+else
+  fail "the runner's wait went wrong in $spun of 25 tries: $(tail -n 1 "$tmp/race.out")"
+fi
+
 # A runner installed under a path with a space still recognizes its loops.
 setup '[alpha-duty]'
 mkdir -p "$tmp/with space"
