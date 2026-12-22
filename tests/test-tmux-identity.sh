@@ -248,6 +248,10 @@ says_panes "a plain shell alone cannot be told" "$win unknown $extra" "$sess" "$
 says_panes "nor can a command that names the session" "$win unknown $extra" "$sess" "$win"
 "$T" respawn-pane -k -t "$extra" "exec sleep 600 # $sess-2 my$sess"
 says_panes "one that names only longer ones is something else" "$win none" "$sess" "$win"
+other=$extra
+beside
+says_panes "a plain shell after another command still cannot be told" "$win unknown $extra" "$sess" "$win"
+[ "$("$T" list-panes -t "$win" -F '#{pane_id}' | head -n 1)" = "$other" ] || fail "fixture: the shell is not listed after $other"
 "$T" kill-window -t "$win"
 says_panes "a window that is gone says nothing" "" "$sess" "$win"
 read -r win ours <<EOF

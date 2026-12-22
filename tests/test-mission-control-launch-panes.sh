@@ -546,6 +546,26 @@ stays "saying where the session is" "$moved_win" "$PANE"
 "$T" kill-window -t "$WIN"
 rm -f "$(rowfile "$NAME")"
 
+# No window left under the session's name, the session still running.
+seed old-retitled no
+"$T" rename-window -t "$WIN" elsewhere
+retire "$NAME"
+held "a session whose window was renamed keeps its row" "$NAME"
+pane_open "$PANE" && ok "and keeps running" || fail "the retire of a renamed window closed $PANE: $OUT $ERR"
+stays "saying where that session is" "$WIN" "$PANE"
+"$T" kill-window -t "$WIN"
+rm -f "$(rowfile "$NAME")"
+
+# tmux silent once asked to close: the session may still run.
+seed old-unsaid no
+: >"$tmp/deaf-window"
+retire "$NAME"
+[ ! -e "$tmp/deaf-window" ] || fail "fixture: the retire never asked whether the window closed"
+[ "$RC" = 1 ] && row_there "$NAME" && ok "a close tmux does not confirm keeps the row" || fail "the unconfirmed close: rc $RC, $OUT, $ERR"
+stays "saying it is not known" "$WIN" "did not say"
+"$T" kill-window -t "$WIN" 2>/dev/null
+rm -f "$tmp/deaf-window" "$(rowfile "$NAME")"
+
 # A retire run from inside the window it would close.
 seed old-inside no
 no_ids "$NAME"
@@ -621,6 +641,9 @@ hand_over
 [ "$RC" = 1 ] && split_runs && ! pane_open "$pred_pane" && row_there "$pred" && ok "a take whose retire is partial still closes only the predecessor's pane" \
   || fail "the partial take: rc $RC, $OUT, $ERR"
 case $ERR in *"left $pred_win open"*) ok "and still says the window stays open" ;; *) fail "the partial take said nothing of the window: $ERR" ;; esac
+[ "$(events_of handover-retire-failed | grep -c "$pred")" = 1 ] && [ -z "$(events_of worker-retire-held)" ] \
+  && ok "and raises the failed retire, not the window, which held nothing" \
+  || fail "the partial take raised: $(events_of handover-retire-failed) $(events_of worker-retire-held)"
 # A predecessor whose row, from an older launcher, records no pane id.
 pred=$succ pred_win=$(row_field "$succ" handle) pred_pane=$(row_field "$succ" pane)
 grep -v '^pane	' "$(rowfile "$pred")" >"$tmp/oldrow" && cat "$tmp/oldrow" >"$(rowfile "$pred")"
