@@ -270,7 +270,7 @@ loop_pid=$(rec_pid "$watch_slot")
 kill "$loop_pid" 2>/dev/null
 check "the live loop exits" poll_until --what "the loop's exit" -- pid_gone "$loop_pid"
 # shellcheck disable=SC2016 # the decoy's own script, expanded by it
-/bin/bash -c 'sleep 30 & s=$!; trap "kill \$s; exit" TERM; wait' /x/mc-watch.sh loop --program alpha --slot "$watch_slot" &
+/bin/bash -c 'sleep 600 & s=$!; trap "kill \$s; exit" TERM; wait' /x/mc-watch.sh loop --program alpha --slot "$watch_slot" &
 decoy=$!
 printf '%s\t1\talpha-duty\tscripts/alpha-watch.sh\t5m\tlow\n' "$decoy" >"$wdir/$watch_slot.rec"
 mc_run mc-watch.sh pass --program alpha
