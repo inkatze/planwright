@@ -71,6 +71,11 @@ func holderOf(ctx context.Context, q querier, program string) (string, error) {
 // of its launcher's program. A mission control launched while no session
 // holds its program's name takes the name.
 func (s *Store) LaunchSession(ctx context.Context, r Session, l Launch) error {
+	return s.launch(ctx, r, l, func(*sql.Tx) error { return nil })
+}
+
+// launch is LaunchSession with more to write in the same transaction.
+func (s *Store) launch(ctx context.Context, r Session, l Launch, more func(*sql.Tx) error) error {
 	protected, policy, err := rowValues(r)
 	if err != nil {
 		return err
@@ -111,7 +116,10 @@ func (s *Store) LaunchSession(ctx context.Context, r Session, l Launch) error {
 			VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,0,?,?,?,?)`,
 			r.ID, r.Type, program, owner, ownerRole, r.Unit, r.Branch, r.PR, r.Worktree, protected, policy,
 			r.Repo, r.Release, l.Launcher, holds, l.Scratch, at, at)
-		return err
+		if err != nil {
+			return err
+		}
+		return more(tx)
 	})
 }
 

@@ -146,8 +146,92 @@ CREATE TABLE kill_switch (
   id INTEGER PRIMARY KEY CHECK (id = 1), thrown INTEGER NOT NULL, approval TEXT NOT NULL,
   at INTEGER NOT NULL
 ) STRICT;
+`, `
+ALTER TABLE sessions ADD COLUMN scope TEXT;
+ALTER TABLE sessions ADD COLUMN backend TEXT;
+ALTER TABLE sessions ADD COLUMN state_dir TEXT;
+ALTER TABLE sessions ADD COLUMN death TEXT;
+ALTER TABLE sessions ADD COLUMN name TEXT;
+ALTER TABLE sessions ADD COLUMN inbox TEXT;
+ALTER TABLE sessions ADD COLUMN registered INTEGER;
+ALTER TABLE sessions ADD COLUMN completed INTEGER;
+CREATE TABLE processes (
+  id INTEGER PRIMARY KEY, session TEXT, program TEXT, kind TEXT NOT NULL, name TEXT NOT NULL DEFAULT '',
+  root TEXT NOT NULL, pid INTEGER NOT NULL CHECK (pid > 1), start TEXT NOT NULL, pgid INTEGER NOT NULL CHECK (pgid > 1),
+  state TEXT NOT NULL DEFAULT 'running' CHECK (state IN ('running','ended','stuck')),
+  at INTEGER NOT NULL, seen INTEGER NOT NULL, UNIQUE (pid, start)
+) STRICT;
+CREATE INDEX processes_session ON processes(session);
+CREATE INDEX processes_program ON processes(program, state);
+DROP TABLE leases;
+CREATE TABLE leases (
+  name TEXT PRIMARY KEY, token TEXT NOT NULL, holder TEXT NOT NULL, pid INTEGER CHECK (pid > 1), start TEXT,
+  taken INTEGER NOT NULL
+) STRICT;
+ALTER TABLE events ADD COLUMN subject TEXT;
+ALTER TABLE events ADD COLUMN version TEXT;
+ALTER TABLE events ADD COLUMN seq INTEGER;
+ALTER TABLE events ADD COLUMN class TEXT;
+ALTER TABLE events ADD COLUMN woke INTEGER;
+CREATE INDEX events_waiting ON events(session, at) WHERE subject IS NOT NULL AND woke IS NULL;
+CREATE TABLE event_subjects (
+  kind TEXT NOT NULL, subject TEXT NOT NULL, version TEXT NOT NULL, seq INTEGER NOT NULL, at INTEGER NOT NULL,
+  PRIMARY KEY (kind, subject)
+) STRICT;
+CREATE TABLE event_requests (
+  event INTEGER NOT NULL REFERENCES events(id) ON DELETE CASCADE, request TEXT NOT NULL, PRIMARY KEY (event, request)
+) STRICT;
+CREATE TABLE event_drops (
+  id INTEGER PRIMARY KEY, reason TEXT NOT NULL, class TEXT NOT NULL, kind TEXT NOT NULL, subject TEXT NOT NULL,
+  version TEXT NOT NULL, seq INTEGER NOT NULL, at INTEGER NOT NULL
+) STRICT;
+CREATE INDEX event_drops_at ON event_drops(at);
+CREATE TABLE event_wakes (session TEXT PRIMARY KEY, at INTEGER NOT NULL) STRICT;
+CREATE TABLE work_products (
+  kind TEXT NOT NULL CHECK (kind IN ('follow-up','request')), id TEXT NOT NULL, program TEXT, text TEXT NOT NULL,
+  state TEXT NOT NULL DEFAULT 'open' CHECK (state IN ('open','closed')), evidence TEXT, at INTEGER NOT NULL,
+  PRIMARY KEY (kind, id), CHECK (state='open' OR evidence IS NOT NULL)
+) STRICT;
+CREATE TABLE exports_due (name TEXT PRIMARY KEY, at INTEGER NOT NULL DEFAULT 0) STRICT;
+CREATE TRIGGER rules_added AFTER INSERT ON rules BEGIN
+  INSERT INTO exports_due (name) SELECT 'rules' WHERE NOT EXISTS (SELECT 1 FROM exports_due WHERE name='rules'); END;
+CREATE TRIGGER rules_changed AFTER UPDATE ON rules BEGIN
+  INSERT INTO exports_due (name) SELECT 'rules' WHERE NOT EXISTS (SELECT 1 FROM exports_due WHERE name='rules'); END;
+CREATE TRIGGER rules_removed AFTER DELETE ON rules BEGIN
+  INSERT INTO exports_due (name) SELECT 'rules' WHERE NOT EXISTS (SELECT 1 FROM exports_due WHERE name='rules'); END;
+CREATE TRIGGER approvals_added AFTER INSERT ON approvals BEGIN
+  INSERT INTO exports_due (name) SELECT 'approvals' WHERE NOT EXISTS (SELECT 1 FROM exports_due WHERE name='approvals'); END;
+CREATE TRIGGER approvals_changed AFTER UPDATE ON approvals BEGIN
+  INSERT INTO exports_due (name) SELECT 'approvals' WHERE NOT EXISTS (SELECT 1 FROM exports_due WHERE name='approvals'); END;
+CREATE TRIGGER approvals_removed AFTER DELETE ON approvals BEGIN
+  INSERT INTO exports_due (name) SELECT 'approvals' WHERE NOT EXISTS (SELECT 1 FROM exports_due WHERE name='approvals'); END;
+CREATE TRIGGER capabilities_added AFTER INSERT ON capabilities BEGIN
+  INSERT INTO exports_due (name) SELECT 'capabilities' WHERE NOT EXISTS (SELECT 1 FROM exports_due WHERE name='capabilities'); END;
+CREATE TRIGGER capabilities_changed AFTER UPDATE ON capabilities BEGIN
+  INSERT INTO exports_due (name) SELECT 'capabilities' WHERE NOT EXISTS (SELECT 1 FROM exports_due WHERE name='capabilities'); END;
+CREATE TRIGGER capabilities_removed AFTER DELETE ON capabilities BEGIN
+  INSERT INTO exports_due (name) SELECT 'capabilities' WHERE NOT EXISTS (SELECT 1 FROM exports_due WHERE name='capabilities'); END;
+CREATE TRIGGER work_products_added AFTER INSERT ON work_products BEGIN
+  INSERT INTO exports_due (name) SELECT new.kind||'s' WHERE NOT EXISTS (SELECT 1 FROM exports_due WHERE name=new.kind||'s'); END;
+CREATE TRIGGER work_products_changed AFTER UPDATE ON work_products BEGIN
+  INSERT INTO exports_due (name) SELECT new.kind||'s' WHERE NOT EXISTS (SELECT 1 FROM exports_due WHERE name=new.kind||'s'); END;
+CREATE TRIGGER work_products_removed AFTER DELETE ON work_products BEGIN
+  INSERT INTO exports_due (name) SELECT old.kind||'s' WHERE NOT EXISTS (SELECT 1 FROM exports_due WHERE name=old.kind||'s'); END;
+INSERT OR IGNORE INTO exports_due (name) SELECT 'rules' WHERE EXISTS (SELECT 1 FROM rules);
+INSERT OR IGNORE INTO exports_due (name) SELECT 'approvals' WHERE EXISTS (SELECT 1 FROM approvals);
+INSERT OR IGNORE INTO exports_due (name) SELECT 'capabilities' WHERE EXISTS (SELECT 1 FROM capabilities);
+CREATE TABLE registry_exports_due (session TEXT PRIMARY KEY, args TEXT NOT NULL) STRICT;
+CREATE TABLE collection_candidates (
+  session TEXT PRIMARY KEY, reason TEXT NOT NULL, intervals INTEGER NOT NULL, first INTEGER NOT NULL
+) STRICT;
+CREATE TABLE collections (
+  id INTEGER PRIMARY KEY, session TEXT NOT NULL, outcome TEXT NOT NULL CHECK (outcome IN ('collected','left','would-collect')),
+  reason TEXT NOT NULL, at INTEGER NOT NULL
+) STRICT;
+CREATE INDEX collections_at ON collections(at);
 `}
 
 // prunable are the tables retention may trim. Work products and approval
 // records are never among them.
-var prunable = map[string]bool{"events": true, "prompts": true, "decisions": true, "inbox_items": true}
+var prunable = map[string]bool{"events": true, "prompts": true, "decisions": true, "inbox_items": true,
+	"event_drops": true, "collections": true}

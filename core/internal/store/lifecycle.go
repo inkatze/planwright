@@ -1,0 +1,314 @@
+package store
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"github.com/inkatze/planwright/core/internal/proc"
+)
+
+// ErrStillRuns is a relaunch refused because the worker's recorded process is
+// not shown to have exited.
+var ErrStillRuns = errors.New("store: the recorded process is not shown to have exited")
+
+// The kinds of a recorded process. ProcessSession is the process of a
+// session; the others are long-lived and belong to a program.
+const (
+	ProcessSession = "session"
+	ProcessDaemon  = "daemon"
+	ProcessRunner  = "runner"
+	ProcessLoop    = "loop"
+)
+
+// The states of a recorded process: running until it is ended, and stuck once
+// it was signalled and did not end.
+const (
+	ProcessRunning = "running"
+	ProcessEnded   = "ended"
+	ProcessStuck   = "stuck"
+)
+
+// Process is one process planwright started, recorded at its start with the
+// install root it runs from. Number is its row.
+type Process struct {
+	proc.ID
+	Number  int64
+	Session string
+	Program string
+	Kind    string
+	Name    string
+	Root    string
+	PGID    int
+	State   string
+	// At is when it was recorded and Seen when it was last read as running.
+	At, Seen time.Time
+}
+
+// Registration is a session's entry in the worker registry.
+type Registration struct {
+	Scope, Backend, StateDir, Death, Name, Inbox string
+}
+
+// Worker is a session's row with what its collection is judged on.
+type Worker struct {
+	Session
+	Registration
+	// OwnerRole is the program whose mission control owns the session, when
+	// a role and not a session does.
+	OwnerRole string
+	State     string
+	Completed bool
+	Created   time.Time
+	Processes []Process
+}
+
+// ProcessQuery picks recorded processes. A zero field matches every one.
+type ProcessQuery struct {
+	Session, Program string
+	// Running leaves out the ones that ended.
+	Running bool
+}
+
+func (p Process) check() error {
+	switch {
+	case p.PID <= 1 || p.PGID <= 1:
+		return fmt.Errorf("%w: pid %d, group %d", proc.ErrProtected, p.PID, p.PGID)
+	case p.Start == "":
+		return errors.New("store: a process is recorded with its start time")
+	case !filepath.IsAbs(p.Root):
+		return fmt.Errorf("store: a process is recorded with the root it runs from, not %q", p.Root)
+	case p.Kind == "":
+		return errors.New("store: a process is recorded with its kind")
+	}
+	return nil
+}
+
+func (s *Store) putProcess(ctx context.Context, tx *sql.Tx, p Process) (int64, error) {
+	if err := p.check(); err != nil {
+		return 0, err
+	}
+	at := s.clock.Now().Unix()
+	r, err := tx.ExecContext(ctx, `INSERT INTO processes (session,program,kind,name,root,pid,start,pgid,at,seen)
+		VALUES (nullif(?,''),nullif(?,''),?,?,?,?,?,?,?,?)
+		ON CONFLICT (pid,start) DO UPDATE SET session=excluded.session, program=excluded.program, kind=excluded.kind,
+		name=excluded.name, root=excluded.root, pgid=excluded.pgid, state='running', seen=excluded.seen`,
+		p.Session, p.Program, p.Kind, p.Name, p.Root, p.PID, p.Start, p.PGID, at, at)
+	if err != nil {
+		return 0, err
+	}
+	return r.LastInsertId()
+}
+
+// RecordProcess records a process at its start and gives its row's number.
+func (s *Store) RecordProcess(ctx context.Context, p Process) (int64, error) {
+	var id int64
+	err := s.write(ctx, func(tx *sql.Tx) (err error) {
+		id, err = s.putProcess(ctx, tx, p)
+		return err
+	})
+	return id, err
+}
+
+// EndProcess records that a process ended, or would not.
+func (s *Store) EndProcess(ctx context.Context, number int64, state string) error {
+	if state != ProcessEnded && state != ProcessStuck {
+		return fmt.Errorf("store: %q is not how a process ends", state)
+	}
+	return s.exec(ctx, "UPDATE processes SET state=? WHERE id=?", state, number)
+}
+
+// SeenProcess records that a process was read as running now.
+func (s *Store) SeenProcess(ctx context.Context, number int64) error {
+	return s.exec(ctx, "UPDATE processes SET seen=? WHERE id=?", s.clock.Now().Unix(), number)
+}
+
+// Processes lists the recorded processes a query picks, oldest first.
+func (s *Store) Processes(ctx context.Context, q ProcessQuery) ([]Process, error) {
+	return processes(ctx, s.db, q)
+}
+
+func processes(ctx context.Context, q querier, pick ProcessQuery) ([]Process, error) {
+	where, args := []string{"1"}, []any{}
+	for column, v := range map[string]string{"session": pick.Session, "program": pick.Program} {
+		if v != "" {
+			where, args = append(where, column+"=?"), append(args, v)
+		}
+	}
+	if pick.Running {
+		where = append(where, "state<>'ended'")
+	}
+	rows, err := q.QueryContext(ctx, `SELECT id,coalesce(session,''),coalesce(program,''),kind,name,root,pid,start,pgid,state,at,seen
+		FROM processes WHERE `+strings.Join(where, " AND ")+" ORDER BY id", args...)
+	if err != nil {
+		return nil, busy(err)
+	}
+	defer rows.Close()
+	var out []Process
+	for rows.Next() {
+		var p Process
+		var at, seen int64
+		if err := rows.Scan(&p.Number, &p.Session, &p.Program, &p.Kind, &p.Name, &p.Root, &p.PID, &p.Start, &p.PGID, &p.State, &at, &seen); err != nil {
+			return nil, err
+		}
+		p.At, p.Seen = time.Unix(at, 0).UTC(), time.Unix(seen, 0).UTC()
+		out = append(out, p)
+	}
+	return out, rows.Err()
+}
+
+// Register writes the row of a session the core launched, its registry entry
+// and its recorded process, all or none.
+func (s *Store) Register(ctx context.Context, r Session, l Launch, reg Registration, p *Process) error {
+	return s.launch(ctx, r, l, func(tx *sql.Tx) error {
+		if err := s.putRegistration(ctx, tx, r.ID, reg); err != nil || p == nil {
+			return err
+		}
+		p.Session, p.Kind = r.ID, ProcessSession
+		_, err := s.putProcess(ctx, tx, *p)
+		return err
+	})
+}
+
+func (s *Store) putRegistration(ctx context.Context, tx *sql.Tx, id string, reg Registration) error {
+	_, err := tx.ExecContext(ctx, `UPDATE sessions SET scope=nullif(?,''), backend=nullif(?,''), state_dir=nullif(?,''),
+		death=nullif(?,''), name=nullif(?,''), inbox=nullif(?,''), registered=? WHERE id=?`,
+		reg.Scope, reg.Backend, reg.StateDir, reg.Death, reg.Name, reg.Inbox, s.clock.Now().Unix(), id)
+	return err
+}
+
+// Recover brings back the row of a session that was retired or completed. The
+// owner, launcher and program recorded at its launch stay.
+func (s *Store) Recover(ctx context.Context, id string) error {
+	return s.write(ctx, func(tx *sql.Tx) error { return s.revive(ctx, tx, id) })
+}
+
+func (s *Store) revive(ctx context.Context, tx *sql.Tx, id string) error {
+	r, err := tx.ExecContext(ctx, "UPDATE sessions SET state='live', completed=NULL, updated=? WHERE id=?", s.clock.Now().Unix(), id)
+	if err != nil {
+		return err
+	}
+	if n, err := r.RowsAffected(); err != nil || n == 0 {
+		return errors.Join(err, fmt.Errorf("store: session %q has no row to bring back", id))
+	}
+	return nil
+}
+
+// Relaunch records a new process for a session whose recorded one exited, in
+// the session's own row. host reads the recorded process again inside the
+// transaction: one not shown to have exited refuses.
+func (s *Store) Relaunch(ctx context.Context, host proc.Reader, id string, p Process) error {
+	return s.write(ctx, func(tx *sql.Tx) error {
+		if err := s.revive(ctx, tx, id); err != nil {
+			return err
+		}
+		before, err := processes(ctx, tx, ProcessQuery{Session: id, Running: true})
+		if err != nil {
+			return err
+		}
+		for _, was := range before {
+			if was.Kind != ProcessSession {
+				continue
+			}
+			if state := proc.Check(host, was.ID); state != proc.Exited {
+				return fmt.Errorf("%w: %s has pid %d, which is %s", ErrStillRuns, id, was.PID, state)
+			}
+			if _, err := tx.ExecContext(ctx, "UPDATE processes SET state='ended' WHERE id=?", was.Number); err != nil {
+				return err
+			}
+		}
+		p.Session, p.Kind = id, ProcessSession
+		_, err = s.putProcess(ctx, tx, p)
+		return err
+	})
+}
+
+// Complete marks a session's work as done. It ends nothing: a completed row
+// stays until its process is shown to have exited.
+func (s *Store) Complete(ctx context.Context, id string) error {
+	return s.exec(ctx, "UPDATE sessions SET completed=?, updated=? WHERE id=? AND completed IS NULL",
+		s.clock.Now().Unix(), s.clock.Now().Unix(), id)
+}
+
+// Worker reads a session's row in any state, nil when there is none.
+func (s *Store) Worker(ctx context.Context, id string) (*Worker, error) {
+	return workerOf(ctx, s.db, id)
+}
+
+// Workers lists the sessions the core launched or a registration named, still
+// live, oldest first. An attended session is a person's and is never one.
+func (s *Store) Workers(ctx context.Context) ([]Worker, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT id FROM sessions WHERE state='live' AND attended=0
+		AND (launcher IS NOT NULL OR registered IS NOT NULL) ORDER BY created, id`)
+	if err != nil {
+		return nil, busy(err)
+	}
+	defer rows.Close()
+	var ids []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		ids = append(ids, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	var out []Worker
+	for _, id := range ids {
+		w, err := workerOf(ctx, s.db, id)
+		if err != nil {
+			return nil, err
+		}
+		if w != nil && w.State == "live" {
+			out = append(out, *w)
+		}
+	}
+	return out, nil
+}
+
+func workerOf(ctx context.Context, q querier, id string) (*Worker, error) {
+	var w Worker
+	var created int64
+	err := q.QueryRowContext(ctx, `SELECT id,type,coalesce(program,''),coalesce(owner,''),coalesce(owner_role,''),coalesce(unit,''),
+		coalesce(branch,''),coalesce(pr,''),coalesce(worktree,''),coalesce(repo,''),state,completed IS NOT NULL,created,
+		coalesce(scope,''),coalesce(backend,''),coalesce(state_dir,''),coalesce(death,''),coalesce(name,''),coalesce(inbox,'')
+		FROM sessions WHERE id=?`, id).
+		Scan(&w.ID, &w.Type, &w.Program, &w.Owner, &w.OwnerRole, &w.Unit, &w.Branch, &w.PR, &w.Worktree, &w.Repo, &w.State,
+			&w.Completed, &created, &w.Scope, &w.Backend, &w.StateDir, &w.Death, &w.Name, &w.Inbox)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil //nolint:nilnil // no row is a lookup result, not a failure
+	}
+	if err != nil {
+		return nil, busy(err)
+	}
+	w.Created = time.Unix(created, 0).UTC()
+	w.Processes, err = processes(ctx, q, ProcessQuery{Session: id})
+	return &w, err
+}
+
+// CollectProven retires a session proven dead. evidence reads the proof again
+// inside the transaction, and an error from it retires nothing.
+func (s *Store) CollectProven(ctx context.Context, id string, evidence func(Worker) error) error {
+	if evidence == nil {
+		return errors.New("store: a collection reads its evidence at the moment it acts")
+	}
+	return s.write(ctx, func(tx *sql.Tx) error {
+		w, err := workerOf(ctx, tx, id)
+		if err != nil {
+			return err
+		}
+		if w == nil {
+			return fmt.Errorf("store: session %q has no row to retire", id)
+		}
+		if err := evidence(*w); err != nil {
+			return err
+		}
+		return s.retire(ctx, tx, id)
+	})
+}
