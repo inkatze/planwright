@@ -239,6 +239,53 @@ func TestASwitchOnForAnotherEngineLeavesTheGuardHolding(t *testing.T) {
 	}
 }
 
+// REQ-H1.11: an operator's edit to the routine classes is a changed engine. A
+// guard beside a switch turned for the old classes holds, and the next hook
+// call answers nothing and turns the switch off under a new version.
+func TestAChangedPolicyIsAChangedEngine(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "store")
+	root := settingsRoot(t)
+	worker(t, dir)
+	merge := payload("Bash", `{"command":"gh pr merge 12 --squash"}`)
+	call := func() string {
+		t.Helper()
+		rc, out, errw := hook(t, merge, "pretooluse", "--store", dir, "--root", root)
+		if rc != exitOK {
+			t.Fatalf("the hook: exit %d, %q", rc, errw)
+		}
+		return out
+	}
+	call()
+	db := storeDB(t, dir)
+	if _, err := db.ExecContext(t.Context(), "UPDATE live_switches SET state='on' WHERE slice='engine'"); err != nil {
+		t.Fatal(err)
+	}
+	read := func() (state, version string) {
+		t.Helper()
+		if err := db.QueryRowContext(t.Context(), "SELECT state, version FROM live_switches WHERE slice='engine'").Scan(&state, &version); err != nil {
+			t.Fatal(err)
+		}
+		return state, version
+	}
+	if out := call(); !strings.Contains(out, `"permissionDecision":"deny"`) {
+		t.Fatalf("the live engine answered %q", out)
+	}
+	_, was := read()
+	if err := os.WriteFile(filepath.Join(filepath.Dir(dir), "routine-classes.json"), []byte(`{"version":1,"classes":[]}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	script := guardScript(t, "cat >/dev/null\necho 'ready-guard: no' >&2\nexit 2\n")
+	if rc, _, errw := guardRun(t, merge, dir, root, script); rc != 2 {
+		t.Errorf("the guard beside an engine with other classes: exit %d, %q", rc, errw)
+	}
+	if out := call(); out != "" {
+		t.Errorf("the engine answered under classes its switch was not turned for: %q", out)
+	}
+	if state, version := read(); state != store.SwitchOff || version == was {
+		t.Errorf("the switch is %s under %q, want it off under another version than %q", state, version, was)
+	}
+}
+
 // REQ-H1.11: the engine's slice is registered under its own package's digest,
 // so a change to another slice's package is not taken for a changed engine.
 func TestTheEngineIsRegistered(t *testing.T) {
