@@ -7,6 +7,8 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"net/url"
+	"path/filepath"
 	"slices"
 	"time"
 )
@@ -98,11 +100,11 @@ const owed = `state IN ('queued','delivered') AND (pushed IS NOT NULL OR (owner=
 	AND NOT EXISTS (SELECT 1 FROM inbox_notices AS n WHERE n.item=inbox_items.id
 		AND (n.at >= coalesce(pushed,0) OR (n.tried >= coalesce(pushed,0) AND n.tried > ?)))`
 
-// Notifications claims, and returns, the pushes owed to the operator now,
-// without the items' text. One claimed is not given again until the
-// redelivery interval has passed, and stays owed until Notified says the
-// notification seam took it.
-func (s *Store) Notifications(ctx context.Context, rt Routing) ([]Push, error) {
+// Notifications claims, and returns, the pushes owed to the operator now, the
+// oldest first and no more than most, without the items' text. One claimed is
+// not given again until the redelivery interval has passed, and stays owed
+// until Notified says the notification seam took it.
+func (s *Store) Notifications(ctx context.Context, rt Routing, most int) ([]Push, error) {
 	var out []Push
 	err := s.write(ctx, func(tx *sql.Tx) error {
 		now := s.clock.Now()
@@ -110,8 +112,14 @@ func (s *Store) Notifications(ctx context.Context, rt Routing) ([]Push, error) {
 		if err != nil {
 			return err
 		}
-		out = make([]Push, 0, len(its))
+		out = nil
 		for _, it := range its {
+			if len(out) == most {
+				break
+			}
+			if !rt.moves(&it) {
+				continue
+			}
 			if _, err := tx.ExecContext(ctx, `INSERT INTO inbox_notices (item, tried) VALUES (?,?)
 				ON CONFLICT (item) DO UPDATE SET tried=excluded.tried`, it.ID, now.Unix()); err != nil {
 				return err
@@ -128,19 +136,50 @@ func (s *Store) Notified(ctx context.Context, id string) error {
 	return s.exec(ctx, "UPDATE inbox_notices SET at=? WHERE item=?", s.clock.Now().Unix(), id)
 }
 
+// placed selects the items a pass can deliver now. One for a mission control
+// no live session holds waits, its timer running.
+const placed = `(owner NOT LIKE 'role:%' OR EXISTS (SELECT 1 FROM sessions AS h WHERE h.state='live' AND h.holds=substr(inbox_items.owner,6)))`
+
 // Due reports whether an inbox pass has work: an item to deliver, a timer to
 // fire or a push owed. It only reads, so a caller with nothing due takes no
 // write lock.
 func (s *Store) Due(ctx context.Context, rt Routing) (bool, error) {
 	now := s.clock.Now()
 	var due bool
-	err := s.db.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM inbox_items WHERE state='queued'
-		OR (state='delivered' AND delivered <= ?)
-		OR (kind IN ('prompt','result') AND state='delivered' AND pushed IS NULL AND at <= ? AND (raised_to IS NULL OR at <= ?))
+	err := s.db.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM inbox_items WHERE (state='queued' AND `+placed+`)
+		OR (state='delivered' AND delivered <= ? AND `+placed+`)
+		OR (kind IN ('prompt','result') AND state IN ('queued','delivered') AND pushed IS NULL AND at <= ? AND (raised_to IS NULL OR at <= ?))
 		OR (`+owed+`))`,
 		now.Add(-rt.Redeliver).Unix(), now.Add(-rt.Timer).Unix(), now.Add(-2*rt.Timer).Unix(),
 		now.Add(-rt.Redeliver).Unix()).Scan(&due)
 	return due, busy(err)
+}
+
+// Fits says whether this executable could open the store at dir as it is, or
+// by migrating it, and migrates nothing.
+func Fits(ctx context.Context, dir string, wait time.Duration) (err error) {
+	if err := errors.Join(Admits(dir), Present(dir)); err != nil {
+		return err
+	}
+	q := url.Values{"mode": {"ro"}, "_pragma": {fmt.Sprintf("busy_timeout(%d)", wait.Milliseconds())}}
+	db, err := sql.Open(driverName, (&url.URL{Scheme: "file", Path: filepath.Join(dir, dbName), RawQuery: q.Encode()}).String())
+	if err != nil {
+		return err
+	}
+	defer func() { err = errors.Join(err, db.Close()) }()
+	have, recorded, err := (&Store{db: db}).applied(ctx)
+	if err != nil {
+		return busy(err)
+	}
+	if have > len(migrations) {
+		return fmt.Errorf("%w: the store has schema %d, this executable supports %d", ErrNewerStore, have, len(migrations))
+	}
+	for i, d := range recorded {
+		if i >= have || d != digest(migrations[i]) {
+			return fmt.Errorf("%w: migration %d", ErrMigrationDiffers, i+1)
+		}
+	}
+	return nil
 }
 
 // SeenRoot records the planwright root a session's own hook ran from. A
@@ -191,15 +230,25 @@ func (s *Store) RaiseStaleRoots(ctx context.Context, rt Routing, installed strin
 	if err != nil {
 		return nil, err
 	}
+	sum := sha256.Sum256([]byte(installed))
+	itemFor := func(id string) string { return "stale-root:" + id + ":" + hex.EncodeToString(sum[:8]) }
 	stale := func(root string) bool { return root != "" && root != installed }
-	behind := false
-	for _, root := range roots {
-		behind = behind || stale(root)
+	// Most turns after an update find every session raised, and take no write
+	// lock.
+	raised := true
+	for id, root := range roots {
+		if !stale(root) {
+			continue
+		}
+		it, err := itemOf(ctx, s.db, itemFor(id))
+		if err != nil {
+			return nil, err
+		}
+		raised = raised && it != nil
 	}
-	if !behind {
+	if raised {
 		return nil, nil
 	}
-	sum := sha256.Sum256([]byte(installed))
 	var out []Item
 	err = s.write(ctx, func(tx *sql.Tx) error {
 		out = nil
@@ -211,7 +260,7 @@ func (s *Store) RaiseStaleRoots(ctx context.Context, rt Routing, installed strin
 			if !stale(root) {
 				continue
 			}
-			item := "stale-root:" + id + ":" + hex.EncodeToString(sum[:8])
+			item := itemFor(id)
 			if it, err := itemOf(ctx, tx, item); err != nil {
 				return err
 			} else if it != nil {

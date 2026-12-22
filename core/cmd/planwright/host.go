@@ -242,11 +242,15 @@ func hostChannel(ctx context.Context, clk clock.Clock, root, home string) capabi
 	return c
 }
 
+// pluginInstall reports whether root is an install Claude Code keeps, not a
+// checkout.
+func pluginInstall(root string) bool { return strings.Contains(root, "/plugins/cache/") }
+
 // hostUpdates says whether the daemon can follow an update: it reads the
 // install from Claude Code's own record, through jq.
 func hostUpdates(root string) capability {
 	c := capability{name: "updates", detail: "the daemon moves to the installed version"}
-	if !strings.Contains(root, "/plugins/cache/") {
+	if !pluginInstall(root) {
 		c.lacks = fmt.Errorf("%s is not a plugin install, so the daemon stays on it", root)
 		return c
 	}

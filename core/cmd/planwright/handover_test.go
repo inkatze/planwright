@@ -7,14 +7,18 @@ import (
 	"errors"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"reflect"
 	"slices"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
+	"github.com/inkatze/planwright/core/internal/call"
 	"github.com/inkatze/planwright/core/internal/service"
+	"github.com/inkatze/planwright/core/internal/store"
 )
 
 // A handover is taken once, by the process and the exec it was left for.
@@ -96,7 +100,7 @@ func TestAnInstallIsProvedByItsLauncher(t *testing.T) {
 	}
 
 	at := service.Install{Root: root, Version: "2.0.0"}
-	if err := verifyInstall(t.Context(), fixed, at); err == nil {
+	if err := verifyInstall(t.Context(), fixed, at, ""); err == nil {
 		t.Error("an install with no launcher was proved")
 	}
 	mkdir(t, filepath.Join(root, "libexec"))
@@ -104,9 +108,11 @@ func TestAnInstallIsProvedByItsLauncher(t *testing.T) {
 		"echo planwright 2.0.0":         true,
 		"echo planwright 1.0.0":         false,
 		"echo planwright 2.0.0; exit 1": false,
+		// One that runs, and could not serve the store.
+		`echo planwright 2.0.0; [ "$1" = --version ]`: false,
 	} {
 		script(t, launcherOf(root), "#!/bin/sh\n"+said+"\n")
-		if err := verifyInstall(t.Context(), fixed, at); (err == nil) != want {
+		if err := verifyInstall(t.Context(), fixed, at, ""); (err == nil) != want {
 			t.Errorf("a launcher that runs %q: %v", said, err)
 		}
 	}
@@ -187,11 +193,102 @@ func TestAFailedMoveLeavesTheDaemonServing(t *testing.T) {
 	if st, err := status(); err != nil || st.Root != h.root {
 		t.Errorf("after the failed move the daemon is %+v, %v", st, err)
 	}
+	if rc, out, errw := h.run(t, "doctor", "host"); rc != exitOK || !strings.Contains(out, "failing\tmove\tstaying on "+h.root) {
+		t.Errorf("the doctor does not say why the daemon stays: exit %d, %q, %q", rc, out, errw)
+	}
 	if _, err := os.Lstat(filepath.Join(h.store, handoverName)); !errors.Is(err, os.ErrNotExist) {
 		t.Errorf("the handover was left behind: %v", err)
 	}
 	cancel()
 	if rc := <-over; rc != exitOK || !strings.Contains(errw.String(), "staying on "+h.root) {
 		t.Errorf("the daemon ended with exit %d, %q", rc, errw.String())
+	}
+}
+
+// A daemon that cannot go on after a move leaves no worker running with no one
+// to read it.
+func TestAWorkerHandedToNoDaemonIsEnded(t *testing.T) {
+	for name, c := range map[string]struct {
+		root    func(h serviceSetup) string
+		rc      int
+		retired bool
+	}{
+		"with settings it cannot read": {func(serviceSetup) string { return t.TempDir() }, exitFailed, false},
+		"with no root":                 {func(serviceSetup) string { return "" }, exitFailed, false},
+		"with the yes withdrawn":       {func(h serviceSetup) string { return h.root }, exitOff, true},
+	} {
+		h := newService(t)
+		h.open(t, func(s *store.Store) {
+			if err := s.LaunchSession(t.Context(), store.Session{ID: "w1", Type: call.HeadlessWorker, Program: "alpha"}, store.Launch{}); err != nil {
+				t.Fatal(err)
+			}
+		})
+		worker := exec.CommandContext(t.Context(), "/bin/sh", "-c", "read -r line")
+		worker.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+		in, err := worker.StdinPipe()
+		if err != nil {
+			t.Fatal(err)
+		}
+		out, err := worker.StdoutPipe()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := worker.Start(); err != nil {
+			t.Fatal(err)
+		}
+		given := service.Handover{}
+		given.Session, given.PID = "w1", worker.Process.Pid
+		for fd, end := range map[*int]any{&given.In: in, &given.Out: out} {
+			f, ok := end.(*os.File)
+			if !ok {
+				t.Fatalf("the pipe is a %T", end)
+			}
+			if *fd, err = syscall.Dup(int(f.Fd())); err != nil {
+				t.Fatal(err)
+			}
+		}
+		nonce, err := leaveHandover(h.store, []service.Handover{given})
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Setenv("PLANWRIGHT_ROOT", "")
+		var o, e strings.Builder
+		rc := run(t.Context(), []string{"service", "run", "--handover", nonce, "--store", h.store, "--root", c.root(h)}, h.clk, &o, &e)
+		if rc != c.rc {
+			t.Errorf("%s: exit %d, %q", name, rc, e.String())
+		}
+		if err := syscall.Kill(worker.Process.Pid, 0); !errors.Is(err, syscall.ESRCH) {
+			t.Errorf("%s: the worker still runs: %v", name, err)
+			_ = worker.Process.Kill()
+		}
+		_ = errors.Join(in.Close(), out.Close(), worker.Wait())
+		if c.retired {
+			h.open(t, func(s *store.Store) {
+				if at, err := s.Place(t.Context(), "w1"); err != nil || at != "" {
+					t.Errorf("%s: the worker's row is still at %q, %v", name, at, err)
+				}
+			})
+		}
+	}
+}
+
+// REQ-F1.4: an install is asked whether it could serve the store before the
+// daemon gives itself up to it.
+func TestAnInstallSaysWhetherItCanServe(t *testing.T) {
+	h := newService(t)
+	if rc, out, errw := h.run(t, "service", "check"); rc != exitOK || out != "fits\n" {
+		t.Errorf("exit %d, %q, %q", rc, out, errw)
+	}
+	broken := h
+	broken.root = t.TempDir()
+	empty := h
+	empty.store = filepath.Join(t.TempDir(), "store")
+	for name, h := range map[string]serviceSetup{"no settings": broken, "no store": empty} {
+		if rc, _, errw := h.run(t, "service", "check"); rc != exitFailed || errw == "" {
+			t.Errorf("%s: exit %d, %q", name, rc, errw)
+		}
+	}
+	if _, err := os.Lstat(empty.store); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("the check made a store: %v", err)
 	}
 }

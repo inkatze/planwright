@@ -152,6 +152,11 @@ func (h serviceSetup) serve(t *testing.T) (ended <-chan served) {
 	if want := "serving\t" + version + "\t" + h.root + "\n"; line != want {
 		t.Errorf("the daemon said %q, want %q", line, want)
 	}
+	// It answers once it has read its settings, which a clock moved sooner
+	// would cut short.
+	if _, err := service.Ask(t.Context(), fixed, h.store, time.Minute, service.Request{Op: service.OpStatus}); err != nil {
+		t.Fatal(err)
+	}
 	return over
 }
 
@@ -164,7 +169,7 @@ func (h serviceSetup) pushed(t *testing.T) string {
 	return string(b)
 }
 
-// REQ-B1.9: a host without the operator's yes refuses to enable service mode
+// REQ-B1.4: a host without the operator's yes refuses to enable service mode
 // and to run the daemon; the yes is an approval record naming both.
 func TestServiceModeNeedsTheOperatorsYes(t *testing.T) {
 	h := newService(t)
@@ -446,7 +451,7 @@ func TestAHookLeavesTheInboxToTheDaemon(t *testing.T) {
 	h := newService(t)
 	h.goLive(t)
 	h.overdue(t)
-	h.mute(t)
+	h.stub(t, `{"status":{"live":true}}`)
 	if rc, _, errw := h.hook(t, lsCall); rc != exitOK || errw != "" {
 		t.Fatalf("exit %d, %q", rc, errw)
 	}
@@ -458,9 +463,24 @@ func TestAHookLeavesTheInboxToTheDaemon(t *testing.T) {
 	}
 }
 
-// mute serves the store's socket with a daemon that answers nothing it is
-// asked.
-func (h serviceSetup) mute(t *testing.T) {
+// A daemon the switch is not on for, one of an older service mode, carries no
+// one's inbox, so the hook still takes its turn.
+func TestAHookGoesOnBesideADaemonThatIsNotLive(t *testing.T) {
+	h := newService(t)
+	h.goLive(t)
+	h.overdue(t)
+	h.stub(t, `{"status":{"live":false}}`)
+	if rc, _, errw := h.hook(t, lsCall); rc != exitOK || errw != "" {
+		t.Fatalf("exit %d, %q", rc, errw)
+	}
+	if h.pushed(t) == "" {
+		t.Error("an overdue prompt waits on a daemon that carries nothing")
+	}
+}
+
+// stub serves the store's socket with a daemon that gives every call the one
+// answer.
+func (h serviceSetup) stub(t *testing.T, answer string) {
 	t.Helper()
 	ln, err := service.Listen(t.Context(), h.store)
 	if err != nil {
@@ -474,7 +494,7 @@ func (h serviceSetup) mute(t *testing.T) {
 			if err != nil {
 				return
 			}
-			_, _ = c.Write([]byte("{}"))
+			_, _ = c.Write([]byte(answer))
 			_ = c.Close()
 		}
 	}()
@@ -518,7 +538,7 @@ func TestWithTheSwitchOffAHookChangesNothing(t *testing.T) {
 // is answered and logged as with none.
 func TestADaemonsTroubleFailsNoHook(t *testing.T) {
 	h := newService(t)
-	h.mute(t)
+	h.stub(t, "{}")
 	rc, out, errw := h.hook(t, lsCall)
 	if rc != exitOK || out != "" || !strings.Contains(errw, "service mode, which changes no answer") {
 		t.Errorf("exit %d, %q, %q", rc, out, errw)
@@ -566,7 +586,7 @@ func TestServiceModeGoesLiveOnACleanClosedWindowAlone(t *testing.T) {
 	}
 }
 
-// REQ-B1.9: the doctor prints each capability of the host and each lack.
+// REQ-B1.4: the doctor prints each capability of the host and each lack.
 func TestTheDoctorPrintsEachCapabilityAndEachLack(t *testing.T) {
 	names := []string{"store", "service-mode", "daemon", "control-groups", "sandbox", "notifications", "claude", "updates"}
 	states := func(t *testing.T, out string) map[string]string {
@@ -629,6 +649,10 @@ func TestTheDoctorPrintsEachCapabilityAndEachLack(t *testing.T) {
 		t.Fatal(err)
 	}
 	h.root = installed
+	rc, out, errw = h.run(t, "doctor", "host")
+	if rc != exitOK || !strings.Contains(out, "capability\tservice-mode\tlacking\tenabled, but the link") {
+		t.Errorf("a link to an install that is gone: exit %d, %q, %q", rc, out, errw)
+	}
 	h.serve(t)
 	rc, out, errw = h.run(t, "doctor", "host")
 	if rc != exitOK {

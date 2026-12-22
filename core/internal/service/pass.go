@@ -15,10 +15,10 @@ import (
 type Notify func(ctx context.Context, key, text string) error
 
 // Pass is one turn of the inbox, the same in both modes: it delivers what is
-// due to its owner, fires the timers due and makes the pushes owed. deliver,
-// when set, sees each delivery to a session. The store decides under its
-// write lock, so two passes at once deliver, raise and push nothing twice.
-func Pass(ctx context.Context, s *store.Store, rt store.Routing, notify Notify, deliver func(store.Delivery)) error {
+// due to its owner and fires the timers due; Push makes the pushes they owe.
+// deliver, when set, sees each delivery to a session. The store decides under
+// its write lock, so two passes at once deliver, raise and push nothing twice.
+func Pass(ctx context.Context, s *store.Store, rt store.Routing, deliver func(store.Delivery)) error {
 	due, err := s.Due(ctx, rt)
 	if err != nil || !due {
 		return err
@@ -46,19 +46,32 @@ func Pass(ctx context.Context, s *store.Store, rt store.Routing, notify Notify, 
 			deliver(d)
 		}
 	}
-	owed, err := s.Notifications(ctx, rt)
-	if err != nil {
+	return nil
+}
+
+// Push makes the pushes owed to the operator. Each is claimed just before it
+// is made, so one this call never came to is left for the next.
+func Push(ctx context.Context, s *store.Store, rt store.Routing, notify Notify) error {
+	due, err := s.Due(ctx, rt)
+	if err != nil || !due {
 		return err
 	}
 	var errs []error
-	for _, p := range owed {
-		if err := notify(ctx, pushKey(p.Item.ID), p.Text); err != nil {
-			errs = append(errs, fmt.Errorf("pushing %s to the operator: %w", p.Item.ID, err))
+	tried := map[string]bool{}
+	for {
+		owed, err := s.Notifications(ctx, rt, 1)
+		if err != nil || len(owed) == 0 || tried[owed[0].Item.ID] {
+			return errors.Join(append(errs, err)...)
+		}
+		id := owed[0].Item.ID
+		tried[id] = true
+		if err := notify(ctx, pushKey(id), owed[0].Text); err != nil {
+			errs = append(errs, fmt.Errorf("pushing %s to the operator: %w", id, err))
 			continue
 		}
-		errs = append(errs, s.Notified(ctx, p.Item.ID))
+		// The seam took it, so that is kept whatever ends this call.
+		errs = append(errs, s.Notified(context.WithoutCancel(ctx), id))
 	}
-	return errors.Join(errs...)
 }
 
 // pushKey names an item to the notification seam, whose keys take no colon.

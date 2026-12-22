@@ -16,7 +16,8 @@ const FieldDecision = "decision"
 
 // Slice is service mode's live switch: off when merged, turned on by the core
 // once its own shadow window closes clean. While it is off the daemon answers
-// what it would decide and does nothing else.
+// what it would decide, follows updates and carries the items of the workers it
+// still runs, and acts for no other session.
 var Slice = liveswitch.Slice{
 	Name:      "service-mode",
 	GoLive:    "9.1",

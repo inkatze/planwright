@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -71,7 +72,7 @@ func TestACapabilityNeedsTheOperatorsRecord(t *testing.T) {
 
 func (s *Store) waiting(t *testing.T) []string {
 	t.Helper()
-	ps, err := s.Notifications(t.Context(), routing(""))
+	ps, err := s.Notifications(t.Context(), routing(""), 100)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -172,6 +173,123 @@ func TestDueSaysWhetherAPassHasWork(t *testing.T) {
 		t.Fatal(err)
 	}
 	due(false, "with the push made")
+
+	// REQ-E1.15: an item for a mission control no session holds has nowhere
+	// to go, but its timer runs.
+	if _, err := s.Record(t.Context(), "r", KindReadiness, RoleOwner("beta"), "", "beta", "ready", ""); err != nil {
+		t.Fatal(err)
+	}
+	due(false, "with an item no one can be given")
+	p.worker("b", "beta", "")
+	if err := s.exec(t.Context(), "UPDATE sessions SET owner_role='beta' WHERE id='b'"); err != nil {
+		t.Fatal(err)
+	}
+	s.raise(t, rt, "q", KindPrompt, "b", "body")
+	due(false, "with a prompt no one can be given")
+	fake(s).Advance(timer)
+	due(true, "at that prompt's timer")
+}
+
+// Pushes are claimed one at a time, so one never tried is not held back.
+func TestAPushIsClaimedAlone(t *testing.T) {
+	s := open(t, options(t))
+	p := people{t, s}
+	p.worker("w", "alpha", "")
+	rt := routing("")
+	s.raise(t, rt, "a", KindPrompt, "w", "body")
+	s.raise(t, rt, "b", KindPrompt, "w", "body")
+	s.delivered(t, rt)
+	for _, want := range []string{"a", "b", ""} {
+		got, err := s.Notifications(t.Context(), rt, 1)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if (want == "") != (len(got) == 0) || (want != "" && (len(got) != 1 || got[0].Item.ID != want)) {
+			t.Errorf("claimed %+v, want %q", got, want)
+		}
+	}
+}
+
+// REQ-H1.5: a pass over some sessions' items moves no other's.
+func TestAPassOverSomeSessionsMovesNoOthers(t *testing.T) {
+	s := open(t, options(t))
+	p := people{t, s}
+	p.worker("w", "alpha", "")
+	p.worker("other", "alpha", "")
+	rt := routing("")
+	rt.Sources = []string{"w"}
+	s.raise(t, rt, "mine", KindPrompt, "w", "body")
+	s.raise(t, rt, "theirs", KindPrompt, "other", "body")
+	fake(s).Advance(timer)
+	ds, err := s.Deliveries(t.Context(), rt)
+	if err != nil || len(ds) != 1 || ds[0].Item.ID != "mine" {
+		t.Errorf("delivered %+v, %v", ds, err)
+	}
+	fired, err := s.Escalate(t.Context(), rt)
+	if err != nil || len(fired) != 1 || fired[0].Item.ID != "mine" {
+		t.Errorf("fired %+v, %v", fired, err)
+	}
+	owed, err := s.Notifications(t.Context(), rt, 10)
+	if err != nil || len(owed) != 1 || owed[0].Item.ID != "mine" {
+		t.Errorf("owed %+v, %v", owed, err)
+	}
+	if it, err := s.Item(t.Context(), "theirs"); err != nil || it.State != "queued" {
+		t.Errorf("the other's prompt is %+v, %v", it, err)
+	}
+}
+
+// Once every stale session is raised, asking again waits for no write lock.
+func TestRaisingNothingTakesNoWriteLock(t *testing.T) {
+	o := options(t)
+	o.BusyTimeout = time.Millisecond
+	s := open(t, o)
+	ctx := t.Context()
+	if err := s.LaunchSession(ctx, Session{ID: "old", Type: "headless-worker", Program: "alpha"}, Launch{Root: "/roots/1.0.0"}); err != nil {
+		t.Fatal(err)
+	}
+	if its, err := s.RaiseStaleRoots(ctx, routing(""), "/roots/2.0.0"); err != nil || len(its) != 1 {
+		t.Fatalf("raised %v, %v", its, err)
+	}
+	err := s.write(ctx, func(*sql.Tx) error {
+		its, err := s.RaiseStaleRoots(ctx, routing(""), "/roots/2.0.0")
+		if len(its) != 0 {
+			t.Errorf("raised again: %v", its)
+		}
+		return err
+	})
+	if err != nil {
+		t.Errorf("with another writer at work: %v", err)
+	}
+}
+
+// An executable is asked whether it could open a store before it is moved to,
+// and the store is left as it was.
+func TestFitsMigratesNothing(t *testing.T) {
+	o := options(t)
+	old, err := openWith(t.Context(), o, migrations[:1])
+	if err != nil {
+		t.Fatal(err)
+	}
+	version := func() (have int) {
+		t.Helper()
+		if have, _, err = old.applied(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		return have
+	}
+	defer old.Close()
+	if err := Fits(t.Context(), o.Dir, time.Second); err != nil || version() != 1 {
+		t.Errorf("an older store: %v, now at schema %d", err, version())
+	}
+	if err := old.migrate(t.Context(), append(slices.Clone(migrations), "CREATE TABLE later (id INTEGER) STRICT;")); err != nil {
+		t.Fatal(err)
+	}
+	if err := Fits(t.Context(), o.Dir, time.Second); !errors.Is(err, ErrNewerStore) {
+		t.Errorf("a newer store: %v", err)
+	}
+	if err := Fits(t.Context(), t.TempDir(), time.Second); err == nil {
+		t.Error("no store at all fits")
+	}
 }
 
 // REQ-F1.4: a live session on a superseded root is raised to its owner, once

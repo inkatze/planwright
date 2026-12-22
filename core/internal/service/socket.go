@@ -44,6 +44,10 @@ const (
 	requestLimit = 30 * time.Second
 	// maxCalls is how many connections are answered at once.
 	maxCalls = 32
+	// acceptWait is how long the daemon waits after a call the host could not
+	// take, and maxRefusals how many in a row say that it never will.
+	acceptWait  = time.Second
+	maxRefusals = 60
 )
 
 const (
@@ -146,12 +150,20 @@ func Listen(ctx context.Context, dir string) (*Listener, error) {
 // Close gives the store up.
 func (l *Listener) Close() error { return errors.Join(l.Listener.Close(), l.lock.Close()) }
 
-// dial connects to the daemon serving the store at dir.
-func dial(ctx context.Context, dir string) (*net.UnixConn, error) {
+func socketAt(dir string) (string, error) {
 	path := filepath.Join(dir, socketName)
 	fi, err := os.Lstat(path) //nolint:gosec // G703: a fixed name in the store's own directory.
 	if err != nil || fi.Mode().Type() != fs.ModeSocket {
-		return nil, ErrNoDaemon
+		return "", ErrNoDaemon
+	}
+	return path, nil
+}
+
+// dial connects to the daemon serving the store at dir.
+func dial(ctx context.Context, dir string) (*net.UnixConn, error) {
+	path, err := socketAt(dir)
+	if err != nil {
+		return nil, err
 	}
 	c, err := (&net.Dialer{}).DialContext(ctx, "unix", path)
 	if err != nil {
@@ -179,6 +191,10 @@ func Reachable(ctx context.Context, dir string) bool {
 // Ask makes one call on the daemon serving the store at dir and returns its
 // answer; a refusal is ErrRefused with the daemon's own words.
 func Ask(ctx context.Context, clk clock.Clock, dir string, limit time.Duration, r Request) (Response, error) {
+	// Every hook asks, and most find no daemon.
+	if _, err := socketAt(dir); err != nil {
+		return Response{}, err
+	}
 	b, err := json.Marshal(r)
 	if err != nil {
 		return Response{}, err
@@ -220,14 +236,27 @@ func (d *Daemon) serve(ctx context.Context, ln net.Listener) error {
 	var calls sync.WaitGroup
 	defer calls.Wait()
 	slots := make(chan struct{}, maxCalls)
+	refused := 0
 	for {
 		c, err := ln.Accept()
-		if err != nil {
-			if errors.Is(err, net.ErrClosed) {
-				return nil
-			}
-			return err
+		if errors.Is(err, net.ErrClosed) {
+			return nil
 		}
+		d.report("taking calls", err)
+		if err != nil {
+			// A host out of descriptors has them again later, and ending here
+			// would end the workers.
+			refused++
+			if refused == maxRefusals {
+				return err
+			}
+			select {
+			case <-ctx.Done():
+			case <-d.o.Clock.After(acceptWait):
+			}
+			continue
+		}
+		refused = 0
 		u, ok := c.(*net.UnixConn)
 		if !ok {
 			_ = c.Close()
@@ -236,9 +265,17 @@ func (d *Daemon) serve(ctx context.Context, ln net.Listener) error {
 		slots <- struct{}{}
 		calls.Go(func() {
 			defer func() { <-slots }()
-			d.report("socket", d.call(ctx, u))
+			if err := d.call(ctx, u); !hungUp(err) {
+				d.report("socket", err)
+			}
 		})
 	}
+}
+
+// hungUp reports a caller that left before its answer, or was cut off at the
+// limit: its trouble, not the daemon's.
+func hungUp(err error) bool {
+	return errors.Is(err, net.ErrClosed) || errors.Is(err, syscall.EPIPE) || errors.Is(err, syscall.ECONNRESET)
 }
 
 // call answers one connection.
@@ -301,11 +338,22 @@ func (d *Daemon) answer(ctx context.Context, c *net.UnixConn, raw []byte, res *R
 		if err != nil {
 			return err
 		}
-		if !d.active(ctx) {
-			return errors.New("service mode's live switch is off, so the daemon acts for no session")
+		live, err := d.o.Live(ctx)
+		if err != nil {
+			return err
+		}
+		runs, err := d.runs(ctx, r.Item)
+		if err != nil {
+			return err
+		}
+		if !live && !runs {
+			return errors.New("service mode's live switch is off, so the daemon acts for no session but the workers it runs")
 		}
 		if r.Op == OpRead {
 			return d.o.Store.MarkRead(ctx, r.Item, by)
+		}
+		if !runs {
+			return errors.New("the item's session is not a session this daemon runs, or it has ended, so no answer would reach it")
 		}
 		return d.takeAnswer(ctx, r.Item, by, r.Text)
 	}

@@ -6,13 +6,16 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"regexp"
 	"slices"
 	"strings"
 	"sync"
+	"time"
 	"unicode/utf8"
 
+	"github.com/inkatze/planwright/core/internal/clock"
 	"github.com/inkatze/planwright/core/internal/store"
 	"github.com/inkatze/planwright/core/internal/supervisor"
 )
@@ -32,13 +35,18 @@ type owned struct {
 	quit    chan struct{}
 	// idle is closed once the writer has stopped.
 	idle chan struct{}
+	// sent are the answers written to it and not yet marked so in the store,
+	// which are not written again. Its writer alone touches them.
+	sent map[string]bool
+	over sync.Once
 }
 
 // Handover is a worker as one daemon gives it to the next across an exec,
-// with the messages not yet written to it.
+// with the messages not yet written to it and the answers already written.
 type Handover struct {
 	supervisor.State
 	Queue []string `json:"queue,omitempty"`
+	Sent  []string `json:"sent,omitempty"`
 }
 
 // Launch is a worker to start.
@@ -63,14 +71,20 @@ var protocol = []string{"-p", "--input-format", "stream-json", "--output-format"
 
 var sessionShape = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$`)
 
-// rootVars name a planwright root in a session's environment.
-var rootVars = []string{"PLANWRIGHT_ROOT", "CLAUDE_PLUGIN_ROOT"}
+// RootVars name a planwright root in a process's environment.
+var RootVars = []string{"PLANWRIGHT_ROOT", "CLAUDE_PLUGIN_ROOT"}
 
 // Launch starts a worker on the installed root, records its row and returns
-// its session id. It starts none while the live switch is off.
+// its session id. It starts none while the live switch is off, or while the
+// daemon gives its workers up.
 func (d *Daemon) Launch(ctx context.Context, l Launch) (string, error) {
-	if !d.o.Live(ctx) {
-		return "", errors.New("service: the live switch is off, so the daemon launches no session")
+	if live, err := d.o.Live(ctx); err != nil || !live {
+		return "", errors.Join(errors.New("service: the live switch is not on, so the daemon launches no session"), err)
+	}
+	d.gate.RLock()
+	defer d.gate.RUnlock()
+	if d.closed {
+		return "", errors.New("service: the daemon is moving or stopping, so it launches no session")
 	}
 	if l.Row.ID == "" {
 		l.Row.ID = newSession()
@@ -89,12 +103,13 @@ func (d *Daemon) Launch(ctx context.Context, l Launch) (string, error) {
 	o.Dir, o.Env = l.Dir, onRoot(l.Env, root)
 	w, err := supervisor.Start(ctx, o)
 	if err != nil {
-		return "", errors.Join(err, d.o.Store.Collect(ctx, l.Row.ID))
+		return "", errors.Join(err, d.o.Store.Collect(context.WithoutCancel(ctx), l.Row.ID))
 	}
-	own := d.own(ctx, w)
+	var first []string
 	if l.Prompt != "" {
-		own.say <- l.Prompt
+		first = []string{l.Prompt}
 	}
+	d.own(ctx, w, first, nil)
 	return l.Row.ID, nil
 }
 
@@ -102,9 +117,9 @@ func (d *Daemon) Launch(ctx context.Context, l Launch) (string, error) {
 func onRoot(env []string, root string) []string {
 	out := slices.DeleteFunc(slices.Clone(env), func(v string) bool {
 		name, _, _ := strings.Cut(v, "=")
-		return slices.Contains(rootVars, name)
+		return slices.Contains(RootVars, name)
 	})
-	for _, name := range rootVars {
+	for _, name := range RootVars {
 		out = append(out, name+"="+root)
 	}
 	return out
@@ -122,23 +137,68 @@ func newSession() string {
 // supervised are the options every worker is supervised with, one launched
 // here or taken over.
 func (d *Daemon) supervised(session string) supervisor.Options {
-	o := supervisor.Options{Session: session, Items: d.o.Store, Routing: d.settings().Routing, Grace: d.o.Grace, Clock: d.o.Clock, Stderr: os.Stderr}
+	o := supervisor.Options{Session: session, Items: items{d}, Grace: d.o.Grace, Clock: d.o.Clock, Stderr: os.Stderr}
 	if d.o.Scope != nil {
 		o.Scope = d.o.Scope(session)
 	}
 	return o
 }
 
-// own takes a running worker into the daemon.
-func (d *Daemon) own(ctx context.Context, w *supervisor.Worker) *owned {
-	o := &owned{session: w.Session(), pid: w.PID(), w: w, say: make(chan string, maxQueued), answers: make(chan struct{}, 1), quit: make(chan struct{}), idle: make(chan struct{})}
+// items stores what a worker raises under the settings in force then, and
+// tells the doctor of an item it could not store.
+type items struct{ d *Daemon }
+
+// raiseTries is how often a busy store is asked, each for its busy timeout.
+const raiseTries = 3
+
+func (i items) Raise(ctx context.Context, _ store.Routing, id string, kind store.Kind, source, body string) (it store.Item, err error) {
+	for range raiseTries {
+		var set Settings
+		if set, err = i.d.settings(ctx); err == nil {
+			it, err = i.d.o.Store.Raise(ctx, set.Routing, id, kind, source, body)
+		}
+		if err == nil || !errors.Is(err, store.ErrBusy) {
+			break
+		}
+	}
+	i.d.report("items of "+source, err)
+	return it, err
+}
+
+// own takes a running worker into the daemon, with the messages waiting for
+// it and the answers already written to it.
+func (d *Daemon) own(ctx context.Context, w *supervisor.Worker, queue, sent []string) {
+	o := &owned{session: w.Session(), pid: w.PID(), w: w, say: make(chan string, maxQueued), sent: map[string]bool{}}
+	for _, text := range queue[:min(len(queue), maxQueued)] {
+		o.say <- text
+	}
+	for _, id := range sent {
+		o.sent[id] = true
+	}
+	d.begin(ctx, o, nil)
+}
+
+// begin starts the worker's writer, once the one before it, if any, is done
+// with the write it was in.
+func (d *Daemon) begin(ctx context.Context, o *owned, before <-chan struct{}) {
+	o.answers, o.quit, o.idle = make(chan struct{}, 1), make(chan struct{}), make(chan struct{})
 	d.mu.Lock()
 	d.workers[o.session] = o
 	d.mu.Unlock()
 	ctx = context.WithoutCancel(ctx)
+	w := o.w
 	go func() {
 		defer close(o.idle)
+		if before != nil {
+			<-before
+		}
 		for {
+			// Told to quit, it takes nothing more, whatever else is ready.
+			select {
+			case <-o.quit:
+				return
+			default:
+			}
 			select {
 			case <-o.quit:
 				return
@@ -152,18 +212,64 @@ func (d *Daemon) own(ctx context.Context, w *supervisor.Worker) *owned {
 			}
 		}
 	}()
-	return o
 }
 
-// ended drops a worker whose process the daemon saw end, and retires its row.
-// Its items outlive both.
+// ended drops a worker whose process the daemon saw end, with whatever is left
+// in its scope, and retires its row. Its items outlive all three.
 func (d *Daemon) ended(ctx context.Context, o *owned) {
+	o.over.Do(func() {
+		if err := o.w.Stop(); err != nil {
+			d.o.Log("ending what " + o.session + " left: " + err.Error())
+		}
+		d.mu.Lock()
+		d.unretired[o.session] = true
+		d.mu.Unlock()
+		d.retire(ctx)
+		d.report("message to "+o.session, nil)
+		d.report("answer to "+o.session, nil)
+		d.report("items of "+o.session, nil)
+		d.mu.Lock()
+		delete(d.workers, o.session)
+		d.mu.Unlock()
+	})
+}
+
+// retire retires the rows of the workers that ended, trying again at each
+// turn one the store would not take. A row retired already needs nothing.
+func (d *Daemon) retire(ctx context.Context) {
 	d.mu.Lock()
-	delete(d.workers, o.session)
+	left := slices.Collect(maps.Keys(d.unretired))
 	d.mu.Unlock()
-	d.report("message to "+o.session, nil)
-	d.report("answer to "+o.session, nil)
-	d.report("retiring "+o.session, d.o.Store.Collect(ctx, o.session))
+	for _, session := range left {
+		at, err := d.o.Store.Place(ctx, session)
+		if err == nil && at != "" {
+			err = d.o.Store.Collect(ctx, session)
+		}
+		d.report("retiring "+session, err)
+		if err == nil {
+			d.mu.Lock()
+			delete(d.unretired, session)
+			d.mu.Unlock()
+		}
+	}
+}
+
+// sessions are the sessions of the workers the daemon runs.
+func (d *Daemon) sessions() []string {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return slices.Sorted(maps.Keys(d.workers))
+}
+
+// runs reports whether the item is one of a worker the daemon runs.
+func (d *Daemon) runs(ctx context.Context, item string) (bool, error) {
+	it, err := d.o.Store.Item(ctx, item)
+	if err != nil {
+		return false, err
+	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.workers[it.Source] != nil, nil
 }
 
 func (d *Daemon) owned() []*owned {
@@ -177,8 +283,13 @@ func (d *Daemon) owned() []*owned {
 }
 
 // deliver writes an item to its owner's session when the daemon runs it. Any
-// other session finds it in its inbox.
+// other session finds it in its inbox, and so does one that raised the item
+// itself and has since come to own it: told of a turn's result, it would end
+// another turn with one more.
 func (d *Daemon) deliver(due store.Delivery) {
+	if due.Item.Source == due.To {
+		return
+	}
 	d.mu.Lock()
 	o := d.workers[due.To]
 	d.mu.Unlock()
@@ -206,25 +317,33 @@ func (o *owned) wake() {
 	}
 }
 
-// forward writes every answer stored for a worker's prompts to it, whole.
+// forward writes every answer stored for a worker's prompts to it, whole and
+// once. One that fails holds back no other.
 func (d *Daemon) forward(ctx context.Context, o *owned) error {
 	its, err := d.o.Store.Answers(ctx, o.session)
 	if err != nil {
 		return err
 	}
+	var errs []error
 	for _, it := range its {
 		request, ok := strings.CutPrefix(it.ID, o.session+":")
 		if !ok {
 			continue
 		}
-		if err := o.w.Respond(request, json.RawMessage(it.Answer)); err != nil {
-			return err
+		if !o.sent[it.ID] {
+			if err := o.w.Respond(request, json.RawMessage(it.Answer)); err != nil {
+				errs = append(errs, err)
+				continue
+			}
+			o.sent[it.ID] = true
 		}
 		if err := d.o.Store.AnswerSent(ctx, it.ID); err != nil {
-			return err
+			errs = append(errs, err)
+			continue
 		}
+		delete(o.sent, it.ID)
 	}
-	return nil
+	return errors.Join(errs...)
 }
 
 // takeAnswer stores an owner's answer for the worker that asked. What the
@@ -242,9 +361,11 @@ func (d *Daemon) takeAnswer(ctx context.Context, item, by, text string) error {
 }
 
 // Suspend gives every worker up for the process that follows this one across
-// an exec. When one cannot be, a worker reading nothing while a message is
-// written to it among them, those already given up are taken back.
+// an exec, and launches none until Adopt takes them back. When one cannot be, a
+// worker reading nothing while a message is written to it among them, those
+// already given up are taken back.
 func (d *Daemon) Suspend(ctx context.Context) ([]Handover, error) {
+	d.shut(true)
 	var out []Handover
 	for _, o := range d.owned() {
 		close(o.quit)
@@ -260,14 +381,11 @@ func (d *Daemon) Suspend(ctx context.Context) ([]Handover, error) {
 			d.mu.Lock()
 			delete(d.workers, o.session)
 			d.mu.Unlock()
-			out = append(out, Handover{State: st, Queue: o.queued()})
+			out = append(out, Handover{State: st, Queue: o.queued(), Sent: slices.Sorted(maps.Keys(o.sent))})
 		case errors.Is(err, supervisor.ErrEnded):
 			d.ended(ctx, o)
 		default:
-			again := d.own(ctx, o.w)
-			for _, text := range o.queued() {
-				again.say <- text
-			}
+			d.begin(ctx, &owned{session: o.session, pid: o.pid, w: o.w, say: o.say, sent: o.sent}, o.idle)
 			return nil, errors.Join(err, d.Adopt(ctx, out))
 		}
 	}
@@ -287,25 +405,50 @@ func (o *owned) queued() []string {
 	}
 }
 
-// Adopt takes over the workers another daemon gave up.
+// shut closes the daemon to launches, once those under way are over, or opens
+// it again.
+func (d *Daemon) shut(closed bool) {
+	d.gate.Lock()
+	defer d.gate.Unlock()
+	d.closed = closed
+}
+
+// Adopt takes over the workers another daemon gave up. One it cannot is ended,
+// not left to run with no one reading it.
 func (d *Daemon) Adopt(ctx context.Context, given []Handover) error {
+	defer d.shut(false)
 	var errs []error
 	for _, h := range given {
-		w, err := supervisor.Adopt(ctx, d.supervised(h.Session), h.State)
+		o := d.supervised(h.Session)
+		w, err := supervisor.Adopt(ctx, o, h.State)
 		if err != nil {
-			errs = append(errs, err)
+			errs = append(errs, err, supervisor.End(h.State, d.o.Grace, d.o.Clock, o.Scope))
+			d.mu.Lock()
+			d.unretired[h.Session] = true
+			d.mu.Unlock()
 			continue
 		}
-		o := d.own(ctx, w)
-		for _, text := range h.Queue[:min(len(h.Queue), maxQueued)] {
-			o.say <- text
-		}
+		d.own(ctx, w, h.Queue, h.Sent)
 	}
 	return errors.Join(errs...)
 }
 
-// StopWorkers ends every worker the daemon runs.
+// Abandon ends the workers handed over to a daemon that cannot start.
+func Abandon(given []Handover, grace time.Duration, clk clock.Clock, scope func(session string) supervisor.Scope) error {
+	var errs []error
+	for _, h := range given {
+		var s supervisor.Scope
+		if scope != nil {
+			s = scope(h.Session)
+		}
+		errs = append(errs, supervisor.End(h.State, grace, clk, s))
+	}
+	return errors.Join(errs...)
+}
+
+// StopWorkers ends every worker the daemon runs, and launches no other.
 func (d *Daemon) StopWorkers() error {
+	d.shut(true)
 	var wg sync.WaitGroup
 	owned := d.owned()
 	errs := make([]error, len(owned))

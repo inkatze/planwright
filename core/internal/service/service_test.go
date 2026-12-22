@@ -33,16 +33,19 @@ const (
 // names a mode, standing in for the installed claude.
 func TestMain(m *testing.M) {
 	if mode := os.Getenv(fixtureEnv); mode != "" {
-		os.Exit(fixture(mode))
+		fixture(mode)
+		os.Exit(0)
 	}
 	os.Exit(m.Run())
 }
 
 // fixture is a worker that reads frames until its input ends. As "ask" it
 // asks one permission prompt when first spoken to and reports the answer it
-// read; as "forge" it calls the daemon under another session's id; any mode
-// reports each message it is told.
-func fixture(mode string) int {
+// read; as "stall" it asks the same but reads nothing more until the file
+// FIXTURE_READY names is there; as "forge" it calls the daemon under another
+// session's id; as "leave" it ends when spoken to; any mode reports each
+// message it is told.
+func fixture(mode string) {
 	in := bufio.NewReader(os.Stdin)
 	say := func(v map[string]any) {
 		b, err := json.Marshal(v)
@@ -58,7 +61,7 @@ func fixture(mode string) int {
 	for {
 		line, err := in.ReadBytes('\n')
 		if err != nil {
-			return 0
+			return
 		}
 		var f struct {
 			Type     string `json:"type"`
@@ -84,9 +87,17 @@ func fixture(mode string) int {
 				continue
 			}
 			result("judged as " + res.Decision.Session)
-		case mode == "ask" && !asked:
+		case mode == "leave":
+			return
+		case (mode == "ask" || mode == "stall") && !asked:
 			asked = true
 			say(map[string]any{"type": "control_request", "request_id": "req-1", "request": map[string]any{"subtype": "can_use_tool"}})
+			for mode == "stall" {
+				if _, err := os.Stat(os.Getenv("FIXTURE_READY")); err == nil {
+					break
+				}
+				time.Sleep(time.Millisecond)
+			}
 		case mode == "root":
 			result(os.Getenv("PLANWRIGHT_ROOT") + " " + os.Getenv("CLAUDE_PLUGIN_ROOT"))
 		default:
@@ -134,6 +145,12 @@ type rig struct {
 	pushes []string
 	logged []string
 	hub    string
+	// wrap, when set, stands between the daemon and its socket. unsettled is
+	// a rig whose test holds up what the daemon runs beside its loop, which
+	// each step otherwise waits for.
+	wrap      func(net.Listener) net.Listener
+	unsettled bool
+	halt      func()
 }
 
 func newRig(t *testing.T) *rig {
@@ -167,7 +184,7 @@ func newRig(t *testing.T) *rig {
 				Retention: map[string]store.Limit{"events": {MaxAge: time.Hour}}}, nil
 		},
 		Allowed: func(context.Context) (bool, error) { return !r.denied.Load(), nil },
-		Live:    func(context.Context) bool { return r.live.Load() },
+		Live:    func(context.Context) (bool, error) { return r.live.Load(), nil },
 		Judge: func(_ context.Context, payload []byte) (Decision, error) {
 			id, err := store.SessionID(payload)
 			return Decision{Session: id, Outcome: "ask", Check: "c"}, err
@@ -218,6 +235,9 @@ func (r *rig) run() {
 	if err != nil {
 		r.t.Fatal(err)
 	}
+	if r.wrap != nil {
+		ln.Listener = r.wrap(ln.Listener)
+	}
 	ctx, stop := context.WithCancel(context.WithoutCancel(r.t.Context()))
 	ended := make(chan ending, 1)
 	r.ended = ended
@@ -228,7 +248,7 @@ func (r *rig) run() {
 		why, to, err := d.Run(ctx, ln)
 		ended <- ending{why, to, err}
 	}()
-	r.t.Cleanup(func() {
+	r.halt = func() {
 		stop()
 		// The loop may be at its cue, which no one waits for any more.
 		for done := false; !done; {
@@ -238,11 +258,23 @@ func (r *rig) run() {
 				done = true
 			}
 		}
+	}
+	halt := r.halt
+	r.t.Cleanup(func() {
+		halt()
 		if err := d.StopWorkers(); err != nil {
 			r.t.Error(err)
 		}
 	})
 	<-r.clk.waiting
+	r.settle()
+}
+
+// settle waits for what the turn just over left running beside the loop.
+func (r *rig) settle() {
+	if !r.unsettled {
+		r.d.checks.Wait()
+	}
 }
 
 // step moves the clock and waits for the turn it starts to end.
@@ -251,17 +283,26 @@ func (r *rig) step(by time.Duration) {
 	r.clk.Advance(by)
 	select {
 	case <-r.clk.waiting:
+		r.settle()
 	case e := <-r.ended:
 		r.t.Fatalf("the daemon ended: %+v", e)
 	}
 }
 
+// patience is how many turns until waits, far past what a loaded host needs:
+// a clause that broke fails by name, not by the suite's timeout.
+const patience = 100_000
+
 // until moves the clock turn by turn until ok holds.
 func (r *rig) until(ok func() bool) {
 	r.t.Helper()
-	for !ok() {
+	for range patience {
+		if ok() {
+			return
+		}
 		r.step(bound / 2)
 	}
+	r.t.Fatal("what the test waits for never came")
 }
 
 func (r *rig) pushed() []string {

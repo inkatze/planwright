@@ -52,7 +52,7 @@ const (
 	// askLimit is the most a hook waits on the daemon while its trial runs.
 	askLimit = time.Second
 	// seamLimit bounds one call on a script of the install, and verifyLimit
-	// the first run of a new install's executable, which may fetch it.
+	// each run of a new install's executable.
 	seamLimit   = 30 * time.Second
 	verifyLimit = 10 * time.Minute
 	// classLate and classCancelled are the engine's own words for a decision
@@ -202,21 +202,26 @@ func manifestVersion(root string) (string, error) {
 func launcherOf(root string) string { return filepath.Join(root, "libexec", "planwright") }
 
 // verifyInstall proves that the install's launcher finds its executable, of
-// that version, verified and running.
-func verifyInstall(ctx context.Context, clk clock.Clock, at service.Install) error {
-	got, err := installScript(ctx, clk, verifyLimit, without(rootNames...), launcherOf(at.Root), "--version")
+// that version, verified and running, and that it could serve the store: given,
+// or the executable's own when empty.
+func verifyInstall(ctx context.Context, clk clock.Clock, at service.Install, given string) error {
+	env := without(service.RootVars...)
+	got, err := installScript(ctx, clk, verifyLimit, env, launcherOf(at.Root), "--version")
 	if err != nil {
 		return err
 	}
 	if got != "planwright "+at.Version {
 		return fmt.Errorf("the executable of %s says it is %q, not planwright %s", at.Root, got, at.Version)
 	}
+	args := []string{"service", "check"}
+	if given != "" {
+		args = append(args, "--store", given)
+	}
+	if _, err = installScript(ctx, clk, verifyLimit, env, launcherOf(at.Root), args...); err != nil {
+		return fmt.Errorf("planwright %s cannot serve this host's store: %w", at.Version, err)
+	}
 	return nil
 }
-
-// rootNames name a planwright root to a process, so none is passed from one
-// install to another.
-var rootNames = []string{"PLANWRIGHT_ROOT", "CLAUDE_PLUGIN_ROOT"}
 
 // workerScopes is the user's service manager as it holds workers in control
 // group scopes, or why this host has none.
@@ -284,7 +289,7 @@ func serviceLive(ctx context.Context, m *liveswitch.Mechanism) (bool, error) {
 }
 
 // afterCall is what a hook does for service mode once its call is answered.
-// Live, it records the root the session runs from and, with no daemon
+// Live, it records the root the session runs from and, with no live daemon
 // serving, takes the inbox's turn itself. Otherwise it compares its decision
 // with the daemon's, when one serves, for the trial; with neither it does
 // nothing. note takes what went wrong, which never fails the hook.
@@ -312,7 +317,7 @@ func (a afterCall) run(ctx context.Context, e store.DecisionEntry) {
 		a.note(err)
 	case live:
 		a.note(a.s.SeenRoot(ctx, e.Session, landed(a.root)))
-		if !service.Reachable(ctx, a.p.dir) {
+		if !a.served(ctx, min(left, askLimit)) {
 			a.note(a.direct(ctx))
 		}
 	default:
@@ -320,12 +325,25 @@ func (a afterCall) run(ctx context.Context, e store.DecisionEntry) {
 	}
 }
 
+// served reports whether a daemon carries the inbox. One that runs an older
+// service mode, for which the switch is off, does not.
+func (a afterCall) served(ctx context.Context, limit time.Duration) bool {
+	res, err := service.Ask(ctx, a.b.clk, a.p.dir, limit, service.Request{Op: service.OpStatus})
+	if err != nil && !errors.Is(err, service.ErrNoDaemon) {
+		a.note(err)
+	}
+	return err == nil && res.Status != nil && res.Status.Live
+}
+
 func (a afterCall) direct(ctx context.Context) error {
 	set, err := readService(ctx, a.b.clk, a.root, a.p.dir)
 	if err != nil {
 		return err
 	}
-	return service.Pass(ctx, a.s, set.Routing, notifier(a.b.clk, a.root, filepath.Dir(a.p.dir)), nil)
+	if err := service.Pass(ctx, a.s, set.Routing, nil); err != nil {
+		return err
+	}
+	return service.Push(ctx, a.s, set.Routing, notifier(a.b.clk, a.root, filepath.Dir(a.p.dir)))
 }
 
 func (a afterCall) compare(ctx context.Context, e store.DecisionEntry, limit time.Duration) error {
@@ -357,20 +375,30 @@ func (a afterCall) compare(ctx context.Context, e store.DecisionEntry, limit tim
 	return a.m.Observe(ctx, service.Slice.Name, liveswitch.Observation{SessionType: kind, Differs: differs})
 }
 
-const serviceUsage = "usage: planwright service run [--store <dir>] [--root <dir>]"
+const serviceUsage = "usage: planwright service run|check [--store <dir>] [--root <dir>]"
 
 // serviceCmd runs the per-user daemon in the foreground, for the service
-// manager the operator set up to keep. It refuses with exitOff on a host the
-// operator has not enabled service mode on.
+// manager the operator set up to keep, and refuses with exitOff on a host the
+// operator has not enabled service mode on. Its check, which a daemon runs
+// before it moves to an install, says whether this one could serve the store,
+// and migrates nothing.
 func serviceCmd(ctx context.Context, args []string, clk clock.Clock, out, errw io.Writer) int {
 	flags := flag.NewFlagSet("service", flag.ContinueOnError)
 	flags.SetOutput(io.Discard)
 	root := flags.String("root", os.Getenv("PLANWRIGHT_ROOT"), "planwright root")
 	dir := flags.String("store", "", "the store's directory; default the installed executable's")
 	taken := flags.String("handover", "", "the handover a daemon left for this process to go on from")
-	if len(args) == 0 || args[0] != "run" || flags.Parse(args[1:]) != nil || flags.NArg() > 0 {
+	if len(args) == 0 || (args[0] != "run" && args[0] != "check") || flags.Parse(args[1:]) != nil || flags.NArg() > 0 {
 		fmt.Fprintln(errw, serviceUsage)
 		return exitUsage
+	}
+	if args[0] == "check" {
+		if err := checkService(ctx, clk, *root, *dir); err != nil {
+			sayService(errw, "", err)
+			return exitFailed
+		}
+		fmt.Fprintln(out, "fits")
+		return exitOK
 	}
 	rc := exitFailed
 	var err error
@@ -380,16 +408,58 @@ func serviceCmd(ctx context.Context, args []string, clk clock.Clock, out, errw i
 		rc, err = serve(c, clk, *root, *dir, *taken, out, errw)
 	})
 	if err != nil {
-		fmt.Fprintln(errw, "planwright: service:", err)
+		sayService(errw, "", err)
 	}
 	return rc
 }
 
-func serve(ctx context.Context, clk clock.Clock, root, dir, taken string, out, errw io.Writer) (rc int, err error) {
-	if root == "" {
-		return exitFailed, errNoRoot
+func checkService(ctx context.Context, clk clock.Clock, root, dir string) error {
+	if dir == "" {
+		var err error
+		if dir, err = installedStore(); err != nil {
+			return err
+		}
 	}
-	given := dir
+	// Before the settings, whose snapshot is written beside the store.
+	if err := store.Present(dir); err != nil {
+		return err
+	}
+	root = landed(root)
+	p, err := readPlace(ctx, clk, root, dir)
+	if err != nil {
+		return err
+	}
+	if err := store.Fits(ctx, p.dir, p.busy); err != nil {
+		return err
+	}
+	_, err = readService(ctx, clk, root, p.dir)
+	return err
+}
+
+func sayService(errw io.Writer, what string, err error) {
+	fmt.Fprintln(errw, "planwright: service:", what+oneLine(err.Error()))
+}
+
+const takingOver = "taking over the running workers: "
+
+// takenOver are the workers of the handover left for this process, kept from
+// the scripts it runs before it adopts them.
+func takenOver(dir, nonce string, errw io.Writer) []service.Handover {
+	if nonce == "" {
+		return nil
+	}
+	workers, err := takeHandover(dir, nonce)
+	if err != nil {
+		sayService(errw, takingOver, err)
+	}
+	for _, w := range workers {
+		syscall.CloseOnExec(w.In)
+		syscall.CloseOnExec(w.Out)
+	}
+	return workers
+}
+
+func serve(ctx context.Context, clk clock.Clock, root, dir, taken string, out, errw io.Writer) (rc int, err error) {
 	for _, p := range []*string{&root, &dir} {
 		if *p != "" {
 			if *p, err = filepath.Abs(*p); err != nil {
@@ -397,10 +467,23 @@ func serve(ctx context.Context, clk clock.Clock, root, dir, taken string, out, e
 			}
 		}
 	}
+	given := dir
 	if dir == "" {
 		if dir, err = installedStore(); err != nil {
 			return exitFailed, err
 		}
+	}
+	// Taken before anything can fail: a worker no daemon adopts is ended, not
+	// left to run with no one reading it.
+	workers := takenOver(dir, taken, errw)
+	defer func() {
+		if len(workers) > 0 {
+			scope, _ := hostScopes(clk)
+			err = errors.Join(err, service.Abandon(workers, workerGrace, clk, scope))
+		}
+	}()
+	if root == "" {
+		return exitFailed, errNoRoot
 	}
 	if err := leaveDir(); err != nil {
 		return exitFailed, err
@@ -422,18 +505,20 @@ func serve(ctx context.Context, clk clock.Clock, root, dir, taken string, out, e
 	if err != nil {
 		return exitFailed, err
 	}
-	if !yes.Enabled {
+	if !yes.Enabled && len(workers) == 0 {
 		return exitOff, errors.New("service mode is not enabled on this host; the operator enables it with planwright host enable service")
 	}
-	d, err := newDaemon(clk, p, s, root, dir, errw)
+	d, err := newDaemon(clk, p, s, root, given, errw)
 	if err != nil {
 		return exitFailed, err
 	}
-	if taken != "" {
-		workers, err := takeHandover(p.dir, taken)
-		if err = errors.Join(err, d.Adopt(ctx, workers)); err != nil {
-			fmt.Fprintln(errw, "planwright: service: taking over the running workers:", err)
-		}
+	adopting := workers
+	workers = nil
+	if err := d.Adopt(ctx, adopting); err != nil {
+		sayService(errw, takingOver, err)
+	}
+	if !yes.Enabled {
+		return exitOff, errors.Join(errors.New("service mode was disabled on this host, so the daemon stopped"), d.StopWorkers())
 	}
 	for {
 		ln, err := service.Listen(ctx, p.dir)
@@ -441,7 +526,7 @@ func serve(ctx context.Context, clk clock.Clock, root, dir, taken string, out, e
 			return exitFailed, errors.Join(err, d.StopWorkers())
 		}
 		if err := pointCurrent(filepath.Dir(p.dir), root); err != nil {
-			fmt.Fprintln(errw, "planwright: service:", err)
+			sayService(errw, "", err)
 		}
 		fmt.Fprintf(out, "serving\t%s\t%s\n", version, root)
 		why, to, err := d.Run(ctx, ln)
@@ -457,12 +542,15 @@ func serve(ctx context.Context, clk clock.Clock, root, dir, taken string, out, e
 		}
 		// Only a move that failed comes back, and the daemon goes on as it
 		// was.
-		fmt.Fprintf(errw, "planwright: service: staying on %s: %v\n", root, moveTo(ctx, d, p.dir, given, to))
+		if err := moveTo(ctx, d, p.dir, given, to); ctx.Err() == nil {
+			d.Stayed(err)
+		}
 	}
 }
 
 // newDaemon wires a daemon to the store, the install at root and this host.
-func newDaemon(clk clock.Clock, p place, s *store.Store, root, dir string, errw io.Writer) (*service.Daemon, error) {
+// given is the store's directory as the daemon was told it, if it was.
+func newDaemon(clk clock.Clock, p place, s *store.Store, root, given string, errw io.Writer) (*service.Daemon, error) {
 	m, err := hookSwitches(root, s, nil)
 	if err != nil {
 		return nil, err
@@ -483,15 +571,13 @@ func newDaemon(clk clock.Clock, p place, s *store.Store, root, dir string, errw 
 			yes, err := s.Capability(ctx, store.CapabilityService)
 			return yes.Enabled, err
 		},
-		Live: func(ctx context.Context) bool {
-			live, err := serviceLive(ctx, m)
-			return err == nil && live
-		},
+		Live:      func(ctx context.Context) (bool, error) { return serviceLive(ctx, m) },
+		Checkout:  !pluginInstall(root),
 		Judge:     p.judge(clk, s, root),
 		Notify:    notifier(clk, root, filepath.Dir(p.dir)),
 		Installed: func(ctx context.Context) (service.Install, error) { return installedNow(ctx, clk, root) },
-		Verify:    func(ctx context.Context, at service.Install) error { return verifyInstall(ctx, clk, at) },
-		Turn:      func(ctx context.Context) error { return coreTurn(ctx, clk, root, dir, nil, io.Discard) },
+		Verify:    func(ctx context.Context, at service.Install) error { return verifyInstall(ctx, clk, at, given) },
+		Turn:      func(ctx context.Context) error { return coreTurn(ctx, clk, root, p.dir, nil, io.Discard) },
 		Claude:    claude, Scope: scope, Grace: workerGrace, Log: log,
 	})
 }
@@ -507,11 +593,11 @@ func moveTo(ctx context.Context, d *service.Daemon, dir, given string, to servic
 	if err == nil {
 		argv := []string{launcherOf(to.Root), "service", "run", "--handover", nonce}
 		if given != "" {
-			argv = append(argv, "--store", dir)
+			argv = append(argv, "--store", given)
 		}
 		// A stop that came meanwhile is this daemon's to act on.
 		if err = ctx.Err(); err == nil {
-			err = execInto(argv[0], argv, without(rootNames...))
+			err = execInto(argv[0], argv, without(service.RootVars...))
 		}
 	}
 	return errors.Join(err, dropHandover(dir), d.Adopt(ctx, workers))

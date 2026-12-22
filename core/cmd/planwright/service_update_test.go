@@ -41,6 +41,9 @@ type plugins struct {
 
 func newPlugins(t *testing.T) plugins {
 	t.Helper()
+	if _, err := exec.LookPath("jq"); err != nil {
+		t.Fatalf("the installed version is read through jq: %v", err)
+	}
 	//nolint:usetesting // a socket's path must be short, which t.TempDir's is not on macOS
 	base, err := os.MkdirTemp("/tmp", "pw-")
 	if err != nil {
