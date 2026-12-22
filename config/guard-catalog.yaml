@@ -243,8 +243,7 @@ breadth:
     category: breadth
     tool: sidedness-check
     detect: "manual"
-  # Categorized breadth entries. Each declares its category from the doctrine
-  # enum and its placement explicitly
+  # Breadth entries that declare their category and placement explicitly
   # (core: false = breadth: advisory, never in the mechanical dogfood set).
   # Pinned-action freshness: surface CI action SHA pins that have fallen
   # behind their upstream tag. Signal only, never an automated bump; when the

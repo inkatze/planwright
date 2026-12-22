@@ -200,9 +200,9 @@ each wired into `check` here.
 per worktree wherever units run in parallel against a database: worktrees
 isolate files, not a database whose name the test config fixes. The variable
 is the stack's own where that name reads it (`MIX_TEST_PARTITION` for Elixir,
-`TEST_ENV_NUMBER` for Rails), else a suffix on the name, its value derived
-from the worktree, since one env file at the repo root gives every worktree
-the same one. Recommend only; the test config is the project's.
+`TEST_ENV_NUMBER` for `parallel_tests`), else a suffix on the name, each a
+short hash of the worktree path, since one env file at the repo root gives
+every worktree the same one. Recommend only; the test config is the project's.
 
 ## Extension
 
@@ -264,8 +264,8 @@ planwright's own repository meets the quality bar its doctrine prescribes
 core guard set Task 2 wired into `mise.toml` and `.github/workflows/ci.yml`
 — formatter (`shfmt`), shell / prose / YAML / JSON linters, the shell test
 runner, the secret scan (`gitleaks`), conventional-commit linting, and the
-GitHub Actions CI gate — and recommends no type-checker, because the
-shell-and-docs stack has none. `tests/test-builder-guards.sh` asserts this
+GitHub Actions CI gate — and recommends TypeScript's type-checker for the
+panel mod. `tests/test-builder-guards.sh` asserts this
 reproduction on every CI run, grounded in planwright's actual wiring rather
 than a hard-coded list, so removing a guard from the repo breaks the dogfood.
 

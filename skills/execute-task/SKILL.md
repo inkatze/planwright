@@ -298,10 +298,10 @@ and use engineering judgment.
 **A unit adding a migration** looks for a twin: in a test database parallel
 units share, a version a sibling took counts as applied, so the second
 migration silently never runs. Commit, fetch, list every branch's migrations
-(`git log --all --no-renames --diff-filter=A --name-only --format= --
-<migrations-dir>`); two files on one version: give the unit's own a new one.
-Then confirm by output or schema change that each migration in the diff ran;
-a twin satisfies the recorded version.
+(`git log --all -m --no-renames --diff-filter=A --name-only --format= --
+<migrations-dir>`), then confirm by output or schema change, never the recorded
+version, that each migration in the diff ran. If one shares another's version or
+is unconfirmed, renumber it and repeat.
 
 Run the `pre-ci` point, then pre-flight step 9's command, saved to a `mktemp`
 file; each attempt is `scripts/detached-run.sh start -- scripts/full-suite-run.sh
