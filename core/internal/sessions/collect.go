@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -25,6 +26,8 @@ type Worktrees interface {
 	Look(ctx context.Context, dir string, since time.Time) (*Tree, error)
 	Remove(ctx context.Context, dir, home string) (kept string, err error)
 }
+
+var errUnread = errors.New("its line of the registry cannot be taken in, so nothing is judged of it")
 
 // Collector retires the workers whose work is proven dead, on an interval.
 type Collector struct {
@@ -46,6 +49,9 @@ type Collector struct {
 	// Home gives a program's home, which keeps the files of a removed
 	// worktree. A worker of no program is asked for with "".
 	Home func(ctx context.Context, program string) (string, error)
+	// Sync takes the shell registry's lines into the store: the ones named, or
+	// all. It names the workers whose line it could not take in.
+	Sync func(ctx context.Context, only ...string) (unread []string, err error)
 	// Close writes a retired worker's line of the shell registry.
 	Close func(ctx context.Context, id string) error
 }
@@ -70,6 +76,11 @@ func (c *Collector) Pass(ctx context.Context) (err error) {
 		return err
 	}
 	defer func() { err = errors.Join(err, c.Store.ReleaseLease(ctx, lease.Name, lease.Token)) }()
+	// A registry that cannot be read may name a process this store does not.
+	unread, err := c.Sync(ctx)
+	if err != nil {
+		return err
+	}
 	states := []string{store.LiveState}
 	if !c.Live {
 		states = append(states, store.ShadowState)
@@ -78,7 +89,11 @@ func (c *Collector) Pass(ctx context.Context) (err error) {
 		workers, listed := c.Store.Workers(ctx, state)
 		err = errors.Join(err, listed)
 		for _, w := range workers {
-			if one := c.consider(ctx, w); one != nil {
+			one := errUnread
+			if !slices.Contains(unread, w.ID) {
+				one = c.consider(ctx, w)
+			}
+			if one != nil {
 				err = errors.Join(err, fmt.Errorf("sessions: %s: %w", w.ID, one))
 			}
 		}
@@ -131,13 +146,27 @@ func (c *Collector) judge(ctx context.Context, w store.Worker) (finding, error) 
 	}
 	f.verdict = Judge(f.evidence)
 	// A mission control waits by design.
-	idle := w.Type != "mission-control" && c.Clock.Now().Sub(w.Heard) >= c.Idle
+	heard := heardOf(w)
+	idle := w.Type != "mission-control" && c.Clock.Now().Sub(heard) >= c.Idle
 	f.candidate = f.evidence.Process == proc.Exited || f.evidence.Owner == OwnerGone || w.Completed || idle ||
 		(f.evidence.Process == proc.Unclear && len(w.Processes) > 0)
 	if idle && f.verdict.Verdict == Left {
-		f.verdict.Reason += ", and it was last heard of at " + w.Heard.Format(time.RFC3339)
+		f.verdict.Reason += ", and it was last heard of at " + heard.Format(time.RFC3339)
 	}
 	return f, nil
+}
+
+// heardOf is when the worker's row last changed or, if later, a file of its
+// state directory did.
+func heardOf(w store.Worker) time.Time {
+	heard := w.Heard
+	files, _ := os.ReadDir(w.StateDir)
+	for _, f := range files {
+		if in, err := f.Info(); err == nil && in.ModTime().After(heard) {
+			heard = in.ModTime().UTC()
+		}
+	}
+	return heard
 }
 
 // process says whether the worker's own process runs. A worker no process was
@@ -242,6 +271,13 @@ func worktreeOf(w store.Worker) string {
 // that is taken up by the next one. The evidence is read again before each
 // step.
 func (c *Collector) collect(ctx context.Context, id string) error {
+	unread, err := c.Sync(ctx, id)
+	if err != nil {
+		return err
+	}
+	if len(unread) > 0 {
+		return errUnread
+	}
 	w, err := c.Store.Worker(ctx, id)
 	if err != nil || w == nil || w.State != store.LiveState {
 		return err

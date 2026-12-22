@@ -519,6 +519,9 @@ func summary(it Item, wait time.Duration) string {
 	return fmt.Sprintf("a %s from session %s in %s has waited %s unacknowledged", it.Kind, it.Source, program, wait)
 }
 
+// openTimers picks the items whose escalation timer still runs.
+const openTimers = "kind IN ('prompt','result') AND state IN ('queued','delivered') AND pushed IS NULL"
+
 // Escalate fires every timer due now. A prompt or result still unacknowledged
 // at its timer is raised to the escalation hub's mission control, unless the
 // setting names no hub, the item's program is the hub, the hub's is its owner
@@ -529,7 +532,7 @@ func (s *Store) Escalate(ctx context.Context, rt Routing) ([]Push, error) {
 	err := s.write(ctx, func(tx *sql.Tx) error {
 		out = nil
 		now := s.clock.Now()
-		open, err := scan(ctx, tx, "kind IN ('prompt','result') AND state IN ('queued','delivered') AND pushed IS NULL")
+		open, err := scan(ctx, tx, openTimers)
 		if err != nil {
 			return err
 		}

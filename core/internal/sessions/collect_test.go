@@ -65,6 +65,7 @@ func newYard(t *testing.T, r *repo, ws ...*started) *yard {
 	}
 	y.c = &Collector{Store: s, Host: w, Trees: y.trees, Ender: e, Clock: at, Routing: store.Routing{Timer: time.Hour, Redeliver: time.Minute},
 		Interval: time.Hour, RaiseAfter: 3, Idle: 24 * time.Hour, Live: true,
+		Sync:  func(context.Context, ...string) ([]string, error) { return nil, nil },
 		Home:  func(context.Context, string) (string, error) { return y.home, nil },
 		Close: func(_ context.Context, id string) error { y.closed = append(y.closed, id); return nil }}
 	y.must(s.LaunchSession(t.Context(), store.Session{ID: "mc", Type: "mission-control", Program: "alpha"}, store.Launch{}))
@@ -356,5 +357,51 @@ func TestOnePassAtATime(t *testing.T) {
 	y.clock.Advance(y.c.Interval)
 	if err := y.c.Pass(t.Context()); !errors.Is(err, store.ErrHeld) {
 		t.Errorf("the lost lease was not reported: %v", err)
+	}
+}
+
+// REQ-F1.5: a worker whose line of the registry cannot be taken in is judged
+// by nothing, at the start of a pass or at the moment of acting, and a
+// registry that cannot be read stops the pass.
+func TestAWorkerTheRegistryHidesIsNotCollected(t *testing.T) {
+	r := newRepo(t)
+	s := start(t, t.TempDir(), "w1", alone)
+	y := newYard(t, &r, s)
+	y.worker("w1", "mc", r.worktree, s)
+	s.exit(t)
+	refuse := errors.New("the registry cannot be read")
+	for name, sync := range map[string]func(only []string) ([]string, error){
+		"unread at the start": func([]string) ([]string, error) { return []string{"w1"}, nil },
+		"unread at the act":   func(only []string) ([]string, error) { return only, nil },
+		"no registry at all":  func([]string) ([]string, error) { return nil, refuse },
+	} {
+		y.c.Sync = func(_ context.Context, only ...string) ([]string, error) { return sync(only) }
+		y.clock.Advance(y.c.Interval)
+		if err := y.c.Pass(t.Context()); err == nil {
+			t.Errorf("%s: the pass said nothing", name)
+		}
+		if got := y.state("w1"); got != store.LiveState {
+			t.Errorf("%s: the worker is %s", name, got)
+		}
+	}
+	y.c.Sync = func(context.Context, ...string) ([]string, error) { return nil, nil }
+	y.one(store.Collected, "")
+}
+
+// A worker that writes its state directory is not idle, however old its row.
+func TestAWorkerIsHeardOfByItsStateDirectory(t *testing.T) {
+	dir := t.TempDir()
+	y := newYard(t, nil)
+	w := store.Worker{StateDir: dir, Heard: epoch}
+	if got := heardOf(w); !got.Equal(epoch) {
+		t.Errorf("an empty directory was heard of at %v", got)
+	}
+	file := filepath.Join(dir, "events.jsonl")
+	y.must(os.WriteFile(file, nil, 0o600))
+	for at, want := range map[time.Time]time.Time{epoch.Add(time.Hour): epoch.Add(time.Hour), epoch.Add(-time.Hour): epoch} {
+		y.must(os.Chtimes(file, at, at))
+		if got := heardOf(w); !got.Equal(want) {
+			t.Errorf("written at %v it was heard of at %v, want %v", at, got, want)
+		}
 	}
 }

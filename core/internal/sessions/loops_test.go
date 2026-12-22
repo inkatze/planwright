@@ -63,9 +63,9 @@ func TestAMoveEndsTheLoopsOfTheOldInstall(t *testing.T) {
 	y.must(l.Record(t.Context(), store.Process{Program: "alpha", Kind: store.ProcessLoop, Name: "was", Root: old, ID: was.ids[0]}))
 	y.must(l.Record(t.Context(), store.Process{Program: "alpha", Kind: store.ProcessLoop, Name: "stays", Root: fresh, ID: stays.ids[0]}))
 	y.must(l.Record(t.Context(), store.Process{Program: "beta", Kind: store.ProcessRunner, Name: "others", Root: old, ID: others.ids[0]}))
-	stuck, err := l.Move(t.Context(), "alpha", fresh)
-	if err != nil || len(stuck) > 0 {
-		t.Fatalf("the move left %v, %v", stuck, err)
+	moved, err := l.Move(t.Context(), "alpha", fresh)
+	if err != nil || len(moved) != 1 || moved[0].Name != "was" || moved[0].State != store.ProcessEnded {
+		t.Fatalf("moved %v, %v", moved, err)
 	}
 	for _, id := range was.ids {
 		if alive(id) {
@@ -92,9 +92,9 @@ func TestALoopThatWillNotEndIsAFailure(t *testing.T) {
 	l := y.loops()
 	y.must(l.Record(t.Context(), store.Process{Program: "alpha", Kind: store.ProcessLoop, Name: "was", Root: old, ID: was.ids[0]}))
 	for range 2 {
-		stuck, err := l.Move(t.Context(), "alpha", fresh)
-		if err != nil || len(stuck) != 1 || stuck[0].Name != "was" {
-			t.Fatalf("the move left %v, %v", stuck, err)
+		moved, err := l.Move(t.Context(), "alpha", fresh)
+		if err != nil || len(moved) != 1 || moved[0].Name != "was" || moved[0].State != store.ProcessStuck {
+			t.Fatalf("moved %v, %v", moved, err)
 		}
 	}
 	if got := y.failures(); len(got) != 1 || !strings.Contains(got[0], "was") || !strings.Contains(got[0], "could not be ended") {

@@ -31,28 +31,38 @@ type Collection struct {
 // TakePass says whether the caller is the one to make a named pass now: the
 // first to ask in each interval is. A clock set back takes it at once.
 func (s *Store) TakePass(ctx context.Context, name string, interval time.Duration) (bool, error) {
-	now := s.clock.Now().Unix()
-	due := func(q querier) (bool, error) {
+	now := s.clock.Now()
+	return s.takePass(ctx, name, now, func(at time.Time) bool { return now.Before(at) || !now.Before(at.Add(interval)) })
+}
+
+// takePass sets a named pass to a time when due holds of the one it has, or it
+// has none, and says whether it did.
+func (s *Store) takePass(ctx context.Context, name string, set time.Time, due func(time.Time) bool) (bool, error) {
+	isDue := func(q querier) (bool, error) {
 		var at int64
 		err := q.QueryRowContext(ctx, "SELECT at FROM passes WHERE name=?", name).Scan(&at)
 		if errors.Is(err, sql.ErrNoRows) {
 			return true, nil
 		}
-		return now < at || now-at >= int64(interval/time.Second), busy(err)
+		return due(time.Unix(at, 0)), busy(err)
 	}
 	// Most askers are early, and take no write lock.
-	if ok, err := due(s.db); err != nil || !ok {
+	if ok, err := isDue(s.db); err != nil || !ok {
 		return false, err
 	}
 	taken := false
 	err := s.write(ctx, func(tx *sql.Tx) (err error) {
-		if taken, err = due(tx); err != nil || !taken {
+		if taken, err = isDue(tx); err != nil || !taken {
 			return err
 		}
-		_, err = tx.ExecContext(ctx, "INSERT INTO passes (name,at) VALUES (?,?) ON CONFLICT (name) DO UPDATE SET at=excluded.at", name, now)
-		return err
+		return setPass(ctx, tx, name, set)
 	})
 	return taken && err == nil, err
+}
+
+func setPass(ctx context.Context, tx *sql.Tx, name string, at time.Time) error {
+	_, err := tx.ExecContext(ctx, "INSERT INTO passes (name,at) VALUES (?,?) ON CONFLICT (name) DO UPDATE SET at=excluded.at", name, at.Unix())
+	return err
 }
 
 // CountCandidate counts one more interval in which a session was a candidate

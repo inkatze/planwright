@@ -101,13 +101,27 @@ func (d *desk) open(ctx context.Context) error {
 		err = mech.Rebase(ctx, Slice.Name, "")
 	}
 	if err == nil {
-		_, d.live, err = mech.Deciding(ctx, Slice.Name, "")
+		d.live, err = Deciding(ctx, st, mech)
 	}
 	if err != nil {
 		return errors.Join(err, st.Close())
 	}
 	d.st, d.mech = st, mech
 	return nil
+}
+
+// Deciding says whether the session path decides: its switch is on, was
+// turned for this very code, and the kill switch is not thrown.
+func Deciding(ctx context.Context, st *store.Store, mech *liveswitch.Mechanism) (bool, error) {
+	_, live, err := mech.Deciding(ctx, Slice.Name, "")
+	if err != nil || !live {
+		return false, err
+	}
+	if current, err := mech.Current(ctx, Slice.Name, ""); err != nil || !current {
+		return false, err
+	}
+	thrown, err := st.KillSwitchThrown(ctx)
+	return err == nil && !thrown, err
 }
 
 // unread answers a call no store could be read for. The shell body answers
@@ -477,31 +491,36 @@ func (r *Row) fields() []string {
 	return []string{r.Worker, r.Scope, "--owner", r.Owner, "--backend", r.Backend, "--state-dir", r.StateDir, "--death-handle", r.Death}
 }
 
-// Sync takes in every line of the registry, for a collection pass.
-func (s *Shim) Sync(ctx context.Context, st *store.Store, live bool) error {
+// Sync takes in the registry's lines of the workers named, or of all, and
+// names the ones whose line could not be taken in.
+func (s *Shim) Sync(ctx context.Context, st *store.Store, live bool, only ...string) (unread []string, err error) {
 	d := &desk{Shim: s, script: FleetState, st: st, live: live}
 	home, err := d.home(ctx)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	text, err := readRegistry(home)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	seen := map[string]bool{}
 	for line := range strings.Lines(text) {
 		f := strings.SplitN(line, "\t", 3)
-		if len(f) < 3 || seen[f[1]] {
+		if len(f) < 3 || seen[f[1]] || (len(only) > 0 && !slices.Contains(only, f[1])) {
 			continue
 		}
 		seen[f[1]] = true
+		row := Last(text, f[1])
 		if live {
-			err = errors.Join(err, d.sync(ctx, home, text, f[1]))
+			err = d.sync(ctx, home, text, f[1])
 		} else {
-			err = errors.Join(err, d.mirror(ctx, Last(text, f[1])))
+			err = d.mirror(ctx, row)
+		}
+		if err != nil || row == nil {
+			unread = append(unread, f[1])
 		}
 	}
-	return err
+	return unread, ctx.Err()
 }
 
 // Export writes a worker's line of the registry from its row.

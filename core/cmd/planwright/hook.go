@@ -80,7 +80,7 @@ const engineGoLive = "8.1"
 // did not exit cleanly, and the call would go on without it.
 func hookCmd(ctx context.Context, args []string, clk clock.Clock, out, errw io.Writer) int {
 	answer := &counted{w: out}
-	if err := runHook(ctx, args, clk, answer); err != nil {
+	if err := runHook(ctx, args, clk, answer, errw); err != nil {
 		fmt.Fprintln(errw, "planwright: hook:", err)
 		if answer.n == 0 {
 			return exitFailed
@@ -117,7 +117,7 @@ func (b budget) left() time.Duration { return b.end.Sub(b.clk.Now()) }
 // time.
 func writeReserve(p place) time.Duration { return min(p.busy, p.limit/2) }
 
-func runHook(ctx context.Context, args []string, clk clock.Clock, out io.Writer) error {
+func runHook(ctx context.Context, args []string, clk clock.Clock, out, errw io.Writer) error {
 	start := clk.Now()
 	if len(args) == 0 {
 		return errors.New(hookUsage)
@@ -173,6 +173,9 @@ func runHook(ctx context.Context, args []string, clk clock.Clock, out io.Writer)
 		h.Profile = &corehook.Profile{Switch: m, Layout: profileLayout(p.dir, os.UserHomeDir)}
 		h.Out = out
 		err = h.PreToolUse(ctx, input)
+		if after := afterAnswer(ctx, s, *root, p.dir); after != nil {
+			fmt.Fprintln(errw, "planwright: hook: the core's turn, which changes no answer:", oneLine(after.Error()))
+		}
 	} else {
 		err = h.PermissionDenied(ctx, input)
 	}

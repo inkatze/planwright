@@ -3,6 +3,7 @@ package sessions
 import (
 	"bytes"
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"os"
@@ -41,6 +42,7 @@ func repoRoot(t *testing.T) string {
 type booth struct {
 	t           *testing.T
 	home, spec  string
+	dir         string
 	st          *store.Store
 	shim        *Shim
 	out, errs   bytes.Buffer
@@ -77,6 +79,7 @@ func newBooth(t *testing.T) *booth {
 			t.Error(err)
 		}
 	})
+	b.dir = dir
 	b.shim = &Shim{
 		Host: proc.System{}, Root: repoRoot(t), Dir: base, In: strings.NewReader(""),
 		Env: []string{"PATH=" + os.Getenv("PATH"), "HOME=" + base, "TMPDIR=" + base, "LC_ALL=C", "GIT_CONFIG_NOSYSTEM=1",
@@ -157,6 +160,29 @@ func (b *booth) turnOn() {
 	})
 	if err != nil {
 		b.t.Fatal(err)
+	}
+}
+
+// throwKillSwitch throws the fixture's kill switch, writing the store itself.
+func (b *booth) throwKillSwitch() {
+	b.t.Helper()
+	db, err := sql.Open("sqlite", filepath.Join(b.dir, "core.db"))
+	if err != nil {
+		b.t.Fatal(err)
+	}
+	_, err = db.ExecContext(b.t.Context(), "INSERT INTO kill_switch (id,thrown,approval,at) VALUES (1,1,'rec',0)")
+	if err := errors.Join(err, db.Close()); err != nil {
+		b.t.Fatal(err)
+	}
+}
+
+// sync takes in every line of the registry and wants the workers given named
+// as unread.
+func (b *booth) sync(unread ...string) {
+	b.t.Helper()
+	got, err := b.shim.Sync(b.t.Context(), b.st, true)
+	if err != nil || !slices.Equal(got, unread) {
+		b.t.Fatalf("unread %v, want %v, %v", got, unread, err)
 	}
 }
 
@@ -307,20 +333,61 @@ func TestTheRegistryCatchesUp(t *testing.T) {
 	if err := b.st.Retire(t.Context(), "w"); err != nil {
 		t.Fatal(err)
 	}
-	if err := b.shim.Sync(t.Context(), b.st, true); err != nil {
-		t.Fatal(err)
-	}
+	b.sync()
 	if !b.line().Closed {
 		t.Error("the line of a retired worker is still open")
 	}
 	if rc := b.shim.child(t.Context(), FleetState, []string{"register", "v", "beta"}, &b.out, &b.errs); rc != 0 {
 		t.Fatalf("exit %d: %s", rc, b.errs.String())
 	}
-	if err := b.shim.Sync(t.Context(), b.st, true); err != nil {
-		t.Fatal(err)
-	}
+	b.sync()
 	if w := b.worker("v"); w == nil || w.State != store.LiveState || w.Scope != "beta" {
 		t.Errorf("a line the shell wrote is %+v", w)
+	}
+}
+
+// REQ-F1.5: a worker whose line cannot be read is named, so nothing is judged
+// of it.
+func TestALineThatCannotBeReadIsNamed(t *testing.T) {
+	b := newBooth(t)
+	b.turnOn()
+	b.want(0, "register", "w", "alpha")
+	b.want(0, "register", "v", "alpha")
+	f, err := os.OpenFile(filepath.Join(b.home, "registry"), os.O_APPEND|os.O_WRONLY, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.WriteString("1\tw\talpha\ttorn\n"); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.Close(); err != nil {
+		t.Fatal(err)
+	}
+	b.sync("w")
+}
+
+// REQ-H1.3: the kill switch gives every call back to the shell body, and no
+// longer than it is thrown.
+func TestTheKillSwitchGivesTheCallsBack(t *testing.T) {
+	b := newBooth(t)
+	b.turnOn()
+	b.want(0, "register", "w", "alpha")
+	decides := func(want bool, when string) {
+		t.Helper()
+		mech, err := b.shim.Switch(b.st)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got, err := Deciding(t.Context(), b.st, mech); err != nil || got != want {
+			t.Errorf("%s the session path decides: %t, %v", when, got, err)
+		}
+	}
+	decides(true, "with its switch on")
+	b.throwKillSwitch()
+	decides(false, "with the kill switch thrown")
+	b.want(0, "retire", "w", "alpha")
+	if !b.line().Closed {
+		t.Error("the shell body did not retire the worker")
 	}
 }
 

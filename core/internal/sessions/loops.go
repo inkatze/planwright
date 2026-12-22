@@ -54,13 +54,35 @@ func (l *Loops) Record(ctx context.Context, p store.Process) error {
 		return fmt.Errorf("sessions: pid %d: %w", p.PID, proc.ErrGone)
 	}
 	p.ID, p.PGID, p.Root = in.ID, in.PGID, landed(p.Root)
-	_, err = l.Store.RecordProcess(ctx, p)
+	if _, err = l.Store.RecordProcess(ctx, p); err != nil {
+		return err
+	}
+	_, err = l.running(ctx, p.Program)
 	return err
+}
+
+// running are a program's recorded processes, or every program's for "", less
+// the ones that have exited, which are recorded as ended.
+func (l *Loops) running(ctx context.Context, program string) ([]store.Process, error) {
+	ps, err := long(ctx, l.Store, program)
+	if err != nil {
+		return nil, err
+	}
+	var out []store.Process
+	for _, p := range ps {
+		if proc.Check(l.Host, p.ID) == proc.Exited {
+			err = errors.Join(err, l.Store.EndProcess(ctx, p.Number, store.ProcessEnded))
+			continue
+		}
+		out = append(out, p)
+	}
+	return out, err
 }
 
 // Move ends every recorded process of a program that runs from a root other
 // than the one given, with all it started, before anything replaces it. It
-// gives the ones it could not end, each raised as a failure.
+// gives them as it left them: each one it could not end is stuck, and raised
+// as a failure.
 func (l *Loops) Move(ctx context.Context, program, root string) ([]store.Process, error) {
 	if program == "" {
 		return nil, errors.New("sessions: a move names its program")
@@ -69,39 +91,35 @@ func (l *Loops) Move(ctx context.Context, program, root string) ([]store.Process
 	if err != nil {
 		return nil, err
 	}
-	var stuck []store.Process
+	var moved []store.Process
 	for _, p := range ps {
 		if landed(p.Root) == landed(root) {
 			continue
 		}
 		left, one := l.Ender.End(ctx, "", []store.Process{p})
-		state := store.ProcessEnded
-		if one == nil && len(left) > 0 {
-			state = store.ProcessStuck
-			stuck = append(stuck, p)
-			one = l.fail(ctx, "stuck", p, "could not be ended: "+list(left))
+		p.State = store.ProcessEnded
+		if one != nil || len(left) > 0 {
+			p.State = store.ProcessStuck
+			why := "could not be ended"
+			if one != nil {
+				why += ": " + one.Error()
+			} else {
+				why += ": " + list(left)
+			}
+			err = errors.Join(err, l.fail(ctx, "stuck", p, why))
 		}
-		if one != nil {
-			err = errors.Join(err, fmt.Errorf("sessions: pid %d: %w", p.PID, one))
-			continue
-		}
-		err = errors.Join(err, l.Store.EndProcess(ctx, p.Number, state))
+		moved = append(moved, p)
+		err = errors.Join(err, l.Store.EndProcess(ctx, p.Number, p.State))
 	}
-	return stuck, err
+	return moved, err
 }
 
 // Strays raises every recorded process that still runs from a root other than
 // the installed one, and records the ones that have ended.
 func (l *Loops) Strays(ctx context.Context, installed string) error {
-	ps, err := long(ctx, l.Store, "")
-	if err != nil {
-		return err
-	}
+	ps, err := l.running(ctx, "")
 	for _, p := range ps {
-		switch state := proc.Check(l.Host, p.ID); {
-		case state == proc.Exited && p.State == store.ProcessRunning:
-			err = errors.Join(err, l.Store.EndProcess(ctx, p.Number, store.ProcessEnded))
-		case state == proc.Alive && landed(p.Root) != landed(installed):
+		if proc.Check(l.Host, p.ID) == proc.Alive && landed(p.Root) != landed(installed) {
 			err = errors.Join(err, l.fail(ctx, "stray", p, "runs from "+p.Root+", which is not the installed planwright, "+installed))
 		}
 	}
