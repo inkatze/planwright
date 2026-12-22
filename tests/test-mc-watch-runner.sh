@@ -170,7 +170,8 @@ run_pid=""
 # The runner's own signal handler, around a pass that ends just as the signal
 # lands (tried often, since only some tries hit that moment) and around one
 # signalled twice. A handler that never ends writes its error without end:
-# head stops it at the first lines, the CPU limit if it writes nothing.
+# head stops it at the first lines, the CPU limit if it spins in silence. One
+# that blocks is left to the test runner's per-file deadline.
 cat >"$tmp/stop-wait.sh" <<EOF
 prog=stop-wait script_dir="$repo_root/scripts"
 . "\$script_dir/echo-safety.sh"
