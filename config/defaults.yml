@@ -1399,7 +1399,7 @@ core_retention_max_rows: 200000
 # for a prompt, answer or report the core delivers; how long one stays
 # unacknowledged before it is delivered again; how often the daemon runs the
 # store's upkeep and the live switches' turn; and how often it looks for a new
-# install. These, the store's limits above and the two
+# install. These, the store's limits above but core_snapshot_keep and the two
 # mission_control_escalation settings rule the whole host, so the core reads
 # them from this file and the adopter overlay alone.
 core_delivery_bound: 5s

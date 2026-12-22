@@ -619,8 +619,6 @@ Recorded while building; not part of the signed register above.
   refused its record files until the recorder runs through the core; the
   must-allow set at go-live is where that shows.
 
-## Sign-off
-
 ### Execution findings (Task 9)
 
 Recorded while building; not part of the signed register above.
@@ -637,8 +635,9 @@ Recorded while building; not part of the signed register above.
   script gives are printed without control characters. **Accepted:** a process
   of the same user that the daemon did not start can send a payload naming any
   session, as it can write the store's file directly; the sandbox profile is
-  what keeps a session from either. On macOS the daemon tells its own workers
-  apart by parent process alone.
+  what keeps a session from either. On macOS, and on Linux without control
+  group scopes, the daemon tells its own workers apart by process group and
+  parent process alone.
 - **Health signals** (risk 9 above). The daemon being down, a store that does
   not open, and each duty that keeps failing are lines of `planwright doctor
   host`. Nothing pushes them: with no daemon the timers run at core calls. The
@@ -649,8 +648,11 @@ Recorded while building; not part of the signed register above.
 - **Risk: nothing launches a worker through the daemon yet.** The launch is a
   call inside the core with no command or socket operation, so a real host's
   daemon owns no worker until a launch path uses it.
-- **Risk: a host with no daemon gathers no trial**, so its timers stay off
-  until the switch goes live by the operator's act.
+- **Risk: a host that has run no daemon gathers no trial** and records no check
+  an approval could name, so its timers stay off: the operator's early go-live
+  is refused there until a daemon has served a call.
+
+## Sign-off
 
 ### Lens review
 

@@ -18,29 +18,35 @@ While its live switch is on:
 - **Delivery.** It delivers each prompt, answer and report to its owner's inbox
   within `core_delivery_bound`, and again each `core_redelivery_interval` until
   the owner acknowledges it. An item for a session the daemon itself runs is
-  also written to that session.
-- **Escalation.** A prompt or a result its owner leaves unanswered for
+  also written to that session, each time as a message that opens a turn; one a
+  session raised itself is not. An item the operator owns is pushed to them.
+- **Escalation.** A prompt or a result its owner neither reads nor answers for
   `mission_control_escalation_window` is raised to the mission control of
   `mission_control_escalation_hub`, and at twice that time pushed to the
   operator through the notification seam (`scripts/fleet-attention.sh notify`).
-  With no hub, or when the hub's mission control is the owner, the push comes at
-  the first. The push names the item and never quotes it.
+  With no hub, none live, or the hub the item's own program or its owner, the
+  push comes at the first. A push says the item's kind, session, program and how
+  long it has waited, and never quotes it.
 - **Duties**, each `core_service_duty_interval`: the store's copy when due, its
   retention limits, and the core's own turn over the live switches
   ([the live switch](live-switch.md)).
 - **Workers.** A worker launched through the daemon is its child, in a control
   group scope of its own where the host has them, so a process that leaves its
   parent is still ended with it. The worker starts on the installed version, and
-  an answer to its prompt reaches it whole or is refused with the sender told.
+  an answer to its prompt reaches it whole or is refused with the sender told,
+  as one for a worker that has ended is.
 - **Stale sessions.** A live session on a version other than the installed one
-  is raised to its owner once.
+  is raised to its owner once for each installed version. A daemon run from a
+  checkout raises none.
 
 Whether the switch is on or off, the daemon follows updates and answers
-`planwright doctor host` and the trial below.
+`planwright doctor host` and the trial below. When the switch turns off, it
+launches no worker, and goes on delivering, escalating and answering for those
+it already runs.
 
-With the switch on and no daemon serving, the next tool call's hook takes the
-inbox's turn itself once its answer is out: the same deliveries, timers and
-pushes, later.
+With the switch on and no live daemon serving, the next tool call's hook takes
+the inbox's turn itself once its answer is written: the same deliveries, timers
+and pushes, later. The call is held while it does, within the hook's time limit.
 
 ## Enabling it on a host
 
@@ -65,18 +71,22 @@ The daemon listens on `daemon.sock` in the store's directory, which only its
 user can enter; the socket is its user's alone too, and on Linux each side also
 checks the other's user id. The caller is the session the harness names in the
 hook payload, or, for a process the daemon started, the worker it belongs to,
-whatever the payload says. A field naming a session is not read. On macOS the
-daemon knows its own workers by their parent processes only, so one that left
-its parent is judged by its payload.
+whatever the payload says. A field naming a session is not read. The daemon
+knows a worker's processes by its control group scope; on macOS, and on a Linux
+host without scopes, by process group and parent processes only, so one that
+left both is judged by its payload.
 
 ## Following an update
 
 Each `core_service_update_interval` the daemon reads the installed version from
 Claude Code's own record. A new one is first proved: its launcher must find,
-verify and run its executable. Then the daemon hands its workers over, their
+verify and run its executable, which must fit the store's schema and read its
+settings (`planwright service check`, which migrates nothing). The daemon
+fetches no executable: a session start does. Then the daemon hands its workers over, their
 pipes left open, and becomes the new version in the same process, so the
-service manager and the workers see no restart. A version that does not run
-leaves the daemon where it was, the reason in `doctor host`. It needs `jq`, and
+service manager and the workers see no restart. A version that is not proved, or
+cannot be moved to, leaves the daemon where it was, the reason in `doctor
+host`. It needs `jq`, and
 a planwright installed as a plugin; run from a checkout, it stays there.
 
 A unit starts the daemon from the link `current` beside the store, which the
@@ -95,8 +105,10 @@ version or policy, is compared with nothing. A daemon that fails or is slow
 costs the hook up to a second and a note on stderr, never its answer. With no
 daemon and the switch off, a hook does nothing for service mode.
 
-A host that runs no daemon therefore gathers no trial, and its timers stay off
-until the operator turns the switch on.
+A host that has run no daemon therefore gathers no trial and records no check
+for an approval to name, so the operator cannot turn the switch on there either
+(`planwright live-switch on` refuses), and its timers stay off. One daemon
+serving a call or two is enough to record the check.
 
 ## Settings
 
@@ -105,10 +117,13 @@ until the operator turns the switch on.
 settings are in the [options reference](../options-reference.md). They are read
 from the shipped defaults and the adopter overlay alone, since one daemon serves
 every checkout on the host. A changed setting reaches a running daemon within
-two duty intervals.
+an hour and one `core_service_duty_interval`: the hour is how long a read of the
+settings is kept.
 
 ## What it does not do yet
 
 No launch goes through the daemon: `Launch` is a call inside
-`core/internal/service`, with no operation on the socket. Nothing writes
-approval records yet, so no host can be enabled until that lands.
+`core/internal/service`, with no operation on the socket. No command reads,
+acknowledges or answers an inbox item, so on a live host each is delivered again
+until one does. Nothing writes approval records yet, so no host can be enabled
+until that lands.

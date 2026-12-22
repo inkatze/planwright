@@ -230,8 +230,8 @@ func hostSandbox(ctx context.Context) capability {
 	return c
 }
 
-// hostChannel says whether a push leaves the machine's terminals: the seam
-// takes a push on the other channels and shows no one.
+// hostChannel says whether a push reaches anyone: on the channels that lack
+// here the seam takes it and shows no one.
 func hostChannel(ctx context.Context, clk clock.Clock, root, home string) capability {
 	c := capability{name: "notifications"}
 	channel, err := installScript(ctx, clk, seamLimit, seamEnv(root, home), "/bin/sh", filepath.Join(root, "scripts", "resolve-notification-channel.sh"))

@@ -19,8 +19,11 @@ What the daemon does, and what a host without it does instead, is in
 Enable service mode on the host, on your own approval record:
 
 ```sh
-planwright host enable service --approval <record> --commit <sha>
+<plugin root>/libexec/planwright host enable service --approval <record> --commit <sha>
 ```
+
+`<plugin root>` is the installed plugin's directory, whose launcher runs every
+`planwright` command below too.
 
 That records your yes and makes the link the units start from,
 `core/current` in the plugin's data directory. The daemon keeps the link on the
