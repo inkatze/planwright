@@ -3159,7 +3159,8 @@ handle instead: `fleet-streamjson.sh stop <worker> --final`, then its fleet
 record and attention row, printing the same `retire` line over the classes
 `process`, `registry` and `attention`. A name with neither a row nor a
 stream-json runtime directory is exit 3, and the refusal names the headless
-rung's `stop` and `tmux kill-window` as the closes that apply.
+rung's `stop` and `tmux kill-window` as the closes that apply, the latter only
+once every pane in the window is known to be the session's.
 
 A session with a live `operator`, `ci` or `ready-flip` wait (set with
 `wait <name> --on <why>`) is parked, not finished: `retire` refuses it with

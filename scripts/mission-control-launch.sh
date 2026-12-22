@@ -1712,7 +1712,7 @@ release_pane() {
 # directory the refusal names the stop that applies.
 retire_unregistered() {
   if [ -L "$FH/streamjson/$1" ] || [ ! -d "$FH/streamjson/$1" ]; then
-    die "no registered session and no stream-json worker is named $1; a headless worker closes with scripts/fleet-dispatch-headless.sh stop $1, a tmux window with tmux kill-window -t <window id>" 3
+    die "no registered session and no stream-json worker is named $1; a headless worker closes with scripts/fleet-dispatch-headless.sh stop $1, a tmux window with tmux kill-window -t <window id>, only once every pane in it is known to be the session's" 3
   fi
   name_lock "$1"
   # A launch reserves its row under this same lock, so a row that appeared
