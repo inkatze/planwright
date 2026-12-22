@@ -146,6 +146,11 @@ CREATE TABLE kill_switch (
   id INTEGER PRIMARY KEY CHECK (id = 1), thrown INTEGER NOT NULL, approval TEXT NOT NULL,
   at INTEGER NOT NULL
 ) STRICT;
+`, `
+ALTER TABLE sessions ADD COLUMN root TEXT;
+CREATE TABLE inbox_notices (
+  item TEXT PRIMARY KEY REFERENCES inbox_items(id) ON DELETE CASCADE, at INTEGER NOT NULL
+) STRICT;
 `}
 
 // prunable are the tables retention may trim. Work products and approval
