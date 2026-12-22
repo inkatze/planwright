@@ -56,7 +56,8 @@ Usage:
       retire), then reclaim its worktree (scripts/mc-reclaim.sh reclaim),
       and drop its exact line once both are done and, under the runner,
       the landing is in the event store; a line a later track replaced
-      meanwhile is left alone; one line per act:
+      meanwhile is left alone; a tmux window the retire left open is named
+      on stderr; one line per act:
         landed<TAB><session><TAB><state>
         retired<TAB><session>                the retire just done
         reclaimed<TAB><session><TAB><worktree>
@@ -159,7 +160,8 @@ Usage:
       then the bounds, under their own lock: each retire done (re-checked
       first, a tmux pane sampled again; no tmux one on a pass whose stall
       scan failed) one worker-retired-idle event, raised again on a later
-      pass when the store refused it, and
+      pass when the store refused it, a tmux window it left open named on
+      stderr, and
       each handover one worker-handover-due event, the handover requested
       once per launch through scripts/session-handover.sh request where it
       is installed (mission control retires the session and launches its

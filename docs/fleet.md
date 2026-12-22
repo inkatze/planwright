@@ -3128,8 +3128,9 @@ undeclared command does. The full rules are in
 The launcher's `retire <name>` closes what it launched from its registry row.
 On tmux that is the one pane the launch created, recorded in the row: a pane
 you split into that window keeps running, the window stays open for it, and
-`retire` (or the handover `take` that ran it) names the window on stderr and
-marks it, so a later session of the same name never closes it. A row from an older launcher records no pane, so its window closes only while it
+`retire` (or the handover `take` or keeper pass that ran it) names the window
+on stderr and marks it, so a later session of the same name never closes it. A
+row from an older launcher records no pane, so its window closes only while it
 holds a single pane; with more, it is left open with the reason and the row is
 released all the same.
 
