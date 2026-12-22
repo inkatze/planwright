@@ -1408,7 +1408,8 @@ never approves a `step-record.sh write` other than a `--completion` write, nor
 any write carrying `--start` or `--end`, under any policy value and however
 the call is spelled, so every skill, prompt and full-suite record a worker
 writes waits on an approver, who can check any times it names against the
-session's own events; one naming none takes the core's readings. Unattended, that prompt parks for the
+session's own events; a skill or prompt record naming none takes the core's
+readings from its `step-record.sh begin`. Unattended, that prompt parks for the
 operator like any other the policy does not cover. Command steps are
 untouched: `step-run.sh` times their records itself. So it does for a skill
 step whose row is `in-session`, between `step-run.sh begin` and one

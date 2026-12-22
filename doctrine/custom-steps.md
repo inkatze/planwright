@@ -168,12 +168,12 @@ must pass it, and a skill or prompt step that was not skipped and omits it
 is refused when its outcome is applied or its end head is not HEAD. A given
 sha must be the full id of a commit in the worktree's repository. A session
 step's runner names neither head nor time: `step-record.sh begin` (`step-run.sh
-begin` for a skill step whose row is `in-session`), just before the step runs
-or its session launches, reads the clock and the head, and the `write` or `end`
-after it records them. A skill step degraded to `in-session` is begun as the
-skill's first act instead: the events audit wants its start after its Skill
-call. A start named by hand is refused where it reads as made up, a true one
-that falls on a whole minute included.
+begin` for a skill step whose row is `in-session`) reads the clock and the
+head, and the `write` or `end` after it records them. It runs just before a
+prompt step or a session launch; a skill run `in-session`, by its row or
+degraded, is begun as its first act, since the events audit wants its start
+after its Skill call. A start named by hand is refused where it reads as made
+up, a true one that falls on a whole minute included.
 
 Among steps, a pooled step alone also carries the **hold mark**
 `PLANWRIGHT_STEP_POOL_HOLD=<pool>:<pid>`, the slot owner's literal process id

@@ -137,8 +137,8 @@ case " $* " in
 esac
 `
 
-// An off write stamps a step's record only: any other its body printed holds
-// no line the core stamps a start in, so it is set aside.
+// An off write stamps a step's record only: the core stamps no start in any
+// other its body printed, so the placeholder would stand, and it is set aside.
 func TestAnOffWriteTakesOnlyAStepRecord(t *testing.T) {
 	t.Parallel()
 	root := t.TempDir()
