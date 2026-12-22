@@ -25,26 +25,27 @@ const TierShellGuard = "shell-guard"
 // over it.
 type Live struct {
 	Switch Switch
-	// Version is the engine as its shadow record judges it: the build and the
-	// policy it decides with. An empty one is not known: the engine is then
-	// not live, and its shadow record takes nothing.
-	Version string
+	// Rules is the digest of the routine policy the engine decides with. With
+	// none the engine is not known: it is then not live, and its shadow record
+	// takes nothing.
+	Rules string
 	// Thrown reports whether the kill switch is thrown. One that cannot be
 	// read counts as thrown: the shell path runs.
 	Thrown func(context.Context) (bool, error)
-	// Current reads the engine version the switch was turned for; a switch
-	// turned for another engine is not this one's. Nil reads none.
-	Current func(context.Context) (string, error)
+	// Current reports whether the switch was turned for this executable's
+	// engine deciding with rules; one turned for another engine is not this
+	// one's. Nil asks nothing.
+	Current func(ctx context.Context, rules string) (bool, error)
 }
 
 // shadowRecord adds the decision to the engine's shadow record. It writes, so
 // it runs once the harness has its answer.
 func (h *Hook) shadowRecord(ctx context.Context, j judged) error {
 	l := h.Live
-	if l == nil || l.Version == "" || !call.KnownType(j.entry.Kind) {
+	if l == nil || l.Rules == "" || !call.KnownType(j.entry.Kind) {
 		return nil
 	}
-	if err := l.Switch.Rebase(ctx, EngineSlice, l.Version); err != nil {
+	if err := l.Switch.Rebase(ctx, EngineSlice, l.Rules); err != nil {
 		return err
 	}
 	differs := ""
@@ -122,7 +123,7 @@ func (h *Hook) Guard(ctx context.Context, input []byte, name string, a GuardAnsw
 // write, so a busy store cannot leave the call with neither the engine nor a
 // guard answering.
 func (h *Hook) guardLive(ctx context.Context, j judged) (bool, error) {
-	if h.Live == nil || h.Live.Version == "" {
+	if h.Live == nil || h.Live.Rules == "" {
 		return false, nil
 	}
 	thrown, err := h.Live.Thrown(ctx)
@@ -130,8 +131,8 @@ func (h *Hook) guardLive(ctx context.Context, j judged) (bool, error) {
 		return false, err
 	}
 	if h.Live.Current != nil {
-		v, err := h.Live.Current(ctx)
-		if err != nil || v != h.Live.Version {
+		current, err := h.Live.Current(ctx, h.Live.Rules)
+		if err != nil || !current {
 			return false, err
 		}
 	}

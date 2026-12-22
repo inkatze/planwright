@@ -114,7 +114,9 @@ setting holding its window's length, and the digest its package exports of its
 own code, without which `Rebase` refuses it. It calls `Rebase` with
 the digest of the rules it read (empty only for a slice that has none)
 whether its switch is on or off, before it asks `Live` or calls `Observe`:
-`Live` alone does not notice a changed check. When `Rebase` fails, the slice
+`Live` alone does not notice a changed check. The engine asks `Live` first and
+`Current` beside it, which says whether the switch was turned for this check,
+and rebases once its answer is out. When `Rebase` fails, the slice
 takes its switch as off and observes nothing. A slice that cannot read its
 rules does not call `Rebase`; the question check then asks `Live` alone and,
 while live, returns the question. A slice asks `Live` before deciding and runs

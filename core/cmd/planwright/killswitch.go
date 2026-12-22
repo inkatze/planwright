@@ -87,8 +87,8 @@ const guardUsage = "usage: planwright guard <name> [--store <dir>] [--root <dir>
 
 // guardCmd runs one shell guard on the hook payload and logs its answer
 // beside the engine's. The guard's answer is passed on as it gave it while
-// the engine is in shadow, its switch was turned for another build or
-// policy, no policy could be read, or the kill switch is thrown; while the
+// the engine is in shadow, its switch was turned for other engine code or
+// another policy, no policy could be read, or the kill switch is thrown; while the
 // engine is live the guard only logs. When the core fails before it can tell
 // which of the two holds, the guard's answer is passed on; a log write that
 // fails after that changes no answer. The guard reads the whole payload, and
@@ -184,7 +184,7 @@ func logGuard(ctx context.Context, clk clock.Clock, start time.Time, root, dir, 
 	}
 	h := &corehook.Hook{Store: s, Verbs: e.Verbs(), Getenv: os.Getenv, Resolve: landing,
 		Decide: func(row *call.Session, c call.Call) engine.Decision { return e.Decide(row, c) },
-		Live:   &corehook.Live{Switch: m, Version: runningEngine(routine), Thrown: s.KillSwitchThrown, Current: engineVersion(s)},
+		Live:   engineLive(s, m, routine),
 		PassOn: passOn,
 	}
 	if _, err := h.Guard(ctx, input, name, a); err != nil {

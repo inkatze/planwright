@@ -62,7 +62,7 @@ const hookUsage = "usage: planwright hook pretooluse|permissiondenied [--store <
 // hook runs the sandbox profile in shadow only: nothing here asks its switch.
 var registered = []liveswitch.Slice{
 	{Name: question.Slice, GoLive: question.GoLive, Kind: liveswitch.NoPath, Code: question.Code},
-	{Name: corehook.EngineSlice, GoLive: engineGoLive, Kind: liveswitch.Permission, WindowKey: liveswitch.WindowEngine},
+	{Name: corehook.EngineSlice, GoLive: engineGoLive, Kind: liveswitch.Permission, WindowKey: liveswitch.WindowEngine, Code: engine.Code},
 	sandbox.Slice,
 }
 
@@ -167,7 +167,7 @@ func runHook(ctx context.Context, args []string, clk clock.Clock, out io.Writer)
 			return errors.Join(err, loadErr, s.Close())
 		}
 		h.Questions = questions(b, *root, m)
-		h.Live = &corehook.Live{Switch: m, Version: runningEngine(routine), Thrown: s.KillSwitchThrown, Current: engineVersion(s)}
+		h.Live = engineLive(s, m, routine)
 		h.Profile = &corehook.Profile{Switch: m, Layout: profileLayout(p.dir, os.UserHomeDir)}
 		h.Out = out
 		err = h.PreToolUse(ctx, input)
@@ -461,17 +461,12 @@ func shadowCmd(ctx context.Context, args []string, clk clock.Clock, out, errw io
 	return exitOK
 }
 
-// runningEngine names the engine a call decides with: the build and its
-// routine policy. It is empty when no policy could be read, since an engine
-// not known to be another must not be taken for a changed one.
-func runningEngine(routine *policy.Policy) string {
-	if routine.Digest == "" {
-		return ""
-	}
-	return version + " " + revision() + "; policy " + routine.Digest
-}
-
-// engineVersion reads the engine version the engine's switch was turned for.
-func engineVersion(s *store.Store) func(context.Context) (string, error) {
-	return func(ctx context.Context) (string, error) { return s.SwitchVersion(ctx, corehook.EngineSlice) }
+// engineLive is the engine's live switch over the store, for an engine that
+// decides with the routine policy given. A policy that could not be read has
+// no digest, which leaves the engine unknown and not live.
+func engineLive(s *store.Store, m *liveswitch.Mechanism, routine *policy.Policy) *corehook.Live {
+	return &corehook.Live{Switch: m, Rules: routine.Digest, Thrown: s.KillSwitchThrown,
+		Current: func(ctx context.Context, rules string) (bool, error) {
+			return m.Current(ctx, corehook.EngineSlice, rules)
+		}}
 }

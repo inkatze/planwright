@@ -62,7 +62,7 @@ func liveHook(t *testing.T, decide func(*call.Session, call.Call) engine.Decisio
 	}
 	sw := &engineSwitch{on: on}
 	out := &bytes.Buffer{}
-	h := &Hook{Store: s, Decide: decide, Out: out, Live: &Live{Switch: sw, Version: "build 1; policy sha256:x",
+	h := &Hook{Store: s, Decide: decide, Out: out, Live: &Live{Switch: sw, Rules: "sha256:x",
 		Thrown: func(context.Context) (bool, error) { return thrown, nil }}}
 	return liveFixture{h, s, sw, out}
 }
@@ -187,7 +187,7 @@ func TestALiveEngineAnswersBeforeItWrites(t *testing.T) {
 		t.Fatal(err)
 	}
 	sw := &answeredFirst{on: true, out: out}
-	h := &Hook{Store: s, Decide: floorOnly(), Out: out, Live: &Live{Switch: sw, Version: "build 1",
+	h := &Hook{Store: s, Decide: floorOnly(), Out: out, Live: &Live{Switch: sw, Rules: "sha256:x",
 		Thrown: func(context.Context) (bool, error) { return false, nil }}}
 	armed = true
 	err = h.PreToolUse(ctx, bashCall(t, "gh pr merge 7 --squash"))
@@ -210,7 +210,7 @@ func TestALiveEngineAnswersBeforeItWrites(t *testing.T) {
 func TestALiveEngineKeepsTheProfilesShadow(t *testing.T) {
 	p := newProfiled(t, call.HeadlessWorker)
 	sw := &engineSwitch{on: true}
-	p.Live = &Live{Switch: sw, Version: "build 1; policy sha256:x", Thrown: func(context.Context) (bool, error) { return false, nil }}
+	p.Live = &Live{Switch: sw, Rules: "sha256:x", Thrown: func(context.Context) (bool, error) { return false, nil }}
 	p.run(t, call.HeadlessWorker, "Bash", map[string]any{"command": "gh pr merge 7 --squash"})
 	if a := answered(t, p.out); a == nil || a.Out.Decision != string(engine.Deny) {
 		t.Errorf("the live engine answered %q", p.out.String())
@@ -343,7 +343,7 @@ func TestTheDecisionIsLoggedBeforeTheShadowRecord(t *testing.T) {
 	for name, in := range map[string][]byte{"a shell call": bashCall(t, "make deploy"), "a question": questionCall(t, goodQuestion)} {
 		a := newAsked(t, map[string]string{"PLANWRIGHT_SESSION_BACKEND": "stream-json", "PLANWRIGHT_WORKER_HANDLE": "w-1"}, rulesOf(t, allRules...), false)
 		ctx, spend := context.WithCancel(t.Context())
-		a.Live = &Live{Switch: &spendingSwitch{spend: spend}, Version: "build 1; policy sha256:x",
+		a.Live = &Live{Switch: &spendingSwitch{spend: spend}, Rules: "sha256:x",
 			Thrown: func(context.Context) (bool, error) { return false, nil }}
 		err := a.PreToolUse(ctx, in)
 		if ctx.Err() == nil {
@@ -359,12 +359,12 @@ func TestTheDecisionIsLoggedBeforeTheShadowRecord(t *testing.T) {
 	}
 }
 
-// An engine whose version is not known answers no call and feeds no shadow
+// An engine whose policy is not known answers no call and feeds no shadow
 // record, whatever its switch says, and a guard beside it holds.
-func TestAnEngineOfNoKnownVersionIsNotLive(t *testing.T) {
+func TestAnEngineOfNoKnownPolicyIsNotLive(t *testing.T) {
 	f := liveHook(t, floorOnly(), true, false)
-	f.h.Live.Version = ""
-	f.h.Live.Current = func(context.Context) (string, error) { return "", nil }
+	f.h.Live.Rules = ""
+	f.h.Live.Current = func(context.Context, string) (bool, error) { return true, nil }
 	if err := f.h.PreToolUse(t.Context(), bashCall(t, "make deploy")); err != nil {
 		t.Fatal(err)
 	}

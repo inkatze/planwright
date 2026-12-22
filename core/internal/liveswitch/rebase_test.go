@@ -209,6 +209,42 @@ func TestRebaseRefusesAnUnknownSliceAndOneWithNoCode(t *testing.T) {
 	}
 }
 
+// A check that asks whether its switch was turned for it, before it rebases,
+// is told yes only for the same code and the same rules.
+func TestCurrentIsTheSlicesCodeAndRules(t *testing.T) {
+	f := build(t, question, sessions)
+	changed := question
+	changed.Code = "sha256:d"
+	other, err := New(f.st, Options{Slices: []Slice{changed}, Window: f.opts.Window, EarlyGoLive: f.opts.EarlyGoLive, MustAllow: f.opts.MustAllow})
+	if err != nil {
+		t.Fatal(err)
+	}
+	current := func(m *Mechanism, slice, rules string) bool {
+		t.Helper()
+		ok, err := m.Current(context.Background(), slice, rules)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return ok
+	}
+	if current(f.Mechanism, question.Name, "sha256:a") {
+		t.Error("a switch with no version recorded is current")
+	}
+	f.rebase(question, "sha256:a")
+	if !current(f.Mechanism, question.Name, "sha256:a") {
+		t.Error("the version just recorded is not current")
+	}
+	if current(f.Mechanism, question.Name, "sha256:b") || current(other, question.Name, "sha256:a") {
+		t.Error("other rules or other code are current")
+	}
+	if current(f.Mechanism, sessions.Name, "") {
+		t.Error("a slice with no digest of its code is current")
+	}
+	if _, err := f.Current(context.Background(), "nope", ""); err == nil {
+		t.Error("an unknown slice was judged")
+	}
+}
+
 // Recording the version a switch already holds takes no write lock, so a
 // hook call judging under an unchanged check does not queue behind every
 // other writer for it.

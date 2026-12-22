@@ -116,10 +116,10 @@ rules it was judged by as the switch's version; a different version, a changed
 package or a changed block, returns the check to shadow, and a release that
 changes neither leaves it as it was
 ([live-switch.md](live-switch.md#what-a-changed-check-is)). Once live, a
-refused question is answered with a `PreToolUse` deny whose reason tells the session to rewrite it, and is
-never shown to the operator. Once that answer is written the executable exits
-0 whatever else failed in the call, naming the failure on stderr, so the
-entry passes the answer on.
+refused question is answered with a `PreToolUse` deny whose reason tells the
+session to rewrite it, and is never shown to the operator. Once that answer is
+written the executable exits 0 whatever else failed in the call, naming the
+failure on stderr, so the entry passes the answer on.
 
 ## Routine classes
 
@@ -160,13 +160,16 @@ engine refusal outside the floor does (core-rewrite REQ-D1.16).
 The engine is a slice of its own, `engine`, with a `permission` switch that is
 off when merged ([live-switch.md](live-switch.md)). Every decision from a
 session of a known type goes into its shadow record, an allow of a floor act
-marking the window unclean, and the version it records is the build and the
-routine policy's digest, so a policy edit returns the engine to shadow. A call
+marking the window unclean, and the version it records is the digest of the
+engine's own package and of the routine policy, so a change to either returns
+the engine to shadow. The code the engine decides through (the floor, the
+parser and the routine classes' matcher) is not counted, so a change there
+restarts no trial ([live-switch.md](live-switch.md#what-a-changed-check-is)). A call
 that could read no policy records nothing there, and its engine is not live.
 Once the switch is on for a session's program the hook answers the harness
 with the engine's decision, allow, deny or ask; a question the question check
-returns is answered in its place. A switch turned on for another build or
-policy counts as off for this one. The entry script still passes on only a
+returns is answered in its place. A switch turned on for other engine code or
+another policy counts as off for this one. The entry script still passes on only a
 one-line refusal, so until its go-live task widens that, only the engine's
 denials reach the harness.
 
