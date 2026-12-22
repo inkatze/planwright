@@ -50,11 +50,12 @@ Output, tab separated, one line, then any raised lines:
 An update can install a higher floor than the one a live session was
 launched with. A session the launcher started from a planwright root's own
 profile then passes while everything that profile requires is in force, and
-each entry or hook only the installed floor has follows as a raised line. A
-successor launched from the installed copy starts with all of them, the
-route for a raised hook; where only managed deny entries count, it is refused
-until the managed file holds the raised ones, and likewise for hooks. To put
-a deny entry in force before that, the operator can add it to
+each entry or hook only the installed floor has follows as a raised line;
+the check fails when those lines cannot be built. A successor launched from
+the installed copy starts with all of them, the route for a raised hook;
+where only managed deny entries count, it is refused until the managed file
+holds the raised ones, and likewise for hooks. To put a deny entry in force
+before that, the operator can add it to
 .permissions.deny of the file its line names, where it binds every session
 that reads the file, workers included: the entry over .claude/steps, which
 the worker profile leaves out on purpose, stops the file tools writing step
@@ -66,7 +67,9 @@ Every reason ends with (jq: <path>), the jq resolved from PATH when the
 check starts. A layer whose jq run fails is read once more before it fails;
 a failure that stands names jq's exit status and its stderr.
 
-Exit codes: 0 pass; 1 fail; 2 usage, or jq, sed, awk or grep absent.
+Exit codes: 0 pass; 1 fail, or a report with raised lines that could not be
+written in full, even where its pass line was; 2 usage, or jq, sed, awk or
+grep absent.
 HELP
 }
 
