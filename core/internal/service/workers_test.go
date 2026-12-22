@@ -257,6 +257,9 @@ func TestAHeldUpMoveWritesAnAnswerOnce(t *testing.T) {
 	r := newRig(t)
 	r.start()
 	ready := filepath.Join(filepath.Dir(r.dir), "ready")
+	if err := syscall.Mkfifo(ready, 0o600); err != nil {
+		t.Fatal(err)
+	}
 	w := r.launch("stall", "FIXTURE_READY="+ready)
 	r.asked(w)
 	text := `"` + strings.Repeat("long ", 60<<10) + `"`
@@ -265,11 +268,13 @@ func TestAHeldUpMoveWritesAnAnswerOnce(t *testing.T) {
 	}
 	o := r.d.owned()[0]
 	// A token still there is one more wake for a writer already in the write.
-	for range 1000 {
+	for range patience {
 		if len(o.answers) == 0 {
 			break
 		}
-		time.Sleep(time.Millisecond)
+		if _, err := r.ask(Request{Op: OpStatus}); err != nil {
+			t.Fatal(err)
+		}
 	}
 	r.moves(Install{Root: "/roots/2.0.0", Version: "2.0.0"})
 	held := make(chan error, 1)
@@ -324,9 +329,7 @@ func TestAFailedAcceptEndsNoDaemon(t *testing.T) {
 	var failed atomic.Bool
 	r.wrap = func(ln net.Listener) net.Listener { return flaky{ln, &failed} }
 	r.start()
-	for !failed.Load() {
-		time.Sleep(time.Millisecond)
-	}
+	<-r.clk.backoff
 	for range 3 {
 		r.step(bound)
 	}
@@ -553,6 +556,33 @@ func TestWorkersEndingTogetherAreRetiredOnce(t *testing.T) {
 	}
 }
 
+// A stop cuts short the turn that was retiring an ended worker, so stopping
+// the workers retires what that turn put back.
+func TestAStopRetiresWhatACutShortTurnDidNot(t *testing.T) {
+	r := newRig(t)
+	r.start()
+	r.worker("w", "alpha", "mc")
+	r.halt()
+	r.d.mu.Lock()
+	r.d.unretired["w"] = true
+	r.d.mu.Unlock()
+	cut, cancel := context.WithCancel(t.Context())
+	cancel()
+	r.d.retire(cut)
+	if r.failing("retiring w") == "" {
+		t.Fatal("the turn cut short retired the worker")
+	}
+	if err := r.d.StopWorkers(); err != nil {
+		t.Fatal(err)
+	}
+	if at, err := r.s.Place(t.Context(), "w"); err != nil || at != "" {
+		t.Errorf("the ended worker's row is still live: %q, %v", at, err)
+	}
+	if why := r.failing("retiring w"); why != "" {
+		t.Errorf("the ended worker is still failing: %s", why)
+	}
+}
+
 // REQ-E1.14: the store's upkeep, however slow, holds up no delivery.
 func TestSlowUpkeepHoldsUpNoDelivery(t *testing.T) {
 	r := newRig(t)
@@ -674,7 +704,7 @@ func TestASocketThatStaysRefusedEndsTheDaemon(t *testing.T) {
 			}
 			return
 		case <-r.clk.waiting:
-		default:
+		case <-r.clk.backoff:
 			r.clk.Advance(acceptWait)
 		}
 	}

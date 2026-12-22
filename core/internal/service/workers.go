@@ -456,7 +456,8 @@ func Abandon(given []Handover, grace time.Duration, clk clock.Clock, scope func(
 	return errors.Join(errs...)
 }
 
-// StopWorkers ends every worker the daemon runs, and launches no other.
+// StopWorkers ends every worker the daemon runs, and launches no other. It
+// retires too what a turn cut short by the stop put back.
 func (d *Daemon) StopWorkers() error {
 	d.shut(true)
 	var wg sync.WaitGroup
@@ -469,5 +470,6 @@ func (d *Daemon) StopWorkers() error {
 		})
 	}
 	wg.Wait()
+	d.retire(context.Background())
 	return errors.Join(errs...)
 }

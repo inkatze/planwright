@@ -41,8 +41,8 @@ func TestMain(m *testing.M) {
 
 // fixture is a worker that reads frames until its input ends. As "ask" it
 // asks one permission prompt when first spoken to and reports the answer it
-// read; as "stall" it asks the same but reads nothing more until the file
-// FIXTURE_READY names is there; as "forge" it calls the daemon under another
+// read; as "stall" it asks the same but reads nothing more until the pipe
+// FIXTURE_READY names is written and closed; as "forge" it calls the daemon under another
 // session's id; as "leave" it ends when spoken to; any mode reports each
 // message it is told.
 func fixture(mode string) {
@@ -92,11 +92,10 @@ func fixture(mode string) {
 		case (mode == "ask" || mode == "stall") && !asked:
 			asked = true
 			say(map[string]any{"type": "control_request", "request_id": "req-1", "request": map[string]any{"subtype": "can_use_tool"}})
-			for mode == "stall" {
-				if _, err := os.Stat(os.Getenv("FIXTURE_READY")); err == nil {
-					break
+			if mode == "stall" {
+				if _, err := os.ReadFile(os.Getenv("FIXTURE_READY")); err != nil {
+					panic(err)
 				}
-				time.Sleep(time.Millisecond)
 			}
 		case mode == "root":
 			result(os.Getenv("PLANWRIGHT_ROOT") + " " + os.Getenv("CLAUDE_PLUGIN_ROOT"))
@@ -107,16 +106,23 @@ func fixture(mode string) {
 }
 
 // cue is a fake clock that says when the daemon's loop has begun a wait: its
-// turn is over then, and the wait is on the clock.
+// turn is over then, and the wait is on the clock. backoff says the same of
+// the socket's wait after a call it could not take.
 type cue struct {
 	*clock.Fake
-	waiting chan struct{}
+	waiting, backoff chan struct{}
 }
 
 func (c cue) After(d time.Duration) <-chan time.Time {
 	w := c.Fake.After(d)
 	if d == bound/2 {
 		c.waiting <- struct{}{}
+	}
+	if d == acceptWait {
+		select {
+		case c.backoff <- struct{}{}:
+		default:
+		}
 	}
 	return w
 }
@@ -161,7 +167,7 @@ func newRig(t *testing.T) *rig {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { os.RemoveAll(dir) })
-	r := &rig{t: t, dir: filepath.Join(dir, "s"), clk: cue{clock.NewFake(time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)), make(chan struct{}, 1)}, hub: "hub"}
+	r := &rig{t: t, dir: filepath.Join(dir, "s"), clk: cue{clock.NewFake(time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)), make(chan struct{}, 1), make(chan struct{}, 1)}, hub: "hub"}
 	r.at = Install{Root: "/roots/1.0.0", Version: "1.0.0"}
 	r.live.Store(true)
 	if r.s, err = store.Open(t.Context(), store.Options{Dir: r.dir, BusyTimeout: 5 * time.Second, Snapshots: 2, Clock: r.clk}); err != nil {
