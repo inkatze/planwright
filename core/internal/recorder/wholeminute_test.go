@@ -97,7 +97,7 @@ func TestAClaimedStartOnAWholeMinuteIsRefused(t *testing.T) {
 				rule   string
 			}{
 				{round, "rule start-round-minute:"},
-				{append(slices.Clone(round), "--start-source", "begin"), "--start-source"},
+				{append(slices.Clone(round), "--start-source", "begin"), "no step-run.sh end has claimed one"},
 			} {
 				words := []string{claim.rule}
 				if on {
@@ -105,6 +105,10 @@ func TestAClaimedStartOnAWholeMinuteIsRefused(t *testing.T) {
 				}
 				f.refused(words, StepRecord, session(run, "convergence", "review", steps.KindSkill, "passed",
 					append(claim.stamps, "--head", head, "--end-head", head)...)...)
+			}
+			if on {
+				f.refused([]string{"--start-source", "the core stamps"}, StepRecord,
+					session(run, "convergence", "review", steps.KindSkill, "passed", "--start-source", "begin")...)
 			}
 		})
 	}
