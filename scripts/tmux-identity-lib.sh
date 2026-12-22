@@ -283,11 +283,14 @@ tmux_launch_panes() {
       ns = split(ENVIRON["S"], s, "\n")
       for (i = 1; i <= ns; i++) if (plain(s[i]) != "") shells[plain(s[i])] = 1
     }
-    # A pane is listed once per tmux session that shows its window. A command
-    # that spans lines, where tmux prints it raw, stays one pane.
+    # A pane is listed once per tmux session that shows its window, each time
+    # alike. A command that spans lines, where tmux prints it raw, stays one pane,
+    # and a line of it that reads as another pane makes that one untold.
     /^@[0-9]+ %[0-9]+ / || /^@[0-9]+ %[0-9]+$/ {
-      again = ($2 in seen)
-      seen[$2] = 1
+      again = ($0 in seen)
+      seen[$0] = 1
+      if (!again && ($2 in first_seen)) untold[$2] = 1
+      first_seen[$2] = 1
       if (!again) { np++; win[np] = $1; pane[np] = $2; cmd[np] = substr($0, length($1 " " $2 " ") + 1) }
       next
     }
@@ -299,13 +302,13 @@ tmux_launch_panes() {
           if (maybe_astray(cmd[i])) print id " astray " pane[i]
           continue
         }
-        if (launched(cmd[i])) {
+        if (!(pane[i] in untold) && launched(cmd[i])) {
           ours[id]++
           if (!(id in first)) first[id] = pane[i]
           if (pane[i] == ENVIRON["OWN"]) own[id] = 1
         } else {
           if (!(id in other)) other[id] = pane[i]
-          if (!(id in unclear) && (brief == "" || cmd[i] ~ /^ *$/ || typed_in(cmd[i]) || maybe(cmd[i]))) unclear[id] = pane[i]
+          if (!(id in unclear) && (brief == "" || (pane[i] in untold) || cmd[i] ~ /^ *$/ || typed_in(cmd[i]) || maybe(cmd[i]))) unclear[id] = pane[i]
         }
       }
       for (i = 1; i <= nw; i++) {

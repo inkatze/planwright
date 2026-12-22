@@ -321,6 +321,30 @@ launch_close "$win" "$srv" "$sess" 2 || rc=$?
 rc=0
 launch_close "$win" "$srv" "$sess" 2 || rc=$?
 [ "$rc" = 0 ] && ok "a window already gone counts as closed" || fail "closing a gone window: rc $rc"
+# A tmux that prints a command's newlines as they are: a line that reads as
+# another pane hides none.
+mkdir "$tmp/raw"
+cat >"$tmp/raw/tmux" <<'EOF'
+#!/bin/sh
+[ "$1" != list-panes ] || cat "${0%/*}/panes"
+EOF
+chmod +x "$tmp/raw/tmux"
+raw_says() { # <label> <expected>
+  got=$(E env PATH="$tmp/raw:/usr/bin:/bin" /bin/sh -c '. "$1"; tmux_launch_panes "$2" "$3" "" "$4"' sh "$LIB" "$sess" '@6' "$tmp/prompt")
+  [ "$got" = "$2" ] && ok "$1" || fail "$1: '$got', not '$2'"
+}
+launch_line="/bin/sh -c \"p=\$(cat -- \\\"\$1\\\") || exit 1; shift; exec \\\"\$@\\\" -- \\\"\\\$p\\\"\" offload-worker $tmp/prompt env claude --name $sess"
+printf '%s\n' "@6 %9 $launch_line" >"$tmp/raw/panes"
+raw_says "a launch listed there is the session's" "@6 all 1"
+printf '%s\n' '@5 %8 foo' '@5 %9 bar' "@6 %9 exec sleep 600 # $sess" >"$tmp/raw/panes"
+raw_says "a line of another pane's command does not hide the session's name" "@6 unknown %9"
+printf '%s\n' '@5 %8 foo' '@6 %9 bar' '@6 %9' >"$tmp/raw/panes"
+raw_says "nor a pane with no command" "@6 unknown %9"
+printf '%s\n' '@5 %8 foo' '@5 %9 bar' "@7 %9 $launch_line" '@6 %10 foo' >"$tmp/raw/panes"
+raw_says "nor a session in another window" "@7 astray %9
+@6 none"
+printf '%s\n' '@5 %8 foo' "@6 %9 $launch_line" '@6 %9 foo' >"$tmp/raw/panes"
+raw_says "nor passes another pane off as the session's" "@6 unknown %9"
 # A tmux that does not know a format prints nothing for it.
 mkdir "$tmp/old"
 cat >"$tmp/old/tmux" <<EOF
