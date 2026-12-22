@@ -354,7 +354,9 @@ replace_row() {
 }
 
 # say <tag> <session> [<text>]: a sweep line, or under the runner the
-# session's landing as an event, once per pull request, state and outcome.
+# session's landing as an event, once per pull request, state and outcome. A
+# hold that asks for a window to be closed is an outcome of its own, so one an
+# unanswered tmux caused first never keeps the ask from being raised.
 say() {
   if [ "$events" = 0 ]; then
     printf '%s\t%s%s\n' "$1" "$2" "${3:+	$3}"
@@ -364,7 +366,9 @@ say() {
     retired | held) ;;
     *) return 0 ;;
   esac
-  mc_announce "$program" "$seen" "$2	$sw_r#$sw_p	$sw_state	$1" session-landed "$2" "$sw_r#$sw_p $sw_state, $1${3:+: $3}"
+  say_key=$1
+  case ${3:-} in "session (left @"*) say_key=held-close ;; esac
+  mc_announce "$program" "$seen" "$2	$sw_r#$sw_p	$sw_state	$say_key" session-landed "$2" "$sw_r#$sw_p $sw_state, $1${3:+: $3}"
 }
 
 sweep() {
