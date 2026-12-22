@@ -89,9 +89,6 @@ type Hook struct {
 // harness nothing whatever the profile's switch says.
 type Profile struct {
 	Switch Switch
-	// Build names the executable's build, whose profile code is judged: a
-	// new build is a changed check.
-	Build string
 	// Layout reads where a session of kind k working in cwd lives, as far as
 	// it can be read; the home and the core's data home are its to fill.
 	Layout func(k sandbox.Kind, cwd string) sandbox.Session
@@ -106,14 +103,11 @@ type Questions struct {
 	// MustAllow reports whether the must-allow set holds the call; nil holds
 	// none.
 	MustAllow func(call.Call) bool
-	// Build names the executable's build, whose judges the check runs: a new
-	// build is a changed check.
-	Build string
 }
 
 // Switch is what the hook asks of a slice's live switch.
 type Switch interface {
-	Rebase(ctx context.Context, slice, version string) error
+	Rebase(ctx context.Context, slice, rules string) error
 	Observe(ctx context.Context, slice string, o liveswitch.Observation) error
 	Live(ctx context.Context, slice, program string) bool
 }
@@ -228,7 +222,7 @@ func (h *Hook) shadowProfile(ctx context.Context, j judged) error {
 	}
 	var err error
 	if call.KnownType(e.Kind) {
-		if err = p.Switch.Rebase(ctx, sandbox.Slice.Name, "build "+p.Build); err == nil {
+		if err = p.Switch.Rebase(ctx, sandbox.Slice.Name, ""); err == nil {
 			err = p.Switch.Observe(ctx, sandbox.Slice.Name, liveswitch.Observation{SessionType: e.Kind, Differs: differs})
 		}
 	}
@@ -264,7 +258,7 @@ func (h *Hook) ask(ctx context.Context, j judged) (store.DecisionEntry, error) {
 		if v.Refused() {
 			e.Outcome = string(engine.Deny)
 		}
-		err := q.Switch.Rebase(ctx, question.Slice, q.version(rules))
+		err := q.Switch.Rebase(ctx, question.Slice, rules.Digest)
 		// A block naming a rule this build cannot judge is a changed check
 		// with no window of its own: it holds nothing and records nothing in
 		// shadow, so it can never go live on rules it does not apply.
@@ -284,14 +278,6 @@ func (h *Hook) ask(ctx context.Context, j judged) (store.DecisionEntry, error) {
 		errs = append(errs, returned(h.Out, v.Reasons))
 	}
 	return e, errors.Join(errs...)
-}
-
-func (q *Questions) version(r question.Rules) string { return CheckVersion(q.Build, r) }
-
-// CheckVersion is the question check as its shadow record judges it: the
-// build whose judges run and the rules the block names them for.
-func CheckVersion(build string, r question.Rules) string {
-	return "build " + build + "; rules " + r.Digest
 }
 
 // observe adds the verdict to the check's shadow record: unclean only when it

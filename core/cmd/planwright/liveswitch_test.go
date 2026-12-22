@@ -85,11 +85,11 @@ func switchStore(t *testing.T, clk clock.Clock) (string, *liveswitch.Mechanism) 
 	return dir, m
 }
 
-// shadowInput records one input of slice's shadow run at check version v, as
-// the hook does.
-func shadowInput(t *testing.T, m *liveswitch.Mechanism, slice, v string, o liveswitch.Observation) {
+// shadowInput records one input of slice's shadow run under rules, as the hook
+// does.
+func shadowInput(t *testing.T, m *liveswitch.Mechanism, slice, rules string, o liveswitch.Observation) {
 	t.Helper()
-	if err := m.Rebase(t.Context(), slice, v); err != nil {
+	if err := m.Rebase(t.Context(), slice, rules); err != nil {
 		t.Fatal(err)
 	}
 	if err := m.Observe(t.Context(), slice, o); err != nil {
@@ -211,8 +211,8 @@ func TestATurnTakesNoLockForASliceThatCannotMove(t *testing.T) {
 // delays one that has waited longer when a busy store ends the turn early.
 func TestTheOldestWindowIsJudgedFirst(t *testing.T) {
 	passing(t, nil)
-	older := liveswitch.Slice{Name: "z-check", GoLive: "9.1", Kind: liveswitch.NoPath}
-	newer := liveswitch.Slice{Name: "a-check", GoLive: "9.2", Kind: liveswitch.NoPath}
+	older := liveswitch.Slice{Name: "z-check", GoLive: "9.1", Kind: liveswitch.NoPath, Code: "c"}
+	newer := liveswitch.Slice{Name: "a-check", GoLive: "9.2", Kind: liveswitch.NoPath, Code: "c"}
 	registering(t, newer, older)
 	clk := newClock()
 	dir, m := switchStore(t, clk)
@@ -232,7 +232,7 @@ func TestTheOldestWindowIsJudgedFirst(t *testing.T) {
 // whose first report was lost is not lost with it.
 func TestARaisedWindowIsSaidAgainEachTurn(t *testing.T) {
 	passing(t, nil)
-	engine := liveswitch.Slice{Name: "engine", GoLive: "8.1", Kind: liveswitch.Permission}
+	engine := liveswitch.Slice{Name: "engine", GoLive: "8.1", Kind: liveswitch.Permission, Code: "c"}
 	registering(t, engine)
 	clk := newClock()
 	dir, m := switchStore(t, clk)
@@ -248,6 +248,10 @@ func TestARaisedWindowIsSaidAgainEachTurn(t *testing.T) {
 		t.Errorf("the next turn: exit %d, stdout %q, stderr %q; want the raise said again", rc, out, errw)
 	}
 }
+
+// checkUnder is the question check's version under rules, as an approval
+// record names it.
+func checkUnder(rules string) string { return "code " + question.Code + "; rules " + rules }
 
 // approval writes an operator approval record, as no session can.
 func approval(t *testing.T, dir, id, act, target, commit string, at time.Time) {
@@ -269,9 +273,9 @@ func TestTheOperatorsActsRunOnARecordNamingTheCheck(t *testing.T) {
 	dir, m := switchStore(t, clk)
 	root := switchRoot(t)
 	shadowInput(t, m, question.Slice, "v2", liveswitch.Observation{})
-	approval(t, dir, "stale", liveswitch.ActOn, question.Slice, "v1", clk.Now())
+	approval(t, dir, "stale", liveswitch.ActOn, question.Slice, checkUnder("v1"), clk.Now())
 	rc, out, errw := liveSwitch(t.Context(), t, clk, "on", question.Slice, "--approval", "stale", "--store", dir, "--root", root)
-	hint := "an approval record for this act names act " + liveswitch.ActOn + ", target " + question.Slice + " and commit v2"
+	hint := "an approval record for this act names act " + liveswitch.ActOn + ", target " + question.Slice + " and commit " + checkUnder("v2")
 	if rc != exitFailed || out != "" || !strings.Contains(errw, "refused") || !strings.Contains(errw, hint) {
 		t.Errorf("a record naming another check: exit %d, stdout %q, stderr %q; want a refusal saying %q", rc, out, errw, hint)
 	}
@@ -284,7 +288,7 @@ func TestTheOperatorsActsRunOnARecordNamingTheCheck(t *testing.T) {
 		{liveswitch.ActTrial, "trial", "now off: the operator's return to its trial on approval record trial-1", store.SwitchOff},
 	} {
 		id := c.verb + "-1"
-		approval(t, dir, id, c.act, question.Slice, "v2", clk.Now())
+		approval(t, dir, id, c.act, question.Slice, checkUnder("v2"), clk.Now())
 		rc, out, errw := liveSwitch(t.Context(), t, clk, c.verb, question.Slice, "--approval", id, "--store", dir, "--root", root)
 		if rc != exitOK || errw != "" || !strings.Contains(out, question.Slice+": "+c.want) {
 			t.Errorf("%s: exit %d, stdout %q, stderr %q", c.verb, rc, out, errw)
@@ -302,7 +306,7 @@ func TestARefusalOnItsOwnRulesNamesNoRecord(t *testing.T) {
 	clk := newClock()
 	dir, m := switchStore(t, clk)
 	shadowInput(t, m, question.Slice, "v2", liveswitch.Observation{})
-	approval(t, dir, "trial-1", liveswitch.ActTrial, question.Slice, "v2", clk.Now())
+	approval(t, dir, "trial-1", liveswitch.ActTrial, question.Slice, checkUnder("v2"), clk.Now())
 	rc, _, errw := liveSwitch(t.Context(), t, clk, "trial", question.Slice, "--approval", "trial-1", "--store", dir, "--root", switchRoot(t))
 	if rc != exitFailed || !strings.Contains(errw, "already in its trial") || strings.Contains(errw, "an approval record for this act") {
 		t.Errorf("exit %d, stderr %q; want the refusal's own reason and no record hint", rc, errw)

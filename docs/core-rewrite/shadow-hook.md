@@ -104,11 +104,12 @@ unknown one named in the entry, and keeps the check in shadow: it holds
 nothing and feeds no window. The report does not count these entries.
 
 The check is logged always and holds a question only while its live switch is
-on. Each question records the executable's build and the digest of the rules
-it was judged by as the switch's version; a different version, a new release
-or a changed block, returns the check to shadow
-([live-switch.md](live-switch.md)). Once live, a refused question is answered
-with a `PreToolUse` deny whose reason tells the session to rewrite it, and is
+on. Each question records the digest of the check's own package and of the
+rules it was judged by as the switch's version; a different version, a changed
+package or a changed block, returns the check to shadow, and a release that
+changes neither leaves it as it was
+([live-switch.md](live-switch.md#what-a-changed-check-is)). Once live, a
+refused question is answered with a `PreToolUse` deny whose reason tells the session to rewrite it, and is
 never shown to the operator. Once that answer is written the executable exits
 0 whatever else failed in the call, naming the failure on stderr, so the
 entry passes the answer on.
@@ -141,8 +142,9 @@ Task 7.1's go-live waits on.
   whose floor check names any kind, the entry's `floor` field naming it. A
   floor act the hidden credentials would make fail still counts: the window
   judges what the profile allows, not what the OS would leave of the act.
-  The check's version is the executable's build, so each release restarts an
-  open clean window. A session of no known type is logged and feeds no
+  The check's version is the digest of the profile's own package, so a release
+  that changes that package restarts an open clean window and one that does
+  not leaves it open. A session of no known type is logged and feeds no
   window.
 
 The shadow report reads only the engine's entries, so these neither add to
