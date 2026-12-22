@@ -1,6 +1,9 @@
 package recorder
 
 import (
+	"fmt"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -19,13 +22,20 @@ func session(run, point, step, kind, outcome string, more ...string) []string {
 	}, more...)
 }
 
-// atWholeMinute sets the fixture's clock to the next second :00, and leaves
-// the bodies' own clock the host's.
+// atWholeMinute sets the core's clock to the next second :00, and pins the
+// one the bodies read, through date and the clock handed to them alike, to a
+// second no truth-check rule reads as round.
 func (f *fixture) atWholeMinute() time.Time {
 	f.t.Helper()
 	at := f.clk.Now().Truncate(time.Minute).Add(time.Minute)
 	f.clk.Set(at)
-	f.rec.BodyClock = clock.Real{}
+	bin := f.t.TempDir()
+	date := fmt.Sprintf("#!/bin/sh\ncase $* in *%%s*) echo %d ;; *) echo %s ;; esac\n", epoch.Unix(), epoch.Format(stamp))
+	if err := os.WriteFile(filepath.Join(bin, "date"), []byte(date), 0o755); err != nil {
+		f.t.Fatal(err)
+	}
+	f.rec.Env = append(slices.Clone(f.env), "PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	f.rec.BodyClock = clock.NewFake(epoch)
 	return at
 }
 
