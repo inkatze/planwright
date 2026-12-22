@@ -5,21 +5,18 @@ description: >
   recompute the execution freshness gate, write the verifying test first,
   implement to green, run the project's full CI with adaptive retry, converge
   via the steps_convergence list (default /polish --nested), then open a
-  draft PR referencing the brief, tasks, REQs, and tests. The execution
-  workhorse of the planwright pipeline. Assumes the worktree already exists;
-  never creates worktrees; merges or readies only through its helpers.
+  draft PR referencing the brief, tasks, REQs, and tests. Assumes the worktree
+  already exists; never creates worktrees; merges or readies only through its
+  helpers.
 argument-hint: "<task-id> [<task-id> …] [<spec>] [--resume <run>:<point>]"
 ---
 
 # /execute-task
 
-The execution layer of the planwright pipeline (REQ-E1.1–REQ-E1.5): take one
-ready unit (a single task or a cohesion bundle) from a Ready or Active spec with
-a signed-off kickoff brief and carry it from a failing test to a draft PR.
+The execution layer of the planwright pipeline (REQ-E1.1–REQ-E1.5).
 `/orchestrate` dispatches it into a prepared worktree; a human may also run it
-inside one. It works from the kickoff
-brief, the durable contract (D-3), not by re-reading the spec; sign-off and
-merge authorization are human gates (see Invariants).
+inside one. It works from the kickoff brief, the durable contract (D-3), not by
+re-reading the spec.
 
 ## Doctrine
 
@@ -135,8 +132,7 @@ protocol's dispatched arm); attended, present and wait.
     config; exit 5 — a broken install whose core default is unresolvable) is a
     **stop condition**: record to `tasks.md` Awaiting input and halt. A
     warn+degrade (an adopter/machine-local value degraded to the core default,
-    exit 0) proceeds. Record the mode; it governs how Implementation and
-    Convergence host this unit's steps (see *Step isolation*).
+    exit 0) proceeds. Record the mode (see *Step isolation*).
 11. **Update Last activity (v1); write no placement or `Status`.** On a
     format-version 2 bundle this step writes nothing — a v2 block carries no
     annotations, and derived execution state never produces commits (version
@@ -291,14 +287,21 @@ not decide, the drift trigger fires: if the brief or spec already decides it,
 proceed citing that decision; otherwise research per stake, then recommend (a
 low-stake, reversible call, considerations recorded) or **escalate** (a
 load-bearing or hard-disqualifier-adjacent call) rather than auto-defaulting. A
-decision in an uncatalogued domain writes an **observation** (the catalog grows
-through the drain loop). The catalogued domains are the prose seed unioned with
-adopter/team/machine-local additions via `scripts/resolve-catalog.sh
-decision-domains` (REQ-D1.1), so overlay domains trigger drift too. If
-`decision-domains` did not resolve, note the skipped check and use engineering
-judgment.
+decision in an uncatalogued domain writes an **observation**. The catalogued
+domains are the prose seed unioned with adopter/team/machine-local additions via
+`scripts/resolve-catalog.sh decision-domains` (REQ-D1.1), so overlay domains
+trigger drift too. If `decision-domains` did not resolve, note the skipped check
+and use engineering judgment.
 
 ### Run the full project CI (REQ-E1.2)
+
+**A unit adding a migration** looks for a twin: in a test database parallel
+units share, a version a sibling took counts as applied, so the second
+migration silently never runs. Commit, fetch, list every branch's migrations
+(`git log --all --no-renames --diff-filter=A --name-only --format= --
+<migrations-dir>`); two files on one version: give the unit's own a new one.
+Then confirm by output or schema change that each migration in the diff ran;
+a twin satisfies the recorded version.
 
 Run the `pre-ci` point, then pre-flight step 9's command, saved to a `mktemp`
 file; each attempt is `scripts/detached-run.sh start -- scripts/full-suite-run.sh
@@ -329,10 +332,8 @@ unit, parking a `park` record's text; a `resolve` or `repair` record's text
 overrides. `--need <reason>` records a stale test or needed `main` change. The sync
 changes the head a later ready-flip lands on, never who flips.
 
-**Run the convergence steps** (*Points* steps 2–5); `steps_convergence` is the
-unit's convergence phase, core's default being `polish` with `--nested`. A
-review step's `--nested` run returns its audit record without pushing or
-opening a PR. Classify each handoff:
+**Run the convergence steps** (*Points* steps 2–5). A review step's `--nested`
+run returns its audit record without pushing or opening a PR. Classify each handoff:
 
 - **Normal exit** (converged, or handed off with queued forks): `applied` or
   `passed`; fold its audit record — the four bucket tables (per
