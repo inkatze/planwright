@@ -173,6 +173,17 @@ done
 for id in '' - % 1 @1 %1x '%1;x' '%1 2' %123456789012; do
   ! E /bin/sh -c '. "$1"; tmux_valid_pane "$2"' sh "$LIB" "$id" && ok "'$id' is no pane id" || fail "'$id' passed as a pane id"
 done
+# --- tmux_mark_left: only the window its pin names is ever marked.
+mark_left() { E /bin/sh -c '. "$1"; shift; tmux_mark_left "$@"' sh "$LIB" "$@"; }
+mark_of() { "$T" show-options -wqv -t "$1" @planwright_left_open; }
+left=$("$T" new-window -d -P -F '#{window_id}' -t hub: -n left-over 'sleep 600')
+! mark_left "$left" "$old_srv" left-over && [ -z "$(mark_of "$left")" ] && ok "an id an earlier server issued is not marked" \
+  || fail "the earlier-server mark: '$(mark_of "$left")'"
+! mark_left "$left" "$srv" work-1 && [ -z "$(mark_of "$left")" ] && ok "nor a window that has another name" \
+  || fail "the renamed mark: '$(mark_of "$left")'"
+mark_left "$left" "$srv" left-over && [ -n "$(mark_of "$left")" ] && [ -z "$(mark_of "$work")" ] \
+  && ok "a window whose pin holds is marked, and no other" || fail "the matching mark: '$(mark_of "$left")', work-1 '$(mark_of "$work")'"
+"$T" kill-window -t "$left"
 pwin=$("$T" new-window -d -P -F '#{window_id}' -t hub: -n pane-host 'sleep 600')
 pane=$("$T" display-message -p -t "$pwin" '#{pane_id}')
 rc=0
