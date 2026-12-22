@@ -118,9 +118,9 @@ tmux_pane_in() {
 # restarted in between is never acted on. A pane given with the window it was
 # recorded in goes only while it is in that window, checked in the same
 # command: two windows can share a name. It never takes a whole window, which
-# may hold a pane nobody recorded (tmux_launch_close does). TP_WHY says why nothing was done. 0 closed;
-# 1 not a target (a mismatch, or no pin recorded), and nothing was done to
-# tmux; 2 unknown, left as it is; 3 already gone.
+# may hold a pane nobody recorded (tmux_launch_close does). TP_WHY says why
+# nothing was done. 0 closed; 1 not a target (a mismatch, or no pin recorded),
+# and nothing was done to tmux; 2 unknown, left as it is; 3 already gone.
 tmux_pin_close() {
   TP_WHY=''
   if ! tmux_valid_server "$2"; then
@@ -180,13 +180,12 @@ tmux_pin_close() {
 # move to another window and the death of its process, so it says which session's
 # launch started a pane where no pane id was recorded. The two helpers below
 # look for the tmux rung's launch line (scripts/offload-dispatch.sh) by its
-# words, in order: the shell that runs it first, so a command that only quotes
-# the line is not taken for it, the brief the launch was given and the session's
-# name whole. The brief lies in one fleet home, so a launch of the same name from
-# another home is not taken for it either: one as tmux's own pattern, so tmux
-# can check it in the command that closes, one in awk, which also says of a pane
-# that does not match whether that proves anything. Change them together with
-# that line. The environment and the window's name prove nothing: a pane split
+# words, in order: one as tmux's own pattern, so tmux can check it in the command
+# that closes, one in awk, which also says of a pane that does not match whether
+# that proves anything. Change them together with that line. The shell that runs
+# it has to come first, so a command that only quotes the line is not taken for
+# it. The brief has to be the row's, since a launch from another fleet home can
+# have the same name. The environment and the window's name prove nothing: a pane split
 # in inherits the one, and anybody can use the other.
 
 # tmux_launch_name <name>: a session name that is safe inside a tmux pattern.
