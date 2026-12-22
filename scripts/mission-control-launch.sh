@@ -1468,7 +1468,7 @@ cmd_launch() {
           if stop_session tmux -; then
             refuse "the tmux rung did not start $name" 1
           fi
-          [ -z "$RP_HELD" ] || die "$(close_first "$RP_HELD"): the tmux rung did not start it, but may have created that window" 1
+          [ -z "$RP_HELD" ] || die "$(close_first "$RP_HELD"): the tmux rung did not start it, but may have created a window of that name" 1
           die "retire $name once tmux answers: the tmux rung did not start it, but may have created a window" 1
           ;;
         3) refuse "refusing to launch $name: the admission gate withholds it (offload-dispatch exit 3)" 4 ;;

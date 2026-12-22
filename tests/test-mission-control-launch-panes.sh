@@ -255,6 +255,29 @@ asks "and says what to do first" "$bad_win" "$bad_name"
 retire "$bad_name"
 [ "$RC" = 0 ] && ! row_there "$bad_name" && ok "and releases the row once the window is gone" || fail "the retire after $bad_win went: rc $RC, $OUT, $ERR"
 
+# With a window of that name already open, the same failure names both.
+run mission-control-launch.sh name --program alpha --kind tower --scope bad-pair
+pair_name=$OUT
+pair_old=$("$T" new-window -d -P -F '#{window_id}' -t hub: -n "$pair_name" 'exec sleep 600')
+: >"$tmp/bad-id"
+run mission-control-launch.sh launch --program alpha --kind tower --scope bad-pair --brief "$tmp/brief.md" --backend tmux --cwd "$repo"
+pair_new=$(cat "$tmp/bad-window")
+[ "$RC" = 1 ] && [ "$pair_new" != "$bad_win" ] && window_open "$pair_old" && window_open "$pair_new" && row_there "$pair_name" \
+  && ok "a failed launch beside a window of its name closes neither" || fail "the failed launch beside $pair_old: rc $RC, $OUT, $ERR"
+pair_last=$(printf '%s\n' "$ERR" | tail -n 1)
+pair_want="or rename one only if the session is not running in it, then retire $pair_name"
+case $(printf '%s\n' "$pair_last" | cut -c1-200) in
+  *"close windows $pair_old $pair_new, $pair_want"* | *"close windows $pair_new $pair_old, $pair_want"*) ok "and its last line opens with both and what to do" ;;
+  *) fail "the failed launch did not name both windows first: $ERR" ;;
+esac
+case $pair_last in
+  *"may have created a window of that name") ok "and says one of that name may be its own" ;;
+  *) fail "the failed launch's reason: $pair_last" ;;
+esac
+"$T" kill-window -t "$pair_old"
+"$T" kill-window -t "$pair_new"
+rm -f "$(rowfile "$pair_name")"
+
 # --- A launch that cannot complete its row, its window split already.
 # bad_row <scope> <mode>: such a launch; sets NAME, WIN, PANE, SPLIT_PANE and
 # SPLIT_PID, and leaves the launch's result in RC, OUT and ERR.
