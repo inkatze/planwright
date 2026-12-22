@@ -1493,6 +1493,9 @@ cmd_launch() {
     # The session runs, but no row records it: stop it rather than leave it
     # where retire cannot find it.
     if stop_session "$backend" "$handle"; then
+      # Before the removal, which may fail as the write did: the session is
+      # gone, so what its window still holds is no later close's to take.
+      [ "$backend" != tmux ] || mark_left "$name"
       release_fleet_entry "$name" "$handle" || :
       refuse "$name started but its registry row could not be completed, so it was stopped" 1
     fi

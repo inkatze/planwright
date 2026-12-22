@@ -46,9 +46,13 @@ T="$tmp/bin/tmux"
 # PANE_RACE names a window split in front of the next conditional close, as an
 # operator splitting between the close's look and its act would. While
 # $tmp/deaf exists every query fails, as an unreachable server's do; with
-# $tmp/deaf-window only the next one about a window does. With
+# $tmp/deaf-window only the next look at a window's pin does. With
 # $tmp/bad-id the next window is created, split and reported under an
-# unusable id, its real one left in $tmp/bad-window.
+# unusable id, its real one left in $tmp/bad-window. With $tmp/bad-row the next
+# window is split and its launch cannot write its row again: a directory
+# stands where the row's temporary file goes, until a deaf-window look when
+# $tmp/bad-row says once; when it says stuck the registry turns read-only
+# instead, so the row cannot be removed either.
 cat >"$T" <<EOF
 #!/bin/sh
 t() { env -u TMUX -u TMUX_PANE '$host_tmux' -S '$sock' "\$@"; }
@@ -60,7 +64,31 @@ if [ -e '$tmp/deaf' ]; then
   case "\$1" in display-message | list-windows) echo 'lost server' >&2; exit 1 ;; esac
 fi
 if [ "\$1" = display-message ] && [ -e '$tmp/deaf-window' ]; then
-  case "\$*" in *' -t @'*) rm -f '$tmp/deaf-window'; echo 'lost server' >&2; exit 1 ;; esac
+  case "\$*" in
+    *' -t @'*'#{window_name}'*)
+      rm -f '$tmp/deaf-window'
+      [ ! -s '$tmp/row-block' ] || [ "\$(cat '$tmp/bad-row-mode')" != once ] || rmdir "\$(cat '$tmp/row-block')"
+      echo 'lost server' >&2
+      exit 1
+      ;;
+  esac
+fi
+if [ "\$1" = new-window ] && [ -e '$tmp/bad-row' ]; then
+  mv '$tmp/bad-row' '$tmp/bad-row-mode'
+  made=\$(t "\$@")
+  t split-window -d -P -F '#{pane_id} #{pane_pid}' -t "\${made%% *}" 'exec sleep 600' >'$tmp/bad-row-split'
+  printf '%s\n' "\$made" >'$tmp/bad-row-made'
+  for r in '$fleet/mission-control/sessions'/mc-*; do
+    [ "\$(awk -F '\t' '\$1 == "name" { print \$2 }' "\$r")" = "\${made##* }" ] || continue
+    printf '%s\n' "\$r.tmp.\$(awk -F '\t' '\$1 == "pid" { print \$2 }' "\$r")" >'$tmp/row-block'
+  done
+  if [ "\$(cat '$tmp/bad-row-mode')" = stuck ]; then
+    chmod 500 '$fleet/mission-control/sessions'
+  else
+    mkdir "\$(cat '$tmp/row-block')"
+  fi
+  printf '%s\n' "\$made"
+  exit 0
 fi
 if [ "\$1" = new-window ] && [ -e '$tmp/bad-id' ]; then
   rm -f '$tmp/bad-id'
@@ -187,6 +215,33 @@ retire "$bad_name"
 "$T" set-option -gwu @planwright_left_open
 [ "$RC" = 0 ] && ! window_open "$bad_win" && ! row_there "$bad_name" && ok "and the next one closes the session's window, whatever the option's global value" \
   || fail "the retire a failed launch asks for: rc $RC, $OUT, $ERR"
+
+# --- A launch that cannot complete its row, its window split already.
+# bad_row <scope> <mode>: such a launch; sets NAME, WIN, PANE, SPLIT_PANE and
+# SPLIT_PID, and leaves the launch's result in RC, OUT and ERR.
+bad_row() {
+  rm -f "$tmp/row-block" "$tmp/bad-row-made" "$tmp/bad-row-split"
+  run mission-control-launch.sh name --program alpha --kind tower --scope "$1"
+  NAME=$OUT
+  printf '%s\n' "$2" >"$tmp/bad-row"
+  run mission-control-launch.sh launch --program alpha --kind tower --scope "$1" --brief "$tmp/brief.md" --backend tmux --cwd "$repo"
+  WIN='' PANE='' SPLIT_PANE='' SPLIT_PID=''
+  read -r WIN _ PANE _ <"$tmp/bad-row-made"
+  read -r SPLIT_PANE SPLIT_PID <"$tmp/bad-row-split"
+  [ -n "$PANE" ] && [ -s "$tmp/row-block" ] && split_runs || fail "fixture: the launch of $NAME met no failing row write: $OUT $ERR"
+  chmod 700 "$fleet/mission-control/sessions"
+  rmdir "$(cat "$tmp/row-block")" 2>/dev/null
+  rm -f "$tmp/deaf-window"
+}
+bad_row row-stopped always
+[ "$RC" = 1 ] && split_runs && ! pane_open "$PANE" && ! row_there "$NAME" && ok "a launch that cannot complete its row stops its session and spares a pane split in" \
+  || fail "the launch with no row: rc $RC, $OUT, $ERR"
+case $ERR in *"left $WIN open"*) ok "and names the window" ;; *) fail "the launch with no row said nothing of the window: $ERR" ;; esac
+spared "and a later retire of that name does not close the spared pane" "$NAME"
+
+bad_row row-stuck stuck
+[ "$RC" = 1 ] && split_runs && ! pane_open "$PANE" && row_there "$NAME" || fail "fixture: the stuck launch: rc $RC, $OUT, $ERR"
+spared "nor does the retire of a row that launch could not remove" "$NAME"
 
 # --- A row that cannot be removed: its windows stay findable by name, since
 # the session may still run in one.
