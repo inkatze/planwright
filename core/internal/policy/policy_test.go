@@ -339,6 +339,40 @@ func TestThePolicyDigestIgnoresTheInstallRoot(t *testing.T) {
 	}
 }
 
+// A policy the store would not take is reported, and still kept by a later
+// Keep.
+func TestAPolicyNotKeptIsReportedAndKeptLater(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "routine-classes.json")
+	if err := os.WriteFile(file, shipped(t), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	k := &refusing{err: errors.New("the store is busy")}
+	p, err := Load(t.Context(), floor.New(), k, root, file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := p.Keep(t.Context(), k); !errors.Is(err, k.err) {
+		t.Errorf("a refused write returned %v", err)
+	}
+	k.err = nil
+	if err := p.Keep(t.Context(), k); err != nil || k.digest != p.Digest {
+		t.Errorf("the second try kept %q, %v", k.digest, err)
+	}
+}
+
+// refusing is a store that fails to take a policy while err is set.
+type refusing struct {
+	keeper
+	err error
+}
+
+func (k *refusing) KeepPolicy(ctx context.Context, digest, body string) error {
+	if k.err != nil {
+		return k.err
+	}
+	return k.keeper.KeepPolicy(ctx, digest, body)
+}
+
 type counting struct {
 	keeper
 	kept int
