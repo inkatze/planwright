@@ -155,13 +155,16 @@ rm -f "$tmp/deaf"
   || fail "the unanswered retire: rc $RC, $OUT, $ERR"
 "$T" kill-pane -t "$PANE"
 
-# --- A failed launch whose window was split already: not proven stopped.
+# --- A failed launch whose window was split already: not proven stopped. Its
+# row records no pane, whatever tmux_pane the caller's environment holds.
 : >"$tmp/bad-id"
-run mission-control-launch.sh launch --program alpha --kind tower --scope bad-id --brief "$tmp/brief.md" --backend tmux --cwd "$repo"
+tmux_pane=%999 run mission-control-launch.sh launch --program alpha --kind tower --scope bad-id --brief "$tmp/brief.md" --backend tmux --cwd "$repo"
 bad_rc=$RC bad_err=$ERR bad_win=$(cat "$tmp/bad-window")
 run mission-control-launch.sh name --program alpha --kind tower --scope bad-id
 [ "$bad_rc" = 1 ] && window_open "$bad_win" && row_there "$OUT" && ok "a failed launch that leaves its split window open keeps the row" \
   || fail "the failed launch: rc $bad_rc, window '$bad_win', $bad_err"
+[ "$(row_field "$OUT" pane)" = - ] && ok "and its row takes no pane id from the environment" \
+  || fail "the failed launch recorded pane '$(row_field "$OUT" pane)'"
 case $bad_err in *"could not be closed"*) ok "and says it could not be closed" ;; *) fail "the failed launch gave no reason: $bad_err" ;; esac
 
 # --- A pane the operator split in survives a retire; the session's closes.
