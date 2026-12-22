@@ -205,11 +205,12 @@ for cols in "1 5" "" " " "1 1"; do
   fi
 done
 
-# named_columns <file>...: the columns the files' replay_columns calls name.
+# named_columns <file>...: the columns the files' replay_columns calls name;
+# it reads only a call that starts its line.
 named_columns() {
   sed -n 's/^[[:space:]]*replay_columns //p' "$@" | tr ' ' '\n' | sort | tr '\n' ' '
 }
-printf 'replay_columns %s\n' 4 1 >"$SANDBOX/columns-a"
+printf 'replay_columns 4 1\n' >"$SANDBOX/columns-a"
 printf 'replay_columns %s\n' 2 3 >"$SANDBOX/columns-b"
 printf '  replay_columns 4\n' >"$SANDBOX/columns-repeat"
 if [ "$(named_columns "$SANDBOX/columns-a" "$SANDBOX/columns-b")" = "1 2 3 4 " ]; then
