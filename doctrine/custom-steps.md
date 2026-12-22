@@ -166,7 +166,12 @@ A step record's `--head` defaults to the begin record's head, else HEAD for
 a step that left it unchanged. With no begin record, a step that changed it
 must pass it, and a skill or prompt step that was not skipped and omits it
 is refused when its outcome is applied or its end head is not HEAD. A given
-sha must be the full id of a commit in the worktree's repository.
+sha must be the full id of a commit in the worktree's repository. A session
+step's runner names neither head nor time: `step-record.sh begin` (`step-run.sh
+begin` for an in-session skill step), just before the step runs or its session
+launches, reads the clock and the head, and the `write` or `end` after it
+records them. A start named by hand is refused where it reads
+as made up, a true one that falls on a whole minute included.
 
 Among steps, a pooled step alone also carries the **hold mark**
 `PLANWRIGHT_STEP_POOL_HOLD=<pool>:<pid>`, the slot owner's literal process id
@@ -501,7 +506,8 @@ head SHA at start and at end, the run id, point, step id, kind, target,
 hosting, backend, session id where one exists, start and end times, the
 start source where one was given (the commit, comment, review, or check the
 start was read from, or the `step-run.sh begin` that stamped an in-session
-skill step's start, its record written by the matching `end`), outcome,
+skill step's start, its record written by the matching `end`, or the
+`step-record.sh begin` that stamped any other session step's), outcome,
 a bounded excerpt (a session step's classification excerpt or a command
 step's output tail, stored screened through the repository's secret screen
 and stripped of non-printable bytes), the full captured output's cache path

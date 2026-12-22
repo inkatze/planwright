@@ -178,15 +178,15 @@ whenever one exists):
    seam (`offload-dispatch`; headless refuses `tmux`:
    `scripts/fleet-streamjson.sh launch <worker> <scope> --prompt-file <file>`), recording
    session id or the doc's degradation to `in-session`; `continue` resumes the predecessor's id
-   (behind a skip, the one its line names) or records `failed`. Commands run
+   or records `failed`. Commands run
    through `step-run.sh` (foreground, waited in-turn): `isolated` by
    `command`, session-hosted between `begin --owner $PPID`, whose printed
    `run` line the shell tool runs, and `end`. A refused context value
    (exit 6) is `failed`. Past its `timeout`, a session-owned step is stopped
    through the seam or no longer waited on (recording which), outcome
    `failed`; an `in-session` command's goes to the shell tool.
-3. **Record** each session step's outcome from its handoff through
-   `step-record.sh write` (an `in-session`-row skill: `step-run.sh begin`/`end
+3. **Record** each session step: `step-record.sh begin` before launch, then
+   from its handoff `write`, naming no time or head (an `in-session`-row skill: `step-run.sh begin`/`end
    --outcome`, `/polish --nested --step-run <run>` itself), printing the next step's `PREV_RECORD`
    (`step-record.sh heads`: the head move); a `skip` line records `skipped`, code `missing`.
 4. **Posture:** a `halted` or `failed` step under `on-failure: halt` ends the
