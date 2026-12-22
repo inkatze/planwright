@@ -239,9 +239,16 @@ bad_row row-stopped always
 case $ERR in *"left $WIN open"*) ok "and names the window" ;; *) fail "the launch with no row said nothing of the window: $ERR" ;; esac
 spared "and a later retire of that name does not close the spared pane" "$NAME"
 
-bad_row row-stuck stuck
-[ "$RC" = 1 ] && split_runs && ! pane_open "$PANE" && row_there "$NAME" || fail "fixture: the stuck launch: rc $RC, $OUT, $ERR"
-spared "nor does the retire of a row that launch could not remove" "$NAME"
+chmod 500 "$fleet/mission-control/sessions"
+if hermetic_access_denied w "$fleet/mission-control/sessions"; then
+  chmod 700 "$fleet/mission-control/sessions"
+  bad_row row-stuck stuck
+  [ "$RC" = 1 ] && split_runs && ! pane_open "$PANE" && row_there "$NAME" || fail "fixture: the stuck launch: rc $RC, $OUT, $ERR"
+  spared "nor does the retire of a row that launch could not remove" "$NAME"
+else
+  chmod 700 "$fleet/mission-control/sessions"
+  ok "skip: mode 500 does not stop this user removing a row, so no launch met one it could not remove"
+fi
 
 # With tmux silent on the window too, the stop is not proven and the launch asks
 # for a retire by name, which has to know the window and pane.
@@ -271,10 +278,14 @@ awk -F '\t' -v OFS='\t' '$1 == "handle" || $1 == "server" { $2 = "-" } { print }
   && cat "$tmp/oldrow" >"$(rowfile "$NAME")"
 split "$WIN"
 chmod 500 "$fleet/mission-control/sessions"
-retire "$NAME"
+if hermetic_access_denied w "$fleet/mission-control/sessions"; then
+  retire "$NAME"
+  [ "$RC" = 1 ] && row_there "$NAME" && [ -z "$("$T" show-options -wqv -t "$WIN" @planwright_left_open)" ] && ok "a retire that cannot remove the row leaves its window unmarked" \
+    || fail "the stuck retire: rc $RC, mark '$("$T" show-options -wqv -t "$WIN" @planwright_left_open)', $OUT, $ERR"
+else
+  ok "skip: mode 500 does not stop this user removing a row, so no retire met one it could not remove"
+fi
 chmod 700 "$fleet/mission-control/sessions"
-[ "$RC" = 1 ] && row_there "$NAME" && [ -z "$("$T" show-options -wqv -t "$WIN" @planwright_left_open)" ] && ok "a retire that cannot remove the row leaves its window unmarked" \
-  || fail "the stuck retire: rc $RC, mark '$("$T" show-options -wqv -t "$WIN" @planwright_left_open)', $OUT, $ERR"
 retire "$NAME"
 [ "$RC" = 0 ] && split_runs && ! row_there "$NAME" && ok "and the retry releases it" || fail "the stuck retry: rc $RC, $OUT, $ERR"
 case $ERR in *"left $WIN open"*) ok "and names the window again" ;; *) fail "the stuck retry said nothing of the window: $ERR" ;; esac
