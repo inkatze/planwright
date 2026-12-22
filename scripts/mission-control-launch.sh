@@ -1213,7 +1213,7 @@ cmd_launch() {
   # A stream-json session is found by its name; a tmux one by the window id
   # the rung reports.
   handle=-
-  tmux_server=-
+  tmux_server=- tmux_pane=-
   [ "$backend" != stream-json ] || handle=$name
   token=$(new_token)
 
