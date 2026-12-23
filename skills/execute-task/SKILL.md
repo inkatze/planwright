@@ -224,7 +224,7 @@ session.
 
 ### Commit convention (REQ-C1.4, D-2)
 
-Every commit authored for the unit carries the
+Every commit this skill authors carries the
 `Planwright-Task` trailer `spec-format` defines under *Branch, worktree, and
 task-id grammar*, copied from the first call's output:
 
