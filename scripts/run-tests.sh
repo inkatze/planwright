@@ -994,6 +994,13 @@ if [ -z "${PLANWRIGHT_TEST_CORE_RELEASE:-}" ]; then
     exit 2
   fi
   mkdir "$log_dir/core-home" || exit 2 # not-a-lock: a fresh per-run directory
+  # Installed here: with none installed the registry and lock shims run their
+  # shell code, and a suite would pass without the core.
+  if ! PLANWRIGHT_CORE_FIXTURE_RELEASE="$log_dir/core-release" PLANWRIGHT_CORE_FIXTURE_OPT_IN=test-only \
+    PLANWRIGHT_CORE_HOME="$log_dir/core-home" "$repo_root/libexec/planwright" --core-fetch >>"$log_dir/core-release.log" 2>&1; then
+    echo "run-tests: the core did not install, so no shim can run: $(tail -n 5 "$log_dir/core-release.log")" >&2
+    exit 2
+  fi
   export PLANWRIGHT_TEST_CORE_RELEASE="$log_dir/core-release" PLANWRIGHT_TEST_CORE_HOME="$log_dir/core-home"
 fi
 

@@ -113,9 +113,29 @@ tracked `.claude/planwright.yml` cannot set it, nor can a
 never picks the download source; the adopter and machine-local layers can,
 and a file named by `PLANWRIGHT_LOCAL_CONFIG` is taken as given.
 `core_offline: true`
-fetches nothing anywhere. Neither falls back to the shell scripts: shell
-returns only through the kill switch. The options reference has a row for
-each setting.
+fetches nothing anywhere. Neither falls back to the shell scripts, but for
+the two below: shell otherwise returns only through the kill switch. The
+options reference has a row for each setting.
+
+## The registry and lock scripts before their core is here
+
+`scripts/fleet-state.sh` and `scripts/orchestrate-lock.sh` keep working after
+an update whose core is not installed yet: until a verified copy that knows
+them is on the machine, the launcher runs the shell code they held
+(`scripts/<name>-shell.sh`), at once and with no fetch. That is the case
+
+- while the last verified copy is of a version older than these two;
+- with no verified copy at all, whether the fetch is still running, failed or
+  is switched off; and
+- in a tree newer than its version's own release, such as a checkout of
+  `main` between two releases.
+
+The first call asks the copy once whether it knows the script. A copy that
+does answers every call from then on. Two things stay refused: a retire in a
+fleet home where the core has already decided, since only the core's store
+holds the worker's unread items, and any call over a copy that fails its
+checks. A call of these two never waits on a download, a hook's included.
+Every other command follows the rules above.
 
 ## Placement and the install record
 
@@ -192,7 +212,8 @@ overrides all three.
 
 A version whose pin says `version none`, or whose release has no assets, fails
 closed at first use when no older verified copy runs in its place (a hook off
-the safety list skips instead). For a marketplace install that includes the time between
+the safety list skips instead, and the registry and lock scripts run their
+shell code). For a marketplace install that includes the time between
 the publish step moving the `release` branch, once the GitHub Release exists,
 and the assets' upload, when a plugin update already carries the new version;
 for a writer install from a checkout of `main` it starts at the release PR's

@@ -25,6 +25,9 @@ through the core; any other goes to the shell body whole.
   call that names the worker or the next look at the workers.
 - **The store cannot be read.** The body answers, but once the core has
   decided in that fleet home a `retire` is refused.
+- **No core that knows the two is installed**, as after an update whose core
+  is still to come. The launcher runs the body, with the same refusal
+  ([delivery](delivery.md#the-registry-and-lock-scripts-before-their-core-is-here)).
 - **The kill switch** ([the shadow hook](shadow-hook.md)) gives every call
   back to the bodies while it is thrown.
 

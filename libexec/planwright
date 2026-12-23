@@ -7,7 +7,8 @@
 # once it matched this tree's pin (core/release.sha256), never a checksum
 # served beside it, and passed the release's attestation check. While this
 # version's copy is missing the last verified older copy runs; a hook call
-# with none blocks or skips by config/defaults.yml's safety-hook list. Other
+# with none blocks or skips by config/defaults.yml's safety-hook list, and the
+# registry and lock scripts run their shell code (stand_in). Other
 # failures exit 69, the shims' reserved code (a hook call: 2, a deny), leaving
 # nothing unverified to run; docs/core-rewrite/delivery.md has the details.
 set -u
@@ -766,6 +767,50 @@ run_copy() {
   exec "$rc_exe" "$@"
 }
 
+# The two scripts whose shell code stands in for a core that is not here yet:
+# sessions register and lock through them, and an update must not stop that.
+stand_in=''
+case ${1-} in
+  fleet-state | orchestrate-lock)
+    stand_in=$root/scripts/$1-shell.sh
+    [ -x "$stand_in" ] || stand_in=''
+    ;;
+esac
+
+# knows <exe> <command>: the verified copy <exe> is no older than <command>.
+# Asked of the copy itself, with no arguments, which changes nothing; a yes is
+# noted beside the copy, whose bytes never change, so it is asked once.
+knows() {
+  [ -n "$stand_in" ] && [ ! -e "$1.knows-$2" ] || return 0
+  kn_rc=0
+  kn_said=$(PLANWRIGHT_ROOT=$root "$1" "$2" </dev/null 2>&1) || kn_rc=$?
+  case $kn_said in
+    *"unknown command \"$2\""*) return 1 ;;
+  esac
+  # A copy that could not run has not answered.
+  [ "$kn_rc" -le 2 ] || return 0
+  (: >"$1.knows-$2") 2>/dev/null || :
+}
+
+# run_stand_in <script> <args...>: the script's shell code, for good. What
+# stands against a retire, an unread item, is in the core's store alone, so
+# where the core has decided before a retire is refused, as the core itself
+# refuses one when it cannot read its store.
+run_stand_in() {
+  if [ "$1 ${2-}" = 'fleet-state retire' ]; then
+    rs_home=$("$stand_in" root 2>/dev/null) || rs_home=''
+    if [ -n "$rs_home" ] && { [ -e "$rs_home/.core-live" ] || [ -L "$rs_home/.core-live" ]; }; then
+      printf '%s\n' "$1: the core that keeps the workers' unread items is not installed, so whether the worker has one is not known; nothing was retired" >&2
+      exit 2
+    fi
+  fi
+  shift
+  restore_caller_env
+  PLANWRIGHT_ROOT=$root
+  export PLANWRIGHT_ROOT
+  exec "$stand_in" "$@"
+}
+
 # fetch_with_retries: the fetch, retried core_fetch_retries times, the whole
 # ending at core_fetch_time_bound.
 fetch_with_retries() {
@@ -847,12 +892,16 @@ fi
 if installed; then
   read_pin || refuse "$pin_err"
   check_copy "$exe" "$want" "$home/$version"
+  knows "$exe" "${1-}" || run_stand_in "$@"
   run_copy "$exe" "$@"
 fi
 if last_verified; then
-  check_copy "$home/$older/$os-$arch/planwright" '' "$home/$older"
-  run_copy "$home/$older/$os-$arch/planwright" "$@"
+  older_exe=$home/$older/$os-$arch/planwright
+  check_copy "$older_exe" '' "$home/$older"
+  knows "$older_exe" "${1-}" || run_stand_in "$@"
+  run_copy "$older_exe" "$@"
 fi
+[ -z "$stand_in" ] || run_stand_in "$@"
 # A tool call must never wait on a download: with PLANWRIGHT_CORE_NO_FETCH
 # set, no verified copy is a refusal, ahead of a hook's own no-copy handling.
 [ -z "${PLANWRIGHT_CORE_NO_FETCH:-}" ] \

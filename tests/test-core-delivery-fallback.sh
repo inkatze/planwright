@@ -91,18 +91,23 @@ set_key() {
   mv "$1/config/defaults.new" "$1/config/defaults.yml"
 }
 
-# new_release <dir> <version>: a fixture release whose asset reports
-# <version>, behaving per the PW_TEST_MODE its caller sets, with its pin, a
-# bundle, and an attestation verifier that logs each call and fails while a
-# file named attest-fail sits beside it, or waits while one named attest-wait
-# does.
+# new_release <dir> <version> [<unknown>]: a fixture release whose asset
+# reports <version>, behaving per the PW_TEST_MODE its caller sets, with its
+# pin, a bundle, and an attestation verifier that logs each call and fails
+# while a file named attest-fail sits beside it, or waits while one named
+# attest-wait does. The asset appends its arguments to PW_TEST_LOG when that is
+# set, and does not know a command matching the pattern <unknown>.
 new_release() {
-  r=$1 v=$2
+  r=$1 v=$2 unknown=${3-}
   mkdir -p "$r"
   cat >"$r/planwright-$v-$plat" <<EOF
 #!/bin/sh
 case \${1-} in
   --version | version) printf '%s\n' "planwright $v"; exit 0 ;;
+esac
+[ -z "\${PW_TEST_LOG-}" ] || printf '%s\n' "\$*" >>"\$PW_TEST_LOG"
+case \${1-} in
+  ${unknown:-no-such-command}) printf '%s\n' "planwright: unknown command \\"\$1\\"" >&2; exit 2 ;;
 esac
 case \${PW_TEST_MODE-} in
   crash) kill -SEGV \$\$ ;;
@@ -791,6 +796,89 @@ rc=0
   "$t/libexec/planwright" --core-fetch) </dev/null >"$tmp/out" 2>"$tmp/err" || rc=$?
 [ "$rc" = 0 ] && grep -q '^release download v1.2.3 --repo example/planwright ' "$tmp/g9.log" \
   || fail "a machine-local file behind a redirected .claude was honoured: exit $rc: $(cat "$tmp/g9.log") $(cat "$tmp/err")"
+
+# --- REQ-H1.5: until a core that knows them is installed, the registry and
+# lock scripts run the shell code they held, at once and with no fetch: over an
+# older copy that does not know them, with no copy at all, and over this
+# version's own copy when the tree is newer than its release. A retire is
+# refused where the core has decided before.
+# run_s <tree> <home> <release> <script> <args...>: run one of the two.
+run_s() {
+  t=$1 h=$2 rel=$3 s=$4
+  shift 4
+  rc=0
+  PLANWRIGHT_CORE_HOME=$h PLANWRIGHT_CORE_FIXTURE_RELEASE=$rel PLANWRIGHT_FLEET_STATE_DIR=$fleet \
+    "$t/scripts/$s.sh" "$@" </dev/null >"$tmp/out" 2>"$tmp/err" || rc=$?
+}
+both='fleet-state | orchestrate-lock'
+new_tree "$tmp/t10o" 1.2.2
+new_release "$tmp/r10o" 1.2.2 "$both"
+new_tree "$tmp/t10" 1.2.3
+new_release "$tmp/r10" 1.2.3
+new_release "$tmp/r10u" 1.2.3 "$both"
+new_tree "$tmp/t10f" 1.2.3
+set_key "$tmp/t10f" core_offline '"true"'
+spec10=$tmp/lock-repo/specs/demo
+mkdir -p "$spec10"
+git init -q "$tmp/lock-repo" || fail "git init failed"
+for have in older none offline same; do
+  h="$tmp/h10-$have" tree=$tmp/t10 rel10=$tmp/r10 fleet=$tmp/fleet-$have
+  case $have in
+    older) run_l "$tmp/t10o" "$h" "$tmp/r10o" --version ;;
+    offline) tree=$tmp/t10f ;;
+    same)
+      rel10=$tmp/r10u
+      run_l "$tree" "$h" "$rel10" --version
+      ;;
+  esac
+  before=$(attempts "$rel10")
+  run_s "$tree" "$h" "$rel10" fleet-state register w alpha
+  [ "$rc" = 0 ] && grep -q "w	alpha" "$fleet/registry" || fail "no matching core ($have): a register exited $rc: $(cat "$tmp/err")"
+  run_s "$tree" "$h" "$rel10" fleet-state root
+  [ "$rc" = 0 ] && [ "$(cat "$tmp/out")" = "$fleet" ] || fail "no matching core ($have): root exited $rc: $(cat "$tmp/out" "$tmp/err")"
+  run_s "$tree" "$h" "$rel10" orchestrate-lock acquire "$spec10" --owner-pid "$$"
+  [ "$rc" = 0 ] || fail "no matching core ($have): a lock exited $rc: $(cat "$tmp/err")"
+  run_s "$tree" "$h" "$rel10" orchestrate-lock release "$spec10" --owner-pid "$$"
+  [ "$rc" = 0 ] || fail "no matching core ($have): the lock was not given back ($rc): $(cat "$tmp/err")"
+  : >"$fleet/.core-live"
+  run_s "$tree" "$h" "$rel10" fleet-state retire w alpha
+  [ "$rc" = 2 ] && grep -q 'nothing was retired' "$tmp/err" \
+    || fail "no matching core ($have): a retire where the core has decided exited $rc: $(cat "$tmp/err")"
+  if grep -q 'closed$' "$fleet/registry"; then fail "no matching core ($have): a refused retire closed the line"; fi
+  run_s "$tree" "$h" "$rel10" fleet-state register v alpha
+  [ "$rc" = 0 ] || fail "no matching core ($have): a register where the core has decided exited $rc: $(cat "$tmp/err")"
+  rm "$fleet/.core-live"
+  run_s "$tree" "$h" "$rel10" fleet-state retire w alpha
+  [ "$rc" = 0 ] && grep -q '	w	alpha	.*closed$' "$fleet/registry" \
+    || fail "no matching core ($have): a retire exited $rc: $(cat "$tmp/err" "$fleet/registry")"
+  [ "$(attempts "$rel10")" = "$before" ] || fail "no matching core ($have): a call fetched"
+done
+# ...any other command is refused as ever,
+h="$tmp/h10-none"
+rc=0
+PLANWRIGHT_CORE_NO_FETCH=1 PLANWRIGHT_CORE_HOME=$h PLANWRIGHT_CORE_FIXTURE_RELEASE=$tmp/r10 \
+  "$tmp/t10/libexec/planwright" step-record heads </dev/null >"$tmp/out" 2>"$tmp/err" || rc=$?
+[ "$rc" = 69 ] || fail "no copy: another command exited $rc, want 69"
+# ...and so is a copy that fails its record, which is no missing core,
+fleet=$tmp/fleet-altered
+cp -Rp "$tmp/h10-older" "$tmp/h10-altered"
+printf '# altered\n' >>"$tmp/h10-altered/1.2.2/$plat/planwright"
+run_s "$tmp/t10" "$tmp/h10-altered" "$tmp/r10" fleet-state register w alpha
+[ "$rc" = 69 ] && [ ! -e "$fleet/registry" ] || fail "an altered copy: a register exited $rc, want 69"
+# ...while a copy that knows them answers, asked only once whether it does.
+run_l "$tmp/t10" "$tmp/h10-knows" "$tmp/r10" --version
+export PW_TEST_LOG=$tmp/log10
+for n in 1 2; do
+  run_s "$tmp/t10" "$tmp/h10-knows" "$tmp/r10" fleet-state register w alpha
+  [ "$rc" = 0 ] && grep -q '^core 1.2.3 ran: fleet-state register w alpha' "$tmp/out" \
+    || fail "a core that knows the registry, call $n: exit $rc: $(cat "$tmp/out" "$tmp/err")"
+done
+# A copy that failed when it was asked is asked again.
+PW_TEST_MODE=crash run_s "$tmp/t10" "$tmp/h10-knows" "$tmp/r10" orchestrate-lock acquire "$spec10"
+[ ! -e "$tmp/h10-knows/1.2.3/$plat/planwright.knows-orchestrate-lock" ] || fail "a copy that crashed was taken to have answered"
+unset PW_TEST_LOG
+[ "$(grep -c '^fleet-state register w alpha$' "$tmp/log10")" = 2 ] && [ "$(grep -c '^fleet-state' "$tmp/log10")" = 3 ] \
+  || fail "a core that knows the registry was run as: $(cat "$tmp/log10")"
 
 # --- REQ-B1.15: the shipped defaults file and the options reference each
 # carry the delivery settings.

@@ -10,8 +10,9 @@
 # <dir>/release, beside its checksum pin, an empty attestation bundle and a
 # pass-through attestation check, then exports
 # PLANWRIGHT_CORE_FIXTURE_OPT_IN=test-only, PLANWRIGHT_CORE_FIXTURE_RELEASE
-# and PLANWRIGHT_CORE_HOME (<dir>/home, where the launcher installs it on
-# first use). Returns non-zero, naming the step on stderr, when go is missing
+# and PLANWRIGHT_CORE_HOME (<dir>/home) and has the launcher install it there,
+# since with none installed the registry and lock shims run their shell code.
+# Returns non-zero, naming the step on stderr, when go is missing
 # or any step fails.
 stage_core_fixture() {
   _cf_root=$1 _cf_dir=$2
@@ -54,4 +55,8 @@ stage_core_fixture() {
   PLANWRIGHT_CORE_FIXTURE_RELEASE=$_cf_dir/release
   PLANWRIGHT_CORE_HOME=$_cf_dir/home
   export PLANWRIGHT_CORE_FIXTURE_OPT_IN PLANWRIGHT_CORE_FIXTURE_RELEASE PLANWRIGHT_CORE_HOME
+  "$_cf_root/libexec/planwright" --core-fetch >"$_cf_dir/install.log" 2>&1 || {
+    printf '%s\n' "stage_core_fixture: installing $_cf_asset failed: $(tail -n 3 "$_cf_dir/install.log")" >&2
+    return 1
+  }
 }

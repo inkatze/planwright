@@ -419,6 +419,11 @@ if [ "$verb" = compute ]; then
         PLANWRIGHT_CORE_HOME=$PLANWRIGHT_TEST_CORE_HOME
         export PLANWRIGHT_TEST_CORE_RELEASE PLANWRIGHT_TEST_CORE_HOME
         export PLANWRIGHT_CORE_FIXTURE_RELEASE PLANWRIGHT_CORE_FIXTURE_OPT_IN PLANWRIGHT_CORE_HOME
+        # The registry and lock shims run their shell code while none is
+        # installed, and the file would pass without the core.
+        if [ -x libexec/planwright ]; then
+          libexec/planwright --core-fetch >&2 || { echo "fleet-remote: the core did not install at $sha" >&2; exit 3; }
+        fi
       fi
       set -- /bin/bash "$target"
       ;;
