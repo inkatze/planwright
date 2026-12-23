@@ -283,6 +283,34 @@ case $ERR in
   *) ok "the merge into another branch is not named while something is ready" ;;
 esac
 
+# Several pull requests, newest first, and bases that need resolving.
+r="$tmp/several"
+plan "$r" alpha
+task "$r" alpha 1 none
+task "$r" alpha 2 "Task 1"
+seal "$r"
+gitc "$r" remote add origin https://example.invalid/demo.git
+rows "[$(pr CLOSED false 7 '' develop),$(pr OPEN false 5 '' main)]"
+pick "$r" alpha "$tmp/bin"
+answers "a newer closed pull request does not hide an open one" "" 1
+rows "[$(pr CLOSED false 9 '' main),$(pr OPEN false 7 '' main),$(pr MERGED false 5 2026-01-01T00:00:00Z main)]"
+pick "$r" alpha "$tmp/bin"
+answers "an open pull request newer than a merge holds the task" "" 1
+rows "[$(pr MERGED false 7 2026-01-02T00:00:00Z develop),$(pr OPEN false 5 '' main)]"
+case $(PATH="$tmp/bin:$PATH" "$STATE" "$r/specs/alpha" 2>/dev/null) in
+  *"task${TAB}1${TAB}in-progress${TAB}pr-open"*) ok "an open pull request is what holds a task also merged elsewhere" ;;
+  *) fail "a merge into another branch hides the open pull request" ;;
+esac
+gitc "$r" update-ref refs/remotes/origin/main HEAD
+gitc "$r" symbolic-ref refs/remotes/origin/HEAD refs/remotes/origin/main
+rows "[$(pr MERGED false 5 2026-01-01T00:00:00Z main)]"
+PLANWRIGHT_BASE_REF=origin/HEAD pick "$r" alpha "$tmp/bin"
+answers "origin/HEAD as the base stands for the branch it points at" 2 0
+gitc "$r" update-ref refs/tags/release HEAD
+gitc "$r" branch release/1.0
+PLANWRIGHT_BASE_REF=release pick "$r" alpha "$tmp/bin"
+answers "a tag is not a branch because branches sit under its name" 2 0
+
 # --- The completion lines are read in one pass ------------------------------
 r="$tmp/many"
 plan "$r" alpha

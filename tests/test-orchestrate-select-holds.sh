@@ -325,6 +325,17 @@ else
   fail "the critical path took the second dependency line: $chain"
 fi
 
+r="$tmp/deeper"
+plan "$r" alpha
+task "$r" alpha 1 none
+printf '### Task 2 — a task\n\n#### Background\n\nSome words.\n\n- **Dependencies:** Task 1\n\n' >>"$r/specs/alpha/tasks.md"
+printf '#### Task 3 — too deep\n\n- **Dependencies:** none\n\n' >>"$r/specs/alpha/tasks.md"
+seal "$r"
+started "$r"
+pick "$r" alpha
+answers "nor does the selector lose a dependency below a subheading" "" 1
+says "a task heading one level too deep is named" "Task 3" "no readable id"
+
 # --- A plan reached through a link -------------------------------------------
 r="$tmp/link"
 plan "$r" alpha
