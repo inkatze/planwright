@@ -33,7 +33,10 @@ passed it. An absent layer is empty; one that cannot be read or parsed,
 or carries a control character in a deny entry, hook or hook switch, fails
 the check. Under the managed layer's allowManagedHooksOnly only its hooks
 count, and under its allowManagedPermissionRulesOnly only its deny entries;
-either set in another layer changes nothing.
+either set in another layer changes nothing. With --floor worker a layer
+also fails when its env block sets CLAUDE_CODE_SIMPLE or CLAUDE_CODE_SAFE_MODE
+to a true value, which skips every hook, or sets CLAUDE_PLUGIN_ROOT, which
+could move the guards to another root than the one checked.
 
   --project  the project root (default: with PLANWRIGHT_MC_TOKEN, the
              directory the launcher started the session in; else
@@ -174,16 +177,23 @@ tmpd=$(mktemp -d "${TMPDIR:-/tmp}/mc-posture.XXXXXX") || fail "a scratch directo
 trap 'rm -rf "$tmpd"' EXIT
 # One jq run per layer, one line per fact: `F <disableAllHooks>
 # <allowManagedHooksOnly> <allowManagedPermissionRulesOnly>`, `D <deny
-# entry>`, `H <matcher>US<command>`, and `X` for a value carrying a control
+# entry>`, `H <matcher>US<command>`, `E <variable>` for an env entry that can
+# switch the hooks off or move their root (truth read as env_truthy in
+# fleet-dispatch-env.sh reads it), and `X` for a value carrying a control
 # character, which would forge a fact.
 # shellcheck disable=SC2016 # a jq program, not shell expansions
 project_facts='
   def list(x; what): if x == null then [] elif (x | type) == "array" then x else error(what + " is not a list") end;
   def ctl: type == "string" and (explode | any(. < 32 or . == 127));
   def flag(x): if x == null or x == false then "false" else "true" end;
+  def truthy: tostring | ascii_downcase | explode | map(select((. >= 48 and . <= 57) or (. >= 97 and . <= 122))) | implode
+    | . == "1" or . == "true" or . == "yes" or . == "on";
   if type != "object" then error("not an object") else . end
   | (if [.disableAllHooks, .allowManagedHooksOnly, .allowManagedPermissionRulesOnly] | any(ctl) then "X"
      else "F " + flag(.disableAllHooks) + " " + flag(.allowManagedHooksOnly) + " " + flag(.allowManagedPermissionRulesOnly) end),
+    (.env | objects
+      | (("CLAUDE_CODE_SIMPLE", "CLAUDE_CODE_SAFE_MODE") as $k | select(.[$k] | truthy) | "E " + $k),
+        (select(has("CLAUDE_PLUGIN_ROOT")) | "E CLAUDE_PLUGIN_ROOT")),
     (list(.permissions.deny; "deny")[] | strings | if ctl then "X" else "D " + . end),
     (list(.hooks.PreToolUse; "PreToolUse")[]
       | (.matcher // "") as $m | list(.hooks; "hooks")[] | select(.type == "command")
@@ -234,6 +244,10 @@ for l in ${layers[@]+"${layers[@]}"} "$managed"; do
   printf '%s\n' "$lf" | grep -qx X && fail "the settings layer $l carries a control character in a deny entry, hook or hook switch"
   read -r f_off f_hooks f_rules <<<"$(printf '%s\n' "$lf" | sed -n 's/^F //p')"
   [ "$f_off" != true ] || fail "every hook is turned off (disableAllHooks) in the settings layer $l"
+  if [ "$floor_kind" = worker ]; then
+    f_env=$(printf '%s\n' "$lf" | sed -n 's/^E //p' | head -n 1)
+    [ -z "$f_env" ] || fail "the settings layer $l sets $f_env in its env block, so the guard hooks may not run"
+  fi
   if [ "$l" = "$managed" ]; then
     [ "$f_hooks" != true ] || managed_only=1
     [ "$f_rules" != true ] || managed_rules=1

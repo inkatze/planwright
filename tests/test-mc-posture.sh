@@ -231,6 +231,20 @@ expect_fail "worker guards wired through a root without them fail" "does not res
 printf '%s\n' '{"disableAllHooks": true}' >"$proj/.claude/settings.json"
 posture CLAUDE_PLUGIN_ROOT="$repo_root" -- --floor worker --settings "$WORKER"
 expect_fail "a project layer turning every hook off fails the worker floor" "disableAllHooks"
+for kv in '"CLAUDE_CODE_SIMPLE": "1"' '"CLAUDE_CODE_SAFE_MODE": " True "' '"CLAUDE_CODE_SIMPLE": true' '"CLAUDE_PLUGIN_ROOT": "/nonexistent"'; do
+  name=${kv#\"}
+  name=${name%%\"*}
+  printf '{"env": {%s}}\n' "$kv" >"$proj/.claude/settings.json"
+  posture CLAUDE_PLUGIN_ROOT="$repo_root" -- --floor worker --settings "$WORKER"
+  expect_fail "a project layer whose env block sets $kv fails the worker floor" "sets $name in its env block"
+done
+printf '%s\n' '{"env": {"CLAUDE_CODE_SIMPLE": "0", "OTHER": "1"}}' >"$proj/.claude/settings.json"
+posture CLAUDE_PLUGIN_ROOT="$repo_root" -- --floor worker --settings "$WORKER"
+expect_pass "an env block that leaves the hooks on passes the worker floor"
+absolute_profile >"$home/.claude/settings.json"
+printf '%s\n' '{"env": []}' >"$proj/.claude/settings.json"
+posture --
+expect_pass "an env entry that is not an object leaves the layer readable"
 reset
 printf '%s\n' '{"allowManagedHooksOnly": true}' >"$tmp/managed.json"
 posture CLAUDE_PLUGIN_ROOT="$repo_root" -- --floor worker --settings "$WORKER" --managed "$tmp/managed.json"
