@@ -94,9 +94,10 @@ Only stdout and the exit status are compared; stderr is not.
 - Latencies are fork-to-reap times on whatever host ran the report, under
   that host's load at the time; compare candidates within one report, not
   across reports.
-- `deps/crlf` follows the shell candidate's live library, which has since
-  learned to read the last id before a carriage return; the compiled
-  candidates port the older rule and differ on it if re-run.
+- `deps/crlf` and `deps/greedy-lead` follow the shell candidate's live
+  library, which has since learned to read the last id before a carriage
+  return and the ids before a second mention of the field's name; the compiled
+  candidates port the older rules and differ on both if re-run.
 - The rest of the fixture set is frozen as it was before any candidate was written, so
   the implementation-time log stays honest, and it leaves behaviours
   uncovered: the lock files left on disk after a run (the harness compares
