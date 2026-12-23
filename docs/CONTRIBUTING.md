@@ -293,7 +293,8 @@ way. A release commit's run keeps its own, and so does a re-run of all jobs;
 re-running only the failed ones leaves a skipped macOS job skipped, and `check`
 fails. `main`
 is **red** from the moment a `ci` run on it fails, times out or fails to start until a later
-one passes (`scripts/main-ci-state.sh` prints which). A red `main` does not
+one passes (`scripts/main-ci-state.sh` prints which). A superseded run's pass
+decides nothing, since its macOS jobs did not run to an end. A red `main` does not
 stop a pull request with green checks from merging, but its fix is launched
 before any new pull-request work (mission control's `red-main` duty reports
 the failed run and its failed jobs), and `scripts/release-publish.sh`

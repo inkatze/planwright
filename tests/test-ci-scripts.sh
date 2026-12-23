@@ -236,6 +236,12 @@ echo "ok: --turn prints one output line, its reason on stderr, and takes no resu
 [ "$(mac_rc "$this" "$newer")" = 2 ] || fail "no results was not a usage error"
 [ "$(mac_rc "$this" "$newer" success)" = 2 ] || fail "a result with no job name was not a usage error"
 echo "ok: ci-mac-results.sh refuses no results, or a result with no job name"
+sh "$mac" --superseded >"$scratch/out" 2>&1 || fail "--superseded did not pass: $(cat "$scratch/out")"
+grep -q "does not decide main's state" "$scratch/out" || fail "--superseded does not say what it means"
+rc=0
+sh "$mac" --superseded extra >/dev/null 2>&1 || rc=$?
+[ "$rc" -eq 2 ] || fail "--superseded with an argument is exit $rc, not 2"
+echo "ok: --superseded says the run decides nothing, and takes no argument"
 
 # A job's steps start from an empty workspace, so a step running one of these
 # scripts must come after that job's checkout.
@@ -248,8 +254,19 @@ early=$(awk '
 [ -z "$early" ] || fail "a CI step runs a ci script before its job's checkout: $early"
 grep -q 'scripts/ci-check-gate\.sh' "$here/../.github/workflows/ci.yml" \
   || fail "ci.yml no longer runs scripts/ci-check-gate.sh"
-grep -q 'scripts/ci-mac-results\.sh' "$here/../.github/workflows/ci.yml" \
+grep -q 'scripts/ci-mac-results\.sh "macos-suite=' "$here/../.github/workflows/ci.yml" \
   || fail "ci.yml's macOS results step no longer runs scripts/ci-mac-results.sh"
 echo "ok: every ci.yml step running these scripts follows its job's checkout"
+
+# A superseded main run passes without its macOS jobs; only this step, by this
+# name, keeps scripts/main-ci-state.sh from reading that success as green.
+marked=$(awk '
+  /^  [A-Za-z0-9_-]+:$/ { job = $1 }
+  /^      - / { step = $0 }
+  job == "check:" && step == "      - name: superseded" && NF { $1 = $1; printf "%s ", $0 }
+' "$here/../.github/workflows/ci.yml")
+[ "$marked" = "- name: superseded if: >- \${{ github.event_name == 'push' && (contains(needs.*.result, 'skipped') || contains(needs.*.result, 'cancelled')) }} run: /bin/sh scripts/ci-mac-results.sh --superseded " ] \
+  || fail "ci.yml's check job does not mark a superseded main run: '$marked'"
+echo "ok: ci.yml's check job marks a main run whose macOS jobs were skipped or cancelled"
 
 echo "PASS: test-ci-scripts.sh"

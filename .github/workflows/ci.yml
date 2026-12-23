@@ -596,6 +596,15 @@ jobs:
           /bin/sh scripts/ci-mac-results.sh "macos-suite=$MACOS_SUITE_RESULT" \
             "macos-smoke=$MACOS_SMOKE_RESULT"
 
+      # A superseded run passes without its macOS jobs, so its success must not
+      # turn a red main green: scripts/main-ci-state.sh passes over a run in
+      # which this step, by this name, ran.
+      - name: superseded
+        if: >-
+          ${{ github.event_name == 'push' && (contains(needs.*.result, 'skipped')
+          || contains(needs.*.result, 'cancelled')) }}
+        run: /bin/sh scripts/ci-mac-results.sh --superseded
+
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093  # v4.3.0
         with:
           pattern: timing-report-*

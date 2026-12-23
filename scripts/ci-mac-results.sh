@@ -15,11 +15,15 @@
 # timeout can read as cancelled) or skipped on any other turn fails, as does
 # any other result.
 #
-# Usage: ci-mac-results.sh --turn | <job>=<result>...
-# Exit codes: 0 pass, or the turn printed; 1 fail; 2 usage.
+# With --superseded, only say that the run decides nothing: ci.yml's step named
+# `superseded` calls it, and scripts/main-ci-state.sh reads that step's having
+# run, never this line.
+#
+# Usage: ci-mac-results.sh --turn | --superseded | <job>=<result>...
+# Exit codes: 0 pass, or the turn or note printed; 1 fail; 2 usage.
 set -u
 usage() {
-  echo "usage: ci-mac-results.sh --turn | <job>=<result>..." >&2
+  echo "usage: ci-mac-results.sh --turn | --superseded | <job>=<result>..." >&2
   exit 2
 }
 [ "$#" -gt 0 ] || usage
@@ -71,6 +75,11 @@ if [ "$1" = --turn ]; then
   read_turn
   printf 'macOS turn: %s; %s\n' "$turn" "$why" >&2
   printf 'mac_turn=%s\n' "$turn"
+  exit 0
+fi
+if [ "$1" = --superseded ]; then
+  [ "$#" -eq 1 ] || usage
+  echo "a newer push took over this commit's macOS jobs, so this run does not decide main's state"
   exit 0
 fi
 
