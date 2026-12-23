@@ -958,8 +958,7 @@ func TestTheSystemdScope(t *testing.T) {
 	}
 	start := filepath.Join(dir, "systemd-run")
 	s := Systemd{Clock: clock.NewFake(time.Unix(0, 0)), Run: start, Control: ctl}
-	// One that would expand a variable named in a worker's arguments, and
-	// cannot be told not to, gives no scope.
+	// One too old for the option every worker is started with gives no scope.
 	for said, want := range map[string]bool{
 		"systemd 254 (254.5-1)": true, "systemd 259 (259.9-0ubuntu0.1)\n+PAM -AUDIT": true, "systemd 1000~rc1": true,
 		"systemd 253 (253.10-1)": false, "systemd 99": false, "systemd": false, "": false, "another 300": false,

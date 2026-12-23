@@ -18,8 +18,8 @@ import (
 const scopeLimit = 10 * time.Second
 
 // verbatimSince is the systemd whose systemd-run first takes
-// --expand-environment. Without it a variable reference in a worker's
-// arguments is replaced by its value.
+// --expand-environment, which Wrap passes: from 258 one not told otherwise
+// replaces a variable reference in a scope's arguments by its value.
 const verbatimSince = 254
 
 // release is the version systemd's own programs give on their first line.
@@ -73,8 +73,8 @@ func (s Systemd) ask(name string, args ...string) (string, error) {
 	return said, nil
 }
 
-// Answers reports whether the manager takes calls and its launcher passes a
-// worker's arguments on as they are, and why not.
+// Answers reports whether the manager takes calls and its launcher the option
+// Wrap gives it, and why not.
 func (s Systemd) Answers() error {
 	if _, err := s.control("show", "--property=Version", "--value"); err != nil {
 		return err
@@ -88,7 +88,7 @@ func (s Systemd) Answers() error {
 		return errors.New("systemd-run does not say its version, so workers get no scope")
 	}
 	if n, err := strconv.Atoi(v[1]); err != nil || n < verbatimSince {
-		return fmt.Errorf("systemd %s is older than %d, whose systemd-run is the first that can leave a worker's arguments as they are, so workers get no scope", v[1], verbatimSince)
+		return fmt.Errorf("systemd %s is older than %d, whose systemd-run is the first to take --expand-environment, so workers get no scope", v[1], verbatimSince)
 	}
 	return nil
 }

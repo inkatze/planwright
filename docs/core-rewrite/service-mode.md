@@ -78,11 +78,11 @@ knows a worker's processes by its control group scope; on macOS, and on a Linux
 host without scopes, by process group and parent processes only, so one that
 left both counts as an outside caller.
 
-A Linux host has scopes when its user's systemd answers and is 254 or later. An
-older `systemd-run` replaces a variable reference in a worker's arguments by its
-value and cannot be told not to, so workers there run without scopes: a process
-that left its worker's group is not ended with it, and is told apart as on
-macOS. `planwright doctor host` says so under `control-groups`.
+A Linux host has scopes when its user's systemd answers and is 254 or later. The
+daemon has `systemd-run` pass a worker's arguments on as they are, by an option
+that dates from 254; from 258 one not told so replaces a variable reference in
+them by its value. On an older systemd workers run without scopes, held and told
+apart as on macOS. `planwright doctor host` says so under `control-groups`.
 
 It refuses a caller it cannot place: one these give to two workers, one with
 more parents than it looks through, and one in the scope of a worker it does
