@@ -1,7 +1,6 @@
 package main
 
 import (
-	"cmp"
 	"context"
 	"errors"
 	"flag"
@@ -12,7 +11,6 @@ import (
 	"slices"
 	"strings"
 	"syscall"
-	"time"
 
 	"github.com/inkatze/planwright/core/internal/clock"
 	"github.com/inkatze/planwright/core/internal/floor"
@@ -21,7 +19,7 @@ import (
 	"github.com/inkatze/planwright/core/internal/store"
 )
 
-const liveSwitchUsage = "usage: planwright live-switch evaluate [<slice>] [--store <dir>] [--root <dir>]\n" +
+const liveSwitchUsage = "usage: planwright live-switch evaluate <slice> [--store <dir>] [--root <dir>]\n" +
 	"       planwright live-switch on|off|trial <slice> --approval <id> [--store <dir>] [--root <dir>]"
 
 // mustAllowCheck is the must-allow check a live switch's turn runs, and
@@ -37,10 +35,10 @@ var (
 var operatorActs = map[string]string{"on": liveswitch.ActOn, "off": liveswitch.ActOff, "trial": liveswitch.ActTrial}
 
 // liveSwitchCmd runs the live switch over the store. evaluate is the core's
-// own turn: it turns a switch on once its slice's window closed clean, the
-// must-allow check passes and the check recorded for the slice is the one
-// tested, raises a window open too long, and says why
-// every other switch stays as it is. on, off and trial are the operator's
+// own turn over the slice it names: it turns the switch on once the slice's
+// window closed clean, the must-allow check passes and the check recorded for
+// the slice is the one tested, raises a window open too long, and otherwise
+// says why the switch stays as it is. on, off and trial are the operator's
 // acts, each on an approval record. Nothing else here moves a switch.
 func liveSwitchCmd(ctx context.Context, args []string, clk clock.Clock, out, errw io.Writer) int {
 	usage := func(why string) int {
@@ -67,27 +65,24 @@ func liveSwitchCmd(ctx context.Context, args []string, clk clock.Clock, out, err
 	switch {
 	case err != nil:
 		return usage(err.Error())
-	case len(named) > 1:
-		return usage("name one slice at most")
-	case isAct && len(named) == 0:
-		return usage("name the slice to act on")
+	case len(named) != 1:
+		return usage("name one slice")
 	case isAct && *approval == "":
 		return usage("an act names the operator's approval record with --approval")
 	case !isAct && *approval != "":
 		return usage("--approval goes with on, off or trial")
 	}
-	for _, n := range named {
-		if !slices.ContainsFunc(registered, func(s liveswitch.Slice) bool { return s.Name == n }) {
-			return usage(fmt.Sprintf("no slice %q is registered; the registered slices are %s", n, registeredNames()))
-		}
+	slice := named[0]
+	if !slices.ContainsFunc(registered, func(s liveswitch.Slice) bool { return s.Name == slice }) {
+		return usage(fmt.Sprintf("no slice %q is registered; the registered slices are %s", slice, registeredNames()))
 	}
 	// A turn reads ctx at every step but the must-allow check, so a signal
 	// stops it at the next store write or settings read.
 	sig := interrupted(ctx, func(c context.Context) {
 		if isAct {
-			err = operatorAct(c, clk, *root, *dir, liveswitch.Request{Act: act, Slice: named[0], Approval: *approval}, out)
+			err = operatorAct(c, clk, *root, *dir, liveswitch.Request{Act: act, Slice: slice, Approval: *approval}, out)
 		} else {
-			err = coreTurn(c, clk, *root, *dir, named, out)
+			err = coreTurn(c, clk, *root, *dir, slice, out)
 		}
 	})
 	prefix := "planwright: live-switch:"
@@ -171,79 +166,26 @@ func openSwitches(ctx context.Context, clk clock.Clock, root, dir string) (*stor
 	return s, m, nil
 }
 
-// coreTurn runs the core's own turn over the slice named, or over every
-// registered slice whose switch can move when none is, and says what it did
-// to each and why.
-func coreTurn(ctx context.Context, clk clock.Clock, root, dir string, named []string, out io.Writer) (err error) {
+// coreTurn runs the core's own turn over the slice named, and says what it
+// did to its switch and why.
+func coreTurn(ctx context.Context, clk clock.Clock, root, dir, slice string, out io.Writer) (err error) {
 	s, m, err := openSwitches(ctx, clk, root, dir)
 	if err != nil {
 		return err
 	}
 	defer func() { err = errors.Join(err, s.Close()) }()
-	judge, idle := named, map[string]string{}
-	if len(judge) == 0 {
-		if judge, idle, err = movable(ctx, s); err != nil {
-			return err
-		}
+	o, err := m.Evaluate(ctx, slice)
+	line := "not judged this turn"
+	switch {
+	case len(o.Flips) > 0:
+		line = flipped(o.Flips[0])
+	case len(o.Raised) > 0:
+		line = fmt.Sprintf("raised for Task %s's Awaiting input: %s", o.Raised[0].Task, o.Raised[0].Text)
+	case len(o.Waiting) > 0:
+		line = "no change: " + o.Waiting[0].Why
 	}
-	var o liveswitch.Outcome
-	if len(judge) > 0 {
-		o, err = m.Evaluate(ctx, judge...)
-	}
-	said := map[string]string{}
-	for _, f := range o.Flips {
-		said[f.Slice] = flipped(f)
-	}
-	for _, e := range o.Raised {
-		said[e.Slice] = fmt.Sprintf("raised for Task %s's Awaiting input: %s", e.Task, e.Text)
-	}
-	for _, w := range o.Waiting {
-		said[w.Slice] = "no change: " + w.Why
-	}
-	for _, name := range judge {
-		line, ok := said[name]
-		if !ok {
-			line = "not judged this turn"
-		}
-		fmt.Fprintf(out, "%s: %s\n", name, line)
-	}
-	for _, sl := range registered {
-		if why, ok := idle[sl.Name]; ok {
-			fmt.Fprintf(out, "%s: no change: %s\n", sl.Name, why)
-		}
-	}
+	fmt.Fprintf(out, "%s: %s\n", slice, line)
 	return err
-}
-
-// movable splits the registered slices into those a turn judges, the oldest
-// window first, and those whose switch it cannot move, with why. The second
-// take no write lock, and judging the oldest window first means a window
-// opened later never delays one that has waited longer when a busy store ends
-// the turn early.
-func movable(ctx context.Context, s *store.Store) ([]string, map[string]string, error) {
-	type open struct {
-		name   string
-		opened time.Time
-	}
-	var judge []open
-	idle := map[string]string{}
-	for _, sl := range registered {
-		sw, err := s.ReadSwitch(ctx, sl.Name)
-		if err != nil {
-			return nil, nil, fmt.Errorf("slice %s: %w", sl.Name, err)
-		}
-		if why, ok := liveswitch.Idle(sw); ok {
-			idle[sl.Name] = why
-			continue
-		}
-		judge = append(judge, open{sl.Name, sw.Window.Opened})
-	}
-	slices.SortStableFunc(judge, func(a, b open) int { return cmp.Or(a.opened.Compare(b.opened), cmp.Compare(a.name, b.name)) })
-	names := make([]string, 0, len(judge))
-	for _, j := range judge {
-		names = append(names, j.name)
-	}
-	return names, idle, nil
 }
 
 // flipped says what a flip did and why. A flip to off says the switch is now

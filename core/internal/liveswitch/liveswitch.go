@@ -54,6 +54,8 @@ const (
 var (
 	// ErrUnknownSlice is returned for a slice the mechanism was not built with.
 	ErrUnknownSlice = errors.New("no slice of that name is registered")
+	// ErrNoSlice is returned for a turn that names no slice.
+	ErrNoSlice = errors.New("a turn names the slice it judges")
 	// ErrRefused is returned when Act refuses an operator act on its own rules.
 	// An unknown slice, a store that is busy or cannot be written, or a
 	// cancelled act also leaves the switch unchanged but comes back with its
@@ -76,6 +78,9 @@ type Slice struct {
 	// WindowKey names the setting holding the window's length; empty reads
 	// WindowDefault.
 	WindowKey string
+	// Hold, when set, says why nothing turns the switch on: every turn, and
+	// every act that would, refuses and names it, and the switch reads as off.
+	Hold string
 	// Code is the digest of the slice's own package, which that package
 	// embeds and exports (package slicecode). A slice with none cannot be
 	// rebased and never goes live.
@@ -131,9 +136,8 @@ type Wait struct {
 	Why   string
 }
 
-// Outcome is what one evaluation did: each slice it judged is in exactly one
-// of the three lists, so a slice in none was not reached or its switch could
-// not be written, which the evaluation's error names.
+// Outcome is what one evaluation did to the slice it judged: one entry, in one
+// of the three lists, or none with the evaluation's error saying why.
 type Outcome struct {
 	Flips   []Flip
 	Raised  []Entry

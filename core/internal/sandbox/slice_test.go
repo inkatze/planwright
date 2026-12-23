@@ -64,7 +64,7 @@ func (f *switchFixture) see(differs string, types ...string) {
 
 func (f *switchFixture) flips() []liveswitch.Flip {
 	f.t.Helper()
-	out, err := f.m.Evaluate(context.Background())
+	out, err := f.m.Evaluate(context.Background(), Slice.Name)
 	if err != nil {
 		f.t.Fatal(err)
 	}

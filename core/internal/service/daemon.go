@@ -36,7 +36,7 @@ type Settings struct {
 	Retention map[string]store.Limit
 }
 
-// Options are what a daemon runs with. Each is required but Scope, Turn and
+// Options are what a daemon runs with. Each is required but Scope and
 // Claude; with no Claude the daemon launches no worker.
 type Options struct {
 	Store *store.Store
@@ -58,8 +58,6 @@ type Options struct {
 	// Checkout is a daemon run from a checkout: no session is stale for being
 	// on an install instead.
 	Checkout bool
-	// Turn is the core's own turn over the live switches.
-	Turn func(ctx context.Context) error
 	// Claude is the installed claude's absolute path.
 	Claude string
 	// Scope is the control group scope a session's worker runs in; nil on a
@@ -263,7 +261,9 @@ func (d *Daemon) beside(part string, f func()) bool {
 	return true
 }
 
-// duties is the store's upkeep and the core's turn over its live switches.
+// duties is the store's upkeep. No turn over a live switch is among them: a
+// turn names its slice, and waits for the fixes that slice's go-live lists,
+// which no timer can tell.
 func (d *Daemon) duties(ctx context.Context) {
 	set, err := d.reread(ctx)
 	if err != nil {
@@ -274,9 +274,6 @@ func (d *Daemon) duties(ctx context.Context) {
 	for _, table := range slices.Sorted(maps.Keys(set.Retention)) {
 		_, err := d.o.Store.Prune(ctx, table, set.Retention[table])
 		d.note(ctx, "retention of "+table, err)
-	}
-	if d.o.Turn != nil {
-		d.note(ctx, "live-switches", d.o.Turn(ctx))
 	}
 }
 

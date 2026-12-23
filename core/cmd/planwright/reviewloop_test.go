@@ -303,11 +303,11 @@ func TestTheReviewLoopWithTheSwitchOff(t *testing.T) {
 	}
 	defer st.Close()
 	m := fixedSwitch(t, st)
-	if out, err := m.Evaluate(t.Context()); err != nil || len(out.Flips) != 0 {
+	if out, err := m.Evaluate(t.Context(), reviewloop.Slice.Name); err != nil || len(out.Flips) != 0 {
 		t.Fatalf("an open window: %+v, %v", out, err)
 	}
 	f.clk.Advance(24 * time.Hour)
-	if out, err := m.Evaluate(t.Context()); err != nil || len(out.Flips) != 1 || out.Flips[0].Slice != reviewloop.Slice.Name {
+	if out, err := m.Evaluate(t.Context(), reviewloop.Slice.Name); err != nil || len(out.Flips) != 1 || out.Flips[0].Slice != reviewloop.Slice.Name {
 		t.Fatalf("a clean closed window: %+v, %v", out, err)
 	}
 }
@@ -333,7 +333,7 @@ func TestTheReviewLoopComparesACommitBetweenPasses(t *testing.T) {
 	defer st.Close()
 	m := fixedSwitch(t, st)
 	f.clk.Advance(24 * time.Hour)
-	if out, err := m.Evaluate(t.Context()); err != nil || len(out.Flips) != 1 {
+	if out, err := m.Evaluate(t.Context(), reviewloop.Slice.Name); err != nil || len(out.Flips) != 1 {
 		t.Fatalf("an agreeing loop with a commit between passes: %+v, %v", out, err)
 	}
 }
@@ -361,7 +361,7 @@ func TestTheReviewLoopOnItsShippedSettings(t *testing.T) {
 	defer st.Close()
 	m := fixedSwitch(t, st)
 	f.clk.Advance(24 * time.Hour)
-	if out, err := m.Evaluate(t.Context()); err != nil || len(out.Flips) != 1 {
+	if out, err := m.Evaluate(t.Context(), reviewloop.Slice.Name); err != nil || len(out.Flips) != 1 {
 		t.Fatalf("the loop's comparison did not open the window: %+v, %v", out, err)
 	}
 }
@@ -413,7 +413,7 @@ func TestTheReviewLoopComparesAPassTheSkillStopped(t *testing.T) {
 	defer st.Close()
 	m := fixedSwitch(t, st)
 	f.clk.Advance(48 * time.Hour)
-	if out, err := m.Evaluate(t.Context()); err != nil || len(out.Flips) != 0 {
+	if out, err := m.Evaluate(t.Context(), reviewloop.Slice.Name); err != nil || len(out.Flips) != 0 {
 		t.Fatalf("a window holding a differing comparison: %+v, %v", out, err)
 	}
 }
@@ -429,14 +429,14 @@ func TestTheReviewLoopSwitchRefusesWithoutACleanWindow(t *testing.T) {
 	defer st.Close()
 	m := fixedSwitch(t, st)
 	f.clk.Advance(48 * time.Hour)
-	if out, err := m.Evaluate(t.Context()); err != nil || len(out.Flips) != 0 {
+	if out, err := m.Evaluate(t.Context(), reviewloop.Slice.Name); err != nil || len(out.Flips) != 0 {
 		t.Fatalf("no window at all: %+v, %v", out, err)
 	}
 	if err := m.Observe(t.Context(), reviewloop.Slice.Name, liveswitch.Observation{Differs: reviewloop.FieldEndHead}); err != nil {
 		t.Fatal(err)
 	}
 	f.clk.Advance(48 * time.Hour)
-	if out, err := m.Evaluate(t.Context()); err != nil || len(out.Flips) != 0 {
+	if out, err := m.Evaluate(t.Context(), reviewloop.Slice.Name); err != nil || len(out.Flips) != 0 {
 		t.Fatalf("an unclean window: %+v, %v", out, err)
 	}
 }

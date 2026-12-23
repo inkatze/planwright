@@ -26,7 +26,7 @@ func TestATurnStoppedAtItsWriteSaysSo(t *testing.T) {
 	old := mustAllowCheck
 	mustAllowCheck = func(string, *policy.Policy) (string, error) { cancel(); return "", nil }
 	t.Cleanup(func() { mustAllowCheck = old })
-	rc, _, errw := liveSwitch(ctx, t, clk, "evaluate", "--store", dir, "--root", switchRoot(t))
+	rc, _, errw := liveSwitch(ctx, t, clk, "evaluate", question.Slice, "--store", dir, "--root", switchRoot(t))
 	if rc != exitFailed || !strings.Contains(errw, "planwright: live-switch: stopped before it finished") {
 		t.Errorf("exit %d, stderr %q; want the stop named", rc, errw)
 	}
@@ -35,7 +35,7 @@ func TestATurnStoppedAtItsWriteSaysSo(t *testing.T) {
 	}
 }
 
-// A window length that cannot be read judges no slice keyed on it: each is
+// A window length that cannot be read leaves the slice keyed on it as it is,
 // said not judged, and the setting named on stderr.
 func TestAnUnreadableWindowLengthJudgesNothing(t *testing.T) {
 	passing(t, nil)
@@ -44,7 +44,7 @@ func TestAnUnreadableWindowLengthJudgesNothing(t *testing.T) {
 	shadowInput(t, m, question.Slice, "v1", liveswitch.Observation{})
 	clk.Advance(time.Hour)
 	root := switchRootWith(t, "*core_shadow_window*) exit 1 ;;\n")
-	rc, out, errw := liveSwitch(t.Context(), t, clk, "evaluate", "--store", dir, "--root", root)
+	rc, out, errw := liveSwitch(t.Context(), t, clk, "evaluate", question.Slice, "--store", dir, "--root", root)
 	if rc != exitFailed || !strings.Contains(out, question.Slice+": not judged this turn") || !strings.Contains(errw, "setting core_shadow_window") {
 		t.Errorf("exit %d, stdout %q, stderr %q; want the slice not judged and the setting named", rc, out, errw)
 	}
@@ -78,10 +78,11 @@ func TestEachUsageErrorSaysWhy(t *testing.T) {
 		why  string
 	}{
 		{[]string{"flip"}, "is not evaluate, on, off or trial"},
-		{[]string{"evaluate", question.Slice, question.Slice}, "name one slice at most"},
-		{[]string{"on", "--approval", "a-1"}, "name the slice to act on"},
+		{[]string{"evaluate", question.Slice, question.Slice}, "name one slice"},
+		{[]string{"evaluate"}, "name one slice"},
+		{[]string{"on", "--approval", "a-1"}, "name one slice"},
 		{[]string{"on", question.Slice}, "an act names the operator's approval record"},
-		{[]string{"evaluate", "--approval", "a-1"}, "--approval goes with on, off or trial"},
+		{[]string{"evaluate", question.Slice, "--approval", "a-1"}, "--approval goes with on, off or trial"},
 		{[]string{"evaluate", "no-such-slice"}, `no slice "no-such-slice" is registered`},
 		{[]string{"evaluate", "--bogus"}, "flag provided but not defined"},
 	} {
@@ -101,7 +102,7 @@ func TestAFirstStepIsSaidToBeForItsProgramOnly(t *testing.T) {
 	dir, m := switchStore(t, clk)
 	shadowInput(t, m, profile.Name, "v1", liveswitch.Observation{})
 	clk.Advance(time.Hour)
-	rc, out, errw := liveSwitch(t.Context(), t, clk, "evaluate", "--store", dir, "--root", switchRoot(t))
+	rc, out, errw := liveSwitch(t.Context(), t, clk, "evaluate", profile.Name, "--store", dir, "--root", switchRoot(t))
 	if rc != exitOK || !strings.Contains(out, profile.Name+": turned on for program planwright only: ") {
 		t.Errorf("exit %d, stdout %q, stderr %q; want the program-only step", rc, out, errw)
 	}
@@ -113,11 +114,11 @@ func TestTheRootDefaultsToTheEnvironment(t *testing.T) {
 	passing(t, nil)
 	dir, _ := switchStore(t, newClock())
 	t.Setenv("PLANWRIGHT_ROOT", switchRoot(t))
-	if rc, out, errw := liveSwitch(t.Context(), t, newClock(), "evaluate", "--store", dir); rc != exitOK || !strings.Contains(out, question.Slice+": ") {
+	if rc, out, errw := liveSwitch(t.Context(), t, newClock(), "evaluate", question.Slice, "--store", dir); rc != exitOK || !strings.Contains(out, question.Slice+": ") {
 		t.Errorf("with PLANWRIGHT_ROOT: exit %d, stdout %q, stderr %q", rc, out, errw)
 	}
 	t.Setenv("PLANWRIGHT_ROOT", "")
-	if rc, _, errw := liveSwitch(t.Context(), t, newClock(), "evaluate", "--store", dir); rc != exitFailed || !strings.Contains(errw, errNoRoot.Error()) {
+	if rc, _, errw := liveSwitch(t.Context(), t, newClock(), "evaluate", question.Slice, "--store", dir); rc != exitFailed || !strings.Contains(errw, errNoRoot.Error()) {
 		t.Errorf("with no root: exit %d, stderr %q", rc, errw)
 	}
 }
@@ -126,7 +127,7 @@ func TestTheRootDefaultsToTheEnvironment(t *testing.T) {
 func TestABadRegistrationFails(t *testing.T) {
 	dir, _ := switchStore(t, newClock())
 	registering(t, liveswitch.Slice{Name: "broken"})
-	rc, _, errw := liveSwitch(t.Context(), t, newClock(), "evaluate", "--store", dir, "--root", switchRoot(t))
+	rc, _, errw := liveSwitch(t.Context(), t, newClock(), "evaluate", "broken", "--store", dir, "--root", switchRoot(t))
 	if rc != exitFailed || !strings.Contains(errw, `liveswitch: slice "broken"`) {
 		t.Errorf("exit %d, stderr %q; want the registration's refusal", rc, errw)
 	}
@@ -145,37 +146,11 @@ func TestTheSwitchesSitBesideTheInstalledExecutable(t *testing.T) {
 		t.Fatal(err)
 	}
 	installAt(t, filepath.Join(home, "1.2.3", runtime.GOOS+"-"+runtime.GOARCH, "planwright"))
-	if rc, out, errw := liveSwitch(t.Context(), t, newClock(), "evaluate", "--root", switchRoot(t)); rc != exitOK || !strings.Contains(out, question.Slice+": ") {
+	if rc, out, errw := liveSwitch(t.Context(), t, newClock(), "evaluate", question.Slice, "--root", switchRoot(t)); rc != exitOK || !strings.Contains(out, question.Slice+": ") {
 		t.Errorf("the installed executable: exit %d, stdout %q, stderr %q", rc, out, errw)
 	}
 	installAt(t, filepath.Join(home, "bin", "planwright"))
-	if rc, _, errw := liveSwitch(t.Context(), t, newClock(), "evaluate", "--root", switchRoot(t)); rc != exitFailed || !strings.Contains(errw, "--store") {
+	if rc, _, errw := liveSwitch(t.Context(), t, newClock(), "evaluate", question.Slice, "--root", switchRoot(t)); rc != exitFailed || !strings.Contains(errw, "--store") {
 		t.Errorf("an executable outside an install: exit %d, stderr %q; want a failure naming --store", rc, errw)
-	}
-}
-
-// Judged slices come first, oldest window first and then by name, and the
-// slices left unjudged follow in the order they are registered.
-func TestATurnSaysEachSliceInItsOrder(t *testing.T) {
-	passing(t, nil)
-	slice := func(name string) liveswitch.Slice {
-		return liveswitch.Slice{Name: name, GoLive: "9.1", Kind: liveswitch.NoPath, Code: "c"}
-	}
-	registering(t, slice("d-idle"), slice("b-check"), slice("c-idle"), slice("a-check"))
-	clk := newClock()
-	dir, m := switchStore(t, clk)
-	shadowInput(t, m, "b-check", "v1", liveswitch.Observation{})
-	shadowInput(t, m, "a-check", "v1", liveswitch.Observation{})
-	clk.Advance(2 * time.Hour)
-	rc, out, errw := liveSwitch(t.Context(), t, clk, "evaluate", "--store", dir, "--root", switchRoot(t))
-	lines := strings.Split(strings.TrimSpace(out), "\n")
-	want := []string{"a-check: turned on", "b-check: turned on", "d-idle: no change", "c-idle: no change"}
-	if rc != exitOK || len(lines) != len(want) {
-		t.Fatalf("exit %d, stdout %q, stderr %q; want %d lines", rc, out, errw, len(want))
-	}
-	for i, w := range want {
-		if !strings.HasPrefix(lines[i], w) {
-			t.Errorf("line %d is %q, want it to start %q", i+1, lines[i], w)
-		}
 	}
 }

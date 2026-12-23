@@ -6,7 +6,6 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
-	"maps"
 	"regexp"
 	"slices"
 	"strings"
@@ -112,6 +111,12 @@ func (m *Mechanism) Deciding(ctx context.Context, slice, program string) (string
 	if err != nil {
 		return "", false, err
 	}
+	if s.Hold != "" && state != store.SwitchOff {
+		// Written off too, so it stays off once the hold is removed; a write
+		// that fails is tried again at the next read.
+		_ = m.holdOff(ctx, s)
+		return store.SwitchOff, false, nil
+	}
 	switch state {
 	case store.SwitchOn:
 		return state, true, nil
@@ -122,6 +127,20 @@ func (m *Mechanism) Deciding(ctx context.Context, slice, program string) (string
 	}
 	return "", false, fmt.Errorf("liveswitch: slice %s has the unknown state %q", s.Name, state)
 }
+
+// holdOff turns a held slice's switch off, logged and reported.
+func (m *Mechanism) holdOff(ctx context.Context, s Slice) error {
+	return m.st.UpdateSwitch(ctx, s.Name, nil, func(sw store.Switch, _ time.Time) (*store.SwitchWrite, error) {
+		if sw.State == store.SwitchOff {
+			return nil, nil
+		}
+		w, _ := written(store.SwitchOff, false, Flip{Slice: s.Name, To: store.SwitchOff, Cause: s.held()})
+		w.Held, w.EndWindow = sw.Held, true
+		return w, nil
+	})
+}
+
+func (s Slice) held() string { return "its registration holds it off: " + s.Hold }
 
 // Live reports whether a slice decides live for a session of program. A
 // switch that cannot be read is off: the path the slice replaces still runs.
@@ -267,93 +286,67 @@ func (m *Mechanism) RecordReport(ctx context.Context, slice string) error {
 	})
 }
 
-// Evaluate is the core's own turn over the slices named, in the order named,
-// or over every registered slice in name order when none is: it turns on
-// every switch whose window has closed clean with the must-allow check
-// passing and whose recorded check is the version tested this turn, raises
-// every window still open at twice its length, and says why each other switch
-// stays as it is. It reads only the judged slices' window settings, and a setting it cannot read holds them all. A switch it cannot
-// write holds that slice alone: the rest are still judged, and the outcome
-// comes back with every such failure joined. A busy store or a cancelled turn
-// ends the turn there, with what it did so far. A name the mechanism was not
-// built with judges nothing.
-func (m *Mechanism) Evaluate(ctx context.Context, only ...string) (Outcome, error) {
-	names := only
-	if len(names) == 0 {
-		names = slices.Sorted(maps.Keys(m.slices))
+// Evaluate is the core's own turn over the slice named: it turns the switch on
+// when its window has closed clean, the must-allow check passes and its
+// recorded check is the version tested this turn, raises a window still open
+// at twice its length, and says why it otherwise left the switch as it is. A
+// turn naming no slice, or one the mechanism was not built with, judges
+// nothing.
+func (m *Mechanism) Evaluate(ctx context.Context, name string) (Outcome, error) {
+	if name == "" {
+		return Outcome{}, fmt.Errorf("liveswitch: %w", ErrNoSlice)
 	}
-	for _, name := range names {
-		if _, err := m.slice(name); err != nil {
-			return Outcome{}, err
-		}
+	s, err := m.slice(name)
+	if err != nil {
+		return Outcome{}, err
 	}
-	lengths := map[string]time.Duration{}
-	for _, name := range names {
-		key := m.slices[name].windowKey()
-		if _, read := lengths[key]; read {
-			continue
+	if s.Hold != "" {
+		if _, _, err := m.Deciding(ctx, name, ""); err != nil {
+			return Outcome{}, fmt.Errorf("liveswitch: slice %s: %w", name, err)
 		}
-		d, err := m.opts.Window(ctx, key)
-		if err == nil && d <= 0 {
-			err = errors.New("not a positive length")
-		}
-		if err != nil {
-			return Outcome{}, fmt.Errorf("liveswitch: setting %s: %w", key, err)
-		}
-		lengths[key] = d
+		return Outcome{Waiting: []Wait{{Slice: name, Why: s.held()}}}, nil
 	}
-	judging, mustAllow := m.opts.MustAllow()
+	length, err := m.opts.Window(ctx, s.windowKey())
+	if err == nil && length <= 0 {
+		err = errors.New("not a positive length")
+	}
+	if err != nil {
+		return Outcome{}, fmt.Errorf("liveswitch: setting %s: %w", s.windowKey(), err)
+	}
+	var version string
+	judged, hold := m.opts.MustAllow()
+	if hold != nil {
+		hold = fmt.Errorf("the must-allow check fails: %w", hold)
+	} else {
+		version, hold = m.tested(ctx, s, judged)
+	}
+	var flip *Flip
+	var entry *Entry
+	var why string
+	err = m.st.UpdateSwitch(ctx, name, nil, func(sw store.Switch, now time.Time) (*store.SwitchWrite, error) {
+		var w *store.SwitchWrite
+		w, flip, entry, why = advance(s, sw, now, length, version, hold)
+		return w, nil
+	})
+	if err != nil {
+		return Outcome{}, fmt.Errorf("liveswitch: slice %s: %w", name, err)
+	}
 	var out Outcome
-	var failed []error
-	judged := map[string]bool{}
-	for _, name := range names {
-		if judged[name] {
-			continue
-		}
-		judged[name] = true
-		s := m.slices[name]
-		var flip *Flip
-		var entry *Entry
-		var why string
-		var version string
-		hold := mustAllow
-		if hold != nil {
-			hold = fmt.Errorf("the must-allow check fails: %w", hold)
-		} else {
-			version, hold = m.tested(ctx, s, judging)
-		}
-		err := m.st.UpdateSwitch(ctx, name, nil, func(sw store.Switch, now time.Time) (*store.SwitchWrite, error) {
-			var w *store.SwitchWrite
-			w, flip, entry, why = advance(s, sw, now, lengths[s.windowKey()], version, hold)
-			return w, nil
-		})
-		if err != nil {
-			failed = append(failed, fmt.Errorf("liveswitch: slice %s: %w", name, err))
-			// Neither is this slice's own failure: the next would wait out
-			// the same lock, or fail on the same cancelled turn.
-			if ctx.Err() != nil || errors.Is(err, store.ErrBusy) {
-				break
-			}
-			continue
-		}
-		if flip != nil {
-			out.Flips = append(out.Flips, *flip)
-		}
-		if entry != nil {
-			out.Raised = append(out.Raised, *entry)
-		}
-		if why != "" {
-			out.Waiting = append(out.Waiting, Wait{Slice: name, Why: why})
-		}
+	switch {
+	case flip != nil:
+		out.Flips = []Flip{*flip}
+	case entry != nil:
+		out.Raised = []Entry{*entry}
+	default:
+		out.Waiting = []Wait{{Slice: name, Why: why}}
 	}
-	return out, errors.Join(failed...)
+	return out, nil
 }
 
-// Idle says why the core's own turn cannot move a switch, whatever its
+// idle says why the core's own turn cannot move a switch, whatever its
 // window's age, the settings or the must-allow check: it is live everywhere,
-// the operator turned it off, or no window is open. A caller need not judge
-// such a slice.
-func Idle(sw store.Switch) (why string, idle bool) {
+// the operator turned it off, or no window is open.
+func idle(sw store.Switch) (why string, is bool) {
 	switch {
 	case sw.State == store.SwitchOn:
 		return "it is already live", true
@@ -370,7 +363,7 @@ func Idle(sw store.Switch) (why string, idle bool) {
 // nothing holds it and the version recorded, read under the write lock, is
 // the one tested.
 func advance(s Slice, sw store.Switch, now time.Time, length time.Duration, version string, hold error) (*store.SwitchWrite, *Flip, *Entry, string) {
-	if why, idle := Idle(sw); idle {
+	if why, is := idle(sw); is {
 		return nil, nil, nil, why
 	}
 	w := sw.Window
@@ -504,6 +497,9 @@ func (m *Mechanism) Act(ctx context.Context, r Request) (Flip, error) {
 	switch r.Act {
 	case ActOff, ActTrial:
 	case ActOn:
+		if s.Hold != "" {
+			return Flip{}, refused("slice %s: %s", s.Name, s.held())
+		}
 		early, err := m.opts.EarlyGoLive(ctx)
 		if err != nil {
 			// A read cut short by the turn ending need not carry the turn's

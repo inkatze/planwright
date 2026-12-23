@@ -606,10 +606,17 @@ func TestAStopRetiresWhatACutShortTurnDidNot(t *testing.T) {
 func TestSlowUpkeepHoldsUpNoDelivery(t *testing.T) {
 	r := newRig(t)
 	turning := make(chan struct{}, 8)
-	r.o.Turn = func(ctx context.Context) error {
+	// The daemon reads its settings once at its start, and its upkeep reads
+	// them again before anything else.
+	set, started := r.o.Settings, false
+	r.o.Settings = func(ctx context.Context) (Settings, error) {
+		if !started {
+			started = true
+			return set(ctx)
+		}
 		turning <- struct{}{}
 		<-ctx.Done()
-		return ctx.Err()
+		return Settings{}, ctx.Err()
 	}
 	r.unsettled = true
 	r.start()

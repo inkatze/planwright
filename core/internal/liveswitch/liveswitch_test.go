@@ -6,9 +6,11 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"maps"
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -52,7 +54,7 @@ type fixture struct {
 	rules string
 }
 
-func build(t *testing.T, slices ...Slice) *fixture {
+func build(t *testing.T, registered ...Slice) *fixture {
 	t.Helper()
 	f := &fixture{t: t, clk: clock.NewFake(epoch), dir: filepath.Join(t.TempDir(), "core"), early: EarlyByRecord, rules: "sha256:a"}
 	st, err := store.Open(context.Background(), store.Options{Dir: f.dir, BusyTimeout: 100 * time.Millisecond, Snapshots: 1, Clock: f.clk})
@@ -61,7 +63,7 @@ func build(t *testing.T, slices ...Slice) *fixture {
 	}
 	t.Cleanup(func() { st.Close() })
 	f.Mechanism, err = New(st, Options{
-		Slices:      slices,
+		Slices:      registered,
 		Window:      func(_ context.Context, key string) (time.Duration, error) { return windows[key], nil },
 		EarlyGoLive: func(context.Context) (string, error) { return f.early, nil },
 		MustAllow:   func() (string, error) { return f.rules, f.mustAllow },
@@ -100,13 +102,21 @@ func (f *fixture) see(s Slice, differs string, types ...string) {
 	}
 }
 
+// eval runs one turn for each of the fixture's slices, in name order, and
+// gives what they did together.
 func (f *fixture) eval() Outcome {
 	f.t.Helper()
-	out, err := f.Evaluate(context.Background())
-	if err != nil {
-		f.t.Fatal(err)
+	var all Outcome
+	for _, name := range slices.Sorted(maps.Keys(f.slices)) {
+		out, err := f.Evaluate(context.Background(), name)
+		if err != nil {
+			f.t.Fatal(err)
+		}
+		all.Flips = append(all.Flips, out.Flips...)
+		all.Raised = append(all.Raised, out.Raised...)
+		all.Waiting = append(all.Waiting, out.Waiting...)
 	}
-	return out
+	return all
 }
 
 func (f *fixture) live(s Slice, program string) bool {
@@ -1000,59 +1010,44 @@ func TestEachSliceClosesAtItsOwnWindowLength(t *testing.T) {
 	}
 }
 
-// REQ-H1.5: a slice whose switch cannot be written holds only itself; the
-// slices after it are still evaluated, and every failure is returned naming
-// its slice.
-func TestEvaluateCarriesOnPastASliceThatFails(t *testing.T) {
-	f := build(t, engine, question, sessions)
+// REQ-H1.12: a slice whose switch cannot be written stays off, the error
+// naming it, and holds no other slice's turn.
+func TestASwitchThatCannotBeWrittenStaysOff(t *testing.T) {
+	f := build(t, engine, question)
 	f.see(engine, "", sessionTypes...)
 	f.see(question, "")
-	f.see(sessions, "")
 	f.clk.Advance(3 * day)
 	if _, err := f.db().ExecContext(context.Background(), `CREATE TRIGGER unwritable BEFORE INSERT ON live_switches
-		WHEN NEW.slice IN ('engine', 'session-path') BEGIN SELECT RAISE(ABORT, 'the row is unwritable'); END`); err != nil {
+		WHEN NEW.slice='engine' BEGIN SELECT RAISE(ABORT, 'the row is unwritable'); END`); err != nil {
 		t.Fatal(err)
 	}
-	out, err := f.Evaluate(context.Background())
-	for _, failing := range []Slice{engine, sessions} {
-		if err == nil || !strings.Contains(err.Error(), "slice "+failing.Name+":") {
-			t.Errorf("the failing slice %s is not named: %v", failing.Name, err)
-		}
-		if f.live(failing, "any") {
-			t.Errorf("the failing slice %s is on", failing.Name)
-		}
+	out, err := f.Evaluate(context.Background(), engine.Name)
+	if err == nil || !strings.Contains(err.Error(), "slice "+engine.Name+":") || len(out.Flips) != 0 || f.live(engine, "any") {
+		t.Errorf("the slice that cannot be written: %+v, %v", out, err)
 	}
-	if len(out.Flips) != 1 || out.Flips[0].Slice != question.Name || !f.live(question, "any") {
-		t.Errorf("the slice between the failing ones was not evaluated: %+v", out.Flips)
+	if out, err := f.Evaluate(context.Background(), question.Name); err != nil || len(out.Flips) != 1 || !f.live(question, "any") {
+		t.Errorf("the other slice's turn: %+v, %v", out, err)
 	}
 }
 
-// REQ-H1.5: a store no slice can write ends the core's turn at the first
-// slice: it does not wait out the write lock once per slice, nor go on once
-// its turn is cancelled.
-func TestEvaluateStopsWhenNoSliceCanBeWritten(t *testing.T) {
-	f := build(t, engine, sessions)
+// REQ-H1.12: a store that is busy, or a turn cancelled, moves nothing, and
+// the next turn does.
+func TestATurnThatCannotWriteMovesNothing(t *testing.T) {
+	f := build(t, engine)
 	f.see(engine, "", sessionTypes...)
-	f.see(sessions, "")
 	f.clk.Advance(3 * day)
-	tried := func(err error) int { return strings.Count(err.Error(), "liveswitch: slice ") }
-
 	free := f.hold()
-	out, err := f.Evaluate(context.Background())
-	if !errors.Is(err, store.ErrBusy) || tried(err) != 1 || len(out.Flips) != 0 {
-		t.Errorf("with the write lock held: flips %+v, %v", out.Flips, err)
+	if out, err := f.Evaluate(context.Background(), engine.Name); !errors.Is(err, store.ErrBusy) || len(out.Flips) != 0 {
+		t.Errorf("with the write lock held: %+v, %v", out, err)
 	}
 	free()
-
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	out, err = f.Evaluate(ctx)
-	if !errors.Is(err, context.Canceled) || tried(err) != 1 || len(out.Flips) != 0 {
-		t.Errorf("with its turn cancelled: flips %+v, %v", out.Flips, err)
+	if out, err := f.Evaluate(ctx, engine.Name); !errors.Is(err, context.Canceled) || len(out.Flips) != 0 {
+		t.Errorf("with its turn cancelled: %+v, %v", out, err)
 	}
-
-	if out := f.eval(); len(out.Flips) != 2 {
-		t.Errorf("the next turn did not turn both on: %+v", out.Flips)
+	if out := f.eval(); len(out.Flips) != 1 {
+		t.Errorf("the next turn did not turn it on: %+v", out)
 	}
 }
 
@@ -1068,7 +1063,7 @@ func TestAFlipThatCannotBeLoggedDoesNotHappen(t *testing.T) {
 		BEGIN SELECT RAISE(ABORT, 'the decision is unloggable'); END`); err != nil {
 		t.Fatal(err)
 	}
-	out, err := f.Evaluate(context.Background())
+	out, err := f.Evaluate(context.Background(), engine.Name)
 	if err == nil || len(out.Flips) != 0 || f.live(engine, "any") {
 		t.Errorf("flipped with no log line: %+v, %v", out.Flips, err)
 	}
@@ -1165,7 +1160,7 @@ func TestUnreadableWindowSettingHoldsTheSwitch(t *testing.T) {
 	f.clk.Advance(30 * day)
 	read := f.opts.Window
 	f.opts.Window = func(context.Context, string) (time.Duration, error) { return 0, errors.New("malformed") }
-	if _, err := f.Evaluate(context.Background()); err == nil || f.live(engine, "any") {
+	if _, err := f.Evaluate(context.Background(), engine.Name); err == nil || f.live(engine, "any") {
 		t.Errorf("evaluated with no window length: %v", err)
 	}
 	f.opts.Window = read
@@ -1182,34 +1177,11 @@ func TestWindowLengthMustBePositive(t *testing.T) {
 			f := build(t, engine)
 			f.see(engine, "", sessionTypes...)
 			f.opts.Window = func(context.Context, string) (time.Duration, error) { return length, nil }
-			out, err := f.Evaluate(context.Background())
+			out, err := f.Evaluate(context.Background(), engine.Name)
 			if err == nil || !strings.Contains(err.Error(), WindowEngine) || len(out.Flips) != 0 || f.live(engine, "any") {
 				t.Errorf("evaluated on a window length of %v: %+v, %v", length, out.Flips, err)
 			}
 		})
-	}
-}
-
-// One setting that cannot be read holds every switch, a slice reading
-// another setting included.
-func TestOneUnreadableWindowSettingHoldsEverySwitch(t *testing.T) {
-	f := build(t, engine, sessions)
-	f.see(engine, "", sessionTypes...)
-	f.see(sessions, "")
-	f.clk.Advance(30 * day)
-	read := f.opts.Window
-	f.opts.Window = func(ctx context.Context, key string) (time.Duration, error) {
-		if key == WindowAfterEngine {
-			return 0, errors.New("malformed")
-		}
-		return read(ctx, key)
-	}
-	out, err := f.Evaluate(context.Background())
-	if err == nil || !strings.Contains(err.Error(), WindowAfterEngine) || len(out.Flips) != 0 {
-		t.Errorf("evaluated with a window length unread: %+v, %v", out.Flips, err)
-	}
-	if f.live(engine, "any") || f.live(sessions, "any") {
-		t.Error("a switch is on")
 	}
 }
 
@@ -1231,7 +1203,7 @@ func TestSettingsReadersGetTheCallersContext(t *testing.T) {
 		early = c.Value(turnKey{}) == "turn"
 		return EarlyOff, nil
 	}
-	if _, err := f.Evaluate(ctx); err != nil {
+	if _, err := f.Evaluate(ctx, engine.Name); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := f.Act(ctx, Request{Act: ActOn, Slice: engine.Name, Approval: "a-1", Commit: commit}); !errors.Is(err, ErrRefused) {

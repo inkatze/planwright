@@ -10,12 +10,15 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/inkatze/planwright/core/internal/call"
 	"github.com/inkatze/planwright/core/internal/clock"
+	"github.com/inkatze/planwright/core/internal/engine"
+	corehook "github.com/inkatze/planwright/core/internal/hook"
 	"github.com/inkatze/planwright/core/internal/liveswitch"
 	"github.com/inkatze/planwright/core/internal/policy"
 	"github.com/inkatze/planwright/core/internal/question"
@@ -63,11 +66,22 @@ func passing(t *testing.T, err error) {
 }
 
 // registering stands slices in for the executable's own.
-func registering(t *testing.T, slices ...liveswitch.Slice) {
+func registering(t *testing.T, own ...liveswitch.Slice) {
 	t.Helper()
 	old := registered
-	registered = slices
+	registered = own
 	t.Cleanup(func() { registered = old })
+}
+
+// unheld registers the executable's own slices with no hold on any, for a test
+// of what a slice does once it is live.
+func unheld(t *testing.T) {
+	t.Helper()
+	free := slices.Clone(registered)
+	for i := range free {
+		free[i].Hold = ""
+	}
+	registering(t, free...)
 }
 
 // switchStore is a store at clk's reading, with the mechanism over the
@@ -166,7 +180,7 @@ func TestTheCoreTurnsOnASwitchWhoseWindowClosedClean(t *testing.T) {
 	root := switchRoot(t)
 	shadowInput(t, m, question.Slice, "v1", liveswitch.Observation{SessionType: call.Subagent})
 	clk.Advance(time.Hour)
-	rc, out, errw := liveSwitch(t.Context(), t, clk, "evaluate", "--store", dir, "--root", root)
+	rc, out, errw := liveSwitch(t.Context(), t, clk, "evaluate", question.Slice, "--store", dir, "--root", root)
 	if rc != exitOK || errw != "" || !strings.Contains(out, question.Slice+": turned on everywhere: its shadow window closed clean") {
 		t.Fatalf("exit %d, stdout %q, stderr %q; want the switch turned on, with why", rc, out, errw)
 	}
@@ -187,7 +201,7 @@ func TestTheCoreTurnWaitsWhileTheMustAllowCheckFails(t *testing.T) {
 	dir, m := switchStore(t, clk)
 	shadowInput(t, m, question.Slice, "v1", liveswitch.Observation{})
 	clk.Advance(time.Hour)
-	rc, out, errw := liveSwitch(t.Context(), t, clk, "evaluate", "--store", dir, "--root", switchRoot(t))
+	rc, out, errw := liveSwitch(t.Context(), t, clk, "evaluate", question.Slice, "--store", dir, "--root", switchRoot(t))
 	if rc != exitOK || !strings.Contains(out, question.Slice+": no change:") || !strings.Contains(out, "case ma-3 is asked") {
 		t.Errorf("exit %d, stdout %q, stderr %q; want no change, naming the failing check", rc, out, errw)
 	}
@@ -234,42 +248,57 @@ func digestOf(body []byte) string {
 	return "sha256:" + hex.EncodeToString(sum[:])
 }
 
-// A turn naming no slice judges only the slices with a window that can
-// move, so a slice with none costs no write lock: here the lock is held by
-// another writer and the turn still reports every slice.
-func TestATurnTakesNoLockForASliceThatCannotMove(t *testing.T) {
+// A turn over a slice whose switch another writer keeps locked says it was
+// not judged, naming the busy store.
+func TestATurnOnABusyStoreSaysTheSliceWasNotJudged(t *testing.T) {
 	passing(t, nil)
 	clk := newClock()
 	dir, _ := switchStore(t, clk)
-	root := switchRoot(t)
 	holdLock(t, dir)
-	rc, out, errw := liveSwitch(t.Context(), t, clk, "evaluate", "--store", dir, "--root", root)
-	if rc != exitOK || errw != "" || !strings.Contains(out, question.Slice+": no change: no shadow window is open") {
-		t.Errorf("exit %d, stdout %q, stderr %q; want the slice reported with no lock taken", rc, out, errw)
-	}
-	rc, out, errw = liveSwitch(t.Context(), t, clk, "evaluate", question.Slice, "--store", dir, "--root", root)
+	rc, out, errw := liveSwitch(t.Context(), t, clk, "evaluate", question.Slice, "--store", dir, "--root", switchRoot(t))
 	if rc != exitFailed || !strings.Contains(errw, "write lock") || !strings.Contains(out, question.Slice+": not judged") {
-		t.Errorf("a named slice under a held lock: exit %d, stdout %q, stderr %q; want it not judged, the busy store named", rc, out, errw)
+		t.Errorf("exit %d, stdout %q, stderr %q; want it not judged, the busy store named", rc, out, errw)
 	}
 }
 
-// The oldest open window is judged first, so a window opened later never
-// delays one that has waited longer when a busy store ends the turn early.
-func TestTheOldestWindowIsJudgedFirst(t *testing.T) {
+// REQ-H1.15: a turn naming no slice is refused, and moves no switch.
+func TestATurnNamingNoSliceIsRefused(t *testing.T) {
 	passing(t, nil)
-	older := liveswitch.Slice{Name: "z-check", GoLive: "9.1", Kind: liveswitch.NoPath, Code: "c"}
-	newer := liveswitch.Slice{Name: "a-check", GoLive: "9.2", Kind: liveswitch.NoPath, Code: "c"}
-	registering(t, newer, older)
 	clk := newClock()
 	dir, m := switchStore(t, clk)
-	shadowInput(t, m, older.Name, "v1", liveswitch.Observation{})
-	clk.Advance(time.Minute)
-	shadowInput(t, m, newer.Name, "v1", liveswitch.Observation{})
-	clk.Advance(2 * time.Hour)
+	shadowInput(t, m, question.Slice, "v1", liveswitch.Observation{})
+	clk.Advance(time.Hour)
 	rc, out, errw := liveSwitch(t.Context(), t, clk, "evaluate", "--store", dir, "--root", switchRoot(t))
-	z, a := strings.Index(out, older.Name+": turned on"), strings.Index(out, newer.Name+": turned on")
-	if rc != exitOK || z < 0 || a < 0 || z > a {
-		t.Errorf("exit %d, stdout %q, stderr %q; want %s judged before %s", rc, out, errw, older.Name, newer.Name)
+	if rc != exitUsage || out != "" || !strings.Contains(errw, "name one slice") {
+		t.Errorf("exit %d, stdout %q, stderr %q; want the turn refused", rc, out, errw)
+	}
+	if got := switchState(t, dir); got != store.SwitchOff {
+		t.Errorf("the refused turn left the switch %s", got)
+	}
+}
+
+// REQ-H1.15: the engine's registration carries a hold, so a turn naming it
+// and the operator's early go-live each leave its switch off and name it.
+func TestTheEngineIsHeld(t *testing.T) {
+	passing(t, nil)
+	clk := newClock()
+	dir, m := switchStore(t, clk)
+	root := switchRoot(t)
+	for _, typ := range call.Types() {
+		shadowInput(t, m, corehook.EngineSlice, "v1", liveswitch.Observation{SessionType: typ})
+	}
+	clk.Advance(time.Hour)
+	rc, out, errw := liveSwitch(t.Context(), t, clk, "evaluate", corehook.EngineSlice, "--store", dir, "--root", root)
+	if rc != exitOK || !strings.Contains(out, "engine: no change:") || !strings.Contains(out, engineHold) {
+		t.Errorf("the turn: exit %d, stdout %q, stderr %q; want the hold named", rc, out, errw)
+	}
+	approval(t, dir, "early", liveswitch.ActOn, corehook.EngineSlice, "code "+engine.Code+"; rules v1", clk.Now())
+	rc, out, errw = liveSwitch(t.Context(), t, clk, "on", corehook.EngineSlice, "--approval", "early", "--store", dir, "--root", root)
+	if rc != exitFailed || out != "" || !strings.Contains(errw, engineHold) {
+		t.Errorf("the early go-live: exit %d, stdout %q, stderr %q; want the hold named", rc, out, errw)
+	}
+	if m.Live(t.Context(), corehook.EngineSlice, "") {
+		t.Error("the held engine is live")
 	}
 }
 
@@ -285,11 +314,11 @@ func TestARaisedWindowIsSaidAgainEachTurn(t *testing.T) {
 	root := switchRoot(t)
 	shadowInput(t, m, engine.Name, "v1", liveswitch.Observation{SessionType: call.Subagent})
 	clk.Advance(2 * time.Hour)
-	rc, out, errw := liveSwitch(t.Context(), t, clk, "evaluate", "--store", dir, "--root", root)
+	rc, out, errw := liveSwitch(t.Context(), t, clk, "evaluate", engine.Name, "--store", dir, "--root", root)
 	if rc != exitOK || !strings.Contains(out, "engine: raised for Task 8.1's Awaiting input:") {
 		t.Fatalf("exit %d, stdout %q, stderr %q; want the raise", rc, out, errw)
 	}
-	rc, out, errw = liveSwitch(t.Context(), t, clk, "evaluate", "--store", dir, "--root", root)
+	rc, out, errw = liveSwitch(t.Context(), t, clk, "evaluate", engine.Name, "--store", dir, "--root", root)
 	if rc != exitOK || !strings.Contains(out, "engine: no change:") || !strings.Contains(out, "raised on Task 8.1") {
 		t.Errorf("the next turn: exit %d, stdout %q, stderr %q; want the raise said again", rc, out, errw)
 	}
@@ -380,7 +409,7 @@ func TestAStoppedTurnSaysSo(t *testing.T) {
 	clk.Advance(time.Hour)
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
-	rc, _, errw := liveSwitch(ctx, t, clk, "evaluate", "--store", dir, "--root", switchRoot(t))
+	rc, _, errw := liveSwitch(ctx, t, clk, "evaluate", question.Slice, "--store", dir, "--root", switchRoot(t))
 	if rc != exitFailed || !strings.Contains(errw, "planwright: live-switch: stopped before it finished") {
 		t.Errorf("exit %d, stderr %q; want the stop named", rc, errw)
 	}
@@ -407,6 +436,7 @@ func TestLiveSwitchUsage(t *testing.T) {
 	for _, args := range [][]string{
 		{},
 		{"flip"},
+		{"evaluate"},
 		{"evaluate", "a", "b"},
 		{"evaluate", "no-such-slice"},
 		{"on", question.Slice},

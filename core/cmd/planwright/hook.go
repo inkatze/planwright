@@ -64,13 +64,17 @@ const hookUsage = "usage: planwright hook pretooluse|permissiondenied [--store <
 // hook runs the sandbox profile in shadow only: nothing here asks its switch.
 var registered = []liveswitch.Slice{
 	{Name: question.Slice, GoLive: question.GoLive, Kind: liveswitch.NoPath, Code: question.Code},
-	{Name: corehook.EngineSlice, GoLive: engineGoLive, Kind: liveswitch.Permission, WindowKey: liveswitch.WindowEngine, Code: engine.Code},
+	{Name: corehook.EngineSlice, GoLive: engineGoLive, Kind: liveswitch.Permission, WindowKey: liveswitch.WindowEngine, Code: engine.Code, Hold: engineHold},
 	sandbox.Slice,
 	service.Slice,
 }
 
 // engineGoLive is the task that turns the engine's switch on.
 const engineGoLive = "8.1"
+
+// engineHold keeps the engine's switch off until the change that settles the
+// last finding recorded for its go-live task removes it.
+const engineHold = "the findings recorded for Task " + engineGoLive + " are not all settled"
 
 // hookCmd runs one harness hook event: it decides and logs, and prints no
 // decision but the live question check's return of a question or the live

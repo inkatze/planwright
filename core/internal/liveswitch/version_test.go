@@ -51,7 +51,7 @@ func TestASwitchTurnsOnOnlyForTheVersionTested(t *testing.T) {
 	f := build(t, question)
 	f.see(question, "")
 	f.clk.Advance(3 * day)
-	out, err := f.other(question).Evaluate(context.Background())
+	out, err := f.other(question).Evaluate(context.Background(), question.Name)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -76,7 +76,7 @@ func TestASecondStepTurnsOnOnlyForTheVersionTested(t *testing.T) {
 	if err := f.RecordReport(context.Background(), profile.Name); err != nil {
 		t.Fatal(err)
 	}
-	out, err := f.other(profile).Evaluate(context.Background())
+	out, err := f.other(profile).Evaluate(context.Background(), profile.Name)
 	if err != nil {
 		t.Fatal(err)
 	}

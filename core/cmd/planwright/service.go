@@ -616,7 +616,6 @@ func newDaemon(clk clock.Clock, p place, s *store.Store, root, given string, err
 		Notify:    notifier(clk, root, filepath.Dir(p.dir)),
 		Installed: func(ctx context.Context) (service.Install, error) { return installedNow(ctx, clk, root) },
 		Verify:    func(ctx context.Context, at service.Install) error { return verifyInstall(ctx, clk, at, given) },
-		Turn:      func(ctx context.Context) error { return coreTurn(ctx, clk, root, p.dir, nil, io.Discard) },
 		Claude:    claude, Scope: scope, Grace: workerGrace, Log: log,
 	})
 }

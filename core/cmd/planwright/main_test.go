@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/inkatze/planwright/core/internal/clock"
+	"github.com/inkatze/planwright/core/internal/question"
 	"github.com/inkatze/planwright/core/internal/store"
 )
 
@@ -207,7 +208,7 @@ func TestAWindowLookupStopsOnAnInterrupt(t *testing.T) {
 	commands := map[string][]string{
 		"replay":              {"replay", "--root", root, "--envelopes", filepath.Join("testdata", "envelopes")},
 		"must-allow coverage": {"must-allow", "coverage", "--root", root, "--kb", t.TempDir(), "--program", "planwright"},
-		"live-switch":         {"live-switch", "evaluate", "--root", root, "--store", switches},
+		"live-switch":         {"live-switch", "evaluate", question.Slice, "--root", root, "--store", switches},
 	}
 	// A terminal's Ctrl-C signals the whole foreground process group, and a
 	// closing terminal hangs it up; under nohup a hangup is ignored.
