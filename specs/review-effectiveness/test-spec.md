@@ -240,9 +240,10 @@ the form. Task 4, Task 9.
 
 ### REQ-D1.7 — Convergence criterion and the settled ending [test + design-level + Gherkin]
 
-Supersedes REQ-D1.5's entry. The gate-wiring doctrine states convergence as a
-quiet iteration followed back to back by a clean blind pass, the settled
-ending beside it, and the items that block both. The tests assert, under each
+Supersedes REQ-D1.5's entry. The independence doctrine states convergence as
+a quiet iteration followed back to back by a clean blind pass, the settled
+ending beside it, and the items that block both, and defines a miss as a
+finding raised after either ending; the gate-wiring doctrine points to it and restates none of it. The tests assert, under each
 loop rule the core carries:
 
 - an iteration that applied nothing and only declined findings, with or
@@ -254,7 +255,12 @@ loop rule the core carries:
   ends as `unfinished`, the item named, its step `halted`;
 - a behaviour fault the loop itself declined or filed as a follow-up still
   blocks; one fixed, refuted with evidence, or declined by the operator or a
-  standing rule does not; one not shown present at the merge base is in range;
+  standing rule does not; one not shown both present and reachable at the
+  merge base is in range, and one shown both does not block;
+- a paused finding or a queued question the loop itself declined still
+  blocks, and one the operator answered does not;
+- a loop stopped by loop detection or another safety condition keeps that
+  name, with or without a blocking item open;
 - a commit that only adds observation fragments does not count as applying,
   and one that also touches any other file does;
 - an iteration that applied a fix never settles, and a lens row still
@@ -274,7 +280,10 @@ polish iterates again, the next blind pass is directed at the delta since the
 previous one, and the audit record counts each blind pass toward the cap;
 given the blind pass raises only findings that are declined, none of them a
 confirmed behaviour fault in range, then the loop keeps the ending its last
-iteration earned, and the handoff names it. The closeout's results file
+iteration earned, and the handoff names it; given a nested polish that ends
+settled, or unfinished, when `/execute-task` reads its outcome, then it goes
+on as for a converged one, the PR body carrying the same angles record, or
+records `halted`. The closeout's results file
 states how many loops ended settled. Task 4, Task 9, Task 10, Task 14.
 
 ### REQ-D1.6 — Resume after kill [Gherkin]

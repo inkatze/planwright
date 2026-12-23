@@ -169,20 +169,21 @@ replays the backtest rows in the classes it targets before it lands (D-9).
   check per fix and the full suite per iteration, and validation-rigor's
   wider-check angle restated to the same cadence;
   `doctrine/gate-wiring.md` with the audit record as per-iteration deltas
-  regenerated at loop end and the convergence criterion stated around
-  the blind pass as polish's confirming pass (an applied blind finding
-  returns the loop to iterating; each blind pass counts against the cap)
-  and the settled ending and its blocking items beside it (REQ-D1.7);
-  `doctrine/review-independence.md`'s miss definition covering a settled
-  loop; the doctrine index rows.
+  regenerated at loop end and a pointer to the loop's ending rules;
+  `doctrine/review-independence.md` stating those rules (REQ-D1.7): the
+  convergence criterion around the blind pass as polish's confirming pass
+  (an applied blind finding returns the loop to iterating; each blind pass
+  counts against the cap), the settled ending and the items that block both,
+  its miss definition covering a settled loop; the doctrine index rows.
 - **Done when:** prose-disposition Task 1 and human-gates Task 1 are
   merged on main; every rule a
   `[design-level]` test-spec entry assigns to these docs appears in them;
-  each of the three docs stays within 150
+  `validation-rigor.md`, `finding-categorization.md` and `gate-wiring.md`
+  each stay within 150
   words of its pre-amendment count (`validation-rigor.md` 1131,
   `finding-categorization.md` 1492, `gate-wiring.md` 2639); `check:doctrine-index`, `check:links`, `lint:md`,
   and `check:instructions` pass with no new exception.
-- **Dependencies:** 2
+- **Dependencies:** 2, 5
 - **Citations:** D-11, D-12, D-14, D-23 · REQ-C1.1, REQ-C1.2, REQ-C1.4, REQ-C1.5, REQ-D1.3, REQ-D1.4, REQ-D1.7
 - **Estimated effort:** 1 day
 
@@ -363,6 +364,8 @@ replays the backtest rows in the classes it targets before it lands (D-9).
   audit record as deltas; the ledger persisted and resumed
   (operator-dialogue D-16's per-run overwrite replaced by
   resume-when-present); `/polish`
+  reading `doctrine/review-independence.md`, in its manifest as
+  point-of-use, before it ends a loop, and
   invoking the blind skill as its confirming pass, looping back on an
   applied blind finding with the next blind pass delta-directed, each
   blind pass counted against the cap, and running it before a settled
@@ -400,7 +403,7 @@ replays the backtest rows in the classes it targets before it lands (D-9).
 - **Done when:** custom-steps Task 5 and prose-disposition Task 12 are
   merged on main; every Gherkin scenario `test-spec.md` assigns to this
   task is recorded in the PR body; the execute-task start-load is no larger than before the task.
-- **Dependencies:** 4, 5
+- **Dependencies:** 4, 5, 9
 - **Citations:** D-5, D-8, D-23 · REQ-D1.7, REQ-E1.3, REQ-E1.4, REQ-E1.5, REQ-E1.6, REQ-G1.3
 - **Estimated effort:** 1.5 days
 
@@ -543,7 +546,7 @@ replays the backtest rows in the classes it targets before it lands (D-9).
   through the observation helper and a gated Deferred follow-up naming the
   metric that missed; a Changelog entry naming the window and the verdict.
 - **Done when:** the window holds at least 15 such PRs; the results file
-  carries both metrics and the verdict; a missed bar has its observation
+  carries both metrics, the settled count and the verdict; a missed bar has its observation
   and follow-up; the Changelog entry exists; `mise run check` passes.
 - **Dependencies:** 13, 11, 11.1, 11.2, 12, 12.1
 - **Citations:** D-7, D-23 · REQ-D1.7, REQ-H1.6
@@ -623,6 +626,13 @@ replays the backtest rows in the classes it targets before it lands (D-9).
   fallback. Confidence: high.
   **Gate:** GATE(when: task 5 completed).
   Citations: D-5, D-8, kickoff §8 (2026-09-24).
+- **Protect the ending rules' doc from a silent shadow.** An adopter's
+  overlay that replaces `review-independence` replaces the loop's ending
+  rules without the warning `gate-wiring` gets. Adding it to the protected
+  set is an amendment of customization-overlay D-11, the set's one source,
+  with the resolver's copy following. Confidence: high.
+  **Gate:** GATE(when: task 4 completed).
+  Citations: D-5, D-23, customization-overlay D-11.
 - **The CI gate's false-red rate under load.** Out of scope here; the
   suite cadence change reduces exposure but not the rate.
   Confidence: high.

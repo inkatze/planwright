@@ -772,8 +772,9 @@ scripts are the mechanisms filling them (D-1, the altitude record).
 - 2026-12-22 — Amendment 3 (`kickoff-brief.md` §9), meaning-class: REQ-D1.7
   supersedes REQ-D1.5, adding the `settled` ending for a loop whose last
   iteration only declined findings or recorded follow-ups, and naming the
-  open items that keep a loop from either ending; new D-23; Tasks 4, 9, 10
-  and 14 carry it; the REQ-D1.7 test-spec entry replaces REQ-D1.5's.
+  open items that keep a loop from either ending; new D-23; D-5 annotated
+  (the ending rules' home is `review-independence`); Tasks 4, 9, 10 and 14
+  carry it, with one new Deferred entry; the REQ-D1.7 test-spec entry replaces REQ-D1.5's.
 
 ## Sources
 

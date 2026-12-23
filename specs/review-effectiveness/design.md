@@ -151,7 +151,9 @@ different model family attached through custom-steps counts as the
 generator-independent angle when present. The convergence criterion is
 doctrine, not a preference: an adopter removes the blind pass only by
 shadowing `gate-wiring`'s convergence criterion through the doctrine
-overlay.
+overlay. *(Amended at Amendment 3 2026-12-22: the criterion's home is
+`review-independence`, D-23, whose shadow prints no warning until that doc
+joins customization-overlay D-11's protected set, a gated Deferred entry.)*
 
 **Alternatives considered:**
 - A blind pass in addition to the confirming pass. Rejected because: one
@@ -693,6 +695,8 @@ that applies nothing. The blind pass follows that stop, and an applied blind
 finding reopens the loop. This decision adds what the stop is called, under
 the core's rule and the one it replaces alike. The rule is doctrine (Task 4),
 its mechanism the core, the ready-flip helper and the skills (Tasks 9, 10).
+Both endings are stated in one doc, `review-independence`, which already
+defines the blind pass they rest on; `gate-wiring` points there.
 
 **Alternatives considered:**
 - Count declines as nothing new and call the result converged. Rejected
@@ -703,6 +707,9 @@ its mechanism the core, the ready-flip helper and the skills (Tasks 9, 10).
 - Let the ending follow from a severity floor on findings. Rejected because:
   it would drop findings by rank, which the no-pruning rule forbids; here
   every finding is still dispositioned and recorded.
+- State the endings in `gate-wiring`. Rejected because: they do not fit in
+  what Task 4's other rules leave of that doc's word bound, so it would take
+  a higher bound or cut rules.
 
 **Chosen because:** it ends the runs that change nothing, keeps every
 finding on the record, and leaves a real fault blocking. Its cost: until the
@@ -720,8 +727,8 @@ further look.
   leading-dash arguments are the security-posture doctrine's echo and path
   disciplines made mechanical.
 - **Instruction budget.** Every doctrine amendment is word-neutral or lands
-  after the diet; the new rule doc is point-of-use for the blind skill and
-  the convergence phase only.
+  after the diet; the new rule doc is point-of-use for the blind skill,
+  `/polish` and the convergence phase only.
 - **Overlay protection.** A doc that moves to point-of-use keeps its
   basename so overlay shadowing continues to resolve it.
 - **CI cost.** The perturbed run (D-17) is one more sharded suite run per

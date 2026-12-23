@@ -1053,9 +1053,9 @@ Anchor re-review: pending
   2026-12-22 to whether a review whose last pass only declines findings or
   files follow-ups counts as finished. That settles the direction, not this
   text.
-- **Scope:** REQ-D1.7 (supersedes REQ-D1.5), D-23, Tasks 4, 9, 10 and 14, the
+- **Scope:** REQ-D1.7 (supersedes REQ-D1.5), D-23, D-5's annotation, Tasks 4, 9, 10 and 14, the
   REQ-D1.7 test-spec entry (replaces REQ-D1.5's), and one line each in the
-  scope list, the REQ-E1.2 entry and the coverage mix.
+  scope list, the REQ-E1.2 entry and the coverage mix; one new Deferred entry.
 - **Spec commit at walkthrough start:** `69930ca8b`
 - **Validator outcome (pre-flight):** 0 errors, 0 warnings; the recorded
   anchor matched.
@@ -1098,8 +1098,9 @@ Every finding is folded into the draft except these:
 - **Declined: extend Task 9's replay to the `declined` class.** Task 8's
   replay targets it, and REQ-E1.5's miss ledger records a wrong decline that
   escapes.
-- **Open, for the operator: Task 4's word bound on `gate-wiring.md`.** The
-  bound leaves no room for the settled text on top of Task 4's unmerged work.
+- **Taken to the operator: Task 4's word bound on `gate-wiring.md`.** The
+  bound leaves no room for the settled text on top of Task 4's unmerged work;
+  answer 7 of the walk below settles it.
 - **Outside this amendment: the same bound on `validation-rigor.md`,** which
   Task 4's unmerged work already exceeds.
 
@@ -1129,3 +1130,22 @@ Each answer is the operator's own words, relayed by mission control.
    ones, the report stating how many ended settled; measured separately; or
    strike the rule. Answer (2026-12-22): "Together, with counts
    (Recommended)". The rule stands.
+7. **Where the ending rules go.** Offered: the document on independent
+   reviews, with a pointer from the main rule document; a higher word limit
+   for the main document; or shortening it. Answer (2026-12-22): "Separate
+   document (Recommended)". D-23, D-5's annotation, Tasks 4 and 9 and the
+   REQ-D1.7 test-spec entry changed to match.
+
+#### Lens pass on the text answer 7 changed
+
+Spec lens set, delta-scoped, two read-only reviewers in the foreground.
+
+| Lens | Findings | Notes |
+| --- | --- | --- |
+| Contract correctness, cross-file consistency | 5 | the ending rules lose the warning an overlay's replacement of `gate-wiring` prints; who loads the doc; D-23's stated reason; the changelog and scope; Task 4's missing edge to Task 5 |
+| Testability, dead verification paths | 7 | the miss definition, loop detection, the angles record and self-declined pauses unchecked; the range check half stated; Task 10's scenario needs Task 9; Task 14's Done-when |
+
+The other lenses are `n/a` here: the delta moves rules between two docs and
+adds none. All twelve findings are folded into the text. The lost warning is
+deferred with a gate, since the protected set belongs to another spec.
+Task 10 now waits for Task 9.
