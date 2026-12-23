@@ -999,6 +999,8 @@ D_RUNG=-
 D_OLDEST=""
 HOME_DIR=""
 D_HEALTH=""
+# The live sessions' rows, empty until flights() has read the registry.
+fl_live=""
 # What flights() read, kept for the health checks: every session seen live
 # as worker, scope, registered epoch, attention state and its epoch.
 H_ALIVE=""
