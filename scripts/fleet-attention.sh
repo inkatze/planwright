@@ -152,7 +152,7 @@
 #       most nine digits) have passed since <key> last printed. A transition
 #       that empties the view prints one line saying so, since silence here
 #       means unchanged.
-#   fleet-attention.sh queue [--count|--tally|--items] [--surface-provided] [--except <worker>]... [--on-change <key>]
+#   fleet-attention.sh queue [--count|--tally|--items|--split] [--surface-provided] [--except <worker>]... [--on-change <key>]
 #       Decision queue: ordered actionable items as structured choices.
 #       --on-change never withholds a pending decision; only an empty queue
 #       stays silent once <key> has seen it empty (the status render carries
@@ -169,6 +169,7 @@
 #       --items prints one `item<TAB><worker><TAB><question>` line per operator
 #       item (the approvals left out), the question being the text the row
 #       asks; the same reading and exit as --tally.
+#       --split prints --tally's two lines, then --items' lines, from one read.
 #       --except leaves a worker's row out of the RENDER. The tower loop's
 #       comms step passes the worker whose question it just handed the operator
 #       (tower-comms REQ-A1.1): the render that ends the same iteration would
@@ -229,7 +230,12 @@ LC_ALL=C
 export LC_ALL
 unset CDPATH
 
-script_dir=$(cd "$(dirname "$0")" && pwd) || exit 2
+# The directory part of $0 without forking dirname: this script is on hot paths.
+case $0 in
+  */*) script_dir=${0%/*}/ ;;
+  *) script_dir=./ ;;
+esac
+script_dir=$(cd "$script_dir" && pwd) || exit 2
 
 # The canonical echo-discipline sanitizer (doctrine/security-posture.md), sourced
 # as the sibling command scripts do; a missing helper is a broken install.
@@ -1566,15 +1572,15 @@ case $cmd in
           ;;
         --on-change)
           [ "$#" -ge 2 ] || {
-            echo "usage: fleet-attention.sh queue [--count|--tally|--items] [--surface-provided] [--except <worker>]... [--on-change <key>]" >&2
+            echo "usage: fleet-attention.sh queue [--count|--tally|--items|--split] [--surface-provided] [--except <worker>]... [--on-change <key>]" >&2
             exit 2
           }
           on_change_opts queue "$1" "$2"
           shift 2
           ;;
-        --count | --tally | --items)
+        --count | --tally | --items | --split)
           [ "$queue_out" = list ] || {
-            echo "fleet-attention: queue: --count, --tally and --items are exclusive" >&2
+            echo "fleet-attention: queue: --count, --tally, --items and --split are exclusive" >&2
             exit 2
           }
           queue_out=${1#--}
@@ -1582,7 +1588,7 @@ case $cmd in
           ;;
         --except)
           [ "$#" -ge 2 ] || {
-            echo "usage: fleet-attention.sh queue [--count|--tally|--items] [--surface-provided] [--except <worker>]... [--on-change <key>]" >&2
+            echo "usage: fleet-attention.sh queue [--count|--tally|--items|--split] [--surface-provided] [--except <worker>]... [--on-change <key>]" >&2
             exit 2
           }
           valid_field "$2" || {
@@ -1631,7 +1637,7 @@ case $cmd in
       printf '%s\n' "$n"
       exit 0
     fi
-    if [ "$queue_out" = tally ] || [ "$queue_out" = items ]; then
+    if [ "$queue_out" != list ]; then
       # A store that cannot be read is an unknown split, never zero of each.
       if { [ -e "$store" ] || [ -L "$store" ]; } && { [ ! -f "$store" ] || [ ! -r "$store" ]; }; then
         echo "fleet-attention: queue: cannot read the attention store" >&2
@@ -1648,10 +1654,13 @@ case $cmd in
           if (r == "permission" || sj) a++
           else {
             o++
-            if (ENVIRON["FA_MODE"] == "items") printf "item\t%s\t%s\n", $3, (q != "" ? q : r)
+            item[o] = "item\t" $3 "\t" (q != "" ? q : r)
           }
         }
-        END { if (ENVIRON["FA_MODE"] == "tally") printf "operator\t%d\napprovals\t%d\n", o, a }'
+        END {
+          if (ENVIRON["FA_MODE"] != "items") printf "operator\t%d\napprovals\t%d\n", o, a
+          if (ENVIRON["FA_MODE"] != "tally") for (i = 1; i <= o; i++) print item[i]
+        }'
       exit 0
     fi
     # A pending decision is never withheld under --on-change: one re-raised in
