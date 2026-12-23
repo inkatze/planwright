@@ -529,7 +529,7 @@ load_repo() {
     # HEAD, a commit or a tag names no branch to compare with, so a merge counts
     # wherever it went.
     lr_named=""
-    if [ "$base" != HEAD ] && [ -n "$lr_base" ] && names_branch "$lr_base"; then lr_named=1; fi
+    if [ "$base" != HEAD ] && [ -n "$lr_base" ]; then lr_named=1; fi
     gh_lines=$(awk -v b="$lr_base" -v named="$lr_named" 'BEGIN { FS = OFS = "\t" } named != "" && $2 == "MERGED" && NF > 4 && ($5 "") != (b "") { $2 = "MERGED-ELSEWHERE" } { print }' "$lr_ev.list")
     collect_ours "$(pr_body_values "$lr_base" <"$lr_ev.body")" body
     body_ours=$ours
@@ -577,50 +577,42 @@ collect_ours() {
   cat "$scratch/refused"
 }
 
-# names_branch <name> — whether a branch of exactly this name exists here or on
-# a remote.
-names_branch() {
-  git -C "$repo_root" show-ref --verify --quiet "refs/heads/$1" && return 0
-  for nb_remote in $(git -C "$repo_root" remote 2>/dev/null); do
-    git -C "$repo_root" show-ref --verify --quiet "refs/remotes/$nb_remote/$1" && return 0
+# base_ref — the full name of the ref base names, tried in the order git tries
+# them (gitrevisions(7)), the branch HEAD or a remote's HEAD points at in its
+# place; empty for a commit or a detached HEAD. `rev-parse --symbolic-full-name`
+# would not do: it prints nothing for a name that two refs share.
+base_ref() {
+  if [ "$base" = HEAD ]; then
+    git -C "$repo_root" symbolic-ref --quiet HEAD 2>/dev/null
+    return 0
+  fi
+  for br_ref in "$base" "refs/$base" "refs/tags/$base" "refs/heads/$base" "refs/remotes/$base" "refs/remotes/$base/HEAD"; do
+    git -C "$repo_root" show-ref --verify --quiet "$br_ref" 2>/dev/null || continue
+    git -C "$repo_root" symbolic-ref --quiet "$br_ref" 2>/dev/null || printf '%s\n' "$br_ref"
+    return 0
   done
-  return 1
 }
 
 # base_branch_name — the branch name a PR targeting base carries as its
-# baseRefName: base without a refs/ or remote prefix, the branch a remote's
-# HEAD points at for that HEAD, the checked-out branch
-# for HEAD, empty (no PR matches) for a detached HEAD. A name resolves as git
-# resolves it, a local branch before a remote-tracking ref, so a branch
-# `release/1.0` stays whole beside a remote named `release`.
+# baseRefName: the name of the local or remote-tracking branch base names, empty
+# (no PR matches) when it names none. A branch `release/1.0` stays whole beside
+# a remote named `release`.
 base_branch_name() {
-  bb=$base
+  bb=$(base_ref)
   case "$bb" in
-    HEAD) bb=$(git -C "$repo_root" symbolic-ref --quiet --short HEAD 2>/dev/null) || bb="" ;;
-    refs/heads/*) bb=${bb#refs/heads/} ;;
-    refs/remotes/*) bb=${bb#refs/remotes/} ;;
-  esac
-  case "$base" in
-    refs/remotes/*) ;;
-    *)
-      if [ -z "$bb" ] || git -C "$repo_root" show-ref --verify --quiet "refs/heads/$bb" \
-        || ! git -C "$repo_root" show-ref --verify --quiet "refs/remotes/$bb"; then
-        printf '%s' "$bb"
-        return 0
-      fi
+    refs/heads/*) printf '%s' "${bb#refs/heads/}" ;;
+    refs/remotes/*)
+      bb=${bb#refs/remotes/}
+      for bb_remote in $(git -C "$repo_root" remote 2>/dev/null); do
+        case "$bb" in
+          "$bb_remote"/*)
+            printf '%s' "${bb#"$bb_remote"/}"
+            break
+            ;;
+        esac
+      done
       ;;
   esac
-  bb_ref=$(git -C "$repo_root" symbolic-ref --quiet "refs/remotes/$bb" 2>/dev/null) \
-    && bb=${bb_ref#refs/remotes/}
-  for bb_remote in $(git -C "$repo_root" remote 2>/dev/null); do
-    case "$bb" in
-      "$bb_remote"/*)
-        bb=${bb#"$bb_remote"/}
-        break
-        ;;
-    esac
-  done
-  printf '%s' "$bb"
 }
 
 # pr_body_values <base-branch> — read `<number> <state> <cross-repository>
