@@ -220,20 +220,20 @@ else
   # Both advertise the lowest overhead, so the overhead rule would pick them.
   # shellcheck disable=SC2016 # literal markdown backticks
   if printf '%s\n' "$select_text" \
-    | grep -qF '`print` and `in-session` start no worker, so they meet no predicate and are taken only when the operator picks them'; then
+    | grep -qF '`print` and `in-session` start no worker, so they meet no predicate and are taken only when the operator picks them.'; then
     ok "print and in-session are taken only when the operator picks them"
   else
     fail "step 4 does not reserve print and in-session for the operator's own pick"
   fi
 
   sufficient_text=$(sed -n '/^### 3\. /,/^### 4\. /p' "$skill" | tr '\n' ' ')
-  if printf '%s\n' "$sufficient_text" | grep -qF 'narrows to tmux, or print when the operator picks it'; then
+  if printf '%s\n' "$sufficient_text" | grep -qF 'narrows to tmux, or print when the operator picks it (one who names another'; then
     ok "a flight petition takes print only when the operator picks it"
   else
     fail "step 3 does not reserve print for the operator's own pick on a flight petition"
   fi
 
-  if printf '%s\n' "$select_text" | grep -qF 'tmux failed because no session runs'; then
+  if printf '%s\n' "$select_text" | grep -qF 'tmux failed because no session runs, say so'; then
     ok "skill asks when tmux is present but has no session running"
   else
     fail "step 4 does not cover a tmux dispatch that failed for want of a session"
@@ -241,7 +241,7 @@ else
 
   none_fits=
   case $select_text in *'When none fits'*) none_fits=${select_text#*When none fits} ;; esac
-  for option in 'detached window meets all three' "print rung's launch command" 'degrade knowingly' 'abort'; do
+  for option in 'get a tmux session running (its detached window meets all three' "print rung's launch command" 'degrade knowingly' 'abort'; do
     if printf '%s\n' "$none_fits" | grep -qF -- "$option"; then
       ok "skill offers '$option' when no dispatchable rung fits"
     else
