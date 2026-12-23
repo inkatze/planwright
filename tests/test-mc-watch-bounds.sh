@@ -244,31 +244,60 @@ expect_unlocked "cut while marking"
 expect_mark "cut while marking: the delivered wake is marked" w1 submitted
 unstub mc-event.sh
 
-# While a tmux relay waits to see its paste in the pane: it dies on the
-# signal, and the session holds a line that names the message file.
+# A tmux wake, by the real relay against a tmux whose pane read hangs on one
+# side of the paste or the other. The relay ends on the signal either way.
 stub fleet-death-evidence.sh <<'EOF'
 #!/bin/sh
 printf 'alive\n'
 EOF
-stub orchestrate-relay.sh <<'EOF'
+mkdir -p "$tmp/bin"
+cat >"$tmp/bin/tmux" <<'EOF'
 #!/bin/sh
-[ "$1" = deliver ] || exit 0
-: >"$AT"
-exec sleep 600
+case $1 in
+  capture-pane)
+    pasted=before
+    [ ! -s "$PANE" ] || pasted=after
+    if [ "$(cat "$PANE.hang")" = "$pasted" ]; then
+      : >"$AT"
+      exec sleep 600
+    fi
+    cat "$PANE"
+    ;;
+  load-buffer) cat >"$PANE.buffer" ;;
+  paste-buffer) cat "$PANE.buffer" >>"$PANE" ;;
+esac
 EOF
+chmod +x "$tmp/bin/tmux"
+real_path=$PATH
+export PANE="$tmp/pane" PATH="$tmp/bin:$PATH"
 backend=(tmux --death-handle "tmux-window mc 3")
+
+: >"$PANE"
+printf 'before\n' >"$PANE.hang"
+wake_setup pr-ready w1
+cut_relay "cut before a paste" 30
+expect_unlocked "cut before a paste"
+if [ -s "$PANE" ]; then fail "cut before a paste: something was pasted"; else ok "cut before a paste: nothing is pasted"; fi
+expect_mark "cut before a paste: nothing is marked" w1 none
+printf 'never\n' >"$PANE.hang"
+inst_run mc-wake.sh relay --program alpha
+expect_out "cut before a paste: the next relay sends it" "staged${tab}w1${tab}1"
+expect_mark "cut before a paste: and marks it then" w1 staged
+
+: >"$PANE"
+printf 'after\n' >"$PANE.hang"
 wake_setup pr-ready w1
 cut_relay "cut after a paste" 30
 expect_unlocked "cut after a paste"
-expect_mark "cut after a paste: the wake counts as staged" w1 staged
-if [ -n "$(find "$fleet/mission-control/alpha/wake" -type f -name 'w1.*')" ]; then
-  ok "cut after a paste: the file it names is kept"
+named=$(sed -n 's/.*\] read //p' "$PANE")
+if [ -n "$named" ] && [ -f "$named" ]; then
+  ok "cut after a paste: the file the pasted line names is kept"
 else
-  fail "cut after a paste: the file it names was deleted"
+  fail "cut after a paste: the pasted line names '$named', which is gone"
 fi
 backend=(stream-json)
+PATH=$real_path
 unstub fleet-death-evidence.sh
-unstub orchestrate-relay.sh
 
 # A session relay that never ends and ignores the signal.
 stub fleet-streamjson.sh <<'EOF'
