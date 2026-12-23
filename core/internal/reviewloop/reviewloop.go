@@ -45,6 +45,8 @@ var Slice = liveswitch.Slice{
 	Kind:      liveswitch.Replaces,
 	Fields:    []string{FieldEndHead, FieldScope},
 	WindowKey: liveswitch.WindowAfterEngine,
+	Package:   "core/internal/reviewloop",
+	Code:      Code,
 }
 
 var (

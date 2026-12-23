@@ -896,7 +896,8 @@ func TestALineIsPrintable(t *testing.T) {
 }
 
 // A decision the time limit cut short, or one made with no policy, is
-// compared with nothing: it says nothing about what the engine decides.
+// compared with nothing: it says nothing about what the engine decides. The
+// words it is told by are the engine's own.
 func TestACutShortDecisionJoinsNoTrial(t *testing.T) {
 	whole := store.DecisionEntry{Outcome: "ask", Tier: string(engine.TierAsk), Class: "unmatched"}
 	entry := func(d engine.Decision) store.DecisionEntry {
@@ -912,8 +913,9 @@ func TestACutShortDecisionJoinsNoTrial(t *testing.T) {
 		rules    string
 		compared bool
 	}{"a whole one": {whole, "rules", true}, "a late one": {cut, "rules", false}, "a cancelled one": {stopped, "rules", false}, "one with no policy": {whole, "", false}} {
-		if got := decisionOf(c.entry, "/root", c.rules).Check != ""; got != c.compared {
-			t.Errorf("%s names a check: %v, want %v", name, got, c.compared)
+		d := decisionOf(c.entry, "/root", c.rules)
+		if _, got := service.Compare(d, d); got != c.compared {
+			t.Errorf("%s is compared: %v, want %v", name, got, c.compared)
 		}
 	}
 }

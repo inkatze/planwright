@@ -83,14 +83,8 @@ func build(t *testing.T, root string) *fixture {
 	}
 	t.Cleanup(func() { f.st.Close() })
 	mech := func(st *store.Store) (*liveswitch.Mechanism, error) {
-		// The slice records no version of its check yet, and none goes live
-		// without one, so the fixture gives it a digest and records it.
-		coded := Slices()
-		for i := range coded {
-			coded[i].Code = "sha256:c"
-		}
 		return liveswitch.New(st, liveswitch.Options{
-			Slices:      coded,
+			Slices:      []liveswitch.Slice{steps.Slice},
 			Window:      func(context.Context, string) (time.Duration, error) { return day, nil },
 			EarlyGoLive: func(context.Context) (string, error) { return liveswitch.EarlyByRecord, nil },
 			MustAllow:   func() (string, error) { return "", nil },

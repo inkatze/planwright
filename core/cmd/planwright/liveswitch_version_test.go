@@ -41,21 +41,21 @@ func closedWindows(t *testing.T, clk *clock.Fake) (dir, root string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for slice, digest := range map[string]string{
-		question.Slice: rules.Digest, corehook.EngineSlice: digestOf(body), sandbox.Slice.Name: "",
-	} {
+	digests := map[string]string{question.Slice: rules.Digest, corehook.EngineSlice: digestOf(body)}
+	for _, s := range registered {
 		for _, typ := range call.Types() {
-			shadowInput(t, m, slice, digest, liveswitch.Observation{SessionType: typ})
+			shadowInput(t, m, s.Name, digests[s.Name], liveswitch.Observation{SessionType: typ})
 		}
 	}
+	proven(t, dir, clk, sandbox.Slice.Name)
 	clk.Advance(time.Hour)
 	return dir, root
 }
 
 // REQ-H1.5, REQ-H1.6: the core's turn holds each registered slice to the
 // version it tested: the engine's with the routine policy the must-allow
-// check judged, the question check's with its rule block, the sandbox
-// profile's with none. Every one recorded under that version goes on.
+// check judged, the question check's with its rule block, the others' with
+// none. Every one recorded under that version goes on.
 func TestEachRegisteredSliceGoesOnUnderTheVersionTested(t *testing.T) {
 	clk := newClock()
 	dir, root := closedWindows(t, clk)
@@ -138,7 +138,7 @@ func TestTheMustAllowCheckNamesThePolicyItJudged(t *testing.T) {
 // Rules that are not known for a slice are an error, never an empty digest.
 func TestRulesInForceNamesWhatItCannotRead(t *testing.T) {
 	read := rulesInForce(t.TempDir())
-	for slice, judged := range map[string]string{corehook.EngineSlice: "", question.Slice: "sha256:p", "step-machine": "sha256:p"} {
+	for slice, judged := range map[string]string{corehook.EngineSlice: "", question.Slice: "sha256:p", "no-such-slice": "sha256:p"} {
 		if d, err := read(t.Context(), slice, judged); err == nil {
 			t.Errorf("%s: read the digest %q; want an error", slice, d)
 		}

@@ -1,0 +1,228 @@
+package main
+
+import (
+	"go/ast"
+	"go/parser"
+	"go/token"
+	"go/types"
+	"io/fs"
+	"os"
+	"path"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"strings"
+	"testing"
+
+	"github.com/inkatze/planwright/core/internal/liveswitch"
+	"github.com/inkatze/planwright/core/internal/slicecode"
+)
+
+// sources calls each on every non-test file of the core, with the directory
+// it is in as a path in the repository.
+func sources(t *testing.T, each func(dir string, f *ast.File)) {
+	t.Helper()
+	root := repo(t)
+	err := filepath.WalkDir(filepath.Join(root, "core"), func(p string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() || !strings.HasSuffix(p, ".go") || strings.HasSuffix(p, "_test.go") {
+			return err
+		}
+		f, err := parser.ParseFile(token.NewFileSet(), p, nil, parser.SkipObjectResolution)
+		if err != nil {
+			return err
+		}
+		rel, err := filepath.Rel(root, filepath.Dir(p))
+		if err != nil {
+			return err
+		}
+		each(filepath.ToSlash(rel), f)
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+// declared are the slice names the core's packages declare, each with the
+// package's directory: the Name of a registration, and a constant named for a
+// slice.
+func declared(dir string, f *ast.File) map[string]string {
+	found := map[string]string{}
+	take := func(e ast.Expr) {
+		if lit, ok := e.(*ast.BasicLit); ok && lit.Kind == token.STRING {
+			if name, err := strconv.Unquote(lit.Value); err == nil {
+				found[name] = dir
+			}
+		}
+	}
+	ast.Inspect(f, func(n ast.Node) bool {
+		switch n := n.(type) {
+		case *ast.CompositeLit:
+			if n.Type == nil || types.ExprString(n.Type) != "liveswitch.Slice" {
+				return true
+			}
+			for _, el := range n.Elts {
+				if kv, ok := el.(*ast.KeyValueExpr); ok && types.ExprString(kv.Key) == "Name" {
+					take(kv.Value)
+				}
+			}
+		case *ast.GenDecl:
+			for _, s := range n.Specs {
+				if v, ok := s.(*ast.ValueSpec); ok && n.Tok == token.CONST && len(v.Names) == 1 && len(v.Values) == 1 && strings.HasSuffix(v.Names[0].Name, "Slice") {
+					take(v.Values[0])
+				}
+			}
+		}
+		return true
+	})
+	return found
+}
+
+// A slice a package declares is one the live-switch command knows, or its
+// trial could never be judged.
+func TestEverySliceDeclaredIsRegistered(t *testing.T) {
+	unknown := func(dir string, f *ast.File) (names []string) {
+		for name := range declared(dir, f) {
+			if !slices.ContainsFunc(registered, func(s liveswitch.Slice) bool { return s.Name == name }) {
+				names = append(names, dir+": "+name)
+			}
+		}
+		return names
+	}
+	n := 0
+	sources(t, func(dir string, f *ast.File) {
+		n += len(declared(dir, f))
+		for _, name := range unknown(dir, f) {
+			t.Errorf("%s is declared and not registered", name)
+		}
+	})
+	if n < len(registered) {
+		t.Errorf("found %d slices declared, fewer than are registered", n)
+	}
+	f, err := parser.ParseFile(token.NewFileSet(), "", "package x\nvar Slice = liveswitch.Slice{Name: \"stray\"}\nconst OtherSlice = \"stray-too\"\n", 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := unknown("core/internal/x", f); len(got) != 2 {
+		t.Errorf("the check finds %q in a package declaring two unregistered slices", got)
+	}
+}
+
+// Every registered slice's version is recorded by the code that feeds its
+// trial, or the window would judge a check nobody can name.
+func TestEveryRegisteredSliceRecordsItsVersion(t *testing.T) {
+	recorded := map[string]bool{}
+	sources(t, func(dir string, f *ast.File) {
+		ast.Inspect(f, func(n ast.Node) bool {
+			c, ok := n.(*ast.CallExpr)
+			if !ok || len(c.Args) < 3 {
+				return true
+			}
+			sel, ok := c.Fun.(*ast.SelectorExpr)
+			if !ok || sel.Sel.Name != "Rebase" && sel.Sel.Name != "Trial" {
+				return true
+			}
+			of, _ := strings.CutSuffix(types.ExprString(c.Args[1]), ".Name")
+			if of == "Slice" {
+				of = path.Base(dir) + ".Slice"
+			}
+			recorded[of] = true
+			return true
+		})
+	})
+	for _, s := range registered {
+		name := path.Base(s.Package) + ".Slice"
+		switch s.Name {
+		case "engine":
+			name = "EngineSlice"
+		case "step-machine":
+			name = "steps.Slice"
+		}
+		if !recorded[name] {
+			t.Errorf("slice %s: nothing records the version of its check", s.Name)
+		}
+	}
+	if recorded["nothing.Slice"] {
+		t.Error("the check takes any slice as recorded")
+	}
+}
+
+// REQ-H1.13: a registered digest, a judging package's too, is derived from
+// every file of its package, so neither a narrower embed nor a digest kept by
+// hand can stand in for it.
+func TestARegisteredDigestIsItsPackagesFiles(t *testing.T) {
+	for _, s := range registered {
+		for _, p := range append([]liveswitch.Package{{Path: s.Package, Code: s.Code}}, s.Judging...) {
+			want := slicecode.Digest(os.DirFS(filepath.Join(repo(t), filepath.FromSlash(p.Path))))
+			if p.Code == "" || p.Code != want {
+				t.Errorf("slice %s registers %s as %q, want its files' digest %q", s.Name, p.Path, p.Code, want)
+			}
+		}
+		for _, r := range s.RuleFiles {
+			if _, err := os.Stat(filepath.Join(repo(t), filepath.FromSlash(r))); err != nil {
+				t.Errorf("slice %s names a rule file that is not there: %v", s.Name, err)
+			}
+		}
+	}
+}
+
+// REQ-H1.13, D-50: the packages that judge a slice's differences are named
+// with it: a permission slice's are the floor, the hook and what the floor
+// reads with, the step machine's the recorder that walks it, and no other
+// slice has one outside its own.
+func TestTheJudgingPackagesAreRegistered(t *testing.T) {
+	floorOnes := []string{"core/internal/floor", "core/internal/hook", "core/internal/call", "core/internal/credsrc", "core/internal/redact"}
+	want := map[string][]string{"engine": floorOnes, "sandbox-profile": floorOnes, "step-machine": {"core/internal/recorder"}}
+	for _, s := range registered {
+		var got []string
+		for _, p := range s.Judging {
+			got = append(got, p.Path)
+		}
+		if !slices.Equal(got, want[s.Name]) {
+			t.Errorf("slice %s is judged by %q, want %q", s.Name, got, want[s.Name])
+		}
+	}
+}
+
+// REQ-H1.14: an intended difference names a live requirement and carries a
+// case it excuses and a near miss it does not.
+func TestEachIntendedDifferenceHolds(t *testing.T) {
+	b, err := os.ReadFile(filepath.Join(repo(t), "specs", "core-rewrite", "requirements.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	live := liveRequirements(string(b))
+	if !live("REQ-H1.14") || live("REQ-H1.11") || live("REQ-H1.99") || live("") {
+		t.Fatal("the check cannot tell a live requirement from a superseded or an unknown one")
+	}
+	for _, s := range registered {
+		for _, d := range s.Intended {
+			if err := d.Check(live); err != nil {
+				t.Errorf("slice %s: %v", s.Name, err)
+			}
+		}
+	}
+}
+
+// liveRequirements reads which requirements a spec's text states and none of
+// it supersedes.
+func liveRequirements(spec string) func(string) bool {
+	stated, over := map[string]bool{}, map[string]bool{}
+	for line := range strings.Lines(spec) {
+		rest, ok := strings.CutPrefix(line, "- **REQ-")
+		if !ok {
+			continue
+		}
+		id, after, ok := strings.Cut(rest, "**")
+		if !ok {
+			continue
+		}
+		stated["REQ-"+id] = true
+		if old, ok := strings.CutPrefix(strings.TrimSpace(after), "(supersedes REQ-"); ok {
+			if old, _, ok := strings.Cut(old, ")"); ok {
+				over["REQ-"+old] = true
+			}
+		}
+	}
+	return func(id string) bool { return stated[id] && !over[id] }
+}

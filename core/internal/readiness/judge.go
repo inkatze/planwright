@@ -34,8 +34,8 @@ type Records interface {
 
 // Switch is the slice's live switch.
 type Switch interface {
-	Deciding(ctx context.Context, slice, program string) (state string, live bool, err error)
-	Observe(ctx context.Context, slice string, o liveswitch.Observation) error
+	DecidingFor(ctx context.Context, slice, rules, program string) (state string, live bool, err error)
+	Trial(ctx context.Context, slice, rules string, o liveswitch.Observation) error
 }
 
 // Switched is what a judgement read of the switch: off, live, or unknown
@@ -200,7 +200,7 @@ func (j *Judge) Judge(ctx context.Context, worktree, repo, n string, shell map[s
 	if row != nil {
 		program = row.Program
 	}
-	state, live, serr := j.Switch.Deciding(ctx, Slice.Name, program)
+	state, live, serr := j.Switch.DecidingFor(ctx, Slice.Name, "", program)
 	if serr == nil && !live && state == store.SwitchProgram {
 		if rerr == nil && row == nil {
 			rerr = ErrNoRow
@@ -220,7 +220,7 @@ func (j *Judge) Judge(ctx context.Context, worktree, repo, n string, shell map[s
 			_, err = failed(ctx, err)
 			return SwitchOff, Verdict{}, err
 		}
-		return SwitchOff, Verdict{}, j.Switch.Observe(ctx, Slice.Name, liveswitch.Observation{SessionType: row.Type, Differs: v.Differs(shell)})
+		return SwitchOff, Verdict{}, j.Switch.Trial(ctx, Slice.Name, "", liveswitch.Observation{SessionType: row.Type, Differs: v.Differs(shell)})
 	}
 	if rerr == nil && row == nil {
 		rerr = ErrNoRow

@@ -331,6 +331,9 @@ func TestTheReviewLoopComparesACommitBetweenPasses(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer st.Close()
+	if sw, err := st.ReadSwitch(t.Context(), reviewloop.Slice.Name); err != nil || !strings.Contains(sw.Version, reviewloop.Code) {
+		t.Errorf("the comparison was recorded under the version %q (%v), want the loop's own code", sw.Version, err)
+	}
 	m := fixedSwitch(t, st)
 	f.clk.Advance(24 * time.Hour)
 	if out, err := m.Evaluate(t.Context(), reviewloop.Slice.Name); err != nil || len(out.Flips) != 1 {
@@ -359,6 +362,9 @@ func TestTheReviewLoopOnItsShippedSettings(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer st.Close()
+	if sw, err := st.ReadSwitch(t.Context(), reviewloop.Slice.Name); err != nil || !strings.Contains(sw.Version, reviewloop.Code) {
+		t.Errorf("the comparison was recorded under the version %q (%v), want the loop's own code", sw.Version, err)
+	}
 	m := fixedSwitch(t, st)
 	f.clk.Advance(24 * time.Hour)
 	if out, err := m.Evaluate(t.Context(), reviewloop.Slice.Name); err != nil || len(out.Flips) != 1 {
@@ -367,15 +373,11 @@ func TestTheReviewLoopOnItsShippedSettings(t *testing.T) {
 }
 
 // fixedSwitch is the mechanism over st with the review-loop slice, its
-// window one day and its must-allow check passing. The slice records no version
-// of its check yet, and none goes live without one, so it is given a digest
-// here and that is recorded.
+// window one day and its must-allow check passing.
 func fixedSwitch(t *testing.T, st *store.Store) *liveswitch.Mechanism {
 	t.Helper()
-	coded := reviewloop.Slice
-	coded.Code = "sha256:c"
 	m, err := liveswitch.New(st, liveswitch.Options{
-		Slices:      []liveswitch.Slice{coded},
+		Slices:      []liveswitch.Slice{reviewloop.Slice},
 		Window:      func(context.Context, string) (time.Duration, error) { return 24 * time.Hour, nil },
 		EarlyGoLive: func(context.Context) (string, error) { return liveswitch.EarlyByRecord, nil },
 		MustAllow:   func() (string, error) { return "", nil },

@@ -24,6 +24,7 @@ var Slice = liveswitch.Slice{
 	Kind:      liveswitch.Replaces,
 	Fields:    []string{FieldDecision},
 	WindowKey: liveswitch.WindowAfterEngine,
+	Package:   "core/internal/service",
 	Code:      Code,
 }
 
@@ -38,11 +39,22 @@ type Decision struct {
 	Check   string          `json:"check"`
 }
 
+// classLate and classCancelled are the engine's own words for a decision its
+// time limit or its caller cut short, named here because a change to its
+// package, even a new name in it, restarts its trial.
+const classLate, classCancelled = "time-limit", "cancelled"
+
+// CutShort reports a decision the engine did not reach, which says how loaded
+// the host was and not what the engine decides.
+func (d Decision) CutShort() bool {
+	return d.Tier == engine.TierAsk && (d.Class == classLate || d.Class == classCancelled)
+}
+
 // Compare reports what two decisions on one call differ on, "" for nothing.
 // It compares none made by two different checks: a daemon still moving onto a
-// new install is behind, not wrong.
+// new install is behind, not wrong. Nor does it compare one cut short.
 func Compare(direct, daemon Decision) (differs string, ok bool) {
-	if direct.Check == "" || direct.Check != daemon.Check {
+	if direct.Check == "" || direct.Check != daemon.Check || direct.CutShort() || daemon.CutShort() {
 		return "", false
 	}
 	if direct != daemon {

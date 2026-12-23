@@ -100,6 +100,7 @@ func switchStore(t *testing.T, clk clock.Clock) (string, *liveswitch.Mechanism) 
 		EarlyGoLive: func(context.Context) (string, error) { return liveswitch.EarlyByRecord, nil },
 		MustAllow:   func() (string, error) { return "", nil },
 		Rules:       liveswitch.NoRules,
+		Host:        hostName(),
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -115,6 +116,24 @@ func shadowInput(t *testing.T, m *liveswitch.Mechanism, slice, rules string, o l
 		t.Fatal(err)
 	}
 	if err := m.Observe(t.Context(), slice, o); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// proven records, for the version slice's window judges, a run on this host
+// that showed the real sandbox refusing what the profile denies.
+func proven(t *testing.T, dir string, clk clock.Clock, slice string) {
+	t.Helper()
+	s, err := store.Open(t.Context(), store.Options{Dir: dir, BusyTimeout: time.Second, Snapshots: 1, Clock: clk})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	sw, err := s.ReadSwitch(t.Context(), slice)
+	if err == nil {
+		err = s.ProveSandbox(t.Context(), hostName(), slice, sw.Version)
+	}
+	if err != nil {
 		t.Fatal(err)
 	}
 }
@@ -422,7 +441,7 @@ func TestAStoppedTurnSaysSo(t *testing.T) {
 // refused, and nothing is created there.
 func TestTheCommandNeedsAStore(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "store")
-	rc, _, errw := liveSwitch(t.Context(), t, newClock(), "evaluate", "--store", dir, "--root", switchRoot(t))
+	rc, _, errw := liveSwitch(t.Context(), t, newClock(), "evaluate", question.Slice, "--store", dir, "--root", switchRoot(t))
 	if rc != exitFailed || errw == "" {
 		t.Errorf("exit %d, stderr %q; want a failure", rc, errw)
 	}

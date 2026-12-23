@@ -109,7 +109,7 @@ type switchFixture struct {
 	observed []liveswitch.Observation
 }
 
-func (s *switchFixture) Deciding(_ context.Context, slice, program string) (string, bool, error) {
+func (s *switchFixture) DecidingFor(_ context.Context, slice, _, program string) (string, bool, error) {
 	s.program = program
 	state := s.state
 	if state == "" {
@@ -121,7 +121,7 @@ func (s *switchFixture) Deciding(_ context.Context, slice, program string) (stri
 	return state, s.live && slice == Slice.Name, s.fail
 }
 
-func (s *switchFixture) Observe(_ context.Context, slice string, o liveswitch.Observation) error {
+func (s *switchFixture) Trial(_ context.Context, slice, _ string, o liveswitch.Observation) error {
 	if slice != Slice.Name {
 		return errors.New("another slice")
 	}

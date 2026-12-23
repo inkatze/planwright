@@ -25,9 +25,11 @@ import (
 	"github.com/inkatze/planwright/core/internal/mustallow"
 	"github.com/inkatze/planwright/core/internal/policy"
 	"github.com/inkatze/planwright/core/internal/question"
+	"github.com/inkatze/planwright/core/internal/readiness"
+	"github.com/inkatze/planwright/core/internal/reviewloop"
 	"github.com/inkatze/planwright/core/internal/sandbox"
-	"github.com/inkatze/planwright/core/internal/service"
 	"github.com/inkatze/planwright/core/internal/shadow"
+	stepmachine "github.com/inkatze/planwright/core/internal/steps"
 	"github.com/inkatze/planwright/core/internal/store"
 )
 
@@ -59,22 +61,6 @@ const (
 )
 
 const hookUsage = "usage: planwright hook pretooluse|permissiondenied [--store <dir>] [--root <dir>]"
-
-// registered are the slices whose live switches the mechanism holds. The
-// hook runs the sandbox profile in shadow only: nothing here asks its switch.
-var registered = []liveswitch.Slice{
-	{Name: question.Slice, GoLive: question.GoLive, Kind: liveswitch.NoPath, Code: question.Code},
-	{Name: corehook.EngineSlice, GoLive: engineGoLive, Kind: liveswitch.Permission, WindowKey: liveswitch.WindowEngine, Code: engine.Code, Hold: engineHold},
-	sandbox.Slice,
-	service.Slice,
-}
-
-// engineGoLive is the task that turns the engine's switch on.
-const engineGoLive = "8.1"
-
-// engineHold keeps the engine's switch off until the change that settles the
-// last finding recorded for its go-live task removes it.
-const engineHold = "the findings recorded for Task " + engineGoLive + " are not all settled"
 
 // hookCmd runs one harness hook event: it decides and logs, and prints no
 // decision but the live question check's return of a question or the live
@@ -193,6 +179,7 @@ func hookSwitches(root string, s *store.Store, routine *policy.Policy) (*liveswi
 		EarlyGoLive: liveswitch.ConfigEarlyGoLive(root),
 		MustAllow:   func() (string, error) { return mustAllowPasses(root, routine) },
 		Rules:       rulesInForce(root),
+		Host:        hostName(),
 	})
 }
 
@@ -274,7 +261,7 @@ func mustAllowPasses(root string, routine *policy.Policy) (string, error) {
 // rulesInForce gives the digest of the rules each registered slice's check
 // reads, as the hook rebases that slice: the engine's is the policy the
 // must-allow check judged, the question check's is read under root, and the
-// sandbox profile has none. A rule block naming a rule this build has no judge
+// others read none. A rule block naming a rule this build has no judge
 // for is an error, though the hook rebases on it: the hook keeps that check in
 // shadow.
 func rulesInForce(root string) func(ctx context.Context, slice, judged string) (string, error) {
@@ -294,7 +281,7 @@ func rulesInForce(root string) func(ctx context.Context, slice, judged string) (
 				return "", err
 			}
 			return r.Digest, nil
-		case sandbox.Slice.Name:
+		case sandbox.Slice.Name, stepmachine.Slice.Name, readiness.Slice.Name, reviewloop.Slice.Name:
 			return "", nil
 		}
 		return "", fmt.Errorf("no rules are known for slice %s", slice)

@@ -159,6 +159,31 @@ func (m *Mechanism) holdOff(ctx context.Context, s Slice) error {
 
 func (s Slice) held() string { return "its registration holds it off: " + s.Hold }
 
+// DecidingFor is Deciding for a check that reads rules, "" for one that reads
+// none: a switch that is on is first held to the check deciding here, so a
+// changed one turns it off before it decides anything. A switch that is off is
+// only read.
+func (m *Mechanism) DecidingFor(ctx context.Context, slice, rules, program string) (string, bool, error) {
+	state, live, err := m.Deciding(ctx, slice, program)
+	if err != nil || state == store.SwitchOff {
+		return state, live, err
+	}
+	if err := m.Rebase(ctx, slice, rules); err != nil {
+		return "", false, err
+	}
+	return m.Deciding(ctx, slice, program)
+}
+
+// Trial adds an input to the slice's shadow record under the check that judged
+// it, the version of which is recorded first; an input whose version does not
+// reach the switch is not counted.
+func (m *Mechanism) Trial(ctx context.Context, slice, rules string, o Observation) error {
+	if err := m.Rebase(ctx, slice, rules); err != nil {
+		return err
+	}
+	return m.Observe(ctx, slice, o)
+}
+
 // Live reports whether a slice decides live for a session of program. A
 // switch that cannot be read is off: the path the slice replaces still runs.
 func (m *Mechanism) Live(ctx context.Context, slice, program string) bool {
