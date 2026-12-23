@@ -332,9 +332,16 @@ worker_signal() {
     # early would release the ticket beside the worker, then die partway.
     trap - EXIT
     (
-      trap 'kill -s KILL "$wk_sleep" 2>/dev/null; exit 0' USR1
+      # A USR1 landing before the sleep's pid is known only leaves word.
+      wk_sleep=""
+      wk_done=0
+      trap 'wk_done=1; [ -z "$wk_sleep" ] || { kill -s KILL "$wk_sleep" 2>/dev/null; exit 0; }' USR1
       sleep "$ws_grace" &
       wk_sleep=$!
+      [ "$wk_done" -eq 0 ] || {
+        kill -s KILL "$wk_sleep" 2>/dev/null
+        exit 0
+      }
       wait "$wk_sleep" || {
         kill -s KILL "$wk_sleep" 2>/dev/null
         exit 0
