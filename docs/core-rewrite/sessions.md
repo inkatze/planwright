@@ -38,8 +38,8 @@ the two yet.
 A session is alive when its recorded process is: the pid with the start time
 it was recorded with. A pid with another start time is another process. A
 registry line carries no start time, so a process younger than its line is
-unclear unless it carries the worker's handle. No call lists the process table
-to answer that.
+unclear unless it carries the worker's handle, whatever process the worker had
+before. No call lists the process table to answer that.
 
 ## Events
 
@@ -69,15 +69,16 @@ prove its work dead, and nothing else does:
 "Pushed" is the remote's own answer that its branch is at the local head, so
 a branch deleted on the remote is not pushed. A worktree git cannot read, one
 with files in a submodule or files git was told to pass over, and one whose
-own git settings name a command or a proxy are unclear, and nothing is
-collected on what is unclear. A program's mission control is a role another
-session can take, so it is never a gone owner.
+own git settings name a command, a proxy or anything under `http` are unclear,
+and nothing is collected on what is unclear. A program's mission control is a
+role another session can take, so it is never a gone owner.
 
 Age, silence and a loaded host are not evidence. A worker something speaks
 against but nothing proves dead is reported to its owner with the reason, left
 running, and reported again after `core_collection_raise_after` looks.
-`core_collection_idle` is how long a worker goes unheard of before it is
-reported this way.
+`core_collection_idle` is how long a worker nothing else speaks against goes
+unheard of before it is reported this way; any other reason is reported at the
+next look.
 
 To collect a worker, the core reads the evidence again before each step, and
 stops when it no longer holds:
@@ -87,8 +88,10 @@ stops when it no longer holds:
    for a program is left. So is a process another worker's runs under, such as
    a terminal multiplexer, with all below it: it is named, as one that will
    not end is, and the collection stops there.
-2. It copies the worktree's untracked and ignored files to `reclaimed/` in the
-   program's home, then removes the worktree. The branch stays.
+2. It copies the worktree's untracked and ignored files to
+   `reclaimed/<repository>/<branch>` in the program's home, or in the store's
+   directory for a worker of no configured program, then removes the worktree.
+   A second copy of the same branch gets `~2` after its name. The branch stays.
 3. It retires the row, last, so a pass cut short is taken up by the next. An
    unread item of the worker stays in the inbox.
 

@@ -1398,9 +1398,9 @@ core_retention_max_rows: 200000
 # The collection of dead work (docs/core-rewrite/sessions.md): how often the
 # core looks for workers whose work is proven dead, after how many looks a
 # worker it still leaves running is reported to its owner again, and how long
-# a worker is unheard of before it is reported at all, which never counts
-# against it. They rule the whole host, so the core reads them from this file
-# and the adopter overlay alone.
+# a worker nothing else speaks against is unheard of before it is reported,
+# which never counts against it. They rule the whole host, so the core reads
+# them from this file and the adopter overlay alone.
 core_collection_interval: 15m
 core_collection_raise_after: 16
 core_collection_idle: 1d
