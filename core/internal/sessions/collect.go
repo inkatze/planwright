@@ -91,6 +91,11 @@ func (c *Collector) Pass(ctx context.Context) (err error) {
 		workers, listed := c.Store.Workers(ctx, state)
 		err = errors.Join(err, listed)
 		for _, w := range workers {
+			if thrown, asked := c.Store.KillSwitchThrown(ctx); asked != nil {
+				return errors.Join(err, asked)
+			} else if thrown {
+				return errors.Join(err, errThrown)
+			}
 			one := errUnread
 			if !slices.Contains(unread, w.ID) {
 				one = c.consider(ctx, w)

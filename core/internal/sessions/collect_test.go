@@ -325,6 +325,8 @@ func TestTheKillSwitchStopsARunningPass(t *testing.T) {
 	s := start(t, t.TempDir(), "w", "stray")
 	y := newYard(t, &r, s)
 	y.worker("w", "mc", r.worktree, s)
+	y.worker("x", "mc", "", nil)
+	y.must(y.s.Complete(t.Context(), "x"))
 	s.exit(t)
 	y.trees.then = func(n int, _ *Tree) {
 		if n == 2 {
