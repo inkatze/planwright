@@ -278,7 +278,6 @@ case $(ev_of alpha mc-alpha-worker-0a1b2c3d4e-polish3) in
   *"stream-json worker mc-alpha-worker-0a1b2c3d4e-polish3 (no launcher row) has waited"*) ok "a row-less worker's prompt says it has no launcher row" ;;
   *) fail "the row-less prompt's text: $(ev_of alpha mc-alpha-worker-0a1b2c3d4e-polish3)" ;;
 esac
-drop mc-alpha-worker-0a1b2c3d4e-polish2 mc-alpha-worker-0a1b2c3d4e-polish3 mc-alpha-worker-0a1b2c3d4e-polish4
 
 # A launcher list that cannot be read cannot tell a row from its absence, so
 # a registered worker is never called row-less, though its prompt is raised.
@@ -314,6 +313,7 @@ keeper_as hub 5260
 expect_out "a fresh request on an unowned worker reaches the hub as it arrives" "announced${tab}stream-json-worker-unowned${tab}stray-fresh"
 keeper_as beta 5270
 expect_no_out "and no other program's keeper raises its prompts" "pending-prompt"
+drop mc-alpha-worker-0a1b2c3d4e-polish2 mc-alpha-worker-0a1b2c3d4e-polish3 mc-alpha-worker-0a1b2c3d4e-polish4
 
 # The parent comes before the name: a sub-session whose parent's record names
 # beta is beta's, though its name says alpha.
