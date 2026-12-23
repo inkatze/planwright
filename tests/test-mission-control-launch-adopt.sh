@@ -307,7 +307,8 @@ esac
 ml retire "$ended"
 [ "$RC" = 0 ] && [ ! -e "$reg/$ended" ] && ok "retire takes an ended headless run" || fail "retiring the ended headless run exited $RC: $OUT $ERR"
 
-# A run killed outright records no exit; its dead process frees the slot.
+# A run killed outright records no exit; the slot is free once the worker is
+# gone too, not while it outlives its runner.
 hl 10 mission-control:alpha
 [ "$RC" = 0 ] || fail "the tenth headless dispatch exited $RC: $ERR"
 ml adopt "$orch" --scope demo:task-10 --headless "$repo"
@@ -322,8 +323,27 @@ while kill -0 "$kpid" 2>/dev/null && [ "$n" -lt 100 ]; do
   n=$((n + 1))
 done
 ml bound
-[ "$(working)" = "$before" ] && ok "a headless run that was killed holds no slot" || fail "bound printed '$OUT' for a killed headless run"
+[ "$(working)" = "$((before + 1))" ] && ok "a worker that outlives its killed runner keeps the slot" || fail "bound printed '$OUT' while the worker still ran"
+wpid=$(cat "$repo/specs/demo/.orchestrate/headless/10/worker-pid" 2>/dev/null)
 : >"$tmp/go-10"
+n=0
+while kill -0 "$wpid" 2>/dev/null && [ "$n" -lt 100 ]; do
+  sleep 0.1
+  n=$((n + 1))
+done
+ml bound
+[ -n "$wpid" ] && [ "$(working)" = "$before" ] && ok "a headless run that was killed holds no slot" || fail "bound printed '$OUT' for a killed headless run"
+kunit="$repo/specs/demo/.orchestrate/headless/10"
+rm "$kunit/pid" && mkfifo "$kunit/pid"
+ml bound
+[ "$(working)" = "$((before + 1))" ] && ok "a pid that is no regular file is not read and keeps the slot" || fail "bound printed '$OUT' for a fifo pid"
+rm "$kunit/pid"
+printf '%s\n' "$$" >"$kunit/pid"
+: >"$kunit/finish-error"
+ml bound
+[ "$(working)" = "$before" ] && ok "a run whose exit could not be written holds no slot" || fail "bound printed '$OUT' for a finish-error run"
+rm "$kunit/finish-error"
+printf '%s\n' "$kpid" >"$kunit/pid"
 ml retire "$(/bin/sh "$LAUNCH" name --program alpha --kind worker --scope demo:task-10)"
 [ "$RC" = 0 ] || fail "retiring the killed headless run exited $RC: $OUT $ERR"
 

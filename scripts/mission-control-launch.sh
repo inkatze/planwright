@@ -2147,6 +2147,14 @@ $rp_dest
   printf 'reparent\t%s\tmoved\t%s\t%s\tundo=%s\n' "$rp_name" "$rp_src" "$rp_dest" "$rp_undo_id"
 }
 
+# pid_file_dead <file>: whether the process a pid file names is gone. A fifo
+# or link planted there is not read.
+pid_file_dead() {
+  [ -f "$1" ] && [ ! -L "$1" ] || return 1
+  pf_pid=$(head -n 1 "$1" 2>/dev/null) || return 1
+  [ "$(/bin/sh "$script_dir/fleet-death-evidence.sh" process "$pf_pid" 2>/dev/null </dev/null)" = dead ]
+}
+
 # host_live_counts <own-name> <own-launched> [<own-seq>] — one
 # "<program><TAB><working><TAB><waiting>" line per program holding
 # registered non-mission-control sessions in the
@@ -2176,12 +2184,13 @@ host_live_counts() {
       [ "$hl_at" -le "$hl_when" ] || continue
     fi
     # A one-shot's process ends with its run, so its row then holds no slot. A
-    # run that was killed records no exit; its recorded pid is gone instead.
+    # run that was killed records no exit: its runner is gone, and so is the
+    # worker, which outlives a runner killed alone. A pid that cannot be read
+    # keeps the slot.
     if [ "$(row_get "$f" backend)" = headless-oneshot ]; then
       hl_unit=$(row_get "$f" unit)
       [ -d "$hl_unit" ] && [ ! -e "$hl_unit/exit" ] && [ ! -e "$hl_unit/finish-error" ] || continue
-      hl_pid=$(head -n 1 "$hl_unit/pid" 2>/dev/null) || hl_pid=''
-      [ "$(/bin/sh "$script_dir/fleet-death-evidence.sh" process "$hl_pid" 2>/dev/null </dev/null)" != dead ] || continue
+      if pid_file_dead "$hl_unit/pid" && pid_file_dead "$hl_unit/worker-pid"; then continue; fi
     fi
     [ "$(row_get "$f" kind)" != mission-control ] || continue
     hl_p=$(row_get "$f" program)
