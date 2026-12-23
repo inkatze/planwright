@@ -822,11 +822,12 @@ doctor_launches() {
     printf 'unknown\tlaunches\tthe launch registry could not be read\n'
     return 0
   }
-  # A row a retire unlinks mid-listing reads back with empty fields, so a
+  # The headless rung is a dispatch's own choice, never the knob's, so its
+  # rows are not judged. A row a retire unlinks mid-listing reads back with empty fields, so a
   # rung outside the known ones is unknown rather than another rung.
   printf '%s\n' "$dl_rows" | DL_RUNGS=$dl_rungs awk -F '\t' -v p="$1" -v k="$dl_knob" '
     BEGIN { n = split(ENVIRON["DL_RUNGS"], r, " "); for (i = 1; i <= n; i++) rung[r[i]] = 1 }
-    NF < 5 || $2 != p { next }
+    NF < 5 || $2 != p || $5 == "headless-oneshot" { next }
     !($5 in rung) { print "unknown\tlaunches\t" $1 " names no rung doctor knows"; next }
     $5 != k { print "launch-backend\t" $1 "\t" $5 "\t" k }'
 }

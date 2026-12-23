@@ -81,6 +81,7 @@ session_row mc-alpha-worker-1111111111 alpha tmux
 session_row mc-alpha-worker-2222222222 alpha stream-json
 session_row mc-beta-worker-3333333333 beta tmux
 session_row mc-alpha-worker-4444444444 alpha ''
+session_row mc-alpha-worker-5555555555 alpha headless-oneshot
 # Shell forms no redaction could model, and schedules short, named or with
 # an unknown keyword, each a crontab line, then " ==> "
 # and the command word and match the report must read as (a blank standing
@@ -167,6 +168,7 @@ expect_no_out "a session on the knob's rung is not named" "mc-alpha-worker-22222
 expect_no_out "another program's session is not named" "mc-beta-worker-3333333333"
 expect_out "a session whose row names no rung is an unknown launches check" "unknown${tab}launches${tab}mc-alpha-worker-4444444444 names no rung"
 expect_no_out "a session whose row names no rung is not read as another rung" "launch-backend${tab}mc-alpha-worker-4444444444"
+expect_no_out "a headless worker's rung is not judged against the knob" "mc-alpha-worker-5555555555"
 cron_line() { # cron_line <label> <word> <match>: one report line reads exactly so
   if printf '%s\n' "$OUT" | grep -qxF -- "cron${tab}$2${tab}$3"; then
     ok "$1: $2 $3"
