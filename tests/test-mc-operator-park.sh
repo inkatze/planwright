@@ -113,6 +113,12 @@ unwait() {
 aside() { mv -f "$fleet/streamjson/$1/result" "$fleet/streamjson/$1/.result.steer"; }
 back() { mv -f "$fleet/streamjson/$1/.result.steer" "$fleet/streamjson/$1/result"; }
 
+# drop <name>...: remove workers no later check reads. Every scan walks each
+# one left, so a bystander kept past its last check slows every scan after it.
+drop() {
+  for dr_w in "$@"; do rm -rf "${reg:?}/${dr_w:?}" "${fleet:?}/streamjson/$dr_w"; done
+}
+
 watch() { # watch <now>: one session-keeper watch pass for alpha
   mc_run mc-keeper.sh watch --program alpha --now "$1"
 }
@@ -282,6 +288,9 @@ expect_no_out "nor a tower" "mc-alpha-tower-parked"
 expect_no_out "nor a turn of an earlier launch" "mc-alpha-worker-stale"
 if [ "$(hub_count)" = 0 ]; then ok "the park inside the window does not reach the hub"; else fail "the hub heard early: $(events_of hub)"; fi
 expect_out "while the young park, a window past the alarm, does" "escalated${tab}hub${tab}mc-alpha-worker-young"
+drop mc-alpha-worker-steered mc-alpha-worker-onci mc-alpha-worker-onflip mc-alpha-worker-young mc-alpha-worker-kickoff \
+  mc-alpha-tower-parked mc-beta-worker-parked mc-alpha-worker-gone mc-alpha-worker-late mc-alpha-worker-stale \
+  mc-alpha-worker-exited mc-alpha-worker-fresh
 esc $((P1 + 1300))
 expect_out "an unacted park past the escalation alarm goes to the hub" "escalated${tab}hub${tab}mc-alpha-worker-parked"
 if events_of hub | grep -F "mission-control-escalated${tab}mc-alpha-worker-parked${tab}" | grep -q -F "parked on the operator"; then
