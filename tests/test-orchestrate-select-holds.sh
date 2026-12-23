@@ -304,6 +304,27 @@ for shape in '###Task 3 — t\n\n' '#### Task 3 — t\n\n' ''; do
 done
 says "and two in one task are named" "Task 2" "two dependency lines"
 
+r="$tmp/subheading"
+plan "$r" alpha
+printf '### Task 1 — a task\n\n#### Background\n\nSome words.\n\n- **Dependencies:** none\n\n' >>"$r/specs/alpha/tasks.md"
+seal "$r"
+pick "$r" alpha
+answers "a subheading inside a task does not hide its dependency line" 1 0
+
+held_by between "a note between a plan and its task does not hide the task" "none (${bt}beta${bt} (hard) Task 2)"
+
+r="$tmp/firstline"
+plan "$r" alpha
+task "$r" alpha 1 none
+task "$r" alpha 2 none
+task "$r" alpha 3 "Task 1\n- **Dependencies:** Task 2"
+chain=$("$SEL" --critical-path "$r/specs/alpha" | tr '\n' ' ')
+if [ "$chain" = "1 3 " ]; then
+  ok "the critical path reads the dependency line the engine reads"
+else
+  fail "the critical path took the second dependency line: $chain"
+fi
+
 # --- A plan reached through a link -------------------------------------------
 r="$tmp/link"
 plan "$r" alpha
