@@ -203,6 +203,7 @@ func TestAFailedMoveLeavesTheDaemonServing(t *testing.T) {
 	if rc := <-over; rc != exitOK || !strings.Contains(errw.String(), "staying on "+h.root) {
 		t.Errorf("the daemon ended with exit %d, %q", rc, errw.String())
 	}
+	h.linked(t, "after a stop with the yes standing")
 }
 
 // A daemon that cannot go on after a move leaves no worker running with no one

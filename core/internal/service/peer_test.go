@@ -29,8 +29,9 @@ const noScope = "0::/user.slice/app.slice/shell.scope/"
 // REQ-B1.9: a caller is the worker its control group scope, its parents and
 // its process group name.
 func TestACallerIsPlacedUnderItsWorker(t *testing.T) {
-	workers := []*owned{{session: "a", pid: 100}, {session: "b", pid: 200}}
-	host := table{100: 50, 110: 100, 111: 110, 200: 50, 210: 200, 300: 1, 310: 300, 50: 1}
+	// Worker c runs under worker b.
+	workers := []*owned{{session: "b", pid: 200}, {session: "a", pid: 100}, {session: "c", pid: 220}}
+	host := table{100: 50, 110: 100, 111: 110, 200: 50, 210: 200, 220: 210, 230: 220, 300: 1, 310: 300, 50: 1}
 	for name, c := range map[string]struct {
 		at   calling
 		want string
@@ -41,6 +42,7 @@ func TestACallerIsPlacedUnderItsWorker(t *testing.T) {
 		"one that left its group":        {calling{pid: 111, group: 111, scope: inScope("a")}, "a", false},
 		"one that left its parents":      {calling{pid: 310, group: 310, scope: inScope("a")}, "a", false},
 		"with no scopes, by its parents": {calling{pid: 210, group: 210}, "b", false},
+		"the nearest of two workers":     {calling{pid: 230, group: 220}, "c", false},
 		"with no scopes, by its group":   {calling{pid: 310, group: 200}, "b", false},
 		"one of no worker":               {calling{pid: 310, group: 300, scope: noScope}, "", false},
 		"one that cannot be traced":      {calling{pid: 999, group: 999, scope: noScope}, "", true},

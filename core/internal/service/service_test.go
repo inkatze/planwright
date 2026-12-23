@@ -41,32 +41,38 @@ func TestMain(m *testing.M) {
 		rc := m.Run()
 		cut()
 		// Every worker a test started was waited for, or it is still a child.
-		if _, err := syscall.Wait4(-1, nil, syscall.WNOHANG, nil); !errors.Is(err, syscall.ECHILD) {
-			fmt.Fprintln(os.Stderr, "a test left a process of its own running")
+		if pid, err := syscall.Wait4(-1, nil, syscall.WNOHANG, nil); !errors.Is(err, syscall.ECHILD) {
+			fmt.Fprintf(os.Stderr, "a test left a process of its own: %d ended and was not waited for, 0 is one still running (%v)\n", pid, err)
 			rc = 1
 		}
 		os.Exit(rc)
 	case "parent":
+		tied()
 		cut := lifeline()
 		parent()
 		cut()
 	default:
-		// Opened without waiting for a writer, which may be gone, and read as a
-		// descriptor: macOS tells Go's poller nothing of a pipe that closed.
-		line, err := syscall.Open(os.Getenv(lifelineEnv), syscall.O_RDONLY|syscall.O_NONBLOCK|syscall.O_CLOEXEC, 0)
-		if err := errors.Join(err, syscall.SetNonblock(line, false)); err != nil {
-			panic(err)
-		}
-		go func() {
-			for {
-				if _, err := syscall.Read(line, make([]byte, 1)); !errors.Is(err, syscall.EINTR) {
-					os.Exit(1)
-				}
-			}
-		}()
+		tied()
 		fixture(mode)
 	}
 	os.Exit(0)
+}
+
+// tied ends this process with the one whose lifeline it was started on.
+func tied() {
+	// Opened without waiting for a writer, which may be gone, and read as a
+	// descriptor: macOS tells Go's poller nothing of a pipe that closed.
+	line, err := syscall.Open(os.Getenv(lifelineEnv), syscall.O_RDONLY|syscall.O_NONBLOCK|syscall.O_CLOEXEC, 0)
+	if err := errors.Join(err, syscall.SetNonblock(line, false)); err != nil {
+		panic(err)
+	}
+	go func() {
+		for {
+			if _, err := syscall.Read(line, make([]byte, 1)); !errors.Is(err, syscall.EINTR) {
+				os.Exit(1)
+			}
+		}
+	}()
 }
 
 // lifeline is a pipe this process alone holds open to write, and every worker
@@ -173,8 +179,8 @@ func within(done <-chan struct{}) bool {
 // fixture is a worker that reads frames until its input ends. As "ask" it
 // asks one permission prompt when first spoken to and reports the answer it
 // read; as "stall" it asks the same but reads nothing more until the pipe
-// FIXTURE_READY names is written and closed; as "forge" it calls the daemon under another
-// session's id; as "leave" it ends when spoken to; any mode reports each
+// FIXTURE_READY names is written and closed; as "forge" it calls the daemon under others'
+// ids, to be judged and to acknowledge the item "p"; as "leave" it ends when spoken to; any mode reports each
 // message it is told.
 func fixture(mode string) {
 	in := bufio.NewReader(os.Stdin)
@@ -217,7 +223,14 @@ func fixture(mode string) {
 				result("refused " + err.Error())
 				continue
 			}
-			result("judged as " + res.Decision.Session)
+			judged := "judged as " + res.Decision.Session
+			for _, by := range []string{"mc", store.Operator} {
+				if _, err := Ask(context.Background(), clock.NewFake(time.Unix(0, 0)), os.Getenv("FIXTURE_STORE"), time.Second,
+					Request{Op: OpRead, Hook: as(by), Item: "p"}); err == nil || !strings.Contains(err.Error(), "not the owner") {
+					judged += fmt.Sprintf(", acknowledging as %s: %v", by, err)
+				}
+			}
+			result(judged)
 		case mode == "leave":
 			return
 		case (mode == "ask" || mode == "stall") && !asked:
@@ -713,9 +726,14 @@ func TestACallNamingAnotherSessionIsTheHarnesssSession(t *testing.T) {
 func TestAnOwnedWorkerCannotNameAnotherSession(t *testing.T) {
 	r := newRig(t)
 	r.start()
+	r.worker("w", "alpha", "mc")
+	r.raise()
 	w := r.launch("forge", "FIXTURE_STORE="+r.dir)
 	if got := r.result(w, ""); got.Body != "judged as "+w {
-		t.Errorf("the worker was %q, want its own session %s", got.Body, w)
+		t.Errorf("the worker was %q, want its own session %s and no other's item", got.Body, w)
+	}
+	if it := r.item("p"); it.State == "read" {
+		t.Error("the worker acknowledged its owner's item")
 	}
 }
 

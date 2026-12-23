@@ -314,6 +314,32 @@ func TestTheUnitsLinkGoesWithTheYes(t *testing.T) {
 	}
 }
 
+type sayer func(string)
+
+func (s sayer) Write(b []byte) (int, error) { s(string(b)); return len(b), nil }
+
+// REQ-B1.4: a yes withdrawn while the daemon starts leaves it nothing to link
+// for, and the daemon ends.
+func TestAYesWithdrawnAsTheDaemonStartsIsNotLinkedFor(t *testing.T) {
+	h := newService(t)
+	h.allow(t)
+	approval(t, h.store, "off", store.ActHostDisable, store.CapabilityService, "c0ffee", h.clk.Now())
+	h.meanwhile(func() {
+		if rc, _, errw := h.run(t, "host", "disable", "service", "--approval", "off", "--commit", "c0ffee"); rc != exitOK {
+			t.Errorf("disable: exit %d, %q", rc, errw)
+		}
+	})
+	said := ""
+	var errw bytes.Buffer
+	rc := run(t.Context(), []string{"service", "run", "--store", h.store, "--root", h.root}, h.clk, sayer(func(line string) {
+		said += line
+		h.unlinked(t, "as the daemon serves")
+	}), &errw)
+	if rc != exitOff || !strings.HasPrefix(said, "serving\t") {
+		t.Errorf("the daemon said %q and ended with exit %d, %q", said, rc, errw.String())
+	}
+}
+
 // A file the core did not make is not replaced by the unit's link.
 func TestTheUnitsLinkReplacesNoFile(t *testing.T) {
 	h := newService(t)
