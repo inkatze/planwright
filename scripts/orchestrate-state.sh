@@ -659,8 +659,8 @@ work="$scratch/work"
 
 # Each task: <id><TAB><line><TAB><local ids><TAB><plan/id refs><TAB><unread
 # token><TAB><raw line>, `-` for an empty field so that a read never shifts.
-# The unread token is itself (ok), (none) or (blank) when the line was read, is
-# missing or says nothing: no token holds a parenthesis beside other text.
+# The unread token is itself (ok) or (none) when the line was read or is
+# missing: no token holds a parenthesis beside other text.
 # The references are the shared tokenizer's (scripts/spec-parse.sh), so the
 # engine, the selector and the bundle reader agree about every edge.
 tasks=$(OS_SPEC=$spec_id awk "$spec_parse_awk_fence$spec_parse_awk_grammar"'
@@ -671,7 +671,7 @@ tasks=$(OS_SPEC=$spec_id awk "$spec_parse_awk_fence$spec_parse_awk_grammar"'
     gsub(/\t/, " ", text)
     refs = spec_parse_dep_refs(text)
     bad = spec_parse_dep_bad()
-    if (bad == "") bad = (some(text) == "-" ? "(blank)" : "(ok)")
+    if (bad == "") bad = "(ok)"
     n = split(refs, a, " ")
     for (i = 1; i <= n; i++) {
       a[i] = spec_parse_own_ref(a[i], ENVIRON["OS_SPEC"])
@@ -842,7 +842,7 @@ EOF
 # note_malformed: surface task $id's Dependencies line when the shared
 # tokenizer could not read all of it.
 note_malformed() {
-  OS_ID=$id awk -F"$TAB" '($1 "") == ENVIRON["OS_ID"] "" && $4 !~ /^\((ok|none|blank)\)$/ { print "malformed-deps\t" $1 "\t" $5; exit }' "$depinfo"
+  OS_ID=$id awk -F"$TAB" '($1 "") == ENVIRON["OS_ID"] "" && $4 !~ /^\((ok|none)\)$/ { print "malformed-deps\t" $1 "\t" $5; exit }' "$depinfo"
 }
 
 # far_task <plan>/<id> — the state of another plan's task, in far: completed,
@@ -1187,10 +1187,6 @@ while IFS="$TAB" read -r _ id evstate evidence contra c_pr c_date key deps; do
         '(none)')
           unread=1
           hold no-line "it has no dependency line"
-          ;;
-        '(blank)')
-          unread=1
-          hold no-line "its dependency line is empty (a task with none says none)"
           ;;
         *)
           unread=1

@@ -228,7 +228,6 @@ held() {
   says "$1" "alpha/tasks.md:10" "Task 1"
 }
 held "a bare dash does not hide what follows it" "none - blocked until the store lands"
-held "an empty line is not none" ""
 held "a second task after and in a parenthetical counts" "none (needs ${bt}beta${bt} Tasks 1 and 2)"
 held "a second pair after and in a parenthetical counts" "none (needs ${bt}beta${bt} Task 1 and Task 2)"
 held "a plan named with no task is not excused by a later parenthetical" "${bt}beta${bt} (${bt}beta${bt} Task 1)"

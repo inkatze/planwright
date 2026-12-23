@@ -811,12 +811,9 @@ FENCE_EXEMPT=" card-lint.sh check-instructions.sh check-script-invocation.sh dra
 #                            selector rather than parsing a bundle. Outside the
 #                            REQ-B1.5 consumer set; D-4 excludes the
 #                            walkthrough scope grammar from the lib entirely.
-#   orchestrate-state.sh     the derivation engine keeps its own, deliberately
-#                            STRICTER dependency parser: it flags prose forms
-#                            as malformed where the selector tolerates them
-#                            (the divergence orchestrate-select.sh documents in
-#                            its own header). A decided divergence, not drift —
-#                            unifying it is a semantics change, not a re-point.
+#   orchestrate-state.sh     the derivation engine tells a task heading from
+#                            any other H3, to end the block above it; the id
+#                            and the dependency line come from the lib.
 #   migrate-format-version.sh  restructure_tasks REWRITES task blocks (a writer,
 #                            the same class as its header exemption above).
 #   migrate-status-lifecycle.sh  a `grep -qE` presence probe for "does this file
@@ -835,7 +832,7 @@ FENCE_EXEMPT=" card-lint.sh check-instructions.sh check-script-invocation.sh dra
 REQBULLET_EXEMPT=" "
 DEC_EXEMPT=" spec-walkthrough.sh "
 TASKHEAD_EXEMPT=" migrate-format-version.sh migrate-status-lifecycle.sh check-ledger.sh spec-status.sh drain-gates.sh tasks-pr-sync.sh orchestrate-state.sh "
-DEPS_EXEMPT=" orchestrate-state.sh "
+DEPS_EXEMPT=" "
 CITES_EXEMPT=" "
 
 sweep_files=$(find "$scripts_dir" -name '*.sh' -type f | sort)
@@ -961,9 +958,6 @@ for tx in migrate-format-version.sh migrate-status-lifecycle.sh check-ledger.sh 
     fail "stale TASKHEAD exemption: $tx no longer carries the task-heading parse it is exempted for (drop the name from TASKHEAD_EXEMPT)"
   fi
 done
-if ! grep -q "$DEPS_SIG" "$scripts_dir/orchestrate-state.sh"; then
-  fail "stale DEPS exemption: orchestrate-state.sh no longer carries the stricter dependency parse it is exempted for"
-fi
 echo "ok: every sweep exemption still matches the shape it was granted for"
 
 echo "PASS: test-spec-parse-corpus.sh"
