@@ -99,12 +99,13 @@ scripts/lock-lib.sh), so two runners never interleave, and in order:
      (scripts/mc-snapshot.sh refresh), the due follow-ups raised as events
      (scripts/mc-followups.sh raise), the wake relay and the tick
      (scripts/mc-wake.sh relay, tick), each of these two stopped after two
-     minutes, so a hung one cannot hold up the next pass: that prints
+     minutes, and killed 15 seconds later if still running, so a hung one
+     cannot hold up the next pass: that prints
      `wake<TAB>cut<TAB>relay|tick<TAB><seconds>` and fails the pass, and
      what was not delivered stays pending for the next one.
 A step that took over five seconds adds `slow<TAB><step><TAB><seconds>`, the
-step being duties, budget, watchers, prune, snapshot, followups, relay or
-tick.
+step being duties, budget, watchers (when it did not fail), prune, snapshot,
+followups, relay or tick.
 One line per act: armed, rearmed, updated, running (with `unverified` when the
 process table could not be read for its pid, and nothing is re-armed),
 paused (with the rung or the spend class), unresolvable, disarmed, stopped
@@ -359,11 +360,15 @@ pass() {
     return 1
   fi
   from=$SECONDS
-  rows=$(/bin/bash "$script_dir/mc-duties.sh" watchers --program "$program") || return 1
+  rows=$(/bin/bash "$script_dir/mc-duties.sh" watchers --program "$program")
+  rc=$?
   took duties "$from"
+  [ "$rc" -eq 0 ] || return 1
   from=$SECONDS
-  budget=$(/bin/bash "$script_dir/mc-budget.sh" report --program "$program" ${now_args[@]+"${now_args[@]}"}) || return 1
+  budget=$(/bin/bash "$script_dir/mc-budget.sh" report --program "$program" ${now_args[@]+"${now_args[@]}"})
+  rc=$?
   took budget "$from"
+  [ "$rc" -eq 0 ] || return 1
   rung=$(printf '%s\n' "$budget" | awk -F '\t' '$1 == "rung" { print $2 }')
   ceiling=$(printf '%s\n' "$budget" | awk -F '\t' '$1 == "spend" && $2 == "ceiling" { print $3 }')
   allowed=3

@@ -101,6 +101,17 @@ inst_run mc-watch.sh pass --program alpha
 expect_rc "a pass whose steps end in time" 0
 expect_no_out "logs no time" "slow${tab}"
 expect_no_out "and no cut" "${tab}cut${tab}"
+
+sed 's/^SLOW_SECONDS=.*/SLOW_SECONDS=1/' "$repo_root/scripts/mc-watch.sh" | stub mc-watch.sh
+stub mc-budget.sh <<'EOF'
+#!/bin/bash
+sleep 2
+exit 1
+EOF
+inst_run mc-watch.sh pass --program alpha
+expect_rc "a pass whose budget report is slow and fails" 1
+expect_out "logs that step's time" "slow${tab}budget${tab}"
+unstub mc-budget.sh
 unstub mc-wake.sh
 unstub mc-watch.sh
 
