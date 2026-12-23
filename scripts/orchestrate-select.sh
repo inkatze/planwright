@@ -39,9 +39,9 @@
 # that does not exist, or is missing (the engine's `dep-hold` records). What
 # cannot be read is said on every run, as is a task heading with no readable
 # id; a wait on another plan, and a task held in progress by the branch of a
-# pull request closed unmerged, are said when nothing is ready. Each is one
-# stderr line starting `orchestrate-select: held: ` and naming the plan's
-# tasks.md and the line.
+# pull request closed unmerged or by one merged into another branch, are said
+# when nothing is ready. Each is one stderr line starting
+# `orchestrate-select: held: ` and naming the plan's tasks.md and the line.
 #
 # Usage:
 #   orchestrate-select.sh <spec-dir>
@@ -555,9 +555,13 @@ if [ "$sel_rc" -eq 1 ]; then
     | while IFS="$TAB" read -r _ h_id _ h_line h_why; do
       say_held "$h_line" "Task $h_id: $h_why"
     done
-  printf '%s\n' "$state_out" | awk -F"$TAB" -v p="$quiet" '$1 == "closed-pr" && !index(p, " " $2 " ")' \
-    | while IFS="$TAB" read -r _ h_id h_pr; do
-      say_held "" "Task $h_id: it reads as in progress only by its branch, whose pull request #$h_pr was closed unmerged"
+  printf '%s\n' "$state_out" | awk -F"$TAB" -v p="$quiet" '($1 == "closed-pr" || $1 == "merged-elsewhere") && !index(p, " " $2 " ")' \
+    | while IFS="$TAB" read -r h_tag h_id h_pr; do
+      if [ "$h_tag" = closed-pr ]; then
+        say_held "" "Task $h_id: it reads as in progress only by its branch, whose pull request #$h_pr was closed unmerged"
+      else
+        say_held "" "Task $h_id: it reads as in progress because its pull request #$h_pr was merged into another branch, not the base"
+      fi
     done
 fi
 

@@ -265,6 +265,24 @@ rows "[$(pr CLOSED false 7 '' main),$(pr MERGED false 5 2026-01-01T00:00:00Z oth
 pick "$r" alpha "$tmp/bin"
 answers "a later closed pull request does not free a task merged into another branch" "" 1
 
+# What holds such a task is said, as for a closed pull request.
+r="$tmp/whose"
+rows "[$(pr CLOSED false 7 '' main),$(pr MERGED false 5 2026-01-01T00:00:00Z other-work)]"
+pick "$r" alpha "$tmp/bin"
+says "the merge into another branch is named when nothing is ready" "Task 1" "#5" "another branch"
+if PATH="$tmp/bin:$PATH" "$STATE" "$r/specs/alpha" 2>/dev/null | grep -qx "merged-elsewhere${TAB}1${TAB}5"; then
+  ok "the engine records which pull request it was"
+else
+  fail "the engine kept no record of the pull request merged elsewhere"
+fi
+task "$r" alpha 2 none
+pick "$r" alpha "$tmp/bin"
+answers "another ready task is offered beside it" 2 0
+case $ERR in
+  *'#5'*) fail "the merge into another branch was named while something is ready: $ERR" ;;
+  *) ok "the merge into another branch is not named while something is ready" ;;
+esac
+
 # --- The completion lines are read in one pass ------------------------------
 r="$tmp/many"
 plan "$r" alpha

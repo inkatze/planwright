@@ -74,6 +74,9 @@
 #   closed-pr<TAB><id><TAB><number>        the task is in progress only by a
 #                                          branch whose latest PR was closed
 #                                          unmerged.
+#   merged-elsewhere<TAB><id><TAB><number> the task is in progress and its PR
+#                                          was merged into a branch other than
+#                                          base.
 #
 # Format-version 3 per-task repositories (invariant-tasks D-15; REQ-F1.4,
 # REQ-F1.5, REQ-F1.6, REQ-B1.7). On a bundle declaring version 3 whose tasks
@@ -346,7 +349,7 @@ now=$(date +%s)
 
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/orchestrate-state.XXXXXX") || exit 2
 trap 'rm -rf "$scratch"' EXIT
-: >"$scratch/closed"
+: >"$scratch/held-prs"
 
 # Where the pull requests read from gh are kept, and the directory another
 # plan is looked up in. A run deriving another plan for this one is handed
@@ -1018,9 +1021,14 @@ EOF
   # for unresolved tasks (deps-met / deps-unmet).
   evidence=pending
   contra=0
-  # Work held in progress by a branch whose latest PR was closed unmerged.
-  if [ "$gh_state" = CLOSED ]; then
-    printf '%s\t%s\n' "$id" "$(printf '%s\n' "$gh_lines" | awk -F"$TAB" -v b="$branch" '$1==b {print $3; exit}')" >>"$scratch/closed"
+  # Work held in progress by a branch whose latest PR was closed unmerged, or
+  # whose PR was merged into another branch: the record naming that PR.
+  hr_tag=""
+  [ "$gh_state" = CLOSED ] && hr_tag=closed-pr
+  [ "$gh_state" = MERGED-ELSEWHERE ] && hr_tag=merged-elsewhere
+  if [ -n "$hr_tag" ]; then
+    printf '%s\t%s\t%s\n' "$id" "$hr_tag" "$(printf '%s\n' "$gh_lines" \
+      | awk -F"$TAB" -v b="$branch" -v s="$gh_state" '$1 == b && $2 == s { print $3; exit }')" >>"$scratch/held-prs"
   fi
   if [ "$br_merged" -eq 1 ]; then
     evstate=completed
@@ -1269,8 +1277,8 @@ while IFS="$TAB" read -r _ id evstate evidence contra c_pr c_date key deps; do
   printf 'task%s%s%s%s%s%s\n' "$TAB" "$id" "$TAB" "$st" "$TAB" "$ev"
   case "$st:$ev" in
     blocked:*) cat "$scratch/holds" ;;
-    in-progress:branch-commits | in-progress:remote-branch-commits)
-      awk -F"$TAB" -v i="$id" '($1 "") == i "" { print "closed-pr\t" i "\t" $2; exit }' "$scratch/closed"
+    in-progress:branch-commits | in-progress:remote-branch-commits | in-progress:pr-merged-elsewhere)
+      awk -F"$TAB" -v i="$id" '($1 "") == i "" { print $2 "\t" i "\t" $3; exit }' "$scratch/held-prs"
       ;;
   esac
   if [ "$per_task" -eq 1 ]; then
