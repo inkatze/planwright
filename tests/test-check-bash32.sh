@@ -612,8 +612,16 @@ fi
 #    The image has no jq, so a stub answers the guard's one payload read; it
 #    reads the payload as the command and fails any other jq call, which the
 #    guard turns into a deferral these cases would catch.
+#    The guard as shipped sends most of these forms to the prompt before the
+#    analysis's answer counts, so the approvals are read from the analysis
+#    copy; the shipped guard must run each form cleanly and approve none.
 # ---------------------------------------------------------------------------
+# shellcheck source=tests/lib/guard-analysis-copy.sh
+. "$REPO_ROOT/tests/lib/guard-analysis-copy.sh"
 GUARD="$REPO_ROOT/scripts/worker-command-guard.sh"
+ANALYSIS="$tmp/analysis"
+guard_analysis_copy "$REPO_ROOT" "$ANALYSIS" || exit 1
+ANALYSIS="$ANALYSIS/scripts/worker-command-guard.sh"
 mkdir -p "$tmp/jq-stub" || exit 1
 cat >"$tmp/jq-stub/jq" <<'STUB'
 #!/bin/sh
@@ -626,30 +634,47 @@ cat
 printf '\000absent\000\000ok\000Bash(git push --force:*)\000\000'
 STUB
 chmod +x "$tmp/jq-stub/jq" || exit 1
-guard_allows() {
-  # guard_allows <bash> <description> <command>: the guard, run by <bash>,
-  # exits 0 and approves the command.
+guard_run() {
+  # guard_run <bash> <guard> <command>: the guard's answer, run by <bash>, in
+  # _out, its exit status in _rc and the bash's version in _v.
   _v="$("$1" -c 'printf "%s" "$BASH_VERSION"' 2>/dev/null)"
   _out="$(printf '%s' "$3" | env -u PLANWRIGHT_WORKER_SESSION_RECORD PATH="$tmp/jq-stub:$PATH" \
-    "$1" "$GUARD" 2>"$tmp/guard-err")"
+    "$1" "$2" 2>"$tmp/guard-err")"
   _rc=$?
+}
+guard_allows() {
+  # guard_allows <bash> <guard> <description> <command>: the guard, run by
+  # <bash>, exits 0 and approves the command.
+  guard_run "$1" "$2" "$4"
   if [ "$_rc" -eq 0 ]; then
-    assert_contains "the guard approves $2 under $1 $_v" "$_out" '"permissionDecision":"allow"'
+    assert_contains "the guard approves $3 under $1 $_v" "$_out" '"permissionDecision":"allow"'
   else
-    fail "the guard exits 0 on $2 under $1 $_v (got $_rc): $(cat "$tmp/guard-err")"
+    fail "the guard exits 0 on $3 under $1 $_v (got $_rc): $(cat "$tmp/guard-err")"
   fi
+}
+guard_analyses() {
+  # guard_analyses <bash> <description> <command>: the analysis approves the
+  # command; the shipped guard runs cleanly on it and leaves it to the prompt.
+  guard_allows "$1" "$ANALYSIS" "$2 (analysis)" "$3"
+  guard_run "$1" "$GUARD" "$3"
+  if [ "$_rc" -eq 0 ] && [ ! -s "$tmp/guard-err" ]; then
+    pass "the shipped guard runs cleanly on $2 under $1 $_v"
+  else
+    fail "the shipped guard runs cleanly on $2 under $1 $_v (exit $_rc): $(cat "$tmp/guard-err")"
+  fi
+  assert_not_contains "the shipped guard leaves $2 to the prompt under $1 $_v" "$_out" '"allow"'
 }
 # The guard's test harness runs /bin/bash, macOS's 3.2; the CI image's 3.2 is
 # the one on PATH.
 for guard_bash in bash /bin/bash; do
   [ "$guard_bash" = bash ] || [ -x "$guard_bash" ] || continue
-  guard_allows "$guard_bash" "a plain echo (control)" 'echo a'
-  guard_allows "$guard_bash" "a for loop" 'for f in a b c; do echo $f; done'
-  guard_allows "$guard_bash" "a while loop" 'while true; do echo hi; done'
-  guard_allows "$guard_bash" "a case body" 'case x in a) echo a ;; *) echo other ;; esac'
-  guard_allows "$guard_bash" "a trailing ;" 'echo a;'
-  guard_allows "$guard_bash" "an if body" 'if true; then echo a; fi'
-  guard_allows "$guard_bash" "a blank line" "$(printf 'echo a\n\necho b')"
+  guard_allows "$guard_bash" "$GUARD" "a plain echo (control)" 'echo a'
+  guard_analyses "$guard_bash" "a for loop" 'for f in a b c; do echo $f; done'
+  guard_analyses "$guard_bash" "a while loop" 'while true; do echo hi; done'
+  guard_analyses "$guard_bash" "a case body" 'case x in a) echo a ;; *) echo other ;; esac'
+  guard_analyses "$guard_bash" "a trailing ;" 'echo a;'
+  guard_analyses "$guard_bash" "an if body" 'if true; then echo a; fi'
+  guard_analyses "$guard_bash" "a blank line" "$(printf 'echo a\n\necho b')"
 done
 
 if [ "$failures" -ne 0 ]; then
