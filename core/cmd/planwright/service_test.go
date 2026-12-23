@@ -253,6 +253,22 @@ func (h serviceSetup) unlinked(t *testing.T, when string) {
 	}
 }
 
+func (h serviceSetup) linked(t *testing.T, when string) {
+	t.Helper()
+	if at, err := os.Readlink(filepath.Join(h.home, currentName)); err != nil || at != h.root {
+		t.Errorf("%s the unit's link names %q, %v; want %s", when, at, err, h.root)
+	}
+}
+
+// meanwhile has f happen once a starting daemon has read the operator's yes.
+func (h serviceSetup) meanwhile(f func()) {
+	none := hostScopes
+	hostScopes = func(clk clock.Clock) (func(string) supervisor.Scope, error) {
+		f()
+		return none(clk)
+	}
+}
+
 // REQ-B1.4: the unit's link stands for the operator's yes, so with none a
 // daemon makes none and takes away one it finds.
 func TestTheUnitsLinkGoesWithTheYes(t *testing.T) {

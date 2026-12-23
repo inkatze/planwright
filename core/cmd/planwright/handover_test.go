@@ -212,12 +212,19 @@ func TestAWorkerHandedToNoDaemonIsEnded(t *testing.T) {
 		root    func(h serviceSetup) string
 		rc      int
 		retired bool
+		// again is a new yes given once the daemon has found none, and linked
+		// whether the unit's link is still there at the end.
+		again, linked bool
 	}{
-		"with settings it cannot read": {func(serviceSetup) string { return t.TempDir() }, exitFailed, false},
-		"with no root":                 {func(serviceSetup) string { return "" }, exitFailed, false},
-		"with the yes withdrawn":       {func(h serviceSetup) string { return h.root }, exitOff, true},
+		"with settings it cannot read": {func(serviceSetup) string { return t.TempDir() }, exitFailed, false, false, true},
+		"with no root":                 {func(serviceSetup) string { return "" }, exitFailed, false, false, true},
+		"with the yes withdrawn":       {func(h serviceSetup) string { return h.root }, exitOff, true, false, false},
+		"with the yes given again":     {func(h serviceSetup) string { return h.root }, exitOff, true, true, true},
 	} {
 		h := newService(t)
+		if c.again {
+			h.meanwhile(func() { h.allow(t) })
+		}
 		h.open(t, func(s *store.Store) {
 			if err := s.LaunchSession(t.Context(), store.Session{ID: "w1", Type: call.HeadlessWorker, Program: "alpha"}, store.Launch{}); err != nil {
 				t.Fatal(err)
@@ -263,8 +270,12 @@ func TestAWorkerHandedToNoDaemonIsEnded(t *testing.T) {
 			_ = worker.Process.Kill()
 		}
 		_ = errors.Join(in.Close(), out.Close(), worker.Wait())
-		if c.retired {
+		if c.linked {
+			h.linked(t, name)
+		} else {
 			h.unlinked(t, name)
+		}
+		if c.retired {
 			h.open(t, func(s *store.Store) {
 				if at, err := s.Place(t.Context(), "w1"); err != nil || at != "" {
 					t.Errorf("%s: the worker's row is still at %q, %v", name, at, err)

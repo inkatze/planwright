@@ -453,6 +453,18 @@ func linkAllowed(ctx context.Context, s *store.Store, home, root string) error {
 	return pointCurrent(home, root)
 }
 
+// dropUnallowed takes the unit's link away while no yes stands, read again
+// because ending the workers takes time, in which the operator may have given a
+// new one. A yes that cannot be read leaves the link: the next daemon to find
+// none takes it away.
+func dropUnallowed(ctx context.Context, s *store.Store, home string) error {
+	yes, err := s.Capability(context.WithoutCancel(ctx), store.CapabilityService)
+	if err != nil || yes.Enabled {
+		return err
+	}
+	return dropCurrent(home)
+}
+
 const takingOver = "taking over the running workers: "
 
 // takenOver are the workers of the handover left for this process, kept from
@@ -520,7 +532,7 @@ func serve(ctx context.Context, clk clock.Clock, root, dir, taken string, out, e
 	}
 	home := filepath.Dir(p.dir)
 	if !yes.Enabled && len(workers) == 0 {
-		return exitOff, errors.Join(errors.New("service mode is not enabled on this host; the operator enables it with planwright host enable service"), dropCurrent(home))
+		return exitOff, errors.Join(errors.New("service mode is not enabled on this host; the operator enables it with planwright host enable service"), dropUnallowed(ctx, s, home))
 	}
 	d, err := newDaemon(clk, p, s, root, given, errw)
 	if err != nil {
@@ -532,7 +544,7 @@ func serve(ctx context.Context, clk clock.Clock, root, dir, taken string, out, e
 		sayService(errw, takingOver, err)
 	}
 	if !yes.Enabled {
-		return exitOff, errors.Join(errors.New("service mode was disabled on this host, so the daemon stopped"), d.StopWorkers(ctx), dropCurrent(home))
+		return exitOff, errors.Join(errors.New("service mode was disabled on this host, so the daemon stopped"), d.StopWorkers(ctx), dropUnallowed(ctx, s, home))
 	}
 	for {
 		ln, err := service.Listen(ctx, p.dir)
@@ -547,7 +559,7 @@ func serve(ctx context.Context, clk clock.Clock, root, dir, taken string, out, e
 		if err != nil || why != service.Moved {
 			err = errors.Join(err, d.StopWorkers(ctx))
 			if why == service.Disallowed {
-				err = errors.Join(err, dropCurrent(home))
+				err = errors.Join(err, dropUnallowed(ctx, s, home))
 			}
 			switch {
 			case err != nil:
