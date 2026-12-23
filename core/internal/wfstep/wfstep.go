@@ -23,6 +23,8 @@ import (
 	"strings"
 
 	"mvdan.cc/sh/v3/syntax"
+
+	"github.com/inkatze/planwright/core/internal/shellparse"
 )
 
 // Step is one item of a steps list.
@@ -810,7 +812,8 @@ func script(w *syntax.Word) bool {
 }
 
 // judge names the ways a step breaks the rule, stopping at the first of an
-// unmodeled step, a shell it does not read and a block that does not parse.
+// unmodeled step, a shell it does not read and a block that does not parse
+// or passes the parsing limit.
 // What a step hands its command is judged whether it has a run key or not,
 // since an action may run bash too.
 func judge(s Step) []string {
@@ -835,7 +838,7 @@ func judge(s Step) []string {
 		say("runs under %q; only bash or sh is read, alone or with only -e, -u, -v, -x, -o <name>, --noprofile or --norc and then {0}", s.Shell)
 		return why
 	}
-	f, err := syntax.NewParser(syntax.Variant(syntax.LangBash)).Parse(strings.NewReader(ghExpr.ReplaceAllString(s.Run, expr)), "")
+	f, err := shellparse.Parse(ghExpr.ReplaceAllString(s.Run, expr))
 	if err != nil {
 		say("its command block does not parse as shell: %v", err)
 		return why

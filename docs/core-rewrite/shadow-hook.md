@@ -146,15 +146,17 @@ reason on stderr, still deciding and logging under the kept policy. The hook
 keeps a new policy last, after the call's answer and its log entry; a go-live
 check judges the policy but never keeps it. A shell call matches only as
 literal words, commands joined by `&&` or newlines, with no expansion,
-redirect, assignment or pipe, and every command in it must match. An allowed
+redirect, assignment or pipe, and every command in it must match. A command
+past a parsing limit matches no class. An allowed
 call is logged with tier `parser` and the class as its class.
 
 The same tier returns to its session a question bound for the operator that
 holds a command (a fenced block tagged sh, bash, shell or console, or
 untagged, or a code span that reads as a command with
 an argument) the floor does not hold for the asking session: the session can
-run it itself. The refusal carries its path, `session:<kind>`, as every
-engine refusal outside the floor does (core-rewrite REQ-D1.16).
+run it itself. A question whose commands cannot be worked out, a code span past
+a parsing limit included, is returned too. The refusal carries its path,
+`session:<kind>`, as every engine refusal outside the floor does (core-rewrite REQ-D1.16).
 
 ## The engine's switch and the kill switch
 

@@ -2,12 +2,15 @@ package floor
 
 import (
 	"bytes"
+	"errors"
 	"path"
 	"regexp"
 	"slices"
 	"strings"
 
 	"mvdan.cc/sh/v3/syntax"
+
+	"github.com/inkatze/planwright/core/internal/shellparse"
 )
 
 const maxShellDepth = 6
@@ -88,7 +91,11 @@ func (h *hits) shell(src string, depth int) {
 		h.unsure("the command nests shells too deeply to read", Kinds...)
 		return
 	}
-	f, err := syntax.NewParser(syntax.Variant(syntax.LangBash)).Parse(strings.NewReader(src), "")
+	f, err := shellparse.Parse(src)
+	if errors.Is(err, shellparse.ErrLimit) {
+		h.unsure("the command passes a parsing limit, so it cannot be worked out", Kinds...)
+		return
+	}
 	if err != nil {
 		h.unsure("the command does not parse as shell", Kinds...)
 		return

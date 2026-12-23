@@ -95,9 +95,9 @@ does not sandbox. It parses the command with a real shell parser and allows
 it only when every word is literal after quote removal and
 `core/internal/parsertier/allow.tsv` names the command and each option. Any
 expansion, pattern, tilde, `eval`, `source`, alias or function, a here-document,
-a write through a redirection, a construct it does not read, or a run of a
-file asks. An option whose value the command reads as optional takes it only
-in its own word, so the next word is judged on its own. The allow-list holds
+a write through a redirection, a construct it does not read, a command past a
+parsing limit, or a run of a file asks. An option whose value the command reads
+as optional takes it only in its own word, so the next word is judged on its own. The allow-list holds
 only commands that read: a build, a test run, a task runner and a commit each
 run files the session could have written, so they ask where no sandbox holds
 them. gh's `--jq` is not allowed: its expression can read the environment,

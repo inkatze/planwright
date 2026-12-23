@@ -3,10 +3,13 @@ package question
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 
 	"mvdan.cc/sh/v3/syntax"
+
+	"github.com/inkatze/planwright/core/internal/shellparse"
 )
 
 const fence = "```"
@@ -15,8 +18,8 @@ const fence = "```"
 // then its spans: the body of each backtick-fenced code block that is
 // untagged or tagged with one of shellTags, and each code span the shell
 // parser reads as a command with an argument. A question that cannot be
-// parsed, or holds a fence that never closes, is an error: what it holds
-// cannot be worked out.
+// parsed, holds a fence that never closes, or a span past the parsing limit,
+// is an error: what it holds cannot be worked out.
 func Commands(input json.RawMessage) ([]string, error) {
 	qs, err := parse(input)
 	if err != nil {
@@ -27,7 +30,7 @@ func Commands(input json.RawMessage) ([]string, error) {
 		for _, t := range texts(q) {
 			cmds, err := commandsIn(t[1])
 			if err != nil {
-				return nil, errors.New(t[0] + ": " + err.Error())
+				return nil, fmt.Errorf("%s: %w", t[0], err)
 			}
 			out = append(out, cmds...)
 		}
@@ -91,7 +94,11 @@ func commandsIn(text string) ([]string, error) {
 		}
 	}
 	for _, span := range spans(prose.String()) {
-		if commandWithArgument(span) {
+		held, err := commandWithArgument(span)
+		if err != nil {
+			return nil, err
+		}
+		if held {
 			out = append(out, span)
 		}
 	}
@@ -116,11 +123,15 @@ func spans(text string) []string {
 }
 
 // commandWithArgument reports whether the shell parser reads s as a command
-// given at least one argument. Text it cannot parse is no command.
-func commandWithArgument(s string) bool {
-	f, err := syntax.NewParser().Parse(strings.NewReader(s), "")
+// given at least one argument. Text it cannot parse is no command, but text
+// past the parsing limit is an error: what it is cannot be worked out.
+func commandWithArgument(s string) (bool, error) {
+	f, err := shellparse.Parse(s)
 	if err != nil {
-		return false
+		if !errors.Is(err, shellparse.ErrLimit) {
+			err = nil
+		}
+		return false, err
 	}
 	found := false
 	syntax.Walk(f, func(n syntax.Node) bool {
@@ -129,5 +140,5 @@ func commandWithArgument(s string) bool {
 		}
 		return !found
 	})
-	return found
+	return found, nil
 }
