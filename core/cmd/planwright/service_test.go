@@ -711,7 +711,7 @@ func TestServiceModeGoesLiveOnACleanClosedWindowAlone(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				shadowInput(t, m, service.Slice.Name, "", liveswitch.Observation{Differs: differs})
+				shadowInput(t, m, service.Slice.Name, "v1", liveswitch.Observation{Differs: differs})
 			})
 		}
 	}

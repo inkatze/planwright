@@ -18,11 +18,11 @@
 #   Reads a commit message on stdin and writes it back on stdout with one
 #   `Planwright-Task: <spec>/<id>` trailer appended to the footer per ref
 #   given as an argument. A bundled commit passes several refs → one trailer
-#   each. Compose it straight into the commit:
+#   each. With empty input it prints the trailer lines alone, to write out in
+#   the commit:
 #
-#     printf '%s\n' "$msg" \
-#       | scripts/planwright-commit-trailers.sh orchestration-concurrency/2 \
-#       | git commit -F -
+#     scripts/planwright-commit-trailers.sh orchestration-concurrency/2
+#     git commit -F <file> --trailer "Planwright-Task: orchestration-concurrency/2"
 #
 # Behavior:
 #   - Trailers land in the footer via `git interpret-trailers`, never the
