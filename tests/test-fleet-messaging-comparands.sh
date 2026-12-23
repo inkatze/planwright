@@ -64,7 +64,8 @@ norm() {
 
 # bare_paths — stdin with the quotes taken off the script path of a printed
 # deliver, steer or status command. The recorded commits print it quoted, this
-# tree prints it bare; nothing else in the line is touched.
+# tree prints it bare when no character needs quoting; nothing else in the line
+# is touched.
 bare_paths() {
   sed -e "s|^'\(<tree>/scripts/orchestrate-relay\.sh\)' deliver |\1 deliver |" \
     -e "s|^'\(<tree>/scripts/fleet-streamjson\.sh\)' steer |\1 steer |" \
@@ -169,8 +170,10 @@ decision_scenario() {
 
 run_comparand dashboard-page dashboard_scenario page.html
 run_comparand attention-watch-once watch_scenario stdout
-run_comparand relay-commands relay_scenario stdout bare-paths
-run_comparand decision-commands decision_scenario stdout bare-paths
+# Both trees sit under $tmp, so its path decides whether this one prints quotes.
+case $cur in *[!A-Za-z0-9/._-]*) paths='' ;; *) paths=bare-paths ;; esac
+run_comparand relay-commands relay_scenario stdout "$paths"
+run_comparand decision-commands decision_scenario stdout "$paths"
 
 # fleet-attention.sh's four signal write verbs, byte-identical to the base.
 verbs_base=$(base_of fleet-attention-write-verbs)
