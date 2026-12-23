@@ -51,13 +51,18 @@ func TestMain(m *testing.M) {
 		parent()
 		cut()
 	default:
-		line, err := os.OpenFile(os.Getenv(lifelineEnv), os.O_RDONLY|syscall.O_NONBLOCK, 0)
-		if err != nil {
+		// Opened without waiting for a writer, which may be gone, and read as a
+		// descriptor: macOS tells Go's poller nothing of a pipe that closed.
+		line, err := syscall.Open(os.Getenv(lifelineEnv), syscall.O_RDONLY|syscall.O_NONBLOCK|syscall.O_CLOEXEC, 0)
+		if err := errors.Join(err, syscall.SetNonblock(line, false)); err != nil {
 			panic(err)
 		}
 		go func() {
-			_, _ = io.Copy(io.Discard, line)
-			os.Exit(1)
+			for {
+				if _, err := syscall.Read(line, make([]byte, 1)); !errors.Is(err, syscall.EINTR) {
+					os.Exit(1)
+				}
+			}
 		}()
 		fixture(mode)
 	}
