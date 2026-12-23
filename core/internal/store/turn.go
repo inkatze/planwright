@@ -15,6 +15,10 @@ const turn = "turn"
 // none for longer.
 const furthest = 24 * time.Hour
 
+// soonest is the least it is put off: a push that keeps failing is due at once
+// each time, and every call would start a turn.
+const soonest = time.Minute
+
 // ClaimTurn says whether the core's turn is due and the caller is the one to
 // take it. The next is due after hold, for a turn that ends without setting it.
 func (s *Store) ClaimTurn(ctx context.Context, hold time.Duration) (bool, error) {
@@ -43,6 +47,9 @@ func (s *Store) NextTurn(ctx context.Context, rt Routing, within time.Duration) 
 			if due.Before(next) {
 				next = due
 			}
+		}
+		if first := now.Add(soonest); next.Before(first) {
+			next = first
 		}
 		return setPass(ctx, tx, turn, next)
 	})

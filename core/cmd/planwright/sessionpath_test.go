@@ -13,6 +13,8 @@ import (
 	"testing"
 	"time"
 
+	"golang.org/x/sys/unix"
+
 	"github.com/inkatze/planwright/core/internal/clock"
 	"github.com/inkatze/planwright/core/internal/proc"
 	"github.com/inkatze/planwright/core/internal/sessions"
@@ -250,7 +252,11 @@ func TestAStartedTurnIsNobodys(t *testing.T) {
 		t.Fatal(err)
 	}
 	exe := filepath.Join(dir, "planwright")
-	body := "#!/bin/sh\necho \"$$ ${" + sessions.HandleVar + "-unset} $*\" >'" + fifo + "'\n"
+	hold := filepath.Join(dir, "hold")
+	if err := syscall.Mkfifo(hold, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	body := "#!/bin/sh\necho \"$$ ${" + sessions.HandleVar + "-unset} $*\" >'" + fifo + "'\nread -r _ <'" + hold + "'\n"
 	if err := os.WriteFile(exe, []byte(body), 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -269,8 +275,15 @@ func TestAStartedTurnIsNobodys(t *testing.T) {
 	if want := "unset sessions turn --root /install --store " + dir; rest != want {
 		t.Errorf("started as %q, want %q", rest, want)
 	}
-	if n, err := strconv.Atoi(pid); err != nil || n == os.Getpid() {
-		t.Errorf("the turn's pid reads as %q", pid)
+	n, err := strconv.Atoi(pid)
+	if err != nil || n == os.Getpid() {
+		t.Fatalf("the turn's pid reads as %q", pid)
+	}
+	if led, err := unix.Getsid(n); err != nil || led != n {
+		t.Errorf("the turn is in session %d, %v, not one of its own", led, err)
+	}
+	if err := os.WriteFile(hold, []byte("go\n"), 0o600); err != nil {
+		t.Fatal(err)
 	}
 }
 
@@ -407,6 +420,32 @@ func TestATurnCollectsAWorkerWhoseProcessExited(t *testing.T) {
 	logged(store.Collected)
 	if !closed() {
 		t.Error("the collected worker's line is still open")
+	}
+}
+
+// REQ-F1.7: a turn raises a recorded process that runs from a root other than
+// the installed one, and a collection setting that cannot be read stops only
+// the collection.
+func TestATurnRaisesAStray(t *testing.T) {
+	h := newHost(t)
+	h.turnOn()
+	l := startLoop(t)
+	var errs bytes.Buffer
+	if rc := run(t.Context(), []string{"sessions", "record", "--program", "alpha", "--kind", "loop", "--name", "ci", "--pid", strconv.Itoa(l.pid),
+		"--store", h.dir, "--root", t.TempDir()}, h.clock, io.Discard, &errs); rc != exitOK {
+		t.Fatalf("the record exited %d: %s", rc, errs.String())
+	}
+	knob := filepath.Join(h.root, "scripts", "resolve-config-knob.sh")
+	b, err := os.ReadFile(knob)
+	h.must(err)
+	h.must(os.WriteFile(knob, []byte(strings.Replace(string(b), "echo 1d", "echo soon", 1)), 0o755))
+	if rc, _, errw := h.run(h.clock, "sessions", "turn"); rc != exitFailed || !strings.Contains(errw, "core_collection_idle") {
+		t.Errorf("the turn exited %d: %s", rc, errw)
+	}
+	it, err := h.open().Item(t.Context(), "process:stray:1")
+	h.must(err)
+	if !strings.Contains(it.Body, "ci") || !l.runs() {
+		t.Errorf("raised %+v; the loop runs: %t", it, l.runs())
 	}
 }
 

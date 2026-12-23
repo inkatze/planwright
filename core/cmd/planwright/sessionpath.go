@@ -53,7 +53,7 @@ var startTurn = func(root, dir string) error {
 	if err != nil {
 		return err
 	}
-	said, err := os.OpenFile(filepath.Join(dir, "turn.log"), os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600) //nolint:gosec // G304: the store's own directory
+	said, err := os.OpenFile(filepath.Join(dir, "turn.log"), os.O_CREATE|os.O_WRONLY|os.O_TRUNC|os.O_APPEND, 0o600) //nolint:gosec // G304: the store's own directory
 	if err != nil {
 		return err
 	}
@@ -196,17 +196,18 @@ func moveLoops(ctx context.Context, clk clock.Clock, s *store.Store, program, ro
 // takeTurn makes the core's turn: every program's timers due, the pushes they
 // owe the operator, a look for processes of another install, and the
 // collection of dead work when its interval is up. With the session path in
-// its trial it makes the collection alone, which then only logs.
+// its trial it makes the collection alone, which then only logs. A setting of
+// the collection's that cannot be read holds up nothing else.
 func takeTurn(ctx context.Context, clk clock.Clock, s *store.Store, root, dir string) error {
 	live, err := sessionsLive(ctx, s, root)
 	if err != nil {
 		return err
 	}
-	set, err := readTurnSettings(ctx, root)
+	set, unset, err := readTurnSettings(ctx, root)
 	if err != nil {
 		return err
 	}
-	var errs []error
+	errs := []error{unset}
 	if live {
 		pushes, err := s.Escalate(ctx, set.routing)
 		errs = append(errs, err)
@@ -224,9 +225,13 @@ func takeTurn(ctx context.Context, clk clock.Clock, s *store.Store, root, dir st
 		}
 		errs = append(errs, err)
 	}
-	errs = append(errs, collectorOf(clk, s, set, live, root, dir).Pass(ctx))
+	next := turnLimit
+	if unset == nil {
+		next = set.interval
+		errs = append(errs, collectorOf(clk, s, set, live, root, dir).Pass(ctx))
+	}
 	if live {
-		errs = append(errs, s.NextTurn(ctx, set.routing, set.interval))
+		errs = append(errs, s.NextTurn(ctx, set.routing, next))
 	}
 	return errors.Join(errs...)
 }
@@ -292,8 +297,9 @@ type turnSettings struct {
 }
 
 // readTurnSettings reads a turn's settings from the core and adopter layers
-// alone: they rule the whole host, so no checkout chooses them.
-func readTurnSettings(ctx context.Context, root string) (turnSettings, error) {
+// alone: they rule the whole host, so no checkout chooses them. unset is what
+// is wrong with the collection's own, err with those every turn needs.
+func readTurnSettings(ctx context.Context, root string) (set turnSettings, unset, err error) {
 	var errs []error
 	word := func(key string) string {
 		v, err := knobs.BaseList(ctx, root, key)
@@ -317,17 +323,20 @@ func readTurnSettings(ctx context.Context, root string) (turnSettings, error) {
 		}
 		return d
 	}
-	set := turnSettings{interval: span("core_collection_interval"), idle: span("core_collection_idle"),
-		routing: store.Routing{Hub: word("mission_control_escalation_hub"), Timer: span("mission_control_escalation_window")}}
+	set.routing = store.Routing{Hub: word("mission_control_escalation_hub"), Timer: span("mission_control_escalation_window")}
 	if set.routing.Hub == "none" {
 		set.routing.Hub = ""
 	}
-	n, err := strconv.Atoi(word("core_collection_raise_after"))
-	if len(errs) == 0 && (err != nil || n < 1) {
+	if err := errors.Join(errs...); err != nil {
+		return set, nil, err
+	}
+	set.interval, set.idle = span("core_collection_interval"), span("core_collection_idle")
+	n, bad := strconv.Atoi(word("core_collection_raise_after"))
+	if len(errs) == 0 && (bad != nil || n < 1) {
 		errs = append(errs, errors.New("setting core_collection_raise_after is not a positive number"))
 	}
 	set.raiseAfter = n
-	return set, errors.Join(errs...)
+	return set, errors.Join(errs...), nil
 }
 
 // notifyOperator hands a push to the notification seam, under a key that names

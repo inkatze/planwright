@@ -72,5 +72,15 @@ func TestAFailedPushIsMadeAgain(t *testing.T) {
 	if err := s.PushFailed(t.Context(), "p"); err != nil {
 		t.Fatal(err)
 	}
+	// Not by every call that comes meanwhile.
+	if err := s.NextTurn(t.Context(), rt, timer); err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []bool{false, true} {
+		if got, err := s.ClaimTurn(t.Context(), timer); err != nil || got != want {
+			t.Errorf("claimed %t, want %t, %v", got, want, err)
+		}
+		fake(s).Advance(time.Minute)
+	}
 	pushes(1)
 }
