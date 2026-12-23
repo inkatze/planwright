@@ -62,7 +62,8 @@ Each call adds one line to `decisions.jsonl` in the store (a question call
 adds a second, below, and so does a shell or file-tool call, the sandbox
 profile's `sandbox` entry; each guard run through `planwright guard` adds its
 own `shell-guard` entry), indexed by the
-store's `decisions` table. Beside the outcome, tier, class and reason, an
+store's `decisions` table. An entry is written before the slice it logs counts
+the call in its own trial. Beside the outcome, tier, class and reason, an
 entry carries:
 
 - `digest`: the digest of the decision's inputs (the session's row, the tool,

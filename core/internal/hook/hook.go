@@ -212,9 +212,9 @@ func (h *Hook) PreToolUse(ctx context.Context, input []byte) error {
 	// cannot cost the call its answer, and a log write that outlives the
 	// call's bound cannot either. The decision is logged before the engine's
 	// shadow record is written, so a slow shadow write cannot cost the log
-	// its entry. On a question the check's own shadow record is written before
-	// both the answer and the log, since its return goes in place of the
-	// engine's answer.
+	// its entry. The question check and the sandbox profile each log before
+	// their own trial record too. Only a new or changed question check is
+	// recorded on its switch before the answer, which that switch decides.
 	live, liveErr := h.guardLive(ctx, j)
 	answer := func() error {
 		if !live || h.Out == nil {
