@@ -1122,3 +1122,6 @@ Each answer is the operator's own words, relayed by mission control.
 4. **Saved notes.** Offered: a commit that only adds observation notes is not
    a fix; or strike the rule, so any commit counts. Answer (2026-12-22): "No
    (Recommended)". The rule stands.
+5. **The last allowed pass.** Offered: a review that meets every condition on
+   it finished; or strike the rule, so it hit its limit. Answer (2026-12-22):
+   "Yes, finished (Recommended)". The rule stands.
