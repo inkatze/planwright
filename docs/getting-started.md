@@ -398,7 +398,8 @@ green on the release commit (checked against the real external state via `gh`),
 a `main` that is red, undecided or unreadable (where `main` carries
 `.github/workflows/ci.yml`: red when the newest push run of that workflow to
 end in a pass or a failure ended in a failure, a timeout or a failed start, on
-whichever commit; undecided while a newer push run of it was run again and has
+whichever commit, passing over a run that left its macOS jobs to a newer
+push's; undecided while a newer push run of it was run again and has
 not yet passed or failed; `scripts/main-ci-state.sh --help` states the rule),
 or, when the release commit carries the core (`core/`), its checksum pin
 missing or not matching a fresh build of the commit (this gate builds the core, so it needs the Go
