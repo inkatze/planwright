@@ -163,9 +163,8 @@ func (s *Store) replaceExport(name string, b []byte) error {
 }
 
 // Restore fills an empty store with the work products and decisions another
-// store directory exported. A text file can be edited by anyone who can write
-// it, so nothing it says lets an act through: an approval comes back used and
-// expired, and a host capability disabled, each for the operator to give again.
+// store directory exported. An approval comes back used and expired, and a host
+// capability disabled, each for the operator to give again.
 func (s *Store) Restore(ctx context.Context, from string) error {
 	old, err := os.Stat(from)
 	if err != nil {
@@ -243,7 +242,6 @@ func restoreRow(ctx context.Context, tx *sql.Tx, table string, row map[string]an
 		if row["used"] == nil {
 			row["used"] = now.Unix()
 		}
-		// Some acts look for a record that has not expired, used or not.
 		row["expires"] = now.Unix()
 	case "capabilities":
 		row["enabled"] = 0

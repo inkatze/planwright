@@ -132,7 +132,7 @@ func TestWorkProductsAreRebuiltFromTheirExports(t *testing.T) {
 		t.Errorf("%s approvals came back unused", got)
 	}
 	if got, err := f.FlipApprovals(ctx, "acme/widgets#7"); err != nil || len(got) != 0 {
-		t.Errorf("a ready flip is approved by a text file: %+v, %v", got, err)
+		t.Errorf("a rebuilt ready flip approval is still open: %+v, %v", got, err)
 	}
 	if got := f.one(t, "SELECT enabled FROM capabilities WHERE name='service'"); got != "0" {
 		t.Error("a host capability came back enabled")
