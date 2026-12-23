@@ -14,6 +14,7 @@ import (
 	"github.com/inkatze/planwright/core/internal/policy"
 	"github.com/inkatze/planwright/core/internal/question"
 	"github.com/inkatze/planwright/core/internal/sandbox"
+	"github.com/inkatze/planwright/core/internal/sessions"
 )
 
 // closedWindows is a store whose registered slices each recorded this
@@ -46,6 +47,9 @@ func closedWindows(t *testing.T, clk *clock.Fake) (dir, root string) {
 		for _, typ := range call.Types() {
 			shadowInput(t, m, slice, digest, liveswitch.Observation{SessionType: typ})
 		}
+	}
+	for _, typ := range call.Types() {
+		shadowInput(t, m, sessions.Slice.Name, "", liveswitch.Observation{SessionType: typ})
 	}
 	clk.Advance(time.Hour)
 	return dir, root

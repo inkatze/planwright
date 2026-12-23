@@ -90,7 +90,8 @@ func newBooth(t *testing.T) *booth {
 				Slices:      []liveswitch.Slice{Slice},
 				Window:      func(context.Context, string) (time.Duration, error) { return time.Hour, nil },
 				EarlyGoLive: func(context.Context) (string, error) { return liveswitch.EarlyByRecord, nil },
-				MustAllow:   func() error { return nil },
+				MustAllow:   func() (string, error) { return "", nil },
+				Rules:       liveswitch.NoRules,
 			})
 		},
 		Replace: func(_ string, argv, _ []string) error { b.replacement = argv; return errors.New("replaced") },
