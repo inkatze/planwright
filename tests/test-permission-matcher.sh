@@ -1652,8 +1652,8 @@ GEN_FIXTURES=$(gen_path_rows)
 GEN_DENY=$(read_rules "$GEN_OUT" deny 2>/dev/null) || GEN_DENY=''
 GEN_ALLOW=$(read_rules "$GEN_OUT" allow 2>/dev/null) || GEN_ALLOW=''
 if [ -n "$GEN_DENY" ] && pm_load_rules "$GEN_DENY" "" "$GEN_ALLOW"; then
-  pm_path_compile
   PM_CWD=$GWT
+  pm_path_compile
   gen_rows=0
   while IFS='|' read -r expected class tool path note; do
     [ -n "${expected:-}" ] || continue
