@@ -712,6 +712,29 @@ cmp -s "$repo/specs/Bad_Spec/tasks.md" "$tmp/bad-pristine.md" \
   || fail "hostile spec id: reconcile wrote despite the grammar refusal"
 echo "ok: CLI reconcile fails closed on a hostile spec id, writes nothing"
 
+# 10d-2. Only a busy lock is a clean skip. A lock call that could not run at
+#      all (69, no core launcher beside it) is an error to the direct CLI.
+repo=$tmp/r11d2
+make_repo "$repo"
+mkdir "$tmp/lockstub"
+cp -R "$here/../scripts" "$tmp/lockstub/scripts"
+cp "$repo/specs/demo/tasks.md" "$tmp/lockstub/pristine.md"
+for want in 1:0 69:2; do
+  rm "$tmp/lockstub/scripts/orchestrate-lock.sh"
+  printf '#!/bin/sh\nexit %s\n' "${want%:*}" >"$tmp/lockstub/scripts/orchestrate-lock.sh"
+  chmod +x "$tmp/lockstub/scripts/orchestrate-lock.sh"
+  rc=0
+  (cd "$repo" && PATH="$stub:$PATH" "$tmp/lockstub/scripts/tasks-pr-sync.sh" reconcile specs/demo) \
+    2>"$tmp/lockstub/err" || rc=$?
+  [ "$rc" -eq "${want#*:}" ] \
+    || fail "lock exit ${want%:*}: reconcile exited $rc, want ${want#*:}: $(cat "$tmp/lockstub/err")"
+  grep -q "acquire exit ${want%:*})" "$tmp/lockstub/err" \
+    || fail "lock exit ${want%:*}: the lock was never asked: $(cat "$tmp/lockstub/err")"
+done
+cmp -s "$repo/specs/demo/tasks.md" "$tmp/lockstub/pristine.md" \
+  || fail "reconcile wrote without the lock"
+echo "ok: a lock that could not be asked fails the direct CLI; a busy one skips"
+
 # 10e. The direct CLI fails closed on a symlinked tasks.md. The preflight uses
 #      `-f` (which follows the link), and do_placement refuses the `-L` file and
 #      returns 1 — but run_reconcile masks that with `|| true`, so without an
