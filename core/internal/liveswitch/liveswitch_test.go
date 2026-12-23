@@ -19,8 +19,10 @@ import (
 )
 
 const (
-	day    = 24 * time.Hour
-	commit = "0123abc"
+	day = 24 * time.Hour
+	// commit is the version a fixture's slices record, as an approval record
+	// names it.
+	commit = "code sha256:c; rules sha256:a"
 )
 
 var (
@@ -144,9 +146,11 @@ func (f *fixture) hold() func() {
 	}
 }
 
-// approve writes a fixture approval record naming an act and a slice.
+// approve writes a fixture approval record naming an act and a slice, whose
+// check is recorded by then.
 func (f *fixture) approve(id, act, target string) {
 	f.t.Helper()
+	f.recorded(f.slices[target])
 	if _, err := f.db().ExecContext(context.Background(), `INSERT INTO approvals (id,act,target,commit_sha,words,source,at) VALUES (?,?,?,?,?,?,?)`,
 		id, act, target, commit, "yes", "selector", f.clk.Now().Unix()); err != nil {
 		f.t.Fatal(err)

@@ -23,9 +23,15 @@ REQ-H1.5).
 - **The operator, on an approval record.** `Act` takes the record's id and
   performs one of three acts only when the record names that act, the slice
   and the commit, is unused and has not expired: `live-switch-on` (an early
-  go-live, before the window closes, the must-allow check still passing),
+  go-live, before the window closes, the must-allow check still passing and
+  the version recorded still the one tested, as on the core's own turn),
   `live-switch-off` (off, where it stays) and `live-switch-trial` (off, with a
-  new window opening at the slice's next input). An act that would change
+  new window opening at the slice's next input). Each act, a switch off
+  included, needs a record naming the version recorded when it is asked for.
+  When another version is recorded after that and before the act takes the
+  store's write lock, a go-live or a return to the trial is refused, its
+  record left unused, while a switch off goes through, since refusing it could
+  leave a live switch on. An act that would change
   nothing is refused and leaves its record unused: an early go-live of a slice
   already live everywhere, a switch off of one the operator already turned
   off, and a return to the trial of one already off and not held that has no

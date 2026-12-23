@@ -5,6 +5,8 @@ import (
 	"errors"
 	"strings"
 	"testing"
+
+	"github.com/inkatze/planwright/core/internal/store"
 )
 
 // uncoded is a slice registered with no digest of its own code.
@@ -132,5 +134,95 @@ func TestASliceWithNoVersionNeverTurnsOn(t *testing.T) {
 				t.Error("the slice is live")
 			}
 		})
+	}
+}
+
+// unused reports whether the approval record a-1 is still unused.
+func (f *fixture) unused() bool {
+	f.t.Helper()
+	return f.one("SELECT used IS NULL FROM approvals WHERE id='a-1'") == "1"
+}
+
+// REQ-H1.5: the operator's early go-live turns a slice on only for the version
+// that was tested, on a record naming that same version; a refusal says both
+// versions and leaves the record unused.
+func TestAnEarlyGoLiveTurnsOnOnlyTheVersionTested(t *testing.T) {
+	f := build(t, question)
+	f.see(question, "")
+	f.approve("a-1", ActOn, question.Name)
+	refused := func(m *Mechanism, says ...string) {
+		t.Helper()
+		_, err := m.Act(context.Background(), Request{Act: ActOn, Slice: question.Name, Approval: "a-1", Commit: commit})
+		if !errors.Is(err, ErrRefused) || errors.Is(err, store.ErrNoApproval) {
+			t.Fatalf("the act came back as %v; want a refusal on its own rules", err)
+		}
+		for _, w := range says {
+			if !strings.Contains(err.Error(), w) {
+				t.Errorf("the refusal %q does not say %q", err, w)
+			}
+		}
+		if f.live(question, "") || !f.unused() || len(f.logged()) != 0 {
+			t.Error("a refused go-live turned the switch on, used its record or logged a flip")
+		}
+	}
+	refused(f.other(question), commit, "code sha256:d; rules sha256:a")
+	f.rules = "sha256:b"
+	refused(f.Mechanism, commit, question.version("sha256:b"))
+	read := f.opts.Rules
+	f.opts.Rules = func(context.Context, string, string) (string, error) { return "", errors.New("the rule file is gone") }
+	refused(f.Mechanism, "the version of its check cannot be told: the rule file is gone")
+	f.opts.Rules, f.rules = read, "sha256:a"
+	if flip, err := f.act(ActOn, question, "a-1"); err != nil || flip.To != "on" || !f.live(question, "") {
+		t.Errorf("the version tested did not go on: %+v, %v", flip, err)
+	}
+}
+
+// A go-live or a return to the trial is held to the version its record names:
+// one recorded since leaves the switch and the record as they were.
+func TestAnActNeedsTheVersionItsRecordNames(t *testing.T) {
+	for _, act := range []string{ActOn, ActTrial} {
+		t.Run(act, func(t *testing.T) {
+			f := build(t, question)
+			f.see(question, MustAllowRefusal)
+			f.approve("a-1", act, question.Name)
+			f.rules = "sha256:b"
+			f.rebase(question, f.rules)
+			_, err := f.act(act, question, "a-1")
+			if !errors.Is(err, ErrRefused) || !strings.Contains(err.Error(), commit) || !strings.Contains(err.Error(), question.version("sha256:b")) {
+				t.Errorf("the act came back as %v; want a refusal naming both versions", err)
+			}
+			if !f.unused() || len(f.logged()) != 0 || f.live(question, "") {
+				t.Error("the refused act used its record, logged a flip or moved the switch")
+			}
+		})
+	}
+}
+
+// The operator's switch off never waits on a version: it goes through, and
+// holds the switch off, over a version recorded since its record was written,
+// whether that version is still in its trial or has gone live.
+func TestASwitchOffIsNotHeldToAVersion(t *testing.T) {
+	for _, live := range []bool{false, true} {
+		f := build(t, question)
+		f.see(question, "")
+		f.approve("a-1", ActOff, question.Name)
+		f.rules = "sha256:b"
+		f.rebase(question, f.rules)
+		f.see(question, "")
+		if live {
+			f.clk.Advance(3 * day)
+			f.eval()
+		}
+		if f.live(question, "") != live {
+			t.Fatalf("the later version is live: %v, want %v", !live, live)
+		}
+		if _, err := f.act(ActOff, question, "a-1"); err != nil || f.live(question, "") || f.unused() {
+			t.Errorf("a later version live %v: the switch off came back as %v", live, err)
+		}
+		f.see(question, "")
+		f.clk.Advance(30 * day)
+		if out := f.eval(); len(out.Flips) != 0 || f.live(question, "") {
+			t.Errorf("a later version live %v: the switch turned back on: %+v", live, out)
+		}
 	}
 }

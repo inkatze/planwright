@@ -318,10 +318,10 @@ func TestTheOperatorsActsRunOnARecordNamingTheCheck(t *testing.T) {
 	clk := newClock()
 	dir, m := switchStore(t, clk)
 	root := switchRoot(t)
-	shadowInput(t, m, question.Slice, "v2", liveswitch.Observation{})
-	approval(t, dir, "stale", liveswitch.ActOn, question.Slice, checkUnder("v1"), clk.Now())
+	shadowInput(t, m, question.Slice, "v1", liveswitch.Observation{})
+	approval(t, dir, "stale", liveswitch.ActOn, question.Slice, checkUnder("v0"), clk.Now())
 	rc, out, errw := liveSwitch(t.Context(), t, clk, "on", question.Slice, "--approval", "stale", "--store", dir, "--root", root)
-	hint := "an approval record for this act names act " + liveswitch.ActOn + ", target " + question.Slice + " and commit " + checkUnder("v2")
+	hint := "an approval record for this act names act " + liveswitch.ActOn + ", target " + question.Slice + " and commit " + checkUnder("v1")
 	if rc != exitFailed || out != "" || !strings.Contains(errw, "refused") || !strings.Contains(errw, hint) {
 		t.Errorf("a record naming another check: exit %d, stdout %q, stderr %q; want a refusal saying %q", rc, out, errw, hint)
 	}
@@ -334,7 +334,7 @@ func TestTheOperatorsActsRunOnARecordNamingTheCheck(t *testing.T) {
 		{liveswitch.ActTrial, "trial", "now off: the operator's return to its trial on approval record trial-1", store.SwitchOff},
 	} {
 		id := c.verb + "-1"
-		approval(t, dir, id, c.act, question.Slice, checkUnder("v2"), clk.Now())
+		approval(t, dir, id, c.act, question.Slice, checkUnder("v1"), clk.Now())
 		rc, out, errw := liveSwitch(t.Context(), t, clk, c.verb, question.Slice, "--approval", id, "--store", dir, "--root", root)
 		if rc != exitOK || errw != "" || !strings.Contains(out, question.Slice+": "+c.want) {
 			t.Errorf("%s: exit %d, stdout %q, stderr %q", c.verb, rc, out, errw)

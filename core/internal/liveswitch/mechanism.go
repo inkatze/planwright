@@ -490,13 +490,17 @@ func refused(format string, args ...any) error {
 // Act performs an operator act, and only on an approval record naming that
 // act, the slice and the commit: an early go-live (while its setting allows
 // one and the must-allow check passes), a switch off, or a return to the
-// trial. Anything else is refused and changes nothing; so is an act that
-// would change nothing.
+// trial. A go-live turns on only the version tested here. Anything else is
+// refused and changes nothing; so is an act that would change nothing, and a
+// go-live or a return to the trial once another version is recorded than the
+// one the record names. A switch off is not held to that, since refusing it
+// could leave a live switch on.
 func (m *Mechanism) Act(ctx context.Context, r Request) (Flip, error) {
 	s, err := m.slice(r.Slice)
 	if err != nil {
 		return Flip{}, err
 	}
+	var version string
 	switch r.Act {
 	case ActOff, ActTrial:
 	case ActOn:
@@ -512,8 +516,15 @@ func (m *Mechanism) Act(ctx context.Context, r Request) (Flip, error) {
 		if early != EarlyByRecord {
 			return Flip{}, refused("setting %s is %q, so no slice goes live before its window closes", EarlyGoLiveKey, early)
 		}
-		if _, err := m.opts.MustAllow(); err != nil {
+		judged, err := m.opts.MustAllow()
+		if err != nil {
 			return Flip{}, refused("the must-allow check fails: %v", err)
+		}
+		if version, err = m.tested(ctx, s, judged); err != nil {
+			if ctx.Err() != nil {
+				return Flip{}, fmt.Errorf("liveswitch: slice %s: %w", s.Name, ctx.Err())
+			}
+			return Flip{}, refused("slice %s: %v", s.Name, err)
 		}
 	default:
 		return Flip{}, refused("%q is not an act", r.Act)
@@ -524,6 +535,14 @@ func (m *Mechanism) Act(ctx context.Context, r Request) (Flip, error) {
 	var flip Flip
 	use := &store.ApprovalUse{ID: r.Approval, Act: r.Act, Target: s.Name, Commit: r.Commit}
 	err = m.st.UpdateSwitch(ctx, s.Name, use, func(sw store.Switch, _ time.Time) (*store.SwitchWrite, error) {
+		if r.Act != ActOff && sw.Version != r.Commit {
+			return nil, refused("slice %s's recorded check is now %s, not the %s its approval record names", s.Name, sw.Version, r.Commit)
+		}
+		if r.Act == ActOn {
+			if err := matches(sw.Version, version); err != nil {
+				return nil, refused("slice %s: %v", s.Name, err)
+			}
+		}
 		w, f, err := operatorAct(s, sw, r)
 		if err != nil {
 			return nil, err
