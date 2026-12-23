@@ -218,3 +218,27 @@ func TestAnOpenWindowTakesTheCheckRecordedBeforeIt(t *testing.T) {
 		}
 	}
 }
+
+// REQ-H1.14: once the review and every ruling are recorded the window needs no
+// text, so a call logged after that is counted and its text is not kept.
+func TestACallAfterTheReviewKeepsNoText(t *testing.T) {
+	s := open(t, options(t))
+	s.unread(t, "one")
+	if _, err := s.change(t, SwitchWrite{Sample: 1}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.change(t, SwitchWrite{Reviewer: "reader"}); err != nil {
+		t.Fatal(err)
+	}
+	s.unread(t, "while a ruling is awaited")
+	if n := s.one(t, "SELECT count(text) FROM shadow_calls"); n != "2" {
+		t.Errorf("%s texts kept while one is awaited, want both", n)
+	}
+	if _, err := s.change(t, SwitchWrite{Forget: true}); err != nil {
+		t.Fatal(err)
+	}
+	s.unread(t, "later")
+	if n := s.one(t, "SELECT count(text) || ' of ' || count(*) FROM shadow_calls"); n != "0 of 3" {
+		t.Errorf("%s calls keep their text after the review", n)
+	}
+}

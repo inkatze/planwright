@@ -229,7 +229,7 @@ func coreTurn(ctx context.Context, clk clock.Clock, root, dir, slice string, out
 	case len(o.Waiting) > 0:
 		line = "no change: " + o.Waiting[0].Why
 	}
-	fmt.Fprintf(out, "%s: %s\n", slice, line)
+	fmt.Fprintf(out, "%s: %s\n", slice, oneLine(line))
 	return err
 }
 

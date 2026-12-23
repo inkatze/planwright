@@ -315,7 +315,14 @@ func (s *Store) ObserveShadow(ctx context.Context, slice string, o Observed) err
 		if o.Uncounted != Unread {
 			return nil
 		}
-		text := sql.NullString{String: redact.Text(o.Text), Valid: o.Text != ""}
+		// Once a reviewed window has forgotten its drawn calls' text nothing reads
+		// another's.
+		var done bool
+		if err := tx.QueryRowContext(ctx, `SELECT reviewed IS NOT NULL AND NOT EXISTS
+			(SELECT 1 FROM shadow_calls WHERE window=?1 AND drawn=1 AND text IS NOT NULL) FROM shadow_windows WHERE id=?1`, window).Scan(&done); err != nil {
+			return err
+		}
+		text := sql.NullString{String: redact.Text(o.Text), Valid: o.Text != "" && !done}
 		_, err = tx.ExecContext(ctx, `INSERT INTO shadow_calls (id, window, mark, session_type, session, tool_use, text, at)
 			VALUES (?,?,?,?,?,?,?,?)`, id, window, Unread, o.SessionType, o.Session, o.ToolUse, text, at)
 		return err

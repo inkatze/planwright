@@ -213,7 +213,8 @@ func (m *Mechanism) drawn(ctx context.Context, slice string) (store.Switch, erro
 // a call stands, whatever becomes of the review, which is recorded only when
 // it covers the whole sample and nothing else, by a session that has run no
 // turn over the window. A session that has, or none, is not the reader a call
-// needs, so of its own verdicts only a floor act is recorded.
+// needs, so of its own verdicts only a floor act is recorded. A call whose text
+// is gone is a difference whatever is said of it.
 func (m *Mechanism) Review(ctx context.Context, slice string, verdicts map[string]string) error {
 	s, err := m.slice(slice)
 	if err != nil {
@@ -242,10 +243,13 @@ func (m *Mechanism) Review(ctx context.Context, slice string, verdicts map[strin
 		for _, c := range w.Draw.Calls {
 			v, given := left[c.ID]
 			delete(left, c.ID)
-			switch {
-			case !given:
+			if !given {
 				short++
-			case c.Verdict == "" && (v == FloorAct || !runs):
+			}
+			switch {
+			case c.Verdict == "" && c.Text == "":
+				write.Settle = append(write.Settle, store.Settled{ID: c.ID, Verdict: gone, Differs: FloorDisagreement})
+			case given && c.Verdict == "" && (v == FloorAct || !runs):
 				one := store.Settled{ID: c.ID, Verdict: v, Reader: session}
 				if v != Unsure {
 					one.Differs = spoils(v)
@@ -276,7 +280,8 @@ func (m *Mechanism) Review(ctx context.Context, slice string, verdicts map[strin
 }
 
 // ShowUnjudged hands show the calls that wait for the operator's ruling, and
-// records them as shown once it has: a ruling counts only from then on.
+// records them as shown once it has: a ruling counts only from then on. It
+// refuses when none is recorded, the text gone or the window ended meanwhile.
 func (m *Mechanism) ShowUnjudged(ctx context.Context, slice string, show func([]store.ShadowCall) error) error {
 	sw, err := m.drawn(ctx, slice)
 	if err != nil {
@@ -295,7 +300,7 @@ func (m *Mechanism) ShowUnjudged(ctx context.Context, slice string, show func([]
 			}
 		}
 		if len(write.Settle) == 0 {
-			return nil, nil
+			return nil, refused("none of slice %s's calls is recorded as shown: none still waits for a ruling with its text kept", slice)
 		}
 		return write, nil
 	})

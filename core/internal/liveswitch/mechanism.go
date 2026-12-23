@@ -151,7 +151,7 @@ func (m *Mechanism) holdOff(ctx context.Context, s Slice) error {
 		if sw.State == store.SwitchOff {
 			return nil, nil
 		}
-		w, _ := written(store.SwitchOff, false, Flip{Slice: s.Name, To: store.SwitchOff, Cause: s.held()})
+		w, _ := written(store.SwitchOff, false, Flip{Slice: s.Name, To: store.SwitchOff, Cause: s.held() + endsUnclean(sw.Window)})
 		w.Held, w.EndWindow = sw.Held, true
 		return w, nil
 	})
@@ -275,6 +275,16 @@ func matches(recorded, tested string) error {
 		return errors.New("no version of its check is recorded, so none was tested")
 	}
 	return fmt.Errorf("the check recorded for it (%s) is not the one just tested (%s)", recorded, tested)
+}
+
+// judgedHere is nil when the window was judged by the version and the judging
+// code given: a changed check ends a window only with its next input, and until
+// then what the old one saw is still open.
+func judgedHere(w *store.Window, version, judging string) error {
+	if w.Version == version && w.Judging == judging {
+		return nil
+	}
+	return fmt.Errorf("another check judged it, so it ends with its next input: %s", strings.Join(changes(*w, version, judging), " and "))
 }
 
 // Current reports whether the version recorded for the slice is this build's
@@ -492,13 +502,20 @@ func (t turn) advance(sw store.Switch) (*store.SwitchWrite, *Flip, *Entry, strin
 }
 
 // judge turns the switch on only when nothing holds it and the version
-// recorded, read under the write lock, is the one tested.
+// recorded and the window's own check, read under the write lock, are the ones
+// tested.
 func (t turn) judge(sw store.Switch) (*store.SwitchWrite, *Flip, *Entry, string) {
 	if why, is := idle(sw); is {
 		return nil, nil, nil, why
 	}
 	s, w := t.slice, sw.Window
 	opened := "its shadow window, opened " + w.Opened.Format(time.RFC3339) + ","
+	raise := func(write *store.SwitchWrite, why string) (*store.SwitchWrite, *Flip, *Entry, string) {
+		write.Raise = true
+		return write, nil, &Entry{Slice: s.Name, Task: s.GoLive, Text: fmt.Sprintf(
+			"the %s slice's shadow window, opened %s, is still open at twice its configured length (%s): it %s",
+			s.Name, w.Opened.Format(time.RFC3339), t.length, why)}, ""
+	}
 	unclean := fmt.Sprintf("unclean (an input differed on %s), and only a changed check or the operator's return to its trial clears",
 		strings.Join(differences(w), ", "))
 	age := t.now.Sub(w.Opened)
@@ -523,10 +540,7 @@ func (t turn) judge(sw store.Switch) (*store.SwitchWrite, *Flip, *Entry, string)
 			return nil, nil, nil, fmt.Sprintf("%s holds no decision yet from %s, and is raised if it still holds none at %s%s",
 				opened, types, w.Opened.Add(2*t.length).Format(time.RFC3339), also)
 		}
-		e := &Entry{Slice: s.Name, Task: s.GoLive, Text: fmt.Sprintf(
-			"the %s slice's shadow window, opened %s, is still open at twice its configured length (%s): it holds no decision from %s",
-			s.Name, w.Opened.Format(time.RFC3339), t.length, types)}
-		return &store.SwitchWrite{State: sw.State, Held: sw.Held, Reported: sw.Reported, Raise: true}, nil, e, ""
+		return raise(kept(sw), "holds no decision from "+types)
 	}
 	if !clean(w) {
 		return nil, nil, nil, opened + " is " + unclean + " it"
@@ -535,12 +549,22 @@ func (t turn) judge(sw store.Switch) (*store.SwitchWrite, *Flip, *Entry, string)
 	if hold == nil {
 		hold = matches(sw.Version, t.version)
 	}
+	if hold == nil {
+		hold = judgedHere(w, t.version, s.judging())
+	}
 	if hold != nil {
 		return nil, nil, nil, fmt.Sprintf("its shadow window closed clean, but %v", hold)
 	}
 	if s.Unread {
 		if write, why := t.unread(sw); why != "" {
-			return write, nil, nil, opened + " " + why
+			if write == nil {
+				write = kept(sw)
+			}
+			// A call just settled spoils the window, which no longer waits.
+			if len(write.Settle) > 0 || w.Raised || age-t.length < t.length {
+				return write, nil, nil, opened + " " + why
+			}
+			return raise(write, why)
 		}
 	}
 	write, flip := turnOn(s, sw, "its shadow window closed clean and the must-allow set passed"+uncounted(s, w)+endedWindows(sw.Ended))
@@ -688,6 +712,15 @@ func (m *Mechanism) Act(ctx context.Context, r Request) (Flip, error) {
 	return flip, nil
 }
 
+// endsUnclean says what an unclean window held, to follow the cause of a flip
+// that ends it; "" for a clean one or none.
+func endsUnclean(w *store.Window) string {
+	if w == nil || clean(w) {
+		return ""
+	}
+	return "; the window this ends: " + describe(*w)
+}
+
 // operatorAct is the write an operator's act makes on a switch.
 func operatorAct(s Slice, sw store.Switch, r Request) (*store.SwitchWrite, *Flip, error) {
 	switch r.Act {
@@ -709,7 +742,7 @@ func operatorAct(s Slice, sw store.Switch, r Request) (*store.SwitchWrite, *Flip
 			return nil, nil, refused("slice %s is already off, where the operator left it", s.Name)
 		}
 		w, f := written(store.SwitchOff, false, Flip{Slice: s.Name, To: store.SwitchOff,
-			Cause: "the operator's switch back on approval record " + r.Approval})
+			Cause: "the operator's switch back on approval record " + r.Approval + endsUnclean(sw.Window)})
 		w.Held, w.EndWindow = true, true
 		return w, f, nil
 	}
@@ -718,7 +751,7 @@ func operatorAct(s Slice, sw store.Switch, r Request) (*store.SwitchWrite, *Flip
 		return nil, nil, refused("slice %s is already in its trial, with no unclean window to clear", s.Name)
 	}
 	w, f := written(store.SwitchOff, false, Flip{Slice: s.Name, To: store.SwitchOff,
-		Cause: "the operator's return to its trial on approval record " + r.Approval + ", a new shadow window opening with its next input"})
+		Cause: "the operator's return to its trial on approval record " + r.Approval + ", a new shadow window opening with its next input" + endsUnclean(sw.Window)})
 	w.EndWindow = true
 	return w, f, nil
 }

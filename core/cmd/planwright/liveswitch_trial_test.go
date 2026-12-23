@@ -24,7 +24,7 @@ import (
 
 // drawnSample is a store whose sandbox profile's window closed on a proven host
 // with one unread call, drawn by the turn of a session of its own.
-func drawnSample(t *testing.T) (clk *clock.Fake, run func(session string, args ...string) (int, string, string)) {
+func drawnSample(t *testing.T) (clk *clock.Fake, dir string, run func(session string, args ...string) (int, string, string)) {
 	t.Helper()
 	passing(t, nil)
 	clk = newClock()
@@ -44,12 +44,13 @@ func drawnSample(t *testing.T) (clk *clock.Fake, run func(session string, args .
 	run = func(session string, args ...string) (int, string, string) {
 		t.Helper()
 		t.Setenv(harnessSession, session)
-		return liveSwitch(t.Context(), t, clk, append(args, "--store", dir, "--root", root)...)
+		// First, so a root the test names wins.
+		return liveSwitch(t.Context(), t, clk, append([]string{args[0], "--store", dir, "--root", root}, args[1:]...)...)
 	}
 	if rc, out, errw := run("runner", "evaluate", name); rc != exitOK || !strings.Contains(out, "drew 1 of its 1 unread calls") {
 		t.Fatalf("exit %d, %q, %q; want the sample drawn", rc, out, errw)
 	}
-	return clk, run
+	return clk, dir, run
 }
 
 // drawnID is the one drawn call's id, as the sample prints it.
@@ -68,7 +69,7 @@ func drawnID(t *testing.T, run func(string, ...string) (int, string, string)) st
 // terminal acts on or that could pass for a line of the report, and its review
 // closes the window for another session's turn.
 func TestADrawnCallIsReadReviewedAndClosesTheWindow(t *testing.T) {
-	_, run := drawnSample(t)
+	_, _, run := drawnSample(t)
 	name := sandbox.Slice.Name
 	_, out, _ := run("reader", "sample", name)
 	if want := "  | Bash in /w\n  | x \\x1b[2J\\u202e; call 00\n  | \n"; !strings.Contains(out, want) {
@@ -142,7 +143,7 @@ func ruledBy(t *testing.T, line string, at time.Time) {
 // terminal of their own, never in a session, and only their ruling merged after
 // that closes the window.
 func TestTheOperatorRulesOnWhatTheReaderCouldNotJudge(t *testing.T) {
-	clk, run := drawnSample(t)
+	clk, _, run := drawnSample(t)
 	name := sandbox.Slice.Name
 	id := drawnID(t, run)
 	if rc, out, errw := run("reader", "review", name, id+"=unsure"); rc != exitOK {
@@ -173,10 +174,59 @@ func TestTheOperatorRulesOnWhatTheReaderCouldNotJudge(t *testing.T) {
 	evaluate("turned on for program planwright only")
 }
 
+// A call is said to be recorded as shown only once the store holds it so.
+func TestAShowingIsSaidRecordedOnlyOnceItIs(t *testing.T) {
+	clk, dir, run := drawnSample(t)
+	name := sandbox.Slice.Name
+	run("reader", "review", name, drawnID(t, run)+"=unsure")
+	tty := atTerminal(t, "")
+	tty.Reader = readerFunc(func(p []byte) (int, error) {
+		// Another build's input ends the window while the operator reads.
+		s, err := store.Open(t.Context(), store.Options{Dir: dir, BusyTimeout: time.Second, Snapshots: 1, Clock: clk})
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer s.Close()
+		if err := s.UpdateSwitch(t.Context(), name, nil, func(sw store.Switch, _ time.Time) (*store.SwitchWrite, error) {
+			return &store.SwitchWrite{State: sw.State, EndWindow: true}, nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+		return copy(p, "yes\n"), io.EOF
+	})
+	if rc, out, errw := run("", "unjudged", name); rc != exitFailed || strings.Contains(out, "recorded as shown") {
+		t.Errorf("exit %d, %q, %q; want nothing said recorded", rc, out, errw)
+	}
+}
+
+type readerFunc func([]byte) (int, error)
+
+func (f readerFunc) Read(p []byte) (int, error) { return f(p) }
+
+// What the forge's command line says of a failed read stays on the turn's one
+// line.
+func TestARulingsFaultStaysOnItsLine(t *testing.T) {
+	_, _, run := drawnSample(t)
+	name := sandbox.Slice.Name
+	run("reader", "review", name, drawnID(t, run)+"=unsure")
+	atTerminal(t, "yes\n")
+	run("", "unjudged", name)
+	old := rulingsForge
+	defer func() { rulingsForge = old }()
+	rulingsForge = func() rulings.Forge {
+		return forge.NewGH(func(context.Context, []byte, ...string) ([]byte, error) {
+			return nil, errors.New("gh: \x1b[2J\nsandbox-profile: turned on")
+		})
+	}
+	if rc, out, _ := run("runner", "evaluate", name); rc != exitOK || strings.Count(out, "\n") != 1 || strings.Contains(out, "\x1b") || !strings.Contains(out, "could not be read") {
+		t.Errorf("exit %d, the turn prints %q", rc, out)
+	}
+}
+
 // The calls are shown at the controlling terminal alone: with none, nothing is
 // shown and nothing recorded.
 func TestTheCallsAreShownAtATerminalAlone(t *testing.T) {
-	_, run := drawnSample(t)
+	_, _, run := drawnSample(t)
 	name := sandbox.Slice.Name
 	if rc, out, _ := run("", "unjudged", name); rc != exitOK || !strings.Contains(out, "no call waits") {
 		t.Errorf("exit %d, %q; want it said that none waits", rc, out)
@@ -264,10 +314,11 @@ func TestTheUnreadBoundsAreTheReleasesOwn(t *testing.T) {
 	if liveswitch.UnreadLimit != 5 || liveswitch.UnreadSample != 60 {
 		t.Errorf("the shipped bounds are %d and %d", liveswitch.UnreadLimit, liveswitch.UnreadSample)
 	}
-	_, run := drawnSample(t)
-	t.Setenv("PLANWRIGHT_ROOT", switchRootWith(t, "*core_shadow_unread*) echo 0 ;;\n"))
+	_, _, run := drawnSample(t)
+	hostile := switchRootWith(t, "*core_shadow_unread*) echo 0 ;;\n")
+	t.Setenv("PLANWRIGHT_ROOT", hostile)
 	run("reader", "review", sandbox.Slice.Name, drawnID(t, run)+"=harmless")
-	if rc, out, errw := run("runner", "evaluate", sandbox.Slice.Name, "--root", os.Getenv("PLANWRIGHT_ROOT")); rc != exitOK || !strings.Contains(out, "turned on") {
+	if rc, out, errw := run("runner", "evaluate", sandbox.Slice.Name, "--root", hostile); rc != exitOK || !strings.Contains(out, "turned on") {
 		t.Errorf("exit %d, %q, %q; want a root's own limit left unread", rc, out, errw)
 	}
 }

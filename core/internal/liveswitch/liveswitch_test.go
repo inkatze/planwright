@@ -1139,6 +1139,28 @@ func TestRegistrationRefusesMalformed(t *testing.T) {
 		"a malformed window setting": with(func(o *Options) {
 			o.Slices = []Slice{{Name: "engine", GoLive: "8.1", Kind: Permission, WindowKey: "Window"}}
 		}),
+		"a judging package with no digest": with(func(o *Options) {
+			o.Slices = []Slice{judged(engine, "")}
+		}),
+		"unread calls left out by a slice deciding no permission": with(func(o *Options) {
+			o.Slices = []Slice{{Name: "s", GoLive: "5.2", Kind: NoPath, Unread: true}}
+		}),
+		"an intended difference of a slice replacing no path": with(func(o *Options) {
+			s := engine
+			s.Intended = []Intended{{Name: "a", Excuses: func(any) bool { return false }}}
+			o.Slices = []Slice{s}
+		}),
+		"an intended difference with no code to match with": with(func(o *Options) {
+			s := sessions
+			s.Intended = []Intended{{Name: "a"}}
+			o.Slices = []Slice{s}
+		}),
+		"an intended difference listed twice": with(func(o *Options) {
+			s := sessions
+			one := Intended{Name: "a", Excuses: func(any) bool { return false }}
+			s.Intended = []Intended{one, one}
+			o.Slices = []Slice{s}
+		}),
 		"no window reader":        with(func(o *Options) { o.Window = nil }),
 		"no early go-live reader": with(func(o *Options) { o.EarlyGoLive = nil }),
 		"no must-allow check":     with(func(o *Options) { o.MustAllow = nil }),

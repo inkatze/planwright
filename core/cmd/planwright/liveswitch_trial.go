@@ -180,7 +180,8 @@ func showUnjudged(ctx context.Context, clk clock.Clock, root, dir, slice string,
 		return errors.New("these calls are shown to the operator alone, never in a session: run it at a terminal of your own")
 	}
 	return withSwitches(ctx, clk, root, dir, func(m *liveswitch.Mechanism) error {
-		return m.ShowUnjudged(ctx, slice, func(calls []store.ShadowCall) (err error) {
+		shown := 0
+		err := m.ShowUnjudged(ctx, slice, func(calls []store.ShadowCall) (err error) {
 			if len(calls) == 0 {
 				fmt.Fprintf(out, "%s: no call waits for your ruling\n", slice)
 				return nil
@@ -203,9 +204,17 @@ func showUnjudged(ctx context.Context, clk clock.Clock, root, dir, slice string,
 			if strings.TrimSpace(said) != "yes" {
 				return errors.New("not recorded as shown")
 			}
-			fmt.Fprintf(out, "%s: %d calls recorded as shown to you\n", slice, len(calls))
+			for _, c := range calls {
+				if c.Text != "" {
+					shown++
+				}
+			}
 			return nil
 		})
+		if err == nil && shown > 0 {
+			fmt.Fprintf(out, "%s: %d calls recorded as shown to you\n", slice, shown)
+		}
+		return err
 	})
 }
 

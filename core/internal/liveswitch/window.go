@@ -6,6 +6,7 @@ import (
 	"maps"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -135,7 +136,9 @@ func sampled(w *store.Window) string {
 	if d.Reviewed.IsZero() {
 		return out + ", not reviewed"
 	}
-	return out + ", reviewed " + d.Reviewed.Format(time.RFC3339) + " by session " + d.Reviewer
+	// The name comes from the reviewing session's environment.
+	name := strings.Trim(strconv.QuoteToASCII(d.Reviewer), `"`)
+	return out + ", reviewed " + d.Reviewed.Format(time.RFC3339) + " by session " + name
 }
 
 // endedWindows says each window ended since the switch was last on, to follow
