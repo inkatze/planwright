@@ -56,7 +56,10 @@ Usage:
       retire), then reclaim its worktree (scripts/mc-reclaim.sh reclaim),
       and drop its exact line once both are done and, under the runner,
       the landing is in the event store; a line a later track replaced
-      meanwhile is left alone; one line per act:
+      meanwhile is left alone; a tmux window the retire left open is named
+      on stderr with the reason (under the runner once per landing), and
+      where that is what held the session the held line says so; one line
+      per act:
         landed<TAB><session><TAB><state>
         retired<TAB><session>                the retire just done
         reclaimed<TAB><session><TAB><worktree>
@@ -160,19 +163,23 @@ Usage:
       then the bounds, under their own lock: each retire done (re-checked
       first, a tmux pane sampled again; no tmux one on a pass whose stall
       scan failed) one worker-retired-idle event, raised again on a later
-      pass when the store refused it, and
+      pass when the store refused it, a tmux window it left open named on
+      stderr with the reason, one that holds the session said once per
+      launch, there and as a worker-retire-held event nobody has to act on,
+      and tried again on every pass, and
       each handover one worker-handover-due event, the handover requested
       once per launch through scripts/session-handover.sh request where it
       is installed (mission control retires the session and launches its
       successor otherwise),
       printing
-        announced<TAB>worker-retired-idle|worker-handover-due<TAB><session>
+        announced<TAB>worker-retired-idle|worker-retire-held|worker-handover-due<TAB><session>
       then sweep, each landing one session-landed event in the
       program's event store, subject the session, text
       `<owner/name>#<pr> <state>, retired|held[: <what stayed>]`, printing
         announced<TAB>session-landed<TAB><session>
       once per pull request, state and outcome while it stays tracked,
-      so a landing held run after run wakes the session once (that record,
+      so a landing held run after run wakes the session once for a tmux
+      window that stays open and once for any other hold (that record,
       <runtime>/keeper-announced, is also what the panel's health line reads
       for a worker still live after its landing); the program from
       PLANWRIGHT_MC_PROGRAM when --program is absent
@@ -216,9 +223,9 @@ Usage:
 
 Exit codes: 0 done; 1 a store, a read, a retire or reclaim that failed or
 is still held (a launch or retire in flight, a worktree not yet
-reclaimable), an event the store refused, a lock held past its budget, a
-relay that failed, or a blocked daemon gate; 2 usage; 3 the program is not
-configured (never for arrival).
+reclaimable; not an idle session its tmux window holds), an event the store
+refused, a lock held past its budget, a relay that failed, or a blocked
+daemon gate; 2 usage; 3 the program is not configured (never for arrival).
 
 Portable bash 3.2 / BSD tooling.
 HELP
@@ -294,6 +301,33 @@ fi
 
 launcher() { /bin/bash "$script_dir/mission-control-launch.sh" "$@"; }
 
+# left_open_said <launcher output>: pass on to stderr the launcher's word on a
+# tmux window its retire left open, where the session may still run unrecorded.
+left_open_said() {
+  printf '%s\n' "$1" | while IFS= read -r lo_line; do
+    case $lo_line in
+      "mission-control-launch: left @"*) printf '%s\n' "$prog: $(printf '%s' "${lo_line#*: }" | mc_clean)" >&2 ;;
+    esac
+  done
+}
+
+# retire_said <launcher output>: the line that says how a retire ended: its own
+# record where it printed one, which a word on stderr may precede.
+retire_said() {
+  printf '%s\n' "$1" | awk -F '\t' '
+    NR == 1 { first = $0 }
+    $1 == "retire" { said = $0; exit }
+    END { print (said == "" ? first : said) }'
+}
+
+# held_open <launcher output>: the launcher's word on the tmux window that kept
+# a retire from releasing its session: the first it left open, where its record
+# says the pane was held; nothing otherwise.
+held_open() {
+  case $1 in *"	partial	"*"	held=pane,"*) ;; *) return 0 ;; esac
+  printf '%s\n' "$1" | sed -n 's/^mission-control-launch: \(left @[0-9 @]* open: .*\)/\1/p' | head -n 1 | mc_clean
+}
+
 # A forge read that hangs must not stall the stall scan sharing this run.
 GH_BOUND=60
 gh_bounded() { /bin/sh "$script_dir/bounded-run.sh" "$GH_BOUND" gh "$@"; }
@@ -327,8 +361,13 @@ replace_row() {
   { printf '# format: 1\n' && { [ -z "$rr_kept" ] || printf '%s\n' "$rr_kept"; }; } | mc_write "$ledger" || mc_fail "cannot rewrite $ledger"
 }
 
+# say_key <session> <outcome>: the key a landing's outcome is announced under.
+say_key() { printf '%s\n' "$1	$sw_r#$sw_p	$sw_state	$2"; }
+
 # say <tag> <session> [<text>]: a sweep line, or under the runner the
-# session's landing as an event, once per pull request, state and outcome.
+# session's landing as an event, once per pull request, state and outcome. A
+# hold over a tmux window that stays open is an outcome of its own, so one an
+# unanswered tmux caused first never keeps the window from being named.
 say() {
   if [ "$events" = 0 ]; then
     printf '%s\t%s%s\n' "$1" "$2" "${3:+	$3}"
@@ -338,7 +377,9 @@ say() {
     retired | held) ;;
     *) return 0 ;;
   esac
-  mc_announce "$program" "$seen" "$2	$sw_r#$sw_p	$sw_state	$1" session-landed "$2" "$sw_r#$sw_p $sw_state, $1${3:+: $3}"
+  say_as=$1
+  case ${3:-} in "session (left @"*) say_as='held-open' ;; esac
+  mc_announce "$program" "$seen" "$(say_key "$2" "$say_as")" session-landed "$2" "$sw_r#$sw_p $sw_state, $1${3:+: $3}"
 }
 
 sweep() {
@@ -383,6 +424,11 @@ EOF
       # A landed unit ends any wait its session held, so the wait never holds it.
       sw_out=$(launcher retire "$sw_s" --force-parked 2>&1)
       sw_retire=$?
+      sw_open=$(held_open "$sw_out")
+      # Judged again on every pass, a window is said to stay open once.
+      if [ -z "$sw_open" ] || [ "$events" = 0 ] || ! has_key "$seen" "$(say_key "$sw_s" held-open)"; then
+        left_open_said "$sw_out"
+      fi
       case $sw_retire in
         0) ;;
         3)
@@ -402,7 +448,7 @@ EOF
             fi
           fi
           ;;
-        *) sw_held="session ($(printf '%s' "$sw_out" | head -n 1 | mc_clean))" ;;
+        *) sw_held="session (${sw_open:-$(retire_said "$sw_out" | mc_clean)})" ;;
       esac
       if [ -z "$sw_held" ]; then
         [ "$events" = 1 ] || printf 'retired\t%s\n' "$sw_s"
@@ -1304,6 +1350,7 @@ EOF
   fi
   ab_seen="$runtime/keeper-bounds"
   ab_req="$runtime/keeper-handover-requested"
+  ab_held="$runtime/keeper-retire-held"
   ab_out=$(bounds) || {
     pw_lock_release "$runtime/keeper-bounds.lock" >/dev/null 2>&1
     return 1
@@ -1336,7 +1383,18 @@ EOF
         fi
         still_due "$ab_s" "$ab_l" "$ab_b" "$ab_cut" "$ab_gcut" || continue
         ab_r=$(launcher retire "$ab_s" 2>&1)
-        case $? in
+        ab_retire=$?
+        ab_open=$(held_open "$ab_r")
+        if [ -n "$ab_open" ]; then
+          # The window is judged again on every pass and said to stay open once
+          # per launch. No failure: planwright closes it once it can.
+          has_key "$ab_held" "$ab_key" && continue
+          left_open_said "$ab_r"
+          mc_announce "$program" "$ab_held" "$ab_key" worker-retire-held "$ab_s" "$ab_open ($ab_s: $ab_why)" || ab_rc=1
+          continue
+        fi
+        left_open_said "$ab_r"
+        case $ab_retire in
           4)
             # Parked since the check: the launcher refuses, and the session is
             # left alone. Not a failure.
@@ -1360,9 +1418,7 @@ EOF
             ab_rc=1
             ;;
           *)
-            ab_first=$(printf '%s\n' "$ab_r" | awk -F '\t' '$1 == "retire" { print; f = 1; exit } END { if (!f) exit 1 }') \
-              || ab_first=$(printf '%s\n' "$ab_r" | head -n 1)
-            printf '%s\n' "$prog: the idle session $ab_s was not fully retired: $(printf '%s' "$ab_first" | mc_clean)" >&2
+            printf '%s\n' "$prog: the idle session $ab_s was not fully retired: $(retire_said "$ab_r" | mc_clean)" >&2
             ab_rc=1
             ;;
         esac
@@ -1397,6 +1453,16 @@ $ab_out
 EOF
   mc_announce_prune "$ab_seen" "$ab_live" || ab_rc=1
   mc_announce_prune "$ab_req" "$ab_live" || ab_rc=1
+  # A held launch keeps its key while it is listed, idle or not: input into its
+  # window would otherwise have the same window said again.
+  if [ -s "$ab_held" ]; then
+    if ab_listed=$(launcher list 2>/dev/null); then
+      mc_announce_prune "$ab_held" "$(printf '%s\n' "$ab_listed" | awk -F '\t' 'NF { print $1 "\t" $6 }')" || ab_rc=1
+    else
+      printf '%s\n' "$prog: the launcher's sessions cannot be listed" >&2
+      ab_rc=1
+    fi
+  fi
   pw_lock_release "$runtime/keeper-bounds.lock" >/dev/null 2>&1
   return "$ab_rc"
 }

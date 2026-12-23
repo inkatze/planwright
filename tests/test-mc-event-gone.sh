@@ -107,8 +107,10 @@ backlog() {
   live_h=$OUT
   emit pending-prompt-overdue retw "a retired registry worker"
   gone_e=$OUT
+  emit worker-retire-held mc-retired-7 "a close asked for a session since released"
+  gone_f=$OUT
   live_ids="$live_a $live_b $live_c $live_d $live_e $live_f $live_g $live_h $live_i"
-  gone_ids="$gone_a $gone_b $gone_c $gone_d $gone_e"
+  gone_ids="$gone_a $gone_b $gone_c $gone_d $gone_e $gone_f"
 }
 
 count_events() {
@@ -135,16 +137,16 @@ for id in $gone_ids; do
   case $OUT in *"$id"*) fail "gone event $id is still pending" ;; esac
 done
 ok "the gone events left the pending set"
-if [ "$(count_events)" -eq 14 ]; then ok "and stay listable"; else fail "the wake deleted events"; fi
+if [ "$(count_events)" -eq 15 ]; then ok "and stay listable"; else fail "the wake deleted events"; fi
 
 # The prune mode removes only the gone-subject events.
 setup
 backlog
 mc_run mc-event.sh prune --program alpha --gone --dry-run
-case $OUT in "would-prune${tab}5") ok "--gone --dry-run counts the gone events" ;; *) fail "dry run said '$OUT'" ;; esac
-if [ "$(count_events)" -eq 14 ]; then ok "a dry run removes nothing"; else fail "a dry run removed events"; fi
+case $OUT in "would-prune${tab}6") ok "--gone --dry-run counts the gone events" ;; *) fail "dry run said '$OUT'" ;; esac
+if [ "$(count_events)" -eq 15 ]; then ok "a dry run removes nothing"; else fail "a dry run removed events"; fi
 mc_run mc-event.sh prune --program alpha --gone
-case $OUT in "pruned${tab}5") ok "--gone prunes the gone events" ;; *) fail "prune said '$OUT'" ;; esac
+case $OUT in "pruned${tab}6") ok "--gone prunes the gone events" ;; *) fail "prune said '$OUT'" ;; esac
 mc_run mc-event.sh list --program alpha
 for id in $gone_ids; do
   case $OUT in *"$id"*) fail "gone event $id survived the prune" ;; esac
@@ -160,7 +162,7 @@ backlog
 : >"$GH_FAIL"
 : >"$GH_LOG"
 mc_run mc-event.sh prune --program alpha --gone --dry-run
-case $OUT in "would-prune${tab}3") ok "a failing forge keeps every pull request event" ;; *) fail "prune with a failing forge said '$OUT'" ;; esac
+case $OUT in "would-prune${tab}4") ok "a failing forge keeps every pull request event" ;; *) fail "prune with a failing forge said '$OUT'" ;; esac
 if [ "$(wc -l <"$GH_LOG" | tr -d ' ')" -eq 1 ]; then
   ok "and is asked once, the rest kept unread"
 else
@@ -193,7 +195,7 @@ setup
 backlog
 rm -f "$fleet/mission-control/alpha/holder"
 mc_run mc-event.sh prune --program alpha --gone
-case $OUT in "pruned${tab}4") ok "with no holder the handover and announce events are kept" ;; *) fail "prune with no holder said '$OUT'" ;; esac
+case $OUT in "pruned${tab}5") ok "with no holder the handover and announce events are kept" ;; *) fail "prune with no holder said '$OUT'" ;; esac
 mc_run mc-wake.sh compose --program alpha tw
 case $OUT in *"$gone_d"*) ok "and still wake" ;; *) fail "an announce event was dropped with no holder" ;; esac
 

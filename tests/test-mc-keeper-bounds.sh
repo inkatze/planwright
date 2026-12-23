@@ -34,14 +34,19 @@ cat >"$tmp/bin/tmux" <<'STUB'
 #!/bin/sh
 verb=$1
 shift
-# The server's identity is $TMUX_STUB/server. if-shell -F -t <window>
-# <condition> <command> runs its command only when the window's server, id
+# The server's identity is $TMUX_STUB/server. if-shell -F -t <pane>
+# <condition> <command> runs its command only when the target's server, id
 # and name match the pin the condition carries.
 srv=$(cat "$TMUX_STUB/server" 2>/dev/null || echo 4242.1700000000)
+# A window is closed only when the session of its name started its one pane.
 if [ "$verb" = if-shell ]; then
   t=$3 want=${4##*,}
-  want=${want%\}}
-  [ -f "$TMUX_STUB/${t#@}.name" ] && [ "$want" = "$srv/$t/$(cat "$TMUX_STUB/${t#@}.name")" ] || exit 0
+  want=${want%%\}*}
+  n=${t#[@%]}
+  [ -f "$TMUX_STUB/$n.name" ] || exit 0
+  pin="$srv/$t/$(cat "$TMUX_STUB/$n.name")"
+  case $t in @*) if [ -e "$TMUX_STUB/$n.split" ] || [ -e "$TMUX_STUB/$n.other" ]; then pin="$pin/not-ours"; else pin="$pin/1/y"; fi ;; esac
+  [ "$want" = "$pin" ] || exit 0
   # shellcheck disable=SC2086 # the command's words
   exec "$0" $5
 fi
@@ -53,26 +58,43 @@ while [ "$#" -gt 0 ]; do
     *) fmt=$1; shift ;;
   esac
 done
-n=${w#@}
+n=${w#[@%]}
 case $verb in
-  ls) exit 0 ;;
+  ls | list-sessions) exit 0 ;;
   list-windows)
+    [ ! -e "$TMUX_STUB/deaf" ] || { echo "lost server" >&2; exit 1; }
     for f in "$TMUX_STUB"/*.name; do
       [ -f "$f" ] || continue
       id=${f##*/}
-      case $fmt in
-        '#{pid}.#{start_time} '*) printf '%s @%s %s\n' "$srv" "${id%.name}" "$(cat "$f")" ;;
-        *) printf '@%s %s\n' "${id%.name}" "$(cat "$f")" ;;
-      esac
+      printf '@%s %s\n' "${id%.name}" "$(cat "$f")"
+    done
+    ;;
+  # .other: something else started the window's pane.
+  list-panes)
+    [ ! -e "$TMUX_STUB/deaf" ] || { echo "lost server" >&2; exit 1; }
+    echo listed >>"$TMUX_STUB/listed"
+    launch='/bin/sh -c "p=$(cat -- \"$1\") || exit 1; shift; exec \"$@\" -- \"\$p\""'
+    for f in "$TMUX_STUB"/*.name; do
+      [ -f "$f" ] || continue
+      id=${f##*/}
+      id=${id%.name}
+      if [ -e "$TMUX_STUB/$id.other" ]; then
+        printf '@%s %%%s sleep 600\n' "$id" "$id"
+      else
+        printf '@%s %%%s %s offload-worker /p env claude --settings s --name %s\n' "$id" "$id" "$launch" "$(cat "$f")"
+      fi
+      [ ! -e "$TMUX_STUB/$id.split" ] || printf '@%s %%9%s sleep 600\n' "$id" "$id"
     done
     ;;
   display-message)
     [ -n "$w" ] || { printf '%s\n' "$srv"; exit 0; }
     [ -f "$TMUX_STUB/$n.name" ] || { echo "can't find window: $w" >&2; exit 1; }
+    case $w in %*) [ ! -e "$TMUX_STUB/$n.closed" ] || { echo "can't find pane: $w" >&2; exit 1; } ;; esac
     pin="$srv/$w/$(cat "$TMUX_STUB/$n.name")"
     case $fmt in
       '#{pane_pid} '*) printf '%s %s\n' "$(cat "$TMUX_STUB/$n.pid")" "$pin" ;;
       *window_name*) printf '%s\n' "$pin" ;;
+      '#{pane_id} #{window_id}') printf '%s @%s\n' "$w" "$n" ;;
       *) cat "$TMUX_STUB/$n.pid" ;;
     esac
     ;;
@@ -86,6 +108,8 @@ case $verb in
     fi
     cat "$TMUX_STUB/$n.pane"
     ;;
+  # Window @<n> holds the pane %<n>, and another one with a .split file.
+  kill-pane) if [ -e "$TMUX_STUB/$n.split" ]; then : >"$TMUX_STUB/$n.closed"; else rm -f "$TMUX_STUB/$n.name"; fi ;;
   kill-window) rm -f "$TMUX_STUB/$n.name" ;;
   *) exit 1 ;;
 esac
@@ -123,11 +147,15 @@ mkdir -p "$sessions"
 # bound_row <name> <kind> <window n> <launched> <pane> [<scope>]: a launched
 # tmux session, its window live in the stub.
 bound_row() {
-  printf 'format\t1\nname\t%s\nstate\tlaunched\ntoken\tt\npid\t1\nprogram\talpha\nowner\tmission-control:alpha\nkind\t%s\nscope\t%s\nbackend\ttmux\nhandle\t@%s\nprofile\tworker\ntier\t-\nbrief\t-\ncwd\t-\ntask\t-\nprimary\t-\nmarker\t-\nlaunched\t%s\n' \
-    "$1" "$2" "${6:-s-$3}" "$3" "$4" >"$sessions/$1"
+  printf 'format\t1\nname\t%s\nstate\tlaunched\ntoken\tt\npid\t1\nprogram\talpha\nowner\tmission-control:alpha\nkind\t%s\nscope\t%s\nbackend\ttmux\nhandle\t@%s\nserver\t4242.1700000000\npane\t%%%s\nprofile\tworker\ntier\t-\nbrief\t/p\ncwd\t-\ntask\t-\nprimary\t-\nmarker\t-\nlaunched\t%s\n' \
+    "$1" "$2" "${6:-s-$3}" "$3" "$3" "$4" >"$sessions/$1"
   printf '%s\n' "$1" >"$tmp/tmux/$3.name"
   printf '%s\n' "$bound_pid" >"$tmp/tmux/$3.pid"
   cp "$5" "$tmp/tmux/$3.pane"
+}
+# no_pane_row <name>: its row as an older launcher wrote it, with no pane id.
+no_pane_row() {
+  grep -v '^pane' "$sessions/$1" >"$sessions/$1.new" && mv -f "$sessions/$1.new" "$sessions/$1"
 }
 # relaunch_row <name> <launched>: the same name, a later launch.
 relaunch_row() {
@@ -154,6 +182,11 @@ bound_row mc-alpha-tower-old tower 25 0 "$tmp/idle.pane"
 bound_row mc-alpha-worker-old worker 26 0 "$tmp/busy.pane"
 bound_row mc-alpha-worker-kickoff worker 27 0 "$tmp/idle.pane" kickoff-demo
 bound_row mc-alpha-worker-again worker 28 "$t1" "$tmp/idle.pane"
+bound_row mc-alpha-worker-split worker 40 "$t1" "$tmp/idle.pane"
+: >"$tmp/tmux/40.split"
+bound_row mc-alpha-worker-older worker 42 "$t1" "$tmp/idle.pane"
+no_pane_row mc-alpha-worker-older
+: >"$tmp/tmux/42.split"
 sj_row mc-alpha-worker-sjidle "$t1" "$t1" "Done: the pull request is open."
 sj_row mc-alpha-worker-sjasks "$t1" "$t1" "Two readings fit.
 Should I take the narrower one?  "
@@ -258,6 +291,40 @@ expect_out "a landed session with a stale wait is retired by the landing sweep" 
 expect_no_out "and is not held as parked" "held${tab}mc-alpha-worker-sjlanded"
 if [ ! -e "$sessions/mc-alpha-worker-sjlanded" ]; then ok "and its row released"; else fail "the landed parked session's row stayed: $OUT $ERR"; fi
 rm -rf "$fleet/streamjson/mc-alpha-worker-sjlanded"
+
+# A landed tmux session whose window the operator split, its fleet record
+# stuck behind a directory: the sweep names the window, and holds the session
+# for what the retire held, never for the window.
+bound_row mc-alpha-worker-tmuxlanded worker 41 "$t1" "$tmp/idle.pane"
+: >"$tmp/tmux/41.split"
+mkdir -p "$fleet/dispatch-markers/@41/held"
+mc_run mc-keeper.sh track --program alpha --session mc-alpha-worker-tmuxlanded --repo acme/web --pr 7
+OUT=$(bound_env /bin/bash "$repo_root/scripts/mc-keeper.sh" sweep --program alpha 2>"$tmp/stderr")
+ERR=$(cat "$tmp/stderr")
+expect_out "a partial landing retire is held for what it held" "held${tab}mc-alpha-worker-tmuxlanded${tab}session (retire"
+case $ERR in *"left @41 open: "*) ok "and the sweep names the window left open on stderr" ;; *) fail "the sweep said nothing of the window left open: $ERR" ;; esac
+rm -rf "$fleet/dispatch-markers/@41"
+OUT=$(bound_env /bin/bash "$repo_root/scripts/mc-keeper.sh" sweep --program alpha 2>"$tmp/stderr")
+expect_out "and is retired once nothing is held" "retired${tab}mc-alpha-worker-tmuxlanded"
+rm -f "$tmp/tmux/41.name"
+
+# A landed tmux session whose row records no pane id: held while the operator's
+# pane is in its window, the held line saying which, and closed by the next sweep
+# once it is alone there. A window of its name that something else started stays.
+bound_row mc-alpha-worker-oldlanded worker 43 "$t1" "$tmp/idle.pane"
+no_pane_row mc-alpha-worker-oldlanded
+printf '%s\n' mc-alpha-worker-oldlanded >"$tmp/tmux/44.name"
+: >"$tmp/tmux/43.split"
+: >"$tmp/tmux/44.other"
+mc_run mc-keeper.sh track --program alpha --session mc-alpha-worker-oldlanded --repo acme/web --pr 7
+OUT=$(bound_env /bin/bash "$repo_root/scripts/mc-keeper.sh" sweep --program alpha 2>"$tmp/stderr")
+expect_out "a landed session with no pane id is held while its window holds another pane" "held${tab}mc-alpha-worker-oldlanded${tab}session (left @43 open: it holds the session's pane %43 and pane %943, which is not known to be the session's; nothing needs doing"
+if [ -e "$tmp/tmux/43.name" ]; then ok "and the sweep closes nothing"; else fail "the sweep closed @43"; fi
+rm -f "$tmp/tmux/43.split"
+OUT=$(bound_env /bin/bash "$repo_root/scripts/mc-keeper.sh" sweep --program alpha 2>"$tmp/stderr")
+expect_out "and is retired by the next sweep once it is alone there" "retired${tab}mc-alpha-worker-oldlanded"
+if [ ! -e "$tmp/tmux/43.name" ] && [ -e "$tmp/tmux/44.name" ]; then ok "its window closing and the other staying"; else fail "the sweep's windows: $(ls "$tmp/tmux")"; fi
+rm -f "$tmp/tmux/44.name" "$tmp/tmux/44.other"
 for s in mc-alpha-worker-sjunread mc-alpha-worker-sjrunning mc-alpha-worker-tmuxgrace; do rm -f "$sessions/$s" && rm -rf "$fleet/streamjson/$s"; done
 
 # The bounds are knobs.
@@ -280,6 +347,15 @@ if [ ! -e "$sessions/mc-alpha-worker-idle" ] && [ ! -e "$tmp/tmux/21.name" ]; th
 else
   fail "the idle session was not retired: $(ls "$sessions") $ERR"
 fi
+case $ERR in
+  *"left @40 open: "*)
+    if [ -e "$tmp/tmux/40.name" ]; then ok "a window its retire left open over a second pane is named on stderr"; else fail "the split window closed: $ERR"; fi
+    ;;
+  *) fail "the watch said nothing of the window left open: $ERR" ;;
+esac
+expect_out "an idle session left in a window that holds another pane is announced" "announced${tab}worker-retire-held${tab}mc-alpha-worker-older"
+expect_no_out "and is not announced as retired" "worker-retired-idle${tab}mc-alpha-worker-older"
+if [ -e "$sessions/mc-alpha-worker-older" ] && [ -e "$tmp/tmux/42.name" ]; then ok "its row and window staying"; else fail "the older session was closed: $ERR"; fi
 expect_out "an idle stream-json session is retired too" "announced${tab}worker-retired-idle${tab}mc-alpha-worker-sjidle"
 if [ ! -e "$sessions/mc-alpha-worker-sjidle" ]; then ok "and its row released"; else fail "the stream-json session's row stayed: $ERR"; fi
 expect_no_out "a parked session is not retired by the watch" "worker-retired-idle${tab}mc-alpha-worker-sjparked"
@@ -302,6 +378,7 @@ if [ -e "$sessions/mc-alpha-reviewer-old" ] && [ -e "$sessions/mc-alpha-worker-k
 else
   fail "a session that should stay was retired: $(ls "$sessions")"
 fi
+case $ERR in *"left @42 open: "*"nothing needs doing"*) ok "and its window named on stderr, for nobody to act on" ;; *) fail "the watch said nothing of @42: $ERR" ;; esac
 case $ERR in
   *"not fully retired"* | *"could not be requested"* | *"bounds lock"* | *"left for a pass"* | *"cannot be listed"*)
     fail "the happy path's bounds reported an error: $ERR"
@@ -309,6 +386,8 @@ case $ERR in
   *) ok "the happy path's bounds report no error" ;;
 esac
 mc_run mc-event.sh list --program alpha
+expect_out "its event says which window stays open, and why" "worker-retire-held${tab}mc-alpha-worker-older${tab}left @42 open: it holds the session's pane %42 and pane %942, which is not known to be the session's; nothing needs doing"
+if awk -F '\t' '$1 == "worker-retire-held" && $2 == "routine" { f = 1 } END { exit !f }' "$repo_root/config/mc-event-classes.tsv"; then ok "and wakes nobody"; else fail "worker-retire-held is not a routine event"; fi
 expect_out "the retire lands in the event store" "worker-retired-idle${tab}mc-alpha-worker-idle${tab}mc-alpha-worker-idle retired: idle 1900s, bound 1800s"
 expect_out "the completed worker's retire event names it and its last result" "worker-retired-idle${tab}mc-alpha-worker-sjgrace${tab}mc-alpha-worker-sjgrace retired: completed result=success 1900s ago, grace 300s"
 if [ "$(printf '%s\n' "$OUT" | grep -c "worker-retired-idle${tab}mc-alpha-worker-sjgrace${tab}")" = 1 ]; then ok "and it is raised once, under the owning program"; else fail "the completed worker's event count: $OUT"; fi
@@ -331,6 +410,7 @@ expect_out "a retire event the store refused earlier is raised" "announced${tab}
 if [ ! -s "$fleet/mission-control/alpha/keeper-retired-owed" ]; then ok "and no longer owed"; else fail "the owed event stayed owed"; fi
 expect_out "a relaunch past its lifetime is raised again, through the installed path" "announced${tab}worker-handover-due${tab}mc-alpha-reviewer-old"
 expect_no_out "the handover is raised once per launch" "worker-handover-due${tab}mc-alpha-worker-old"
+expect_no_out "and so is a window that stays open" "worker-retire-held"
 if grep -q "^request --session mc-alpha-reviewer-old --reason lived " "$tmp/handover-requests" 2>/dev/null \
   && ! grep -q "mc-alpha-worker-old" "$tmp/handover-requests"; then
   ok "the lifetime bound requests the session's own handover, once per launch"
@@ -380,13 +460,75 @@ case $ERR in *"the idle session mc-alpha-worker-sjidle2 was not fully retired: r
 case $ERR in *mc-alpha-worker-sjgone*) fail "a session retired meanwhile was reported: $ERR" ;; *) ok "a session retired meanwhile is not a failed retire" ;; esac
 if [ ! -e "$sessions/mc-alpha-worker-sjgone" ]; then ok "(its retire was reached)"; else fail "the gone-meanwhile retire was never reached"; fi
 
-kill "$bound_pid" 2>/dev/null
 rm -rf "$tmp/scripts-alt"
+
+# watch_at <now> [<scripts dir>]: one watch pass as alpha.
+watch_at() {
+  OUT=$(cd "$repo" && bound_env PLANWRIGHT_MC_PROGRAM=alpha /bin/bash "${2:-$repo_root/scripts}/mc-keeper.sh" watch --now "$1" 2>"$tmp/stderr")
+  ERR=$(cat "$tmp/stderr")
+}
+# A pass costs time for every session it judges, so the ones no later case
+# reads go first.
 for s in mc-alpha-reviewer-old mc-alpha-worker-young mc-alpha-worker-asks mc-alpha-tower-old mc-alpha-worker-old \
   mc-alpha-worker-kickoff mc-alpha-worker-again mc-alpha-worker-idle2 mc-beta-worker-idle mc-alpha-worker-sjidle2 \
   mc-alpha-worker-sjgone mc-alpha-worker-typed; do
   rm -f "$sessions/$s" && rm -rf "$fleet/streamjson/$s"
 done
+# The older session's window was named in the first watch. Someone types in it,
+# then it idles past the bound again: the same launch is said no more.
+cp "$tmp/busy.pane" "$tmp/tmux/42.pane"
+watch_at $((t2 + 180))
+cp "$tmp/idle.pane" "$tmp/tmux/42.pane"
+watch_at $((t2 + 240))
+rm -f "$tmp/tmux/listed"
+watch_at $((t2 + 240 + 1900))
+if [ -s "$tmp/tmux/listed" ]; then ok "a held session idle again after input is tried again"; else fail "the held session was not retried: $ERR"; fi
+expect_no_out "and its window is not announced a second time" "worker-retire-held${tab}mc-alpha-worker-older"
+case $ERR in *mc-alpha-worker-older* | *@42*) fail "the retry said the same window again: $ERR" ;; *) ok "nor said again on stderr" ;; esac
+mc_run mc-event.sh list --program alpha
+if [ "$(printf '%s\n' "$OUT" | grep -c "worker-retire-held${tab}mc-alpha-worker-older${tab}")" = 1 ]; then ok "leaving one event for the launch"; else fail "the held window's events: $OUT"; fi
+
+# The launcher's list fails once the held retire has run.
+cp -R "$repo_root/scripts" "$tmp/scripts-alt"
+mv "$tmp/scripts-alt/mission-control-launch.sh" "$tmp/scripts-alt/mission-control-launch.real.sh"
+cat >"$tmp/scripts-alt/mission-control-launch.sh" <<EOF
+#!/bin/bash
+case \$1 in
+  retire) : >"$tmp/list-fails" ;;
+  list) [ ! -e "$tmp/list-fails" ] || exit 1 ;;
+esac
+exec /bin/bash "$tmp/scripts-alt/mission-control-launch.real.sh" "\$@"
+EOF
+watch_at $((t2 + 240 + 1960)) "$tmp/scripts-alt"
+case $ERR in *"the launcher's sessions cannot be listed"*) ok "a pass that cannot list the sessions a held window is kept for says so" ;; *) fail "the failed list was not reported: $ERR" ;; esac
+if [ -e "$tmp/list-fails" ]; then ok "(the held retire was reached)"; else fail "the held retire was never reached"; fi
+rm -rf "$tmp/scripts-alt"
+rm -f "$tmp/tmux/42.split"
+watch_at $((t2 + 240 + 2020))
+expect_out "the held session is retired by the first pass that finds it alone in its window" "announced${tab}worker-retired-idle${tab}mc-alpha-worker-older"
+if [ ! -e "$tmp/tmux/42.name" ] && [ ! -e "$sessions/mc-alpha-worker-older" ]; then ok "its window closed and its row released"; else fail "the older session stayed: $ERR"; fi
+
+# A landing first held because tmux did not answer, then held over a window that
+# stays open: the second is an event of its own, raised once.
+bound_row mc-alpha-worker-deaf worker 45 "$t2" "$tmp/busy.pane"
+: >"$tmp/tmux/45.split"
+no_pane_row mc-alpha-worker-deaf
+mc_run mc-keeper.sh track --program alpha --session mc-alpha-worker-deaf --repo acme/web --pr 7
+: >"$tmp/tmux/deaf"
+watch_at $((t2 + 300))
+expect_out "a landing tmux did not answer about is raised as held" "announced${tab}session-landed${tab}mc-alpha-worker-deaf"
+rm -f "$tmp/tmux/deaf"
+watch_at $((t2 + 360))
+expect_out "and raised again once a window is what holds it" "announced${tab}session-landed${tab}mc-alpha-worker-deaf"
+case $ERR in *"left @45 open: "*) ok "naming it on stderr" ;; *) fail "the landing's pass said nothing of @45: $ERR" ;; esac
+watch_at $((t2 + 420))
+expect_no_out "but not a third time" "session-landed${tab}mc-alpha-worker-deaf"
+case $ERR in *@45*) fail "the next pass said the same window again: $ERR" ;; *) ok "on stderr either" ;; esac
+mc_run mc-event.sh list --program alpha
+expect_out "the second event naming the window" "session-landed${tab}mc-alpha-worker-deaf${tab}acme/web#7 MERGED, held: session (left @45 open: it holds the session's pane %45 and pane %945"
+
+kill "$bound_pid" 2>/dev/null
+rm -f "$sessions/mc-alpha-worker-older" "$sessions/mc-alpha-worker-deaf"
 
 if [ "$failures" -ne 0 ]; then
   echo "test-mc-keeper-bounds: $failures failure(s)" >&2

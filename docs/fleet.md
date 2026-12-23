@@ -3136,6 +3136,58 @@ undeclared command does. The full rules are in
 [the options reference](options-reference.md).
 
 The launcher's `retire <name>` closes what it launched from its registry row.
+On tmux that is the one pane the launch created, recorded in the row: a pane
+you split into that window keeps running, the window stays open for it, and
+`retire` (or the handover `take` or keeper pass that ran it) names the window
+on stderr. Nothing is ever closed by a window's name alone.
+
+A tmux session started by an older launcher has no pane recorded, and neither
+has one whose launch could not record its window. `retire` then looks at the
+windows of the session's name, each on its own, and closes one only when the
+command tmux keeps for every pane in it is that session's launch, down to the
+brief its row records, checked and closed in one tmux command. A command you
+started inside the session's own pane is part of it and ends with it. If any
+pane was started by something else, or as a plain shell, the window stays open
+and nothing in it is touched. The message names the window and the reason; you
+have nothing to close.
+
+The row follows the session, not the window. It is released only when tmux says
+what started every pane in those windows, and none is the session's or could be.
+A pane could be when it was started as a plain shell (tmux has no command for
+it, or only a shell or its `default-command`), when its command names the
+session or contains the word `claude` (a session you resumed there by hand), or
+when the row records no brief. The row is also held while a pane of the
+session's is open in any other window.
+
+A window on one tmux server says nothing about a session on another. When the
+server that answers is not the one the row records, a window of the session's
+name closes nothing and holds the row. When the row records no server (a launch
+that died early, or one older than that record), a window that is all the
+session's shows the session was here, so it is closed and the row released; any
+other window of the name holds the row. With no window of the name and no pane
+of the session's on the server that answers, the row is released whichever
+server that is.
+
+A launch that died before its row recorded a window may have left its fleet
+record behind. While that record carries the session's name, `retire` leaves it,
+since it may be a session's still running on another tmux server, and reports
+`registry` and the row as held. The row stays held while that record is there,
+and mission control does not clear it yet; a later planwright is meant to.
+Meanwhile the name cannot be launched again, and the row counts against the
+host-wide bound unless it is a mission control's. If the session had a worktree,
+no worker, reviewer or ad-hoc launch is let into it, nor onto the branch checked
+out there.
+
+A session whose row is held keeps running beside your pane until a later
+`retire` finds it alone: the keeper tries a landed or idle one again on each
+pass and says so once, for a landed one in the landing's event and for an idle
+one in a `worker-retire-held` event, which wakes nobody. A handover's successor
+takes the name all the same, and the predecessor it left running is raised as a
+`handover-retire-failed` event, which wakes mission control: nothing retries that
+one by itself, so mission control retires it again by name. Until a held row is
+released, a landed worker's worktree is not reclaimed and the row counts against
+the host-wide bound.
+
 A worker an orchestrator or tower mission control launched dispatches on the
 stream-json rung has a row too: every stream-json session holds its own
 handle as `PLANWRIGHT_SESSION_HANDLE`, so `/orchestrate`'s meta step finds
@@ -3153,8 +3205,8 @@ has no row, so `retire <worker>` takes it by its
 handle instead: `fleet-streamjson.sh stop <worker> --final`, then its fleet
 record and attention row, printing the same `retire` line over the classes
 `process`, `registry` and `attention`. A name with neither a row nor a
-stream-json runtime directory is exit 3, and the refusal names the headless
-rung's `stop` and `tmux kill-window` as the closes that apply.
+stream-json runtime directory is exit 3: the refusal names the headless rung's
+`stop`, and a tmux window no row records is left open.
 
 A session with a live `operator`, `ci` or `ready-flip` wait (set with
 `wait <name> --on <why>`) is parked, not finished: `retire` refuses it with

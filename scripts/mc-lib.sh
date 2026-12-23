@@ -414,8 +414,9 @@ mc_unread_workers() {
 # (`mc-event.sh list` lines) whose subject no longer exists, one per line: a
 # pending-prompt-overdue whose request no longer waits or, where that cannot be
 # told, whose session is not among mc-session-names.sh's names, a
-# pending-prompt none of whose requests still waits, a handover-requested or
-# mission-control-announce naming a session that is not the program's holder,
+# worker-retire-held for such a session, a pending-prompt none of whose
+# requests still waits, a handover-requested or mission-control-announce
+# naming a session that is not the program's holder,
 # a pull request that is merged or closed
 # (named <owner>:<name>:<n>). Every read that fails or comes back empty (no
 # holder, no session, no journal), and every subject it cannot resolve, keeps
@@ -434,7 +435,7 @@ mc_event_gone() {
   meg_kinds=$(printf '%s\n' "$meg_rows" | awk -F '\t' '!seen[$3]++ { printf " %s", $3 } END { print " " }')
   meg_sess="" meg_hold="" meg_wait="" meg_unread="" meg_judged=0
   case $meg_kinds in
-    *" pending-prompt-overdue "*)
+    *" pending-prompt-overdue "* | *" worker-retire-held "*)
       meg_sess=$(/bin/sh "$script_dir/mc-session-names.sh" 2>/dev/null </dev/null) || meg_sess=""
       ;;
   esac
@@ -527,6 +528,7 @@ EOF
     $1 == "J" { judged = $2 + 0; next }
     $1 != "E" { next }
     $4 == "pending-prompt-overdue" { if (!overdue($6, $5)) print $2; next }
+    $4 == "worker-retire-held" { if (named && !($5 in sess)) print $2; next }
     $4 == "pending-prompt" { if (!waits($6)) print $2; next }
     $4 == "handover-requested" || $4 == "mission-control-announce" { if (hold != "" && hold != $5) print $2; next }
     ($4 == "merge-ready" || $4 == "readiness-due" || $4 == "ready-to-merge" || $4 == "ready-offer") && ($5 in landed) { print $2 }'

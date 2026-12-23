@@ -238,9 +238,10 @@ Usage:
       received; or whose subject is gone: a pending-prompt-overdue whose
       request is settled or, where that cannot be told, whose session is
       neither listed by the launcher nor live in the fleet registry, a
-      pending-prompt none of whose requests a worker's journal still reads
-      pending, a handover-requested or mission-control-announce naming a
-      session that is not the program's holder, a merge-ready,
+      worker-retire-held for such a session, a pending-prompt none of whose
+      requests a worker's journal still reads pending, a handover-requested
+      or mission-control-announce naming a session that is not the program's
+      holder, a merge-ready,
       readiness-due, ready-to-merge or ready-offer whose pull request
       (<owner>:<name>:<n>) is merged or closed; a read that fails or comes
       back empty, or a subject that cannot be resolved, keeps the event),
