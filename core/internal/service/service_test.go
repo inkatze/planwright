@@ -825,13 +825,24 @@ func TestTheSystemdScope(t *testing.T) {
 	if err := os.WriteFile(ctl, []byte("#!/bin/sh\necho \"$*\" >>'"+calls+"'\ncase \"$*\" in *ActiveState*) cat '"+state+"' ;; esac\n"), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	s := Systemd{Clock: clock.NewFake(time.Unix(0, 0)), Run: "/usr/bin/systemd-run", Control: ctl}
-	if err := s.Answers(); err != nil {
-		t.Fatal(err)
+	start := filepath.Join(dir, "systemd-run")
+	s := Systemd{Clock: clock.NewFake(time.Unix(0, 0)), Run: start, Control: ctl}
+	// One that would expand a variable named in a worker's arguments, and
+	// cannot be told not to, gives no scope.
+	for said, want := range map[string]bool{
+		"systemd 254 (254.5-1)": true, "systemd 259 (259.9-0ubuntu0.1)\n+PAM -AUDIT": true, "systemd 1000~rc1": true,
+		"systemd 253 (253.10-1)": false, "systemd 99": false, "systemd": false, "": false, "another 300": false,
+	} {
+		if err := os.WriteFile(start, []byte("#!/bin/sh\n[ \"$*\" = --version ] || exit 1\nprintf '%b\\n' '"+said+"'\n"), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.Answers(); (err == nil) != want {
+			t.Errorf("a launcher that says %q answers %v", said, err)
+		}
 	}
 	sc := s.Scope("abc")
 	name, args := sc.Wrap("/bin/claude", []string{"-p"})
-	if got := name + " " + strings.Join(args, " "); got != "/usr/bin/systemd-run --user --scope --quiet --collect --unit=planwright-worker-abc -- /bin/claude -p" {
+	if got := name + " " + strings.Join(args, " "); got != start+" --user --scope --quiet --collect --expand-environment=no --unit=planwright-worker-abc -- /bin/claude -p" {
 		t.Errorf("wrapped as %s", got)
 	}
 	for _, c := range []struct {
@@ -852,7 +863,7 @@ func TestTheSystemdScope(t *testing.T) {
 			t.Errorf("an %s scope was killed %d times, want %d", c.state, n, c.kills)
 		}
 	}
-	if err := (Systemd{Clock: s.Clock, Control: filepath.Join(dir, "none")}).Answers(); err == nil {
+	if err := (Systemd{Clock: s.Clock, Run: start, Control: filepath.Join(dir, "none")}).Answers(); err == nil {
 		t.Error("a missing manager answered")
 	}
 }

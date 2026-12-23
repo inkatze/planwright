@@ -78,6 +78,12 @@ knows a worker's processes by its control group scope; on macOS, and on a Linux
 host without scopes, by process group and parent processes only, so one that
 left both counts as an outside caller.
 
+A Linux host has scopes when its user's systemd answers and is 254 or later. An
+older `systemd-run` replaces a variable reference in a worker's arguments by its
+value and cannot be told not to, so workers there run without scopes: a process
+that left its worker's group is not ended with it, and is told apart as on
+macOS. `planwright doctor host` says so under `control-groups`.
+
 It refuses a caller it cannot place: one these give to two workers, one with
 more parents than it looks through, and one in the scope of a worker it does
 not run now. An outside caller is refused the operator's name and the name of
