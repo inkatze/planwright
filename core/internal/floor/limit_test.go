@@ -22,3 +22,14 @@ func TestACommandPastTheParsingLimitIsAskedAbout(t *testing.T) {
 		t.Errorf("a command within the limit is held: %+v", hits)
 	}
 }
+
+// The parsing limit applies alike to each run the floor judges.
+func TestTheParsingLimitAppliesToEachRun(t *testing.T) {
+	h := &hits{}
+	h.unknownRuns("mytool", lits("eval", strings.Repeat("#", shellparse.Limit+1)), 0)
+	for _, k := range append([]Class{ClassUnresolved}, Kinds...) {
+		if !slices.ContainsFunc(h.out, func(h Hit) bool { return h.Class == k && !h.Certain }) {
+			t.Errorf("%s is not asked about", k)
+		}
+	}
+}

@@ -50,6 +50,8 @@ type hits struct {
 	// other than the session's own, where its branch name is another branch;
 	// repoMoved once the command may change which repository git acts on.
 	elsewhere, repoMoved bool
+	// limited is set once text judged passed the parsing limit.
+	limited bool
 }
 
 // elsewhereIf judges an act that, when cond holds, may land in a repository
@@ -93,6 +95,7 @@ func (h *hits) shell(src string, depth int) {
 	}
 	f, err := shellparse.Parse(src)
 	if errors.Is(err, shellparse.ErrLimit) {
+		h.limited = true
 		h.unsure("the command passes a parsing limit, so it cannot be worked out", Kinds...)
 		return
 	}
@@ -1022,19 +1025,22 @@ var held = func() map[string]bool {
 // unknownRuns judges a program the floor does not know that is given a held
 // program and its arguments: it may run them, so an act they certainly name
 // asks. What they name only uncertainly is dropped, since the same words are
-// as often an operand (grep -r git src).
+// as often an operand (grep -r git src), save for text past the parsing limit.
 func (h *hits) unknownRuns(name string, args []word, depth int) {
 	for i, a := range args {
 		if !a.lit || !held[progName(a.text)] {
 			continue
 		}
 		from := len(h.out)
+		before := h.limited
+		h.limited = false
 		h.command(args[i:], depth+1)
 		if slices.ContainsFunc(h.out[from:], func(x Hit) bool { return x.Certain }) {
 			h.demote(from, name+" may run "+progName(a.text)+" in a form the floor does not read")
-		} else {
+		} else if !h.limited {
 			h.out = h.out[:from]
 		}
+		h.limited = h.limited || before
 		// A wrapper, a shell or eval reads the words after it itself; judging each
 		// later one again here would multiply the work by the nesting.
 		if _, wraps := wrappers[progName(a.text)]; wraps || shells[progName(a.text)] || progName(a.text) == "eval" {
