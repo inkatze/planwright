@@ -171,13 +171,22 @@ judges the slice's differences, leaves its window and its switch as they were.
   trial takes the operator's return to the trial, which a trial with no unclean
   window refuses until the operator has switched the slice off.
 
-Only the operator merges a change to any of these packages, their tests
-included, to a slice's rules or the script that reads them, to the
-registrations, to this mechanism, to the packages either is built on, to the
-tables the must-allow check judges by, or to the rulings file:
-`scripts/merge-class.sh` refuses it to every automatic class. Where the merge
-restarts a slice's trial, CI names the slice on the pull request, in the name
-of a check.
+Only the operator merges a change to any of these, since
+`scripts/merge-class.sh` refuses it to every automatic class:
+
+- a slice's own package or one that judges its differences, tests included;
+- a slice's rules, or the script that reads them;
+- the registrations, the `live-switch` command's files, and `hook.go` and
+  `verbs.go` beside them in `core/cmd/planwright`;
+- this mechanism, the must-allow check, and every core package that they, the
+  registrations or the command's files are built on, the one that reads the
+  rulings among them;
+- the tables the must-allow check judges by;
+- the rulings file;
+- the script that names the trials a merge restarts.
+
+Where the merge restarts a slice's trial, CI names the slice on the pull
+request, in the name of a check.
 
 During an upgrade, sessions on the old and new plugin versions share one
 store, each running its own copy of the slice and reading its own rules. Where
