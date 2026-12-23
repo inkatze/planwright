@@ -167,6 +167,48 @@ else
   else
     fail "skill does not reference scripts/offload-dispatch.sh"
   fi
+
+  # Selection only among dispatchable rungs: every rung the host can advertise
+  # is either dispatched by a step 5 bullet or named in step 4 as left out, and
+  # never both, so capability-based selection cannot land on a dead end.
+  select_step=$(sed -n '/^### 4\. /,/^### 5\. /p' "$skill")
+  dispatch_step=$(sed -n '/^### 5\. /,/^### 6\. /p' "$skill")
+  # Phrases are matched on the unwrapped text, so a rewrap cannot fail them.
+  select_text=$(printf '%s\n' "$select_step" | tr '\n' ' ')
+  dispatch_bullets=$(printf '%s\n' "$dispatch_step" | grep -E '^- \*\*')
+  rungs=$(PLANWRIGHT_BACKEND_TMUX=1 PLANWRIGHT_BACKEND_SUBAGENT=1 \
+    PLANWRIGHT_BACKEND_STREAM_JSON_PERSISTENT=1 PLANWRIGHT_BACKEND_HEADLESS_ONESHOT=1 \
+    /bin/sh "$REPO_ROOT/scripts/orchestrate-backends.sh" detect | cut -f1)
+  [ -n "$rungs" ] || fail "orchestrate-backends.sh detect listed no rung"
+  for rung in $rungs; do
+    dispatched=no
+    left_out=no
+    case $dispatch_bullets in *"**$rung**"*) dispatched=yes ;; esac
+    case $select_step in *"\`$rung\`"*) left_out=yes ;; esac
+    if [ "$dispatched" != "$left_out" ]; then
+      ok "rung $rung is either dispatched (step 5) or left out of the choice (step 4)"
+    else
+      fail "rung $rung: dispatched=$dispatched left_out=$left_out; step 4 must leave out exactly the rungs step 5 does not dispatch"
+    fi
+  done
+
+  if printf '%s\n' "$select_text" | grep -qF 'only the rungs step 5 dispatches'; then
+    ok "skill narrows the choice to the rungs it dispatches"
+  else
+    fail "step 4 does not narrow the choice to the rungs step 5 dispatches"
+  fi
+
+  if printf '%s\n' "$dispatch_step" | grep -qF '/orchestrate'; then
+    fail "step 5 refers a petition to /orchestrate, which takes only a signed spec's tasks"
+  else
+    ok "step 5 refers no petition to /orchestrate"
+  fi
+
+  if printf '%s\n' "$select_text" | grep -qF 'When none fits'; then
+    ok "skill says what the operator can do when no dispatchable rung fits"
+  else
+    fail "step 4 does not say what the operator can do when no dispatchable rung fits"
+  fi
 fi
 
 if [ "$failures" -gt 0 ]; then
