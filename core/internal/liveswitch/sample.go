@@ -131,12 +131,13 @@ func awaited(w *store.Window) []store.ShadowCall {
 }
 
 // unread is what a window whose every other condition holds still waits for
-// on its unread calls, "" when nothing: the proof of its host, the limit on
-// their share, and the sample's draw, review and rulings.
+// here, "" when nothing: the proof of its host, which it needs with no unread
+// call too, and for its unread calls the limit on their share, and the sample's
+// draw, review and rulings.
 func (t turn) unread(sw store.Switch) (*store.SwitchWrite, string) {
 	w := sw.Window
 	if t.proven == "" || t.proven != w.Host {
-		return nil, "waits: no run on this host is recorded that showed the real sandbox refusing the writes this version of the profile denies"
+		return nil, "waits: no run on the host its window opened on is recorded that showed the real sandbox refusing the writes this version of the profile denies"
 	}
 	sh := shareOf(w)
 	d := w.Draw
@@ -209,8 +210,8 @@ func (m *Mechanism) drawn(ctx context.Context, slice string) (store.Switch, erro
 	return sw, err
 }
 
-// Review records this session's verdict on each drawn call. The first one on
-// a call stands, whatever becomes of the review, which is recorded only when
+// Review records this session's verdict on each drawn call, or nothing when a
+// word given is no verdict. The first one on a call stands, whatever becomes of the review, which is recorded only when
 // it covers the whole sample and nothing else, by a session that has run no
 // turn over the window. A session that has, or none, is not the reader a call
 // needs, so of its own verdicts only a floor act is recorded. A call whose text

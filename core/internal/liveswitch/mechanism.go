@@ -419,9 +419,8 @@ func (m *Mechanism) Evaluate(ctx context.Context, name string) (Outcome, error) 
 		version, hold = m.tested(ctx, s, judged)
 	}
 	t := turn{slice: s, length: length, version: version, hold: hold, session: m.opts.Session, limit: UnreadLimit, sample: UnreadSample}
-	var unruled error
 	if s.Unread {
-		if unruled, err = m.beforeClose(ctx, &t); err != nil {
+		if t.unruled, err = m.beforeClose(ctx, &t); err != nil {
 			return Outcome{}, fmt.Errorf("liveswitch: slice %s: %w", name, err)
 		}
 	}
@@ -436,9 +435,6 @@ func (m *Mechanism) Evaluate(ctx context.Context, name string) (Outcome, error) 
 	})
 	if err != nil {
 		return Outcome{}, fmt.Errorf("liveswitch: slice %s: %w", name, err)
-	}
-	if unruled != nil && why != "" {
-		why += "; the rulings could not be read: " + unruled.Error()
 	}
 	var out Outcome
 	switch {
@@ -481,14 +477,19 @@ type turn struct {
 	// proven the host a sandbox proof is recorded for.
 	limit, sample int
 	proven        string
+	// unruled is why the rulings awaited could not be read.
+	unruled error
 }
 
 // advance is what the core does to one switch on its own checks: nothing,
 // with why, the next step on, or a raise. Each says the windows ended since
-// the switch was last on.
+// the switch was last on everywhere, and why awaited rulings could not be read.
 func (t turn) advance(sw store.Switch) (*store.SwitchWrite, *Flip, *Entry, string) {
 	w, flip, entry, why := t.judge(sw)
 	earlier := endedWindows(sw.Ended)
+	if t.unruled != nil {
+		earlier += "; the rulings could not be read: " + plain(t.unruled.Error())
+	}
 	if why != "" {
 		why += earlier
 	}

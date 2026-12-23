@@ -173,6 +173,23 @@ func TestAWindowHeldByItsUnreadCallsIsRaised(t *testing.T) {
 	}
 }
 
+// A window raised while its rulings cannot be read says so, in the one report
+// the operator keeps, as one line.
+func TestARaiseSaysTheRulingsCouldNotBeRead(t *testing.T) {
+	f, _ := unsure(t)
+	f.show()
+	f.opts.Rulings = func(context.Context) ([]Ruling, error) { return nil, errors.New("line 9\n\x1b[2Jis malformed") }
+	f.clk.Advance(4 * day)
+	out := f.eval()
+	if len(out.Raised) != 1 || !strings.Contains(out.Raised[0].Text, "the rulings could not be read: line 9 [2Jis malformed") {
+		t.Errorf("raised %+v", out)
+	}
+	if r := f.reports(); len(r) != 1 || !strings.Contains(r[0], "the rulings could not be read") || strings.ContainsAny(r[0], "\n\x1b") {
+		t.Errorf("reported %q", r)
+	}
+	f.waits(f.eval(), sandboxed, "the rulings could not be read")
+}
+
 // REQ-H1.14: the share counts every session type's calls, and says each.
 func TestTheShareCountsEverySessionType(t *testing.T) {
 	f := trial(t, 5, 95)

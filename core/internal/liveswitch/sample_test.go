@@ -305,7 +305,7 @@ func TestAWindowNeedsItsHostsProof(t *testing.T) {
 			}
 		}
 		t.Log(name)
-		f.waits(f.eval(), sandboxed, "no run on this host")
+		f.waits(f.eval(), sandboxed, "no run on the host its window opened on")
 		if err := f.st.ProveSandbox(t.Context(), "host", sandboxed.Name, commit); err != nil {
 			t.Fatal(err)
 		}

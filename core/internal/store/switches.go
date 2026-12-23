@@ -507,7 +507,7 @@ func writeSample(ctx context.Context, tx *sql.Tx, id int64, w *Window, change Sw
 }
 
 // readSwitch reads a switch with its open window, whose id it also returns,
-// and the windows ended since it was last on.
+// and the windows ended since it was last on everywhere.
 func readSwitch(ctx context.Context, tx *sql.Tx, slice string) (Switch, int64, error) {
 	sw := Switch{State: SwitchOff}
 	var since int64

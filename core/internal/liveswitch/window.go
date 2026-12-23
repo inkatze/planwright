@@ -9,12 +9,23 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/inkatze/planwright/core/internal/store"
 )
 
 // longDigest is a whole digest, which a line shows by its start.
 var longDigest = regexp.MustCompile(`(sha256:[0-9a-f]{12})[0-9a-f]{52}`)
+
+// plain is s as one line with nothing in it that does not print.
+func plain(s string) string {
+	return strings.Map(func(r rune) rune {
+		if !unicode.IsPrint(r) {
+			return -1
+		}
+		return r
+	}, strings.Join(strings.Fields(s), " "))
+}
 
 func short(s string) string { return longDigest.ReplaceAllString(s, "$1") }
 
@@ -79,7 +90,7 @@ func (s Slice) Checks(rules string) (version, judging string) { return s.version
 
 // Report says where the slice's switch and its trial stand: the state, the
 // present window with what it counted, its unread share and its sample, and
-// each window ended since the switch was last on. It changes nothing.
+// each window ended since the switch was last on everywhere. It changes nothing.
 func (m *Mechanism) Report(ctx context.Context, slice string) (string, error) {
 	s, err := m.slice(slice)
 	if err != nil {
@@ -141,7 +152,7 @@ func sampled(w *store.Window) string {
 	return out + ", reviewed " + d.Reviewed.Format(time.RFC3339) + " by session " + name
 }
 
-// endedWindows says each window ended since the switch was last on, to follow
+// endedWindows says each window ended since the switch was last on everywhere, to follow
 // what is said of the present one.
 func endedWindows(ended []store.Window) string {
 	var b strings.Builder

@@ -118,8 +118,9 @@ type Slice struct {
 	// RuleFiles are the files the slice's rules are read from, as paths in the
 	// repository.
 	RuleFiles []string
-	// Unread leaves the calls the floor cannot work out uncounted, on the
-	// conditions a window with any then closes on.
+	// Unread leaves the calls the floor cannot work out uncounted. The window
+	// then closes only on a sandbox proof of its host, and one holding any such
+	// call only on their share, sample and rulings too.
 	Unread bool
 	// Intended are the differences a Replaces slice is built to make.
 	Intended []Intended
