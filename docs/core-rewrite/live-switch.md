@@ -19,7 +19,8 @@ REQ-H1.5).
   read under the store's write lock, must be this executable's own code for
   it with the rules its check reads now (the engine's are the routine
   classes the must-allow check just judged). Another version, none recorded,
-  or rules that cannot be read hold that slice, and the turn says so.
+  rules that cannot be read, or rules that name one this build has no judge for
+  hold that slice, and the turn says so.
 - **The operator, on an approval record.** `Act` takes the record's id and
   performs one of three acts only when the record names that act, the slice
   and the commit, is unused and has not expired: `live-switch-on` (an early

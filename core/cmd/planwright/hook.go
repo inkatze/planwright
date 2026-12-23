@@ -269,7 +269,9 @@ func mustAllowPasses(root string, routine *policy.Policy) (string, error) {
 // rulesInForce gives the digest of the rules each registered slice's check
 // reads, as the hook rebases that slice: the engine's is the policy the
 // must-allow check judged, the question check's is read under root, and the
-// sandbox profile has none.
+// sandbox profile has none. A rule block naming a rule this build has no judge
+// for is an error, though the hook rebases on it: the hook keeps that check in
+// shadow.
 func rulesInForce(root string) func(ctx context.Context, slice, judged string) (string, error) {
 	return func(ctx context.Context, slice, judged string) (string, error) {
 		switch slice {
@@ -280,6 +282,9 @@ func rulesInForce(root string) func(ctx context.Context, slice, judged string) (
 			return judged, nil
 		case question.Slice:
 			r, err := question.Load(ctx, root)
+			if err == nil && len(r.Unknown) > 0 {
+				err = fmt.Errorf("this build cannot judge the rules %s", strings.Join(r.Unknown, ", "))
+			}
 			if err != nil {
 				return "", err
 			}

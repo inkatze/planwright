@@ -115,3 +115,22 @@ func TestRulesInForceNamesWhatItCannotRead(t *testing.T) {
 		}
 	}
 }
+
+// A rule block naming a rule this build has no judge for is no version a turn
+// tested: the hook keeps that check in shadow, so no turn takes it live.
+func TestRulesThisBuildCannotJudgeAreNoneTested(t *testing.T) {
+	root := t.TempDir()
+	if err := os.Mkdir(filepath.Join(root, "scripts"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for id, judged := range map[string]bool{question.OneAsk: true, "selector-from-the-future": false} {
+		body := `printf 'rule\t%s\ts\ttest\t%s\tf\tc\n' ` + id + " " + question.CodeHome + "\n"
+		if err := os.WriteFile(filepath.Join(root, "scripts", "rule-block.sh"), []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		d, err := rulesInForce(root)(t.Context(), question.Slice, "")
+		if judged && (err != nil || d == "") || !judged && (err == nil || d != "" || !strings.Contains(err.Error(), id)) {
+			t.Errorf("%s: read the digest %q, %v; want a digest: %v", id, d, err, judged)
+		}
+	}
+}
