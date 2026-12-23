@@ -326,11 +326,11 @@ func TestNoAutomaticMergeClassAdmitsWhatJudgesATrial(t *testing.T) {
 		}
 	}
 	for _, p := range built {
-		paths = append(paths, p+"/x.go", p+"/x_test.go")
+		paths = append(paths, p+"/x.go", p+"/x_test.go", p+"/x.tsv")
 	}
 	for _, s := range registered {
 		for _, p := range append([]liveswitch.Package{{Path: s.Package}}, s.Judging...) {
-			paths = append(paths, p.Path+"/x.go", p.Path+"/x_test.go")
+			paths = append(paths, p.Path+"/x.go", p.Path+"/x_test.go", p.Path+"/x.tsv")
 		}
 		paths = append(paths, s.RuleFiles...)
 	}
