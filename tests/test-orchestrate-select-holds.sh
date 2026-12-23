@@ -261,6 +261,42 @@ landed "$r" alpha/1
 pick "$r" alpha
 answers "a miscased heading does not lend its line to the task above" 9 0
 
+# --- A line that can be read two ways ----------------------------------------
+# held_by <dir> <label> <deps>: beta/1 has landed, beta/2 has not; Task 2 with
+# that line is not offered.
+held_by() {
+  r="$tmp/$1"
+  plan "$r" alpha
+  task "$r" alpha 1 none
+  task "$r" alpha 2 "$3"
+  plan "$r" beta
+  task "$r" beta 1 none
+  task "$r" beta 2 none
+  seal "$r"
+  landed "$r" beta/1
+  [ "$1" = again ] || landed "$r" alpha/1
+  pick "$r" alpha
+  case $GOT in
+    2) fail "$2: Task 2 was offered" ;;
+    *) ok "$2" ;;
+  esac
+}
+held_by again "a second mention of the field's name does not hide the task before it" 'Task 1 (see **Dependencies:** above)'
+held_by colon "a colon after a plan's name still names its task" "none (${bt}beta${bt}: Task 2)"
+held_by note "a note inside a parenthetical does not hide the task after it" "none (${bt}beta${bt} Task 1 (hard), Task 2)"
+held_by inner "an id after an inner plan's parenthetical is ambiguous" "(cross-spec: ${bt}beta${bt} Task 1 (${bt}beta${bt} Task 1), 1)"
+for shape in '###Task 3 — t\n\n' '#### Task 3 — t\n\n' ''; do
+  r=$(mktemp -d "$tmp/twice.XXXXXX")
+  plan "$r" alpha
+  task "$r" alpha 1 none
+  # shellcheck disable=SC2059 # the shape is the format, for its \n
+  { printf '### Task 2 — a task\n\n- **Dependencies:** Task 1\n\n' && printf "$shape" && printf -- '- **Dependencies:** none\n'; } >>"$r/specs/alpha/tasks.md"
+  seal "$r"
+  pick "$r" alpha
+  answers "a later dependency line does not replace the task's own (${shape:-same task})" 1 0
+done
+says "and two in one task are named" "Task 2" "two dependency lines"
+
 # --- A plan reached through a link -------------------------------------------
 r="$tmp/link"
 plan "$r" alpha

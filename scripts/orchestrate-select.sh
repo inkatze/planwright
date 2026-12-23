@@ -418,7 +418,7 @@ sel_out=$(printf '%s\n' "$tasks_content" | ORCHESTRATE_SELECT_TASKS_MD="$tasks_m
     }
     next
   }
-  /^### / { cur = depline = ""; next }
+  /^##/ { cur = depline = ""; next }
   # Definition bullets within the current task block. A wrapped Dependencies
   # bullet is re-read whole at each continuation line.
   depline != "" && spec_parse_is_continuation($0) {

@@ -170,10 +170,16 @@ case $(PATH="$tmp/bin:$PATH" PLANWRIGHT_STATE_EVIDENCE_DIR="$tmp/planted" PLANWR
   *"task${TAB}1${TAB}in-progress"*) ok "pull request evidence is not taken from the environment" ;;
   *) fail "planted pull request evidence was believed" ;;
 esac
-if grep -e '--state all' "$STUB_LOG" | grep -qF 'isCrossRepository'; then
-  ok "the list asks which pull requests come from a fork"
+list_jq=$(sed -n 's/.*--state all .*--jq //p' "$STUB_LOG" | head -n 1)
+kept=$(printf '%s' '[
+  {"state":"CLOSED","isCrossRepository":true,"headRefName":"fork","number":1},
+  {"state":"CLOSED","isCrossRepository":false,"headRefName":"own","number":2},
+  {"state":"MERGED","isCrossRepository":false,"headRefName":"merged","number":3}]' \
+  | jq -r "${list_jq:-error}" 2>&1 | cut -f1 | tr '\n' ' ')
+if [ "$kept" = "own merged " ]; then
+  ok "a fork's closed pull request is left out of the list"
 else
-  fail "a fork's closed pull request reads as this repository's: $(cat "$STUB_LOG")"
+  fail "the pull request list kept '$kept' (log: $(cat "$STUB_LOG"))"
 fi
 printf '\n' >>"$r/specs/alpha/tasks.md"
 task "$r" alpha 2 none

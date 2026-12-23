@@ -215,7 +215,7 @@ spec_parse_repository_map() {
 # spec_parse_repository_map output as `<class><TAB><value>`, nothing for a
 # task the map does not name.
 spec_parse_repository_field() {
-  printf '%s\n' "$1" | LC_ALL=C awk -F'\t' -v i="$2" '$1 == i { print $2 "\t" $3; exit }'
+  printf '%s\n' "$1" | LC_ALL=C awk -F'\t' -v i="$2" '($1 "") == (i "") { print $2 "\t" $3; exit }'
 }
 
 # spec_parse__readable <path> — internal: refuse a missing, unreadable, or
@@ -1199,13 +1199,14 @@ spec_parse_awk_grammar='
       }
       if (tok == "(") {
         k = spec_parse__paren_close(a, i, n)
-        if (mode == "cross" && spec_parse__paren_mode(a, i + 1, k - 1) == "skip") i = k
+        if (spec_parse__paren_mode(a, i + 1, k - 1) == "skip") i = k
         continue
       }
       if (tok == ")") {
-        # An inner parenthetical closing leaves the outer one open.
+        # An inner parenthetical closing leaves the outer one open, and an id
+        # straight after it could belong to either plan named.
         if (mode == "line") { spec_parse__bad_token(")"); continue }
-        if (i != j) continue
+        if (i != j) { ended = 1; continue }
         if (want || (cross && mode == "cross")) spec_parse__bad_token("cross-spec")
         plan = outer_plan; want = outer_want; ended = outer_ended; istask = 0; mode = "line"
         # "cross-spec (<plan> Task 2)" names its task inside the parenthetical.
@@ -1260,7 +1261,7 @@ spec_parse_awk_grammar='
   function spec_parse__paren_mode(a, from, to,   i, prev, res) {
     res = "skip"; prev = ""
     for (i = from; i <= to; i++) {
-      if (a[i] == "") continue
+      if (a[i] == "" || a[i] == ":") continue
       if (spec_parse_is_cross_word(a[i])) return "cross"
       if (prev != "" && a[i] ~ /^[Tt]asks?$/) res = "pairs"
       prev = spec_parse_plan_token(a[i])
@@ -1272,8 +1273,7 @@ spec_parse_awk_grammar='
   # naming its own task declares a local edge. One extraction for the selector
   # and the bundle reader, so their graphs cannot disagree about an edge.
   function spec_parse_dep_ids(s, own,   n, a, i, out) {
-    sub(/.*\*\*Dependencies:\*\*/, "", s)
-    n = split(spec_parse_dep_refs(s), a, " ")
+    n = split(spec_parse_dep_refs(spec_parse_task_field_value(s)), a, " ")
     out = " "
     for (i = 1; i <= n; i++) {
       a[i] = spec_parse_own_ref(a[i], own)
