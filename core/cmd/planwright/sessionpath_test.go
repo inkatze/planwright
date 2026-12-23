@@ -157,6 +157,27 @@ func (h *fleetHost) pushes() []string {
 	return strings.Split(strings.TrimSpace(string(b)), "\n")
 }
 
+// exited registers a worker whose process was the test's own and has exited.
+func (h *fleetHost) exited(id string) {
+	h.t.Helper()
+	l := startLoop(h.t)
+	register := exec.CommandContext(h.t.Context(), filepath.Join(h.root, "scripts", "fleet-state-shell.sh"),
+		"register", id, "alpha", "--backend", "stream-json", "--death-handle", "process "+strconv.Itoa(l.pid))
+	if out, err := register.CombinedOutput(); err != nil {
+		h.t.Fatalf("%v: %s", err, out)
+	}
+	h.must((proc.System{}).Signal(identity(h.t, l.pid), syscall.SIGKILL))
+	<-l.ended
+}
+
+// closed says whether the registry's last line is a closed one.
+func (h *fleetHost) closed() bool {
+	h.t.Helper()
+	b, err := os.ReadFile(filepath.Join(h.fleet, "registry"))
+	h.must(err)
+	return strings.HasSuffix(strings.TrimSpace(string(b)), "closed")
+}
+
 // ask makes a prompt of a worker of alpha wait, beside a session of beta.
 func (h *fleetHost) ask() {
 	h.t.Helper()
@@ -210,24 +231,49 @@ func TestADueTimerFiresAtAnotherProgramsCall(t *testing.T) {
 	}
 }
 
-// REQ-H1.5: with the switch off a call sets off nothing, however long a
-// timer is due, and with the kill switch thrown neither.
-func TestACallSetsOffNothingWhileTheSwitchIsOff(t *testing.T) {
+// REQ-H1.5, REQ-H1.7: in the session path's trial a call sets off a look that
+// logs what it would collect and does nothing else, an overdue escalation
+// included, and with the kill switch thrown no call sets one off.
+func TestATrialsCallSetsOffALookThatOnlyLogs(t *testing.T) {
 	h := newHost(t)
+	h.exited("w")
 	h.ask()
+	s := h.open()
 	turns := h.turns()
+	look := func(when string, made, logged int) {
+		t.Helper()
+		if out, errw := h.call(); out != "" || errw != "" {
+			t.Errorf("%s: the call was shown %q and %q", when, out, errw)
+		}
+		all, err := s.Collections(t.Context(), time.Unix(0, 0))
+		h.must(err)
+		n := 0
+		for _, c := range all {
+			if c.Outcome == store.Collected {
+				t.Errorf("%s: logged %+v", when, c)
+			}
+			if c.Session == "w" && c.Outcome == store.WouldCollect {
+				n++
+			}
+		}
+		if *turns != made || n != logged {
+			t.Errorf("%s: %d turns and %d looks logged, want %d and %d", when, *turns, n, made, logged)
+		}
+		if h.closed() || h.pushes() != nil {
+			t.Errorf("%s: the trial closed the line (%t) or pushed %q", when, h.closed(), h.pushes())
+		}
+	}
 	h.clock.Advance(48 * time.Hour)
-	h.call()
-	h.turnOn()
+	look("at the first call", 1, 1)
+	look("at the next call", 1, 1)
+	h.clock.Advance(15 * time.Minute)
+	look("an interval later", 2, 2)
 	_, err := storeDB(t, h.dir).ExecContext(t.Context(), "INSERT INTO kill_switch (id,thrown,approval,at) VALUES (1,1,'rec',0)")
 	h.must(err)
-	h.call()
-	if *turns != 0 || h.pushes() != nil {
-		t.Errorf("%d turns were taken and %q pushed", *turns, h.pushes())
-	}
-	if out, _ := h.call(); out != "" {
-		t.Errorf("the hook answered %q", out)
-	}
+	h.clock.Advance(48 * time.Hour)
+	look("with the kill switch thrown", 2, 2)
+	h.turnOn()
+	look("with the kill switch thrown over a switch turned on", 2, 2)
 }
 
 // A turn that cannot be started is said on the hook's stderr and fails
@@ -274,7 +320,7 @@ func TestAStartedTurnIsNobodys(t *testing.T) {
 	t.Cleanup(func() { executablePath = was })
 	executablePath = func() (string, error) { return exe, nil }
 	t.Setenv(sessions.HandleVar, "w1")
-	if err := startTurn("/install", dir); err != nil {
+	if err := detachTurn("/install", dir); err != nil {
 		t.Fatal(err)
 	}
 	b, err := os.ReadFile(fifo)
@@ -393,16 +439,7 @@ func TestALoopIsRecordedPrintedAndMoved(t *testing.T) {
 // whose process exited, closing its line; in its trial it logs that alone.
 func TestATurnCollectsAWorkerWhoseProcessExited(t *testing.T) {
 	h := newHost(t)
-	l := startLoop(t)
-	register := exec.CommandContext(t.Context(), filepath.Join(h.root, "scripts", "fleet-state-shell.sh"),
-		"register", "w", "alpha", "--backend", "stream-json", "--death-handle", "process "+strconv.Itoa(l.pid))
-	if out, err := register.CombinedOutput(); err != nil {
-		t.Fatalf("%v: %s", err, out)
-	}
-	if err := (proc.System{}).Signal(identity(t, l.pid), syscall.SIGKILL); err != nil {
-		t.Fatal(err)
-	}
-	<-l.ended
+	h.exited("w")
 	s := h.open()
 	logged := func(want string) {
 		t.Helper()
@@ -414,18 +451,13 @@ func TestATurnCollectsAWorkerWhoseProcessExited(t *testing.T) {
 		}
 		h.clock.Advance(15 * time.Minute)
 	}
-	closed := func() bool {
-		b, err := os.ReadFile(filepath.Join(h.fleet, "registry"))
-		h.must(err)
-		return strings.HasSuffix(strings.TrimSpace(string(b)), "closed")
-	}
 	logged(store.WouldCollect)
-	if closed() {
+	if h.closed() {
 		t.Error("a trial closed the worker's line")
 	}
 	h.turnOn()
 	logged(store.Collected)
-	if !closed() {
+	if !h.closed() {
 		t.Error("the collected worker's line is still open")
 	}
 }

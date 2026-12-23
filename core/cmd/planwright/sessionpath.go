@@ -45,10 +45,12 @@ const (
 	exitStuck = 3
 )
 
-// startTurn starts a turn that outlives the call, in a process group of its
-// own that carries no mark of the calling session. A seam a test stands in
-// for.
-var startTurn = func(root, dir string) error {
+// startTurn is a seam a test stands in for.
+var startTurn = detachTurn
+
+// detachTurn starts a turn that outlives the call, in a process group of its
+// own that carries no mark of the calling session.
+func detachTurn(root, dir string) error {
 	exe, err := executablePath()
 	if err != nil {
 		return err
@@ -68,12 +70,13 @@ var startTurn = func(root, dir string) error {
 	return c.Process.Release()
 }
 
-// afterAnswer starts the core's turn from a session's call, once the session
-// path decides and the turn is due. The turn acts on every program and
-// answers to none, so nothing of it reaches the session that set it off.
+// afterAnswer starts the core's turn from a session's call when it is due and
+// the kill switch is not thrown. The turn itself asks whether the session path
+// decides, and in its trial only logs. It acts on every program and answers to
+// none, so nothing of it reaches the session that set it off.
 func afterAnswer(ctx context.Context, s *store.Store, root, dir string) error {
-	live, err := sessionsLive(ctx, s, root)
-	if err != nil || !live {
+	thrown, err := s.KillSwitchThrown(ctx)
+	if err != nil || thrown {
 		return err
 	}
 	due, err := s.ClaimTurn(ctx, turnLimit)
@@ -230,6 +233,8 @@ func takeTurn(ctx context.Context, clk clock.Clock, s *store.Store, root, dir st
 		next = set.interval
 		errs = append(errs, collectorOf(clk, s, set, live, root, dir).Pass(ctx))
 	}
+	// A trial's turn leaves the next one where the claim put it: the timers it
+	// passes over would otherwise make one due at once, again and again.
 	if live {
 		errs = append(errs, s.NextTurn(ctx, set.routing, next))
 	}

@@ -194,7 +194,7 @@ loop the replaced rule ran ends ([the review loop](review-loop.md));
 `planwright readiness judge`, which asks `Deciding` and calls `Observe` while
 the switch is off ([readiness](readiness.md)); the registry and lock shims,
 which call `Rebase` and `Observe` and ask `Deciding`; and the session path's
-turn, the call that sets it off and `planwright sessions move`, which ask
+turn and `planwright sessions move`, which ask
 `Deciding` and `Current` ([sessions](sessions.md)). The step recorders, the review
 loop and readiness do not call `Rebase`, so a change to their code restarts no
 window yet. Nor does the sandbox launch path: the hook's shadow run records a

@@ -96,8 +96,12 @@ stops when it no longer holds:
    unread item of the worker stays in the inbox.
 
 Each collection and each worker left running is a line in the store's
-collection log. With the switch off no session's call sets off a look; one
-made by hand (`planwright sessions turn`) only logs what it would collect.
+collection log. With the switch off the looks are made all the same, so the
+trial shows what the collection would do: each worker it would collect is
+logged as `would-collect`, and no process is ended, no worktree removed, no
+line closed and no owner told. A look asks the remotes of the worktrees it
+judges, in the trial too. One can be made by hand with
+`planwright sessions turn`.
 
 ## Long-lived processes
 
@@ -127,8 +131,10 @@ never start two. The call waits for none of it, and nothing about another
 program is shown to the session whose call it was. What the last turn printed
 is in `turn.log` in the store's directory. A notification that could not be
 sent is tried again a minute later at the soonest. A `core_collection_*`
-setting that cannot be read stops the collection alone. With the switch off,
-or the kill switch thrown, no call sets one off.
+setting that cannot be read stops the collection alone. With the switch off
+the turn is the logging look alone, and one is started every ten minutes at
+the most, so a look can come that much after its interval. With the kill
+switch thrown no call sets one off.
 
 ## Rebuilding a lost store
 

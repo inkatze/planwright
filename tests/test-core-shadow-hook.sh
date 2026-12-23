@@ -333,6 +333,8 @@ call toolu_tower "$tower" 'ls' ''
 call toolu_mission-control "$mc" 'ls' '' PLANWRIGHT_SESSION_BACKEND=stream-json
 call toolu_subagent "$other" 'ls' ',"agent_id":"agent-7","agent_type":"Explore"' PLANWRIGHT_SESSION_BACKEND=stream-json
 [ -r "$log" ] || fail "the real executable wrote no decision log at $log"
+# With the session path's switch off a call still sets off the core's turn.
+[ -e "$home/store/turn.log" ] || fail "no call set off the core's turn"
 for typ in headless-worker tmux-session tower mission-control subagent; do
   got=$(jq -r --arg u "toolu_$typ" 'select(.tool_use == $u and .event == "pretooluse") | "\(.kind) \(.event) \(.outcome) \(.digest | test("^sha256:[0-9a-f]{64}$"))"' "$log")
   [ "$got" = "$typ pretooluse ask true" ] || fail "the $typ session's call is logged as '$got', want '$typ pretooluse ask true'"
