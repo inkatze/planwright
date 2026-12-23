@@ -203,7 +203,11 @@ case $verb in
       case $a in --brief | --brief=*) die "launch takes the brief on stdin, never --brief" ;; esac
       if [ "$prev" = --kind ]; then
         launch_kind=$a
-        [ "$a" != mission-control ] || die "launch never starts a mission control on another host; start it from a session there"
+        case $a in
+          mission-control) die "launch never starts a mission control on another host; start it from a session there" ;;
+          # Read here as the kind, it could be another option's value there.
+          -*) die "refusing a --kind followed by an option" ;;
+        esac
       fi
       prev=$a
     done

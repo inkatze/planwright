@@ -152,6 +152,10 @@ for mc in '--kind mission-control' '--kind worker --kind mission-control' '--kin
     *) fail "the refusal of $mc does not say why ($ERR)" ;;
   esac
 done
+: >"$FAKE_SSH_LOG"
+run --host mac launch --kind worker --program --kind --reserved --program p --scope s
+assert_eq "launch refuses an option in the place of a kind" 2 "$CODE"
+if [ ! -s "$FAKE_SSH_LOG" ]; then ok "a launch whose kind reads as an option is not sent"; else fail "a launch whose kind reads as an option was sent"; fi
 run --host mac --root /x root
 assert_eq "no caller can choose the remote root" 2 "$CODE"
 run --host mac frobnicate
