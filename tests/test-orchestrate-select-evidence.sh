@@ -248,6 +248,7 @@ answers "and does with another branch checked out" 2 0
 PLANWRIGHT_BASE_REF=$(gitc "$r" rev-parse HEAD) pick "$r" alpha "$tmp/bin"
 answers "and does with a commit given as the base" 2 0
 gitc "$r" branch 1.1
+gitc "$r" update-ref refs/remotes/origin/1.1 HEAD
 rows "[$(pr MERGED false 5 2026-01-01T00:00:00Z 1.10)]"
 PLANWRIGHT_BASE_REF=1.1 pick "$r" alpha "$tmp/bin"
 answers "a merge into the branch 1.10 is not one into 1.1" "" 1

@@ -528,7 +528,7 @@ load_repo() {
     lr_named=""
     [ "$base" = HEAD ] || [ -z "$lr_base" ] \
       || lr_named=$(git -C "$repo_root" for-each-ref --format=x "refs/heads/$lr_base" "refs/remotes/*/$lr_base" 2>/dev/null)
-    gh_lines=$(awk -v b="$lr_base" -v named="$lr_named" 'BEGIN { FS = OFS = "\t" } named != "" && $2 == "MERGED" && NF > 4 && ($5 "") != (b "") { $2 = "MERGED-ELSEWHERE" } { print }' "$lr_ev.list")
+    gh_lines=$(awk -v b="$lr_base" -v named="${lr_named:+1}" 'BEGIN { FS = OFS = "\t" } named != "" && $2 == "MERGED" && NF > 4 && ($5 "") != (b "") { $2 = "MERGED-ELSEWHERE" } { print }' "$lr_ev.list")
     collect_ours "$(pr_body_values "$lr_base" <"$lr_ev.body")" body
     body_ours=$ours
   fi
