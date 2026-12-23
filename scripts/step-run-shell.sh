@@ -115,7 +115,8 @@
 #           exists; one a killed end left is removed by hand once no end of
 #           the step runs. --exit and --timed-out are a command's,
 #           --outcome a skill's. A prompt step, or a skill hosted isolated
-#           whose session could not be spawned, keeps the hand-written record.
+#           whose session could not be spawned, is recorded through
+#           step-record.sh begin and write.
 # audit     read-only: compare the configured cadence with the records, so a
 #           hand-on boundary catches a skipped point or step whoever skipped
 #           it. Resolves the in-run points from pre-implementation through
@@ -744,7 +745,7 @@ row_of() {
   [ "$ROW_DECISION" = run ] || die 2 "step $3 did not resolve to run"
   case ${4:-command}:$ROW_KIND in
     *:command | session:skill) ;;
-    session:prompt) die 2 "step $3 is a prompt step: record it with step-record.sh write" ;;
+    session:prompt) die 2 "step $3 is a prompt step: step-record.sh begin before it runs, then step-record.sh write naming no times or heads" ;;
     *) die 2 "step $3 is not a command step" ;;
   esac
   [ "$ROW_ARGS" != - ] || ROW_ARGS=''
@@ -812,8 +813,8 @@ load_row() {
       || die 2 "a $ROW_KIND step takes no re-fire, backend, or slot owner: it runs in the unit's own session"
     case $ROW_HOSTING in
       in-session) ;;
-      isolated) die 2 "step $STEP is hosted isolated: launch its session, and record it from that session's handoff (step-record.sh write, with --degraded when it could not be spawned)" ;;
-      *) die 2 "step $STEP is hosted $ROW_HOSTING, which resumes another session; record it from that session's handoff" ;;
+      isolated) die 2 "step $STEP is hosted isolated: step-record.sh begin before the launch of its session, then record it from that session's handoff (step-record.sh write naming no times or heads); one that cannot be spawned runs in-session, step-record.sh begin the skill's first act, and is written with --degraded" ;;
+      *) die 2 "step $STEP is hosted $ROW_HOSTING, which resumes another session: step-record.sh begin before the resume, then record it from that session's handoff (step-record.sh write naming no times or heads)" ;;
     esac
     return
   fi

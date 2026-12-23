@@ -57,7 +57,8 @@ switch and hands the call over. Two things are added:
   caller could write; it fails with no store, and is refused with a
   `--worktree` other than the work tree it runs in), so a `write` that names no
   `--start`, `--end`, `--head`, `--end-head` or `--start-source` records those
-  stamps. A caller can move to the stamp-free form before the switch turns on;
+  stamps, a skill or prompt step's with the start source `begin`, on either
+  side of the switch. A caller can move to the stamp-free form before the switch turns on;
   a write naming them is the body's to judge, as before. A stamp-free write
   is refused when its run directory is a link, and a record its body printed
   into another run is set aside.
