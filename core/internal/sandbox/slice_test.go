@@ -19,7 +19,18 @@ var epoch = time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
 type switchFixture struct {
 	t   *testing.T
 	m   *liveswitch.Mechanism
+	st  *store.Store
 	clk *clock.Fake
+}
+
+// prove records a run on the fixture's host that showed the real sandbox
+// refusing the writes this version of the profile denies.
+func (f *switchFixture) prove() {
+	f.t.Helper()
+	version, _ := Slice.Checks("")
+	if err := f.st.ProveSandbox(context.Background(), "host", Slice.Name, version); err != nil {
+		f.t.Fatal(err)
+	}
 }
 
 func newSwitch(t *testing.T) *switchFixture {
@@ -43,6 +54,7 @@ func newSwitch(t *testing.T) *switchFixture {
 		EarlyGoLive: func(context.Context) (string, error) { return liveswitch.EarlyByRecord, nil },
 		MustAllow:   func() (string, error) { return "", nil },
 		Rules:       liveswitch.NoRules,
+		Host:        "host",
 	})
 	if err == nil {
 		err = m.Rebase(context.Background(), Slice.Name, "")
@@ -50,7 +62,7 @@ func newSwitch(t *testing.T) *switchFixture {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return &switchFixture{t: t, m: m, clk: clk}
+	return &switchFixture{t: t, m: m, st: st, clk: clk}
 }
 
 func (f *switchFixture) see(differs string, types ...string) {
@@ -119,6 +131,7 @@ func TestWithTheSwitchOffNoLaunchGetsTheProfile(t *testing.T) {
 // window holding a floor disagreement.
 func TestTheSwitchRefusesAnOpenOrUncleanWindow(t *testing.T) {
 	f := newSwitch(t)
+	f.prove()
 	if got := f.flips(); len(got) != 0 {
 		t.Errorf("no window at all: %v", got)
 	}
@@ -132,6 +145,7 @@ func TestTheSwitchRefusesAnOpenOrUncleanWindow(t *testing.T) {
 	}
 
 	g := newSwitch(t)
+	g.prove()
 	g.see("", call.Types()...)
 	g.see(liveswitch.FloorDisagreement, call.HeadlessWorker)
 	g.clk.Advance(4 * day)
@@ -143,12 +157,20 @@ func TestTheSwitchRefusesAnOpenOrUncleanWindow(t *testing.T) {
 	}
 }
 
-// Once the window closes clean the core turns it on for its one program
+// REQ-H1.14: once the window closes clean, a run on its host having shown the
+// real sandbox refusing the writes, the core turns it on for its one program
 // first: that program's launches get the profile, no other's do.
 func TestACleanClosedWindowTurnsItOnForOneProgram(t *testing.T) {
 	f := newSwitch(t)
 	f.see("", call.Types()...)
 	f.clk.Advance(3 * day)
+	if got := f.flips(); len(got) != 0 {
+		t.Fatalf("flips %v with no run recorded, want none", got)
+	}
+	if _, ok := f.profile(Slice.Program); ok {
+		t.Error("a launch got the profile with no run recorded")
+	}
+	f.prove()
 	got := f.flips()
 	if len(got) != 1 || got[0].Program != Slice.Program {
 		t.Fatalf("flips %v, want one for %s", got, Slice.Program)
