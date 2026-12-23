@@ -22,7 +22,8 @@ through the core; any other goes to the shell body whole.
 - **Switch on.** The store decides in one transaction, then the body writes
   the registry line, which is now an export: older scripts and sessions still
   read it. A line that could not be written is owed, and written by the next
-  call that names the worker or the next look at the workers.
+  call that names the worker or the next look at the workers, unless the body
+  has registered the worker since: that later line is taken in instead.
 - **The store cannot be read.** The body answers, but once the core has
   decided in that fleet home a `retire` is refused.
 - **No core that knows the two is installed**, as after an update whose core
@@ -42,7 +43,8 @@ A session is alive when its recorded process is: the pid with the start time
 it was recorded with. A pid with another start time is another process. A
 registry line carries no start time, so a process younger than its line is
 unclear unless it carries the worker's handle, whatever process the worker had
-before. No call lists the process table to answer that.
+before. A worker registered again with no pid in its line is unclear too. No
+call lists the process table to answer that.
 
 ## Events
 
@@ -69,12 +71,13 @@ prove its work dead, and nothing else does:
 | its recorded process has exited | not known, gone, or without uncommitted change and its branch pushed |
 | its owner is gone (retired, or its process exited) | there, without uncommitted change, its branch pushed, and no process holds it open |
 
-"Pushed" is the remote's own answer that its branch is at the local head, so
-a branch deleted on the remote is not pushed. A worktree git cannot read, one
-with files in a submodule or files git was told to pass over, and one whose
-own git settings name a command, a proxy or anything under `http` are unclear,
-and nothing is collected on what is unclear. A program's mission control is a
-role another session can take, so it is never a gone owner.
+"Pushed" is the remote's own answer that its branch is at the local head, so a
+branch deleted on the remote is not pushed. A worktree git cannot read, one
+with files in a submodule or files git was told to pass over, and one whose own
+git settings name a command, a proxy, anything under `http` or a lifted check
+on credentials are unclear, and nothing is collected on what is unclear. A
+program's mission control is a role another session can take, so it is never a
+gone owner.
 
 Age, silence and a loaded host are not evidence. A worker something speaks
 against but nothing proves dead is reported to its owner with the reason, left
@@ -95,8 +98,12 @@ stops when it no longer holds:
    `reclaimed/<repository>/<branch>` in the program's home, or in the store's
    directory for a worker of no configured program, then removes the worktree.
    A second copy of the same branch gets `~2` after its name. The branch stays.
-3. It retires the row, last, so a pass cut short is taken up by the next. An
-   unread item of the worker stays in the inbox.
+3. It retires the row, last, so a pass cut short is taken up by the next. One
+   cut short after the worktree of a worker with no process on record is gone
+   is the exception: nothing proves that worker dead any more, so it is reported
+   and left. An unread item of the worker stays in the inbox.
+
+The kill switch thrown while a pass runs stops it before its next step.
 
 Each collection and each worker left running is a line in the store's
 collection log. With the switch off the looks are made all the same, so the
@@ -126,20 +133,20 @@ whether it runs, and its root. A program with none prints `none`.
 
 ## The core's turn
 
-With no service running, any session's tool call sets off the core's turn when
-one is due: every program's overdue escalations, the notifications they owe
-the operator, the check for processes of another install, and the collection.
-The turn is one detached process, claimed through the store so that two calls
-never start two. The call waits for none of it, and nothing about another
-program is shown to the session whose call it was. What the last turn printed
-is in `turn.log` in the store's directory. A notification that could not be
-sent is tried again after `core_redelivery_interval`. One is made once, whether
-by this turn or by [service mode](service-mode.md); the turn delivers nothing to
-an inbox, which is service mode's to do. A `core_collection_*`
-setting that cannot be read stops the collection alone. With the switch off
-the turn is the logging look alone, and one is started every ten minutes at
-the most, so a look can come that much after its interval. With the kill
-switch thrown no call sets one off.
+Any session's tool call sets off the core's turn when one is due, whether or
+not a [service mode](service-mode.md) daemon runs: every program's overdue
+escalations, the notifications they owe the operator, the check for processes
+of another install, and the collection. The turn is one detached process,
+claimed through the store so that two calls never start two. The call waits for
+none of it, and nothing about another program is shown to the session whose
+call it was. What the last turn printed is in `turn.log` in the store's
+directory. A notification that could not be sent is tried again after
+`core_redelivery_interval`. One is made once, whether by this turn or by
+[service mode](service-mode.md); the turn delivers nothing to an inbox, which
+is service mode's to do. A `core_collection_*` setting that cannot be read
+stops the collection alone. With the switch off the turn is the logging look
+alone, and one is started every ten minutes at the most, so a look can come
+that much after its interval. With the kill switch thrown no call sets one off.
 
 ## Rebuilding a lost store
 

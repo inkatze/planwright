@@ -104,7 +104,7 @@ upstream, since the remote runs the worktree's own HEAD, not the upstream's.
 Exit codes: 2 usage error or a refused argument; 3 the remote is not set up
 (no planwright root, an env file that fails, or for compute no clone, no
 perl, no mise or /bin/bash for the chosen command, no such test file, or a
-core that did not build for one); 4 compute could not
+core that did not build or install for one); 4 compute could not
 ship HEAD (no clone there, or SSH failed), or a launch this host's posture check
 refused; 255 SSH could not connect;
 otherwise the remote verb's own exit. compute exits with the command's own

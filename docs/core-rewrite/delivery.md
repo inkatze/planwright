@@ -130,12 +130,14 @@ them is on the machine, the launcher runs the shell code they held
 - in a tree newer than its version's own release, such as a checkout of
   `main` between two releases.
 
-The first call asks the copy once whether it knows the script. A copy that
-does answers every call from then on. Two things stay refused: a retire in a
-fleet home where the core has already decided, since only the core's store
+The first call asks the copy once whether it knows the script. A copy that does
+answers every call from then on. A launcher that cannot say where its core
+would be (an unsupported platform, a broken manifest, no home directory) exits
+69 for these two as for any other command. Two things stay refused: a retire in
+a fleet home where the core has already decided, since only the core's store
 holds the worker's unread items, and any call over a copy that fails its
-checks. A call of these two never waits on a download, a hook's included.
-Every other command follows the rules above.
+checks. A call of these two never waits on a download, a hook's included. Every
+other command follows the rules above.
 
 ## Placement and the install record
 
@@ -226,13 +228,13 @@ the workflow rebuilds the same tag; the way out is the next patch release.
 A hook runs inside a tool call, which must never wait on a download. With
 `PLANWRIGHT_CORE_NO_FETCH` set to anything, the launcher fetches nothing: a
 verified copy, this version's or the last verified older one, runs as on any
-other call, and with none the call is a refusal (exit 69, or 2 on a hook
-call, saying it is not installed and naming the command that installs it),
-taken ahead of a hook's handling under *Hooks with no verified copy*. The
-shadow hook's entry sets it, so that warning reaches stderr rather than a
-`systemMessage` the entry drops, and lets the tool call proceed on that
-refusal (see [shadow-hook.md](shadow-hook.md)); a call without it installs
-the executable.
+other call, and with none any call but one of the registry and lock scripts is
+a refusal (exit 69, or 2 on a hook call, saying it is not installed and naming
+the command that installs it), taken ahead of a hook's handling under *Hooks
+with no verified copy*. The shadow hook's entry sets it, so that warning
+reaches stderr rather than a `systemMessage` the entry drops, and lets the tool
+call proceed on that refusal (see [shadow-hook.md](shadow-hook.md)); a call
+without it installs the executable.
 
 ## Shims
 
