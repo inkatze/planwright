@@ -190,6 +190,10 @@ func (c *Collector) process(ctx context.Context, w store.Worker) (proc.State, er
 			return state, nil
 		}
 	}
+	// Its registration may name a process nobody could tell for its own.
+	if pid := (&Row{Death: w.Death}).PID(); pid != 0 && !records(&w, pid) {
+		return proc.Unclear, nil
+	}
 	return state, nil
 }
 
@@ -312,8 +316,10 @@ func (c *Collector) collect(ctx context.Context, id string) error {
 	}
 	why := f.verdict.Reason
 	// The remote was asked meanwhile, and that can take a while.
-	if same, err := c.unchanged(ctx, *w); err != nil || !same {
+	if moved, err := c.moved(ctx, *w); err != nil {
 		return err
+	} else if moved != "" {
+		return c.leave(ctx, *w, moved)
 	}
 	left, err := c.Ender.End(ctx, w.ID, w.Processes)
 	if errors.Is(err, ErrOwnProcess) {
@@ -337,16 +343,20 @@ func (c *Collector) collect(ctx context.Context, id string) error {
 	if err != nil {
 		return err
 	}
-	if same, err := c.unchanged(ctx, *w); err != nil || !same {
-		return err
+	// Whatever comes now, the files of the removed worktree can be found.
+	where := ""
+	if kept != "" {
+		where = "; the files git did not track are in " + kept
+	}
+	if moved, err := c.moved(ctx, *w); err != nil {
+		return fmt.Errorf("%w%s", err, where)
+	} else if moved != "" {
+		return c.leave(ctx, *w, moved+where)
 	}
 	if err := c.Store.CollectProven(ctx, id, func(now store.Worker) error { return c.stillDead(*w, now) }); err != nil {
-		return errors.Join(err, c.leave(ctx, *w, err.Error()))
+		return errors.Join(fmt.Errorf("%w%s", err, where), c.leave(ctx, *w, err.Error()+where))
 	}
-	if kept != "" {
-		why += "; the files git did not track are in " + kept
-	}
-	return errors.Join(c.Store.LogCollection(ctx, id, store.Collected, why), c.Store.ForgetCandidate(ctx, id), c.Close(ctx, id))
+	return errors.Join(c.Store.LogCollection(ctx, id, store.Collected, why+where), c.Store.ForgetCandidate(ctx, id), c.Close(ctx, id))
 }
 
 // clear removes the worktree of a worker that was just ended, on evidence read
@@ -373,30 +383,33 @@ func (c *Collector) clear(ctx context.Context, w store.Worker, f finding) (kept,
 	if err != nil {
 		return "", "", err
 	}
+	if moved, err := c.moved(ctx, w); err != nil || moved != "" {
+		return "", moved, err
+	}
 	if kept, err = c.Trees.Remove(ctx, f.dir, home); err != nil {
 		return "", "its worktree was not removed: " + err.Error(), err
 	}
 	return kept, "", nil
 }
 
-// unchanged takes the worker's line of the registry in again, and says whether
-// the worker is still the one that was judged. One that is not is left.
-func (c *Collector) unchanged(ctx context.Context, was store.Worker) (bool, error) {
+// moved takes the worker's line of the registry in again, and says why the
+// worker is no longer the one that was judged, "" when it is.
+func (c *Collector) moved(ctx context.Context, was store.Worker) (string, error) {
 	unread, err := c.Sync(ctx, was.ID)
 	if err != nil {
-		return false, err
+		return "", err
 	}
 	if len(unread) > 0 {
-		return false, errUnread
+		return "", errUnread
 	}
 	now, err := c.Store.Worker(ctx, was.ID)
 	if err != nil {
-		return false, err
+		return "", err
 	}
 	if now == nil || !sameLife(was, *now) {
-		return false, c.leave(ctx, was, errBack.Error())
+		return errBack.Error(), nil
 	}
-	return true, nil
+	return "", nil
 }
 
 var errBack = errors.New("it was brought back while it was collected")

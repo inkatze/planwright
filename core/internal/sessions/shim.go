@@ -349,6 +349,16 @@ func (d *desk) mirror(ctx context.Context, r *Row) error {
 		if m.Process, err = d.recorded(r.Worker, pid, at); err != nil {
 			return err
 		}
+		if m.Process != nil && m.Process.Start == unrecorded+r.Worker {
+			w, err := d.st.Worker(ctx, r.Worker)
+			if err != nil {
+				return err
+			}
+			// The process on record with that pid is the one that has gone.
+			if w != nil && records(w, pid) {
+				m.Process = nil
+			}
+		}
 	}
 	return d.st.Mirror(ctx, d.Host, m)
 }
@@ -380,6 +390,11 @@ func (d *desk) recorded(worker string, pid int, at time.Time) (*store.Process, e
 		}
 	}
 	return &store.Process{ID: in.ID, PGID: in.PGID, Root: d.Root}, nil
+}
+
+// records says whether a worker's own process was ever recorded with a pid.
+func records(w *store.Worker, pid int) bool {
+	return slices.ContainsFunc(w.Processes, func(p store.Process) bool { return p.Kind == store.ProcessSession && p.PID == pid })
 }
 
 func given(v string) string {
@@ -415,8 +430,13 @@ func (d *desk) decide(ctx context.Context, home, registry, verb string, args []s
 			return d.refuse(err)
 		}
 		was := Last(now, worker)
-		if verb == verbRetire && held != nil && len(lines(was, held)) > 0 {
-			return d.refuse(errMoved)
+		if verb == verbRetire && held != nil && was != nil {
+			// The store keeps a worker's first owner, so the line may name another.
+			w := *held
+			w.Owner, w.OwnerRole = was.Owner, ""
+			if len(lines(was, &w)) > 0 {
+				return d.refuse(errMoved)
+			}
 		}
 		if want = Decide(was, verb, args[1:]); want.Row != nil && verb == verbRegister && was != nil && !was.Closed && was.Owner != absent {
 			want.Row.Owner = was.Owner
@@ -428,12 +448,7 @@ func (d *desk) decide(ctx context.Context, home, registry, verb string, args []s
 	}
 	var err error
 	if verb == verbRetire {
-		err = d.st.RetireIf(ctx, worker, func(now store.Worker) error {
-			if held == nil || !sameLife(*held, now) {
-				return errMoved
-			}
-			return nil
-		})
+		err = d.st.RetireIf(ctx, worker, unmoved(held))
 	} else {
 		err = d.mirror(ctx, want.Row)
 	}
@@ -448,6 +463,16 @@ func (d *desk) decide(ctx context.Context, home, registry, verb string, args []s
 
 // errMoved refuses a retire judged on what another call has changed since.
 var errMoved = errors.New("another call changed the worker meanwhile; nothing was retired")
+
+// unmoved refuses a worker that is not the one held.
+func unmoved(held *store.Worker) func(store.Worker) error {
+	return func(now store.Worker) error {
+		if held == nil || !sameLife(*held, now) {
+			return errMoved
+		}
+		return nil
+	}
+}
 
 // sameLife says whether a worker's row is still the one read before: neither
 // registered, launched nor brought back again since.

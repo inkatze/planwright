@@ -78,17 +78,60 @@ func TestARetireSparesAWorkerRegisteredSince(t *testing.T) {
 	b.want(0, "register", "w", "alpha", "--backend", "tmux")
 	held := *b.worker("w")
 	b.want(0, "register", "w", "alpha", "--backend", "stream-json")
-	err := b.st.RetireIf(t.Context(), "w", func(now store.Worker) error {
-		if !sameLife(held, now) {
-			return errMoved
-		}
-		return nil
-	})
+	err := b.st.RetireIf(t.Context(), "w", unmoved(&held))
 	if !errors.Is(err, errMoved) || b.worker("w").State != store.LiveState {
 		t.Errorf("retired with %v", err)
 	}
 	b.want(3, "retire", "w", "alpha", "--backend", "tmux")
 	b.want(0, "retire", "w", "alpha", "--backend", "stream-json")
+}
+
+// REQ-F1.1: a worker keeps its first owner in the store, and is retired by the
+// line that names a later one.
+func TestARetireByALaterOwnerCloses(t *testing.T) {
+	b := newBooth(t)
+	b.want(0, "register", "w", "alpha", "--owner", "one")
+	b.want(0, "register", "w", "alpha", "--owner", "two")
+	b.turnOn()
+	b.want(0, "retire", "w", "alpha", "--owner", "two")
+	if w := b.worker("w"); w.State != store.RetiredState || w.Owner != "one" || !b.line().Closed {
+		t.Errorf("the row is %+v", w)
+	}
+}
+
+// REQ-F1.5: a worker the pass itself ended is retired by that pass, though its
+// line of the registry, read again, now names a pid that is gone.
+func TestAnEndedWorkerIsNotBroughtBackByItsLine(t *testing.T) {
+	r := newRepo(t)
+	r.write("notes.md", "mine")
+	s := start(t, t.TempDir(), "w", alone)
+	y, b := newYard(t, &r, s), newBooth(t)
+	b.want(0, "register", "w", "alpha", "--owner", "boss", "--death-handle", process(s.pids[0]))
+	y.worker("boss", "mc", "", nil)
+	y.must(y.s.Register(t.Context(), store.Session{ID: "w", Type: "headless-worker", Program: "alpha", Worktree: r.worktree},
+		store.Launch{Launcher: "boss"}, store.Registration{Scope: "alpha", Death: process(s.pids[0])}, &s.record))
+	y.c.Sync = func(ctx context.Context, only ...string) ([]string, error) {
+		return b.shim.Sync(ctx, y.s, true, only...)
+	}
+	y.must(y.s.Retire(t.Context(), "boss"))
+	y.one(store.Collected, "reclaimed")
+	if alive(s.ids[0]) || y.state("w") != store.RetiredState || present(r.worktree) {
+		t.Error("the worker was not collected whole")
+	}
+}
+
+// REQ-F1.5: a worker whose registration names a process nobody could tell for
+// its own is unclear, whatever became of the one before.
+func TestAnUntoldProcessIsUnclear(t *testing.T) {
+	s, next := start(t, t.TempDir(), "w", alone), start(t, t.TempDir(), "", alone)
+	y := newYard(t, nil, s, next)
+	y.must(y.s.Register(t.Context(), store.Session{ID: "w", Type: "headless-worker", Program: "alpha"},
+		store.Launch{Launcher: "mc"}, store.Registration{Scope: "alpha", Death: process(next.pids[0])}, &s.record))
+	s.exit(t)
+	y.one(store.LeftAlone, "unclear")
+	if !alive(next.ids[0]) || y.state("w") != store.LiveState {
+		t.Error("the worker was collected")
+	}
 }
 
 // A register that repeats the row takes its name away, as the body's does.

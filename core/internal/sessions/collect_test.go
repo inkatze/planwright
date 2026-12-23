@@ -272,7 +272,7 @@ func TestEvidenceThatChangesStopsTheCollection(t *testing.T) {
 					t.Errorf("logged %+v", l)
 				}
 			}
-			if (!present(r.worktree) && c.at != 3) || y.state("w") != store.LiveState {
+			if !present(r.worktree) || y.state("w") != store.LiveState {
 				t.Error("collected on evidence that had changed")
 			}
 			if again && c.at != 3 && !alive(next.ids[0]) {
