@@ -188,7 +188,7 @@ produced, whose Notes cells quote tooling output.
 - Attended or unattended, a Needs-sign-off fix is committed on the branch,
   never asked about first, per that discipline (its
   `Planwright-Sign-Off` trailer copied from
-  `scripts/planwright-commit-trailers.sh --base <base> --sign-off < <message-file>`
+  `scripts/planwright-commit-trailers.sh --base <base> --sign-off`
   into `git commit --trailer`), and joins the checklist.
 - Needs-human-judgment candidates climb the resolution ladder; every
   consulted rung is recorded. Only irreducible forks queue, with bespoke
