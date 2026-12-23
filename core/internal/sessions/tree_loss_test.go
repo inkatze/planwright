@@ -156,6 +156,7 @@ func TestARepositorysCommandsAreNotRun(t *testing.T) {
 		"a remote's proxy":    {"remote.origin.proxy", "http://127.0.0.1:1"},
 		"a remote's own git":  {"remote.origin.vcs", "ext"},
 		"a lifted check":      {"credential.protectProtocol", "false"},
+		"another lifted one":  {"credential.sanitizePrompt", "false"},
 		"a filter":            {"filter.x.clean", "touch " + mark + "; cat"},
 		"a credential helper": {"credential.helper", "!touch " + mark},
 		"an askpass program":  {"core.askPass", "touch " + mark},

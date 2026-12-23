@@ -1387,7 +1387,8 @@ core_snapshot_keep: 7
 # How long decisions, answered prompts and events stay in the store (for
 # decisions, its index: the decision log file is not trimmed). The first two
 # match worker_audit_log_retention_days, the last
-# mission_control_event_retention.
+# mission_control_event_retention. The last also keeps the record of dropped
+# events and the collection log.
 core_decision_log_max_age: 30d
 core_prompts_max_age: 30d
 core_events_max_age: 7d
