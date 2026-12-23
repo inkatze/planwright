@@ -1119,3 +1119,6 @@ Each answer is the operator's own words, relayed by mission control.
    (Recommended)". They block both. The text the operator saw named the wait
    for their answer as the downside, not that the review step then has to be
    completed again; the approval summary states that cost.
+4. **Saved notes.** Offered: a commit that only adds observation notes is not
+   a fix; or strike the rule, so any commit counts. Answer (2026-12-22): "No
+   (Recommended)". The rule stands.
