@@ -231,14 +231,15 @@ else
   ok "a tick cut while waiting for the lock: it is still due"
 fi
 
+# Long enough that one turn of tries on a busy machine does not pass for it.
 gave_up=$SECONDS
-sed 's/^WAKE_LOCK_SECONDS=.*/WAKE_LOCK_SECONDS=4/' "$repo_root/scripts/mc-wake.sh" | stub mc-wake.sh
+sed 's/^WAKE_LOCK_SECONDS=.*/WAKE_LOCK_SECONDS=10/' "$repo_root/scripts/mc-wake.sh" | stub mc-wake.sh
 OUT=$(mc_env /bin/sh "$inst/scripts/bounded-run.sh" -k 1 60 /bin/bash "$inst/scripts/mc-wake.sh" relay --program alpha 2>"$tmp/stderr")
 RC=$?
 gave_up=$((SECONDS - gave_up))
 ERR=$(cat "$tmp/stderr")
 expect_rc "a relay gives up on a lock that stays held" 1
-if [ "$gave_up" -ge 3 ]; then ok "once its wait is spent"; else fail "it gave up after ${gave_up}s of a 4s wait"; fi
+if [ "$gave_up" -ge 9 ]; then ok "once its wait is spent"; else fail "it gave up after ${gave_up}s of a 10s wait"; fi
 expect_err "and says why" "cannot take the wake lock"
 expect_held "a relay that gave up"
 unstub mc-wake.sh
