@@ -2,6 +2,7 @@ package service
 
 import (
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 
@@ -100,6 +101,24 @@ func TestACallerInAnEndedWorkersScopeIsRefused(t *testing.T) {
 		}
 		if got, err := place(workers, calling{pid: 310, group: 310, scope: noScope, parent: host.parent}); err != nil || got != "" {
 			t.Errorf("%s, an outside caller is placed under %q, %v", name, got, err)
+		}
+	}
+}
+
+// REQ-B1.9: a control group's path names each worker scope it runs through, on
+// every line of it, and one that is gone as well.
+func TestAControlGroupNamesItsWorkers(t *testing.T) {
+	for group, want := range map[string][]string{
+		"":                            nil,
+		noScope:                       nil,
+		inScope("a"):                  {"a"},
+		inScope("a") + "inner":        {"a"},
+		"0::/" + scopeName("a") + "/": nil,
+		"1:cpu:/shell.scope\n0::/x/" + scopeName("b") + ".scope/": {"b"},
+		"0::/x/" + scopeName("a") + ".scope (deleted)/":           {"a"},
+	} {
+		if got := scopedTo(group); !slices.Equal(got, want) {
+			t.Errorf("%q names %q, want %q", group, got, want)
 		}
 	}
 }
