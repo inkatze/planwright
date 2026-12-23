@@ -899,6 +899,36 @@ exit 4'
   pass "m23: the planned owner reaches the rung, and a failed record is said without failing the dispatch"
 }
 
+# --- m24: the headless rung's worker is the program's as well --------------
+m24() {
+  begin
+  seed m24 || return
+  orch=mc-alpha-orchestrator-0123456789
+  orchestrator_row "$orch"
+  want=$("$SCRIPTS/mission-control-launch.sh" name --program alpha --kind worker --scope demo:task-1)
+  STEP_SESSION_HANDLE=$orch dispatch headless-oneshot
+  [ "$RC" -eq 0 ] || {
+    fail "m24: the dispatch exited $RC: $ERR"
+    return
+  }
+  [ "$(field handle)" = headless-demo-task-1 ] || fail "m24: handle line '$(field handle)'"
+  [ "$(field owner)" = mission-control:alpha ] || fail "m24: owner line '$(field owner)'"
+  [ "$(reg_owner headless-demo-task-1)" = mission-control:alpha ] \
+    || fail "m24: the fleet registry records owner '$(reg_owner headless-demo-task-1)', not mission-control:alpha"
+  listed=$(PLANWRIGHT_FLEET_STATE_DIR="$C/fleet" "$SCRIPTS/mission-control-launch.sh" list 2>&1 | cut -f1-5)
+  case "$listed" in
+    *"$want${TAB}alpha${TAB}worker${TAB}demo:task-1${TAB}headless-oneshot"*) ;;
+    *) fail "m24: the launcher's list does not show the headless worker as alpha's: $listed" ;;
+  esac
+  # Outside a program's session nothing is recorded, as before.
+  seed m24b || return
+  dispatch headless-oneshot
+  [ "$RC" -eq 0 ] || fail "m24: the dispatch with no session exited $RC: $ERR"
+  [ "$(field owner)" = none ] || fail "m24: with no session: owner line '$(field owner)'"
+  [ ! -d "$C/fleet/mission-control/sessions" ] || fail "m24: a launcher row was written for an unowned headless worker"
+  pass "m24: a headless dispatch from a program's session is recorded as that program's worker"
+}
+
 m1
 m2
 m3
@@ -922,6 +952,7 @@ m20
 m21
 m22
 m23
+m24
 
 if [ "$failures" -gt 0 ]; then
   echo "$failures failure(s)" >&2

@@ -203,6 +203,119 @@ else
   fail "retire exited $RC: $OUT $ERR"
 fi
 
+# ---------------------------------------------------------------------------
+# A worker dispatched on the headless rung is the program's worker too: the
+# row names the program's worker, and its handle and unit directory are the
+# rung's own.
+# ---------------------------------------------------------------------------
+# hl <task id> <owner or -> — dispatch specs/demo's task on the headless rung
+# the way a dispatching session's own shell runs it. The CLI ends once its
+# task's go file exists. Sets RC and ERR.
+cat >"$tmp/bin/hl-claude" <<'SHIM'
+#!/bin/sh
+cat >/dev/null
+printf '%s\n' "${PLANWRIGHT_TOWER_ID-<unset>}" >"$SHIM_RECORD_DIR/hl-towerid"
+n=0
+while [ ! -e "$SHIM_RECORD_DIR/go-${PLANWRIGHT_WORKER_HANDLE##*-}" ] && [ "$n" -lt 600 ]; do
+  sleep 0.1
+  n=$((n + 1))
+done
+exit 0
+SHIM
+chmod +x "$tmp/bin/hl-claude"
+hl() {
+  hl_o=$2
+  [ "$hl_o" != - ] || hl_o=''
+  RC=0
+  printf 'do the task\n' | (cd "$repo" && env -u CLAUDE_PLUGIN_ROOT -u CLAUDE_PLUGIN_DATA -u PLANWRIGHT_TOWER_ID \
+    -u PLANWRIGHT_TOWER_SESSION_ID -u PLANWRIGHT_TOWER_PID -u PLANWRIGHT_MC_TOKEN -u PLANWRIGHT_HEADLESS_STATE_DIR \
+    PLANWRIGHT_SESSION_HANDLE="$orch" ${hl_o:+PLANWRIGHT_TOWER_ID="$hl_o"} \
+    PATH="$tmp/bin:$PATH" PLANWRIGHT_ROOT="$core" PLANWRIGHT_ADOPTER_OVERLAY="$adopter" \
+    PLANWRIGHT_LOCAL_CONFIG="$tmp/absent.yml" CLAUDE_DIR="$tmp/claude" HOME="$fixhome" \
+    PLANWRIGHT_FLEET_STATE_DIR="$fleet" PLANWRIGHT_HEADLESS_CLAUDE="$tmp/bin/hl-claude" SHIM_RECORD_DIR="$tmp" \
+    /bin/sh "$repo_root/scripts/fleet-dispatch-headless.sh" launch demo "$1" --worktree "$wt" --repo-root "$repo" \
+    >/dev/null 2>"$tmp/hl-stderr") || RC=$?
+  ERR=$(cat "$tmp/hl-stderr")
+}
+working() { printf '%s\n' "$OUT" | cut -f3; }
+
+ml bound
+before=$(working)
+hwant=$(/bin/sh "$LAUNCH" name --program alpha --kind worker --scope demo:task-7)
+hrow="$reg/$hwant"
+ml adopt "$orch" --scope demo:task-7 --headless "$repo" --plan
+if [ "$RC" = 0 ] && [ "$(af name)" = "$hwant" ] && [ "$(af owner)" = mission-control:alpha ]; then
+  ok "--plan names a headless worker and its owner"
+else
+  fail "--plan for a headless worker exited $RC and printed: $OUT $ERR"
+fi
+ml adopt "$orch" --scope demo:task-7 --headless "$repo"
+[ "$RC" = 4 ] && ok "a headless worker that was never dispatched is not adopted (exit 4)" || fail "adopting an absent headless worker exited $RC: $ERR"
+ml adopt "$orch" --scope flight-step --headless "$repo"
+[ "$RC" = 2 ] && ok "a scope that names no task has no headless worker (exit 2)" || fail "adopting a headless worker by a taskless scope exited $RC: $ERR"
+
+hl 7 mission-control:alpha
+[ "$RC" = 0 ] || fail "the headless dispatch exited $RC: $ERR"
+unit="$repo/specs/demo/.orchestrate/headless/7"
+ml adopt "$orch" --scope demo:task-7 --headless "$repo"
+[ "$RC" = 0 ] && [ "$OUT" = "adopt${TAB}$hwant${TAB}adopted${TAB}alpha" ] && ok "the record adopts the headless worker" \
+  || fail "the headless record exited $RC and printed: $OUT $ERR"
+for kv in "program${TAB}alpha" "owner${TAB}mission-control:alpha" "kind${TAB}worker" "scope${TAB}demo:task-7" \
+  "backend${TAB}headless-oneshot" "handle${TAB}headless-demo-task-7" "state${TAB}launched" "unit${TAB}$unit"; do
+  grep -qx "$kv" "$hrow" 2>/dev/null || fail "the headless row lacks '$kv': $(cat "$hrow" 2>&1)"
+done
+ml list
+case "$OUT" in
+  *"$hwant${TAB}alpha${TAB}worker${TAB}demo:task-7${TAB}headless-oneshot${TAB}"*) ok "list shows the headless worker as alpha's" ;;
+  *) fail "list does not show the headless worker: $OUT" ;;
+esac
+ml bound
+[ "$(working)" = "$((before + 1))" ] && ok "the host-wide bound counts the headless worker" || fail "bound printed '$OUT' where $before worked before"
+ml wait "$hwant" --on ci
+[ "$RC" = 0 ] || fail "waiting the headless worker exited $RC: $ERR"
+ml bound
+[ "$(working)" = "$before" ] && ok "a waiting headless worker holds no slot" || fail "bound printed '$OUT' for a waiting headless worker"
+ml unwait "$hwant"
+[ "$RC" = 0 ] || fail "unwaiting the headless worker exited $RC: $ERR"
+
+# Retired from elsewhere, as mission control does: the row says which checkout
+# and which unit directory the close is for.
+hpid=$(cat "$unit/pid" 2>/dev/null)
+ML_CD=$tmp ML_REPO_ROOT='' ml retire "$hwant"
+if [ "$RC" = 0 ] && [ "$(printf '%s\n' "$OUT" | cut -f1-3)" = "retire${TAB}$hwant${TAB}released" ] && [ ! -e "$hrow" ]; then
+  ok "retire releases the headless worker and its row"
+else
+  fail "retiring the headless worker exited $RC: $OUT $ERR"
+fi
+if [ -n "$hpid" ] && ! kill -0 "$hpid" 2>/dev/null; then ok "and its process is gone"; else fail "the headless runner '$hpid' outlived its retire"; fi
+[ ! -e "$fleet/dispatch-markers/headless-demo-task-7" ] && ok "and its fleet record is retired" || fail "the headless worker's dispatch marker outlived its retire"
+
+# A run that has ended holds no slot, and still needs its retire.
+: >"$tmp/go-8"
+hl 8 mission-control:alpha
+wait_for "$repo/specs/demo/.orchestrate/headless/8/exit" || fail "the short headless run never ended"
+ml adopt "$orch" --scope demo:task-8 --headless "$repo"
+[ "$RC" = 0 ] || fail "adopting an ended headless worker exited $RC: $ERR"
+ended=$(/bin/sh "$LAUNCH" name --program alpha --kind worker --scope demo:task-8)
+ml bound
+[ "$(working)" = "$before" ] && ok "a headless run that ended holds no slot" || fail "bound printed '$OUT' for an ended headless run"
+ml list
+case "$OUT" in
+  *"$ended${TAB}"*) ok "it is still listed until it is retired" ;;
+  *) fail "list dropped the ended headless run: $OUT" ;;
+esac
+ml retire "$ended"
+[ "$RC" = 0 ] && [ ! -e "$reg/$ended" ] && ok "retire takes an ended headless run" || fail "retiring the ended headless run exited $RC: $OUT $ERR"
+
+# A headless worker registered to no program, or to another, is not adopted.
+: >"$tmp/go-9"
+hl 9 -
+ml adopt "$orch" --scope demo:task-9 --headless "$repo"
+[ "$RC" = 4 ] && ok "a headless worker dispatched for no program is not adopted (exit 4)" || fail "adopting an unowned headless worker exited $RC: $ERR"
+hl 9 mission-control:beta
+ml adopt "$orch" --scope demo:task-9 --headless "$repo"
+[ "$RC" = 4 ] && ok "another program's headless worker is not adopted (exit 4)" || fail "adopting another program's headless worker exited $RC: $ERR"
+
 for n in "$orch" "$direct" "$other"; do
   ml retire "$n" >/dev/null 2>&1 || :
 done
