@@ -315,9 +315,7 @@ the `Dependencies:` lines, so no committed copy has to be kept fresh.
 
 Task IDs are stable and never reused. A single task id is `<n>` or `<n>.<m>`
 (dotted ids insert between existing tasks without renumbering). Wrapped field
-text continues on indented lines. A task of another plan is named after that
-plan (`` `<spec-id>` Task <id> ``); a `Dependencies:` line that cannot be read
-holds its task (the grammar: `spec_parse_dep_refs`, `scripts/spec-parse.sh`).
+text continues on indented lines.
 
 `### Task <id> — <title>`, with the em dash, is the **only** recognized heading
 form (`scripts/check-ledger.sh` and `scripts/spec-validate.sh` both flag
@@ -1568,7 +1566,3 @@ bundle would have to migrate to:
   Version 2 had no park, since its `## Awaiting input` admits no
   non-reference bullet. **No version bump:** the line is optional, a bundle
   without it reads as before, and the dispatch gate is unchanged.
-- 2026-12-23 — The task grammar states how a `Dependencies:` line names another
-  plan's task, and that a line that cannot be read holds its task (*`tasks.md`*).
-  **No version bump:** the reference form was already in use, and a line that
-  reads today keeps its meaning.
