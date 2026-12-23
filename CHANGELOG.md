@@ -1,5 +1,37 @@
 # Changelog
 
+## [0.96.0](https://github.com/inkatze/planwright/compare/v0.95.0...v0.96.0) (2026-12-23)
+
+
+### Features
+
+* **core:** a switch turns on only for the version that was tested ([#1324](https://github.com/inkatze/planwright/issues/1324)) ([b2dfd35](https://github.com/inkatze/planwright/commit/b2dfd35d572c4cd5b1344d132c7d3cce6a1f0790))
+* **core:** a trial restarts on its check's own code, not on a release ([#1310](https://github.com/inkatze/planwright/issues/1310)) ([b480963](https://github.com/inkatze/planwright/commit/b48096397ddde931843ecd94d5df2b03632423a6))
+* **core:** deliver and escalate prompts from a per-user daemon ([#1319](https://github.com/inkatze/planwright/issues/1319)) ([bdee787](https://github.com/inkatze/planwright/commit/bdee787a4e14ce5ac0f7a90f83b9b09f536d60ac))
+* **core:** the engine, the prompts table and the supervisor in the core ([#1298](https://github.com/inkatze/planwright/issues/1298)) ([7c57438](https://github.com/inkatze/planwright/commit/7c57438ae0c6737eddc5c6c83392e4e2bd985b7f))
+* **execute-task:** catch a migration a parallel unit silently skipped ([#1321](https://github.com/inkatze/planwright/issues/1321)) ([dd5ec52](https://github.com/inkatze/planwright/commit/dd5ec528e68ee9fbb2d6fd2db18c39f8ef6cf9ef))
+* **mission-control:** a worker can be launched on another host ([#1322](https://github.com/inkatze/planwright/issues/1322)) ([08b40f9](https://github.com/inkatze/planwright/commit/08b40f9eec114a913f383724111901fcbc57d1ec))
+
+
+### Bug Fixes
+
+* a true step start that falls on a whole minute is accepted ([#1318](https://github.com/inkatze/planwright/issues/1318)) ([77dea54](https://github.com/inkatze/planwright/commit/77dea543015aeeaaac0d0700cc004ae3b5762a62))
+* **core:** masking of adjacent secrets, and a stable reason for one command ([#1315](https://github.com/inkatze/planwright/issues/1315)) ([69930ca](https://github.com/inkatze/planwright/commit/69930ca8b0def06a248e208ce4074a67c3994b6c))
+* **core:** the live-switch check knows service mode ([#1334](https://github.com/inkatze/planwright/issues/1334)) ([de7ffba](https://github.com/inkatze/planwright/commit/de7ffba44edeecafbd58b77c1f27b24455927430))
+* **flight:** a record with long quoted lines passes a line-length lint ([#1332](https://github.com/inkatze/planwright/issues/1332)) ([8b923ec](https://github.com/inkatze/planwright/commit/8b923eca96b504f659b39af3f0c6bcddc9541e3d))
+* **guards:** lines are read more strictly before a command is approved ([#1335](https://github.com/inkatze/planwright/issues/1335)) ([6a5915b](https://github.com/inkatze/planwright/commit/6a5915bbb1f3aba0b04d34388e9bce573edc4bfe))
+* **mission-control:** a hung wake no longer holds up the runner ([#1328](https://github.com/inkatze/planwright/issues/1328)) ([b3b4c5c](https://github.com/inkatze/planwright/commit/b3b4c5c7cbbfd0ccfe8459502334ccb3c552fad4))
+* **mission-control:** a runner told to stop always stops ([#1320](https://github.com/inkatze/planwright/issues/1320)) ([ed3420c](https://github.com/inkatze/planwright/commit/ed3420c6e95f5b9a30907c8e976223e02e27b051))
+* **mission-control:** wake mission control for every worker prompt ([#1314](https://github.com/inkatze/planwright/issues/1314)) ([d280902](https://github.com/inkatze/planwright/commit/d28090286e537a0645077785782be755789d827a))
+* **offload:** offloaded sessions no longer show suggested prompts that read as typed input ([#1311](https://github.com/inkatze/planwright/issues/1311)) ([0642e1b](https://github.com/inkatze/planwright/commit/0642e1b06f6286fb28738fee081861511bce9d79))
+* **skills:** commit a task's work with two plain commands ([#1337](https://github.com/inkatze/planwright/issues/1337)) ([27ff230](https://github.com/inkatze/planwright/commit/27ff23093e6331553d45788b29060a3bf9f049c0))
+
+
+### Performance Improvements
+
+* **mission-control:** listing and pruning events costs far less ([#1326](https://github.com/inkatze/planwright/issues/1326)) ([103c547](https://github.com/inkatze/planwright/commit/103c547e243344839d9e390725c7cc7214efa86c))
+* **mission-control:** one panel digest starts 103 programs instead of 287 ([#1330](https://github.com/inkatze/planwright/issues/1330)) ([aa9b3e2](https://github.com/inkatze/planwright/commit/aa9b3e203b3560f86c6af057fe68468c513aca5e))
+
 ## [0.95.0](https://github.com/inkatze/planwright/compare/v0.94.0...v0.95.0) (2026-12-21)
 
 
