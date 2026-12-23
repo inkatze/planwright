@@ -55,9 +55,11 @@ REQ-H1.12).
 Every turn on or off is written to the decision log under the `live-switch`
 tier and to the store as an `operator-report` event; the decision's index
 row, the event and the switch share one transaction. A window a changed check
-ends in shadow is logged under the same tier, with its dates, what it counted
+ends without turning its switch off is logged under the same tier, with its dates, what it counted
 and the digests it was judged by; the ending of an unclean one is reported to
-the operator too, naming what it was unclean on and which digest changed. The
+the operator too, naming what it was unclean on and which digest changed. A switch
+off, a return to the trial and a hold that end an unclean window say in their
+own report what it was unclean on. The
 log line is written
 before that transaction commits and stays if it does not, so a turn counts as
 logged only once the store's index holds it: a line no index row points at
@@ -126,8 +128,8 @@ waits until:
 
 A call judged or ruled a floor act, one the operator cannot judge either, and
 one whose text can no longer be read are each a difference. With no unread call
-there is no sample and no review. A window any of these still holds open at
-twice its length is raised as one missing a session type is.
+there is no sample and no review. A window that the missing sandbox
+run, or any of the three above, still holds open at twice its length is raised as one missing a session type is.
 
 **Where a call's text comes from.** The harness gives the hook every session
 type's calls in the same form (a tower's, a worker's, a subagent's), so the
@@ -258,8 +260,9 @@ the hook, it migrates an older store and keeps its settings snapshot there.
   turn, over the one slice named, and prints one line for it: what it did and
   why (`turned on everywhere: ...`, `turned on for program <p> only: ...`,
   `raised for Task <t>'s Awaiting input: ...`, `no change: <why>`), or
-  `not judged this turn` when a setting or the store could not be read or its
-  switch could not be written, the error on stderr saying why. A turn naming no slice is refused. A window already raised
+  `not judged this turn` when the window's setting or the opened store could not
+  be read or its switch could not be written, the error on stderr saying why. A
+  store that cannot be opened prints only the error. A turn naming no slice is refused. A window already raised
   is said again at every turn while it stays open; the `operator-report` event
   is the durable copy, and the session running the go-live task records the
   entry.
@@ -280,12 +283,14 @@ the hook, it migrates an older store and keeps its settings snapshot there.
 - `planwright live-switch sample <slice>` prints the drawn calls for the session
   that reads them, and `planwright live-switch review <slice> <id>=<verdict> ...`
   records its verdicts, every drawn call in one go. A refused review is not
-  recorded, but the first verdict it gave on a drawn call stands; from a session
-  that ran a turn over the window, only `floor` does.
+  recorded, but the first verdict it gave on a drawn call stands, unless a word
+  in it is no verdict, when nothing is recorded. From a session that ran a turn
+  over the window, or outside any session, only `floor` stands.
 - `planwright live-switch unjudged <slice>` shows the operator the calls their
   reader was unsure of. It writes to the controlling terminal, not to its
   output, refuses to run inside a session, and records the calls as shown once
-  the operator types `yes`. It fails when none could be recorded.
+  the operator types `yes`. It fails when calls were waiting and
+  none could be recorded; when none waits it says so and exits 0.
 - `planwright live-switch checks` prints what this build judges each slice's
   trial by, and reads no store. CI compares two builds' lines.
 
@@ -293,8 +298,8 @@ A call's text is printed with every character a terminal would act on written
 out.
 
 The command exits 0 when what was asked ran, whether or not a switch moved; 1
-when a slice could not be judged, or an act, a review or a showing was refused
-or had nothing to work on, a busy store named on stderr; 2 on a usage error; and the shell's status on an
+when a slice could not be judged, or an act, a review or a showing was refused (no
+sample drawn included), a busy store named on stderr; 2 on a usage error; and the shell's status on an
 interrupt or hangup.
 
 ## What it does not do yet
