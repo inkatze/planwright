@@ -116,27 +116,181 @@ func TestAChangeWithNoWindowIsRecordedQuietly(t *testing.T) {
 	}
 }
 
-// REQ-H1.5: an unclean window stays unclean through a changed check; only
-// the operator's return to the trial clears it.
-func TestAChangeKeepsAnUncleanWindow(t *testing.T) {
+// judged is the slice with a judging package of the digest given.
+func judged(s Slice, digest string) Slice {
+	s.Judging = []Package{{Path: "core/internal/floor", Code: digest}}
+	return s
+}
+
+// release is the mechanism of an executable registering the slice given, over
+// the fixture's store.
+func (f *fixture) release(s Slice) *Mechanism {
+	f.t.Helper()
+	o := f.opts
+	o.Slices = []Slice{s}
+	m, err := New(f.st, o)
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	return m
+}
+
+func (f *fixture) openWindows(s Slice) string {
+	return f.one("SELECT count(*) FROM shadow_windows WHERE slice='" + s.Name + "' AND ended IS NULL")
+}
+
+// REQ-H1.13: a changed check ends an unclean window as it ends a clean one,
+// reported naming what it was unclean on and which digest changed; the new
+// window takes no tally over and runs its whole length.
+func TestAChangeEndsAnUncleanWindow(t *testing.T) {
 	f := build(t, question)
 	f.rebase(question, "sha256:a")
 	f.see(question, MustAllowRefusal)
+	f.clk.Advance(day)
 	f.rebase(question, "sha256:b")
-	if got := f.one("SELECT count(*) FROM shadow_windows WHERE slice='question-check' AND ended IS NULL"); got != "1" {
-		t.Fatalf("%s open windows after the change, want the unclean one kept", got)
+	if got := f.openWindows(question); got != "0" {
+		t.Fatalf("%s open windows after the change, want none", got)
+	}
+	r := f.reports()
+	if len(r) != 1 || !strings.Contains(r[0], MustAllowRefusal) || !strings.Contains(r[0], "its rules (sha256:a to sha256:b)") || strings.Contains(r[0], "its own code") {
+		t.Errorf("reported %q; want what it was unclean on and the digest that changed", r)
+	}
+	f.rules = "sha256:b"
+	f.see(question, "")
+	f.clk.Advance(windows[WindowDefault] - 1)
+	if f.eval(); f.live(question, "") {
+		t.Error("the new window closed before its whole length")
+	}
+	f.clk.Advance(1)
+	if f.eval(); !f.live(question, "") {
+		t.Error("the new window, closed clean, did not turn the check on")
+	}
+}
+
+// REQ-H1.13: changed judging code ends the window, clean or not, and leaves a
+// live switch on, a slice live everywhere opening no new window.
+func TestChangedJudgingCodeEndsTheWindowAlone(t *testing.T) {
+	for _, differs := range []string{"", MustAllowRefusal} {
+		f := build(t, judged(question, "sha256:j"))
+		f.rebase(question, "sha256:a")
+		f.see(question, differs)
+		if err := f.release(judged(question, "sha256:k")).Rebase(t.Context(), question.Name, "sha256:a"); err != nil {
+			t.Fatal(err)
+		}
+		if got := f.openWindows(question); got != "0" {
+			t.Errorf("differing on %q: the window is still open", differs)
+		}
+		if logs := f.logged(); len(logs) != 1 || !strings.Contains(logs[0].Reason, "the judging package floor (sha256:j to sha256:k)") {
+			t.Errorf("differing on %q: logged %+v", differs, logs)
+		}
+		if want := map[string]int{"": 0, MustAllowRefusal: 1}[differs]; len(f.reports()) != want {
+			t.Errorf("differing on %q: reported %q, want %d", differs, f.reports(), want)
+		}
+	}
+
+	f := build(t, judged(question, "sha256:j"))
+	f.liveOn(question)
+	later := f.release(judged(question, "sha256:k"))
+	if err := later.Rebase(t.Context(), question.Name, "sha256:a"); err != nil {
+		t.Fatal(err)
+	}
+	if !later.Live(t.Context(), question.Name, "") {
+		t.Error("changed judging code turned a live switch off")
+	}
+	if err := later.Observe(t.Context(), question.Name, Observation{}); err != nil {
+		t.Fatal(err)
+	}
+	if got := f.openWindows(question); got != "0" {
+		t.Errorf("a slice live everywhere has %s open windows after its judging code changed", got)
+	}
+}
+
+// REQ-H1.13: a window holding no version, or no judging digest, ends when the
+// first is recorded.
+func TestAWindowHoldingNoDigestEndsAtTheFirst(t *testing.T) {
+	f := build(t, question)
+	if err := f.Observe(t.Context(), question.Name, Observation{}); err != nil {
+		t.Fatal(err)
+	}
+	f.rebase(question, "sha256:a")
+	if got := f.openWindows(question); got != "0" {
+		t.Error("a window holding no version outlived the first recorded")
 	}
 	f.see(question, "")
-	f.clk.Advance(2 * windows[WindowDefault])
+	if err := f.release(judged(question, "sha256:j")).Rebase(t.Context(), question.Name, "sha256:a"); err != nil {
+		t.Fatal(err)
+	}
+	if got := f.openWindows(question); got != "0" {
+		t.Error("a window holding no judging digest outlived the first recorded")
+	}
+	if logs := f.logged(); len(logs) != 2 || !strings.Contains(logs[1].Reason, "the judging package floor (none to sha256:j)") {
+		t.Errorf("logged %+v", logs)
+	}
+}
+
+// REQ-H1.13: a release that changes none of them leaves the window as it was,
+// clean or unclean, whichever release observes.
+func TestTheSameDigestsKeepTheWindow(t *testing.T) {
+	for _, differs := range []string{"", MustAllowRefusal} {
+		f := build(t, judged(question, "sha256:j"))
+		f.rebase(question, "sha256:a")
+		f.see(question, differs)
+		same := f.release(judged(question, "sha256:j"))
+		if err := same.Rebase(t.Context(), question.Name, "sha256:a"); err != nil {
+			t.Fatal(err)
+		}
+		if err := same.Observe(t.Context(), question.Name, Observation{}); err != nil {
+			t.Fatal(err)
+		}
+		if got := f.one("SELECT count(*) FROM shadow_windows"); got != "1" || len(f.logged()) != 0 {
+			t.Errorf("differing on %q: %s windows, logged %+v; want the one kept", differs, got, f.logged())
+		}
+	}
+}
+
+// REQ-H1.13: every window ended since the switch was last on is shown with
+// the present one's state and in the report of the switch turning on, with
+// its dates, counts and digests.
+func TestEndedWindowsStayInView(t *testing.T) {
+	f := build(t, judged(question, "sha256:j"))
+	f.rebase(question, "sha256:a")
+	f.see(question, MustAllowRefusal)
+	f.see(question, "")
+	f.clk.Advance(day)
+	f.rebase(question, "sha256:b")
+	f.see(question, "")
+	f.clk.Advance(time.Hour)
+	f.rebase(question, "sha256:e")
+	f.rules = "sha256:e"
+	f.see(question, "")
+	at := func(d time.Duration) string { return epoch.Add(d).Format(time.RFC3339) }
+	want := []string{
+		"opened " + at(0) + ", ended " + at(day) + ": 2 inputs, unclean (must-allow 1)",
+		"opened " + at(day) + ", ended " + at(day+time.Hour) + ": 1 input, clean",
+		"rules sha256:a", "rules sha256:b", "judged by floor sha256:j",
+	}
+	out := f.eval()
+	for _, w := range want {
+		if len(out.Waiting) != 1 || !strings.Contains(out.Waiting[0].Why, w) {
+			t.Errorf("the turn's line does not say %q: %+v", w, out)
+		}
+	}
+	f.clk.Advance(windows[WindowDefault])
 	f.eval()
-	if f.live(question, "") {
-		t.Error("a changed check cleared an unclean window and went live")
+	r := f.reports()
+	for _, w := range want {
+		if !strings.Contains(r[len(r)-1], w) || !strings.Contains(r[len(r)-1], "turned on") {
+			t.Errorf("the report of the turn on does not say %q: %q", w, r[len(r)-1])
+		}
 	}
-	if len(f.logged()) != 0 {
-		t.Error("keeping an unclean window was logged as a restart")
+	if len(r) != 2 {
+		t.Errorf("%d reports, want one for the unclean window's end and one for the turn on: %q", len(r), r)
 	}
-	if got := f.one("SELECT version FROM live_switches WHERE slice='question-check'"); got != "code sha256:c; rules sha256:b" {
-		t.Errorf("version %q, want %q recorded", got, "code sha256:c; rules sha256:b")
+	f.rebase(question, "sha256:f")
+	f.rules = "sha256:f"
+	f.see(question, "")
+	if out := f.eval(); strings.Contains(out.Waiting[0].Why, "ended "+at(day)) {
+		t.Errorf("a window ended before the switch was last on is still shown: %q", out.Waiting[0].Why)
 	}
 }
 

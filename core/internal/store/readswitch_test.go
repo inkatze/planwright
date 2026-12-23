@@ -19,11 +19,11 @@ func TestReadSwitchReadsWithoutTheWriteLock(t *testing.T) {
 		t.Fatalf("a slice with no row read %+v, %v; want off with no window", got, err)
 	}
 	for _, typ := range []string{"headless-worker", "headless-worker", "kickoff"} {
-		if err := s.ObserveShadow(ctx, "question-check", typ, ""); err != nil {
+		if err := s.ObserveShadow(ctx, "question-check", Observed{SessionType: typ}); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if err := s.ObserveShadow(ctx, "question-check", "kickoff", "must-allow"); err != nil {
+	if err := s.ObserveShadow(ctx, "question-check", Observed{SessionType: "kickoff", Differs: "must-allow"}); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.UpdateSwitch(ctx, "question-check", nil, func(Switch, time.Time) (*SwitchWrite, error) {

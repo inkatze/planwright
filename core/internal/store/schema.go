@@ -152,6 +152,34 @@ CREATE TABLE inbox_notices (
   item TEXT PRIMARY KEY REFERENCES inbox_items(id) ON DELETE CASCADE, tried INTEGER NOT NULL,
   at INTEGER
 ) STRICT;
+`, `
+ALTER TABLE live_switches ADD COLUMN judging TEXT;
+ALTER TABLE live_switches ADD COLUMN on_window INTEGER;
+ALTER TABLE shadow_windows ADD COLUMN version TEXT;
+ALTER TABLE shadow_windows ADD COLUMN judging TEXT;
+ALTER TABLE shadow_windows ADD COLUMN host TEXT;
+ALTER TABLE shadow_windows ADD COLUMN drawn INTEGER;
+ALTER TABLE shadow_windows ADD COLUMN reviewed INTEGER;
+ALTER TABLE shadow_windows ADD COLUMN reviewer TEXT;
+UPDATE shadow_windows SET version=(SELECT version FROM live_switches s WHERE s.slice=shadow_windows.slice)
+  WHERE ended IS NULL AND EXISTS (SELECT 1 FROM live_switches s WHERE s.slice=shadow_windows.slice AND s.at<=shadow_windows.opened);
+CREATE TABLE shadow_counts (
+  window INTEGER NOT NULL REFERENCES shadow_windows(id), session_type TEXT NOT NULL, what TEXT NOT NULL,
+  seen INTEGER NOT NULL, PRIMARY KEY (window, session_type, what)
+) STRICT;
+CREATE TABLE shadow_calls (
+  id TEXT PRIMARY KEY, window INTEGER NOT NULL REFERENCES shadow_windows(id), mark TEXT NOT NULL,
+  session_type TEXT NOT NULL, session TEXT NOT NULL, tool_use TEXT NOT NULL, text TEXT, at INTEGER NOT NULL,
+  drawn INTEGER NOT NULL DEFAULT 0 CHECK (drawn IN (0,1)), verdict TEXT, reader TEXT, shown INTEGER,
+  ruling TEXT, ruled_by TEXT
+) STRICT;
+CREATE INDEX shadow_calls_window ON shadow_calls(window, drawn);
+CREATE TABLE shadow_turns (
+  window INTEGER NOT NULL REFERENCES shadow_windows(id), session TEXT NOT NULL, PRIMARY KEY (window, session)
+) STRICT;
+CREATE TABLE sandbox_proofs (
+  host TEXT NOT NULL, slice TEXT NOT NULL, version TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (host, slice, version)
+) STRICT;
 `}
 
 // prunable are the tables retention may trim. Work products and approval

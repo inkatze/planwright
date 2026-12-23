@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"path"
 	"regexp"
 	"slices"
 	"strings"
@@ -63,6 +64,22 @@ func (s Slice) check() error {
 		return bad("the program is malformed")
 	case s.WindowKey != "" && !keyShape.MatchString(s.WindowKey):
 		return bad("the window setting's name is malformed")
+	}
+	for _, p := range s.Judging {
+		if p.Path == "" || p.Code == "" {
+			return bad("a judging package has no path or no digest")
+		}
+	}
+	for i, d := range s.Intended {
+		if !nameShape.MatchString(d.Name) || d.Excuses == nil || slices.ContainsFunc(s.Intended[:i], func(e Intended) bool { return e.Name == d.Name }) {
+			return bad("an intended difference is malformed or listed twice")
+		}
+	}
+	switch {
+	case s.Unread && s.Kind != Permission:
+		return bad("only a slice deciding permissions leaves an unread call uncounted")
+	case len(s.Intended) > 0 && s.Kind != Replaces:
+		return bad("only a slice replacing a path lists intended differences")
 	}
 	switch s.Kind {
 	case Permission, NoPath:
@@ -172,9 +189,23 @@ func (m *Mechanism) Observe(ctx context.Context, slice string, o Observation) er
 		return fmt.Errorf("liveswitch: slice %s needs a known session type, not %q", s.Name, o.SessionType)
 	case o.SessionType != "" && !call.KnownType(o.SessionType):
 		return fmt.Errorf("liveswitch: %q is not a session type", o.SessionType)
+	case o.Unread != nil && (!s.Unread || o.Differs != ""):
+		return fmt.Errorf("liveswitch: slice %s leaves no such call uncounted", s.Name)
 	}
-	return m.st.ObserveShadow(ctx, s.Name, o.SessionType, o.Differs)
+	in := store.Observed{SessionType: o.SessionType, Differs: o.Differs, Shell: o.Shell, Host: m.opts.Host}
+	switch {
+	case o.Unread != nil:
+		in.Uncounted, in.Session, in.ToolUse, in.Text = store.Unread, o.Unread.Session, o.Unread.ToolUse, o.Unread.Text
+	case o.Differs != "" && o.Case != nil:
+		if i := slices.IndexFunc(s.Intended, func(d Intended) bool { return d.Excuses(o.Case) }); i >= 0 {
+			in.Differs, in.Uncounted = "", intended+s.Intended[i].Name
+		}
+	}
+	return m.st.ObserveShadow(ctx, s.Name, in)
 }
+
+// intended begins the tally of the inputs an intended difference excuses.
+const intended = "intended "
 
 // version names the slice's check as its shadow record judges it.
 func (s Slice) version(rules string) string {
@@ -183,6 +214,17 @@ func (s Slice) version(rules string) string {
 		v += "; rules " + rules
 	}
 	return v
+}
+
+// judging names the code outside the slice's own package that judges its
+// differences, each package by its last element; "" when there is none.
+func (s Slice) judging() string {
+	var parts []string
+	for _, p := range s.Judging {
+		parts = append(parts, path.Base(p.Path)+" "+p.Code)
+	}
+	slices.Sort(parts)
+	return strings.Join(parts, "; ")
 }
 
 // tested is the version of the slice's check a turn tests: the slice's own
@@ -222,15 +264,17 @@ func (m *Mechanism) Current(ctx context.Context, slice, rules string) (bool, err
 	return err == nil && s.Code != "" && v == s.version(rules), err
 }
 
-// Rebase records the version of the slice's check its shadow record judges:
-// the digest of the slice's own code with rules, the digest of the rules the
-// check reads, empty for a slice that reads none. The executable's build is
-// no part of it, so a release that changes neither is the same check. The
-// first version is recorded as it is. A different one is a changed
-// check, which drops back to shadow until its window closes again: a live
-// switch turns off, logged and reported, and an open clean window ends,
-// logged, a new one opening with the next input. An unclean window and a
-// switch the operator turned off stay as they are.
+// Rebase records what the slice's shadow record is judged by: its check's
+// version, which is the digest of the slice's own code with rules, the digest
+// of the rules the check reads, empty for a slice that reads none; and the
+// digest of each package that judges its differences from outside. The
+// executable's build is no part of either, so a release that changes none of
+// them changes nothing here. Otherwise the window ends, open or closed, clean
+// or unclean, as it does at the first digest recorded where it held none, and
+// a new one opens with the next input. A changed version also turns a live
+// switch off; changed judging code alone leaves it on. A switch the operator
+// turned off stays off. Each ending is logged, and that of an unclean window
+// reported.
 func (m *Mechanism) Rebase(ctx context.Context, slice, rules string) error {
 	s, err := m.slice(slice)
 	if err != nil {
@@ -239,35 +283,50 @@ func (m *Mechanism) Rebase(ctx context.Context, slice, rules string) error {
 	if s.Code == "" {
 		return fmt.Errorf("liveswitch: slice %s is registered with no digest of its own code", s.Name)
 	}
-	version := s.version(rules)
-	// The common case, a version already recorded, is read without the write
+	version, judging := s.version(rules), s.judging()
+	// The common case, a check already recorded, is read without the write
 	// lock; a change is decided again under it.
-	if cur, err := m.st.SwitchVersion(ctx, s.Name); err == nil && cur == version {
+	if v, j, stale, err := m.st.SwitchCheck(ctx, s.Name); err == nil && v == version && j == judging && !stale {
 		return nil
 	}
-	return m.st.UpdateSwitch(ctx, s.Name, nil, func(sw store.Switch, _ time.Time) (*store.SwitchWrite, error) {
-		keep := &store.SwitchWrite{State: sw.State, Held: sw.Held, Reported: sw.Reported, Version: version}
-		switch {
-		case sw.Version == version:
-			return nil, nil
-		case sw.Version == "", sw.Held:
-			return keep, nil
-		case sw.State != store.SwitchOff:
-			w, _ := written(store.SwitchOff, false, Flip{Slice: s.Name, To: store.SwitchOff,
-				Cause: "its check changed, so it is back in shadow until a new window closes clean"})
-			w.EndWindow, w.Version = true, version
-			return w, nil
-		case sw.Window == nil, !clean(sw.Window):
-			// An unclean window stays unclean: only the operator's return
-			// to the trial clears it.
-			return keep, nil
+	return m.st.UpdateSwitch(ctx, s.Name, nil, func(sw store.Switch, now time.Time) (*store.SwitchWrite, error) {
+		w := sw.Window
+		held := store.Window{Version: sw.Version, Judging: sw.Judging}
+		if w != nil {
+			held = *w
 		}
-		keep.EndWindow = true
-		text := fmt.Sprintf("slice %s's check changed while in shadow: its window restarts with its next input", s.Name)
-		sum := sha256.Sum256([]byte(s.Name + "\x00" + version))
-		keep.Log = &store.DecisionEntry{Outcome: store.SwitchOff, Tier: Tier, Class: s.Name, Reason: text,
-			Digest: "sha256:" + hex.EncodeToString(sum[:])}
-		return keep, nil
+		stale := held.Version != version || held.Judging != judging
+		if sw.Version == version && sw.Judging == judging && !stale {
+			return nil, nil
+		}
+		what := strings.Join(changes(held, version, judging), " and ")
+		ended := ""
+		if w != nil && stale {
+			closed := *w
+			closed.Ended = now
+			ended = describe(closed)
+		}
+		var write *store.SwitchWrite
+		if sw.State != store.SwitchOff && sw.Version != "" && sw.Version != version {
+			cause := "its check changed, " + what + ", so it is back in shadow until a new window closes clean"
+			if ended != "" && !clean(w) {
+				cause += "; its window ended: " + ended
+			}
+			write, _ = written(store.SwitchOff, false, Flip{Slice: s.Name, To: store.SwitchOff, Cause: cause})
+		} else {
+			write = &store.SwitchWrite{State: sw.State, Held: sw.Held, Reported: sw.Reported}
+			if ended != "" {
+				text := fmt.Sprintf("slice %s's trial changed, %s: its window restarts with its next input, and the one it had ended: %s", s.Name, what, ended)
+				sum := sha256.Sum256([]byte(s.Name + "\x00" + version + "\x00" + judging))
+				write.Log = &store.DecisionEntry{Outcome: sw.State, Tier: Tier, Class: s.Name, Reason: text,
+					Digest: "sha256:" + hex.EncodeToString(sum[:])}
+				if !clean(w) {
+					write.Report = text
+				}
+			}
+		}
+		write.EndWindow, write.Version, write.Judging = ended != "", version, judging
+		return write, nil
 	})
 }
 
@@ -320,16 +379,27 @@ func (m *Mechanism) Evaluate(ctx context.Context, name string) (Outcome, error) 
 	} else {
 		version, hold = m.tested(ctx, s, judged)
 	}
+	t := turn{slice: s, length: length, version: version, hold: hold, session: m.opts.Session, limit: UnreadLimit, sample: UnreadSample}
+	var unruled error
+	if s.Unread {
+		if unruled, err = m.beforeClose(ctx, &t); err != nil {
+			return Outcome{}, fmt.Errorf("liveswitch: slice %s: %w", name, err)
+		}
+	}
 	var flip *Flip
 	var entry *Entry
 	var why string
 	err = m.st.UpdateSwitch(ctx, name, nil, func(sw store.Switch, now time.Time) (*store.SwitchWrite, error) {
 		var w *store.SwitchWrite
-		w, flip, entry, why = advance(s, sw, now, length, version, hold)
+		t.now = now
+		w, flip, entry, why = t.advance(sw)
 		return w, nil
 	})
 	if err != nil {
 		return Outcome{}, fmt.Errorf("liveswitch: slice %s: %w", name, err)
+	}
+	if unruled != nil && why != "" {
+		why += "; the rulings could not be read: " + unruled.Error()
 	}
 	var out Outcome
 	switch {
@@ -358,59 +428,97 @@ func idle(sw store.Switch) (why string, is bool) {
 	return "", false
 }
 
+// turn is one turn over a slice: what it read before it took the write lock,
+// and the clock's reading under it.
+type turn struct {
+	slice   Slice
+	now     time.Time
+	length  time.Duration
+	version string
+	// hold is why the switch does not turn on whatever its window holds.
+	hold    error
+	session string
+	// limit and sample are the bounds the unread calls are held to, and
+	// proven the host a sandbox proof is recorded for.
+	limit, sample int
+	proven        string
+}
+
 // advance is what the core does to one switch on its own checks: nothing,
-// with why, the next step on, or a raise. It turns a switch on only when
-// nothing holds it and the version recorded, read under the write lock, is
-// the one tested.
-func advance(s Slice, sw store.Switch, now time.Time, length time.Duration, version string, hold error) (*store.SwitchWrite, *Flip, *Entry, string) {
+// with why, the next step on, or a raise. Each says the windows ended since
+// the switch was last on.
+func (t turn) advance(sw store.Switch) (*store.SwitchWrite, *Flip, *Entry, string) {
+	w, flip, entry, why := t.judge(sw)
+	earlier := endedWindows(sw.Ended)
+	if why != "" {
+		why += earlier
+	}
+	if entry != nil {
+		entry.Text += earlier
+		w.Report = "Awaiting input on Task " + entry.Task + ": " + entry.Text
+	}
+	if t.slice.Unread && t.session != "" && sw.Window != nil {
+		if w == nil {
+			w = &store.SwitchWrite{State: sw.State, Held: sw.Held, Reported: sw.Reported}
+		}
+		w.Turn = t.session
+	}
+	return w, flip, entry, why
+}
+
+// judge turns the switch on only when nothing holds it and the version
+// recorded, read under the write lock, is the one tested.
+func (t turn) judge(sw store.Switch) (*store.SwitchWrite, *Flip, *Entry, string) {
 	if why, is := idle(sw); is {
 		return nil, nil, nil, why
 	}
-	w := sw.Window
+	s, w := t.slice, sw.Window
 	opened := "its shadow window, opened " + w.Opened.Format(time.RFC3339) + ","
-	unclean := func() string {
-		return fmt.Sprintf("%s is unclean (an input differed on %s), and only the operator's return to its trial clears it",
-			opened, strings.Join(differences(w), ", "))
-	}
-	age := now.Sub(w.Opened)
-	if age < length {
+	unclean := fmt.Sprintf("unclean (an input differed on %s), and only a changed check or the operator's return to its trial clears",
+		strings.Join(differences(w), ", "))
+	age := t.now.Sub(w.Opened)
+	if age < t.length {
 		if !clean(w) {
-			return nil, nil, nil, unclean()
+			return nil, nil, nil, opened + " is " + unclean + " it"
 		}
-		return nil, nil, nil, fmt.Sprintf("%s closes no earlier than %s", opened, w.Opened.Add(length).Format(time.RFC3339))
+		return nil, nil, nil, fmt.Sprintf("%s closes no earlier than %s", opened, w.Opened.Add(t.length).Format(time.RFC3339))
 	}
 	if unseen := unseenTypes(s, w); len(unseen) > 0 {
 		types := strings.Join(unseen, ", ")
 		// Waiting on the missing types would be in vain on an unclean window.
 		also := ""
 		if !clean(w) {
-			also = fmt.Sprintf("; it is also unclean (an input differed on %s), and only the operator's return to its trial clears that",
-				strings.Join(differences(w), ", "))
+			also = "; it is also " + unclean + " that"
 		}
 		switch {
 		case w.Raised:
 			return nil, nil, nil, fmt.Sprintf("%s is still open past twice its length and was raised on Task %s: it holds no decision from %s%s",
 				opened, s.GoLive, types, also)
-		case age-length < length:
+		case age-t.length < t.length:
 			return nil, nil, nil, fmt.Sprintf("%s holds no decision yet from %s, and is raised if it still holds none at %s%s",
-				opened, types, w.Opened.Add(2*length).Format(time.RFC3339), also)
+				opened, types, w.Opened.Add(2*t.length).Format(time.RFC3339), also)
 		}
 		e := &Entry{Slice: s.Name, Task: s.GoLive, Text: fmt.Sprintf(
 			"the %s slice's shadow window, opened %s, is still open at twice its configured length (%s): it holds no decision from %s",
-			s.Name, w.Opened.Format(time.RFC3339), length, types)}
-		return &store.SwitchWrite{State: sw.State, Held: sw.Held, Reported: sw.Reported, Raise: true,
-			Report: "Awaiting input on Task " + e.Task + ": " + e.Text}, nil, e, ""
+			s.Name, w.Opened.Format(time.RFC3339), t.length, types)}
+		return &store.SwitchWrite{State: sw.State, Held: sw.Held, Reported: sw.Reported, Raise: true}, nil, e, ""
 	}
 	if !clean(w) {
-		return nil, nil, nil, unclean()
+		return nil, nil, nil, opened + " is " + unclean + " it"
 	}
+	hold := t.hold
 	if hold == nil {
-		hold = matches(sw.Version, version)
+		hold = matches(sw.Version, t.version)
 	}
 	if hold != nil {
 		return nil, nil, nil, fmt.Sprintf("its shadow window closed clean, but %v", hold)
 	}
-	write, flip := turnOn(s, sw, "its shadow window closed clean and the must-allow set passed")
+	if s.Unread {
+		if write, why := t.unread(sw); why != "" {
+			return write, nil, nil, opened + " " + why
+		}
+	}
+	write, flip := turnOn(s, sw, "its shadow window closed clean and the must-allow set passed"+uncounted(s, w)+endedWindows(sw.Ended))
 	if write == nil {
 		return nil, nil, nil, fmt.Sprintf("it is on for program %s only, and its second step waits for that step's slice report", s.Program)
 	}
@@ -562,7 +670,11 @@ func operatorAct(s Slice, sw store.Switch, r Request) (*store.SwitchWrite, *Flip
 		if sw.State == store.SwitchOn {
 			return nil, nil, refused("slice %s is already live", s.Name)
 		}
-		w, f := turnOn(s, sw, "the operator's early go-live on approval record "+r.Approval)
+		cause := "the operator's early go-live on approval record " + r.Approval
+		if sw.Window != nil {
+			cause += "; its window: " + describe(*sw.Window)
+		}
+		w, f := turnOn(s, sw, cause+endedWindows(sw.Ended))
 		if w == nil {
 			return nil, nil, refused("slice %s's first step has no slice report recorded", s.Name)
 		}

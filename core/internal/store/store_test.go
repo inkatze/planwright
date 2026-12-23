@@ -457,7 +457,7 @@ func TestPruningRecordsItself(t *testing.T) {
 // A clock that reads the same twice still gives two snapshots, newest last.
 func TestSnapshotsAtOneClockReading(t *testing.T) {
 	o := options(t)
-	o.Snapshots = 10
+	o.Snapshots = len(migrations) + 2
 	s := open(t, o)
 	before, _ := filepath.Glob(filepath.Join(o.Dir, "snapshots", "*.db"))
 	for _, rule := range []string{"first", "second"} {

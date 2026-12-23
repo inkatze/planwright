@@ -209,11 +209,12 @@ func TestAnActNeedsTheVersionItsRecordNames(t *testing.T) {
 			f.approve("a-1", act, question.Name)
 			f.rules = "sha256:b"
 			f.rebase(question, f.rules)
+			before := len(f.logged())
 			_, err := f.act(act, question, "a-1")
 			if !errors.Is(err, ErrRefused) || !strings.Contains(err.Error(), commit) || !strings.Contains(err.Error(), question.version("sha256:b")) {
 				t.Errorf("the act came back as %v; want a refusal naming both versions", err)
 			}
-			if !f.unused() || len(f.logged()) != 0 || f.live(question, "") {
+			if !f.unused() || len(f.logged()) != before || f.live(question, "") {
 				t.Error("the refused act used its record, logged a flip or moved the switch")
 			}
 		})

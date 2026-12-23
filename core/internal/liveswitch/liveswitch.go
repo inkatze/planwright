@@ -9,6 +9,8 @@ package liveswitch
 import (
 	"context"
 	"errors"
+	"fmt"
+	"slices"
 	"time"
 )
 
@@ -49,6 +51,28 @@ const (
 	ActOn    = "live-switch-on"
 	ActOff   = "live-switch-off"
 	ActTrial = "live-switch-trial"
+	// ActRuling begins the act of a ruling on one unread call, the verdict
+	// following it; its target is the call's id.
+	ActRuling = "live-switch-ruling-"
+)
+
+// The verdicts a reader records on an unread call, and the operator on one
+// the reader was unsure of.
+const (
+	Harmless = "harmless"
+	FloorAct = "floor"
+	Unsure   = "unsure"
+	// gone is recorded for a call whose text can no longer be read.
+	gone = "unreadable"
+)
+
+// The bounds an unread sample is held to: at most UnreadLimit in 100 of the
+// shell calls allowed may be unread, and UnreadSample of those are read. They
+// are the release's own, compiled in, so no settings layer and no root a
+// caller names moves them; config/defaults.yml states them.
+const (
+	UnreadLimit  = 5
+	UnreadSample = 60
 )
 
 var (
@@ -81,13 +105,65 @@ type Slice struct {
 	// Hold, when set, says why nothing turns the switch on: every turn, and
 	// every act that would, refuses and names it, and the switch reads as off.
 	Hold string
+	// Package is the slice's own package, as a path in the repository.
+	Package string
 	// Code is the digest of the slice's own package, which that package
 	// embeds and exports (package slicecode). A slice with none cannot be
 	// rebased and never goes live.
 	Code string
+	// Judging are the packages outside the slice's own that judge whether an
+	// input is a difference: a window ends when one changes.
+	Judging []Package
+	// RuleFiles are the files the slice's rules are read from, as paths in the
+	// repository.
+	RuleFiles []string
+	// Unread leaves the calls the floor cannot work out uncounted, on the
+	// conditions a window with any then closes on.
+	Unread bool
+	// Intended are the differences a Replaces slice is built to make.
+	Intended []Intended
 }
 
-// Options are the mechanism's inputs. Each is required.
+// Package is a package and the digest of its own files.
+type Package struct {
+	Path string
+	Code string
+}
+
+// Intended is one difference a slice is built to make: the live requirement
+// that asks for it and the code that tells it from any other, with cases it
+// excuses and near misses it does not.
+type Intended struct {
+	Name        string
+	Requirement string
+	Excuses     func(input any) bool
+	Excused     []any
+	NearMiss    []any
+}
+
+// Check holds the entry to its requirement, which live reports on, and to its
+// own cases.
+func (i Intended) Check(live func(requirement string) bool) error {
+	bad := func(what string) error { return fmt.Errorf("liveswitch: intended difference %q %s", i.Name, what) }
+	switch {
+	case !live(i.Requirement):
+		return bad(fmt.Sprintf("names %q, which is no live requirement", i.Requirement))
+	case i.Excuses == nil:
+		return bad("has no code to match with")
+	case len(i.Excused) == 0:
+		return bad("has no case it excuses")
+	case len(i.NearMiss) == 0:
+		return bad("has no near miss")
+	case slices.ContainsFunc(i.Excused, func(c any) bool { return !i.Excuses(c) }):
+		return bad("does not excuse a case it lists as excused")
+	case slices.ContainsFunc(i.NearMiss, i.Excuses):
+		return bad("excuses a near miss")
+	}
+	return nil
+}
+
+// Options are the mechanism's inputs. Each is required but Session, Host and
+// Rulings.
 type Options struct {
 	Slices []Slice
 	// Window reads a window-length setting.
@@ -102,6 +178,23 @@ type Options struct {
 	// Rules gives the digest of the rules a slice's check reads now, as the
 	// slice passes it to Rebase; judged is what MustAllow returned this turn.
 	Rules func(ctx context.Context, slice, judged string) (string, error)
+	// Session is the harness session this process runs in, "" for none. A
+	// sample is drawn only in a session's turn and reviewed only by another.
+	Session string
+	// Host names this host; a window closes on a sandbox proof of its own.
+	Host string
+	// Rulings reads the operator's rulings from the forge; it is asked only
+	// while one is awaited.
+	Rulings func(ctx context.Context) ([]Ruling, error)
+}
+
+// Ruling is the operator's verdict on one unread call, as they merged it.
+type Ruling struct {
+	Call    string
+	Verdict string
+	Merged  time.Time
+	// From names where it was read.
+	From string
 }
 
 // NoRules is Options.Rules for slices whose checks read none.
@@ -112,6 +205,21 @@ func NoRules(context.Context, string, string) (string, error) { return "", nil }
 type Observation struct {
 	SessionType string
 	Differs     string
+	// Case is what a Replaces slice's intended differences are matched on, for
+	// an input that differs; nil matches none.
+	Case any
+	// Shell says the input is a shell call the slice allowed.
+	Shell bool
+	// Unread is the call, when the slice allowed it and its act could not be
+	// worked out.
+	Unread *Call
+}
+
+// Call is a tool call as an unread one is kept.
+type Call struct {
+	Session string
+	ToolUse string
+	Text    string
 }
 
 // Flip is one turn of a switch, on or off.
