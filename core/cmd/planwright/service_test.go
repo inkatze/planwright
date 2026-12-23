@@ -224,17 +224,37 @@ func TestWithdrawingTheYesStopsTheDaemon(t *testing.T) {
 	}
 	// One made again behind the withdrawal goes with the daemon.
 	h.link(t)
+	if e := h.last(ended); e.rc != exitOff || !strings.Contains(e.errw, "disabled") {
+		t.Errorf("the daemon ended with exit %d, %q", e.rc, e.errw)
+	}
+	h.unlinked(t, "after the daemon stopped")
+}
+
+// last moves the clock until the daemon ends.
+func (h serviceSetup) last(ended <-chan served) served {
 	for {
 		select {
 		case e := <-ended:
-			if e.rc != exitOff || !strings.Contains(e.errw, "disabled") {
-				t.Errorf("the daemon ended with exit %d, %q", e.rc, e.errw)
-			}
-			h.unlinked(t, "after the daemon stopped")
-			return
+			return e
 		default:
 			h.clk.Advance(time.Minute)
 		}
+	}
+}
+
+// REQ-B1.4: a daemon whose yes is withdrawn ends with the exit its unit does
+// not start it again on, though something else is in the link's place.
+func TestAWithdrawnYesKeepsItsExit(t *testing.T) {
+	h := newService(t)
+	h.allow(t)
+	ended := h.serve(t)
+	approval(t, h.store, "off", store.ActHostDisable, store.CapabilityService, "c0ffee", h.clk.Now())
+	if rc, _, errw := h.run(t, "host", "disable", "service", "--approval", "off", "--commit", "c0ffee"); rc != exitOK {
+		t.Fatalf("disable: exit %d, %q", rc, errw)
+	}
+	writeFile(t, filepath.Join(h.home, currentName), "mine")
+	if e := h.last(ended); e.rc != exitOff || !strings.Contains(e.errw, "disabled") || !strings.Contains(e.errw, "not a link") {
+		t.Errorf("the daemon ended with exit %d, %q", e.rc, e.errw)
 	}
 }
 

@@ -557,17 +557,7 @@ func serve(ctx context.Context, clk clock.Clock, root, dir, taken string, out, e
 		fmt.Fprintf(out, "serving\t%s\t%s\n", version, root)
 		why, to, err := d.Run(ctx, ln)
 		if err != nil || why != service.Moved {
-			err = errors.Join(err, d.StopWorkers(ctx))
-			if why == service.Disallowed {
-				err = errors.Join(err, dropUnallowed(ctx, s, home))
-			}
-			switch {
-			case err != nil:
-				return exitFailed, err
-			case why == service.Disallowed:
-				return exitOff, errors.New("service mode was disabled on this host, so the daemon stopped")
-			}
-			return exitOK, nil
+			return finish(ctx, d, s, home, why, err)
 		}
 		// Only a move that failed comes back, and the daemon goes on as it
 		// was.
@@ -575,6 +565,24 @@ func serve(ctx context.Context, clk clock.Clock, root, dir, taken string, out, e
 			d.Stayed(err)
 		}
 	}
+}
+
+// finish ends the workers of a daemon that does not move, and gives its exit.
+// A link that cannot be taken away is told and changes no exit: the unit keeps
+// a daemon that ended for want of a yes from starting again by its exitOff.
+func finish(ctx context.Context, d *service.Daemon, s *store.Store, home string, why service.End, err error) (int, error) {
+	err = errors.Join(err, d.StopWorkers(ctx))
+	var left error
+	if why == service.Disallowed {
+		left = dropUnallowed(ctx, s, home)
+	}
+	switch {
+	case err != nil:
+		return exitFailed, errors.Join(err, left)
+	case why == service.Disallowed:
+		return exitOff, errors.Join(errors.New("service mode was disabled on this host, so the daemon stopped"), left)
+	}
+	return exitOK, nil
 }
 
 // newDaemon wires a daemon to the store, the install at root and this host.
