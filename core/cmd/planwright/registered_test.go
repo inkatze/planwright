@@ -253,25 +253,34 @@ func zoned(t *testing.T) func(string) bool {
 	}
 }
 
-// mechanism gives the core packages the live-switch command is built on: each
-// one its own files import, the must-allow check, and all that those import.
+// mechanism gives the core packages the live switches are built on: each one the
+// command's files and the registrations import, the must-allow check, and all
+// that those import.
 func mechanism(t *testing.T) []string {
 	t.Helper()
 	const module = "github.com/inkatze/planwright/"
 	imports := map[string][]string{}
 	add := func(to string, f *ast.File) {
 		for _, i := range f.Imports {
-			if p, ok := strings.CutPrefix(strings.Trim(i.Path.Value, `"`), module); ok {
+			p, err := strconv.Unquote(i.Path.Value)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if p, ok := strings.CutPrefix(p, module); ok {
 				imports[to] = append(imports[to], p)
 			}
 		}
 	}
 	sources(t, add)
-	files, err := filepath.Glob("liveswitch*.go")
+	command, err := filepath.Glob("liveswitch*.go")
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, name := range files {
+	registrations, err := filepath.Glob("registered*.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range slices.Concat(command, registrations) {
 		if strings.HasSuffix(name, "_test.go") {
 			continue
 		}
@@ -303,6 +312,11 @@ func TestNoAutomaticMergeClassAdmitsWhatJudgesATrial(t *testing.T) {
 		"core/cmd/planwright/registered.go", "core/cmd/planwright/registered_test.go", "core/cmd/planwright/liveswitch.go",
 		"core/cmd/planwright/hook.go", "core/cmd/planwright/verbs.go", "core/internal/liveswitch/testdata/x",
 		rulings.File, "scripts/merge-class.sh", "scripts/trial-restarts.sh",
+		// Read at run time: the settings, the rule blocks, and the tables the
+		// must-allow check judges by.
+		"scripts/resolve-config-knob.sh", "scripts/config-get.sh", "scripts/echo-safety.sh",
+		"scripts/rule-block.sh", "scripts/spec-parse.sh",
+		"tests/fixtures/tower-deny-acts.tsv", "tests/fixtures/worker-guard-corpus.tsv", "tests/fixtures/mission-control-guard-acts.tsv",
 	}
 	built := mechanism(t)
 	for _, p := range []string{"liveswitch", "store", "rulings", "forge", "mustallow", "policy", "knobs"} {
@@ -324,7 +338,7 @@ func TestNoAutomaticMergeClassAdmitsWhatJudgesATrial(t *testing.T) {
 			t.Errorf("an automatic merge class would admit a change to %s", p)
 		}
 	}
-	for _, p := range []string{"core/internal/gitargs/gitargs.go", "docs/core-rewrite/live-switch.md", "core/internal/hooks.go"} {
+	for _, p := range []string{"core/internal/wfstep/wfstep.go", "docs/core-rewrite/live-switch.md", "core/internal/hooks.go"} {
 		if refused(p) {
 			t.Errorf("the check takes %s as refused", p)
 		}

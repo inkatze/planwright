@@ -154,7 +154,8 @@ for p in hooks/hooks.json config/worker-settings.json scripts/policy-guard.sh sc
   skills/execute-task/SKILL.md bin/planwright libexec/planwright core/release.sha256 .github/actions/core-pin-commit/action.yml \
   scripts/ci-core.sh scripts/ci-check-gate.sh core/.golangci.yml \
   core/internal/floor/floor.go core/internal/sandbox/slice_test.go core/internal/liveswitch/window.go core/internal/store/schema.go core/cmd/planwright/registered.go \
-  config/routine-classes.json doctrine/interaction-style.rules config/live-switch-rulings scripts/trial-restarts.sh; do
+  config/routine-classes.json doctrine/interaction-style.rules config/live-switch-rulings scripts/trial-restarts.sh \
+  scripts/rule-block.sh tests/fixtures/worker-guard-corpus.tsv; do
   admitted_fixture
   mp_commit 'chore: touch the zone' "$p" x
   evaluate
