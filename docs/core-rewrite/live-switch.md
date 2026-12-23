@@ -289,7 +289,8 @@ the hook, it migrates an older store and keeps its settings snapshot there.
   reader was unsure of. It writes to the controlling terminal, not to its
   output, refuses to run inside a session, and records the calls as shown once
   the operator types `yes`. It fails when calls were waiting and
-  none could be recorded; when none waits it says so and exits 0.
+  none could be recorded, or when no sample is drawn; when one is and none of
+  its calls waits, it says so and exits 0.
 - `planwright live-switch checks` prints what this build judges each slice's
   trial by, and reads no store. CI compares two builds' lines.
 
