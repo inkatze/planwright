@@ -1,7 +1,7 @@
 # Core rewrite — Design
 
 **Status:** Ready
-**Last reviewed:** 2026-12-18
+**Last reviewed:** 2026-12-22
 **Format-version:** 2
 **Execution:** derived — see the status render
 
@@ -580,7 +580,7 @@ Go-live tasks keep the build order of today's slices; Task 8's waits for the
 four amendment walks (Task 2) and for Task 13's approval records to be live,
 so the kill switch can be thrown from its first live day; and a measure that
 does not move holds the go-live tasks whose Dependencies name that slice's,
-never its building. Window defaults are REQ-H1.5's. D-14's replay,
+never its building. Window defaults are REQ-H1.12's. D-14's replay,
 must-never-allow set, fixtures-first rule, shims and kill switch stand.
 
 **Alternatives considered:**
@@ -597,6 +597,8 @@ each"; "Check at go-live"; "Move it to going live (Recommended)"; "Engine
 waits for Task 13"; "The core, on its checks"; "Compare results
 (Recommended)"), and the switch refusing until a clean window keeps REQ-A1.1's
 code home for the rule that once lived in a Done-when.
+
+**Superseded-by: D-49** (2026-12-22) — scoped to when a window is clean.
 
 ### D-26: A must-allow set gates every go-live (N, the operator's answer at amendment 1)
 
@@ -1700,6 +1702,165 @@ the restart at the switch-over over one-time carry-over code (hub,
 review; so did the switch-over's upgrade overlap, which the operator was
 shown as a change from that answer and accepted at sign-off ("Sign off
 (Recommended)", hub, 2026-12-18).
+
+**Superseded-by: D-50** (2026-12-22) — scoped to the code that judges a
+window's differences, which a window now keys on, and to an unclean window,
+which a changed check now ends.
+
+### D-49: A window counts the differences the check could judge and the slice did not intend (N, amendment 8; supersedes D-25 in part)
+
+**Decision:** REQ-H1.14 says what spoils a window. Three kinds of marked
+input leave the count and stay in the log, each on a condition that keeps it
+from hiding a real one.
+
+- *Unread calls, for the sandbox profile only.* The floor answers "cannot
+  tell" for a call whose act it cannot work out. That is the right answer
+  for the floor and no evidence against the profile, whose boundary is the
+  operating system's whatever the command text says (D-5). The engine keeps
+  the old rule: it decides through the floor, so an unread call it allows is
+  its own defect.
+- *The safeguards on that.* On its own the rule would let a trial pass with
+  most of its hard cases never judged: most marks of the first sandbox window
+  were unread calls. So the reader first learns the commonest shapes (Task
+  7.2), and the window then passes only with the unread share at or under a
+  limit, a random sample of the unread calls read, and the real sandbox shown
+  to refuse the writes it should on that host. The sample's default is 60:
+  when no call in 60 is a floor act, fewer than 5 in 100 of the unread ones
+  are, with 95 in 100 confidence. It is drawn once, so a bad draw is never
+  drawn again. Another session reads it, and the few calls that reader cannot
+  judge go to the operator (their choice): an unclear call is no proof of a
+  fault, and someone still has to decide. Until approval records are live the
+  operator's rulings sit in a file only their merge changes, which the core
+  reads from the forge, so no local edit can pass one off. A call's text is
+  kept, its secrets masked as the decision log masks them, until its window's
+  review is recorded and every call sent to the operator is ruled on, or the
+  window ends; the draw, the review and the sandbox run are kept with the
+  window. It can miss a rare one, which the limit and the proof on the host
+  are there for. The limit is 5 unread calls in 100 allowed ones, the
+  operator's choice: an estimate, not a measured safe number, since how many
+  of the unread shapes can be read is not yet known. It and the sample's size
+  are read from the installed release's own defaults, so changing either takes
+  a change the operator merges.
+- *Stopped acts, for the sandbox profile only.* A trial runs with no sandbox,
+  so "the sandbox would have stopped it" is a forecast. It counts as a stop
+  only once a run under the real sandbox has shown that rule stopping that
+  act; a guard's stop counts on the guard's own logged refusal, the guards
+  deciding in front of the profile until the engine is live (REQ-D1.13),
+  whose own window then has to show it holds the same acts.
+- *Intended differences, for a slice that replaces a path.* Some slices exist
+  to answer differently, so an equal-on-every-input rule can never pass them.
+  The list sits in the slice's package, so changing it is a changed check and
+  restarts the trial (D-50).
+- *What the lists hold.* For the step machine (Task 11.2): a completion it
+  refuses for a step with no record, for a last pass that applied a change,
+  or for a correction (supersede) record in the run, which it holds none of
+  because it takes no time from a caller (REQ-C1.2); with that record left
+  out, the run must agree or differ only by another entry. For the review
+  loop (Task 14.2): a later pass's fix outside the files the narrowed review
+  would have looked at (REQ-G1.1), and a review recorded after it was done.
+  The first of these leaves the trial's `scope` field unable to spoil it, so
+  the go-live report shows every such fix: each is a defect the narrower
+  review would have missed, the price of narrowing.
+- *A review recorded late* is recognised by its first pass: begun past the
+  budget (REQ-G1.2), on a head that had moved since the loop started,
+  changing nothing, and over within 5 seconds. First passes stored so far
+  ended within a second, or took more than 25. A loop that misses any of
+  these may be a slow review, and counts, by the operator's choice: the trial
+  then waits for a changed check or an early go-live. For a loop set aside as
+  late the trial says nothing of where the new rule would have stopped.
+
+**Alternatives considered:**
+- Count every mark, as REQ-H1.5 did. Rejected because: in the first sandbox
+  window most sessions made a mark within the first day, so it cannot close
+  clean while sessions work normally.
+- Leave unread calls out with no safeguard. Rejected because: a pass would
+  then say nothing about them.
+- The sample with no limit and no proof on the host, as first drafted.
+  Rejected because: the operator chose all three.
+- Take the profile's own word that it would stop an act. Rejected because: a
+  rule that does not hold on a real host would then be found only live.
+- Count floor acts the sandbox stops. Rejected because: an ordinary reply on
+  a review thread is one, so normal work spoils every window.
+- Let the go-live task set intended differences aside case by case. Rejected
+  because: the exception would be a session's to draw.
+- Count both bookkeeping cases, or the late review alone. Rejected because:
+  one such record fails a whole trial while the new path does what it was
+  built to do.
+
+**Chosen because:** every mark stays in the log, only what a named condition
+covers leaves the count, and normal work can close a window.
+
+### D-50: A changed check ends an unclean window too, and the old result stays in view (N, amendment 8; supersedes D-48 in part)
+
+**Decision:** Until now only the operator could restart an unclean trial, on
+an approval record. REQ-H1.13 removes that approval and puts the operator's
+merge of the change in its place: any change to the check, a comment
+included, ends an unclean window. The operator's own return to the trial
+(REQ-H1.12) stays.
+
+*What the check is.* D-48 keys a window on the slice's own package and rules.
+The code that decides whether an input is a difference can sit elsewhere (for
+the sandbox profile, the floor and the hook), so correcting it would restart
+nothing. The registration therefore names those packages as well, and a
+window, though not a live switch, keys on them. They are, for the sandbox
+profile and the engine, the floor, the hook, and the packages the floor reads
+a call, a credential's place and a token's shape with (`call`, `credsrc`,
+`redact`); for the question check none, the operator having left the hook that
+feeds it out (D-48); for a slice that replaces a path, whatever package its
+comparison sits in outside its own. Code that only hands a slice its inputs
+stays uncounted, as D-48 decided. While that code changes often, a window
+restarts often and may be slow to close.
+
+*What stands against changing a check to clear a bad trial.* Already in
+place: a build that is not a release refuses the live store; an ended
+window's rows stay in the store; a new window starts from nothing. Added
+here: only the operator merges such a change, the registrations and the
+mechanism that judges a window included, and the pull request is marked with
+the window it ends; every window ended since the switch was last on is
+shown, and again when the switch turns on; and the operator is told whenever
+an unclean window ends. Sessions of two releases side by side can end each
+other's windows; none closes until one release alone has run its full
+length. Nothing judges whether a
+change was made in good faith: that is the operator's to see at the merge.
+
+**Alternatives considered:**
+- Keep the operator's approval as the only way out. Rejected because: nothing
+  writes an approval record until Task 13.1, so each unclean window waits
+  for Tasks 10, 13 and 13.1 however soon its check is corrected.
+- Restart on the slice's own package alone. Rejected because: a corrected
+  floor or comparison would leave the window unclean, and the way round is a
+  meaningless edit to the slice's package.
+- Turn a live switch off on changed judging code as well. Rejected because:
+  the judging code plays no part in a live decision of the profile, and each
+  correction to the floor would take the sandbox away for a whole window.
+
+**Chosen because:** a window judged by a check since found wrong says nothing
+about the corrected one, in either direction.
+
+### D-51: The bar on the core's go-live turn is split by slice (N, amendment 8)
+
+**Decision:** One bar held the core's own turn back for every slice until the
+findings recorded for Task 8.1 were settled. That made two circles: Tasks 7.1
+and 13.1 go live through that turn, and Task 8.1 waits for both. REQ-H1.15
+splits it: a named slice may be judged once the installed release holds the
+fixes that slice needs, listed in its go-live task's parked entry, and the
+engine stays held by a hold in its registration, in place of an
+instruction. Every turn names its slice, so no turn passes a slice's own
+list by. Task 8.1 settles its findings by
+its own changes and needs no turn to do so, so the engine's hold closes no
+circle.
+
+**Alternatives considered:**
+- Keep one bar. Rejected because: it can never lift while Task 8.1 waits on
+  tasks that need it lifted.
+- Take Tasks 7.1 and 13.1 out of Task 8.1's Dependencies. Rejected because:
+  the engine would go live with no sandbox proven and with no way to write
+  the record that throws its kill switch (D-25).
+- Lift the bar whole. Rejected because: the engine's findings are not
+  settled.
+
+**Chosen because:** the findings fall in two groups, and only one of them
+concerns every slice.
 
 ## Cross-cutting concerns
 

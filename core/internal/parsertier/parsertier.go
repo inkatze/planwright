@@ -23,6 +23,7 @@ import (
 	"github.com/inkatze/planwright/core/internal/call"
 	"github.com/inkatze/planwright/core/internal/credsrc"
 	"github.com/inkatze/planwright/core/internal/engine"
+	"github.com/inkatze/planwright/core/internal/shellparse"
 	"github.com/inkatze/planwright/core/internal/verb"
 
 	"mvdan.cc/sh/v3/syntax"
@@ -172,7 +173,10 @@ func (t tier) Judge(row *call.Session, c call.Call) *engine.Verdict {
 	if err := json.Unmarshal(c.Input, &in); err != nil || in.Command == nil || strings.TrimSpace(*in.Command) == "" {
 		return ask("the shell call's command is unreadable")
 	}
-	f, err := syntax.NewParser(syntax.Variant(syntax.LangBash)).Parse(strings.NewReader(*in.Command), "")
+	f, err := shellparse.Parse(*in.Command)
+	if errors.Is(err, shellparse.ErrLimit) {
+		return ask("the command passes a parsing limit, so it cannot be worked out")
+	}
 	if err != nil {
 		return ask("the command does not parse as shell")
 	}
@@ -771,7 +775,10 @@ func commandString(w string, args []*syntax.Word, i int, strs []string) (s strin
 // inString finds an outward act in a command string a wrapper or an alias
 // runs.
 func inString(s string) *engine.Verdict {
-	f, err := syntax.NewParser(syntax.Variant(syntax.LangBash)).Parse(strings.NewReader(s), "")
+	f, err := shellparse.Parse(s)
+	if errors.Is(err, shellparse.ErrLimit) {
+		return ask("a command string passes a parsing limit, so it cannot be worked out")
+	}
 	if err != nil {
 		return ask("a command string does not parse as shell")
 	}

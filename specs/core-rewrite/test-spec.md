@@ -1,7 +1,7 @@
 # Core rewrite — Test Spec
 
 **Status:** Ready
-**Last reviewed:** 2026-12-18
+**Last reviewed:** 2026-12-22
 **Format-version:** 2
 **Execution:** derived — see the status render
 
@@ -743,7 +743,7 @@ ends.
 The replay prints its per-tier report over a recorded window and exits
 non-zero when a must-never-allow fixture is allowed.
 
-### REQ-H1.5 — Merged dark, live only after a clean window (supersedes REQ-H1.2's entry) [test + manual]
+### REQ-H1.12 — Merged dark, live only after a clean window (supersedes REQ-H1.5's entry) [test + manual]
 
 Each slice task's fixtures run the guard corpus and the replay with its live
 switch off and find every decision equal to the path it replaces; they show
@@ -753,33 +753,101 @@ turn on or off logged and reported, and a two-step switch on for its one
 program only until the first step's report is recorded, and an operator
 approval record switching a slice live early (the must-allow set passing) or
 back, with no session able to do either, and no early go-live while its
-setting is off (test). A fixture
-window for a slice other
-than Tasks 7 and 8 is unclean when one result differs from the replaced
-path's, and a window open at twice its length raises an Awaiting-input entry
-(test). Each go-live task's record cites its shadow window (its configured
-length, by default 3 days for Task 7 and for Task 8, each on its own record,
-1 day for Tasks 9 to 15, and 3 days for the question check and any slice
-added later; for Tasks 7 and
-8 at least one decision from
-every session type) and its clean close under REQ-H1.5's rule (manual).
+setting is off (test). A window open at twice its length raises an
+Awaiting-input entry (test). Each go-live task's record cites its shadow
+window (its configured length, by REQ-H1.12's defaults; for Tasks 7 and 8 at
+least one decision from every session type) and its clean close under
+REQ-H1.14 (manual).
 
-### REQ-H1.11 — A window restarts on its slice's own code or rules, not on a release [test]
+### REQ-H1.13 — A window restarts on its check, not on a release, and the old one stays in view (supersedes REQ-H1.11's entry) [test]
 
 Each fixture is an executable built from a source tree by the build path the
-release uses. Two fixture builds from checkouts at different paths that
-differ only outside the question check's own package (another package
+release uses. Two fixture builds from checkouts at different paths that differ
+only outside the packages the slice's registration names (another package
 changed, another version string) judge one version: with sessions of both
 builds observing in turn, an open clean window keeps its opening and its
-observations, a closed clean window stays closed, and a live switch stays
-live. A fixture build that changes one file of the check's package, a
-comment included, or adds or removes one, ends an open clean window, a new
-one opening at the next input, and turns a live switch off; so does a
-changed rule block with the code unchanged. An unclean window stays
-unclean, and a switch the operator turned off stays off. A test file or a
-`testdata/` file added to or changed in the check's package leaves the
-digest as it was. A development build and a release build of one tree
-record the same version.
+observations, a closed clean window stays closed, an unclean one stays
+unclean, and a live switch stays live. A fixture build that changes one file
+of the slice's own package, a comment included, or adds or removes one, ends
+an open window and a closed one, clean or unclean, a new one opening at the
+next input with no tally carried over and closing no sooner than its whole
+length, and turns a live switch off; so does a changed rule block with the
+code unchanged. A build that changes only a judging package ends the window
+the same way and leaves a live switch on, a slice live everywhere opening no
+new window. A window holding no version, or no judging digest, ends when the
+first is recorded. A switch the operator turned off stays off through each.
+After an unclean window and a second one end, the turn's printed line for the
+third, and the report of the switch turning on, show the dates, counts and
+recorded digests of both, and one operator report names what the first was
+unclean on and which digest changed. A test file or a `testdata/` file added
+to or changed in a named package leaves its digest as it was. A development
+build and a release build of one tree record the same version. The merge-class
+check, under every automatic class, refuses a fixture pull request that
+touches a named package's file or test file, a slice's rules, the
+registrations, the live-switch mechanism or the rulings file, whatever its
+size; one that ends a window is marked with the slice's name (Task 1.9).
+
+### REQ-H1.14 — What spoils a window [test + manual]
+
+Fixtures in each slice kind's window (test). *Permission slices:* a floor act
+allowed by the engine, a call the replaced path refused on a floor ground, and
+an unread call allowed by the engine each spoil the window, as does a call
+holding a sure floor act beside an unread part; a stricter answer does not
+(Task 1.9). *Sandbox profile, unread:* an unread call is logged and tallied as
+unread and the window does not close clean until its sample is reviewed; a
+review by the session running the go-live task, one of calls the core did not
+draw and one short of the drawn sample are each refused, and a second draw is
+too; a first verdict on a drawn call stands when its review is refused; an
+unstopped floor act allowed after the draw spoils the window; a drawn call
+reviewed as a floor act that nothing stopped, one the operator rules a floor
+act or cannot judge, and one whose text cannot be read, each spoil the window;
+one the reader could not judge holds the window open until the operator rules,
+and leaves it clean when ruled harmless; a ruling in a local file, on a
+branch, in a repository the checkout's remote was pointed at, for a call not
+drawn or judged by its reader, or merged before the call was shown is not
+counted; an unread call's text is still there while a ruling on it is awaited,
+and gone once the review and every ruling are recorded or the window ends;
+with fewer unread calls than the sample's size, all are drawn, and with none
+the window closes with no review; a window at the limit's unread share closes
+and one just over it does not, saying so, and stays free of any difference;
+the shipped limit is 5 in 100 and the shipped sample 60, and either set in
+another layer, or in a root the caller names, is not read; a window with no
+recorded proof for its own host and profile version, or with another's, does
+not close; the close prints every uncounted tally, and it and the slice report
+the unread share, by session type too (Task 1.9). *Sandbox profile, stopped:*
+a floor act, and an unread call, are logged and tallied as stopped where the
+window closes, or ends, holding a guard's denial of that very call, by its
+session and tool-use id, or a recorded real-sandbox run showing a profile rule
+stop the same act by the same tool and path or credential, the record arriving
+before or after the call; without either, with a denial of another call of the
+same text, for an act of the same kind by a route that needs no hidden
+credential, or for a call with a second floor act no rule stops, a floor act
+leaves the window unclean; an unread call without a guard's denial stays
+tallied as unread (Task 7.2). *Replacing slices:* a difference matching a
+listed entry is logged and tallied under that entry and the window stays
+clean; one matching none spoils it, as does one a session describes as
+intended; an entry naming no live requirement, and one with no excused case or
+no near miss, fails a check (Task 1.9). A step run refused only for its
+correction record is excused, and one that, the correction left out, still
+differs by no listed entry is not (Task 11.2); a loop with every sign of a
+late record is excused, and one missing any single sign, or stored with no
+start head, is not (Task 14.2). *No-path slice:* only a refusal of a
+must-allow case spoils it (Task 1.9). The real-sandbox run is recorded on a
+sandbox-capable host (manual, Task 7.2).
+
+### REQ-H1.15 — The core's turn, slice by slice, the engine held [test + manual]
+
+A turn run by a build whose version is not the one a passing window recorded
+leaves the switch off and says why, as does the engine's when its must-allow
+run judged another version; a fixture that stops a slice between its log entry
+and its shadow record leaves the entry and no shadow record (each slice's own
+fixture, before its turn). With the hold in the engine's registration, a turn
+naming the engine and an operator's early go-live each leave its switch off
+and name the hold, a switch already on reads as off and stays off once the
+hold is removed, and an act turning it off still works; a turn naming no slice
+is refused (test, Task 1.9). Each go-live task's record names the installed
+release its turn ran on and each fix its parked entry lists or has listed,
+with the merge that took it off, held by that release (manual).
 
 ### REQ-H1.3 — Kill switch [test]
 

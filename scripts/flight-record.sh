@@ -14,6 +14,7 @@
 #   <!-- planwright:flight-record id=<flight-id> home=<pr|file> -->
 #   ## Summary / ## Verification / a short fact list      (the human lead)
 #   <details> ... </details>                              (the full contract)
+#   <!-- markdownlint-configure-file ... -->              (file home only)
 #   <!-- planwright:flight-record-end -->
 #
 # Every structural line (the markers, the headings, the collapse tags, the
@@ -24,9 +25,13 @@
 # fence longer than any backtick run it holds with every non-blank line
 # indented two spaces, so no fence, tag, heading, or marker it carries
 # renders, closes the collapse, or reaches column zero where a line-anchored
-# reader would take it for structure. Worker-authored inputs are stripped the same way and normalized
-# for the markdown lint (trailing whitespace, blank-line runs, edge blank
-# lines), and refused, never otherwise rewritten, when they carry a
+# reader would take it for structure. Quoted lines are never wrapped, so the
+# file home's record lifts markdownlint's line limit (MD013) for itself and
+# lands where a repository limits code-block lines, unless that repository
+# turns inline lint configuration off. Worker-authored inputs
+# are stripped the same way and normalized for the markdown lint (trailing
+# whitespace, blank-line runs, edge blank lines), and refused, never
+# otherwise rewritten, when they carry a
 # token-shaped secret or markup that would reshape the record around them (raw
 # HTML, a fence other than a closed column-zero backtick fence, a fenced line
 # starting with `<`, a heading or setext underline the input may not carry, a
@@ -184,6 +189,9 @@ done
 INPUT_MAX=262144
 PR_BODY_MAX=65536
 GROUNDS_MAX=1024
+# The line length the file home's record sets for its own markdown lint: over
+# INPUT_MAX, so no line it can quote reaches it.
+LINT_LINE_MAX=1000000
 
 # The shortest whole ask, and the shortest ask line (in characters and in
 # words), the restated-prompt check compares: below them an overlap is
@@ -802,7 +810,14 @@ render_to() {
       printf '| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |\n'
       printf '| not fired | | | | | | | | | | not fired: the file home opens no PR, and the point fires only once a draft PR exists | | |\n'
     fi
-    printf '\n</details>\n\n<!-- planwright:flight-record-end -->\n'
+    printf '\n</details>\n\n'
+    # Not a disable comment around each quote: markdownlint obeys directives
+    # inside a fence, so a quoted enable would undo it. Rule names ignore case
+    # and the key added last wins, but a key already set keeps its place: hence
+    # below every input, and in a casing no config or quote is likely to use,
+    # or a `line-length` set after `MD013` would override it.
+    [ "$home" != file ] || printf '<!-- markdownlint-configure-file { "Md013": { "line_length": %s } } -->\n\n' "$LINT_LINE_MAX"
+    printf '<!-- planwright:flight-record-end -->\n'
   } >"$1" || die 4 "cannot write the record"
 }
 

@@ -280,15 +280,21 @@ pull request's required checks are `check` and the `title` check of the
 pull-request title workflow, and marking it ready or labelling it starts no
 `ci` run.
 
-The macOS jobs run once for every push to `main` and on no pull-request event:
+The macOS jobs run only on a push to `main` and on no pull-request event:
 `macos-suite` (the suite in four shards under the system bash 3.2 and BSD
 userland) and `macos-smoke`, on GitHub's hosted runners or, once the
 `PLANWRIGHT_MAC_RUNNER` repository variable enables it, on the offload Mac's
 self-hosted runners ([`ci-self-hosted-mac.md`](ci-self-hosted-mac.md)). Each
 push runs in a `ci` run of its own that no later push cancels or replaces, and
-`check` joins the macOS jobs there, so a macOS failure fails that run. `main`
+`check` joins the macOS jobs there, so a macOS failure fails that run. The
+macOS jobs alone give way to a newer push, which cancels an older one's or, if
+they have not started, has them skipped; `check` passes a run superseded that
+way. A release commit's run keeps its own, and so does a re-run of all jobs;
+re-running only the failed ones leaves a skipped macOS job skipped, and `check`
+fails. `main`
 is **red** from the moment a `ci` run on it fails, times out or fails to start until a later
-one passes (`scripts/main-ci-state.sh` prints which). A red `main` does not
+one passes (`scripts/main-ci-state.sh` prints which). A superseded run's pass
+decides nothing, since its macOS jobs did not run to an end. A red `main` does not
 stop a pull request with green checks from merging, but its fix is launched
 before any new pull-request work (mission control's `red-main` duty reports
 the failed run and its failed jobs), and `scripts/release-publish.sh`

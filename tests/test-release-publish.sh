@@ -170,8 +170,8 @@ case "$1" in
     # main-ci-state.sh's reads, which the red-main gate makes in a
     # repository carrying a ci workflow: main's push runs of it
     # (GH_MAIN_RUNS_JSON, default none; GH_MAIN_RUNS_FAIL=1 models the read
-    # failing) and a failed run's jobs (GH_MAIN_JOBS_JSON, default none). The
-    # path is $2, or $3 behind --paginate.
+    # failing) and the jobs of the run that may decide (GH_MAIN_JOBS_JSON,
+    # default none). The path is $2, or $3 behind --paginate.
     api_path=$2
     [ "$2" != --paginate ] || api_path=$3
     case "$api_path" in

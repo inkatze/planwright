@@ -15,6 +15,14 @@ unset CDPATH
 prog=mc-watch
 FLAP_STOPS=3
 FLAP_WINDOW=3600
+# How long one pass waits for the wake relay, and again for the tick, and how
+# long one cut short there may take to finish the wake it is sending before it
+# is killed. Well over what a relay takes on a store of thousands of events: a
+# bound it cannot meet would cut it at every pass and deliver nothing.
+WAKE_SECONDS=120
+WAKE_GRACE=15
+# A step of a pass that takes longer than this has its time logged.
+SLOW_SECONDS=5
 script_dir=$(cd "$(dirname "$0")" && pwd) || exit 2
 for lib in echo-safety.sh mc-lib.sh lock-lib.sh; do
   if [ ! -r "$script_dir/$lib" ]; then
@@ -90,7 +98,14 @@ scripts/lock-lib.sh), so two runners never interleave, and in order:
   4. old events pruned (scripts/mc-event.sh prune), the snapshots
      (scripts/mc-snapshot.sh refresh), the due follow-ups raised as events
      (scripts/mc-followups.sh raise), the wake relay and the tick
-     (scripts/mc-wake.sh relay, tick).
+     (scripts/mc-wake.sh relay, tick), each of these two stopped after two
+     minutes, and killed 15 seconds later if still running, so a hung one
+     cannot hold up the next pass: that prints
+     `wake<TAB>cut<TAB>relay|tick<TAB><seconds>` and fails the pass, and
+     what was not delivered stays pending for the next one.
+A step that took over five seconds adds `slow<TAB><step><TAB><seconds>`, the
+step being duties, budget, watchers (when it did not fail), prune, snapshot,
+followups, relay or tick.
 One line per act: armed, rearmed, updated, running (with `unverified` when the
 process table could not be read for its pid, and nothing is re-armed),
 paused (with the rung or the spend class), unresolvable, disarmed, stopped
@@ -304,15 +319,35 @@ arm() {
   }
 }
 
-# step <prefix> <command...>: run a sub-step, its lines prefixed, its exit
-# status kept.
+# took <step> <from>: log how long a step took since $SECONDS read <from>,
+# when that is over SLOW_SECONDS.
+took() {
+  tk_secs=$((SECONDS - $2))
+  [ "$tk_secs" -le "$SLOW_SECONDS" ] || printf 'slow\t%s\t%s\n' "$1" "$tk_secs"
+}
+
+# step <prefix> <name> <command...>: run a sub-step, its lines prefixed, its
+# exit status kept.
 step() {
   st_prefix=$1
-  shift
+  st_name=$2
+  shift 2
+  st_from=$SECONDS
   st_out=$("$@")
   st_rc=$?
   [ -z "$st_out" ] || printf '%s\n' "$st_out" | sed "s/^/$st_prefix	/"
+  took "$st_name" "$st_from"
   return "$st_rc"
+}
+
+# wake_step relay|tick [<argument>...]: the wake script's verb as a step, cut
+# short at WAKE_SECONDS.
+wake_step() {
+  step wake "$1" /bin/sh "$script_dir/bounded-run.sh" -k "$WAKE_GRACE" "$WAKE_SECONDS" \
+    /bin/bash "$script_dir/mc-wake.sh" "$@" --program "$program"
+  ws_rc=$?
+  [ "$ws_rc" -ne 124 ] || printf 'wake\tcut\t%s\t%s\n' "$1" "$WAKE_SECONDS"
+  return "$ws_rc"
 }
 
 pass() {
@@ -324,8 +359,16 @@ pass() {
     printf 'blocked\t%s\n' "$MC_GATE_RC"
     return 1
   fi
-  rows=$(/bin/bash "$script_dir/mc-duties.sh" watchers --program "$program") || return 1
-  budget=$(/bin/bash "$script_dir/mc-budget.sh" report --program "$program" ${now_args[@]+"${now_args[@]}"}) || return 1
+  from=$SECONDS
+  rows=$(/bin/bash "$script_dir/mc-duties.sh" watchers --program "$program")
+  rc=$?
+  took duties "$from"
+  [ "$rc" -eq 0 ] || return 1
+  from=$SECONDS
+  budget=$(/bin/bash "$script_dir/mc-budget.sh" report --program "$program" ${now_args[@]+"${now_args[@]}"})
+  rc=$?
+  took budget "$from"
+  [ "$rc" -eq 0 ] || return 1
   rung=$(printf '%s\n' "$budget" | awk -F '\t' '$1 == "rung" { print $2 }')
   ceiling=$(printf '%s\n' "$budget" | awk -F '\t' '$1 == "spend" && $2 == "ceiling" { print $3 }')
   allowed=3
@@ -337,6 +380,7 @@ pass() {
   esac
   wanted=""
   status=0
+  from=$SECONDS
   while IFS='	' read -r duty script cadence cost; do
     [ -n "$duty" ] || continue
     s=$(slot_of "$duty" "$script")
@@ -416,12 +460,13 @@ EOF
         ;;
     esac
   done
-  step event mc_event prune --program "$program" ${now_args[@]+"${now_args[@]}"} || status=1
-  step snapshot /bin/bash "$script_dir/mc-snapshot.sh" refresh --program "$program" \
+  took watchers "$from"
+  step event prune mc_event prune --program "$program" ${now_args[@]+"${now_args[@]}"} || status=1
+  step snapshot snapshot /bin/bash "$script_dir/mc-snapshot.sh" refresh --program "$program" \
     --rung "$rung" ${now_args[@]+"${now_args[@]}"} || status=1
-  step followup /bin/bash "$script_dir/mc-followups.sh" raise --program "$program" ${now_args[@]+"${now_args[@]}"} || status=1
-  step wake /bin/bash "$script_dir/mc-wake.sh" relay --program "$program" || status=1
-  step wake /bin/bash "$script_dir/mc-wake.sh" tick --program "$program" ${now_args[@]+"${now_args[@]}"} || status=1
+  step followup followups /bin/bash "$script_dir/mc-followups.sh" raise --program "$program" ${now_args[@]+"${now_args[@]}"} || status=1
+  wake_step relay || status=1
+  wake_step tick ${now_args[@]+"${now_args[@]}"} || status=1
   return "$status"
 }
 

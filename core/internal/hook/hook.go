@@ -92,6 +92,9 @@ type Hook struct {
 	Live *Live
 	// Profile is the sandbox profile's shadow run; nil runs none.
 	Profile *Profile
+	// After runs last at a tool call, once it is answered and logged, with
+	// the engine's entry; nil runs nothing.
+	After func(ctx context.Context, e store.DecisionEntry)
 }
 
 // Profile is the sandbox profile's shadow run: it logs what the profile
@@ -197,10 +200,26 @@ func (h *Hook) place(ctx context.Context, input json.RawMessage) map[string]stri
 	return targets
 }
 
+// Judge decides one tool call as PreToolUse does and gives the entry it would
+// log, writing nothing.
+func (h *Hook) Judge(ctx context.Context, input []byte) store.DecisionEntry {
+	j := h.judge(ctx, input)
+	j.entry.Event = EventPreToolUse
+	return j.entry
+}
+
 // PreToolUse decides one tool call and logs the decision.
 func (h *Hook) PreToolUse(ctx context.Context, input []byte) error {
 	j := h.judge(ctx, input)
 	j.entry.Event = EventPreToolUse
+	err := h.preToolUse(ctx, j)
+	if h.After != nil {
+		h.After(ctx, j.entry)
+	}
+	return err
+}
+
+func (h *Hook) preToolUse(ctx context.Context, j judged) error {
 	if j.decision.Outcome == engine.Allow {
 		// The floor is asked apart from the engine, so an engine that allows
 		// a floor act (the failure a shadow window must show) is marked even
@@ -212,9 +231,9 @@ func (h *Hook) PreToolUse(ctx context.Context, input []byte) error {
 	// cannot cost the call its answer, and a log write that outlives the
 	// call's bound cannot either. The decision is logged before the engine's
 	// shadow record is written, so a slow shadow write cannot cost the log
-	// its entry. On a question the check's own shadow record is written before
-	// both the answer and the log, since its return goes in place of the
-	// engine's answer.
+	// its entry. The question check and the sandbox profile each log before
+	// their own trial record too. Only a new or changed question check is
+	// recorded on its switch before the answer, which that switch decides.
 	live, liveErr := h.guardLive(ctx, j)
 	answer := func() error {
 		if !live || h.Out == nil {
@@ -232,11 +251,11 @@ func (h *Hook) PreToolUse(ctx context.Context, input []byte) error {
 	}
 	// A question's return, the stricter answer, goes in place of the
 	// engine's.
-	asked, returned, err := h.ask(ctx, j)
+	asked, returned, observe, err := h.ask(ctx, j)
 	if !returned {
 		err = errors.Join(err, answer())
 	}
-	return errors.Join(liveErr, err, h.Store.LogDecision(ctx, j.entry), h.Store.LogDecision(ctx, asked), h.shadowRecord(ctx, j))
+	return errors.Join(liveErr, err, h.Store.LogDecision(ctx, j.entry), h.Store.LogDecision(ctx, asked), observe(), h.shadowRecord(ctx, j))
 }
 
 // shadowProfile logs what the sandbox profile would do with the call and
@@ -268,19 +287,22 @@ func (h *Hook) shadowProfile(ctx context.Context, j judged) error {
 			differs = liveswitch.FloorDisagreement
 		}
 	}
-	var err error
-	if call.KnownType(e.Kind) {
-		if err = p.Switch.Rebase(ctx, sandbox.Slice.Name, ""); err == nil {
-			err = p.Switch.Observe(ctx, sandbox.Slice.Name, liveswitch.Observation{SessionType: e.Kind, Differs: differs})
-		}
+	logErr := h.Store.LogDecision(ctx, e)
+	if !call.KnownType(e.Kind) {
+		return logErr
 	}
-	return errors.Join(err, h.Store.LogDecision(ctx, e))
+	err := p.Switch.Rebase(ctx, sandbox.Slice.Name, "")
+	if err == nil {
+		err = p.Switch.Observe(ctx, sandbox.Slice.Name, liveswitch.Observation{SessionType: e.Kind, Differs: differs})
+	}
+	return errors.Join(logErr, err)
 }
 
 // ask runs the question check on a question bound for the operator, held
 // only while the check's switch is live and then returned to its session
-// with the reasons, and gives the entry that logs it.
-func (h *Hook) ask(ctx context.Context, j judged) (store.DecisionEntry, bool, error) {
+// with the reasons, and gives the entry that logs it and the call that adds
+// it to the check's shadow record, to run once the entry is logged.
+func (h *Hook) ask(ctx context.Context, j judged) (store.DecisionEntry, bool, func() error, error) {
 	q := h.Questions
 	e := j.entry
 	e.Event, e.Tier, e.Class, e.Floor = EventQuestion, TierQuestion, question.Slice, ""
@@ -294,6 +316,7 @@ func (h *Hook) ask(ctx context.Context, j judged) (store.DecisionEntry, bool, er
 	// read, save that a live check that cannot read its rules shows no
 	// question unchecked.
 	var holds bool
+	observe := func() error { return nil }
 	rules, unread := q.Rules(ctx)
 	switch {
 	case unread != nil:
@@ -313,7 +336,7 @@ func (h *Hook) ask(ctx context.Context, j judged) (store.DecisionEntry, bool, er
 		known := len(rules.Unknown) == 0
 		holds = err == nil && known
 		if holds {
-			err = q.observe(ctx, j.call, e.Kind, v)
+			observe = func() error { return q.observe(ctx, j.call, e.Kind, v) }
 		}
 		errs = append(errs, err)
 		if !known {
@@ -326,7 +349,7 @@ func (h *Hook) ask(ctx context.Context, j judged) (store.DecisionEntry, bool, er
 	if back {
 		errs = append(errs, returned(h.Out, v.Reasons))
 	}
-	return e, back, errors.Join(errs...)
+	return e, back, observe, errors.Join(errs...)
 }
 
 // observe adds the verdict to the check's shadow record: unclean only when it

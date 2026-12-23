@@ -27,6 +27,10 @@ const snapshotLifetimes = 24
 
 const snapshotMagic = "planwright-settings\t1"
 
+// programShape is a program's name as scripts/mc-lib.sh holds it, its length
+// checked apart.
+var programShape = regexp.MustCompile(`^[a-z][a-z0-9]*(-[a-z0-9]+)*$`)
+
 var snapshotName = regexp.MustCompile(`^[0-9a-f]{32}\.tsv$`)
 
 // SnapshotOptions names a set of settings to read through a snapshot file.
@@ -40,8 +44,12 @@ type SnapshotOptions struct {
 	Scope string
 	// TTL is how long a snapshot is read before the resolver runs again.
 	TTL time.Duration
-	// Keys maps each setting to its resolver type: "duration" or "posint".
+	// Keys maps each setting to its type: "duration", "posint", or "name" for
+	// a setting naming one program.
 	Keys map[string]string
+	// Base reads the core and adopter layers alone, for settings that rule
+	// the whole host: no checkout may then choose them, and Scope is not read.
+	Base bool
 }
 
 // Snapshot reads the settings in o.Keys. The resolver is too slow to run at
@@ -63,11 +71,15 @@ func Snapshot(ctx context.Context, clk clock.Clock, o SnapshotOptions) (map[stri
 		if !keyShape.MatchString(key) {
 			return nil, fmt.Errorf("setting name %q is malformed", key)
 		}
-		if kind != "duration" && kind != "posint" {
+		if kind != "duration" && kind != "posint" && kind != "name" {
 			return nil, fmt.Errorf("setting %s: a snapshot holds no %q", key, kind)
 		}
 	}
-	head := snapshotMagic + "\t" + strconv.Quote(o.Root) + "\t" + strconv.Quote(o.Scope)
+	scope := o.Scope
+	if o.Base {
+		scope = "\x00base"
+	}
+	head := snapshotMagic + "\t" + strconv.Quote(o.Root) + "\t" + strconv.Quote(scope)
 	sum := sha256.Sum256([]byte(head))
 	file := filepath.Join(o.Dir, hex.EncodeToString(sum[:16])+".tsv")
 	now := clk.Now()
@@ -95,7 +107,13 @@ func resolveAll(ctx context.Context, o SnapshotOptions) (map[string]string, erro
 	var wg sync.WaitGroup
 	for key, kind := range o.Keys {
 		wg.Go(func() {
-			v, err := resolve(ctx, o.Root, key, kind)
+			// The resolver has no type for one name; its list type checks the
+			// value's characters and checkValue the rest.
+			as := kind
+			if kind == "name" {
+				as = "globlist"
+			}
+			v, err := resolveAt(ctx, o.Root, layers{none: o.Base}, key, as)
 			if err == nil {
 				err = checkValue(key, kind, v)
 			}
@@ -128,6 +146,10 @@ func checkValue(key, kind, v string) error {
 	case "posint":
 		_, err := posInt(key, v)
 		return err
+	case "name":
+		if len(v) > 64 || !programShape.MatchString(v) {
+			return fmt.Errorf("setting %s does not name one program", key)
+		}
 	}
 	return nil
 }
