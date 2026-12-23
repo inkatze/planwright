@@ -1010,17 +1010,22 @@ remote_launch_accepted() {
 
 # worker_posture <dir> — for a launch from another host: 0 when a worker
 # started in <dir> runs under the shipped worker profile with its deny list
-# and guard hooks in force; else 1 with the reason in pg_why. The plugin root
-# is the one the stream-json rung hands the session, read in <dir>.
+# and guard hooks in force; else 1 with the reason in pg_why. The profile and
+# the plugin root are read in <dir>, as the stream-json rung reads them: which
+# install is current can depend on the directory.
 worker_posture() {
-  if ! cmp -s "$profile" "$script_dir/../config/worker-settings.json"; then
-    pg_why="its settings profile $(sanitize_printable "$profile") is not this install's shipped worker profile"
+  if ! wp_profile=$(cd -- "$1" 2>/dev/null && /bin/sh "$script_dir/fleet-launch-profile.sh" worker </dev/null 2>/dev/null); then
+    pg_why="no worker settings profile resolves in $(sanitize_printable "$1")"
+    return 1
+  fi
+  if ! cmp -s "$wp_profile" "$script_dir/../config/worker-settings.json"; then
+    pg_why="its settings profile $(sanitize_printable "$wp_profile") is not this install's shipped worker profile"
     return 1
   fi
   wp_root=$(cd -- "$1" 2>/dev/null && /bin/sh "$script_dir/fleet-dispatch-env.sh" --print </dev/null 2>/dev/null \
     | sed -n 's/^CLAUDE_PLUGIN_ROOT=//p' | head -n 1)
   posture_run env -u PLANWRIGHT_MC_TOKEN CLAUDE_PLUGIN_ROOT="$wp_root" \
-    /bin/bash "$script_dir/mc-posture.sh" check --floor worker --settings "$profile" --project "$1"
+    /bin/bash "$script_dir/mc-posture.sh" check --floor worker --settings "$wp_profile" --project "$1"
 }
 
 # --------------------------------------------------------------------------

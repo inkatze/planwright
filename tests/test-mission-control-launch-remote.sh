@@ -115,7 +115,8 @@ rl_refused "a directory in its place does not count" "is not a regular file" opt
 # A session on this host is held to its own posture, file or no file.
 opt_in
 CLAUDECODE=1 rl_refused "a session running here cannot use the flag to skip its own check" "a session on this host" opt-session
-ML_SESSION_HANDLE=w1 rl_refused "nor can a worker running here" "a session on this host" opt-worker
+ML_SESSION_HANDLE=w1 rl_refused "nor can a launched session running here" "a session on this host" opt-handle
+ML_WORKER_HANDLE=w1 rl_refused "nor can a worker running here" "a session on this host" opt-worker
 ML_MC_TOKEN=not-a-row-token rl opt-token --from-remote
 refused "nor can a mission control running here" "no launcher registry row carries" opt-token
 
@@ -131,6 +132,7 @@ cp "$tmp/worker.json" "$shipped"
 rhome="$tmp/rhome"
 fake_cache="$rhome/.claude/plugins/cache/planwright/planwright/9.9.9/scripts"
 mkdir -p "$rhome/.config/planwright" "$fake_cache" "$tmp/rec-e2e" "$tmp/sshbin"
+# shellcheck disable=SC2016 # the stub's own positional parameter
 printf '#!/bin/sh\n[ "$1" = --current ] && echo "%s"\n' "$repo_root" >"$fake_cache/resolve-installed-roots.sh"
 cat >"$rhome/.config/planwright/remote-env.sh" <<ENV
 PATH="$tmp/bin:\$PATH"
@@ -194,6 +196,17 @@ printf 'posture\tpass\n'
 STUB
 LAUNCH="$tmp/sick/scripts/mission-control-launch.sh" rl norun --from-remote
 refused "a worker check that did not run is refused" "the posture check did not run: no jq" norun
+
+# Which install is current can depend on the directory, so the profile checked
+# is the one that resolves where the worker starts, not where the launch runs.
+cp "$repo_root/scripts/mc-posture.sh" "$tmp/sick/scripts/mc-posture.sh"
+jq '.permissions.allow += ["Bash(*)"]' "$shipped" >"$tmp/sick/other.json"
+cat >"$tmp/sick/scripts/fleet-launch-profile.sh" <<STUB
+#!/bin/sh
+case \$(pwd -P)/ in "$repo"/*) echo "$tmp/sick/other.json" ;; *) echo "$tmp/sick/config/worker-settings.json" ;; esac
+STUB
+ML_CD="$tmp" LAUNCH="$tmp/sick/scripts/mission-control-launch.sh" rl elsewhere --from-remote --repo "$repo"
+refused "a profile that differs where the worker starts is refused" "not this install's shipped worker profile" elsewhere
 rm -rf "$tmp/sick"
 
 # The repository's committed settings reach the worker in its worktree. The
