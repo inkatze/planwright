@@ -1403,6 +1403,28 @@ git -C "$ph" remote set-url origin "https://git.example.invalid/acme/pi-hosts.gi
 PATH="$stubs/gh-ok:$PATH" venture save --push "$ph" "Share to another host"
 assert_eq "Z23 a host the GitHub CLI is not signed in to is refused (exit 6)" 6 "$rc"
 assert_contains "Z23 the refusal names the unsigned host" "not signed in to" "$out"
+# A notice on stderr that names a host is no sign-in to it, while an older gh,
+# which prints its whole sign-in status on stderr, is still read.
+mkdir -p "$stubs/gh-hint" "$stubs/gh-old"
+cat >"$stubs/gh-hint/gh" <<EOF
+#!/bin/sh
+echo "hint: last Logged in to git.example.invalid before the upgrade" >&2
+exec "$stubs/gh-ok/gh" "\$@"
+EOF
+cat >"$stubs/gh-old/gh" <<EOF
+#!/bin/sh
+[ "\$1 \$2" != "auth status" ] || exec "$stubs/gh-ok/gh" "\$@" >&2
+exec "$stubs/gh-ok/gh" "\$@"
+EOF
+chmod +x "$stubs/gh-hint/gh" "$stubs/gh-old/gh"
+PATH="$stubs/gh-hint:$PATH" venture save --push "$ph" "Share past a hint"
+assert_eq "Z23 a host only a stderr hint names is refused (exit 6)" 6 "$rc"
+assert_contains "Z23 the hinted host reads as not signed in to" "not signed in to" "$out"
+for s in gh-hint gh-old; do
+  printf '%s probe\n' "$s" >"$rv/$s.md"
+  PATH="$stubs/$s:$PATH" venture save --push "$rv" "Share under $s"
+  assert_eq "Z23 a signed-in host still shares under the $s stub" 0 "$rc"
+done
 
 # =========================================================================
 # Fork F7 — resume-point names the venture's home, so a resumed venture
