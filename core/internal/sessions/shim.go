@@ -516,7 +516,10 @@ func overtakes(line *Row, w *store.Worker) bool {
 	if line == nil || line.Closed || line.Time <= w.Updated.Unix() {
 		return false
 	}
-	return w.State == store.RetiredState || !line.matches(rowOf(w))
+	// One that repeats the row is an export whose second half was not written.
+	row := rowOf(w)
+	return w.State == store.RetiredState || !line.matches(row) ||
+		(line.Name != absent && line.Name != row.Name) || (line.Inbox != absent && line.Inbox != row.Inbox)
 }
 
 func (d *desk) markLive(home string) error {

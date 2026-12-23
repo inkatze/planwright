@@ -23,7 +23,8 @@ through the core; any other goes to the shell body whole.
   the registry line, which is now an export: older scripts and sessions still
   read it. A line that could not be written is owed, and written by the next
   call that names the worker or the next look at the workers, unless the body
-  has registered the worker since: that later line is taken in instead.
+  has registered the worker since: that later line is taken in instead. A later
+  line that only repeats the row is an export cut short, and is finished.
 - **The store cannot be read.** The body answers, but once the core has
   decided in that fleet home a `retire` is refused.
 - **No core that knows the two is installed**, as after an update whose core

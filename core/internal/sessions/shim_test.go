@@ -379,6 +379,33 @@ func TestALineDueYieldsToANewerOne(t *testing.T) {
 	}
 }
 
+// A newer line that repeats the row is a half-written export, and is finished,
+// unless it names what the row does not.
+func TestAHalfWrittenLineIsFinished(t *testing.T) {
+	for given, want := range map[string]string{"": "due", "new": "new"} {
+		b := newBooth(t)
+		b.turnOn()
+		b.want(0, "register", "w", "alpha", "--backend", "tmux")
+		d := &desk{Shim: b.shim, script: FleetState, st: b.st, live: true}
+		if err := d.mirror(t.Context(), Decide(b.line(), verbAmend, []string{"w", "--name", "due"}).Row); err != nil {
+			t.Fatal(err)
+		}
+		calls := [][]string{{"register", "w", "alpha", "--backend", "tmux"}}
+		if given != "" {
+			calls = append(calls, []string{"amend", "w", "--name", given})
+		}
+		for _, args := range calls {
+			if rc := b.shim.child(t.Context(), FleetState, args, &b.out, &b.errs); rc != 0 {
+				t.Fatalf("exit %d: %s", rc, b.errs.String())
+			}
+		}
+		b.sync()
+		if r, w := b.line(), b.worker("w"); r.Name != want || w.Name != want {
+			t.Errorf("with %q in the line, it names %q and the row %q, want %q", given, r.Name, w.Name, want)
+		}
+	}
+}
+
 // REQ-F1.5: a worker whose line cannot be read is named, so nothing is judged
 // of it.
 func TestALineThatCannotBeReadIsNamed(t *testing.T) {
