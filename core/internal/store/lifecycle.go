@@ -65,6 +65,9 @@ type Worker struct {
 	State     string
 	Completed bool
 	Created   time.Time
+	// Updated is when the row last changed, and Registered when its registry
+	// entry did.
+	Updated, Registered time.Time
 	// Heard is when the row last changed or an event of the session came in.
 	Heard     time.Time
 	Processes []Process
@@ -408,14 +411,14 @@ func (s *Store) Workers(ctx context.Context, state string) ([]Worker, error) {
 
 func workerOf(ctx context.Context, q querier, id string) (*Worker, error) {
 	var w Worker
-	var created, heard int64
+	var created, updated, registered, heard int64
 	err := q.QueryRowContext(ctx, `SELECT id,type,coalesce(program,''),coalesce(owner,''),coalesce(owner_role,''),coalesce(unit,''),
-		coalesce(branch,''),coalesce(pr,''),coalesce(worktree,''),coalesce(repo,''),state,completed IS NOT NULL,created,
+		coalesce(branch,''),coalesce(pr,''),coalesce(worktree,''),coalesce(repo,''),state,completed IS NOT NULL,created,updated,coalesce(registered,0),
 		coalesce(scope,''),coalesce(backend,''),coalesce(state_dir,''),coalesce(death,''),coalesce(name,''),coalesce(inbox,''),
 		max(updated, coalesce((SELECT max(at) FROM events WHERE session=sessions.id),0))
 		FROM sessions WHERE id=?`, id).
 		Scan(&w.ID, &w.Type, &w.Program, &w.Owner, &w.OwnerRole, &w.Unit, &w.Branch, &w.PR, &w.Worktree, &w.Repo, &w.State,
-			&w.Completed, &created, &w.Scope, &w.Backend, &w.StateDir, &w.Death, &w.Name, &w.Inbox, &heard)
+			&w.Completed, &created, &updated, &registered, &w.Scope, &w.Backend, &w.StateDir, &w.Death, &w.Name, &w.Inbox, &heard)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil //nolint:nilnil // no row is a lookup result, not a failure
 	}
@@ -423,6 +426,7 @@ func workerOf(ctx context.Context, q querier, id string) (*Worker, error) {
 		return nil, busy(err)
 	}
 	w.Created, w.Heard = time.Unix(created, 0).UTC(), time.Unix(heard, 0).UTC()
+	w.Updated, w.Registered = time.Unix(updated, 0).UTC(), time.Unix(registered, 0).UTC()
 	w.Processes, err = processes(ctx, q, ProcessQuery{Session: id})
 	return &w, err
 }

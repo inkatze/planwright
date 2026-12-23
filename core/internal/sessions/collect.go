@@ -175,10 +175,12 @@ func heardOf(w store.Worker) time.Time {
 // ever recorded for is unclear.
 func (c *Collector) process(ctx context.Context, w store.Worker) (proc.State, error) {
 	state := proc.Unclear
+	var recorded time.Time
 	for _, p := range w.Processes {
 		if p.Kind != store.ProcessSession {
 			continue
 		}
+		recorded = p.At
 		if p.State == store.ProcessEnded {
 			state = proc.Exited
 			continue
@@ -190,8 +192,9 @@ func (c *Collector) process(ctx context.Context, w store.Worker) (proc.State, er
 			return state, nil
 		}
 	}
-	// Its registration may name a process nobody could tell for its own.
-	if pid := (&Row{Death: w.Death}).PID(); pid != 0 && !records(&w, pid) {
+	// Its registration may name a process nobody could tell for its own, or
+	// none, and be later than every process on record.
+	if pid := (&Row{Death: w.Death}).PID(); (pid != 0 && !records(&w, pid)) || (pid == 0 && w.Registered.After(recorded)) {
 		return proc.Unclear, nil
 	}
 	return state, nil

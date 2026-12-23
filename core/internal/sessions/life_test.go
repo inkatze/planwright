@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/inkatze/planwright/core/internal/clock"
+	"github.com/inkatze/planwright/core/internal/proc"
 	"github.com/inkatze/planwright/core/internal/store"
 )
 
@@ -131,6 +132,29 @@ func TestAnUntoldProcessIsUnclear(t *testing.T) {
 	y.one(store.LeftAlone, "unclear")
 	if !alive(next.ids[0]) || y.state("w") != store.LiveState {
 		t.Error("the worker was collected")
+	}
+}
+
+// REQ-F1.5: nor does the process of a worker's earlier life speak for one
+// registered again with no process named.
+func TestAnEarlierLifesProcessIsNoProof(t *testing.T) {
+	for _, death := range []string{"none", "tmux-window main @3"} {
+		b, s := newBooth(t), start(t, t.TempDir(), "w", alone)
+		b.turnOn()
+		b.want(0, "register", "w", "alpha", "--death-handle", process(s.pids[0]))
+		s.exit(t)
+		b.want(0, "retire", "w", "alpha", "--death-handle", process(s.pids[0]))
+		y := newYard(t, nil, s)
+		c := *y.c
+		c.Store = b.st
+		if got, err := c.process(t.Context(), *b.worker("w")); err != nil || got != proc.Exited {
+			t.Fatalf("a worker whose process exited is %v, %v", got, err)
+		}
+		b.shim.Clock.(*clock.Fake).Advance(time.Minute)
+		b.want(0, "register", "w", "alpha", "--death-handle", death)
+		if got, err := c.process(t.Context(), *b.worker("w")); err != nil || got != proc.Unclear {
+			t.Errorf("registered again by %q, the worker is %v, %v", death, got, err)
+		}
 	}
 }
 
