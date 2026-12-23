@@ -44,6 +44,7 @@ type booth struct {
 	home, spec  string
 	dir         string
 	st          *store.Store
+	clock       *clock.Fake
 	shim        *Shim
 	out, errs   bytes.Buffer
 	replacement []string
@@ -79,7 +80,7 @@ func newBooth(t *testing.T) *booth {
 			t.Error(err)
 		}
 	})
-	b.dir = dir
+	b.dir, b.clock = dir, at
 	b.shim = &Shim{
 		Host: proc.System{}, Clock: at, Root: repoRoot(t), Dir: base, In: strings.NewReader(""),
 		Env: []string{"PATH=" + os.Getenv("PATH"), "HOME=" + base, "TMPDIR=" + base, "LC_ALL=C", "GIT_CONFIG_NOSYSTEM=1",
@@ -332,7 +333,7 @@ func TestTheRegistryCatchesUp(t *testing.T) {
 	b.turnOn()
 	b.want(0, "register", "w", "alpha")
 	// The body writes its lines by the host's clock.
-	b.shim.Clock.(*clock.Fake).Advance(time.Since(epoch) + time.Minute)
+	b.clock.Advance(time.Since(epoch) + time.Minute)
 	if err := b.st.Retire(t.Context(), "w"); err != nil {
 		t.Fatal(err)
 	}

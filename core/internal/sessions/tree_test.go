@@ -249,10 +249,10 @@ func TestAHalfDoneRemovalNamesTheCopy(t *testing.T) {
 	r := newRepo(t)
 	r.write("cache/blob", "bytes")
 	shut := filepath.Join(r.worktree, "cache")
-	if err := os.Chmod(shut, 0o500); err != nil { //nolint:gosec // G302: a directory nothing may be deleted from
+	if err := os.Chmod(shut, 0o500); err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = os.Chmod(shut, 0o700) }) //nolint:gosec // G302: as above, given back
+	t.Cleanup(func() { _ = os.Chmod(shut, 0o700) })
 	home := t.TempDir()
 	_, err := r.trees().Remove(t.Context(), r.worktree, home)
 	at := filepath.Join(home, "reclaimed", "widgets", branch)

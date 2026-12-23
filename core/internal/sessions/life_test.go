@@ -150,7 +150,7 @@ func TestAnEarlierLifesProcessIsNoProof(t *testing.T) {
 		if got, err := c.process(t.Context(), *b.worker("w")); err != nil || got != proc.Exited {
 			t.Fatalf("a worker whose process exited is %v, %v", got, err)
 		}
-		b.shim.Clock.(*clock.Fake).Advance(time.Minute)
+		b.clock.Advance(time.Minute)
 		b.want(0, "register", "w", "alpha", "--death-handle", death)
 		if got, err := c.process(t.Context(), *b.worker("w")); err != nil || got != proc.Unclear {
 			t.Errorf("registered again by %q, the worker is %v, %v", death, got, err)
