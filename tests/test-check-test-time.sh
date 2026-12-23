@@ -725,7 +725,7 @@ alpine_smoke_block="$(job_block alpine-smoke)"
   assert_not_contains "the Alpine install smoke does not wait on the core build" "$alpine_smoke_block" 'core-dist'
   assert_contains "the check job fails unless the Alpine suite passed" "$gate_script" '"${ALPINE_RESULT-}"'
   # tests/test-ci-scripts.sh holds the verdict script to passing only success,
-  # or a cancel by a newer push to main.
+  # or a cancel or skip caused by a newer push to main.
   assert_contains "on a push to main the check job judges the macOS suite and smoke" "$check_block" \
     '/bin/sh scripts/ci-mac-results.sh "macos-suite=$MACOS_SUITE_RESULT"'
   assert_contains "the macOS verdict reads the smoke's result too" "$check_block" \
