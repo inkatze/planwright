@@ -333,7 +333,7 @@ func TestTheRegistryCatchesUp(t *testing.T) {
 	b.turnOn()
 	b.want(0, "register", "w", "alpha")
 	// The body writes its lines by the host's clock.
-	b.clock.Advance(time.Since(epoch) + time.Minute)
+	b.clock.Advance(time.Unix(b.line().Time, 0).Sub(epoch) + time.Minute)
 	if err := b.st.Retire(t.Context(), "w"); err != nil {
 		t.Fatal(err)
 	}
