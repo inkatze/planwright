@@ -1125,3 +1125,7 @@ Each answer is the operator's own words, relayed by mission control.
 5. **The last allowed pass.** Offered: a review that meets every condition on
    it finished; or strike the rule, so it hit its limit. Answer (2026-12-22):
    "Yes, finished (Recommended)". The rule stands.
+6. **Measurement.** Offered: settled reviews measured together with converged
+   ones, the report stating how many ended settled; measured separately; or
+   strike the rule. Answer (2026-12-22): "Together, with counts
+   (Recommended)". The rule stands.
