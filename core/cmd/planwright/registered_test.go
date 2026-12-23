@@ -9,12 +9,14 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 	"testing"
 
 	"github.com/inkatze/planwright/core/internal/liveswitch"
+	"github.com/inkatze/planwright/core/internal/rulings"
 	"github.com/inkatze/planwright/core/internal/slicecode"
 )
 
@@ -225,4 +227,52 @@ func liveRequirements(spec string) func(string) bool {
 		}
 	}
 	return func(id string) bool { return stated[id] && !over[id] }
+}
+
+// zoned reads whether scripts/merge-class.sh refuses a path to every automatic
+// merge class: its zones' globs, each matched on the whole path with a star
+// spanning a slash, as the script matches them.
+func zoned(t *testing.T) func(string) bool {
+	t.Helper()
+	b, err := os.ReadFile(filepath.Join(repo(t), "scripts", "merge-class.sh"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var globs []*regexp.Regexp
+	for _, m := range regexp.MustCompile(`(?m)^readonly (?:CORE|TRIAL)_ZONE='([^']+)'$`).FindAllStringSubmatch(string(b), -1) {
+		for g := range strings.FieldsSeq(m[1]) {
+			globs = append(globs, regexp.MustCompile("^"+strings.ReplaceAll(regexp.QuoteMeta(g), `\*`, ".*")+"$"))
+		}
+	}
+	return func(p string) bool {
+		return slices.ContainsFunc(globs, func(g *regexp.Regexp) bool { return g.MatchString(p) })
+	}
+}
+
+// REQ-H1.13: only the operator merges what judges a trial: each package a
+// registration names, tests included, its rules, the registrations, the
+// mechanism and the rulings file. A path no automatic class refuses fails.
+func TestNoAutomaticMergeClassAdmitsWhatJudgesATrial(t *testing.T) {
+	refused := zoned(t)
+	paths := []string{
+		"core/cmd/planwright/registered.go", "core/cmd/planwright/registered_test.go", "core/cmd/planwright/liveswitch.go",
+		"core/internal/liveswitch/mechanism.go", "core/internal/liveswitch/testdata/x", "core/internal/slicecode/slicecode.go",
+		"core/internal/store/switches.go", "core/internal/rulings/rulings.go", rulings.File, "scripts/merge-class.sh", "scripts/trial-restarts.sh",
+	}
+	for _, s := range registered {
+		for _, p := range append([]liveswitch.Package{{Path: s.Package}}, s.Judging...) {
+			paths = append(paths, p.Path+"/x.go", p.Path+"/x_test.go")
+		}
+		paths = append(paths, s.RuleFiles...)
+	}
+	for _, p := range paths {
+		if !refused(p) {
+			t.Errorf("an automatic merge class would admit a change to %s", p)
+		}
+	}
+	for _, p := range []string{"core/internal/verb/verb.go", "docs/core-rewrite/live-switch.md", "core/internal/hooks.go"} {
+		if refused(p) {
+			t.Errorf("the check takes %s as refused", p)
+		}
+	}
 }
