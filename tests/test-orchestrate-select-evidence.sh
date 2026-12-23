@@ -310,6 +310,18 @@ gitc "$r" update-ref refs/tags/release HEAD
 gitc "$r" branch release/1.0
 PLANWRIGHT_BASE_REF=release pick "$r" alpha "$tmp/bin"
 answers "a tag is not a branch because branches sit under its name" 2 0
+gitc "$r" update-ref refs/tags/2.0 HEAD
+gitc "$r" update-ref refs/remotes/origin/2.0 HEAD
+PLANWRIGHT_BASE_REF=2.0 pick "$r" alpha "$tmp/bin"
+answers "a tag is not the remote branch of the same name" 2 0
+gitc "$r" update-ref refs/heads/2.0 HEAD
+PLANWRIGHT_BASE_REF=2.0 pick "$r" alpha "$tmp/bin"
+answers "nor the local one, which git reads after the tag" 2 0
+rows "[$(pr MERGED false 5 2026-01-01T00:00:00Z develop)]"
+for name in origin origin/HEAD remotes/origin/HEAD heads/main refs/heads/main; do
+  PLANWRIGHT_BASE_REF=$name pick "$r" alpha "$tmp/bin"
+  answers "a merge into develop is not one into main, given as $name" "" 1
+done
 
 # --- The completion lines are read in one pass ------------------------------
 r="$tmp/many"

@@ -336,6 +336,35 @@ pick "$r" alpha
 answers "nor does the selector lose a dependency below a subheading" "" 1
 says "a task heading one level too deep is named" "Task 3" "no readable id"
 
+r="$tmp/shallow"
+plan "$r" alpha
+task "$r" alpha 1 none
+printf '#### Task 1 notes\n\nSome words.\n\n### Task 2 — no line of its own\n\n# Task 3 — too shallow\n\n- **Dependencies:** none\n\n' >>"$r/specs/alpha/tasks.md"
+seal "$r"
+pick "$r" alpha
+answers "a task with a subheading that names it is offered" 1 0
+case $ERR in
+  *"never offered"*) fail "a task that is offered is said never to be: $ERR" ;;
+  *) ok "and is not said to be never offered" ;;
+esac
+started "$r"
+pick "$r" alpha
+answers "a task does not take the dependency line of a level 1 task heading below it" "" 1
+says "that heading is named" "# Task 3" "no readable id"
+
+r="$tmp/title"
+plan "$r" "alpha"
+sed '1s/.*/# Task 9 picker — Tasks/' "$r/specs/alpha/tasks.md" >"$tmp/titled"
+cp "$tmp/titled" "$r/specs/alpha/tasks.md"
+task "$r" alpha 1 none
+seal "$r"
+pick "$r" alpha
+answers "a plan whose title reads as a task offers its task" 1 0
+case $ERR in
+  *"Task 9"*) fail "the plan's title was named as a task heading: $ERR" ;;
+  *) ok "and its title is not named as a task heading" ;;
+esac
+
 # --- A plan reached through a link -------------------------------------------
 r="$tmp/link"
 plan "$r" alpha
