@@ -431,7 +431,7 @@ grep -qF "\`$inst/scripts/converge-sync-main.sh\`" "$skew_brief" \
 # guard under the record a launch into this worktree writes.
 # brief_word <pattern>: the first code span the brief prints for a script,
 # from its path on.
-brief_word() { grep -o "\`[^\`]*/scripts/$1[^\`]*\`" "$(field "$OUT" brief)" | head -n 1 | tr -d '\`'; }
+brief_word() { grep -o "\`[^\`]*/scripts/$1[^\`]*\`" "$(field "$OUT" brief)" | head -n 1 | tr -d '`'; }
 # write_rec <session>: sets rec to that launch's session record.
 write_rec() {
   rec=$(/bin/sh "$inst/scripts/worker-session-record.sh" write "$(field "$OUT" worktree)" --session "$1" 2>"$tmp/err")
