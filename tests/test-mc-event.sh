@@ -412,7 +412,7 @@ same_cost "a listing by id" list e5000.0003ab e5000.0007ab
 same_cost "a limited listing" list --limit 3
 same_cost "a prune with nothing old" prune --now 5001
 
-# Links are named to the listing in one go, not by a process each.
+# Links are named to the listing without a process each.
 link_ev=$fleet/attention/mission-control/links/events
 mkdir -p "$link_ev"
 printf '100\tk-one\ts1\tplain\n' >"$link_ev/e100.0000ab"
@@ -424,13 +424,13 @@ echo started >>"$tmp/printf.log"
 exec "$real_printf" "\$@"
 EOF
 chmod +x "$shim/printf"
-rm -f "$tmp/printf.log"
+: >"$tmp/printf.log"
 PATH="$shim:$PATH" mc_run mc-event.sh list --program links
 rm -f "$shim/printf"
 printf_n=$(grep -c . "$tmp/printf.log")
-if [ "$OUT" = "$(printf 'e100.0000ab\t100\tk-one\ts1\tplain')" ] && [ "$printf_n" -eq 1 ] \
+if [ "$OUT" = "$(printf 'e100.0000ab\t100\tk-one\ts1\tplain')" ] && [ "$printf_n" -le 1 ] \
   && [ "$(printf '%s\n' "$ERR" | grep -c ': a symbolic link$')" -eq 6 ]; then
-  ok "a store of links is listed by one printf, each link named"
+  ok "a store of links is listed with no printf per link, each link named"
 else
   fail "listing six links started printf $printf_n times: $OUT / $ERR"
 fi
