@@ -645,7 +645,10 @@ ok "a silent tmux failure reports '(no output)', not a mislabel"
 out=$(run dispatch print "$promptfile") || fail "dispatch print exited nonzero"
 printf '%s\n' "$out" | grep -q "status	prepared" || fail "dispatch print: status line missing"
 printf '%s\n' "$out" | grep -q "backend	print" || fail "dispatch print: backend line missing"
-printf '%s\n' "$out" | grep -qF "launch	'$(cd "$here/../scripts" && pwd)/fleet-dispatch-env.sh' 'claude' -- \"\$(cat -- '$promptfile')\"" || fail "dispatch print: exact launch form (wrapped claude -- + quoted cat of the abs path) not emitted"
+# The wrapper prints a path bare unless a character in it needs quoting.
+wrapper="$(cd "$here/../scripts" && pwd)/fleet-dispatch-env.sh"
+case $wrapper in *[!A-Za-z0-9_./:@%,+-]*) wrapper="'$wrapper'" ;; esac
+printf '%s\n' "$out" | grep -qF "launch	$wrapper claude -- \"\$(cat -- '$promptfile')\"" || fail "dispatch print: exact launch form (wrapped claude -- + quoted cat of the abs path) not emitted"
 printf '%s\n' "$out" | grep -qi 'no process' || fail "dispatch print: no-process-until-run fact missing"
 printf '%s\n' "$out" | grep -qi 'spawn deferred' || fail "dispatch print: spawn-deferred observe fact missing"
 printf '%s\n' "$out" | grep -q "attach	" || fail "dispatch print: attach line missing"

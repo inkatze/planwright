@@ -140,8 +140,8 @@ GITDIR=$(corpus_git rev-parse --absolute-git-dir)
 BASE_TIP=$(corpus_git rev-parse origin/main)
 # A commit of its own: origin/other and origin/main share the sandbox's one commit.
 OTHER_TIP=$(corpus_git -c user.name=corpus -c user.email=corpus@example.invalid commit-tree -m other 'HEAD^{tree}')
-SYNC=$REPO_ROOT/scripts/converge-sync-main.sh
-MERGE_TEST=$REPO_ROOT/scripts/base-merge-test.sh
+SYNC=$GUARD_ROOT/scripts/converge-sync-main.sh
+MERGE_TEST=$GUARD_ROOT/scripts/base-merge-test.sh
 for p in "${POLICIES[@]}"; do
   under "$(record_with "bs-${p// /-}" "$p")"
   assert_allow "base sync [$p]: git merge of the PR base" "git merge origin/main" Bash "$WT"

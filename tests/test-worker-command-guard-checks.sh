@@ -333,8 +333,8 @@ echo "### REQ-F1.12 — a declaration naming a step script is never a check comm
 # hold over any declaration: under any runner prefix or path spelling, in any
 # letter case, or through a link of the installed copy under another name.
 T=2026-11-22T10:00:00Z
-SREC=$REPO_ROOT/scripts/step-record.sh
-SRUN=$REPO_ROOT/scripts/step-run.sh
+SREC=$GUARD_ROOT/scripts/step-record.sh
+SRUN=$GUARD_ROOT/scripts/step-run.sh
 # bin/sr and bin/sn are the installed step scripts under other names; as a
 # declaration's literal words they also fail the committed-file rule. Given
 # as a `<word>`, which that rule leaves to the declarer, `rec` and `run` reach
@@ -346,7 +346,7 @@ ln -s "$SREC" "$WT/bin/sr"
 ln -s "$SRUN" "$WT/bin/sn"
 ln -s "$SREC" "$WT/rec"
 ln -s "$SRUN" "$WT/run"
-ln -s "$REPO_ROOT/scripts/resolve-steps.sh" "$WT/ok"
+ln -s "$GUARD_ROOT/scripts/resolve-steps.sh" "$WT/ok"
 : >"$WT/scripts/step-record.sh"
 # Every STEPPED and CONTROLS row below needs its declaration here: an
 # undeclared row would defer for want of one and prove nothing.

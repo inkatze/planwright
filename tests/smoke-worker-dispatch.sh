@@ -232,6 +232,12 @@ fi
 echo "smoke: positive control ok (hook reachable and deciding)"
 echo
 
+# The corpus holds the analysis's verdicts; the shipped hook also sends a row
+# that is not written plainly to the prompt.
+if [ -r "$ROOT/scripts/worker-command-guard.sh" ]; then
+  corpus_shape_load "$ROOT/scripts/worker-command-guard.sh" || exit 2
+fi
+
 # An unexpected ALLOW is a security regression and always fails; an
 # unexpected DEFER is a worker stall and fails unless its class is pending.
 # The replay names which on stderr.
@@ -246,8 +252,8 @@ if [ "$CORPUS_ROWS" -lt "$CORPUS_MIN_ROWS" ]; then
 fi
 
 echo
-printf 'smoke: corpus %d replayed, %d failed (%d false-allow), %d pending\n' \
-  "$CORPUS_ROWS" "$CORPUS_FAILED" "$CORPUS_FALSE_ALLOWS" "$CORPUS_PENDING"
+printf 'smoke: corpus %d replayed, %d failed (%d false-allow), %d pending, %d not written plainly\n' \
+  "$CORPUS_ROWS" "$CORPUS_FAILED" "$CORPUS_FALSE_ALLOWS" "$CORPUS_PENDING" "$CORPUS_NOT_PLAIN"
 
 if [ "$LIVE" = 1 ]; then
   echo
@@ -275,7 +281,9 @@ if [ "$LIVE" = 1 ]; then
     corpus_parse "$CORPUS" | while IFS="$CORPUS_TAB" read -r kind _ _ state v1 _ _ _ cmd; do
       [ "$kind" = row ] && [ "$state" = shipped ] && [ "$v1" = allow ] || continue
       case $cmd in env | env\ * | printenv*) continue ;; esac
-      printf '  %s\n' "$(corpus_bind "$cmd")"
+      cmd=$(corpus_bind "$cmd")
+      corpus_plain "$cmd" || continue
+      printf '  %s\n' "$cmd"
     done | head -12
   } >"$probe_prompt"
 

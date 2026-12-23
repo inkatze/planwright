@@ -357,6 +357,40 @@ if grep -q "mark --program alpha --target tw submitted $e11" "$msg"; then
 else
   fail "the staged wake carries no acknowledgement"
 fi
+# printed_path <path>: the path as the wake's commands print it.
+printed_path() (
+  prog=test-mc-wake
+  script_dir=$repo_root/scripts
+  [ -r "$script_dir/echo-safety.sh" ] || exit 1
+  # shellcheck source=scripts/echo-safety.sh
+  . "$script_dir/echo-safety.sh"
+  # shellcheck source=scripts/mc-lib.sh
+  . "$script_dir/mc-lib.sh"
+  mc_printed_path "$1"
+)
+if grep -qF "Read them with: $(printed_path "$repo_root/scripts/mc-event.sh") list --program alpha $e11" "$msg"; then
+  ok "the wake prints the command that reads its events"
+else
+  fail "the wake does not print the command that reads its events: $(cat "$msg")"
+fi
+if [ "$(printed_path /opt/Plain-1.2_x/mc-event.sh)" = /opt/Plain-1.2_x/mc-event.sh ]; then
+  ok "a plain script path is printed bare"
+else
+  fail "a plain script path was printed as $(printed_path /opt/Plain-1.2_x/mc-event.sh)"
+fi
+quoted_ok=1
+# shellcheck disable=SC2016 # '$' and '`' are literal characters of a folder name
+for odd in 'a b' 'a+b' 'a@b' 'a:b' 'a%b' 'a,b' 'a=b' 'a;b' 'a&b' 'a$b' 'a`b' 'a*b' 'a(b)' 'a~b' 'a#b' 'a"b' 'a\b'; do
+  [ "$(printed_path "/opt/$odd/x.sh")" = "'/opt/$odd/x.sh'" ] || {
+    fail "/opt/$odd/x.sh was printed as $(printed_path "/opt/$odd/x.sh")"
+    quoted_ok=0
+  }
+done
+[ "$(printed_path "/opt/a'b/x.sh")" = "'/opt/a'\\''b/x.sh'" ] || {
+  fail "a path holding a quote was printed as $(printed_path "/opt/a'b/x.sh")"
+  quoted_ok=0
+}
+[ "$quoted_ok" = 0 ] || ok "a script path holding any other character is printed quoted"
 if grep -q 'eleven is ready' "$msg"; then
   fail "an event's free text reached the wake file"
 else

@@ -87,6 +87,28 @@ entry is added.
   differently from the shell, so such an operand could name another path to
   `rm`.
 
+## How a line is read
+
+Both guards approve a line only when it is written plainly and their analysis,
+described above, approves it too. Any other line goes to the normal permission
+flow, whatever the sections above allow. A plain line is:
+
+- **One line of simple commands,** alone or joined by `;`, `&&`, `||` or `|`.
+- **A bare word for each command,** made of letters, digits and
+  `_ . / : @ % , + -`.
+- **Bare or quoted words after it.** A bare word may also hold `=`. A quoted
+  run stands alone or is the value after `name=`; double quotes hold no
+  variable, command output or backslash.
+- **No step to a parent folder,** in any word.
+- **No redirect but** output to `/dev/null`, `2>&1`, `1>&2` and `>&2`.
+
+Loops, conditions, assignments, variables and home folder paths are therefore
+left to the prompt. The worker guard also takes a file pattern (`*`, `?`,
+`[…]`) in a bare word after the command, though not right after one or two
+leading dots of a path part, and a backslash inside double quotes unless a `$`
+or a backtick follows it; it holds the string `fish -c` runs to the same rules.
+The tower guard asks about the force-push helper as before, plain line or not.
+
 ## Fixes that only defer more
 
 These change no allow above. Each makes a command both guards approved

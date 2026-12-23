@@ -177,13 +177,12 @@
 # and hands control to the operator-supplied command. `--emit-launch` is pure
 # string construction (no exec, no model/API call — REQ-E1.3): it prints the
 # launch line for a backend to run, the wrapper prefix applying the pin only
-# when that emitted line is later exec'd. Its tokens
-# are single-quote-wrapped, so a repo path or dispatch token carrying a space or
-# shell metacharacter survives re-splitting and adds no injection surface — the
-# same argument-boundary safety the exec path gets from `exec "$@"` — while
-# staying accepted by the worker-command-guard tokenizer. An embedded single
-# quote uses the backslash-free `'"'"'` concatenation form the guard accepts (so
-# an apostrophe in the checkout path still auto-approves); only a newline, which
+# when that emitted line is later exec'd. A token
+# holding a space or a shell metacharacter is single-quote-wrapped, so it
+# survives re-splitting and adds no injection surface — the
+# same argument-boundary safety the exec path gets from `exec "$@"`. Any other
+# token is left bare, since the command guards approve only a bare command word
+# (a checkout path that needs quoting therefore prompts); only a newline, which
 # cannot sit in a single-line launch, is refused (exit 2).
 #
 # Exit: execs <cmd> (adopting its exit status); a failed exec follows the
@@ -649,18 +648,14 @@ if [ "$1" = "--emit-launch" ]; then
   # Construct the launch line: the wrapper prefix (which applies the pin when the
   # line is exec'd) followed by the caller-supplied launch argv. The prefix is
   # emitted by CODE — the pin is a structural property of dispatch, never a prose
-  # step the model must remember (REQ-B1.1). Every token is single-quote-wrapped:
-  # a single-quoted token is inert to the shell (spaces and metacharacters
-  # included), preserving the argument-boundary safety the exec path gets from
-  # `exec "$@"`, AND it is accepted by the worker-command-guard tokenizer, so the
-  # emitted line stays deterministically auto-approved (D-5, REQ-B1.2).
+  # step the model must remember (REQ-B1.1). A token the shell would read as
+  # anything but itself is single-quote-wrapped, preserving the
+  # argument-boundary safety the exec path gets from `exec "$@"`; the rest stay
+  # bare, the command word above all, so the line is plain to the command guards
+  # and stays auto-approved (D-5, REQ-B1.2).
   #
-  # An embedded single quote is emitted with the CONCATENATION form `'"'"'` (close
-  # quote, a double-quoted quote, reopen quote) — NOT the `'\''` backslash form,
-  # which the guard deliberately DEFERS on. The `'"'"'` form carries no backslash,
-  # so the guard tokenizes it cleanly (verified) and a wrapper path or argument
-  # containing an apostrophe (e.g. a checkout under /Users/O'Connor) still yields
-  # an auto-approved launch. A newline is the one thing that cannot sit in a
+  # An embedded single quote is emitted as `'"'"'` (close quote, a double-quoted
+  # quote, reopen quote). A newline is the one thing that cannot sit in a
   # single-line launch command, so a token containing one is refused (exit 2)
   # before anything is emitted; it is not a valid dispatch token. The message
   # never echoes the token content (mirrors the guard's never-reflect discipline).
@@ -675,9 +670,14 @@ if [ "$1" = "--emit-launch" ]; then
     esac
   done
   emit_token() {
-    # Single-quote-wrap; an embedded single quote becomes the backslash-free
-    # concatenation `'"'"'` the guard accepts. The sed runs only for a token that
-    # actually contains a quote (rare — an apostrophe in the checkout path).
+    # `=` is quoted too: in a command word it would make an assignment.
+    case $1 in
+      '' | *[!A-Za-z0-9_./:@%,+-]*) ;;
+      *)
+        printf '%s' "$1"
+        return
+        ;;
+    esac
     case $1 in
       *\'*) printf "'%s'" "$(printf '%s' "$1" | sed "s/'/'\"'\"'/g")" ;;
       *) printf "'%s'" "$1" ;;

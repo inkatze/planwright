@@ -497,10 +497,11 @@ the PR base and the branch (`unit_branch` or `spec_branch`, unless a
 inside the recorded worktree with that branch checked out, at the command's top
 level (not inside `fish -c` or a substitution), and is audited as
 `base-merge` (the scripts as `read-only`, like every installed planwright
-script). The two scripts may follow step-context assignments
-(`PLANWRIGHT_STEP_<field>=<value>`, each a field and value the step resolver
-renders), and any command may carry read-only segments after them
-(`; echo exit=$?; git log --oneline -3`).
+script). Any command may carry read-only segments after them
+(`; git log --oneline -3`). The two scripts read no step context, so a brief
+prints them with no `PLANWRIGHT_STEP_*` assignment in front: a line carrying
+one is not plain (`docs/tower-posture-delta.md`, *How a line is read*) and
+goes to the prompt.
 
 Outside the grant, keeping whatever verdict they had: `-X`/`--strategy-option`,
 `-s`/`--strategy`, `--squash`, `--no-verify`, `--continue`, `--quit`, a second

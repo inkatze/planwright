@@ -595,6 +595,15 @@ mc_quote() {
   printf "'%s'" "${1//\'/$mq_close}"
 }
 
+# mc_printed_path <path>: the path as a printed command names it, bare when
+# every character is a letter, a digit or one of `/ . _ -`, else mc_quote's form.
+mc_printed_path() {
+  case $1 in
+    '' | *[!A-Za-z0-9/._-]*) mc_quote "$1" ;;
+    *) printf '%s' "$1" ;;
+  esac
+}
+
 # mc_write <file>: stdin to <file> through a sibling temporary and a rename,
 # so a reader sees the old file or the new one, never a torn one.
 mc_write() {

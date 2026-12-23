@@ -1,6 +1,8 @@
 # The worker guard's real-prompt regression corpus: command shapes dispatched
 # planwright workers actually ran (or were prompted on), each with the verdict
-# the guard must reach under every value of the `worker_self_approval` policy.
+# the guard's analysis must reach under every value of the
+# `worker_self_approval` policy. The shipped guard also needs the command to be
+# written plainly (plain_command in the guard) and defers any row that is not.
 # tests/lib/worker-guard-corpus.sh documents the grammar, the sandbox the rows
 # run in, and which suite replays which policy columns.
 #
