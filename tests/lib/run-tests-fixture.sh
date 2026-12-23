@@ -16,17 +16,17 @@ RUNNER="$REPO_ROOT/scripts/run-tests.sh"
 failures=0
 assert() {
   if [ "$2" -eq "$3" ]; then
-    echo "ok: $1"
+    printf '%s\n' "ok: $1"
   else
-    echo "FAIL: $1 (expected exit $2, got $3)" >&2
+    printf '%s\n' "FAIL: $1 (expected exit $2, got $3)" >&2
     failures=$((failures + 1))
   fi
 }
 assert_contains() {
   case "$3" in
-    *"$2"*) echo "ok: $1" ;;
+    *"$2"*) printf '%s\n' "ok: $1" ;;
     *)
-      echo "FAIL: $1 (missing '$2' in output; got: $3)" >&2
+      printf '%s\n' "FAIL: $1 (missing '$2' in output; got: $3)" >&2
       failures=$((failures + 1))
       ;;
   esac
@@ -34,15 +34,15 @@ assert_contains() {
 assert_not_contains() {
   case "$3" in
     *"$2"*)
-      echo "FAIL: $1 (unexpected '$2' in output; got: $3)" >&2
+      printf '%s\n' "FAIL: $1 (unexpected '$2' in output; got: $3)" >&2
       failures=$((failures + 1))
       ;;
-    *) echo "ok: $1" ;;
+    *) printf '%s\n' "ok: $1" ;;
   esac
 }
 
 if [ ! -f "$RUNNER" ]; then
-  echo "FAIL: runner script missing at $RUNNER" >&2
+  printf '%s\n' "FAIL: runner script missing at $RUNNER" >&2
   exit 1
 fi
 
