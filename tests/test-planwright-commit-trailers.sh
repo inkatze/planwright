@@ -36,6 +36,8 @@ fail() {
 
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
+# The user's own trailer settings and hooks would change the commits compared.
+export GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null
 
 # trailers_of reads a message on stdin and prints its Planwright-Task values,
 # one per line, using git's own trailer parser (the mechanism Task 1 uses).
@@ -229,10 +231,19 @@ Planwright-Task: demo/7
 ' demo/7
 echo "ok: a commit writing the printed trailers out holds the same bytes"
 
-# 9. No text that teaches the commit pipes a message into it.
+# 9. No text that teaches the commit has it read the message from a pipe.
 root=$here/..
-taught=$(grep -rnE '\|[[:space:]]*git commit|git commit -F -' "$root/skills" "$root/doctrine" "$root/docs" "$root/config" "$SCRIPT") || true
-[ -z "$taught" ] || fail "taught form: a commit is still taught as a pipe: $taught"
+piped='git .*commit.*( -[A-Za-z]*F ?|--file[= ])(-([^A-Za-z-]|$)|/dev/stdin)'
+for form in '  | git commit -F -' 'git commit -F - --trailer "a: b"' 'git commit -q -F -' \
+  'git -C repo commit --file=-' 'git commit -F /dev/stdin'; do
+  printf '%s\n' "$form" | grep -qE "$piped" || fail "taught form: the scan misses: $form"
+done
+for form in 'git commit -F <file> --trailer "a: b"' 'git add x || git commit -m y'; do
+  if printf '%s\n' "$form" | grep -qE "$piped"; then fail "taught form: the scan flags: $form"; fi
+done
+rc=0
+taught=$(grep -rnE "$piped" "$root/skills" "$root/doctrine" "$root/docs" "$root/config" "$SCRIPT") || rc=$?
+[ "$rc" = 1 ] || fail "taught form: a commit is still taught as a pipe, or the scan failed (rc $rc): $taught"
 echo "ok: the commit is taught as two plain commands"
 
 echo "all planwright-commit-trailers tests passed"
