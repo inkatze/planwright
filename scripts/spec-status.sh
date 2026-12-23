@@ -470,7 +470,7 @@ done
 # Non-task engine records are surfaced as notes, every field treated as data
 # (REQ-C1.9: a hostile trailer value or a malformed Dependencies line rides
 # this stream).
-printf '%s\n' "$engine_out" | while IFS="$TAB" read -r tag id msg _; do
+printf '%s\n' "$engine_out" | while IFS="$TAB" read -r tag id msg line why; do
   case "$tag" in
     contradiction)
       printf 'note: task %s — %s\n' "$(sanitize_printable "$id")" "$(sanitize_printable "$msg")"
@@ -482,6 +482,11 @@ printf '%s\n' "$engine_out" | while IFS="$TAB" read -r tag id msg _; do
     malformed-deps)
       printf 'note: task %s has a malformed Dependencies line: %s\n' \
         "$(sanitize_printable "$id")" "'$(sanitize_printable "$msg" '(unprintable)')'"
+      ;;
+    dep-hold)
+      # An unreadable line has its malformed-deps note already.
+      [ "$msg" = unreadable ] || printf 'note: task %s is held at tasks.md:%s: %s\n' \
+        "$(sanitize_printable "$id")" "$(sanitize_printable "$line")" "$(sanitize_printable "$why" '(unprintable)')"
       ;;
   esac
 done

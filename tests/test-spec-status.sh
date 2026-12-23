@@ -586,6 +586,14 @@ case "$out" in
 esac
 echo "ok: a 'Task <id>' Dependencies item raises no malformed note"
 
+# A task held for a dependency that does not exist says which line holds it.
+sed 's/^- \*\*Dependencies:\*\* Task 4$/- **Dependencies:** Task 99/' "$spec9b/tasks.md" \
+  >"$spec9b/tasks.md.new" && mv "$spec9b/tasks.md.new" "$spec9b/tasks.md"
+out=$("$RENDER" "$spec9b" 2>&1) || fail "dep-hold: render exited non-zero"
+held_line=$(grep -n 'Task 99' "$spec9b/tasks.md" | cut -d: -f1)
+assert_has "$out" "is held at tasks.md:$held_line: its dependency line names Task 99" "a held task's line and reason render as a note"
+echo "ok: a held task names its line and reason"
+
 repo10="$tmp/hostilehdr"
 spec10="$repo10/specs/demo"
 mkdir -p "$repo10"
