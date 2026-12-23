@@ -316,7 +316,8 @@ func TestNoAutomaticMergeClassAdmitsWhatJudgesATrial(t *testing.T) {
 		// must-allow check judges by.
 		"scripts/resolve-config-knob.sh", "scripts/config-get.sh", "scripts/echo-safety.sh",
 		"scripts/rule-block.sh", "scripts/spec-parse.sh",
-		"tests/fixtures/tower-deny-acts.tsv", "tests/fixtures/worker-guard-corpus.tsv", "tests/fixtures/mission-control-guard-acts.tsv",
+		"tests/fixtures/reserved-control-spellings", "tests/fixtures/tower-deny-acts.tsv",
+		"tests/fixtures/worker-guard-corpus.tsv", "tests/fixtures/mission-control-guard-acts.tsv",
 	}
 	built := mechanism(t)
 	for _, p := range []string{"liveswitch", "store", "rulings", "forge", "mustallow", "policy", "knobs"} {
