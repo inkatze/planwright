@@ -497,8 +497,9 @@ func TestAnIntendedDifferenceIsTalliedApart(t *testing.T) {
 	}
 }
 
-// REQ-H1.14: a switch the operator turned off, or one that is live, takes no
-// record, so an excused difference is not logged as left out of one.
+// REQ-H1.14: a switch the operator turned off, or one live everywhere, takes no
+// record, so an excused difference is not logged as left out of one; one live
+// for a single program still takes it.
 func TestAnExcusedDifferenceNoWindowTakesIsNotLogged(t *testing.T) {
 	listed := sessions
 	listed.Intended = []Intended{{
@@ -536,6 +537,32 @@ func TestAnExcusedDifferenceNoWindowTakesIsNotLogged(t *testing.T) {
 	}
 	if got := excusals(f); got != "1" {
 		t.Errorf("live: %s logged, want the trial's one", got)
+	}
+
+	listed.Program = "planwright"
+	f = build(t, listed)
+	f.rebase(listed, "sha256:a")
+	excusals(f)
+	f.clk.Advance(day)
+	f.eval()
+	if !f.live(listed, "planwright") || f.live(listed, "") {
+		t.Fatal("the first step did not turn on alone")
+	}
+	if got := excusals(f); got != "2" {
+		t.Errorf("live for one program: %s logged, want 2", got)
+	}
+}
+
+// REQ-H1.14: a showing before the sample is drawn is refused, not taken as one
+// with no call waiting.
+func TestAShowingWithNoSampleDrawnIsRefused(t *testing.T) {
+	f := trial(t, 5, 95)
+	err := f.ShowUnjudged(t.Context(), sandboxed.Name, func([]store.ShadowCall) error {
+		t.Error("something was shown")
+		return nil
+	})
+	if !errors.Is(err, ErrRefused) || !strings.Contains(err.Error(), "no sample drawn") {
+		t.Errorf("got %v, want the refusal", err)
 	}
 }
 
