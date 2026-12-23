@@ -41,6 +41,12 @@ func TestTheTurnIsDueWithTheFirstTimer(t *testing.T) {
 	if _, err := s.Escalate(t.Context(), rt); err != nil {
 		t.Fatal(err)
 	}
+	if got := s.waiting(t); len(got) != 1 {
+		t.Fatalf("the pushes owed are %v, want one", got)
+	}
+	if err := s.Notified(t.Context(), "p"); err != nil {
+		t.Fatal(err)
+	}
 	next()
 	fake(s).Advance(timer - time.Second)
 	claim(false, "before an item raised since could be due")
@@ -52,8 +58,9 @@ func TestTheTurnIsDueWithTheFirstTimer(t *testing.T) {
 	claim(true, "with the clock set back")
 }
 
-// A push that was not made is owed again.
-func TestAFailedPushIsMadeAgain(t *testing.T) {
+// A push that was not made brings the next turn no later than it may be tried
+// again.
+func TestAFailedPushBringsTheNextTurn(t *testing.T) {
 	s := open(t, options(t))
 	p := people{t, s}
 	p.mc("mc", "alpha")
@@ -61,26 +68,38 @@ func TestAFailedPushIsMadeAgain(t *testing.T) {
 	rt := routing("")
 	s.raise(t, rt, "p", KindPrompt, "w", "which one?")
 	fake(s).Advance(timer)
-	pushes := func(want int) {
+	if _, err := s.Escalate(t.Context(), rt); err != nil {
+		t.Fatal(err)
+	}
+	owed := func(want int) {
 		t.Helper()
-		if ps, err := s.Escalate(t.Context(), rt); err != nil || len(ps) != want {
-			t.Errorf("%d pushes, want %d, %v", len(ps), want, err)
+		if got := s.waiting(t); len(got) != want {
+			t.Fatalf("the pushes owed are %v, want %d", got, want)
 		}
 	}
-	pushes(1)
-	pushes(0)
-	if err := s.PushFailed(t.Context(), "p"); err != nil {
-		t.Fatal(err)
-	}
-	// Not by every call that comes meanwhile.
-	if err := s.NextTurn(t.Context(), rt, timer); err != nil {
-		t.Fatal(err)
-	}
-	for _, want := range []bool{false, true} {
+	claim := func(want bool) {
+		t.Helper()
 		if got, err := s.ClaimTurn(t.Context(), timer); err != nil || got != want {
 			t.Errorf("claimed %t, want %t, %v", got, want, err)
 		}
-		fake(s).Advance(time.Minute)
 	}
-	pushes(1)
+	next := func() {
+		t.Helper()
+		if err := s.NextTurn(t.Context(), rt, timer); err != nil {
+			t.Fatal(err)
+		}
+	}
+	owed(1)
+	next()
+	fake(s).Advance(redeliver - time.Second)
+	claim(false)
+	fake(s).Advance(time.Second)
+	claim(true)
+	owed(1)
+	if err := s.Notified(t.Context(), "p"); err != nil {
+		t.Fatal(err)
+	}
+	next()
+	fake(s).Advance(redeliver)
+	claim(false)
 }

@@ -29,8 +29,8 @@ func (s *Store) ClaimTurn(ctx context.Context, hold time.Duration) (bool, error)
 }
 
 // NextTurn sets when the core's next turn is due: when the first timer now
-// open is, but no later than within from now, or than an item raised from now
-// on could be.
+// open is, or a push not yet made may be tried again, but no later than within
+// from now, or than an item raised from now on could be.
 func (s *Store) NextTurn(ctx context.Context, rt Routing, within time.Duration) error {
 	return s.write(ctx, func(tx *sql.Tx) error {
 		now := s.clock.Now()
@@ -48,15 +48,17 @@ func (s *Store) NextTurn(ctx context.Context, rt Routing, within time.Duration) 
 				next = due
 			}
 		}
+		// Every push still owed, one just tried included.
+		unmade, err := scan(ctx, tx, owed, now.Unix())
+		if err != nil {
+			return err
+		}
+		if again := now.Add(rt.Redeliver); len(unmade) > 0 && again.Before(next) {
+			next = again
+		}
 		if first := now.Add(soonest); next.Before(first) {
 			next = first
 		}
 		return setPass(ctx, tx, turn, next)
 	})
-}
-
-// PushFailed gives back a push to the operator that was not made, for the next
-// turn to make.
-func (s *Store) PushFailed(ctx context.Context, id string) error {
-	return s.exec(ctx, "UPDATE inbox_items SET pushed=NULL WHERE id=?", id)
 }

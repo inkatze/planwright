@@ -2,8 +2,6 @@ package main
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"errors"
 	"flag"
 	"fmt"
@@ -21,6 +19,7 @@ import (
 	"github.com/inkatze/planwright/core/internal/forge"
 	"github.com/inkatze/planwright/core/internal/knobs"
 	"github.com/inkatze/planwright/core/internal/proc"
+	"github.com/inkatze/planwright/core/internal/service"
 	"github.com/inkatze/planwright/core/internal/sessions"
 	"github.com/inkatze/planwright/core/internal/store"
 )
@@ -212,13 +211,10 @@ func takeTurn(ctx context.Context, clk clock.Clock, s *store.Store, root, dir st
 	}
 	errs := []error{unset}
 	if live {
-		pushes, err := s.Escalate(ctx, set.routing)
-		errs = append(errs, err)
-		for _, p := range pushes {
-			if err := notifyOperator(ctx, clk, root, p); err != nil {
-				errs = append(errs, err, s.PushFailed(context.WithoutCancel(ctx), p.Item.ID))
-			}
-		}
+		// No delivery: a daemon serving writes one to its worker, and a turn
+		// that took it would leave the worker without.
+		_, err := s.Escalate(ctx, set.routing)
+		errs = append(errs, err, service.Push(ctx, s, set.routing, notifier(clk, root, filepath.Dir(dir))))
 		installed, err := pathScript(ctx, clk, root, "resolve-installed-roots.sh", "--fresh", root)
 		if err == nil && !filepath.IsAbs(installed) {
 			err = fmt.Errorf("the installed root reads as %q", installed)
@@ -328,7 +324,8 @@ func readTurnSettings(ctx context.Context, root string) (set turnSettings, unset
 		}
 		return d
 	}
-	set.routing = store.Routing{Hub: word("mission_control_escalation_hub"), Timer: span("mission_control_escalation_window")}
+	set.routing = store.Routing{Hub: word("mission_control_escalation_hub"), Timer: span("mission_control_escalation_window"),
+		Redeliver: span("core_redelivery_interval")}
 	if set.routing.Hub == "none" {
 		set.routing.Hub = ""
 	}
@@ -342,14 +339,6 @@ func readTurnSettings(ctx context.Context, root string) (set turnSettings, unset
 	}
 	set.raiseAfter = n
 	return set, errors.Join(errs...), nil
-}
-
-// notifyOperator hands a push to the notification seam, under a key that names
-// its item; the seam's keys take no colon.
-func notifyOperator(ctx context.Context, clk clock.Clock, root string, p store.Push) error {
-	sum := sha256.Sum256([]byte(p.Item.ID))
-	_, err := pathScript(ctx, clk, root, "fleet-attention.sh", "notify", p.Text, "--key", "inbox-"+hex.EncodeToString(sum[:16]))
-	return err
 }
 
 // pathScript runs a script of the install at root and gives what it printed.

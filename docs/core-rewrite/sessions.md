@@ -133,7 +133,9 @@ The turn is one detached process, claimed through the store so that two calls
 never start two. The call waits for none of it, and nothing about another
 program is shown to the session whose call it was. What the last turn printed
 is in `turn.log` in the store's directory. A notification that could not be
-sent is tried again a minute later at the soonest. A `core_collection_*`
+sent is tried again after `core_redelivery_interval`. One is made once, whether
+by this turn or by [service mode](service-mode.md); the turn delivers nothing to
+an inbox, which is service mode's to do. A `core_collection_*`
 setting that cannot be read stops the collection alone. With the switch off
 the turn is the logging look alone, and one is started every ten minutes at
 the most, so a look can come that much after its interval. With the kill

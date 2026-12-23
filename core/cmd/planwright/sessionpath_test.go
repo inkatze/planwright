@@ -3,6 +3,7 @@ package main
 import (
 	"bufio"
 	"bytes"
+	"context"
 	"io"
 	"os"
 	"os/exec"
@@ -17,6 +18,7 @@ import (
 
 	"github.com/inkatze/planwright/core/internal/clock"
 	"github.com/inkatze/planwright/core/internal/proc"
+	"github.com/inkatze/planwright/core/internal/service"
 	"github.com/inkatze/planwright/core/internal/sessions"
 	"github.com/inkatze/planwright/core/internal/store"
 )
@@ -51,7 +53,7 @@ func newHost(t *testing.T) *fleetHost {
 	stubs := map[string]string{
 		"resolve-config-knob.sh": `case "$*" in
 *core_collection_interval*) echo 15m ;; *core_collection_raise_after*) echo 16 ;; *core_collection_idle*) echo 1d ;;
-*escalation_window*) echo 15m ;; *escalation_hub*) echo none ;; *duration*) echo 5s ;; *) echo 7 ;; esac`,
+*core_redelivery_interval*) echo 5m ;; *escalation_window*) echo 15m ;; *escalation_hub*) echo none ;; *duration*) echo 5s ;; *) echo 7 ;; esac`,
 		"mc-program.sh":              `case "$1" in list) printf 'alpha\nbeta\n' ;; get) echo '` + base + `/home' ;; esac`,
 		"resolve-installed-roots.sh": `echo "$2"`,
 		"fleet-attention.sh":         `[ ! -e '` + h.pushed + `.refuse' ] || exit 1; printf '%s\n' "$*" >>'` + h.pushed + `'`,
@@ -213,7 +215,7 @@ func TestADueTimerFiresAtAnotherProgramsCall(t *testing.T) {
 	was := startTurn
 	startTurn = func(string, string) error {
 		*turns++
-		if rc, _, errw := h.run(h.clock, "sessions", "turn"); rc != exitFailed || !strings.Contains(errw, "fleet-attention.sh") {
+		if rc, _, errw := h.run(h.clock, "sessions", "turn"); rc != exitFailed || !strings.Contains(errw, "pushing p to the operator") {
 			t.Errorf("a turn whose push was refused exited %d: %s", rc, errw)
 		}
 		return nil
@@ -228,6 +230,29 @@ func TestADueTimerFiresAtAnotherProgramsCall(t *testing.T) {
 	got := h.pushes()[0]
 	if !strings.Contains(got, "asker") || !strings.Contains(got, "alpha") || strings.Contains(got, "own words") {
 		t.Errorf("the operator was pushed %q", got)
+	}
+}
+
+// REQ-F1.7: with service mode on as well, a push the core's turn made is not
+// made again by service mode's own.
+func TestAPushIsMadeOnceUnderBothSwitches(t *testing.T) {
+	h := newHost(t)
+	h.turnOn()
+	h.ask()
+	h.turns()
+	h.clock.Advance(15 * time.Minute)
+	h.call()
+	if got := h.pushes(); len(got) != 1 {
+		t.Fatalf("the turn pushed %q, want one", got)
+	}
+	s, rt := h.open(), store.Routing{Timer: 15 * time.Minute, Redeliver: 5 * time.Minute}
+	for range 2 {
+		h.must(service.Pass(h.t.Context(), s, rt, nil))
+		h.must(service.Push(h.t.Context(), s, rt, func(_ context.Context, _, text string) error {
+			t.Errorf("service mode pushed %q again", text)
+			return nil
+		}))
+		h.clock.Advance(5 * time.Minute)
 	}
 }
 
