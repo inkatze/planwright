@@ -17,15 +17,17 @@
 #
 #   completed   the task branch (planwright/<spec>/task-<id>) is merge-reachable
 #               into the base ref, OR a `Planwright-Task: <spec>/<id>` trailer
-#               (D-2) is reachable from base, OR gh reports its PR MERGED, OR a
-#               PR merged into base from a branch of this repository (not a
-#               fork) carries that line at column 0 of its body (outside a
-#               fenced block; evidence `pr-body`). The trailer is the durable anchor
+#               (D-2) is reachable from base, OR gh reports its PR MERGED into
+#               base, OR a PR merged into base carries that line at column 0
+#               of its body (outside a fenced block; evidence `pr-body`). A PR
+#               from a fork is evidence of nothing, whatever its state. The
+#               trailer is the durable anchor
 #               that survives branch deletion and covers solo direct-to-base
 #               commits and squash merges (R2); the body line covers a squash
 #               whose message dropped it.
 #   in-progress the branch exists with commits beyond base (not yet merged), OR
-#               gh reports its PR OPEN, OR a FRESH runtime dispatch marker (D-3)
+#               gh reports its PR OPEN or merged into a branch other than
+#               base, OR a FRESH runtime dispatch marker (D-3)
 #               holds it across the branch-create → first-commit window, OR
 #               its origin remote-tracking ref carries commits beyond both
 #               base and base's remote counterpart (work pushed from another
@@ -61,7 +63,8 @@
 #                                          a not-yet-started task its
 #                                          Dependencies line (tasks.md line
 #                                          <line>) holds back: class
-#                                          unreadable, no-line, no-such-task or
+#                                          unreadable, no-line, two-lines,
+#                                          no-such-task or
 #                                          other-plan-unreadable (the task is
 #                                          blocked, deps-unreadable), or
 #                                          other-plan (another plan's task is
@@ -491,9 +494,10 @@ load_repo() {
     # it left out, so the limit is one no repository reaches: gh then pages to
     # the last pull request, and a page that fails fails the call. The list
     # carries what the completion stamp needs too (output-hygiene Task 7, D-5,
-    # REQ-E1.2). Columns: headRefName<TAB>state<TAB>number<TAB>mergedAt. A
-    # closed one from a fork is left out: anyone can open it under a task's
-    # branch name, and it says nothing about the branch here.
+    # REQ-E1.2). Columns: headRefName<TAB>state<TAB>number<TAB>mergedAt<TAB>
+    # baseRefName. One from a fork is left out whatever its state: anyone can
+    # open it under a task's branch name, and it says nothing about the branch
+    # here.
     #
     # A squash can still drop the trailer (a merge that rewrites the message, a
     # branch committed without it) while the PR body keeps the declaration, so
@@ -505,8 +509,8 @@ load_repo() {
     lr_ev="$pr_reads/$(printf '%s' "$repo_root" | cksum | tr ' ' '-')"
     if [ ! -f "$lr_ev.list" ] || [ ! -f "$lr_ev.body" ]; then
       (cd "$repo_root" && gh pr list --state all --limit 1000000 \
-        --json state,headRefName,number,mergedAt,isCrossRepository \
-        --jq '.[] | select(.state != "CLOSED" or (.isCrossRepository | not)) | [.headRefName, .state, (.number|tostring), (.mergedAt // "")] | @tsv') \
+        --json state,headRefName,number,mergedAt,baseRefName,isCrossRepository \
+        --jq '.[] | select(.isCrossRepository | not) | [.headRefName, .state, (.number|tostring), (.mergedAt // ""), .baseRefName] | @tsv') \
         >"$lr_ev.list.new" 2>/dev/null &
       lr_list=$!
       lr_ok=1
@@ -517,8 +521,10 @@ load_repo() {
       fi
       [ "$lr_ok" -eq 1 ] && mv "$lr_ev.list.new" "$lr_ev.list" && mv "$lr_ev.body.new" "$lr_ev.body" || return 3
     fi
-    gh_lines=$(cat "$lr_ev.list")
-    collect_ours "$(pr_body_values "$(base_branch_name)" <"$lr_ev.body")" body
+    lr_base=$(base_branch_name)
+    # Merged into another branch is work base does not have yet.
+    gh_lines=$(awk -v b="$lr_base" 'BEGIN { FS = OFS = "\t" } $2 == "MERGED" && NF > 4 && $5 != b { $2 = "MERGED-ELSEWHERE" } { print }' "$lr_ev.list")
+    collect_ours "$(pr_body_values "$lr_base" <"$lr_ev.body")" body
     body_ours=$ours
   fi
   return 0
@@ -935,8 +941,10 @@ derive_task() {
   gh_state=$(gh_state_for "$branch")
   pr_merged=0
   pr_open=0
+  pr_elsewhere=0
   [ "$gh_state" = MERGED ] && pr_merged=1
   [ "$gh_state" = OPEN ] && pr_open=1
+  [ "$gh_state" = MERGED-ELSEWHERE ] && pr_elsewhere=1
 
   body_done=0
   case "$body_ours" in
@@ -984,7 +992,7 @@ EOF
   rbr_commits=0
   if [ "$br_commits" -eq 0 ] && [ "$br_merged" -eq 0 ] && [ "$trailer_done" -eq 0 ] \
     && [ "$pr_merged" -eq 0 ] && [ "$body_done" -eq 0 ] && [ "$pr_open" -eq 0 ] \
-    && [ "$marker_fresh" -eq 0 ] && remote_branch_ahead "$branch"; then
+    && [ "$pr_elsewhere" -eq 0 ] && [ "$marker_fresh" -eq 0 ] && remote_branch_ahead "$branch"; then
     rbr_commits=1
   fi
 
@@ -1016,6 +1024,9 @@ EOF
   elif [ "$pr_open" -eq 1 ]; then
     evstate=in-progress
     evidence="pr-open"
+  elif [ "$pr_elsewhere" -eq 1 ]; then
+    evstate=in-progress
+    evidence="pr-merged-elsewhere"
   elif [ "$marker_fresh" -eq 1 ]; then
     evstate=in-progress
     evidence="marker-fresh"

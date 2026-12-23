@@ -172,9 +172,9 @@ case $(PATH="$tmp/bin:$PATH" PLANWRIGHT_STATE_EVIDENCE_DIR="$tmp/planted" PLANWR
 esac
 list_jq=$(sed -n 's/.*--state all .*--jq //p' "$STUB_LOG" | head -n 1)
 kept=$(printf '%s' '[
-  {"state":"CLOSED","isCrossRepository":true,"headRefName":"fork","number":1},
-  {"state":"CLOSED","isCrossRepository":false,"headRefName":"own","number":2},
-  {"state":"MERGED","isCrossRepository":false,"headRefName":"merged","number":3}]' \
+  {"state":"CLOSED","isCrossRepository":true,"headRefName":"fork","number":1,"baseRefName":"main"},
+  {"state":"CLOSED","isCrossRepository":false,"headRefName":"own","number":2,"baseRefName":"main"},
+  {"state":"MERGED","isCrossRepository":false,"headRefName":"merged","number":3,"baseRefName":"main"}]' \
   | jq -r "${list_jq:-error}" 2>&1 | cut -f1 | tr '\n' ' ')
 if [ "$kept" = "own merged " ]; then
   ok "a fork's closed pull request is left out of the list"
@@ -195,6 +195,40 @@ pick "$r" alpha "$tmp/bin"
 case $ERR in
   *'#77'*) fail "a task with a newer open pull request was named as closed: $ERR" ;;
   *) ok "a newer open pull request is not named as closed" ;;
+esac
+
+# --- Whose pull request, and into which branch ------------------------------
+r="$tmp/whose"
+plan "$r" alpha
+task "$r" alpha 1 none
+seal "$r"
+gitc "$r" remote add origin https://example.invalid/demo.git
+# rows <list json>: the list as gh prints it, through the engine's own filter.
+rows() { printf '%s' "$1" | jq -r "$list_jq" >"$STUB_LIST"; }
+pr() { printf '{"state":"%s","isCrossRepository":%s,"headRefName":"planwright/alpha/task-1","number":%s,"mergedAt":"%s","baseRefName":"%s"}' "$@"; }
+rows "[$(pr MERGED true 5 2026-01-01T00:00:00Z main)]"
+pick "$r" alpha "$tmp/bin"
+answers "a fork's merged pull request completes no task" 1 0
+rows "[$(pr OPEN true 6 '' main)]"
+pick "$r" alpha "$tmp/bin"
+answers "a fork's open pull request holds no task" 1 0
+rows "[$(pr OPEN true 7 '' main),$(pr MERGED false 5 2026-01-01T00:00:00Z main)]"
+plan "$r" beta
+task "$r" beta 1 "${bt}alpha${bt} Task 1"
+pick "$r" beta "$tmp/bin"
+answers "a fork's newer pull request does not hide the task's own merged one" 1 0
+rows "[$(pr MERGED false 5 2026-01-01T00:00:00Z main)]"
+pick "$r" beta "$tmp/bin"
+answers "a pull request merged into the base completes its task" 1 0
+rows "[$(pr MERGED false 5 2026-01-01T00:00:00Z other-work)]"
+pick "$r" alpha "$tmp/bin"
+answers "a task merged into another branch is not offered again" "" 1
+pick "$r" beta "$tmp/bin"
+answers "and does not count as done for a task that waits for it" "" 1
+says "the waiting task is named" "Task 1" "alpha"
+case $(PATH="$tmp/bin:$PATH" "$STATE" "$r/specs/alpha" 2>/dev/null) in
+  *"task${TAB}1${TAB}in-progress${TAB}pr-merged-elsewhere"*) ok "the engine says it was merged elsewhere" ;;
+  *) fail "the engine does not say the pull request was merged elsewhere" ;;
 esac
 
 # --- The completion lines are read in one pass ------------------------------
