@@ -402,7 +402,7 @@ same_cost() { # same_cost <label> <verb> [<args>...]
   shift 2
   sc_small=$(traced "$sc_verb" --program small "$@")
   sc_large=$(traced "$sc_verb" --program large "$@")
-  if [ "$sc_small" -gt 20 ] && [ "$sc_large" -le "$((sc_small + 5))" ]; then
+  if [ "$sc_small" -gt 20 ] && [ "$sc_large" -gt 20 ] && [ "$sc_large" -le "$((sc_small + 5))" ]; then
     ok "$sc_label runs no more shell over a larger store"
   else
     fail "$sc_label ran $sc_small shell lines over 10 events and $sc_large over 200"

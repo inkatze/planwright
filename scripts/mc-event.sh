@@ -381,7 +381,8 @@ case $verb in
       valid_id "$id" || mc_usage_fail "invalid event id '$(sanitize_printable "$id")'"
     done
     if [ "${#args[@]}" -gt 0 ]; then
-      # Named events are read by name, so the store's size costs nothing.
+      # Named events are read by name, so the store's size costs nothing;
+      # with --pending the target's marks are still all read.
       while IFS= read -r id; do
         list_one "$id"
       done <<EOF
