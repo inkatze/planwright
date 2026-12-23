@@ -1728,7 +1728,7 @@ assert_exit "too many arguments is a usage error" 2 $?
 out="$("$GUARD" "$REPO_ROOT/.github/workflows" 2>&1)"
 assert_exit "the repo's own workflows pass" 0 $?
 
-# macOS CI runs once per push to main and never on a pull request
+# macOS CI runs only on a push to main and never on a pull request
 # (universal-binary REQ-B1.7): the real workflow wakes on no pull-request event
 # that existed only to start macOS, gates both macOS jobs and the check job's
 # macOS step on the push event, and plans or reuses no macOS run for a pull

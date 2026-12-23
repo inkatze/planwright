@@ -193,7 +193,7 @@
 #     suite`, exactly one `install smoke`, and at most one `bake-off harness`
 #     across all the Alpine jobs, and no Alpine job carrying the install smoke
 #     or the harness has a `strategy.matrix`;
-#   - macOS runs once per push to main and on no pull-request event: every
+#   - macOS runs only on a push to main and on no pull-request event: every
 #     macOS job carries the job-level `if: github.event_name == 'push'`,
 #     alone or followed only by `&& needs.<job>.outputs.mac_turn !=
 #     'superseded'` (a commit a newer push took over), and no job it needs,
@@ -1246,7 +1246,7 @@ END {
     if (harness > 1) v(file ": the Alpine jobs carry " harness " `bake-off harness` steps; the Alpine scope allows one")
   }
 
-  # macOS once per push to main: the trigger, then what each macOS job needs.
+  # macOS only on a push to main: the trigger, then what each macOS job needs.
   if (inline_on) v(file ": the matrix pass reads a block-style `on:` only, so the `push` trigger's branch filter cannot be read (failing closed)")
   else if (!("push" in trig)) v(file ": no `push` trigger, so no macOS job runs on a push to main")
   else if (npush != 1 || pb != "[main]") v(file ": the `push` trigger must carry exactly `branches: [main]` and no other filter, so every push to main, and nothing else, starts the macOS jobs")

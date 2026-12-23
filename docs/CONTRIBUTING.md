@@ -280,7 +280,7 @@ pull request's required checks are `check` and the `title` check of the
 pull-request title workflow, and marking it ready or labelling it starts no
 `ci` run.
 
-The macOS jobs run once for every push to `main` and on no pull-request event:
+The macOS jobs run only on a push to `main` and on no pull-request event:
 `macos-suite` (the suite in four shards under the system bash 3.2 and BSD
 userland) and `macos-smoke`, on GitHub's hosted runners or, once the
 `PLANWRIGHT_MAC_RUNNER` repository variable enables it, on the offload Mac's

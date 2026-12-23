@@ -8,7 +8,7 @@
 # the suite needs, one test job runs each shard, the Alpine jobs run the suite
 # in shards of their own, and the `check` job joins them all and judges the
 # suite's timing over every Linux shard's report. A pull-request run is Linux
-# only. The macOS jobs run once per push to main and on no pull-request event,
+# only. The macOS jobs run only on a push to main and on no pull-request event,
 # and `check` joins them there, so a macOS failure fails main's run. The
 # status branch protection and the ready-flip tooling read is `check`, so that
 # job id must not change. The bash 3.2 parse step needs Docker, so it runs
@@ -619,7 +619,7 @@ jobs:
 
   # The two platforms the matrix adds beside the Ubuntu jobs above, each
   # joined by `check`: the full shell suite and the install smoke on macOS
-  # (the system bash 3.2 and the BSD awk and sed), once per push to main and
+  # (the system bash 3.2 and the BSD awk and sed), only on a push to main and
   # on no pull-request event, and on Alpine (musl, dash as /bin/sh, busybox),
   # on every run. Both run the suite in shards (scripts/run-tests.sh
   # --shard) as `mise run test` with the pinned dev toolchain, as the test
