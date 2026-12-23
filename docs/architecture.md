@@ -100,10 +100,11 @@ the tower answers status after a restart.
 - **`/offload <petition>`** — place one free-form petition on the smallest
   sufficient execution rung it can dispatch on this host (a subagent or a
   detached tmux window; a printed launch command only when you pick it), and
-  report the worker's handle with an observe or attach hint. When none fits it says so and names
-  the options; a signed spec's task goes to `/orchestrate` instead. It is the
-  only place backend selection adapts to the work; a read-only ask that
-  outgrows the tower's inline bound goes through it without becoming a flight.
+  report the worker's handle with an observe or attach hint. When none fits it
+  says so and names the options; a signed spec's task goes to `/orchestrate`
+  instead. It is the only place backend selection adapts to the work; a
+  read-only ask that outgrows the tower's inline bound goes through it without
+  becoming a flight.
 - **`/resume`** — load context for a fresh session landing in an in-flight
   worktree: the kickoff brief, the task state, the branch's log, the open PR,
   and any handover brief, then ask before continuing. Read-only over the
