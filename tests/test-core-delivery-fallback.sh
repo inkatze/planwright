@@ -115,6 +115,10 @@ case \${PW_TEST_MODE-} in
   hang) exec sleep 30 ;;
   slow) sleep 4 ;;
   deny) printf '%s\n' "core $v denied" >&2; exit 2 ;;
+  panic) printf '%s\n' "fatal error: failed to create new OS thread" >&2; exit 2 ;;
+esac
+case "\$#\${1-}" in
+  1fleet-state | 1orchestrate-lock) printf '%s\n' "usage: \$1.sh" >&2; exit 2 ;;
 esac
 input=\$(cat)
 printf '%s\n' "core $v ran: \$* [\$input]"
@@ -876,6 +880,8 @@ done
 # A copy that failed when it was asked is asked again.
 PW_TEST_MODE=crash run_s "$tmp/t10" "$tmp/h10-knows" "$tmp/r10" orchestrate-lock acquire "$spec10"
 [ ! -e "$tmp/h10-knows/1.2.3/$plat/planwright.knows-orchestrate-lock" ] || fail "a copy that crashed was taken to have answered"
+PW_TEST_MODE=panic run_s "$tmp/t10" "$tmp/h10-knows" "$tmp/r10" orchestrate-lock acquire "$spec10"
+[ ! -e "$tmp/h10-knows/1.2.3/$plat/planwright.knows-orchestrate-lock" ] || fail "a copy that ran out of threads was taken to have answered"
 unset PW_TEST_LOG
 [ "$(grep -c '^fleet-state register w alpha$' "$tmp/log10")" = 2 ] && [ "$(grep -c '^fleet-state' "$tmp/log10")" = 3 ] \
   || fail "a core that knows the registry was run as: $(cat "$tmp/log10")"

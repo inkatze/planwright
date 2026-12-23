@@ -787,9 +787,11 @@ knows() {
   case $kn_said in
     *"unknown command \"$2\""*) return 1 ;;
   esac
-  # A copy that could not run has not answered.
-  [ "$kn_rc" -le 2 ] || return 0
-  (: >"$1.knows-$2") 2>/dev/null || :
+  # A copy that could not run, or failed on the way, has not answered: only the
+  # script's own usage text is a yes to keep.
+  case $kn_rc.$kn_said in
+    2.*"usage: $2.sh"*) (: >"$1.knows-$2") 2>/dev/null || : ;;
+  esac
 }
 
 # run_stand_in <script> <args...>: the script's shell code, for good. What
