@@ -656,6 +656,7 @@ guard_analyses() {
   # guard_analyses <bash> <description> <command>: the analysis approves the
   # command; the shipped guard runs cleanly on it and leaves it to the prompt.
   guard_allows "$1" "$ANALYSIS" "$2 (analysis)" "$3"
+  [ ! -s "$tmp/guard-err" ] || fail "the analysis prints no error on $2 under $1 $_v: $(cat "$tmp/guard-err")"
   guard_run "$1" "$GUARD" "$3"
   if [ "$_rc" -eq 0 ] && [ ! -s "$tmp/guard-err" ]; then
     pass "the shipped guard runs cleanly on $2 under $1 $_v"
@@ -669,6 +670,7 @@ guard_analyses() {
 for guard_bash in bash /bin/bash; do
   [ "$guard_bash" = bash ] || [ -x "$guard_bash" ] || continue
   guard_allows "$guard_bash" "$GUARD" "a plain echo (control)" 'echo a'
+  guard_allows "$guard_bash" "$GUARD" "a quoted word" 'echo "a b"'
   guard_analyses "$guard_bash" "a for loop" 'for f in a b c; do echo $f; done'
   guard_analyses "$guard_bash" "a while loop" 'while true; do echo hi; done'
   guard_analyses "$guard_bash" "a case body" 'case x in a) echo a ;; *) echo other ;; esac'
