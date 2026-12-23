@@ -106,8 +106,8 @@ Loops, conditions, assignments, variables and home folder paths are therefore
 left to the prompt. The worker guard also takes a file pattern (`*`, `?`,
 `[…]`) in a bare word after the command, though not right after one or two
 leading dots of a path part, and a backslash inside double quotes unless a `$`
-or a backtick follows it; it holds the string `fish -c` runs to the same rules. The tower guard asks about the force-push helper as before,
-plain line or not.
+or a backtick follows it; it holds the string `fish -c` runs to the same rules.
+The tower guard asks about the force-push helper as before, plain line or not.
 
 ## Fixes that only defer more
 
