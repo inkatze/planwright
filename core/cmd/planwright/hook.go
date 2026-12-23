@@ -28,6 +28,7 @@ import (
 	"github.com/inkatze/planwright/core/internal/readiness"
 	"github.com/inkatze/planwright/core/internal/reviewloop"
 	"github.com/inkatze/planwright/core/internal/sandbox"
+	"github.com/inkatze/planwright/core/internal/service"
 	"github.com/inkatze/planwright/core/internal/shadow"
 	stepmachine "github.com/inkatze/planwright/core/internal/steps"
 	"github.com/inkatze/planwright/core/internal/store"
@@ -281,7 +282,7 @@ func rulesInForce(root string) func(ctx context.Context, slice, judged string) (
 				return "", err
 			}
 			return r.Digest, nil
-		case sandbox.Slice.Name, stepmachine.Slice.Name, readiness.Slice.Name, reviewloop.Slice.Name:
+		case sandbox.Slice.Name, service.Slice.Name, stepmachine.Slice.Name, readiness.Slice.Name, reviewloop.Slice.Name:
 			return "", nil
 		}
 		return "", fmt.Errorf("no rules are known for slice %s", slice)
