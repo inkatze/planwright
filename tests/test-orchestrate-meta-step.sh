@@ -118,7 +118,7 @@ build_template() {
   for f in requirements design test-spec; do
     printf '# Demo %s\n\n**Status:** Ready\n\nBody of %s.\n' "$f" "$f" >"$TEMPLATE/primary/specs/demo/$f.md"
   done
-  printf '# Demo tasks\n\n**Status:** Ready\n\n## Tasks\n\n### Task 1 — Do the thing\n\n- **Deliverables:** a thing\n- **Done when:** it exists\n- **Dependencies:** none\n- **Citations:** D-1\n- **Estimated effort:** 1 day\n' \
+  printf '# Demo tasks\n\n**Status:** Ready\n\n## Tasks\n\n### Task 1 — Do the thing\n\n- **Deliverables:** a thing\n- **Done when:** it exists\n- **Dependencies:** none\n- **Citations:** D-1\n- **Estimated effort:** 1 day\n\n### Task 2 — Do the next thing\n\n- **Deliverables:** another thing\n- **Done when:** it exists\n- **Dependencies:** none\n- **Citations:** D-1\n- **Estimated effort:** 1 day\n' \
     >"$TEMPLATE/primary/specs/demo/tasks.md"
   gitc "$TEMPLATE/primary" add -A
   gitc "$TEMPLATE/primary" commit -q -m "bundle"
@@ -769,10 +769,10 @@ EOF
 
 # orchestrator_row <name> — the launcher's row for an orchestrator mission
 # control launched for program alpha.
-orchestrator_row() {
+orchestrator_row() { # orchestrator_row <name> [<scope>]
   mkdir -p "$C/fleet/mission-control/sessions"
-  printf 'format\t1\nname\t%s\nstate\tlaunched\ntoken\tt-orch\nprogram\talpha\nowner\tmission-control:alpha\nkind\torchestrator\nscope\tspec:demo\nbackend\tstream-json\nhandle\t%s\nlaunched\t1\n' \
-    "$1" "$1" >"$C/fleet/mission-control/sessions/$1"
+  printf 'format\t1\nname\t%s\nstate\tlaunched\ntoken\tt-orch\nprogram\talpha\nowner\tmission-control:alpha\nkind\torchestrator\nscope\t%s\nbackend\tstream-json\nhandle\t%s\nlaunched\t1\n' \
+    "$1" "${2:-spec:demo}" "$1" >"$C/fleet/mission-control/sessions/$1"
 }
 
 reg_owner() { # reg_owner <handle> — the owner column of its last fleet record
@@ -899,6 +899,40 @@ exit 4'
   pass "m23: the planned owner reaches the rung, and a failed record is said without failing the dispatch"
 }
 
+# --- m24: two orchestrators of one plan, each named by its task -----------
+# Each is registered under the scope of the task it dispatches, as mission
+# control launches one step of a plan. That registration never reads as the
+# unit being in flight, each worker records its own orchestrator, and a step
+# delivered twice dispatches nothing the second time.
+m24() {
+  begin
+  seed m24 || return
+  real_rung
+  launcher="$SCRIPTS/mission-control-launch.sh"
+  for t in 1 2; do
+    orch=$("$launcher" name --program alpha --kind orchestrator --scope "demo:task-$t")
+    orchestrator_row "$orch" "demo:task-$t"
+    PLANWRIGHT_FLEET_STATE_DIR="$C/fleet" /bin/sh "$SCRIPTS/fleet-state.sh" register "$orch" "demo:task-$t" \
+      --owner mission-control:alpha --backend stream-json-persistent || fail "m24: could not register $orch"
+    want=$("$launcher" name --program alpha --kind worker --scope "demo:task-$t")
+    printf '/planwright:execute-task specs/demo %s\n' "$t" >"$C/prompt"
+    STEP_SESSION_HANDLE=$orch run_step dispatch specs/demo "$t" --backend stream-json-persistent --prompt-file "$C/prompt"
+    [ "$RC" -eq 0 ] || fail "m24: the dispatch of task $t exited $RC: $OUT $ERR"
+    [ "$(field handle)" = "$want" ] || fail "m24: task $t's worker is '$(field handle)', not $want"
+    [ "$(cat "$C/fleet/streamjson/$want/parent" 2>/dev/null)" = "$orch" ] \
+      || fail "m24: task $t's worker does not record $orch as its parent"
+  done
+  poll_until --what 'the worker session' -- test -s "$C/rec/sj-stdin" || fail "m24: no worker session started"
+  before=$(ls "$C/fleet/streamjson")
+  orch=$("$launcher" name --program alpha --kind orchestrator --scope demo:task-1)
+  STEP_SESSION_HANDLE=$orch run_step dispatch specs/demo 1 --backend stream-json-persistent --prompt-file "$C/prompt"
+  STEP_REAL_RUNG=''
+  [ "$RC" -eq 1 ] || fail "m24: the repeated step exited $RC, not 1: $OUT $ERR"
+  [ "$(field record)" = in-flight ] || fail "m24: the repeated step's record line is '$(field record)'"
+  [ "$(ls "$C/fleet/streamjson")" = "$before" ] || fail "m24: the repeated step launched a worker"
+  pass "m24: two task-scoped orchestrators each dispatch their own unit, and a repeated step dispatches nothing"
+}
+
 m1
 m2
 m3
@@ -922,6 +956,7 @@ m20
 m21
 m22
 m23
+m24
 
 if [ "$failures" -gt 0 ]; then
   echo "$failures failure(s)" >&2

@@ -28,25 +28,6 @@ LAUNCH="$repo_root/scripts/mission-control-launch.sh"
 reg="$fleet/mission-control/sessions"
 af() { printf '%s\n' "$OUT" | awk -F '\t' -v k="$1" '$1 == "adopt" && $2 == k { print $3 }'; }
 
-# sj <session handle> <owner or -> <args...> — the stream-json rung run the way
-# a dispatching session's own shell runs it: holding that session's handle,
-# with the owner the plan named as PLANWRIGHT_TOWER_ID. Sets RC and ERR.
-sj() {
-  sj_h=$1 sj_o=$2
-  shift 2
-  RC=0
-  (cd "$repo" && env -u CLAUDE_PLUGIN_ROOT -u CLAUDE_PLUGIN_DATA -u PLANWRIGHT_WORKER_HANDLE -u PLANWRIGHT_WORKER_SCOPE \
-    -u PLANWRIGHT_TOWER_ID -u PLANWRIGHT_TOWER_SESSION_ID -u PLANWRIGHT_TOWER_PID -u PLANWRIGHT_MC_TOKEN \
-    PLANWRIGHT_SESSION_HANDLE="$sj_h" ${sj_o:+PLANWRIGHT_TOWER_ID="$sj_o"} \
-    PATH="$tmp/bin:$PATH" PLANWRIGHT_ROOT="$core" PLANWRIGHT_REPO_ROOT="$repo" \
-    PLANWRIGHT_ADOPTER_OVERLAY="$adopter" PLANWRIGHT_LOCAL_CONFIG="$tmp/absent.yml" \
-    CLAUDE_DIR="$tmp/claude" HOME="$fixhome" PLANWRIGHT_FLEET_STATE_DIR="$fleet" \
-    PLANWRIGHT_STREAMJSON_CLI="$tmp/bin/claude" PLANWRIGHT_STREAMJSON_GUARD_PREFLIGHT=off \
-    SHIM_RECORD_DIR="${SHIM_RECORD_DIR:-$tmp}" \
-    /bin/sh "$repo_root/scripts/fleet-streamjson.sh" "$@" >/dev/null 2>"$tmp/sj-stderr") || RC=$?
-  ERR=$(cat "$tmp/sj-stderr")
-}
-
 # ---------------------------------------------------------------------------
 # A launched session holds its own handle; a launch made from inside one
 # records no parent.
