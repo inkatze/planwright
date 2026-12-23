@@ -93,7 +93,14 @@ table_share() {
 # run_table_share <n> — run the guard on every row of share <n>.
 run_table_share() {
   local share=$1 ran=0 row want class surface knob reason input
-  table_share "$share" >"$SANDBOX/share"
+  if [ $# -ne 1 ]; then
+    fail "run_table_share runs one share, not '$*': the whole-table check would count every number named"
+    return
+  fi
+  if ! table_share "$share" >"$SANDBOX/share"; then
+    fail "share $share of $TABLE_SHARES could not be read from the table"
+    return
+  fi
   while IFS="$TAB" read -r row want class surface knob reason input; do
     ran=$((ran + 1))
     if [ "$knob" = - ]; then
