@@ -89,7 +89,7 @@ expect_rc "a pending check is refused" 4
 walk_with "no checks" '/^check/d'
 expect_rc "no check context at all is refused" 4
 
-# macOS CI runs once per push to main and never on a pull request, so a
+# macOS CI runs only on a push to main and never on a pull request, so a
 # pull-request head only ever shows its macOS jobs skipped: they are no flip
 # condition, and evidence written before that still carrying the retired
 # requirement row reads the same.

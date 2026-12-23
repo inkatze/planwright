@@ -62,7 +62,8 @@ Each call adds one line to `decisions.jsonl` in the store (a question call
 adds a second, below, and so does a shell or file-tool call, the sandbox
 profile's `sandbox` entry; each guard run through `planwright guard` adds its
 own `shell-guard` entry), indexed by the
-store's `decisions` table. Beside the outcome, tier, class and reason, an
+store's `decisions` table. An entry is written before the slice it logs counts
+the call in its own trial. Beside the outcome, tier, class and reason, an
 entry carries:
 
 - `digest`: the digest of the decision's inputs (the session's row, the tool,
@@ -145,15 +146,17 @@ reason on stderr, still deciding and logging under the kept policy. The hook
 keeps a new policy last, after the call's answer and its log entry; a go-live
 check judges the policy but never keeps it. A shell call matches only as
 literal words, commands joined by `&&` or newlines, with no expansion,
-redirect, assignment or pipe, and every command in it must match. An allowed
+redirect, assignment or pipe, and every command in it must match. A command
+past a parsing limit matches no class. An allowed
 call is logged with tier `parser` and the class as its class.
 
 The same tier returns to its session a question bound for the operator that
 holds a command (a fenced block tagged sh, bash, shell or console, or
 untagged, or a code span that reads as a command with
 an argument) the floor does not hold for the asking session: the session can
-run it itself. The refusal carries its path, `session:<kind>`, as every
-engine refusal outside the floor does (core-rewrite REQ-D1.16).
+run it itself. A question whose commands cannot be worked out, a code span past
+a parsing limit included, is returned too. The refusal carries its path,
+`session:<kind>`, as every engine refusal outside the floor does (core-rewrite REQ-D1.16).
 
 ## The engine's switch and the kill switch
 
@@ -194,6 +197,16 @@ passed on. The guard reads the whole payload, past the length the engine
 judges, and runs on what was read when the rest cannot be. Its answer goes out
 before the log is written, so a log write that fails changes no answer. No
 hook routes a guard through it yet.
+
+## Service mode
+
+Once a call is answered and logged, the hook does one more thing for [service
+mode](service-mode.md), inside what is left of its time limit: with that switch
+on it records the session's root and, with no live daemon serving, takes the
+inbox's turn; with it off it compares its decision with a serving daemon's.
+Taking the turn, it reads service mode's settings through a snapshot of their
+own, `settings-service/` in the store's directory. What goes wrong there is a
+note on stderr and changes no answer.
 
 ## The sandbox profile's shadow
 

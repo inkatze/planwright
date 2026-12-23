@@ -9,6 +9,7 @@ import (
 	"mvdan.cc/sh/v3/syntax"
 
 	"github.com/inkatze/planwright/core/internal/call"
+	"github.com/inkatze/planwright/core/internal/shellparse"
 	"github.com/inkatze/planwright/core/internal/verb"
 )
 
@@ -19,7 +20,7 @@ func (p *Policy) shell(row *call.Session, c call.Call) (string, bool) {
 	if !ok {
 		return "", false
 	}
-	f, err := syntax.NewParser(syntax.Variant(syntax.LangBash)).Parse(strings.NewReader(text), "")
+	f, err := shellparse.Parse(text)
 	if err != nil {
 		return "", false
 	}

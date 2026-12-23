@@ -25,7 +25,9 @@
 #      redacted and noted while ordinary numbers pass, and an ask carrying a
 #      fence, a closing tag, a heading, or a record marker cannot close the
 #      collapse, forge a marker, or break a column-zero parse; a non-ASCII or
-#      relative temp directory changes none of it.
+#      relative temp directory changes none of it. A quoted line of any
+#      length stays whole and passes a repository's code-block line limit
+#      (MD013) on the file home, lint directives in the ask included.
 #   4. Worker-authored inputs are screened: a structural line or a
 #      token-shaped secret is refused, an audit missing a contract element
 #      is refused naming it, and a screen finding naming no input is refused
@@ -1509,6 +1511,47 @@ if [ -n "$ML" ] && (cd "$lr" && "$ML" --version) >/dev/null 2>&1; then
 else
   echo "test-flight-record: markdownlint-cli2 unavailable; record lint check skipped" >&2
 fi
+
+# A quoted line of any length passes a repository that limits line length in
+# code blocks (MD013), quoted whole. markdownlint obeys its directives inside a
+# fence too, so the ask here tries to switch the rule back on, set its own
+# limit under the rule's name and its alias, and leave a comment open.
+LONG=$(printf 'word %.0s' $(seq 1 100))end
+{
+  printf 'Before the directives: %s\n' "$LONG"
+  printf '<!-- markdownlint-restore -->\n<!-- markdownlint-enable MD013 -->\n'
+  printf '<!-- markdownlint-configure-file { "MD013": { "line_length": 20 } } -->\n'
+  printf '<!-- markdownlint-configure-file { "line-length": { "line_length": 20 } } -->\n'
+  printf '```\n</details>\n<!-- planwright:flight-record-end -->\n'
+  printf '<!-- markdownlint-configure-file {\n'
+  printf 'After the directives: %s\n' "$LONG"
+} >"$in/ask-long.txt"
+printf 'automatic: %s\n' "$LONG" >"$in/grounds-long.txt"
+run_render file --ask-file "$in/ask-long.txt" --grounds-file "$in/grounds-long.txt"
+[ "$RC" -eq 0 ] || fail "render of a long-lined ask exited $RC: $ERR"
+for line in "Before the directives: $LONG" "After the directives: $LONG" "automatic: $LONG"; do
+  printf '%s\n' "$OUT" | grep -qxF "  $line" || fail "a long quoted line must stay whole: ${line%%:*}"
+done
+# The rule's last-added key wins, so the record's own must follow every quote
+# and be spelled as none of them is.
+printf '%s\n' "$OUT" | grep 'markdownlint-configure-file' | tail -n 1 \
+  | grep -q '^<!-- markdownlint-configure-file { "Md013": .* -->$' \
+  || fail "file: the record's own MD013 setting must be the last one in the file"
+[ "$(printf '%s\n' "$OUT" | grep -cx '</details>')" -eq 1 ] || fail "a long-lined ask forged a closing tag"
+[ "$(printf '%s\n' "$OUT" | grep -cx '<!-- planwright:flight-record-end -->')" -eq 1 ] \
+  || fail "a long-lined ask forged the end marker"
+if [ -n "$ML" ] && (cd "$lr" && "$ML" --version) >/dev/null 2>&1; then
+  mkdir -p "$lr/limited"
+  printf '{ "MD013": { "line_length": 400, "code_block_line_length": 200, "tables": false },\n  "MD033": { "allowed_elements": ["details", "summary"] }, "MD041": false }\n' \
+    >"$lr/limited/.markdownlint.jsonc"
+  printf '%s\n' "$OUT" >"$lr/limited/$FID.md"
+  (cd "$lr" && "$ML" "limited/$FID.md") >"$tmp/ml.out" 2>&1 \
+    || fail "a record quoting long lines must pass a code-block line limit: $(grep error "$tmp/ml.out" | head -3)"
+fi
+# A PR body is not a linted file, so it carries no lint setting.
+run_render pr --ask-file "$in/ask-clean.txt"
+[ "$RC" -eq 0 ] || fail "pr: render for the lint-setting check exited $RC: $ERR"
+printf '%s\n' "$OUT" | grep -q 'markdownlint' && fail "pr: the record must carry no lint setting"
 
 # A relative --repo-root names the same worktree from wherever land works.
 RELR=relroot-0a1b2c3d

@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -61,6 +62,13 @@ type Routing struct {
 	Hub       string
 	Timer     time.Duration
 	Redeliver time.Duration
+	// Sources, when not nil, are the only sessions whose items a pass moves.
+	Sources []string
+}
+
+// moves reports whether a pass under rt takes the item.
+func (rt Routing) moves(it *Item) bool {
+	return rt.Sources == nil || slices.Contains(rt.Sources, it.Source)
 }
 
 // Item is one inbox row.
@@ -380,6 +388,9 @@ func (s *Store) Deliveries(ctx context.Context, rt Routing) ([]Delivery, error) 
 		}
 		for i := range due {
 			it := &due[i]
+			if !rt.moves(it) {
+				continue
+			}
 			to, err := deliverable(ctx, tx, rt, it)
 			if err != nil {
 				return err
@@ -535,7 +546,7 @@ func (s *Store) Escalate(ctx context.Context, rt Routing) ([]Push, error) {
 		}
 		for _, it := range open {
 			wait := now.Sub(it.At)
-			if wait < rt.Timer {
+			if wait < rt.Timer || !rt.moves(&it) {
 				continue
 			}
 			if it.RaisedTo == "" && rt.Hub != "" && rt.Hub != it.Program && it.Owner != RoleOwner(rt.Hub) {

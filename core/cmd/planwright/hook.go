@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"flag"
@@ -25,6 +26,7 @@ import (
 	"github.com/inkatze/planwright/core/internal/policy"
 	"github.com/inkatze/planwright/core/internal/question"
 	"github.com/inkatze/planwright/core/internal/sandbox"
+	"github.com/inkatze/planwright/core/internal/service"
 	"github.com/inkatze/planwright/core/internal/shadow"
 	"github.com/inkatze/planwright/core/internal/store"
 )
@@ -64,6 +66,7 @@ var registered = []liveswitch.Slice{
 	{Name: question.Slice, GoLive: question.GoLive, Kind: liveswitch.NoPath, Code: question.Code},
 	{Name: corehook.EngineSlice, GoLive: engineGoLive, Kind: liveswitch.Permission, WindowKey: liveswitch.WindowEngine, Code: engine.Code},
 	sandbox.Slice,
+	service.Slice,
 }
 
 // engineGoLive is the task that turns the engine's switch on.
@@ -78,7 +81,7 @@ const engineGoLive = "8.1"
 // did not exit cleanly, and the call would go on without it.
 func hookCmd(ctx context.Context, args []string, clk clock.Clock, out, errw io.Writer) int {
 	answer := &counted{w: out}
-	if err := runHook(ctx, args, clk, answer); err != nil {
+	if err := runHook(ctx, args, clk, answer, errw); err != nil {
 		fmt.Fprintln(errw, "planwright: hook:", err)
 		if answer.n == 0 {
 			return exitFailed
@@ -115,7 +118,7 @@ func (b budget) left() time.Duration { return b.end.Sub(b.clk.Now()) }
 // time.
 func writeReserve(p place) time.Duration { return min(p.busy, p.limit/2) }
 
-func runHook(ctx context.Context, args []string, clk clock.Clock, out io.Writer) error {
+func runHook(ctx context.Context, args []string, clk clock.Clock, out, errw io.Writer) error {
 	start := clk.Now()
 	if len(args) == 0 {
 		return errors.New(hookUsage)
@@ -154,13 +157,7 @@ func runHook(ctx context.Context, args []string, clk clock.Clock, out io.Writer)
 	// A policy that does not load leaves the last one kept in force, and its
 	// error is the hook's.
 	routine, loadErr := policy.Load(ctx, floor.New(), s, *root, policy.File(*root, filepath.Dir(p.dir)))
-	e := engine.New(engine.FloorTier(floor.New()), engine.ParserTier(routine, floor.New()))
-	h := &corehook.Hook{
-		Store: s, Verbs: e.Verbs(), Getenv: os.Getenv, Resolve: landing,
-		Decide: func(row *call.Session, c call.Call) engine.Decision {
-			return e.DecideWithin(ctx, clk, b.left(), row, c)
-		},
-	}
+	h := decider(ctx, b, s, routine)
 	if event == "pretooluse" {
 		var m *liveswitch.Mechanism
 		if m, err = hookSwitches(*root, s, routine); err != nil {
@@ -170,6 +167,11 @@ func runHook(ctx context.Context, args []string, clk clock.Clock, out io.Writer)
 		h.Live = engineLive(s, m, routine)
 		h.Profile = &corehook.Profile{Switch: m, Layout: profileLayout(p.dir, os.UserHomeDir)}
 		h.Out = out
+		h.After = afterCall{b: b, p: p, root: *root, s: s, m: m, rules: routine.Digest, input: input, note: func(err error) {
+			if err != nil {
+				fmt.Fprintln(errw, "planwright: hook: service mode, which changes no answer:", oneLine(err.Error()))
+			}
+		}}.run
 		err = h.PreToolUse(ctx, input)
 	} else {
 		err = h.PermissionDenied(ctx, input)
@@ -185,7 +187,8 @@ func hookSwitches(root string, s *store.Store, routine *policy.Policy) (*liveswi
 		Slices:      registered,
 		Window:      liveswitch.ConfigWindow(root),
 		EarlyGoLive: liveswitch.ConfigEarlyGoLive(root),
-		MustAllow:   func() error { return mustAllowPasses(root, routine) },
+		MustAllow:   func() (string, error) { return mustAllowPasses(root, routine) },
+		Rules:       rulesInForce(root),
 	})
 }
 
@@ -239,29 +242,59 @@ func questions(b budget, root string, m *liveswitch.Mechanism) *corehook.Questio
 }
 
 // mustAllowPasses runs the must-allow check over the engine the hook runs:
-// its routine classes the policy in force, not the shipped file. A failure
-// names the policy it judged.
-func mustAllowPasses(root string, routine *policy.Policy) error {
+// its routine classes the policy in force, not the shipped file. It returns
+// the digest of the policy it judged, which a failure names.
+func mustAllowPasses(root string, routine *policy.Policy) (string, error) {
+	judged := ""
+	if routine != nil {
+		judged = routine.Digest
+	}
 	if root == "" {
-		return errNoRoot
+		return judged, errNoRoot
 	}
 	fixtures, err := corpus.Load(root)
 	if err != nil {
-		return err
+		return judged, err
 	}
 	cases, _, err := mustallow.Load()
 	if err != nil {
-		return err
+		return judged, err
 	}
 	e := engine.New(engine.FloorTier(floor.New()), engine.ParserTier(routine, floor.New()))
 	if why := mustallow.Check(e, cases, fixtures).Failure(); why != "" {
-		digest := "none"
-		if routine != nil && routine.Digest != "" {
-			digest = routine.Digest
-		}
-		return fmt.Errorf("%s (routine classes %s)", why, digest)
+		return judged, fmt.Errorf("%s (routine classes %s)", why, cmp.Or(judged, "none"))
 	}
-	return nil
+	return judged, nil
+}
+
+// rulesInForce gives the digest of the rules each registered slice's check
+// reads, as the hook rebases that slice: the engine's is the policy the
+// must-allow check judged, the question check's is read under root, and the
+// sandbox profile has none. A rule block naming a rule this build has no judge
+// for is an error, though the hook rebases on it: the hook keeps that check in
+// shadow.
+func rulesInForce(root string) func(ctx context.Context, slice, judged string) (string, error) {
+	return func(ctx context.Context, slice, judged string) (string, error) {
+		switch slice {
+		case corehook.EngineSlice:
+			if judged == "" {
+				return "", errors.New("the must-allow check judged no routine policy")
+			}
+			return judged, nil
+		case question.Slice:
+			r, err := question.Load(ctx, root)
+			if err == nil && len(r.Unknown) > 0 {
+				err = fmt.Errorf("this build cannot judge the rules %s", strings.Join(r.Unknown, ", "))
+			}
+			if err != nil {
+				return "", err
+			}
+			return r.Digest, nil
+		case sandbox.Slice.Name:
+			return "", nil
+		}
+		return "", fmt.Errorf("no rules are known for slice %s", slice)
+	}
 }
 
 // place is a store's directory and the settings root's layers give it, the
