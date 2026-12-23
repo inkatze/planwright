@@ -9,11 +9,13 @@ import (
 	"io"
 	"net"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
+	"syscall"
 	"testing"
 	"time"
 
@@ -23,20 +25,141 @@ import (
 )
 
 const (
-	fixtureEnv = "PLANWRIGHT_SERVICE_FIXTURE"
-	bound      = 4 * time.Second
-	timer      = 15 * time.Minute
-	redeliver  = 10 * time.Minute
+	fixtureEnv  = "PLANWRIGHT_SERVICE_FIXTURE"
+	lifelineEnv = "PLANWRIGHT_SERVICE_LIFELINE"
+	bound       = 4 * time.Second
+	timer       = 15 * time.Minute
+	redeliver   = 10 * time.Minute
 )
 
 // TestMain runs this test binary as the fixture worker when the environment
 // names a mode, standing in for the installed claude.
 func TestMain(m *testing.M) {
-	if mode := os.Getenv(fixtureEnv); mode != "" {
+	switch mode := os.Getenv(fixtureEnv); mode {
+	case "":
+		cut := lifeline()
+		rc := m.Run()
+		cut()
+		// Every worker a test started was waited for, or it is still a child.
+		if _, err := syscall.Wait4(-1, nil, syscall.WNOHANG, nil); !errors.Is(err, syscall.ECHILD) {
+			fmt.Fprintln(os.Stderr, "a test left a process of its own running")
+			rc = 1
+		}
+		os.Exit(rc)
+	case "parent":
+		lifeline()
+		parent()
+	default:
+		line, err := os.OpenFile(os.Getenv(lifelineEnv), os.O_RDONLY|syscall.O_NONBLOCK, 0)
+		if err != nil {
+			panic(err)
+		}
+		go func() {
+			_, _ = io.Copy(io.Discard, line)
+			os.Exit(1)
+		}()
 		fixture(mode)
-		os.Exit(0)
 	}
-	os.Exit(m.Run())
+	os.Exit(0)
+}
+
+// lifeline is a pipe this process alone holds open to write, and every worker
+// it starts reads: it closes when this process ends, however it ends, and a
+// worker waiting for anything else ends with it.
+func lifeline() (cut func()) {
+	dir, err := os.MkdirTemp("", "pw-line-")
+	if err != nil {
+		panic(err)
+	}
+	at := filepath.Join(dir, "line")
+	if err := errors.Join(syscall.Mkfifo(at, 0o600), os.Setenv(lifelineEnv, at)); err != nil {
+		panic(err)
+	}
+	// Opened to read too, which waits for no reader.
+	held, err := os.OpenFile(at, os.O_RDWR, 0)
+	if err != nil {
+		panic(err)
+	}
+	return func() { _, _ = held.Close(), os.RemoveAll(dir) }
+}
+
+// parent stands in for a test run that is killed: it starts the worker
+// FIXTURE_WORKER names, says its process, speaks to it and waits for ever.
+func parent() {
+	worker := exec.CommandContext(context.Background(), os.Args[0])
+	worker.Env = append(os.Environ(), fixtureEnv+"="+os.Getenv("FIXTURE_WORKER"))
+	worker.Stdout, worker.Stderr = os.Stdout, os.Stderr
+	in, err := worker.StdinPipe()
+	if err != nil {
+		panic(err)
+	}
+	if err := worker.Start(); err != nil {
+		panic(err)
+	}
+	fmt.Println(worker.Process.Pid)
+	if _, err := fmt.Fprintln(in, `{"type":"user","message":{"content":"go"}}`); err != nil {
+		panic(err)
+	}
+	_ = worker.Wait()
+}
+
+// A stand-in worker ends with the run that started it, however that ends and
+// whatever the worker is waiting for.
+func TestNoStandInWorkerOutlivesItsRun(t *testing.T) {
+	for _, mode := range []string{"tell", "stall"} {
+		ready := filepath.Join(t.TempDir(), "ready")
+		if err := syscall.Mkfifo(ready, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		run := exec.CommandContext(t.Context(), os.Args[0])
+		run.Env = append(os.Environ(), fixtureEnv+"=parent", "FIXTURE_WORKER="+mode, "FIXTURE_READY="+ready, "TMPDIR="+t.TempDir())
+		out, w, err := os.Pipe()
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { out.Close() })
+		run.Stdout, run.Stderr = w, os.Stderr
+		if err := errors.Join(run.Start(), w.Close()); err != nil {
+			t.Fatal(err)
+		}
+		said := bufio.NewReader(out)
+		var pid int
+		if _, err := fmt.Fscanln(said, &pid); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := said.ReadString('\n'); err != nil {
+			t.Fatal(err)
+		}
+		if err := run.Process.Kill(); err != nil {
+			t.Fatal(err)
+		}
+		_ = run.Wait()
+		// The worker holds the pipe's other end for as long as it lives.
+		gone := make(chan struct{})
+		go func() {
+			defer close(gone)
+			_, _ = io.Copy(io.Discard, said)
+		}()
+		if !within(gone) {
+			t.Errorf("%s: worker %d outlived its run", mode, pid)
+			_ = syscall.Kill(pid, syscall.SIGKILL)
+			<-gone
+		}
+	}
+}
+
+// within waits for done while it starts a bounded number of processes, which a
+// loaded host slows as it slows what is waited for.
+func within(done <-chan struct{}) bool {
+	for range 2000 {
+		select {
+		case <-done:
+			return true
+		default:
+			_ = exec.CommandContext(context.Background(), "/bin/sh", "-c", "exit 0").Run()
+		}
+	}
+	return false
 }
 
 // fixture is a worker that reads frames until its input ends. As "ask" it
