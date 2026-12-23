@@ -43,9 +43,10 @@ MOD_LEASE=300
 # rest of it for the mark.
 STEER_SECONDS=40
 STEER_GRACE=10
-# How long a relay waits for the wake lock: longer than one hung wake holds
-# it, or a prompt's relay would give up on a holder about to finish, and well
-# under the runner's bound (WAKE_SECONDS there). On the clock, since a count of
+# How long a relay waits for the wake lock: longer than one hung stream-json
+# wake takes, or a prompt's relay would give up on a holder about to finish,
+# and well under the runner's bound (WAKE_SECONDS there). A holder with several
+# hung targets, or a hung tmux, outlasts it. On the clock, since a count of
 # lock-lib.sh's tries takes several times as long on a busy machine.
 WAKE_LOCK_SECONDS=65
 
@@ -145,7 +146,7 @@ to a session, once that wake has gone or failed and, if it went, its events
 are marked. A tmux relay stopped before it saw its paste in the pane cannot
 say whether it pasted: those events stay pending, so that wake may be sent
 twice, never lost. The targets it did not reach keep their events pending,
-and a tick that was stopped is still due.
+and a tick stopped before it was done with them all is still due.
 
 Usage:
   mc-wake.sh target add --program <p> <worker> [--mod]
@@ -190,7 +191,7 @@ failure); 1 a store that cannot be read or written (the fleet registry
 included), a failed target, a wake lock held past its budget, or a
 blocked daemon gate; 2 usage; 3 the
 program is not configured; 4 a compose or claim refused because the caller
-is not a mission-control session.
+is not a mission-control session; 143 a relay or a tick told to stop.
 
 Portable bash 3.2 / BSD tooling.
 HELP
