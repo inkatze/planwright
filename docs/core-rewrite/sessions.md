@@ -21,21 +21,25 @@ through the core; any other goes to the shell body whole.
   sessions sees.
 - **Switch on.** The store decides in one transaction, then the body writes
   the registry line, which is now an export: older scripts and sessions still
-  read it. A line that could not be written is owed and written by the next
-  call.
+  read it. A line that could not be written is owed, and written by the next
+  call that names the worker or the next look at the workers.
 - **The store cannot be read.** The body answers, but once the core has
   decided in that fleet home a `retire` is refused.
 - **The kill switch** ([the shadow hook](shadow-hook.md)) gives every call
   back to the bodies while it is thrown.
 
 A retire is refused while an item of that worker is unread, naming the item. A
-worker marked completed is no exception. A recover or a relaunch keeps the
-worker's owner, and a relaunch waits until the recorded process is shown to have
-exited.
+worker marked completed is no exception. It is also refused when the registry
+cannot be read, or when the worker was registered again since it was judged. A
+recover or a relaunch keeps the worker's owner, and a relaunch is refused until
+the recorded process is shown to have exited. Nothing outside the tests calls
+the two yet.
 
 A session is alive when its recorded process is: the pid with the start time
-it was recorded with. A pid with another start time is another process. No
-call lists the process table to answer that.
+it was recorded with. A pid with another start time is another process. A
+registry line carries no start time, so a process younger than its line is
+unclear unless it carries the worker's handle. No call lists the process table
+to answer that.
 
 ## Events
 
@@ -59,12 +63,15 @@ prove its work dead, and nothing else does:
 
 | Proof | And its worktree is |
 | --- | --- |
-| its recorded process has exited | gone, or has no uncommitted change and its branch is pushed |
-| its owner is gone (retired, or its process exited) | the same, and no process holds it open |
+| its recorded process has exited | not known, gone, or without uncommitted change and its branch pushed |
+| its owner is gone (retired, or its process exited) | there, without uncommitted change, its branch pushed, and no process holds it open |
 
 "Pushed" is the remote's own answer that its branch is at the local head, so
-a branch deleted on the remote is not pushed. A program's mission control is
-a role another session can take, so it is never a gone owner.
+a branch deleted on the remote is not pushed. A worktree git cannot read, one
+with files in a submodule or files git was told to pass over, and one whose
+own git settings name a command or a proxy are unclear, and nothing is
+collected on what is unclear. A program's mission control is a role another
+session can take, so it is never a gone owner.
 
 Age, silence and a loaded host are not evidence. A worker something speaks
 against but nothing proves dead is reported to its owner with the reason, left
@@ -75,16 +82,19 @@ reported this way.
 To collect a worker, the core reads the evidence again before each step, and
 stops when it no longer holds:
 
-1. It ends what is left of the worker's process group and every process the
-   worker started, found by the worker handle in each one's environment. One
-   that will not end is named, and the collection stops there.
+1. It ends what is left of the worker's process group and every process that
+   carries the worker's handle in its environment. A runner or loop recorded
+   for a program is left. So is a process another worker's runs under, such as
+   a terminal multiplexer, with all below it: it is named, as one that will
+   not end is, and the collection stops there.
 2. It copies the worktree's untracked and ignored files to `reclaimed/` in the
    program's home, then removes the worktree. The branch stays.
 3. It retires the row, last, so a pass cut short is taken up by the next. An
    unread item of the worker stays in the inbox.
 
 Each collection and each worker left running is a line in the store's
-collection log. With the switch off, a look only logs what it would collect.
+collection log. With the switch off no session's call sets off a look; one
+made by hand (`planwright sessions turn`) only logs what it would collect.
 
 ## Long-lived processes
 
@@ -93,8 +103,10 @@ Each runner and watcher loop is recorded with the install root it runs from
 process group of its own, so ending it ends its children.
 
 Before a new runner starts, `planwright sessions move` ends the program's
-processes of any other install. One that will not end is raised as a failure
-and the runner does not start beside it. A recorded process that runs from a
+processes of any other install and prints a tab-separated row for each: what
+became of it, its kind, name and pid. One that will not end is raised as a
+failure, the command exits 3, and the runner does not start beside it. With
+the switch off it ends and prints nothing. A recorded process that runs from a
 root other than the installed one is raised as a failure at the core's next
 turn.
 
@@ -109,9 +121,11 @@ one is due: every program's overdue escalations, the notifications they owe
 the operator, the check for processes of another install, and the collection.
 The turn is one detached process, claimed through the store so that two calls
 never start two. The call waits for none of it, and nothing about another
-program is shown to the session whose call it was. What the turn printed is in
-`turn.log` in the store's directory. With the switch off, or the kill switch
-thrown, no call sets one off.
+program is shown to the session whose call it was. What the last turn printed
+is in `turn.log` in the store's directory. A notification that could not be
+sent is tried again a minute later at the soonest. A `core_collection_*`
+setting that cannot be read stops the collection alone. With the switch off,
+or the kill switch thrown, no call sets one off.
 
 ## Rebuilding a lost store
 
@@ -122,12 +136,13 @@ libexec/planwright sessions rebuild --from <old store> --store <new store>
 fills an empty store. The rules, follow-ups, decisions, requests, approvals
 and host capabilities come from the text exports and the decision log in the
 old directory. The workers come from the registry, and where each one works
-from its worktree and the forge. Approvals come back used and capabilities
-switched off, since anyone who can write a text file could have added one, and
-the workers come back as shadow rows. A worker that cannot be rebuilt whole
-is named, and the command then exits 1 with the rest in place. Events and
-locks are not rebuilt: an event's source sends it again, and a lock is taken
-again.
+from its worktree and the forge. Approvals come back used and expired and
+capabilities switched off, for the operator to give again, and the workers
+come back as shadow rows. A worker that cannot be rebuilt whole is named, and
+the command then exits 1 with the rest in place. Events, locks, inbox items,
+recorded runners and loops, and the live switches are not rebuilt: an event's
+source sends it again, a lock is taken again, a runner is recorded when it
+next starts, and a switch starts off.
 
 ## Fixture index
 
