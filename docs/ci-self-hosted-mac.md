@@ -20,23 +20,27 @@ must stay identical.
 
 ## When the macOS jobs run
 
-Both macOS jobs carry `if: github.event_name == 'push'`, and `ci.yml` runs on
-a push to `main` only, so they run once for every merge and never on a pull
-request: a pull-request run lists them as skipped, whether the pull request
-is a draft, ready or labelled, and neither a ready flip nor a label starts a
-`ci` run. Nothing waits on macOS before a merge. The ready-guard and the
+Both macOS jobs run only on a push, and `ci.yml` runs on a push to `main`
+only, so they run after a merge, unless a newer merge takes over (below), and
+never on a pull request: a pull-request run lists them as skipped, whether the
+pull request is a draft, ready or labelled, and neither a ready flip nor a
+label starts a `ci` run. Nothing waits on macOS before a merge. The ready-guard and the
 mission-control readiness check count the skipped macOS checks as passing,
 like any skipped check, and a pull request's required checks are `check` and
 `title`.
 
-Each push to `main` runs in a concurrency group of its own that never cancels
-in progress, so a burst of merges gets one macOS run per merge and none is
-cancelled or replaced. On that run the `check` job's `macOS results` step
-joins both jobs, so a macOS failure fails the run and `main` is red
-(`docs/CONTRIBUTING.md` says what a red `main` holds back).
-`check:workflow-posture` holds the workflow to all of this: no macOS job
-reachable from a pull-request event, a group per push that nothing cancels,
-and `check` joining the macOS results on a push.
+Each push to `main` gets a `ci` run of its own that no later push cancels or
+replaces. The macOS jobs alone give way: a newer push cancels an older one's,
+or has them skipped if they have not started, so skipped or cancelled macOS
+jobs after a burst of merges are no runner fault. A release commit's run keeps
+its own, and so does a re-run of all jobs. On each run the `check` job's
+`macOS results` step joins both jobs, so a macOS failure fails the run and
+`main` is red, while a job a newer push took over passes and that run does not
+decide whether `main` is red (`docs/CONTRIBUTING.md` has the rule, and what a
+red `main` holds back). `check:workflow-posture` holds the workflow to this:
+no macOS job reachable from a pull-request event, a run per push that nothing
+cancels, macOS jobs that only a newer push takes over, and `check` joining the
+macOS results on a push.
 
 ## How a run picks its runner
 
