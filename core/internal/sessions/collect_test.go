@@ -41,13 +41,14 @@ type yard struct {
 	trees  *looked
 	clock  *clock.Fake
 	home   string
+	dir    string
 	closed []string
 }
 
 func newYard(t *testing.T, r *repo, ws ...*started) *yard {
 	t.Helper()
-	at := clock.NewFake(epoch)
-	s, err := store.Open(t.Context(), store.Options{Dir: filepath.Join(t.TempDir(), "store"), BusyTimeout: 5 * time.Second, Snapshots: 1, Clock: at})
+	at, dir := clock.NewFake(epoch), filepath.Join(t.TempDir(), "store")
+	s, err := store.Open(t.Context(), store.Options{Dir: dir, BusyTimeout: 5 * time.Second, Snapshots: 1, Clock: at})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -58,7 +59,7 @@ func newYard(t *testing.T, r *repo, ws ...*started) *yard {
 	})
 	e, w := ender(ws...)
 	e.Kept = Kept(s)
-	y := &yard{t: t, s: s, host: w, clock: at, home: t.TempDir()}
+	y := &yard{t: t, s: s, host: w, clock: at, home: t.TempDir(), dir: dir}
 	y.trees = &looked{Trees: &Trees{Host: w, Clock: at, Limit: time.Minute}}
 	if r != nil {
 		y.trees.Env = r.env
@@ -280,6 +281,78 @@ func TestEvidenceThatChangesStopsTheCollection(t *testing.T) {
 			}
 		})
 	}
+}
+
+// REQ-F1.5: a pass that fails once the worktree is removed still logs where
+// the files are kept, and so does one whose time is up.
+func TestAPassThatFailsLateLogsWhereTheFilesAre(t *testing.T) {
+	refuse := errors.New("the registry cannot be read")
+	for _, late := range []bool{false, true} {
+		r := newRepo(t)
+		r.write("notes.md", "mine")
+		s := start(t, t.TempDir(), "w", alone)
+		y := newYard(t, &r, s)
+		y.worker("w", "mc", r.worktree, s)
+		s.exit(t)
+		ctx, stop := context.WithCancel(t.Context())
+		y.c.Sync = func(context.Context, ...string) ([]string, error) {
+			if present(r.worktree) {
+				return nil, nil
+			}
+			if late {
+				stop()
+				return nil, nil
+			}
+			return nil, refuse
+		}
+		y.clock.Advance(y.c.Interval)
+		if err := y.c.Pass(ctx); err == nil {
+			t.Errorf("late %t: the pass said nothing", late)
+		}
+		stop()
+		got, err := y.s.Collections(t.Context(), y.clock.Now())
+		y.must(err)
+		if len(got) != 1 || !strings.Contains(got[0].Reason, filepath.Join("reclaimed", "widgets", branch)) {
+			t.Errorf("late %t: logged %+v, want where the files are", late, got)
+		}
+	}
+}
+
+// REQ-H1.3: the kill switch thrown while a pass runs stops what it has not
+// yet done.
+func TestTheKillSwitchStopsARunningPass(t *testing.T) {
+	r := newRepo(t)
+	s := start(t, t.TempDir(), "w", "stray")
+	y := newYard(t, &r, s)
+	y.worker("w", "mc", r.worktree, s)
+	s.exit(t)
+	y.trees.then = func(n int, _ *Tree) {
+		if n == 2 {
+			(&booth{t: t, dir: y.dir}).throwKillSwitch()
+		}
+	}
+	y.clock.Advance(y.c.Interval)
+	if err := y.c.Pass(t.Context()); !errors.Is(err, errThrown) {
+		t.Errorf("the pass ended with %v", err)
+	}
+	if !present(r.worktree) || len(y.host.sent) != 0 || y.state("w") != store.LiveState || len(y.reports()) != 0 {
+		t.Error("the pass went on with the kill switch thrown")
+	}
+}
+
+// A worker another call retired meanwhile is not said to be back.
+func TestAWorkerRetiredMeanwhileIsNotSaidToBeBack(t *testing.T) {
+	r := newRepo(t)
+	s := start(t, t.TempDir(), "w", alone)
+	y := newYard(t, &r, s)
+	y.worker("w", "mc", r.worktree, s)
+	s.exit(t)
+	y.trees.then = func(n int, _ *Tree) {
+		if n == 2 {
+			y.must(y.s.Retire(t.Context(), "w"))
+		}
+	}
+	y.one(store.LeftAlone, "another call retired it")
 }
 
 // REQ-F1.5: what could not be stopped is named, and its worker stays.

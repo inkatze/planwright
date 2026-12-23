@@ -340,26 +340,36 @@ func (c *Collector) collect(ctx context.Context, id string) error {
 		}
 	}
 	kept, against, err := c.clear(ctx, *w, f)
+	// Whatever comes now, the pass's time running out included, the log says
+	// where the files of a removed worktree are.
+	logs := context.WithoutCancel(ctx)
 	if against != "" {
-		return errors.Join(err, c.leave(ctx, *w, "it has ended, but "+against))
+		return errors.Join(err, c.leave(logs, *w, "it has ended, but "+against))
 	}
 	if err != nil {
 		return err
 	}
-	// Whatever comes now, the files of the removed worktree can be found.
 	where := ""
 	if kept != "" {
 		where = "; the files git did not track are in " + kept
 	}
 	if moved, err := c.moved(ctx, *w); err != nil {
-		return fmt.Errorf("%w%s", err, where)
+		err = fmt.Errorf("%w%s", err, where)
+		if where == "" {
+			return err
+		}
+		return errors.Join(err, c.Store.LogCollection(logs, id, store.LeftAlone, "it has ended and its worktree is removed, but "+err.Error()))
 	} else if moved != "" {
-		return c.leave(ctx, *w, moved+where)
+		return c.leave(logs, *w, moved+where)
 	}
 	if err := c.Store.CollectProven(ctx, id, func(now store.Worker) error { return c.stillDead(*w, now) }); err != nil {
-		return errors.Join(fmt.Errorf("%w%s", err, where), c.leave(ctx, *w, err.Error()+where))
+		return errors.Join(fmt.Errorf("%w%s", err, where), c.leave(logs, *w, err.Error()+where))
 	}
-	return errors.Join(c.Store.LogCollection(ctx, id, store.Collected, why+where), c.Store.ForgetCandidate(ctx, id), c.Close(ctx, id))
+	err = c.Store.LogCollection(logs, id, store.Collected, why+where)
+	if err != nil {
+		err = fmt.Errorf("%w%s", err, where)
+	}
+	return errors.Join(err, c.Store.ForgetCandidate(ctx, id), c.Close(ctx, id))
 }
 
 // clear removes the worktree of a worker that was just ended, on evidence read
@@ -396,8 +406,14 @@ func (c *Collector) clear(ctx context.Context, w store.Worker, f finding) (kept,
 }
 
 // moved takes the worker's line of the registry in again, and says why the
-// worker is no longer the one that was judged, "" when it is.
+// worker is no longer the one that was judged, "" when it is. A kill switch
+// thrown since the pass began ends it here.
 func (c *Collector) moved(ctx context.Context, was store.Worker) (string, error) {
+	if thrown, err := c.Store.KillSwitchThrown(ctx); err != nil {
+		return "", err
+	} else if thrown {
+		return "", errThrown
+	}
 	unread, err := c.Sync(ctx, was.ID)
 	if err != nil {
 		return "", err
@@ -409,13 +425,19 @@ func (c *Collector) moved(ctx context.Context, was store.Worker) (string, error)
 	if err != nil {
 		return "", err
 	}
-	if now == nil || !sameLife(was, *now) {
+	switch {
+	case now != nil && now.State == store.RetiredState:
+		return "another call retired it while it was collected", nil
+	case now == nil || !sameLife(was, *now):
 		return errBack.Error(), nil
 	}
 	return "", nil
 }
 
-var errBack = errors.New("it was brought back while it was collected")
+var (
+	errThrown = errors.New("the kill switch was thrown")
+	errBack   = errors.New("it was brought back while it was collected")
+)
 
 // stillDead refuses a retire of a worker that is not the one just ended: one
 // brought back or launched again meanwhile.
