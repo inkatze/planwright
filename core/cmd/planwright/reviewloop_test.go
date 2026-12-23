@@ -367,15 +367,23 @@ func TestTheReviewLoopOnItsShippedSettings(t *testing.T) {
 }
 
 // fixedSwitch is the mechanism over st with the review-loop slice, its
-// window one day and its must-allow check passing.
+// window one day and its must-allow check passing. The slice records no version
+// of its check yet, and none goes live without one, so it is given a digest
+// here and that is recorded.
 func fixedSwitch(t *testing.T, st *store.Store) *liveswitch.Mechanism {
 	t.Helper()
+	coded := reviewloop.Slice
+	coded.Code = "sha256:c"
 	m, err := liveswitch.New(st, liveswitch.Options{
-		Slices:      []liveswitch.Slice{reviewloop.Slice},
+		Slices:      []liveswitch.Slice{coded},
 		Window:      func(context.Context, string) (time.Duration, error) { return 24 * time.Hour, nil },
 		EarlyGoLive: func(context.Context) (string, error) { return liveswitch.EarlyByRecord, nil },
-		MustAllow:   func() error { return nil },
+		MustAllow:   func() (string, error) { return "", nil },
+		Rules:       liveswitch.NoRules,
 	})
+	if err == nil {
+		err = m.Rebase(t.Context(), reviewloop.Slice.Name, "")
+	}
 	if err != nil {
 		t.Fatal(err)
 	}

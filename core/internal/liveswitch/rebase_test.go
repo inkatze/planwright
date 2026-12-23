@@ -60,6 +60,7 @@ func TestAChangedCheckDropsBackToShadow(t *testing.T) {
 	if r := f.reports(); !strings.Contains(r[len(r)-1], "question-check turned off") {
 		t.Errorf("the drop was not reported: %q", r)
 	}
+	f.rules = "sha256:b"
 	f.see(question, "")
 	f.clk.Advance(windows[WindowDefault] - 1)
 	f.eval()
@@ -92,6 +93,7 @@ func TestAChangeInShadowRestartsTheWindow(t *testing.T) {
 	if logs := f.logged(); len(logs) != 1 || !strings.Contains(logs[0].Reason, "window restarts") {
 		t.Errorf("the restart logged %+v", logs)
 	}
+	f.rules = "sha256:b"
 	f.see(question, "")
 	f.clk.Advance(windows[WindowDefault])
 	f.eval()
@@ -177,7 +179,7 @@ func TestTheVersionIsTheSlicesCodeAndRules(t *testing.T) {
 		t.Helper()
 		s := question
 		s.Code = code
-		m, err := New(f.st, Options{Slices: []Slice{s}, Window: f.opts.Window, EarlyGoLive: f.opts.EarlyGoLive, MustAllow: f.opts.MustAllow})
+		m, err := New(f.st, Options{Slices: []Slice{s}, Window: f.opts.Window, EarlyGoLive: f.opts.EarlyGoLive, MustAllow: f.opts.MustAllow, Rules: f.opts.Rules})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -201,6 +203,7 @@ func TestASliceWithNoRulesIsItsCode(t *testing.T) {
 }
 
 func TestRebaseRefusesAnUnknownSliceAndOneWithNoCode(t *testing.T) {
+	sessions := uncoded(sessions)
 	f := build(t, question, sessions)
 	if err := f.Rebase(context.Background(), "nope", "sha256:a"); err == nil {
 		t.Error("an unknown slice was rebased")
@@ -213,10 +216,11 @@ func TestRebaseRefusesAnUnknownSliceAndOneWithNoCode(t *testing.T) {
 // A check that asks whether its switch was turned for it, before it rebases,
 // is told yes only for the same code and the same rules.
 func TestCurrentIsTheSlicesCodeAndRules(t *testing.T) {
+	sessions := uncoded(sessions)
 	f := build(t, question, sessions)
 	changed := question
 	changed.Code = "sha256:d"
-	other, err := New(f.st, Options{Slices: []Slice{changed}, Window: f.opts.Window, EarlyGoLive: f.opts.EarlyGoLive, MustAllow: f.opts.MustAllow})
+	other, err := New(f.st, Options{Slices: []Slice{changed}, Window: f.opts.Window, EarlyGoLive: f.opts.EarlyGoLive, MustAllow: f.opts.MustAllow, Rules: f.opts.Rules})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -28,10 +28,10 @@ var (
 
 	sessionTypes = call.Types()
 
-	engine   = Slice{Name: "engine", GoLive: "8.1", Kind: Permission, WindowKey: WindowEngine}
-	sessions = Slice{Name: "session-path", GoLive: "10.1", Kind: Replaces, Fields: []string{"state", "owner"}, WindowKey: WindowAfterEngine}
+	engine   = Slice{Name: "engine", GoLive: "8.1", Kind: Permission, WindowKey: WindowEngine, Code: "sha256:c"}
+	sessions = Slice{Name: "session-path", GoLive: "10.1", Kind: Replaces, Fields: []string{"state", "owner"}, WindowKey: WindowAfterEngine, Code: "sha256:c"}
 	question = Slice{Name: "question-check", GoLive: "5.2", Kind: NoPath, Code: "sha256:c"}
-	profile  = Slice{Name: "sandbox-profile", GoLive: "7.1", Kind: Permission, Program: "planwright", WindowKey: WindowSandboxProfile}
+	profile  = Slice{Name: "sandbox-profile", GoLive: "7.1", Kind: Permission, Program: "planwright", WindowKey: WindowSandboxProfile, Code: "sha256:c"}
 
 	// No two settings share a length, so a mix-up between two keys shows.
 	windows = map[string]time.Duration{WindowDefault: 2 * day, WindowSandboxProfile: 4 * day, WindowEngine: 3 * day, WindowAfterEngine: day}
@@ -46,11 +46,13 @@ type fixture struct {
 	dir       string
 	mustAllow error
 	early     string
+	// rules is the digest every slice's check reads now.
+	rules string
 }
 
 func build(t *testing.T, slices ...Slice) *fixture {
 	t.Helper()
-	f := &fixture{t: t, clk: clock.NewFake(epoch), dir: filepath.Join(t.TempDir(), "core"), early: EarlyByRecord}
+	f := &fixture{t: t, clk: clock.NewFake(epoch), dir: filepath.Join(t.TempDir(), "core"), early: EarlyByRecord, rules: "sha256:a"}
 	st, err := store.Open(context.Background(), store.Options{Dir: f.dir, BusyTimeout: 100 * time.Millisecond, Snapshots: 1, Clock: f.clk})
 	if err != nil {
 		t.Fatal(err)
@@ -60,7 +62,8 @@ func build(t *testing.T, slices ...Slice) *fixture {
 		Slices:      slices,
 		Window:      func(_ context.Context, key string) (time.Duration, error) { return windows[key], nil },
 		EarlyGoLive: func(context.Context) (string, error) { return f.early, nil },
-		MustAllow:   func() error { return f.mustAllow },
+		MustAllow:   func() (string, error) { return f.rules, f.mustAllow },
+		Rules:       func(_ context.Context, _, judged string) (string, error) { return judged, nil },
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -68,9 +71,23 @@ func build(t *testing.T, slices ...Slice) *fixture {
 	return f
 }
 
+// recorded records the current version of a slice's check when the store holds
+// none.
+func (f *fixture) recorded(s Slice) {
+	f.t.Helper()
+	v, err := f.st.SwitchVersion(context.Background(), s.Name)
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	if v == "" {
+		f.rebase(s, f.rules)
+	}
+}
+
 // see records one observation per session type given, or one with no type.
 func (f *fixture) see(s Slice, differs string, types ...string) {
 	f.t.Helper()
+	f.recorded(s)
 	if len(types) == 0 {
 		types = []string{""}
 	}
@@ -1098,7 +1115,8 @@ func TestRegistrationRefusesMalformed(t *testing.T) {
 	ok := Options{
 		Window:      func(context.Context, string) (time.Duration, error) { return day, nil },
 		EarlyGoLive: func(context.Context) (string, error) { return EarlyOff, nil },
-		MustAllow:   func() error { return nil },
+		MustAllow:   func() (string, error) { return "", nil },
+		Rules:       NoRules,
 	}
 	with := func(edit func(o *Options)) Options {
 		o := ok
@@ -1125,6 +1143,7 @@ func TestRegistrationRefusesMalformed(t *testing.T) {
 		"no window reader":        with(func(o *Options) { o.Window = nil }),
 		"no early go-live reader": with(func(o *Options) { o.EarlyGoLive = nil }),
 		"no must-allow check":     with(func(o *Options) { o.MustAllow = nil }),
+		"no rules reader":         with(func(o *Options) { o.Rules = nil }),
 	} {
 		if _, err := New(f.st, o); err == nil {
 			t.Errorf("%s: registered", name)

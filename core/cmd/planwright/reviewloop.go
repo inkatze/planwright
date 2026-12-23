@@ -158,7 +158,8 @@ func loopSwitch(root string, st *store.Store) (*liveswitch.Mechanism, error) {
 		Slices:      []liveswitch.Slice{reviewloop.Slice},
 		Window:      liveswitch.ConfigWindow(root),
 		EarlyGoLive: liveswitch.ConfigEarlyGoLive(root),
-		MustAllow:   func() error { return mustAllowHolds(root) },
+		MustAllow:   func() (string, error) { return "", mustAllowHolds(root) },
+		Rules:       liveswitch.NoRules,
 	})
 }
 

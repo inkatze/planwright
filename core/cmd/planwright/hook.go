@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"flag"
@@ -185,7 +186,8 @@ func hookSwitches(root string, s *store.Store, routine *policy.Policy) (*liveswi
 		Slices:      registered,
 		Window:      liveswitch.ConfigWindow(root),
 		EarlyGoLive: liveswitch.ConfigEarlyGoLive(root),
-		MustAllow:   func() error { return mustAllowPasses(root, routine) },
+		MustAllow:   func() (string, error) { return mustAllowPasses(root, routine) },
+		Rules:       rulesInForce(root),
 	})
 }
 
@@ -239,29 +241,54 @@ func questions(b budget, root string, m *liveswitch.Mechanism) *corehook.Questio
 }
 
 // mustAllowPasses runs the must-allow check over the engine the hook runs:
-// its routine classes the policy in force, not the shipped file. A failure
-// names the policy it judged.
-func mustAllowPasses(root string, routine *policy.Policy) error {
+// its routine classes the policy in force, not the shipped file. It returns
+// the digest of the policy it judged, which a failure names.
+func mustAllowPasses(root string, routine *policy.Policy) (string, error) {
+	judged := ""
+	if routine != nil {
+		judged = routine.Digest
+	}
 	if root == "" {
-		return errNoRoot
+		return judged, errNoRoot
 	}
 	fixtures, err := corpus.Load(root)
 	if err != nil {
-		return err
+		return judged, err
 	}
 	cases, _, err := mustallow.Load()
 	if err != nil {
-		return err
+		return judged, err
 	}
 	e := engine.New(engine.FloorTier(floor.New()), engine.ParserTier(routine, floor.New()))
 	if why := mustallow.Check(e, cases, fixtures).Failure(); why != "" {
-		digest := "none"
-		if routine != nil && routine.Digest != "" {
-			digest = routine.Digest
-		}
-		return fmt.Errorf("%s (routine classes %s)", why, digest)
+		return judged, fmt.Errorf("%s (routine classes %s)", why, cmp.Or(judged, "none"))
 	}
-	return nil
+	return judged, nil
+}
+
+// rulesInForce gives the digest of the rules each registered slice's check
+// reads, as the hook rebases that slice: the engine's is the policy the
+// must-allow check judged, the question check's is read under root, and the
+// sandbox profile has none.
+func rulesInForce(root string) func(ctx context.Context, slice, judged string) (string, error) {
+	return func(ctx context.Context, slice, judged string) (string, error) {
+		switch slice {
+		case corehook.EngineSlice:
+			if judged == "" {
+				return "", errors.New("the must-allow check judged no routine policy")
+			}
+			return judged, nil
+		case question.Slice:
+			r, err := question.Load(ctx, root)
+			if err != nil {
+				return "", err
+			}
+			return r.Digest, nil
+		case sandbox.Slice.Name:
+			return "", nil
+		}
+		return "", fmt.Errorf("no rules are known for slice %s", slice)
+	}
 }
 
 // place is a store's directory and the settings root's layers give it, the

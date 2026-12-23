@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -135,7 +136,8 @@ func (tr trial) with(t *testing.T, now time.Time, f func(*store.Store, *liveswit
 		Slices:      registered,
 		Window:      func(context.Context, string) (time.Duration, error) { return time.Hour, nil },
 		EarlyGoLive: func(context.Context) (string, error) { return liveswitch.EarlyOff, nil },
-		MustAllow:   func() error { return nil },
+		MustAllow:   func() (string, error) { return "", nil },
+		Rules:       rulesInForce(tr.root),
 	})
 	if err == nil {
 		err = f(s, m)
@@ -163,10 +165,21 @@ func (tr trial) age(t *testing.T) {
 	}
 }
 
-// goLive has the core judge the question check as its window closes, clean.
+// goLive has the core judge the question check as its window closes, clean,
+// on the executable whose check was recorded: no other turns it on.
 func (tr trial) goLive(t *testing.T) {
 	t.Helper()
-	tr.with(t, tr.read(t, question.Slice).Window.Opened.Add(time.Hour), func(_ *store.Store, m *liveswitch.Mechanism) error {
+	sw := tr.read(t, question.Slice)
+	code, _, _ := strings.Cut(strings.TrimPrefix(sw.Version, "code "), ";")
+	old := registered
+	defer func() { registered = old }()
+	registered = slices.Clone(old)
+	for i := range registered {
+		if registered[i].Name == question.Slice {
+			registered[i].Code = code
+		}
+	}
+	tr.with(t, sw.Window.Opened.Add(time.Hour), func(_ *store.Store, m *liveswitch.Mechanism) error {
 		out, err := m.Evaluate(t.Context(), question.Slice)
 		if err == nil && len(out.Flips) != 1 {
 			err = fmt.Errorf("the closed clean window turned nothing on: %+v", out)

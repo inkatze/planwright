@@ -37,8 +37,8 @@ type Mechanism struct {
 // New registers the slices, refusing the whole registration when any part of
 // it cannot be judged.
 func New(st *store.Store, o Options) (*Mechanism, error) {
-	if st == nil || o.Window == nil || o.EarlyGoLive == nil || o.MustAllow == nil {
-		return nil, errors.New("liveswitch: want a store, a window reader, an early go-live reader and a must-allow check")
+	if st == nil || o.Window == nil || o.EarlyGoLive == nil || o.MustAllow == nil || o.Rules == nil {
+		return nil, errors.New("liveswitch: want a store, a window reader, an early go-live reader, a must-allow check and a rules reader")
 	}
 	m := &Mechanism{st: st, opts: o, slices: map[string]Slice{}}
 	for _, s := range o.Slices {
@@ -166,6 +166,31 @@ func (s Slice) version(rules string) string {
 	return v
 }
 
+// tested is the version of the slice's check a turn tests: the slice's own
+// code with the rules it reads now, judged being what the must-allow check
+// just judged. A slice whose version cannot be told has none.
+func (m *Mechanism) tested(ctx context.Context, s Slice, judged string) (string, error) {
+	if s.Code == "" {
+		return "", errors.New("no version of its check is known, since it is registered with no digest of its own code")
+	}
+	rules, err := m.opts.Rules(ctx, s.Name, judged)
+	if err != nil {
+		return "", fmt.Errorf("the version of its check cannot be told: %w", err)
+	}
+	return s.version(rules), nil
+}
+
+// matches is nil when the version recorded for a slice is the one tested.
+func matches(recorded, tested string) error {
+	switch recorded {
+	case tested:
+		return nil
+	case "":
+		return errors.New("no version of its check is recorded, so none was tested")
+	}
+	return fmt.Errorf("the check recorded for it (%s) is not the one just tested (%s)", recorded, tested)
+}
+
 // Current reports whether the version recorded for the slice is this build's
 // own, reading rules as Rebase does. It writes nothing. A slice with no digest
 // of its own code has no version, so it is never current.
@@ -245,9 +270,9 @@ func (m *Mechanism) RecordReport(ctx context.Context, slice string) error {
 // Evaluate is the core's own turn over the slices named, in the order named,
 // or over every registered slice in name order when none is: it turns on
 // every switch whose window has closed clean with the must-allow check
-// passing, raises every window still open at twice its length, and says why
-// each other switch stays as it is. It reads only the judged slices' window
-// settings, and a setting it cannot read holds them all. A switch it cannot
+// passing and whose recorded check is the version tested this turn, raises
+// every window still open at twice its length, and says why each other switch
+// stays as it is. It reads only the judged slices' window settings, and a setting it cannot read holds them all. A switch it cannot
 // write holds that slice alone: the rest are still judged, and the outcome
 // comes back with every such failure joined. A busy store or a cancelled turn
 // ends the turn there, with what it did so far. A name the mechanism was not
@@ -277,7 +302,7 @@ func (m *Mechanism) Evaluate(ctx context.Context, only ...string) (Outcome, erro
 		}
 		lengths[key] = d
 	}
-	mustAllow := m.opts.MustAllow()
+	judging, mustAllow := m.opts.MustAllow()
 	var out Outcome
 	var failed []error
 	judged := map[string]bool{}
@@ -290,9 +315,16 @@ func (m *Mechanism) Evaluate(ctx context.Context, only ...string) (Outcome, erro
 		var flip *Flip
 		var entry *Entry
 		var why string
+		var version string
+		hold := mustAllow
+		if hold != nil {
+			hold = fmt.Errorf("the must-allow check fails: %w", hold)
+		} else {
+			version, hold = m.tested(ctx, s, judging)
+		}
 		err := m.st.UpdateSwitch(ctx, name, nil, func(sw store.Switch, now time.Time) (*store.SwitchWrite, error) {
 			var w *store.SwitchWrite
-			w, flip, entry, why = advance(s, sw, now, lengths[s.windowKey()], mustAllow)
+			w, flip, entry, why = advance(s, sw, now, lengths[s.windowKey()], version, hold)
 			return w, nil
 		})
 		if err != nil {
@@ -334,8 +366,10 @@ func Idle(sw store.Switch) (why string, idle bool) {
 }
 
 // advance is what the core does to one switch on its own checks: nothing,
-// with why, the next step on, or a raise.
-func advance(s Slice, sw store.Switch, now time.Time, length time.Duration, mustAllow error) (*store.SwitchWrite, *Flip, *Entry, string) {
+// with why, the next step on, or a raise. It turns a switch on only when
+// nothing holds it and the version recorded, read under the write lock, is
+// the one tested.
+func advance(s Slice, sw store.Switch, now time.Time, length time.Duration, version string, hold error) (*store.SwitchWrite, *Flip, *Entry, string) {
 	if why, idle := Idle(sw); idle {
 		return nil, nil, nil, why
 	}
@@ -377,8 +411,11 @@ func advance(s Slice, sw store.Switch, now time.Time, length time.Duration, must
 	if !clean(w) {
 		return nil, nil, nil, unclean()
 	}
-	if mustAllow != nil {
-		return nil, nil, nil, fmt.Sprintf("its shadow window closed clean, but the must-allow check fails: %v", mustAllow)
+	if hold == nil {
+		hold = matches(sw.Version, version)
+	}
+	if hold != nil {
+		return nil, nil, nil, fmt.Sprintf("its shadow window closed clean, but %v", hold)
 	}
 	write, flip := turnOn(s, sw, "its shadow window closed clean and the must-allow set passed")
 	if write == nil {
@@ -475,7 +512,7 @@ func (m *Mechanism) Act(ctx context.Context, r Request) (Flip, error) {
 		if early != EarlyByRecord {
 			return Flip{}, refused("setting %s is %q, so no slice goes live before its window closes", EarlyGoLiveKey, early)
 		}
-		if err := m.opts.MustAllow(); err != nil {
+		if _, err := m.opts.MustAllow(); err != nil {
 			return Flip{}, refused("the must-allow check fails: %v", err)
 		}
 	default:

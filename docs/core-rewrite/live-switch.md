@@ -14,7 +14,12 @@ REQ-H1.5).
   the routine classes in force: the operator's file in the data home, else
   the shipped one, and the one kept when that file does not load. A failing
   check names the policy it judged. (`planwright must-allow` judges the
-  shipped file.) It runs both checks again at every step.
+  shipped file.) It runs both checks again at every step. A switch turns on
+  only for the version that was tested: the version recorded for the slice,
+  read under the store's write lock, must be this executable's own code for
+  it with the rules its check reads now (the engine's are the routine
+  classes the must-allow check just judged). Another version, none recorded,
+  or rules that cannot be read hold that slice, and the turn says so.
 - **The operator, on an approval record.** `Act` takes the record's id and
   performs one of three acts only when the record names that act, the slice
   and the commit, is unused and has not expired: `live-switch-on` (an early
@@ -111,7 +116,9 @@ off, to the list the mechanism is built with; its go-live task turns it on.
 The slice gives its name, its go-live task, its kind, the fields it is compared
 on (a `replaces` slice), its first program (a two-step switch), the
 setting holding its window's length, and the digest its package exports of its
-own code, without which `Rebase` refuses it. It calls `Rebase` with
+own code, without which `Rebase` refuses it and it never goes live. The
+mechanism's `Rules` option gives the digest of the rules each slice's check
+reads now, as the slice passes it to `Rebase`. The slice calls `Rebase` with
 the digest of the rules it read (empty only for a slice that has none)
 whether its switch is on or off, before it asks `Live` or calls `Observe`:
 `Live` alone does not notice a changed check. When `Rebase` fails, the slice
@@ -194,9 +201,10 @@ loop the replaced rule ran ends ([the review loop](review-loop.md)); and
 `planwright readiness judge`, which asks `Deciding` and calls `Observe` while
 the switch is off ([readiness](readiness.md)). The step recorders, the review
 loop and readiness do not call `Rebase`, so a change to their code restarts no
-window yet. Nor does the sandbox launch path: the hook's shadow run records a
-changed profile, so a launch before that run's next input still finds the
-switch as it was.
+window yet, and with no version recorded none of the three can go live. The
+sandbox launch path does not call `Rebase` either, but the hook's shadow run
+records a changed profile, so a launch before that run's next input still finds
+the switch as it was.
 
 For the engine, the hook and the guard read the kill switch, `Live` and the
 version the switch was turned for before the call's decision or shadow input

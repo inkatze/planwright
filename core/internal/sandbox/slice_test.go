@@ -41,8 +41,12 @@ func newSwitch(t *testing.T) *switchFixture {
 			return 3 * day, nil
 		},
 		EarlyGoLive: func(context.Context) (string, error) { return liveswitch.EarlyByRecord, nil },
-		MustAllow:   func() error { return nil },
+		MustAllow:   func() (string, error) { return "", nil },
+		Rules:       liveswitch.NoRules,
 	})
+	if err == nil {
+		err = m.Rebase(context.Background(), Slice.Name, "")
+	}
 	if err != nil {
 		t.Fatal(err)
 	}

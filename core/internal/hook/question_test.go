@@ -291,13 +291,14 @@ func TestAnUnrecordedVersionHoldsNothing(t *testing.T) {
 }
 
 // mechanism is the live switch as the executable registers the check.
-func mechanism(t *testing.T, s *store.Store) *liveswitch.Mechanism {
+func mechanism(t *testing.T, s *store.Store, rules func() question.Rules) *liveswitch.Mechanism {
 	t.Helper()
 	m, err := liveswitch.New(s, liveswitch.Options{
 		Slices:      []liveswitch.Slice{{Name: question.Slice, GoLive: question.GoLive, Kind: liveswitch.NoPath, Code: question.Code}},
 		Window:      func(context.Context, string) (time.Duration, error) { return 72 * time.Hour, nil },
 		EarlyGoLive: func(context.Context) (string, error) { return liveswitch.EarlyOff, nil },
-		MustAllow:   func() error { return nil },
+		MustAllow:   func() (string, error) { return "", nil },
+		Rules:       func(context.Context, string, string) (string, error) { return rules().Digest, nil },
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -315,8 +316,8 @@ func TestTheRealSwitchAndAChangedBlock(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { s.Close() })
-	m := mechanism(t, s)
 	rules := rulesOf(t, allRules...)
+	m := mechanism(t, s, func() question.Rules { return rules })
 	out := &bytes.Buffer{}
 	h := &Hook{Store: s, Decide: floorOnly(), Getenv: env(nil), Out: out, Questions: &Questions{
 		Rules:  func(context.Context) (question.Rules, error) { return rules, nil },

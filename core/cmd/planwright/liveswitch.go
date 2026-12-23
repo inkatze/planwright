@@ -24,17 +24,22 @@ import (
 const liveSwitchUsage = "usage: planwright live-switch evaluate [<slice>] [--store <dir>] [--root <dir>]\n" +
 	"       planwright live-switch on|off|trial <slice> --approval <id> [--store <dir>] [--root <dir>]"
 
-// mustAllowCheck is the must-allow check a live switch's turn runs; a test
-// stands in for it.
-var mustAllowCheck = mustAllowPasses
+// mustAllowCheck is the must-allow check a live switch's turn runs, and
+// sliceRules the rules it holds each slice's recorded check to; a test stands
+// in for them.
+var (
+	mustAllowCheck = mustAllowPasses
+	sliceRules     = rulesInForce
+)
 
 // operatorActs are the operator's acts by the word the command takes for
 // each.
 var operatorActs = map[string]string{"on": liveswitch.ActOn, "off": liveswitch.ActOff, "trial": liveswitch.ActTrial}
 
 // liveSwitchCmd runs the live switch over the store. evaluate is the core's
-// own turn: it turns a switch on once its slice's window closed clean and
-// the must-allow check passes, raises a window open too long, and says why
+// own turn: it turns a switch on once its slice's window closed clean, the
+// must-allow check passes and the check recorded for the slice is the one
+// tested, raises a window open too long, and says why
 // every other switch stays as it is. on, off and trial are the operator's
 // acts, each on an approval record. Nothing else here moves a switch.
 func liveSwitchCmd(ctx context.Context, args []string, clk clock.Clock, out, errw io.Writer) int {
@@ -152,12 +157,13 @@ func openSwitches(ctx context.Context, clk clock.Clock, root, dir string) (*stor
 		Slices:      registered,
 		Window:      liveswitch.ConfigWindow(root),
 		EarlyGoLive: liveswitch.ConfigEarlyGoLive(root),
-		MustAllow: func() error {
+		MustAllow: func() (string, error) {
 			// The policy in force, as the hook loads it; one that does not load
 			// leaves the kept one, which is the one judged.
 			routine, _ := policy.Load(ctx, floor.New(), s, root, policy.File(root, filepath.Dir(dir)))
 			return mustAllowCheck(root, routine)
 		},
+		Rules: sliceRules(root),
 	})
 	if err != nil {
 		return nil, nil, errors.Join(err, s.Close())

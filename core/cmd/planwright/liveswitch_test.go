@@ -50,12 +50,16 @@ esac
 	return dir
 }
 
-// passing stands a must-allow check giving err in for the real one.
+// passing stands a must-allow check giving err in for the real one, every
+// slice's rules being v1.
 func passing(t *testing.T, err error) {
 	t.Helper()
-	old := mustAllowCheck
-	mustAllowCheck = func(string, *policy.Policy) error { return err }
-	t.Cleanup(func() { mustAllowCheck = old })
+	old, oldRules := mustAllowCheck, sliceRules
+	sliceRules = func(string) func(context.Context, string, string) (string, error) {
+		return func(context.Context, string, string) (string, error) { return "v1", nil }
+	}
+	mustAllowCheck = func(string, *policy.Policy) (string, error) { return "", err }
+	t.Cleanup(func() { mustAllowCheck, sliceRules = old, oldRules })
 }
 
 // registering stands slices in for the executable's own.
@@ -80,7 +84,8 @@ func switchStore(t *testing.T, clk clock.Clock) (string, *liveswitch.Mechanism) 
 		Slices:      registered,
 		Window:      func(context.Context, string) (time.Duration, error) { return time.Hour, nil },
 		EarlyGoLive: func(context.Context) (string, error) { return liveswitch.EarlyByRecord, nil },
-		MustAllow:   func() error { return nil },
+		MustAllow:   func() (string, error) { return "", nil },
+		Rules:       liveswitch.NoRules,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -208,11 +213,10 @@ func TestTheGoLiveGateJudgesTheEnforcedPolicy(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(filepath.Dir(dir), "routine-classes.json"), own, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	sum := sha256.Sum256(own)
 	shadowInput(t, m, question.Slice, "v1", liveswitch.Observation{SessionType: call.Subagent})
 	clk.Advance(time.Hour)
 	rc, out, errw := liveSwitch(t.Context(), t, clk, "evaluate", question.Slice, "--store", dir, "--root", root)
-	if rc != exitOK || !strings.Contains(out, question.Slice+": no change:") || !strings.Contains(out, "sha256:"+hex.EncodeToString(sum[:])) {
+	if rc != exitOK || !strings.Contains(out, question.Slice+": no change:") || !strings.Contains(out, digestOf(own)) {
 		t.Errorf("exit %d, stdout %q, stderr %q; want no change, naming the operator's policy as the one judged", rc, out, errw)
 	}
 	var kept int
@@ -222,6 +226,12 @@ func TestTheGoLiveGateJudgesTheEnforcedPolicy(t *testing.T) {
 	if got := switchState(t, dir); got != store.SwitchOff {
 		t.Errorf("the switch is %s", got)
 	}
+}
+
+// digestOf is a routine policy file's digest.
+func digestOf(body []byte) string {
+	sum := sha256.Sum256(body)
+	return "sha256:" + hex.EncodeToString(sum[:])
 }
 
 // A turn naming no slice judges only the slices with a window that can
