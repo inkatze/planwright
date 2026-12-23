@@ -44,6 +44,128 @@ valid_id() {
   esac
 }
 
+# event_files: every regular file and symbolic link of the store named like an
+# event, one path per line in id order, a link's path followed by "/@".
+event_files() {
+  find "$store/events" -maxdepth 1 -name 'e*' \( -type f -print -o -type l -exec printf '%s/@\n' {} \; \) 2>/dev/null | sort -u
+}
+
+# event_rows <cap>: the store's events in id order, less those a "- <id>" line
+# ahead of the paths names, read in one awk. One whose line is plain ASCII in
+# the exact shape emit writes prints as its list row; any other (a link, a
+# broken or non-ASCII line, one that cannot be read) prints as "?<id>", for
+# list_one to judge. With a <cap> above 0, the plain ones past that many are only
+# counted, as "+<n>".
+event_rows() {
+  DIR="$store/events/" CAP=$1 awk '
+    function plain(l,   f) {
+      return split(l, f, "\t") == 4 && f[1] ~ /^(0|[1-9][0-9]*)$/ && length(f[1]) <= 12 \
+        && f[2] ~ /^[a-z0-9][a-z0-9-]*$/ && length(f[2]) <= 64 \
+        && f[3] ~ /^[A-Za-z0-9._=@:-]+$/ && f[3] !~ /^(-.*|\.|\.\.)$/ && length(f[3]) <= 128 \
+        && f[4] !~ /[^ -~]/ && length(f[4]) <= 512
+    }
+    function flush_over() { if (over) print "+" over; over = 0 }
+    BEGIN { dir = ENVIRON["DIR"]; cap = ENVIRON["CAP"] + 0 }
+    /^- / { sent[substr($0, 3)] = 1; next }
+    index($0, dir) != 1 { next }
+    {
+      id = substr($0, length(dir) + 1)
+      link = sub(/\/@$/, "", id)
+      if (id !~ /^e(0|[1-9][0-9]*)\.[0-9a-f]+$/ || index(id, ".") > 14 || (id in sent)) next
+      file = dir id
+      line = ""
+      got = link ? 0 : (getline line < file)
+      if (!link) close(file)
+      if (got != 1 || !plain(line)) { flush_over(); print "?" id; next }
+      if (cap && kept >= cap) { over++; next }
+      kept++
+      print id "\t" line
+    }
+    END { flush_over() }'
+}
+
+# list_one <id>: one event judged and printed by itself.
+list_one() {
+  id=$1
+  f="$store/events/$id"
+  [ -f "$f" ] || [ -L "$f" ] || return 0
+  # A dangling link is named too, not passed over in silence.
+  if [ -L "$f" ]; then
+    printf '%s\n' "$prog: skipping $id: a symbolic link" >&2
+    return 0
+  fi
+  read_mark "$id"
+  if [ "$pending" -eq 1 ] && [ "$mark" = submitted ]; then
+    return 0
+  fi
+  # Cleared first: a file that cannot be opened (pruned since the listing)
+  # leaves the event before it in these, which would lend it that subject.
+  ev_at="" ev_kind="" ev_subject="" ev_text=""
+  IFS='	' read -r ev_at ev_kind ev_subject ev_text <"$f" || [ -n "$ev_at" ] || return 0
+  # Every field was checked on write, but the store is a file anyone
+  # running as the operator can edit, and a wake carries its kind and
+  # subject into a session: each is checked again here.
+  if ! mc_valid_uint "$ev_at" || ! mc_valid_kebab "$ev_kind" || [ "${#ev_kind}" -gt 64 ] || ! mc_valid_handle "$ev_subject" \
+    || [ "${#ev_text}" -gt 512 ] || ! mc_valid_text "$ev_text"; then
+    printf '%s\n' "$prog: skipping $id: its stored fields break the event grammar" >&2
+    return 0
+  fi
+  mc_strip_ctl "$ev_text"
+  print_row "$id	$ev_at	$ev_kind	$ev_subject	$MC_STRIPPED"
+}
+
+# read_mark <id>: the target's mark on the event in $mark, - when none.
+read_mark() {
+  mark=-
+  if [ -n "$target" ] && [ -f "$store/marks/$target/$1" ]; then
+    IFS= read -r mark <"$store/marks/$target/$1" || mark=-
+  fi
+}
+
+# print_row <row>: count a listed event, and print it with its mark while the
+# limit allows.
+print_row() {
+  total=$((total + 1))
+  [ "$shown" -lt "$limit" ] || return 0
+  if [ -n "$target" ]; then
+    mc_strip_ctl "$mark" -
+    printf '%s\t%s\n' "$1" "$MC_STRIPPED"
+  else
+    printf '%s\n' "$1"
+  fi
+  shown=$((shown + 1))
+}
+
+# old_ids [<cutoff>]: the ids in the store in id order, only those raised
+# before <cutoff> when it is given.
+old_ids() {
+  event_files | DIR="$store/events/" CUT=${1:-} awk '
+    BEGIN { dir = ENVIRON["DIR"]; cut = ENVIRON["CUT"] }
+    index($0, dir) == 1 {
+      id = substr($0, length(dir) + 1)
+      sub(/\/@$/, "", id)
+      dot = index(id, ".")
+      if (id !~ /^e(0|[1-9][0-9]*)\.[0-9a-f]+$/ || dot > 14) next
+      if (cut == "" || substr(id, 2, dot - 2) + 0 < cut + 0) print id
+    }'
+}
+
+# drop_event <id>: remove the event, then its marks. The event goes first: one
+# left behind without its marks would wake every target again.
+drop_event() {
+  rm -f "$store/events/$1" || mc_fail "cannot prune $1"
+  de_marks=()
+  set +f
+  for md in "$store/marks"/*; do
+    [ -d "$md" ] && [ ! -L "$md" ] || continue
+    # A directory that cannot be searched hides its mark, so rm is left to say so.
+    [ -e "$md/$1" ] || [ -L "$md/$1" ] || [ ! -x "$md" ] || continue
+    de_marks+=("$md/$1")
+  done
+  set -f
+  [ "${#de_marks[@]}" -eq 0 ] || rm -f "${de_marks[@]}" || mc_fail "cannot prune the marks of $1"
+}
+
 help_text() {
   cat <<'HELP'
 mc-event.sh — a mission-control program's events, kept in the attention
@@ -248,65 +370,57 @@ case $verb in
     mc_valid_uint "$limit" && [ "$limit" -gt 0 ] || mc_usage_fail "--limit takes a count of at least one"
     shown=0
     total=0
-    only=" "
     for id in ${args[@]+"${args[@]}"}; do
       valid_id "$id" || mc_usage_fail "invalid event id '$(sanitize_printable "$id")'"
-      only="$only$id "
     done
-    # A target that has been sent nearly everything reads only what is left:
-    # one listing of the marks names the ids already submitted, and an id it
-    # misses is only read below. The names are one per line, so one holding a
-    # newline is checked again as the event file it claims to be.
-    names=$(
-      set +f
-      for f in "$store/events"/e*; do printf '%s\n' "${f##*/}"; done
-      if [ "$pending" -eq 1 ] && [ -d "$store/marks/$target" ]; then
-        find "$store/marks/$target" -type f -name 'e*' -exec grep -lx submitted {} + 2>/dev/null | sed 's,.*/,- ,'
-      fi
-    )
-    while IFS= read -r id; do
-      valid_id "$id" || continue
-      f="$store/events/$id"
-      [ -f "$f" ] || [ -L "$f" ] || continue
-      [ "$only" = " " ] || case $only in *" $id "*) ;; *) continue ;; esac
-      # A dangling link is named too, not passed over in silence.
-      if [ -L "$f" ]; then
-        printf '%s\n' "$prog: skipping $id: a symbolic link" >&2
-        continue
-      fi
-      mark=-
-      if [ -n "$target" ] && [ -f "$store/marks/$target/$id" ]; then
-        IFS= read -r mark <"$store/marks/$target/$id" || mark=-
-      fi
-      if [ "$pending" -eq 1 ] && [ "$mark" = submitted ]; then
-        continue
-      fi
-      # Cleared first: a file that cannot be opened (pruned since the listing)
-      # leaves the event before it in these, which would lend it that subject.
-      ev_at="" ev_kind="" ev_subject="" ev_text=""
-      IFS='	' read -r ev_at ev_kind ev_subject ev_text <"$f" || [ -n "$ev_at" ] || continue
-      # Every field was checked on write, but the store is a file anyone
-      # running as the operator can edit, and a wake carries its kind and
-      # subject into a session: each is checked again here.
-      if ! mc_valid_uint "$ev_at" || ! mc_valid_kebab "$ev_kind" || [ "${#ev_kind}" -gt 64 ] || ! mc_valid_handle "$ev_subject" \
-        || [ "${#ev_text}" -gt 512 ] || ! mc_valid_text "$ev_text"; then
-        printf '%s\n' "$prog: skipping $id: its stored fields break the event grammar" >&2
-        continue
-      fi
-      total=$((total + 1))
-      [ "$shown" -lt "$limit" ] || continue
-      mc_strip_ctl "$ev_text"
-      line="$ev_at	$ev_kind	$ev_subject	$MC_STRIPPED"
-      if [ -n "$target" ]; then
-        mc_strip_ctl "$mark" -
-        printf '%s\t%s\t%s\n' "$id" "$line" "$MC_STRIPPED"
-      else
-        printf '%s\t%s\n' "$id" "$line"
-      fi
-      shown=$((shown + 1))
-    done <<EOF
-$(printf '%s\n' "$names" | awk '/^- / { sent[substr($0, 3)] = 1; next } { name[++n] = $0 } END { for (i = 1; i <= n; i++) if (!(name[i] in sent)) print name[i] }')
+    if [ "${#args[@]}" -gt 0 ]; then
+      # Named events are read by name, so the store's size costs nothing.
+      while IFS= read -r id; do
+        list_one "$id"
+      done <<EOF
+$(printf '%s\n' "${args[@]}" | sort -u)
 EOF
+    else
+      # A mark decides whether an event counts, so with marks to read every
+      # row is wanted here; without any, those past the limit are only counted.
+      marked=0
+      cap=$limit
+      if [ -n "$target" ] && [ -d "$store/marks/$target" ]; then
+        marked=1
+        cap=0
+      fi
+      # A target that has been sent nearly everything reads only what is left:
+      # one listing of the marks names the ids already submitted, and an id it
+      # misses is only read below.
+      rows=$(
+        {
+          if [ "$pending" -eq 1 ] && [ "$marked" -eq 1 ]; then
+            find "$store/marks/$target" -type f -name 'e*' -exec grep -lx submitted {} + 2>/dev/null | sed 's,.*/,- ,'
+          fi
+          event_files
+        } | event_rows "$cap"
+      ) || mc_fail "cannot list the events of '$program'"
+      mark=-
+      while IFS= read -r row; do
+        case $row in
+          "") continue ;;
+          "?"*)
+            list_one "${row#?}"
+            mark=-
+            ;;
+          +*) total=$((total + ${row#+})) ;;
+          *)
+            if [ "$marked" -eq 1 ]; then
+              read_mark "${row%%	*}"
+              [ "$pending" -eq 0 ] || [ "$mark" != submitted ] || continue
+            fi
+            print_row "$row"
+            ;;
+        esac
+      done <<EOF
+$rows
+EOF
+    fi
     [ "$total" -le "$shown" ] || printf '%s\n' "$prog: listed the first $shown of $total events (--limit $limit); prune the store or raise --limit" >&2
     ;;
   mark)
@@ -377,16 +491,11 @@ $(printf '%s\n' "$gone_rows" | mc_event_gone "$program")
 EOF
       fi
       n=0
-      set +f
-      for f in "$store/events"/e*; do
-        [ -f "$f" ] || continue
-        id=${f##*/}
-        valid_id "$id" || continue
-        at=${id#e}
-        at=${at%%.*}
-        mc_valid_uint "$at" || continue
+      ids=$(old_ids "$cutoff") || mc_fail "cannot list the events of '$program'"
+      while IFS= read -r id; do
+        f="$store/events/$id"
+        [ -n "$id" ] && [ -f "$f" ] || continue
         [ "$gone_only" -eq 0 ] || [ -e "$gone_dir/$id" ] || continue
-        [ -z "$cutoff" ] || [ "$at" -lt "$cutoff" ] || continue
         if [ -n "$kind" ]; then
           IFS="	" read -r ev_at ev_kind _ <"$f" || continue
           [ "$ev_kind" = "$kind" ] || continue
@@ -401,6 +510,7 @@ EOF
           fi
           [ "$t_mk" = submitted ] || continue
           all_mk=1
+          set +f
           for md in "$store/marks"/*; do
             [ -d "$md" ] && [ ! -L "$md" ] || continue
             mk=-
@@ -409,18 +519,14 @@ EOF
             fi
             [ "$mk" = submitted ] || all_mk=0
           done
+          set -f
           [ "$all_mk" -eq 1 ] || continue
         fi
-        if [ "$dry" -eq 0 ]; then
-          rm -f "$f" || mc_fail "cannot prune $id"
-          for md in "$store/marks"/*; do
-            [ -d "$md" ] && [ ! -L "$md" ] || continue
-            rm -f "$md/$id" || mc_fail "cannot prune the marks of $id"
-          done
-        fi
+        [ "$dry" -eq 1 ] || drop_event "$id"
         n=$((n + 1))
-      done
-      set -f
+      done <<EOF
+$ids
+EOF
       if [ "$dry" -eq 1 ]; then
         printf 'would-prune\t%s\n' "$n"
       else
@@ -432,22 +538,14 @@ EOF
     retention=$(mc_knob mission_control_event_retention mc_parse_cadence) || exit 1
     cutoff=$((NOW - $(mc_seconds "$retention")))
     n=0
-    set +f
-    for f in "$store/events"/e*; do
-      [ -f "$f" ] || continue
-      id=${f##*/}
-      valid_id "$id" || continue
-      at=${id#e}
-      at=${at%%.*}
-      mc_valid_uint "$at" && [ "$at" -lt "$cutoff" ] || continue
-      rm -f "$f" || mc_fail "cannot prune $id"
-      for md in "$store/marks"/*; do
-        [ -d "$md" ] && [ ! -L "$md" ] || continue
-        rm -f "$md/$id" || mc_fail "cannot prune the marks of $id"
-      done
+    ids=$(old_ids "$cutoff") || mc_fail "cannot list the events of '$program'"
+    while IFS= read -r id; do
+      [ -n "$id" ] && [ -f "$store/events/$id" ] || continue
+      drop_event "$id"
       n=$((n + 1))
-    done
-    set -f
+    done <<EOF
+$ids
+EOF
     printf 'pruned\t%s\n' "$n"
     ;;
   *) usage ;;

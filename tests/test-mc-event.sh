@@ -295,6 +295,141 @@ else
   fail "a long mark: got $(printf '%s' "$OUT" | od -An -c | head -c 200), tr log: $(cat "$tmp/tr.log" 2>&1)"
 fi
 
+# A row is judged the same whichever way it is read: a store mixing plain
+# events with every odd shape lists the plain ones, strips or skips the rest,
+# and names each skip, in id order.
+odd_ev=$fleet/attention/mission-control/odd/events
+odd_mk=$fleet/attention/mission-control/odd/marks
+mkdir -p "$odd_ev" "$odd_mk/w1" "$odd_ev/e100.0009ab"
+long=$(printf '%0512d' 0)
+printf '100\tk-one\ts.1\tplain text\n' >"$odd_ev/e100.0000ab"
+printf '100\tk-two\ts@2\t\n' >"$odd_ev/e100.0001ab"
+printf '100\tk-two\ts@3\n' >"$odd_ev/e100.0002ab"
+printf '100\tk-one\ts4\tno newline' >"$odd_ev/e100.0003ab"
+printf '100\tk-one\ts5\tcaf\303\251 \302\205x\n' >"$odd_ev/e100.0004ab"
+printf '100\tk-one\ts6\tbell\007\n' >"$odd_ev/e100.0005ab"
+printf '100\tK-one\ts7\tupper kind\n' >"$odd_ev/e100.0006ab"
+printf '100\tk-one\t-s8\tdash subject\n' >"$odd_ev/e100.0007ab"
+: >"$odd_ev/e100.0008ab"
+printf '100\tk-one\ts10\t%s\n' "$long" >"$odd_ev/e100.0010ab"
+printf '100\tk-one\ts11\t%s0\n' "$long" >"$odd_ev/e100.0011ab"
+printf '100\tk-one\ts12\ta\tb\n' >"$odd_ev/e100.0012ab"
+printf '\t100\t\tk-one\ts13\tgaps\n' >"$odd_ev/e100.0013ab"
+printf '0100\tk-one\ts14\tzero-led epoch\n' >"$odd_ev/e100.0014ab"
+printf '100\tk-one\ts15\tback\\slash "q" %%x\nsecond line\n' >"$odd_ev/e100.0015ab"
+ln -s "$odd_ev/e100.0000ab" "$odd_ev/e100.0016ab"
+ln -s "$odd_ev/nowhere" "$odd_ev/e100.0017ab"
+printf '100\tk-one\ts18\tnot an id\n' >"$odd_ev/e100.XYZ"
+printf '100\tk-one\t..\tdots\n' >"$odd_ev/e100.0019ab"
+printf '99\tk-one\ts20\tsorts last\n' >"$odd_ev/e99.0000ab"
+printf 'submitted\n' >"$odd_mk/w1/e100.0000ab"
+printf 'staged\n' >"$odd_mk/w1/e100.0001ab"
+odd_rows=$(
+  printf 'e100.0000ab\t100\tk-one\ts.1\tplain text\n'
+  printf 'e100.0001ab\t100\tk-two\ts@2\t\n'
+  printf 'e100.0002ab\t100\tk-two\ts@3\t\n'
+  printf 'e100.0003ab\t100\tk-one\ts4\tno newline\n'
+  printf 'e100.0004ab\t100\tk-one\ts5\tcaf\303\251 \302x\n'
+  printf 'e100.0010ab\t100\tk-one\ts10\t%s\n' "$long"
+  printf 'e100.0013ab\t100\tk-one\ts13\tgaps\n'
+  printf 'e100.0015ab\t100\tk-one\ts15\tback\\slash "q" %%x\n'
+  printf 'e99.0000ab\t99\tk-one\ts20\tsorts last\n'
+)
+odd_err=$(
+  for i in 05 06 07 11 12 14; do
+    printf 'mc-event: skipping e100.00%sab: its stored fields break the event grammar\n' "$i"
+  done
+  printf 'mc-event: skipping e100.0016ab: a symbolic link\n'
+  printf 'mc-event: skipping e100.0017ab: a symbolic link\n'
+  printf 'mc-event: skipping e100.0019ab: its stored fields break the event grammar\n'
+)
+odd_is() { # odd_is <label> <rows> <stderr>
+  if [ "$OUT" = "$2" ] && [ "$ERR" = "$3" ] && [ "$RC" -eq 0 ]; then
+    ok "$1"
+  else
+    fail "$1: exit $RC"
+    printf '%s\n' "----- want -----" "$2" "$3" "----- got -----" "$OUT" "$ERR" >&2
+  fi
+}
+mc_run mc-event.sh list --program odd
+odd_is "a mixed store lists every sound event and names every skipped one" "$odd_rows" "$odd_err"
+mc_run mc-event.sh list --program odd --limit 3
+odd_is "a limit counts only the sound events of a mixed store" "$(printf '%s\n' "$odd_rows" | head -n 3)" \
+  "$odd_err
+mc-event: listed the first 3 of 9 events (--limit 3); prune the store or raise --limit"
+mc_run mc-event.sh list --program odd --target w1 --limit 2
+odd_is "a target's marks print beside the events" \
+  "$(printf 'e100.0000ab\t100\tk-one\ts.1\tplain text\tsubmitted\ne100.0001ab\t100\tk-two\ts@2\t\tstaged')" \
+  "$odd_err
+mc-event: listed the first 2 of 9 events (--limit 2); prune the store or raise --limit"
+mc_run mc-event.sh list --program odd --target w1 --pending --limit 2
+odd_is "--pending leaves a submitted event out of the rows and the count" \
+  "$(printf 'e100.0001ab\t100\tk-two\ts@2\t\tstaged\ne100.0002ab\t100\tk-two\ts@3\t\t-')" \
+  "$odd_err
+mc-event: listed the first 2 of 8 events (--limit 2); prune the store or raise --limit"
+mc_run mc-event.sh list --program odd e99.0000ab e100.0016ab e100.0004ab e99.0000ab e100.0fff
+odd_is "named events list once each, in id order, one that is gone passed over" \
+  "$(printf '%s\n' "$odd_rows" | grep -e '^e99' -e '0004ab')" "mc-event: skipping e100.0016ab: a symbolic link"
+
+# What a read costs does not follow the store's size: the shell lines traced
+# for a listing by id, a limited listing and a prune with nothing old are the
+# same over a store of ten events and one of two hundred.
+fill() { # fill <program> <n>
+  mkdir -p "$fleet/attention/mission-control/$1/events" "$fleet/attention/mission-control/$1/marks"
+  for i in $(seq 1 "$2"); do
+    printf '5000\tfill-kind\tfill-%s\ttext %s\n' "$i" "$i" >"$fleet/attention/mission-control/$1/events/e5000.$(printf '%04d' "$i")ab"
+  done
+}
+fill small 10
+fill large 200
+traced() { # traced <args...>: how many lines the shell ran
+  (mc_env /bin/bash -x "$repo_root/scripts/mc-event.sh" "$@") 2>&1 >"$tmp/traced.out" | grep -c '^+'
+}
+same_cost() { # same_cost <label> <verb> [<args>...]
+  sc_label=$1 sc_verb=$2
+  shift 2
+  sc_small=$(traced "$sc_verb" --program small "$@")
+  sc_large=$(traced "$sc_verb" --program large "$@")
+  if [ "$sc_small" -gt 20 ] && [ "$sc_large" -le "$((sc_small + 5))" ]; then
+    ok "$sc_label runs no more shell over a larger store"
+  else
+    fail "$sc_label ran $sc_small shell lines over 10 events and $sc_large over 200"
+  fi
+}
+same_cost "a listing by id" list e5000.0003ab e5000.0007ab
+same_cost "a limited listing" list --limit 3
+same_cost "a prune with nothing old" prune --now 5001
+
+# A pruned event takes its marks with it in one removal, however many targets
+# the store holds, and leaves the other events' marks alone.
+for t in t1 t2 t3 t4 t5 t6; do
+  mkdir -p "$fleet/attention/mission-control/small/marks/$t"
+  printf 'submitted\n' >"$fleet/attention/mission-control/small/marks/$t/e5000.0001ab"
+  printf 'submitted\n' >"$fleet/attention/mission-control/small/marks/$t/e5000.0002ab"
+done
+printf '4000\told-kind\told-1\told\n' >"$fleet/attention/mission-control/small/events/e4000.0000ab"
+for t in t1 t2 t3 t4 t5 t6; do
+  printf 'submitted\n' >"$fleet/attention/mission-control/small/marks/$t/e4000.0000ab"
+done
+real_rm=$(command -v rm)
+cat >"$shim/rm" <<EOF
+#!/bin/sh
+echo started >>"$tmp/rm.log"
+exec "$real_rm" "\$@"
+EOF
+chmod +x "$shim/rm"
+rm -f "$tmp/rm.log"
+PATH="$shim:$PATH" mc_run mc-event.sh prune --program small --older-than 10m --now 5001
+expect_out "the old event is pruned" "pruned${tab}1"
+rm_n=$(grep -c . "$tmp/rm.log")
+left=$(find "$fleet/attention/mission-control/small" -name 'e4000.*' | grep -c .)
+kept=$(find "$fleet/attention/mission-control/small/marks" -name 'e5000.*' | grep -c .)
+if [ "$left" -eq 0 ] && [ "$kept" -eq 12 ] && [ "$rm_n" -gt 0 ] && [ "$rm_n" -le 2 ]; then
+  ok "its marks go in one removal, and no other event's do"
+else
+  fail "a prune left $left of the event's files, kept $kept other marks of 12, and ran rm $rm_n times"
+fi
+
 if [ "$failures" -ne 0 ]; then
   echo "test-mc-event: $failures failure(s)" >&2
   exit 1
