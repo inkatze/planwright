@@ -10,7 +10,12 @@ export LC_ALL
 unset CDPATH
 
 prog=mc-budget
-script_dir=$(cd "$(dirname "$0")" && pwd) || exit 2
+# The directory part of $0 without forking dirname: this script is on hot paths.
+case $0 in
+  */*) script_dir=${0%/*}/ ;;
+  *) script_dir=./ ;;
+esac
+script_dir=$(cd "$script_dir" && pwd) || exit 2
 for lib in echo-safety.sh mc-lib.sh; do
   if [ ! -r "$script_dir/$lib" ]; then
     printf '%s\n' "$prog: $lib is missing or unreadable (broken install)" >&2
@@ -353,8 +358,12 @@ case $verb in
   read)
     [ "${#args[@]}" -eq 0 ] || usage
     [ -f "$runtime/budget" ] || mc_fail "no budget file for '$program' yet (run report)"
-    mc_format_ok "$runtime/budget" || mc_fail "budget file: format: unknown format"
-    mc_clean <"$runtime/budget"
+    # mc_format_ok's test and mc_clean's edit in one pass; an unknown format
+    # prints nothing.
+    F=$MC_FORMAT awk -F '\t' '
+      NR == 1 { ok = ($1 == "format" && $2 == ENVIRON["F"]); if (!ok) exit }
+      { gsub(/[^[:print:]\t]/, ""); print }
+      END { exit !ok }' "$runtime/budget" 2>/dev/null || mc_fail "budget file: format: unknown format"
     ;;
   admit)
     [ "${#args[@]}" -eq 1 ] || usage
