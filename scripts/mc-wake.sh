@@ -46,7 +46,8 @@ STEER_GRACE=10
 # How long a relay waits for the wake lock: longer than one hung stream-json
 # wake and the checks before it take, or a prompt's relay would give up on a
 # holder about to finish, and well under the runner's bound (WAKE_SECONDS
-# there). A holder with several hung targets, or a hung tmux, outlasts it. On
+# there). A holder with more to do than that (several targets hung or slow to
+# check, a hung tmux, a listing the machine is slow to read) outlasts it. On
 # the clock, since a count of lock-lib.sh's tries takes several times as long
 # on a busy machine.
 WAKE_LOCK_SECONDS=80
