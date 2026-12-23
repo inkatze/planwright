@@ -910,9 +910,6 @@ cmd_save() {
   fi
 }
 
-# signed_in_hosts — the hosts a `gh auth status` read on stdin is signed in to.
-signed_in_hosts() { sed -n 's/.*Logged in to \([^ ]*\).*/\1/p'; }
-
 # confirm_private <venture-dir> — the remote must still be private at push
 # time: a repository made public since creation, or one whose visibility
 # cannot be read, is never pushed to.
@@ -923,17 +920,13 @@ confirm_private() {
   # GitHub host the CLI is signed in to can answer for its visibility.
   cp_urls=$(push_urls "$1")
   [ -n "$cp_urls" ] || die 6 "not shared: this venture has no remote to check; nothing was sent"
-  # The status is on stdout, or on stderr from an older gh; the two are never
-  # read together, so a stderr notice that names a host is no sign-in to it.
-  cp_hosts=$(gh auth status 2>/dev/null | signed_in_hosts) || cp_hosts=
-  [ -n "$cp_hosts" ] || cp_hosts=$(gh auth status 2>&1 >/dev/null | signed_in_hosts) || cp_hosts=
-  [ -n "$cp_hosts" ] || die 6 "not shared: cannot confirm the remote repository is still private (is the GitHub CLI installed and signed in?); nothing was sent"
   printf '%s\n' "$cp_urls" | while IFS= read -r cp_url; do
     cp_host=$(url_host "$cp_url")
     [ -n "$cp_host" ] || die 6 "not shared: a push URL is not a GitHub remote (a local path or file URL); nothing was sent"
-    if ! printf '%s\n' "$cp_hosts" | grep -qxF -- "$cp_host"; then
-      die 6 "not shared: a push URL names a host the GitHub CLI is not signed in to, so its visibility cannot be checked; nothing was sent"
-    fi
+    # The exit status answers, never the text: a notice gh prints can name a
+    # host it is not signed in to.
+    gh auth status --hostname "$cp_host" >/dev/null 2>&1 </dev/null \
+      || die 6 "not shared: cannot confirm the remote repository is still private, because the GitHub CLI is missing or not signed in to its host (gh auth status says more); nothing was sent"
     cp_vis=$( (cd -- "$1" && gh repo view "$cp_url" --json visibility --jq .visibility) 2>/dev/null) || cp_vis=
     case $cp_vis in
       PRIVATE) ;;
