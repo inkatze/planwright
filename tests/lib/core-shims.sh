@@ -11,6 +11,8 @@
 #                              left out, for a suite that clears the rest
 #   without_core_notice        copy stdin to stdout less the launcher's notice
 #                              that the runner's own core release is in use
+#   only_core_notice <file>    succeed when <file> holds nothing but that notice,
+#                              and fail when it cannot be read
 stage_shell_bodies() {
   for _sb in "$1"/*-shell.sh "$1"/scripts/*-shell.sh; do
     [ -f "$_sb" ] || continue
@@ -18,8 +20,13 @@ stage_shell_bodies() {
   done
 }
 
+_core_notice='^planwright: WARNING: using the test-only fixture release '
 without_core_notice() {
-  awk '!/^planwright: WARNING: using the test-only fixture release /'
+  awk -v notice="$_core_notice" '$0 !~ notice'
+}
+
+only_core_notice() {
+  awk -v notice="$_core_notice" '$0 !~ notice { more = 1 } END { exit more }' "$1"
 }
 
 # inherited_planwright_names: every PLANWRIGHT_* variable the caller exports,

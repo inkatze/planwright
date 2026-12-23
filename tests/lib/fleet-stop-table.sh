@@ -62,6 +62,8 @@ FA="$here/../scripts/fleet-attention.sh"
 . "$here/lib/poll-until.sh"
 # shellcheck source=tests/lib/hermetic-env.sh
 . "${BASH_SOURCE[0]%/*}/hermetic-env.sh"
+# shellcheck source=tests/lib/core-shims.sh
+. "$here/lib/core-shims.sh"
 
 fail() {
   printf '%s\n' "FAIL: [${rung:-}] $1" >&2
@@ -1035,6 +1037,7 @@ c22efg() {
   mkdir -p "$d" || fail "c22e: cannot plant the state dir"
   out=$(selfpid_close "$home" "$rec" "$d/$pf" "$w")
   rc=$?
+  out=$(printf '%s\n' "$out" | without_core_notice)
   [ "$rc" != 3 ] || fail "c22e: a recorded pid that is an ancestor must not read as a self-close: $out"
   [ "$rc" = 0 ] || fail "c22e: the close should have succeeded, got rc=$rc ($out)"
   # The stream-json close counts a pid file recording nothing live as residue

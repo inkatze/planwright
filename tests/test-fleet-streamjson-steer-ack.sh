@@ -33,6 +33,8 @@ SJ="$here/../scripts/fleet-streamjson.sh"
 POLL_UNTIL_DEFAULT_DEADLINE=${POLL_UNTIL_DEFAULT_DEADLINE:-300}
 # shellcheck source=tests/lib/fixture-procs.sh
 . "$here/lib/fixture-procs.sh"
+# shellcheck source=tests/lib/core-shims.sh
+. "$here/lib/core-shims.sh"
 
 fail() {
   echo "FAIL: $1" >&2
@@ -310,7 +312,7 @@ home="$tmp/h2"
 rec="$tmp/r2"
 poll_until --what 'the idle result' -- test -f "$home/streamjson/sja2/result" || fail "a5: the a2 worker never went idle"
 senv "$home" "$rec" -- steer sja2 --message-file "$tmp/steer2" >/dev/null 2>"$tmp/a5i.err" || fail "a5: idle steer exited non-zero"
-[ ! -s "$tmp/a5i.err" ] || fail "a5: a steer to an idle worker must print nothing on stderr: $(cat "$tmp/a5i.err")"
+only_core_notice "$tmp/a5i.err" || fail "a5: a steer to an idle worker must print nothing on stderr: $(cat "$tmp/a5i.err")"
 stop_worker "$tmp/h5" sja5
 stop_worker "$tmp/h2" sja2
 echo "ok: a5 a mid-turn steer says it is queued until a tool call or the turn ends; an idle one says nothing"
@@ -409,7 +411,7 @@ wdir="$home/streamjson/sja10"
 poll_until --what 'the launch turn result' -- test -f "$wdir/result" || fail "a10: the launch turn never ended"
 printf 'are you there\n' >"$tmp/steer10"
 senv "$home" "$rec" -- steer sja10 --message-file "$tmp/steer10" >/dev/null 2>"$tmp/a10.err" || fail "a10: steer exited non-zero"
-[ ! -s "$tmp/a10.err" ] || fail "a10: a steer to an idle worker is not queued: $(cat "$tmp/a10.err")"
+only_core_notice "$tmp/a10.err" || fail "a10: a steer to an idle worker is not queued: $(cat "$tmp/a10.err")"
 poll_until --what 'the unread-steer report' -- reported "$home" sja10 \
   || fail "a10: an idle worker's untaken steer must be reported: $(cat "$home/attention/state" 2>&1)"
 grep "^sja10$tab" "$home/attention/state" | grep -q 'idle' \
@@ -622,7 +624,7 @@ poll_until --what 'the launch turn result' -- test -f "$wdir/result" || fail "a1
 rm -f "$wdir/result"
 printf 'resume here\n' >"$tmp/steer15"
 senv "$home" "$rec" -- steer sja15 --message-file "$tmp/steer15" >/dev/null 2>"$tmp/a15.err" || fail "a15: steer exited non-zero"
-[ ! -s "$tmp/a15.err" ] || fail "a15: a steer to a session waiting for its first frame is not queued: $(cat "$tmp/a15.err")"
+only_core_notice "$tmp/a15.err" || fail "a15: a steer to a session waiting for its first frame is not queued: $(cat "$tmp/a15.err")"
 tail -n 1 "$wdir/steers" | grep -q "${tab}idle\$" || fail "a15: the steer must be recorded idle: $(tail -n 1 "$wdir/steers")"
 poll_until --what 'the unread-steer report' -- reported "$home" sja15 \
   || fail "a15: a resumed session's untaken steer must be reported: $(cat "$home/attention/state" 2>&1)"
