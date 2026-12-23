@@ -225,7 +225,7 @@
 #     made only of `[ "$<VAR>" = success ]` tests joined by `&&`, or hands
 #     `/bin/sh scripts/ci-mac-results.sh` on a line of only such words as
 #     `"<job>=$<VAR>"`, the verdict tests/test-ci-scripts.sh holds to
-#     passing only success, or a cancel by a newer push to main.
+#     passing only success, or a cancel or a skip a newer push to main caused.
 # The scope is held by step name, so a step doing other work under a
 # `setup: ` name passes; the name is what a reviewer reads, and the guard
 # holds the list of names, not what each command does. The macOS rules are

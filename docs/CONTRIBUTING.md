@@ -289,7 +289,9 @@ push runs in a `ci` run of its own that no later push cancels or replaces, and
 `check` joins the macOS jobs there, so a macOS failure fails that run. The
 macOS jobs alone give way to a newer push, which cancels an older one's or, if
 they have not started, has them skipped; `check` passes a run superseded that
-way, and a release commit's run and a re-run keep theirs. `main`
+way. A release commit's run keeps its own, and so does a re-run of all jobs;
+re-running only the failed ones leaves a skipped macOS job skipped, and `check`
+fails. `main`
 is **red** from the moment a `ci` run on it fails, times out or fails to start until a later
 one passes (`scripts/main-ci-state.sh` prints which). A red `main` does not
 stop a pull request with green checks from merging, but its fix is launched
