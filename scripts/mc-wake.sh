@@ -414,7 +414,7 @@ select_events() {
 # wake_text <rows> <total> <ids> submitted|staged <target>: the wake, naming
 # each event's kind and subject and never its free text.
 wake_text() {
-  wt_cmd=$(mc_quote "$script_dir/mc-event.sh") || return 1
+  wt_cmd=$(mc_printed_path "$script_dir/mc-event.sh") || return 1
   wt_n=$(printf '%s\n' "$1" | awk 'NF { n++ } END { print n + 0 }')
   printf 'mission control (%s): %s event(s) pending' "$program" "$2"
   [ "$wt_n" -eq "$2" ] || printf ', %s of them here' "$wt_n"

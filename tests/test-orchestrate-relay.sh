@@ -63,6 +63,15 @@ TMUX_TMPDIR="$tmp/tmux-default"
 export TMUX_TMPDIR
 mkdir -p "$TMUX_TMPDIR"
 
+# printed <path>: the path as an emitted command names it, quoted only when a
+# character in it is not a letter, a digit or one of `/ . _ -`.
+printed() {
+  case $1 in
+    *[!A-Za-z0-9/._-]*) printf "'%s'" "$1" ;;
+    *) printf '%s' "$1" ;;
+  esac
+}
+
 # rc_of <expected-rc> <label> -- <cmd...>: run the command with output
 # suppressed and assert its exit code, without tripping `set -e`.
 rc_of() {
@@ -160,7 +169,7 @@ msg="$tmp/relay-msg.txt"
 printf 'merge main into your branch and resolve conflicts, please.\n' >"$msg"
 out=$("$RELAY" relay-command tmux "@3" "$msg") \
   || fail "relay-command tmux exited non-zero on a valid handle+message"
-[ "$out" = "'$relay_dir/orchestrate-relay.sh' deliver tmux '@3' '$msg'" ] \
+[ "$out" = "$(printed "$relay_dir/orchestrate-relay.sh") deliver tmux '@3' '$msg'" ] \
   || fail "relay-command tmux must emit the literal-path deliver invocation, got: $out"
 case "$out" in
   *send-keys* | *"\$"*) fail "relay-command tmux must emit no send-keys path and no variable" ;;
@@ -709,7 +718,7 @@ fi
 sj_dir=$(cd "$(dirname "$RELAY")" && pwd)
 out=$("$RELAY" relay-command stream-json "fg-task-7" "$msg") \
   || fail "relay-command stream-json exited non-zero on a valid handle+message"
-[ "$out" = "'$sj_dir/fleet-streamjson.sh' steer 'fg-task-7' --message-file '$msg'" ] \
+[ "$out" = "$(printed "$sj_dir/fleet-streamjson.sh") steer 'fg-task-7' --message-file '$msg'" ] \
   || fail "relay-command stream-json must emit the literal-path steer invocation, got: $out"
 case "$out" in
   *send-keys* | *paste-buffer* | *"\$"*) fail "relay-command stream-json must emit no paste, no send-keys, no variable" ;;
@@ -717,7 +726,7 @@ case "$out" in
 esac
 out=$("$RELAY" observe-command stream-json "fg-task-7") \
   || fail "observe-command stream-json exited non-zero"
-[ "$out" = "'$sj_dir/fleet-streamjson.sh' status 'fg-task-7'" ] \
+[ "$out" = "$(printed "$sj_dir/fleet-streamjson.sh") status 'fg-task-7'" ] \
   || fail "observe-command stream-json must emit the literal-path status read, got: $out"
 rc_of 0 "validate-handle stream-json accepts the supervisor handle grammar" -- \
   "$RELAY" validate-handle stream-json "worker.v2@host-1"
@@ -729,5 +738,44 @@ done
 rc_of 2 "relay-command stream-json must reject a missing message file" -- \
   "$RELAY" relay-command stream-json "fg-task-7" "$tmp/does-not-exist.txt"
 echo "ok: stream-json relay/observe emit the supervisor's steer/status by literal path; handle grammar enforced"
+
+# ---------------------------------------------------------------------------
+# 16. The emitted script path: bare from a plain install path, quoted from one
+#     holding any other character.
+# ---------------------------------------------------------------------------
+# relay_copy <dir>: a relay installed at <dir>, with what it sources.
+relay_copy() {
+  mkdir -p "$1"
+  cp "$relay_dir/orchestrate-relay.sh" "$relay_dir/echo-safety.sh" \
+    "$relay_dir/fleet-pane-vocabulary.sh" "$1/"
+}
+# expect_path <dir> <quote>: the three commands the copy at <dir> emits, each
+# with its script path between <quote>s (empty for none).
+expect_path() {
+  copy="$1/orchestrate-relay.sh"
+  out=$("$copy" relay-command tmux "@3" "$msg") || fail "relay-command tmux from [$1] exited non-zero"
+  [ "$out" = "$2$1/orchestrate-relay.sh$2 deliver tmux '@3' '$msg'" ] \
+    || fail "relay-command tmux from [$1] printed: $out"
+  out=$("$copy" relay-command stream-json "fg-task-7" "$msg") || fail "relay-command stream-json from [$1] exited non-zero"
+  [ "$out" = "$2$1/fleet-streamjson.sh$2 steer 'fg-task-7' --message-file '$msg'" ] \
+    || fail "relay-command stream-json from [$1] printed: $out"
+  out=$("$copy" observe-command stream-json "fg-task-7") || fail "observe-command stream-json from [$1] exited non-zero"
+  [ "$out" = "$2$1/fleet-streamjson.sh$2 status 'fg-task-7'" ] \
+    || fail "observe-command stream-json from [$1] printed: $out"
+}
+case $tmp in
+  *[!A-Za-z0-9/._-]*) echo "skip: the temporary folder's own path needs quoting, bare form not checked" ;;
+  *)
+    relay_copy "$tmp/Plain-1.2_x"
+    expect_path "$tmp/Plain-1.2_x" ""
+    echo "ok: a plain install path is printed bare"
+    ;;
+esac
+# shellcheck disable=SC2016 # '$' and '`' are literal characters of a folder name
+for odd in 'a b' 'a+b' 'a@b' 'a:b' 'a%b' 'a,b' 'a=b' 'a;b' 'a&b' 'a$b' 'a`b' 'a*b' 'a(b)' 'a~b' 'a#b' 'a"b' 'a\b'; do
+  relay_copy "$tmp/$odd"
+  expect_path "$tmp/$odd" "'"
+done
+echo "ok: an install path holding any other character is printed quoted"
 
 echo "PASS: test-orchestrate-relay.sh"
