@@ -707,7 +707,7 @@ tasks=$(OS_SPEC=$spec_id awk "$spec_parse_awk_fence$spec_parse_awk_grammar"'
     pid = ""
   }
   /^### Task /{ flush(); pid = spec_parse_task_id($0); at = NR; line = twice = 0; text = ""; open = 0; next }
-  /^##/ { flush(); next }
+  spec_parse_ends_task($0) { flush(); next }
   pid == "" { next }
   spec_parse_task_field($0) == "dependencies" && line { twice = 1; open = 0; next }
   spec_parse_task_field($0) == "dependencies" {
