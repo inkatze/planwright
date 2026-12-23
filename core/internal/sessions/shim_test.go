@@ -331,6 +331,8 @@ func TestTheRegistryCatchesUp(t *testing.T) {
 	b := newBooth(t)
 	b.turnOn()
 	b.want(0, "register", "w", "alpha")
+	// The body writes its lines by the host's clock.
+	b.shim.Clock.(*clock.Fake).Advance(time.Since(epoch) + time.Minute)
 	if err := b.st.Retire(t.Context(), "w"); err != nil {
 		t.Fatal(err)
 	}
@@ -344,6 +346,35 @@ func TestTheRegistryCatchesUp(t *testing.T) {
 	b.sync()
 	if w := b.worker("v"); w == nil || w.State != store.LiveState || w.Scope != "beta" {
 		t.Errorf("a line the shell wrote is %+v", w)
+	}
+}
+
+// A line still due does not overwrite one a shell body wrote after the change
+// it is due for: the worker registered again is the one that runs.
+func TestALineDueYieldsToANewerOne(t *testing.T) {
+	for _, change := range []string{"retired", "registered"} {
+		b := newBooth(t)
+		b.turnOn()
+		b.want(0, "register", "w", "alpha", "--backend", "tmux")
+		// The change is in the store, and its line was never written.
+		if change == "retired" {
+			if err := b.st.Retire(t.Context(), "w"); err != nil {
+				t.Fatal(err)
+			}
+		} else {
+			d := &desk{Shim: b.shim, script: FleetState, st: b.st, live: true}
+			want := Decide(b.line(), verbRegister, []string{"w", "alpha", "--backend", "other"})
+			if err := d.mirror(t.Context(), want.Row); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if rc := b.shim.child(t.Context(), FleetState, []string{"register", "w", "alpha", "--backend", "stream-json"}, &b.out, &b.errs); rc != 0 {
+			t.Fatalf("exit %d: %s", rc, b.errs.String())
+		}
+		b.sync()
+		if r, w := b.line(), b.worker("w"); r.Closed || r.Backend != "stream-json" || w.State != store.LiveState || w.Backend != "stream-json" {
+			t.Errorf("%s, then registered by the body: the line is %+v, the row %+v", change, r, w)
+		}
 	}
 }
 

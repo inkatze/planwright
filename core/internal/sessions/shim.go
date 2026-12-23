@@ -482,16 +482,24 @@ func sameLife(was, now store.Worker) bool {
 }
 
 // sync brings the store and the registry's line for a worker together: a line
-// still due is written, and one a shell body wrote by itself is taken in.
+// still due is written, unless a shell body has registered the worker since,
+// and one a shell body wrote by itself is taken in.
 func (d *desk) sync(ctx context.Context, home, registry, worker string) error {
 	due, err := d.st.RegistryDue(ctx)
 	if err != nil {
 		return err
 	}
+	line := Last(registry, worker)
 	if slices.Contains(due, worker) {
-		return d.export(ctx, home, worker)
+		w, err := d.st.Worker(ctx, worker)
+		if err != nil {
+			return err
+		}
+		if w == nil || !overtakes(line, w) {
+			return d.export(ctx, home, worker)
+		}
 	}
-	if err := d.mirror(ctx, Last(registry, worker)); err != nil {
+	if err := d.mirror(ctx, line); err != nil {
 		return err
 	}
 	if err := d.markLive(home); err != nil {
@@ -499,6 +507,15 @@ func (d *desk) sync(ctx context.Context, home, registry, worker string) error {
 	}
 	// What was just taken in is what the line says.
 	return d.st.RegistryWritten(ctx, worker)
+}
+
+// overtakes says whether a shell body registered the worker after the change
+// the store still owes the registry.
+func overtakes(line *Row, w *store.Worker) bool {
+	if line == nil || line.Closed || line.Time <= w.Updated.Unix() {
+		return false
+	}
+	return w.State == store.RetiredState || !line.matches(rowOf(w))
 }
 
 func (d *desk) markLive(home string) error {
@@ -541,11 +558,7 @@ func lines(was *Row, w *store.Worker) [][]string {
 		}
 		return [][]string{append([]string{verbRetire}, was.fields()...)}
 	}
-	now := Row{Worker: w.ID, Scope: column(w.Scope), Owner: column(w.Owner), Backend: column(w.Backend), StateDir: column(w.StateDir),
-		Death: column(w.Death), Name: column(w.Name), Inbox: column(w.Inbox)}
-	if w.OwnerRole != "" {
-		now.Owner = roleOwner + w.OwnerRole
-	}
+	now := rowOf(w)
 	if now.Same(was) {
 		return nil
 	}
@@ -567,6 +580,16 @@ func lines(was *Row, w *store.Worker) [][]string {
 		out = append(out, amend)
 	}
 	return out
+}
+
+// rowOf is the line that says what a worker's row says.
+func rowOf(w *store.Worker) Row {
+	r := Row{Worker: w.ID, Scope: column(w.Scope), Owner: column(w.Owner), Backend: column(w.Backend), StateDir: column(w.StateDir),
+		Death: column(w.Death), Name: column(w.Name), Inbox: column(w.Inbox)}
+	if w.OwnerRole != "" {
+		r.Owner = roleOwner + w.OwnerRole
+	}
+	return r
 }
 
 // fields are the arguments that name a row to the registry's verbs.
