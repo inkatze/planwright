@@ -268,7 +268,7 @@ func (r *rig) run() {
 	halt := r.halt
 	r.t.Cleanup(func() {
 		halt()
-		if err := d.StopWorkers(); err != nil {
+		if err := d.StopWorkers(ctx); err != nil {
 			r.t.Error(err)
 		}
 	})

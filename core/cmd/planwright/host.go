@@ -98,7 +98,7 @@ func setHost(ctx context.Context, clk clock.Clock, root, dir string, on bool, ap
 		return "", err
 	}
 	if err := s.SetCapability(ctx, store.CapabilityService, true, approval, commit); err != nil {
-		return "", errors.Join(err, os.Remove(next))
+		return "", errors.Join(err, os.Remove(next)) //nolint:gosec // G703: the link just made beside the store.
 	}
 	return root, placeCurrent(home, next)
 }
@@ -128,8 +128,9 @@ func readyCurrent(home, root string) (string, error) {
 }
 
 func placeCurrent(home, next string) error {
+	//nolint:gosec // G703: fixed names beside the store.
 	if err := os.Rename(next, filepath.Join(home, currentName)); err != nil {
-		return errors.Join(err, os.Remove(next))
+		return errors.Join(err, os.Remove(next)) //nolint:gosec // G703: as above.
 	}
 	return nil
 }

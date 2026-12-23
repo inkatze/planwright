@@ -576,7 +576,7 @@ func TestAStopRetiresWhatACutShortTurnDidNot(t *testing.T) {
 	if r.failing("retiring w") == "" {
 		t.Fatal("the turn cut short retired the worker")
 	}
-	if err := r.d.StopWorkers(); err != nil {
+	if err := r.d.StopWorkers(t.Context()); err != nil {
 		t.Fatal(err)
 	}
 	if at, err := r.s.Place(t.Context(), "w"); err != nil || at != "" {

@@ -119,7 +119,7 @@ func above(workers []*owned, c calling) (string, error) {
 func (d *Daemon) mayClaim(payload []byte) error {
 	id, err := store.SessionID(payload)
 	if err != nil {
-		return nil //nolint:nilerr // Judged as unreadable, or refused, by the operation itself.
+		return nil
 	}
 	if id == store.Operator {
 		return fmt.Errorf("%q is not a session, so no caller acts for it", id)

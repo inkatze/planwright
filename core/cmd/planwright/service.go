@@ -530,12 +530,12 @@ func serve(ctx context.Context, clk clock.Clock, root, dir, taken string, out, e
 		sayService(errw, takingOver, err)
 	}
 	if !yes.Enabled {
-		return exitOff, errors.Join(errors.New("service mode was disabled on this host, so the daemon stopped"), d.StopWorkers(), dropCurrent(home))
+		return exitOff, errors.Join(errors.New("service mode was disabled on this host, so the daemon stopped"), d.StopWorkers(ctx), dropCurrent(home))
 	}
 	for {
 		ln, err := service.Listen(ctx, p.dir)
 		if err != nil {
-			return exitFailed, errors.Join(err, d.StopWorkers())
+			return exitFailed, errors.Join(err, d.StopWorkers(ctx))
 		}
 		if err := linkAllowed(ctx, s, home, root); err != nil {
 			sayService(errw, "", err)
@@ -543,7 +543,7 @@ func serve(ctx context.Context, clk clock.Clock, root, dir, taken string, out, e
 		fmt.Fprintf(out, "serving\t%s\t%s\n", version, root)
 		why, to, err := d.Run(ctx, ln)
 		if err != nil || why != service.Moved {
-			err = errors.Join(err, d.StopWorkers())
+			err = errors.Join(err, d.StopWorkers(ctx))
 			if why == service.Disallowed {
 				err = errors.Join(err, dropCurrent(home))
 			}

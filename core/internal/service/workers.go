@@ -457,8 +457,9 @@ func Abandon(given []Handover, grace time.Duration, clk clock.Clock, scope func(
 }
 
 // StopWorkers ends every worker the daemon runs, and launches no other. It
-// retires too what a turn cut short by the stop put back.
-func (d *Daemon) StopWorkers() error {
+// retires too what a turn cut short by the stop put back, ctx's end among what
+// may have stopped it.
+func (d *Daemon) StopWorkers(ctx context.Context) error {
 	d.shut(true)
 	var wg sync.WaitGroup
 	owned := d.owned()
@@ -470,6 +471,6 @@ func (d *Daemon) StopWorkers() error {
 		})
 	}
 	wg.Wait()
-	d.retire(context.Background())
+	d.retire(context.WithoutCancel(ctx))
 	return errors.Join(errs...)
 }
