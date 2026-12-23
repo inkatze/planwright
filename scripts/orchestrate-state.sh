@@ -529,9 +529,8 @@ load_repo() {
     # HEAD, a commit or a tag names no branch to compare with, so a merge counts
     # wherever it went.
     lr_named=""
-    [ "$base" = HEAD ] || [ -z "$lr_base" ] \
-      || lr_named=$(git -C "$repo_root" for-each-ref --format=x "refs/heads/$lr_base" "refs/remotes/*/$lr_base" 2>/dev/null)
-    gh_lines=$(awk -v b="$lr_base" -v named="${lr_named:+1}" 'BEGIN { FS = OFS = "\t" } named != "" && $2 == "MERGED" && NF > 4 && ($5 "") != (b "") { $2 = "MERGED-ELSEWHERE" } { print }' "$lr_ev.list")
+    if [ "$base" != HEAD ] && [ -n "$lr_base" ] && names_branch "$lr_base"; then lr_named=1; fi
+    gh_lines=$(awk -v b="$lr_base" -v named="$lr_named" 'BEGIN { FS = OFS = "\t" } named != "" && $2 == "MERGED" && NF > 4 && ($5 "") != (b "") { $2 = "MERGED-ELSEWHERE" } { print }' "$lr_ev.list")
     collect_ours "$(pr_body_values "$lr_base" <"$lr_ev.body")" body
     body_ours=$ours
   fi
@@ -578,8 +577,19 @@ collect_ours() {
   cat "$scratch/refused"
 }
 
+# names_branch <name> — whether a branch of exactly this name exists here or on
+# a remote.
+names_branch() {
+  git -C "$repo_root" show-ref --verify --quiet "refs/heads/$1" && return 0
+  for nb_remote in $(git -C "$repo_root" remote 2>/dev/null); do
+    git -C "$repo_root" show-ref --verify --quiet "refs/remotes/$nb_remote/$1" && return 0
+  done
+  return 1
+}
+
 # base_branch_name — the branch name a PR targeting base carries as its
-# baseRefName: base without a refs/ or remote prefix, the checked-out branch
+# baseRefName: base without a refs/ or remote prefix, the branch a remote's
+# HEAD points at for that HEAD, the checked-out branch
 # for HEAD, empty (no PR matches) for a detached HEAD. A name resolves as git
 # resolves it, a local branch before a remote-tracking ref, so a branch
 # `release/1.0` stays whole beside a remote named `release`.
@@ -600,6 +610,8 @@ base_branch_name() {
       fi
       ;;
   esac
+  bb_ref=$(git -C "$repo_root" symbolic-ref --quiet "refs/remotes/$bb" 2>/dev/null) \
+    && bb=${bb_ref#refs/remotes/}
   for bb_remote in $(git -C "$repo_root" remote 2>/dev/null); do
     case "$bb" in
       "$bb_remote"/*)
