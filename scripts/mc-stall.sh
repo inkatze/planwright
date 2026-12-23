@@ -357,6 +357,11 @@ liveness() {
     alive) L_STATE=alive L_REASON="pid $lv_pid alive" ;;
     *) L_REASON="pid $lv_pid unreadable" ;;
   esac
+  # A runner writes its record and exits, so one that ended since the look
+  # above has it now.
+  if [ "$2" = headless-oneshot ] && [ "$L_STATE" = dead ] && { [ -e "$5/exit" ] || [ -e "$5/finish-error" ]; }; then
+    L_REASON='the run ended' L_ENDED=1
+  fi
 }
 
 # capture <backend> <handle>: the visible pane of a tmux session.

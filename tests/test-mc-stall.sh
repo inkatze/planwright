@@ -355,11 +355,15 @@ if events | awk -F '\t' '$4 == "mc-alpha-worker-hllive" { f = 1 } END { exit !f 
 else
   ok "neither state emits an event"
 fi
+hl_row mc-alpha-worker-hlerr "$dead_pid"
+: >"$tmp/units/mc-alpha-worker-hlerr/finish-error"
+stall classify --program alpha --now 1000 mc-alpha-worker-hlerr
+expect_state "a run whose exit could not be written reads ended" mc-alpha-worker-hlerr ended
 hl_row mc-alpha-worker-hldead "$dead_pid"
 stall classify --program alpha --now 1000 mc-alpha-worker-hldead
 expect_state "a killed headless run reads dead" mc-alpha-worker-hldead dead
 expect_event "and that emits an attention event" stall-dead mc-alpha-worker-hldead
-rm -f "$reg/mc-alpha-worker-hllive" "$reg/mc-alpha-worker-hldead"
+rm -f "$reg/mc-alpha-worker-hlerr" "$reg/mc-alpha-worker-hllive" "$reg/mc-alpha-worker-hldead"
 
 # liveness reads the same evidence alone: no sample, no event.
 row mc-alpha-mission-control-lv mission-control stream-json mc-alpha-mission-control-lv
