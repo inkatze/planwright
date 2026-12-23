@@ -68,7 +68,7 @@ git diff --name-only --no-renames "$base" HEAD -- core config doctrine scripts >
 : >"$tmp/restarts"
 if [ -s "$tmp/changed" ]; then
   checks head "$root" || die "the head's checks cannot be read: $(cat "$tmp/head.err")"
-  mkdir "$tmp/base" || die 'no scratch directory'
+  mkdir -p "$tmp/base" || die 'no scratch directory'
   git archive --format=tar -o "$tmp/base.tar" "$base" || die 'the base cannot be read'
   tar -xf "$tmp/base.tar" -C "$tmp/base" || die 'the base cannot be unpacked'
   rc=0
