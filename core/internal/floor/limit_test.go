@@ -23,8 +23,8 @@ func TestACommandPastTheParsingLimitIsAskedAbout(t *testing.T) {
 	}
 }
 
-// The parsing limit applies alike to each run the floor judges, and a run
-// within it changes nothing.
+// The parsing limit applies alike to each run the floor judges, and a later run
+// within it is judged on its own.
 func TestTheParsingLimitAppliesToEachRun(t *testing.T) {
 	h := &hits{}
 	h.unknownRuns("mytool", lits("eval", strings.Repeat("#", shellparse.Limit+1)), 0)
@@ -34,7 +34,7 @@ func TestTheParsingLimitAppliesToEachRun(t *testing.T) {
 		}
 	}
 	n := len(h.out)
-	h.unknownRuns("mytool", lits("eval", "ls"), 0)
+	h.unknownRuns("mytool", lits("env"), 0)
 	if len(h.out) != n || !h.limited {
 		t.Errorf("a later run added %+v, the limit still noted: %v", h.out[n:], h.limited)
 	}
