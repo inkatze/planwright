@@ -172,10 +172,10 @@ judges the slice's differences, leaves its window and its switch as they were.
   window refuses until the operator has switched the slice off.
 
 Only the operator merges a change to any of these packages, their tests
-included, to a slice's rules, to the registrations, to this mechanism or to the
-rulings file: `scripts/merge-class.sh` refuses it to every automatic class. On
-such a pull request CI names each slice whose trial the merge restarts, in the
-name of a check.
+included, to a slice's rules, to the registrations, to this mechanism and the
+packages it is built on, or to the rulings file: `scripts/merge-class.sh`
+refuses it to every automatic class. Where the merge restarts a slice's trial,
+CI names the slice on the pull request, in the name of a check.
 
 During an upgrade, sessions on the old and new plugin versions share one
 store, each running its own copy of the slice and reading its own rules. Where

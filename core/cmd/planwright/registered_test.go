@@ -253,15 +253,65 @@ func zoned(t *testing.T) func(string) bool {
 	}
 }
 
+// mechanism gives the core packages the live-switch command is built on: each
+// one its own files import, the must-allow check, and all that those import.
+func mechanism(t *testing.T) []string {
+	t.Helper()
+	const module = "github.com/inkatze/planwright/"
+	imports := map[string][]string{}
+	add := func(to string, f *ast.File) {
+		for _, i := range f.Imports {
+			if p, ok := strings.CutPrefix(strings.Trim(i.Path.Value, `"`), module); ok {
+				imports[to] = append(imports[to], p)
+			}
+		}
+	}
+	sources(t, add)
+	files, err := filepath.Glob("liveswitch*.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range files {
+		if strings.HasSuffix(name, "_test.go") {
+			continue
+		}
+		f, err := parser.ParseFile(token.NewFileSet(), name, nil, parser.ImportsOnly)
+		if err != nil {
+			t.Fatal(err)
+		}
+		add("", f)
+	}
+	var reached []string
+	for open := append([]string{"core/internal/mustallow"}, imports[""]...); len(open) > 0; {
+		p := open[0]
+		open = open[1:]
+		if !slices.Contains(reached, p) {
+			reached = append(reached, p)
+			open = append(open, imports[p]...)
+		}
+	}
+	return reached
+}
+
 // REQ-H1.13: only the operator merges what judges a trial: each package a
 // registration names, tests included, its rules, the registrations, the
-// mechanism and the rulings file. A path no automatic class refuses fails.
+// mechanism with every package it is built on, and the rulings file. A path no
+// automatic class refuses fails.
 func TestNoAutomaticMergeClassAdmitsWhatJudgesATrial(t *testing.T) {
 	refused := zoned(t)
 	paths := []string{
 		"core/cmd/planwright/registered.go", "core/cmd/planwright/registered_test.go", "core/cmd/planwright/liveswitch.go",
-		"core/internal/liveswitch/mechanism.go", "core/internal/liveswitch/testdata/x", "core/internal/slicecode/slicecode.go",
-		"core/internal/store/switches.go", "core/internal/rulings/rulings.go", rulings.File, "scripts/merge-class.sh", "scripts/trial-restarts.sh",
+		"core/cmd/planwright/hook.go", "core/cmd/planwright/verbs.go", "core/internal/liveswitch/testdata/x",
+		rulings.File, "scripts/merge-class.sh", "scripts/trial-restarts.sh",
+	}
+	built := mechanism(t)
+	for _, p := range []string{"liveswitch", "store", "rulings", "forge", "mustallow", "policy", "knobs"} {
+		if !slices.Contains(built, "core/internal/"+p) {
+			t.Errorf("the mechanism's packages are read as %q, without %s", built, p)
+		}
+	}
+	for _, p := range built {
+		paths = append(paths, p+"/x.go", p+"/x_test.go")
 	}
 	for _, s := range registered {
 		for _, p := range append([]liveswitch.Package{{Path: s.Package}}, s.Judging...) {
@@ -274,7 +324,7 @@ func TestNoAutomaticMergeClassAdmitsWhatJudgesATrial(t *testing.T) {
 			t.Errorf("an automatic merge class would admit a change to %s", p)
 		}
 	}
-	for _, p := range []string{"core/internal/verb/verb.go", "docs/core-rewrite/live-switch.md", "core/internal/hooks.go"} {
+	for _, p := range []string{"core/internal/gitargs/gitargs.go", "docs/core-rewrite/live-switch.md", "core/internal/hooks.go"} {
 		if refused(p) {
 			t.Errorf("the check takes %s as refused", p)
 		}
