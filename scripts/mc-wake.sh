@@ -124,6 +124,11 @@ events to marking them, so relays from the runner's pass
 and a run by hand never send a target the same event twice: the later one
 finds it marked. A tick still resends what is only staged, as above, and
 two ticks run at once may both be due.
+A RELAY OR A TICK TOLD TO STOP (the bound the runner puts on both, a TERM)
+frees the wake lock and exits 143: at once, or, while a wake is on its way
+to a session, once that wake has gone or failed and, if it went, its events
+are marked. The targets it did not reach keep their events pending, and a
+tick that was stopped is still due.
 
 Usage:
   mc-wake.sh target add --program <p> <worker> [--mod]
@@ -432,6 +437,18 @@ wake_text() {
   fi
 }
 
+# wake_term: a TERM while `each` runs. Held back while a wake is being sent
+# and marked, or its session would get the same events again.
+sending=0
+cut=0
+wake_term() {
+  if [ "$sending" -eq 1 ]; then
+    cut=1
+    return 0
+  fi
+  exit 143
+}
+
 # send <worker> unmarked|unsubmitted: one wake for the worker's events that
 # carry no mark, or that are not yet submitted.
 send() {
@@ -518,12 +535,17 @@ send() {
     rm -f "$sd_msg"
     return 1
   }
+  sd_out=""
+  sending=1
   if [ "$sd_mark" = submitted ]; then
-    /bin/sh "$script_dir/fleet-streamjson.sh" steer "$sd_w" --message-file "$sd_msg" >/dev/null 2>&1
+    sd_out=$(/bin/sh "$script_dir/fleet-streamjson.sh" steer "$sd_w" --message-file "$sd_msg" 2>/dev/null)
   else
     /bin/sh "$script_dir/orchestrate-relay.sh" deliver tmux "$sd_handle" "$sd_msg" >/dev/null 2>&1
   fi
   sd_rc=$?
+  # A steer signalled once its message is written says it was sent, then exits
+  # on the signal.
+  case $sd_out in "steered "*) sd_rc=0 ;; esac
   sd_said=$sd_mark
   case $sd_rc in
     0) ;;
@@ -543,10 +565,15 @@ send() {
       return 0
       ;;
   esac
-  # shellcheck disable=SC2086 # one event id per word
-  mc_event mark --program "$program" --target "$sd_w" "$sd_mark" $sd_ids
-  # Exit 3: an event was pruned since it was listed; the rest are marked.
-  case $? in 0 | 3) ;; *) return 1 ;; esac
+  # The TERM that cuts a relay short reaches a mark in flight too, so that one
+  # is made again.
+  for sd_try in 1 2; do
+    # shellcheck disable=SC2086 # one event id per word
+    mc_event mark --program "$program" --target "$sd_w" "$sd_mark" $sd_ids
+    # Exit 3: an event was pruned since it was listed; the rest are marked.
+    case $? in 0 | 3) break ;; esac
+    [ "$cut" -eq 1 ] && [ "$sd_try" -eq 1 ] || return 1
+  done
   printf '%s\t%s\t%s\n' "$sd_said" "$sd_w" "$sd_n"
 }
 
@@ -566,6 +593,7 @@ mod_live() {
 each() {
   [ -f "$targets" ] || return 0
   trap pw_lock_release_all EXIT
+  trap wake_term TERM
   pw_lock_acquire "$runtime/wake.lock" || mc_fail "cannot take the wake lock"
   REGISTRY=$(/bin/sh "$script_dir/fleet-state.sh" registry 2>/dev/null) || mc_fail "cannot read the fleet registry"
   ea_list=$(cat "$targets") || mc_fail "cannot read the wake targets"
@@ -581,6 +609,8 @@ each() {
       printf 'failed\t%s\n' "$ea_w"
       ea_rc=1
     fi
+    sending=0
+    [ "$cut" -eq 0 ] || exit 143
   done <<EOF
 $ea_list
 EOF
