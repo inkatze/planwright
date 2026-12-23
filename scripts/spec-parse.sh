@@ -1263,11 +1263,20 @@ spec_parse_awk_grammar='
   function spec_parse_own_ref(ref, own) {
     return (own != "" && index(ref, own "/") == 1) ? substr(ref, length(own) + 2) : ref
   }
-  # How the parenthetical a[from..to] is read: cross, pairs or skip.
-  function spec_parse__paren_mode(a, from, to,   i, prev, res) {
+  # How the parenthetical a[from..to] is read: cross, pairs or skip. One inside
+  # it is read by itself and does not part a plan from its task.
+  function spec_parse__paren_mode(a, from, to,   i, k, prev, res, inner) {
     res = "skip"; prev = ""
     for (i = from; i <= to; i++) {
       if (a[i] == "" || a[i] == ":") continue
+      if (a[i] == "(") {
+        k = spec_parse__paren_close(a, i, to)
+        inner = spec_parse__paren_mode(a, i + 1, k - 1)
+        if (inner == "cross") return inner
+        if (inner == "pairs") res = inner
+        i = k
+        continue
+      }
       if (spec_parse_is_cross_word(a[i])) return "cross"
       if (prev != "" && a[i] ~ /^[Tt]asks?$/) res = "pairs"
       prev = spec_parse_plan_token(a[i])
