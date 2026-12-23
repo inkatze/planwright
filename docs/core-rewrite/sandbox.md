@@ -186,9 +186,11 @@ finds no overlay and reads the default.
 
 The hook logs what the profile would allow or refuse for every shell and
 file-tool call ([the shadow hook](shadow-hook.md)), so the profile's shadow
-window can close before any launch runs under it. Where it left calls unread,
-it closes only once a run on the same host has shown the real sandbox refusing
-what this version of the profile denies, and a sample of them has been reviewed
+window can close before any launch runs under it. It closes only once a run on
+the same host has shown the real sandbox refusing what this version of the
+profile denies. Where it left calls unread, their share must also be within the
+limit, and a sample of them reviewed, with a ruling on each one its reader could
+not judge
 ([the live switch](live-switch.md#what-a-window-leaves-uncounted)).
 
 ## What the go-live run records

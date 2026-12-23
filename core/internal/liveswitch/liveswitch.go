@@ -2,7 +2,7 @@
 // through. A switch is off when its slice merges. The core turns it on itself,
 // once the slice's shadow window has closed clean, the must-allow set passes
 // and the version recorded for its check is the one tested, and back off when the slice's check changes; the operator alone
-// moves it otherwise, on an approval record. No call here sets a switch on a
+// moves it otherwise, on an approval record, or its registration holds it off. No call here sets a switch on a
 // session's say-so.
 package liveswitch
 
@@ -80,7 +80,8 @@ var (
 	ErrUnknownSlice = errors.New("no slice of that name is registered")
 	// ErrNoSlice is returned for a turn that names no slice.
 	ErrNoSlice = errors.New("a turn names the slice it judges")
-	// ErrRefused is returned when Act refuses an operator act on its own rules.
+	// ErrRefused is returned when an operator act, or a sample's reading, review
+	// or showing, is refused on the mechanism's own rules.
 	// An unknown slice, a store that is busy or cannot be written, or a
 	// cancelled act also leaves the switch unchanged but comes back with its
 	// own error.
@@ -172,8 +173,8 @@ type Options struct {
 	EarlyGoLive func(ctx context.Context) (string, error)
 	// MustAllow runs the must-allow check over the engine the hook runs, its
 	// routine classes the ones in force. It returns the digest of the classes
-	// it judged, which may be empty where no registered slice's rules are those
-	// classes, and a nil error only when the check passes.
+	// it judged, which may be empty where the caller runs no turn and no act on
+	// a slice whose rules are those classes, and a nil error only when the check passes.
 	MustAllow func() (judged string, err error)
 	// Rules gives the digest of the rules a slice's check reads now, as the
 	// slice passes it to Rebase; judged is what MustAllow returned this turn.
@@ -197,7 +198,8 @@ type Ruling struct {
 	From string
 }
 
-// NoRules is Options.Rules for slices whose checks read none.
+// NoRules is Options.Rules for slices whose checks read none, or for a caller
+// that runs no turn and no act.
 func NoRules(context.Context, string, string) (string, error) { return "", nil }
 
 // Observation is one input a slice's shadow run saw. Differs is empty when

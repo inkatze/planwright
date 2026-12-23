@@ -10,8 +10,8 @@
 # package, of its rules and of each package that judges its differences). A
 # slice whose line differs restarts. One only the head holds has no window to
 # end. A base whose core has no such command cannot say, so every slice of the
-# head is named. A change outside the core, the rules and the scripts that read
-# them builds nothing.
+# head is named. A change outside core, config, doctrine and scripts, which hold
+# the core, the rules and what reads them, builds nothing.
 #
 # Prints one slice a line, and with --output appends `slices=<a>, <b>` to the
 # file, empty when none restarts. --say prints the sentence the marking check

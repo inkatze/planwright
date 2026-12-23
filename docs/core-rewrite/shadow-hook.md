@@ -7,7 +7,7 @@ shell guards still decide every call, so no session's permission outcome
 changes, save one: once the question check's live switch is on, a question
 bound for the operator that fails the check is returned to its session (see
 [The question check](#the-question-check)). The log is what a later go-live
-is judged on (core-rewrite REQ-H1.5), and the engine answers only once its own
+is judged on (core-rewrite REQ-H1.14), and the engine answers only once its own
 live switch is on ([The engine's switch](#the-engines-switch-and-the-kill-switch)).
 
 ## Where it is registered
@@ -85,7 +85,9 @@ entry carries:
   session, and asks.
 - `floor`: set when the engine allowed a call the floor holds. The hook asks
   the floor apart from the engine, so a build whose own floor tier is broken
-  still marks it.
+  still marks it;
+- `uncounted`: on the sandbox profile's entry, why the call is no difference in
+  its window (`unread: ` and what could not be worked out).
 
 A write is judged by where it lands, so the hook resolves each write target
 through its links before the engine sees the call. A target it cannot follow
@@ -241,8 +243,8 @@ Task 7.1's go-live waits on.
   floor act the hidden credentials would make fail still counts: the window
   judges what the profile allows, not what the OS would leave of the act.
   The check's version is the digest of the profile's own package, and the
-  window is keyed on the floor's and this hook's too, so a release that changes
-  one of them restarts it, clean or unclean, and one that does not leaves it
+  window is keyed on the floor's, this hook's and those of what the floor reads
+  a call with too, so a release that changes one of them restarts it, clean or unclean, and one that does not leaves it
   open. A session of no known type is logged and feeds no
   window.
 

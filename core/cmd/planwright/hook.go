@@ -169,8 +169,8 @@ func runHook(ctx context.Context, args []string, clk clock.Clock, out, errw io.W
 	return errors.Join(err, loadErr, routine.Keep(ctx, s), s.Close())
 }
 
-// hookSwitches is the live-switch mechanism over the store with every slice
-// the hook holds. Its must-allow check judges the engine with the routine
+// hookSwitches is the live-switch mechanism over the store with every
+// registered slice. Its must-allow check judges the engine with the routine
 // classes given; nil suits a caller that turns no switch.
 func hookSwitches(root string, s *store.Store, routine *policy.Policy) (*liveswitch.Mechanism, error) {
 	return liveswitch.New(s, liveswitch.Options{

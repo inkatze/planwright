@@ -4,7 +4,7 @@ A slice is a task whose code changes a live decision or a session's outcome.
 Its code merges switched off: while its live switch is off, the path it
 replaces still decides and no session's outcome changes. One mechanism,
 `core/internal/liveswitch`, holds every slice's switch (core-rewrite
-REQ-H1.5).
+REQ-H1.12).
 
 ## Who turns a switch
 
@@ -42,12 +42,13 @@ REQ-H1.5).
   package outside its own that judges its differences
   ([below](#what-a-changed-check-is)). A change to either ends the slice's
   window, open or closed, clean or unclean, and a new one opens with the next
-  input, carrying nothing over. A changed version also turns a live switch
+  input, carrying nothing over (a slice live everywhere opens none). So does the
+  first record of either where the window held none. A changed version also turns a live switch
   off, so the check is back in shadow until a new window closes clean. Changed
   judging code alone leaves a live switch on. A switch the operator turned off
   stays off.
-- **No session.** There is no call that sets a switch without one of the
-  three above. The executable's `planwright live-switch` command runs only
+- **No session.** There is no call that turns a switch on without one of the
+  first two above. Besides the three, only a hold (below) writes one off. The executable's `planwright live-switch` command runs only
   `Evaluate` and `Act` (below), so it turns a switch on only on the core's
   own checks or the operator's approval record.
 
@@ -64,8 +65,8 @@ records nothing.
 
 A registration may carry a **hold**: the reason its switch must stay off
 whatever its window holds. Under one the switch reads as off and is written
-off, every turn and every act that would turn it on is refused naming the
-reason, and an act turning it off still works. Removing the hold leaves the
+off, every turn leaves it off and says the reason, every act that would turn
+it on is refused naming it, and an act turning it off still works. Removing the hold leaves the
 switch off until a later turn or act. The decision engine's registration
 carries one.
 
@@ -88,13 +89,15 @@ raised once, as an Awaiting-input entry for the slice's go-live task;
 `Evaluate` returns the entry and reports it, and the session running that task
 records it.
 
-An ended window is kept. Every one ended since the switch was last on is shown
+An ended window is kept. Every one ended since the switch was last on
+everywhere is shown
 with the present one's state, and again when the switch turns on.
 
 ### What a window leaves uncounted
 
-Two kinds of input leave the differences. Each is logged with its reason,
-tallied in the window, and shown when it closes.
+Two kinds of input leave the differences. Each is tallied in the window under
+its reason and shown when it closes; an unread call is logged with its reason
+too.
 
 - **An intended difference**, for a slice that replaces a path. The slice's
   registration lists each one with the requirement that asks for it, the code
@@ -105,30 +108,34 @@ tallied in the window, and shown when it closes.
   sure of is a difference whatever else is in it, and the engine, which decides
   through the floor, counts an unread call it allows as a difference.
 
-A window holding unread calls closes only when, besides every other condition:
+The sandbox profile's window closes only when, besides every other condition,
+the store holds a run, on the host the window opened on and for this version of
+the profile, that showed the real sandbox refusing the writes the profile
+denies. That holds with no unread call too. A window holding unread calls also
+waits until:
 
-1. the store holds a run, on this host and for this version of the profile,
-   that showed the real sandbox refusing the writes the profile denies;
-2. the unread calls are at most `core_shadow_unread_limit` in 100 of the shell
+1. the unread calls are at most `core_shadow_unread_limit` in 100 of the shell
    calls the profile allowed;
-3. a sample of them has been reviewed. A session's turn draws it once, at
+2. a sample of them has been reviewed. A session's turn draws it once, at
    random, when everything else holds: `core_shadow_unread_sample` calls, or all
    when there are fewer. Another session reads each one and records a verdict,
    `harmless`, `floor` or `unsure`. The first verdict on a call stands. A session
-   that ran a turn over the window cannot review its sample, and the one that
-   reviewed it cannot then close it;
-4. the operator has ruled on each call the reader was unsure of.
+   that ran a turn over the window cannot review its sample, and one whose
+   verdict stands on any drawn call cannot then close it;
+3. the operator has ruled on each call the reader was unsure of.
 
 A call judged or ruled a floor act, one the operator cannot judge either, and
 one whose text can no longer be read are each a difference. With no unread call
-there is no sample and no review.
+there is no sample and no review. A window any of these still holds open at
+twice its length is raised as one missing a session type is.
 
 **Where a call's text comes from.** The harness gives the hook every session
 type's calls in the same form (a tower's, a worker's, a subagent's), so the
 text is read from the call itself: the tool, its directory and the command, or
-the whole input of any other tool. The store masks credentials in it before it
+the whole input where no command can be read from it. The store masks credentials in it before it
 is written, as the decision log does, and drops it once the review and every
-ruling are recorded, or when the window ends. The call's id, session and
+ruling are recorded, or when the window ends. A call logged after the review
+and the rulings is counted, its text not kept. The call's id, session and
 tool-use id stay.
 
 **The operator's rulings.** `planwright live-switch unjudged` shows the calls at
@@ -137,7 +144,8 @@ line in `config/live-switch-rulings`, holding a call's id and a verdict and
 never its text. The core reads that file from the forge, on the default branch
 of the repository the release comes from, which is compiled in. It counts a
 line only when the pull request that added it was merged there by the
-repository's owner. An approval record naming the act
+repository's owner. A line of any other form, or a call ruled on twice, makes
+the whole file unreadable. An approval record naming the act
 `live-switch-ruling-<verdict>`, the call's id and the version counts too.
 
 ## What a changed check is
@@ -170,15 +178,16 @@ name of a check.
 
 During an upgrade, sessions on the old and new plugin versions share one
 store, each running its own copy of the slice and reading its own rules. Where
-the two versions hold the same code and rules, nothing restarts. Where they
-differ, each alternation is a changed check: a live switch turns off, and a
-window in shadow keeps restarting, so none closes until one version alone has
-run its full length. The direction is safe (back to shadow),
+the two versions hold the same code, rules and judging packages, nothing
+restarts. Where they differ, each alternation ends the window, so none closes
+until one version alone has run its full length; where the code or the rules
+differ, it also turns a live switch off. The direction is safe (back to shadow),
 though the log is noisy; it settles once the old sessions end, and the check
 then needs a full clean window to go live again. The first release recording
-versions in this form differs from every release before it, so for the
-question check and the sandbox profile that upgrade is a changed check even
-where their code and rules are the same.
+versions and judging packages in this form ends every window that held none, or
+another form of them, even where the code and rules are the same. A turn holds
+to this before any input does: it turns nothing on from a window another version
+or other judging code judged.
 
 ## Two steps
 
@@ -200,7 +209,9 @@ on (a `replaces` slice), its first program (a two-step switch), the
 setting holding its window's length, its package and the digest that package
 exports of its own code, without which `Rebase` refuses it and it never goes
 live, the packages that judge its differences from outside, the files its rules
-are read from, and any hold. The
+are read from, any intended differences, whether it leaves unread calls
+uncounted, and any hold. An input that differs carries the values its intended
+differences are matched on in `Case`; without them none is recognised. The
 mechanism's `Rules` option gives the digest of the rules each slice's check
 reads now, as the slice passes it to `Rebase`. The slice calls `Rebase` with
 the digest of the rules it read (empty only for a slice that has none)
@@ -231,8 +242,8 @@ defaults in the [options reference](../options-reference.md):
 and any slice added later) and `core_early_go_live`. The two bounds on unread
 calls, `core_shadow_unread_limit` and `core_shadow_unread_sample`, are listed
 there too, but say what the release was built with: no layer changes them. A window length that cannot
-be read stops an `Evaluate` turn judging a slice keyed on it from turning on
-or raising any switch, until it reads again; an early go-live setting that
+be read stops the turn of each slice keyed on it, which then turns on and raises
+nothing, until it reads again; an early go-live setting that
 cannot be read refuses every early go-live. Neither stops a switch back off
 or back to the trial.
 
@@ -247,8 +258,8 @@ the hook, it migrates an older store and keeps its settings snapshot there.
   turn, over the one slice named, and prints one line for it: what it did and
   why (`turned on everywhere: ...`, `turned on for program <p> only: ...`,
   `raised for Task <t>'s Awaiting input: ...`, `no change: <why>`), or
-  `not judged this turn` when its switch could not be written, the error on
-  stderr saying why. A turn naming no slice is refused. A window already raised
+  `not judged this turn` when a setting or the store could not be read or its
+  switch could not be written, the error on stderr saying why. A turn naming no slice is refused. A window already raised
   is said again at every turn while it stays open; the `operator-report` event
   is the durable copy, and the session running the go-live task records the
   entry.
@@ -265,23 +276,25 @@ the hook, it migrates an older store and keeps its settings snapshot there.
 - `planwright live-switch report <slice>` prints where the slice's trial stands,
   for its slice report: the switch, the present window with what it counted,
   the unread share by session type, the sample, and each window ended since the
-  switch was last on.
+  switch was last on everywhere.
 - `planwright live-switch sample <slice>` prints the drawn calls for the session
   that reads them, and `planwright live-switch review <slice> <id>=<verdict> ...`
-  records its verdicts, every drawn call in one go.
+  records its verdicts, every drawn call in one go. A refused review is not
+  recorded, but the first verdict it gave on a drawn call stands; from a session
+  that ran a turn over the window, only `floor` does.
 - `planwright live-switch unjudged <slice>` shows the operator the calls their
   reader was unsure of. It writes to the controlling terminal, not to its
   output, refuses to run inside a session, and records the calls as shown once
-  the operator types `yes`.
+  the operator types `yes`. It fails when none could be recorded.
 - `planwright live-switch checks` prints what this build judges each slice's
   trial by, and reads no store. CI compares two builds' lines.
 
 A call's text is printed with every character a terminal would act on written
 out.
 
-The command exits 0 when the turn or the act ran, whether or not a switch
-moved; 1 when a slice could not be judged or an act was refused, a busy
-store named on stderr; 2 on a usage error; and the shell's status on an
+The command exits 0 when what was asked ran, whether or not a switch moved; 1
+when a slice could not be judged, or an act, a review or a showing was refused
+or had nothing to work on, a busy store named on stderr; 2 on a usage error; and the shell's status on an
 interrupt or hangup.
 
 ## What it does not do yet
@@ -306,7 +319,9 @@ shadow input once its answer is out, as service mode does. A `Rebase` to the ver
 only reads.
 
 Nothing runs `planwright live-switch evaluate` on its own: a go-live task's
-session or the operator runs it. Nothing records a sandbox run yet, so the
+session or the operator runs it. It is run only on an installed release that
+holds every fix the slice's go-live task lists under Awaiting input, and not for
+a slice with no entry there; the command does not check this. Nothing records a sandbox run yet, so the
 profile's window does not close. No command writes an approval record, so
 `on`, `off` and `trial` refuse every act until the approval records go live; a
 session must never be able to write one. Reports are stored as events, which

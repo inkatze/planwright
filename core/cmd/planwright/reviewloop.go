@@ -153,7 +153,7 @@ func (c *loopCall) fail(err error) int {
 	return exitFailed
 }
 
-// loopSwitch is the live-switch mechanism with the review-loop slice.
+// loopSwitch is the live-switch mechanism with every registered slice.
 func loopSwitch(root string, st *store.Store) (*liveswitch.Mechanism, error) {
 	return liveswitch.New(st, liveswitch.Options{
 		Slices:      registered,

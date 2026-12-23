@@ -110,8 +110,8 @@ fails instead.
 
 ## What it does not do yet
 
-Nothing runs the switch's `Evaluate` outside a test, so the machine does not
-decide anywhere yet: Task 11.1 owns its shadow record and its go-live. The
+Nothing runs the switch's turn on its own (`planwright live-switch evaluate
+step-machine` does when asked), so the machine does not decide anywhere yet: Task 11.1 owns its shadow record and its go-live. The
 audit and render verbs, and the record format itself, stay the shell body's.
 A session launched under the sandbox profile reaches the recorder's
 `step-record` through the record broker
