@@ -59,8 +59,8 @@ func closedWindows(t *testing.T, clk *clock.Fake) (dir, root string) {
 // REQ-H1.5, REQ-H1.6: the core's turn holds each registered slice to the
 // version it tested: the engine's with the routine policy the must-allow
 // check judged, the question check's with its rule block, the sandbox
-// profile's and service mode's with none. Every one recorded under that
-// version goes on.
+// profile's, service mode's and the session path's with none. Every one
+// recorded under that version goes on.
 func TestEachRegisteredSliceGoesOnUnderTheVersionTested(t *testing.T) {
 	clk := newClock()
 	dir, root := closedWindows(t, clk)
