@@ -231,6 +231,27 @@ case $(PATH="$tmp/bin:$PATH" "$STATE" "$r/specs/alpha" 2>/dev/null) in
   *) fail "the engine does not say the pull request was merged elsewhere" ;;
 esac
 
+# A base that is not a branch's own name cannot tell where a merge went.
+r="$tmp/nobase"
+plan "$r" alpha
+task "$r" alpha 1 none
+task "$r" alpha 2 "Task 1"
+seal "$r"
+gitc "$r" remote add origin https://example.invalid/demo.git
+gitc "$r" branch -m master
+rows "[$(pr MERGED false 5 2026-01-01T00:00:00Z master)]"
+pick "$r" alpha "$tmp/bin"
+answers "a merge into a default branch named master completes its task" 2 0
+gitc "$r" checkout -q -b topic
+pick "$r" alpha "$tmp/bin"
+answers "and does with another branch checked out" 2 0
+PLANWRIGHT_BASE_REF=$(gitc "$r" rev-parse HEAD) pick "$r" alpha "$tmp/bin"
+answers "and does with a commit given as the base" 2 0
+gitc "$r" branch 1.1
+rows "[$(pr MERGED false 5 2026-01-01T00:00:00Z 1.10)]"
+PLANWRIGHT_BASE_REF=1.1 pick "$r" alpha "$tmp/bin"
+answers "a merge into the branch 1.10 is not one into 1.1" "" 1
+
 # --- The completion lines are read in one pass ------------------------------
 r="$tmp/many"
 plan "$r" alpha

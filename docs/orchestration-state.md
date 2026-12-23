@@ -85,7 +85,9 @@ the engine applies them, are:
    mainline-membership check).
 2. **The `Planwright-Task` trailer** on a reachable base commit.
 3. **PR / merge state** via `gh` (only when a remote is configured): the task
-   branch's PR, merged into the base. A PR from a fork is not evidence in any
+   branch's PR, merged into the base. When the base names no branch (`HEAD`,
+   which a repository without `main` falls back to, a commit or a tag), a PR
+   merged into any branch counts. A PR from a fork is not evidence in any
    state, since anyone can open one under a task's branch name.
 4. **A `Planwright-Task` line in a merged PR's body** via `gh` (evidence
    `pr-body`): a PR merged into the base from a branch of this repository, not

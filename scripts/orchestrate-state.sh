@@ -522,8 +522,13 @@ load_repo() {
       [ "$lr_ok" -eq 1 ] && mv "$lr_ev.list.new" "$lr_ev.list" && mv "$lr_ev.body.new" "$lr_ev.body" || return 3
     fi
     lr_base=$(base_branch_name)
-    # Merged into another branch is work base does not have yet.
-    gh_lines=$(awk -v b="$lr_base" 'BEGIN { FS = OFS = "\t" } $2 == "MERGED" && NF > 4 && $5 != b { $2 = "MERGED-ELSEWHERE" } { print }' "$lr_ev.list")
+    # Merged into another branch is work base does not have yet. A base that is
+    # HEAD, a commit or a tag names no branch to compare with, so a merge counts
+    # wherever it went.
+    lr_named=""
+    [ "$base" = HEAD ] || [ -z "$lr_base" ] \
+      || lr_named=$(git -C "$repo_root" for-each-ref --format=x "refs/heads/$lr_base" "refs/remotes/*/$lr_base" 2>/dev/null)
+    gh_lines=$(awk -v b="$lr_base" -v named="$lr_named" 'BEGIN { FS = OFS = "\t" } named != "" && $2 == "MERGED" && NF > 4 && ($5 "") != (b "") { $2 = "MERGED-ELSEWHERE" } { print }' "$lr_ev.list")
     collect_ours "$(pr_body_values "$lr_base" <"$lr_ev.body")" body
     body_ours=$ours
   fi
