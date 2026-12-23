@@ -33,6 +33,24 @@ LISTED_MAX=20
 # whose lease is older than this has lost its mod, and the relay and the
 # tick take it back.
 MOD_LEASE=300
+# How long one stream-json wake may take, and how long one stopped there may
+# take to finish the message it is writing before it is killed. A session that
+# no longer reads its input would otherwise hold the wake lock, and every
+# target after it, for good: not every caller's bound sends a KILL. Over the
+# journal-lock and input-pipe waits of a steer at their defaults (a much
+# longer fleet_input_write_timeout_seconds is cut short here); the grace is
+# under the runner's own (WAKE_GRACE in scripts/mc-watch.sh), which leaves the
+# rest of it for the mark.
+STEER_SECONDS=40
+STEER_GRACE=10
+# How long a relay waits for the wake lock: longer than one hung stream-json
+# wake and the checks before it take, or a prompt's relay would give up on a
+# holder about to finish, and well under the runner's bound (WAKE_SECONDS
+# there). A holder with more to do than that (several targets hung or slow to
+# check, a hung tmux, a listing the machine is slow to read) outlasts it. On
+# the clock, since a count of lock-lib.sh's tries takes several times as long
+# on a busy machine.
+WAKE_LOCK_SECONDS=80
 
 usage() {
   mc_usage_fail "usage: mc-wake.sh target add|remove|list --program <p> [<worker>] [--mod] | relay --program <p> | tick --program <p> [--now <epoch>] | compose --program <p> <target>"
@@ -124,6 +142,13 @@ events to marking them, so relays from the runner's pass
 and a run by hand never send a target the same event twice: the later one
 finds it marked. A tick still resends what is only staged, as above, and
 two ticks run at once may both be due.
+A RELAY OR A TICK TOLD TO STOP (the bound the runner puts on both, a TERM)
+frees the wake lock and exits 143: at once, or, while a wake is on its way
+to a session, once that wake has gone or failed and, if it went, its events
+are marked. A tmux relay stopped before it saw its paste in the pane cannot
+say whether it pasted: those events stay pending, so that wake may be sent
+twice, never lost. The targets it did not reach keep their events pending,
+and a tick stopped before it was done with them all is still due.
 
 Usage:
   mc-wake.sh target add --program <p> <worker> [--mod]
@@ -144,7 +169,9 @@ Usage:
         refused<TAB><worker><TAB><exit>      the relay declined (a dialog
                                              open, an earlier wake staged,
                                              a message shaped like a new
-                                             unit of work)
+                                             unit of work), or was stopped:
+                                             124 at its own time limit, 143
+                                             with the relay
         failed<TAB><worker>                  its events could not be read
                                              or marked (named on stderr)
       or `paused` under the fleet daemon pause (`blocked<TAB><exit>` when
@@ -166,7 +193,7 @@ failure); 1 a store that cannot be read or written (the fleet registry
 included), a failed target, a wake lock held past its budget, or a
 blocked daemon gate; 2 usage; 3 the
 program is not configured; 4 a compose or claim refused because the caller
-is not a mission-control session.
+is not a mission-control session; 143 a relay or a tick told to stop.
 
 Portable bash 3.2 / BSD tooling.
 HELP
@@ -432,6 +459,18 @@ wake_text() {
   fi
 }
 
+# wake_term: a TERM while `each` runs. Held back while a wake is being sent
+# and marked, or its session would get the same events again.
+sending=0
+cut=0
+wake_term() {
+  if [ "$sending" -eq 1 ]; then
+    cut=1
+    return 0
+  fi
+  exit 143
+}
+
 # send <worker> unmarked|unsubmitted: one wake for the worker's events that
 # carry no mark, or that are not yet submitted.
 send() {
@@ -518,12 +557,18 @@ send() {
     rm -f "$sd_msg"
     return 1
   }
+  sd_out=""
+  sending=1
   if [ "$sd_mark" = submitted ]; then
-    /bin/sh "$script_dir/fleet-streamjson.sh" steer "$sd_w" --message-file "$sd_msg" >/dev/null 2>&1
+    sd_out=$(/bin/sh "$script_dir/bounded-run.sh" -k "$STEER_GRACE" "$STEER_SECONDS" \
+      /bin/sh "$script_dir/fleet-streamjson.sh" steer "$sd_w" --message-file "$sd_msg" 2>/dev/null)
   else
     /bin/sh "$script_dir/orchestrate-relay.sh" deliver tmux "$sd_handle" "$sd_msg" >/dev/null 2>&1
   fi
   sd_rc=$?
+  # A steer signalled once its message is written says it was sent, then exits
+  # on the signal.
+  case $sd_out in "steered "*) sd_rc=0 ;; esac
   sd_said=$sd_mark
   case $sd_rc in
     0) ;;
@@ -538,15 +583,25 @@ send() {
       sd_said=unconfirmed
       ;;
     *)
-      rm -f "$sd_msg"
+      # A tmux relay ended by a signal may or may not have pasted. Its events
+      # stay unmarked, since they may never have gone, and its file stays,
+      # since a pasted line would name it.
+      [ "$sd_mark" = staged ] && [ "$sd_rc" -gt 128 ] || rm -f "$sd_msg"
       printf 'refused\t%s\t%s\n' "$sd_w" "$sd_rc"
       return 0
       ;;
   esac
-  # shellcheck disable=SC2086 # one event id per word
-  mc_event mark --program "$program" --target "$sd_w" "$sd_mark" $sd_ids
-  # Exit 3: an event was pruned since it was listed; the rest are marked.
-  case $? in 0 | 3) ;; *) return 1 ;; esac
+  # The TERM that cuts a relay short reaches a mark in flight too, so that one
+  # is made again.
+  for sd_try in 1 2; do
+    # Started after the TERM, it is not among what the bound's KILL ends, so
+    # it must not hold the runner's pipe open.
+    # shellcheck disable=SC2086 # one event id per word
+    mc_event mark --program "$program" --target "$sd_w" "$sd_mark" $sd_ids >/dev/null
+    # Exit 3: an event was pruned since it was listed; the rest are marked.
+    case $? in 0 | 3) break ;; esac
+    [ "$cut" -eq 1 ] && [ "$sd_try" -eq 1 ] || return 1
+  done
   printf '%s\t%s\t%s\n' "$sd_said" "$sd_w" "$sd_n"
 }
 
@@ -560,13 +615,29 @@ mod_live() {
   [ "$ml_at" -le "$NOW" ] && [ $((NOW - ml_at)) -lt "$MOD_LEASE" ]
 }
 
+# take_wake_lock: the program's wake lock, waited for in short turns until
+# WAKE_LOCK_SECONDS are spent. Only a held lock is waited for: any other
+# failure would not clear.
+take_wake_lock() {
+  tw_from=$SECONDS
+  while :; do
+    pw_lock_acquire "$runtime/wake.lock" 50
+    case $? in
+      0) return 0 ;;
+      1) [ $((SECONDS - tw_from)) -lt "$WAKE_LOCK_SECONDS" ] || return 1 ;;
+      *) return 1 ;;
+    esac
+  done
+}
+
 # each unmarked|unsubmitted: send to every target without the mod, under the
 # program's wake lock. One target's failure is named and the rest still sent
 # to; the status is 1 then.
 each() {
   [ -f "$targets" ] || return 0
   trap pw_lock_release_all EXIT
-  pw_lock_acquire "$runtime/wake.lock" || mc_fail "cannot take the wake lock"
+  trap wake_term TERM
+  take_wake_lock || mc_fail "cannot take the wake lock"
   REGISTRY=$(/bin/sh "$script_dir/fleet-state.sh" registry 2>/dev/null) || mc_fail "cannot read the fleet registry"
   ea_list=$(cat "$targets") || mc_fail "cannot read the wake targets"
   ea_rc=0
@@ -581,6 +652,8 @@ each() {
       printf 'failed\t%s\n' "$ea_w"
       ea_rc=1
     fi
+    sending=0
+    [ "$cut" -eq 0 ] || exit 143
   done <<EOF
 $ea_list
 EOF
