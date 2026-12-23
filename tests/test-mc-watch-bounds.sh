@@ -122,7 +122,8 @@ unstub mc-watch.sh
 # ---------------------------------------------------------------------------
 lock="$fleet/mission-control/alpha/wake.lock"
 export AT="$tmp/at" SENT="$tmp/sent"
-wake_setup() { # wake_setup <kind> <target>...: a fresh program, one event, stream-json targets
+backend=(stream-json)
+wake_setup() { # wake_setup <kind> <target>...: a fresh program, one event, its targets
   ws_kind=$1
   shift
   setup '[beta-duty]'
@@ -130,7 +131,7 @@ wake_setup() { # wake_setup <kind> <target>...: a fresh program, one event, stre
   : >"$SENT"
   mkdir -p "$fleet/mission-control/sessions"
   for ws_t in "$@"; do
-    mc_run fleet-state.sh register "$ws_t" mission-control:alpha --backend stream-json
+    mc_run fleet-state.sh register "$ws_t" mission-control:alpha --backend "${backend[@]}"
     printf 'format\t1\nname\t%s\nprogram\talpha\nkind\tmission-control\n' "$ws_t" >"$fleet/mission-control/sessions/$ws_t"
     mc_run mc-wake.sh target add --program alpha "$ws_t"
   done
@@ -242,6 +243,32 @@ cut_relay "cut while marking" 30
 expect_unlocked "cut while marking"
 expect_mark "cut while marking: the delivered wake is marked" w1 submitted
 unstub mc-event.sh
+
+# While a tmux relay waits to see its paste in the pane: it dies on the
+# signal, and the session holds a line that names the message file.
+stub fleet-death-evidence.sh <<'EOF'
+#!/bin/sh
+printf 'alive\n'
+EOF
+stub orchestrate-relay.sh <<'EOF'
+#!/bin/sh
+[ "$1" = deliver ] || exit 0
+: >"$AT"
+exec sleep 600
+EOF
+backend=(tmux --death-handle "tmux-window mc 3")
+wake_setup pr-ready w1
+cut_relay "cut after a paste" 30
+expect_unlocked "cut after a paste"
+expect_mark "cut after a paste: the wake counts as staged" w1 staged
+if [ -n "$(find "$fleet/mission-control/alpha/wake" -type f -name 'w1.*')" ]; then
+  ok "cut after a paste: the file it names is kept"
+else
+  fail "cut after a paste: the file it names was deleted"
+fi
+backend=(stream-json)
+unstub fleet-death-evidence.sh
+unstub orchestrate-relay.sh
 
 # A session relay that ignores the signal is killed with the relay once the
 # grace is spent: its lock names a dead owner, which the next relay clears.

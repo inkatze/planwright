@@ -127,8 +127,9 @@ two ticks run at once may both be due.
 A RELAY OR A TICK TOLD TO STOP (the bound the runner puts on both, a TERM)
 frees the wake lock and exits 143: at once, or, while a wake is on its way
 to a session, once that wake has gone or failed and, if it went, its events
-are marked. The targets it did not reach keep their events pending, and a
-tick that was stopped is still due.
+are marked (staged, when a tmux paste may have gone). The targets it did
+not reach keep their events pending, and a tick that was stopped is still
+due.
 
 Usage:
   mc-wake.sh target add --program <p> <worker> [--mod]
@@ -546,6 +547,9 @@ send() {
   # A steer signalled once its message is written says it was sent, then exits
   # on the signal.
   case $sd_out in "steered "*) sd_rc=0 ;; esac
+  # A tmux relay ended by a signal may have pasted already: its longest wait
+  # is the one for the paste to show.
+  [ "$sd_mark" = submitted ] || [ "$sd_rc" -le 128 ] || sd_rc=4
   sd_said=$sd_mark
   case $sd_rc in
     0) ;;
