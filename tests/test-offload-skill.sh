@@ -26,9 +26,10 @@
 #     silent guess, never a silent dispatch to an insufficient rung
 #     (REQ-C1.4);
 #   - the choice is made only among rungs the skill dispatches: every backend
-#     is either dispatched by step 5 or left out by name in step 4, no petition
-#     is referred to /orchestrate, and the operator's options are named when no
-#     rung fits;
+#     is either dispatched by step 5 or left out by name in step 4, steps 4
+#     and 5 refer no petition to /orchestrate, the rungs that start no worker
+#     are the operator's pick alone, and the operator's options are named when
+#     no rung fits;
 #   - the report contract is stated: handle plus observe/attach hint, and a
 #     failed dispatch is reported, never silently dropped (REQ-C1.5).
 #
@@ -214,6 +215,28 @@ else
     fail "steps 4 and 5 must not refer a petition to /orchestrate, which takes only a signed spec's tasks"
   else
     ok "steps 4 and 5 refer no petition to /orchestrate"
+  fi
+
+  # Both advertise the lowest overhead, so the overhead rule would pick them.
+  # shellcheck disable=SC2016 # literal markdown backticks
+  if printf '%s\n' "$select_text" \
+    | grep -qF '`print` and `in-session` start no worker, so they meet no predicate and are taken only when the operator picks them'; then
+    ok "print and in-session are taken only when the operator picks them"
+  else
+    fail "step 4 does not reserve print and in-session for the operator's own pick"
+  fi
+
+  sufficient_text=$(sed -n '/^### 3\. /,/^### 4\. /p' "$skill" | tr '\n' ' ')
+  if printf '%s\n' "$sufficient_text" | grep -qF 'narrows to tmux, or print when the operator picks it'; then
+    ok "a flight petition takes print only when the operator picks it"
+  else
+    fail "step 3 does not reserve print for the operator's own pick on a flight petition"
+  fi
+
+  if printf '%s\n' "$select_text" | grep -qF 'tmux failed because no session runs'; then
+    ok "skill asks when tmux is present but has no session running"
+  else
+    fail "step 4 does not cover a tmux dispatch that failed for want of a session"
   fi
 
   none_fits=
