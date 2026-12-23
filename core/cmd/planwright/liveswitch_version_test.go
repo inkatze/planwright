@@ -14,6 +14,7 @@ import (
 	"github.com/inkatze/planwright/core/internal/policy"
 	"github.com/inkatze/planwright/core/internal/question"
 	"github.com/inkatze/planwright/core/internal/sandbox"
+	"github.com/inkatze/planwright/core/internal/service"
 	"github.com/inkatze/planwright/core/internal/sessions"
 )
 
@@ -42,7 +43,7 @@ func closedWindows(t *testing.T, clk *clock.Fake) (dir, root string) {
 		t.Fatal(err)
 	}
 	for slice, digest := range map[string]string{
-		question.Slice: rules.Digest, corehook.EngineSlice: digestOf(body), sandbox.Slice.Name: "",
+		question.Slice: rules.Digest, corehook.EngineSlice: digestOf(body), sandbox.Slice.Name: "", service.Slice.Name: "",
 	} {
 		for _, typ := range call.Types() {
 			shadowInput(t, m, slice, digest, liveswitch.Observation{SessionType: typ})
@@ -58,7 +59,8 @@ func closedWindows(t *testing.T, clk *clock.Fake) (dir, root string) {
 // REQ-H1.5, REQ-H1.6: the core's turn holds each registered slice to the
 // version it tested: the engine's with the routine policy the must-allow
 // check judged, the question check's with its rule block, the sandbox
-// profile's with none. Every one recorded under that version goes on.
+// profile's and service mode's with none. Every one recorded under that
+// version goes on.
 func TestEachRegisteredSliceGoesOnUnderTheVersionTested(t *testing.T) {
 	clk := newClock()
 	dir, root := closedWindows(t, clk)
