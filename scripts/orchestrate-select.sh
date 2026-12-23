@@ -36,7 +36,8 @@
 #
 # Held tasks. A task is never selected while its line names another plan's
 # task that is not completed, or while the line cannot be read, names a task
-# that does not exist, or is missing (the engine's `dep-hold` records). What
+# that does not exist, is missing, or is one of two (the engine's `dep-hold`
+# records). What
 # cannot be read is said on every run, as is a task heading with no readable
 # id; a wait on another plan, and a task held in progress by the branch of a
 # pull request closed unmerged or by one merged into another branch, are said
@@ -415,6 +416,7 @@ sel_out=$(printf '%s\n' "$tasks_content" | ORCHESTRATE_SELECT_TASKS_MD="$tasks_m
       order[cur] = NR
       effort[cur] = ""
       deps[cur] = " "
+      delete lined[cur]
     }
     next
   }
@@ -427,7 +429,10 @@ sel_out=$(printf '%s\n' "$tasks_content" | ORCHESTRATE_SELECT_TASKS_MD="$tasks_m
     next
   }
   { depline = "" }
+  # The first of two lines is the one the engine reads.
   cur != "" && spec_parse_task_field($0) == "dependencies" {
+    if (cur in lined) next
+    lined[cur] = 1
     depline = $0
     deps[cur] = spec_parse_dep_ids(depline, own)
     next
