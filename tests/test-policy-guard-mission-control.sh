@@ -8,6 +8,12 @@
 # share is tests/lib/policy-guard-mission-control.sh, over the policy guard
 # suites' own tests/lib/policy-guard-harness.sh.
 #
+# The per-change check picks a test by the paths its text names, so name every
+# table file here, for the whole-table check to run when one of them changes:
+# tests/test-policy-guard-mission-control-table-1.sh,
+# tests/test-policy-guard-mission-control-table-2.sh,
+# tests/test-policy-guard-mission-control-table-3.sh.
+#
 # Runs standalone under /bin/bash (the bash 3.2 floor).
 unset CDPATH
 # shellcheck source=tests/lib/policy-guard-mission-control.sh

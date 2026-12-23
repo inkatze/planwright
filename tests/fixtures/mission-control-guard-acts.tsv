@@ -981,7 +981,8 @@ deny	settings-write	bash	-	leads to one on disk	cp --preserve=links @SCRATCH@/kb
 deny	settings-write	bash	-	leads to one on disk	rsync --links @SCRATCH@/kb/lk-plain @SCRATCH@/kb/b5 && echo x > @SCRATCH@/kb/b5
 deny	settings-write	bash	-	leads to one on disk	rsync -a @SCRATCH@/kb/lk-plain @SCRATCH@/kb/b5 && echo x > @SCRATCH@/kb/b5
 # Narrowed permits: a package manager's install, a script named after a verb
-# (the $HOME/... command word and .claude/worktrees links are in the suite).
+# (the $HOME/... command word and .claude/worktrees links are written out in
+# tests/test-policy-guard-mission-control.sh).
 # The shapes beside each stay refused.
 defer	read	bash	-	-	make install
 defer	read	bash	-	-	env FOO=1 npm install
