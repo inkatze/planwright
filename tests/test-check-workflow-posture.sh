@@ -2079,12 +2079,12 @@ $MAC_SHARDS
     concurrency:
       group: \${{ $MAC_EXEMPT && format('mac-push-{0}', github.run_id) || 'mac-push' }}
       cancel-in-progress: true"
-  turn_case "matrix: a macOS job group that cancels a release commit's run fails" 1 "release commit" \
+  turn_case "matrix: a macOS job group that cancels a release commit's run fails" 1 "does not give a release commit's run a group" \
     "M_MAC_JOB=    needs: plan
     concurrency:
       group: mac-\${{ github.ref }}
       cancel-in-progress: true"
-  turn_case "matrix: a macOS job group that lets a re-run join the shared group fails" 1 "re-run" \
+  turn_case "matrix: a macOS job group that lets a re-run join the shared group fails" 1 "does not give a re-run a group" \
     "M_MAC_JOB=    needs: plan
     concurrency:
       group: >-
@@ -2145,6 +2145,22 @@ $MAC_GROUP"
 $MAC_GROUP"
   turn_case "matrix: a gate that skips an unknown turn too fails" 1 "carries a job-level" \
     "M_MAC_IF=    if: \${{ github.event_name == 'push' && needs.plan.outputs.mac_turn == 'newest' }}" "M_MAC_JOB=    needs: plan
+$MAC_GROUP"
+  turn_case "matrix: a turn gate with a further condition after it fails" 1 "carries a job-level" \
+    "M_MAC_IF=    if: \${{ github.event_name == 'push' && needs.plan.outputs.mac_turn != 'superseded' || true }}" "M_MAC_JOB=    needs: plan
+$MAC_GROUP"
+  turn_case "matrix: a turn gate with a further condition before it fails" 1 "carries a job-level" \
+    "M_MAC_IF=    if: \${{ always() || github.event_name == 'push' && needs.plan.outputs.mac_turn != 'superseded' }}" "M_MAC_JOB=    needs: plan
+$MAC_GROUP"
+  turn_case "matrix: a turn read that is never handed on fails" 1 "whose last step is not" \
+    "M_PLAN_STEPS=      - run: /bin/sh scripts/ci-mac-results.sh --turn" "M_MAC_JOB=    needs: plan
+$MAC_GROUP"
+  turn_case "matrix: a macOS job group with a further condition on its turn fails" 1 "$MAC_SHAPE" \
+    "M_MAC_JOB=    needs: plan
+    concurrency: \${{ ($MAC_RELEASE || github.run_attempt != '1' || $MAC_LATE && false) && format('m-{0}-{1}', github.ref, github.run_id) || format('m-{0}', github.ref) }}"
+  turn_case "matrix: a macOS job needing a job its own turn can skip fails" 1 "can skip it on a push to main" \
+    "M_LINT_JOB=$TURN_GATE
+    needs: plan" "M_MAC_JOB=    needs: [plan, lint]
 $MAC_GROUP"
   matrix_case "matrix: a turn gate on the Ubuntu job leaves its install smoke gated" 1 "install smoke" \
     "M_PLAN_STEPS=$TURN_STEP" "M_LINT_JOB=$TURN_GATE

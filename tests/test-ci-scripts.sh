@@ -214,8 +214,10 @@ turn_is() {
 turn_is newest "$this" "$this"
 turn_is superseded "$this" "$newer"
 echo "ok: --turn tells main's newest commit from a superseded one"
-(ATTEMPT=2 && turn_is kept "$this" "$newer")
-(SUBJECT='chore: release 0.95.0 (#1300)' && turn_is kept "$this" "$newer")
+for tip in "$newer" "$this"; do
+  (ATTEMPT=2 && turn_is kept "$this" "$tip")
+  (SUBJECT='chore: release 0.95.0 (#1300)' && turn_is kept "$this" "$tip")
+done
 echo "ok: --turn keeps a re-run and a release commit, main moved on or not"
 for tip in '' not-a-sha 222222222222222222222222222222222222222; do
   turn_is unknown "$this" "$tip"
