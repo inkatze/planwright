@@ -283,7 +283,7 @@ parse_design() {
 # (the orchestrate-select discipline). Dependency and citation lines are edges,
 # not fields, so they are not emitted as TASKFIELD.
 parse_tasks() {
-  awk "$spec_parse_awk_fence$spec_parse_awk_grammar$awk_clean"'
+  awk -v own="$spec" "$spec_parse_awk_fence$spec_parse_awk_grammar$awk_clean"'
     function flush_field() {
       if (cur != "" && fld != "") printf "TASKFIELD\t%s\t%s\t%s\n", cur, fld, clean(fbuf)
       fld = ""
@@ -291,7 +291,7 @@ parse_tasks() {
     }
     function flush_deps(   n, a, i) {
       if (depbuf == "") return
-      n = split(spec_parse_dep_ids(depbuf), a, " ")
+      n = split(spec_parse_dep_ids(depbuf, own), a, " ")
       for (i = 1; i <= n; i++) printf "TASKDEP\t%s\t%s\n", cur, a[i]
       depbuf = ""
     }

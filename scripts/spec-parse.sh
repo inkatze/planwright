@@ -1172,40 +1172,44 @@ spec_parse_awk_grammar='
   #     list too, but an id after it could belong to either plan, so it is
   #     unreadable rather than guessed;
   #   * a parenthetical is a qualifier and its ids are not read, unless it
-  #     says cross-spec (then it is read like the line) or names a plan
+  #     says cross-spec (then it is read like the line, a parenthetical in it
+  #     being a qualifier by the same rule) or names a plan
   #     directly before a task (then only those pairs are);
   #   * anything else is unreadable, and spec_parse_dep_bad names it. So are
   #     a plan named with no task and a parenthetical that never closes.
   # (No apostrophes in this awk program: it is single-quoted in the shell.)
-  function spec_parse_dep_refs(s,   n, a, i, j, depth, tok, out, plan, want, cross, ended, istask, mode, saved, p) {
+  function spec_parse_dep_refs(s,   n, a, i, j, k, tok, out, plan, want, cross, ended, istask, mode, p, outer_plan, outer_want, outer_cross, outer_ended, outer_len) {
     spec_parse__bad = ""
     gsub(/[(),;:]/, " & ", s)
     n = split(s, a, /[ \t\r]+/)
-    out = " "; plan = ""; saved = ""
+    out = " "; plan = ""
     want = cross = ended = istask = 0
     mode = "line"
     for (i = 1; i <= n; i++) {
       tok = a[i]
       if (tok == "" || tok == ":") continue
       if (tok == "(" && mode == "line") {
-        depth = 1
-        for (j = i + 1; j <= n; j++) {
-          if (a[j] == "(") depth++
-          else if (a[j] == ")" && --depth == 0) break
-        }
+        j = spec_parse__paren_close(a, i, n)
         if (j > n) { spec_parse__bad_token("("); break }
         mode = spec_parse__paren_mode(a, i + 1, j - 1)
         if (mode == "skip") { i = j; mode = "line"; continue }
-        saved = plan; plan = ""
+        outer_plan = plan; outer_want = want; outer_cross = cross; outer_ended = ended; outer_len = length(out)
+        plan = ""; want = cross = ended = istask = 0
         continue
       }
-      if (tok == "(") continue
+      if (tok == "(") {
+        k = spec_parse__paren_close(a, i, n)
+        if (mode == "cross" && spec_parse__paren_mode(a, i + 1, k - 1) == "skip") i = k
+        continue
+      }
       if (tok == ")") {
         # An inner parenthetical closing leaves the outer one open.
         if (mode == "line") { spec_parse__bad_token(")"); continue }
         if (i != j) continue
         if (want || (cross && mode == "cross")) spec_parse__bad_token("cross-spec")
-        plan = saved; want = cross = ended = istask = 0; mode = "line"
+        plan = outer_plan; want = outer_want; ended = outer_ended; istask = 0; mode = "line"
+        # "cross-spec (<plan> Task 2)" names its task inside the parenthetical.
+        cross = (outer_cross && length(out) == outer_len)
         continue
       }
       if (tok == ",") { if (mode == "line" && plan != "") ended = 1; continue }
@@ -1223,6 +1227,7 @@ spec_parse_awk_grammar='
         else { out = out (plan == "" ? "" : plan "/") tok " "; want = 0 }
         continue
       }
+      if (mode == "pairs" && tok ~ /^(and|plus)$/) continue
       istask = 0
       p = spec_parse_plan_token(tok)
       if (p == "" && cross && tok !~ /^(and|plus|hard)$/ && spec_parse_is_plan_name(tok)) p = tok
@@ -1239,6 +1244,18 @@ spec_parse_awk_grammar='
     if (want || cross) spec_parse__bad_token("cross-spec")
     return out
   }
+  # The index closing the parenthetical that opens at a[i], past n if none does.
+  function spec_parse__paren_close(a, i, n,   depth) {
+    for (; i <= n; i++) {
+      if (a[i] == "(") depth++
+      else if (a[i] == ")" && --depth == 0) break
+    }
+    return i
+  }
+  # A reference with the plan it is in dropped from it: <own>/2 is Task 2.
+  function spec_parse_own_ref(ref, own) {
+    return (own != "" && index(ref, own "/") == 1) ? substr(ref, length(own) + 2) : ref
+  }
   # How the parenthetical a[from..to] is read: cross, pairs or skip.
   function spec_parse__paren_mode(a, from, to,   i, prev, res) {
     res = "skip"; prev = ""
@@ -1251,13 +1268,17 @@ spec_parse_awk_grammar='
     return res
   }
   # The local dependency ids alone, the edges of this bundle graph. Takes the
-  # whole bullet, lead included. One extraction for the selector and the
-  # bundle reader, so their graphs cannot disagree about an edge.
-  function spec_parse_dep_ids(s,   n, a, i, out) {
+  # whole bullet, lead included, and the name of the plan it is in: a plan
+  # naming its own task declares a local edge. One extraction for the selector
+  # and the bundle reader, so their graphs cannot disagree about an edge.
+  function spec_parse_dep_ids(s, own,   n, a, i, out) {
     sub(/.*\*\*Dependencies:\*\*/, "", s)
     n = split(spec_parse_dep_refs(s), a, " ")
     out = " "
-    for (i = 1; i <= n; i++) if (a[i] !~ /\//) out = out a[i] " "
+    for (i = 1; i <= n; i++) {
+      a[i] = spec_parse_own_ref(a[i], own)
+      if (a[i] !~ /\//) out = out a[i] " "
+    }
     return out
   }
 

@@ -570,6 +570,7 @@ parse_tasks() {
   awk -v fv="$2" "$spec_parse_awk_fence$spec_parse_awk_grammar"'
     function flush() {
       if (cur == "") return
+      flush_deps()
       if (!fdel) printf "F\tgap\tTask %s missing field: Deliverables\n", cur
       if (!fdw) printf "F\tgap\tTask %s missing field: Done when\n", cur
       if (!fdep) printf "F\tgap\tTask %s missing field: Dependencies\n", cur
@@ -580,8 +581,9 @@ parse_tasks() {
     # Name a dependency an unclosed parenthetical swallows. The shared
     # extraction cannot read past one, and a lost edge makes an unready task
     # look ready; an id after a closed one is an ordinary edge.
-    function dep_after_paren(s,   tail, n, a, i, tok) {
-      tail = s
+    function flush_deps(   tail, n, a, i, tok) {
+      tail = depbuf
+      depbuf = ""
       if (!sub(/^[^(]*\(/, "", tail)) return
       if (tail ~ /\)/) return
       gsub(/[,;]/, " ", tail)
@@ -590,7 +592,7 @@ parse_tasks() {
         tok = a[i]
         sub(/\.+$/, "", tok)
         if (spec_parse_is_task_id(tok)) {
-          printf "F\tgap\tTask %s dependency %s at tasks.md:%d falls after a parenthetical that never closes, which swallows the rest of the line: the edge is dropped from the task graph\n", cur, tok, NR
+          printf "F\tgap\tTask %s dependency %s at tasks.md:%d falls after a parenthetical that never closes, which swallows the rest of the line: the edge is dropped from the task graph\n", cur, tok, depline
           return
         }
       }
@@ -618,6 +620,7 @@ parse_tasks() {
     }
     /^### / { flush(); next }
     cur == "" { next }
+    depbuf != "" { if (spec_parse_is_continuation($0)) depbuf = depbuf " " $0; else flush_deps() }
     !/^[ \t]+[^ \t]/ { inrepo = 0 }
     inrepo && /^[ \t]+\r$/ { next }   # a CRLF blank line, not a continuation
     inrepo {
@@ -649,7 +652,7 @@ parse_tasks() {
       fld = spec_parse_task_field($0)
       if (fld == "deliverables") fdel = 1
       else if (fld == "donewhen") fdw = 1
-      else if (fld == "dependencies") { fdep = 1; dep_after_paren($0) }
+      else if (fld == "dependencies") { fdep = 1; depbuf = $0; depline = NR }
       else if (fld == "citations") fcit = 1
       else if (fld == "effort") feff = 1
     }

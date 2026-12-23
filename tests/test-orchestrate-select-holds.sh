@@ -180,6 +180,105 @@ else
   fail "the multi-plan picker hid the message (exit $mrc, '$mout'): $(cat "$tmp/merr")"
 fi
 
+# --- One plan, two ways to name its own task ---------------------------------
+r="$tmp/own"
+plan "$r" alpha
+task "$r" alpha 1 "${bt}specs/alpha${bt} Task 2"
+task "$r" alpha 2 whenever
+seal "$r"
+pick "$r" alpha
+answers "a task naming its own plan waits for that task" "" 1
+if "$here/../scripts/spec-model.sh" "$r/specs/alpha" | grep -qx "TASKDEP${TAB}1${TAB}2"; then
+  ok "the bundle reader keeps that edge"
+else
+  fail "the bundle reader dropped the edge on the plan's own task"
+fi
+
+# --- Ids that differ only as text --------------------------------------------
+r="$tmp/ids"
+plan "$r" alpha
+task "$r" alpha 1.1 none
+task "$r" alpha 1.10 "${bt}beta${bt} Task 1.1"
+plan "$r" beta
+task "$r" beta 1.1 none
+task "$r" beta 1.10 none
+seal "$r"
+landed "$r" alpha/1.1
+landed "$r" beta/1.10
+pick "$r" alpha
+answers "Task 1.10 is not read as Task 1.1" "" 1
+says "its own line is named" "Task 1.10" "beta Task 1.1"
+
+# --- Lines that say nothing readable -----------------------------------------
+# held <label> <deps>: a line that holds its only task, whatever beta's done
+# Task 1 says.
+n=0
+held() {
+  n=$((n + 1))
+  r="$tmp/held$n"
+  plan "$r" alpha
+  task "$r" alpha 1 "$2"
+  plan "$r" beta
+  task "$r" beta 1 none
+  task "$r" beta 2 none
+  seal "$r"
+  landed "$r" beta/1
+  pick "$r" alpha
+  answers "$1" "" 1
+  says "$1" "alpha/tasks.md:10" "Task 1"
+}
+held "a bare dash does not hide what follows it" "none - blocked until the store lands"
+held "an empty line is not none" ""
+held "a second task after and in a parenthetical counts" "none (needs ${bt}beta${bt} Tasks 1 and 2)"
+held "a second pair after and in a parenthetical counts" "none (needs ${bt}beta${bt} Task 1 and Task 2)"
+held "a plan named with no task is not excused by a later parenthetical" "${bt}beta${bt} (${bt}beta${bt} Task 1)"
+held "an id after a comma past another plan's task is ambiguous" "${bt}beta${bt} Task 1, 2"
+held "a parenthetical between them does not settle it" "${bt}beta${bt} Task 1, (${bt}beta${bt} Task 1) 2"
+says "the ambiguous id is what is named" "cannot be read at '2'"
+
+r="$tmp/nested"
+plan "$r" alpha
+task "$r" alpha 1 "none (cross-spec: ${bt}beta${bt} Task 1 (the store))"
+plan "$r" beta
+task "$r" beta 1 none
+seal "$r"
+landed "$r" beta/1
+pick "$r" alpha
+answers "a note inside a cross-spec parenthetical is a note" 1 0
+
+# --- Only the task's own bullet is its line ----------------------------------
+r="$tmp/bullet"
+plan "$r" alpha
+{
+  printf '%s\n### Task 1 — an example\n\n- **Dependencies:** <task ids, or "none">\n%s\n\n' '```' '```'
+  printf '### Task 1 — a task\n\n- **Dependencies:** none\n- **Deliverables:** a doc on the %s**Dependencies:**%s line\n\n' "$bt" "$bt"
+  printf '### Task 2 — a task\n\n- **Dependencies:** Task 9\n\n### task 3 — miscased\n\n- **Dependencies:** none\n\n'
+  printf '### Task 9 — a task\n\n- **Dependencies:** Task 1\n\n'
+} >>"$r/specs/alpha/tasks.md"
+seal "$r"
+pick "$r" alpha
+answers "a fenced example and a later mention are not the task's line" 1 0
+landed "$r" alpha/1
+pick "$r" alpha
+answers "a miscased heading does not lend its line to the task above" 9 0
+
+# --- A version 1 plan's parked task ------------------------------------------
+r="$tmp/v1"
+mkdir -p "$r/specs/alpha"
+gitc "$r" init -q
+{
+  printf '# alpha — Tasks\n\n**Status:** Active\n**Format-version:** 1\n\n## Forward plan\n\n'
+  printf '### Task 1 — a task\n\n- **Dependencies:** none\n\n## Deferred\n\n'
+  printf '### Task 2 — parked\n\n- **Dependencies:** whenever\n'
+} >"$r/specs/alpha/tasks.md"
+seal "$r"
+pick "$r" alpha
+answers "a version 1 plan offers its open task" 1 0
+case $ERR in
+  *"Task 2"*) fail "a version 1 plan's parked task is reported: $ERR" ;;
+  *) ok "a version 1 plan's parked task is not reported" ;;
+esac
+
 if [ "$failures" -gt 0 ]; then
   echo "FAIL: test-orchestrate-select-holds.sh ($failures failed)" >&2
   exit 1

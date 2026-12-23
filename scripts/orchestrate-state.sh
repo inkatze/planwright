@@ -120,8 +120,8 @@
 # Framework-script safety (REQ-F1.1): the spec id, every parsed task id, every
 # Planwright-Task trailer value, and every dependency token are validated against
 # their grammar before use; a value that fails is refused and never interpolated
-# into a ref, path, or pattern (a non-conforming dependency token is dropped and
-# the line surfaced, not digit-scraped). The runtime-marker path is
+# into a ref, path, or pattern (a dependency line with a non-conforming token
+# holds its task and is surfaced, not digit-scraped). The runtime-marker path is
 # containment-checked under its base dir.
 #
 # Environment overrides (tests, worktree callers):
@@ -647,9 +647,11 @@ work="$scratch/work"
 
 # Each task: <id><TAB><line><TAB><local ids><TAB><plan/id refs><TAB><unread
 # token><TAB><raw line>, `-` for an empty field so that a read never shifts.
+# The unread token is itself (ok), (none) or (blank) when the line was read, is
+# missing or says nothing: no token holds a parenthesis beside other text.
 # The references are the shared tokenizer's (scripts/spec-parse.sh), so the
 # engine, the selector and the bundle reader agree about every edge.
-tasks=$(OS_SPEC=$spec_id awk "$spec_parse_awk_grammar"'
+tasks=$(OS_SPEC=$spec_id awk "$spec_parse_awk_fence$spec_parse_awk_grammar"'
   function some(s) { gsub(/^ +| +$/, "", s); return s == "" ? "-" : s }
   function flush(  n, a, i, refs, loc, far, bad) {
     if (pid == "") return
@@ -657,29 +659,32 @@ tasks=$(OS_SPEC=$spec_id awk "$spec_parse_awk_grammar"'
     gsub(/\t/, " ", text)
     refs = spec_parse_dep_refs(text)
     bad = spec_parse_dep_bad()
+    if (bad == "") bad = (some(text) == "-" ? "(blank)" : "(ok)")
     n = split(refs, a, " ")
     for (i = 1; i <= n; i++) {
-      # A plan naming its own task is an ordinary local edge.
-      if (index(a[i], ENVIRON["OS_SPEC"] "/") == 1) a[i] = substr(a[i], length(ENVIRON["OS_SPEC"]) + 2)
+      a[i] = spec_parse_own_ref(a[i], ENVIRON["OS_SPEC"])
       if (a[i] ~ /\//) far = far a[i] " "
       else if (index(" " loc, " " a[i] " ") == 0) loc = loc a[i] " "
     }
-    print pid "\t" line "\t" some(loc) "\t" some(far) "\t" some(bad) "\t" some(text)
+    print pid "\t" line "\t" some(loc) "\t" some(far) "\t" bad "\t" some(text)
     pid = ""
   }
   /^### Task /{ flush(); pid = spec_parse_task_id($0); at = NR; line = 0; text = ""; open = 0; next }
+  /^##[#]? / { flush(); next }
   pid == "" { next }
-  /\*\*Dependencies:\*\*/{
-    text = $0
-    sub(/.*\*\*Dependencies:\*\*/, "", text)
+  spec_parse_task_field($0) == "dependencies" {
+    text = spec_parse_task_field_value($0)
     line = NR
     open = 1
     next
   }
   open && spec_parse_is_continuation($0) { text = text " " $0; next }
   { open = 0 }
-  END { flush() }
-' "$tasks_md")
+  END { spec_parse__fence_eof(); flush() }
+' "$tasks_md") || {
+  printf '%s\n' "orchestrate-state: could not read the tasks of $tasks_md (fail closed)" >&2
+  exit 2
+}
 
 if [ -z "$tasks" ]; then
   printf '%s\n' "orchestrate-state: no task records in $tasks_md" >&2
@@ -819,10 +824,13 @@ done <<EOF
 $tasks
 EOF
 
+# Task ids are matched as text: awk compares two number-like fields as
+# numbers, which makes 1.1 and 1.10 one task.
+
 # note_malformed: surface task $id's Dependencies line when the shared
 # tokenizer could not read all of it.
 note_malformed() {
-  OS_ID=$id awk -F"$TAB" '$1 == ENVIRON["OS_ID"] && $4 != "-" && $4 != "(none)" { print "malformed-deps\t" $1 "\t" $5; exit }' "$depinfo"
+  OS_ID=$id awk -F"$TAB" '($1 "") == ENVIRON["OS_ID"] "" && $4 !~ /^\((ok|none|blank)\)$/ { print "malformed-deps\t" $1 "\t" $5; exit }' "$depinfo"
 }
 
 # far_task <plan>/<id> — the state of another plan's task, in far: completed,
@@ -847,8 +855,8 @@ far_task() {
   fi
   far=$(awk -F"$TAB" -v i="$ft_id" '
     $1 == "unreadable" { broken = 1 }
-    $1 == "task" && $2 == i { st = $3 }
-    ($1 == "degraded" && $2 != "repository") || ($1 == "withheld" && $2 == i && $3 == "own") { cut = 1 }
+    $1 == "task" && ($2 "") == i "" { st = $3 }
+    ($1 == "degraded" && $2 != "repository") || ($1 == "withheld" && ($2 "") == i "" && $3 == "own") { cut = 1 }
     END {
       if (st == "completed") print st
       else if (broken) print "?its state could not be derived"
@@ -1115,13 +1123,13 @@ while IFS="$TAB" read -r t_order t_id t_key t_deps; do
       *) continue ;;
     esac
     OS_ID=$t_id awk -F"$TAB" -v OFS="$TAB" \
-      '$1 == ENVIRON["OS_ID"] { $4 = "its checkout'"'"'s base ref does not resolve to a commit" } { print }' \
+      '($1 "") == ENVIRON["OS_ID"] "" { $4 = "its checkout'"'"'s base ref does not resolve to a commit" } { print }' \
       "$fields" >"$fields.new" && mv "$fields.new" "$fields" || exit 2
   fi
   id=$t_id
   deps=$t_deps
   note_malformed
-  case $(awk -F"$TAB" -v i="$t_id" '$1 == i { print $2; exit }' "$fields") in
+  case $(awk -F"$TAB" -v i="$t_id" '($1 "") == i "" { print $2; exit }' "$fields") in
     duplicate) ev=alias-duplicate ;;
     malformed) ev=alias-malformed ;;
     none) ev="work-repository-unresolved" ;;
@@ -1154,16 +1162,20 @@ while IFS="$TAB" read -r _ id evstate evidence contra c_pr c_date key deps; do
       unread=0
       : >"$scratch/holds"
       hold() { printf 'dep-hold%s%s%s%s%s%s%s%s\n' "$TAB" "$id" "$TAB" "$1" "$TAB" "$d_line" "$TAB" "$2" >>"$scratch/holds"; }
-      d_rec=$(OS_ID=$id awk -F"$TAB" '$1 == ENVIRON["OS_ID"] { print $2 "\t" $3 "\t" $4; exit }' "$depinfo")
+      d_rec=$(OS_ID=$id awk -F"$TAB" '($1 "") == ENVIRON["OS_ID"] "" { print $2 "\t" $3 "\t" $4; exit }' "$depinfo")
       d_line=${d_rec%%"$TAB"*}
       d_rec=${d_rec#*"$TAB"}
       d_far=${d_rec%%"$TAB"*}
       d_bad=${d_rec#*"$TAB"}
       case $d_bad in
-        -) ;;
+        '(ok)') ;;
         '(none)')
           unread=1
           hold no-line "it has no dependency line"
+          ;;
+        '(blank)')
+          unread=1
+          hold no-line "its dependency line is empty (a task with none says none)"
           ;;
         *)
           unread=1
@@ -1215,11 +1227,11 @@ while IFS="$TAB" read -r _ id evstate evidence contra c_pr c_date key deps; do
   case "$st:$ev" in
     blocked:*) cat "$scratch/holds" ;;
     in-progress:branch-commits | in-progress:remote-branch-commits)
-      awk -F"$TAB" -v i="$id" '$1 == i { print "closed-pr\t" i "\t" $2; exit }' "$scratch/closed"
+      awk -F"$TAB" -v i="$id" '($1 "") == i "" { print "closed-pr\t" i "\t" $2; exit }' "$scratch/closed"
       ;;
   esac
   if [ "$per_task" -eq 1 ]; then
-    frec=$(awk -F"$TAB" -v i="$id" '$1 == i { print $2 "\t" $3 "\t" $4; exit }' "$fields")
+    frec=$(awk -F"$TAB" -v i="$id" '($1 "") == i "" { print $2 "\t" $3 "\t" $4; exit }' "$fields")
     if [ -n "$frec" ]; then
       fclass=${frec%%"$TAB"*}
       frest=${frec#*"$TAB"}
@@ -1245,7 +1257,7 @@ while IFS="$TAB" read -r _ id evstate evidence contra c_pr c_date key deps; do
           for d in $deps; do
             case " $failed_ids " in
               *" $d "*)
-                dkey=$(awk -F"$TAB" -v i="$d" '$2 == i { print $8; exit }' "$work")
+                dkey=$(awk -F"$TAB" -v i="$d" '($2 "") == i "" { print $8; exit }' "$work")
                 printf 'withheld%s%s%sdependency%s%s\n' "$TAB" "$id" "$TAB" "$TAB" "$(label_of_key "$dkey")"
                 break
                 ;;

@@ -743,6 +743,38 @@ run_v 0 "$root/fixture"
 has "after a parenthetical"
 has "dependency 2"
 
+# A parenthetical closed on the bullet's next line is closed, and one that
+# is not still swallows an id there.
+write_bundle "$root/fixture" Draft
+cat >>"$root/fixture/tasks.md" <<'EOF'
+
+### Task 4 — Qualifier closed on the wrapped line
+
+- **Deliverables:** Nothing.
+- **Done when:** Never.
+- **Dependencies:** Task 1 (once Task 2
+  settles), Task 3
+- **Citations:** D-1
+- **Estimated effort:** half day
+EOF
+run_v 0 "$root/fixture"
+lacks "after a parenthetical"
+write_bundle "$root/fixture" Draft
+cat >>"$root/fixture/tasks.md" <<'EOF'
+
+### Task 4 — Unclosed qualifier, id on the wrapped line
+
+- **Deliverables:** Nothing.
+- **Done when:** Never.
+- **Dependencies:** Task 1 (blocked,
+  Task 2
+- **Citations:** D-1
+- **Estimated effort:** half day
+EOF
+run_v 0 "$root/fixture"
+has "after a parenthetical"
+has "dependency 2"
+
 # A second closed qualifier hides nothing either.
 write_bundle "$root/fixture" Draft
 cat >>"$root/fixture/tasks.md" <<'EOF'
