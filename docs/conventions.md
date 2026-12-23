@@ -196,20 +196,19 @@ Planwright-Task: orchestration-concurrency/6
   mapping.)
 
 `/execute-task` stamps the trailer automatically. For **manual or solo
-commits**, add it yourself — either with git's native flag:
+commits**, add it yourself in two commands. The shared helper checks the form
+of each ref and prints one trailer line per task (in a terminal, end its empty
+input with Ctrl-D):
+
+```sh
+scripts/planwright-commit-trailers.sh orchestration-concurrency/6
+```
+
+Then commit with each printed line written out in its own `--trailer`:
 
 ```sh
 git commit -m "fix(lock): release the spec lock on SIGTERM" \
   --trailer "Planwright-Task: orchestration-concurrency/6"
-```
-
-or through the shared helper, which grammar-validates each ref and emits one
-trailer per task (handy for a bundle):
-
-```sh
-printf '%s\n' "$message" \
-  | scripts/planwright-commit-trailers.sh orchestration-concurrency/3 \
-  | git commit -F -
 ```
 
 The trailer is additive: it introduces no Claude or co-author attribution, so
