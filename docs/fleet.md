@@ -3168,15 +3168,13 @@ of the session's on the server that answers, the row is released whichever
 server that is.
 
 A launch that died before its row recorded a window may have left its fleet
-record behind. `retire` does not clear that one, since it may be the record of a
-session of the same name on another tmux server: it reports `registry` and the
-row as held and says why. Until the record is cleared, every later `retire` says
-the same, the name cannot be launched again, and, unless it is a mission
-control's, the row takes a slot of the host-wide bound. What clears the record
-is `scripts/fleet-registry-reconcile.sh`, once the record's window is gone. It
-needs a running tmux server, and a tower's sweep runs it, or you do by hand;
-mission control does not. Run it on the tmux server the session was started on:
-from another one it takes the session for gone. Then `retire` the session again.
+record behind. While that record carries the session's name, `retire` leaves it,
+since it may be a session's still running on another tmux server, and reports
+`registry` and the row as held. The row stays held while that record is there,
+and mission control does not clear it yet; a later planwright is meant to.
+Meanwhile the name cannot be launched again, and the row counts against the
+host-wide bound unless it is a mission control's. If the session had a worktree,
+no other launch is let into it, nor onto the branch checked out there.
 
 A session whose row is held keeps running beside your pane until a later
 `retire` finds it alone: the keeper tries a landed or idle one again on each

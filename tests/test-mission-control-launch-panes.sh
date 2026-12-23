@@ -508,7 +508,7 @@ cat "$marker" >"$tmp/marker-kept"
 retire "$NAME"
 kept_record "the fleet record of a launch that died early is reported held, with the row" "$NAME" "$marker" "$tmp/marker-kept"
 window_open "$WIN" && fail "the launch that died early keeps its window: $OUT $ERR" || ok "and its window closes"
-case $ERR in *"retire $NAME again"*) ok "and stderr says when to retire it again" ;; *) fail "nothing says what holds the row: $ERR" ;; esac
+case $ERR in *"$NAME stays registered over its fleet record"*) ok "and stderr says what holds the row" ;; *) fail "nothing says what holds the row: $ERR" ;; esac
 # One a session of that name left on another server is no less its.
 awk -F '\t' -v OFS='\t' '{ sub(/ [0-9]+\.[0-9]+ /, " 1.1 "); print }' "$tmp/marker-kept" >"$marker"
 cmp -s "$marker" "$tmp/marker-kept" && fail "fixture: the fleet record names no tmux server"
