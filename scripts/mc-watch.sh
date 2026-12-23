@@ -238,6 +238,24 @@ ours() {
   esac
 }
 
+# runs_loop <pid> <slot>: the 0 of ours for a loop started as this script
+# starts one, from procfs with no process started, for a reader that asks about
+# every watcher at once. A failure says only that ours has to be asked.
+runs_loop() {
+  mc_valid_uint "$1" && kill -0 "$1" 2>/dev/null && [ -r "/proc/$1/cmdline" ] || return 1
+  {
+    IFS= read -r -d '' rl_shell && IFS= read -r -d '' rl_path && IFS= read -r -d '' rl_verb \
+      && IFS= read -r -d '' rl_p && IFS= read -r -d '' rl_program \
+      && IFS= read -r -d '' rl_s && IFS= read -r -d '' rl_slot || return 1
+    ! IFS= read -r -d '' rl_more && [ -z "$rl_more" ] || return 1
+  } 2>/dev/null <"/proc/$1/cmdline" || return 1
+  [ "$rl_shell $rl_verb $rl_p $rl_program $rl_s $rl_slot" = "/bin/bash loop --program $program --slot $2" ] || return 1
+  case $rl_path in
+    /*/mc-watch.sh) [ -f "$rl_path" ] ;;
+    *) return 1 ;;
+  esac
+}
+
 record_pid() { [ -f "$wdir/$1.rec" ] && cut -f1 "$wdir/$1.rec" | head -n 1; }
 
 stop_slot() {
@@ -564,7 +582,7 @@ case $verb in
     mc_now_arg "$now"
     for s in $(slots); do
       IFS='	' read -r pid _ duty script cadence cost <"$wdir/$s.rec" || continue
-      ours "$pid" "$s"
+      runs_loop "$pid" "$s" || ours "$pid" "$s"
       case $? in
         0) state=running ;;
         2) state=unverified ;;
