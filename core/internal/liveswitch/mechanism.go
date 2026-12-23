@@ -306,7 +306,7 @@ func (m *Mechanism) Current(ctx context.Context, slice, rules string) (bool, err
 // executable's build is no part of either, so a release that changes none of
 // them changes nothing here. Otherwise the window ends, open or closed, clean
 // or unclean, as it does at the first digest recorded where it held none, and
-// a new one opens with the next input. A changed version also turns a live
+// a new one opens with the next input unless the slice is live everywhere. A changed version also turns a live
 // switch off; changed judging code alone leaves it on. A switch the operator
 // turned off stays off. Each ending is logged, and that of an unclean window
 // reported.
@@ -351,7 +351,11 @@ func (m *Mechanism) Rebase(ctx context.Context, slice, rules string) error {
 		} else {
 			write = &store.SwitchWrite{State: sw.State, Held: sw.Held, Reported: sw.Reported}
 			if ended != "" {
-				text := fmt.Sprintf("slice %s's trial changed, %s: its window restarts with its next input, and the one it had ended: %s", s.Name, what, ended)
+				next := "its window restarts with its next input"
+				if sw.State == store.SwitchOn {
+					next = "none opens while it is live everywhere"
+				}
+				text := fmt.Sprintf("slice %s's trial changed, %s: %s, and the one it had ended: %s", s.Name, what, next, ended)
 				sum := sha256.Sum256([]byte(s.Name + "\x00" + version + "\x00" + judging))
 				write.Log = &store.DecisionEntry{Outcome: sw.State, Tier: Tier, Class: s.Name, Reason: text,
 					Digest: "sha256:" + hex.EncodeToString(sum[:])}

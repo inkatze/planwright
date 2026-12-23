@@ -197,6 +197,9 @@ func TestChangedJudgingCodeEndsTheWindowAlone(t *testing.T) {
 	if !later.Live(t.Context(), question.Name, "") {
 		t.Error("changed judging code turned a live switch off")
 	}
+	if logs := f.logged(); strings.Contains(logs[len(logs)-1].Reason, "restarts with its next input") || !strings.Contains(logs[len(logs)-1].Reason, "none opens while it is live everywhere") {
+		t.Errorf("the ending under a live switch logged %q", logs[len(logs)-1].Reason)
+	}
 	if err := later.Observe(t.Context(), question.Name, Observation{}); err != nil {
 		t.Fatal(err)
 	}
