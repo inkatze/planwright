@@ -11,11 +11,12 @@ import (
 )
 
 // Launch is the launch record a session's row is written from: the session
-// that launched it (empty when the core launched it for no session) and the
-// scratch directory it was given.
+// that launched it (empty when the core launched it for no session), the
+// scratch directory it was given and the planwright root it runs from.
 type Launch struct {
 	Launcher string
 	Scratch  string
+	Root     string
 }
 
 // querier is what a read inside or outside a transaction needs.
@@ -112,10 +113,10 @@ func (s *Store) launch(ctx context.Context, r Session, l Launch, more func(*sql.
 		}
 		at := s.clock.Now().Unix()
 		_, err = tx.ExecContext(ctx, `INSERT INTO sessions (id,type,program,owner,owner_role,unit,branch,pr,worktree,
-			protected,policy,repo,release,launcher,attended,holds,scratch,created,updated)
-			VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,0,?,?,?,?)`,
+			protected,policy,repo,release,launcher,attended,holds,scratch,root,created,updated)
+			VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,0,?,?,nullif(?,''),?,?)`,
 			r.ID, r.Type, program, owner, ownerRole, r.Unit, r.Branch, r.PR, r.Worktree, protected, policy,
-			r.Repo, r.Release, l.Launcher, holds, l.Scratch, at, at)
+			r.Repo, r.Release, l.Launcher, holds, l.Scratch, l.Root, at, at)
 		if err != nil {
 			return err
 		}
@@ -241,6 +242,12 @@ func (s *Store) RetireIf(ctx context.Context, id string, still func(Worker) erro
 		}
 		return s.retire(ctx, tx, id)
 	})
+}
+
+// Collect retires a session its caller saw end. An unread item does not hold
+// it: the item outlives the row.
+func (s *Store) Collect(ctx context.Context, id string) error {
+	return s.write(ctx, func(tx *sql.Tx) error { return s.retire(ctx, tx, id) })
 }
 
 func (s *Store) retire(ctx context.Context, tx *sql.Tx, id string) error {

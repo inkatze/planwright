@@ -42,6 +42,7 @@ func (c *call) cache() string { return filepath.Join(c.worktree, ".claude", "ste
 type record struct {
 	store.StepRecord
 	Type     string
+	Kind     string
 	RefireOf string
 }
 
@@ -64,6 +65,8 @@ func parseRecord(name string, body []byte) (record, error) {
 		switch key {
 		case "type":
 			rec.Type = val
+		case "kind":
+			rec.Kind = val
 		case "point":
 			rec.Point = val
 		case "step":

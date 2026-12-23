@@ -5,6 +5,7 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"os/exec"
@@ -42,6 +43,11 @@ var builds = struct {
 }{bins: map[string]string{}}
 
 func TestMain(m *testing.M) {
+	if spec := os.Getenv(handoverFixture); spec != "" {
+		// It returns only when it could not become the next daemon.
+		fmt.Fprintln(os.Stderr, handOver(spec))
+		os.Exit(1)
+	}
 	dir, err := os.MkdirTemp("", "planwright-builds-")
 	if err != nil {
 		panic(err)

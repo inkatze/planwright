@@ -2,7 +2,7 @@
 
 CI's two macOS jobs (`macos-suite` and `macos-smoke` in
 `.github/workflows/ci.yml`) can run on a self-hosted runner on the offload
-Mac instead of GitHub's hosted macOS. Both jobs run once per push to `main`
+Mac instead of GitHub's hosted macOS. Both jobs run only on a push to `main`
 and on no pull-request event, so that runner only ever takes this
 repository's merged code, and only after a repository variable turns it on.
 Without the variable the jobs run on GitHub's `macos-latest`.
@@ -20,23 +20,27 @@ must stay identical.
 
 ## When the macOS jobs run
 
-Both macOS jobs carry `if: github.event_name == 'push'`, and `ci.yml` runs on
-a push to `main` only, so they run once for every merge and never on a pull
-request: a pull-request run lists them as skipped, whether the pull request
-is a draft, ready or labelled, and neither a ready flip nor a label starts a
-`ci` run. Nothing waits on macOS before a merge. The ready-guard and the
+Both macOS jobs run only on a push, and `ci.yml` runs on a push to `main`
+only, so they run after a merge, unless a newer merge takes over (below), and
+never on a pull request: a pull-request run lists them as skipped, whether the
+pull request is a draft, ready or labelled, and neither a ready flip nor a
+label starts a `ci` run. Nothing waits on macOS before a merge. The ready-guard and the
 mission-control readiness check count the skipped macOS checks as passing,
 like any skipped check, and a pull request's required checks are `check` and
 `title`.
 
-Each push to `main` runs in a concurrency group of its own that never cancels
-in progress, so a burst of merges gets one macOS run per merge and none is
-cancelled or replaced. On that run the `check` job's `macOS results` step
-joins both jobs, so a macOS failure fails the run and `main` is red
-(`docs/CONTRIBUTING.md` says what a red `main` holds back).
-`check:workflow-posture` holds the workflow to all of this: no macOS job
-reachable from a pull-request event, a group per push that nothing cancels,
-and `check` joining the macOS results on a push.
+Each push to `main` gets a `ci` run of its own that no later push cancels or
+replaces. The macOS jobs alone give way: a newer push cancels an older one's,
+or has them skipped if they have not started, so skipped or cancelled macOS
+jobs after a burst of merges are no runner fault. A release commit's run keeps
+its own, and so does a re-run of all jobs. On each run the `check` job's
+`macOS results` step joins both jobs, so a macOS failure fails the run and
+`main` is red, while a job a newer push took over does not fail it, and if the
+run passes that way it does not decide whether `main` is red
+(`docs/CONTRIBUTING.md` has the rule, and what a red `main` holds back).
+`check:workflow-posture` holds the workflow to this: no macOS job reachable
+from a pull-request event, a run per push that nothing cancels, macOS jobs that
+only a newer push takes over, and `check` joining the macOS results on a push.
 
 ## How a run picks its runner
 
@@ -232,7 +236,9 @@ gh variable delete PLANWRIGHT_MAC_RUNNER --repo inkatze/planwright
 New runs then use GitHub's hosted macOS. For a run already stuck in the
 queue, cancel it and re-run **all** of its jobs (`gh run cancel <run-id>`,
 then `gh run rerun <run-id>`). Re-running only the failed jobs reuses the old
-`plan` job's choice and queues for the Mac again. No later push to `main`
-cancels or replaces the stuck run, so it waits until someone cancels it; a
-cancelled run decides nothing about whether `main` is red, and its re-run
-does. Set the variable back when the runner is up again.
+`plan` job's choice and queues for the Mac again. The next push to `main`
+usually cancels the waiting macOS jobs of an older run, which then ends by
+itself. With no newer push, on a release commit's run or on a re-run, they wait
+until someone cancels the run. A cancelled run decides nothing about whether
+`main` is red, and its re-run does. Set the variable back when the runner is up
+again.

@@ -105,7 +105,8 @@ func switches(root string) func(*store.Store) (*liveswitch.Mechanism, error) {
 			Slices:      append(recorder.Slices(), readiness.Slice, sessions.Slice),
 			Window:      liveswitch.ConfigWindow(root),
 			EarlyGoLive: liveswitch.ConfigEarlyGoLive(root),
-			MustAllow:   func() error { return mustAllowHolds(root) },
+			MustAllow:   func() (string, error) { return "", mustAllowHolds(root) },
+			Rules:       liveswitch.NoRules,
 		})
 	}
 }

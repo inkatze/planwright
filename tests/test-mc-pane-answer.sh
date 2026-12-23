@@ -570,6 +570,7 @@ if (
       echo "skip: the unreadable dialog record case (the mode does not deny reading here)"
     fi
   fi
+  # shellcheck disable=SC2032 # msp_record's own awk is meant, not one xargs runs
   awk() {
     rm -f "$rec"
     command awk "$@"

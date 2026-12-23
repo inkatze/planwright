@@ -33,6 +33,24 @@ LISTED_MAX=20
 # whose lease is older than this has lost its mod, and the relay and the
 # tick take it back.
 MOD_LEASE=300
+# How long one stream-json wake may take, and how long one stopped there may
+# take to finish the message it is writing before it is killed. A session that
+# no longer reads its input would otherwise hold the wake lock, and every
+# target after it, for good: not every caller's bound sends a KILL. Over the
+# journal-lock and input-pipe waits of a steer at their defaults (a much
+# longer fleet_input_write_timeout_seconds is cut short here); the grace is
+# under the runner's own (WAKE_GRACE in scripts/mc-watch.sh), which leaves the
+# rest of it for the mark.
+STEER_SECONDS=40
+STEER_GRACE=10
+# How long a relay waits for the wake lock: longer than one hung stream-json
+# wake and the checks before it take, or a prompt's relay would give up on a
+# holder about to finish, and well under the runner's bound (WAKE_SECONDS
+# there). A holder with more to do than that (several targets hung or slow to
+# check, a hung tmux, a listing the machine is slow to read) outlasts it. On
+# the clock, since a count of lock-lib.sh's tries takes several times as long
+# on a busy machine.
+WAKE_LOCK_SECONDS=80
 
 usage() {
   mc_usage_fail "usage: mc-wake.sh target add|remove|list --program <p> [<worker>] [--mod] | relay --program <p> | tick --program <p> [--now <epoch>] | compose --program <p> <target>"
@@ -86,23 +104,24 @@ already acted and nothing in it is for the operator; it stays listable.
 With the table unreadable every event wakes, said on stderr.
 AN EVENT WHOSE SUBJECT IS GONE never wakes either: relay, tick and compose
 mark it submitted unsent (mc-event.sh prune --gone, run by hand, clears the
-same ones from the store). Gone is a pending-prompt-overdue for a session
+same ones from the store). Gone is a pending-prompt-overdue whose
+request is no longer pending or, where that cannot be told, whose session
 scripts/mc-session-names.sh does not name, a handover-requested or
 mission-control-announce naming a session that is not the program's holder,
-and a merged or closed pull request (merge-ready, readiness-due,
-ready-to-merge, ready-offer), judged before the merge-ready check below. A
-pending-prompt is never judged gone, since one carries several workers'
-requests under the first one's name. A read that fails or comes back empty,
-or a subject that cannot be resolved, keeps the event: it is not dropped as
-gone.
+a merged or closed pull request (merge-ready, readiness-due,
+ready-to-merge, ready-offer), judged before the merge-ready check below, and
+a pending-prompt none of whose requests, whichever workers', is still
+pending. A read that fails or comes back empty, or a subject that cannot be
+resolved, keeps the event: it is not dropped as gone.
 A merge-ready event is checked against the forge before it wakes
 (scripts/mc-merge-ready.sh fresh): one whose pull request merged, closed
 or moved to another head is marked submitted unsent; one whose bot round is
-unfinished, or whose state cannot be read, is left out of that wake and
-stays pending for a later one.
-One wake per target carries 20 of its pending events, oldest first and,
-in the tick, never-sent ones ahead of staged ones (the rest wait for a
-later wake), naming each one's kind and subject, re-checked against
+unfinished, whose state cannot be read, or that the time one wake may spend
+on these checks did not reach, is left out of that wake and stays pending
+for a later one.
+One wake per target carries 20 of its pending events, oldest first but
+the prompts waiting on a decision ahead of the others and, in the tick,
+never-sent ones ahead of staged ones (the rest wait for a later wake), naming each one's kind and subject, re-checked against
 their grammar, never its free text, which the session reads through the
 `mc-event.sh list --program <p> <id>...` command the wake prints. A wake
 carrying a usage-reset event also names the `mc-usage.sh report` command
@@ -123,6 +142,13 @@ events to marking them, so relays from the runner's pass
 and a run by hand never send a target the same event twice: the later one
 finds it marked. A tick still resends what is only staged, as above, and
 two ticks run at once may both be due.
+A RELAY OR A TICK TOLD TO STOP (the bound the runner puts on both, a TERM)
+frees the wake lock and exits 143: at once, or, while a wake is on its way
+to a session, once that wake has gone or failed and, if it went, its events
+are marked. A tmux relay stopped before it saw its paste in the pane cannot
+say whether it pasted: those events stay pending, so that wake may be sent
+twice, never lost. The targets it did not reach keep their events pending,
+and a tick stopped before it was done with them all is still due.
 
 Usage:
   mc-wake.sh target add --program <p> <worker> [--mod]
@@ -143,7 +169,9 @@ Usage:
         refused<TAB><worker><TAB><exit>      the relay declined (a dialog
                                              open, an earlier wake staged,
                                              a message shaped like a new
-                                             unit of work)
+                                             unit of work), or was stopped:
+                                             124 at its own time limit, 143
+                                             with the relay
         failed<TAB><worker>                  its events could not be read
                                              or marked (named on stderr)
       or `paused` under the fleet daemon pause (`blocked<TAB><exit>` when
@@ -165,7 +193,7 @@ failure); 1 a store that cannot be read or written (the fleet registry
 included), a failed target, a wake lock held past its budget, or a
 blocked daemon gate; 2 usage; 3 the
 program is not configured; 4 a compose or claim refused because the caller
-is not a mission-control session.
+is not a mission-control session; 143 a relay or a tick told to stop.
 
 Portable bash 3.2 / BSD tooling.
 HELP
@@ -291,52 +319,67 @@ require_mc_caller() {
   exit 4
 }
 
+# How long one wake may spend asking the forge which events are gone
+# (mc_event_gone) and which merge-ready ones still hold
+# (drop_stale_merge_ready), in seconds. The two together stay well inside the
+# time the panel mod gives a script (SCRIPT_TIMEOUT_MS in
+# hooks/mission-control/register.tsx): a compose killed there has printed and
+# marked nothing, so its session would never be woken.
+GONE_SECONDS=5
+FRESH_SECONDS=8
+
 # drop_stale_merge_ready <target>: SEL_ROWS without the merge-ready events
 # that must not be pushed now, each checked against the forge once more
 # (scripts/mc-merge-ready.sh fresh). One whose pull request merged, closed
 # or moved on is marked submitted unsent, so it never wakes; one whose bot
 # round is unfinished, or whose state cannot be read, is left out of this
 # wake and unmarked, so a later wake can still carry it, the unreadable one
-# named on stderr. An event whose text names no pull request and head is
+# named on stderr, and so is one FRESH_SECONDS ran out before. The checks start
+# at a random event, or the same held ones could use up that time on every
+# wake and the rest never be reached. An event whose text names no pull request and head is
 # left as it is.
 drop_stale_merge_ready() {
-  ds_keep="" ds_gone=""
-  while IFS= read -r ds_row; do
-    [ -n "$ds_row" ] || continue
-    ds_kind=$(printf '%s\n' "$ds_row" | cut -f3)
-    if [ "$ds_kind" = merge-ready ]; then
-      ds_text=$(printf '%s\n' "$ds_row" | cut -f5)
-      ds_pr=${ds_text%% *}
-      ds_head=$(printf '%s\n' "$ds_text" | sed -n 's/.*--match-head-commit \([0-9a-f]\{40\}\).*/\1/p')
-      case $ds_pr in
-        */*#[0-9]*) ;;
-        *) ds_head="" ;;
-      esac
-      if [ -n "$ds_head" ]; then
-        ds_why=$(/bin/bash "$script_dir/mc-merge-ready.sh" fresh --program "$program" \
-          --repo "${ds_pr%#*}" --pr "${ds_pr##*#}" --head "$ds_head" 2>/dev/null </dev/null)
-        ds_rc=$?
-        case $ds_rc in
-          0) ;;
-          4)
-            ds_gone="$ds_gone $(printf '%s\n' "$ds_row" | cut -f1)"
-            continue
-            ;;
-          5) continue ;;
-          *)
-            printf '%s: %s: held: %s\n' "$prog" "$(sanitize_printable "$ds_pr" -)" \
-              "$(sanitize_printable "${ds_why#*	}" "fresh exited $ds_rc")" >&2
-            continue
-            ;;
-        esac
-      fi
+  ds_gone="" ds_out="" ds_late=0
+  ds_from=$SECONDS
+  while IFS='	' read -r ds_id ds_pr ds_head; do
+    [ -n "$ds_id" ] || continue
+    ds_left=$((FRESH_SECONDS - (SECONDS - ds_from)))
+    if [ "$ds_left" -le 0 ]; then
+      ds_out="$ds_out $ds_id"
+      ds_late=$((ds_late + 1))
+      continue
     fi
-    ds_keep="$ds_keep$ds_row
-"
+    ds_why=$(/bin/sh "$script_dir/bounded-run.sh" "$ds_left" /bin/bash "$script_dir/mc-merge-ready.sh" fresh --program "$program" \
+      --repo "${ds_pr%#*}" --pr "${ds_pr##*#}" --head "$ds_head" 2>/dev/null </dev/null)
+    ds_rc=$?
+    case $ds_rc in
+      0) ;;
+      4) ds_gone="$ds_gone $ds_id" ;;
+      5) ds_out="$ds_out $ds_id" ;;
+      *)
+        printf '%s: %s: held: %s\n' "$prog" "$(sanitize_printable "$ds_pr" -)" \
+          "$(sanitize_printable "${ds_why#*	}" "fresh exited $ds_rc")" >&2
+        ds_out="$ds_out $ds_id"
+        ;;
+    esac
   done <<EOF
-$SEL_ROWS
+$(printf '%s\n' "$SEL_ROWS" | R=$RANDOM awk -F '\t' '
+  $3 == "merge-ready" {
+    pr = $5; sub(/ .*/, "", pr)
+    if (pr !~ /\/.*#[0-9]/ || !match($5, /--match-head-commit [0-9a-f]+/)) next
+    head = substr($5, RSTART + 20, 40)
+    if (length(head) == 40 && head !~ /[^0-9a-f]/) row[n++] = $1 "\t" pr "\t" head
+  }
+  END { for (i = 0; i < n; i++) print row[(i + ENVIRON["R"]) % n] }')
 EOF
-  SEL_ROWS=$(printf '%s' "$ds_keep")
+  [ "$ds_late" -eq 0 ] || printf '%s\n' "$prog: $ds_late merge-ready event(s) not checked within ${FRESH_SECONDS}s are left for a later wake" >&2
+  if [ -n "$ds_gone$ds_out" ]; then
+    # One stream, the ids on its first line: an environment string is one a
+    # large backlog would outgrow.
+    SEL_ROWS=$(printf '%s\n%s\n' "$ds_gone$ds_out" "$SEL_ROWS" | awk -F '\t' '
+      NR == 1 { n = split($0, d, " "); for (i = 1; i <= n; i++) drop[d[i]] = 1; next }
+      NF && !($1 in drop)') || return 1
+  fi
   if [ -n "$ds_gone" ]; then
     # shellcheck disable=SC2086 # one event id per word
     mc_event mark --program "$program" --target "$1" submitted $ds_gone
@@ -355,7 +398,7 @@ select_events() {
   # Marked in batches, so a large backlog never outgrows the argument list
   # and holds back the events that do wake.
   sel_routine=$(printf '%s\n' "$SEL_ROWS" | mc_event_wakes --routine | awk -F '\t' '{ print $1 }')
-  sel_gone=$(printf '%s\n' "$SEL_ROWS" | mc_event_wakes | mc_event_gone "$program")
+  sel_gone=$(printf '%s\n' "$SEL_ROWS" | mc_event_wakes | mc_event_gone "$program" "$GONE_SECONDS")
   sel_ids=$(printf '%s\n%s\n' "$sel_routine" "$sel_gone" | awk 'NF && !seen[$0]++')
   if [ -n "$sel_ids" ]; then
     printf '%s\n' "$sel_ids" | awk '{ printf "%s%s", (NR % 200 != 1 ? " " : (NR > 1 ? "\n" : "")), $0 } END { print "" }' \
@@ -378,13 +421,16 @@ select_events() {
   fi
   SEL_ROWS=$(printf '%s\n' "$SEL_ROWS" | mc_event_wakes)
   drop_stale_merge_ready "$1" || return 1
-  if [ "$2" = unsubmitted ]; then
-    # Never-sent events first, so a backlog of staged ones nobody has
-    # acknowledged cannot keep a newer event out of every wake.
-    SEL_ROWS=$(printf '%s\n' "$SEL_ROWS" | awk -F '\t' 'NF && $NF == "-"; NF && $NF != "-" { s[++n] = $0 } END { for (i = 1; i <= n; i++) print s[i] }')
-  else
-    SEL_ROWS=$(printf '%s\n' "$SEL_ROWS" | awk -F '\t' '$NF == "-"')
-  fi
+  # Never-sent events first, so a backlog of staged ones nobody has
+  # acknowledged cannot keep a newer event out of every wake; and among those
+  # the prompts, since a worker stands still until each is answered, and
+  # older events than one wake carries would hold one back.
+  SEL_ROWS=$(printf '%s\n' "$SEL_ROWS" | W=$2 awk -F '\t' '
+    !NF { next }
+    $NF == "-" && ($3 == "pending-prompt" || $3 == "pending-prompt-overdue") { print; next }
+    $NF == "-" { r[++m] = $0; next }
+    ENVIRON["W"] == "unsubmitted" { s[++n] = $0 }
+    END { for (i = 1; i <= m; i++) print r[i]; for (i = 1; i <= n; i++) print s[i] }')
   SEL_TOTAL=$(printf '%s' "$SEL_ROWS" | awk 'NF { n++ } END { print n + 0 }')
   # One wake carries the first LISTED_MAX; the rest wait for a later wake.
   SEL_ROWS=$(printf '%s\n' "$SEL_ROWS" | M=$LISTED_MAX awk 'NF && ++n <= ENVIRON["M"] + 0')
@@ -411,6 +457,18 @@ wake_text() {
     printf 'Then acknowledge them with: %s mark --program %s --target %s submitted %s\n' \
       "$wt_cmd" "$program" "$5" "$3"
   fi
+}
+
+# wake_term: a TERM while `each` runs. Held back while a wake is being sent
+# and marked, or its session would get the same events again.
+sending=0
+cut=0
+wake_term() {
+  if [ "$sending" -eq 1 ]; then
+    cut=1
+    return 0
+  fi
+  exit 143
 }
 
 # send <worker> unmarked|unsubmitted: one wake for the worker's events that
@@ -499,12 +557,18 @@ send() {
     rm -f "$sd_msg"
     return 1
   }
+  sd_out=""
+  sending=1
   if [ "$sd_mark" = submitted ]; then
-    /bin/sh "$script_dir/fleet-streamjson.sh" steer "$sd_w" --message-file "$sd_msg" >/dev/null 2>&1
+    sd_out=$(/bin/sh "$script_dir/bounded-run.sh" -k "$STEER_GRACE" "$STEER_SECONDS" \
+      /bin/sh "$script_dir/fleet-streamjson.sh" steer "$sd_w" --message-file "$sd_msg" 2>/dev/null)
   else
     /bin/sh "$script_dir/orchestrate-relay.sh" deliver tmux "$sd_handle" "$sd_msg" >/dev/null 2>&1
   fi
   sd_rc=$?
+  # A steer signalled once its message is written says it was sent, then exits
+  # on the signal.
+  case $sd_out in "steered "*) sd_rc=0 ;; esac
   sd_said=$sd_mark
   case $sd_rc in
     0) ;;
@@ -519,15 +583,25 @@ send() {
       sd_said=unconfirmed
       ;;
     *)
-      rm -f "$sd_msg"
+      # A tmux relay ended by a signal may or may not have pasted. Its events
+      # stay unmarked, since they may never have gone, and its file stays,
+      # since a pasted line would name it.
+      [ "$sd_mark" = staged ] && [ "$sd_rc" -gt 128 ] || rm -f "$sd_msg"
       printf 'refused\t%s\t%s\n' "$sd_w" "$sd_rc"
       return 0
       ;;
   esac
-  # shellcheck disable=SC2086 # one event id per word
-  mc_event mark --program "$program" --target "$sd_w" "$sd_mark" $sd_ids
-  # Exit 3: an event was pruned since it was listed; the rest are marked.
-  case $? in 0 | 3) ;; *) return 1 ;; esac
+  # The TERM that cuts a relay short reaches a mark in flight too, so that one
+  # is made again.
+  for sd_try in 1 2; do
+    # Started after the TERM, it is not among what the bound's KILL ends, so
+    # it must not hold the runner's pipe open.
+    # shellcheck disable=SC2086 # one event id per word
+    mc_event mark --program "$program" --target "$sd_w" "$sd_mark" $sd_ids >/dev/null
+    # Exit 3: an event was pruned since it was listed; the rest are marked.
+    case $? in 0 | 3) break ;; esac
+    [ "$cut" -eq 1 ] && [ "$sd_try" -eq 1 ] || return 1
+  done
   printf '%s\t%s\t%s\n' "$sd_said" "$sd_w" "$sd_n"
 }
 
@@ -541,13 +615,29 @@ mod_live() {
   [ "$ml_at" -le "$NOW" ] && [ $((NOW - ml_at)) -lt "$MOD_LEASE" ]
 }
 
+# take_wake_lock: the program's wake lock, waited for in short turns until
+# WAKE_LOCK_SECONDS are spent. Only a held lock is waited for: any other
+# failure would not clear.
+take_wake_lock() {
+  tw_from=$SECONDS
+  while :; do
+    pw_lock_acquire "$runtime/wake.lock" 50
+    case $? in
+      0) return 0 ;;
+      1) [ $((SECONDS - tw_from)) -lt "$WAKE_LOCK_SECONDS" ] || return 1 ;;
+      *) return 1 ;;
+    esac
+  done
+}
+
 # each unmarked|unsubmitted: send to every target without the mod, under the
 # program's wake lock. One target's failure is named and the rest still sent
 # to; the status is 1 then.
 each() {
   [ -f "$targets" ] || return 0
   trap pw_lock_release_all EXIT
-  pw_lock_acquire "$runtime/wake.lock" || mc_fail "cannot take the wake lock"
+  trap wake_term TERM
+  take_wake_lock || mc_fail "cannot take the wake lock"
   REGISTRY=$(/bin/sh "$script_dir/fleet-state.sh" registry 2>/dev/null) || mc_fail "cannot read the fleet registry"
   ea_list=$(cat "$targets") || mc_fail "cannot read the wake targets"
   ea_rc=0
@@ -562,6 +652,8 @@ each() {
       printf 'failed\t%s\n' "$ea_w"
       ea_rc=1
     fi
+    sending=0
+    [ "$cut" -eq 0 ] || exit 143
   done <<EOF
 $ea_list
 EOF

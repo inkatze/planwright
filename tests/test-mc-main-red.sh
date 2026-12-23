@@ -90,9 +90,10 @@ PATH="$stub:$PATH"
 GH_FIXTURE_DIR="$tmp/gh"
 export PATH GH_FIXTURE_DIR
 
-main_run() { # main_run <owner.name> <id> <conclusion>: the repository's latest main run
+main_run() { # main_run <owner.name> <id> <conclusion>: the repository's latest main run, a success with its passing `check` job
   printf '{"workflow_runs":[{"id":%s,"name":"ci","event":"push","head_branch":"main","status":"completed","conclusion":"%s","created_at":"2026-12-05T10:00:00Z","head_sha":"%s"}]}\n' \
     "$2" "$3" "$S1" >"$tmp/gh/$1/runs.json"
+  [ "$3" != success ] || jobs "$1" "$2" "check:success"
 }
 jobs() { # jobs <owner.name> <id> <name:conclusion>...
   local dir=$1 id=$2 out="" j
@@ -126,7 +127,7 @@ else
   fail "the widgets read count: $(grep -c . "$tmp/gh/calls") call(s): $(tr '\n' '|' <"$tmp/gh/calls")"
 fi
 # Every read is of one of the three repositories cloned here from GitHub.
-if grep -v '^api repos/acme/widgets/\|^api repos/acme/gears/\|^api repos/acme/plain/\|^api --paginate repos/acme/plain/' "$tmp/gh/calls" | grep -q .; then
+if grep -v '^api repos/acme/widgets/\|^api repos/acme/gears/\|^api repos/acme/plain/\|^api --paginate repos/acme/widgets/\|^api --paginate repos/acme/gears/\|^api --paginate repos/acme/plain/' "$tmp/gh/calls" | grep -q .; then
   fail "a repository off GitHub or not cloned was read: $(tr '\n' '|' <"$tmp/gh/calls")"
 else
   ok "a repository with no GitHub remote or not cloned is skipped"
@@ -194,6 +195,18 @@ watch
 expect_rc "the read comes back" 0
 expect_eq "a red run announced before the outage is not announced again" ""
 expect_events "no event after the outage" 3
+
+# A success whose jobs cannot be read may be one a newer push superseded, so it
+# is a failed read, and the red run before it stays remembered.
+main_run acme.widgets 47 success
+rm -f "$tmp/gh/acme.widgets/jobs-47.json"
+watch
+expect_rc "a green run whose jobs cannot be read" 1
+expect_err "the repository of the unread jobs is named" "acme/widgets"
+main_run acme.widgets 42 timed_out
+watch
+expect_eq "a green run that could not be read forgets no red run" ""
+expect_events "no event after the unread jobs" 3
 
 # --- green forgets the run, so a red after it is raised again ---------------
 main_run acme.widgets 43 success

@@ -12,9 +12,11 @@
 #
 # Usage:
 #   step-record.sh [--worktree <dir>] new-run
+#   step-record.sh [--worktree <dir>] begin --run <id> --point <point>
+#       --step <id> [--refire-of <point>]
 #   step-record.sh [--worktree <dir>] write --run <id> --point <point>
 #       --step <id> --kind <kind> --target <target> --hosting <hosting>
-#       --backend <name> [--head <sha>] [--end-head <sha>] --start <ts>
+#       --backend <name> [--head <sha>] [--end-head <sha>] [--start <ts>]
 #       [--end <ts>] [--start-source <source>] --outcome <outcome> [--session <id>]
 #       [--excerpt-file <file>] [--output <path>] [--skip-code <code>]
 #       [--skip-reason <text>] [--degraded <reason>]
@@ -58,6 +60,9 @@
 #                 cannot be printed is removed again. A run is one unit
 #                 run or flip attempt; run ids order attempts, the latest
 #                 run being the highest id whether or not it holds a record.
+#   begin         read the clock and the head just before a step runs or its
+#                 session launches; the step's write, naming no time, head or
+#                 start source, records them. The core answers it, not this body.
 #   write         validate every field, then write one record and print its
 #                 absolute path (the value a later step's
 #                 PLANWRIGHT_STEP_PREV_RECORD carries). --completion writes
@@ -290,7 +295,8 @@
 #                  --start), begin (verified at the write: a step-run.sh end
 #                  has claimed the begin for the run, point and step, stamped
 #                  with --start, --kind and --head: that end writes an
-#                  in-session skill step's record so), or comment:<id>, review:<id>, or
+#                  in-session skill step's record so, and the core a session
+#                  step's it stamped from its own begin), or comment:<id>, review:<id>, or
 #                  check:<id> of the unit's pull request (stored as given);
 #                  stored in the record. It lifts the made-up-start rules
 #                  below.
@@ -1988,13 +1994,13 @@ function truth(mode, kind, outcome, hosting, backend, start, end, head, endhead,
     return "--start" TAB "window-floor" TAB "a skill step that ran is under " FLOOR " seconds from --start to --end; give the run real start and end times"
   if (source == "") {
     if (mode == "write" && (NOW - s <= TOL && s - NOW <= TOL))
-      return "--start" TAB "start-from-clock" TAB "--start is the clock at writing; give the time the step began, or --start-source commit:<commit>"
+      return "--start" TAB "start-from-clock" TAB "--start is the clock at writing; step-record.sh begin before the step and a write naming no times or heads record its true start, or --start-source commit:<commit>"
     if (mode == "write" && NOW > s && NOW - s <= 3600 && (NOW - s) % 60 == 0)
-      return "--start" TAB "start-round-minutes" TAB "--start lies a whole number of minutes before the clock; give the time the step began, or --start-source commit:<commit>"
+      return "--start" TAB "start-round-minutes" TAB "--start lies a whole number of minutes before the clock, which reads as typed; step-record.sh begin before the step and a write naming no times or heads record its true start, or --start-source commit:<commit>"
     if (mode == "write" && w % 60 == 0)
-      return "--start" TAB "window-round-minutes" TAB "--end lies a whole number of minutes after --start; give the times the step really began and ended, or --start-source commit:<commit>"
+      return "--start" TAB "window-round-minutes" TAB "--end lies a whole number of minutes after --start, which reads as typed; step-record.sh begin before the step and a write naming no times or heads record its true times, or --start-source commit:<commit>"
     if (mode == "write" && substr(start, 18, 2) == "00")
-      return "--start" TAB "start-round-minute" TAB "--start is on seconds :00; give the time the step began, or --start-source commit:<commit>"
+      return "--start" TAB "start-round-minute" TAB "--start is on seconds :00, which reads as typed; step-record.sh begin before the step and a write naming no times or heads record its true start, or --start-source commit:<commit>"
     # A stored record is judged on the coincidence of both, which an honest
     # record shows about once in thousands.
     if (mode == "audit" && w % 60 == 0 && substr(start, 18, 2) == "00")

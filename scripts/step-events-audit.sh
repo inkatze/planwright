@@ -334,8 +334,9 @@ read_events() {
   fi
 }
 
-# A start with start source `begin` was stamped by step-run.sh begin, the
-# skill's first act, so it trails its Skill call by up to this many seconds.
+# A start with start source `begin` was stamped by a begin run as the skill's
+# first act (step-run.sh's, or step-record.sh's for a skill step degraded to
+# in-session), so it trails its Skill call by up to this many seconds.
 BEGIN_LAG=300
 
 # judge: the verdict lines for the records against $work/events.tsv; exit 1 on

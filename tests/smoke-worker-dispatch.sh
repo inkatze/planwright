@@ -41,7 +41,7 @@
 #   (default)  offline. Replay the corpus's empty-policy column (the core
 #              default) through the hook as wired, in the corpus sandbox.
 #              Fast, deterministic, no model, no spend — safe for
-#              `mise run check`. tests/test-worker-guard-corpus.sh replays
+#              `mise run check`. tests/test-worker-guard-corpus*.sh replay
 #              every policy column against the script directly.
 #   --live     additionally launch ONE real worker through
 #              scripts/fleet-streamjson.sh and assert its receipt journal

@@ -147,6 +147,12 @@ CREATE TABLE kill_switch (
   at INTEGER NOT NULL
 ) STRICT;
 `, `
+ALTER TABLE sessions ADD COLUMN root TEXT;
+CREATE TABLE inbox_notices (
+  item TEXT PRIMARY KEY REFERENCES inbox_items(id) ON DELETE CASCADE, tried INTEGER NOT NULL,
+  at INTEGER
+) STRICT;
+`, `
 ALTER TABLE sessions ADD COLUMN scope TEXT;
 ALTER TABLE sessions ADD COLUMN backend TEXT;
 ALTER TABLE sessions ADD COLUMN state_dir TEXT;

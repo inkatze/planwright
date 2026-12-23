@@ -243,8 +243,7 @@ breadth:
     category: breadth
     tool: sidedness-check
     detect: "manual"
-  # Categorized breadth entries. Each declares its category from the doctrine
-  # enum and its placement explicitly
+  # Breadth entries that declare their category and placement explicitly
   # (core: false = breadth: advisory, never in the mechanical dogfood set).
   # Pinned-action freshness: surface CI action SHA pins that have fallen
   # behind their upstream tag. Signal only, never an automated bump; when the
@@ -422,5 +421,13 @@ breadth:
   - id: test-vacuity
     category: linter
     tool: test-vacuity-check
+    detect: "manual"
+    core: false
+  # Parallel test database: one test database per worktree, by the stack's own
+  # mechanism, where units run in parallel. Recommended, never applied: the
+  # test config is the project's (doctrine/guard-catalog.md).
+  - id: parallel-test-database
+    category: breadth
+    tool: per-worktree-test-database
     detect: "manual"
     core: false

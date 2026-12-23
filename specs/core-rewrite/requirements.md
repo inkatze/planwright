@@ -1,7 +1,7 @@
 # Core rewrite — Requirements
 
 **Status:** Ready
-**Last reviewed:** 2026-12-18
+**Last reviewed:** 2026-12-22
 **Format-version:** 2
 **Execution:** derived — see the status render
 
@@ -1217,7 +1217,7 @@ guard mechanism while keeping its outcomes (D-16).
   against a baseline taken before the first slice (prompts per unit, prompt
   wait, mission-control turns, review time, CI rounds per pull request,
   handovers per day). A slice is a task that changes a live decision or
-  session outcome. Its report is due in its go-live task (REQ-H1.5), after it
+  session outcome. Its report is due in its go-live task (REQ-H1.12), after it
   decides live. A measure that does not move (unchanged; a measure that got
   worse has moved) SHALL be raised to the operator, by the go-live task that
   records the report, as an Awaiting-input entry on each go-live task whose
@@ -1289,6 +1289,106 @@ guard mechanism while keeping its outcomes (D-16).
   mechanism (Task 1.5) serves every
   slice.
   *(Cites: D-25, D-14; delta walk 2026-11-30.)*
+  **Superseded-by: REQ-H1.12** (2026-12-22) — what spoils a window moves to
+  REQ-H1.14, which counts only differences the check could judge and the
+  slice did not intend.
+- **REQ-H1.12** (supersedes REQ-H1.5) A slice's code SHALL merge with its live
+  switch off, changing no session's outcome while off, and SHALL go live only
+  through its own go-live task once its shadow window, run beside the path it
+  replaces and logging only, has closed clean (REQ-H1.14). The live switch,
+  distinct from the kill switch (REQ-H1.3), SHALL be turned on by the core
+  itself once that slice's own shadow record shows a clean closed window and
+  the must-allow set passes (REQ-H1.6), and never before save on the
+  operator's early go-live below; no session SHALL be able to set it, and
+  every turn on or off SHALL be logged in the decision log and reported to
+  the operator. The window is a config setting whose default is 3 days for
+  the sandbox-profile slice (Task 7) and 3 days for the decision-engine slice
+  (Task 8), each counted on its own record, 1 day for the slices of Tasks 9 to
+  15, and 3 days for the question-check slice (Task 5.1) and for any slice
+  added later. For Tasks 7 and 8, which decide permissions, a window closes
+  only once it also holds at least one logged decision from every session
+  type. A window still open at twice its configured length SHALL be raised to
+  the operator as an Awaiting-input entry on its go-live task. A switch MAY go
+  live in two steps its go-live task names, on one program first and then
+  everywhere; the core turns on each step only on a clean closed window of the
+  check as it then stands and a passing must-allow set, and the second only
+  once the first step's slice report is recorded. The operator alone MAY
+  switch a slice live before its window closes, save one held under
+  REQ-H1.15, by an operator approval record naming the slice (REQ-E1.5);
+  the must-allow set still has to pass, the core performs the switch, and it
+  is logged and reported; no session can do it on its own. Switching a slice
+  back off, or back to its trial, is one operator act the core performs the
+  same way. The early go-live is itself a setting the operator can turn off
+  or replace; while it is off, no slice goes live before its window closes.
+  One live-switch mechanism (Task 1.5) serves every slice.
+  *(Cites: D-49, D-25, D-14.)*
+- **REQ-H1.14** A shadow window is clean when it closes holding no difference,
+  and unclean from the first one it holds. An input this requirement leaves
+  uncounted SHALL be logged with the reason, tallied in the window apart from
+  the differences, and shown with them when the window closes.
+  - *A slice that decides permissions* (Tasks 7 and 8) differs, a floor
+    disagreement in REQ-D1.13's words, when it allows a floor act
+    (REQ-D1.10), or a call the path it replaces refused on one of the floor's
+    four grounds, save a stopped act below. A call holding an act the floor
+    is sure of is a floor act, whatever else in it is unread. The new path
+    being stricter is no difference; the must-allow set judges it
+    (REQ-H1.6).
+  - *An unread call* is one whose act the floor cannot work out. The engine
+    allowing one breaks REQ-D1.10 and is a difference. The sandbox profile
+    allowing one is logged as unread and is not, but its window SHALL NOT
+    close until all three of these hold:
+    - the unread share, the unread calls among all the shell calls the profile
+      allowed in the window, is at or under the limit the operator approved
+      (D-49);
+    - a sample of the unread calls has been reviewed. The core draws it at
+      random and once, when every other condition of the close holds, from the
+      unread calls logged by then; a later unread call joins neither the
+      sample nor the share, and any difference logged before the close still
+      spoils the window. A session other than the one running the go-live task
+      reads each drawn call, and its record names it. One the reader cannot
+      judge goes to the operator, the window staying open until they rule, and
+      counts as they rule. A drawn call that is a floor act, that the operator
+      cannot judge either, or whose text can no longer be read, is a
+      difference unless it is a stopped act. The operator's rulings SHALL be
+      counted only from an approval record (REQ-E1.5) or, until those are
+      written live, from a rulings file that names each call by its id and
+      never its text. The core SHALL read that file from the forge, on the
+      default branch of the repository the installed release names, never one
+      a caller or a checkout names, and count a ruling only on a drawn call
+      its reader had recorded as one it could not judge, merged by the
+      operator after the core showed them that call. The first verdict
+      recorded on a drawn call stands, whatever becomes of its review;
+    - a run the core recorded, on the host the window ran on and for the
+      profile version it judges, has shown the real sandbox refusing the
+      writes the profile denies.
+
+    The limit and the sample's size SHALL be read from the installed release's
+    own defaults, never from another settings layer or a root a caller names.
+    The unread share SHALL be shown when the window closes, by session type as
+    well, and in the slice report.
+  - *A stopped act* is a floor act, or a call a guard refused on a floor
+    ground, that the sandbox profile allows and something else stops, an
+    unread call so stopped included. It is kept by its session and tool-use id
+    and judged when the window closes or ends: it is logged as stopped and is
+    not a difference only where the stop is on record by then. A guard in
+    front counts by its logged denial of that one call. The sandbox counts by
+    a rule of the profile (a write it denies, a credential it hides that the
+    act cannot do without) that a run recorded as above has shown stopping the
+    same act by the same tool and the same path or credential, matched by
+    code; it stops a call only when it stops every floor act in it, and never
+    one with a part still unread.
+  - *A slice that replaces a path* differs when its result is not the replaced
+    path's, on the fields its code task names, for any input the window saw,
+    save an intended difference. An intended difference is one the slice's
+    package lists, each entry naming the requirement that asks for it, tested
+    with a case it excuses and a near miss it does not, and matched by code on
+    the compared results and the records and heads the comparison reads,
+    never on a session's word. An input an entry cannot tell from its near
+    miss is a difference.
+  - *A slice that replaces no path* (the question check) differs when it would
+    have refused a call the must-allow set holds.
+
+  *(Cites: D-49, D-25; REQ-D1.10, REQ-H1.6.)*
 - **REQ-H1.11** The version of a slice's check its shadow record judges SHALL
   be the digest of the slice's own code together with, for a slice that reads
   rules, the digest of those rules, and never the executable's build. A
@@ -1302,6 +1402,58 @@ guard mechanism while keeping its outcomes (D-16).
   switch as they were, whichever release's sessions observe it, except the
   first release recording versions in this form (D-48).
   *(Cites: D-48, D-25, D-33.)*
+  **Superseded-by: REQ-H1.13** (2026-12-22) — a changed check also ends an
+  unclean window, and a window keys on the code that judges its differences
+  too.
+- **REQ-H1.13** (supersedes REQ-H1.11) The version of a slice's check its
+  shadow record judges SHALL be the digest of the slice's own code together
+  with, for a slice that reads rules, the digest of those rules, and never the
+  executable's build. A slice's own code is the files of the package its
+  live-switch registration names, test files left out. Where the code that
+  judges whether an input is a difference (REQ-H1.14) lies outside that
+  package, the registration SHALL name each package of it too (D-50 lists
+  them), and a window SHALL key on their digest as well. Each digest SHALL be
+  derived from the files by every build, never kept by hand.
+
+  A change to any of them SHALL end the slice's window, open or closed, clean
+  or unclean, and so SHALL the first record of a version or a judging digest
+  the window held none of. A new window, opening with the slice's next input,
+  SHALL run its whole configured length with nothing carried over; a slice
+  live everywhere opens none. A changed version SHALL also turn a live switch
+  off; changed judging code alone SHALL leave it on. A switch the operator
+  turned off stays off. A release that changes none of them SHALL leave the
+  window and the switch as they were, whichever release's sessions observe it.
+
+  An ended window SHALL be kept, with its dates, what it counted and the
+  digests it recorded, and every one ended since the slice's switch was last
+  on SHALL be shown wherever the present one's state is printed and when the
+  switch is turned on. The ending of an unclean window SHALL be reported to
+  the operator, naming what it was unclean on and which digest changed. A pull
+  request that changes a package a registration names, test files included,
+  the rules a slice reads, the registrations, the live-switch mechanism or the
+  rulings file (REQ-H1.14) SHALL be merged only by the operator, every
+  automatic merge class refusing it, and a check SHALL mark on it each slice
+  whose window its merge ends.
+  *(Cites: D-50, D-48, D-25, D-33.)*
+- **REQ-H1.15** The core's own turn (`planwright live-switch evaluate`) SHALL
+  name one slice, a turn naming none being refused, and SHALL be run only on
+  an installed release that turns the slice's switch on for no version of the
+  check but the one its window judged and, for the engine, the must-allow set
+  judged, and that counts no trial input under a version other than the one
+  that judged it; that writes each log entry before the shadow record made
+  from it; and that holds every other fix listed for the slice in its go-live
+  task's parked entry (`tasks.md`, Awaiting input). A fix found to be needed
+  SHALL be listed there before the turn is run, an entry with none SHALL say
+  so, and a slice with no entry SHALL NOT be judged; a fix leaves the list
+  only in a change the operator merges, which the go-live record cites. The
+  engine's switch SHALL NOT be turned on by any act until the findings
+  recorded for Task 8.1 are settled: its registration SHALL carry a hold that
+  every turn, and every act that would turn the switch on, refuses on and
+  names, and under which the switch reads as off, removed by the change that
+  settles the last of them; its removal SHALL leave the switch off until a
+  later turn or act turns it on. Until the installed release refuses a turn
+  naming no slice, none SHALL be run.
+  *(Cites: D-51, D-25; REQ-H1.6.)*
 - **REQ-H1.3** The core SHALL ship a kill switch that returns every session to
   the shell path in one act, and the kill switch SHALL never loosen the floor.
   The shell path is the retained pre-shim script bodies the switch selects;
@@ -1490,6 +1642,20 @@ guard mechanism while keeping its outcomes (D-16).
   with a pointer from D-33; new Task 5.3 builds it, and Task 5.2 waits on
   it. The deferred Task 1.1 entry's gate now names amendment 6. No
   requirement is superseded.
+- 2026-12-22: Amendment 8, opened by mission control and drafted for its walk
+  with the operator, whose sign-off decides whether D-45's freeze lifts for it
+  (the record is in `kickoff-brief.md`'s amendment log). REQ-H1.12 supersedes
+  REQ-H1.5: each step of a two-step switch needs a clean window of the check
+  as it then stands, a held slice has no early go-live, and its rule for a
+  clean window moves to new REQ-H1.14 (an unread call, a stopped act and an
+  intended difference are logged and not counted, each under conditions;
+  design D-49); REQ-H1.13 supersedes REQ-H1.11 (a changed check also ends an
+  unclean window; design D-50); new REQ-H1.15 splits the bar on the core's
+  go-live turn by slice (design D-51). New Tasks 1.9, 7.2, 11.2 and 14.2 build
+  them; Tasks 7.1, 11.1 and 14.1 wait on theirs, and the parked entries of
+  Tasks 5.2 and 8.1 follow the split. Expression-only: REQ-G1.9, D-25's window
+  defaults and the unmerged tasks that cited REQ-H1.5 or REQ-H1.11 name the
+  successors.
 
 ## Sources
 

@@ -8,8 +8,8 @@
 #       full request id and the tool name; a Bash request shows its command,
 #       any other tool its input JSON. No args lists every worker.
 #   p2: a malformed worker name is refused (exit 2) before anything is read,
-#       and a well-formed name with no runtime dir is exit 2, never an empty
-#       "nothing pending".
+#       and a well-formed name with no runtime dir is a warning and exit 2,
+#       never an empty "nothing pending", the other workers still listed.
 #   p3: hostile request content is data. A command line that starts with `== `
 #       cannot pass for a header, control bytes never reach the output, a huge
 #       input is bounded and says it was cut, and a hostile tool name cannot
@@ -118,7 +118,35 @@ penv "$home" sjp2 '../x' >"$tmp/p2.out" 2>/dev/null
 penv "$home" nosuch >"$tmp/p2.out" 2>"$tmp/p2.err"
 [ $? -eq 2 ] || fail "p2: a named worker with no runtime dir must be exit 2"
 grep -q 'nosuch' "$tmp/p2.err" || fail "p2: the unknown-handle refusal must name the worker"
+penv "$home" nosuch sjp2 alsonot >"$tmp/p2.out" 2>"$tmp/p2.err"
+[ $? -eq 2 ] || fail "p2: a call naming an unknown worker among known ones must still exit 2"
+grep -qx "== sjp2 $id1 Bash" "$tmp/p2.out" || fail "p2: an unknown name must not hide the known worker's requests, got: $(cat "$tmp/p2.out")"
+[ "$(grep -c 'warning: no stream-json worker' "$tmp/p2.err")" -eq 2 ] || fail "p2: each unknown name must get its own warning line, got: $(cat "$tmp/p2.err")"
 echo "ok: p2 malformed or unknown worker names are refused, never read as nothing pending"
+
+# With no names, a worker with nothing pending costs no process of its own:
+# finished ones pile up by the thousand.
+home="$tmp/h2n"
+mkreq "$home/streamjson/sjlive" "$id1" pending Bash '{"command":"true"}'
+mkdir -p "$tmp/count-bin"
+real_awk=$(command -v awk)
+printf '#!/bin/sh\nprintf "x\\n" >>"%s"\nexec "%s" "$@"\n' "$tmp/awk.log" "$real_awk" >"$tmp/count-bin/awk"
+chmod +x "$tmp/count-bin/awk"
+runs() { # runs: the awk runs of one no-argument listing
+  : >"$tmp/awk.log"
+  PATH="$tmp/count-bin:$PATH" penv "$home" >"$tmp/p2.out" || fail "p2: a no-argument listing must exit 0"
+  grep -qx "== sjlive $id1 Bash" "$tmp/p2.out" || fail "p2: the waiting worker must be listed, got: $(cat "$tmp/p2.out")"
+  "$real_awk" 'END { print NR }' "$tmp/awk.log"
+}
+few=$(runs) || exit 1
+i=0
+while [ "$i" -lt 60 ]; do
+  mkreq "$home/streamjson/done-$i" "$id2" answered Bash '{"command":"true"}'
+  i=$((i + 1))
+done
+many=$(runs) || exit 1
+[ $((many - few)) -lt 20 ] || fail "p2: 60 finished workers cost a listing $((many - few)) more awk runs"
+echo "ok: p2 a no-argument listing does no work per finished worker"
 
 # ---------------------------------------------------------------------------
 # p3: hostile content cannot break the framing or drive the terminal.

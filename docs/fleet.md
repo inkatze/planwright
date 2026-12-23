@@ -962,9 +962,12 @@ worker an older planwright launched has none. `alarm-scan` reads every runtime
 directory whatever version wrote it, and mission control's session-keeper
 watcher runs it as `alarm-scan --once` on every pass: an overdue request
 becomes a high-priority queue item, is pushed once (the tick and `--once` share
-one mark per request; a plain scan pushes on every call), and wakes the
-mission-control session as a `pending-prompt-overdue` event. A request that has
-just arrived wakes it sooner as a `pending-prompt` event, one per pass so a
+one mark per request; a plain scan pushes on every call). The
+mission-control session is woken well before that, three minutes after the
+request, by one `pending-prompt-overdue` event (a request no pass had raised
+yet gets its `pending-prompt` first), so a prompt whose first wake
+was lost or passed over costs it a turn and the operator nothing. A request
+that has just arrived wakes it sooner as a `pending-prompt` event, one per pass so a
 burst is one wake (a batch whose names outgrow one event's text spans a
 few). The event names every request still waiting, worker and request id,
 and a request that arrives later is always a new event, never folded into
@@ -989,6 +992,12 @@ program, read in the order below, comes to a dispatch record (its own or its
 parent's) naming a program those shared layers do not configure: the
 arrival's read ends there, where a watcher's pass whose layers lack that
 program too goes on to the parent or the name. An arrival that
+cannot read one of these names what it could not read in the worker's
+`supervisor.log`. The supervisor, and so every arrival, keeps its scratch files
+under `<fleet-home>/tmp` (the system's own temporary directory where that one
+cannot be written), never in the directory it inherited, which is the
+launching session's and goes when that session is retired while the worker
+runs on. An arrival that
 fails or is cut short partway may have raised the event without relaying its
 wake, which the watcher's relay or tick then sends (or, for a session running
 the panel mod, the mod). The watcher's pass stays the backstop and raises, at
@@ -999,15 +1008,12 @@ twice. A request still inside the pending age can be raised again all the
 same. A pass, an arrival's or the watcher's, that stores a request's event
 but stops or fails before recording the request as announced leaves the next
 pass for that worker to raise it again. A watcher's pass keeps in that record
-only the requests it reads as its own program's and still waiting, so one
-that cannot read a worker's journal, or reads the worker as no program's or
-another's, drops the worker's entries, and the next healthy pass raises them
-again. That happens when the program list cannot be read and the worker's
-program came from a dispatch record (its own or its parent's) or from its
-name, and when the launcher session kinds cannot be read and it came from its
-name. And a watcher's pass that cannot read the launcher list takes a worker
-nothing else owns as its own program's, raising requests the program that
-owns the worker raises too.
+every request still waiting, whoever it reads as its owner, and every one of a
+worker whose journal it cannot read. A request
+asked again under its own id after it was settled, its answer lost with a
+killed worker, is a new request and is raised as one. And a watcher's pass
+that cannot read the launcher list takes a worker nothing else owns as its own
+program's, raising requests the program that owns the worker raises too.
 Each event goes to the worker's own program: its launcher row's, else the
 owner its dispatch record keeps while that program is configured, else its
 parent's row or record read the same way (the parent being the session it was
@@ -1142,9 +1148,10 @@ is no hub to record the answer, so such a dialog is answered at its pane.
 `pending [<worker>...]` shows what those pending receipts are asking, so a
 tower can bring the operator the actual decision rather than a count. For each
 request the journal still reads `pending` (a spooled receipt is listed once it
-is journaled, which is also when `answer` can reach it; every worker when none
-is named,
-oldest request first) it prints `== <worker> <request-id> <tool>`, then the
+is journaled, which is also when `answer` can reach it; every worker with one
+when none is named, oldest request first; a name with no worker behind it gets
+a warning on stderr and exit status 2, and the others are still listed) it
+prints `== <worker> <request-id> <tool>`, then the
 request with every line prefixed by `|` and a space. A Bash request shows its
 command decoded, with any escape it does not decode left visible as escape
 text, and a `+ {...}` line before it carrying every other input field but the
@@ -1407,8 +1414,9 @@ A step record whose times the worker sets by hand always prompts. The guard
 never approves a `step-record.sh write` other than a `--completion` write, nor
 any write carrying `--start` or `--end`, under any policy value and however
 the call is spelled, so every skill, prompt and full-suite record a worker
-writes waits on an approver, who sees the hand-set times and can check them
-against the session's own events. Unattended, that prompt parks for the
+writes waits on an approver, who can check any times it names against the
+session's own events; a skill or prompt record naming none takes the core's
+readings from its `step-record.sh begin`. Unattended, that prompt parks for the
 operator like any other the policy does not cover. Command steps are
 untouched: `step-run.sh` times their records itself. So it does for a skill
 step whose row is `in-session`, between `step-run.sh begin` and one
@@ -3332,6 +3340,40 @@ The channel installs nothing there; you set the host up once:
 5. **A clone per repository (for `compute`).** The repository must be cloned at
    `~/dev/<origin repository name>` on the remote, with `git`, `perl` and `mise`
    (or `/bin/bash` for a single test file) installed.
+6. **The worker opt-in (for `launch`).** Unless the account's own settings
+   already pass mission control's posture check, the host refuses a worker launch
+   from another host until the account holds this file, which you create there
+   yourself; no planwright script writes it. The planwright installed there must
+   know `launch --from-remote`; an older one refuses the launch as a usage error.
+
+   ```sh
+   mkdir -p ~/.config/planwright
+   echo 'accept-remote-worker-launch 1' > ~/.config/planwright/accept-remote-launch
+   chmod 600 ~/.config/planwright/accept-remote-launch
+   ```
+
+   It counts only as a regular file, not a symbolic link, owned by that account,
+   writable by nobody else and holding exactly that line. To undo it, delete the
+   file; the next launch is refused again.
+
+### What each host checks of a remote worker launch
+
+The launching host runs mission control's own posture check
+(`scripts/mc-posture.sh check`: its deny list and guard hooks in force) and
+sends nothing unless it passes. The remote then checks the worker it is about to
+start: its settings profile is the shipped worker profile, and that profile's
+deny list and guard hooks are in force, before anything is reserved and again in
+the worker's own worktree. Either check failing, or not running, refuses the
+launch.
+
+The remote **cannot verify** that the first check ran, and says so on every
+launch it accepts because of the opt-in file. The file is your decision to accept
+that; a shell on that account can already start a worker. It changes nothing for
+a launch without `--from-remote`, whose caller is held to its own posture as
+before.
+
+`launch` never starts a mission control on another host, and a remote worker
+takes neither `--mise-task-edit` nor `--lefthook-edit`.
 
 `compute` runs the caller's committed code as the remote account, so whatever
 that account can read, the code can too. Prefer an account with no hosting-remote
