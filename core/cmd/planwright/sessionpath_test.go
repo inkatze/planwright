@@ -223,8 +223,10 @@ func TestADueTimerFiresAtAnotherProgramsCall(t *testing.T) {
 	silent("at the timer, the seam refusing", 2, 0)
 	startTurn = was
 	h.must(os.Remove(h.pushed + ".refuse"))
-	h.clock.Advance(15 * time.Minute)
-	silent("at the next turn", 3, 1)
+	h.clock.Advance(5*time.Minute - time.Second)
+	silent("before it may be tried again", 2, 0)
+	h.clock.Advance(time.Second)
+	silent("when it may", 3, 1)
 	h.clock.Advance(15 * time.Minute)
 	silent("later", 4, 1)
 	got := h.pushes()[0]
@@ -253,6 +255,50 @@ func TestAPushIsMadeOnceUnderBothSwitches(t *testing.T) {
 			return nil
 		}))
 		h.clock.Advance(5 * time.Minute)
+	}
+}
+
+// REQ-F1.7: nor is one service mode made made again by the turn, and one that
+// failed there waits for its interval whoever tries it next.
+func TestATurnPushesWhatServiceModeDidNot(t *testing.T) {
+	for _, taken := range []bool{true, false} {
+		h := newHost(t)
+		h.turnOn()
+		h.ask()
+		h.turns()
+		h.clock.Advance(15 * time.Minute)
+		s, rt := h.open(), store.Routing{Timer: 15 * time.Minute, Redeliver: 5 * time.Minute}
+		h.must(service.Pass(t.Context(), s, rt, nil))
+		err := service.Push(t.Context(), s, rt, func(context.Context, string, string) error {
+			if taken {
+				return nil
+			}
+			return os.ErrPermission
+		})
+		if (err == nil) != taken {
+			t.Fatalf("taken %t: service mode's push gave %v", taken, err)
+		}
+		h.call()
+		if got := h.pushes(); got != nil {
+			t.Errorf("taken %t: the turn pushed %q at once", taken, got)
+		}
+		h.clock.Advance(5 * time.Minute)
+		h.call()
+		if got := h.pushes(); (len(got) == 1) == taken || len(got) > 1 {
+			t.Errorf("taken %t: an interval later the turn had pushed %q", taken, got)
+		}
+	}
+}
+
+// What the collection and the event gate log is trimmed with the events.
+func TestTheLogsOfTheSessionPathAreTrimmed(t *testing.T) {
+	h := newHost(t)
+	set, err := readService(t.Context(), h.clock, h.root, h.dir)
+	h.must(err)
+	for _, table := range []string{"collections", "event_drops"} {
+		if got := set.Retention[table]; got != set.Retention["events"] || got.MaxRows < 1 || got.MaxAge <= 0 {
+			t.Errorf("%s is kept by %+v", table, got)
+		}
 	}
 }
 

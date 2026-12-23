@@ -93,6 +93,7 @@ func readService(ctx context.Context, clk clock.Clock, root, dir string) (servic
 	if hub == noHub {
 		hub = ""
 	}
+	events := store.Limit{MaxAge: span("core_events_max_age"), MaxRows: rows}
 	set := service.Settings{
 		Bound:    span("core_delivery_bound"),
 		Duty:     span("core_service_duty_interval"),
@@ -103,7 +104,9 @@ func readService(ctx context.Context, clk clock.Clock, root, dir string) (servic
 			"decisions":   {MaxAge: span("core_decision_log_max_age"), MaxRows: rows},
 			"prompts":     {MaxAge: span("core_prompts_max_age"), MaxRows: rows},
 			"inbox_items": {MaxAge: span("core_prompts_max_age"), MaxRows: rows},
-			"events":      {MaxAge: span("core_events_max_age"), MaxRows: rows},
+			"events":      events,
+			"event_drops": events,
+			"collections": events,
 		},
 	}
 	return set, errors.Join(errs...)
