@@ -661,10 +661,7 @@ EOF
 run_v 0 "$root/fixture"
 has "malformed task id"
 
-# A dependency sitting AFTER a parenthetical is named. The shared extraction
-# discards the parenthetical and everything after it (so a trailing cross-spec
-# clause cannot contribute a phantom edge), which silently costs a real dep
-# written past it — the validator says so rather than letting the edge vanish.
+# A dependency after a closed parenthetical is an ordinary edge: quiet.
 write_bundle "$root/fixture" Draft
 cat >>"$root/fixture/tasks.md" <<'EOF'
 
@@ -677,8 +674,7 @@ cat >>"$root/fixture/tasks.md" <<'EOF'
 - **Estimated effort:** half day
 EOF
 run_v 0 "$root/fixture"
-has "after a parenthetical"
-has "dependency 2"
+lacks "after a parenthetical"
 
 # The forms the in-repo bundles actually use put the parenthetical LAST, where
 # nothing is lost — those must stay quiet, or the check is unusable noise.
@@ -747,11 +743,7 @@ run_v 0 "$root/fixture"
 has "after a parenthetical"
 has "dependency 2"
 
-# Known bound, pinned rather than fixed: the scan steps past ONE closing paren,
-# so a second or nested qualifier can still put an id in range and draw a
-# spurious warning. No in-repo bundle carries either shape. This test exists to
-# make the bound visible — if it starts failing, the scan learned to count
-# depth and the warning below is no longer expected.
+# A second closed qualifier hides nothing either.
 write_bundle "$root/fixture" Draft
 cat >>"$root/fixture/tasks.md" <<'EOF'
 
@@ -764,7 +756,7 @@ cat >>"$root/fixture/tasks.md" <<'EOF'
 - **Estimated effort:** half day
 EOF
 run_v 0 "$root/fixture"
-has "after a parenthetical"
+lacks "after a parenthetical"
 
 # Duplicate task ids are rejected even on Draft (the anchor extraction
 # fails closed on them too).

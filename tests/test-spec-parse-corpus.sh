@@ -662,10 +662,8 @@ echo "ok: the selector graph matches the bundle reader graph on the shared fixtu
 
 # The unified tokenizer grammar-validates whole tokens instead of scraping
 # digits out of the residue, so an unqualified identifier in prose contributes
-# no edge. Exposed through SELECTION: a task whose only dependency-shaped token
-# is "D-9" has no dependency at all, so it is ready, and its higher effort wins
-# the critical-path-first pick. A phantom edge to a task 9 that does not exist
-# would leave it permanently unready and the pick would fall to task 1.
+# no edge. Exposed through SELECTION: the line around "D-9" cannot be read, so
+# its task is held and says why, and what it says is never a wait for a task 9.
 scrape_repo="$tmp/scrape-repo"
 mkdir -p "$scrape_repo/specs/scrape"
 for f in requirements design test-spec; do
@@ -688,8 +686,12 @@ gitc "$scrape_repo" add -A
 gitc "$scrape_repo" commit -q -m "base: digit-scrape bundle"
 scrape_pick=$("$SELECT" "$scrape_repo/specs/scrape" 2>"$tmp/scrape.err") \
   || fail "orchestrate-select.sh failed on the digit-scrape fixture: $(cat "$tmp/scrape.err")"
-[ "$scrape_pick" = 2 ] \
-  || fail "an unqualified identifier in prose became a phantom dependency edge (picked '$scrape_pick', want '2')"
+[ "$scrape_pick" = 1 ] \
+  || fail "a task whose dependency line cannot be read was not held (picked '$scrape_pick', want '1')"
+grep -q "Task 2: its dependency line cannot be read at 'see'" "$tmp/scrape.err" \
+  || fail "the unreadable dependency line was not named: $(cat "$tmp/scrape.err")"
+refute "$(cat "$tmp/scrape.err")" 'Task 9' \
+  "an unqualified identifier in prose became a phantom dependency edge: $(cat "$tmp/scrape.err")"
 echo "ok: an unqualified identifier in a dependency line invents no edge (REQ-B1.5)"
 
 # ---------------------------------------------------------------------------

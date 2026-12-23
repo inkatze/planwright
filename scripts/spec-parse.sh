@@ -1138,34 +1138,126 @@ spec_parse_awk_grammar='
   }
 
   # --- Dependency tokens ---------------------------------------------------
-  # The local dependency ids a `**Dependencies:**` bullet declares, space-
-  # padded and in line order. One extraction where there had been two, so the
-  # selector graph and the model graph cannot disagree about an edge.
+  # Whether a line continues the bullet above it: wrapped field text, up to a
+  # blank line, the next column-0 bullet or a heading.
+  function spec_parse_is_continuation(s) { return (s !~ /^[ \t\r]*$/ && s !~ /^- / && s !~ /^#/) }
+  function spec_parse_is_plan_name(s) {
+    return (length(s) <= 64 && s ~ /^[a-z0-9][a-z0-9-]*$/ && s ~ /[a-z]/)
+  }
+  # The plan a token names: `<plan>` in backticks, or specs/<plan> with or
+  # without them, a trailing slash or /tasks.md allowed. "" for anything else.
+  function spec_parse_plan_token(tok,   quoted, path) {
+    quoted = (tok ~ /^`[^`]+`$/)
+    gsub(/`/, "", tok)
+    path = sub(/^specs\//, "", tok)
+    sub(/\/(tasks\.md)?$/, "", tok)
+    return ((quoted || path) && spec_parse_is_plan_name(tok)) ? tok : ""
+  }
+  function spec_parse_is_cross_word(s) { return (s ~ /^[Cc]ross-(spec|plan|bundle)$/) }
+  # The first token of a Dependencies payload no rule below reads, or "".
+  # Set by every spec_parse_dep_refs call.
+  function spec_parse_dep_bad() { return spec_parse__bad }
+  function spec_parse__bad_token(tok) { if (spec_parse__bad == "") spec_parse__bad = tok }
+
+  # The references a Dependencies payload declares (the lead removed, wrapped
+  # lines joined by a space): space-padded, in line order, a local task as its
+  # id and a task of another plan as <plan>/<id>.
   #
-  # Rules, each inherited from one of the two pre-lib copies and kept for the
-  # reason it was there:
-  #   * a parenthetical is dropped whole, together with any cross-spec carry
-  #     clause it introduces ("(REQ-A1.8 / D-9 - the producer is elsewhere)"),
-  #     so ids from another bundle are never extracted (from the selector);
-  #   * commas AND semicolons separate, because a prose list uses both;
-  #   * tokens are grammar-validated whole rather than digit-scraped out of
-  #     the residue (from the bundle reader) - so an unqualified "D-9" sitting
-  #     outside a parenthetical contributes no phantom edge 9;
-  #   * a trailing run of sentence periods is stripped per token, so a prose
-  #     entry ("Task 1.", "2.1.") still yields its id. A task id always ends
-  #     in a digit, so this only ever removes punctuation.
+  #   * commas, semicolons and "and" separate; "Task" before an id is optional;
+  #   * a token is grammar-validated whole, never digit-scraped, after a
+  #     trailing run of sentence periods is stripped;
+  #   * a plan name (see spec_parse_plan_token; bare after a cross-spec word)
+  #     makes the ids after it that plan tasks, to the next semicolon or the
+  #     end of its parenthetical. A comma outside a parenthetical ends the
+  #     list too, but an id after it could belong to either plan, so it is
+  #     unreadable rather than guessed;
+  #   * a parenthetical is a qualifier and its ids are not read, unless it
+  #     says cross-spec (then it is read like the line) or names a plan
+  #     directly before a task (then only those pairs are);
+  #   * anything else is unreadable, and spec_parse_dep_bad names it. So are
+  #     a plan named with no task and a parenthetical that never closes.
   # (No apostrophes in this awk program: it is single-quoted in the shell.)
-  function spec_parse_dep_ids(s,   n, a, i, tok, out) {
-    sub(/.*\*\*Dependencies:\*\*/, "", s)
-    sub(/\(.*/, "", s)
-    gsub(/[,;]/, " ", s)
-    n = split(s, a, " ")
-    out = " "
+  function spec_parse_dep_refs(s,   n, a, i, j, depth, tok, out, plan, want, cross, ended, istask, mode, saved, p) {
+    spec_parse__bad = ""
+    gsub(/[(),;:]/, " & ", s)
+    n = split(s, a, /[ \t\r]+/)
+    out = " "; plan = ""; saved = ""
+    want = cross = ended = istask = 0
+    mode = "line"
     for (i = 1; i <= n; i++) {
       tok = a[i]
+      if (tok == "" || tok == ":") continue
+      if (tok == "(" && mode == "line") {
+        depth = 1
+        for (j = i + 1; j <= n; j++) {
+          if (a[j] == "(") depth++
+          else if (a[j] == ")" && --depth == 0) break
+        }
+        if (j > n) { spec_parse__bad_token("("); break }
+        mode = spec_parse__paren_mode(a, i + 1, j - 1)
+        if (mode == "skip") { i = j; mode = "line"; continue }
+        saved = plan; plan = ""
+        continue
+      }
+      if (tok == "(") continue
+      if (tok == ")") {
+        # An inner parenthetical closing leaves the outer one open.
+        if (mode == "line") { spec_parse__bad_token(")"); continue }
+        if (i != j) continue
+        if (want || (cross && mode == "cross")) spec_parse__bad_token("cross-spec")
+        plan = saved; want = cross = ended = istask = 0; mode = "line"
+        continue
+      }
+      if (tok == ",") { if (mode == "line" && plan != "") ended = 1; continue }
+      if (tok == ";") {
+        if (want || cross) spec_parse__bad_token("cross-spec")
+        plan = ""; want = cross = ended = istask = 0
+        continue
+      }
       sub(/\.+$/, "", tok)
-      if (spec_parse_is_task_id(tok)) out = out tok " "
+      if (tok == "") continue
+      if (tok ~ /^[Tt]asks?$/) { istask = 1; continue }
+      if (spec_parse_is_task_id(tok)) {
+        if (mode == "pairs" && !(istask && plan != "")) continue
+        if (cross || ended) spec_parse__bad_token(tok)
+        else { out = out (plan == "" ? "" : plan "/") tok " "; want = 0 }
+        continue
+      }
+      istask = 0
+      p = spec_parse_plan_token(tok)
+      if (p == "" && cross && tok !~ /^(and|plus|hard)$/ && spec_parse_is_plan_name(tok)) p = tok
+      if (p != "") {
+        if (want && mode != "pairs") spec_parse__bad_token(plan)
+        plan = p; cross = ended = 0; want = (mode != "pairs")
+        continue
+      }
+      if (mode == "pairs") { plan = ""; continue }
+      if (spec_parse_is_cross_word(tok)) { plan = ""; cross = 1; ended = 0; continue }
+      if (tok ~ /^([Nn]one|NONE|and|plus|hard)$/) continue
+      spec_parse__bad_token(tok)
     }
+    if (want || cross) spec_parse__bad_token("cross-spec")
+    return out
+  }
+  # How the parenthetical a[from..to] is read: cross, pairs or skip.
+  function spec_parse__paren_mode(a, from, to,   i, prev, res) {
+    res = "skip"; prev = ""
+    for (i = from; i <= to; i++) {
+      if (a[i] == "") continue
+      if (spec_parse_is_cross_word(a[i])) return "cross"
+      if (prev != "" && a[i] ~ /^[Tt]asks?$/) res = "pairs"
+      prev = spec_parse_plan_token(a[i])
+    }
+    return res
+  }
+  # The local dependency ids alone, the edges of this bundle graph. Takes the
+  # whole bullet, lead included. One extraction for the selector and the
+  # bundle reader, so their graphs cannot disagree about an edge.
+  function spec_parse_dep_ids(s,   n, a, i, out) {
+    sub(/.*\*\*Dependencies:\*\*/, "", s)
+    n = split(spec_parse_dep_refs(s), a, " ")
+    out = " "
+    for (i = 1; i <= n; i++) if (a[i] !~ /\//) out = out a[i] " "
     return out
   }
 
