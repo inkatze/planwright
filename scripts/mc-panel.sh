@@ -814,6 +814,9 @@ case $verb in
     if mc_valid_program "$program" \
       && FIELDS_READ=$(/bin/bash "$script_dir/mc-program.sh" fields "$program" $rf_want 2>/dev/null); then
       PLANWRIGHT_MC_CHECKED=$program
+    else
+      # A read cut short has already printed part of its answer.
+      FIELDS_READ=""
     fi
     ;;
 esac

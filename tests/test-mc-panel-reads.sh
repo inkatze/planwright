@@ -76,6 +76,26 @@ expect_rc "an unknown field is a usage error" 2
 mc_run mc-program.sh fields 'al/pha' home
 expect_rc "and so is an invalid program name" 2
 
+# A copy whose `fields` is cut short: what it printed first is no answer.
+mkdir "$tmp/cut"
+cp -R "$repo_root/scripts" "$repo_root/config" "$tmp/cut/"
+mv "$tmp/cut/scripts/mc-program.sh" "$tmp/cut/scripts/mc-program-whole.sh"
+cat >"$tmp/cut/scripts/mc-program.sh" <<'EOF'
+#!/bin/bash
+whole=${0%/*}/mc-program-whole.sh
+[ "$1" = fields ] || exec /bin/bash "$whole" "$@"
+/bin/bash "$whole" "$@" | head -n 5
+exit 143
+EOF
+drawn() { # drawn <scripts>: the digest's source rows and what it could not read
+  mc_env /bin/bash "$1/mc-panel.sh" digest --program alpha --target mc-alpha --now "$T" 2>/dev/null | grep -E '^(source|unreadable)'
+}
+want=$(drawn "$repo_root/scripts")
+OUT=$(drawn "$tmp/cut/scripts")
+expect_eq "a digest takes nothing from a fields read that failed" "$want"
+OUT=$want
+expect_out "and has every source to say" "source${tab}designs"
+
 # ---------------------------------------------------------------------------
 # list --map
 # ---------------------------------------------------------------------------
