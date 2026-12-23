@@ -272,7 +272,10 @@ fi
 mc_run mc-event.sh emit --program alpha -- usage-reset weekly "the weekly usage window reset"
 mc_run mc-wake.sh compose --program alpha mc-alpha-hub
 expect_out "the wake carries the reset" "usage-reset weekly"
-expect_out "the wake points the hub at the report" "mc-usage.sh' report --program alpha"
+# The wake prints the script path quoted only when a character in it needs it.
+q=''
+case $repo_root in *[!A-Za-z0-9/._-]*) q="'" ;; esac
+expect_out "the wake points the hub at the report" "only what $q$repo_root/scripts/mc-usage.sh$q report --program alpha"
 
 # A claude quota hold whose stated reset passed before any watch saw it,
 # with no stopped session to probe, is not released on the clock: the watch

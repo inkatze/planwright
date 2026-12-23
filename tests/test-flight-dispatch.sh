@@ -427,7 +427,10 @@ printf '%s\n' "$b" | grep -q "\`print-flight-$fid\`" \
   || fail "the brief must name the print worker by the handle its registry record carries"
 printf '%s\n' "$b" | grep -q "gh pr create --draft --repo github.com/acme/widgets" \
   || fail "the brief's gh pr create must name the checked repository"
-printf '%s\n' "$b" | grep -Fq "flight-dispatch.sh' home --repo-root '$c/primary'" \
+# The brief prints the script path quoted only when a character in it needs it.
+q=''
+case $ROOT in *[!A-Za-z0-9_./:@%,+-]*) q="'" ;; esac
+printf '%s\n' "$b" | grep -Fxq "\`$q$ROOT/scripts/flight-dispatch.sh$q home --repo-root '$c/primary'\`." \
   || fail "the brief must re-check the home before the push"
 printf '%s\n' "$b" | grep -Fq "origin \`github.com/acme/widgets\`" \
   || fail "the brief must name the destination the re-check must report"

@@ -927,7 +927,7 @@ write_brief() {
 
   if [ "$home" = pr ]; then
     _landing="Before pushing, re-check the destination the tower stated: run
-\`$(sh_quote "$brief_root/scripts/flight-dispatch.sh") home --repo-root $(sh_quote "$repo_root")\`.
+\`$(sh_word "$brief_root/scripts/flight-dispatch.sh") home --repo-root $(sh_quote "$repo_root")\`.
 It must report home \`pr\` and origin \`$HOME_DEST\`; on anything else, or if it
 cannot run, push nothing and park the flight (\`destination\`), its partial
 record carrying what it reported. Then render
