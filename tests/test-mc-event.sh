@@ -306,7 +306,7 @@ printf '100\tk-one\ts.1\tplain text\n' >"$odd_ev/e100.0000ab"
 printf '100\tk-two\ts@2\t\n' >"$odd_ev/e100.0001ab"
 printf '100\tk-two\ts@3\n' >"$odd_ev/e100.0002ab"
 printf '100\tk-one\ts4\tno newline' >"$odd_ev/e100.0003ab"
-printf '100\tk-one\ts5\tcaf\303\251 \302\205x\n' >"$odd_ev/e100.0004ab"
+printf '100\tk-one\ts5\tcaf\303\251 \302\205x\377\205y\n' >"$odd_ev/e100.0004ab"
 printf '100\tk-one\ts6\tbell\007\n' >"$odd_ev/e100.0005ab"
 printf '100\tK-one\ts7\tupper kind\n' >"$odd_ev/e100.0006ab"
 printf '100\tk-one\t-s8\tdash subject\n' >"$odd_ev/e100.0007ab"
@@ -329,7 +329,7 @@ odd_rows=$(
   printf 'e100.0001ab\t100\tk-two\ts@2\t\n'
   printf 'e100.0002ab\t100\tk-two\ts@3\t\n'
   printf 'e100.0003ab\t100\tk-one\ts4\tno newline\n'
-  printf 'e100.0004ab\t100\tk-one\ts5\tcaf\303\251 \302x\n'
+  printf 'e100.0004ab\t100\tk-one\ts5\tcaf\303\251 \302x\377y\n'
   printf 'e100.0010ab\t100\tk-one\ts10\t%s\n' "$long"
   printf 'e100.0013ab\t100\tk-one\ts13\tgaps\n'
   printf 'e100.0015ab\t100\tk-one\ts15\tback\\slash "q" %%x\n'
@@ -377,6 +377,44 @@ printf 'submitted\n' >"$odd_mk/w1/e100.0016ab"
 mc_run mc-event.sh list --program odd --target w1 --pending e100.0000ab e100.0001ab e100.0003ab e100.0016ab
 odd_is "--pending judges a named event's mark as a whole listing does" \
   "$(printf 'e100.0001ab\t100\tk-two\ts@2\t\tstaged')" ""
+
+# A marks file named over two lines is not two ids: neither line brings in an
+# event nobody named, nor hides one.
+printf 'submitted\n' >"$odd_mk/w1/e98.0
+e99.0000ab"
+printf 'submitted\n' >"$odd_mk/w1/e98.1
+- e100.0002ab"
+mc_run mc-event.sh list --program odd --target w1 --pending e100.0002ab
+odd_is "a mark's second line names no event" "$(printf 'e100.0002ab\t100\tk-two\ts@3\t\t-')" ""
+
+# A tool that cannot read the store is a failure, never an empty store.
+broken=$tmp/broken
+mkdir -p "$broken"
+refused() { # refused <label> <args...>
+  rf_label=$1
+  shift
+  PATH="$broken:$PATH" mc_run mc-event.sh "$@"
+  case $RC/$OUT/$ERR in
+    1//*"cannot list the events of 'odd'"*) ok "$rf_label" ;;
+    *) fail "$rf_label: exit $RC, stdout '$OUT', stderr '$ERR'" ;;
+  esac
+}
+for tool in find sort; do
+  for rc in 127 1; do
+    printf '#!/bin/sh\nexit %s\n' "$rc" >"$broken/$tool"
+    chmod +x "$broken/$tool"
+    refused "a listing fails when $tool exits $rc with nothing read" list --program odd
+    refused "a prune fails when $tool exits $rc with nothing read" prune --program odd --older-than 1h --dry-run
+  done
+  [ "$tool" = find ] || refused "a listing by id fails when $tool does" list --program odd e99.0000ab
+  rm -f "$broken/$tool"
+done
+# find also exits 1 over an event pruned while it reads, having read the rest.
+real_find=$(type -P find)
+printf '#!/bin/sh\n"%s" "$@"\nexit 1\n' "$real_find" >"$broken/find"
+chmod +x "$broken/find"
+PATH="$broken:$PATH" mc_run mc-event.sh list --program odd
+odd_is "an event pruned during the read fails no listing" "$odd_rows" "$odd_err"
 
 # What a read costs does not follow the store's size: the shell lines traced
 # for a listing by id, a limited listing and a prune with nothing old are the

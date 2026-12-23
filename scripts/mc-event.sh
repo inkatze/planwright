@@ -44,21 +44,33 @@ valid_id() {
   esac
 }
 
-# event_files: every regular file and symbolic link of the store named like an
-# event, one path per line in id order, a link's path followed by "/@".
-event_files() {
-  {
-    find "$store/events" -maxdepth 1 -name 'e*' -type f 2>/dev/null
-    # Not one find with an -exec for the links: busybox skips it unsaid.
-    find "$store/events" -maxdepth 1 -name 'e*' -type l 2>/dev/null | sed 's,$,/@,'
-  } | sort -u
+# find_events f|l: the store's paths of that type named like an event. find
+# also exits non-zero over an event pruned while it reads, so a plain failure
+# counts only when find cannot name the directory itself either.
+find_events() {
+  find "$store/events" -maxdepth 1 -name 'e*' -type "$1" 2>/dev/null
+  fe_rc=$?
+  [ "$fe_rc" -ne 0 ] || return 0
+  [ "$fe_rc" -lt 126 ] && [ -n "$(find "$store/events" -maxdepth 0 -name 'e*' -type d 2>/dev/null)" ]
 }
 
+# event_files: every regular file and symbolic link of the store named like an
+# event, one path per line in id order, a link's path followed by "/@". Fails
+# when a tool it reads the store with does.
+event_files() (
+  set -o pipefail
+  {
+    # Not one find with an -exec for the links: busybox skips it unsaid.
+    find_events f && find_events l | sed 's,$,/@,'
+  } | sort -u
+)
+
 # submitted_ids: with --pending, a "- <id>" line for each event a mark says the
-# target was sent, from one listing of its marks.
+# target was sent, from one listing of its marks. Only a line holding the
+# path's directory names a mark: a file name can run over two lines.
 submitted_ids() {
   [ "$pending" -eq 1 ] && [ -d "$store/marks/$target" ] || return 0
-  find "$store/marks/$target" -type f -name 'e*' -exec grep -lx submitted {} + 2>/dev/null | sed 's,.*/,- ,'
+  find "$store/marks/$target" -type f -name 'e*' -exec grep -lx submitted {} + 2>/dev/null | sed -n 's,.*/,- ,p'
 }
 
 # event_rows <cap>: the store's events in id order, less those a "- <id>" line
@@ -148,8 +160,9 @@ print_row() {
 }
 
 # old_ids [<cutoff>]: the ids in the store in id order, only those raised
-# before <cutoff> when it is given.
-old_ids() {
+# before <cutoff> when it is given. Fails as event_files does.
+old_ids() (
+  set -o pipefail
   event_files | DIR="$store/events/" CUT=${1:-} awk '
     BEGIN { dir = ENVIRON["DIR"]; cut = ENVIRON["CUT"] }
     index($0, dir) == 1 {
@@ -159,7 +172,7 @@ old_ids() {
       if (id !~ /^e(0|[1-9][0-9]*)\.[0-9a-f]+$/ || dot > 14) next
       if (cut == "" || substr(id, 2, dot - 2) + 0 < cut + 0) print id
     }'
-}
+)
 
 # drop_event <id>: remove the event, then its marks. The event goes first: one
 # left behind without its marks would wake every target again.
@@ -387,13 +400,17 @@ case $verb in
     if [ "${#args[@]}" -gt 0 ]; then
       # Named events are read by name, so the store's size costs nothing;
       # with --pending the target's marks are still all read.
+      ids=$(
+        set -o pipefail
+        {
+          submitted_ids
+          printf '%s\n' "${args[@]}"
+        } | sort -u | awk '/^- / { sent[substr($0, 3)] = 1; next } !($0 in sent)'
+      ) || mc_fail "cannot list the events of '$program'"
       while IFS= read -r id; do
         list_one "$id"
       done <<EOF
-$({
-        submitted_ids
-        printf '%s\n' "${args[@]}"
-      } | sort -u | awk '/^- / { sent[substr($0, 3)] = 1; next } !($0 in sent)')
+$ids
 EOF
     else
       # A mark decides whether an event counts, so with marks to read every
@@ -408,6 +425,7 @@ EOF
       # one listing of the marks names the ids already submitted, and an id it
       # misses is only read below.
       rows=$(
+        set -o pipefail
         {
           submitted_ids
           event_files
