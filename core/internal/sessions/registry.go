@@ -217,7 +217,7 @@ func registration(verb string, args []string) (want Row, condition string, ok bo
 			condition = args[i]
 		case known:
 			i++
-			if i >= len(args) || (args[i] != absent && !f.valid(args[i])) {
+			if i >= len(args) {
 				return want, "", false
 			}
 			*f.into = args[i]
@@ -225,6 +225,12 @@ func registration(verb string, args []string) (want Row, condition string, ok bo
 			return want, "", false
 		default:
 			words = append(words, args[i])
+		}
+	}
+	// The script judges the value a flag ends with, not each it is given.
+	for _, f := range flags {
+		if *f.into != absent && !f.valid(*f.into) {
+			return want, "", false
 		}
 	}
 	if len(words) != 2 || !validField(words[0]) || !validField(words[1]) {

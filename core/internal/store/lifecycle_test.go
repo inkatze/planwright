@@ -160,6 +160,9 @@ func TestAProgramsProcessesCarryTheirRoots(t *testing.T) {
 	if _, err := s.RecordProcess(t.Context(), other); err != nil {
 		t.Fatal(err)
 	}
+	if again, err := s.RecordProcess(t.Context(), loop); err != nil || again != id {
+		t.Errorf("recorded again it is number %d, want %d, %v", again, id, err)
+	}
 	read := func(q ProcessQuery) []Process {
 		t.Helper()
 		ps, err := s.Processes(t.Context(), q)

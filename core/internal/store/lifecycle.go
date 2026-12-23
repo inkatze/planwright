@@ -100,15 +100,13 @@ func (s *Store) putProcess(ctx context.Context, tx *sql.Tx, p Process) (int64, e
 	if !p.Seen.IsZero() {
 		seen = p.Seen.Unix()
 	}
-	r, err := tx.ExecContext(ctx, `INSERT INTO processes (session,program,kind,name,root,pid,start,pgid,at,seen)
+	var id int64
+	err := tx.QueryRowContext(ctx, `INSERT INTO processes (session,program,kind,name,root,pid,start,pgid,at,seen)
 		VALUES (nullif(?,''),nullif(?,''),?,?,?,?,?,?,?,?)
 		ON CONFLICT (pid,start) DO UPDATE SET session=excluded.session, program=excluded.program, kind=excluded.kind,
-		name=excluded.name, root=excluded.root, pgid=excluded.pgid, state='running', seen=excluded.seen`,
-		p.Session, p.Program, p.Kind, p.Name, p.Root, p.PID, p.Start, p.PGID, at, seen)
-	if err != nil {
-		return 0, err
-	}
-	return r.LastInsertId()
+		name=excluded.name, root=excluded.root, pgid=excluded.pgid, state='running', seen=excluded.seen RETURNING id`,
+		p.Session, p.Program, p.Kind, p.Name, p.Root, p.PID, p.Start, p.PGID, at, seen).Scan(&id)
+	return id, err
 }
 
 // RecordProcess records a process at its start and gives its row's number.

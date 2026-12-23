@@ -165,6 +165,11 @@ func TestRoutineEventsCoalesceIntoOneWake(t *testing.T) {
 	if w := wake("w"); w == nil || len(w.Events) != 1 {
 		t.Errorf("a failure waited for the window: %+v", w)
 	}
+	s.gate(t, prEvent("w", "later", 11), deliver)
+	fake(s).Advance(-48 * time.Hour)
+	if w := wake("w"); w == nil {
+		t.Error("with the clock set back a routine event waits for it to catch up")
+	}
 	if got := s.one(t, "SELECT count(*) FROM event_drops"); got != "0" {
 		t.Errorf("coalescing counted %s drops", got)
 	}

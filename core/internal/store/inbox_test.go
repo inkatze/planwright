@@ -603,8 +603,14 @@ func TestAnItemForTheRoleFollowsTheName(t *testing.T) {
 	if err := s.LaunchSession(ctx, Session{ID: "mc-2", Type: "mission-control", Program: "alpha"}, Launch{Launcher: "mc-1"}); err != nil {
 		t.Fatal(err)
 	}
+	if err := s.exec(ctx, "UPDATE sessions SET registered=1 WHERE id='mc-1'"); err != nil {
+		t.Fatal(err)
+	}
 	if err := s.Handover(ctx, "mc-1", "mc-2"); err != nil {
 		t.Fatal(err)
+	}
+	if due, err := s.RegistryDue(ctx); err != nil || !slices.Contains(due, "mc-1") {
+		t.Errorf("the predecessor's registry line is not owed: %v, %v", due, err)
 	}
 	if got := s.delivered(t, rt); got["stored"] != "mc-2" {
 		t.Errorf("the item stored before the handover went to %v", got)

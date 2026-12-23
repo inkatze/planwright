@@ -178,6 +178,9 @@ func (s *Store) Handover(ctx context.Context, predecessor, successor string) err
 		if _, err := tx.ExecContext(ctx, "UPDATE sessions SET state='retired', holds=NULL, updated=? WHERE id=?", at, predecessor); err != nil {
 			return err
 		}
+		if err := oweRegistry(ctx, tx, predecessor); err != nil {
+			return err
+		}
 		holds := sql.NullString{String: pred.holds, Valid: pred.holds != ""}
 		if !holds.Valid && succ.holds != "" {
 			holds = sql.NullString{String: succ.holds, Valid: true}

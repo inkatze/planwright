@@ -231,7 +231,8 @@ func (s *Store) Wake(ctx context.Context, session string, window time.Duration) 
 		if err := tx.QueryRowContext(ctx, "SELECT max(at) FROM event_wakes WHERE session=?", session).Scan(&last); err != nil {
 			return err
 		}
-		if !urgent && last.Valid && now.Sub(time.Unix(last.Int64, 0)) < window {
+		// A clock that stepped back says nothing about how long ago it was.
+		if since := now.Sub(time.Unix(last.Int64, 0)); !urgent && last.Valid && since >= 0 && since < window {
 			return nil
 		}
 		if _, err := tx.ExecContext(ctx, "UPDATE events SET woke=? WHERE "+waitingEvents, now.Unix(), session); err != nil {

@@ -85,6 +85,7 @@ func TestTheRegistryVerbsFollowTheScript(t *testing.T) {
 		"no scope":                         {"", "register w", 2, ""},
 		"a third word":                     {"", "register w s x", 2, ""},
 		"a flag with no value":             {"", "register w s --owner", 2, ""},
+		"a flag given twice":               {"", "register w s --owner a/b --owner c", 0, "w\ts\tc\t-\t-\t-\t-\t-"},
 		"an unknown flag":                  {"", "register w s --as x", 2, ""},
 		"a worker that is a path":          {"", "register ../w s", 2, ""},
 		"an owner the readers reserve":     {"", "register w s --owner unknown-owner", 2, ""},
