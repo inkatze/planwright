@@ -3340,6 +3340,40 @@ The channel installs nothing there; you set the host up once:
 5. **A clone per repository (for `compute`).** The repository must be cloned at
    `~/dev/<origin repository name>` on the remote, with `git`, `perl` and `mise`
    (or `/bin/bash` for a single test file) installed.
+6. **The worker opt-in (for `launch`).** Unless the account's own settings
+   already pass mission control's posture check, the host refuses a worker launch
+   from another host until the account holds this file, which you create there
+   yourself; no planwright script writes it. The planwright installed there must
+   know `launch --from-remote`; an older one refuses the launch as a usage error.
+
+   ```sh
+   mkdir -p ~/.config/planwright
+   echo 'accept-remote-worker-launch 1' > ~/.config/planwright/accept-remote-launch
+   chmod 600 ~/.config/planwright/accept-remote-launch
+   ```
+
+   It counts only as a regular file, not a symbolic link, owned by that account,
+   writable by nobody else and holding exactly that line. To undo it, delete the
+   file; the next launch is refused again.
+
+### What each host checks of a remote worker launch
+
+The launching host runs mission control's own posture check
+(`scripts/mc-posture.sh check`: its deny list and guard hooks in force) and
+sends nothing unless it passes. The remote then checks the worker it is about to
+start: its settings profile is the shipped worker profile, and that profile's
+deny list and guard hooks are in force, before anything is reserved and again in
+the worker's own worktree. Either check failing, or not running, refuses the
+launch.
+
+The remote **cannot verify** that the first check ran, and says so on every
+launch it accepts because of the opt-in file. The file is your decision to accept
+that; a shell on that account can already start a worker. It changes nothing for
+a launch without `--from-remote`, whose caller is held to its own posture as
+before.
+
+`launch` never starts a mission control on another host, and a remote worker
+takes neither `--mise-task-edit` nor `--lefthook-edit`.
 
 `compute` runs the caller's committed code as the remote account, so whatever
 that account can read, the code can too. Prefer an account with no hosting-remote
