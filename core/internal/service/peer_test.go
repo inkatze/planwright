@@ -166,3 +166,24 @@ func TestAnOutsideCallerIsNoneOfTheDaemonsWorkers(t *testing.T) {
 		t.Errorf("a session the daemon does not run: %v", err)
 	}
 }
+
+// REQ-B1.9: a worker's payload is given the worker's own session, and one that
+// is no object is left as it is, to be judged as unreadable.
+func TestOnlyAnObjectIsGivenItsWorkersSession(t *testing.T) {
+	for payload, want := range map[string]string{
+		`{"session_id":"mc","tool_name":"Bash"}`: `{"session_id":"w","tool_name":"Bash"}`,
+		`{"Session_ID":"mc"}`:                    `{"session_id":"w"}`,
+		`{}`:                                     `{"session_id":"w"}`,
+		`null`:                                   `null`,
+		` null `:                                 ` null `,
+		`[]`:                                     `[]`,
+		`"w"`:                                    `"w"`,
+		`7`:                                      `7`,
+		`{`:                                      `{`,
+		``:                                       ``,
+	} {
+		if got := string(asSession([]byte(payload), "w")); got != want {
+			t.Errorf("%q became %q, want %q", payload, got, want)
+		}
+	}
+}

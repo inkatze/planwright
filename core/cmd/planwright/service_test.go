@@ -861,7 +861,7 @@ func TestAPushRunsInTheHostsEnvironment(t *testing.T) {
 	h := newService(t)
 	seen := filepath.Join(h.home, "seen")
 	writeFile(t, filepath.Join(h.root, "scripts", "fleet-attention.sh"), "env >'"+seen+"'\n")
-	chosen := []string{"PLANWRIGHT_CONFIG_DEFAULTS", "PLANWRIGHT_ADOPTER_OVERLAY", "PLANWRIGHT_LOCAL_CONFIG", "PLANWRIGHT_FLEET_STATE_DIR",
+	chosen := []string{"PLANWRIGHT_CONFIG_DEFAULTS", "PLANWRIGHT_ADOPTER_OVERLAY", "PLANWRIGHT_LOCAL_CONFIG", "PLANWRIGHT_CONFIG_STRICT_OVERLAYS", "PLANWRIGHT_FLEET_STATE_DIR",
 		"PLANWRIGHT_REPO_ROOT", "PLANWRIGHT_REPO_ROOT_CHECKED", "CLAUDE_DIR", "CLAUDE_PROJECT_DIR", "CLAUDE_PLUGIN_DATA", "CLAUDE_PLUGIN_ROOT", "PLANWRIGHT_ROOT"}
 	for _, name := range chosen {
 		t.Setenv(name, "/the/callers")

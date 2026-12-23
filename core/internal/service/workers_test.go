@@ -464,6 +464,21 @@ func TestNoWorkerStartsWhileTheDaemonMoves(t *testing.T) {
 	}
 }
 
+// REQ-B1.9: the operator is no session, so no worker is launched as one.
+func TestNoWorkerIsTheOperator(t *testing.T) {
+	r := newRig(t)
+	r.start()
+	l := Launch{Row: store.Session{ID: store.Operator, Type: call.HeadlessWorker, Program: "alpha"}, Launcher: "mc", Env: append(os.Environ(), fixtureEnv+"=tell")}
+	if _, err := r.d.Launch(t.Context(), l); err == nil || !strings.Contains(err.Error(), "not a session id") {
+		t.Errorf("a worker launched as the operator: %v", err)
+	}
+	if run := r.d.Status().Workers; len(run) != 0 {
+		t.Errorf("the daemon runs %q, want no worker", run)
+	}
+	// The name is still free: the refused launch recorded no row for it.
+	r.worker(store.Operator, "alpha", "mc")
+}
+
 // An item that cannot be stored is told, not dropped in silence.
 func TestAnItemNotStoredIsAFailure(t *testing.T) {
 	r := newRig(t)
