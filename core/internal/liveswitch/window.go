@@ -1,6 +1,7 @@
 package liveswitch
 
 import (
+	"context"
 	"fmt"
 	"maps"
 	"regexp"
@@ -68,6 +69,73 @@ func counts(n map[string]int64) string {
 		parts = append(parts, fmt.Sprintf("%s %d", k, n[k]))
 	}
 	return strings.Join(parts, ", ")
+}
+
+// Checks are what the slice's shadow record is judged by with rules, the
+// digest of the rules it reads: its version, and the packages outside its own
+// that judge its differences, "" for none.
+func (s Slice) Checks(rules string) (version, judging string) { return s.version(rules), s.judging() }
+
+// Report says where the slice's switch and its trial stand: the state, the
+// present window with what it counted, its unread share and its sample, and
+// each window ended since the switch was last on. It changes nothing.
+func (m *Mechanism) Report(ctx context.Context, slice string) (string, error) {
+	s, err := m.slice(slice)
+	if err != nil {
+		return "", err
+	}
+	sw, err := m.st.ReadSwitch(ctx, s.Name)
+	if err != nil {
+		return "", err
+	}
+	var b strings.Builder
+	state := sw.State
+	switch {
+	case s.Hold != "":
+		state = store.SwitchOff + ", " + s.held()
+	case sw.Held:
+		state += ", turned off by the operator"
+	case sw.State == store.SwitchProgram:
+		state = "on for program " + s.Program + " only"
+	}
+	fmt.Fprintf(&b, "%s: %s\n", s.Name, state)
+	if sw.Window == nil {
+		b.WriteString("window: none open\n")
+	} else {
+		fmt.Fprintf(&b, "window: %s\n", describe(*sw.Window))
+		if s.Unread {
+			fmt.Fprintf(&b, "%s\n", shareOf(sw.Window))
+			fmt.Fprintf(&b, "sample: %s\n", sampled(sw.Window))
+		}
+	}
+	for _, w := range sw.Ended {
+		fmt.Fprintf(&b, "earlier window: %s\n", describe(w))
+	}
+	return b.String(), nil
+}
+
+// sampled says what became of the window's drawn calls.
+func sampled(w *store.Window) string {
+	d := w.Draw
+	if d == nil {
+		return "not drawn"
+	}
+	verdicts := map[string]int64{}
+	for _, c := range d.Calls {
+		word := c.Verdict
+		if word == "" {
+			word = "unread by its reviewer"
+		}
+		if c.Ruling != "" {
+			word += ", ruled " + c.Ruling
+		}
+		verdicts[word]++
+	}
+	out := fmt.Sprintf("%d drawn %s (%s)", len(d.Calls), d.At.Format(time.RFC3339), counts(verdicts))
+	if d.Reviewed.IsZero() {
+		return out + ", not reviewed"
+	}
+	return out + ", reviewed " + d.Reviewed.Format(time.RFC3339) + " by session " + d.Reviewer
 }
 
 // endedWindows says each window ended since the switch was last on, to follow

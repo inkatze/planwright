@@ -1,0 +1,4 @@
+# The operator's rulings on calls a trial's reader could not judge. Each line is
+# a call's id and one word: harmless, floor (it is a floor act), or unsure.
+# Never write the call's text here. A line counts only once the operator has
+# merged it, after planwright live-switch unjudged showed them that call.

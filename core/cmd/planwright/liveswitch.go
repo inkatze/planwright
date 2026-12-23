@@ -20,7 +20,10 @@ import (
 )
 
 const liveSwitchUsage = "usage: planwright live-switch evaluate <slice> [--store <dir>] [--root <dir>]\n" +
-	"       planwright live-switch on|off|trial <slice> --approval <id> [--store <dir>] [--root <dir>]"
+	"       planwright live-switch on|off|trial <slice> --approval <id> [--store <dir>] [--root <dir>]\n" +
+	"       planwright live-switch report|sample|unjudged <slice> [--store <dir>] [--root <dir>]\n" +
+	"       planwright live-switch review <slice> <id>=harmless|floor|unsure ... [--store <dir>] [--root <dir>]\n" +
+	"       planwright live-switch checks [--root <dir>]"
 
 // mustAllowCheck is the must-allow check a live switch's turn runs, and
 // sliceRules the rules it holds each slice's recorded check to; a test stands
@@ -34,12 +37,18 @@ var (
 // each.
 var operatorActs = map[string]string{"on": liveswitch.ActOn, "off": liveswitch.ActOff, "trial": liveswitch.ActTrial}
 
+// trialVerbs are the words that read a slice's trial or record its review.
+var trialVerbs = []string{"report", "sample", "review", "unjudged"}
+
 // liveSwitchCmd runs the live switch over the store. evaluate is the core's
 // own turn over the slice it names: it turns the switch on once the slice's
 // window closed clean, the must-allow check passes and the check recorded for
 // the slice is the one tested, raises a window open too long, and otherwise
 // says why the switch stays as it is. on, off and trial are the operator's
-// acts, each on an approval record. Nothing else here moves a switch.
+// acts, each on an approval record. Nothing else here moves a switch: report
+// prints where the slice's trial stands, sample and review are the reader's of
+// its drawn calls, unjudged shows the operator those the reader could not
+// judge, and checks prints what this build judges each trial by.
 func liveSwitchCmd(ctx context.Context, args []string, clk clock.Clock, out, errw io.Writer) int {
 	usage := func(why string) int {
 		if why != "" {
@@ -53,8 +62,9 @@ func liveSwitchCmd(ctx context.Context, args []string, clk clock.Clock, out, err
 	}
 	verb := args[0]
 	act, isAct := operatorActs[verb]
-	if verb != "evaluate" && !isAct {
-		return usage(fmt.Sprintf("%q is not evaluate, on, off or trial", verb))
+	isTrial := slices.Contains(trialVerbs, verb)
+	if verb != "evaluate" && verb != "checks" && !isAct && !isTrial {
+		return usage(fmt.Sprintf("%q is not evaluate, on, off, trial, report, sample, review, unjudged or checks", verb))
 	}
 	fs := flag.NewFlagSet("live-switch", flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
@@ -62,9 +72,27 @@ func liveSwitchCmd(ctx context.Context, args []string, clk clock.Clock, out, err
 	dir := fs.String("store", "", "the store's directory; default the installed executable's")
 	approval := fs.String("approval", "", "the operator's approval record")
 	named, err := positionals(fs, args[1:])
+	var given map[string]string
 	switch {
 	case err != nil:
 		return usage(err.Error())
+	case verb == "checks" && len(named) == 0 && *approval == "" && *dir == "":
+		if err := printChecks(ctx, *root, out); err != nil {
+			fmt.Fprintln(errw, "planwright: live-switch:", err)
+			return exitFailed
+		}
+		return exitOK
+	case verb == "checks":
+		return usage("checks takes only --root")
+	case verb == "review" && len(named) > 1:
+		if given, err = verdicts(named[1:]); err != nil {
+			return usage(err.Error())
+		}
+		named = named[:1]
+	case verb == "review" && len(named) == 1:
+		return usage("a review gives each drawn call's verdict as <id>=<verdict>")
+	}
+	switch {
 	case len(named) != 1:
 		return usage("name one slice")
 	case isAct && *approval == "":
@@ -79,6 +107,20 @@ func liveSwitchCmd(ctx context.Context, args []string, clk clock.Clock, out, err
 	// A turn reads ctx at every step but the must-allow check, so a signal
 	// stops it at the next store write or settings read.
 	sig := interrupted(ctx, func(c context.Context) {
+		switch verb {
+		case "report":
+			err = reportTrial(c, clk, *root, *dir, slice, out)
+			return
+		case "sample":
+			err = showSample(c, clk, *root, *dir, slice, out)
+			return
+		case "review":
+			err = reviewSample(c, clk, *root, *dir, slice, given, out)
+			return
+		case "unjudged":
+			err = showUnjudged(c, clk, *root, *dir, slice, out)
+			return
+		}
 		if isAct {
 			err = operatorAct(c, clk, *root, *dir, liveswitch.Request{Act: act, Slice: slice, Approval: *approval}, out)
 		} else {
@@ -158,7 +200,10 @@ func openSwitches(ctx context.Context, clk clock.Clock, root, dir string) (*stor
 			routine, _ := policy.Load(ctx, floor.New(), s, root, policy.File(root, filepath.Dir(dir)))
 			return mustAllowCheck(root, routine)
 		},
-		Rules: sliceRules(root),
+		Rules:   sliceRules(root),
+		Session: thisSession(),
+		Host:    hostName(),
+		Rulings: readRulings(clk),
 	})
 	if err != nil {
 		return nil, nil, errors.Join(err, s.Close())

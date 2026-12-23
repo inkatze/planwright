@@ -50,7 +50,9 @@ switch and hands the call over. Two things are added:
 
 - each completion the body accepted is replayed through the machine from the
   run's records and its kept resolve rows, and whether the machine agrees goes
-  into the slice's shadow window (a run it cannot read whole is not judged);
+  into the slice's shadow window under the machine's own version (a run it
+  cannot read whole is not judged). The recorder walks that comparison, so a
+  change to it restarts the trial too;
 - `step-record.sh begin --run <id> --point <point> --step <id>
   [--refire-of <point>]` keeps the
   core's clock reading and the head git holds in the store (never in a file a

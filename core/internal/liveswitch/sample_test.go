@@ -464,3 +464,30 @@ func TestAnIntendedEntryIsChecked(t *testing.T) {
 		}
 	}
 }
+
+// REQ-H1.14: the slice report shows the window with its uncounted tallies, the
+// unread share by session type, the sample and each window ended since.
+func TestTheReportShowsTheShareAndTheSample(t *testing.T) {
+	f := trial(t, 3, 97)
+	says := func(want ...string) {
+		t.Helper()
+		got, err := f.Report(t.Context(), sandboxed.Name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, w := range want {
+			if !strings.Contains(got, w) {
+				t.Errorf("the report does not say %q:\n%s", w, got)
+			}
+		}
+	}
+	says("sandbox-profile: off\n", "clean, uncounted (unread 3)", "unread share 3 of 100 allowed shell calls (tower 3 of 100)", "sample: not drawn")
+	f.eval()
+	says("sample: 3 drawn ", "(unread by its reviewer 3), not reviewed")
+	changed := sandboxed
+	changed.Code = "sha256:e"
+	if err := f.release(changed).Rebase(t.Context(), sandboxed.Name, "sha256:a"); err != nil {
+		t.Fatal(err)
+	}
+	says("window: none open\n", "earlier window: opened ")
+}

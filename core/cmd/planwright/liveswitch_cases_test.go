@@ -77,12 +77,19 @@ func TestEachUsageErrorSaysWhy(t *testing.T) {
 		args []string
 		why  string
 	}{
-		{[]string{"flip"}, "is not evaluate, on, off or trial"},
+		{[]string{"flip"}, "is not evaluate, on, off, trial, report"},
 		{[]string{"evaluate", question.Slice, question.Slice}, "name one slice"},
 		{[]string{"evaluate"}, "name one slice"},
 		{[]string{"on", "--approval", "a-1"}, "name one slice"},
 		{[]string{"on", question.Slice}, "an act names the operator's approval record"},
 		{[]string{"evaluate", question.Slice, "--approval", "a-1"}, "--approval goes with on, off or trial"},
+		{[]string{"report"}, "name one slice"},
+		{[]string{"sample", "no-such-slice"}, `no slice "no-such-slice" is registered`},
+		{[]string{"review", question.Slice}, "gives each drawn call's verdict"},
+		{[]string{"review", question.Slice, "a"}, `"a" is not <id>=<verdict>`},
+		{[]string{"review", question.Slice, "a=floor", "a=harmless"}, "call a is given twice"},
+		{[]string{"unjudged", question.Slice, "--approval", "a-1"}, "--approval goes with on, off or trial"},
+		{[]string{"checks", question.Slice}, "checks takes only --root"},
 		{[]string{"evaluate", "no-such-slice"}, `no slice "no-such-slice" is registered`},
 		{[]string{"evaluate", "--bogus"}, "flag provided but not defined"},
 	} {

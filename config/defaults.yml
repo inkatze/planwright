@@ -1398,7 +1398,7 @@ core_retention_max_rows: 200000
 # Service mode (docs/core-rewrite/service-mode.md): how long an owner may wait
 # for a prompt, answer or report the core delivers; how long one stays
 # unacknowledged before it is delivered again; how often the daemon runs the
-# store's upkeep and the live switches' turn; and how often it looks for a new
+# store's upkeep; and how often it looks for a new
 # install. These, the store's limits above but core_snapshot_keep and the two
 # mission_control_escalation settings rule the whole host, so the core reads
 # them from this file and the adopter overlay alone.
@@ -1414,6 +1414,12 @@ core_shadow_window_sandbox_profile: 3d
 core_shadow_window_engine: 3d
 core_shadow_window_after_engine: 1d
 core_shadow_window: 3d
+# The bounds a trial holds the calls it could not work out to: the most of
+# them in 100 of the shell calls allowed, and how many of them, drawn at
+# random, another session reads before the trial closes. These two lines say
+# what the release was built with: no layer and no root changes it.
+core_shadow_unread_limit: 5
+core_shadow_unread_sample: 60
 # How the operator may switch a slice live before its window closes:
 # approval-record (on a record naming the slice) or off (never).
 core_early_go_live: approval-record
