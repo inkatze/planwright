@@ -47,8 +47,9 @@ func TestMain(m *testing.M) {
 		}
 		os.Exit(rc)
 	case "parent":
-		lifeline()
+		cut := lifeline()
 		parent()
+		cut()
 	default:
 		line, err := os.OpenFile(os.Getenv(lifelineEnv), os.O_RDONLY|syscall.O_NONBLOCK, 0)
 		if err != nil {
@@ -65,7 +66,8 @@ func TestMain(m *testing.M) {
 
 // lifeline is a pipe this process alone holds open to write, and every worker
 // it starts reads: it closes when this process ends, however it ends, and a
-// worker waiting for anything else ends with it.
+// worker waiting for anything else ends with it. The caller keeps cut, or the
+// pipe is collected and closes early.
 func lifeline() (cut func()) {
 	dir, err := os.MkdirTemp("", "pw-line-")
 	if err != nil {
@@ -122,6 +124,7 @@ func TestNoStandInWorkerOutlivesItsRun(t *testing.T) {
 		if err := errors.Join(run.Start(), w.Close()); err != nil {
 			t.Fatal(err)
 		}
+		t.Cleanup(func() { _, _ = run.Process.Kill(), run.Wait() })
 		said := bufio.NewReader(out)
 		var pid int
 		if _, err := fmt.Fscanln(said, &pid); err != nil {
