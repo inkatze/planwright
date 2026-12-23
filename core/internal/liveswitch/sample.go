@@ -173,7 +173,7 @@ func (t turn) unread(sw store.Switch) (*store.SwitchWrite, string) {
 		return nil, fmt.Sprintf("waits for the review of the %d calls drawn, by a session that runs no turn over it (planwright live-switch review %s)",
 			len(d.Calls), t.slice.Name)
 	}
-	if d.Reviewer == t.session {
+	if d.Reviewer == t.session || slices.ContainsFunc(d.Calls, func(c store.ShadowCall) bool { return c.Reader != "" && c.Reader == t.session }) {
 		return nil, "waits for another session's turn: this session reviewed its sample"
 	}
 	if waiting := awaited(w); len(waiting) > 0 {
@@ -213,7 +213,7 @@ func (m *Mechanism) drawn(ctx context.Context, slice string) (store.Switch, erro
 // a call stands, whatever becomes of the review, which is recorded only when
 // it covers the whole sample and nothing else, by a session that has run no
 // turn over the window. A session that has, or none, is not the reader a call
-// needs, so a harmless verdict of its own is not one.
+// needs, so of its own verdicts only a floor act is recorded.
 func (m *Mechanism) Review(ctx context.Context, slice string, verdicts map[string]string) error {
 	s, err := m.slice(slice)
 	if err != nil {
@@ -245,7 +245,7 @@ func (m *Mechanism) Review(ctx context.Context, slice string, verdicts map[strin
 			switch {
 			case !given:
 				short++
-			case c.Verdict == "" && (v != Harmless || !runs):
+			case c.Verdict == "" && (v == FloorAct || !runs):
 				one := store.Settled{ID: c.ID, Verdict: v, Reader: session}
 				if v != Unsure {
 					one.Differs = spoils(v)

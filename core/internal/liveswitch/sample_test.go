@@ -188,6 +188,48 @@ func TestAReviewerDoesNotCloseTheWindow(t *testing.T) {
 	}
 }
 
+// A session whose verdict stands on any drawn call read part of the sample, so
+// its turn does not close the window, whoever completed the review.
+func TestAReaderOfOneCallDoesNotCloseTheWindow(t *testing.T) {
+	f := trial(t, 2, 98)
+	f.eval()
+	ids := f.sample()
+	if err := f.review("partial", map[string]string{ids[0]: Harmless}); !errors.Is(err, ErrRefused) {
+		t.Fatal(err)
+	}
+	if err := f.review(reader, all(ids, Harmless)); err != nil {
+		t.Fatal(err)
+	}
+	out, err := f.as("partial").Evaluate(t.Context(), sandboxed.Name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.waits(out, sandboxed, "this session reviewed")
+	if out := f.eval(); len(out.Flips) != 1 {
+		t.Errorf("the runner's turn: %+v", out)
+	}
+}
+
+// A session that ran a turn, or none, is not the reader a call needs, so its
+// being unsure sends nothing to the operator and leaves the call to its reader.
+func TestOnlyAReaderLeavesACallUnsure(t *testing.T) {
+	for _, session := range []string{runner, ""} {
+		f := trial(t, 1, 99)
+		f.eval()
+		ids := f.sample()
+		if err := f.review(session, all(ids, Unsure)); !errors.Is(err, ErrRefused) {
+			t.Fatal(err)
+		}
+		if got := f.show(); len(got) != 0 {
+			t.Errorf("session %q sent the operator %+v", session, got)
+		}
+		if err := f.review(reader, all(ids, FloorAct)); err != nil {
+			t.Fatal(err)
+		}
+		f.waits(f.eval(), sandboxed, "unclean", FloorDisagreement)
+	}
+}
+
 // REQ-H1.14: the sample is the shipped size at most, all when there are
 // fewer, and drawn once; a later unread call joins neither it nor the share.
 func TestTheSampleIsDrawnOnce(t *testing.T) {
