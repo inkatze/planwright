@@ -92,8 +92,8 @@ doctrine (read here): of those satisfying step 3's predicates, pick the lowest
 
 **Ask when no sufficient rung is left (REQ-C1.4).** When none fits, whether
 **not advertised** on the host, not dispatched here, or tmux failed because no
-server runs, say so: what was needed, what is present, what each fallback
-loses. Then name the options: get a tmux server running (its detached window
+session runs, say so: what was needed, what is present, what each fallback
+loses. Then name the options: get a tmux session running (its detached window
 meets all three predicates), run the print rung's launch command by hand,
 degrade knowingly, or abort. Do not dispatch until answered; dispatch to an
 **insufficient rung** is never silent.

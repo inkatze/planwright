@@ -98,9 +98,9 @@ the tower answers status after a restart.
 ## The other machinery commands
 
 - **`/offload <petition>`** — place one free-form petition on the smallest
-  sufficient execution rung it can dispatch on this host (a subagent, a
-  detached tmux window, or a printed launch command), and report the worker's
-  handle with an observe or attach hint. When none fits it says so and names
+  sufficient execution rung it can dispatch on this host (a subagent or a
+  detached tmux window; a printed launch command only when you pick it), and
+  report the worker's handle with an observe or attach hint. When none fits it says so and names
   the options; a signed spec's task goes to `/orchestrate` instead. It is the
   only place backend selection adapts to the work; a read-only ask that
   outgrows the tower's inline bound goes through it without becoming a flight.
