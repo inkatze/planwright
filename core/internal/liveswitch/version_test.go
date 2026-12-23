@@ -166,8 +166,8 @@ func (f *fixture) unused() bool {
 }
 
 // REQ-H1.5: the operator's early go-live turns a slice on only for the version
-// that was tested, on a record naming that same version; a refusal says both
-// versions and leaves the record unused.
+// that was tested, on a record naming that same version; a refusal over another
+// version says both, and every refusal leaves the record unused.
 func TestAnEarlyGoLiveTurnsOnOnlyTheVersionTested(t *testing.T) {
 	f := build(t, question)
 	f.see(question, "")

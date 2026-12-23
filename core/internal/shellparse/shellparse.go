@@ -31,7 +31,7 @@ var (
 	opening  = regexp.MustCompile(`[({[\x00]|\\\r?\n|\blet\b`)
 )
 
-// count is what the limit bounds in text, read no further than past limit.
+// count is what the limit bounds in text, counted no further than just past limit.
 func count(text string, limit int) int {
 	n := len(reserved.FindAllStringIndex(text, limit+1))
 	opened := len(text)
