@@ -20,11 +20,12 @@
 #      the task branch (the first durable act) and its worktree in the task's
 #      work repository, then stamps the runtime marker in the bundle's home;
 #   4. release the lock;
-#   5. launch the one worker through the rung's own primitive. On the
-#      stream-json rung, a step run inside a session mission control launched
-#      (its PLANWRIGHT_SESSION_HANDLE names a launcher row) launches the
-#      worker as that program's (mission-control-launch.sh adopt): under the
-#      name and owner the row gives, then recorded in the launcher's
+#   5. launch the one worker through the rung's own primitive. A step run
+#      inside a session mission control launched (its
+#      PLANWRIGHT_SESSION_HANDLE names a launcher row) launches the worker as
+#      that program's (mission-control-launch.sh adopt): under the owner the
+#      row gives and, on the stream-json rung, the name it gives (a headless
+#      worker keeps the rung's handle), then recorded in the launcher's
 #      registry. Otherwise, or when that cannot be had (said on stderr), the
 #      worker is registered with no owner, and fleet-register.sh says so.
 #
@@ -65,8 +66,8 @@
 #     Everything after `--` reaches the rung's launch (the resolved tier).
 #
 # Report: `meta-step<TAB><key><TAB><value>` lines (lock, record, gate, anchor,
-# ref, work, branch, worktree, backend, owner on the stream-json rung (the
-# owning program's mission-control token, or none), handle), or on a halt
+# ref, work, branch, worktree, backend, owner (the owning program's
+# mission-control token, or none), handle), or on a halt
 # `halt<TAB><stage><TAB>
 # <reason>`, plus `remedy<TAB><text>` on a park.
 #
@@ -520,70 +521,89 @@ launch_failed() {
   exit 6
 }
 
-# launcher_adopt [--plan] — the launcher's adopt of this unit's worker for the
+# launcher_adopt [<flag>...] — the launcher's adopt of this unit's worker for the
 # session this step runs in; output in adopt.out and adopt.err.
 launcher_adopt() {
   /bin/sh "$script_dir/mission-control-launch.sh" adopt "$PLANWRIGHT_SESSION_HANDLE" \
     --scope "$spec_name:task-$task_id" "$@" </dev/null >"$wtmp/adopt.out" 2>"$wtmp/adopt.err"
 }
 
+# plan_owner [<flag>...] — set owner and planned, the owner and name the
+# launcher's row for this session gives the worker. A step run inside a
+# program's session (an orchestrator mission control launched) dispatches the
+# worker as that program's, so its prompts reach its mission control and the
+# launcher lists, counts, waits and retires it. Anywhere else both are empty
+# and the worker is registered with no owner.
+plan_owner() {
+  owner='' planned=''
+  if [ -n "${PLANWRIGHT_SESSION_HANDLE:-}" ]; then
+    plan_rc=0
+    launcher_adopt "$@" --plan || plan_rc=$?
+    if [ "$plan_rc" -eq 0 ]; then
+      owner=$(field "$wtmp/adopt.out" adopt owner)
+      planned=$(field "$wtmp/adopt.out" adopt name)
+      [ -n "$planned" ] && [ -n "$owner" ] || owner=''
+    fi
+    if [ -z "$owner" ]; then
+      relay "$wtmp/adopt.err"
+      printf '%s\n' "$me: this dispatch is registered with no owner (mission-control-launch.sh adopt --plan exit $plan_rc gave no worker name and owner for this session)" >&2
+    fi
+  fi
+  say owner "${owner:-none}"
+}
+
+# as_owner <command>... — run a launch whose registration names $owner, when
+# there is one. A subshell, not env: a script path holding `=` would read as
+# one more assignment.
+as_owner() (
+  if [ -n "$owner" ]; then
+    PLANWRIGHT_TOWER_ID=$owner
+    export PLANWRIGHT_TOWER_ID
+  fi
+  exec "$@"
+)
+
+# record_owned [<flag>...] — have the launcher record the worker just
+# launched, when a program owns it. The worker runs, so a failure is said and
+# never fails the dispatch.
+record_owned() {
+  [ -n "$owner" ] || return 0
+  record_rc=0
+  launcher_adopt "$@" || record_rc=$?
+  [ "$record_rc" -ne 0 ] || return 0
+  relay "$wtmp/adopt.err"
+  printf '%s\n' "$me: $handle was launched and registered to $owner, but the launcher recorded no row for it (adopt exit $record_rc): $record_gap" >&2
+}
+
 [ "$#" -eq 0 ] || set -- -- "$@"
 launch_rc=0
 case $backend in
   headless-oneshot)
+    plan_owner --headless "$work_root"
     launch_started=1
-    "$script_dir/fleet-dispatch-headless.sh" launch "$spec_name" "$task_id" \
+    as_owner "$script_dir/fleet-dispatch-headless.sh" launch "$spec_name" "$task_id" \
       --worktree "$worktree" --repo-root "$work_root" "$@" \
       <"$prompt" >"$wtmp/launch.out" 2>"$wtmp/launch.err" || launch_rc=$?
     [ "$launch_rc" -eq 0 ] || launch_failed "$launch_rc" "fleet-dispatch-headless exit $launch_rc"
     handle=$(field "$wtmp/launch.out" headless handle)
     [ -n "$handle" ] || handle="headless-$spec_name-task-$task_id"
+    record_gap="mission control neither lists nor counts it, and closes it with fleet-dispatch-headless.sh stop $handle"
+    record_owned --headless "$work_root"
     ;;
   stream-json-persistent)
+    plan_owner
     handle="$spec_name-task-$task_id"
-    owner=""
-    # A step run inside a program's session (an orchestrator mission control
-    # launched) dispatches the worker as that program's: under the name and
-    # owner the launcher's row for this session gives, so the worker's
-    # prompts reach its mission control and the launcher can wait, unwait and
-    # retire it. Anywhere else the worker is registered as before.
-    if [ -n "${PLANWRIGHT_SESSION_HANDLE:-}" ]; then
-      plan_rc=0
-      launcher_adopt --plan || plan_rc=$?
-      if [ "$plan_rc" -eq 0 ]; then
-        owner=$(field "$wtmp/adopt.out" adopt owner)
-        planned=$(field "$wtmp/adopt.out" adopt name)
-        if [ -n "$planned" ] && [ -n "$owner" ]; then handle=$planned; else owner=""; fi
-      fi
-      if [ -z "$owner" ]; then
-        relay "$wtmp/adopt.err"
-        printf '%s\n' "$me: this dispatch is registered with no owner (mission-control-launch.sh adopt --plan exit $plan_rc gave no worker name and owner for this session)" >&2
-      fi
-    fi
-    say owner "${owner:-none}"
+    [ -z "$owner" ] || handle=$planned
     launch_started=1
-    # A subshell, not env: a script path holding `=` would read as one more
-    # assignment.
-    (
-      if [ -n "$owner" ]; then
-        PLANWRIGHT_TOWER_ID=$owner
-        export PLANWRIGHT_TOWER_ID
-      fi
-      exec "$script_dir/fleet-streamjson.sh" launch "$handle" "$spec_name:task-$task_id" \
-        --prompt-file "$prompt" --cwd "$worktree" "$@"
-    ) </dev/null >"$wtmp/launch.out" 2>"$wtmp/launch.err" || launch_rc=$?
+    as_owner "$script_dir/fleet-streamjson.sh" launch "$handle" "$spec_name:task-$task_id" \
+      --prompt-file "$prompt" --cwd "$worktree" "$@" \
+      </dev/null >"$wtmp/launch.out" 2>"$wtmp/launch.err" || launch_rc=$?
     if [ "$launch_rc" -eq 2 ] && grep -q 'did not start within' "$wtmp/launch.err" 2>/dev/null; then
       launch_failed 2 "fleet-streamjson exit 2" keep
     fi
     [ "$launch_rc" -eq 0 ] || launch_failed "$launch_rc" "fleet-streamjson exit $launch_rc"
-    if [ -n "$owner" ]; then
-      record_rc=0
-      launcher_adopt || record_rc=$?
-      if [ "$record_rc" -ne 0 ]; then
-        relay "$wtmp/adopt.err"
-        printf '%s\n' "$me: $handle was launched and registered to $owner, but the launcher recorded no row for it (adopt exit $record_rc): its prompts still route there, and mission control retires it by name but cannot wait or unwait it" >&2
-      fi
-    fi
+    record_gap="its prompts still route there, and mission control retires it by name but cannot wait or unwait it"
+    record_owned
     ;;
 esac
 relay "$wtmp/launch.err"

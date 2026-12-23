@@ -3136,8 +3136,8 @@ undeclared command does. The full rules are in
 [the options reference](options-reference.md).
 
 The launcher's `retire <name>` closes what it launched from its registry row.
-A worker an orchestrator or tower mission control launched dispatches on the
-stream-json rung has a row too: every stream-json session holds its own
+A worker an orchestrator or tower mission control launched dispatches on a
+script-launched rung has a row too: every stream-json session holds its own
 handle as `PLANWRIGHT_SESSION_HANDLE`, so `/orchestrate`'s meta step finds
 its session's row and runs `adopt <session> --scope <spec>:task-<id>`
 around the launch. `--plan` names the worker as a worker launch of that
@@ -3147,7 +3147,12 @@ directory records that session as its parent. The worker's prompts then
 reach that mission control, and `list`, `wait`, `unwait`, `retire` and the
 host-wide bound take it like a launch of the program's own. A session no
 row names still dispatches, and its worker is registered with no owner,
-said on stderr. Any other stream-json worker launched without the launcher
+said on stderr. A worker on the headless rung keeps that rung's handle,
+`headless-<spec>-task-<id>`, which the row records beside the program's name
+for it; `adopt --headless <repo-root>` writes that row once the worker's
+fleet record names the program's mission control as owner, and the bound
+counts the worker until its run ends, `list` until it is retired. Any other
+stream-json worker launched without the launcher
 (by an older planwright, by a `/orchestrate` the operator runs, or by hand)
 has no row, so `retire <worker>` takes it by its
 handle instead: `fleet-streamjson.sh stop <worker> --final`, then its fleet

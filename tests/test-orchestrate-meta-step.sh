@@ -920,12 +920,14 @@ m24() {
     *"$want${TAB}alpha${TAB}worker${TAB}demo:task-1${TAB}headless-oneshot"*) ;;
     *) fail "m24: the launcher's list does not show the headless worker as alpha's: $listed" ;;
   esac
+  poll_until --what 'the headless run' -- test -f "$C/hstate/1/exit" || fail "m24: the headless run never ended"
   # Outside a program's session nothing is recorded, as before.
   seed m24b || return
   dispatch headless-oneshot
   [ "$RC" -eq 0 ] || fail "m24: the dispatch with no session exited $RC: $ERR"
   [ "$(field owner)" = none ] || fail "m24: with no session: owner line '$(field owner)'"
   [ ! -d "$C/fleet/mission-control/sessions" ] || fail "m24: a launcher row was written for an unowned headless worker"
+  poll_until --what 'the second headless run' -- test -f "$C/hstate/1/exit" || fail "m24: the second headless run never ended"
   pass "m24: a headless dispatch from a program's session is recorded as that program's worker"
 }
 

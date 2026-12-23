@@ -71,7 +71,8 @@ usage:
       [--reserved] [--keep-config-env] [--mise-task-edit] [--lefthook-edit]
       [--spec-branch <branch>] [--pr <number>] [--from-remote]
   mission-control-launch.sh name --program <p> --kind <kind> --scope <s>
-  mission-control-launch.sh adopt <name> --scope <s> [--plan]
+  mission-control-launch.sh adopt <name> --scope <s>
+      [--headless <repo-root>] [--plan]
   mission-control-launch.sh retire <name>|<worker> [--force-parked]
   mission-control-launch.sh reparent <name> --program <dest>
       (--authority <decisions-log id> | --undo)
@@ -248,6 +249,13 @@ directory records <name> as its parent, the worker profile and <scope>. A
 launch of this launcher's own records no parent. /orchestrate's meta step
 (scripts/orchestrate-meta-step.sh) runs both.
 
+--headless <repo-root> adopts a worker dispatched on the headless-oneshot
+rung from the checkout <repo-root> instead, <scope> being <spec>:task-<id>.
+That worker keeps the rung's own handle, headless-<spec>-task-<id>, which
+the row records beside the program's name for it; the row is refused unless
+the fleet record the dispatch wrote names that owner. The host-wide bound
+counts it until its run ends, list until it is retired.
+
 Output, tab separated:
   launch   launch <field> <value> for name, kind, program, owner, scope,
            backend, profile, tier, brief, cwd, and a tier-note where the
@@ -320,7 +328,8 @@ adopt exits 0 done; 2 usage, an invalid value, or a row it cannot read or
 write; 3 no row of the dispatching session, the worker's name held by a row,
 or another launch or retire of it holding its lock; 4 a dispatching session
 whose launch is not complete or that runs under the worker profile, or a
-worker whose runtime directory does not vouch for it.
+worker whose runtime directory (--headless: fleet record) does not vouch
+for it.
 
 wait and unwait exit 0 done; 2 usage or a row they cannot rewrite; 3 no row of
 that name, or a launch or retire of it holds its lock; 4 a mission-control
@@ -546,6 +555,7 @@ row_write() {
     printf 'task\t%s\n' "${task:--}"
     printf 'primary\t%s\n' "${placed_primary:--}"
     printf 'marker\t%s\n' "${PLACED_MARKER:--}"
+    [ "$backend" != headless-oneshot ] || printf 'unit\t%s\n' "$unit"
     printf 'launched\t%s\n' "$launched"
     printf 'seq\t%s\n' "${rsv_seq:--}"
   } >"$rw_tmp"); then
@@ -1621,24 +1631,63 @@ cmd_name() {
   session_name "$program" "$kind" "$scope"
 }
 
-# cmd_adopt <parent> --scope <scope> [--plan] — make a stream-json worker that
+# adopt_streamjson — refuse the worker $name unless its runtime directory
+# vouches for it; sets handle and cwd. The rung wrote these at the launch: the
+# parent from the launching session's own handle, which no other session holds.
+adopt_streamjson() {
+  ad_dir="$FH/streamjson/$name"
+  [ -d "$ad_dir" ] && [ ! -L "$ad_dir" ] || die "refusing to adopt $name: no stream-json worker has that name" 4
+  [ "$(head -n 1 "$ad_dir/parent" 2>/dev/null)" = "$ad_parent" ] \
+    || die "refusing to adopt $name: its launch does not record $ad_parent as the session it was launched from" 4
+  [ "$(head -n 1 "$ad_dir/profile" 2>/dev/null)" = worker ] \
+    || die "refusing to adopt $name: it was not launched under the worker profile" 4
+  [ "$(head -n 1 "$ad_dir/scope" 2>/dev/null)" = "$scope" ] \
+    || die "refusing to adopt $name: its launch recorded another scope" 4
+  cwd=$(head -n 1 "$ad_dir/cwd" 2>/dev/null) || cwd=''
+  case $cwd in
+    *[[:cntrl:]]* | '') cwd=- ;;
+    /*) ;;
+    *) cwd=- ;;
+  esac
+  handle=$name
+}
+
+# adopt_headless — the same for a headless worker, whose rung records no
+# parent: the fleet record its dispatch wrote must name the program's mission
+# control as owner. Sets unit, the directory a close is held to.
+adopt_headless() {
+  ah_rec="$FH/dispatch-markers/$handle"
+  [ -f "$ah_rec" ] && [ ! -L "$ah_rec" ] || die "refusing to adopt $name: no headless worker is registered as $handle" 4
+  [ "$(head -n 1 "$ah_rec" | cut -f1,3,4)" = "$handle	$owner	headless-oneshot" ] \
+    || die "refusing to adopt $name: the fleet record of $handle does not name $owner as its owner" 4
+  unit=$(head -n 1 "$ah_rec" | cut -f5)
+  case $unit in /*) ;; *) unit='' ;; esac
+  [ -n "$unit" ] && [ -d "$unit" ] || die "refusing to adopt $name: the fleet record of $handle names no unit directory" 4
+}
+
+# cmd_adopt <parent> --scope <scope> [--headless <repo-root>] [--plan] — make a worker that
 # a program's dispatching session launched outside this launcher (an
 # orchestrator's dispatch) that program's worker, under the row a worker
 # launch of <scope> would have had, so list, wait, unwait and retire take it
 # like one of their own. The parent row is the one source of the program and
 # owner. --plan, before the dispatch, prints the name and owner to launch it
 # under; the record, after it, writes the row once the worker's runtime
-# directory vouches for it.
+# directory, or a headless worker's fleet record, vouches for it.
 cmd_adopt() {
   [ "$#" -ge 3 ] || usage
   ad_parent=$1
   shift
-  scope='' ad_plan=0
+  scope='' ad_plan=0 ad_root=''
   while [ "$#" -gt 0 ]; do
     case $1 in
       --scope)
         [ "$#" -ge 2 ] || usage
         scope=$2
+        shift 2
+        ;;
+      --headless)
+        [ "$#" -ge 2 ] || usage
+        ad_root=$(abs_dir --headless "$2") || exit 2
         shift 2
         ;;
       --plan)
@@ -1650,6 +1699,14 @@ cmd_adopt() {
   done
   valid_name "$ad_parent" || die "refusing the session name '$(sanitize_printable "$ad_parent")'"
   valid_scope "$scope" || die "refusing the scope '$(sanitize_printable "$scope")'"
+  backend=stream-json handle=''
+  if [ -n "$ad_root" ]; then
+    backend=headless-oneshot
+    handle="headless-${scope%%:*}-${scope#*:}"
+    case $scope in *:task-*) ;; *) handle='' ;; esac
+    /bin/sh "$script_dir/orchestrate-relay.sh" validate-handle headless-oneshot "$handle" 2>/dev/null \
+      || die "the scope '$(sanitize_printable "$scope")' names no headless worker (it is <spec>:task-<id>)"
+  fi
   fleet_home
   ad_prow="$REG/$ad_parent"
   [ ! -L "$ad_prow" ] || die "refusing the registry row for $ad_parent: a symbolic link"
@@ -1684,23 +1741,13 @@ cmd_adopt() {
   private_dir "$REG"
   name_lock "$name"
   if [ -e "$row" ] || [ -L "$row" ]; then die "$ad_held" 3; fi
-  # The rung wrote these at the launch: the parent from the launching
-  # session's own handle, which no other session holds.
-  ad_dir="$FH/streamjson/$name"
-  [ -d "$ad_dir" ] && [ ! -L "$ad_dir" ] || die "refusing to adopt $name: no stream-json worker has that name" 4
-  [ "$(head -n 1 "$ad_dir/parent" 2>/dev/null)" = "$ad_parent" ] \
-    || die "refusing to adopt $name: its launch does not record $ad_parent as the session it was launched from" 4
-  [ "$(head -n 1 "$ad_dir/profile" 2>/dev/null)" = worker ] \
-    || die "refusing to adopt $name: it was not launched under the worker profile" 4
-  [ "$(head -n 1 "$ad_dir/scope" 2>/dev/null)" = "$scope" ] \
-    || die "refusing to adopt $name: its launch recorded another scope" 4
-  cwd=$(head -n 1 "$ad_dir/cwd" 2>/dev/null) || cwd=''
-  case $cwd in
-    *[[:cntrl:]]* | '') cwd=- ;;
-    /*) ;;
-    *) cwd=- ;;
-  esac
-  backend=stream-json handle=$name tmux_server=- tier=- composed=- task='' placed_primary='' PLACED_MARKER=''
+  cwd=''
+  if [ "$backend" = headless-oneshot ]; then
+    adopt_headless
+  else
+    adopt_streamjson
+  fi
+  tmux_server=- tier=- composed=- task='' placed_primary=$ad_root PLACED_MARKER=''
   profile=$(/bin/sh "$script_dir/fleet-launch-profile.sh" worker </dev/null 2>/dev/null) || profile=-
   launched=$(date +%s)
   token=$(new_token)
@@ -1889,6 +1936,16 @@ cmd_retire() {
       fi
       if release_pane "$name" "$handle" "${tmux_server:--}"; then add_released pane; else add_held pane; fi
       ;;
+    headless-oneshot)
+      # The unit directory holds the close to the run this row was written
+      # for: the handle alone names a unit in any checkout.
+      st=$(/bin/sh "$script_dir/fleet-dispatch-headless.sh" stop "$handle" --repo-root "$(row_get "$row" primary)" \
+        --expect-dir "$(row_get "$row" unit)" --final </dev/null)
+      case $st in
+        "stop $handle stopped "* | "stop $handle already-closed") add_released process ;;
+        *) add_held process ;;
+      esac
+      ;;
     *) die "the registry row for $name names an unknown backend" 2 ;;
   esac
 
@@ -1899,7 +1956,8 @@ cmd_retire() {
     add_held attention
   else
     # The rung registered the session in the fleet registry under its own
-    # handle: the session name on stream-json, the window id on tmux.
+    # handle: the session name on stream-json, the window id on tmux, the
+    # unit's handle on the headless rung.
     # A tmux row the launch never completed names no window; the windows
     # closed by name carry the markers then.
     ids=$handle
@@ -2116,6 +2174,11 @@ host_live_counts() {
       hl_at=$(row_get "$f" launched)
       case $hl_at in '' | *[!0-9]*) hl_at=0 ;; esac
       [ "$hl_at" -le "$hl_when" ] || continue
+    fi
+    # A one-shot's process ends with its run, so its row then holds no slot.
+    if [ "$(row_get "$f" backend)" = headless-oneshot ]; then
+      hl_unit=$(row_get "$f" unit)
+      [ -d "$hl_unit" ] && [ ! -e "$hl_unit/exit" ] || continue
     fi
     [ "$(row_get "$f" kind)" != mission-control ] || continue
     hl_p=$(row_get "$f" program)
