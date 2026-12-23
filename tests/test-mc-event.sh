@@ -384,13 +384,18 @@ odd_is "--pending judges a named event's mark as a whole listing does" \
 fill() { # fill <program> <n>
   mkdir -p "$fleet/attention/mission-control/$1/events" "$fleet/attention/mission-control/$1/marks"
   for i in $(seq 1 "$2"); do
-    printf '5000\tfill-kind\tfill-%s\ttext %s\n' "$i" "$i" >"$fleet/attention/mission-control/$1/events/e5000.$(printf '%04d' "$i")ab"
+    printf -v fill_n '%04d' "$i"
+    printf '5000\tfill-kind\tfill-%s\ttext %s\n' "$i" "$i" >"$fleet/attention/mission-control/$1/events/e5000.${fill_n}ab"
   done
 }
 fill small 10
 fill large 200
-traced() { # traced <args...>: how many lines the shell ran
-  (mc_env /bin/bash -x "$repo_root/scripts/mc-event.sh" "$@") 2>&1 >"$tmp/traced.out" | grep -c '^+'
+traced() { # traced <args...>: how many lines the shell ran, 0 when it failed
+  if (mc_env /bin/bash -x "$repo_root/scripts/mc-event.sh" "$@") >"$tmp/traced.out" 2>"$tmp/traced.err"; then
+    grep -c '^+' "$tmp/traced.err"
+  else
+    echo 0
+  fi
 }
 same_cost() { # same_cost <label> <verb> [<args>...]
   sc_label=$1 sc_verb=$2
