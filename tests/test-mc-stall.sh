@@ -350,8 +350,11 @@ expect_state "a headless worker whose runner lives reads live" mc-alpha-worker-h
 printf '0 1000\n' >"$tmp/units/mc-alpha-worker-hllive/exit"
 stall classify --program alpha --now 1100 mc-alpha-worker-hllive
 expect_state "a headless run that recorded its exit reads ended" mc-alpha-worker-hllive ended
-expect_eq "neither state emits an event" 0 \
-  "$(events | awk -F '\t' '$4 == "mc-alpha-worker-hllive" { n++ } END { print n + 0 }')"
+if events | awk -F '\t' '$4 == "mc-alpha-worker-hllive" { f = 1 } END { exit !f }'; then
+  fail "neither state emits an event"
+else
+  ok "neither state emits an event"
+fi
 hl_row mc-alpha-worker-hldead "$dead_pid"
 stall classify --program alpha --now 1000 mc-alpha-worker-hldead
 expect_state "a killed headless run reads dead" mc-alpha-worker-hldead dead
