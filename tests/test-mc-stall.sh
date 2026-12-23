@@ -336,35 +336,6 @@ printf '%s\n' "$live_tok" >"$fleet/streamjson/mc-alpha-worker-same/worker.start"
 stall classify --program alpha --now 1000 mc-alpha-worker-same
 expect_state "a recorded pid whose start still matches reads live" mc-alpha-worker-same live
 
-# A headless one-shot is read from its unit directory: live while its runner
-# is, ended (no event) once the run recorded its exit, dead when killed.
-hl_row() { # hl_row <name> <pid>
-  mkdir -p "$tmp/units/$1"
-  printf '%s\n' "$2" >"$tmp/units/$1/pid"
-  row "$1" worker headless-oneshot headless-demo-task-1
-  printf 'unit\t%s\n' "$tmp/units/$1" >>"$reg/$1"
-}
-hl_row mc-alpha-worker-hllive "$live_pid"
-stall classify --program alpha --now 1000 mc-alpha-worker-hllive
-expect_state "a headless worker whose runner lives reads live" mc-alpha-worker-hllive live
-printf '0 1000\n' >"$tmp/units/mc-alpha-worker-hllive/exit"
-stall classify --program alpha --now 1100 mc-alpha-worker-hllive
-expect_state "a headless run that recorded its exit reads ended" mc-alpha-worker-hllive ended
-if events | awk -F '\t' '$4 == "mc-alpha-worker-hllive" { f = 1 } END { exit !f }'; then
-  fail "neither state emits an event"
-else
-  ok "neither state emits an event"
-fi
-hl_row mc-alpha-worker-hlerr "$dead_pid"
-: >"$tmp/units/mc-alpha-worker-hlerr/finish-error"
-stall classify --program alpha --now 1000 mc-alpha-worker-hlerr
-expect_state "a run whose exit could not be written reads ended" mc-alpha-worker-hlerr ended
-hl_row mc-alpha-worker-hldead "$dead_pid"
-stall classify --program alpha --now 1000 mc-alpha-worker-hldead
-expect_state "a killed headless run reads dead" mc-alpha-worker-hldead dead
-expect_event "and that emits an attention event" stall-dead mc-alpha-worker-hldead
-rm -f "$reg/mc-alpha-worker-hlerr" "$reg/mc-alpha-worker-hllive" "$reg/mc-alpha-worker-hldead"
-
 # liveness reads the same evidence alone: no sample, no event.
 row mc-alpha-mission-control-lv mission-control stream-json mc-alpha-mission-control-lv
 sj mc-alpha-mission-control-lv "$live_pid"

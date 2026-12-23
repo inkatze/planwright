@@ -128,8 +128,7 @@ Usage:
         launch-backend<TAB><session><TAB><backend><TAB><knob value>
             a registered session of the program started on another rung
             than mission_control_launch_backend now resolves to: a
-            per-call --backend, or a knob changed since the launch (a
-            headless worker aside: its dispatch chose that rung)
+            per-call --backend, or a knob changed since the launch
         cron<TAB><word><TAB><match>  a crontab line naming a repository or
             the home of the program, or planwright or claude in any case:
             never the line, only the first word of its command (the name,
@@ -823,12 +822,11 @@ doctor_launches() {
     printf 'unknown\tlaunches\tthe launch registry could not be read\n'
     return 0
   }
-  # The headless rung is a dispatch's own choice, never the knob's, so its
-  # rows are not judged. A row a retire unlinks mid-listing reads back with empty fields, so a
+  # A row a retire unlinks mid-listing reads back with empty fields, so a
   # rung outside the known ones is unknown rather than another rung.
   printf '%s\n' "$dl_rows" | DL_RUNGS=$dl_rungs awk -F '\t' -v p="$1" -v k="$dl_knob" '
     BEGIN { n = split(ENVIRON["DL_RUNGS"], r, " "); for (i = 1; i <= n; i++) rung[r[i]] = 1 }
-    NF < 5 || $2 != p || $5 == "headless-oneshot" { next }
+    NF < 5 || $2 != p { next }
     !($5 in rung) { print "unknown\tlaunches\t" $1 " names no rung doctor knows"; next }
     $5 != k { print "launch-backend\t" $1 "\t" $5 "\t" k }'
 }

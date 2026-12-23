@@ -896,57 +896,7 @@ exit 4'
       *) fail "m23: the failed record did not say '$frag': $ERR" ;;
     esac
   done
-  # The headless rung keeps its own handle and says how to close the worker.
-  seed m23b || return
-  copy_root
-  # shellcheck disable=SC2016 # the stub body expands in the stub, not here
-  stub mission-control-launch.sh 'for a in "$@"; do [ "$a" = --plan ] && plan=1; done
-if [ "${plan:-}" = 1 ]; then
-  printf "adopt\tname\tmc-alpha-worker-0123456789\nadopt\tprogram\talpha\nadopt\towner\tmission-control:alpha\n"
-  exit 0
-fi
-exit 4'
-  stub fleet-dispatch-headless.sh 'cat >/dev/null; exit 0'
-  RUN_STEP=$STEP_COPY STEP_SESSION_HANDLE=mc-alpha-orchestrator-0123456789 dispatch headless-oneshot
-  [ "$RC" -eq 0 ] || fail "m23: a headless dispatch whose record failed exited $RC, not 0: $ERR"
-  [ "$(field handle)" = headless-demo-task-1 ] || fail "m23: headless handle line '$(field handle)'"
-  case $ERR in
-    *'recorded no row for it (adopt exit 4)'*'fleet-dispatch-headless.sh stop headless-demo-task-1'*) ;;
-    *) fail "m23: the failed headless record did not say how to close the worker: $ERR" ;;
-  esac
   pass "m23: the planned owner reaches the rung, and a failed record is said without failing the dispatch"
-}
-
-# --- m24: the headless rung's worker is the program's as well --------------
-m24() {
-  begin
-  seed m24 || return
-  orch=mc-alpha-orchestrator-0123456789
-  orchestrator_row "$orch"
-  want=$("$SCRIPTS/mission-control-launch.sh" name --program alpha --kind worker --scope demo:task-1)
-  STEP_SESSION_HANDLE=$orch dispatch headless-oneshot
-  [ "$RC" -eq 0 ] || {
-    fail "m24: the dispatch exited $RC: $ERR"
-    return
-  }
-  [ "$(field handle)" = headless-demo-task-1 ] || fail "m24: handle line '$(field handle)'"
-  [ "$(field owner)" = mission-control:alpha ] || fail "m24: owner line '$(field owner)'"
-  [ "$(reg_owner headless-demo-task-1)" = mission-control:alpha ] \
-    || fail "m24: the fleet registry records owner '$(reg_owner headless-demo-task-1)', not mission-control:alpha"
-  listed=$(PLANWRIGHT_FLEET_STATE_DIR="$C/fleet" "$SCRIPTS/mission-control-launch.sh" list 2>&1 | cut -f1-5)
-  case "$listed" in
-    *"$want${TAB}alpha${TAB}worker${TAB}demo:task-1${TAB}headless-oneshot"*) ;;
-    *) fail "m24: the launcher's list does not show the headless worker as alpha's: $listed" ;;
-  esac
-  poll_until --what 'the headless run' -- test -f "$C/hstate/1/exit" || fail "m24: the headless run never ended"
-  # Outside a program's session nothing is recorded, as before.
-  seed m24b || return
-  dispatch headless-oneshot
-  [ "$RC" -eq 0 ] || fail "m24: the dispatch with no session exited $RC: $ERR"
-  [ "$(field owner)" = none ] || fail "m24: with no session: owner line '$(field owner)'"
-  [ ! -d "$C/fleet/mission-control/sessions" ] || fail "m24: a launcher row was written for an unowned headless worker"
-  poll_until --what 'the second headless run' -- test -f "$C/hstate/1/exit" || fail "m24: the second headless run never ended"
-  pass "m24: a headless dispatch from a program's session is recorded as that program's worker"
 }
 
 m1
@@ -972,7 +922,6 @@ m20
 m21
 m22
 m23
-m24
 
 if [ "$failures" -gt 0 ]; then
   echo "$failures failure(s)" >&2

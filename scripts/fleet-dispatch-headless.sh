@@ -89,7 +89,6 @@
 #                  so a torn launch is still ageable by the collision guard)
 #     prompt       the worker's stdin (written from launch stdin)
 #     pid          the detached runner's pid (the process liveness supervises)
-#     worker-pid   the worker's own pid, which outlives a runner killed outright
 #     started      the runner's readiness marker (its first durable act)
 #     result.json  the worker's stdout (the --output-format json result)
 #     stderr.log   the worker's stderr
@@ -873,8 +872,6 @@ do_run_worker() {
     "$ENVWRAP" "$@" <"$r_unit/prompt" >"$r_unit/result.json" 2>"$r_unit/stderr.log" &
   fi
   r_worker=$!
-  printf '%s\n' "$r_worker" >"$r_unit/worker-pid" \
-    || warn "cannot record the worker's pid for $r_unit; if the runner is killed, its launch slot is held until it is retired"
   r_rc=0
   wait "$r_worker" || r_rc=$?
   # Ignore, not reset, for the final write: the worker's own exit code is
