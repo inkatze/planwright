@@ -25,6 +25,10 @@
 #     petition asks, and a determined-but-unadvertised rung asks — never a
 #     silent guess, never a silent dispatch to an insufficient rung
 #     (REQ-C1.4);
+#   - the choice is made only among rungs the skill dispatches: every backend
+#     is either dispatched by step 5 or left out by name in step 4, no petition
+#     is referred to /orchestrate, and the operator's options are named when no
+#     rung fits;
 #   - the report contract is stated: handle plus observe/attach hint, and a
 #     failed dispatch is reported, never silently dropped (REQ-C1.5).
 #
@@ -168,47 +172,59 @@ else
     fail "skill does not reference scripts/offload-dispatch.sh"
   fi
 
-  # Selection only among dispatchable rungs: every rung the host can advertise
-  # is either dispatched by a step 5 bullet or named in step 4 as left out, and
-  # never both, so capability-based selection cannot land on a dead end.
+  # Selection only among dispatchable rungs: every backend is either dispatched
+  # by a step 5 bullet or left out by name in step 4, and never both, so
+  # capability-based selection cannot land on a dead end.
   select_step=$(sed -n '/^### 4\. /,/^### 5\. /p' "$skill")
   dispatch_step=$(sed -n '/^### 5\. /,/^### 6\. /p' "$skill")
   # Phrases are matched on the unwrapped text, so a rewrap cannot fail them.
   select_text=$(printf '%s\n' "$select_step" | tr '\n' ' ')
   dispatch_bullets=$(printf '%s\n' "$dispatch_step" | grep -E '^- \*\*')
-  rungs=$(PLANWRIGHT_BACKEND_TMUX=1 PLANWRIGHT_BACKEND_SUBAGENT=1 \
-    PLANWRIGHT_BACKEND_STREAM_JSON_PERSISTENT=1 PLANWRIGHT_BACKEND_HEADLESS_ONESHOT=1 \
-    /bin/sh "$REPO_ROOT/scripts/orchestrate-backends.sh" detect | cut -f1)
-  [ -n "$rungs" ] || fail "orchestrate-backends.sh detect listed no rung"
-  for rung in $rungs; do
+  excluded=$(printf '%s\n' "$select_text" \
+    | sed -n 's/.*only the rungs step 5 dispatches: \(.*\) take no petition here, so never pick or offer them.*/\1/p')
+  if [ -n "$excluded" ]; then
+    ok "skill narrows the choice to the rungs it dispatches"
+  else
+    fail "step 4 does not narrow the choice to the rungs step 5 dispatches and rule the others out by name"
+  fi
+
+  # The contract's table, not detect alone: detect omits a backend whose probe
+  # finds nothing on this host.
+  # shellcheck disable=SC2016 # literal backticks of a markdown table cell
+  rungs=$(sed -n '/^## The backends, by advertised set/,/^## The pinned/s/^| `\([a-z-]*\)` |.*/\1/p' \
+    "$REPO_ROOT/doctrine/backend-capability-contract.md")
+  detected=$(/bin/sh "$REPO_ROOT/scripts/orchestrate-backends.sh" detect | cut -f1)
+  [ -n "$rungs" ] || fail "the capability contract's table lists no backend"
+  [ -n "$detected" ] || fail "orchestrate-backends.sh detect listed no rung"
+  for rung in $(printf '%s\n' "$rungs" "$detected" | sort -u); do
     dispatched=no
     left_out=no
     case $dispatch_bullets in *"**$rung**"*) dispatched=yes ;; esac
-    case $select_step in *"\`$rung\`"*) left_out=yes ;; esac
-    if [ "$dispatched" != "$left_out" ]; then
-      ok "rung $rung is either dispatched (step 5) or left out of the choice (step 4)"
-    else
+    case $excluded in *"\`$rung\`"*) left_out=yes ;; esac
+    if [ "$dispatched" = "$left_out" ]; then
       fail "rung $rung: dispatched=$dispatched left_out=$left_out; step 4 must leave out exactly the rungs step 5 does not dispatch"
+    elif [ "$left_out" = yes ] && printf '%s\n' "$dispatch_step" | grep -qF -- "$rung"; then
+      fail "rung $rung is left out of the choice in step 4 but still named in step 5"
+    else
+      ok "rung $rung is either dispatched (step 5) or left out of the choice (step 4)"
     fi
   done
 
-  if printf '%s\n' "$select_text" | grep -qF 'only the rungs step 5 dispatches'; then
-    ok "skill narrows the choice to the rungs it dispatches"
+  if printf '%s\n%s\n' "$select_step" "$dispatch_step" | grep -qE '(^|[^a-z])/orchestrate'; then
+    fail "steps 4 and 5 must not refer a petition to /orchestrate, which takes only a signed spec's tasks"
   else
-    fail "step 4 does not narrow the choice to the rungs step 5 dispatches"
+    ok "steps 4 and 5 refer no petition to /orchestrate"
   fi
 
-  if printf '%s\n' "$dispatch_step" | grep -qF '/orchestrate'; then
-    fail "step 5 refers a petition to /orchestrate, which takes only a signed spec's tasks"
-  else
-    ok "step 5 refers no petition to /orchestrate"
-  fi
-
-  if printf '%s\n' "$select_text" | grep -qF 'When none fits'; then
-    ok "skill says what the operator can do when no dispatchable rung fits"
-  else
-    fail "step 4 does not say what the operator can do when no dispatchable rung fits"
-  fi
+  none_fits=
+  case $select_text in *'When none fits'*) none_fits=${select_text#*When none fits} ;; esac
+  for option in 'detached window meets all three' "print rung's launch command" 'degrade knowingly' 'abort'; do
+    if printf '%s\n' "$none_fits" | grep -qF -- "$option"; then
+      ok "skill offers '$option' when no dispatchable rung fits"
+    else
+      fail "step 4 does not offer '$option' when no dispatchable rung fits"
+    fi
+  done
 fi
 
 if [ "$failures" -gt 0 ]; then
