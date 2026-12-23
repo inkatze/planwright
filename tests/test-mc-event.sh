@@ -378,8 +378,8 @@ mc_run mc-event.sh list --program odd --target w1 --pending e100.0000ab e100.000
 odd_is "--pending judges a named event's mark as a whole listing does" \
   "$(printf 'e100.0001ab\t100\tk-two\ts@2\t\tstaged')" ""
 
-# A marks file named over two lines is not two ids: neither line brings in an
-# event nobody named, nor hides one.
+# A marks file named over two lines is not two ids: its second line neither
+# brings in an event nobody named nor hides one.
 printf 'submitted\n' >"$odd_mk/w1/e98.0
 e99.0000ab"
 printf 'submitted\n' >"$odd_mk/w1/e98.1
@@ -387,7 +387,7 @@ printf 'submitted\n' >"$odd_mk/w1/e98.1
 mc_run mc-event.sh list --program odd --target w1 --pending e100.0002ab
 odd_is "a mark's second line names no event" "$(printf 'e100.0002ab\t100\tk-two\ts@3\t\t-')" ""
 
-# A tool that cannot read the store is a failure, never an empty store.
+# A tool that fails outright is a failure, never an empty store.
 broken=$tmp/broken
 mkdir -p "$broken"
 refused() { # refused <label> <args...>

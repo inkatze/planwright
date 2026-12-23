@@ -56,7 +56,7 @@ find_events() {
 
 # event_files: every regular file and symbolic link of the store named like an
 # event, one path per line in id order, a link's path followed by "/@". Fails
-# when a tool it reads the store with does.
+# when find, sed or sort fails outright, not when find cannot open the store.
 event_files() (
   set -o pipefail
   {
