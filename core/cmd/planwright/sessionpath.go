@@ -60,7 +60,7 @@ func detachTurn(root, dir string) error {
 		return err
 	}
 	defer func() { _ = said.Close() }()
-	c := exec.Command(exe, "sessions", "turn", "--root", root, "--store", dir) //nolint:gosec // G204: this very executable; it outlives the call, so no context of the call's may end it
+	c := exec.Command(exe, "sessions", "turn", "--root", root, "--store", dir) //nolint:gosec,noctx // G204: this very executable; it outlives the call, so no context of the call's may end it
 	c.Dir, c.Stdout, c.Stderr = "/", said, said
 	c.Env = slices.DeleteFunc(os.Environ(), func(v string) bool { return strings.HasPrefix(v, sessions.HandleVar+"=") })
 	c.SysProcAttr = &syscall.SysProcAttr{Setsid: true}

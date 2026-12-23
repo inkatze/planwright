@@ -276,7 +276,7 @@ const longestPath = 4096
 // worker can write there too, so only a plain file is read, and no further
 // than a path goes: a pipe there would hold the pass for ever.
 func launchedIn(stateDir string) string {
-	f, err := os.OpenFile(filepath.Join(stateDir, "cwd"), os.O_RDONLY|syscall.O_NONBLOCK|syscall.O_NOFOLLOW, 0)
+	f, err := os.OpenFile(filepath.Join(stateDir, "cwd"), os.O_RDONLY|syscall.O_NONBLOCK|syscall.O_NOFOLLOW, 0) //nolint:gosec // G304: a launch record in the state directory of a worker of this registry, read only as a plain file
 	if err != nil {
 		return ""
 	}
