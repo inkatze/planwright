@@ -186,10 +186,10 @@ produced, whose Notes cells quote tooling output.
   their audit and evidence rows, and committed per the wiring doc's commit
   discipline; their fixes get solution validation per `validation-rigor`.
 - Attended or unattended, a Needs-sign-off fix is committed on the branch,
-  never asked about first, per that same discipline (its
-  `Planwright-Sign-Off` trailer via
-  `scripts/planwright-commit-trailers.sh --base <base> --sign-off`), and entered in the
-  checklist.
+  never asked about first, per that discipline (its
+  `Planwright-Sign-Off` trailer copied from
+  `scripts/planwright-commit-trailers.sh --base <base> --sign-off`
+  into `git commit --trailer`), and joins the checklist.
 - Needs-human-judgment candidates climb the resolution ladder; every
   consulted rung is recorded. Only irreducible forks queue, with bespoke
   options.
