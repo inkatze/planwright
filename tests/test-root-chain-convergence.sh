@@ -27,6 +27,7 @@ fail() {
 # fails as stale, so a site that moves onto the resolver deletes its row.
 allowlist='fleet-dispatch-env.sh	publishes the operator'"'"'s own values into a worker'"'"'s environment; it picks no root
 install.sh	it writes the writer-delivery copy, so it names that directory as a destination, not as an arm
+core-compare-calls.sh	it runs the side under test from the root the comparison hands it; it picks no root
 inception-scaffold.sh	the venture hook it emits runs outside planwright and must locate a copy before it can ask that copy'"'"'s resolver'
 
 # <script> TAB <the exact read, trimmed> TAB <why>: the single read a script
