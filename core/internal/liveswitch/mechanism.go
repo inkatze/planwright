@@ -224,6 +224,9 @@ func (m *Mechanism) Observe(ctx context.Context, slice string, o Observation) er
 	case o.Differs != "" && o.Case != nil:
 		if i := slices.IndexFunc(s.Intended, func(d Intended) bool { return d.Excuses(o.Case) }); i >= 0 {
 			in.Differs, in.Uncounted = "", intended+s.Intended[i].Name
+			if err := m.st.LogDecision(ctx, excused(s, s.Intended[i], o)); err != nil {
+				return err
+			}
 		}
 	}
 	return m.st.ObserveShadow(ctx, s.Name, in)
@@ -231,6 +234,14 @@ func (m *Mechanism) Observe(ctx context.Context, slice string, o Observation) er
 
 // intended begins the tally of the inputs an intended difference excuses.
 const intended = "intended "
+
+// excused is the log entry of a difference the slice's list excuses.
+func excused(s Slice, d Intended, o Observation) store.DecisionEntry {
+	reason := fmt.Sprintf("an input that differed on %s is left out of slice %s's differences: %s asks for it", o.Differs, s.Name, d.Requirement)
+	sum := sha256.Sum256([]byte(s.Name + "\x00" + d.Name + "\x00" + o.Differs))
+	return store.DecisionEntry{Kind: o.SessionType, Outcome: "excused", Tier: Tier, Class: s.Name, Reason: reason,
+		Digest: "sha256:" + hex.EncodeToString(sum[:]), Uncounted: intended + d.Name}
+}
 
 // version names the slice's check as its shadow record judges it.
 func (s Slice) version(rules string) string {

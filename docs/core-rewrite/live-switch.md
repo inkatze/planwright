@@ -80,7 +80,7 @@ window. How a window closes clean depends on the slice's kind:
 
 | Kind | Closes | Unclean when |
 | --- | --- | --- |
-| `permission` (it decides permissions) | at its length, once it holds a decision from every session type | the new path allowed a floor act, or a call the replaced path refused on a floor ground |
+| `permission` (it decides permissions) | at its length, once it holds a decision from every session type | the new path allowed a floor act, or a call recorded as refused by the replaced path on a floor ground |
 | `replaces` (it replaces a path) | at its length | a result differed on a field the slice names |
 | `no-path` (it replaces nothing) | at its length | it would have refused a case the must-allow set holds |
 
@@ -97,9 +97,8 @@ with the present one's state, and again when the switch turns on.
 
 ### What a window leaves uncounted
 
-Two kinds of input leave the differences. Each is tallied in the window under
-its reason and shown when it closes; an unread call is logged with its reason
-too.
+Two kinds of input leave the differences. Each is logged with its reason,
+tallied in the window under it, and shown when the window closes.
 
 - **An intended difference**, for a slice that replaces a path. The slice's
   registration lists each one with the requirement that asks for it, the code
@@ -324,11 +323,11 @@ shadow input once its answer is out, as service mode does. A `Rebase` to the ver
 only reads.
 
 Nothing runs `planwright live-switch evaluate` on its own: a go-live task's
-session or the operator runs it. It is run only on an installed release that
-holds every fix the slice's go-live task lists under Awaiting input, and not for
-a slice with no entry there; the command does not check this. Nothing records a sandbox run yet, so the
-profile's window does not close. No command writes an approval record, so
-`on`, `off` and `trial` refuse every act until the approval records go live; a
-session must never be able to write one. Reports are stored as events, which
-nothing delivers yet. The store itself is write-denied to sessions by the
-sandbox profile, not by this package.
+session or the operator runs it. Run it only on an installed release that holds
+every fix the slice's go-live task lists under Awaiting input, and never for a
+slice with no entry there. Nothing records a sandbox run yet, so the profile's
+window does not close. No command writes an approval record, so `on`, `off` and
+`trial` refuse every act until the approval records go live; a session must
+never be able to write one. Reports are stored as events, which nothing
+delivers yet. The store itself is write-denied to sessions by the sandbox
+profile, not by this package.

@@ -132,20 +132,24 @@ func TestEveryRegisteredSliceRecordsItsVersion(t *testing.T) {
 			return true
 		})
 	})
-	for _, s := range registered {
-		name := path.Base(s.Package) + ".Slice"
-		switch s.Name {
-		case "engine":
-			name = "EngineSlice"
-		case "step-machine":
-			name = "steps.Slice"
+	unrecorded := func(all []liveswitch.Slice) (names []string) {
+		for _, s := range all {
+			name := path.Base(s.Package) + ".Slice"
+			if s.Name == "engine" {
+				name = "EngineSlice"
+			}
+			if !recorded[name] {
+				names = append(names, s.Name)
+			}
 		}
-		if !recorded[name] {
-			t.Errorf("slice %s: nothing records the version of its check", s.Name)
-		}
+		return names
 	}
-	if recorded["nothing.Slice"] {
-		t.Error("the check takes any slice as recorded")
+	for _, name := range unrecorded(registered) {
+		t.Errorf("slice %s: nothing records the version of its check", name)
+	}
+	stray := liveswitch.Slice{Name: "stray", Package: "core/internal/stray"}
+	if got := unrecorded(append(slices.Clone(registered), stray)); !slices.Contains(got, "stray") {
+		t.Errorf("the check finds %q beside a slice whose version nothing records", got)
 	}
 }
 

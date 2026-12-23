@@ -448,8 +448,8 @@ func TestOnlyTheProfileLeavesAnUnreadCallUncounted(t *testing.T) {
 	}
 }
 
-// REQ-H1.14: a difference an entry excuses is tallied under it and leaves the
-// window clean; one no entry excuses spoils it.
+// REQ-H1.14: a difference an entry excuses is logged and tallied under it and
+// leaves the window clean; one no entry excuses spoils it.
 func TestAnIntendedDifferenceIsTalliedApart(t *testing.T) {
 	listed := sessions
 	listed.Intended = []Intended{{
@@ -469,6 +469,20 @@ func TestAnIntendedDifferenceIsTalliedApart(t *testing.T) {
 	f.clk.Advance(day)
 	if out := f.eval(); len(out.Flips) != 1 || !strings.Contains(out.Flips[0].Cause, "intended late-owner 1") {
 		t.Fatalf("an excused difference: %+v", out)
+	}
+	log, err := f.st.Decisions(t.Context(), time.Time{}, f.clk.Now().Add(day))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var said []string
+	for _, e := range log {
+		if e.Uncounted != "" {
+			said = append(said, e.Class+": "+e.Uncounted+": "+e.Reason)
+		}
+	}
+	if len(said) != 1 || !strings.HasPrefix(said[0], listed.Name+": intended late-owner: ") ||
+		!strings.Contains(said[0], "owner") || !strings.Contains(said[0], "REQ-A1.1") {
+		t.Errorf("logged %q, want the one excused difference, its field, entry and requirement", said)
 	}
 
 	f = build(t, listed)
