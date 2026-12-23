@@ -477,7 +477,8 @@ func unmoved(held *store.Worker) func(store.Worker) error {
 // sameLife says whether a worker's row is still the one read before: neither
 // registered, launched nor brought back again since.
 func sameLife(was, now store.Worker) bool {
-	return was.State == now.State && was.Registration == now.Registration &&
+	return was.State == now.State && was.Registration == now.Registration && was.Registered.Equal(now.Registered) &&
+		was.Owner == now.Owner && was.OwnerRole == now.OwnerRole &&
 		slices.EqualFunc(was.Processes, now.Processes, func(a, b store.Process) bool { return a.ID == b.ID })
 }
 

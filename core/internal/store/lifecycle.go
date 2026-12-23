@@ -256,7 +256,14 @@ func (s *Store) Mirror(ctx context.Context, host proc.Reader, m Mirrored) error 
 				return err
 			}
 		}
-		if err := s.putRegistration(ctx, tx, m.ID, m.Registration); err != nil || m.Process == nil {
+		if err := s.putRegistration(ctx, tx, m.ID, m.Registration); err != nil {
+			return err
+		}
+		if m.Process == nil {
+			// Later than every process on record, in the same second or with
+			// the clock set back too: none of them is this registration's.
+			_, err := tx.ExecContext(ctx, `UPDATE sessions SET registered=max(registered,
+				(SELECT coalesce(max(at),-1)+1 FROM processes WHERE session=?1 AND kind=?2)) WHERE id=?1`, m.ID, ProcessSession)
 			return err
 		}
 		before, err := processes(ctx, tx, ProcessQuery{Session: m.ID, Running: true})

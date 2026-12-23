@@ -138,7 +138,7 @@ func TestAnUntoldProcessIsUnclear(t *testing.T) {
 // REQ-F1.5: nor does the process of a worker's earlier life speak for one
 // registered again with no process named.
 func TestAnEarlierLifesProcessIsNoProof(t *testing.T) {
-	for _, death := range []string{"none", "tmux-window main @3"} {
+	for death, later := range map[string]time.Duration{"none": time.Minute, "tmux-window main @3": 0, "tmux-window main @4": -time.Hour} {
 		b, s := newBooth(t), start(t, t.TempDir(), "w", alone)
 		b.turnOn()
 		b.want(0, "register", "w", "alpha", "--death-handle", process(s.pids[0]))
@@ -150,10 +150,32 @@ func TestAnEarlierLifesProcessIsNoProof(t *testing.T) {
 		if got, err := c.process(t.Context(), *b.worker("w")); err != nil || got != proc.Exited {
 			t.Fatalf("a worker whose process exited is %v, %v", got, err)
 		}
-		b.clock.Advance(time.Minute)
+		b.clock.Advance(later)
 		b.want(0, "register", "w", "alpha", "--death-handle", death)
 		if got, err := c.process(t.Context(), *b.worker("w")); err != nil || got != proc.Unclear {
 			t.Errorf("registered again by %q, the worker is %v, %v", death, got, err)
+		}
+		if f, err := c.judge(t.Context(), *b.worker("w")); err != nil || f.candidate {
+			t.Errorf("nothing speaks against it, yet it is a candidate (%q), %v", f.verdict.Reason, err)
+		}
+	}
+}
+
+// REQ-F1.5: a worker retired and registered again with the same line is not the
+// one that was judged.
+func TestAnotherRegistrationIsAnotherLife(t *testing.T) {
+	for _, owner := range []string{"one", "two"} {
+		b := newBooth(t)
+		b.turnOn()
+		b.want(0, "register", "w", "alpha", "--owner", "one", "--backend", "tmux")
+		was := *b.worker("w")
+		b.want(0, "retire", "w", "alpha", "--owner", "one", "--backend", "tmux")
+		if owner == "one" {
+			b.clock.Advance(time.Minute)
+		}
+		b.want(0, "register", "w", "alpha", "--owner", owner, "--backend", "tmux")
+		if sameLife(was, *b.worker("w")) {
+			t.Errorf("registered again by %s, it passes for the worker before", owner)
 		}
 	}
 }

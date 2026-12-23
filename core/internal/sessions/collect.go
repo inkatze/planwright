@@ -151,7 +151,7 @@ func (c *Collector) judge(ctx context.Context, w store.Worker) (finding, error) 
 	heard := heardOf(w)
 	idle := w.Type != "mission-control" && c.Clock.Now().Sub(heard) >= c.Idle
 	f.candidate = f.evidence.Process == proc.Exited || f.evidence.Owner == OwnerGone || w.Completed || idle ||
-		(f.evidence.Process == proc.Unclear && len(w.Processes) > 0)
+		(f.evidence.Process == proc.Unclear && len(w.Processes) > 0 && !namesNone(w))
 	if idle && f.verdict.Verdict == Left {
 		f.verdict.Reason += ", and it was last heard of at " + heard.Format(time.RFC3339)
 	}
@@ -175,12 +175,10 @@ func heardOf(w store.Worker) time.Time {
 // ever recorded for is unclear.
 func (c *Collector) process(ctx context.Context, w store.Worker) (proc.State, error) {
 	state := proc.Unclear
-	var recorded time.Time
 	for _, p := range w.Processes {
 		if p.Kind != store.ProcessSession {
 			continue
 		}
-		recorded = p.At
 		if p.State == store.ProcessEnded {
 			state = proc.Exited
 			continue
@@ -194,10 +192,18 @@ func (c *Collector) process(ctx context.Context, w store.Worker) (proc.State, er
 	}
 	// Its registration may name a process nobody could tell for its own, or
 	// none, and be later than every process on record.
-	if pid := (&Row{Death: w.Death}).PID(); (pid != 0 && !records(&w, pid)) || (pid == 0 && w.Registered.After(recorded)) {
+	if pid := (&Row{Death: w.Death}).PID(); (pid != 0 && !records(&w, pid)) || namesNone(w) {
 		return proc.Unclear, nil
 	}
 	return state, nil
+}
+
+// namesNone says whether the worker's registration names no process and is
+// later than every one on record, which are then those of an earlier life.
+func namesNone(w store.Worker) bool {
+	return (&Row{Death: w.Death}).PID() == 0 && !slices.ContainsFunc(w.Processes, func(p store.Process) bool {
+		return p.Kind == store.ProcessSession && !p.At.Before(w.Registered)
+	})
 }
 
 // owner says whether the worker's owner is there. A program's mission control
