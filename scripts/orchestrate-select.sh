@@ -349,7 +349,7 @@ if [ "$mode" = select ]; then
       say_held "$h_line" "Task $h_id: $h_why"
     done
   printf '%s\n' "$tasks_content" | awk "$spec_parse_awk_fence$spec_parse_awk_grammar"'
-    /^###[ \t]*[Tt][Aa][Ss][Kk][ \t]*[0-9]/ || spec_parse_is_task_heading($0) {
+    spec_parse_reads_as_task($0) || spec_parse_is_task_heading($0) {
       if (spec_parse_task_id($0) == "") print NR "\t" $0
     }' | while IFS="$TAB" read -r h_line h_text; do
     say_held "$h_line" "the task heading '$h_text' has no readable id, so its task is never offered"

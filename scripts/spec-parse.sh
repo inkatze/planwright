@@ -1105,12 +1105,13 @@ spec_parse_awk_grammar='
   function spec_parse_is_canonical_task_heading(s) {
     return (s ~ /^### Task [0-9]+(\.[0-9]+)? — ./)
   }
+  # Whether a heading of level 2 or deeper, in whatever case or spacing, reads
+  # as a task, though only the recognized form is one.
+  function spec_parse_reads_as_task(s) { return (s ~ /^##+[ \t]*[Tt][Aa][Ss][Kk][ \t]*[0-9]/) }
   # Whether a heading ends the task block above it: a level 2 or 3 one, spaced
-  # or not, and one of any level that reads as a task. A deeper subheading is
-  # part of the task.
-  function spec_parse_ends_task(s) {
-    return (s ~ /^###?([^#]|$)/ || s ~ /^###+[ \t]*[Tt][Aa][Ss][Kk][ \t]*[0-9]/)
-  }
+  # or not, and a deeper one that reads as a task. Any other subheading is part
+  # of the task.
+  function spec_parse_ends_task(s) { return (s ~ /^###?([^#]|$)/ || spec_parse_reads_as_task(s)) }
   # The title past the id and its em dash, or "" when the heading carries no
   # conforming id.
   function spec_parse_task_title(s,   id, t) {
