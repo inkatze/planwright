@@ -116,9 +116,10 @@ func (t *Trees) Look(ctx context.Context, dir string, since time.Time) (*Tree, e
 	return out, nil
 }
 
-// commands are the settings that have git run a command, or send a credential
-// through a proxy, when it reads a worktree or asks its remote.
-var commands = regexp.MustCompile(`^(filter\..*\.(clean|process)|credential\.(.*\.)?helper|core\.askpass|http\..*)$`)
+// commands are the settings that have git run a command, or go through a
+// proxy, when it reads a worktree or asks its remote. Every http setting
+// counts: some name files or lift checks, and none is needed here.
+var commands = regexp.MustCompile(`^(filter\..*\.(clean|process)|credential\.(.*\.)?helper|core\.askpass|http\..*|alias\.remote-.*|remote\..*\.(vcs|proxy))$`)
 
 // plain says that no setting of the repository's own is one of commands. The
 // same setting in the operator's configuration is the operator's.

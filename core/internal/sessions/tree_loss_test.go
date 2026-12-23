@@ -6,10 +6,13 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
+	"strings"
 	"syscall"
 	"testing"
 
 	"github.com/inkatze/planwright/core/internal/clock"
+	"github.com/inkatze/planwright/core/internal/proc"
 )
 
 func (r repo) look() Tree {
@@ -149,6 +152,8 @@ func TestAFileSwappedForAPipeIsRefused(t *testing.T) {
 func TestARepositorysCommandsAreNotRun(t *testing.T) {
 	mark := filepath.Join(t.TempDir(), "ran")
 	for name, set := range map[string][]string{
+		"a remote's helper":   {"alias.remote-ssh", "!touch " + mark},
+		"a remote's proxy":    {"remote.origin.proxy", "http://127.0.0.1:1"},
 		"a filter":            {"filter.x.clean", "touch " + mark + "; cat"},
 		"a credential helper": {"credential.helper", "!touch " + mark},
 		"an askpass program":  {"core.askPass", "touch " + mark},
@@ -156,6 +161,9 @@ func TestARepositorysCommandsAreNotRun(t *testing.T) {
 	} {
 		r := newRepo(t)
 		r.git(r.main, append([]string{"config"}, set...)...)
+		if name == "a remote's helper" {
+			r.git(r.main, "remote", "set-url", "origin", "ssh::x")
+		}
 		r.write(".gitattributes", "* filter=x\n")
 		later := epoch.AddDate(0, 0, 1)
 		if err := os.Chtimes(filepath.Join(r.worktree, "tracked"), later, later); err != nil {
@@ -180,7 +188,7 @@ func TestARemoteThatHangsIsGivenUp(t *testing.T) {
 		t.Fatal(err)
 	}
 	// It holds git's streams open and waits for a writer that never comes.
-	if err := os.WriteFile(filepath.Join(bin, "ssh"), []byte("#!/bin/sh\n: >'"+bin+"/asked'\nread -r _ <'"+fifo+"'\n"), 0o700); err != nil {
+	if err := os.WriteFile(filepath.Join(bin, "ssh"), []byte("#!/bin/sh\necho $$ >'"+bin+"/asking'\nmv '"+bin+"/asking' '"+bin+"/asked'\nread -r _ <'"+fifo+"'\n"), 0o700); err != nil {
 		t.Fatal(err)
 	}
 	r.git(r.main, "remote", "set-url", "origin", "ssh://nobody@example.invalid/x")
@@ -195,8 +203,21 @@ func TestARemoteThatHangsIsGivenUp(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	said, err := os.ReadFile(filepath.Join(bin, "asked"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	pid, err := strconv.Atoi(strings.TrimSpace(string(said)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	asking, err := proc.System{}.Read(pid)
+	if err != nil {
+		t.Fatal(err)
+	}
 	at.Advance(tr.Limit)
 	if f := <-got; f != Unknown {
 		t.Errorf("a remote that hangs reads as %v", f)
 	}
+	ended(asking.ID)
 }
