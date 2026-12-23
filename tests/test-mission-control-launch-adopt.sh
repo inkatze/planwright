@@ -307,6 +307,26 @@ esac
 ml retire "$ended"
 [ "$RC" = 0 ] && [ ! -e "$reg/$ended" ] && ok "retire takes an ended headless run" || fail "retiring the ended headless run exited $RC: $OUT $ERR"
 
+# A run killed outright records no exit; its dead process frees the slot.
+hl 10 mission-control:alpha
+[ "$RC" = 0 ] || fail "the tenth headless dispatch exited $RC: $ERR"
+ml adopt "$orch" --scope demo:task-10 --headless "$repo"
+[ "$RC" = 0 ] || fail "adopting the tenth headless worker exited $RC: $ERR"
+ml bound
+[ "$(working)" = "$((before + 1))" ] || fail "bound printed '$OUT' before the runner was killed"
+kpid=$(cat "$repo/specs/demo/.orchestrate/headless/10/pid" 2>/dev/null)
+kill -9 "$kpid" 2>/dev/null
+n=0
+while kill -0 "$kpid" 2>/dev/null && [ "$n" -lt 100 ]; do
+  sleep 0.1
+  n=$((n + 1))
+done
+ml bound
+[ "$(working)" = "$before" ] && ok "a headless run that was killed holds no slot" || fail "bound printed '$OUT' for a killed headless run"
+: >"$tmp/go-10"
+ml retire "$(/bin/sh "$LAUNCH" name --program alpha --kind worker --scope demo:task-10)"
+[ "$RC" = 0 ] || fail "retiring the killed headless run exited $RC: $OUT $ERR"
+
 # A headless worker registered to no program, or to another, is not adopted.
 : >"$tmp/go-9"
 hl 9 -

@@ -2175,10 +2175,13 @@ host_live_counts() {
       case $hl_at in '' | *[!0-9]*) hl_at=0 ;; esac
       [ "$hl_at" -le "$hl_when" ] || continue
     fi
-    # A one-shot's process ends with its run, so its row then holds no slot.
+    # A one-shot's process ends with its run, so its row then holds no slot. A
+    # run that was killed records no exit; its recorded pid is gone instead.
     if [ "$(row_get "$f" backend)" = headless-oneshot ]; then
       hl_unit=$(row_get "$f" unit)
-      [ -d "$hl_unit" ] && [ ! -e "$hl_unit/exit" ] || continue
+      [ -d "$hl_unit" ] && [ ! -e "$hl_unit/exit" ] && [ ! -e "$hl_unit/finish-error" ] || continue
+      hl_pid=$(head -n 1 "$hl_unit/pid" 2>/dev/null) || hl_pid=''
+      [ "$(/bin/sh "$script_dir/fleet-death-evidence.sh" process "$hl_pid" 2>/dev/null </dev/null)" != dead ] || continue
     fi
     [ "$(row_get "$f" kind)" != mission-control ] || continue
     hl_p=$(row_get "$f" program)

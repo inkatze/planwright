@@ -896,6 +896,24 @@ exit 4'
       *) fail "m23: the failed record did not say '$frag': $ERR" ;;
     esac
   done
+  # The headless rung keeps its own handle and says how to close the worker.
+  seed m23b || return
+  copy_root
+  # shellcheck disable=SC2016 # the stub body expands in the stub, not here
+  stub mission-control-launch.sh 'for a in "$@"; do [ "$a" = --plan ] && plan=1; done
+if [ "${plan:-}" = 1 ]; then
+  printf "adopt\tname\tmc-alpha-worker-0123456789\nadopt\tprogram\talpha\nadopt\towner\tmission-control:alpha\n"
+  exit 0
+fi
+exit 4'
+  stub fleet-dispatch-headless.sh 'cat >/dev/null; exit 0'
+  RUN_STEP=$STEP_COPY STEP_SESSION_HANDLE=mc-alpha-orchestrator-0123456789 dispatch headless-oneshot
+  [ "$RC" -eq 0 ] || fail "m23: a headless dispatch whose record failed exited $RC, not 0: $ERR"
+  [ "$(field handle)" = headless-demo-task-1 ] || fail "m23: headless handle line '$(field handle)'"
+  case $ERR in
+    *'recorded no row for it (adopt exit 4)'*'fleet-dispatch-headless.sh stop headless-demo-task-1'*) ;;
+    *) fail "m23: the failed headless record did not say how to close the worker: $ERR" ;;
+  esac
   pass "m23: the planned owner reaches the rung, and a failed record is said without failing the dispatch"
 }
 
