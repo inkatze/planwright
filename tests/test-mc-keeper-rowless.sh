@@ -99,6 +99,13 @@ ev_of() { # ev_of <program> <worker>: that program's stored events for the worke
   mc_run mc-event.sh list --program "$1"
   printf '%s\n' "$OUT" | awk -F '\t' -v w="$2" '$4 == w'
 }
+# drop <worker>...: remove workers whose checks are done. Every keeper pass
+# walks each worker left in the fleet, so one kept past its last check slows
+# every pass after it. A check that no worker at all is raised counts as one
+# on every worker still waiting, so drop a worker only after those too.
+drop() {
+  for dr_w in "$@"; do rm -rf "${fleet:?}/streamjson/${dr_w:?}"; done
+}
 mc_row alpha live
 mc_row beta live
 
@@ -167,6 +174,7 @@ if grep -q "^rl-many${tab}" "$fleet/mission-control/hub/keeper-unowned" 2>/dev/n
 else
   ok "and the program's unowned set drops them too, so it never outgrows what is pending"
 fi
+drop rl-many
 
 # A worker whose program has no live mission control (no launched row, or
 # every one positively dead) has each request raised to the hub as well, so
@@ -194,6 +202,7 @@ expect_out "its own program announces it" "announced${tab}pending-prompt${tab}og
 expect_no_out "and no keeper raises it as well" "stream-json-worker-unowned"
 keeper_as alpha 5060
 expect_no_out "nor another program's" "og-beta"
+drop rl-hubbed og-alpha og-beta
 # The hub's own mission control gone, a hub worker's request is raised by
 # another program's keeper under its own program, never into the hub's queue.
 pp_req og-hub mission-control:hub
@@ -203,6 +212,7 @@ keeper_as alpha 5080
 expect_out "another program's keeper raises it" "announced${tab}stream-json-worker-unowned${tab}og-hub"
 mc_run mc-event.sh list --program alpha
 expect_out "under that keeper's program, saying why" "stream-json-worker-unowned${tab}og-hub${tab}stream-json worker og-hub has request aaaa1111-bbbb-cccc-dddd-eeee00000001 waiting but the mission control of its program hub is gone"
+drop og-hub
 # A request that has just arrived, inside the pending bound, on a worker whose
 # mission control is dead is raised too, not only an overdue one.
 mc_row beta dead
@@ -210,6 +220,7 @@ pp_req og-fresh mission-control:beta
 printf 'aaaa1111-bbbb-cccc-dddd-eeee00000005\tpermission\t5085\tpending\n' >"$fleet/streamjson/og-fresh/journal"
 keeper_as alpha 5090
 expect_out "a fresh request on a worker whose mission control is dead is raised" "announced${tab}stream-json-worker-unowned${tab}og-fresh"
+drop og-fresh
 # A mission control whose liveness cannot be told counts as live, so its
 # workers' requests are left to it rather than raised to the hub.
 mc_row beta live
@@ -218,7 +229,8 @@ pp_req og-unknown mission-control:beta
 keeper_as alpha 5100
 expect_no_out "a mission control with no liveness evidence is not taken for gone" "og-unknown"
 mc_row beta live
-rm -rf "$fleet/streamjson/rl-many" "$fleet/streamjson/og-beta" "$fleet/streamjson/og-alpha" "$fleet/streamjson/og-hub" "$fleet/streamjson/og-fresh" "$fleet/streamjson/og-unknown" "$fleet/streamjson/rl-hubbed" "$fleet/dispatch-markers"
+drop og-unknown
+rm -rf "$fleet/dispatch-markers"
 rm -f "$fleet/mission-control/alpha/keeper-unowned" "$fleet/mission-control/hub/keeper-unowned" \
   "$fleet/mission-control/alpha/keeper-prompts" "$fleet/mission-control/beta/keeper-prompts" "$fleet/mission-control/hub/keeper-prompts" \
   "$fleet/mission-control/alpha/keeper-arrivals" "$fleet/mission-control/beta/keeper-arrivals" "$fleet/mission-control/hub/keeper-arrivals"
@@ -266,6 +278,7 @@ case $(ev_of alpha mc-alpha-worker-0a1b2c3d4e-polish3) in
   *"stream-json worker mc-alpha-worker-0a1b2c3d4e-polish3 (no launcher row) has waited"*) ok "a row-less worker's prompt says it has no launcher row" ;;
   *) fail "the row-less prompt's text: $(ev_of alpha mc-alpha-worker-0a1b2c3d4e-polish3)" ;;
 esac
+drop mc-alpha-worker-0a1b2c3d4e-polish2 mc-alpha-worker-0a1b2c3d4e-polish3 mc-alpha-worker-0a1b2c3d4e-polish4
 
 # A launcher list that cannot be read cannot tell a row from its absence, so
 # a registered worker is never called row-less, though its prompt is raised.
@@ -341,6 +354,7 @@ expect_no_out "with no no-row event" "stream-json-worker-unregistered"
 expect_no_out "nor an unowned one" "stream-json-worker-unowned"
 keeper_as alpha 5310
 expect_no_out "and no other program hears it" "mc-beta-worker-0123456789"
+drop mc-beta-worker-0123456789 stray-polish stray-fresh
 
 # A dead worker's leftover directory raises no prompt and no no-row event.
 pp_req mc-alpha-worker-dead0dead0-polish -

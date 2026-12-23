@@ -24,6 +24,9 @@ ok() { echo "ok: $1"; }
 
 # shellcheck source=tests/lib/mc-readiness-fixture.sh
 . "$here/lib/mc-readiness-fixture.sh"
+# The judgment checks below need the replaced, stale and other-PR ones too.
+# shellcheck disable=SC2034 # read by the fixture
+all_judgments=1
 # shellcheck source=tests/lib/mc-readiness-collect-fixture.sh
 . "$here/lib/mc-readiness-collect-fixture.sh"
 
