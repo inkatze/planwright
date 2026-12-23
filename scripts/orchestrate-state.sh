@@ -650,18 +650,13 @@ pr_body_values() {
 
 gh_state_for() {
   # echo the gh state (OPEN|CLOSED|MERGED|MERGED-ELSEWHERE) for a head ref,
-  # empty if none. The rows are newest first and the newest decides, but one
-  # closed or merged elsewhere does not undo an older merge into base, nor one
-  # closed an older merge elsewhere.
+  # empty if none. The rows are newest first: the newest one open or merged into
+  # base decides, else a merge elsewhere, else a closed one.
   printf '%s\n' "$gh_lines" | awk -F"$TAB" -v b="$1" '
-    $1 == b { if (st == "") st = $2; seen[$2] = 1 }
-    END {
-      if (st != "" && st != "OPEN") {
-        if ("MERGED" in seen) st = "MERGED"
-        else if ("MERGED-ELSEWHERE" in seen) st = "MERGED-ELSEWHERE"
-      }
-      print st
-    }'
+    $1 != b { next }
+    $2 == "OPEN" || $2 == "MERGED" { st = $2; exit }
+    st == "" || $2 == "MERGED-ELSEWHERE" { st = $2 }
+    END { print st }'
 }
 
 gh_prinfo_for() {

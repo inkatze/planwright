@@ -88,7 +88,9 @@ the engine applies them, are:
    branch's PR, merged into the base. When the base names no branch (`HEAD`,
    which a repository without `main` falls back to, a commit or a tag), a PR
    merged into any branch counts. A PR from a fork is not evidence in any
-   state, since anyone can open one under a task's branch name.
+   state, since anyone can open one under a task's branch name. When the branch
+   has had several PRs, the newest that is open or merged into the base decides;
+   without one, a merge into another branch outranks a closed PR.
 4. **A `Planwright-Task` line in a merged PR's body** via `gh` (evidence
    `pr-body`): a PR merged into the base from a branch of this repository, not
    a fork, whose body has the line at column 0 outside a fenced block. This
