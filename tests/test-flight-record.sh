@@ -1550,6 +1550,7 @@ if [ -n "$ML" ] && (cd "$lr" && "$ML" --version) >/dev/null 2>&1; then
 fi
 # A PR body is not a linted file, so it carries no lint setting.
 run_render pr --ask-file "$in/ask-clean.txt"
+[ "$RC" -eq 0 ] || fail "pr: render for the lint-setting check exited $RC: $ERR"
 printf '%s\n' "$OUT" | grep -q 'markdownlint' && fail "pr: the record must carry no lint setting"
 
 # A relative --repo-root names the same worktree from wherever land works.
