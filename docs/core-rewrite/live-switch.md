@@ -195,11 +195,14 @@ interrupt or hangup.
 ## What it does not do yet
 
 Besides `planwright live-switch`, the executable builds the mechanism in
-six places: `planwright hook pretooluse`, for the question check and the
+these places: `planwright hook pretooluse`, for the question check and the
 engine's own slice (`engine`, go-live task 8.1, window
 `core_shadow_window_engine`), which call `Rebase`, `Observe` and `Live`, and
 for the sandbox profile's shadow, which calls `Rebase` and `Observe` only
-([shadow-hook.md](shadow-hook.md)); `planwright guard`, which asks the engine
+([shadow-hook.md](shadow-hook.md)), and for service mode, which asks `Current`
+and `Live` and, while off, calls `Rebase` and `Observe`; `planwright service
+run`, which asks `Current` and `Live` at every turn and, once live, runs
+`Evaluate` as a duty ([service mode](service-mode.md)); `planwright guard`, which asks the engine
 slice's `Live`; the step recorders, which ask `Live` on every call ([the step
 machine](step-machine.md)); `planwright sandbox profile`, the launch path
 that asks the profile's `Live` ([sandbox.md](sandbox.md)); `planwright
@@ -216,13 +219,13 @@ the switch as it was.
 For the engine, the hook and the guard read the kill switch, `Live` and the
 version the switch was turned for before the call's decision or shadow input
 is written, and answer only for that version; the hook rebases and records its
-shadow input once its answer is out. A `Rebase` to the version already held
+shadow input once its answer is out, as service mode does. A `Rebase` to the version already held
 only reads.
 
-Nothing runs `planwright live-switch evaluate` on a schedule: the operator
-runs it, until the engine's supervisor and service mode take the turn on a
-cadence. No command writes an approval record, so `on`, `off` and `trial`
-refuse every act until the approval records go live; a session must never be
-able to write one. Reports are stored for delivery, which the supervisor and
-service mode add. The store itself is write-denied to sessions by the sandbox
+Nothing runs `planwright live-switch evaluate` on a schedule until service
+mode is live and its daemon takes the turn ([service mode](service-mode.md)):
+the operator runs it. No command writes an approval record, so `on`, `off` and
+`trial` refuse every act until the approval records go live; a session must
+never be able to write one. Reports are stored as events, which nothing
+delivers yet. The store itself is write-denied to sessions by the sandbox
 profile, not by this package.

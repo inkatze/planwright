@@ -92,6 +92,9 @@ type Hook struct {
 	Live *Live
 	// Profile is the sandbox profile's shadow run; nil runs none.
 	Profile *Profile
+	// After runs last at a tool call, once it is answered and logged, with
+	// the engine's entry; nil runs nothing.
+	After func(ctx context.Context, e store.DecisionEntry)
 }
 
 // Profile is the sandbox profile's shadow run: it logs what the profile
@@ -197,10 +200,26 @@ func (h *Hook) place(ctx context.Context, input json.RawMessage) map[string]stri
 	return targets
 }
 
+// Judge decides one tool call as PreToolUse does and gives the entry it would
+// log, writing nothing.
+func (h *Hook) Judge(ctx context.Context, input []byte) store.DecisionEntry {
+	j := h.judge(ctx, input)
+	j.entry.Event = EventPreToolUse
+	return j.entry
+}
+
 // PreToolUse decides one tool call and logs the decision.
 func (h *Hook) PreToolUse(ctx context.Context, input []byte) error {
 	j := h.judge(ctx, input)
 	j.entry.Event = EventPreToolUse
+	err := h.preToolUse(ctx, j)
+	if h.After != nil {
+		h.After(ctx, j.entry)
+	}
+	return err
+}
+
+func (h *Hook) preToolUse(ctx context.Context, j judged) error {
 	if j.decision.Outcome == engine.Allow {
 		// The floor is asked apart from the engine, so an engine that allows
 		// a floor act (the failure a shadow window must show) is marked even
