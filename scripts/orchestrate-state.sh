@@ -131,11 +131,12 @@
 #   PLANWRIGHT_ORCH_STATE_DIR  the only dir holding per-task runtime markers;
 #                              unset, the read dirs orchestrate-marker-home.sh
 #                              resolves (a superset of the writer's).
-#   PLANWRIGHT_STATE_EVIDENCE_DIR, PLANWRIGHT_STATE_NO_FAR
-#                              set by this script alone, for the run it makes
-#                              to derive another plan (far_task).
 #
-# Usage: orchestrate-state.sh <spec-dir>
+# Usage: orchestrate-state.sh [--for-plan <evidence dir>] <spec-dir>
+#   --for-plan is this script's own, for the run it makes to derive another
+#   plan (far_task): the pull requests already read are taken from the
+#   directory, and no third plan is looked up. An argument, not a variable, so
+#   a caller's environment never supplies evidence.
 # Exit: 0 records emitted; 2 the spec dir / tasks.md is missing, unreadable, or
 #   holds no task records, the spec id fails its grammar, the bundle has no
 #   work repository (unless its tasks name theirs), the base ref does
@@ -160,6 +161,15 @@ unset CDPATH
 
 TAB=$(printf '\t')
 
+for_plan=""
+if [ "${1:-}" = --for-plan ]; then
+  for_plan=${2:-}
+  if [ "$#" -ne 3 ] || [ ! -d "$for_plan" ]; then
+    printf '%s\n' "orchestrate-state: --for-plan takes an evidence directory and a spec dir" >&2
+    exit 2
+  fi
+  shift 2
+fi
 spec_dir="${1:-}"
 if [ -z "$spec_dir" ]; then
   echo "usage: orchestrate-state.sh <spec-dir>" >&2
@@ -338,7 +348,7 @@ trap 'rm -rf "$scratch"' EXIT
 # Where the pull requests read from gh are kept, and the directory another
 # plan is looked up in. A run deriving another plan for this one is handed
 # this one's evidence (far_task), so one derivation reads GitHub once.
-pr_reads=${PLANWRIGHT_STATE_EVIDENCE_DIR:-$scratch}
+pr_reads=${for_plan:-$scratch}
 spec_home=$(cd "$spec_dir" && cd .. && pwd) || exit 2
 
 # load_repo <root> [<name>] — point every evidence helper below at one
@@ -481,7 +491,9 @@ load_repo() {
     # it left out, so the limit is one no repository reaches: gh then pages to
     # the last pull request, and a page that fails fails the call. The list
     # carries what the completion stamp needs too (output-hygiene Task 7, D-5,
-    # REQ-E1.2). Columns: headRefName<TAB>state<TAB>number<TAB>mergedAt.
+    # REQ-E1.2). Columns: headRefName<TAB>state<TAB>number<TAB>mergedAt. A
+    # closed one from a fork is left out: anyone can open it under a task's
+    # branch name, and it says nothing about the branch here.
     #
     # A squash can still drop the trailer (a merge that rewrites the message, a
     # branch committed without it) while the PR body keeps the declaration, so
@@ -493,8 +505,8 @@ load_repo() {
     lr_ev="$pr_reads/$(printf '%s' "$repo_root" | cksum | tr ' ' '-')"
     if [ ! -f "$lr_ev.list" ] || [ ! -f "$lr_ev.body" ]; then
       (cd "$repo_root" && gh pr list --state all --limit 1000000 \
-        --json state,headRefName,number,mergedAt \
-        --jq '.[] | [.headRefName, .state, (.number|tostring), (.mergedAt // "")] | @tsv') \
+        --json state,headRefName,number,mergedAt,isCrossRepository \
+        --jq '.[] | select(.state != "CLOSED" or (.isCrossRepository | not)) | [.headRefName, .state, (.number|tostring), (.mergedAt // "")] | @tsv') \
         >"$lr_ev.list.new" 2>/dev/null &
       lr_list=$!
       lr_ok=1
@@ -845,12 +857,15 @@ far_task() {
   ft_out="$scratch/far-$ft_plan"
   far_ok=0
   if [ ! -f "$ft_out" ]; then
+    if [ -L "$spec_home/$ft_plan" ] || [ -L "$spec_home/$ft_plan/tasks.md" ]; then
+      far="the plan $ft_plan is a symbolic link, which could lead outside this spec root"
+      return 0
+    fi
     if [ ! -f "$spec_home/$ft_plan/tasks.md" ]; then
       far="there is no plan $ft_plan beside this one"
       return 0
     fi
-    PLANWRIGHT_STATE_EVIDENCE_DIR=$pr_reads PLANWRIGHT_STATE_NO_FAR=1 \
-      "$script_dir/orchestrate-state.sh" "$spec_home/$ft_plan" >"$ft_out" 2>/dev/null </dev/null \
+    "$script_dir/orchestrate-state.sh" --for-plan "$pr_reads" "$spec_home/$ft_plan" >"$ft_out" 2>/dev/null </dev/null \
       || echo unreadable >"$ft_out"
   fi
   far=$(awk -F"$TAB" -v i="$ft_id" '
@@ -1197,7 +1212,7 @@ while IFS="$TAB" read -r _ id evstate evidence contra c_pr c_date key deps; do
       done
       [ "$d_far" != - ] || d_far=""
       for d in $d_far; do
-        if [ -n "${PLANWRIGHT_STATE_NO_FAR:-}" ]; then
+        if [ -n "$for_plan" ]; then
           met=0
           continue
         fi

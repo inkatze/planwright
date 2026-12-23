@@ -262,6 +262,20 @@ landed "$r" alpha/1
 pick "$r" alpha
 answers "a miscased heading does not lend its line to the task above" 9 0
 
+# --- A plan reached through a link -------------------------------------------
+r="$tmp/link"
+plan "$r" alpha
+task "$r" alpha 1 "${bt}beta${bt} Task 1"
+plan "$tmp/elsewhere" beta
+task "$tmp/elsewhere" beta 1 none
+seal "$tmp/elsewhere"
+landed "$tmp/elsewhere" beta/1
+ln -s "$tmp/elsewhere/specs/beta" "$r/specs/beta"
+seal "$r"
+pick "$r" alpha
+answers "another plan reached through a link is not read" "" 1
+says "the link is named" "Task 1" "symbolic link"
+
 # --- A version 1 plan's parked task ------------------------------------------
 r="$tmp/v1"
 mkdir -p "$r/specs/alpha"

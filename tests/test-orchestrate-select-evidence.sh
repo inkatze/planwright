@@ -156,7 +156,25 @@ printf 'planwright/alpha/task-1\tCLOSED\t77\t\n' >"$STUB_LIST"
 pick "$r" alpha "$tmp/bin"
 answers "a closed pull request's branch still reads as in progress" "" 1
 says "the task and the reason are named when nothing is ready" "Task 1" "#77" "closed"
-"$STATE" "$r/specs/alpha" >"$tmp/state" 2>&1
+if PATH="$tmp/bin:$PATH" "$STATE" "$r/specs/alpha" 2>/dev/null | grep -qx "closed-pr${TAB}1${TAB}77"; then
+  ok "the engine records the closed pull request"
+else
+  fail "the engine kept no record of the closed pull request"
+fi
+# What the caller's environment holds is not evidence.
+mkdir -p "$tmp/planted"
+planted=$(printf '%s' "$(cd "$r" && pwd -P)" | cksum | tr ' ' '-')
+printf 'planwright/alpha/task-1\tMERGED\t1\t2026-01-01T00:00:00Z\n' >"$tmp/planted/$planted.list"
+: >"$tmp/planted/$planted.body"
+case $(PATH="$tmp/bin:$PATH" PLANWRIGHT_STATE_EVIDENCE_DIR="$tmp/planted" PLANWRIGHT_STATE_NO_FAR=1 "$STATE" "$r/specs/alpha" 2>/dev/null) in
+  *"task${TAB}1${TAB}in-progress"*) ok "pull request evidence is not taken from the environment" ;;
+  *) fail "planted pull request evidence was believed" ;;
+esac
+if grep -e '--state all' "$STUB_LOG" | grep -qF 'isCrossRepository'; then
+  ok "the list asks which pull requests come from a fork"
+else
+  fail "a fork's closed pull request reads as this repository's: $(cat "$STUB_LOG")"
+fi
 printf '\n' >>"$r/specs/alpha/tasks.md"
 task "$r" alpha 2 none
 pick "$r" alpha "$tmp/bin"
