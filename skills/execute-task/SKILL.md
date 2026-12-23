@@ -5,21 +5,18 @@ description: >
   recompute the execution freshness gate, write the verifying test first,
   implement to green, run the project's full CI with adaptive retry, converge
   via the steps_convergence list (default /polish --nested), then open a
-  draft PR referencing the brief, tasks, REQs, and tests. The execution
-  workhorse of the planwright pipeline. Assumes the worktree already exists;
-  never creates worktrees; merges or readies only through its helpers.
+  draft PR referencing the brief, tasks, REQs, and tests. Assumes the worktree
+  already exists; never creates worktrees; merges or readies only through its
+  helpers.
 argument-hint: "<task-id> [<task-id> …] [<spec>] [--resume <run>:<point>]"
 ---
 
 # /execute-task
 
-The execution layer of the planwright pipeline (REQ-E1.1–REQ-E1.5): take one
-ready unit (a single task or a cohesion bundle) from a Ready or Active spec with
-a signed-off kickoff brief and carry it from a failing test to a draft PR.
+The execution layer of the planwright pipeline (REQ-E1.1–REQ-E1.5).
 `/orchestrate` dispatches it into a prepared worktree; a human may also run it
-inside one. It works from the kickoff
-brief, the durable contract (D-3), not by re-reading the spec; sign-off and
-merge authorization are human gates (see Invariants).
+inside one. It works from the kickoff brief, the durable contract (D-3), not by
+re-reading the spec.
 
 ## Doctrine
 
@@ -135,8 +132,7 @@ protocol's dispatched arm); attended, present and wait.
     config; exit 5 — a broken install whose core default is unresolvable) is a
     **stop condition**: record to `tasks.md` Awaiting input and halt. A
     warn+degrade (an adopter/machine-local value degraded to the core default,
-    exit 0) proceeds. Record the mode; it governs how Implementation and
-    Convergence host this unit's steps (see *Step isolation*).
+    exit 0) proceeds. Record the mode (see *Step isolation*).
 11. **Update Last activity (v1); write no placement or `Status`.** On a
     format-version 2 bundle this step writes nothing — a v2 block carries no
     annotations, and derived execution state never produces commits (version
@@ -291,14 +287,22 @@ not decide, the drift trigger fires: if the brief or spec already decides it,
 proceed citing that decision; otherwise research per stake, then recommend (a
 low-stake, reversible call, considerations recorded) or **escalate** (a
 load-bearing or hard-disqualifier-adjacent call) rather than auto-defaulting. A
-decision in an uncatalogued domain writes an **observation** (the catalog grows
-through the drain loop). The catalogued domains are the prose seed unioned with
-adopter/team/machine-local additions via `scripts/resolve-catalog.sh
-decision-domains` (REQ-D1.1), so overlay domains trigger drift too. If
-`decision-domains` did not resolve, note the skipped check and use engineering
-judgment.
+decision in an uncatalogued domain writes an **observation**. The catalogued
+domains are the prose seed unioned with adopter/team/machine-local additions via
+`scripts/resolve-catalog.sh decision-domains` (REQ-D1.1), so overlay domains
+trigger drift too. If `decision-domains` did not resolve, note the skipped check
+and use engineering judgment.
 
 ### Run the full project CI (REQ-E1.2)
+
+**When adding a migration:** in a test database parallel units share, a
+version a sibling took counts as applied, so the second silently never runs.
+Commit, fetch, list every branch's migrations
+(`git log --all -m --no-renames --diff-filter=A --name-only --format= --
+<migrations-dir>`), then confirm by output or schema change, never the recorded
+version, that each migration in the diff ran. If one shares another's version or
+is unconfirmed, undo it if it ran, renumber, repeat once; persisting is a stop
+condition.
 
 Run the `pre-ci` point, then pre-flight step 9's command, saved to a `mktemp`
 file; each attempt is `scripts/detached-run.sh start -- scripts/full-suite-run.sh
@@ -329,10 +333,8 @@ unit, parking a `park` record's text; a `resolve` or `repair` record's text
 overrides. `--need <reason>` records a stale test or needed `main` change. The sync
 changes the head a later ready-flip lands on, never who flips.
 
-**Run the convergence steps** (*Points* steps 2–5); `steps_convergence` is the
-unit's convergence phase, core's default being `polish` with `--nested`. A
-review step's `--nested` run returns its audit record without pushing or
-opening a PR. Classify each handoff:
+**Run the convergence steps** (*Points* steps 2–5). A review step's `--nested`
+run returns its audit record without pushing or opening a PR. Classify each handoff:
 
 - **Normal exit** (converged, or handed off with queued forks): `applied` or
   `passed`; fold its audit record — the four bucket tables (per
@@ -375,7 +377,7 @@ classify the edit on the amendment axis:
 - **Meaning-class** (contradicts an accepted decision, alters a REQ's meaning,
   or adds a REQ/D-ID): **contract drift** — do not edit the contract from
   execution. Halt, surface the drift with the conflicting reading, and route the
-  human to a `/spec-kickoff` delta re-walkthrough. There is no silent proceed.
+  human to a `/spec-kickoff` delta re-walkthrough.
 
 ## PR creation (REQ-E1.5, D-21)
 
@@ -433,9 +435,9 @@ Apply artifact data-hygiene to everything surfaced.
 ## Stop conditions (mandatory human handoff)
 
 Halt and hand back when any of these fires, recording the unit to `tasks.md`
-Awaiting input with the reason; each is
-described at its point of use: every pre-flight halt;
-a test that cannot fail for the right reason; a CI logic failure, or transient
+Awaiting input with the reason; each is described at its point of use: every
+pre-flight halt; a test that cannot fail for the right reason; a migration
+clashing or unconfirmed after renumbering; a CI logic failure, or transient
 retries exhausted; research revealing a risk the brief did not anticipate;
 contract drift (route to `/spec-kickoff`); `Done when:` or `Deliverables:`
 admitting multiple valid interpretations; a point ending the unit (*Points*);
@@ -471,14 +473,13 @@ These hold at every step, each list rule labelled with its
 
 When something outside the unit's scope surfaces during implementation or
 convergence (complexity growth, an outdated pattern, a newly available
-dependency feature, an uncatalogued decision domain), record it as its own
-fragment through the shared helper: `scripts/obs-record.sh --slug <topic>
---scope <repo> --text '<observation>'` (resolved under the planwright root; it
-writes into the spec root's `_observations/entries/`). Commit the fragment
-within the iteration that produced it so the tree returns to clean; on a
-non-zero helper exit, surface the failure rather than dropping it. Do not act on
-observations during the unit; they are seed material for `/spec-draft`
-(REQ-E2.1, REQ-H1.6).
+dependency feature), record it as its own fragment through the shared helper:
+`scripts/obs-record.sh --slug <topic> --scope <repo> --text '<observation>'`
+(resolved under the planwright root; it writes into the spec root's
+`_observations/entries/`). Commit the fragment within the iteration that
+produced it so the tree returns to clean; on a non-zero helper exit, surface the
+failure rather than dropping it. Do not act on observations during the unit;
+they are seed material for `/spec-draft` (REQ-E2.1, REQ-H1.6).
 
 ## Maintenance
 

@@ -91,11 +91,12 @@ if printf '%s\n' "$core_out" | ids_of | grep -qx "release-tagging"; then
 else
   pass "release-tagging omitted from --core (advisory, not a mechanical guard)"
 fi
-# The breadth entries that carry a concrete category (`core: false` under
-# breadth:) follow the same contract: surfaced by a full run under that
-# category, never promoted into --core.
+# The breadth entries that declare `core: false` explicitly follow the same
+# contract: surfaced by a full run under their category, never promoted into
+# --core.
 for spec in "pinned-action-freshness security" "test-time-budget budget" "cdpath-house-pattern house-pattern" \
-  "script-invocation-house-pattern house-pattern" "count-versus-list linter" "test-vacuity linter"; do
+  "script-invocation-house-pattern house-pattern" "count-versus-list linter" "test-vacuity linter" \
+  "parallel-test-database breadth"; do
   bid=${spec% *}
   bcat=${spec#* }
   if printf '%s\n' "$full_out" | awk -F'\t' -v id="$bid" '$1==id{print $2}' | grep -qx "$bcat"; then

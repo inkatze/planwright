@@ -158,17 +158,10 @@ host skill calls, not a separate dispatch.
 
 ## Dogfooding (REQ-G1.7, D-32)
 
-planwright's own repo is the builder's first subject. Run against planwright,
-the builder reproduces the core guard set Task 2 established — `shfmt`, the
-shell / prose / YAML / JSON linters, the shell test runner, `gitleaks`,
-conventional-commit linting, and the GitHub Actions CI gate — and recommends
-no type-checker (the stack has none). `tests/test-builder-guards.sh` asserts
-this reproduction in CI against the repo's actual wiring, so the dogfood loop
-fails if a guard is dropped or the catalog drifts from what planwright runs.
-The dogfood is scoped to the universal core; planwright's project-bespoke
-guards (the spec validator, the doc-link and options-reference checks) are
-project extensions of the catalog, not universal categories (see
-`guard-catalog`'s dogfood note).
+planwright's own repo is the builder's first subject: run against it, the
+builder reproduces the core guard set planwright runs, asserted in CI by
+`tests/test-builder-guards.sh`. `guard-catalog`'s *Dogfooding* section names
+that set and its scope.
 
 ## Maintenance
 
