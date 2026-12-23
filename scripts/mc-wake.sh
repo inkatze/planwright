@@ -44,11 +44,12 @@ MOD_LEASE=300
 STEER_SECONDS=40
 STEER_GRACE=10
 # How long a relay waits for the wake lock: longer than one hung stream-json
-# wake takes, or a prompt's relay would give up on a holder about to finish,
-# and well under the runner's bound (WAKE_SECONDS there). A holder with several
-# hung targets, or a hung tmux, outlasts it. On the clock, since a count of
-# lock-lib.sh's tries takes several times as long on a busy machine.
-WAKE_LOCK_SECONDS=65
+# wake and the checks before it take, or a prompt's relay would give up on a
+# holder about to finish, and well under the runner's bound (WAKE_SECONDS
+# there). A holder with several hung targets, or a hung tmux, outlasts it. On
+# the clock, since a count of lock-lib.sh's tries takes several times as long
+# on a busy machine.
+WAKE_LOCK_SECONDS=80
 
 usage() {
   mc_usage_fail "usage: mc-wake.sh target add|remove|list --program <p> [<worker>] [--mod] | relay --program <p> | tick --program <p> [--now <epoch>] | compose --program <p> <target>"

@@ -170,10 +170,12 @@ expect_next_sends() { # expect_next_sends <label>: the next relay sends what was
   expect_mark "$1: and marks it then" w1 submitted
 }
 
-# The waits nest: a relay outwaits one hung wake for the lock, inside the
-# runner's bound, and that wake's grace ends inside the runner's.
+# The waits nest: a relay outwaits one hung wake for the lock, with the listing
+# and the forge checks before it, inside the runner's bound, and that wake's
+# grace ends inside the runner's.
 secs() { sed -n "s/^$2=\([0-9]*\)\$/\1/p" "$repo_root/scripts/$1"; }
-hold=$(($(secs mc-wake.sh STEER_SECONDS) + $(secs mc-wake.sh STEER_GRACE)))
+listing=10
+hold=$((listing + $(secs mc-wake.sh GONE_SECONDS) + $(secs mc-wake.sh FRESH_SECONDS) + $(secs mc-wake.sh STEER_SECONDS) + $(secs mc-wake.sh STEER_GRACE)))
 wait=$(secs mc-wake.sh WAKE_LOCK_SECONDS)
 if [ "${wait:-0}" -gt "$hold" ] && [ "${wait:-0}" -lt "$(secs mc-watch.sh WAKE_SECONDS)" ]; then
   ok "the wake lock is waited for longer than one hung wake holds it, within the runner's bound"
@@ -185,6 +187,44 @@ if [ "$(secs mc-wake.sh STEER_GRACE)" -lt "$(secs mc-watch.sh WAKE_GRACE)" ]; th
 else
   fail "a wake's grace is not inside the runner's"
 fi
+
+# While another relay holds the lock: a link naming this shell, which lives.
+# lock-lib.sh sleeps 0.02 between its tries, and nothing else here does, so
+# that sleep says the relay is waiting.
+mkdir -p "$tmp/sleep"
+REAL_SLEEP=$(command -v sleep)
+export REAL_SLEEP
+cat >"$tmp/sleep/sleep" <<'EOF'
+#!/bin/sh
+[ "$1" != 0.02 ] || : >"$AT"
+exec "$REAL_SLEEP" "$@"
+EOF
+chmod +x "$tmp/sleep/sleep"
+holder="$$-$(date +%s)-1"
+expect_held() { # expect_held <label>: the lock is still the holder's, and nothing went out
+  if [ "$(readlink "$lock")" = "$holder" ]; then ok "$1: the holder keeps the lock"; else fail "$1: the holder lost the lock"; fi
+  expect_mark "$1: nothing is marked" w1 none
+  if [ -s "$SENT" ]; then fail "$1: a wake was sent"; else ok "$1: nothing is sent"; fi
+}
+ok_steer
+wake_setup pr-ready w1
+ln -s "$holder" "$lock"
+real_path=$PATH
+PATH="$tmp/sleep:$PATH"
+cut_relay "cut while waiting for the lock" 30
+PATH=$real_path
+expect_held "cut while waiting for the lock"
+
+sed 's/^WAKE_LOCK_SECONDS=.*/WAKE_LOCK_SECONDS=2/' "$repo_root/scripts/mc-wake.sh" | stub mc-wake.sh
+OUT=$(mc_env /bin/sh "$inst/scripts/bounded-run.sh" -k 1 60 /bin/bash "$inst/scripts/mc-wake.sh" relay --program alpha 2>"$tmp/stderr")
+RC=$?
+ERR=$(cat "$tmp/stderr")
+expect_rc "a relay gives up on a lock that stays held" 1
+expect_err "and says why" "cannot take the wake lock"
+expect_held "a relay that gave up"
+unstub mc-wake.sh
+rm -f "$lock"
+expect_next_sends "after the lock is freed"
 
 # While the events are read, before anything is sent.
 stub mc-session-names.sh <<'EOF'
