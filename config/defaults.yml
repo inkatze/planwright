@@ -982,8 +982,9 @@ messaging_heal_cadence_seconds: 300
 # merge_class_max_lines         the class's changed-line bound; 0 admits
 #                               nothing, so the class stays closed until set.
 # merge_class_exclude_paths     globs (whole path, `*` spans `/`) the class
-#                               never admits, added to the core zone; every
-#                               layer's list joins, none replaces another's.
+#                               never admits, added to the core and trial
+#                               zones; every layer's list joins, none
+#                               replaces another's.
 # merge_class_strategy          the class's merge method: sole-allowed (the one
 #                               method the host allows), squash, merge, rebase.
 # worker_base_merge             whether a worker may merge its PR base (or its
