@@ -582,8 +582,10 @@ send() {
   # The TERM that cuts a relay short reaches a mark in flight too, so that one
   # is made again.
   for sd_try in 1 2; do
+    # Started after the TERM, it is not among what the bound's KILL ends, so
+    # it must not hold the runner's pipe open.
     # shellcheck disable=SC2086 # one event id per word
-    mc_event mark --program "$program" --target "$sd_w" "$sd_mark" $sd_ids
+    mc_event mark --program "$program" --target "$sd_w" "$sd_mark" $sd_ids >/dev/null
     # Exit 3: an event was pruned since it was listed; the rest are marked.
     case $? in 0 | 3) break ;; esac
     [ "$cut" -eq 1 ] && [ "$sd_try" -eq 1 ] || return 1
