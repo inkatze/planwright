@@ -47,19 +47,19 @@ func TestMain(m *testing.M) {
 		}
 		os.Exit(rc)
 	case "parent":
-		tied()
+		tied(os.Exit)
 		cut := lifeline()
 		parent()
 		cut()
 	default:
-		tied()
+		tied(os.Exit)
 		fixture(mode)
 	}
 	os.Exit(0)
 }
 
 // tied ends this process with the one whose lifeline it was started on.
-func tied() {
+func tied(exit func(int)) {
 	// Opened without waiting for a writer, which may be gone, and read as a
 	// descriptor: macOS tells Go's poller nothing of a pipe that closed.
 	line, err := syscall.Open(os.Getenv(lifelineEnv), syscall.O_RDONLY|syscall.O_NONBLOCK|syscall.O_CLOEXEC, 0)
@@ -69,7 +69,7 @@ func tied() {
 	go func() {
 		for {
 			if _, err := syscall.Read(line, make([]byte, 1)); !errors.Is(err, syscall.EINTR) {
-				os.Exit(1)
+				exit(1)
 			}
 		}
 	}()
@@ -223,14 +223,14 @@ func fixture(mode string) {
 				result("refused " + err.Error())
 				continue
 			}
-			judged := "judged as " + res.Decision.Session
+			judged := []string{"judged as " + res.Decision.Session}
 			for _, by := range []string{"mc", store.Operator} {
 				if _, err := Ask(context.Background(), clock.NewFake(time.Unix(0, 0)), os.Getenv("FIXTURE_STORE"), time.Second,
 					Request{Op: OpRead, Hook: as(by), Item: "p"}); err == nil || !strings.Contains(err.Error(), "not the owner") {
-					judged += fmt.Sprintf(", acknowledging as %s: %v", by, err)
+					judged = append(judged, fmt.Sprintf("acknowledging as %s: %v", by, err))
 				}
 			}
-			result(judged)
+			result(strings.Join(judged, ", "))
 		case mode == "leave":
 			return
 		case (mode == "ask" || mode == "stall") && !asked:
