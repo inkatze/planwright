@@ -131,9 +131,10 @@ settings are in the [options reference](../options-reference.md). They are read
 from the shipped defaults and the adopter overlay alone, since one daemon serves
 every checkout on the host. A push reads the same two layers, and no planwright
 or Claude variable of the calling session or the daemon moves its defaults, its
-overlay, its Claude directory or its fleet state. A changed setting reaches a running daemon within
-an hour and one `core_service_duty_interval`: the hour is how long a read of the
-settings is kept.
+overlay, how strictly that is read, its Claude directory or its fleet state. A
+changed setting reaches a running daemon within an hour and one
+`core_service_duty_interval`: the hour is how long a read of the settings is
+kept.
 
 ## What it does not do yet
 
