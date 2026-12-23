@@ -39,8 +39,12 @@ shipped=$repo_root/config/defaults.yml
 defaults=$tmp/defaults.yml
 mlocal=$tmp/local.yml
 tracked=$tmp/repo/.claude/planwright.yml
-adopter=$tmp/adopter/config.yml
+adopter=$tmp/adopter/planwright.yml
 mkdir -p "$tmp/repo/.claude" "$tmp/adopter"
+# The tracked layer is read only from the toplevel of a git working tree, and
+# a run from a git hook inherits the hook's repository selectors.
+unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE GIT_OBJECT_DIRECTORY GIT_CONFIG_PARAMETERS GIT_CONFIG_COUNT
+git -C "$tmp/repo" init -q || exit 1
 
 # get <out> <key>...: one --layers read, its stdout in <out>, stderr in
 # <out>.err and exit code in RC.
@@ -134,17 +138,20 @@ odd tracked >"$tracked"
 odd local >"$mlocal"
 # shellcheck disable=SC2086 # one key per word
 same "the same values in all four layers read the same" $odd_keys
+layers=$(awk -F '\t' '$1 == "plain" { print $2 }' "$tmp/many" | sort | tr '\n' ' ')
+if [ "$layers" = "adopter core machine-local repo-tracked " ]; then ok "and every layer was read"; else fail "only these layers were read: $layers"; fi
 STRICT=1
 same "and under the strict reading, for keys spelled once" plain dq sq equals last
 unset STRICT
 
-sed 's/$/\r/' "$tracked" >"$tmp/crlf" && cat "$tmp/crlf" >"$tracked"
+awk '{ printf "%s\r\n", $0 }' "$tracked" >"$tmp/crlf" && cat "$tmp/crlf" >"$tracked"
 # shellcheck disable=SC2086 # one key per word
 same "a layer with CRLF line ends reads the same" $odd_keys
 
 for layer in "$adopter" "$mlocal" "$tracked"; do
   printf 'nested:\n  - item\n' >>"$layer"
   same "a malformed ${layer#"$tmp/"} gives the same values, warnings and exit" plain empty absent
+  if grep -q malformed "$tmp/many.err"; then ok "and is called malformed"; else fail "a malformed ${layer#"$tmp/"} was not noticed"; fi
   : >"$layer"
   same "an empty ${layer#"$tmp/"} reads the same" plain empty absent
   odd again >"$layer"
