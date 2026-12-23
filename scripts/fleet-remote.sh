@@ -33,7 +33,8 @@ Verbs (each runs on the remote host, through its own planwright and tools):
                                 on this host and is not sent unless it passes;
                                 the remote is told with --from-remote, checks
                                 the worker it starts, and takes the launch only
-                                where its account opted in (docs/fleet.md,
+                                where its account opted in or its own settings
+                                pass mission control's check (docs/fleet.md,
                                 "Setting up the remote host")
   pending [<worker>...]         fleet-streamjson.sh pending
   answer <worker> <request-id> (--allow | --deny [--message <text>])

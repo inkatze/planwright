@@ -161,11 +161,10 @@ SSH shell fails it, unless this account opted in with the file
 link, owned by the account, writable by nobody else, holding exactly the
 line `accept-remote-worker-launch 1`. No script writes it. With it, the
 launching host's check of its own mission control stands in, and the
-launcher says on stderr that this host cannot verify that check ran: whoever
-can run a command as this account can pass the flag. The file changes
-nothing for a launch without the flag, nor for a caller that is itself a
-session on this host (CLAUDECODE, PLANWRIGHT_SESSION_HANDLE,
-PLANWRIGHT_WORKER_HANDLE or PLANWRIGHT_MC_TOKEN in its environment).
+launcher says on stderr that this host cannot verify that check ran. A shell
+on this account can already start a worker. The file changes nothing for a
+launch without the flag, nor for a caller that is itself a session on this
+host.
 
 While the program's usage hold lasts
 (scripts/mc-usage.sh held) every kind but mission-control is refused unless
