@@ -51,7 +51,9 @@ if [ -z "$misrun" ]; then
 else
   fail "the table files do not run these rows exactly once: $misrun"
 fi
-if [ -n "$(misrun_rows "$rows" 1 2)" ] && [ -n "$(misrun_rows "$rows" 1 2 3 3)" ]; then
+# shellcheck disable=SC2046 # one word per share
+if [ -n "$(misrun_rows "$rows" $(seq 1 $((TABLE_SHARES - 1))))" ] \
+  && [ -n "$(misrun_rows "$rows" $(seq 1 "$TABLE_SHARES") "$TABLE_SHARES")" ]; then
   pass "self-check: a share no file runs, or two files run, is noticed"
 else
   fail "self-check: a missing or repeated share went unnoticed"
