@@ -353,7 +353,7 @@ if [ "$mode" = select ]; then
     NR > 1 && (spec_parse_reads_as_task($0) || spec_parse_is_task_heading($0)) {
       if (spec_parse_task_id($0) == "") print NR "\t" $0
     }' | while IFS="$TAB" read -r h_line h_text; do
-    say_held "$h_line" "the task heading '$h_text' has no readable id, so its task is never offered"
+    say_held "$h_line" "the heading '$h_text' reads as a task but has no readable id, so no task is offered for it"
   done
 fi
 
