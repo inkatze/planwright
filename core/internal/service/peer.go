@@ -152,7 +152,8 @@ func asSession(payload []byte, session string) []byte {
 		return payload
 	}
 	var fields map[string]json.RawMessage
-	if json.Unmarshal(payload, &fields) != nil {
+	// A null decodes to no map and no error.
+	if json.Unmarshal(payload, &fields) != nil || fields == nil {
 		return payload
 	}
 	for k := range fields {
