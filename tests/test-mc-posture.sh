@@ -231,7 +231,7 @@ expect_fail "worker guards wired through a root without them fail" "does not res
 printf '%s\n' '{"disableAllHooks": true}' >"$proj/.claude/settings.json"
 posture CLAUDE_PLUGIN_ROOT="$repo_root" -- --floor worker --settings "$WORKER"
 expect_fail "a project layer turning every hook off fails the worker floor" "disableAllHooks"
-for kv in '"CLAUDE_CODE_SIMPLE": "1"' '"CLAUDE_CODE_SAFE_MODE": " True "' '"CLAUDE_CODE_SIMPLE": true' '"CLAUDE_PLUGIN_ROOT": "/nonexistent"'; do
+for kv in '"CLAUDE_CODE_SIMPLE": "1"' '"CLAUDE_CODE_SAFE_MODE": " True "' '"CLAUDE_CODE_SIMPLE": true' '"CLAUDE_CODE_SIMPLE": 1.0' '"CLAUDE_PLUGIN_ROOT": "/nonexistent"'; do
   name=${kv#\"}
   name=${name%%\"*}
   printf '{"env": {%s}}\n' "$kv" >"$proj/.claude/settings.json"

@@ -186,7 +186,7 @@ project_facts='
   def list(x; what): if x == null then [] elif (x | type) == "array" then x else error(what + " is not a list") end;
   def ctl: type == "string" and (explode | any(. < 32 or . == 127));
   def flag(x): if x == null or x == false then "false" else "true" end;
-  def truthy: tostring | ascii_downcase | explode | map(select((. >= 48 and . <= 57) or (. >= 97 and . <= 122))) | implode
+  def truthy: (if type == "number" then . + 0 else . end) | tostring | ascii_downcase | explode | map(select((. >= 48 and . <= 57) or (. >= 97 and . <= 122))) | implode
     | . == "1" or . == "true" or . == "yes" or . == "on";
   if type != "object" then error("not an object") else . end
   | (if [.disableAllHooks, .allowManagedHooksOnly, .allowManagedPermissionRulesOnly] | any(ctl) then "X"
