@@ -65,7 +65,12 @@ scripts/fleet-death-evidence.sh, never pane text or elapsed time:
                beside it no longer matches the process holding that pid;
                a state directory holding neither pidfile
                is a supervisor that has exited, since it removes both
+  headless-oneshot
+               the exit record of the run in the unit directory the launch
+               recorded, else the runner's pid
 The states, first match wins:
+  ended                  a headless one-shot whose run is over; it emits no
+                         event, and the liveness verb prints it as dead
   dead                   the predicate reports the window or process gone,
                          a window recorded with its tmux server now comes
                          from another server or carries another name, its
@@ -96,7 +101,7 @@ The states, first match wins:
   working                busy, and the pane changed inside the window
   idle                   at the prompt with no question
   live                   alive, and the pane shows none of the above (or the
-                         rung has no pane: a stream-json session)
+                         rung has no pane: a stream-json or headless session)
 Elapsed time counts only for busy-unchanged, and only beside a positive busy
 marker and a pane unchanged since an earlier sample.
 
@@ -191,9 +196,9 @@ valid_window() {
 
 # read_row <row>: set R_<field> from one read of a registry row.
 read_row() {
-  R_format='' R_name='' R_state='' R_program='' R_kind='' R_backend='' R_handle='' R_server='' R_launched='' R_token=''
+  R_format='' R_name='' R_state='' R_program='' R_kind='' R_backend='' R_handle='' R_server='' R_launched='' R_token='' R_unit=''
   rr_out=$(awk -F '\t' '
-    $1 ~ /^(format|name|state|program|kind|backend|handle|server|launched|token)$/ && !($1 in seen) {
+    $1 ~ /^(format|name|state|program|kind|backend|handle|server|launched|token|unit)$/ && !($1 in seen) {
       seen[$1] = 1; v = substr($0, length($1) + 2); gsub(/[^[:print:]]/, "", v); print $1 "\t" v
     }' "$1" 2>/dev/null) || return 1
   while IFS='	' read -r rr_k rr_v; do
@@ -208,6 +213,7 @@ read_row() {
       server) R_server=$rr_v ;;
       launched) R_launched=$rr_v ;;
       token) R_token=$rr_v ;;
+      unit) R_unit=$rr_v ;;
     esac
   done <<EOF
 $rr_out
@@ -227,13 +233,14 @@ death() {
   esac
 }
 
-# liveness <name> <backend> <handle> [<server>]: set L_STATE (dead, alive
-# or unknown) and L_REASON. A window recorded with the tmux server that
+# liveness <name> <backend> <handle> [<server> [<unit>]]: set L_STATE (dead,
+# alive or unknown), L_REASON, and L_ENDED to 1 for a one-shot whose run is
+# over, a death nobody need look into. A window recorded with the tmux server that
 # issued it is gone once that server, its id or its name differ; one
 # recorded without its server is live only while it still carries the
 # session's name.
 liveness() {
-  L_STATE=unknown L_REASON='no liveness evidence'
+  L_STATE=unknown L_REASON='no liveness evidence' L_ENDED=0
   lv_start=''
   case $2 in
     tmux)
@@ -313,6 +320,27 @@ liveness() {
           L_STATE=dead L_REASON='the supervisor removed its pidfiles'
         fi
         return 0
+      fi
+      ;;
+    headless-oneshot)
+      case ${5:-} in
+        /*) ;;
+        *)
+          L_REASON='no unit directory recorded'
+          return 0
+          ;;
+      esac
+      if [ ! -d "$5" ] || [ -L "$5" ]; then
+        L_REASON='no unit directory'
+        return 0
+      fi
+      if [ -e "$5/exit" ] || [ -e "$5/finish-error" ]; then
+        L_STATE=dead L_REASON='the run ended' L_ENDED=1
+        return 0
+      fi
+      lv_pid=''
+      if [ -f "$5/pid" ] && [ ! -L "$5/pid" ]; then
+        lv_pid=$(head -n 1 "$5/pid" 2>/dev/null) || lv_pid=''
       fi
       ;;
     *)
@@ -550,15 +578,17 @@ classify_one() {
   fi
 
   if [ "$c_lost" = 1 ]; then
-    L_STATE=dead L_REASON="tmux server lost: window $R_handle went with server $R_server (now $LOST_NOW)"
+    L_ENDED=0 L_STATE=dead L_REASON="tmux server lost: window $R_handle went with server $R_server (now $LOST_NOW)"
   else
-    liveness "$c_name" "$R_backend" "$R_handle" "$R_server"
+    liveness "$c_name" "$R_backend" "$R_handle" "$R_server" "$R_unit"
   fi
 
   c_footer=$(printf '%s\n' "$c_pane" | tail -n "$FOOTER_LINES")
   c_footer_lc=$(printf '%s' "$c_footer" | tr '[:upper:]' '[:lower:]')
 
-  if [ "$L_STATE" = dead ]; then
+  if [ "$L_ENDED" = 1 ]; then
+    c_state=ended c_reason=$L_REASON
+  elif [ "$L_STATE" = dead ]; then
     c_state=dead c_reason=$L_REASON
   elif [ "$L_STATE" = unknown ]; then
     c_state=unknown
@@ -612,7 +642,7 @@ classify_one() {
 
   c_event=-
   case $c_state in
-    working | idle | live | operator-question) ;;
+    working | idle | live | ended | operator-question) ;;
     *)
       if [ "$c_lost" = 1 ]; then
         if in_lines "$c_name" "$LOST_NEW"; then c_event=$LOST_EVENT; fi
@@ -943,7 +973,7 @@ launched_row() {
 case $verb in
   liveness)
     launched_row
-    liveness "$NAME" "$R_backend" "$R_handle" "$R_server"
+    liveness "$NAME" "$R_backend" "$R_handle" "$R_server" "$R_unit"
     printf '%s\t%s\t%s\n' "$NAME" "$L_STATE" "$(sanitize_printable "$L_REASON")"
     exit 0
     ;;
