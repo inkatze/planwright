@@ -305,6 +305,7 @@ printf 'after\n' >"$PANE.hang"
 wake_setup pr-ready w1
 cut_relay "cut after a paste" 30
 expect_unlocked "cut after a paste"
+expect_mark "cut after a paste: nothing is marked" w1 none
 named=$(sed -n 's/.*\] read //p' "$PANE")
 if [ -n "$named" ] && [ -f "$named" ]; then
   ok "cut after a paste: the file the pasted line names is kept"
