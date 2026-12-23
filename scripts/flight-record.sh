@@ -27,7 +27,8 @@
 # renders, closes the collapse, or reaches column zero where a line-anchored
 # reader would take it for structure. Quoted lines are never wrapped, so the
 # file home's record lifts markdownlint's line limit (MD013) for itself and
-# lands where a repository limits code-block lines. Worker-authored inputs
+# lands where a repository limits code-block lines, unless that repository
+# turns inline lint configuration off. Worker-authored inputs
 # are stripped the same way and normalized for the markdown lint (trailing
 # whitespace, blank-line runs, edge blank lines), and refused, never
 # otherwise rewritten, when they carry a
@@ -811,9 +812,11 @@ render_to() {
     fi
     printf '\n</details>\n\n'
     # Not a disable comment around each quote: markdownlint obeys directives
-    # inside a fence, so a quoted enable would undo it. The last
-    # configure-file in a file wins, so this stays below every input.
-    [ "$home" != file ] || printf '<!-- markdownlint-configure-file { "MD013": { "line_length": %s } } -->\n\n' "$LINT_LINE_MAX"
+    # inside a fence, so a quoted enable would undo it. Rule names ignore case
+    # and the key added last wins, but a key already set keeps its place: hence
+    # below every input, and in a casing no config or quote is likely to use,
+    # or a `line-length` set after `MD013` would override it.
+    [ "$home" != file ] || printf '<!-- markdownlint-configure-file { "Md013": { "line_length": %s } } -->\n\n' "$LINT_LINE_MAX"
     printf '<!-- planwright:flight-record-end -->\n'
   } >"$1" || die 4 "cannot write the record"
 }

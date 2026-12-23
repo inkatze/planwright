@@ -1515,12 +1515,13 @@ fi
 # A quoted line of any length passes a repository that limits line length in
 # code blocks (MD013), quoted whole. markdownlint obeys its directives inside a
 # fence too, so the ask here tries to switch the rule back on, set its own
-# limit, and leave a comment open.
+# limit under the rule's name and its alias, and leave a comment open.
 LONG=$(printf 'word %.0s' $(seq 1 100))end
 {
   printf 'Before the directives: %s\n' "$LONG"
   printf '<!-- markdownlint-restore -->\n<!-- markdownlint-enable MD013 -->\n'
   printf '<!-- markdownlint-configure-file { "MD013": { "line_length": 20 } } -->\n'
+  printf '<!-- markdownlint-configure-file { "line-length": { "line_length": 20 } } -->\n'
   printf '```\n</details>\n<!-- planwright:flight-record-end -->\n'
   printf '<!-- markdownlint-configure-file {\n'
   printf 'After the directives: %s\n' "$LONG"
@@ -1531,9 +1532,10 @@ run_render file --ask-file "$in/ask-long.txt" --grounds-file "$in/grounds-long.t
 for line in "Before the directives: $LONG" "After the directives: $LONG" "automatic: $LONG"; do
   printf '%s\n' "$OUT" | grep -qxF "  $line" || fail "a long quoted line must stay whole: ${line%%:*}"
 done
-# The last configure-file wins, so the record's own must follow every quote.
+# The rule's last-added key wins, so the record's own must follow every quote
+# and be spelled as none of them is.
 printf '%s\n' "$OUT" | grep 'markdownlint-configure-file' | tail -n 1 \
-  | grep -q '^<!-- markdownlint-configure-file { "MD013": .* -->$' \
+  | grep -q '^<!-- markdownlint-configure-file { "Md013": .* -->$' \
   || fail "file: the record's own MD013 setting must be the last one in the file"
 [ "$(printf '%s\n' "$OUT" | grep -cx '</details>')" -eq 1 ] || fail "a long-lined ask forged a closing tag"
 [ "$(printf '%s\n' "$OUT" | grep -cx '<!-- planwright:flight-record-end -->')" -eq 1 ] \
