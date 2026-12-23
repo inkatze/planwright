@@ -273,7 +273,8 @@ if poll_until --what "the loop's record" -- recorded; then
 else
   fail "the core has no record of the loop: $(cat "$tmp/processes" "$tmp/processes.err")"
 fi
-if [ "$(ps -o pgid= -p "$sweep_pid" | tr -d ' ')" = "$sweep_pid" ]; then
+# BusyBox ps takes no pid to look up; a group answers to its leader's pid.
+if [ "${sweep_pid:-0}" -gt 1 ] && kill -0 -- "-$sweep_pid" 2>/dev/null; then
   ok "REQ-F1.7: a loop leads a process group of its own"
 else
   fail "a loop shares the runner's process group"

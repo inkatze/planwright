@@ -39,6 +39,9 @@ tmp=$(cd "$tmp" && pwd -P) || exit 1
 inst="$tmp/install"
 mkdir -p "$inst"
 cp -R "$repo_root/scripts" "$repo_root/config" "$inst/"
+# shellcheck source=tests/lib/core-shims.sh
+. "$here/lib/core-shims.sh"
+stage_shell_bodies "$inst"
 inst_run() { # inst_run <script> [args...]: mc_run against the install
   ir_script=$1
   shift
