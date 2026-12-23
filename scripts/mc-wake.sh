@@ -42,6 +42,10 @@ MOD_LEASE=300
 # it for the mark.
 STEER_SECONDS=40
 STEER_GRACE=10
+# Tries for the wake lock, half a minute or so. lock-lib.sh's own budget can
+# outlast the runner's bound, which would then cut the relay before it could
+# say what it was waiting for.
+WAKE_LOCK_TRIES=1000
 
 usage() {
   mc_usage_fail "usage: mc-wake.sh target add|remove|list --program <p> [<worker>] [--mod] | relay --program <p> | tick --program <p> [--now <epoch>] | compose --program <p> <target>"
@@ -610,7 +614,7 @@ each() {
   [ -f "$targets" ] || return 0
   trap pw_lock_release_all EXIT
   trap wake_term TERM
-  pw_lock_acquire "$runtime/wake.lock" || mc_fail "cannot take the wake lock"
+  pw_lock_acquire "$runtime/wake.lock" "$WAKE_LOCK_TRIES" || mc_fail "cannot take the wake lock"
   REGISTRY=$(/bin/sh "$script_dir/fleet-state.sh" registry 2>/dev/null) || mc_fail "cannot read the fleet registry"
   ea_list=$(cat "$targets") || mc_fail "cannot read the wake targets"
   ea_rc=0
