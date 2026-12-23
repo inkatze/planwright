@@ -170,6 +170,22 @@ expect_next_sends() { # expect_next_sends <label>: the next relay sends what was
   expect_mark "$1: and marks it then" w1 submitted
 }
 
+# The waits nest: a relay outwaits one hung wake for the lock, inside the
+# runner's bound, and that wake's grace ends inside the runner's.
+secs() { sed -n "s/^$2=\([0-9]*\)\$/\1/p" "$repo_root/scripts/$1"; }
+hold=$(($(secs mc-wake.sh STEER_SECONDS) + $(secs mc-wake.sh STEER_GRACE)))
+wait=$(secs mc-wake.sh WAKE_LOCK_SECONDS)
+if [ "${wait:-0}" -gt "$hold" ] && [ "${wait:-0}" -lt "$(secs mc-watch.sh WAKE_SECONDS)" ]; then
+  ok "the wake lock is waited for longer than one hung wake holds it, within the runner's bound"
+else
+  fail "the wake lock wait is '$wait's, a hung wake holds it ${hold}s"
+fi
+if [ "$(secs mc-wake.sh STEER_GRACE)" -lt "$(secs mc-watch.sh WAKE_GRACE)" ]; then
+  ok "a wake's grace is inside the runner's"
+else
+  fail "a wake's grace is not inside the runner's"
+fi
+
 # While the events are read, before anything is sent.
 stub mc-session-names.sh <<'EOF'
 #!/bin/sh
@@ -311,7 +327,7 @@ fi
 printf 'steered %s 1\n' "$2"
 EOF
 : >"$HUNG"
-sed -e 's/^STEER_SECONDS=.*/STEER_SECONDS=2/' -e 's/^STEER_GRACE=.*/STEER_GRACE=1/' \
+sed -e 's/^STEER_SECONDS=.*/STEER_SECONDS=5/' -e 's/^STEER_GRACE=.*/STEER_GRACE=1/' \
   "$repo_root/scripts/mc-wake.sh" | stub mc-wake.sh
 wake_setup pr-ready w1 w2
 OUT=$(mc_env /bin/sh "$inst/scripts/bounded-run.sh" -k 1 45 /bin/bash "$inst/scripts/mc-wake.sh" relay --program alpha 2>"$tmp/stderr")

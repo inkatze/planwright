@@ -42,10 +42,11 @@ MOD_LEASE=300
 # it for the mark.
 STEER_SECONDS=40
 STEER_GRACE=10
-# Tries for the wake lock, half a minute or so. lock-lib.sh's own budget can
-# outlast the runner's bound, which would then cut the relay before it could
-# say what it was waiting for.
-WAKE_LOCK_TRIES=1000
+# How long a relay waits for the wake lock: longer than one hung wake holds
+# it, or a prompt's relay would give up on a holder about to finish, and well
+# under the runner's bound (WAKE_SECONDS there). On the clock, since a count of
+# lock-lib.sh's tries takes several times as long on a busy machine.
+WAKE_LOCK_SECONDS=65
 
 usage() {
   mc_usage_fail "usage: mc-wake.sh target add|remove|list --program <p> [<worker>] [--mod] | relay --program <p> | tick --program <p> [--now <epoch>] | compose --program <p> <target>"
@@ -608,6 +609,21 @@ mod_live() {
   [ "$ml_at" -le "$NOW" ] && [ $((NOW - ml_at)) -lt "$MOD_LEASE" ]
 }
 
+# take_wake_lock: the program's wake lock, waited for in short turns until
+# WAKE_LOCK_SECONDS are spent. Only a held lock is waited for: any other
+# failure would not clear.
+take_wake_lock() {
+  tw_from=$SECONDS
+  while :; do
+    pw_lock_acquire "$runtime/wake.lock" 50
+    case $? in
+      0) return 0 ;;
+      1) [ $((SECONDS - tw_from)) -lt "$WAKE_LOCK_SECONDS" ] || return 1 ;;
+      *) return 1 ;;
+    esac
+  done
+}
+
 # each unmarked|unsubmitted: send to every target without the mod, under the
 # program's wake lock. One target's failure is named and the rest still sent
 # to; the status is 1 then.
@@ -615,7 +631,7 @@ each() {
   [ -f "$targets" ] || return 0
   trap pw_lock_release_all EXIT
   trap wake_term TERM
-  pw_lock_acquire "$runtime/wake.lock" "$WAKE_LOCK_TRIES" || mc_fail "cannot take the wake lock"
+  take_wake_lock || mc_fail "cannot take the wake lock"
   REGISTRY=$(/bin/sh "$script_dir/fleet-state.sh" registry 2>/dev/null) || mc_fail "cannot read the fleet registry"
   ea_list=$(cat "$targets") || mc_fail "cannot read the wake targets"
   ea_rc=0
