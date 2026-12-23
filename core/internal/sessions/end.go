@@ -137,7 +137,7 @@ func spared(all []proc.Info, children map[int][]proc.Info, keep map[proc.ID]bool
 	kept, groups := map[int]bool{}, map[int]bool{}
 	var spare func(p proc.Info)
 	spare = func(p proc.Info) {
-		if kept[p.PID] || slices.ContainsFunc(recorded, func(r store.Process) bool { return r.PID == p.PID }) {
+		if kept[p.PID] || slices.ContainsFunc(recorded, func(r store.Process) bool { return r.ID == p.ID }) {
 			return
 		}
 		kept[p.PID] = true
@@ -158,12 +158,56 @@ func spared(all []proc.Info, children map[int][]proc.Info, keep map[proc.ID]bool
 	return kept
 }
 
+// What a pid is to a process others work under: that process, or one below it.
+const (
+	sharedItself = iota + 1
+	sharedBelow
+)
+
+// shared finds the processes that carry the worker's handle and have another's
+// under them, with all they started. A server many share, a terminal
+// multiplexer say, carries the handle of the worker that happened to start it,
+// and what others run in it may carry that handle too.
+func shared(all []proc.Info, children map[int][]proc.Info, carries, anothers func(proc.Info) bool) map[int]int {
+	out, asked := map[int]int{}, map[int]bool{}
+	var holds func(p proc.Info) bool
+	holds = func(p proc.Info) bool {
+		if asked[p.PID] {
+			return false
+		}
+		asked[p.PID] = true
+		defer delete(asked, p.PID)
+		return slices.ContainsFunc(children[p.PID], func(c proc.Info) bool { return anothers(c) || holds(c) })
+	}
+	var below func(p proc.Info)
+	below = func(p proc.Info) {
+		for _, c := range children[p.PID] {
+			if out[c.PID] == 0 && carries(c) {
+				out[c.PID] = sharedBelow
+				below(c)
+			}
+		}
+	}
+	for _, p := range all {
+		if carries(p) && holds(p) {
+			out[p.PID] = sharedItself
+		}
+	}
+	for _, p := range all {
+		if out[p.PID] == sharedItself {
+			below(p)
+		}
+	}
+	return out
+}
+
 // belonging sorts out whose each process is. A worker's are the recorded
 // ones, the ones in a group a recorded one leads, the ones carrying the
 // worker's handle, the ones already known as its, and whatever any of these
 // started. One carrying another worker's handle is that worker's, with all it
-// started, unless it is the recorded process itself, and one of keep is
-// nobody's, with its group and all it started.
+// started, unless it is the recorded process itself, one of keep is nobody's,
+// with its group and all it started, and one that another's runs under is left
+// with all it started.
 func belonging(host proc.Host, all []proc.Info, handle string, recorded []store.Process, known, keep map[proc.ID]bool) belongings {
 	byPID, children := map[int]proc.Info{}, map[int][]proc.Info{}
 	for _, p := range all {
@@ -185,10 +229,22 @@ func belonging(host proc.Host, all []proc.Info, handle string, recorded []store.
 		marker, _ := host.Env(p.PID, HandleVar)
 		return kept[p.PID] || !slices.Contains(handles, marker)
 	}
+	left := shared(all, children, func(p proc.Info) bool {
+		marker, _ := host.Env(p.PID, HandleVar)
+		return handle != "" && marker == handle && !kept[p.PID] && !slices.ContainsFunc(recorded, func(r store.Process) bool { return r.ID == p.ID })
+	}, func(p proc.Info) bool {
+		marker, _ := host.Env(p.PID, HandleVar)
+		return !slices.Contains(handles, marker)
+	})
+	for _, p := range all {
+		if left[p.PID] == sharedItself && !p.Zombie {
+			b.unsure = append(b.unsure, p)
+		}
+	}
 	taken := map[int]bool{}
 	var take func(p proc.Info, recorded bool)
 	take = func(p proc.Info, recorded bool) {
-		if taken[p.PID] || p.PID <= 1 || (!recorded && anothers(p)) {
+		if taken[p.PID] || p.PID <= 1 || (!recorded && (anothers(p) || left[p.PID] != 0)) {
 			return
 		}
 		taken[p.PID] = true
@@ -216,7 +272,7 @@ func belonging(host proc.Host, all []proc.Info, handle string, recorded []store.
 		}
 		for _, p := range all {
 			switch {
-			case p.PGID != r.PGID || taken[p.PID] || p.Zombie || anothers(p):
+			case p.PGID != r.PGID || taken[p.PID] || p.Zombie || anothers(p) || left[p.PID] != 0:
 			case led && head.Start == r.Start:
 				take(p, false)
 			case led:

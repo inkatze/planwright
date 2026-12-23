@@ -16,7 +16,7 @@ import (
 func sessionsShim(clk clock.Clock, out, errw io.Writer) *sessions.Shim {
 	root := os.Getenv("PLANWRIGHT_ROOT")
 	return &sessions.Shim{
-		Host: proc.System{}, Root: root, Env: os.Environ(), In: os.Stdin, Out: out, Err: errw,
+		Host: proc.System{}, Clock: clk, Root: root, Env: os.Environ(), In: os.Stdin, Out: out, Err: errw,
 		Store:   func(ctx context.Context) (*store.Store, error) { return openRecorderStore(ctx, clk) },
 		Switch:  switches(root),
 		Replace: replaceProcess,

@@ -232,7 +232,7 @@ func takeTurn(ctx context.Context, clk clock.Clock, s *store.Store, root, dir st
 }
 
 func collectorOf(clk clock.Clock, s *store.Store, set turnSettings, live bool, root, dir string) *sessions.Collector {
-	shim := registryOf(root)
+	shim := registryOf(clk, root)
 	return &sessions.Collector{
 		Store: s, Host: proc.System{}, Clock: clk, Ender: enderOf(clk, s), Live: live, Routing: set.routing,
 		Trees:    treesOf(clk),
@@ -248,7 +248,7 @@ func collectorOf(clk clock.Clock, s *store.Store, set turnSettings, live bool, r
 // rebuildOf fills an empty store from the store directory at from and what the
 // host still has. Its rows are shadow rows, as a new store's switches are off.
 func rebuildOf(clk clock.Clock, s *store.Store, root, from string) *sessions.Rebuild {
-	shim := registryOf(root)
+	shim := registryOf(clk, root)
 	return &sessions.Rebuild{
 		Store: s, From: from, Trees: treesOf(clk), Host: forgeHost, Pulls: forge.NewGH(gh).PullsFor,
 		Sync: func(ctx context.Context, only ...string) ([]string, error) { return shim.Sync(ctx, s, false, only...) },
@@ -256,8 +256,8 @@ func rebuildOf(clk clock.Clock, s *store.Store, root, from string) *sessions.Reb
 }
 
 // registryOf reads the worker registry the way the shell bodies at root do.
-func registryOf(root string) *sessions.Shim {
-	return &sessions.Shim{Host: proc.System{}, Root: root, Dir: "/", Env: os.Environ(), In: strings.NewReader(""), Out: io.Discard, Err: io.Discard}
+func registryOf(clk clock.Clock, root string) *sessions.Shim {
+	return &sessions.Shim{Host: proc.System{}, Clock: clk, Root: root, Dir: "/", Env: os.Environ(), In: strings.NewReader(""), Out: io.Discard, Err: io.Discard}
 }
 
 func treesOf(clk clock.Clock) *sessions.Trees {

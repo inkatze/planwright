@@ -378,6 +378,14 @@ func TestWhoseAProcessIs(t *testing.T) {
 			all:     []proc.Info{info(400, 1, 400, time.Hour), info(100, 400, 400, time.Minute), info(101, 100, 101, time.Minute), info(402, 400, 400, time.Minute)},
 			markers: map[int]string{400: "w1", 402: "w1"}, ours: []int{100, 101},
 		},
+		"a server it started, that another's runs in": {
+			all: []proc.Info{info(100, 1, 100, time.Hour), info(200, 1, 200, time.Minute), info(201, 200, 201, time.Minute), info(202, 200, 202, time.Minute),
+				info(203, 200, 203, time.Minute), info(204, 1, 204, time.Minute)},
+			markers: map[int]string{100: "w1", 200: "w1", 201: "w2", 202: "w1", 203: "w1", 204: "w1"}, ours: []int{100, 204}, unsure: []int{200},
+		},
+		"a kept process's child, with the recorded one's old pid": {
+			all: []proc.Info{info(400, 1, 400, time.Hour), {PID: 100, Start: "later", PPID: 400, PGID: 100, Started: epoch}}, markers: map[int]string{100: "w1", 400: "w1"},
+		},
 		"nothing of it left": {all: []proc.Info{info(300, 1, 300, time.Hour)}},
 	} {
 		got := belonging(scripted{markers: c.markers}, append(c.all, self), "w1", []store.Process{record}, nil, map[proc.ID]bool{{PID: 400, Start: "s400"}: true})

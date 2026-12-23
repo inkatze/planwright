@@ -6,10 +6,12 @@ import (
 	"crypto/rand"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/inkatze/planwright/core/internal/clock"
@@ -252,10 +254,7 @@ func (c *Collector) tree(ctx context.Context, w store.Worker, dir string) (*Tree
 func worktreeOf(w store.Worker) string {
 	dir := w.Worktree
 	if dir == "" && w.StateDir != "" {
-		b, err := os.ReadFile(filepath.Join(w.StateDir, "cwd"))
-		if err == nil {
-			dir = strings.TrimSuffix(string(b), "\n")
-		}
+		dir = launchedIn(w.StateDir)
 	}
 	if !filepath.IsAbs(dir) {
 		return ""
@@ -264,6 +263,28 @@ func worktreeOf(w store.Worker) string {
 		return at
 	}
 	return filepath.Clean(dir)
+}
+
+// longestPath bounds what is read as a directory's name.
+const longestPath = 4096
+
+// launchedIn is the directory a launch wrote into a state directory. The
+// worker can write there too, so only a plain file is read, and no further
+// than a path goes: a pipe there would hold the pass for ever.
+func launchedIn(stateDir string) string {
+	f, err := os.OpenFile(filepath.Join(stateDir, "cwd"), os.O_RDONLY|syscall.O_NONBLOCK|syscall.O_NOFOLLOW, 0)
+	if err != nil {
+		return ""
+	}
+	defer f.Close()
+	if in, err := f.Stat(); err != nil || !in.Mode().IsRegular() || in.Size() > longestPath {
+		return ""
+	}
+	b, err := io.ReadAll(io.LimitReader(f, longestPath))
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSuffix(string(b), "\n")
 }
 
 // collect ends a worker proven dead, with all it started, removes its
@@ -290,6 +311,10 @@ func (c *Collector) collect(ctx context.Context, id string) error {
 		return c.leave(ctx, *w, f.verdict.Reason)
 	}
 	why := f.verdict.Reason
+	// The remote was asked meanwhile, and that can take a while.
+	if same, err := c.unchanged(ctx, *w); err != nil || !same {
+		return err
+	}
 	left, err := c.Ender.End(ctx, w.ID, w.Processes)
 	if errors.Is(err, ErrOwnProcess) {
 		return c.leave(ctx, *w, why+", but this pass runs under it")
@@ -310,6 +335,9 @@ func (c *Collector) collect(ctx context.Context, id string) error {
 		return errors.Join(err, c.leave(ctx, *w, "it has ended, but "+against))
 	}
 	if err != nil {
+		return err
+	}
+	if same, err := c.unchanged(ctx, *w); err != nil || !same {
 		return err
 	}
 	if err := c.Store.CollectProven(ctx, id, func(now store.Worker) error { return c.stillDead(*w, now) }); err != nil {
@@ -351,11 +379,33 @@ func (c *Collector) clear(ctx context.Context, w store.Worker, f finding) (kept,
 	return kept, "", nil
 }
 
+// unchanged takes the worker's line of the registry in again, and says whether
+// the worker is still the one that was judged. One that is not is left.
+func (c *Collector) unchanged(ctx context.Context, was store.Worker) (bool, error) {
+	unread, err := c.Sync(ctx, was.ID)
+	if err != nil {
+		return false, err
+	}
+	if len(unread) > 0 {
+		return false, errUnread
+	}
+	now, err := c.Store.Worker(ctx, was.ID)
+	if err != nil {
+		return false, err
+	}
+	if now == nil || !sameLife(was, *now) {
+		return false, c.leave(ctx, was, errBack.Error())
+	}
+	return true, nil
+}
+
+var errBack = errors.New("it was brought back while it was collected")
+
 // stillDead refuses a retire of a worker that is not the one just ended: one
 // brought back or launched again meanwhile.
 func (c *Collector) stillDead(was, now store.Worker) error {
-	if now.State != store.LiveState || len(now.Processes) != len(was.Processes) {
-		return errors.New("it was brought back while it was collected")
+	if now.State != store.LiveState || !sameLife(was, now) {
+		return errBack
 	}
 	for _, p := range now.Processes {
 		if proc.Check(c.Host, p.ID) != proc.Exited {

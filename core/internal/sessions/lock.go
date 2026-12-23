@@ -21,6 +21,9 @@ import (
 // first, and a lease whose token the link no longer carries is void.
 func (d *desk) lock(ctx context.Context, verb string, args []string) int {
 	path, err := d.lockPath(ctx, args)
+	if rc, ended := errors.AsType[signalled](err); ended {
+		return int(rc)
+	}
 	if err != nil {
 		return d.replace(d.script, args)
 	}

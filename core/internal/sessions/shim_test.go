@@ -81,7 +81,7 @@ func newBooth(t *testing.T) *booth {
 	})
 	b.dir = dir
 	b.shim = &Shim{
-		Host: proc.System{}, Root: repoRoot(t), Dir: base, In: strings.NewReader(""),
+		Host: proc.System{}, Clock: at, Root: repoRoot(t), Dir: base, In: strings.NewReader(""),
 		Env: []string{"PATH=" + os.Getenv("PATH"), "HOME=" + base, "TMPDIR=" + base, "LC_ALL=C", "GIT_CONFIG_NOSYSTEM=1",
 			"PLANWRIGHT_FLEET_STATE_DIR=" + b.home},
 		Store: open,
@@ -392,7 +392,7 @@ func TestTheKillSwitchGivesTheCallsBack(t *testing.T) {
 }
 
 // REQ-F1.5: a registry row has a pid and no start time, so a pid that is gone
-// or was taken since is a worker that exited, and never the one that has it.
+// is a worker that exited, and one that may have been taken since is unclear.
 func TestARowsProcessIsReadByWhenItWasWritten(t *testing.T) {
 	b := newBooth(t)
 	s := start(t, t.TempDir(), "", alone)
@@ -401,19 +401,29 @@ func TestARowsProcessIsReadByWhenItWasWritten(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if p, err := d.recorded(s.pids[0], in.Started.Add(time.Minute)); err != nil || p.ID != s.ids[0] {
-		t.Errorf("a process older than its row is %+v, %v", p, err)
+	for name, at := range map[string]time.Time{"older than its row": in.Started.Add(time.Minute), "named by a row being written": {}} {
+		if p, err := d.recorded("w", s.pids[0], at); err != nil || p == nil || p.ID != s.ids[0] {
+			t.Errorf("a process %s is %+v, %v", name, p, err)
+		}
 	}
-	p, err := d.recorded(s.pids[0], in.Started.Add(-time.Minute))
-	if err != nil || proc.Check(proc.System{}, p.ID) != proc.Exited {
+	// It may be another process, or the worker after the clock was set forward.
+	if p, err := d.recorded("w", s.pids[0], in.Started.Add(-time.Hour)); err != nil || p != nil {
 		t.Errorf("a process younger than its row is %+v, %v", p, err)
+	}
+	marked := start(t, t.TempDir(), "w", alone)
+	if p, err := d.recorded("w", marked.pids[0], in.Started.Add(-time.Hour)); err != nil || p == nil || p.ID != marked.ids[0] {
+		t.Errorf("the worker's own, by its handle, is %+v, %v", p, err)
 	}
 	s.exit(t)
 	if err := s.cmd.Wait(); err == nil {
 		t.Fatal("the killed process ended well")
 	}
-	if p, err := d.recorded(s.pids[0], in.Started.Add(time.Minute)); err != nil || proc.Check(proc.System{}, p.ID) != proc.Exited {
+	p, err := d.recorded("w", s.pids[0], in.Started.Add(time.Minute))
+	if err != nil || p == nil || proc.Check(proc.System{}, p.ID) != proc.Exited {
 		t.Errorf("a process that is gone is %+v, %v", p, err)
+	}
+	if other, err := d.recorded("v", s.pids[0], in.Started.Add(time.Minute)); err != nil || other.ID == p.ID {
+		t.Errorf("two workers share the record of one gone pid: %+v, %v", other, err)
 	}
 }
 

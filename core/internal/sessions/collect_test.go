@@ -242,6 +242,12 @@ func TestEvidenceThatChangesStopsTheCollection(t *testing.T) {
 		"launched again before the act": {1, func(y *yard, next *started, _ *Tree) {
 			y.must(y.s.Relaunch(y.t.Context(), y.host, "w", next.record))
 		}},
+		"launched again while the remote was asked": {2, func(y *yard, next *started, _ *Tree) {
+			y.must(y.s.Relaunch(y.t.Context(), y.host, "w", next.record))
+		}},
+		"launched again after it was ended": {3, func(y *yard, next *started, _ *Tree) {
+			y.must(y.s.Relaunch(y.t.Context(), y.host, "w", next.record))
+		}},
 		"a commit before the act":     {2, func(_ *yard, _ *started, seen *Tree) { seen.Pushed = No }},
 		"a commit after it was ended": {3, func(_ *yard, _ *started, seen *Tree) { seen.Pushed = No }},
 		"opened after it was ended":   {3, func(_ *yard, _ *started, seen *Tree) { seen.Free = No }},
@@ -252,7 +258,8 @@ func TestEvidenceThatChangesStopsTheCollection(t *testing.T) {
 			y := newYard(t, &r, s, next)
 			y.worker("w", "mc", r.worktree, s)
 			s.exit(t)
-			if c.at != 1 {
+			again := strings.HasPrefix(name, "launched again")
+			if !again {
 				next.exit(t)
 			}
 			y.trees.then = func(n int, seen *Tree) {
@@ -265,10 +272,10 @@ func TestEvidenceThatChangesStopsTheCollection(t *testing.T) {
 					t.Errorf("logged %+v", l)
 				}
 			}
-			if !present(r.worktree) || y.state("w") != store.LiveState {
+			if (!present(r.worktree) && c.at != 3) || y.state("w") != store.LiveState {
 				t.Error("collected on evidence that had changed")
 			}
-			if c.at == 1 && !alive(next.ids[0]) {
+			if again && c.at != 3 && !alive(next.ids[0]) {
 				t.Error("the worker launched again was ended")
 			}
 		})

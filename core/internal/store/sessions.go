@@ -211,6 +211,12 @@ func (s *Store) Holder(ctx context.Context, program string) (string, error) {
 // item, while a prompt or result of that worker is unread; the worker's status
 // does not change that.
 func (s *Store) Retire(ctx context.Context, id string) error {
+	return s.RetireIf(ctx, id, func(Worker) error { return nil })
+}
+
+// RetireIf is Retire of the row the caller judged: still reads it again inside
+// the transaction, and an error from it retires nothing.
+func (s *Store) RetireIf(ctx context.Context, id string, still func(Worker) error) error {
 	return s.write(ctx, func(tx *sql.Tx) error {
 		var item string
 		err := tx.QueryRowContext(ctx, `SELECT id FROM inbox_items WHERE source=? AND kind IN ('prompt','result')
@@ -220,6 +226,15 @@ func (s *Store) Retire(ctx context.Context, id string) error {
 			return fmt.Errorf("%w: the worker %s has an unread item, %s", ErrUnreadItem, id, item)
 		case !errors.Is(err, sql.ErrNoRows):
 			return err
+		}
+		w, err := workerOf(ctx, tx, id)
+		if err != nil {
+			return err
+		}
+		if w != nil {
+			if err := still(*w); err != nil {
+				return err
+			}
 		}
 		return s.retire(ctx, tx, id)
 	})
