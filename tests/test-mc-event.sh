@@ -387,7 +387,7 @@ printf 'submitted\n' >"$odd_mk/w1/e98.1
 mc_run mc-event.sh list --program odd --target w1 --pending e100.0002ab
 odd_is "a mark's second line names no event" "$(printf 'e100.0002ab\t100\tk-two\ts@3\t\t-')" ""
 
-# A tool that fails outright is a failure, never an empty store.
+# When event_files fails, so do list and prune: never an empty store.
 broken=$tmp/broken
 mkdir -p "$broken"
 refused() { # refused <label> <args...>

@@ -56,7 +56,7 @@ find_events() {
 
 # event_files: every regular file and symbolic link of the store named like an
 # event, one path per line in id order, a link's path followed by "/@". Fails
-# when find, sed or sort fails outright, not when find cannot open the store.
+# when find_events, sed or sort does.
 event_files() (
   set -o pipefail
   {
@@ -160,7 +160,7 @@ print_row() {
 }
 
 # old_ids [<cutoff>]: the ids in the store in id order, only those raised
-# before <cutoff> when it is given. Fails as event_files does.
+# before <cutoff> when it is given. Fails when event_files or its awk does.
 old_ids() (
   set -o pipefail
   event_files | DIR="$store/events/" CUT=${1:-} awk '
