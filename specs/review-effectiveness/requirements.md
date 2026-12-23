@@ -1,7 +1,7 @@
 # Review effectiveness — Requirements
 
 **Status:** Ready
-**Last reviewed:** 2026-11-13
+**Last reviewed:** 2026-12-23
 **Format-version:** 2
 **Execution:** derived — see the status render
 

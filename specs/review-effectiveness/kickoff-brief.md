@@ -1149,3 +1149,36 @@ The other lenses are `n/a` here: the delta moves rules between two docs and
 adds none. All twelve findings are folded into the text. The lost warning is
 deferred with a gate, since the protected set belongs to another spec.
 Task 10 now waits for Task 9.
+
+#### Pre-flip verification (settled ending)
+
+- **Stale references:** nothing live still cites REQ-D1.5; its own record, the
+  changelog's history and the signed sections above are frozen.
+- **Enumerations:** the amendment's added text states rules, not counts of
+  outside surfaces; the counts in the lens tables above are their own rows'.
+- **Lint and validator:** Markdown lint 0 errors; `scripts/spec-validate.sh`
+  re-run on the signed text.
+
+#### Sign-off record (settled ending)
+
+Signed off 2026-12-23 by the operator, for the text at commit `77d81a009`,
+relayed by mission control from the hub's picklist. The question they were
+shown: "planwright: sign the new rules for when a code review counts as
+finished? A review could also finish when its last pass fixed nothing and only
+turned points down. It can't finish while a real fault, a paused security
+point, a question for you or an unsaved follow-up is open. Costs: a point
+wrongly turned down in that last pass gets no second look for now; after you
+answer an open question, the review step runs again; a project that replaces
+the rules document gets no warning that it replaced these rules." Their
+answer: "Sign (Recommended)". That option read: "Signs the current text for
+every project that uses planwright, once built. Also confirms that this
+changes what the rules mean."
+
+`Last reviewed:` 2026-12-23 on all four spec files; no status flip.
+
+Class: meaning
+Lens-pass: the two delta-scoped lens passes recorded in this entry (spec lens
+set, four reviewers on the draft and two on the text answer 7 changed, every
+finding dispositioned)
+Anchor: `d4950a6a8f193f8d6800db0248d2ca82675fe3a8` — computed as
+`scripts/spec-anchor.sh specs/review-effectiveness`
