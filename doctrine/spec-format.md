@@ -1568,3 +1568,7 @@ bundle would have to migrate to:
   Version 2 had no park, since its `## Awaiting input` admits no
   non-reference bullet. **No version bump:** the line is optional, a bundle
   without it reads as before, and the dispatch gate is unchanged.
+- 2026-12-23 — The task grammar states how a `Dependencies:` line names another
+  plan's task, and that a line that cannot be read holds its task (*`tasks.md`*).
+  **No version bump:** the reference form was already in use, and a line that
+  reads today keeps its meaning.
