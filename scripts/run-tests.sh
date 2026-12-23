@@ -311,35 +311,38 @@ take_slot() {
 # its ticket is not handed on while it still runs, release every ticket, then
 # die by <SIG> itself.
 worker_signal() {
-  # $! covers a signal landing between the launch and child_pid's assignment;
-  # a repeated signal reuses what the first one resolved, since $! may by
-  # then name that handler's killer.
-  ws_pid=${child_pid:-$ws_target}
+  # The run is ending whichever signal came first, so a later one has nothing
+  # to add. Ignored rather than handled again: a handler re-entered mid-release
+  # races itself, and the helpers the release forks inherit the ignore, so a
+  # signal to the whole tree cannot kill them halfway.
+  trap '' INT TERM HUP
+  # $! covers a signal landing between the launch and child_pid's assignment.
+  ws_pid=$child_pid
   [ -n "$ws_pid" ] || [ "$bounding" -eq 0 ] || ws_pid=$!
-  ws_target=$ws_pid
   if [ -n "$ws_pid" ]; then
     # TERM whatever arrived: uutils' timeout answers a HUP by killing the file
     # outright, with no chance to clean up. The group is timeout's own; the
     # pid alone is the file under busybox, which makes no group.
     kill -s TERM -- "-$ws_pid" 2>/dev/null || kill -s TERM "$ws_pid" 2>/dev/null
-    # busybox's timeout grants no grace for a TERM it did not send. One killer
-    # at a time: a repeated signal re-enters here and the first handler never
-    # resumes to cancel its own. It is cancelled by USR1, which the worker does
-    # not trap (for an instant after the fork the subshell still runs the
-    # worker's TERM trap), takes its sleep with it, and stays off the run's
-    # output, which the sleep would otherwise hold open.
-    [ -z "$ws_killer" ] || kill -s USR1 "$ws_killer" 2>/dev/null
+    # busybox's timeout grants no grace for a TERM it did not send. The killer
+    # is cancelled by USR1, takes its sleep with it (by KILL, since both ignore
+    # TERM), and stays off the run's output, which the sleep would otherwise
+    # hold open. The exit trap is off across the fork: a subshell killed before
+    # it sets a trap of its own runs the worker's, and a killer cancelled that
+    # early would release the ticket beside the worker, then die partway.
+    trap - EXIT
     (
-      trap 'kill "$wk_sleep" 2>/dev/null; exit 0' USR1
+      trap 'kill -s KILL "$wk_sleep" 2>/dev/null; exit 0' USR1
       sleep "$ws_grace" &
       wk_sleep=$!
       wait "$wk_sleep" || {
-        kill "$wk_sleep" 2>/dev/null
+        kill -s KILL "$wk_sleep" 2>/dev/null
         exit 0
       }
       kill -s KILL -- "-$ws_pid" 2>/dev/null || kill -s KILL "$ws_pid" 2>/dev/null
     ) >/dev/null 2>&1 </dev/null &
     ws_killer=$!
+    [ "$lock_loaded" -eq 0 ] || trap 'pw_lock_release_all' EXIT
     wait "$ws_pid" 2>/dev/null
     kill -s USR1 "$ws_killer" 2>/dev/null
   fi
@@ -405,8 +408,6 @@ if [ "${1:-}" = "--run-one" ]; then
   slot_path=""
   child_pid=""
   bounding=0
-  ws_target=""
-  ws_killer=""
   ws_grace=10
   lock_loaded=0
   # The parent hands over a normalized value; anything else runs unbounded.

@@ -424,6 +424,58 @@ signal_case 0 INT
 signal_case 1 TERM
 signal_case 1 HUP
 
+# Only the worker itself releases its ticket. A process it forks holds its exit
+# trap for an instant, and one killed in that instant runs the release beside
+# the worker's own; a further signal then ends it between the move aside and
+# the removal, and the ticket stands for good. The shims place the second
+# signal inside the first one's release, where a cancelled run's lands, and
+# record which process moved the ticket.
+mkdir -p "$tmp/shims" "$tmp/stray"
+cat >"$tmp/shims/readlink" <<EOF
+#!/bin/sh
+"$(command -v readlink)" "\$@" || exit
+for a in "\$@"; do last=\$a; done
+[ -e "\${last%/*}/../armed" ] || exit 0
+rm -f "\${last%/*}/../armed"
+t=\$("$(command -v readlink)" "\$last") && kill -s TERM "\${t%%-*}"
+exit 0
+EOF
+cat >"$tmp/shims/mv" <<EOF
+#!/bin/sh
+for a in "\$@"; do last=\$a; done
+case \$last in *'#taken#'*) echo "\$PPID \${last##*#taken#}" >>"$tmp/stray/moves" ;; esac
+exec "$(command -v mv)" "\$@"
+EOF
+chmod +x "$tmp/shims/readlink" "$tmp/shims/mv"
+: >"$tmp/stray/moves"
+stray_tool="$(command -v timeout || command -v gtimeout || echo "$REPO_ROOT/scripts/bounded-run.sh")"
+stray_n=0
+stray_left=0
+stray_sent=0
+while [ "$stray_n" -lt 24 ]; do
+  stray_n=$((stray_n + 1))
+  sd="$tmp/stray/$stray_n"
+  mkdir -p "$sd/logs" "$sd/pool"
+  chmod 700 "$sd/pool"
+  printf '#!/bin/bash\n: >"%s/started"\nsleep 5\n' "$sd" >"$sd/test-s.sh"
+  PATH="$tmp/shims:$PATH" PLANWRIGHT_TEST_LOG_DIR="$sd/logs" PLANWRIGHT_TEST_POOL_DIR="$sd/pool" \
+    PLANWRIGHT_TEST_POOL_SLOTS=1 PLANWRIGHT_TEST_BOUND_SECONDS=60 PLANWRIGHT_TEST_BOUND_TOOL="$stray_tool" \
+    /bin/bash "$RUNNER" --run-one "$sd/test-s.sh" >"$sd/out" 2>&1 &
+  sw=$!
+  poll_until --what 'the file to start' -- test -e "$sd/started" || :
+  : >"$sd/armed"
+  kill -s HUP "$sw" 2>/dev/null
+  wait "$sw" 2>/dev/null
+  [ -e "$sd/armed" ] || stray_sent=$((stray_sent + 1))
+  [ -z "$(find "$sd/pool" -name 'slot-*')" ] || stray_left=$((stray_left + 1))
+done
+moves="$(wc -l <"$tmp/stray/moves" | tr -d ' ')"
+strays="$(awk '{ split($2, t, "-"); if ($1 != t[1]) n++ } END { print n + 0 }' "$tmp/stray/moves")"
+assert_exit "every worker got its second signal inside the release" "$stray_n" "$stray_sent"
+if [ "$moves" -ge "$stray_n" ]; then pass "every signalled worker's release was seen ($moves)"; else fail "only $moves of $stray_n releases were seen, so who released is unknown"; fi
+assert_exit "no process but the worker releases its ticket on a signal" 0 "$strays"
+assert_exit "a twice-signalled worker leaves no ticket behind" 0 "$stray_left"
+
 # ---------------------------------------------------------------------------
 # 10. Built on the shared lock primitive: the retired-mkdir guard reports the
 #    runner clean.
