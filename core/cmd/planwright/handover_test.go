@@ -252,6 +252,7 @@ func TestAWorkerHandedToNoDaemonIsEnded(t *testing.T) {
 			t.Fatal(err)
 		}
 		t.Setenv("PLANWRIGHT_ROOT", "")
+		h.link(t)
 		var o, e strings.Builder
 		rc := run(t.Context(), []string{"service", "run", "--handover", nonce, "--store", h.store, "--root", c.root(h)}, h.clk, &o, &e)
 		if rc != c.rc {
@@ -263,6 +264,7 @@ func TestAWorkerHandedToNoDaemonIsEnded(t *testing.T) {
 		}
 		_ = errors.Join(in.Close(), out.Close(), worker.Wait())
 		if c.retired {
+			h.unlinked(t, name)
 			h.open(t, func(s *store.Store) {
 				if at, err := s.Place(t.Context(), "w1"); err != nil || at != "" {
 					t.Errorf("%s: the worker's row is still at %q, %v", name, at, err)

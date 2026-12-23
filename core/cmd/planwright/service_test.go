@@ -222,16 +222,59 @@ func TestWithdrawingTheYesStopsTheDaemon(t *testing.T) {
 	if _, err := os.Lstat(filepath.Join(h.home, currentName)); !errors.Is(err, os.ErrNotExist) {
 		t.Errorf("the unit's link is still there: %v", err)
 	}
+	// One made again behind the withdrawal goes with the daemon.
+	h.link(t)
 	for {
 		select {
 		case e := <-ended:
 			if e.rc != exitOff || !strings.Contains(e.errw, "disabled") {
 				t.Errorf("the daemon ended with exit %d, %q", e.rc, e.errw)
 			}
+			h.unlinked(t, "after the daemon stopped")
 			return
 		default:
 			h.clk.Advance(time.Minute)
 		}
+	}
+}
+
+// link leaves the unit's link behind on a host with no yes.
+func (h serviceSetup) link(t *testing.T) {
+	t.Helper()
+	if err := os.Symlink(h.root, filepath.Join(h.home, currentName)); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func (h serviceSetup) unlinked(t *testing.T, when string) {
+	t.Helper()
+	if at, err := os.Readlink(filepath.Join(h.home, currentName)); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("%s the unit's link names %q, %v", when, at, err)
+	}
+}
+
+// REQ-B1.4: the unit's link stands for the operator's yes, so with none a
+// daemon makes none and takes away one it finds.
+func TestTheUnitsLinkGoesWithTheYes(t *testing.T) {
+	h := newService(t)
+	h.link(t)
+	if rc, _, errw := h.run(t, "service", "run"); rc != exitOff {
+		t.Errorf("with no yes: exit %d, %q", rc, errw)
+	}
+	h.unlinked(t, "with no yes")
+	h.open(t, func(s *store.Store) {
+		if err := linkAllowed(t.Context(), s, h.home, h.root); err != nil {
+			t.Errorf("with no yes to link for: %v", err)
+		}
+	})
+	h.unlinked(t, "with the yes read again")
+	h.allow(t)
+	if err := dropCurrent(h.home); err != nil {
+		t.Fatal(err)
+	}
+	h.serve(t)
+	if at, err := os.Readlink(filepath.Join(h.home, currentName)); err != nil || at != h.root {
+		t.Errorf("a daemon with the yes links %q, %v", at, err)
 	}
 }
 

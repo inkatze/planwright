@@ -440,6 +440,17 @@ func sayService(errw io.Writer, what string, err error) {
 	fmt.Fprintln(errw, "planwright: service:", what+oneLine(err.Error()))
 }
 
+// linkAllowed points the unit's link at root while the operator's yes stands,
+// read again because it may have been withdrawn since the daemon started. One
+// withdrawn just after is found at the daemon's next turn, and the link dropped.
+func linkAllowed(ctx context.Context, s *store.Store, home, root string) error {
+	yes, err := s.Capability(ctx, store.CapabilityService)
+	if err != nil || !yes.Enabled {
+		return err
+	}
+	return pointCurrent(home, root)
+}
+
 const takingOver = "taking over the running workers: "
 
 // takenOver are the workers of the handover left for this process, kept from
@@ -505,8 +516,9 @@ func serve(ctx context.Context, clk clock.Clock, root, dir, taken string, out, e
 	if err != nil {
 		return exitFailed, err
 	}
+	home := filepath.Dir(p.dir)
 	if !yes.Enabled && len(workers) == 0 {
-		return exitOff, errors.New("service mode is not enabled on this host; the operator enables it with planwright host enable service")
+		return exitOff, errors.Join(errors.New("service mode is not enabled on this host; the operator enables it with planwright host enable service"), dropCurrent(home))
 	}
 	d, err := newDaemon(clk, p, s, root, given, errw)
 	if err != nil {
@@ -518,20 +530,23 @@ func serve(ctx context.Context, clk clock.Clock, root, dir, taken string, out, e
 		sayService(errw, takingOver, err)
 	}
 	if !yes.Enabled {
-		return exitOff, errors.Join(errors.New("service mode was disabled on this host, so the daemon stopped"), d.StopWorkers())
+		return exitOff, errors.Join(errors.New("service mode was disabled on this host, so the daemon stopped"), d.StopWorkers(), dropCurrent(home))
 	}
 	for {
 		ln, err := service.Listen(ctx, p.dir)
 		if err != nil {
 			return exitFailed, errors.Join(err, d.StopWorkers())
 		}
-		if err := pointCurrent(filepath.Dir(p.dir), root); err != nil {
+		if err := linkAllowed(ctx, s, home, root); err != nil {
 			sayService(errw, "", err)
 		}
 		fmt.Fprintf(out, "serving\t%s\t%s\n", version, root)
 		why, to, err := d.Run(ctx, ln)
 		if err != nil || why != service.Moved {
 			err = errors.Join(err, d.StopWorkers())
+			if why == service.Disallowed {
+				err = errors.Join(err, dropCurrent(home))
+			}
 			switch {
 			case err != nil:
 				return exitFailed, err

@@ -57,7 +57,8 @@ target `service` and the commit. It installs nothing; the unit files are data
 under [`templates/service`](../../templates/service/README.md), the operator's
 own to install. Without the yes the daemon exits 3. `host disable`, on a record
 naming `host-disable`, withdraws it, and a running daemon stops at its next
-turn.
+turn. The link a unit starts the daemon from goes with the yes: `host disable`
+takes it away, and so does a daemon that finds no yes.
 
 `planwright doctor host` prints one line for each capability, `present` or
 `lacking` with what was found: the store, the yes, the daemon, control groups,
