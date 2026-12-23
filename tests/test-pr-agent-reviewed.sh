@@ -118,6 +118,13 @@ case $OUT in
   *'so this head is reviewed (stderr: HTTP 401: 100%25 bad ::error::forged).'*) ok "the warning carries gh's stderr, kept to its own line" ;;
   *) fail "the warning lacks gh's stderr: $OUT" ;;
 esac
+GHS_HINT=$(printf 'bad\033[2J\2332J\302\2332Jend') GHS_FAIL=1 run "[]" --pr 42 --head "$H"
+want "a failed read with control bytes on stderr reviews the head" false
+if [ "$(printf '%s' "$OUT" | LC_ALL=C tr -cd '\000-\010\013-\037\177\200-\237' | wc -c)" -eq 0 ]; then
+  case $OUT in *'(stderr: bad'*'end)'*) ok "the warning carries no control byte, C1 included" ;; *) fail "the control-byte warning reads: $OUT" ;; esac
+else
+  fail "the warning carries a control byte from gh's stderr"
+fi
 
 run "[$(marker 'github-actions[bot]' 111111111111 success)]" --pr 42 --head "$H"
 want "a marker naming a prefix of the head is not the head" false

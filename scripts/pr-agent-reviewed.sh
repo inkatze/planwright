@@ -65,7 +65,7 @@ trap '[ "$errf" = /dev/null ] || rm -f "$errf"' EXIT
 # no control bytes, cut short, % escaped.
 stderr_text() {
   local said
-  said=$(tr '\n' ' ' <"$errf" | tr -d '\000-\037\177' | sed 's/ *$//' | cut -c1-200)
+  said=$(tr '\n' ' ' <"$errf" | tr -d '\000-\037\177\200-\237' | sed 's/ *$//' | cut -c1-200)
   said=${said:-no error text}
   printf '%s' "${said//\%/%25}"
 }
