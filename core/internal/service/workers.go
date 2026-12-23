@@ -89,8 +89,9 @@ func (d *Daemon) Launch(ctx context.Context, l Launch) (string, error) {
 	if l.Row.ID == "" {
 		l.Row.ID = newSession()
 	}
-	// The id names the worker's scope and its session file.
-	if !sessionShape.MatchString(l.Row.ID) {
+	// The id names the worker's scope and its session file, and the operator is
+	// no session.
+	if !sessionShape.MatchString(l.Row.ID) || l.Row.ID == store.Operator {
 		return "", fmt.Errorf("service: %q is not a session id", l.Row.ID)
 	}
 	root := d.install().Root
