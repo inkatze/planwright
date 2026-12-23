@@ -262,6 +262,12 @@ pick "$r" alpha
 answers "a miscased heading does not lend its line to the task above" 9 0
 
 # --- A line that can be read two ways ----------------------------------------
+# started <repo>: Task 1 of alpha is in progress, so only Task 2 can be offered.
+started() {
+  gitc "$1" checkout -q -b planwright/alpha/task-1
+  gitc "$1" commit -q --allow-empty -m "started"
+  gitc "$1" checkout -q main
+}
 # held_by <dir> <label> <deps>: beta/1 has landed, beta/2 has not; Task 2 with
 # that line is not offered.
 held_by() {
@@ -274,7 +280,7 @@ held_by() {
   task "$r" beta 2 none
   seal "$r"
   landed "$r" beta/1
-  [ "$1" = again ] || landed "$r" alpha/1
+  if [ "$1" = again ]; then started "$r"; else landed "$r" alpha/1; fi
   pick "$r" alpha
   case $GOT in
     2) fail "$2: Task 2 was offered" ;;
@@ -292,8 +298,9 @@ for shape in '###Task 3 — t\n\n' '#### Task 3 — t\n\n' ''; do
   # shellcheck disable=SC2059 # the shape is the format, for its \n
   { printf '### Task 2 — a task\n\n- **Dependencies:** Task 1\n\n' && printf "$shape" && printf -- '- **Dependencies:** none\n'; } >>"$r/specs/alpha/tasks.md"
   seal "$r"
+  started "$r"
   pick "$r" alpha
-  answers "a later dependency line does not replace the task's own (${shape:-same task})" 1 0
+  answers "a later dependency line does not replace the task's own (${shape:-same task})" "" 1
 done
 says "and two in one task are named" "Task 2" "two dependency lines"
 
