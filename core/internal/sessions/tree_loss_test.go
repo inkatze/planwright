@@ -154,6 +154,8 @@ func TestARepositorysCommandsAreNotRun(t *testing.T) {
 	for name, set := range map[string][]string{
 		"a remote's helper":   {"alias.remote-ssh", "!touch " + mark},
 		"a remote's proxy":    {"remote.origin.proxy", "http://127.0.0.1:1"},
+		"a remote's own git":  {"remote.origin.vcs", "ext"},
+		"a lifted check":      {"credential.protectProtocol", "false"},
 		"a filter":            {"filter.x.clean", "touch " + mark + "; cat"},
 		"a credential helper": {"credential.helper", "!touch " + mark},
 		"an askpass program":  {"core.askPass", "touch " + mark},

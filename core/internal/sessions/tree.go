@@ -117,9 +117,10 @@ func (t *Trees) Look(ctx context.Context, dir string, since time.Time) (*Tree, e
 }
 
 // commands are the settings that have git run a command, or go through a
-// proxy, when it reads a worktree or asks its remote. Every http setting
-// counts: some name files or lift checks, and none is needed here.
-var commands = regexp.MustCompile(`^(filter\..*\.(clean|process)|credential\.(.*\.)?helper|core\.askpass|http\..*|alias\.remote-.*|remote\..*\.(vcs|proxy))$`)
+// proxy, when it reads a worktree or asks its remote, or that lift a check on
+// what a credential helper is asked. Every http setting counts: some name files
+// or lift checks, and none is needed here.
+var commands = regexp.MustCompile(`^(filter\..*\.(clean|process)|credential\.(.*\.)?(helper|protectprotocol|sanitizeprompt)|core\.askpass|http\..*|alias\.remote-.*|remote\..*\.(vcs|proxy))$`)
 
 // plain says that no setting of the repository's own is one of commands. The
 // same setting in the operator's configuration is the operator's.
@@ -295,9 +296,9 @@ func (t *Trees) Remove(ctx context.Context, dir, home string) (kept string, err 
 	if err != nil {
 		// A removal that stopped part way may have deleted what was copied.
 		if now, again := t.files(ctx, p.dir); again == nil && sameFiles(before, now) {
-			err = errors.Join(err, drop())
+			return "", errors.Join(err, drop())
 		}
-		return "", err
+		return "", fmt.Errorf("%w; a copy of the files git did not track is in %s", err, kept)
 	}
 	return kept, nil
 }

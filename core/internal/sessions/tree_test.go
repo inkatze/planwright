@@ -241,6 +241,29 @@ func TestARemovedWorktreesFilesAreKept(t *testing.T) {
 	}
 }
 
+// A removal git stopped part way names the copy it leaves.
+func TestAHalfDoneRemovalNamesTheCopy(t *testing.T) {
+	if os.Getuid() == 0 {
+		t.Skip("nothing refuses root a deletion")
+	}
+	r := newRepo(t)
+	r.write("cache/blob", "bytes")
+	shut := filepath.Join(r.worktree, "cache")
+	if err := os.Chmod(shut, 0o500); err != nil { //nolint:gosec // G302: a directory nothing may be deleted from
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(shut, 0o700) }) //nolint:gosec // G302: as above, given back
+	home := t.TempDir()
+	_, err := r.trees().Remove(t.Context(), r.worktree, home)
+	at := filepath.Join(home, "reclaimed", "widgets", branch)
+	if err == nil || !strings.Contains(err.Error(), at) {
+		t.Errorf("the removal said %v, want it to name %s", err, at)
+	}
+	if b, err := os.ReadFile(filepath.Join(at, "cache", "blob")); err != nil || string(b) != "bytes" {
+		t.Errorf("the copy reads %q, %v", b, err)
+	}
+}
+
 // What stops a removal leaves the worktree whole and no copy behind.
 func TestARefusedRemovalLeavesTheWorktree(t *testing.T) {
 	for name, spoil := range map[string]func(repo){
