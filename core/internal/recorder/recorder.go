@@ -144,7 +144,7 @@ func (r *Recorder) Run(ctx context.Context, script string, args []string) int {
 	if mech != nil {
 		read := r.switchState
 		if read == nil {
-			read = func(ctx context.Context, st *store.Store) (string, error) {
+			read = func(ctx context.Context, _ *store.Store) (string, error) {
 				state, _, err := mech.DecidingFor(ctx, steps.Slice.Name, "", "")
 				return state, err
 			}

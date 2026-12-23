@@ -217,7 +217,7 @@ func TestAnyEndingOfAnUncleanWindowSaysWhatItWas(t *testing.T) {
 	}
 	f := firstStep(t)
 	f.see(profile, FloorDisagreement, call.HeadlessWorker)
-	if _, live, err := f.under(profile, holding).Deciding(t.Context(), profile.Name, "planwright"); live || err != nil {
+	if _, live, err := f.under(profile).Deciding(t.Context(), profile.Name, "planwright"); live || err != nil {
 		t.Fatal(live, err)
 	}
 	if r := f.reports(); !strings.Contains(r[len(r)-1], "unclean (floor 1)") {

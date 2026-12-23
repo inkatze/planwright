@@ -107,14 +107,15 @@ func TestAChangedPolicyHoldsTheEngineAlone(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(filepath.Dir(dir), policy.Name), own, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	var out string
+	var all strings.Builder
 	for _, s := range []string{corehook.EngineSlice, question.Slice, sandbox.Slice.Name} {
 		rc, said, errw := liveSwitch(t.Context(), t, clk, "evaluate", s, "--store", dir, "--root", root)
 		if rc != exitOK {
 			t.Errorf("exit %d, stderr %q", rc, errw)
 		}
-		out += said
+		all.WriteString(said)
 	}
+	out := all.String()
 	for _, want := range []string{
 		corehook.EngineSlice + ": no change: its shadow window closed clean, but the check recorded for it",
 		digestOf(own), question.Slice + ": turned on", sandbox.Slice.Name + ": turned on",

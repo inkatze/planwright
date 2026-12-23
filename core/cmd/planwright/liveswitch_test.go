@@ -326,18 +326,18 @@ func TestTheEngineIsHeld(t *testing.T) {
 // whose first report was lost is not lost with it.
 func TestARaisedWindowIsSaidAgainEachTurn(t *testing.T) {
 	passing(t, nil)
-	engine := liveswitch.Slice{Name: "engine", GoLive: "8.1", Kind: liveswitch.Permission, Code: "c"}
-	registering(t, engine)
+	raised := liveswitch.Slice{Name: "engine", GoLive: "8.1", Kind: liveswitch.Permission, Code: "c"}
+	registering(t, raised)
 	clk := newClock()
 	dir, m := switchStore(t, clk)
 	root := switchRoot(t)
-	shadowInput(t, m, engine.Name, "v1", liveswitch.Observation{SessionType: call.Subagent})
+	shadowInput(t, m, raised.Name, "v1", liveswitch.Observation{SessionType: call.Subagent})
 	clk.Advance(2 * time.Hour)
-	rc, out, errw := liveSwitch(t.Context(), t, clk, "evaluate", engine.Name, "--store", dir, "--root", root)
+	rc, out, errw := liveSwitch(t.Context(), t, clk, "evaluate", raised.Name, "--store", dir, "--root", root)
 	if rc != exitOK || !strings.Contains(out, "engine: raised for Task 8.1's Awaiting input:") {
 		t.Fatalf("exit %d, stdout %q, stderr %q; want the raise", rc, out, errw)
 	}
-	rc, out, errw = liveSwitch(t.Context(), t, clk, "evaluate", engine.Name, "--store", dir, "--root", root)
+	rc, out, errw = liveSwitch(t.Context(), t, clk, "evaluate", raised.Name, "--store", dir, "--root", root)
 	if rc != exitOK || !strings.Contains(out, "engine: no change:") || !strings.Contains(out, "raised on Task 8.1") {
 		t.Errorf("the next turn: exit %d, stdout %q, stderr %q; want the raise said again", rc, out, errw)
 	}

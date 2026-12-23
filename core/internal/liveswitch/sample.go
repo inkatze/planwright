@@ -273,7 +273,7 @@ func (m *Mechanism) Review(ctx context.Context, slice string, verdicts map[strin
 			write.Reviewer, write.Forget = session, waiting == 0
 		}
 		if refusal != nil && len(write.Settle) == 0 {
-			return nil, nil
+			return nil, nil //nolint:nilnil // nothing to write leaves the switch as it is
 		}
 		return write, nil
 	})

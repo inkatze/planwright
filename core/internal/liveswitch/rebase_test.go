@@ -158,11 +158,13 @@ func TestAChangeEndsAnUncleanWindow(t *testing.T) {
 	f.rules = "sha256:b"
 	f.see(question, "")
 	f.clk.Advance(windows[WindowDefault] - 1)
-	if f.eval(); f.live(question, "") {
+	f.eval()
+	if f.live(question, "") {
 		t.Error("the new window closed before its whole length")
 	}
 	f.clk.Advance(1)
-	if f.eval(); !f.live(question, "") {
+	f.eval()
+	if !f.live(question, "") {
 		t.Error("the new window, closed clean, did not turn the check on")
 	}
 }

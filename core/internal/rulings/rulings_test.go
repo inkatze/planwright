@@ -78,6 +78,7 @@ func (h *hub) MergeOf(_ context.Context, of, n string) (forge.Merge, bool, error
 
 // newHub holds rulings on two calls, merged by the owner in turn.
 func newHub(t *testing.T) *hub {
+	t.Helper()
 	return &hub{
 		t: t, commits: []string{"c2", "c1"},
 		files: map[string]string{

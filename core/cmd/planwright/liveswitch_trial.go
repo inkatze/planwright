@@ -33,6 +33,7 @@ const rulingsLimit = time.Minute
 // rulingsForge is the forge the rulings are read from; a test stands in for
 // it.
 var rulingsForge = func() rulings.Forge {
+	//nolint:gocritic // unlambda: gh is given other arguments, with the host named
 	return forge.NewGH(func(ctx context.Context, stdin []byte, args ...string) ([]byte, error) {
 		return gh(ctx, stdin, onHost(args)...)
 	})
@@ -221,8 +222,8 @@ func showUnjudged(ctx context.Context, clk clock.Clock, root, dir, slice string,
 // noPolicy is a keeper with no policy kept.
 type noPolicy struct{}
 
-func (noPolicy) LastPolicy(context.Context) (string, string, error) { return "", "", nil }
-func (noPolicy) KeepPolicy(context.Context, string, string) error   { return nil }
+func (noPolicy) LastPolicy(context.Context) (digest, body string, err error) { return "", "", nil }
+func (noPolicy) KeepPolicy(context.Context, string, string) error            { return nil }
 
 // printChecks prints what this executable's build judges each slice's trial
 // by, with the rules under root: the slice, its version and its judging

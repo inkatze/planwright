@@ -12,10 +12,10 @@ import (
 const holding = "the findings recorded for its go-live are not settled"
 
 // under is the mechanism of a release whose registration of the slice carries
-// the hold given, over the fixture's store.
-func (f *fixture) under(s Slice, hold string) *Mechanism {
+// a hold, over the fixture's store.
+func (f *fixture) under(s Slice) *Mechanism {
 	f.t.Helper()
-	s.Hold = hold
+	s.Hold = holding
 	o := f.opts
 	o.Slices = []Slice{s}
 	m, err := New(f.st, o)
@@ -32,7 +32,7 @@ func TestAHoldKeepsTheSwitchOff(t *testing.T) {
 	f := build(t, engine)
 	f.see(engine, "", sessionTypes...)
 	f.clk.Advance(3 * day)
-	held := f.under(engine, holding)
+	held := f.under(engine)
 
 	out, err := held.Evaluate(ctx, engine.Name)
 	if err != nil {
@@ -66,7 +66,7 @@ func TestASwitchOnUnderAHoldReadsAsOffAndStaysOff(t *testing.T) {
 	if out := f.eval(); len(out.Flips) != 1 {
 		t.Fatalf("the slice did not go live: %+v", out)
 	}
-	state, live, err := f.under(engine, holding).Deciding(ctx, engine.Name, "")
+	state, live, err := f.under(engine).Deciding(ctx, engine.Name, "")
 	if err != nil || live || state != store.SwitchOff {
 		t.Errorf("under the hold the switch reads %q, live %v, %v", state, live, err)
 	}
@@ -82,7 +82,8 @@ func TestASwitchOnUnderAHoldReadsAsOffAndStaysOff(t *testing.T) {
 	}
 	f.see(engine, "", sessionTypes...)
 	f.clk.Advance(3 * day)
-	if f.eval(); !f.live(engine, "") {
+	f.eval()
+	if !f.live(engine, "") {
 		t.Error("a later turn did not turn it on")
 	}
 }
@@ -95,7 +96,7 @@ func TestAHeldSwitchReadsAsOffWhenItCannotBeWritten(t *testing.T) {
 	f.eval()
 	free := f.hold()
 	defer free()
-	if state, live, err := f.under(engine, holding).Deciding(context.Background(), engine.Name, ""); live || err != nil || state != store.SwitchOff {
+	if state, live, err := f.under(engine).Deciding(context.Background(), engine.Name, ""); live || err != nil || state != store.SwitchOff {
 		t.Errorf("the held switch reads %q, live %v, %v", state, live, err)
 	}
 }
@@ -107,7 +108,7 @@ func TestAnActOffWorksUnderAHold(t *testing.T) {
 	f.clk.Advance(3 * day)
 	f.eval()
 	f.approve("off", ActOff, engine.Name)
-	flip, err := f.under(engine, holding).Act(context.Background(), Request{Act: ActOff, Slice: engine.Name, Approval: "off", Commit: commit})
+	flip, err := f.under(engine).Act(context.Background(), Request{Act: ActOff, Slice: engine.Name, Approval: "off", Commit: commit})
 	if err != nil || flip.To != store.SwitchOff {
 		t.Fatalf("the act off gave %+v, %v", flip, err)
 	}

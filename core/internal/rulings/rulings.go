@@ -163,7 +163,7 @@ func mergedBy(ctx context.Context, f Forge, repo, owner, branch, sha string) (*l
 		}
 	}
 	if first == nil || first.By == "" || !strings.EqualFold(first.By, owner) {
-		return nil, nil
+		return nil, nil //nolint:nilnil // no merge of the owner's is an answer, not a failure
 	}
 	return &liveswitch.Ruling{Merged: first.At, From: "pull request " + number + ", merged by the operator"}, nil
 }
