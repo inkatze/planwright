@@ -253,6 +253,18 @@ rows "[$(pr MERGED false 5 2026-01-01T00:00:00Z 1.10)]"
 PLANWRIGHT_BASE_REF=1.1 pick "$r" alpha "$tmp/bin"
 answers "a merge into the branch 1.10 is not one into 1.1" "" 1
 
+# A branch with more than one pull request, newest first.
+r="$tmp/whose"
+rows "[$(pr MERGED false 7 2026-01-02T00:00:00Z other-work),$(pr MERGED false 5 2026-01-01T00:00:00Z main)]"
+pick "$r" beta "$tmp/bin"
+answers "a later merge into another branch does not undo the one into the base" 1 0
+rows "[$(pr CLOSED false 7 '' main),$(pr MERGED false 5 2026-01-01T00:00:00Z main)]"
+pick "$r" beta "$tmp/bin"
+answers "nor does a later closed pull request" 1 0
+rows "[$(pr CLOSED false 7 '' main),$(pr MERGED false 5 2026-01-01T00:00:00Z other-work)]"
+pick "$r" alpha "$tmp/bin"
+answers "a later closed pull request does not free a task merged into another branch" "" 1
+
 # --- The completion lines are read in one pass ------------------------------
 r="$tmp/many"
 plan "$r" alpha
