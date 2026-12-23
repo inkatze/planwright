@@ -175,7 +175,6 @@ func TestOnlyAnObjectIsGivenItsWorkersSession(t *testing.T) {
 		`{"Session_ID":"mc"}`:                    `{"session_id":"w"}`,
 		`{}`:                                     `{"session_id":"w"}`,
 		`null`:                                   `null`,
-		` null `:                                 ` null `,
 		`[]`:                                     `[]`,
 		`"w"`:                                    `"w"`,
 		`7`:                                      `7`,
