@@ -103,6 +103,7 @@ func TestWorkProductsAreRebuiltFromTheirExports(t *testing.T) {
 		s.OpenProduct(ctx, WorkProduct{Kind: Request, ID: "q-1", Text: "reply"}),
 		s.CloseProduct(ctx, Request, "q-1", "sent"),
 		s.exec(ctx, "INSERT INTO approvals (id,act,target,commit_sha,words,source,at) VALUES ('a','act','t','c','go ahead','s',1)"),
+		s.exec(ctx, "INSERT INTO approvals (id,act,target,commit_sha,words,source,at) VALUES ('b',?,'acme/widgets#7','c','flip it','s',1)", ActReadyFlip),
 		s.exec(ctx, "INSERT INTO capabilities (name,enabled,words,at) VALUES ('service',1,'turn it on',1)"),
 		s.LogDecision(ctx, DecisionEntry{Session: "w", Outcome: "allow", Tier: "policy", Digest: "sha256:1"}),
 	} {
@@ -129,6 +130,9 @@ func TestWorkProductsAreRebuiltFromTheirExports(t *testing.T) {
 	// What a text file says lets no act through.
 	if got := f.one(t, "SELECT count(*) FROM approvals WHERE used IS NULL"); got != "0" {
 		t.Errorf("%s approvals came back unused", got)
+	}
+	if got, err := f.FlipApprovals(ctx, "acme/widgets#7"); err != nil || len(got) != 0 {
+		t.Errorf("a ready flip is approved by a text file: %+v, %v", got, err)
 	}
 	if got := f.one(t, "SELECT enabled FROM capabilities WHERE name='service'"); got != "0" {
 		t.Error("a host capability came back enabled")

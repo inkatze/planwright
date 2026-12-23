@@ -94,6 +94,10 @@ func (s *Store) flushExports(ctx context.Context) error {
 			_, err = tx.ExecContext(ctx, "DELETE FROM exports_due WHERE name=?", name)
 			return err
 		}))
+		// Each would wait as long for the same lock, and the caller with it.
+		if errors.Is(err, ErrBusy) {
+			break
+		}
 	}
 	return err
 }
@@ -149,7 +153,7 @@ func (s *Store) replaceExport(name string, b []byte) error {
 		return err
 	}
 	_, err = f.Write(b)
-	if err = errors.Join(err, f.Close()); err == nil {
+	if err = errors.Join(err, f.Sync(), f.Close()); err == nil {
 		err = os.Rename(f.Name(), filepath.Join(dir, name+".jsonl"))
 	}
 	if err != nil {
@@ -160,9 +164,8 @@ func (s *Store) replaceExport(name string, b []byte) error {
 
 // Restore fills an empty store with the work products and decisions another
 // store directory exported. A text file can be edited by anyone who can write
-// it, so nothing it says lets an act through: an approval comes back as
-// used, and a host capability as disabled, each for the operator to give
-// again.
+// it, so nothing it says lets an act through: an approval comes back used and
+// expired, and a host capability disabled, each for the operator to give again.
 func (s *Store) Restore(ctx context.Context, from string) error {
 	old, err := os.Stat(from)
 	if err != nil {
@@ -240,6 +243,8 @@ func restoreRow(ctx context.Context, tx *sql.Tx, table string, row map[string]an
 		if row["used"] == nil {
 			row["used"] = now.Unix()
 		}
+		// Some acts look for a record that has not expired, used or not.
+		row["expires"] = now.Unix()
 	case "capabilities":
 		row["enabled"] = 0
 	}
