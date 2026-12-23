@@ -277,8 +277,8 @@ that names no window while a fleet record carries the session's name, since that
 record may be a session's still running on another tmux server. The row stays
 held while that record is there, and mission control does not clear it yet; a
 later planwright is meant to. Meanwhile the name is refused to another launch,
-and so are the session's worktree, if it had one, and the branch checked out
-there. A session with no row
+and the session's worktree, if it had one, and the branch checked out there are
+refused to another worker, reviewer or ad-hoc launch. A session with no row
 (one an older planwright, a /orchestrate outside a program's session or a
 hand launch started, named by its worker handle) is retired through its
 stream-json runtime directory: the rung's final close, then its fleet

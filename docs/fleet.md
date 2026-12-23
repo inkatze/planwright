@@ -3174,7 +3174,8 @@ since it may be a session's still running on another tmux server, and reports
 and mission control does not clear it yet; a later planwright is meant to.
 Meanwhile the name cannot be launched again, and the row counts against the
 host-wide bound unless it is a mission control's. If the session had a worktree,
-no other launch is let into it, nor onto the branch checked out there.
+no worker, reviewer or ad-hoc launch is let into it, nor onto the branch checked
+out there.
 
 A session whose row is held keeps running beside your pane until a later
 `retire` finds it alone: the keeper tries a landed or idle one again on each
