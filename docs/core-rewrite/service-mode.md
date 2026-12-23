@@ -74,9 +74,9 @@ user can enter; the socket is its user's alone too, and on Linux each side also
 checks the other's user id. The caller is the session the harness names in the
 hook payload, or, for a process the daemon started, the worker it belongs to,
 whatever the payload says. A field naming a session is not read. The daemon
-knows a worker's processes by its control group scope; on macOS, and on a Linux
-host without scopes, by process group and parent processes only, so one that
-left both counts as an outside caller.
+knows a worker's processes by its control group scope, its parent processes and
+its process group; on macOS, and on a Linux host without scopes, by the last two
+alone. A caller they give to no worker is an outside caller.
 
 A Linux host has scopes when its user's systemd answers and is 254 or later. The
 daemon has `systemd-run` pass a worker's arguments on as they are, by an option
@@ -84,9 +84,9 @@ that dates from 254; from 258 one not told so replaces a variable reference in
 them by its value. On an older systemd workers run without scopes, held and told
 apart as on macOS. `planwright doctor host` says so under `control-groups`.
 
-It refuses a caller it cannot place: one these give to two workers, one with
-more parents than it looks through, and one in the scope of a worker it does
-not run now. An outside caller is refused the operator's name and the name of
+The daemon refuses a caller it cannot place: one that scope, parents and group
+give to two workers, one with more parents than it looks through while it runs a
+worker, and one in the scope of a worker it does not run now. An outside caller is refused the operator's name and the name of
 any session the daemon runs.
 
 ## Following an update
@@ -129,9 +129,9 @@ serving a call or two is enough to record the check.
 `core_service_update_interval`, the store's limits and the two escalation
 settings are in the [options reference](../options-reference.md). They are read
 from the shipped defaults and the adopter overlay alone, since one daemon serves
-every checkout on the host. A push reads the same two layers, and no variable of
-the calling session or the daemon moves its defaults, its overlay, its Claude
-directory or its fleet state. A changed setting reaches a running daemon within
+every checkout on the host. A push reads the same two layers, and no planwright
+or Claude variable of the calling session or the daemon moves its defaults, its
+overlay, its Claude directory or its fleet state. A changed setting reaches a running daemon within
 an hour and one `core_service_duty_interval`: the hour is how long a read of the
 settings is kept.
 

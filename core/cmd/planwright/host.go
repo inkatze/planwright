@@ -91,8 +91,8 @@ func setHost(ctx context.Context, clk clock.Clock, root, dir string, on bool, ap
 		return "", err
 	}
 	root = landed(root)
-	// Made before the record is spent, since a record is good for one use and
-	// the host may not take the link.
+	// Made before the record is spent, since a record may be good for one use
+	// only and the host may not take the link.
 	next, err := readyCurrent(home, root)
 	if err != nil {
 		return "", err

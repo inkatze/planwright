@@ -58,8 +58,8 @@ type calling struct {
 
 // place is the session of the worker the caller runs under, "" for none. A
 // process can join another's group, so one that its scope, its parents and its
-// group do not all leave to a single worker is refused, as is one in the scope
-// of a worker the daemon does not run now.
+// group give to two workers is refused, as is one in the scope of a worker the
+// daemon does not run now.
 func place(workers []*owned, c calling) (string, error) {
 	named := map[string]bool{}
 	for _, session := range scopedTo(c.scope) {

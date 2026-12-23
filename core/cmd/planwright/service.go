@@ -138,8 +138,8 @@ func without(names ...string) []string {
 
 // seamEnv is the environment the notification seam runs in: the install at
 // root and the plugin data the core's home sits in, whichever session or
-// daemon calls it. None of the caller's own variables chooses the defaults, the
-// overlay, the Claude directory or the fleet state it reads.
+// daemon calls it. No planwright or Claude variable of the caller's chooses the
+// defaults, the overlay, the Claude directory or the fleet state it reads.
 func seamEnv(root, home string) []string {
 	env := append(without("PLANWRIGHT_ROOT", "CLAUDE_PLUGIN_ROOT", "CLAUDE_PLUGIN_DATA", "CLAUDE_PROJECT_DIR",
 		"PLANWRIGHT_REPO_ROOT", "PLANWRIGHT_REPO_ROOT_CHECKED", "PLANWRIGHT_LOCAL_CONFIG",
