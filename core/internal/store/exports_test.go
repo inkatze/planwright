@@ -131,6 +131,7 @@ func TestWorkProductsAreRebuiltFromTheirExports(t *testing.T) {
 	if got := f.one(t, "SELECT count(*) FROM approvals WHERE used IS NULL"); got != "0" {
 		t.Errorf("%s approvals came back unused", got)
 	}
+	fake(f).Advance(-time.Hour)
 	if got, err := f.FlipApprovals(ctx, "acme/widgets#7"); err != nil || len(got) != 0 {
 		t.Errorf("a rebuilt ready flip approval is still open: %+v, %v", got, err)
 	}

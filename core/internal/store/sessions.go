@@ -243,12 +243,6 @@ func (s *Store) RetireIf(ctx context.Context, id string, still func(Worker) erro
 	})
 }
 
-// Collect is the core's own collection of a session proven dead. An unread
-// item does not hold it: the item outlives the row.
-func (s *Store) Collect(ctx context.Context, id string) error {
-	return s.write(ctx, func(tx *sql.Tx) error { return s.retire(ctx, tx, id) })
-}
-
 func (s *Store) retire(ctx context.Context, tx *sql.Tx, id string) error {
 	r, err := tx.ExecContext(ctx, "UPDATE sessions SET state='retired', holds=NULL, updated=? WHERE id=? AND state<>'retired'",
 		s.clock.Now().Unix(), id)

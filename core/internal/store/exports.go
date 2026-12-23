@@ -242,7 +242,7 @@ func restoreRow(ctx context.Context, tx *sql.Tx, table string, row map[string]an
 		if row["used"] == nil {
 			row["used"] = now.Unix()
 		}
-		row["expires"] = now.Unix()
+		row["expires"] = 0
 	case "capabilities":
 		row["enabled"] = 0
 	}

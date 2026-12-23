@@ -256,6 +256,16 @@ func TestAStartedTurnIsNobodys(t *testing.T) {
 	if err := syscall.Mkfifo(hold, 0o600); err != nil {
 		t.Fatal(err)
 	}
+	// Held open and written to however the test ends, so the stub ends too.
+	release, err := os.OpenFile(hold, os.O_RDWR, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if _, err := release.WriteString("go\n"); err != nil {
+			t.Error(err)
+		}
+	})
 	body := "#!/bin/sh\necho \"$$ ${" + sessions.HandleVar + "-unset} $*\" >'" + fifo + "'\nread -r _ <'" + hold + "'\n"
 	if err := os.WriteFile(exe, []byte(body), 0o700); err != nil {
 		t.Fatal(err)
@@ -281,9 +291,6 @@ func TestAStartedTurnIsNobodys(t *testing.T) {
 	}
 	if led, err := unix.Getsid(n); err != nil || led != n {
 		t.Errorf("the turn is in session %d, %v, not one of its own", led, err)
-	}
-	if err := os.WriteFile(hold, []byte("go\n"), 0o600); err != nil {
-		t.Fatal(err)
 	}
 }
 

@@ -428,7 +428,8 @@ func workerOf(ctx context.Context, q querier, id string) (*Worker, error) {
 }
 
 // CollectProven retires a session proven dead. evidence reads the proof again
-// inside the transaction, and an error from it retires nothing.
+// inside the transaction, and an error from it retires nothing. An unread item
+// does not hold it: the item outlives the row.
 func (s *Store) CollectProven(ctx context.Context, id string, evidence func(Worker) error) error {
 	if evidence == nil {
 		return errors.New("store: a collection reads its evidence at the moment it acts")
