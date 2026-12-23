@@ -14,8 +14,10 @@ usage: mc-posture.sh check [--settings <file>]... [--project <dir>]
                            [--managed <file>]
 
 The floor is config/mission-control-settings.json under this script's own
-root (never an overlay). Every entry of its .permissions.deny must be in the
-union of the loaded layers' deny lists, and every guard hook its
+root (never an overlay); a session the launcher started before an update
+raised it is held to its launch floor instead (below). Every entry of its
+.permissions.deny must be in the union of the loaded layers' deny lists, and
+every guard hook its
 .hooks.PreToolUse wires (each `scripts/<guard>.sh <args>` under its matcher)
 must be wired under the same matcher in some layer, its path resolving to an
 executable file: an absolute directory, or the CLAUDE_PLUGIN_ROOT token
@@ -39,15 +41,35 @@ either set in another layer changes nothing.
              top level above it)
   --managed  the managed settings file (default: the platform's path)
 
-Output, tab separated, one line:
+Output, tab separated, one line, then any raised lines:
   posture  pass
   posture  fail  <one-line reason>
+  raised   deny  <entry>  <settings file>
+  raised   hook  <guard script and arguments>  <matcher>
+
+An update can install a higher floor than the one a live session was
+launched with. A session the launcher started from a planwright root's own
+profile then passes while everything that profile requires is in force, and
+each entry or hook only the installed floor has follows as a raised line;
+the check fails when those lines cannot be built. A successor launched from
+the installed copy starts with all of them, the route for a raised hook;
+where only managed deny entries count, it is refused until the managed file
+holds the raised ones, and likewise for hooks. To put a deny entry in force
+before that, the operator can add it to
+.permissions.deny of the file its line names, where it binds every session
+that reads the file, workers included: the entry over .claude/steps, which
+the worker profile leaves out on purpose, stops the file tools writing step
+output there. Any other session is held to the installed floor. The launch
+floor is read from the recorded path, so an update that rewrites that file in
+place (a checkout) prints no raised line.
 
 Every reason ends with (jq: <path>), the jq resolved from PATH when the
 check starts. A layer whose jq run fails is read once more before it fails;
 a failure that stands names jq's exit status and its stderr.
 
-Exit codes: 0 pass; 1 fail; 2 usage, or jq, sed, awk or grep absent.
+Exit codes: 0 pass; 1 fail, or a report with raised lines that could not be
+written in full, even where its pass line was; 2 usage, or jq, sed, awk or
+grep absent.
 HELP
 }
 
@@ -214,12 +236,13 @@ managed_deny="$tmpd/managed-deny"
 : >"$union_hooks"
 : >"$managed_hooks"
 : >"$managed_deny"
-managed_only=0 managed_rules=0
+managed_only=0 managed_rules=0 launched_facts=''
 for l in ${layers[@]+"${layers[@]}"} "$managed"; do
   [ -e "$l" ] || [ -L "$l" ] || continue
   [ -f "$l" ] && [ -r "$l" ] || fail "the settings layer $l cannot be read"
   facts "$l" || fail "the settings layer $l cannot be parsed: $why_jq"
   lf=$fx
+  [ "$l" != "$launched" ] || launched_facts=$lf
   printf '%s\n' "$lf" | grep -qx X && fail "the settings layer $l carries a control character in a deny entry, hook or hook switch"
   read -r f_off f_hooks f_rules <<<"$(printf '%s\n' "$lf" | sed -n 's/^F //p')"
   [ "$f_off" != true ] || fail "every hook is turned off (disableAllHooks) in the settings layer $l"
@@ -238,11 +261,6 @@ done
 # allowManagedPermissionRulesOnly only its permission rules apply.
 [ "$managed_only" = 0 ] || union_hooks=$managed_hooks
 [ "$managed_rules" = 0 ] || union_deny=$managed_deny
-
-printf '%s\n' "$floor_facts" | sed -n 's/^D //p' >"$tmpd/floor-deny"
-missing=$(awk 'FILENAME == ARGV[1] { have[$0] = 1; next } !($0 in have) { n++; if (n == 1) first = $0 }
-  END { if (n) print n "\t" first }' "$union_deny" "$tmpd/floor-deny")
-[ -z "$missing" ] || fail "the shipped deny floor is not in force: ${missing%%"$TAB"*} of its entries are in no loaded settings layer, among them ${missing#*"$TAB"}"
 
 # invocation <command>: the `scripts/<guard>.sh <args>` part of a shipped
 # hook command, up to its first non-word argument.
@@ -269,28 +287,114 @@ planwright_guard() {
   "$jq" -e '.name == "planwright"' "$1/.claude-plugin/plugin.json" >/dev/null 2>&1
 }
 
-while IFS= read -r fh_line; do
-  fm=${fh_line%%"$US"*}
-  fc=${fh_line#*"$US"}
+# planwright_profile <file>: 0 when <file> is the mission-control profile a
+# planwright root ships, neither it nor its config directory a symbolic link.
+planwright_profile() {
+  local r=${1%/config/mission-control-settings.json}
+  [ "$r" != "$1" ] && [ -f "$1" ] && [ ! -L "$1" ] && [ ! -L "$r/config" ] || return 1
+  "$jq" -e '.name == "planwright"' "$r/.claude-plugin/plugin.json" >/dev/null 2>&1
+}
+
+# missing_deny <facts>: the deny entries in <facts> that no layer holds.
+missing_deny() {
+  printf '%s\n' "$1" | sed -n 's/^D //p' >"$tmpd/floor-deny" && [ -s "$tmpd/floor-deny" ] || return 1
+  awk 'FILENAME == ARGV[1] { have[$0] = 1; next } !($0 in have)' "$union_deny" "$tmpd/floor-deny"
+}
+
+# hooks_of <facts>: the guard hooks in <facts>, into $tmpd/floor-hooks; 1 when
+# there are none or they cannot be read.
+hooks_of() {
+  printf '%s\n' "$1" | sed -n 's/^H //p' >"$tmpd/floor-hooks" && [ -s "$tmpd/floor-hooks" ]
+}
+
+# hook_in_force <matcher>US<command>: 0 when the shipped guard hook is wired
+# and resolves; else 1 with the reason in why.
+hook_in_force() {
+  local fm=${1%%"$US"*} fc=${1#*"$US"} inv tail wired=0 l_line lc
   inv=$(invocation "$fc")
-  [ -n "$inv" ] || fail "a shipped guard hook in ${floor#"$root"/} names no planwright script"
   # A wired hook ends exactly as the shipped one does, so one that discards
   # the guard's verdict or drops its fail-closed suffix is not wired.
   tail="/$inv${fc#*"/$inv"}"
-  wired=0 resolved=0
   while IFS= read -r l_line; do
     [ "${l_line%%"$US"*}" = "$fm" ] || continue
     lc=${l_line#*"$US"}
     case $lc in *"$tail") ;; *) continue ;; esac
     wired=1
-    if planwright_guard "$(guard_dir "${lc%"$tail"}")" "${inv%% *}"; then
-      resolved=1
-      break
-    fi
+    planwright_guard "$(guard_dir "${lc%"$tail"}")" "${inv%% *}" && return 0
   done <"$union_hooks"
-  [ "$wired" = 1 ] || fail "the guard hook $inv is not wired for $fm in any loaded settings layer"
-  [ "$resolved" = 1 ] || fail "the guard hook $inv is wired for $fm, but its script does not resolve to a planwright guard (is CLAUDE_PLUGIN_ROOT a planwright root in this session?)"
+  if [ "$wired" = 1 ]; then
+    why="the guard hook $inv is wired for $fm, but its script does not resolve to a planwright guard (is CLAUDE_PLUGIN_ROOT a planwright root in this session?)"
+  else
+    why="the guard hook $inv is not wired for $fm in any loaded settings layer"
+  fi
+  return 1
+}
+
+# floor_in_force <facts>: 0 when every deny entry and guard hook in <facts>
+# is in force; else 1 with the first reason in why.
+why=''
+floor_in_force() {
+  local missing h
+  missing=$(missing_deny "$1") || {
+    why="the shipped deny floor cannot be compared with the loaded settings layers"
+    return 1
+  }
+  if [ -n "$missing" ]; then
+    why="the shipped deny floor is not in force: $(printf '%s\n' "$missing" | awk 'END { print NR }') of its entries are in no loaded settings layer, among them ${missing%%"$NL"*}"
+    return 1
+  fi
+  hooks_of "$1" || {
+    why="the shipped guard hooks cannot be compared with the loaded settings layers"
+    return 1
+  }
+  while IFS= read -r h; do
+    hook_in_force "$h" || return 1
+  done <"$tmpd/floor-hooks"
+}
+
+while IFS= read -r h; do
+  [ -n "$(invocation "${h#*"$US"}")" ] || fail "a shipped guard hook in ${floor#"$root"/} names no planwright script"
 done < <(printf '%s\n' "$floor_facts" | sed -n 's/^H //p')
 
-printf 'posture\tpass\n'
+if floor_in_force "$floor_facts"; then
+  printf 'posture\tpass\n'
+  exit 0
+fi
+# An update can raise the installed floor under a live session, which keeps
+# the settings it was launched with. Such a session is held to all of its own
+# launch floor, and what the raise added is printed for the operator.
+if [ -z "$launched" ] || ! planwright_profile "$launched"; then
+  fail "$why"
+fi
+for f in D H; do
+  printf '%s\n' "$launched_facts" | grep -q "^$f ." || fail "$why"
+done
+floor_in_force "$launched_facts" || fail "$why"
+
+unlisted="what the installed floor adds to this session's launch floor cannot be listed"
+if ! raised_deny=$(missing_deny "$floor_facts") || ! hooks_of "$floor_facts"; then
+  fail "$unlisted"
+fi
+deny_layer=$user_dir/settings.json
+[ "$managed_rules" = 0 ] || deny_layer=$managed
+deny_layer=$(printf '%s' "$deny_layer" | tr -d '\000-\037\177') || fail "$unlisted"
+# The lines are built before the pass is printed, so one that cannot be read
+# refuses instead of going missing under a pass.
+raised=''
+while [ -n "$raised_deny" ]; do
+  raised="${raised}raised${TAB}deny${TAB}${raised_deny%%"$NL"*}$TAB$deny_layer$NL"
+  case $raised_deny in
+    *"$NL"*) raised_deny=${raised_deny#*"$NL"} ;;
+    *) raised_deny='' ;;
+  esac
+done
+while IFS= read -r h; do
+  # The launch floor's own hooks were just found in force.
+  case $NL$launched_facts$NL in *"${NL}H $h$NL"*) continue ;; esac
+  hook_in_force "$h" && continue
+  inv=$(invocation "${h#*"$US"}")
+  [ -n "$inv" ] || fail "$unlisted"
+  raised="${raised}raised${TAB}hook$TAB$inv$TAB${h%%"$US"*}$NL"
+done <"$tmpd/floor-hooks" || fail "$unlisted"
+printf 'posture\tpass\n%s' "$raised" || exit 1
 exit 0

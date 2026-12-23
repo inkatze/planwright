@@ -195,6 +195,270 @@ posture PLANWRIGHT_FLEET_STATE_DIR="$tmp/fleet" PLANWRIGHT_MC_TOKEN=cwd-token-01
 expect_pass "a --project wins over the directory a launched session was launched in"
 rm -rf "$tmp/launched" "$tmp/fleet" "$tmp/clean"
 
+echo "# a floor raised under a live session"
+# The 0.95.0 update: sessions launched on the floor without these entries were
+# judged against the installed floor that holds them, and every one failed.
+raised_0_95='["Edit(~/.claude/plugins/data/*/core/**)","Edit(~/.claude/planwright/*/core/**)","Edit(//**/store/core.db*)","Edit(//**/store/decisions.jsonl)","Edit(//**/.claude/steps/**)","Edit(//**/session-records/*.record)","Edit(~/.claude/plugins/cache/**)","Edit(//**/streamjson/*/worker-settings.json)"]'
+old_root="$tmp/old-root"
+old_profile="$old_root/config/mission-control-settings.json"
+# old_install: a planwright root of the version before the raise, with a
+# registry row for a session launched from it.
+old_install() {
+  reset
+  rm -rf "$old_root" "$tmp/fleet"
+  mkdir -p "$old_root/.claude-plugin" "$old_root/config" "$old_root/scripts" "$tmp/fleet/mission-control/sessions"
+  printf '{"name": "planwright", "version": "0.94.0"}\n' >"$old_root/.claude-plugin/plugin.json"
+  cp "$repo_root/scripts/tower-command-guard.sh" "$repo_root/scripts/policy-guard.sh" "$old_root/scripts/"
+  jq --argjson new "$raised_0_95" '.permissions.deny -= $new' "$PROFILE" >"$old_profile"
+  old_row "$old_profile"
+}
+old_row() { # <profile>
+  printf 'token\t%s\nkind\tmission-control\nprofile\t%s\ncwd\t%s\n' old-token-0123456789 "$1" "$proj" \
+    >"$tmp/fleet/mission-control/sessions/mc-alpha-mission-control-old"
+}
+old_session() { # [check args...]
+  posture CLAUDE_PLUGIN_ROOT="$old_root" PLANWRIGHT_FLEET_STATE_DIR="$tmp/fleet" PLANWRIGHT_MC_TOKEN=old-token-0123456789 -- "$@"
+}
+
+old_install
+old_session
+if [ "$RC" = 0 ] && [ "$(printf '%s\n' "$OUT" | head -n 1)" = "posture${TAB}pass" ]; then
+  ok "a session launched on the older floor passes after the installed floor is raised"
+else
+  fail "a floor raise strands a live session: exit $RC: $OUT $ERR"
+fi
+want=$(printf '%s' "$raised_0_95" | jq -r --arg f "$home/.claude/settings.json" '.[] | "raised\tdeny\t" + . + "\t" + $f')
+[ "$(printf '%s\n' "$OUT" | sed 1d)" = "$want" ] && ok "each entry the raise added is printed with the settings file that takes it" \
+  || fail "the raised entries are not the ones the update added: $OUT"
+
+jq -n --argjson new "$raised_0_95" '{permissions: {deny: $new[1:]}}' >"$home/.claude/settings.json"
+old_session
+[ "$RC" = 0 ] && [ "$(printf '%s\n' "$OUT" | sed 1d | cut -f 3)" = 'Edit(~/.claude/plugins/data/*/core/**)' ] \
+  && ok "an entry a loaded layer already holds is not printed as raised" || fail "raised entries already in force are printed: $OUT"
+jq -n --argjson new "$raised_0_95" '{permissions: {deny: $new}}' >"$home/.claude/settings.json"
+old_session
+expect_pass "with the raised entries added, the older session passes with nothing raised"
+
+old_install
+posture CLAUDE_PLUGIN_ROOT="$old_root" -- --settings "$old_profile"
+expect_fail "with no launcher token, an older profile is held to the installed floor" "8 of its entries"
+
+# What the session's own floor required still fails.
+old_install
+jq '{allowManagedPermissionRulesOnly: true, permissions: {deny: (.permissions.deny | map(select(. != "Bash(gh pr merge:*)")))}}' \
+  "$old_profile" >"$tmp/managed.json"
+old_session --managed "$tmp/managed.json"
+expect_fail "an entry the launch floor required and no counted layer holds still fails" "1 of its entries are in no loaded settings layer, among them Bash(gh pr merge:*)"
+jq '{allowManagedPermissionRulesOnly: true, permissions: {deny: .permissions.deny}}' "$old_profile" >"$tmp/managed.json"
+old_session --managed "$tmp/managed.json"
+[ "$RC" = 0 ] && [ "$(printf '%s\n' "$OUT" | sed 1d | cut -f 4 | sort -u)" = "$tmp/managed.json" ] \
+  && ok "where only managed rules count, the raised entries name the managed file" || fail "the raised entries name the wrong layer: $OUT"
+rm -f "$tmp/managed.json"
+old_install
+printf '{"disableAllHooks": true}\n' >"$proj/.claude/settings.local.json"
+old_session
+expect_fail "an older session with its hooks turned off still fails" "disableAllHooks"
+old_install
+posture CLAUDE_PLUGIN_ROOT="$tmp/nowhere" PLANWRIGHT_FLEET_STATE_DIR="$tmp/fleet" PLANWRIGHT_MC_TOKEN=old-token-0123456789 --
+expect_fail "an older session whose guards do not resolve still fails" "does not resolve"
+
+# A guard hook the raise added is raised the same way; one the launch floor
+# wired is still required.
+old_install
+jq '.hooks.PreToolUse |= map(select(.matcher != "Edit|Write|MultiEdit|NotebookEdit"))' "$old_profile" >"$tmp/p" && mv "$tmp/p" "$old_profile"
+old_session
+[ "$RC" = 0 ] && printf '%s\n' "$OUT" | grep -qxF "raised${TAB}hook${TAB}scripts/policy-guard.sh mission-control file${TAB}Edit|Write|MultiEdit|NotebookEdit" \
+  && ok "a guard hook newer than the session is raised, naming its matcher" || fail "a raised guard hook strands the session or is not named: $RC $OUT"
+
+absolute_profile | jq '{hooks}' >"$home/.claude/settings.json"
+old_session
+[ "$RC" = 0 ] && [ "$(printf '%s\n' "$OUT" | sed 1d)" = "$want" ] \
+  && ok "a newer guard hook a loaded layer already wires is not printed as raised" || fail "a raised guard hook already in force is printed: $RC $OUT"
+
+# Only a profile a planwright install shipped vouches for an older floor.
+old_install
+printf '{"name": "other"}\n' >"$old_root/.claude-plugin/plugin.json"
+posture CLAUDE_PLUGIN_ROOT="$repo_root" PLANWRIGHT_FLEET_STATE_DIR="$tmp/fleet" PLANWRIGHT_MC_TOKEN=old-token-0123456789 --
+expect_fail "a recorded profile outside a planwright root gives no older floor" "8 of its entries"
+old_install
+cp "$old_profile" "$old_root/config/other.json"
+old_row "$old_root/config/other.json"
+old_session
+expect_fail "a recorded profile that is not the shipped one gives no older floor" "8 of its entries"
+old_install
+mv "$old_profile" "$tmp/moved.json"
+ln -s "$tmp/moved.json" "$old_profile"
+old_session
+expect_fail "a recorded profile reached through a link gives no older floor" "8 of its entries"
+old_install
+jq '.permissions.deny = []' "$old_profile" >"$tmp/p" && mv "$tmp/p" "$old_profile"
+old_session
+expect_fail "a recorded profile with an empty deny list gives no older floor" "the shipped deny floor is not in force"
+old_install
+jq '.permissions.deny = [""]' "$old_profile" >"$tmp/p" && mv "$tmp/p" "$old_profile"
+old_session
+expect_fail "a recorded profile whose only deny entry is empty gives no older floor" "the shipped deny floor is not in force"
+# A reader that fails while the floors are compared refuses, never passes.
+real_sed=$(command -v sed)
+# bad_sed_session <D|H> <n>: the older session with a sed that fails its
+# <n>th read of that fact kind.
+bad_sed_session() {
+  old_install
+  rm -rf "$tmp/badsed"
+  mkdir -p "$tmp/badsed"
+  # shellcheck disable=SC2016 # stub source, expanded when the stub runs
+  printf '#!/bin/sh\ncase $2 in "s/^%s //p") echo x >>"%s"; [ "$(wc -l <"%s")" -ne %s ] || exit 2 ;; esac\nexec "%s" "$@"\n' \
+    "$1" "$tmp/badsed/calls" "$tmp/badsed/calls" "$2" "$real_sed" >"$tmp/badsed/sed"
+  chmod 755 "$tmp/badsed/sed"
+  posture PATH="$tmp/badsed:$PATH" CLAUDE_PLUGIN_ROOT="$old_root" PLANWRIGHT_FLEET_STATE_DIR="$tmp/fleet" PLANWRIGHT_MC_TOKEN=old-token-0123456789 --
+  rm -rf "$tmp/badsed"
+}
+# Two reads of each kind come before the launch floor's (the one loaded
+# layer, then the installed floor); the raised list reads the fourth.
+bad_sed_session D 3
+expect_fail "launch-floor deny entries that cannot be read fail" "the shipped deny floor cannot be compared"
+bad_sed_session H 3
+expect_fail "launch-floor guard hooks that cannot be read fail" "the shipped guard hooks cannot be compared"
+bad_sed_session H 4
+expect_fail "raised guard hooks that cannot be listed fail" "cannot be listed"
+# A raised line that cannot be built refuses, never a pass without it. The
+# stub fails once only: the refusal cleans its own reason with the same call.
+mkdir -p "$tmp/badtool"
+real_tr=$(command -v tr)
+# shellcheck disable=SC2016 # stub source, expanded when the stub runs
+printf '#!/bin/sh\nif [ "$1" = -d ] && [ ! -e "%s" ]; then : >"%s"; exit 1; fi\nexec "%s" "$@"\n' \
+  "$tmp/badtool/failed" "$tmp/badtool/failed" "$real_tr" >"$tmp/badtool/tr"
+chmod 755 "$tmp/badtool/tr"
+old_install
+posture PATH="$tmp/badtool:$PATH" CLAUDE_PLUGIN_ROOT="$old_root" PLANWRIGHT_FLEET_STATE_DIR="$tmp/fleet" PLANWRIGHT_MC_TOKEN=old-token-0123456789 --
+expect_fail "a settings file name that cannot be cleaned refuses" "cannot be listed"
+rm -f "$tmp/badtool/tr" "$tmp/badtool/failed"
+# The hook list goes missing after it was written, just before it is read.
+mkdir -p "$tmp/badtool/scratch"
+# shellcheck disable=SC2016 # stub source, expanded when the stub runs
+printf '#!/bin/sh\n[ "$1" != -d ] || rm -f "${STUB_SCRATCH:?}"/mc-posture.*/floor-hooks\nexec "%s" "$@"\n' \
+  "$real_tr" >"$tmp/badtool/tr"
+chmod 755 "$tmp/badtool/tr"
+old_install
+posture PATH="$tmp/badtool:$PATH" TMPDIR="$tmp/badtool/scratch" STUB_SCRATCH="$tmp/badtool/scratch" CLAUDE_PLUGIN_ROOT="$old_root" PLANWRIGHT_FLEET_STATE_DIR="$tmp/fleet" PLANWRIGHT_MC_TOKEN=old-token-0123456789 --
+expect_fail "a raised hook list that cannot be opened refuses" "cannot be listed"
+rm -rf "$tmp/badtool/tr" "$tmp/badtool/scratch"
+# The raised hook's script name is read by the name check, by the hook check,
+# then for its line: only the last one fails here.
+# shellcheck disable=SC2016 # stub source, expanded when the stub runs
+printf '#!/bin/sh\ncase $2 in "s|^"*) in=$(cat); case $in in *"mission-control file"*) echo x >>"%s"; [ "$(wc -l <"%s")" -ne 3 ] || exit 2 ;; esac; printf "%%s\\n" "$in" | "%s" "$@"; exit ;; esac\nexec "%s" "$@"\n' \
+  "$tmp/badtool/calls" "$tmp/badtool/calls" "$real_sed" "$real_sed" >"$tmp/badtool/sed"
+chmod 755 "$tmp/badtool/sed"
+old_install
+jq '.hooks.PreToolUse |= map(select(.matcher != "Edit|Write|MultiEdit|NotebookEdit"))' "$old_profile" >"$tmp/p" && mv "$tmp/p" "$old_profile"
+posture PATH="$tmp/badtool:$PATH" CLAUDE_PLUGIN_ROOT="$old_root" PLANWRIGHT_FLEET_STATE_DIR="$tmp/fleet" PLANWRIGHT_MC_TOKEN=old-token-0123456789 --
+expect_fail "a raised guard hook whose name cannot be read refuses" "cannot be listed"
+rm -f "$tmp/badtool/sed" "$tmp/badtool/calls"
+# A guard lookup that fails once, after the launch floor's hooks were found in
+# force (one lookup for the profile, one for each hook), raises none of them.
+real_jq=$(command -v jq)
+old_install
+hooks=$(jq '[.hooks.PreToolUse[].hooks[]] | length' "$old_profile")
+# shellcheck disable=SC2016 # stub source, expanded when the stub runs
+printf '#!/bin/sh\ncase $1 in -e) echo x >>"%s"; [ "$(wc -l <"%s")" -ne %s ] || exit 5 ;; esac\nexec "%s" "$@"\n' \
+  "$tmp/badtool/calls" "$tmp/badtool/calls" "$((hooks + 2))" "$real_jq" >"$tmp/badtool/jq"
+chmod 755 "$tmp/badtool/jq"
+posture PATH="$tmp/badtool:$PATH" CLAUDE_PLUGIN_ROOT="$old_root" PLANWRIGHT_FLEET_STATE_DIR="$tmp/fleet" PLANWRIGHT_MC_TOKEN=old-token-0123456789 --
+[ "$RC" = 0 ] && [ "$(printf '%s\n' "$OUT" | sed 1d)" = "$want" ] && ok "a hook the session was launched with is never printed as raised" \
+  || fail "a hook in force since launch is printed as raised: $RC $OUT"
+rm -rf "$tmp/badtool"
+# The report itself failing to print is not a pass: its pipe has no reader,
+# and SIGPIPE is ignored so the write fails instead of killing the check.
+old_install
+rm -f "$tmp/no-reader" "$tmp/write-rc"
+raised_check=(env -u CLAUDE_CONFIG_DIR -u PLANWRIGHT_ROOT -u CLAUDE_PROJECT_DIR HOME="$home" CLAUDE_PLUGIN_ROOT="$old_root"
+  PLANWRIGHT_FLEET_STATE_DIR="$tmp/fleet" PLANWRIGHT_MC_TOKEN=old-token-0123456789 /bin/bash "$POSTURE" check --managed "$absent")
+# A refusal exits 1 too, so the same call must first pass with a reader.
+OUT=$(cd "$proj" && "${raised_check[@]}" 2>"$tmp/err")
+RC=$?
+[ "$RC" = 0 ] && [ "$(printf '%s\n' "$OUT" | sed 1d)" = "$want" ] \
+  || fail "the report the next case cannot write does not pass when it can: $RC $OUT"
+(
+  trap '' PIPE
+  polls=0
+  while [ ! -e "$tmp/no-reader" ] && [ "$polls" -lt 600 ]; do
+    sleep 0.1
+    polls=$((polls + 1))
+  done
+  cd "$proj" && "${raised_check[@]}" 2>"$tmp/err"
+  echo "$?" >"$tmp/write-rc"
+) | {
+  exec 0<&-
+  : >"$tmp/no-reader"
+}
+RC=$(cat "$tmp/write-rc")
+[ "$RC" = 1 ] && grep -q "Broken pipe" "$tmp/err" && ok "a raised report that cannot be written exits 1" \
+  || fail "a raised report that could not be written exited $RC: $(cat "$tmp/err")"
+# The deny comparison runs for the installed floor, then the launch floor,
+# then the raised list: only the last one fails here.
+real_awk=$(command -v awk)
+mkdir -p "$tmp/badawk"
+# shellcheck disable=SC2016 # stub source, expanded when the stub runs
+printf '#!/bin/sh\ncase $1 in *"in have"*) echo x >>"%s"; [ "$(wc -l <"%s")" -lt 3 ] || exit 2 ;; esac\nexec "%s" "$@"\n' \
+  "$tmp/awk-calls" "$tmp/awk-calls" "$real_awk" >"$tmp/badawk/awk"
+chmod 755 "$tmp/badawk/awk"
+old_install
+posture PATH="$tmp/badawk:$PATH" CLAUDE_PLUGIN_ROOT="$old_root" PLANWRIGHT_FLEET_STATE_DIR="$tmp/fleet" PLANWRIGHT_MC_TOKEN=old-token-0123456789 --
+expect_fail "raised entries that cannot be listed fail, never a pass with some missing" "cannot be listed"
+rm -rf "$tmp/badawk" "$tmp/awk-calls"
+old_install
+jq 'del(.hooks)' "$old_profile" >"$tmp/p" && mv "$tmp/p" "$old_profile"
+old_session
+expect_fail "a recorded profile that wires no guard hook gives no older floor" "8 of its entries"
+old_install
+mv "$old_root/config" "$tmp/moved-config"
+ln -s "$tmp/moved-config" "$old_root/config"
+old_session
+expect_fail "a recorded profile whose config directory is a link gives no older floor" "8 of its entries"
+rm -rf "$old_root" "$tmp/moved-config"
+old_install
+jq '.hooks.PreToolUse = [{matcher: "Bash", hooks: [{type: "command", command: "true"}]}]' "$old_profile" >"$tmp/p" && mv "$tmp/p" "$old_profile"
+old_session
+expect_fail "a recorded profile whose only hook is no planwright guard gives no older floor" "is not wired for Bash"
+
+file_guard='Edit|Write|MultiEdit|NotebookEdit'
+raised_file_guard="raised${TAB}hook${TAB}scripts/policy-guard.sh mission-control file${TAB}$file_guard"
+old_install
+jq --arg m "$file_guard" '{allowManagedHooksOnly: true, hooks: {PreToolUse: (.hooks.PreToolUse | map(select(.matcher != $m)))}}' \
+  "$old_profile" >"$tmp/managed.json"
+old_session --managed "$tmp/managed.json"
+expect_fail "a guard the launch floor wired still fails where only managed hooks count and they lack it" "policy-guard.sh mission-control file is not wired for $file_guard"
+jq --arg m "$file_guard" '.hooks.PreToolUse |= map(select(.matcher != $m))' "$old_profile" >"$tmp/p" && mv "$tmp/p" "$old_profile"
+absolute_profile | jq '{hooks}' >"$home/.claude/settings.json"
+old_session --managed "$tmp/managed.json"
+[ "$RC" = 0 ] && [ "$(printf '%s\n' "$OUT" | sed 1d)" = "$want
+$raised_file_guard" ] \
+  && ok "where only managed hooks count, a guard another layer wires is raised and the deny entries name the user file" \
+  || fail "raised lines under allowManagedHooksOnly are wrong: $RC $OUT"
+rm -f "$tmp/managed.json"
+
+old_install
+jq --arg m "$file_guard" '.hooks.PreToolUse |= map(select(.matcher != $m))' "$PROFILE" >"$old_profile"
+old_session
+[ "$RC" = 0 ] && [ "$OUT" = "posture${TAB}pass
+$raised_file_guard" ] \
+  && ok "a raise that adds only a guard hook prints that hook alone" || fail "a hook-only raise is reported wrongly: $RC $OUT"
+
+old_install
+posture CLAUDE_CONFIG_DIR="$tmp/config${TAB}dir" CLAUDE_PLUGIN_ROOT="$old_root" PLANWRIGHT_FLEET_STATE_DIR="$tmp/fleet" PLANWRIGHT_MC_TOKEN=old-token-0123456789 --
+[ "$RC" = 0 ] && [ "$(printf '%s\n' "$OUT" | sed 1d | cut -f 4- | sort -u)" = "$tmp/configdir/settings.json" ] \
+  && ok "raised entries name the CLAUDE_CONFIG_DIR settings file, control characters dropped" || fail "raised entries name the wrong user file: $RC $OUT"
+
+reset
+absolute_profile >"$home/.claude/settings.json"
+mkdir -p "$tmp/badawk"
+printf '#!/bin/sh\nexit 2\n' >"$tmp/badawk/awk"
+chmod 755 "$tmp/badawk/awk"
+posture PATH="$tmp/badawk:$PATH" --
+expect_fail "a deny comparison that did not run fails" "cannot be compared with the loaded settings layers"
+rm -rf "$tmp/badawk"
+rm -rf "$old_root" "$tmp/fleet" "$tmp/moved.json"
+
 # A --project that names no directory would read every project layer as
 # absent, a disableAllHooks there included, so it fails rather than passes.
 reset
