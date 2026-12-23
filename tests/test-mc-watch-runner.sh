@@ -167,6 +167,50 @@ kill "$run_pid" 2>/dev/null
 check "the retrying runner exits on TERM once its pass ends" poll_until --deadline 60 --what "the runner's exit" -- pid_gone "$run_pid"
 run_pid=""
 
+# The runner's own signal handler, around a pass that ends just as the signal
+# lands (tried often, since only some tries hit that moment) and around one
+# signalled twice. A handler that never ends writes its error without end:
+# head stops it at the first lines, the CPU limit if it spins in silence. One
+# that blocks is left to the test runner's per-file deadline.
+cat >"$tmp/stop-wait.sh" <<EOF
+prog=stop-wait script_dir="$repo_root/scripts"
+. "\$script_dir/echo-safety.sh"
+. "\$script_dir/mc-lib.sh"
+pw_lock_release_all() { [ ! -e "$tmp/stop-wait.finished" ] || : >"$tmp/stop-wait.released"; }
+runner_sleeping=0
+$(sed -n '/^runner_exit() {/,/^}/p' "$repo_root/scripts/mc-watch.sh")
+trap 'runner_exit 143' TERM
+case \$1 in
+  race) { : >"$tmp/stop-wait.finished"; (:); kill -TERM \$\$; } & ;;
+  twice) { kill -TERM \$\$; sleep 1; kill -TERM \$\$; sleep 1; : >"$tmp/stop-wait.finished"; } & ;;
+esac
+wait "\$!"
+wait "\$!"
+EOF
+stop_wait() { # stop_wait <case>: sw_rc is 143 for an exit 143 that released the lock after the pass
+  rm -f "$tmp/stop-wait.released" "$tmp/stop-wait.finished"
+  (ulimit -t 5 && exec /bin/bash "$tmp/stop-wait.sh" "$1" 2>&1) | head -c 4096 >"$tmp/stop-wait.out"
+  sw_rc=${PIPESTATUS[0]}
+  [ -e "$tmp/stop-wait.released" ] || sw_rc="$sw_rc, its lock not released after its pass"
+}
+sw_tries=0
+sw_rc=143
+while [ "$sw_tries" -lt 60 ] && [ "$sw_rc" = 143 ]; do
+  sw_tries=$((sw_tries + 1))
+  stop_wait race
+done
+if [ "$sw_rc" = 143 ]; then
+  ok "a runner told to stop as its pass ends stops"
+else
+  fail "try $sw_tries of a stop as the pass ends exited $sw_rc: $(head -n 1 "$tmp/stop-wait.out")"
+fi
+stop_wait twice
+if [ "$sw_rc" = 143 ]; then
+  ok "a second signal does not cut the wait for the pass short"
+else
+  fail "a runner signalled twice exited $sw_rc: $(head -n 1 "$tmp/stop-wait.out")"
+fi
+
 setup '[alpha-duty]'
 mc_run mc-watch.sh pass --program alpha
 pids=$(cut -f1 "$wdir"/*.rec)
