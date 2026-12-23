@@ -497,6 +497,48 @@ func TestAnIntendedDifferenceIsTalliedApart(t *testing.T) {
 	}
 }
 
+// REQ-H1.14: a switch the operator turned off, or one that is live, takes no
+// record, so an excused difference is not logged as left out of one.
+func TestAnExcusedDifferenceNoWindowTakesIsNotLogged(t *testing.T) {
+	listed := sessions
+	listed.Intended = []Intended{{
+		Name: "late-owner", Requirement: "REQ-A1.1",
+		Excuses: func(c any) bool { return c == "late" },
+		Excused: []any{"late"}, NearMiss: []any{"later"},
+	}}
+	excusals := func(f *fixture) string {
+		t.Helper()
+		if err := f.Observe(t.Context(), listed.Name, Observation{Differs: "owner", Case: "late"}); err != nil {
+			t.Fatal(err)
+		}
+		return f.one("SELECT count(*) FROM decisions WHERE outcome='excused'")
+	}
+
+	f := build(t, listed)
+	f.rebase(listed, "sha256:a")
+	f.approve("a-1", ActOff, listed.Name)
+	if _, err := f.act(ActOff, listed, "a-1"); err != nil {
+		t.Fatal(err)
+	}
+	if got := excusals(f); got != "0" {
+		t.Errorf("switched off: %s logged, want none", got)
+	}
+
+	f = build(t, listed)
+	f.rebase(listed, "sha256:a")
+	if got := excusals(f); got != "1" {
+		t.Fatalf("on trial: %s logged, want 1", got)
+	}
+	f.clk.Advance(day)
+	f.eval()
+	if !f.live(listed, "") {
+		t.Fatal("the switch did not turn on")
+	}
+	if got := excusals(f); got != "1" {
+		t.Errorf("live: %s logged, want the trial's one", got)
+	}
+}
+
 // REQ-H1.14: an entry naming no live requirement, or with no excused case, no
 // near miss, or either answered wrongly, fails its check.
 func TestAnIntendedEntryIsChecked(t *testing.T) {

@@ -224,6 +224,13 @@ func (m *Mechanism) Observe(ctx context.Context, slice string, o Observation) er
 	case o.Differs != "" && o.Case != nil:
 		if i := slices.IndexFunc(s.Intended, func(d Intended) bool { return d.Excuses(o.Case) }); i >= 0 {
 			in.Differs, in.Uncounted = "", intended+s.Intended[i].Name
+			sw, err := m.st.ReadSwitch(ctx, s.Name)
+			if err != nil {
+				return err
+			}
+			if sw.Held || sw.State == store.SwitchOn {
+				return nil
+			}
 			if err := m.st.LogDecision(ctx, excused(s, s.Intended[i], o)); err != nil {
 				return err
 			}
