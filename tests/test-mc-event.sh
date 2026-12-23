@@ -370,6 +370,13 @@ mc-event: listed the first 2 of 8 events (--limit 2); prune the store or raise -
 mc_run mc-event.sh list --program odd e99.0000ab e100.0016ab e100.0004ab e99.0000ab e100.0fff
 odd_is "named events list once each, in id order, one that is gone passed over" \
   "$(printf '%s\n' "$odd_rows" | grep -e '^e99' -e '0004ab')" "mc-event: skipping e100.0016ab: a symbolic link"
+# A mark cut short of its newline still says submitted, and a submitted link is
+# passed over without a warning, by name as in a whole listing.
+printf 'submitted' >"$odd_mk/w1/e100.0003ab"
+printf 'submitted\n' >"$odd_mk/w1/e100.0016ab"
+mc_run mc-event.sh list --program odd --target w1 --pending e100.0000ab e100.0001ab e100.0003ab e100.0016ab
+odd_is "--pending judges a named event's mark as a whole listing does" \
+  "$(printf 'e100.0001ab\t100\tk-two\ts@2\t\tstaged')" ""
 
 # What a read costs does not follow the store's size: the shell lines traced
 # for a listing by id, a limited listing and a prune with nothing old are the

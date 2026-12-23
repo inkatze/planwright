@@ -50,6 +50,13 @@ event_files() {
   find "$store/events" -maxdepth 1 -name 'e*' \( -type f -print -o -type l -exec printf '%s/@\n' {} \; \) 2>/dev/null | sort -u
 }
 
+# submitted_ids: with --pending, a "- <id>" line for each event a mark says the
+# target was sent, from one listing of its marks.
+submitted_ids() {
+  [ "$pending" -eq 1 ] && [ -d "$store/marks/$target" ] || return 0
+  find "$store/marks/$target" -type f -name 'e*' -exec grep -lx submitted {} + 2>/dev/null | sed 's,.*/,- ,'
+}
+
 # event_rows <cap>: the store's events in id order, less those a "- <id>" line
 # ahead of the paths names, read in one awk. One whose line is plain ASCII in
 # the exact shape emit writes prints as its list row; any other (a link, a
@@ -378,7 +385,10 @@ case $verb in
       while IFS= read -r id; do
         list_one "$id"
       done <<EOF
-$(printf '%s\n' "${args[@]}" | sort -u)
+$({
+        submitted_ids
+        printf '%s\n' "${args[@]}"
+      } | sort -u | awk '/^- / { sent[substr($0, 3)] = 1; next } !($0 in sent)')
 EOF
     else
       # A mark decides whether an event counts, so with marks to read every
@@ -394,9 +404,7 @@ EOF
       # misses is only read below.
       rows=$(
         {
-          if [ "$pending" -eq 1 ] && [ "$marked" -eq 1 ]; then
-            find "$store/marks/$target" -type f -name 'e*' -exec grep -lx submitted {} + 2>/dev/null | sed 's,.*/,- ,'
-          fi
+          submitted_ids
           event_files
         } | event_rows "$cap"
       ) || mc_fail "cannot list the events of '$program'"
