@@ -67,9 +67,9 @@ property is required.
 kebab slug, a one-line grounds file, the declared record home, and, for a
 private ask, a public summary file — must survive the tower (a flight outlives
 the session that dispatched it), so that predicate is settled. The flight path
-drives the tmux and print rungs only, so the choice narrows to those two (an
-operator who names another is told so and asked for one of them); the other
-predicates are asked as usual.
+drives the tmux and print rungs only, so the choice narrows to tmux, or print
+when the operator picks it (one who names another is told so and asked again);
+the other predicates are asked as usual.
 
 **Ask when under-determined (REQ-C1.4).** If the petition does not determine
 the predicates — and most short petitions do not — offer the operator the rungs
@@ -83,20 +83,20 @@ petition is an operator act — so there is always someone to ask.)
 Run `scripts/orchestrate-backends.sh detect` (resolved literal path) for the
 present backends and their advertised sets. Keep only the rungs step 5
 dispatches: `stream-json-persistent` and `headless-oneshot` take no petition
-here, so never pick or offer them, and say so if the operator names one. Among
-the rest select by **advertised capabilities, never backend name**, per the
-`backend-capability-contract` doctrine (read here): of those satisfying step
-3's predicates, pick the lowest `overhead` class — work that does not need a
-full session does not pay for one. The cost class informs the choice; it never
-overrides a safety property.
+here, so never pick or offer them, and say so if the operator names one.
+`print` and `in-session` start no worker, so they meet no predicate and are
+taken only when the operator picks them. Among the rest select by **advertised
+capabilities, never backend name**, per the `backend-capability-contract`
+doctrine (read here): of those satisfying step 3's predicates, pick the lowest
+`overhead` class.
 
 **Ask when no sufficient rung is left (REQ-C1.4).** When none fits, whether
-**not advertised** on the host or not dispatched here, say so plainly: what was
-needed, what is present, what each fallback loses. Then name what the operator
-can do: install or start tmux (its detached window meets all three predicates),
-run the print rung's launch command themselves, degrade knowingly, or abort. Do
-not dispatch until answered; dispatch to an **insufficient rung** is never
-silent.
+**not advertised** on the host, not dispatched here, or tmux failed because no
+server runs, say so: what was needed, what is present, what each fallback
+loses. Then name the options: get a tmux server running (its detached window
+meets all three predicates), run the print rung's launch command by hand,
+degrade knowingly, or abort. Do not dispatch until answered; dispatch to an
+**insufficient rung** is never silent.
 
 ### 5. Dispatch through the seam
 
