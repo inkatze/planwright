@@ -598,7 +598,7 @@ HOOK_ENV=()
 # emptied explicitly: a mise-run suite inherits this checkout as PLANWRIGHT_ROOT,
 # which would otherwise grant the allow before self-location is consulted.
 HOOK_ENV=("PLANWRIGHT_ROOT=" "CLAUDE_PLUGIN_ROOT=")
-assert_allow "self-location arm — the hook's own sibling scripts/" "$REPO_ROOT/scripts/resolve-rule-doc.sh rigor" Bash "$PLUGIN_CWD"
+assert_allow "self-location arm — the hook's own sibling scripts/" "$GUARD_ROOT/scripts/resolve-rule-doc.sh rigor" Bash "$PLUGIN_CWD"
 HOOK_ENV=()
 # NEGATIVES: every containment escape and near-miss.
 HOOK_ENV=("PLANWRIGHT_ROOT=$PLUGIN_ROOT")

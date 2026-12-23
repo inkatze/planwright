@@ -1198,6 +1198,11 @@ by the resolved literal path (`<root>/scripts/fleet-streamjson.sh pending`, per
 [plugin-script invocation](../doctrine/plugin-script-invocation.md)); a `~` path
 or an unexpanded `$CLAUDE_PLUGIN_ROOT` falls to the permission prompt instead.
 
+Every approval below also needs the command written plainly: one line of simple
+commands with literal words, as [the tower posture](tower-posture-delta.md)
+lists under "How a line is read". A command holding a variable, an assignment,
+a loop or a redirect to a file prompts, so a worker names a path in full.
+
 So that a worker's routine closing moves raise no prompt at all, its command
 guard approves three own-unit acts under every self-approval policy: a plain
 `git push origin <unit branch>`, a `gh pr edit <n> --body-file <file>` of its

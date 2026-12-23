@@ -333,8 +333,8 @@ park_sites() {
   for _k in $5; do
     printf '%s\n' "$_sites" | grep -Fq "(\`$_k\`)" || fail "REQ-E1.9: no park site names the kind '$_k'"
   done
-  _partial="flight-record.sh' partial --flight-id $2 --kind <kind> --reason-file '$3/record/park-reason.md' --findings-file '$3/record/park-findings.md' --declined-file '$3/record/park-declined.md' --partial-path '$3'/partial-<run>.md"
-  _pushl="flight-lifecycle.sh' push awaiting-decision $2 --handle $4 --reason '<kind>'"
+  _partial="flight-record.sh partial --flight-id $2 --kind <kind> --reason-file '$3/record/park-reason.md' --findings-file '$3/record/park-findings.md' --declined-file '$3/record/park-declined.md' --partial-path '$3/partial-<run>.md'"
+  _pushl="flight-lifecycle.sh push awaiting-decision $2 --handle $4 --reason '<kind>'"
   printf '%s\n' "$1" | grep -Fq -- "$_partial" || fail "REQ-E1.9: the park procedure must render the partial record into the brief directory"
   [ "$(printf '%s\n' "$1" | grep -c 'push awaiting-decision')" -eq 1 ] \
     || fail "REQ-E1.9: the brief must push a park from the one park procedure only"
@@ -380,11 +380,10 @@ grep -Fxq "$wt" "$c/fleet/worktrees/registry" 2>/dev/null \
 case $(field "$OUT" handle) in none:*) ;; *) fail "the print rung has no process, so its handle must say none" ;; esac
 case $(field "$OUT" observe) in none:*) ;; *) fail "the print rung has no observe surface, so observe must say none" ;; esac
 launch=$(field "$OUT" launch)
-case $launch in
-  *"&& '$ROOT/scripts/fleet-dispatch-env.sh' '--root' '$ROOT' 'claude' '--worktree' 'flight-$fid' '--' "*) ;;
-  *) fail "print rung must report the native worktree launch through the dispatch environment pin, got: $launch" ;;
-esac
 brief=$(field "$OUT" brief)
+# The exact line: a plain word bare, the prompt quoted whole.
+[ "$launch" = "cd '$c/primary' && $ROOT/scripts/fleet-dispatch-env.sh --root $ROOT claude --worktree flight-$fid -- 'Read $brief and follow it exactly.'" ] \
+  || fail "print rung must report the native worktree launch through the dispatch environment pin, got: $launch"
 [ -f "$brief" ] || fail "the worker brief was not written ($brief)"
 case $brief in
   "$c/fleet/"*) ;;
@@ -440,7 +439,7 @@ fi
 for item in "quoted ask, sanitized per security-posture" "routing decision" "lens coverage" "a \`none\` row when its list was empty" "rigor scoping" "the worker handle" "revert path" "markup-neutralized"; do
   printf '%s\n' "$b" | grep -qi "$item" || fail "brief audit-record contract is missing '$item'"
 done
-printf '%s\n' "$b" | grep -Fq "flight-record.sh' render --home pr --flight-id $fid" \
+printf '%s\n' "$b" | grep -Fq "flight-record.sh render --home pr --flight-id $fid" \
   || fail "a pr-home brief must render the record through flight-record.sh"
 printf '%s\n' "$b" | grep -Fq -- "--ask-file '$(dirname "$brief")/ask.txt'" \
   || fail "the brief must render the ask from the copy dispatch left beside the brief"
@@ -469,10 +468,10 @@ printf '%s\n' "$b" | grep -q 'issue .git. and reads there without' \
 printf '%s\n' "$b" | grep -q 'prompts on a .cd. before a .git. call' \
   || fail "REQ-E1.4: the brief must say why a cd before git still prompts"
 [ "$(printf '%s\n' "$b" | tail -n 1 | cut -c1-15)" = '`FLIGHT-RESULT:' ] || fail "brief does not end on the result line"
-printf '%s\n' "$b" | grep -Fq "flight-lifecycle.sh' push awaiting-decision $fid --handle print-flight-$fid --reason" \
+printf '%s\n' "$b" | grep -Fq "flight-lifecycle.sh push awaiting-decision $fid --handle print-flight-$fid --reason" \
   || fail "a hard pause must push the awaiting-decision lifecycle event"
 park_sites "$b" "$fid" "$(dirname "$brief")" "print-flight-$fid" "$KINDS"
-printf '%s\n' "$b" | grep -Fq "flight-lifecycle.sh' push completion $fid --handle print-flight-$fid --landing \"pr:" \
+printf '%s\n' "$b" | grep -Fq "flight-lifecycle.sh push completion $fid --handle print-flight-$fid --landing \"pr:" \
   || fail "a pr-home brief must push the completion with the PR link"
 printf '%s\n' "$b" | grep -q "you are a relaunched worker" || fail "the brief must tell a relaunched worker to carry on from its commits"
 r=$(awk -F "$TAB" -v w="print-flight-$fid" '$1 == w' "$c/fleet/attention/state" 2>/dev/null)
@@ -514,13 +513,13 @@ printf '%s\n' "$OUT" | grep -qx "steps${TAB}convergence${TAB}polish self-review"
   || fail "the report must list the configured steps in order (out: $OUT)"
 printf '%s\n' "$b" | grep -q "specs/_flights/$fid.md" || fail "file-home brief must name the record file"
 printf '%s\n' "$b" | grep -qi "do not push" || fail "file-home brief must not push"
-printf '%s\n' "$b" | grep -Fq "flight-record.sh' land --flight-id $fid" \
+printf '%s\n' "$b" | grep -Fq "flight-record.sh land --flight-id $fid" \
   || fail "a file-home brief must land the record through flight-record.sh"
-printf '%s\n' "$b" | grep "flight-record.sh' land " | grep -Fq -- "--record-path 'specs/_flights/$fid.md'" \
+printf '%s\n' "$b" | grep "flight-record.sh land " | grep -Fq -- "--record-path 'specs/_flights/$fid.md'" \
   || fail "a file-home brief must pass the record path it computed to flight-record.sh"
 printf '%s\n' "$b" | grep -q 'render --home pr' && fail "a file-home brief must not render a PR body"
 park_sites "$b" "$fid" "$(dirname "$(field "$OUT" brief)")" "print-flight-$fid" "hard-pause point renderer landing question"
-printf '%s\n' "$b" | grep -Fq "flight-lifecycle.sh' push completion $fid --handle print-flight-$fid --landing 'record:specs/_flights/$fid.md'" \
+printf '%s\n' "$b" | grep -Fq "flight-lifecycle.sh push completion $fid --handle print-flight-$fid --landing 'record:specs/_flights/$fid.md'" \
   || fail "a file-home brief must push the completion with the record path"
 # The land line the brief prints lands the record when run as written.
 rd="$(dirname "$(field "$OUT" brief)")/record"
@@ -533,7 +532,7 @@ for h in 'Lens coverage' 'Auto-applicable' 'Agent-resolvable' 'Needs sign-off' '
   printf '#### %s\n\nnone\n\n' "$h"
 done >"$rd/audit.md"
 # shellcheck disable=SC2016 # strips the Markdown code span's backticks
-land_cmd=$(printf '%s\n' "$b" | grep "flight-record.sh' land " | sed 's/^`//; s/`$//')
+land_cmd=$(printf '%s\n' "$b" | grep "flight-record.sh land " | sed 's/^`//; s/`$//')
 wt4=$(field "$OUT" worktree)
 (cd "$wt4" && GIT_AUTHOR_NAME=test GIT_AUTHOR_EMAIL=test@example.invalid GIT_COMMITTER_NAME=test \
   GIT_COMMITTER_EMAIL=test@example.invalid /bin/sh -c "$land_cmd") >/dev/null 2>"$tmp/land.err" \
@@ -602,7 +601,7 @@ case $fb in
 esac
 case $fb in *"never copy this brief or the ask file into the worktree"*) ;; *) fail "the brief must keep the ask out of the worktree" ;; esac
 case $fb in *"the public summary in place of the ask"*) ;; *) fail "the brief's record contract must name the summary in place of the ask" ;; esac
-printf '%s\n' "$b" | grep "flight-record.sh' land " | grep -Fq -- "--public-summary-file '$bdir/public-summary.txt'" \
+printf '%s\n' "$b" | grep "flight-record.sh land " | grep -Fq -- "--public-summary-file '$bdir/public-summary.txt'" \
   || fail "the brief's land line must hand the renderer the public summary"
 rd="$bdir/record"
 printf 'Hardened the handler.\n' >"$rd/summary.md"
@@ -614,7 +613,7 @@ for h in 'Lens coverage' 'Auto-applicable' 'Agent-resolvable' 'Needs sign-off' '
   printf '#### %s\n\nnone\n\n' "$h"
 done >"$rd/audit.md"
 # shellcheck disable=SC2016 # strips the Markdown code span's backticks
-land_cmd=$(printf '%s\n' "$b" | grep "flight-record.sh' land " | sed 's/^`//; s/`$//')
+land_cmd=$(printf '%s\n' "$b" | grep "flight-record.sh land " | sed 's/^`//; s/`$//')
 (cd "$wt" && GIT_AUTHOR_NAME=test GIT_AUTHOR_EMAIL=test@example.invalid GIT_COMMITTER_NAME=test \
   GIT_COMMITTER_EMAIL=test@example.invalid /bin/sh -c "$land_cmd") >/dev/null 2>"$tmp/land.err" \
   || fail "the private-ask brief's land line must run as written: $(cat "$tmp/land.err")"
@@ -631,7 +630,7 @@ run dispatch hardened-handler --backend print --ask-file "$c/ask.txt" --grounds-
   --public-summary-file "$c/public.txt" --repo-root "$c/primary"
 [ "$RC" -eq 0 ] && [ "$(field "$OUT" home)" = pr ] || fail "a pr-home dispatch with a public summary (rc $RC: $ERR)"
 b=$(cat "$(field "$OUT" brief)")
-[ "$(printf '%s\n' "$b" | grep "flight-record.sh' render --home pr " | grep -c -- '--public-summary-file ')" -eq 2 ] \
+[ "$(printf '%s\n' "$b" | grep "flight-record.sh render --home pr " | grep -c -- '--public-summary-file ')" -eq 2 ] \
   || fail "the pr brief's render and re-emit lines must both hand over the public summary"
 no_private "pr dispatch stdout" "$OUT"
 # A blank or oversized summary is refused before anything is placed; without
@@ -672,7 +671,7 @@ ERR=$(cat "$tmp/err")
 [ "$(field "$OUT" model)" = sonnet ] && [ "$(field "$OUT" effort)" = high ] \
   || fail "the tier must come from --repo-root's config (model $(field "$OUT" model), effort $(field "$OUT" effort))"
 case $(field "$OUT" launch) in
-  *" '--model' 'sonnet' '--effort' 'high' '--' "*) ;;
+  *" --model sonnet --effort high -- 'Read "*) ;;
   *) fail "the print launch must carry the resolved tier: $(field "$OUT" launch)" ;;
 esac
 

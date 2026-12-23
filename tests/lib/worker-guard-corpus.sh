@@ -34,6 +34,16 @@
 #                        on stderr. Exit 0 when no row failed, 1 when one
 #                        did, 2 when the corpus, the column list, or the
 #                        sandbox is unusable or a hook call yields no verdict
+#   corpus_shape_load <guard>
+#                        read the guard's shape check (plain_command). From
+#                        then on a row the check refuses is expected to defer,
+#                        whatever its verdict columns say, and counts in
+#                        CORPUS_NOT_PLAIN. A guard without the check changes
+#                        nothing; exit 1 when its text cannot be read whole
+#
+# The verdict columns are the analysis's answer, so the script replay runs a
+# copy of the guard with the shape check off, and the smoke, which runs the
+# hook as shipped, loads the check.
 #
 # The session record each column injects is the guard's launch-time input
 # (the policy, the unit identity, the scratch root, the audit-log home, the
@@ -53,6 +63,28 @@ CORPUS_TAB=$(printf '\t')
 # Hook calls in flight at once. A test file holds one ticket of the suite's
 # pool, so this stays small.
 CORPUS_JOBS=4
+
+# corpus_shape_load <guard> (see the top of this file).
+CORPUS_SHAPE=
+corpus_shape_load() {
+  CORPUS_SHAPE=
+  grep -q '^plain_command() {$' "$1" || return 0
+  CORPUS_SHAPE="NL=\$'\\n'; TAB=\$'\\t'
+$(sed -n -e '/^readonly MAX_CMD_LEN=/p' -e '/^readonly PLAIN_WIDE=/p' \
+    -e '/^is_reserved() {$/,/^}$/p' -e '/^parent_step() {$/,/^}$/p' \
+    -e '/^plain_command() {$/,/^}$/p' "$1")"
+  if ! corpus_plain true || corpus_plain '(true)'; then
+    printf 'corpus: could not read the shape check of %s\n' "$1" >&2
+    return 1
+  fi
+}
+
+# corpus_plain <command>: 0 when the loaded shape check takes the command, or
+# none is loaded.
+corpus_plain() (
+  [ -n "$CORPUS_SHAPE" ] || exit 0
+  eval "$CORPUS_SHAPE" && plain_command "$1"
+)
 
 # corpus_policy <column>: the policy value a verdict column stands for.
 corpus_policy() {
@@ -338,6 +370,7 @@ corpus_replay() {
   local file=$1 runner=$2 columns=${3-1 2 3 4} parsed
   local kind line class state v1 v2 v3 v4 cmd col want got missed allowed verdicts pids seen n inflight payload broken=0
   CORPUS_ROWS=0
+  CORPUS_NOT_PLAIN=0
   CORPUS_FAILED=0
   CORPUS_FALSE_ALLOWS=0
   CORPUS_PENDING=0
@@ -420,6 +453,10 @@ EOF
     n=$((n + 1))
     CORPUS_ROWS=$((CORPUS_ROWS + 1))
     cmd=$(corpus_bind "$cmd")
+    if ! corpus_plain "$cmd"; then
+      CORPUS_NOT_PLAIN=$((CORPUS_NOT_PLAIN + 1))
+      v1=defer v2=defer v3=defer v4=defer
+    fi
     missed=0
     allowed=0
     for col in $columns; do

@@ -170,11 +170,12 @@ expect() {
   fi
 }
 
-expect allow "$z" "printf '%s\\n' x >> $z/demo/tasks.md" "an append to a bundle file in the root"
-expect allow "$z" "printf x > $z/demo/notes.md" "a new file in a bundle"
+expect defer "$z" "printf '%s\\n' x >> $z/demo/tasks.md" "a redirected append to a bundle file in the root"
+expect defer "$z" "printf x > $z/demo/notes.md" "a redirect to a new file in a bundle"
 expect allow "$z" "printf x | tee -a $z/demo/tasks.md" "tee -a into the root"
 expect allow "$z" "mkdir -p $z/_observations/entries/new" "mkdir -p under a reserved directory"
-expect allow "$z/" "printf x 2>> $z/demo/tasks.md" "an fd-prefixed append, the root handed with a trailing slash"
+expect allow "$z/" "printf x | tee -a $z/demo/tasks.md" "tee -a, the root handed with a trailing slash"
+expect defer "$z/" "printf x 2>> $z/demo/tasks.md" "an fd-prefixed append, the root handed with a trailing slash"
 if [ ! -e "$tmp/git-called" ]; then
   ok "guard: no git or config resolution ran for a write-zone verdict"
 else

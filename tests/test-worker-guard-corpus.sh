@@ -1,7 +1,8 @@
 #!/bin/bash
 # The worker guard's real-prompt corpus, replayed
 # (REQ-H1.3, REQ-A1.11): every row of tests/fixtures/worker-guard-corpus.tsv
-# runs through scripts/worker-command-guard.sh with a session record injected,
+# runs through the analysis of scripts/worker-command-guard.sh (its shape check
+# off, see tests/lib/guard-analysis-copy.sh) with a session record injected,
 # here under the empty policy and under the others in
 # tests/test-worker-guard-corpus-own-branch.sh,
 # tests/test-worker-guard-corpus-scratch.sh and
@@ -159,6 +160,22 @@ if ! corpus_replay "$f" fake_guard >/dev/null 2>&1 && [ "$CORPUS_FAILED" -eq 1 ]
   pass "self-check: a miss in a single policy column fails the row"
 else
   fail "self-check: a miss in one column went unnoticed (failed=$CORPUS_FAILED)"
+fi
+
+# With a guard's shape check loaded, a row it refuses is expected to defer.
+f=$(synthetic not-plain "$(row live allow allow allow allow true)" "$(row live allow allow allow allow '(true)')")
+if corpus_shape_load "$REPO_ROOT/scripts/worker-command-guard.sh" \
+  && corpus_replay "$f" fake_guard >/dev/null 2>&1 && [ "$CORPUS_NOT_PLAIN" -eq 1 ]; then
+  pass "self-check: a row the loaded shape check refuses is expected to defer"
+else
+  fail "self-check: the loaded shape check was not applied (not plain: $CORPUS_NOT_PLAIN, failed: $CORPUS_FAILED)"
+fi
+legacy=$SANDBOX/legacy-guard.sh
+printf '%s\n' '#!/bin/bash' >"$legacy"
+if corpus_shape_load "$legacy" && ! corpus_replay "$f" fake_guard >/dev/null 2>&1; then
+  pass "self-check: a guard without a shape check keeps the row's own verdict"
+else
+  fail "self-check: a guard without a shape check changed a verdict"
 fi
 
 # A hook call that dies yields no verdict, which must refuse the replay

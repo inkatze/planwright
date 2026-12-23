@@ -27,8 +27,8 @@ STATE=$CORPUS_BOX/state
 B=$CORPUS_UNIT_BRANCH
 GIT_ISO=("GIT_CONFIG_GLOBAL=/dev/null" "GIT_CONFIG_NOSYSTEM=1")
 # The guard's own root is an installed planwright root it trusts.
-SREC=$REPO_ROOT/scripts/step-record.sh
-SRUN=$REPO_ROOT/scripts/step-run.sh
+SREC=$GUARD_ROOT/scripts/step-record.sh
+SRUN=$GUARD_ROOT/scripts/step-run.sh
 printf 'x\n' >"$WT/out.log"
 printf 'x\n' >"$SCR/out.log"
 mkdir -p "$WT/nested"
