@@ -270,6 +270,42 @@ backend=(stream-json)
 unstub fleet-death-evidence.sh
 unstub orchestrate-relay.sh
 
+# A session relay that never ends and ignores the signal.
+stub fleet-streamjson.sh <<'EOF'
+#!/bin/sh
+if [ "$2" = w1 ]; then
+  trap '' TERM
+  printf '%s\n' "$$" >>"$HUNG"
+  : >"$AT"
+  while :; do sleep 0.1; done
+fi
+printf 'steered %s 1\n' "$2"
+EOF
+: >"$HUNG"
+sed -e 's/^STEER_SECONDS=.*/STEER_SECONDS=2/' -e 's/^STEER_GRACE=.*/STEER_GRACE=1/' \
+  "$repo_root/scripts/mc-wake.sh" | stub mc-wake.sh
+wake_setup pr-ready w1 w2
+OUT=$(mc_env /bin/sh "$inst/scripts/bounded-run.sh" -k 1 45 /bin/bash "$inst/scripts/mc-wake.sh" relay --program alpha 2>"$tmp/stderr")
+RC=$?
+ERR=$(cat "$tmp/stderr")
+expect_rc "a relay with one hung target ends" 0
+expect_out "the hung one is refused at its own bound" "refused${tab}w1${tab}124"
+expect_out "and the target after it is still sent its wake" "submitted${tab}w2${tab}1"
+expect_mark "the hung target's event stays pending" w1 none
+
+# The same, under a bound that sends no KILL after its TERM, as the one on a
+# prompt's arrival does not.
+sed 's/^STEER_GRACE=.*/STEER_GRACE=1/' "$repo_root/scripts/mc-wake.sh" | stub mc-wake.sh
+wake_setup pr-ready w1
+cut_relay "cut with no KILL to follow" 0
+# That bound does not wait for the relay to end.
+check "cut with no KILL to follow: the wake lock is freed" poll_until --what "the wake lock's release" -- test ! -L "$lock"
+# shellcheck disable=SC2046 # one pid per word
+check "no hung session relay is left running" poll_until --what "the hung relays' exit" -- pid_gone $(cat "$HUNG")
+# shellcheck disable=SC2046 # one pid per word
+kill -KILL $(cat "$HUNG") 2>/dev/null
+unstub mc-wake.sh
+
 # A session relay that ignores the signal is killed with the relay once the
 # grace is spent: its lock names a dead owner, which the next relay clears.
 stub fleet-streamjson.sh <<'EOF'

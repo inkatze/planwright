@@ -33,6 +33,15 @@ LISTED_MAX=20
 # whose lease is older than this has lost its mod, and the relay and the
 # tick take it back.
 MOD_LEASE=300
+# How long one stream-json wake may take, and how long one stopped there may
+# take to finish the message it is writing before it is killed. A session that
+# no longer reads its input would otherwise hold the wake lock, and every
+# target after it, for good: not every caller's bound sends a KILL. Over the
+# journal-lock and input-pipe waits of a steer; the grace is under the
+# runner's own (WAKE_GRACE in scripts/mc-watch.sh), which leaves the rest of
+# it for the mark.
+STEER_SECONDS=40
+STEER_GRACE=10
 
 usage() {
   mc_usage_fail "usage: mc-wake.sh target add|remove|list --program <p> [<worker>] [--mod] | relay --program <p> | tick --program <p> [--now <epoch>] | compose --program <p> <target>"
@@ -539,7 +548,8 @@ send() {
   sd_out=""
   sending=1
   if [ "$sd_mark" = submitted ]; then
-    sd_out=$(/bin/sh "$script_dir/fleet-streamjson.sh" steer "$sd_w" --message-file "$sd_msg" 2>/dev/null)
+    sd_out=$(/bin/sh "$script_dir/bounded-run.sh" -k "$STEER_GRACE" "$STEER_SECONDS" \
+      /bin/sh "$script_dir/fleet-streamjson.sh" steer "$sd_w" --message-file "$sd_msg" 2>/dev/null)
   else
     /bin/sh "$script_dir/orchestrate-relay.sh" deliver tmux "$sd_handle" "$sd_msg" >/dev/null 2>&1
   fi
