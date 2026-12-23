@@ -730,8 +730,8 @@ alpine_smoke_block="$(job_block alpine-smoke)"
     '/bin/sh scripts/ci-mac-results.sh "macos-suite=$MACOS_SUITE_RESULT"'
   assert_contains "the macOS verdict reads the smoke's result too" "$check_block" \
     '"macos-smoke=$MACOS_SMOKE_RESULT"'
-  assert_contains "the macOS suite runs on a push to main only" "$macos_block" "if: \${{ github.event_name == 'push' }}"
-  assert_contains "the macOS smoke runs on a push to main only" "$smoke_block" "if: \${{ github.event_name == 'push' }}"
+  assert_contains "the macOS suite runs on a push to main only" "$macos_block" "if: \${{ github.event_name == 'push' && needs.plan.outputs.mac_turn != 'superseded' }}"
+  assert_contains "the macOS smoke runs on a push to main only" "$smoke_block" "if: \${{ github.event_name == 'push' && needs.core-dist.outputs.mac_turn != 'superseded' }}"
   assert_contains "the macOS shard list comes from the plan's runner choice" "$macos_block" \
     'shard: ${{ fromJSON(needs.plan.outputs.mac_shards) }}'
   assert_contains "the plan job hands on the macOS runner and its shards" "$plan_block" \
