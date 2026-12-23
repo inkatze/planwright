@@ -6,8 +6,8 @@ import (
 	"time"
 )
 
-// turn names the core's own turn in direct mode, which a call of any session
-// sets off: the timers due and the passes due. Its row in passes holds when
+// turn names the core's own turn, which a call of any session sets off: the
+// timers due and the passes due. Its row in passes holds when
 // the next one is due.
 const turn = "turn"
 
@@ -15,8 +15,8 @@ const turn = "turn"
 // none for longer.
 const furthest = 24 * time.Hour
 
-// soonest is the least it is put off: a push that keeps failing is due at once
-// each time, and every call would start a turn.
+// soonest is the least it is put off: a timer that could not be fired stays
+// overdue, and every call would start a turn.
 const soonest = time.Minute
 
 // ClaimTurn says whether the core's turn is due and the caller is the one to
@@ -48,12 +48,14 @@ func (s *Store) NextTurn(ctx context.Context, rt Routing, within time.Duration) 
 				next = due
 			}
 		}
-		// Every push still owed, one just tried included.
-		unmade, err := scan(ctx, tx, owed, now.Unix())
-		if err != nil {
+		// Every push still owed, one just tried included. One never tried is
+		// due now.
+		var tried sql.NullInt64
+		if err := tx.QueryRowContext(ctx, `SELECT min(coalesce((SELECT n.tried FROM inbox_notices AS n WHERE n.item=inbox_items.id), ?))
+			FROM inbox_items WHERE `+owed, now.Add(-rt.Redeliver).Unix(), now.Unix(), now.Unix()).Scan(&tried); err != nil {
 			return err
 		}
-		if again := now.Add(rt.Redeliver); len(unmade) > 0 && again.Before(next) {
+		if again := time.Unix(tried.Int64, 0).Add(rt.Redeliver); tried.Valid && again.Before(next) {
 			next = again
 		}
 		if first := now.Add(soonest); next.Before(first) {
