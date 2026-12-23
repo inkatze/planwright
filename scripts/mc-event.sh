@@ -47,7 +47,7 @@ valid_id() {
 # event_files: every regular file and symbolic link of the store named like an
 # event, one path per line in id order, a link's path followed by "/@".
 event_files() {
-  find "$store/events" -maxdepth 1 -name 'e*' \( -type f -print -o -type l -exec printf '%s/@\n' {} \; \) 2>/dev/null | sort -u
+  find "$store/events" -maxdepth 1 -name 'e*' \( -type f -print -o -type l -exec printf '%s/@\n' {} + \) 2>/dev/null | sort -u
 }
 
 # submitted_ids: with --pending, a "- <id>" line for each event a mark says the
