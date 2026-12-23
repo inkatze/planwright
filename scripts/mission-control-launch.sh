@@ -1169,8 +1169,15 @@ cmd_launch() {
   if [ -n "$pr" ]; then
     command -v gh >/dev/null 2>&1 || die "refusing to launch $name: --pr needs gh to read pull request #$pr" 4
     command -v jq >/dev/null 2>&1 || die "refusing to launch $name: --pr needs jq to read pull request #$pr" 4
-    pr_json=$(cd -- "${repo:-.}" 2>/dev/null && gh pr view "$pr" --json headRefName,headRefOid,state,isCrossRepository 2>&1 </dev/null) \
-      || die "refusing to launch $name: gh could not read pull request #$pr ($(sanitize_printable "$pr_json" | cut -c1-200))" 4
+    # gh prints hints on stderr beside a good answer, so only stdout is parsed.
+    pr_errf=$(mktemp "${TMPDIR:-/tmp}/$me.XXXXXX") || die "cannot create a temporary file"
+    pr_rc=0
+    pr_json=$(cd -- "${repo:-.}" 2>/dev/null && gh pr view "$pr" --json headRefName,headRefOid,state,isCrossRepository 2>"$pr_errf" </dev/null) || pr_rc=$?
+    pr_err=$(sanitize_printable "$(tr '\n' ' ' <"$pr_errf" | sed 's/ *$//')" 'no error text' | cut -c1-200)
+    rm -f "$pr_errf"
+    [ "$pr_rc" = 0 ] || die "refusing to launch $name: gh could not read pull request #$pr ($pr_err)" 4
+    printf '%s' "$pr_json" | jq -es 'length > 0' >/dev/null 2>&1 \
+      || die "refusing to launch $name: gh printed output that is not JSON for pull request #$pr ($pr_err)" 4
     pr_branch=$(printf '%s' "$pr_json" | jq -r 'if .state == "OPEN" and .isCrossRepository == false then .headRefName else empty end' 2>/dev/null) || pr_branch=''
     pr_oid=$(printf '%s' "$pr_json" | jq -r '.headRefOid // empty' 2>/dev/null) || pr_oid=''
     [ -n "$pr_branch" ] \

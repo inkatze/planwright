@@ -910,6 +910,9 @@ cmd_save() {
   fi
 }
 
+# signed_in_hosts — the hosts a `gh auth status` read on stdin is signed in to.
+signed_in_hosts() { sed -n 's/.*Logged in to \([^ ]*\).*/\1/p'; }
+
 # confirm_private <venture-dir> — the remote must still be private at push
 # time: a repository made public since creation, or one whose visibility
 # cannot be read, is never pushed to.
@@ -920,7 +923,10 @@ confirm_private() {
   # GitHub host the CLI is signed in to can answer for its visibility.
   cp_urls=$(push_urls "$1")
   [ -n "$cp_urls" ] || die 6 "not shared: this venture has no remote to check; nothing was sent"
-  cp_hosts=$(gh auth status 2>&1 | sed -n 's/.*Logged in to \([^ ]*\).*/\1/p') || cp_hosts=
+  # The status is on stdout, or on stderr from an older gh; the two are never
+  # read together, so a stderr notice that names a host is no sign-in to it.
+  cp_hosts=$(gh auth status 2>/dev/null | signed_in_hosts) || cp_hosts=
+  [ -n "$cp_hosts" ] || cp_hosts=$(gh auth status 2>&1 >/dev/null | signed_in_hosts) || cp_hosts=
   [ -n "$cp_hosts" ] || die 6 "not shared: cannot confirm the remote repository is still private (is the GitHub CLI installed and signed in?); nothing was sent"
   printf '%s\n' "$cp_urls" | while IFS= read -r cp_url; do
     cp_host=$(url_host "$cp_url")

@@ -56,14 +56,28 @@ answer() {
   fi
 }
 
+# gh prints hints on stderr beside a good answer, so only stdout is parsed and
+# stderr is kept for the warning.
+errf=$(mktemp "${TMPDIR:-/tmp}/pr-agent-reviewed.XXXXXX") || errf=/dev/null
+trap '[ "$errf" = /dev/null ] || rm -f "$errf"' EXIT
+
+# stderr_text — the failed read's stderr as workflow-command text: one line,
+# no control bytes, cut short, % escaped.
+stderr_text() {
+  local said
+  said=$(tr '\n' ' ' <"$errf" | tr -d '\000-\037\177' | sed 's/ *$//' | cut -c1-200)
+  said=${said:-no error text}
+  printf '%s' "${said//\%/%25}"
+}
+
 # The marker line is the one .github/workflows/pr-agent.yml writes.
 # shellcheck disable=SC2016 # a jq program
 if ! marks=$(gh api --paginate "repos/$GITHUB_REPOSITORY/issues/$pr/comments?per_page=100" --jq '
   .[] | select(.user.login == "github-actions[bot]")
   | (.body // "") | split("\n")[0]
   | capture("^<!-- pr-agent-run: id=[0-9]+\\.[0-9]+ head=(?<head>[0-9a-f]*) status=(?<status>[a-z_]+) -->$")?
-  | .head + " " + .status' 2>&1); then
-  printf '::warning title=PR-Agent run marker unread::The run markers of PR #%s could not be read, so this head is reviewed.\n' "$pr"
+  | .head + " " + .status' 2>"$errf"); then
+  printf '::warning title=PR-Agent run marker unread::The run markers of PR #%s could not be read, so this head is reviewed (stderr: %s).\n' "$pr" "$(stderr_text)"
   answer false
   exit 0
 fi
@@ -79,9 +93,9 @@ if [ "$event" != ready_for_review ]; then
 fi
 
 script_dir=$(cd "$(dirname "$0")" && pwd) || exit 2
-if ! rule=$(cat -- "$script_dir/cubic-review.jq") \
-  || ! commits=$(gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$pr/reviews?per_page=100" --jq "$rule cubic_reviewed_commits" 2>&1); then
-  printf '::warning title=cubic reviews unread::The reviews of PR #%s could not be read, so this head is reviewed.\n' "$pr"
+if ! rule=$(cat -- "$script_dir/cubic-review.jq" 2>"$errf") \
+  || ! commits=$(gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$pr/reviews?per_page=100" --jq "$rule cubic_reviewed_commits" 2>"$errf"); then
+  printf '::warning title=cubic reviews unread::The reviews of PR #%s could not be read, so this head is reviewed (stderr: %s).\n' "$pr" "$(stderr_text)"
   answer false
   exit 0
 fi
