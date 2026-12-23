@@ -2,6 +2,7 @@ package hook
 
 import (
 	"context"
+	"errors"
 	"testing"
 
 	"github.com/inkatze/planwright/core/internal/call"
@@ -13,6 +14,13 @@ type orderedSwitch struct {
 	Switch
 	before func(write string)
 }
+
+// failingSwitch fails every trial record.
+type failingSwitch struct{ Switch }
+
+var errTrial = errors.New("the trial record failed")
+
+func (failingSwitch) Observe(context.Context, string, liveswitch.Observation) error { return errTrial }
 
 func (o orderedSwitch) Rebase(ctx context.Context, slice, rules string) error {
 	o.before("rebase")
@@ -67,5 +75,29 @@ func TestAFailedTrialRecordKeepsTheLogEntry(t *testing.T) {
 	_ = a.PreToolUse(ctx, questionCall(t, goodQuestion))
 	if n := len(questionEntries(t, a.Store)); n != 1 || len(logged(t, a.Store)) != 2 {
 		t.Errorf("%d question entries of %d logged, want both kept", n, len(logged(t, a.Store)))
+	}
+}
+
+// A question's failed trial record is the hook's own error.
+func TestAQuestionsFailedTrialRecordIsReported(t *testing.T) {
+	a := newAsked(t, nil, rulesOf(t, allRules...), false)
+	a.Questions.Switch = failingSwitch{a.sw}
+	if err := a.PreToolUse(context.Background(), questionCall(t, goodQuestion)); !errors.Is(err, errTrial) {
+		t.Errorf("the hook returned %v", err)
+	}
+}
+
+// A sandbox profile entry that cannot be logged is reported, for a session of
+// a known type and for one of none.
+func TestAProfileEntryNotLoggedIsReported(t *testing.T) {
+	for _, kind := range []string{call.HeadlessWorker, ""} {
+		p := newProfiled(t, call.HeadlessWorker)
+		ctx, stop := context.WithCancel(context.Background())
+		stop()
+		j := judged{call: call.Call{Tool: "Bash", Input: []byte(`{"command":"ls"}`), Cwd: "/work"}}
+		j.entry.Kind = kind
+		if err := p.shadowProfile(ctx, j); !errors.Is(err, context.Canceled) {
+			t.Errorf("session type %q: the shadow run returned %v", kind, err)
+		}
 	}
 }

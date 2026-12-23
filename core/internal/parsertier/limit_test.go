@@ -15,10 +15,10 @@ func TestACommandPastTheParsingLimitAsks(t *testing.T) {
 	if v := judge(t, "echo "+word[:len(word)/2]); outcome(v) != engine.Allow {
 		t.Fatalf("a command within the limit: %+v, want it allowed", v)
 	}
-	if v := judge(t, "echo "+word); outcome(v) != engine.Ask {
+	if v := judge(t, "echo "+word); outcome(v) != engine.Ask || !strings.Contains(v.Reason, "parsing limit") {
 		t.Errorf("a command past the limit: %+v, want an ask", v)
 	}
-	if v := inString("echo " + word); outcome(v) != engine.Ask {
+	if v := inString("echo " + word); outcome(v) != engine.Ask || !strings.Contains(v.Reason, "parsing limit") {
 		t.Errorf("a command string past the limit: %+v, want an ask", v)
 	}
 }

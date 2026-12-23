@@ -5,6 +5,7 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/inkatze/planwright/core/internal/store"
 )
@@ -119,6 +120,27 @@ func TestEachSliceIsHeldToItsOwnRules(t *testing.T) {
 	}
 }
 
+// The versions are compared under the write lock: one recorded after the turn
+// read the rules still holds the slice.
+func TestAVersionRecordedDuringATurnHoldsTheSlice(t *testing.T) {
+	f := build(t, question)
+	f.see(question, "")
+	f.clk.Advance(3 * day)
+	read := f.opts.Rules
+	f.opts.Rules = func(ctx context.Context, slice, judged string) (string, error) {
+		if err := f.st.UpdateSwitch(ctx, slice, nil, func(sw store.Switch, _ time.Time) (*store.SwitchWrite, error) {
+			return &store.SwitchWrite{State: sw.State, Version: "code sha256:d"}, nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+		return read(ctx, slice, judged)
+	}
+	f.waits(f.eval(), question, "code sha256:d")
+	if f.live(question, "") {
+		t.Error("the slice went live under a version recorded during the turn")
+	}
+}
+
 // A slice with no digest of its own code, or with no version recorded, names
 // no check that was tested, so it never goes on.
 func TestASliceWithNoVersionNeverTurnsOn(t *testing.T) {
@@ -195,6 +217,48 @@ func TestAnActNeedsTheVersionItsRecordNames(t *testing.T) {
 				t.Error("the refused act used its record, logged a flip or moved the switch")
 			}
 		})
+	}
+}
+
+// The operator's go-live compares the version under the write lock too: one
+// recorded while the act tests its own is refused, the record left unused.
+func TestAVersionRecordedDuringAGoLiveRefusesIt(t *testing.T) {
+	f := build(t, question)
+	f.see(question, "")
+	f.approve("a-1", ActOn, question.Name)
+	read := f.opts.Rules
+	f.opts.Rules = func(ctx context.Context, slice, judged string) (string, error) {
+		if err := f.Rebase(ctx, slice, "sha256:b"); err != nil {
+			t.Fatal(err)
+		}
+		return read(ctx, slice, judged)
+	}
+	if _, err := f.act(ActOn, question, "a-1"); !errors.Is(err, ErrRefused) || !strings.Contains(err.Error(), question.version("sha256:b")) {
+		t.Errorf("the act came back as %v; want a refusal naming the version recorded meanwhile", err)
+	}
+	if f.live(question, "") || !f.unused() {
+		t.Error("the refused go-live turned the switch on or used its record")
+	}
+}
+
+// An early go-live whose turn ends while its rules are read comes back as the
+// turn's own error, not as a refusal.
+func TestAGoLiveEndedWhileItsRulesAreReadIsNotARefusal(t *testing.T) {
+	f := build(t, question)
+	f.see(question, "")
+	f.approve("a-1", ActOn, question.Name)
+	ctx, end := context.WithCancel(context.Background())
+	defer end()
+	f.opts.Rules = func(context.Context, string, string) (string, error) {
+		end()
+		return "", errors.New("signal: killed")
+	}
+	_, err := f.Act(ctx, Request{Act: ActOn, Slice: question.Name, Approval: "a-1", Commit: commit})
+	if !errors.Is(err, context.Canceled) || errors.Is(err, ErrRefused) {
+		t.Errorf("the act came back as %v", err)
+	}
+	if f.live(question, "") || !f.unused() {
+		t.Error("the ended go-live turned the switch on or used its record")
 	}
 }
 

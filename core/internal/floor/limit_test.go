@@ -14,7 +14,7 @@ func TestACommandPastTheParsingLimitIsAskedAbout(t *testing.T) {
 	word := "x" + strings.Repeat("#x", shellparse.Limit+1)
 	hits := New().Classify(row, bash("echo "+word))
 	for _, k := range append([]Class{ClassUnresolved}, Kinds...) {
-		if !slices.ContainsFunc(hits, func(h Hit) bool { return h.Class == k && !h.Certain }) {
+		if !slices.ContainsFunc(hits, func(h Hit) bool { return h.Class == k && !h.Certain && strings.Contains(h.Reason, "parsing limit") }) {
 			t.Errorf("%s is not asked about", k)
 		}
 	}
@@ -23,7 +23,8 @@ func TestACommandPastTheParsingLimitIsAskedAbout(t *testing.T) {
 	}
 }
 
-// The parsing limit applies alike to each run the floor judges.
+// The parsing limit applies alike to each run the floor judges, and a run
+// within it changes nothing.
 func TestTheParsingLimitAppliesToEachRun(t *testing.T) {
 	h := &hits{}
 	h.unknownRuns("mytool", lits("eval", strings.Repeat("#", shellparse.Limit+1)), 0)
@@ -31,5 +32,10 @@ func TestTheParsingLimitAppliesToEachRun(t *testing.T) {
 		if !slices.ContainsFunc(h.out, func(h Hit) bool { return h.Class == k && !h.Certain }) {
 			t.Errorf("%s is not asked about", k)
 		}
+	}
+	n := len(h.out)
+	h.unknownRuns("mytool", lits("eval", "ls"), 0)
+	if len(h.out) != n || !h.limited {
+		t.Errorf("a later run added %+v, the limit still noted: %v", h.out[n:], h.limited)
 	}
 }

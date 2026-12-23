@@ -69,6 +69,33 @@ func TestEachRegisteredSliceGoesOnUnderTheVersionTested(t *testing.T) {
 	}
 }
 
+// The hook records the engine under the version a turn tests: its own code
+// with the routine policy in force.
+func TestTheHookRecordsTheEngineVersionATurnTests(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "store")
+	root := settingsRoot(t)
+	worker(t, dir)
+	if rc, _, errw := hook(t, payload("Bash", `{"command":"git status"}`), "pretooluse", "--store", dir, "--root", root); rc != exitOK {
+		t.Fatalf("exit %d, stderr %q", rc, errw)
+	}
+	body, err := os.ReadFile(filepath.Join(root, "config", policy.Name))
+	if err != nil {
+		t.Fatal(err)
+	}
+	rules, err := rulesInForce(root)(t.Context(), corehook.EngineSlice, digestOf(body))
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, m, err := openSwitches(t.Context(), fixed, root, dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	if ok, err := m.Current(t.Context(), corehook.EngineSlice, rules); err != nil || !ok {
+		t.Errorf("the version the hook recorded is the one tested: %v, %v", ok, err)
+	}
+}
+
 // A routine policy changed since the engine last recorded its check holds the
 // engine, and says so, while the slices that do not read it go on.
 func TestAChangedPolicyHoldsTheEngineAlone(t *testing.T) {
