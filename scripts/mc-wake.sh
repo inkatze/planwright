@@ -37,9 +37,10 @@ MOD_LEASE=300
 # take to finish the message it is writing before it is killed. A session that
 # no longer reads its input would otherwise hold the wake lock, and every
 # target after it, for good: not every caller's bound sends a KILL. Over the
-# journal-lock and input-pipe waits of a steer; the grace is under the
-# runner's own (WAKE_GRACE in scripts/mc-watch.sh), which leaves the rest of
-# it for the mark.
+# journal-lock and input-pipe waits of a steer at their defaults (a much
+# longer fleet_input_write_timeout_seconds is cut short here); the grace is
+# under the runner's own (WAKE_GRACE in scripts/mc-watch.sh), which leaves the
+# rest of it for the mark.
 STEER_SECONDS=40
 STEER_GRACE=10
 # How long a relay waits for the wake lock: longer than one hung wake holds
@@ -165,7 +166,9 @@ Usage:
         refused<TAB><worker><TAB><exit>      the relay declined (a dialog
                                              open, an earlier wake staged,
                                              a message shaped like a new
-                                             unit of work)
+                                             unit of work), or was stopped:
+                                             124 at its own time limit, 143
+                                             with the relay
         failed<TAB><worker>                  its events could not be read
                                              or marked (named on stderr)
       or `paused` under the fleet daemon pause (`blocked<TAB><exit>` when
