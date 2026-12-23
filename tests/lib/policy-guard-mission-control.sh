@@ -94,7 +94,7 @@ table_share() {
 run_table_share() {
   local share=$1 ran=0 row want class surface knob reason input
   if [ $# -ne 1 ]; then
-    fail "run_table_share runs one share, not '$*': the whole-table check would count every number named"
+    fail "run_table_share runs one share, not '$*'"
     return
   fi
   if ! table_share "$share" >"$SANDBOX/share"; then

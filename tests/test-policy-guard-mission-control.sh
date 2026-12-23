@@ -20,9 +20,11 @@ unset CDPATH
 . "$(cd "$(dirname "$0")" && pwd)/lib/policy-guard-mission-control.sh"
 NL=$'\n'
 
-# named_shares <file>... — the shares the files' run_table_share calls name.
+# named_shares <file>... — the shares the files' run_table_share calls name. Only
+# a call with one number and nothing after it counts: a number in a trailing
+# comment or redirect would stand in for a share no file runs.
 named_shares() {
-  sed -n 's/^[[:space:]]*run_table_share //p' "$@"
+  sed -n 's/^[[:space:]]*run_table_share \([0-9][0-9]*\)[[:space:]]*$/\1/p' "$@"
 }
 
 # misrun_rows <row-count> <share>... — the numbers of the rows that the shares
