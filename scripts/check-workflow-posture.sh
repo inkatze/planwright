@@ -195,9 +195,11 @@
 #     or the harness has a `strategy.matrix`;
 #   - macOS runs once per push to main and on no pull-request event: every
 #     macOS job carries the job-level `if: github.event_name == 'push'`,
-#     alone, and no job it needs, directly or through another, carries a
-#     job-level `if:` that could skip it; the `push` trigger carries exactly
-#     `branches: [main]` and no other filter;
+#     alone or followed only by `&& needs.<job>.outputs.mac_turn !=
+#     'superseded'` (a commit a newer push took over), and no job it needs,
+#     directly or through another, carries a job-level `if:` that could skip
+#     it; the `push` trigger carries exactly `branches: [main]` and no other
+#     filter;
 #   - each push to main takes a concurrency group of its own that nothing
 #     cancels: the top-level `concurrency.group` is `${{ github.event_name ==
 #     'push' && format('<prefix>{0}', github.run_id) || <the other events'
@@ -208,11 +210,14 @@
 #     newer push to main take over an older one's macOS work, and its `group`
 #     names `github.ref` (no other ref's run shares it), a `matrix.` value on
 #     a sharded job (the shards of one run do not cancel one another), and
-#     `startsWith(github.event.head_commit.message, 'chore: release ')` and
-#     `github.run_attempt != '1'` with `github.run_id` (a release commit's
-#     run, which the release gates read, keeps its macOS jobs, and a re-run
-#     cannot cancel the newest run's), in exactly the shape ci.yml spells,
-#     only the group prefixes and the shard key varying;
+#     `startsWith(github.event.head_commit.message, 'chore: release ')`,
+#     `github.run_attempt != '1'` and `needs.<job>.outputs.mac_turn !=
+#     'newest'` with `github.run_id` (a release commit's run, which the
+#     release gates read, keeps its macOS jobs, and neither a re-run nor an
+#     older push arriving late can cancel the newest run's), in exactly the
+#     shape ci.yml spells, only the group prefixes, the shard key and the turn
+#     job varying; the turn job is one the macOS job needs, the same in its
+#     `if:` and its group, and its last step is the one that reads the turn;
 #   - the `check` job joins the macOS results on a main run: it needs every
 #     macOS job and carries a step named `macOS results`, whose `if:` is that
 #     same push gate, alone, and which binds each macOS job's
@@ -1131,6 +1136,15 @@ function mac_gate(t) {
   sub(/^\$\{\{[ \t]*/, "", t); sub(/[ \t]*\}\}$/, "", t)
   return (t == "github.event_name == 'push'")
 }
+# The push gate narrowed to a run no newer push has superseded, which only a
+# macOS job may carry: the job whose `mac_turn` output it reads, else "".
+function turn_gate(t) {
+  t = squeeze(t)
+  sub(/^\$\{\{ ?/, "", t); sub(/ ?\}\}$/, "", t)
+  if (t !~ /^github[.]event_name == 'push' && needs[.][A-Za-z_][A-Za-z0-9_-]*[.]outputs[.]mac_turn != 'superseded'$/) return ""
+  sub(/^.* needs[.]/, "", t); sub(/[.]outputs[.].*$/, "", t)
+  return t
+}
 # Runs of whitespace as one space, none at either end.
 function squeeze(t) { gsub(/[ \t]+/, " ", t); sub(/^ /, "", t); sub(/ $/, "", t); return t }
 function platform(t) { return tolower(t) ~ /runner\.os|runner\.arch|matrix\.os|macos|ubuntu|alpine|linux|windows|darwin/ }
@@ -1166,6 +1180,7 @@ $1 == "QG" { jgroup[$2] = jgroup[$2] " " $4 }
 $1 == "I" {
   jif[$2] = $3
   if (mac_gate($4)) macgate[$2] = 1
+  else if (turn_gate($4) != "") turnjob[$2] = turn_gate($4)
   else { other_if[$2] = 1; if (!run_anyway($4)) { gated[$2] = 1; cond[$2] = 1 } }
   if (platform($4)) v(file ":" $3 ": job '" $2 "' is gated by an `if:` naming a platform, so that platform can stop running it")
 }
@@ -1180,19 +1195,21 @@ $1 == "H" {
 $1 == "T" { v(file ":" $2 ": a line swallows a failure (`||` onto true, `:`, or exit 0, on its line or the next, or `set +e` in any spelling the header names); every step on every platform must block") }
 END {
   nalpine = 0
+  turn_if = "`github.event_name == 'push' && needs.<job>.outputs.mac_turn != 'superseded'`"
   for (i = 1; i <= nj; i++) {
     j = job[i]; base = img[j]; sub(/.*\//, "", base)
     if (base ~ /^alpine([:@]|$)/) { kind[j] = "alpine"; nalpine++ }
     else if (img[j] == "" && mac_runs_on(ro[j])) kind[j] = "macos"
     else if (img[j] == "" && ro[j] ~ /^ubuntu-/) kind[j] = "ubuntu"
     isjob[j] = 1
+    if (j in turnjob) { if (kind[j] == "macos") macgate[j] = 1; else { gated[j] = 1; cond[j] = 1 } }
     if (kind[j] != "macos" && (j in macgate)) gated[j] = 1
     if (kind[j] == "alpine" && (j in jif))
       v(file ":" jif[j] ": Alpine job '" j "' carries a job-level `if:`; a Linux job runs on every pull-request run")
     if (kind[j] == "macos" && (j in cond))
-      v(file ":" jif[j] ": macOS job '" j "' carries a job-level `if:` other than `github.event_name == 'push'`; a macOS job runs on every push to main and on no other event")
+      v(file ":" jif[j] ": macOS job '" j "' carries a job-level `if:` other than `github.event_name == 'push'`, alone or as " turn_if "; a macOS job runs on every push to main no newer push has superseded, and on no other event")
     else if (kind[j] == "macos" && !(j in macgate))
-      v(file ": macOS job '" j "' is reachable from a `pull_request` event; it must carry the job-level `if: github.event_name == 'push'`, alone")
+      v(file ": macOS job '" j "' is reachable from a `pull_request` event; it must carry the job-level `if: github.event_name == 'push'`, alone or as " turn_if)
     for (s = 1; s <= ns[j]; s++) if (stepname(j, s) == "install smoke" && !gated[j]) smoke[kind[j]] = 1
     if (kind[j] != "") have[kind[j]] = 1
   }
@@ -1254,6 +1271,8 @@ END {
   # that: every other job keeps a result for every push.
   for (a = 1; a <= nj; a++) {
     j = job[a]
+    if (kind[j] == "macos" && (j in turnjob) && !(j in jconc))
+      v(file ":" jif[j] ": macOS job '" j "' reads its turn in its `if:` and declares no `concurrency:` for that turn to keep in order")
     if (!(j in jconc)) continue
     if (kind[j] != "macos") {
       v(file ":" jconc[j] ": job '" j "' declares its own `concurrency:`; only a macOS job may, so every push to main keeps its own Linux results")
@@ -1269,22 +1288,45 @@ END {
       v(file ":" jconc[j] ": macOS job '" j "' has a concurrency group that does not give a release commit's run a group of its own (`startsWith(github.event.head_commit.message, 'chore: release ')` with `github.run_id`), so a newer push could cancel the macOS jobs the release gates read on that commit")
     if (!index(g, "github.run_attempt != '1'") || !index(g, "github.run_id"))
       v(file ":" jconc[j] ": macOS job '" j "' has a concurrency group that does not give a re-run a group of its own (`github.run_attempt != '1'` with `github.run_id`), so re-running an older run could cancel the newest run's macOS work")
+    # A group cancels by arrival, so an older push whose jobs reach it last
+    # would cancel the newest's: only a run that has just read itself as
+    # main's newest may join.
+    tj = ""
+    if (match(g, /needs[.][A-Za-z_][A-Za-z0-9_-]*[.]outputs[.]mac_turn != 'newest'/)) {
+      tj = substr(g, RSTART + 6, RLENGTH - 6); sub(/[.]outputs[.].*$/, "", tj)
+    }
+    if (tj == "" || !index(g, "github.run_id"))
+      v(file ":" jconc[j] ": macOS job '" j "' has a concurrency group that does not keep an older push out of it (`needs.<job>.outputs.mac_turn != 'newest'` with `github.run_id`), so an older push arriving late could cancel the newest run's macOS work")
+    else {
+      if (!((j SUBSEP tj) in need))
+        v(file ":" jconc[j] ": macOS job '" j "' reads its turn from job '" tj "', which it does not need, so the turn is always empty and no newer push could cancel it")
+      if (!(j in turnjob) || turnjob[j] != tj)
+        v(file ":" jconc[j] ": macOS job '" j "' does not skip a superseded commit by the same turn its concurrency group reads; its `if:` must be `github.event_name == 'push' && needs." tj ".outputs.mac_turn != 'superseded'`")
+      # Read any earlier, the turn could pass before the macOS job enters.
+      last = 0
+      for (l = 1; l <= nx[tj SUBSEP ns[tj]]; l++) {
+        t = squeeze(xl[tj SUBSEP ns[tj] SUBSEP l]); sub(/^- /, "", t)
+        if (t == "run: /bin/sh scripts/ci-mac-results.sh --turn >>\"$GITHUB_OUTPUT\"") last = 1
+      }
+      if (!last)
+        v(file ":" jconc[j] ": macOS job '" j "' reads its turn from job '" tj "', whose last step is not `run: /bin/sh scripts/ci-mac-results.sh --turn >>\"$GITHUB_OUTPUT\"`")
+    }
     # The words alone do not place them: a swapped or negated condition, a
     # shard key in one branch only, or an argument no placeholder uses all
     # carry every word. Only the prefixes and the shard key may vary.
     lit = "[A-Za-z0-9_-]*"
-    exempt = "^[$][{][{] [(]startsWith[(]github[.]event[.]head_commit[.]message, 'chore: release '[)] [|][|] github[.]run_attempt != '1'[)] && format[(]'"
+    exempt = "^[$][{][{] [(]startsWith[(]github[.]event[.]head_commit[.]message, 'chore: release '[)] [|][|] github[.]run_attempt != '1' [|][|] needs[.][A-Za-z_][A-Za-z0-9_-]*[.]outputs[.]mac_turn != 'newest'[)] && format[(]'"
     if (j in sharded) {
       mk = "matrix[.][A-Za-z_]"
       if (match(g, /matrix[.][A-Za-z_][A-Za-z0-9_-]*/)) { mk = substr(g, RSTART, RLENGTH); gsub(/[.]/, "[.]", mk) }
       tpl = exempt lit "[{]0[}]" lit "[{]1[}]" lit "[{]2[}]" lit "', github[.]ref, " mk ", github[.]run_id[)] [|][|] format[(]'" lit "[{]0[}]" lit "[{]1[}]" lit "', github[.]ref, " mk "[)] [}][}]$"
-      shape = "${{ (startsWith(github.event.head_commit.message, 'chore: release ') || github.run_attempt != '1') && format('<p>{0}-{1}-{2}', github.ref, matrix.<key>, github.run_id) || format('<p>{0}-{1}', github.ref, matrix.<key>) }}"
+      shape = "${{ (startsWith(github.event.head_commit.message, 'chore: release ') || github.run_attempt != '1' || needs.<job>.outputs.mac_turn != 'newest') && format('<p>{0}-{1}-{2}', github.ref, matrix.<key>, github.run_id) || format('<p>{0}-{1}', github.ref, matrix.<key>) }}"
     } else {
       tpl = exempt lit "[{]0[}]" lit "[{]1[}]" lit "', github[.]ref, github[.]run_id[)] [|][|] format[(]'" lit "[{]0[}]" lit "', github[.]ref[)] [}][}]$"
-      shape = "${{ (startsWith(github.event.head_commit.message, 'chore: release ') || github.run_attempt != '1') && format('<p>{0}-{1}', github.ref, github.run_id) || format('<p>{0}', github.ref) }}"
+      shape = "${{ (startsWith(github.event.head_commit.message, 'chore: release ') || github.run_attempt != '1' || needs.<job>.outputs.mac_turn != 'newest') && format('<p>{0}-{1}', github.ref, github.run_id) || format('<p>{0}', github.ref) }}"
     }
     if (g !~ tpl)
-      v(file ":" jconc[j] ": macOS job '" j "' has a concurrency group outside the one shape the guard accepts, so a release commit's run, a re-run or one shard could still share a cancellable group; spell it `" shape "`")
+      v(file ":" jconc[j] ": macOS job '" j "' has a concurrency group outside the one shape the guard accepts, so a release commit's run, a re-run, an older push or one shard could still share a cancellable group; spell it `" shape "`")
   }
 
   # A group of its own for each push to main, and nothing cancelling it.

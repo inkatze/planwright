@@ -50,6 +50,14 @@ permissions:
 # release commit's run keeps its macOS jobs, since release-arm.sh and
 # release-publish.sh read that commit's own checks, and so does a re-run, so
 # re-running an old run cannot cancel the newest one's macOS work.
+#
+# A group cancels by arrival, not by push: whichever job enters it last
+# cancels the rest, and a macOS job enters only once the jobs it needs are
+# done, so after a burst an older push's could arrive last and cancel the
+# newest's. So each macOS job reads its turn (scripts/ci-mac-results.sh
+# --turn) from the last step of the last job it waits on: only main's newest
+# commit joins the group, and a superseded one is skipped. Keep that step
+# last, since the read holds only for the moment before the job enters.
 concurrency:
   group: >-
     ${{ github.event_name == 'push' && format('ci-push-{0}', github.run_id)
@@ -260,6 +268,7 @@ jobs:
       shards: ${{ steps.plan.outputs.shards }}
       mac_runner: ${{ steps.mac.outputs.runner }}
       mac_shards: ${{ steps.mac.outputs.shards }}
+      mac_turn: ${{ steps.turn.outputs.mac_turn }}
     steps:
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10  # v6.0.3
 
@@ -269,8 +278,8 @@ jobs:
           echo "shards=$shards" >>"$GITHUB_OUTPUT"
 
       # Where the macOS jobs run (docs/ci-self-hosted-mac.md). They run on a
-      # push to main only (each carries `if: github.event_name == 'push'`),
-      # so the code is always this repository's own, and the offload Mac's
+      # push to main only (each one's `if:` starts from that event), so the
+      # code is always this repository's own, and the offload Mac's
       # self-hosted runner takes them once the repository variable switches
       # it on; otherwise GitHub's hosted macOS does, the reason in the run
       # summary. The runner's job-started hook is what refuses a fork's
@@ -301,6 +310,11 @@ jobs:
           echo "$msg"
           echo "$msg" >>"$GITHUB_STEP_SUMMARY"
           { echo "runner=$runner"; echo "shards=$shards"; } >>"$GITHUB_OUTPUT"
+
+      # macos-suite's turn; see the concurrency comment at the top.
+      - id: turn
+        if: ${{ github.event_name == 'push' }}
+        run: /bin/sh scripts/ci-mac-results.sh --turn >>"$GITHUB_OUTPUT"
 
   # The suite in the planned shards (scripts/run-tests.sh --shard), split by
   # the same table so each runs about an equal share of the suite's time.
@@ -428,6 +442,8 @@ jobs:
     timeout-minutes: 15
     permissions:
       contents: read
+    outputs:
+      mac_turn: ${{ steps.turn.outputs.mac_turn }}
     steps:
       # Depth 2, so the release-pin step below can name the merge's base.
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10  # v6.0.3
@@ -486,6 +502,11 @@ jobs:
               exit 1
               ;;
           esac
+
+      # macos-smoke's turn; see the concurrency comment at the top.
+      - id: turn
+        if: ${{ github.event_name == 'push' }}
+        run: /bin/sh scripts/ci-mac-results.sh --turn >>"$GITHUB_OUTPUT"
 
   # Stock images with no toolchain at all, nothing installed into them:
   # Debian slim (glibc, dash as /bin/sh) and Alpine (musl, busybox sh and
@@ -561,9 +582,10 @@ jobs:
 
       # On a push to main the macOS jobs join the gate, so a macOS failure
       # fails main's run; on a pull request both are skipped and this step
-      # with them. A macOS job a newer push to main cancelled passes, so a
-      # superseded run is not red beside the run carrying its macOS work;
-      # scripts/ci-mac-results.sh tells that from a timeout by main's tip.
+      # with them. A macOS job a newer push to main took over, cancelled or
+      # skipped, passes, so a superseded run is not red beside the run
+      # carrying its macOS work; scripts/ci-mac-results.sh tells that from a
+      # timeout by main's tip.
       # check:workflow-posture holds the step to this shape.
       - name: macOS results
         if: ${{ github.event_name == 'push' }}
@@ -615,15 +637,16 @@ jobs:
     # runners carry the label offload-mac-ci); both kinds run four shards.
     # check:workflow-posture accepts exactly this runs-on shape as a
     # macOS job; keep it identical in macos-smoke. The `if:` is the one it
-    # requires of a macOS job: a push to main, and no pull-request event.
+    # requires of a macOS job: a push to main, no pull-request event, and not
+    # a commit a newer push has already superseded.
     needs: plan
-    if: ${{ github.event_name == 'push' }}
+    if: ${{ github.event_name == 'push' && needs.plan.outputs.mac_turn != 'superseded' }}
     # A newer push to main cancels this shard of an older one; see the
     # concurrency comment at the top. check:workflow-posture holds the key.
     concurrency:
       group: >-
         ${{ (startsWith(github.event.head_commit.message, 'chore: release ')
-        || github.run_attempt != '1')
+        || github.run_attempt != '1' || needs.plan.outputs.mac_turn != 'newest')
         && format('main-macos-suite-{0}-{1}-{2}', github.ref, matrix.shard, github.run_id)
         || format('main-macos-suite-{0}-{1}', github.ref, matrix.shard) }}
       cancel-in-progress: true
@@ -696,12 +719,13 @@ jobs:
     # core-dist already turns CI red, and a separate macOS core smoke job
     # would take a second Mac runner slot every run.
     needs: [plan, core-dist]
-    if: ${{ github.event_name == 'push' }}
-    # As macos-suite's, with no shard.
+    if: ${{ github.event_name == 'push' && needs.core-dist.outputs.mac_turn != 'superseded' }}
+    # As macos-suite's, with no shard. The turn is core-dist's, not plan's:
+    # core-dist ends minutes later, and by then plan's can be out of date.
     concurrency:
       group: >-
         ${{ (startsWith(github.event.head_commit.message, 'chore: release ')
-        || github.run_attempt != '1')
+        || github.run_attempt != '1' || needs.core-dist.outputs.mac_turn != 'newest')
         && format('main-macos-smoke-{0}-{1}', github.ref, github.run_id)
         || format('main-macos-smoke-{0}', github.ref) }}
       cancel-in-progress: true

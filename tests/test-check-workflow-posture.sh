@@ -1736,10 +1736,19 @@ assert_exit "the repo's own workflows pass" 0 $?
 CI_YML="$REPO_ROOT/.github/workflows/ci.yml"
 grep -qxF '    types: [opened, reopened, synchronize]' "$CI_YML"
 assert_exit "ci.yml wakes on pull_request opened, reopened and synchronize only" 0 $?
-n_gate="$(grep -cF "if: \${{ github.event_name == 'push' }}" "$CI_YML")"
-gate_rc=1
-[ "$n_gate" = 3 ] && gate_rc=0
-assert_exit "ci.yml gates the two macOS jobs and the check job's macOS step on the push event (got: $n_gate)" 0 "$gate_rc"
+# Each turn is read from the last job its macOS job waits on: macos-smoke waits
+# minutes longer than macos-suite, so plan's turn would be out of date there.
+for turn in macos-suite:plan macos-smoke:core-dist; do
+  n_gate="$(awk -v j="  ${turn%%:*}:" '/^  [A-Za-z0-9_-]+:$/ { on = ($0 == j) } on' "$CI_YML" \
+    | grep -cxF "    if: \${{ github.event_name == 'push' && needs.${turn#*:}.outputs.mac_turn != 'superseded' }}")"
+  assert_exit "ci.yml gates ${turn%%:*} on the push event and ${turn#*:}'s turn" 1 "$n_gate"
+  n_out="$(awk -v j="  ${turn#*:}:" '/^  [A-Za-z0-9_-]+:$/ { on = ($0 == j) } on' "$CI_YML" \
+    | grep -cxF "      mac_turn: \${{ steps.turn.outputs.mac_turn }}")"
+  assert_exit "ci.yml's ${turn#*:} job hands on the turn it reads" 1 "$n_out"
+done
+n_gate="$(awk '/^      - name: macOS results$/ { on = 1; next } /^      - / { on = 0 } on' "$CI_YML" \
+  | grep -cxF "        if: \${{ github.event_name == 'push' }}")"
+assert_exit "ci.yml gates the check job's macOS step on the push event alone" 1 "$n_gate"
 for gone in 'mac_run ' suite_run reuse_run ready_for_review labeled; do
   grep -qF -- "$gone" "$CI_YML"
   assert_exit "ci.yml no longer names $gone" 1 $?
@@ -1770,6 +1779,8 @@ assert_exit "the default workflows dir resolves to the repo's" 0 $?
   PUSH_GROUP='    ${{ github.event_name == '"'push'"' && format('"'ci-push-{0}'"', github.run_id)
     || format('"'ci-{0}'"', github.ref) }}'
   PUSH_CANCEL='${{ github.event_name != '"'push'"' }}'
+  TURN_GATE='    if: ${{ github.event_name == '"'push'"' && needs.plan.outputs.mac_turn != '"'superseded'"' }}'
+  TURN_STEP='      - run: /bin/sh scripts/ci-mac-results.sh --turn >>"$GITHUB_OUTPUT"'
   CHECK_NEEDS='    needs: [lint, macos-suite, alpine-suite]'
   CHECK_STEP_IF='        if: ${{ github.event_name == '"'push'"' }}'
   CHECK_STEP_ENV='          MACOS_SUITE_RESULT: ${{ needs.macos-suite.result }}'
@@ -1794,6 +1805,9 @@ matrix_yml() {
     [ -n "${DROP_UBUNTU_SMOKE:-}" ] \
       || printf '%s\n' '      - name: install smoke' '        run: /bin/sh scripts/install-smoke.sh'
     [ -z "${M_LINT_STEP:-}" ] || printf '%s\n' "$M_LINT_STEP"
+  fi
+  if [ -n "${M_PLAN_STEPS:-}" ]; then
+    printf '%s\n' '  plan:' '    runs-on: ubuntu-latest' '    steps:' '      - uses: actions/checkout@v6' "$M_PLAN_STEPS"
   fi
   if [ -z "${DROP_MACOS:-}" ]; then
     printf '%s\n' '  macos-suite:' "    runs-on: ${M_MAC_RUNS_ON:-macos-latest}" "${M_MAC_IF-$PUSH_GATE}"
@@ -1997,86 +2011,144 @@ assert_contains "matrix: an inline on: list (names it)" "block-style" "$out"
 
 # A newer push to main may cancel an older one's macOS jobs, and only those: a
 # macOS job's own group is keyed on the ref, per shard, and spares a release
-# commit, whose own run the release gates read, and a re-run, which must not
-# cancel the newest run's macOS work.
+# commit, whose own run the release gates read, and a re-run or an older push
+# arriving late, which must not cancel the newest run's macOS work.
 # shellcheck disable=SC2016 # literal GitHub expressions
 {
   MAC_RELEASE="startsWith(github.event.head_commit.message, 'chore: release ')"
-  MAC_EXEMPT="($MAC_RELEASE || github.run_attempt != '1')"
+  MAC_LATE="needs.plan.outputs.mac_turn != 'newest'"
+  MAC_EXEMPT="($MAC_RELEASE || github.run_attempt != '1' || $MAC_LATE)"
+  # turn_case: matrix_case with the plan job's turn wired to the macOS job.
+  turn_case() {
+    tc_label=$1 tc_want=$2 tc_needle=$3
+    shift 3
+    matrix_case "$tc_label" "$tc_want" "$tc_needle" "M_PLAN_STEPS=$TURN_STEP" "M_MAC_IF=$TURN_GATE" "$@"
+  }
   MAC_SHARDS='    strategy:
       matrix:
         shard: [1, 2]'
-  matrix_case "matrix: a macOS job superseded by a newer push to main passes" 0 "holds the platform matrix" \
-    "M_MAC_JOB=    concurrency:
+  turn_case "matrix: a macOS job superseded by a newer push to main passes" 0 "holds the platform matrix" \
+    "M_MAC_JOB=    needs: plan
+    concurrency:
       group: >-
         \${{ $MAC_EXEMPT
         && format('mac-push-{0}-{1}', github.ref, github.run_id)
         || format('mac-push-{0}', github.ref) }}
       cancel-in-progress: true"
-  matrix_case "matrix: a one-line macOS job group of that shape passes" 0 "holds the platform matrix" \
-    "M_MAC_JOB=    concurrency: \${{ $MAC_EXEMPT && format('m-{0}-{1}', github.ref, github.run_id) || format('m-{0}', github.ref) }}"
-  matrix_case "matrix: a block-scalar macOS job group in the string form passes" 0 "holds the platform matrix" \
-    "M_MAC_JOB=    concurrency: >-
+  turn_case "matrix: a one-line macOS job group of that shape passes" 0 "holds the platform matrix" \
+    "M_MAC_JOB=    needs: plan
+    concurrency: \${{ $MAC_EXEMPT && format('m-{0}-{1}', github.ref, github.run_id) || format('m-{0}', github.ref) }}"
+  turn_case "matrix: a block-scalar macOS job group in the string form passes" 0 "holds the platform matrix" \
+    "M_MAC_JOB=    needs: plan
+    concurrency: >-
       \${{ $MAC_EXEMPT
       && format('m-{0}-{1}', github.ref, github.run_id)
       || format('m-{0}', github.ref) }}"
-  matrix_case "matrix: a one-line macOS job group continued over lines passes" 0 "holds the platform matrix" \
-    "M_MAC_JOB=    concurrency: \${{ $MAC_EXEMPT
+  turn_case "matrix: a one-line macOS job group continued over lines passes" 0 "holds the platform matrix" \
+    "M_MAC_JOB=    needs: plan
+    concurrency: \${{ $MAC_EXEMPT
       && format('m-{0}-{1}', github.ref, github.run_id)
       || format('m-{0}', github.ref) }}"
-  matrix_case "matrix: a plain macOS job group continued over lines passes" 0 "holds the platform matrix" \
-    "M_MAC_JOB=    concurrency:
+  turn_case "matrix: a plain macOS job group continued over lines passes" 0 "holds the platform matrix" \
+    "M_MAC_JOB=    needs: plan
+    concurrency:
       group: \${{ $MAC_EXEMPT
         && format('m-{0}-{1}', github.ref, github.run_id)
         || format('m-{0}', github.ref) }}
       cancel-in-progress: true"
-  matrix_case "matrix: a sharded macOS job keyed per shard passes" 0 "holds the platform matrix" \
-    "M_MAC_JOB=$MAC_SHARDS
+  turn_case "matrix: a sharded macOS job keyed per shard passes" 0 "holds the platform matrix" \
+    "M_MAC_JOB=    needs: plan
+$MAC_SHARDS
     concurrency:
       group: >-
         \${{ $MAC_EXEMPT
         && format('mac-push-{0}-{1}-{2}', github.ref, matrix.shard, github.run_id)
         || format('mac-push-{0}-{1}', github.ref, matrix.shard) }}
       cancel-in-progress: true"
-  matrix_case "matrix: a sharded macOS job whose shards share one group fails" 1 "each shard" \
-    "M_MAC_JOB=$MAC_SHARDS
+  turn_case "matrix: a sharded macOS job whose shards share one group fails" 1 "each shard" \
+    "M_MAC_JOB=    needs: plan
+$MAC_SHARDS
     concurrency:
       group: >-
         \${{ $MAC_EXEMPT
         && format('mac-push-{0}-{1}', github.ref, github.run_id)
         || format('mac-push-{0}', github.ref) }}
       cancel-in-progress: true"
-  matrix_case "matrix: a macOS job group not keyed on the ref fails" 1 "github.ref" \
-    "M_MAC_JOB=    concurrency:
+  turn_case "matrix: a macOS job group not keyed on the ref fails" 1 "github.ref" \
+    "M_MAC_JOB=    needs: plan
+    concurrency:
       group: \${{ $MAC_EXEMPT && format('mac-push-{0}', github.run_id) || 'mac-push' }}
       cancel-in-progress: true"
-  matrix_case "matrix: a macOS job group that cancels a release commit's run fails" 1 "release commit" \
-    "M_MAC_JOB=    concurrency:
+  turn_case "matrix: a macOS job group that cancels a release commit's run fails" 1 "release commit" \
+    "M_MAC_JOB=    needs: plan
+    concurrency:
       group: mac-\${{ github.ref }}
       cancel-in-progress: true"
-  matrix_case "matrix: a macOS job group that lets a re-run join the shared group fails" 1 "re-run" \
-    "M_MAC_JOB=    concurrency:
+  turn_case "matrix: a macOS job group that lets a re-run join the shared group fails" 1 "re-run" \
+    "M_MAC_JOB=    needs: plan
+    concurrency:
       group: >-
-        \${{ $MAC_RELEASE
+        \${{ ($MAC_RELEASE || $MAC_LATE)
         && format('mac-push-{0}-{1}', github.ref, github.run_id)
         || format('mac-push-{0}', github.ref) }}
       cancel-in-progress: true"
-  matrix_case "matrix: a macOS job concurrency with no group fails" 1 "no \`group\`" \
-    "M_MAC_JOB=    concurrency:
+  turn_case "matrix: a macOS job group an older push can still join fails" 1 "keep an older push out" \
+    "M_MAC_JOB=    needs: plan
+    concurrency: \${{ ($MAC_RELEASE || github.run_attempt != '1') && format('m-{0}-{1}', github.ref, github.run_id) || format('m-{0}', github.ref) }}"
+  turn_case "matrix: a macOS job group that keeps the newest push out instead fails" 1 "keep an older push out" \
+    "M_MAC_JOB=    needs: plan
+    concurrency: \${{ ($MAC_RELEASE || github.run_attempt != '1' || needs.plan.outputs.mac_turn == 'newest') && format('m-{0}-{1}', github.ref, github.run_id) || format('m-{0}', github.ref) }}"
+  turn_case "matrix: a macOS job concurrency with no group fails" 1 "no \`group\`" \
+    "M_MAC_JOB=    needs: plan
+    concurrency:
       cancel-in-progress: true"
   # Every word in place, each in the wrong place.
   MAC_SHAPE="outside the one shape"
-  matrix_case "matrix: a macOS job group with its branches swapped fails" 1 "$MAC_SHAPE" \
-    "M_MAC_JOB=    concurrency: \${{ $MAC_EXEMPT && format('m-{0}', github.ref) || format('m-{0}-{1}', github.ref, github.run_id) }}"
-  matrix_case "matrix: a macOS job group with its condition negated fails" 1 "$MAC_SHAPE" \
-    "M_MAC_JOB=    concurrency: \${{ !$MAC_EXEMPT && format('m-{0}-{1}', github.ref, github.run_id) || format('m-{0}', github.ref) }}"
-  matrix_case "matrix: a sharded macOS job keyed per shard in one branch only fails" 1 "$MAC_SHAPE" \
-    "M_MAC_JOB=$MAC_SHARDS
+  turn_case "matrix: a macOS job group with its branches swapped fails" 1 "$MAC_SHAPE" \
+    "M_MAC_JOB=    needs: plan
+    concurrency: \${{ $MAC_EXEMPT && format('m-{0}', github.ref) || format('m-{0}-{1}', github.ref, github.run_id) }}"
+  turn_case "matrix: a macOS job group with its condition negated fails" 1 "$MAC_SHAPE" \
+    "M_MAC_JOB=    needs: plan
+    concurrency: \${{ !$MAC_EXEMPT && format('m-{0}-{1}', github.ref, github.run_id) || format('m-{0}', github.ref) }}"
+  turn_case "matrix: a sharded macOS job keyed per shard in one branch only fails" 1 "$MAC_SHAPE" \
+    "M_MAC_JOB=    needs: plan
+$MAC_SHARDS
     concurrency: \${{ $MAC_EXEMPT && format('m-{0}-{1}-{2}', github.ref, matrix.shard, github.run_id) || format('m-{0}', github.ref) }}"
-  matrix_case "matrix: a macOS job group naming the words only as text after a fixed group fails" 1 "$MAC_SHAPE" \
-    "M_MAC_JOB=    concurrency: mac-push \${{ '' }} $MAC_EXEMPT github.ref matrix.shard github.run_id"
-  matrix_case "matrix: a macOS job group whose run_id no placeholder uses fails" 1 "$MAC_SHAPE" \
-    "M_MAC_JOB=    concurrency: \${{ $MAC_EXEMPT && format('m-{0}', github.ref, github.run_id) || format('m-{0}', github.ref) }}"
+  turn_case "matrix: a macOS job group naming the words only as text after a fixed group fails" 1 "$MAC_SHAPE" \
+    "M_MAC_JOB=    needs: plan
+    concurrency: mac-push \${{ '' }} $MAC_EXEMPT github.ref matrix.shard github.run_id"
+  turn_case "matrix: a macOS job group whose run_id no placeholder uses fails" 1 "$MAC_SHAPE" \
+    "M_MAC_JOB=    needs: plan
+    concurrency: \${{ $MAC_EXEMPT && format('m-{0}', github.ref, github.run_id) || format('m-{0}', github.ref) }}"
+  # The turn itself: read by the last step of a job this one needs, and the same
+  # one in the group and the gate.
+  MAC_GROUP="    concurrency: \${{ $MAC_EXEMPT && format('m-{0}-{1}', github.ref, github.run_id) || format('m-{0}', github.ref) }}"
+  turn_case "matrix: a macOS job reading the turn of a job it does not need fails" 1 "which it does not need" \
+    "M_MAC_JOB=$MAC_GROUP"
+  turn_case "matrix: a macOS job group with a turn and the bare push gate fails" 1 "does not skip a superseded commit" \
+    "M_MAC_IF=$PUSH_GATE" "M_MAC_JOB=    needs: plan
+$MAC_GROUP"
+  turn_case "matrix: a macOS job gated on another job's turn than its group's fails" 1 "does not skip a superseded commit" \
+    "M_MAC_IF=${TURN_GATE/needs.plan/needs.lint}" "M_MAC_JOB=    needs: [plan, lint]
+$MAC_GROUP"
+  turn_case "matrix: a turn read before the job's last step fails" 1 "whose last step is not" \
+    "M_PLAN_STEPS=$TURN_STEP
+      - run: echo later" "M_MAC_JOB=    needs: plan
+$MAC_GROUP"
+  turn_case "matrix: a turn job that never reads the turn fails" 1 "whose last step is not" \
+    "M_PLAN_STEPS=      - run: echo \"mac_turn=newest\" >>\"\$GITHUB_OUTPUT\"" "M_MAC_JOB=    needs: plan
+$MAC_GROUP"
+  turn_case "matrix: a macOS job with a turn in its gate and no group fails" 1 "declares no \`concurrency:\`" \
+    "M_MAC_JOB=    needs: plan"
+  turn_case "matrix: a gate that skips every commit but a superseded one fails" 1 "carries a job-level" \
+    "M_MAC_IF=${TURN_GATE/!=/==}" "M_MAC_JOB=    needs: plan
+$MAC_GROUP"
+  turn_case "matrix: a gate that skips an unknown turn too fails" 1 "carries a job-level" \
+    "M_MAC_IF=    if: \${{ github.event_name == 'push' && needs.plan.outputs.mac_turn == 'newest' }}" "M_MAC_JOB=    needs: plan
+$MAC_GROUP"
+  matrix_case "matrix: a turn gate on the Ubuntu job leaves its install smoke gated" 1 "install smoke" \
+    "M_PLAN_STEPS=$TURN_STEP" "M_LINT_JOB=$TURN_GATE
+    needs: plan"
 }
 
 # The check job joins the macOS results on a main run.

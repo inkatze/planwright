@@ -2,8 +2,9 @@
 # test-ci-scripts.sh — the CI step scripts: scripts/ci-check-gate.sh passes
 # only when every job result it reads is `success`, scripts/ci-core.sh runs
 # only the two core Go gates, and scripts/ci-mac-results.sh passes a main
-# run only when its macOS jobs succeeded or a newer push to main cancelled
-# them. POSIX sh; the `test` mise task also runs it under /bin/bash.
+# run only when its macOS jobs succeeded or a newer push to main took them
+# over, and tells ci.yml's macOS jobs whether one has. POSIX sh; the `test`
+# mise task also runs it under /bin/bash.
 set -eu
 LC_ALL=C
 export LC_ALL
@@ -140,13 +141,29 @@ echo "ok: macOS jobs a newer push to main cancelled pass the main run"
   || fail "a cancelled macOS job on main's newest commit passed"
 echo "ok: a cancelled macOS job with main still at this commit (a timeout) fails"
 
-for bad in failure skipped timed_out ''; do
+for bad in failure timed_out ''; do
   [ "$(mac_rc "$this" "$newer" macos-suite=cancelled "macos-smoke=$bad")" = 1 ] \
     || fail "a macOS result '$bad' beside a superseded one passed"
   [ "$(mac_rc "$this" "$this" macos-suite=success "macos-smoke=$bad")" = 1 ] \
     || fail "a macOS result '$bad' beside a green one passed"
 done
-echo "ok: a failed, skipped or empty macOS result fails, superseded or not"
+echo "ok: a failed or empty macOS result fails, superseded or not"
+
+# ci.yml skips a macOS job whose turn has passed, so a skip reads as a cancel
+# does: it passes only where a newer push carries the work.
+[ "$(mac_rc "$this" "$newer" macos-suite=skipped macos-smoke=skipped)" = 0 ] \
+  || fail "macOS jobs skipped on a superseded commit did not pass: $(cat "$scratch/out")"
+[ "$(mac_rc "$this" "$newer" macos-suite=cancelled macos-smoke=skipped)" = 0 ] \
+  || fail "a cancelled and a skipped macOS job on a superseded commit did not pass"
+[ "$(mac_rc "$this" "$this" macos-suite=success macos-smoke=skipped)" = 1 ] \
+  || fail "a skipped macOS job on main's newest commit passed"
+[ "$(ATTEMPT=2 mac_rc "$this" "$newer" macos-suite=skipped macos-smoke=success)" = 1 ] \
+  || fail "a skipped macOS job in a re-run passed"
+[ "$(SUBJECT='chore: release 0.95.0 (#1300)' mac_rc "$this" "$newer" macos-suite=skipped macos-smoke=success)" = 1 ] \
+  || fail "a skipped macOS job on a release commit passed"
+[ "$(mac_rc "$this" '' macos-suite=success macos-smoke=skipped)" = 1 ] \
+  || fail "a skipped macOS job passed with main's tip unreadable"
+echo "ok: a skipped macOS job passes only on a commit a newer push superseded"
 
 for tip in '' not-a-sha 222222222222222222222222222222222222222 \
   22222222222222222222222222222222222222222 2222222222222222222222222222222222222Z22; do
@@ -185,6 +202,35 @@ echo "ok: a cancelled macOS job on a release commit fails; only the subject's st
   || fail "an unreadable commit subject passed"
 echo "ok: a commit subject that cannot be read fails closed"
 
+# --turn: what ci.yml's macOS jobs read before they join the group a newer push
+# cancels. Only main's newest commit may join it, and only a superseded one is
+# skipped; whatever cannot be told runs, out of the group.
+# turn_is <turn> <commit> <main-tip>, shaped by the variables mac_rc takes.
+turn_is() {
+  want=$1
+  [ "$(mac_rc "$2" "$3" --turn)" = 0 ] || fail "--turn did not exit 0: $(cat "$scratch/out")"
+  grep -qx "mac_turn=$want" "$scratch/out" || fail "--turn is not '$want': $(cat "$scratch/out")"
+}
+turn_is newest "$this" "$this"
+turn_is superseded "$this" "$newer"
+echo "ok: --turn tells main's newest commit from a superseded one"
+(ATTEMPT=2 && turn_is kept "$this" "$newer")
+(SUBJECT='chore: release 0.95.0 (#1300)' && turn_is kept "$this" "$newer")
+echo "ok: --turn keeps a re-run and a release commit, main moved on or not"
+for tip in '' not-a-sha 222222222222222222222222222222222222222; do
+  turn_is unknown "$this" "$tip"
+done
+turn_is unknown '' "$newer"
+(SUBJECT='' && turn_is unknown "$this" "$newer")
+(LOG_RC=128 && turn_is unknown "$this" "$newer")
+echo "ok: --turn reads unknown, never superseded, when a commit or tip cannot be read"
+[ "$(GITHUB_SHA=$this GITHUB_RUN_ATTEMPT=1 MAIN_TIP=$newer GIT_LOG="$scratch/git.log" SUBJECT='feat: a change' \
+  PATH="$scratch/gitbin:$PATH" sh "$mac" --turn 2>"$scratch/err")" = mac_turn=superseded ] \
+  || fail "--turn printed more than its output line on stdout"
+grep -q "$newer" "$scratch/err" || fail "--turn did not give its reason on stderr: $(cat "$scratch/err")"
+[ "$(mac_rc "$this" "$newer" --turn macos-suite=success)" = 2 ] || fail "--turn with a result was not a usage error"
+echo "ok: --turn prints one output line, its reason on stderr, and takes no result"
+
 [ "$(mac_rc "$this" "$newer")" = 2 ] || fail "no results was not a usage error"
 [ "$(mac_rc "$this" "$newer" success)" = 2 ] || fail "a result with no job name was not a usage error"
 echo "ok: ci-mac-results.sh refuses no results, or a result with no job name"
@@ -192,6 +238,7 @@ echo "ok: ci-mac-results.sh refuses no results, or a result with no job name"
 # A job's steps start from an empty workspace, so a step running one of these
 # scripts must come after that job's checkout.
 early=$(awk '
+  /^ *#/ { next }
   /^  [A-Za-z0-9_-]+:$/ { job = $1; checked = 0 }
   /uses: actions\/checkout@/ { checked = 1 }
   /scripts\/ci-(check-gate|core|mac-results)\.sh/ && !checked { print job " line " NR }
