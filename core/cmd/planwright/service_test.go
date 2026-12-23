@@ -793,6 +793,39 @@ func TestTheUnitTemplatesStartThisDaemon(t *testing.T) {
 	}
 }
 
+// A push is the host's, not that of the session or daemon that makes it: what
+// it finds its settings and its state by is set by the install or not at all.
+func TestAPushRunsInTheHostsEnvironment(t *testing.T) {
+	h := newService(t)
+	seen := filepath.Join(h.home, "seen")
+	writeFile(t, filepath.Join(h.root, "scripts", "fleet-attention.sh"), "env >'"+seen+"'\n")
+	chosen := []string{"PLANWRIGHT_CONFIG_DEFAULTS", "PLANWRIGHT_ADOPTER_OVERLAY", "PLANWRIGHT_LOCAL_CONFIG", "PLANWRIGHT_FLEET_STATE_DIR",
+		"PLANWRIGHT_REPO_ROOT", "PLANWRIGHT_REPO_ROOT_CHECKED", "CLAUDE_DIR", "CLAUDE_PROJECT_DIR", "CLAUDE_PLUGIN_DATA", "CLAUDE_PLUGIN_ROOT", "PLANWRIGHT_ROOT"}
+	for _, name := range chosen {
+		t.Setenv(name, "/the/callers")
+	}
+	t.Setenv("FIXTURE_KEPT", "kept")
+	if err := notifier(fixed, h.root, h.home)(t.Context(), "k", "text"); err != nil {
+		t.Fatal(err)
+	}
+	b, err := os.ReadFile(seen)
+	if err != nil {
+		t.Fatal(err)
+	}
+	env := strings.Split(string(b), "\n")
+	for _, v := range env {
+		if name, value, _ := strings.Cut(v, "="); value == "/the/callers" {
+			t.Errorf("the caller's %s chose for the push", name)
+		}
+	}
+	for _, want := range []string{"PLANWRIGHT_ROOT=" + h.root, "CLAUDE_PLUGIN_ROOT=" + h.root, "CLAUDE_PLUGIN_DATA=" + filepath.Dir(h.home), "FIXTURE_KEPT=kept"} {
+		if !slices.Contains(env, want) {
+			name, _, _ := strings.Cut(want, "=")
+			t.Errorf("the push runs without the right %s", name)
+		}
+	}
+}
+
 // What a daemon or a script says reaches a terminal as text alone.
 func TestALineIsPrintable(t *testing.T) {
 	if got, want := oneLine("a\x1b[31m\n\tb\u009b \xff c"), "a[31m b c"; got != want {
