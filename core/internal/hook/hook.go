@@ -232,11 +232,11 @@ func (h *Hook) PreToolUse(ctx context.Context, input []byte) error {
 	}
 	// A question's return, the stricter answer, goes in place of the
 	// engine's.
-	asked, returned, err := h.ask(ctx, j)
+	asked, returned, observe, err := h.ask(ctx, j)
 	if !returned {
 		err = errors.Join(err, answer())
 	}
-	return errors.Join(liveErr, err, h.Store.LogDecision(ctx, j.entry), h.Store.LogDecision(ctx, asked), h.shadowRecord(ctx, j))
+	return errors.Join(liveErr, err, h.Store.LogDecision(ctx, j.entry), h.Store.LogDecision(ctx, asked), observe(), h.shadowRecord(ctx, j))
 }
 
 // shadowProfile logs what the sandbox profile would do with the call and
@@ -268,19 +268,22 @@ func (h *Hook) shadowProfile(ctx context.Context, j judged) error {
 			differs = liveswitch.FloorDisagreement
 		}
 	}
-	var err error
-	if call.KnownType(e.Kind) {
-		if err = p.Switch.Rebase(ctx, sandbox.Slice.Name, ""); err == nil {
-			err = p.Switch.Observe(ctx, sandbox.Slice.Name, liveswitch.Observation{SessionType: e.Kind, Differs: differs})
-		}
+	logErr := h.Store.LogDecision(ctx, e)
+	if !call.KnownType(e.Kind) {
+		return logErr
 	}
-	return errors.Join(err, h.Store.LogDecision(ctx, e))
+	err := p.Switch.Rebase(ctx, sandbox.Slice.Name, "")
+	if err == nil {
+		err = p.Switch.Observe(ctx, sandbox.Slice.Name, liveswitch.Observation{SessionType: e.Kind, Differs: differs})
+	}
+	return errors.Join(logErr, err)
 }
 
 // ask runs the question check on a question bound for the operator, held
 // only while the check's switch is live and then returned to its session
-// with the reasons, and gives the entry that logs it.
-func (h *Hook) ask(ctx context.Context, j judged) (store.DecisionEntry, bool, error) {
+// with the reasons, and gives the entry that logs it and the call that adds
+// it to the check's shadow record, to run once the entry is logged.
+func (h *Hook) ask(ctx context.Context, j judged) (store.DecisionEntry, bool, func() error, error) {
 	q := h.Questions
 	e := j.entry
 	e.Event, e.Tier, e.Class, e.Floor = EventQuestion, TierQuestion, question.Slice, ""
@@ -294,6 +297,7 @@ func (h *Hook) ask(ctx context.Context, j judged) (store.DecisionEntry, bool, er
 	// read, save that a live check that cannot read its rules shows no
 	// question unchecked.
 	var holds bool
+	observe := func() error { return nil }
 	rules, unread := q.Rules(ctx)
 	switch {
 	case unread != nil:
@@ -313,7 +317,7 @@ func (h *Hook) ask(ctx context.Context, j judged) (store.DecisionEntry, bool, er
 		known := len(rules.Unknown) == 0
 		holds = err == nil && known
 		if holds {
-			err = q.observe(ctx, j.call, e.Kind, v)
+			observe = func() error { return q.observe(ctx, j.call, e.Kind, v) }
 		}
 		errs = append(errs, err)
 		if !known {
@@ -326,7 +330,7 @@ func (h *Hook) ask(ctx context.Context, j judged) (store.DecisionEntry, bool, er
 	if back {
 		errs = append(errs, returned(h.Out, v.Reasons))
 	}
-	return e, back, errors.Join(errs...)
+	return e, back, observe, errors.Join(errs...)
 }
 
 // observe adds the verdict to the check's shadow record: unclean only when it
