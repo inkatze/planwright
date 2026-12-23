@@ -1113,3 +1113,9 @@ Each answer is the operator's own words, relayed by mission control.
    disproved with recorded evidence, or turned down by the operator; or strike
    the rule. Answer (2026-12-22): "No, it stays open (Recommended)". The rule
    stands.
+3. **The other open items** (a question for the operator, a paused security
+   point, a follow-up nobody wrote down). Offered: they block both endings,
+   only `settled`, or neither. Answer (2026-12-22): "Yes, always
+   (Recommended)". They block both. The text the operator saw named the wait
+   for their answer as the downside, not that the review step then has to be
+   completed again; the approval summary states that cost.
