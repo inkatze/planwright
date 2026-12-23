@@ -138,8 +138,8 @@ wake_setup() { # wake_setup <kind> <target>...: a fresh program, one event, its 
   mc_run mc-event.sh emit --program alpha "$ws_kind" pr-7
   event=$OUT
 }
-cut_relay() { # cut_relay <label> <grace>: a relay signalled once $AT appears
-  (mc_env /bin/sh "$inst/scripts/bounded-run.sh" -k "$2" 600 /bin/bash "$inst/scripts/mc-wake.sh" relay --program alpha >"$tmp/cut.out" 2>&1) &
+cut_relay() { # cut_relay <label> <grace> [tick]: a relay, or a tick, signalled once $AT appears
+  (mc_env /bin/sh "$inst/scripts/bounded-run.sh" -k "$2" 600 /bin/bash "$inst/scripts/mc-wake.sh" "${3:-relay}" --program alpha >"$tmp/cut.out" 2>&1) &
   run_pid=$!
   # The subshell becomes the bound's runner, so its pid is the one to signal.
   check "$1: the relay gets there" poll_until --what "the relay's stub" -- test -e "$AT"
@@ -172,10 +172,16 @@ expect_next_sends() { # expect_next_sends <label>: the next relay sends what was
 
 # The waits nest: a relay outwaits one hung wake for the lock, with the listing
 # and the forge checks before it, inside the runner's bound, and that wake's
-# grace ends inside the runner's.
+# grace ends inside the runner's. Nothing bounds the listing: its share is an
+# allowance.
 secs() { sed -n "s/^$2=\([0-9]*\)\$/\1/p" "$repo_root/scripts/$1"; }
 listing=10
-hold=$((listing + $(secs mc-wake.sh GONE_SECONDS) + $(secs mc-wake.sh FRESH_SECONDS) + $(secs mc-wake.sh STEER_SECONDS) + $(secs mc-wake.sh STEER_GRACE)))
+hold=$listing
+for part in GONE_SECONDS FRESH_SECONDS STEER_SECONDS STEER_GRACE; do
+  part_secs=$(secs mc-wake.sh "$part")
+  [ -n "$part_secs" ] || fail "no $part is read from mc-wake.sh"
+  hold=$((hold + ${part_secs:-0}))
+done
 wait=$(secs mc-wake.sh WAKE_LOCK_SECONDS)
 if [ "${wait:-0}" -gt "$hold" ] && [ "${wait:-0}" -lt "$(secs mc-watch.sh WAKE_SECONDS)" ]; then
   ok "the wake lock is waited for longer than one hung wake holds it, within the runner's bound"
@@ -211,15 +217,28 @@ wake_setup pr-ready w1
 ln -s "$holder" "$lock"
 real_path=$PATH
 PATH="$tmp/sleep:$PATH"
-cut_relay "cut while waiting for the lock" 30
-PATH=$real_path
+# A grace past the wait for the exit: a relay that ignored the TERM would be
+# killed inside a shorter one and leave nothing here to tell it by.
+cut_relay "cut while waiting for the lock" 90
 expect_held "cut while waiting for the lock"
+rm -f "$AT"
+cut_relay "a tick cut while waiting for the lock" 90 tick
+PATH=$real_path
+expect_held "a tick cut while waiting for the lock"
+if [ -e "$fleet/mission-control/alpha/last-tick" ]; then
+  fail "a tick cut while waiting for the lock: it was recorded as done"
+else
+  ok "a tick cut while waiting for the lock: it is still due"
+fi
 
-sed 's/^WAKE_LOCK_SECONDS=.*/WAKE_LOCK_SECONDS=2/' "$repo_root/scripts/mc-wake.sh" | stub mc-wake.sh
+gave_up=$SECONDS
+sed 's/^WAKE_LOCK_SECONDS=.*/WAKE_LOCK_SECONDS=4/' "$repo_root/scripts/mc-wake.sh" | stub mc-wake.sh
 OUT=$(mc_env /bin/sh "$inst/scripts/bounded-run.sh" -k 1 60 /bin/bash "$inst/scripts/mc-wake.sh" relay --program alpha 2>"$tmp/stderr")
 RC=$?
+gave_up=$((SECONDS - gave_up))
 ERR=$(cat "$tmp/stderr")
 expect_rc "a relay gives up on a lock that stays held" 1
+if [ "$gave_up" -ge 3 ]; then ok "once its wait is spent"; else fail "it gave up after ${gave_up}s of a 4s wait"; fi
 expect_err "and says why" "cannot take the wake lock"
 expect_held "a relay that gave up"
 unstub mc-wake.sh
