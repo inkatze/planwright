@@ -1,8 +1,10 @@
 # shellcheck shell=bash
 # Shared by the scripts/run-tests.sh suites that check its verdicts
-# (tests/test-run-tests.sh) and what it keeps a file from reaching
-# (tests/test-run-tests-isolation.sh): the assertions, the scratch
-# directory with its EXIT trap, and the all-pass fixture suite.
+# (tests/test-run-tests.sh), what it keeps a file from reaching
+# (tests/test-run-tests-isolation.sh, tests/test-run-tests-pinning.sh) and a
+# broken scratch directory (tests/test-run-tests-scratch-fault.sh): the
+# assertions, the scratch directory with its EXIT trap, and the all-pass
+# fixture suite.
 set -u
 unset CDPATH
 # Knobs an outer run may carry: a nested run below that inherited one would
