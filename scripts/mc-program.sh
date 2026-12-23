@@ -36,6 +36,13 @@
 #                                       sources as class<TAB>source<TAB>mode
 #                                       for every class in the order above,
 #                                       `-` for a class with no source
+#   mc-program.sh fields <name> <field>...
+#                                       several fields from one config read:
+#                                       per field that resolved cleanly, a
+#                                       `resolved<TAB><field>` line and its
+#                                       lines as `<field><TAB><line>`; one
+#                                       whose read fails or warns is left out,
+#                                       for a `get` to say why
 #   mc-program.sh default <field>       the shipped default a program falls
 #                                       back to: home (the home root), duties
 #                                       or sources, printed as get prints them
@@ -69,7 +76,12 @@ export LC_ALL
 unset CDPATH
 
 prog=mc-program
-script_dir=$(cd "$(dirname "$0")" && pwd) || exit 2
+# The directory part of $0 without forking dirname: this script is on hot paths.
+case $0 in
+  */*) script_dir=${0%/*}/ ;;
+  *) script_dir=./ ;;
+esac
+script_dir=$(cd "$script_dir" && pwd) || exit 2
 if [ ! -r "$script_dir/echo-safety.sh" ]; then
   printf '%s\n' "$prog: echo-safety.sh is missing or unreadable (broken install)" >&2
   exit 2
@@ -81,15 +93,26 @@ CLASSES="work-items code-state decisions deadlines designs"
 FIELDS="repositories spec_root home duties budget sources"
 
 usage() {
-  printf '%s\n' "usage: mc-program.sh list | get <name> <field> | default <field> | posture <name> | validate <name>" >&2
+  printf '%s\n' "usage: mc-program.sh list | get <name> <field> | fields <name> <field>... | default <field> | posture <name> | validate <name>" >&2
   exit 2
 }
 problem() { # problem <name> <field> <text>
   printf '%s\n' "$prog: $(sanitize_printable "$1"): $(sanitize_printable "$2"): $(sanitize_printable "$3")" >&2
 }
 
-# repeated <lines>: the first line that occurs more than once, if any.
-repeated() { printf '%s\n' "$1" | sort | uniq -d | head -n 1; }
+# repeated <lines> [key]: the first line, in byte order, that occurs more than
+# once, if any; with `key`, the first repeated key of key<TAB>value lines.
+repeated() {
+  case $1 in
+    *"
+"*) ;;
+    *) return 0 ;;
+  esac
+  printf '%s\n' "$1" | KEY=${2:-} awk -F '\t' '
+    { k = (ENVIRON["KEY"] != "" ? $1 : $0) "" }
+    seen[k]++ == 1 && (!n++ || k < first) { first = k }
+    END { if (n) print first }'
+}
 
 # Pattern tests, not grep: grep matches line by line, so a value carrying a
 # newline would pass on one good line.
@@ -287,7 +310,13 @@ layered() {
         ;;
     esac
   fi
-  ly_rev=$(printf '%s\n' "$ly_lines" | awk '{ l[NR] = $0 } END { for (i = NR; i > 0; i--) print l[i] }')
+  ly_rev=""
+  while IFS= read -r ly_line; do
+    ly_rev="$ly_line
+$ly_rev"
+  done <<EOF
+$ly_lines
+EOF
   ly_won=""
   ly_bad=0
   while IFS= read -r ly_line; do
@@ -417,7 +446,7 @@ parse_budget() {
     problem "$1" budget "a key in '$2' is not lowercase snake case"
     return 1
   fi
-  dup=$(repeated "$(printf '%s\n' "$entries" | cut -f1)")
+  dup=$(repeated "$entries" key)
   if [ -n "$dup" ]; then
     problem "$1" budget "key '$dup' named twice"
     return 1
@@ -470,20 +499,25 @@ parse_sources() {
   done <<EOF
 $entries
 EOF
-  dup=$(repeated "$(printf '%s\n' "$entries" | cut -f1)")
+  dup=$(repeated "$entries" key)
   if [ -n "$dup" ]; then
     problem "$1" sources "fact class '$dup' named twice"
     rc=1
   fi
   [ "$rc" -eq 0 ] || return 1
   for class in $CLASSES; do
-    line=$(printf '%s\n' "$entries" | awk -F '\t' -v c="$class" '$1 == c { print; exit }')
-    if [ -n "$line" ]; then
-      value=${line#*	}
-      printf '%s\t%s\t%s\n' "$class" "${value%:*}" "${value##*:}"
-    else
-      printf '%s\t-\tcited\n' "$class"
-    fi
+    value=-:cited
+    while IFS= read -r line; do
+      case $line in
+        "$class	"*)
+          value=${line#*	}
+          break
+          ;;
+      esac
+    done <<EOF
+$entries
+EOF
+    printf '%s\t%s\t%s\n' "$class" "${value%:*}" "${value##*:}"
   done
 }
 
@@ -649,6 +683,58 @@ $1
   esac
 }
 
+# keys_for <name> <field>: the config keys a read of the field takes, beside
+# the program list, added to KEYS.
+keys_for() {
+  kf_own=program_${1//-/_}_$2
+  case $2 in
+    home) KEYS="$KEYS $kf_own mission_control_home_root program_${1//-/_}_repositories" ;;
+    duties) KEYS="$KEYS $kf_own mission_control_default_duties" ;;
+    sources) KEYS="$KEYS $kf_own mission_control_default_sources" ;;
+    *) KEYS="$KEYS $kf_own" ;;
+  esac
+}
+
+known_field() {
+  case " $FIELDS " in
+    *" $1 "*) ;;
+    *)
+      printf '%s\n' "$prog: unknown field '$(sanitize_printable "$1")' (known: $FIELDS)" >&2
+      exit 2
+      ;;
+  esac
+}
+
+# fields <name> <field>...: the verb of that name. Fails, printing no field,
+# when the program list fails or warns.
+fields() {
+  fd_name=$1
+  shift
+  KEYS=mission_control_programs
+  for fd_f in "$@"; do keys_for "$fd_name" "$fd_f"; done
+  # shellcheck disable=SC2086 # one key per word
+  prefetch $KEYS
+  fd_err=$(mktemp "${TMPDIR:-/tmp}/mc-program.XXXXXX") || exit 2
+  trap 'rm -f "$scratch_err" "$fd_err"' EXIT
+  (require_program "$fd_name") 2>"$fd_err"
+  fd_rc=$?
+  if [ "$fd_rc" -ne 0 ] || [ -s "$fd_err" ]; then
+    cat "$fd_err" >&2
+    [ "$fd_rc" -ne 0 ] || fd_rc=1
+    exit "$fd_rc"
+  fi
+  for fd_f in "$@"; do
+    fd_out=$("field_$fd_f" "$fd_name" 2>"$fd_err") && [ ! -s "$fd_err" ] || continue
+    printf 'resolved\t%s\n' "$fd_f"
+    [ -n "$fd_out" ] || continue
+    while IFS= read -r fd_line; do
+      printf '%s\t%s\n' "$fd_f" "$fd_line"
+    done <<EOF
+$fd_out
+EOF
+  done
+}
+
 [ $# -ge 1 ] || usage
 verb=$1
 shift
@@ -659,23 +745,26 @@ case $verb in
     ;;
   get)
     [ $# -eq 2 ] || usage
-    case " $FIELDS " in
-      *" $2 "*) ;;
-      *)
-        printf '%s\n' "$prog: unknown field '$(sanitize_printable "$2")' (known: $FIELDS)" >&2
-        exit 2
-        ;;
-    esac
+    known_field "$2"
     if valid_name "$1"; then
-      case $2 in
-        home) prefetch mission_control_programs "$(key_of "$1" home)" mission_control_home_root "$(key_of "$1" repositories)" ;;
-        duties) prefetch mission_control_programs "$(key_of "$1" duties)" mission_control_default_duties ;;
-        sources) prefetch mission_control_programs "$(key_of "$1" sources)" mission_control_default_sources ;;
-        *) prefetch mission_control_programs "$(key_of "$1" "$2")" ;;
-      esac
+      KEYS=mission_control_programs
+      keys_for "$1" "$2"
+      # shellcheck disable=SC2086 # one key per word
+      prefetch $KEYS
     fi
     require_program "$1"
     "field_$2" "$1"
+    ;;
+  fields)
+    [ $# -ge 2 ] || usage
+    name=$1
+    shift
+    if ! valid_name "$name"; then
+      printf '%s\n' "$prog: invalid program name '$(sanitize_printable "$name")'" >&2
+      exit 2
+    fi
+    for f in "$@"; do known_field "$f"; done
+    fields "$name" "$@"
     ;;
   default)
     [ $# -eq 1 ] || usage
