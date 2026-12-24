@@ -450,6 +450,65 @@ same_cost "a listing by id" list e5000.0003ab e5000.0007ab
 same_cost "a limited listing" list --limit 3
 same_cost "a prune with nothing old" prune --now 5001
 
+# Nor does a prune's work grow faster than what it removes: the text the shell
+# traces for it, which holds every value it builds, is compared between a store
+# and one four times its size. A list copied whole for each event it gains
+# makes that text grow by the square.
+fill grow-100 100
+fill grow-400 400
+grows() { # grows <label> <prune arguments...>
+  gr_label=$1
+  shift
+  traced prune --program grow-100 "$@" >"$tmp/traced.lines"
+  gr_small=$(wc -c <"$tmp/traced.err" | tr -d ' ')
+  traced prune --program grow-400 "$@" >"$tmp/traced.lines"
+  gr_large=$(wc -c <"$tmp/traced.err" | tr -d ' ')
+  gr_out=$(cat "$tmp/traced.out")
+  if [ "$gr_out" = "pruned${tab}400" ] && [ "$gr_small" -gt 10000 ] && [ "$gr_large" -le "$((gr_small * 6))" ]; then
+    ok "$gr_label handles in step with what it removes"
+  else
+    fail "$gr_label printed '$gr_out' and traced $gr_small bytes over 100 events, $gr_large over 400"
+  fi
+}
+grows "a filtered prune" --kind fill-kind --older-than 1s --now 6000
+fill grow-100 100
+fill grow-400 400
+grows "a prune by retention" --now 9000000
+
+# What a prune drops is exactly what its filters name: every event is checked
+# against a list made here, not by the script.
+mixed() { # mixed <n>: a store of n events, a third each old, young and old of another kind
+  mx_ev=$fleet/attention/mission-control/mixed/events
+  rm -rf "$fleet/attention/mission-control/mixed"
+  mkdir -p "$mx_ev" "$fleet/attention/mission-control/mixed/marks/t1"
+  : >"$tmp/mixed.keep"
+  for i in $(seq 1 "$1"); do
+    printf -v mx_n '%04d' "$i"
+    case $((i % 3)) in
+      0) mx_at=5000 mx_kind=drop-kind ;;
+      1) mx_at=9000 mx_kind=drop-kind ;;
+      2) mx_at=5000 mx_kind=keep-kind ;;
+    esac
+    printf '%s\t%s\tmixed-%s\ttext\n' "$mx_at" "$mx_kind" "$i" >"$mx_ev/e$mx_at.${mx_n}ab"
+    printf 'submitted\n' >"$fleet/attention/mission-control/mixed/marks/t1/e$mx_at.${mx_n}ab"
+    [ $((i % 3)) -eq 0 ] || printf '%s\n' "e$mx_at.${mx_n}ab" >>"$tmp/mixed.keep"
+  done
+  sort -o "$tmp/mixed.keep" "$tmp/mixed.keep"
+}
+left_in() { find "$1" -type f -name 'e*' | sed 's,.*/,,' | sort; }
+drops_exactly() { # drops_exactly <label> <n>
+  mixed "$2"
+  mc_run mc-event.sh prune --program mixed --kind drop-kind --older-than 1h --now 9001
+  left_in "$mx_ev" >"$tmp/mixed.events"
+  left_in "$fleet/attention/mission-control/mixed/marks/t1" >"$tmp/mixed.marks"
+  if [ "$OUT" = "pruned${tab}$(($2 / 3))" ] && cmp -s "$tmp/mixed.keep" "$tmp/mixed.events" && cmp -s "$tmp/mixed.keep" "$tmp/mixed.marks"; then
+    ok "$1"
+  else
+    fail "$1: said '$OUT', kept $(grep -c . "$tmp/mixed.events") events and $(grep -c . "$tmp/mixed.marks") marks of $(grep -c . "$tmp/mixed.keep")"
+  fi
+}
+drops_exactly "a prune keeps every event its filters do not name, with its mark" 60
+
 # Links are named to the listing without a process each.
 link_ev=$fleet/attention/mission-control/links/events
 mkdir -p "$link_ev"

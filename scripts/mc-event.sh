@@ -576,7 +576,7 @@ EOF
           set -f
           [ "$all_mk" -eq 1 ] || continue
         fi
-        drop="$drop${drop:+$nl}$id"
+        drop+="${drop:+$nl}$id"
         n=$((n + 1))
       done <<EOF
 $ids
@@ -597,7 +597,7 @@ EOF
     ids=$(old_ids "$cutoff") || mc_fail "cannot list the events of '$program'"
     while IFS= read -r id; do
       [ -n "$id" ] && [ -f "$store/events/$id" ] || continue
-      drop="$drop${drop:+$nl}$id"
+      drop+="${drop:+$nl}$id"
       n=$((n + 1))
     done <<EOF
 $ids
