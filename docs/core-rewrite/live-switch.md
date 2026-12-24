@@ -231,23 +231,23 @@ whether its switch is on or off, before it asks `Live` or calls `Observe`:
 `Live` alone does not notice a changed check. When `Rebase` fails, the slice
 observes nothing and, if it rebases before it decides, takes its switch as off.
 Where the core has decided before, some refuse instead. The session path
-refuses a `retire`, whether its switch is on or off. The step machine refuses
-the call, and readiness answers not ready, unless the switch is off: then only
-the trial's input is lost. The engine rebases only once its answer is out, so a
-failed `Rebase` costs it that call's shadow input and not the answer. Before
-the answer it asks `Current`, which says whether the switch was turned for this
-check, and then `Live`, in that
-order: a switch another session turns off between the two is then read as off.
-A `Current` that fails leaves the engine not live. A slice that cannot read its
-rules does not call `Rebase`; the question check then asks `Live` alone and,
-while live, returns the question. A slice asks `Live` before deciding and runs
-the replaced path whenever the answer is no; a switch that cannot be read
-answers no. A slice that must tell a switch read as off from one it could not
-read asks `Deciding` instead, which also returns the switch's state, and an
-error when the state cannot be read or is none it knows. Two calls join these
-steps for a slice whose work is not a hook's: `DecidingFor` holds a switch that
-is on to the check about to decide before it answers, and `Trial` records the
-version and then the input.
+refuses a `retire`, whether its switch is on or off, but not where it has
+decided only lock calls. The step machine refuses the call, and readiness
+answers not ready, unless the switch is off: then only the trial's input is
+lost. The engine rebases only once its answer is out, so a failed `Rebase`
+costs it that call's shadow input and not the answer. Before the answer it asks
+`Current`, which says whether the switch was turned for this check, and then
+`Live`, in that order: a switch another session turns off between the two is
+then read as off. A `Current` that fails leaves the engine not live. A slice
+that cannot read its rules does not call `Rebase`; the question check then asks
+`Live` alone and, while live, returns the question. A slice asks `Live` before
+deciding and runs the replaced path whenever the answer is no; a switch that
+cannot be read answers no. A slice that must tell a switch read as off from one
+it could not read asks `Deciding` instead, which also returns the switch's
+state, and an error when the state cannot be read or is none it knows. Two
+calls join these steps for a slice whose work is not a hook's: `DecidingFor`
+holds a switch that is on to the check about to decide before it answers, and
+`Trial` records the version and then the input.
 
 ## Settings
 

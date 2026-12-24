@@ -33,9 +33,10 @@ through the core; any other goes to the shell body whole.
   already under way when the switch turns off runs on; the kill switch stops a
   collection before its next step.
 - **The store cannot be read, or the version cannot be recorded in it.** The
-  body answers, but once the core has decided a registry call in that fleet
+  body answers, a `retire` included where the core only ever ran in its trial.
+  Once the core, with its switch on, has decided a registry call in that fleet
   home, or taken in a worker's line there, a `retire` is refused, whether the
-  switch is on or off.
+  switch is still on or not.
 - **No core that knows the two is installed**, as after an update whose core
   is still to come. The launcher runs the body, with the same refusal
   ([delivery](delivery.md#the-registry-and-lock-scripts-before-their-core-is-here)).
