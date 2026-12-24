@@ -541,22 +541,26 @@ say_unread() {
     # else is wrong can come and go with every read. The worse one says all that
     # the other would.
     su_names=$(printf '%s\n' "$unread" | sort | tr '\n' ' ')
+    su_said=''
+    [ ! -f "$dir/unread" ] || su_said=$(awk '$0 != "unknown"' "$dir/unread") || return 1
+    su_live="partial $su_names
+open $su_names"
     if [ "$short" -eq 0 ] && [ "$sure" -eq 1 ] && [ -n "$unread" ]; then
       su_key="partial $su_names"
       su_text="what waits on host $host is only partly known: it cannot read $(printf '%s\n' "$unread" | awk 'NR <= 3 { printf "%s%s", s, $0; s = ", " } END { if (NR > 3) printf " and %d more", NR - 3 }'); $su_drop"
-      if [ -f "$dir/unread" ]; then
-        su_said=$(cat "$dir/unread") || return 1
-        ! listed "open $su_names" "$su_said" || su_key="open $su_names"
-      fi
+      ! listed "open $su_names" "$su_said" || su_key="open $su_names"
+      ! listed "$su_key" "$su_said" || su_live=$su_said
     else
       su_key="open $su_names"
+      # It can lack names, so it does not end what was said of others.
+      su_live="$su_said
+$su_key"
       su_text="what waits on host $host is only partly known: its answer was incomplete, or listed more than $MAX_REQUESTS requests, so none counts as settled and a prompt there may be unheard"
       # One name: with more, the text could outgrow an event's.
       [ -z "$unread" ] || su_text="$su_text; it cannot read $(printf '%s\n' "$unread" | awk 'NR == 1 { printf "%s", $0 } END { if (NR > 1) printf " and %d more", NR - 1 }'); $su_drop"
     fi
     mc_announce "$program" "$dir/unread" "$su_key" keeper-sweep-failed "$host" "$su_text" \
-      && mc_announce_prune "$dir/unread" "partial $su_names
-open $su_names"
+      && mc_announce_prune "$dir/unread" "$su_live"
     return $?
   fi
   case $code in

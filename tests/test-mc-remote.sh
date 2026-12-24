@@ -541,6 +541,20 @@ events keeper-sweep-failed
 expect_count "an unread worker, then an answer that settles nobody, are two events" 2
 expect_out "the second saying so" "none counts as settled"
 
+# Nor is it said at every read when the worse answer has lost the name.
+fresh
+track mac "$w1"
+track mac "$w2"
+echo 2 >"$far/mac.pending.rc"
+waits mac
+gone="fleet-streamjson: warning: no stream-json worker $w2; skipped"
+for err in "$gone" '/bin/sh: 5661: Cannot fork' "$gone" '/bin/sh: 5661: Cannot fork' "$gone"; do
+  printf '%s\n' "$err" >"$far/mac.pending.err"
+  mc_run mc-remote.sh watch --program alpha
+done
+events keeper-sweep-failed
+expect_count "an answer that names nobody every other time is said once" 2
+
 # At the bound, a request known and still listed is never the one left out.
 fresh
 track mac "$w1"
