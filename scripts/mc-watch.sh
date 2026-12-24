@@ -23,9 +23,6 @@ WAKE_SECONDS=120
 WAKE_GRACE=15
 # A step of a pass that takes longer than this has its time logged.
 SLOW_SECONDS=5
-# How often a pass drops the prompt events already settled, and how old one is
-# by then: a wake being sent may still name a newer one.
-SETTLED_SECONDS=3600
 script_dir=$(cd "$(dirname "$0")" && pwd) || exit 2
 for lib in echo-safety.sh mc-lib.sh lock-lib.sh; do
   if [ ! -r "$script_dir/$lib" ]; then
@@ -107,10 +104,7 @@ scripts/lock-lib.sh), so two runners never interleave, and in order:
      resolve, or a cadence that does not parse, is reported unresolvable and neither armed nor
      evented, a live loop for it stopped; a record no longer in the
      catalog's armed set is disarmed;
-  4. old events pruned (scripts/mc-event.sh prune) and, once an hour, the
-     pending-prompt events over an hour old whose requests are all settled
-     (its --gone rule, which keeps one it cannot judge; printed as
-     `event<TAB>settled<TAB>pruned<TAB><n>`), the snapshots
+  4. old events pruned (scripts/mc-event.sh prune), the snapshots
      (scripts/mc-snapshot.sh refresh), the due follow-ups raised as events
      (scripts/mc-followups.sh raise), the wake relay and the tick
      (scripts/mc-wake.sh relay, tick), each of these two stopped after two
@@ -119,8 +113,8 @@ scripts/lock-lib.sh), so two runners never interleave, and in order:
      `wake<TAB>cut<TAB>relay|tick<TAB><seconds>` and fails the pass, and
      what was not delivered stays pending for the next one.
 A step that took over five seconds adds `slow<TAB><step><TAB><seconds>`, the
-step being duties, budget, watchers (when it did not fail), prune, settled,
-snapshot, followups, relay or tick.
+step being duties, budget, watchers (when it did not fail), prune, snapshot,
+followups, relay or tick.
 One line per act: armed, rearmed, updated, running (with `unverified` when the
 process table could not be read for its pid, and nothing is re-armed),
 paused (with the rung or the spend class), unresolvable, disarmed, stopped
@@ -418,24 +412,6 @@ wake_step() {
   return "$ws_rc"
 }
 
-# prune_settled: drop the pending-prompt events whose requests are all settled,
-# at most once per SETTLED_SECONDS. The stamp is written first, so a removal
-# that fails or is cut short is not tried again at every pass.
-prune_settled() {
-  if [ -n "$now" ]; then ps_now=$NOW; else ps_now=$(mc_now); fi
-  ps_last=0
-  if [ -f "$runtime/last-settled-prune" ]; then
-    IFS= read -r ps_last <"$runtime/last-settled-prune"
-    # A stamp from the future (a clock step) never holds the removal back.
-    mc_valid_uint "$ps_last" && [ "$ps_last" -le "$ps_now" ] || ps_last=0
-  fi
-  [ $((ps_now - ps_last)) -ge "$SETTLED_SECONDS" ] || return 0
-  printf '%s\n' "$ps_now" | mc_write "$runtime/last-settled-prune" || return 1
-  ps_out=$(mc_event prune --program "$program" --gone --kind pending-prompt \
-    --older-than "${SETTLED_SECONDS}s" ${now_args[@]+"${now_args[@]}"}) || return 1
-  printf 'settled\t%s\n' "$ps_out"
-}
-
 pass() {
   if ! mc_gate mc-watch; then
     if [ "$MC_GATE_RC" -eq 1 ]; then
@@ -548,7 +524,6 @@ EOF
   done
   took watchers "$from"
   step event prune mc_event prune --program "$program" ${now_args[@]+"${now_args[@]}"} || status=1
-  step event settled prune_settled || status=1
   step snapshot snapshot /bin/bash "$script_dir/mc-snapshot.sh" refresh --program "$program" \
     --rung "$rung" ${now_args[@]+"${now_args[@]}"} || status=1
   step followup followups /bin/bash "$script_dir/mc-followups.sh" raise --program "$program" ${now_args[@]+"${now_args[@]}"} || status=1
