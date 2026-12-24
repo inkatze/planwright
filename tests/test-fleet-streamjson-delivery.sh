@@ -679,13 +679,13 @@ expect_leg sjw18a 3 "$?"
 #     leg and (c) each wait out the whole lock budget, on locks of their own, so
 #     the two run side by side.
 plant_leg sjw18b $$ -
-answer_leg sjw18b &
-leg_b=$!
 # (c) an ANCIENT lock whose holder is still running, still refused. This is the
 #     load-bearing leg: under the age rule this replaces, a lock this old was
 #     broken on sight and its live holder found itself sharing the critical
 #     section with the breaker.
 plant_leg sjw18c $$ 200001010000
+answer_leg sjw18b &
+leg_b=$!
 answer_leg sjw18c
 rc_c=$?
 # Both are in before either is judged, so a failure leaves no leg running.
