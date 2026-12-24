@@ -562,6 +562,22 @@ else
   fail "a prune left $left of the event's files, kept $kept other marks of 12, and ran rm $rm_n times"
 fi
 
+# A list too long for one command is split over several, and the prune drops the
+# same events. The shim makes xargs split at seven names.
+real_xargs=$(command -v xargs)
+cat >"$shim/xargs" <<EOF
+#!/bin/sh
+exec "$real_xargs" -n 7 "\$@"
+EOF
+chmod +x "$shim/xargs"
+rm -f "$tmp/rm.log"
+had_path=$PATH
+PATH="$shim:$PATH"
+drops_exactly "a prune whose list is split drops what its filters name and nothing else" 60
+PATH=$had_path
+rm_n=$(grep -c . "$tmp/rm.log")
+if [ "$rm_n" -ge 6 ]; then ok "and it was split"; else fail "the split prune ran rm $rm_n times, so nothing was split"; fi
+
 if [ "$failures" -ne 0 ]; then
   echo "test-mc-event: $failures failure(s)" >&2
   exit 1
