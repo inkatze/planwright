@@ -5,7 +5,10 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"maps"
+	"runtime"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -479,5 +482,100 @@ func TestARawReasonNeedsNoEscape(t *testing.T) {
 	rest, ok2 := strings.CutSuffix(rest, `"}}`)
 	if !ok || !ok2 || strings.ContainsAny(rest, "\"\\\n") || !strings.Contains(rest, "second") {
 		t.Errorf("the answer %q is not the one-line refusal with a plain reason", line)
+	}
+}
+
+// A refusal whose reasons are too large to redact in the hook's time is
+// logged as a fixed note of their size, holding none of their text; the
+// verdict, the answer and the shadow record are what they were.
+func TestAVeryLargeQuestionIsLoggedAsANote(t *testing.T) {
+	token := "ghp_" + strings.Repeat("a1B2", 9)
+	in := questionCall(t, strings.Repeat("[Risks "+token+"] ", maxRedacted/40)+goodQuestion)
+	rules := rulesOf(t, allRules...)
+	var sent struct {
+		Input json.RawMessage `json:"tool_input"`
+	}
+	if err := json.Unmarshal(in, &sent); err != nil {
+		t.Fatal(err)
+	}
+	reasons := rules.Check(sent.Input).Reasons
+	size := len(strings.Join(reasons, "; "))
+	for _, live := range []bool{false, true} {
+		a := newAsked(t, nil, rules, true)
+		a.sw.live = live
+		if err := a.PreToolUse(context.Background(), in); err != nil {
+			t.Fatal(err)
+		}
+		es := questionEntries(t, a.Store)
+		if len(es) != 1 {
+			t.Fatalf("live=%v: logged %d question entries, want 1", live, len(es))
+		}
+		if want := fmt.Sprintf("the reasons are too large to log: %d bytes", size); es[0].Reason != want {
+			t.Errorf("live=%v: logged %d bytes opening %.80q, want %q", live, len(es[0].Reason), es[0].Reason, want)
+		}
+		if es[0].Outcome != "deny" {
+			t.Errorf("live=%v: the verdict logged is %q", live, es[0].Outcome)
+		}
+		if len(a.sw.seen) != 1 || a.sw.seen[0].Differs != liveswitch.MustAllowRefusal {
+			t.Errorf("live=%v: the switch saw %+v", live, a.sw.seen)
+		}
+		var answer bytes.Buffer
+		if live {
+			if err := returned(&answer, reasons); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if a.out.String() != answer.String() {
+			t.Errorf("live=%v: the session was told %.200q, want %.200q", live, a.out, &answer)
+		}
+	}
+}
+
+// Reasons of exactly the bound are still redacted and then cut, a token the
+// cut straddles hidden whole; one byte more is logged as the note.
+func TestTheLargestReasonsRedacted(t *testing.T) {
+	const lead = "the question check cannot read its rules: "
+	text := strings.Repeat("x", maxReason-len(lead)-10) + " ghp_" + strings.Repeat("A", 36) + " "
+	text += strings.Repeat("y", maxRedacted-len(lead)-len(text))
+	for _, c := range []struct {
+		name, text string
+		note       bool
+	}{{"at the bound", text, false}, {"a byte past it", text + "y", true}} {
+		a := newAsked(t, nil, question.Rules{}, false)
+		a.Questions.Rules = func(context.Context) (question.Rules, error) { return question.Rules{}, errors.New(c.text) }
+		if err := a.PreToolUse(context.Background(), questionCall(t, goodQuestion)); err == nil {
+			t.Fatalf("%s: the unreadable rules were not reported", c.name)
+		}
+		es := questionEntries(t, a.Store)
+		if len(es) != 1 {
+			t.Fatalf("%s: logged %d question entries, want 1", c.name, len(es))
+		}
+		got := es[0].Reason
+		if c.note {
+			if want := fmt.Sprintf("the reasons are too large to log: %d bytes", maxRedacted+1); got != want {
+				t.Errorf("%s: logged %.80q, want %q", c.name, got, want)
+			}
+			continue
+		}
+		if !strings.HasPrefix(got, lead+"xxx") || len(got) < maxReason-20 || len(got) > maxReason || strings.Contains(got, "ghp_") {
+			t.Errorf("%s: logged %d bytes, ending %q", c.name, len(got), got[max(0, len(got)-40):])
+		}
+	}
+}
+
+// The size is taken without building the text it measures: a call past the
+// bound allocates next to nothing, where a join or a redaction would allocate
+// the whole text at least once.
+func TestMeasuringLargeReasonsBuildsNoText(t *testing.T) {
+	reasons := slices.Repeat([]string{strings.Repeat("x", 1<<10)}, 32<<10)
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
+	got := loggedReasons(reasons)
+	runtime.ReadMemStats(&after)
+	if used := after.TotalAlloc - before.TotalAlloc; used > 1<<20 {
+		t.Errorf("measuring %d bytes of reasons allocated %d", len(reasons)<<10, used)
+	}
+	if !strings.HasPrefix(got, "the reasons are too large to log: ") {
+		t.Errorf("logged %.80q", got)
 	}
 }
