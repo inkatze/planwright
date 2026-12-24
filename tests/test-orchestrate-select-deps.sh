@@ -10,13 +10,10 @@
 #
 # What this file covers:
 #   - the prose-style `**Dependencies:**` grammar (trailing periods, mixed
-#     separators, parenthetical qualifiers holding id-shaped tokens, trailing
-#     cross-spec clauses) parsing to only the LOCAL deps. The dependency GRAPH
-#     is parsed from tasks.md by the selector itself, NOT delegated to the
-#     derivation engine (whose parser is stricter), so this grammar is the
-#     selector's own contract;
+#     separators, parenthetical qualifiers holding id-shaped tokens), and the
+#     lines it cannot read holding their task;
 #   - genuine dotted task ids (1.2, 3.5) surviving the trailing-period strip;
-#   - the pinned first-line-only parsing limitation (§16);
+#   - a dependency on a wrapped line (§16);
 #   - evidence-quality diagnostics on the success path: the engine's `degraded`
 #     record and its success-path stderr warnings reach the operator while
 #     stdout stays the selected id alone (§§17–18).
@@ -99,12 +96,9 @@ make_failing_gh_stub() {
 }
 
 # ---------------------------------------------------------------------------
-# Prose-style dependency lines (specs/kickoff-lifecycle uses these). The
-# dependency GRAPH is still parsed from tasks.md by the selector (NOT delegated
-# to the derivation engine, whose parser is stricter), so PR #78's prose-deps
-# handling is preserved: a trailing period ("Task 1." is dep 1), a parenthetical
-# qualifier whose own text holds id-shaped tokens, and a trailing cross-spec
-# clause naming another bundle's tasks must all parse to only the LOCAL deps.
+# Prose-style dependency lines (specs/kickoff-lifecycle uses these): a trailing
+# period ("Task 1." is dep 1) and a parenthetical qualifier whose own text holds
+# id-shaped tokens parse to only the LOCAL deps.
 # Completion is now LIVE TRUTH: a helper task is COMPLETED via a reachable
 # trailer; an id passed as in-progress gets a fresh marker (and no trailer)
 # instead, so a dep on it blocks the candidate.
@@ -193,27 +187,26 @@ parse_deps_assert "task-3-dot-ready" "Task 3." ready
 # phantom) in-progress: a correct parse ignores it, so 50 stays ready (deps 1,6
 # completed). A buggy parse would read phantom 9 and block.
 parse_deps_assert "paren-phantom-ignored" \
-  "Task 1; Task 6 (REQ-A1.8 / D-9 — the Draft→Ready producer is" ready 9
+  "Task 1; Task 6 (REQ-A1.8 / D-9 — the Draft→Ready producer)" ready 9
 parse_deps_assert "paren-real-dep-6" \
-  "Task 1; Task 6 (REQ-A1.8 / D-9 — the Draft→Ready producer is" blocked 6
+  "Task 1; Task 6 (REQ-A1.8 / D-9 — the Draft→Ready producer)" blocked 6
 parse_deps_assert "paren-real-dep-1" \
-  "Task 1; Task 6 (REQ-A1.8 / D-9 — the Draft→Ready producer is" blocked 1
+  "Task 1; Task 6 (REQ-A1.8 / D-9 — the Draft→Ready producer)" blocked 1
 
-# DOCUMENTED LIMITATION — a local dep written AFTER a mid-line parenthetical is
-# dropped (the greedy paren-strip removes the parenthetical and everything after
-# it). Here dep "Task 2" trails the paren: with Task 2 in-progress a correct
-# (greedy) parse drops it, so task 50 sees only dep 1 (completed) and stays READY.
-parse_deps_assert "paren-trailing-dep-dropped" \
-  "Task 1 (the foundational one), Task 2" ready 2
+# A local dep written after a mid-line parenthetical counts like any other.
+parse_deps_assert "paren-trailing-dep" \
+  "Task 1 (the foundational one), Task 2" ready
+parse_deps_assert "paren-trailing-dep-blk" \
+  "Task 1 (the foundational one), Task 2" blocked 2
+# An unclosed parenthetical swallows whatever follows it, so the line cannot be
+# read and holds the task.
+parse_deps_assert "paren-unclosed" "Task 1 (the foundational one, Task 2" blocked
 
-# Cross-spec clause: the only LOCAL dep is Task 5; the cross-spec mention names
-# ANOTHER bundle's tasks and must NOT be parsed local. Put local-ids 1 and 4
-# in-progress: a correct parse ignores the cross-spec mention, so with dep 5
-# completed task 50 stays ready.
-parse_deps_assert "cross-spec-ignored" \
-  "Task 5; plus cross-spec (hard): \`orchestration-concurrency\`" ready 1 4
-parse_deps_assert "cross-spec-real-dep-5" \
-  "Task 5; plus cross-spec (hard): \`orchestration-concurrency\`" blocked 5
+# A cross-spec clause that names a plan and none of its tasks cannot be read, so
+# it holds the task; tests/test-orchestrate-select-holds.sh covers the clause
+# that names one.
+parse_deps_assert "cross-spec-no-task" \
+  "Task 5; plus cross-spec (hard): \`orchestration-concurrency\`" blocked
 
 # Multiple comma-joined "Task N" deps with a trailing period on the last id.
 parse_deps_assert "multi-task-trailing" "Task 2, Task 4, Task 6." ready
@@ -226,9 +219,8 @@ parse_deps_assert "multi-task-trailing-blk6" "Task 2, Task 4, Task 6." blocked 6
 parse_deps_assert "empty" "" ready
 parse_deps_assert "whitespace-only" "   " ready
 
-# Malformed value with no id-shaped tokens -> treated as depless -> ready
-# (DOCUMENTED LIMITATION: the selector understands only numeric ids).
-parse_deps_assert "no-ids-prose" "see the design doc; to be determined" ready
+# Prose is not a dependency list: the line cannot be read, so it holds the task.
+parse_deps_assert "no-ids-prose" "see the design doc; to be determined" blocked
 
 # Trailing-semicolon variant ("Task 1;"): the ";" is a separator, so dep 1 is
 # honored.
@@ -417,11 +409,9 @@ got=$(/bin/bash "$SEL" "$ddotcspec") || fail "dotted-internal: non-zero exit ($?
 echo "ok: internal dot preserved — dep 'Task 3.5' resolves to completed 3.5 (not 35)"
 
 # ---------------------------------------------------------------------------
-# 16. KNOWN LIMITATION — first-line-only dependency parsing. The parser reads ids
-# ONLY from the line carrying the `**Dependencies:**` marker; a dep id that WRAPS
-# onto a continuation line is not seen. Fixture: deps "Task 1, Task 2," with
-# "Task 3." on the continuation line. Tasks 1,2 completed; Task 3 in-progress.
-# The second line is not parsed, so task 70 sees only {1,2} and is READY.
+# 16. A dep id that wraps onto a continuation line counts. Fixture: deps "Task 1,
+# Task 2," with "Task 3." on the continuation line. Tasks 1,2 completed; Task 3
+# in-progress, so task 70 is held.
 # ---------------------------------------------------------------------------
 dwrap="$tmp/wrap"
 dwrapspec=$(new_spec "$dwrap" wrapsecond)
@@ -442,7 +432,7 @@ cat >"$dwrapspec/tasks.md" <<'EOF'
 - **Dependencies:** none
 - **Estimated effort:** 1 day
 
-### Task 3 — second-line dep, in flight (NOT seen by the parser)
+### Task 3 — second-line dep, in flight
 
 - **Dependencies:** none
 - **Estimated effort:** 1 day
@@ -457,10 +447,10 @@ seal_base "$dwrap"
 done_trailer "$dwrap" wrapsecond 1
 done_trailer "$dwrap" wrapsecond 2
 inflight_marker "$dwrapspec" 3
-got=$(/bin/bash "$SEL" "$dwrapspec") || fail "wrap-secondline: non-zero exit ($?)"
-[ "$got" = 70 ] \
-  || fail "wrap-secondline: selected '$got', expected 70 (second-line dep 3 is NOT parsed — first-line-only limitation)"
-echo "ok: first-line-only limitation pinned — a wrapped second-line dep is not parsed"
+rc=0
+/bin/bash "$SEL" "$dwrapspec" >/dev/null 2>&1 || rc=$?
+[ "$rc" = 1 ] || fail "wrap-secondline: second-line dep Task 3 in flight must block task 70 (exit $rc, expected 1)"
+echo "ok: a wrapped second-line dep is honored (Task 3 blocks)"
 
 # Conversely, the FIRST-line deps on that same wrapped bullet ARE honored: Task 2
 # in-progress must block task 70.
@@ -503,7 +493,7 @@ echo "ok: first-line deps on a wrapped bullet are honored (Task 2 blocks)"
 # git-only) is forwarded to STDERR so an operator sees the pick stood on
 # degraded evidence, while STDOUT stays clean (just the selected id). Acting on
 # the record stays the reconcile's (T4) and guards' (T7) concern; the selector
-# only makes the safety-relevant subset visible (refused / malformed-deps are
+# only makes the safety-relevant subset visible (refused records are
 # intentionally NOT forwarded, to keep the selection path quiet).
 # ---------------------------------------------------------------------------
 ddeg="$tmp/degraded"

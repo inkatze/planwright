@@ -23,20 +23,26 @@
 # (scripts/orchestrate-state.sh — git + trailer + marker + gh evidence), NOT from
 # tasks.md section placement, so a task that is already in-flight or completed
 # (by evidence the committed snapshot has not yet been reconciled to) is never
-# re-dispatched. The dependency GRAPH is still parsed from tasks.md here: the
-# engine's dependency parser is stricter (it flags prose forms as malformed),
-# whereas the selector keeps the prose-deps handling PR #78 added, so readiness
-# is recomputed locally over the engine's completed-set. The Status annotation
-# is advisory and is NOT consulted.
+# re-dispatched. The dependency GRAPH is still parsed from tasks.md here, for
+# the critical path, and readiness is recomputed locally over it and the
+# engine's completed-set. The Status annotation is advisory and is NOT
+# consulted.
 #
-# Dependency-line parsing: the `**Dependencies:**` bullet is read in prose or
-# bare-id form, through the shared grammar lib (format-grammar Task 8;
-# REQ-B1.5), so the selector graph and the bundle reader's graph come from one
-# tokenizer. A parenthetical qualifier together with any trailing cross-spec
-# clause (which may itself name id-shaped tokens) is dropped, commas and
-# semicolons separate, tokens are grammar-validated whole, and a trailing period
-# is tolerated ("Task 1." is dep 1). Only the first line of the bullet is read —
-# a wrapped continuation line is not parsed (pinned in the test suite).
+# Dependency-line parsing: the `**Dependencies:**` bullet, wrapped lines
+# included, goes through the shared grammar lib (scripts/spec-parse.sh,
+# spec_parse_dep_refs, which states the grammar; format-grammar Task 8,
+# REQ-B1.5), so this graph, the engine's and the bundle reader's come from one
+# tokenizer.
+#
+# Held tasks. A task is never selected while its line names another plan's
+# task that is not completed, or while the line cannot be read, names a task
+# that does not exist, is missing, or is one of two (the engine's `dep-hold`
+# records). What
+# cannot be read is said on every run, as is a task heading with no readable
+# id; a wait on another plan, and a task held in progress by the branch of a
+# pull request closed unmerged or by one merged into another branch, are said
+# when nothing is ready. Each is one stderr line starting
+# `orchestrate-select: held: ` and naming the plan's tasks.md and the line.
 #
 # Usage:
 #   orchestrate-select.sh <spec-dir>
@@ -321,6 +327,36 @@ if [ "$mode" = select ]; then
     done
 fi
 
+# say_held <line or empty> <text> — one held line, sanitized: both quote
+# tasks.md or a caller's path.
+say_held() {
+  printf '%s\n' "orchestrate-select: held: $(sanitize_printable "$tasks_md" '(unprintable path)')${1:+:$1}: $(sanitize_printable "$2" '(unprintable)')" >&2
+}
+dep_holds=""
+if [ "$mode" = select ]; then
+  # A held task leaves the ready set whatever holds it; one already parked by a
+  # human (on version 1, by its section) is not reported again.
+  quiet=$parked_any
+  if [ "$fv_arm" != 2 ]; then
+    quiet=" $(printf '%s\n' "$tasks_content" | awk "$spec_parse_awk_fence$spec_parse_awk_grammar"'
+      /^## / { section = substr($0, 4); sub(/[[:space:]]+$/, "", section) }
+      section != "Forward plan" && spec_parse_task_id($0) != "" { printf "%s ", spec_parse_task_id($0) }')"
+  fi
+  dep_holds=$(printf '%s\n' "$state_out" | awk -F"$TAB" -v p="$quiet" '$1 == "dep-hold" && !index(p, " " $2 " ")')
+  held="$held$(printf '%s\n' "$state_out" | awk -F"$TAB" '$1 == "dep-hold" { print $2 }' | tr '\n' ' ')"
+  printf '%s\n' "$dep_holds" | awk -F"$TAB" '$1 != "" && $3 != "other-plan"' \
+    | while IFS="$TAB" read -r _ h_id _ h_line h_why; do
+      say_held "$h_line" "Task $h_id: $h_why"
+    done
+  printf '%s\n' "$tasks_content" | awk "$spec_parse_awk_fence$spec_parse_awk_grammar"'
+    # Line 1 is the title of the plan.
+    NR > 1 && (spec_parse_reads_as_task($0) || spec_parse_is_task_heading($0)) {
+      if (spec_parse_task_id($0) == "") print NR "\t" $0
+    }' | while IFS="$TAB" read -r h_line h_text; do
+    say_held "$h_line" "the heading '$h_text' reads as a task but has no readable id, so no task is offered for it"
+  done
+fi
+
 # The selection graph. Its grammar — the fence lexer, the task heading, and the
 # Dependencies / Estimated effort bullets — is the shared lib's (format-grammar
 # Task 8; REQ-B1.5 · D-4), so the selector graph and the bundle reader graph are
@@ -335,9 +371,12 @@ fi
 # The path travels via ENVIRON, not -v: awk -v performs C-escape processing,
 # which would synthesize control bytes from a path carrying literal backslash
 # sequences (the drain-gates statuses-whitelist rationale).
+# A name off the plan grammar names no plan, so no line can refer to it.
+plan_name=$(basename "$spec_dir")
+case $plan_name in *[!a-z0-9-]*) plan_name="" ;; esac
 sel_rc=0
 sel_out=$(printf '%s\n' "$tasks_content" | ORCHESTRATE_SELECT_TASKS_MD="$tasks_md" \
-  awk -v mode="$mode" -v fv="$fv_arm" \
+  awk -v mode="$mode" -v fv="$fv_arm" -v own="$plan_name" \
   -v completed="$completed" -v inprogress="$inprogress" -v held="$held" \
   -v parked="$parked_any" -v parked_oos="$parked_oos" \
   "$spec_parse_awk_fence$spec_parse_awk_grammar"'
@@ -366,10 +405,11 @@ sel_out=$(printf '%s\n' "$tasks_content" | ORCHESTRATE_SELECT_TASKS_MD="$tasks_m
   }
   # Section headings: track the current ## section. The H2 text is the
   # canonical state label for every task block that follows.
-  /^## / { section = substr($0, 4); sub(/[[:space:]]+$/, "", section); next }
+  /^## / { cur = depline = ""; section = substr($0, 4); sub(/[[:space:]]+$/, "", section); next }
   # Task headings: "### Task <id> — ...". The id is grammar-validated before
   # the record exists (the shared grammar, REQ-B1.5).
   spec_parse_is_task_heading($0) {
+    depline = ""
     cur = spec_parse_task_id($0)
     if (cur != "") {
       ntasks++
@@ -377,12 +417,25 @@ sel_out=$(printf '%s\n' "$tasks_content" | ORCHESTRATE_SELECT_TASKS_MD="$tasks_m
       order[cur] = NR
       effort[cur] = ""
       deps[cur] = " "
+      delete lined[cur]
     }
     next
   }
-  # Definition bullets within the current task block.
+  spec_parse_ends_task($0) { cur = depline = ""; next }
+  # Definition bullets within the current task block. A wrapped Dependencies
+  # bullet is re-read whole at each continuation line.
+  depline != "" && spec_parse_is_continuation($0) {
+    depline = depline " " $0
+    deps[cur] = spec_parse_dep_ids(depline, own)
+    next
+  }
+  { depline = "" }
+  # The first of two lines is the one the engine reads.
   cur != "" && spec_parse_task_field($0) == "dependencies" {
-    deps[cur] = spec_parse_dep_ids($0)
+    if (cur in lined) next
+    lined[cur] = 1
+    depline = $0
+    deps[cur] = spec_parse_dep_ids(depline, own)
     next
   }
   cur != "" && spec_parse_task_field($0) == "effort" {
@@ -500,6 +553,22 @@ done
 if [ "$sel_rc" -eq 1 ] && [ -n "$pending_held" ]; then
   printf '%s\n' "orchestrate-select: no unit is ready; withheld behind a failed repository: Task $(sanitize_printable "$(printf '%s' "$pending_held" | sed 's/ $//; s/ /, Task /g')"); dispatching nothing (REQ-B1.7)" >&2
   exit 3
+fi
+
+# Nothing is ready: say what is waiting outside this plan's own order.
+if [ "$sel_rc" -eq 1 ]; then
+  printf '%s\n' "$dep_holds" | awk -F"$TAB" '$3 == "other-plan"' \
+    | while IFS="$TAB" read -r _ h_id _ h_line h_why; do
+      say_held "$h_line" "Task $h_id: $h_why"
+    done
+  printf '%s\n' "$state_out" | awk -F"$TAB" -v p="$quiet" '($1 == "closed-pr" || $1 == "merged-elsewhere") && !index(p, " " $2 " ")' \
+    | while IFS="$TAB" read -r h_tag h_id h_pr; do
+      if [ "$h_tag" = closed-pr ]; then
+        say_held "" "Task $h_id: it reads as in progress only by its branch, whose pull request #$h_pr was closed unmerged"
+      else
+        say_held "" "Task $h_id: it reads as in progress because its pull request #$h_pr was merged into another branch, not the base"
+      fi
+    done
 fi
 
 case $sel_rc in

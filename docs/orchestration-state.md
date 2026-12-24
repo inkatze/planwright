@@ -84,19 +84,28 @@ the engine applies them, are:
    `--count <base>..<branch>` ahead-count plus a `--first-parent`
    mainline-membership check).
 2. **The `Planwright-Task` trailer** on a reachable base commit.
-3. **PR / merge state** via `gh` (only when a remote is configured).
+3. **PR / merge state** via `gh` (only when a remote is configured): the task
+   branch's PR, merged into the base. When the base names no branch (`HEAD`,
+   which a repository without `main` falls back to, a commit or a tag), a PR
+   merged into any branch counts. A PR from a fork is not evidence in any
+   state, since anyone can open one under a task's branch name. When the branch
+   has had several PRs, the newest that is open or merged into the base decides;
+   without one, a merge into another branch outranks a closed PR.
 4. **A `Planwright-Task` line in a merged PR's body** via `gh` (evidence
    `pr-body`): a PR merged into the base from a branch of this repository, not
    a fork, whose body has the line at column 0 outside a fenced block. This
    covers a squash whose message dropped the trailer. A failed body search
-   degrades like a failed PR query, and so does one that returns a full page
-   (the search's `--limit`), since older declarations would be cut off unseen.
+   degrades like a failed PR query. One that returns a full page (GitHub's
+   search ends there) could cut older declarations off unseen, so every merged
+   PR's body is read instead.
 
 If none of those marks the task done, the in-progress signals are, in order: a
-**branch carrying commits**, an **open PR** (via `gh`), a **fresh runtime
-dispatch marker** (covering the pre-first-commit window), and finally the task
-branch's **`origin` remote-tracking ref carrying commits** beyond the base and
-its remote counterpart (work pushed from another checkout or machine).
+**branch carrying commits**, an **open PR** (via `gh`), a **PR merged into a
+branch other than the base** (evidence `pr-merged-elsewhere`: the base does not
+have the work yet), a **fresh runtime dispatch marker** (covering the
+pre-first-commit window), and finally the task branch's **`origin`
+remote-tracking ref carrying commits** beyond the base and its remote
+counterpart (work pushed from another checkout or machine).
 
 The remote-tracking arm reads only refs the dispatch fetch already mapped, and
 that fetch passes no `--prune`. Unless `fetch.prune` is set, a remote task branch

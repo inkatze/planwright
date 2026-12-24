@@ -18,7 +18,8 @@ task is never re-dispatched. The dependency graph is still parsed from `tasks.md
 per-block Status is advisory, not consulted.
 
 A **ready** task is one the derivation reports neither completed nor in-progress,
-every dependency completed, and not parked. Among ready tasks the selector returns
+every dependency completed (another plan's task included), its dependency line
+readable, and not parked. Among ready tasks the selector returns
 the head of the effort-weighted longest dependent chain, FIFO on ties.
 
 Candidacy is **version-keyed** to the bundle's declared `Format-version:` — the

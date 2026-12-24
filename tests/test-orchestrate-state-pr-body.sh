@@ -188,13 +188,24 @@ page 999 >"$tmp/under.tsv"
 make_stub "$tmp/bin-under" "$tmp/under.tsv"
 uout=$(PATH="$tmp/bin-under:$PATH" "$STATE" "$spec") || fail "a page short of full: engine exited non-zero"
 assert_task "$uout" 1 completed pr-body "a page short of full still counts"
+# A search that fills its page may have cut declarations off, so every merged
+# body is read instead, and a failure of that read is the usual degradation.
 page 1000 >"$tmp/full.tsv"
-make_stub "$tmp/bin-full" "$tmp/full.tsv"
+{
+  echo '#!/bin/sh'
+  echo 'case " $* " in'
+  printf '  *" --search "*) cat "%s"; exit 0 ;;\n' "$tmp/full.tsv"
+  echo '  *body*) echo "gh: simulated failure" >&2; exit 1 ;;'
+  echo 'esac'
+} >"$tmp/gh-full"
+mkdir -p "$tmp/bin-full"
+mv "$tmp/gh-full" "$tmp/bin-full/gh"
+chmod +x "$tmp/bin-full/gh"
 pout=$(PATH="$tmp/bin-full:$PATH" "$STATE" "$spec") || fail "full page: engine exited non-zero"
 printf '%s\n' "$pout" | awk -F"$TAB" '$1=="degraded" && $2=="gh" {f=1} END{exit !f}' \
   || fail "full page: no degraded record"
 assert_task "$pout" 1 ready "" "full page: a body-only task is never completed"
-echo "ok: a search that fills its page degrades rather than miss older declarations"
+echo "ok: a full search page is not trusted, and a failed full read degrades"
 
 # A base named like a remote-tracking ref is the local branch it names.
 gitc "$repo" branch release/1.0
