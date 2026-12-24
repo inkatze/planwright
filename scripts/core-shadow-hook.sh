@@ -5,7 +5,7 @@
 # and answers the harness nothing, so no session's permission outcome changes,
 # save a question the live question check returns to its session.
 #
-# Usage: core-shadow-hook.sh pretooluse|permissiondenied < <hook payload>
+# Usage: core-shadow-hook.sh pretooluse|posttooluse|permissiondenied < <hook payload>
 # Output: on stdout, only a one-line PreToolUse refusal the executable prints
 #   on a clean exit, and nothing else it prints; on stderr, what the
 #   executable says and why a call was not logged. Exit: 0 always.
@@ -19,9 +19,9 @@
 set -u
 
 case "$#:${1:-}" in
-  1:pretooluse | 1:permissiondenied) ;;
+  1:pretooluse | 1:posttooluse | 1:permissiondenied) ;;
   *)
-    echo "core-shadow-hook: usage: core-shadow-hook.sh pretooluse|permissiondenied" >&2
+    echo "core-shadow-hook: usage: core-shadow-hook.sh pretooluse|posttooluse|permissiondenied" >&2
     exit 0
     ;;
 esac

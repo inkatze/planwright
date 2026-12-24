@@ -13,6 +13,7 @@ import (
 	"github.com/inkatze/planwright/core/internal/liveswitch"
 	"github.com/inkatze/planwright/core/internal/policy"
 	"github.com/inkatze/planwright/core/internal/question"
+	"github.com/inkatze/planwright/core/internal/records"
 	"github.com/inkatze/planwright/core/internal/sandbox"
 	"github.com/inkatze/planwright/core/internal/service"
 	"github.com/inkatze/planwright/core/internal/sessions"
@@ -51,6 +52,7 @@ func closedWindows(t *testing.T, clk *clock.Fake) (dir, root string) {
 	}
 	for _, typ := range call.Types() {
 		shadowInput(t, m, sessions.Slice.Name, "", liveswitch.Observation{SessionType: typ})
+		shadowInput(t, m, records.Slice.Name, "", liveswitch.Observation{SessionType: typ})
 	}
 	clk.Advance(time.Hour)
 	return dir, root
@@ -59,7 +61,7 @@ func closedWindows(t *testing.T, clk *clock.Fake) (dir, root string) {
 // REQ-H1.5, REQ-H1.6: the core's turn holds each registered slice to the
 // version it tested: the engine's with the routine policy the must-allow
 // check judged, the question check's with its rule block, the sandbox
-// profile's, service mode's and the session path's with none. Every one
+// profile's, service mode's, the session path's and the answer records' with none. Every one
 // recorded under that version goes on.
 func TestEachRegisteredSliceGoesOnUnderTheVersionTested(t *testing.T) {
 	clk := newClock()

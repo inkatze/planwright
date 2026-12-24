@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"cmp"
 	"context"
 	"errors"
@@ -59,7 +60,7 @@ const (
 	callMargin = time.Second
 )
 
-const hookUsage = "usage: planwright hook pretooluse|permissiondenied [--store <dir>] [--root <dir>]"
+const hookUsage = "usage: planwright hook pretooluse|posttooluse|permissiondenied [--store <dir>] [--root <dir>]"
 
 // registered are the slices whose live switches the mechanism holds. The
 // hook runs the sandbox profile in shadow only: nothing here asks its switch.
@@ -69,6 +70,7 @@ var registered = []liveswitch.Slice{
 	sandbox.Slice,
 	service.Slice,
 	sessions.Slice,
+	answersSlice,
 }
 
 // engineGoLive is the task that turns the engine's switch on.
@@ -126,7 +128,7 @@ func runHook(ctx context.Context, args []string, clk clock.Clock, out, errw io.W
 		return errors.New(hookUsage)
 	}
 	event := args[0]
-	if event != "pretooluse" && event != "permissiondenied" {
+	if event != "pretooluse" && event != "posttooluse" && event != "permissiondenied" {
 		return fmt.Errorf("unknown event %s; %s", strconv.Quote(event), hookUsage)
 	}
 	flags := flag.NewFlagSet("hook", flag.ContinueOnError)
@@ -156,6 +158,9 @@ func runHook(ctx context.Context, args []string, clk clock.Clock, out, errw io.W
 	if err != nil {
 		return err
 	}
+	if event == "posttooluse" {
+		return errors.Join(recordAnswers(ctx, s, *root, input), s.Close())
+	}
 	// A policy that does not load leaves the last one kept in force, and its
 	// error is the hook's.
 	routine, loadErr := policy.Load(ctx, floor.New(), s, *root, policy.File(*root, filepath.Dir(p.dir)))
@@ -168,13 +173,24 @@ func runHook(ctx context.Context, args []string, clk clock.Clock, out, errw io.W
 		h.Questions = questions(b, *root, m)
 		h.Live = engineLive(s, m, routine)
 		h.Profile = &corehook.Profile{Switch: m, Layout: profileLayout(p.dir, os.UserHomeDir)}
-		h.Out = out
-		h.After = afterCall{b: b, p: p, root: *root, s: s, m: m, rules: routine.Digest, input: input, note: func(err error) {
+		var said bytes.Buffer
+		h.Out = io.MultiWriter(out, &said)
+		inbox := afterCall{b: b, p: p, root: *root, s: s, m: m, rules: routine.Digest, input: input, note: func(err error) {
 			if err != nil {
 				fmt.Fprintln(errw, "planwright: hook: service mode, which changes no answer:", oneLine(err.Error()))
 			}
-		}}.run
+		}}
+		kind := ""
+		h.After = func(ctx context.Context, e store.DecisionEntry) {
+			kind = e.Kind
+			inbox.run(ctx, e)
+		}
 		err = h.PreToolUse(ctx, input)
+		if !refuses(said.Bytes()) {
+			if unkept := recordShown(ctx, s, m, *root, kind, input); unkept != nil {
+				fmt.Fprintln(errw, "planwright: hook: the answer records, which change no answer:", oneLine(unkept.Error()))
+			}
+		}
 		if after := afterAnswer(ctx, s, *root, p.dir); after != nil {
 			fmt.Fprintln(errw, "planwright: hook: the core's turn, which changes no answer:", oneLine(after.Error()))
 		}
@@ -275,9 +291,9 @@ func mustAllowPasses(root string, routine *policy.Policy) (string, error) {
 // rulesInForce gives the digest of the rules each registered slice's check
 // reads, as the hook rebases that slice: the engine's is the policy the
 // must-allow check judged, the question check's is read under root, and the
-// sandbox profile, service mode and the session path have none. A rule block
-// naming a rule this build has no judge for is an error, though the hook
-// rebases on it: the hook keeps that check in shadow.
+// sandbox profile, service mode, the session path and the answer records
+// have none. A rule block naming a rule this build has no judge for is an
+// error, though the hook rebases on it: the hook keeps that check in shadow.
 func rulesInForce(root string) func(ctx context.Context, slice, judged string) (string, error) {
 	return func(ctx context.Context, slice, judged string) (string, error) {
 		switch slice {
@@ -297,7 +313,7 @@ func rulesInForce(root string) func(ctx context.Context, slice, judged string) (
 				return "", err
 			}
 			return r.Digest, nil
-		case sandbox.Slice.Name, service.Slice.Name:
+		case sandbox.Slice.Name, service.Slice.Name, answersSlice.Name:
 			return "", nil
 		}
 		return "", fmt.Errorf("no rules are known for slice %s", slice)

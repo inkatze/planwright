@@ -59,7 +59,8 @@ sha() {
 }
 
 # --- the registration: one entry for every tool on PreToolUse, one on the
-# harness's denial event, each through the entry script.
+# harness's denial event and one for an answered selector, each through the
+# entry script.
 hooks="$REPO_ROOT/hooks/hooks.json"
 # shellcheck disable=SC2016 # the registered command text, unexpanded
 pre='"${CLAUDE_PLUGIN_ROOT}"/scripts/core-shadow-hook.sh pretooluse'
@@ -72,10 +73,16 @@ n=$(jq '[.hooks.PreToolUse[] | .hooks[] | select(.command | test("core-shadow-ho
 [ "$n" = 1 ] || fail "hooks.json holds $n PreToolUse entries naming the shadow hook, want the one for every tool"
 n=$(jq --arg c "$denied" '[.hooks.PermissionDenied[]? | select((.matcher // "") == "" or .matcher == "*") | .hooks[] | select(.command == $c)] | length' "$hooks")
 [ "$n" = 1 ] || fail "hooks.json registers the shadow hook $n times on PermissionDenied, want once for every tool"
+# shellcheck disable=SC2016 # the registered command text, unexpanded
+answered='"${CLAUDE_PLUGIN_ROOT}"/scripts/core-shadow-hook.sh posttooluse'
+n=$(jq --arg c "$answered" '[.hooks.PostToolUse[] | select(.matcher == "AskUserQuestion") | .hooks[] | select(.command == $c)] | length' "$hooks")
+[ "$n" = 1 ] || fail "hooks.json registers the shadow hook $n times for an answered selector, want once"
+n=$(jq '[.hooks.PostToolUse[] | .hooks[] | select(.command | test("core-shadow-hook"))] | length' "$hooks")
+[ "$n" = 1 ] || fail "hooks.json holds $n PostToolUse entries naming the shadow hook, want the selector's alone"
 # The harness's own timeout must not answer before the core's time limit does.
 limit=$(sed -n 's/^core_hook_time_limit:[[:space:]]*\([0-9][0-9]*\)s$/\1/p' "$REPO_ROOT/config/defaults.yml")
 [ -n "$limit" ] || fail "config/defaults.yml holds no core_hook_time_limit in whole seconds"
-for ev in PreToolUse PermissionDenied; do
+for ev in PreToolUse PostToolUse PermissionDenied; do
   t=$(jq -r --arg ev "$ev" '.hooks[$ev][] | .hooks[] | select(.command | test("core-shadow-hook")) | .timeout // "none"' "$hooks")
   case $t in
     '' | *[!0-9]*) fail "the shadow hook's $ev entry carries no timeout ($t)" ;;
