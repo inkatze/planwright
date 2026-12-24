@@ -1066,20 +1066,35 @@ block that write's open, with the worker's journal lock held and every later
 answer refused as lock-busy, so the open is
 given up after `fleet_input_write_timeout_seconds`: exit 4, a
 message naming the worker and "input pipe has no reader", nothing written, the
-lock released and the request still pending. Only the open is bounded: once a
-reader holds the pipe, the frame is written whole however slowly it drains,
-since a frame cut short would run into the next one. The remedy is a `relaunch` of the
+lock released and the request still pending. The remedy is a `relaunch` of the
 worker, whose resumed session asks the request again. A `steer` gives up the
-same way. A signal to the verb's process group (^C, a terminal hangup, or
+same way. Once a reader holds the pipe, the frame is written whole, 4096 bytes
+at a time: a macOS named pipe holds 8192 bytes, and one larger write into it
+never wakes a reader asleep in kqueue or poll, as the CLI is. A begun frame gets
+60 seconds past the open's bound, far more than a reader that is up needs. A
+worker that still has not drained it has stopped reading, and the send is
+ended: exit 3, the lock released, an answered request marked undeliverable, and
+a message saying the frame may be half written. The next frame would run into
+that half, so nothing more is written to the worker: a later `answer` or `steer`
+exits 4 with nothing written, `status` ends its detail with `input=lost`, and
+`pending` shows `-- input channel lost`. A send killed outright mid-frame cannot
+say so itself; the next one finds what it left and exits the same way. A `stop`,
+then a `recover --cwd` with the worker's worktree, resumes the same session on a fresh pipe; only a start
+of a new worker process clears that state. The launch message goes through
+the same pipe in the same small writes, with no bound, since a worker on a loaded
+computer can be slow to start reading; its writer ends with the worker. An
+`answer` or `steer` sent while it is still going out waits for it within
+`fleet_input_write_timeout_seconds`, then exits 4 with nothing written. A signal
+to the verb's process group (^C, a terminal hangup, or
 `kill -- -<pgid>`) during either send ends the verb with the signal's exit
 code, but only once what the frame did is recorded: a send interrupted before
 its frame begins writes nothing, leaving the request pending (a steer puts the
 previous turn's result back); one interrupted mid-frame lets the frame finish,
 so the request reads answered (a steer keeps its receipt). A signal sent to
 the verb's pid alone takes effect once the send settles: an open that is still
-waiting settles within `fleet_input_write_timeout_seconds`, but a frame already
-begun settles only once the reader has drained it, however long that takes, and
-the frame may still be delivered and recorded first. Until the send settles the
+waiting settles within `fleet_input_write_timeout_seconds`, a frame already
+begun within its own bound, and the frame may still be delivered and
+recorded first. Until the send settles the
 lock stays held, so another `answer` or
 `steer` to that worker in the meantime waits out the lock's own budget (about
 5 seconds) and is refused as lock-busy. `recover` resumes a
