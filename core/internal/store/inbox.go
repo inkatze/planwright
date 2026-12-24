@@ -256,7 +256,10 @@ func (s *Store) Raise(ctx context.Context, rt Routing, id string, kind Kind, sou
 		}
 		out = Item{ID: id, Kind: kind, Program: src.program, Source: source, Owner: owner,
 			Body: redact.Text(body), State: "queued", At: s.clock.Now().UTC()}
-		return s.insertItem(ctx, tx, out)
+		if err := s.insertItem(ctx, tx, out); err != nil || kind != KindPrompt {
+			return err
+		}
+		return s.openPromptAsks(ctx, tx, out, body)
 	})
 	return out, err
 }
@@ -345,8 +348,8 @@ func validOwner(o string) bool {
 
 // target is where an item goes now: its owner session while that is live, the
 // session holding its role, or the operator. An owner session since retired
-// passes a record on by the owner order, which is written back; a message,
-// written for that session alone, goes to no one. "" is no one.
+// passes a record on by the owner order, which is written back; a message or
+// an answer, meant for that session alone, goes to no one. "" is no one.
 func target(ctx context.Context, tx *sql.Tx, rt Routing, it *Item) (string, error) {
 	switch {
 	case it.Owner == Operator:
@@ -359,7 +362,7 @@ func target(ctx context.Context, tx *sql.Tx, rt Routing, it *Item) (string, erro
 	if err != nil || m.live() {
 		return id, err
 	}
-	if it.Kind == KindMessage {
+	if it.Kind == KindMessage || it.Kind == KindAnswer {
 		return "", nil
 	}
 	owner, err := fallback(ctx, tx, rt, it.Program, it.Source)
@@ -374,15 +377,15 @@ func target(ctx context.Context, tx *sql.Tx, rt Routing, it *Item) (string, erro
 }
 
 // Deliveries marks delivered, and returns, every item due at its owner now:
-// queued, or delivered and unacknowledged past the redelivery interval. A
-// message reaches neither an attended session nor the operator: it is stored
+// queued, or delivered and unacknowledged past the redelivery interval, save
+// an answer, which is delivered once. A message reaches neither an attended session nor the operator: it is stored
 // as undeliverable and listed when asked for.
 func (s *Store) Deliveries(ctx context.Context, rt Routing) ([]Delivery, error) {
 	var out []Delivery
 	err := s.write(ctx, func(tx *sql.Tx) error {
 		out = nil
 		now := s.clock.Now()
-		due, err := scan(ctx, tx, "state='queued' OR (state='delivered' AND delivered <= ?)", now.Add(-rt.Redeliver).Unix())
+		due, err := scan(ctx, tx, "state='queued' OR (state='delivered' AND kind<>'answer' AND delivered <= ?)", now.Add(-rt.Redeliver).Unix())
 		if err != nil {
 			return err
 		}
@@ -404,6 +407,11 @@ func (s *Store) Deliveries(ctx context.Context, rt Routing) ([]Delivery, error) 
 			if _, err := tx.ExecContext(ctx, `UPDATE inbox_items SET state='delivered', attempts=attempts+1, delivered=?,
 				delivered_to=? WHERE id=?`, now.Unix(), to, it.ID); err != nil {
 				return err
+			}
+			if it.Kind == KindAnswer {
+				if _, err := tx.ExecContext(ctx, "UPDATE answers SET delivered=? WHERE id=? AND delivered IS NULL", now.Unix(), it.ID); err != nil {
+					return err
+				}
 			}
 			it.State, it.Attempts, it.DeliveredTo = "delivered", it.Attempts+1, to
 			out = append(out, Delivery{Item: *it, To: to})
@@ -507,6 +515,10 @@ func (s *Store) Answer(ctx context.Context, id, by, text string, capacity int) e
 		}
 		_, err = tx.ExecContext(ctx, "UPDATE inbox_items SET state='answered', answer=?, done=? WHERE id=?",
 			text, s.clock.Now().Unix(), id)
+		if err != nil {
+			return err
+		}
+		_, err = tx.ExecContext(ctx, "UPDATE asks SET state='withdrawn' WHERE prompt=? AND state='open'", id)
 		return err
 	})
 }
@@ -518,7 +530,14 @@ func (s *Store) Answers(ctx context.Context, source string) ([]Item, error) {
 
 // AnswerSent marks an answer delivered to its asking session.
 func (s *Store) AnswerSent(ctx context.Context, id string) error {
-	return s.exec(ctx, "UPDATE inbox_items SET sent=? WHERE id=? AND state='answered'", s.clock.Now().Unix(), id)
+	now := s.clock.Now().Unix()
+	return s.write(ctx, func(tx *sql.Tx) error {
+		if _, err := tx.ExecContext(ctx, "UPDATE inbox_items SET sent=? WHERE id=? AND state='answered'", now, id); err != nil {
+			return err
+		}
+		_, err := tx.ExecContext(ctx, "UPDATE answers SET delivered=? WHERE delivered IS NULL AND ask IN (SELECT id FROM asks WHERE prompt=?)", now, id)
+		return err
+	})
 }
 
 // summary says what is waiting without its text.

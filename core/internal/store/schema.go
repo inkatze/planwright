@@ -237,6 +237,25 @@ CREATE TABLE collections (
   reason TEXT NOT NULL, at INTEGER NOT NULL
 ) STRICT;
 CREATE INDEX collections_at ON collections(at);
+`, `
+CREATE TABLE asks (
+  id TEXT PRIMARY KEY, session TEXT NOT NULL, question TEXT NOT NULL, body TEXT NOT NULL, text_sha TEXT NOT NULL,
+  shape TEXT NOT NULL, state TEXT NOT NULL DEFAULT 'open' CHECK (state IN ('open','answered','withdrawn')),
+  prompt TEXT, position INTEGER, act TEXT, target TEXT, commit_sha TEXT, sends_sha TEXT, yes TEXT, scope TEXT, expires INTEGER, at INTEGER NOT NULL,
+  CHECK (scope IS NULL OR expires IS NOT NULL)
+) STRICT;
+CREATE INDEX asks_open ON asks(shape) WHERE state='open';
+CREATE INDEX asks_prompt ON asks(prompt) WHERE prompt IS NOT NULL;
+CREATE TABLE asks_shown (
+  session TEXT NOT NULL, tool_use TEXT NOT NULL, text_sha TEXT NOT NULL, ask TEXT NOT NULL REFERENCES asks(id),
+  at INTEGER NOT NULL, PRIMARY KEY (session, tool_use, text_sha)
+) STRICT;
+CREATE TABLE answers (
+  id TEXT PRIMARY KEY, ask TEXT NOT NULL UNIQUE, session TEXT NOT NULL, given_in TEXT NOT NULL, words TEXT NOT NULL,
+  text_sha TEXT NOT NULL, delivered INTEGER, at INTEGER NOT NULL
+) STRICT;
+CREATE INDEX answers_pending ON answers(session) WHERE delivered IS NULL;
+ALTER TABLE approvals ADD COLUMN ask TEXT;
 `}
 
 // prunable are the tables retention may trim. Work products and approval
