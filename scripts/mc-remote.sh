@@ -174,6 +174,8 @@ at_exit() {
   for r in $readers; do
     ! running "$r" || kill -KILL "$r" 2>/dev/null
   done
+  # Not the pipes: a writer still to open one would leave a plain file there.
+  [ -z "$readers" ] || rm -f -- "$dir/ask.out" "$dir/ask.err" "$dir/ask.out.dd" "$dir/ask.err.dd"
   pw_lock_release_all
 }
 trap at_exit EXIT
@@ -372,12 +374,12 @@ ask() {
   cut=0 sure=1
   kept "$ask_outp" "$dir/ask.out" || cut=1
   kept "$ask_errp" "$dir/ask.err" || sure=0
-  readers=''
   heard=$(headers <"$dir/ask.out")
   ask_out=$?
   unread=$(unreadable "$@" <"$dir/ask.err")
   ask_err=$?
   rm -f -- "${ask_files[@]}"
+  readers=''
   case $ask_out$ask_err in
     00) ;;
     03) sure=0 ;;

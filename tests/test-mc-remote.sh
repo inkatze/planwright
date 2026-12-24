@@ -678,6 +678,8 @@ kill -TERM "$read_pid"
 wait "$read_pid" 2>/dev/null
 OUT=$(readers)
 expect_count "and one that is ended leaves none" 0
+OUT=$(find "$fleet/mission-control/alpha/remote/mac" -type f -name 'ask.*')
+expect_eq "nor a file with what it had received" ""
 rm -f "$far/mac.hang"
 
 # A list cut in the middle of a line, and an id outside the grammar.
