@@ -66,7 +66,10 @@ ESC=$(printf '\033')
 # predicate call at all.
 stubbin="$tmp/stub-scripts"
 mkdir -p "$stubbin"
+# shellcheck source=tests/lib/core-shims.sh
+. "$root/tests/lib/core-shims.sh"
 cp "$root/scripts/"*.sh "$stubbin/"
+stage_shell_bodies "$stubbin/"
 cat >"$stubbin/fleet-death-evidence.sh" <<EOF
 #!/bin/sh
 printf '%s\n' "\$*" >>"$tmp/evidence-calls"
@@ -365,6 +368,7 @@ art5="$tmp/declared-artifact.md"
 bent="$tmp/bent-rules"
 mkdir -p "$bent"
 cp "$root/scripts/"*.sh "$bent/"
+stage_shell_bodies "$bent/"
 awk '/^checkout-path\t/ { sub(/\t/, " ") } { print }' "$GUARD" \
   >"$bent/check-coordination-hygiene.sh"
 grep -q '^checkout-path ' "$bent/check-coordination-hygiene.sh" \
@@ -436,6 +440,7 @@ fi
 blank="$tmp/blank-pattern"
 mkdir -p "$blank"
 cp "$root/scripts/"*.sh "$blank/"
+stage_shell_bodies "$blank/"
 awk '/^checkout-path\t/ { print "checkout-path\t"; next } { print }' "$GUARD" \
   >"$blank/check-coordination-hygiene.sh"
 clean5k="$tmp/no-leaks-here.md"

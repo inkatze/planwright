@@ -13,7 +13,13 @@ export LC_ALL
 unset CDPATH
 
 prog=mc-panel
-script_dir=$(cd "$(dirname "$0")" && pwd) || exit 2
+# The directory part of $0 without forking dirname: the panel runs this on
+# every redraw.
+case $0 in
+  */*) script_dir=${0%/*}/ ;;
+  *) script_dir=./ ;;
+esac
+script_dir=$(cd "$script_dir" && pwd) || exit 2
 for lib in echo-safety.sh mc-lib.sh; do
   if [ ! -r "$script_dir/$lib" ]; then
     printf '%s\n' "$prog: $lib is missing or unreadable (broken install)" >&2
@@ -41,7 +47,9 @@ CONTEXT_GONE=86400
 # cadence (scripts/mc-throughput.sh's own interval), so its measure goes
 # stale only past twice the longer of the two.
 THROUGHPUT_INTERVAL=3600
-TAB=$(printf '\t')
+TAB=$'\t'
+NL=$'\n'
+US=$'\037'
 
 usage() {
   mc_usage_fail "usage: mc-panel.sh digest|line|health|text|presence|activate|await|lookup|ack|retire|prune|where|floor|session-hook|install|changes ... (mc-panel.sh --help)"
@@ -794,6 +802,24 @@ case $verb in
     exit "$pr_rc"
     ;;
 esac
+# The verbs that draw read the program's own fields together with the check
+# that it is configured. A list that fails or warns answers nothing here, so
+# the check below reads it again and says why.
+FIELDS_READ=""
+case $verb in
+  digest | line | health | text)
+    rf_want="home sources"
+    case $verb in health | text) rf_want=home ;; esac
+    # shellcheck disable=SC2086 # one field per word
+    if mc_valid_program "$program" \
+      && FIELDS_READ=$(/bin/bash "$script_dir/mc-program.sh" fields "$program" $rf_want 2>/dev/null); then
+      PLANWRIGHT_MC_CHECKED=$program
+    else
+      # A read cut short has already printed part of its answer.
+      FIELDS_READ=""
+    fi
+    ;;
+esac
 mc_require_program "$program"
 export PLANWRIGHT_MC_CHECKED="$program"
 runtime=$(mc_runtime "$program") || mc_fail "cannot create the runtime directory for '$program'"
@@ -825,7 +851,68 @@ mtime() { stat -c %Y "$1" 2>/dev/null || stat -f %m "$1" 2>/dev/null; }
 # reading as 0.
 age_of() { printf '%s\n' $((NOW > $1 ? NOW - $1 : 0)); }
 
-clean_field() { printf '%s' "$1" | tr -d '\000-\037\177'; }
+# clean_field <text>: the text with every C0 byte and DEL dropped.
+# Plain ASCII, nearly every text, needs no process.
+clean_field() {
+  case $1 in
+    *[!\ -~]*) printf '%s' "$1" | tr -d '\000-\037\177' ;;
+    *) printf '%s' "$1" ;;
+  esac
+}
+
+# format_ok <file>: mc_format_ok, with no process started for a store whose
+# first line is spelled as every writer spells it.
+format_ok() {
+  [ -f "$1" ] && [ -r "$1" ] || return 1
+  fo_first=""
+  IFS= read -r fo_first <"$1"
+  case $fo_first in
+    "format$TAB$MC_FORMAT" | "format$TAB$MC_FORMAT$TAB"*) return 0 ;;
+  esac
+  mc_format_ok "$1"
+}
+
+# read_field <field>: the program's field from FIELDS_READ, its lines in
+# FIELD; fails when it did not resolve there.
+read_field() {
+  FIELD=""
+  rf_rc=1
+  while IFS= read -r rf_line; do
+    case $rf_line in
+      "resolved$TAB$1") rf_rc=0 ;;
+      "$1$TAB"*) FIELD="$FIELD${FIELD:+$NL}${rf_line#*"$TAB"}" ;;
+    esac
+  done <<EOF
+$FIELDS_READ
+EOF
+  return "$rf_rc"
+}
+
+# read_knobs <key>...: the layer lines of several knobs from one config read,
+# for knob_of; reading them one by one resolves every layer's root each time.
+read_knobs() {
+  # shell-config-pin: mission control's knobs live in the overlay layers of the checkout it runs from
+  KNOB_ROWS=$(/bin/sh "$script_dir/config-get.sh" --layers "$@" 2>/dev/null) || KNOB_ROWS=""
+}
+# knob_of <key> <parser>: KNOB as mc_knob prints it. The highest layer's value
+# decides when it is a valid one; mc_knob, which owns the rest (a value to
+# degrade past, one that is not set, a read that failed), is asked otherwise.
+knob_of() {
+  ko_raw=""
+  ko_set=0
+  while IFS= read -r ko_line; do
+    case $ko_line in
+      "$1$TAB"*)
+        ko_raw=${ko_line#*"$TAB"}
+        ko_raw=${ko_raw#*"$TAB"}
+        ko_set=1
+        ;;
+    esac
+  done <<EOF
+$KNOB_ROWS
+EOF
+  { [ "$ko_set" -eq 1 ] && KNOB=$("$2" "$ko_raw"); } || KNOB=$(mc_knob "$1" "$2")
+}
 
 if [ "$verb" = install ]; then
   load_copy
@@ -999,6 +1086,8 @@ D_RUNG=-
 D_OLDEST=""
 HOME_DIR=""
 D_HEALTH=""
+# The live sessions' rows, empty until flights() has read the registry.
+fl_live=""
 # What flights() read, kept for the health checks: every session seen live
 # as worker, scope, registered epoch, attention state and its epoch.
 H_ALIVE=""
@@ -1010,23 +1099,29 @@ WATCH_STATUS=""
 WATCH_READ=""
 
 knobs() {
-  for kn in refresh:mission_control_panel_refresh:mc_parse_cadence \
-    tick:mission_control_tick_cadence:mc_parse_cadence \
-    reviews-ttl:mission_control_reviews_ttl:mc_parse_cadence \
-    handover-context:mission_control_handover_context:parse_pct \
-    handover-wakes:mission_control_handover_wakes:parse_positive \
-    handover-compactions:mission_control_handover_compactions:parse_positive \
-    mascot:mission_control_panel_mascot:parse_mascot \
-    usage-hold:mission_control_usage_hold:parse_usage_hold; do
-    kn_name=${kn%%:*}
-    kn_rest=${kn#*:}
-    if kn_v=$(mc_knob "${kn_rest%%:*}" "${kn_rest#*:}"); then
-      case $kn_name in refresh | tick | reviews-ttl) kn_v=$(mc_seconds "$kn_v") ;; esac
-      printf 'knob\t%s\t%s\n' "$kn_name" "$kn_v"
+  kn_all="refresh:mission_control_panel_refresh:mc_parse_cadence
+tick:mission_control_tick_cadence:mc_parse_cadence
+reviews-ttl:mission_control_reviews_ttl:mc_parse_cadence
+handover-context:mission_control_handover_context:parse_pct
+handover-wakes:mission_control_handover_wakes:parse_positive
+handover-compactions:mission_control_handover_compactions:parse_positive
+mascot:mission_control_panel_mascot:parse_mascot
+usage-hold:mission_control_usage_hold:parse_usage_hold"
+  set --
+  while IFS=: read -r _ kn_key _; do set -- "$@" "$kn_key"; done <<EOF
+$kn_all
+EOF
+  read_knobs "$@"
+  while IFS=: read -r kn_name kn_key kn_parse; do
+    if knob_of "$kn_key" "$kn_parse"; then
+      case $kn_name in refresh | tick | reviews-ttl) KNOB=$(mc_seconds "$KNOB") ;; esac
+      printf 'knob\t%s\t%s\n' "$kn_name" "$KNOB"
     else
-      printf 'unreadable\tknob %s\n' "${kn_rest%%:*}"
+      printf 'unreadable\tknob %s\n' "$kn_key"
     fi
-  done
+  done <<EOF
+$kn_all
+EOF
 }
 
 # The windows of the tmux server, when a registry row names one, each as
@@ -1061,19 +1156,15 @@ flight_windows() {
 flight_attention() {
   fl_attn=''
   fl_attn_ok=1
-  if fl_root=$(/bin/sh "$script_dir/fleet-state.sh" root 2>/dev/null); then
-    fl_as=$fl_root/attention/state
-    if [ -e "$fl_as" ] || [ -L "$fl_as" ]; then
-      if [ -L "$fl_as" ] || [ ! -f "$fl_as" ] \
-        || ! fl_attn=$(awk -F '\t' 'NF >= 3 { print $1 "\t" $3 "\t" ($4 == "" ? "-" : $4) "\t" ($9 == "" ? "-" : $9) }' "$fl_as" 2>/dev/null); then
-        fl_attn=''
-        fl_attn_ok=0
-        printf 'unreadable\tattention store\n'
-      fi
+  # The fleet home the runtime directory was resolved under.
+  fl_as=${runtime%"/mission-control/$program"}/attention/state
+  if [ -e "$fl_as" ] || [ -L "$fl_as" ]; then
+    if [ -L "$fl_as" ] || [ ! -f "$fl_as" ] \
+      || ! fl_attn=$(awk -F '\t' 'NF >= 3 { print $1 "\t" $3 "\t" ($4 == "" ? "-" : $4) "\t" ($9 == "" ? "-" : $9) }' "$fl_as" 2>/dev/null); then
+      fl_attn=''
+      fl_attn_ok=0
+      printf 'unreadable\tattention store\n'
     fi
-  else
-    fl_attn_ok=0
-    printf 'unreadable\tattention store\n'
   fi
 }
 
@@ -1158,6 +1249,7 @@ flights() {
       print "done"
     }')
   fl_live=''
+  fl_count=0
   fl_done=0
   fl_unknown=0
   fl_unknown_end=0
@@ -1174,6 +1266,7 @@ flights() {
         if [ "$fl_up" -eq 1 ]; then
           fl_live="$fl_live$fl_w$TAB$fl_s$TAB$fl_b$TAB$fl_word
 "
+          fl_count=$((fl_count + 1))
         else
           fl_done=$((fl_done + 1))
         fi
@@ -1190,10 +1283,9 @@ EOF_ROWS
   H_ATTN=$fl_attn
   H_ATTN_OK=$fl_attn_ok
   [ "$fl_unknown" -eq 0 ] || printf 'unreadable\ttmux windows\n'
-  fl_rows=$(printf '%s' "$fl_live" | awk 'NF { print "flight\t" $0 }' | mc_clean)
-  [ -z "$fl_rows" ] || printf '%s\n' "$fl_rows"
+  [ "$fl_count" -eq 0 ] || printf '%s' "$fl_live" | awk '{ gsub(/[^[:print:]\t]/, ""); print "flight\t" $0 }'
   printf 'finished\t%s\n' "$fl_done"
-  D_FLIGHT=$(printf '%s' "$fl_rows" | awk 'NF { n++ } END { print n + 0 }')
+  D_FLIGHT=$fl_count
   # Rows of a server that did not answer may be live, so the count is a
   # floor; without the attention store an idle session reads live, so it is
   # a ceiling; with both, neither.
@@ -1209,7 +1301,7 @@ EOF_ROWS
 # A worker permission prompt is mission control's to answer, so it is said
 # apart and never counted as waiting on the operator.
 waiting() {
-  if ! wt_t=$(/bin/sh "$script_dir/fleet-attention.sh" queue --tally 2>/dev/null); then
+  if ! wt_t=$(/bin/sh "$script_dir/fleet-attention.sh" queue --split 2>/dev/null); then
     printf 'unreadable\toperator queue\n'
     return 0
   fi
@@ -1218,30 +1310,37 @@ waiting() {
     printf 'waiting\t-\n'
     return 0
   fi
-  wt_n=$(printf '%s\n' "$wt_t" | awk -F '\t' '$1 == "operator" { print $2 }')
-  wt_a=$(printf '%s\n' "$wt_t" | awk -F '\t' '$1 == "approvals" { print $2 }')
-  if mc_valid_uint "$wt_n" && mc_valid_uint "$wt_a"; then
+  # What mission control can put to the operator is a question from a live
+  # session other than its own: a row a gone session left behind, or one
+  # from a session the registry does not know, asks nobody. Where the
+  # registry or tmux could not be read a row cannot be proved stale, so it
+  # stays. The items' text is cleaned as mc_clean_text cleans it. Out come the
+  # queue's own two counts, the number of rows kept, then the rows.
+  wt_prove=0
+  [ "$H_REGISTRY_OK" -ne 1 ] || [ "$H_TMUX_UNKNOWN" -ne 0 ] || wt_prove=1
+  {
+    IFS= read -r wt_o
+    IFS= read -r wt_a
+    IFS= read -r wt_n
+    wt_rows=""
+    while IFS= read -r wt_row; do wt_rows="$wt_rows$wt_row$NL"; done
+  } <<EOF
+$(printf '%s\n' "$wt_t" | LIVE="$fl_live" OWN="$target" PROVE="$wt_prove" awk -F '\t' '
+    BEGIN { n = split(ENVIRON["LIVE"], l, "\n"); for (i = 1; i <= n; i++) { split(l[i], x, "\t"); if (x[1] != "") live[x[1]] = 1 } }
+    $1 == "operator" { o = $2; next }
+    $1 == "approvals" { a = $2; next }
+    { gsub(/[\001-\010\013-\037\177]/, ""); gsub(/\302+[\200-\237]+/, "") }
+    $1 == "item" {
+      if ($2 == ENVIRON["OWN"] || $2 ~ /-mission-control-/) next
+      if (ENVIRON["PROVE"] == "1" && !($2 in live)) next
+      row[++r] = "queued\t" $2 "\t" $3
+    }
+    END { print o; print a; print r + 0; for (i = 1; i <= r; i++) print row[i] }')
+EOF
+  if mc_valid_uint "$wt_o" && mc_valid_uint "$wt_a"; then
     D_APPROVALS=$wt_a
-    # What mission control can put to the operator is a question from a live
-    # session other than its own: a row a gone session left behind, or one
-    # from a session the registry does not know, asks nobody. Where the
-    # registry or tmux could not be read a row cannot be proved stale, so it
-    # stays; the tally above is then the count.
-    if wt_items=$(/bin/sh "$script_dir/fleet-attention.sh" queue --items 2>/dev/null | mc_clean_text); then
-      wt_rows=$(printf '%s\n' "$wt_items" | LIVE="$fl_live" OWN="$target" PROVE="$([ "$H_REGISTRY_OK" -eq 1 ] && [ "$H_TMUX_UNKNOWN" -eq 0 ] && echo 1 || echo 0)" awk -F "$TAB" '
-        BEGIN { n = split(ENVIRON["LIVE"], l, "\n"); for (i = 1; i <= n; i++) { split(l[i], x, "\t"); if (x[1] != "") live[x[1]] = 1 } }
-        $1 == "item" {
-          if ($2 == ENVIRON["OWN"] || $2 ~ /-mission-control-/) next
-          if (ENVIRON["PROVE"] == "1" && !($2 in live)) next
-          print "queued\t" $2 "\t" $3
-        }')
-      wt_n=$(printf '%s' "$wt_rows" | awk 'NF { n++ } END { print n + 0 }')
-    else
-      wt_rows=""
-    fi
     D_WAITING=$wt_n
-    printf 'waiting\t%s\napprovals\t%s\n' "$wt_n" "$wt_a"
-    [ -z "$wt_rows" ] || printf '%s\n' "$wt_rows"
+    printf 'waiting\t%s\napprovals\t%s\n%s' "$wt_n" "$wt_a" "$wt_rows"
   else
     printf 'unreadable\toperator queue\n'
   fi
@@ -1249,24 +1348,32 @@ waiting() {
 
 merge_ready() {
   mg_all=""
-  if mg_row=$(/bin/bash "$script_dir/mc-merge-ready.sh" count --program "$program" 2>/dev/null) \
-    && mg_n=${mg_row%%"$TAB"*} && mg_all=${mg_row#*"$TAB"} && mc_valid_uint "$mg_n"; then
+  # The count, then the ready ones' checked merge commands, from a store the
+  # last judgment wrote as ok and fresh. A failure after the count is one of
+  # the commands alone.
+  mg_out=$(/bin/bash "$script_dir/mc-merge-ready.sh" count --commands --program "$program" --now "$NOW" 2>/dev/null)
+  mg_row=${mg_out%%"$NL"*}
+  mg_n=${mg_row%%"$TAB"*}
+  if mc_valid_uint "$mg_n"; then
+    mg_all=${mg_row#*"$TAB"}
     case $mg_all in
       all) D_MERGE_READY=$mg_n ;;
       partial) if [ "$mg_n" -gt 0 ]; then D_MERGE_READY="$mg_n+"; fi ;;
       *) mg_all="" ;;
     esac
   fi
-  if [ -n "$mg_all" ]; then
-    printf 'merge-ready\t%s\t%s\n' "$mg_n" "$mg_all"
-    # The ready ones' checked merge commands, from a store the last judgment
-    # wrote as ok and fresh (mc-merge-ready.sh commands prints them).
-    if mc_valid_uint "$mg_n" && [ "$mg_n" -gt 0 ] && mg_cmds=$(/bin/bash "$script_dir/mc-merge-ready.sh" commands --program "$program" --now "$NOW" 2>/dev/null); then
-      printf '%s\n' "$mg_cmds" | awk -F '\t' '$1 == "ready" && $3 != "" { at = index($2, "#"); print "merge-command\t" substr($2, 1, at - 1) "\t" substr($2, at + 1) "\t" $3 }'
-    fi
-  else
+  if [ -z "$mg_all" ]; then
     printf 'unreadable\tmerge-ready store\n'
+    return 0
   fi
+  printf 'merge-ready\t%s\t%s\n' "$mg_n" "$mg_all"
+  [ "$mg_n" -gt 0 ] || return 0
+  while IFS="$TAB" read -r mg_kind mg_pr mg_cmd; do
+    [ "$mg_kind" = ready ] && [ -n "$mg_cmd" ] || continue
+    printf 'merge-command\t%s\t%s\t%s\n' "${mg_pr%%#*}" "${mg_pr#*#}" "$mg_cmd"
+  done <<EOF
+$mg_out
+EOF
 }
 
 pending() {
@@ -1280,6 +1387,10 @@ pending() {
 }
 
 program_home() {
+  if read_field home; then
+    HOME_DIR=$FIELD
+    return 0
+  fi
   HOME_DIR=$(/bin/bash "$script_dir/mc-program.sh" get "$program" home 2>/dev/null) || {
     HOME_DIR=""
     printf 'unreadable\tprogram home\n'
@@ -1295,30 +1406,31 @@ decisions() {
   }
   # Segment names sort by month, so the newest decisions are at the end of
   # the newest segments; only the last two are read.
-  dc_segs=""
+  dc_older=""
+  dc_newest=""
   set +f
   for dc_f in "$dc_kb"/decisions-[0-9][0-9][0-9][0-9]-[0-9][0-9].log; do
     [ -e "$dc_f" ] || [ -L "$dc_f" ] || continue
-    dc_segs="$dc_segs$dc_f
-"
+    dc_older=$dc_newest
+    dc_newest=$dc_f
   done
   set -f
-  [ -n "$dc_segs" ] || return 0
+  [ -n "$dc_newest" ] || return 0
   dc_rows=""
-  while IFS= read -r dc_f; do
+  for dc_f in "$dc_older" "$dc_newest"; do
     [ -n "$dc_f" ] || continue
-    if [ -L "$dc_f" ] || [ "$(head -n 1 "$dc_f" 2>/dev/null)" != "# format: 1" ]; then
+    dc_first=""
+    [ -L "$dc_f" ] || { IFS= read -r dc_first <"$dc_f"; } 2>/dev/null
+    if [ "$dc_first" != "# format: 1" ]; then
       printf 'unreadable\tdecisions log\n'
       return 0
     fi
     dc_rows="$dc_rows$(tail -n "$DECISIONS_SHOWN" "$dc_f")
 "
-  done <<EOF
-$(printf '%s' "$dc_segs" | tail -n 2)
-EOF
+  done
   printf '%s' "$dc_rows" | awk -F '\t' -v max="$DECISIONS_SHOWN" '
     NF >= 4 && $2 ~ /^[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9]Z$/ { row[++n] = $2 "\t" $3 "\t" $4 }
-    END { for (i = n; i > 0 && i > n - max; i--) print "decision\t" row[i] }' | mc_clean
+    END { for (i = n; i > 0 && i > n - max; i--) { gsub(/[^[:print:]\t]/, "", row[i]); print "decision\t" row[i] } }'
 }
 
 budget() {
@@ -1335,10 +1447,16 @@ budget() {
     printf 'unreadable\tbudget\n'
     return 0
   }
-  printf '%s\n' "$bg" | awk -F '\t' '
-    $1 == "rung" { print "rung\t" $2 "\t" $3 }
-    $1 == "dimension" { print "headroom\t" $2 "\t" $3 "\t" $4 "\t" $6 }' | mc_clean
-  D_RUNG=$(printf '%s\n' "$bg" | awk -F '\t' '$1 == "rung" { print $2; exit }' | mc_clean)
+  # The rows, already cleaned by the read, and first the line form's rung.
+  {
+    IFS= read -r D_RUNG
+    while IFS= read -r bg_row; do printf '%s\n' "$bg_row"; done
+  } <<EOF
+$(printf '%s\n' "$bg" | awk -F '\t' '
+    $1 == "rung" { if (!seen++) rung = $2; row[++n] = "rung\t" $2 "\t" $3 }
+    $1 == "dimension" { row[++n] = "headroom\t" $2 "\t" $3 "\t" $4 "\t" $6 }
+    END { print rung; for (i = 1; i <= n; i++) print row[i] }')
+EOF
   [ -n "$D_RUNG" ] || D_RUNG=-
 }
 
@@ -1355,19 +1473,32 @@ watchers() {
       n = split($3, p, "/")
       key = ($8 ~ /^-?[0-9]+$/) ? $8 + 0 : 999999999999
       printf "%015d\twatcher\t%s\t%s\t%s\t%s\n", key + 500000000000, $2, p[n], $6, $8
-    }' | sort | cut -f2- | mc_clean
+    }' | sort | awk '{ sub(/^[^\t]*\t/, ""); gsub(/[^[:print:]\t]/, ""); print }'
 }
 
 sources() {
-  so=$(/bin/bash "$script_dir/mc-snapshot.sh" list --program "$program" --now "$NOW" 2>/dev/null) || {
+  # Empty when the map did not resolve above, which mc-snapshot.sh then finds
+  # for itself.
+  read_field sources
+  so=$(/bin/bash "$script_dir/mc-snapshot.sh" list --program "$program" --now "$NOW" ${FIELD:+--map "$FIELD"} 2>/dev/null) || {
     printf 'unreadable\tsources\n'
     return 0
   }
-  printf '%s\n' "$so" | awk -F '\t' 'NF == 4 { print "source\t" $1 "\t" $2 "\t" $3 "\t" $4 }' | mc_clean
-  # The line names the oldest snapshot, with its age.
-  D_OLDEST=$(printf '%s\n' "$so" | awk -F '\t' '
+  # The rows, and first what the line form names: the oldest snapshot, with
+  # its age.
+  {
+    IFS= read -r D_OLDEST
+    while IFS= read -r so_row; do printf '%s\n' "$so_row"; done
+  } <<EOF
+$(printf '%s\n' "$so" | awk -F '\t' '
+    NF == 4 { row[++n] = "source\t" $1 "\t" $2 "\t" $3 "\t" $4 }
     NF == 4 && $3 == "snapshot" && $4 ~ /^-?[0-9]+$/ && (best == "" || $4 + 0 > age) { best = $2; age = $4 + 0 }
-    END { if (best != "") print best " snapshot " age "s old" }' | mc_clean)
+    END {
+      old = (best != "") ? best " snapshot " age "s old" : ""
+      gsub(/[^[:print:]\t]/, "", old); print old
+      for (i = 1; i <= n; i++) { gsub(/[^[:print:]\t]/, "", row[i]); print row[i] }
+    }')
+EOF
 }
 
 kb() {
@@ -1387,23 +1518,29 @@ kb() {
 }
 
 # The host's load and memory for the panel's dials: three cheap reads of
-# /proc (a test points MC_PANEL_PROC at a fixture), `-` for any it lacks.
+# /proc in one pass (a test points MC_PANEL_PROC at a fixture), `-` for any it
+# lacks.
 host() {
   hs_proc=${MC_PANEL_PROC:-/proc}
-  hs_load=-
-  hs_cores=-
-  hs_mem=-
-  if hs_la=$(cut -d ' ' -f 1 "$hs_proc/loadavg" 2>/dev/null) && [ -n "$hs_la" ]; then
-    hs_load=$(printf '%s\n' "$hs_la" | awk '/^[0-9]+(\.[0-9]+)?$/ { printf "%d", $1 * 100 + 0.5; found = 1 } END { if (!found) printf "-" }')
-  fi
-  hs_cores=$(grep -c '^processor' "$hs_proc/cpuinfo" 2>/dev/null) || hs_cores=-
-  [ "$hs_cores" != 0 ] || hs_cores=-
-  hs_mem=$(awk '
-    $1 == "MemTotal:" { t = $2 }
-    $1 == "MemAvailable:" { a = $2 }
-    END { if (t > 0 && a != "") printf "%d", a * 100 / t; else printf "-" }' "$hs_proc/meminfo" 2>/dev/null) || hs_mem=-
-  [ -n "$hs_mem" ] || hs_mem=-
-  printf 'host\t%s\t%s\t%s\n' "$hs_load" "$hs_cores" "$hs_mem"
+  HS=$hs_proc awk 'BEGIN {
+    load = cores = mem = "-"
+    f = ENVIRON["HS"] "/loadavg"
+    while ((getline l < f) > 0) {
+      i = index(l, " "); if (i) l = substr(l, 1, i - 1)
+      if (l ~ /^[0-9]+(\.[0-9]+)?$/) load = (load == "-" ? "" : load) sprintf("%d", l * 100 + 0.5)
+    }
+    f = ENVIRON["HS"] "/cpuinfo"
+    while ((getline l < f) > 0) if (l ~ /^processor/) c++
+    if (c) cores = c
+    f = ENVIRON["HS"] "/meminfo"
+    while ((getline l < f) > 0) {
+      split(l, x, " ")
+      if (x[1] == "MemTotal:") t = x[2]
+      if (x[1] == "MemAvailable:") a = x[2]
+    }
+    if (t + 0 > 0 && a != "") mem = sprintf("%d", a * 100 / t)
+    print "host\t" load "\t" cores "\t" mem
+  }'
 }
 
 measures() {
@@ -1416,20 +1553,26 @@ measures() {
     printf 'measure\t-\tnone\t-\n'
     return 0
   fi
-  if ! mc_format_ok "$ms"; then
+  if ! format_ok "$ms"; then
     printf 'measure\t-\tunreadable\t-\n'
     return 0
   fi
-  ms_taken=$(awk -F '\t' '$1 == "taken" { print $2; exit }' "$ms")
-  ms_age=-
-  ! mc_valid_uint "$ms_taken" || ms_age=$(age_of "$ms_taken")
-  ms_rows=$(awk -F '\t' -v age="$ms_age" '
-    ($1 == "interruptions_per_hour" || $1 == "settled_share") && $2 ~ /^[0-9]+(\.[0-9]+)?$/ { print "measure\t" $1 "\t" $2 "\t" age }' "$ms")
-  if [ -n "$ms_rows" ]; then
-    printf '%s\n' "$ms_rows"
-  else
-    printf 'measure\t-\tnone\t-\n'
-  fi
+  {
+    IFS= read -r ms_taken
+    ms_age=-
+    ! mc_valid_uint "$ms_taken" || ms_age=$((NOW > ms_taken ? NOW - ms_taken : 0))
+    ms_n=0
+    while IFS= read -r ms_row; do
+      printf 'measure\t%s\t%s\n' "$ms_row" "$ms_age"
+      ms_n=$((ms_n + 1))
+    done
+  } <<EOF
+$(awk -F '\t' '
+    $1 == "taken" && !seen++ { taken = $2 }
+    ($1 == "interruptions_per_hour" || $1 == "settled_share") && $2 ~ /^[0-9]+(\.[0-9]+)?$/ { row[++n] = $1 "\t" $2 }
+    END { print taken; for (i = 1; i <= n; i++) print row[i] }' "$ms")
+EOF
+  [ "$ms_n" -gt 0 ] || printf 'measure\t-\tnone\t-\n'
 }
 
 # The reviews snapshot scripts/mc-reviews.sh writes, its ages taken from
@@ -1440,11 +1583,13 @@ reviews() {
     printf 'reviews\tunavailable\tno snapshot yet\n'
     return 0
   fi
-  if [ -L "$rv" ] || ! mc_format_ok "$rv"; then
+  if [ -L "$rv" ] || ! format_ok "$rv"; then
     printf 'reviews\tunavailable\tthe snapshot is unreadable\n'
     return 0
   fi
+  # Every line out is cleaned as mc_clean_text cleans it.
   N=$NOW awk -F '\t' '
+    function out(l) { gsub(/[\001-\010\013-\037\177]/, "", l); gsub(/\302+[\200-\237]+/, "", l); print l }
     $1 == "taken" && $2 ~ /^[0-9]+$/ { taken = $2 + 0; has_taken = 1 }
     $1 == "state" && !has_state { state = $2; reason = $3; has_state = 1 }
     $1 == "count" && ($2 == "mine" || $2 == "waiting") && $3 ~ /^[0-9]+$/ { count[++c] = "review-count\t" $2 "\t" $3 }
@@ -1455,15 +1600,15 @@ reviews() {
     }
     END {
       if (!has_taken || (state != "ok" && state != "unavailable")) {
-        print "reviews\tunavailable\tthe snapshot is unreadable"; exit
+        out("reviews\tunavailable\tthe snapshot is unreadable"); exit
       }
-      if (state == "unavailable") { print "reviews\tunavailable\t" (reason == "" ? "no reason given" : reason); exit }
+      if (state == "unavailable") { out("reviews\tunavailable\t" (reason == "" ? "no reason given" : reason)); exit }
       age = ENVIRON["N"] - taken; if (age < 0) age = 0
-      print "reviews\tok\t" age
-      for (i = 1; i <= c; i++) print count[i]
-      for (i = 1; i <= m; i++) print mine[i]
-      for (i = 1; i <= w; i++) print waiting[i]
-    }' "$rv" | mc_clean_text
+      out("reviews\tok\t" age)
+      for (i = 1; i <= c; i++) out(count[i])
+      for (i = 1; i <= m; i++) out(mine[i])
+      for (i = 1; i <= w; i++) out(waiting[i])
+    }' "$rv"
 }
 
 handover() {
@@ -1483,12 +1628,20 @@ holder() {
     return 0
   fi
   hd_kind=''
-  if [ ! -L "$hd_f" ] && mc_format_ok "$hd_f"; then
-    hd_session=$(mc_kv "$hd_f" session)
-    hd_since=$(mc_kv "$hd_f" since)
-    hd_gen=$(mc_kv "$hd_f" generation)
-    if mc_valid_handle "$hd_session" && mc_valid_uint "$hd_since" && mc_valid_uint "$hd_gen"; then
-      hd_kind=$(mc_kv "$hd_f" kind)
+  if [ ! -L "$hd_f" ] && format_ok "$hd_f"; then
+    # Each key's first value, as mc_kv reads it, one per line.
+    {
+      IFS= read -r hd_session
+      IFS= read -r hd_since
+      IFS= read -r hd_gen
+      IFS= read -r hd_kind
+    } <<EOF
+$(awk -F '\t' '
+      !($1 in v) { v[$1] = substr($0, length($1) + 2) }
+      END { print v["session"]; print v["since"]; print v["generation"]; print v["kind"] }' "$hd_f")
+EOF
+    if ! { mc_valid_handle "$hd_session" && mc_valid_uint "$hd_since" && mc_valid_uint "$hd_gen"; }; then
+      hd_kind=''
     fi
   fi
   case $hd_kind in
@@ -1513,23 +1666,32 @@ idle-after:mission_control_health_idle_after:cadence"
 health_bounds() {
   hb_f=$runtime/health-bounds
   hb_rows=""
-  if [ ! -L "$hb_f" ] && mc_format_ok "$hb_f"; then
-    hb_w=$(mc_kv "$hb_f" written)
-    if mc_valid_uint "$hb_w" && [ "$hb_w" -le "$NOW" ] && [ $((NOW - hb_w)) -lt "$HEALTH_BOUNDS_TTL" ]; then
-      hb_rows=$(K=$HEALTH_KNOBS awk -F '\t' '
+  if [ ! -L "$hb_f" ] && format_ok "$hb_f"; then
+    # The time it was written, then its bounds when it names every one once.
+    hb_rows=$(K=$HEALTH_KNOBS awk -F '\t' '
         BEGIN { n = split(ENVIRON["K"], k, "\n"); for (i = 1; i <= n; i++) { split(k[i], p, ":"); want[p[1]] = 1 } }
+        $1 == "written" && !w++ { written = $2 }
         $1 == "bound" && NF == 3 && ($2 in want) && !($2 in got) && ($3 == "-" || ($3 ~ /^[1-9][0-9]*$/ && ($2 != "ci-queue-share" || $3 <= 100))) { got[$2] = $3; c++ }
-        END { if (c == n) for (b in got) print b "\t" got[b] }' "$hb_f")
+        END { print written; if (c == n) for (b in got) print b "\t" got[b] }' "$hb_f")
+    hb_w=${hb_rows%%"$NL"*}
+    hb_rows=${hb_rows#"$hb_w"}
+    if ! mc_valid_uint "$hb_w" || [ "$hb_w" -gt "$NOW" ] || [ $((NOW - hb_w)) -ge "$HEALTH_BOUNDS_TTL" ]; then
+      hb_rows=""
     fi
   fi
   if [ -z "$hb_rows" ]; then
+    set --
+    while IFS=: read -r _ hb_knob _; do set -- "$@" "$hb_knob"; done <<EOF
+$HEALTH_KNOBS
+EOF
+    read_knobs "$@"
     while IFS=: read -r hb_name hb_knob hb_kind; do
       hb_parse=mc_parse_cadence
       [ "$hb_kind" = cadence ] || hb_parse=parse_pct
       hb_v=-
-      if hb_raw=$(mc_knob "$hb_knob" "$hb_parse"); then
-        hb_v=$hb_raw
-        [ "$hb_kind" != cadence ] || hb_v=$(mc_seconds "$hb_raw") || hb_v=-
+      if knob_of "$hb_knob" "$hb_parse"; then
+        hb_v=$KNOB
+        [ "$hb_kind" != cadence ] || hb_v=$(mc_seconds "$KNOB") || hb_v=-
       fi
       hb_rows="$hb_rows$hb_name$TAB$hb_v
 "
@@ -1584,10 +1746,20 @@ many() { if [ "$1" = 1 ]; then printf '%s %s\n' "$1" "$2"; else printf '%s %s\n'
 # joined into the health line. Store text can carry a job or worker name a
 # remote party chose, so C1 controls go too and the length is capped.
 hflag() {
-  hf_text=$(printf '%s' "$4" | tr '\t\n\r' '   ' | mc_clean_text | cut -c1-240)
-  hf_worst=$(printf '%s' "$3" | tr '\t\n\r' '   ' | mc_clean_text | cut -c1-120)
-  printf 'health\t%s\t%s\t%s\t%s\n' "$1" "$2" "$hf_worst" "$hf_text"
-  D_HEALTH="${D_HEALTH:+$D_HEALTH; }$hf_text"
+  one_line "$3" 120
+  hf_worst=$ONE_LINE
+  one_line "$4" 240
+  printf 'health\t%s\t%s\t%s\t%s\n' "$1" "$2" "$hf_worst" "$ONE_LINE"
+  D_HEALTH="${D_HEALTH:+$D_HEALTH; }$ONE_LINE"
+}
+# one_line <text> <bytes>: the text on one line in ONE_LINE, cleaned and cut.
+# Plain ASCII, nearly every text, needs no process.
+one_line() {
+  ONE_LINE=${1//[$'\t\n\r']/ }
+  case $ONE_LINE in
+    *[!\ -~]*) ONE_LINE=$(printf '%s' "$ONE_LINE" | mc_clean_text | cut -c1-"$2") ;;
+    *) ONE_LINE=${ONE_LINE:0:$2} ;;
+  esac
 }
 
 # watch_status: the watchers' status, read once per run into WATCH_STATUS;
@@ -1605,17 +1777,24 @@ watch_status() {
   [ "$WATCH_READ" = ok ]
 }
 
-# watcher_of <script>: the armed watcher running that script, as its cadence
-# in seconds, the seconds since its last run and that run's exit (each `-`
-# before a first run); nothing when none is armed.
+# watcher_of <script>: the armed watcher running that script: WO_CADENCE in
+# seconds, WO_SINCE the seconds since its last run and WO_EXIT that run's exit
+# (each `-` before a first run). Fails when none is armed, or its cadence
+# does not parse.
 watcher_of() {
-  [ -n "$WATCH_STATUS" ] || return 0
-  printf '%s\n' "$WATCH_STATUS" | S=$1 awk -F '\t' '$1 == "watcher" {
-      n = split($3, p, "/"); if (p[n] == ENVIRON["S"]) { print $4 "\t" $7 "\t" $9; exit } }' | {
-    IFS="$TAB" read -r wo_c wo_since wo_exit || exit 0
-    wo_s=$(mc_seconds "$wo_c") || exit 0
-    printf '%s\t%s\t%s\n' "$wo_s" "${wo_since:--}" "${wo_exit:--}"
-  }
+  WO_CADENCE="" WO_SINCE=- WO_EXIT=-
+  # A unit separator, which no status field holds, keeps an empty field: read
+  # folds two tabs in a row into one.
+  while IFS=$US read -r wo_tag _ wo_script wo_c _ _ wo_since _ wo_exit _; do
+    [ "$wo_tag" = watcher ] && [ "${wo_script##*/}" = "$1" ] || continue
+    WO_CADENCE=$(mc_seconds "$wo_c") || return 1
+    WO_SINCE=${wo_since:--}
+    WO_EXIT=${wo_exit:--}
+    return 0
+  done <<EOF
+${WATCH_STATUS//$TAB/$US}
+EOF
+  return 1
 }
 
 # Mission control sessions are long-lived by design: never a stale worker.
@@ -1765,31 +1944,28 @@ health_stuck() {
     hflag mc-stuck '?' - "mission control's own dialog unknown (the watchers cannot be read)"
     return 0
   fi
-  hs_w=$(watcher_of mc-escalate.sh)
-  if [ -z "$hs_w" ]; then
+  if ! watcher_of mc-escalate.sh; then
     [ "$hs_there" -eq 0 ] || hflag mc-stuck '?' - "mission control's own dialog unknown (no escalation watcher is armed)"
     return 0
   fi
-  IFS="$TAB" read -r hs_cad hs_since hs_exit <<EOF
-$hs_w
-EOF
+  hs_since=$WO_SINCE
   if ! mc_valid_uint "$hs_since"; then
     hflag mc-stuck '?' - "mission control's own dialog unknown (the escalation watcher has not run)"
     return 0
   fi
-  if [ "$hs_since" -gt $((2 * hs_cad + 60)) ]; then
+  if [ "$hs_since" -gt $((2 * WO_CADENCE + 60)) ]; then
     hflag mc-stuck '?' - "mission control's own dialog unknown (the escalation watcher last ran $(dur "$hs_since") ago)"
     return 0
   fi
   # The watcher keeps its record when it cannot read the pane, and says so
   # by its exit.
-  if [ "$hs_exit" != 0 ]; then
+  if [ "$WO_EXIT" != 0 ]; then
     hflag mc-stuck '?' - "mission control's own dialog unknown (the escalation watcher's last run failed)"
     return 0
   fi
   [ "$hs_there" -eq 1 ] || return 0
   hs_rec=""
-  [ -L "$hs_dir" ] || [ -L "$hs_f" ] || [ ! -f "$hs_f" ] || hs_rec=$(head -n 1 "$hs_f" 2>/dev/null)
+  [ -L "$hs_dir" ] || [ -L "$hs_f" ] || [ ! -f "$hs_f" ] || { IFS= read -r hs_rec <"$hs_f"; } 2>/dev/null
   IFS="$TAB" read -r hs_tag hs_first hs_pid _ hs_kind <<EOF
 $hs_rec
 EOF
@@ -1815,23 +1991,21 @@ EOF
 health_context() {
   hc_hits=""
   hc_unknown=""
+  # Each reading's name and file, an empty file for one that is no regular
+  # file, read in one pass.
+  set --
   set +f
   for hc_f in "${runtime%/*}"/*/context; do
     [ -e "$hc_f" ] || [ -L "$hc_f" ] || continue
     hc_p=${hc_f%/context}
     hc_p=${hc_p##*/}
     mc_valid_program "$hc_p" || continue
-    hc_rec=""
-    if [ ! -L "${hc_f%/context}" ] && [ ! -L "$hc_f" ] && [ -f "$hc_f" ]; then
-      hc_rec=$(F=$MC_FORMAT awk -F '\t' '
-        NR == 1 && !($1 == "format" && $2 == ENVIRON["F"]) { exit }
-        NR == 1 { ok = 1 }
-        $1 == "written" { w = $2 } $1 == "percent" { p = $2 } $1 == "threshold" { t = $2 } $1 == "pid" { d = $2 }
-        END { if (ok) print w "\t" (p == "" ? "-" : p) "\t" (t == "" ? "-" : t) "\t" (d == "" ? "-" : d) }' "$hc_f" 2>/dev/null)
-    fi
-    IFS="$TAB" read -r hc_w hc_pct hc_th hc_pid <<EOF
-$hc_rec
-EOF
+    if [ -L "${hc_f%/context}" ] || [ -L "$hc_f" ] || [ ! -f "$hc_f" ]; then hc_f=""; fi
+    set -- "$@" "$hc_p" "$hc_f"
+  done
+  set -f
+  [ $# -gt 0 ] || return 0
+  while IFS="$TAB" read -r hc_p hc_w hc_pct hc_th hc_pid; do
     # A stamp past now beyond a minute's skew is a stepped clock, not fresh.
     if ! mc_valid_uint "$hc_w" || [ "$hc_w" -gt $((NOW + 60)) ]; then
       hc_unknown="${hc_unknown:+$hc_unknown, }$hc_p"
@@ -1863,8 +2037,27 @@ EOF
     [ "$hc_pct" -ge "$hc_th" ] || continue
     hc_hits="$hc_hits$hc_p$TAB$hc_pct$TAB$hc_th
 "
-  done
-  set -f
+  done <<EOF
+$(F=$MC_FORMAT awk 'BEGIN {
+    for (i = 1; i < ARGC; i += 2) {
+      f = ARGV[i + 1]; ok = 0; w = p = t = d = ""
+      if (f != "") {
+        while ((getline l < f) > 0) {
+          split(l, x, "\t")
+          if (!ok && !(x[1] == "format" && x[2] == ENVIRON["F"])) break
+          ok = 1
+          if (x[1] == "written") w = x[2]
+          if (x[1] == "percent") p = x[2]
+          if (x[1] == "threshold") t = x[2]
+          if (x[1] == "pid") d = x[2]
+        }
+        close(f)
+      }
+      if (ok) print ARGV[i] "\t" w "\t" (p == "" ? "-" : p) "\t" (t == "" ? "-" : t) "\t" (d == "" ? "-" : d)
+      else print ARGV[i]
+    }
+  }' "$@")
+EOF
   if [ -n "$hc_hits" ]; then
     IFS="$TAB" read -r hc_n hc_who hc_pct hc_th <<EOF
 $(printf '%s' "$hc_hits" | awk -F '\t' 'NF == 3 { n++; if (who == "" || $2 - $3 > w) { w = $2 - $3; who = $1; p = $2; t = $3 } } END { print n "\t" who "\t" p "\t" t }')
@@ -1879,10 +2072,11 @@ health_ci() {
     hflag ci-queue '?' - "CI queue times unknown (the watchers cannot be read)"
     return 0
   fi
-  hq_w=$(watcher_of mc-throughput.sh)
   hq_cad=$THROUGHPUT_INTERVAL
-  if [ -n "$hq_w" ] && [ "${hq_w%%"$TAB"*}" -gt "$hq_cad" ]; then
-    hq_cad=${hq_w%%"$TAB"*}
+  hq_armed=0
+  if watcher_of mc-throughput.sh; then
+    hq_armed=1
+    [ "$WO_CADENCE" -le "$hq_cad" ] || hq_cad=$WO_CADENCE
   fi
   if [ -z "$HOME_DIR" ]; then
     hflag ci-queue '?' - "CI queue times unknown (the program home cannot be read)"
@@ -1890,15 +2084,40 @@ health_ci() {
   fi
   hq_f=$HOME_DIR/kb/throughput/measure.tsv
   if [ ! -e "$hq_f" ] && [ ! -L "$hq_f" ]; then
-    [ -z "$hq_w" ] || hflag ci-queue '?' - "CI queue times unknown (no throughput measure yet)"
+    [ "$hq_armed" -eq 0 ] || hflag ci-queue '?' - "CI queue times unknown (no throughput measure yet)"
     return 0
   fi
-  if [ -L "$HOME_DIR/kb" ] || [ -L "$HOME_DIR/kb/throughput" ] || [ -L "$hq_f" ] || [ ! -f "$hq_f" ] \
-    || [ "$(head -n 1 "$hq_f" 2>/dev/null)" != "# format: 1" ]; then
+  hq_ok=0
+  if [ ! -L "$HOME_DIR/kb" ] && [ ! -L "$HOME_DIR/kb/throughput" ] && [ ! -L "$hq_f" ] && [ -f "$hq_f" ]; then
+    # One pass: whether the format is known, when it was measured, the CI
+    # source's state and why, then the jobs past the bounds. A job past the
+    # floor with no finished run is the worst case of all: its share cannot be
+    # taken, and it outranks any that can.
+    {
+      IFS= read -r hq_ok
+      IFS= read -r hq_m
+      IFS= read -r hq_state
+      IFS= read -r hq_why
+      IFS="$TAB" read -r hq_n hq_who hq_q hq_r
+    } <<EOF
+$(S=$H_B_CI_QUEUE_SHARE F=$H_B_CI_QUEUE_FLOOR awk -F '\t' '
+      NR == 1 { ok = ($0 == "# format: 1"); if (!ok) exit }
+      $1 == "measured" && !m++ { measured = $2 }
+      $1 == "source" && $2 == "ci" && !c++ { state = $3; why = $4 }
+      $1 == "ci" && NF >= 7 && $4 ~ /^[0-9]+$/ && ($7 == "-" || $7 ~ /^[0-9]+$/) {
+        q = $4 + 0
+        if (q < ENVIRON["F"] + 0) next
+        if ($7 == "-") { r = -1 } else { r = $7 + 0; if (q * 100 < ENVIRON["S"] * r) next }
+        n++
+        if (who == "" || (wr != -1 && (r == -1 || q * wr > wq * r))) { wq = q; wr = r; who = $2 }
+      }
+      END { print ok + 0; print measured; print state; print why; if (n) print n "\t" who "\t" wq "\t" wr }' "$hq_f" 2>/dev/null)
+EOF
+  fi
+  if [ "$hq_ok" != 1 ]; then
     hflag ci-queue '?' - "CI queue times unknown (the throughput measure cannot be read)"
     return 0
   fi
-  hq_m=$(awk -F '\t' '$1 == "measured" { print $2; exit }' "$hq_f")
   if ! mc_valid_uint "$hq_m" || [ "$hq_m" -gt $((NOW + 60)) ]; then
     hflag ci-queue '?' - "CI queue times unknown (the throughput measure cannot be read)"
     return 0
@@ -1908,10 +2127,8 @@ health_ci() {
     hflag ci-queue '?' - "CI queue times unknown (the throughput measure is $(dur "$hq_age") old)"
     return 0
   fi
-  hq_src=$(awk -F '\t' '$1 == "source" && $2 == "ci" { print $3 "\t" $4; exit }' "$hq_f")
-  if [ "${hq_src%%"$TAB"*}" != ok ]; then
-    hq_why=${hq_src#*"$TAB"}
-    [ -n "$hq_src" ] && [ -n "$hq_why" ] && [ "$hq_why" != "$hq_src" ] || hq_why="the measure has no CI reading"
+  if [ "$hq_state" != ok ]; then
+    [ -n "$hq_why" ] || hq_why="the measure has no CI reading"
     hflag ci-queue '?' - "CI queue times unknown ($hq_why)"
     return 0
   fi
@@ -1919,19 +2136,6 @@ health_ci() {
     hflag ci-queue '?' - "CI queue times unknown (its share or floor bound cannot be read)"
     return 0
   fi
-  # A job past the floor with no finished run is the worst case of all: its
-  # share cannot be taken, and it outranks any that can.
-  IFS="$TAB" read -r hq_n hq_who hq_q hq_r <<EOF
-$(S=$H_B_CI_QUEUE_SHARE F=$H_B_CI_QUEUE_FLOOR awk -F '\t' '
-    $1 == "ci" && NF >= 7 && $4 ~ /^[0-9]+$/ && ($7 == "-" || $7 ~ /^[0-9]+$/) {
-      q = $4 + 0
-      if (q < ENVIRON["F"] + 0) next
-      if ($7 == "-") { r = -1 } else { r = $7 + 0; if (q * 100 < ENVIRON["S"] * r) next }
-      n++
-      if (who == "" || (wr != -1 && (r == -1 || q * wr > wq * r))) { wq = q; wr = r; who = $2 }
-    }
-    END { if (n) print n "\t" who "\t" wq "\t" wr }' "$hq_f")
-EOF
   [ -n "$hq_n" ] || return 0
   if [ "$hq_r" = -1 ]; then
     hq_run="no finished run"

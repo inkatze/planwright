@@ -88,6 +88,9 @@ type Store struct {
 	db    *sql.DB
 	opts  Options
 	clock clock.Clock
+	// migrated is set once the store has this executable's schema, which
+	// the exports read.
+	migrated bool
 }
 
 // Admits says whether Open would take dir as a place for a store, by the
@@ -163,6 +166,10 @@ func openWith(ctx context.Context, o Options, steps []string) (*Store, error) {
 	s := &Store{db: db, opts: o, clock: o.Clock}
 	if err := s.migrate(ctx, steps); err != nil {
 		return nil, errors.Join(fmt.Errorf("store %s: %w", file, busy(err)), db.Close())
+	}
+	// A test opens the store at an earlier schema, which has no exports.
+	if s.migrated = len(steps) >= len(migrations); s.migrated {
+		_ = s.flushExports(ctx)
 	}
 	return s, nil
 }
@@ -398,7 +405,17 @@ func resolved(p string) string {
 	}
 }
 
-// write runs f in one transaction holding the write lock from the start.
+// write runs f in one transaction, then writes the text exports it made due.
+// A failed export leaves the change standing and the export due.
+func (s *Store) write(ctx context.Context, f func(*sql.Tx) error) error {
+	err := s.transact(ctx, f)
+	if err == nil && s.migrated {
+		_ = s.flushExports(ctx)
+	}
+	return err
+}
+
+// transact runs f in one transaction holding the write lock from the start.
 //
 // database/sql rolls back a transaction whose context ends, freeing the lock
 // while f may still be working outside the database: another writer could
@@ -409,7 +426,7 @@ func resolved(p string) string {
 // with it. SQLite also rolls back the whole transaction when a cancel
 // interrupts a write statement, so a statement f runs past its point of no
 // return must not run on ctx.
-func (s *Store) write(ctx context.Context, f func(*sql.Tx) error) error {
+func (s *Store) transact(ctx context.Context, f func(*sql.Tx) error) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}

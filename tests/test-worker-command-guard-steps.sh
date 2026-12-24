@@ -39,8 +39,8 @@ done
 # hand-timed write as its args (custom-steps REQ-G1.3 against REQ-F1.12).
 # Committed with the rest of tools/, so only the step-script reading, never
 # the committed-location rule, can refuse the upper-case one.
-ln -s "$REPO_ROOT/scripts/step-record.sh" "$FX/repo/tools/sr"
-ln -s "$REPO_ROOT/scripts/step-run.sh" "$FX/repo/tools/sn"
+ln -s "$GUARD_ROOT/scripts/step-record.sh" "$FX/repo/tools/sr"
+ln -s "$GUARD_ROOT/scripts/step-run.sh" "$FX/repo/tools/sn"
 printf '#!/bin/sh\nexit 0\n' >"$FX/repo/tools/STEP-RECORD.SH"
 chmod +x "$FX/repo/tools/STEP-RECORD.SH"
 STEP_WRITE='write --run 000001 --point pre-pr --step lint --start 2026-11-22T10:00:00Z --outcome passed'

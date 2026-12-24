@@ -36,6 +36,8 @@ fail() {
 
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
+# The user's own trailer settings and hooks would change the commits compared.
+export GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null
 
 # trailers_of reads a message on stdin and prints its Planwright-Task values,
 # one per line, using git's own trailer parser (the mechanism Task 1 uses).
@@ -183,5 +185,65 @@ got=$(cd "$repo" && git log -1 --format='%(trailers:key=Planwright-Task,valueonl
 [ "$got" = "demo/7,demo/8" ] \
   || fail "round-trip: git trailer reader got [$got], expected demo/7,demo/8"
 echo "ok: a real commit round-trips through git's trailer reader"
+
+# 8. The taught form: the helper run alone prints the trailer lines, and a
+#    commit that writes them out with --trailer holds the same bytes as one
+#    whose message went through the helper.
+printed() { /bin/bash "$SCRIPT" "$@" </dev/null | sed '/^$/d'; }
+[ "$(printed demo/7 specs/demo/8.1)" = "Planwright-Task: demo/7
+Planwright-Task: demo/8.1" ] || fail "alone: expected just the two trailer lines, got [$(printed demo/7 specs/demo/8.1)]"
+echo "ok: run alone the helper prints one trailer line per ref"
+
+stored() { (cd "$repo" && git cat-file commit HEAD) | sed '1,/^$/d'; }
+same_commit() { # same_commit <label> <message> <ref>...
+  local label=$1 message=$2 line
+  shift 2
+  printf '%s' "$message" >"$tmp/message"
+  (cd "$repo" && /bin/bash "$SCRIPT" "$@" <"$tmp/message" | git commit -q --allow-empty -F -)
+  stored >"$tmp/through-helper"
+  printed "$@" >"$tmp/lines"
+  set --
+  while IFS= read -r line; do
+    set -- "$@" --trailer "$line"
+  done <"$tmp/lines"
+  (cd "$repo" && git commit -q --allow-empty -F "$tmp/message" "$@")
+  stored >"$tmp/written-out"
+  cmp "$tmp/through-helper" "$tmp/written-out" || fail "same bytes: $label"
+}
+same_commit "a subject alone" 'feat: subject' demo/7
+same_commit "a body" 'feat: subject
+
+a body line
+' demo/7
+same_commit "a bundle" 'feat: subject
+
+a body line
+' demo/7 demo/8.1
+same_commit "an existing footer" 'feat: subject
+
+a body line
+
+Reviewed-by: Someone <s@example.com>
+' demo/7 demo/8
+same_commit "a message already carrying the trailer" 'feat: subject
+
+Planwright-Task: demo/7
+' demo/7
+echo "ok: a commit writing the printed trailers out holds the same bytes"
+
+# 9. No text that teaches the commit has it read the message from a pipe.
+root=$here/..
+piped='git .*commit.*( -[A-Za-z]*F ?|--file[= ])(-([^A-Za-z-]|$)|/dev/stdin)'
+for form in '  | git commit -F -' 'git commit -F - --trailer "a: b"' 'git commit -q -F -' \
+  'git -C repo commit --file=-' 'git commit -F /dev/stdin'; do
+  printf '%s\n' "$form" | grep -qE "$piped" || fail "taught form: the scan misses: $form"
+done
+for form in 'git commit -F <file> --trailer "a: b"' 'git add x || git commit -m y'; do
+  if printf '%s\n' "$form" | grep -qE "$piped"; then fail "taught form: the scan flags: $form"; fi
+done
+rc=0
+taught=$(grep -rnE "$piped" "$root/skills" "$root/doctrine" "$root/docs" "$root/config" "$SCRIPT") || rc=$?
+[ "$rc" = 1 ] || fail "taught form: a commit is still taught as a pipe, or the scan failed (rc $rc): $taught"
+echo "ok: the commit is taught as two plain commands"
 
 echo "all planwright-commit-trailers tests passed"

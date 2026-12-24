@@ -29,6 +29,7 @@ import (
 	"github.com/inkatze/planwright/core/internal/reviewloop"
 	"github.com/inkatze/planwright/core/internal/sandbox"
 	"github.com/inkatze/planwright/core/internal/service"
+	"github.com/inkatze/planwright/core/internal/sessions"
 	"github.com/inkatze/planwright/core/internal/shadow"
 	stepmachine "github.com/inkatze/planwright/core/internal/steps"
 	"github.com/inkatze/planwright/core/internal/store"
@@ -164,6 +165,9 @@ func runHook(ctx context.Context, args []string, clk clock.Clock, out, errw io.W
 			}
 		}}.run
 		err = h.PreToolUse(ctx, input)
+		if after := afterAnswer(ctx, s, *root, p.dir); after != nil {
+			fmt.Fprintln(errw, "planwright: hook: the core's turn, which changes no answer:", oneLine(after.Error()))
+		}
 	} else {
 		err = h.PermissionDenied(ctx, input)
 	}
@@ -282,7 +286,7 @@ func rulesInForce(root string) func(ctx context.Context, slice, judged string) (
 				return "", err
 			}
 			return r.Digest, nil
-		case sandbox.Slice.Name, service.Slice.Name, stepmachine.Slice.Name, readiness.Slice.Name, reviewloop.Slice.Name:
+		case sandbox.Slice.Name, service.Slice.Name, stepmachine.Slice.Name, readiness.Slice.Name, reviewloop.Slice.Name, sessions.Slice.Name:
 			return "", nil
 		}
 		return "", fmt.Errorf("no rules are known for slice %s", slice)

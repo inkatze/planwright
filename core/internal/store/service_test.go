@@ -135,6 +135,42 @@ func TestAPushIsOwedUntilTheSeamTakesIt(t *testing.T) {
 	}
 }
 
+// A clock set back neither has a push made again nor holds one back for as
+// long as it was set back.
+func TestAClockSetBackMovesNoPush(t *testing.T) {
+	for _, taken := range []bool{true, false} {
+		s := open(t, options(t))
+		p := people{t, s}
+		p.mc("mc", "alpha")
+		p.worker("w", "alpha", "mc")
+		rt := routing("")
+		s.raise(t, rt, "p", KindPrompt, "w", "secret body")
+		fake(s).Advance(timer)
+		if _, err := s.Escalate(t.Context(), rt); err != nil {
+			t.Fatal(err)
+		}
+		if taken {
+			fake(s).Advance(-time.Hour)
+		}
+		if got := s.waiting(t); len(got) != 1 {
+			t.Fatalf("the pushes owed are %v, want one", got)
+		}
+		want := 0
+		if taken {
+			if err := s.Notified(t.Context(), "p"); err != nil {
+				t.Fatal(err)
+			}
+		} else {
+			fake(s).Advance(-time.Hour)
+			want = 1
+		}
+		fake(s).Advance(redeliver)
+		if got := s.waiting(t); len(got) != want {
+			t.Errorf("taken %t: with the clock set back the pushes owed are %v, want %d", taken, got, want)
+		}
+	}
+}
+
 // Due is a read that says whether a pass has work, so a core call with none
 // takes no write lock.
 func TestDueSaysWhetherAPassHasWork(t *testing.T) {

@@ -137,7 +137,7 @@ func TestTheOwnerOrder(t *testing.T) {
 		}, "hub", RoleOwner("hub")},
 		{"the operator when the hub's is not live", func(p people) {
 			p.mc("mc-hub", "hub")
-			if err := p.s.Collect(p.t.Context(), "mc-hub"); err != nil {
+			if err := p.s.CollectProven(p.t.Context(), "mc-hub", proven); err != nil {
 				p.t.Fatal(err)
 			}
 			p.worker("w", "alpha", "")
@@ -503,7 +503,7 @@ func TestAWorkersResultIsKeptUntilItsOwnerReadsIt(t *testing.T) {
 
 	p.worker("dead", "alpha", "lead")
 	s.raise(t, rt, "r2", KindResult, "dead", "the process ended with no result")
-	if err := s.Collect(ctx, "dead"); err != nil {
+	if err := s.CollectProven(ctx, "dead", proven); err != nil {
 		t.Errorf("the core's collection of a dead worker was held: %v", err)
 	}
 	if it, err := s.Item(ctx, "r2"); err != nil || it.State != "queued" {
@@ -577,7 +577,7 @@ func TestAWorkerWithNoMissionControlBelongsToItsLauncher(t *testing.T) {
 			t.Errorf("%s lists the worker's prompt: %v", viewer, got)
 		}
 	}
-	if err := s.Collect(ctx, "lead"); err != nil {
+	if err := s.CollectProven(ctx, "lead", proven); err != nil {
 		t.Fatal(err)
 	}
 	if it := s.raise(t, rt, "p2", KindPrompt, "w", "and now?"); it.Owner != RoleOwner("hub") {
@@ -603,8 +603,14 @@ func TestAnItemForTheRoleFollowsTheName(t *testing.T) {
 	if err := s.LaunchSession(ctx, Session{ID: "mc-2", Type: "mission-control", Program: "alpha"}, Launch{Launcher: "mc-1"}); err != nil {
 		t.Fatal(err)
 	}
+	if err := s.exec(ctx, "UPDATE sessions SET registered=1 WHERE id='mc-1'"); err != nil {
+		t.Fatal(err)
+	}
 	if err := s.Handover(ctx, "mc-1", "mc-2"); err != nil {
 		t.Fatal(err)
+	}
+	if due, err := s.RegistryDue(ctx); err != nil || !slices.Contains(due, "mc-1") {
+		t.Errorf("the predecessor's registry line is not owed: %v, %v", due, err)
 	}
 	if got := s.delivered(t, rt); got["stored"] != "mc-2" {
 		t.Errorf("the item stored before the handover went to %v", got)
@@ -710,7 +716,7 @@ func TestAMessageToAnUnheldRoleWaitsForItsNextHolder(t *testing.T) {
 	if _, err := s.Send(ctx, "m1", "wa", RoleOwner("alpha"), "for the hub"); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.Collect(ctx, "mc-a"); err != nil {
+	if err := s.CollectProven(ctx, "mc-a", proven); err != nil {
 		t.Fatal(err)
 	}
 	if ds, err := s.Deliveries(ctx, rt); err != nil || len(ds) != 0 {
@@ -738,7 +744,7 @@ func TestAMessageToARetiredSessionIsNotPassedOn(t *testing.T) {
 	if _, err := s.Send(ctx, "m1", "wa", "wb", "for wb alone"); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.Collect(ctx, "wb"); err != nil {
+	if err := s.CollectProven(ctx, "wb", proven); err != nil {
 		t.Fatal(err)
 	}
 	ds, err := s.Deliveries(ctx, rt)
@@ -769,7 +775,7 @@ func TestAMessageNoSessionTakesIsStoredUndeliverable(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if err := s.Collect(ctx, "wb"); err != nil {
+	if err := s.CollectProven(ctx, "wb", proven); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := s.Deliveries(ctx, rt); err != nil {
@@ -869,3 +875,6 @@ func TestTheInboxHoldsItsTextsLast(t *testing.T) {
 		t.Errorf("the inbox's columns are %v, want answer and body last", cols)
 	}
 }
+
+// proven is the evidence of a session the test takes for dead.
+func proven(Worker) error { return nil }

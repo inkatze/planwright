@@ -120,8 +120,10 @@ daemon and the switch off, a hook does nothing for service mode.
 
 A host that has run no daemon therefore gathers no trial and records no check
 for an approval to name, so the operator cannot turn the switch on there either
-(`planwright live-switch on` refuses), and its timers stay off. One daemon
-serving a call or two is enough to record the check.
+(`planwright live-switch on` refuses), and service mode fires no timer there.
+[The core's turn](sessions.md#the-cores-turn) still does, once the session
+path's switch is on. One daemon serving a call or two is enough to record the
+check.
 
 ## Settings
 

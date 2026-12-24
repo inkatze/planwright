@@ -47,6 +47,8 @@
 #     that root. And the policy arms (see ob_path, ob_git), whose targets lie
 #     inside the recorded worktree and outside the paths a tool runs or trusts
 #     unprompted, or inside the recorded scratch root. Any other write defers.
+#   * Plain lines only: a command not written plainly (see plain_command)
+#     defers, whatever the analysis below makes of it.
 #   * Fail safe on EVERYTHING: jq absent, malformed/empty/non-string input,
 #     unknown construct, parser confusion, recursion past the depth bound, or
 #     any internal error all DEFER (empty stdout, exit 0). The fallthrough
@@ -138,6 +140,8 @@ readonly MAX_CMD_LEN=8192
 readonly MAX_SCANNED=$((MAX_CMD_LEN * 4))
 readonly DOLLAR_COST=8
 readonly MAX_DEPTH=3
+# plain_command: 1 admits the two shapes only this guard takes.
+readonly PLAIN_WIDE=1
 # A `for` loop is verified once per head word (loop_header), so its cost
 # multiplies the body's: past MAX_LOOP_WORDS head words the whole loop
 # defers, and past MAX_LOOP_PASSES body walks in one command (nested loops
@@ -9539,6 +9543,104 @@ verify_tokens() {
 }
 
 # --------------------------------------------------------------------------
+# plain_command <command>: 0 when the command is written plainly: simple
+# commands joined by `;`, `&&`, `||` or `|`, each a bare command word and then
+# words that are either bare or one quoted run, alone or as the value after
+# `name=`, plus an output redirect to /dev/null or between fds. Anything the
+# shell would expand, group, nest or continue is not plain, nor is a path step
+# to a parent folder. With PLAIN_WIDE set, a word after the command word may
+# also hold a file pattern, and double quotes a backslash.
+#
+# It only narrows: a command is approved when it is plain and the analysis
+# approves it as well, so a form missing here costs a prompt.
+plain_command() {
+  local r=$1 w q first=1
+  [ "${#r}" -le "$MAX_CMD_LEN" ] || return 1
+  case $r in *"$NL"*) return 1 ;; esac
+  while :; do
+    r=${r#"${r%%[! "$TAB"]*}"}
+    case $r in
+      '') return "$first" ;; # nothing, or nothing after an operator
+      '&&'* | '||'*)
+        [ "$first" = 0 ] || return 1
+        r=${r#??} first=1
+        continue
+        ;;
+      ';'* | '|'*)
+        [ "$first" = 0 ] || return 1
+        r=${r#?} first=1
+        continue
+        ;;
+      '2>&1'* | '1>&2'*) w=${r%"${r#????}"} ;;
+      '>&2'*) w='>&2' ;;
+      '>/dev/null'* | '2>/dev/null'* | '&>/dev/null'*) w=${r%%/*}/dev/null ;;
+      *) w='' ;;
+    esac
+    if [ -n "$w" ]; then
+      [ "$first" = 0 ] || return 1
+      r=${r#"$w"}
+    elif [ "$first" = 1 ]; then
+      w=${r%%[!A-Za-z0-9_./:@%,+-]*}
+      r=${r#"$w"} first=0
+      [ -n "$w" ] && ! is_reserved "$w" || return 1
+      case $w in function | time | coproc) return 1 ;; esac
+      parent_step "$w" && return 1
+    else
+      if [ "$PLAIN_WIDE" = 1 ]; then
+        w=${r%%[!][A-Za-z0-9_./:=@%,+*?-]*}
+      else
+        w=${r%%[!A-Za-z0-9_./:=@%,+-]*}
+      fi
+      r=${r#"$w"} q=''
+      # A quoted run stands alone or after `name=`.
+      case $w in
+        '='* | *'+='*) return 1 ;;
+        # A pattern after one or two dots can stand for the parent folder.
+        .[*?[]* | ..[*?[]* | *[/=].[*?[]* | *[/=]..[*?[]*) return 1 ;;
+      esac
+      case $r in
+        [\'\"]*) case $w in '' | *=) ;; *) return 1 ;; esac ;;
+      esac
+      case $r in
+        "'"*)
+          r=${r#?}
+          q=${r%%"'"*}
+          [ "$q" != "$r" ] || return 1
+          r=${r#*"'"}
+          ;;
+        '"'*)
+          r=${r#?}
+          while :; do
+            q=$q${r%%[\"\\\$\`]*}
+            r=${r#"${r%%[\"\\\$\`]*}"}
+            case $r in
+              '"'*) break ;;
+              "\\"[!\$\`]*) [ "$PLAIN_WIDE" = 1 ] || return 1 ;;
+              *) return 1 ;;
+            esac
+            q=$q${r%"${r#??}"}
+            r=${r#??}
+          done
+          r=${r#?}
+          ;;
+        *) [ -n "$w" ] || return 1 ;;
+      esac
+      parent_step "$w$q" && return 1
+    fi
+    case $r in '' | [\ $TAB\;\|]* | '&&'*) ;; *) return 1 ;; esac
+  done
+}
+
+# parent_step <text>: 0 when a `..` in it ends the text or comes before a `/`.
+# A range such as `a..b` is not one, nor is a longer run of dots.
+parent_step() {
+  case $1 in
+    .. | ../* | *[!.].. | *[!.]../*) return 0 ;;
+  esac
+  return 1
+}
+
+# --------------------------------------------------------------------------
 # analyze_command <command> <depth> [pipeline]: tokenize then verify. Returns
 # 0 iff the whole command is known-safe. Depth bounds fish -c recursion
 # (REQ-B1.3); `pipeline` admits only one simple command or pipeline (a
@@ -9549,6 +9651,8 @@ analyze_command() {
   local cmd=$1 depth=$2 t seg lead
   [ "$depth" -le "$MAX_DEPTH" ] || return 1
   [ "${#cmd}" -le "$MAX_CMD_LEN" ] || return 1
+  # A string `fish -c` runs is held to the same shapes.
+  plain_command "$cmd" || return 1
   # The tokenizer screens each `$` against the rest of the command, so the
   # `$` are charged before it runs, not only when the words are walked.
   dollar_count "$cmd"

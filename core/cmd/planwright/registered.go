@@ -17,6 +17,7 @@ import (
 	"github.com/inkatze/planwright/core/internal/reviewloop"
 	"github.com/inkatze/planwright/core/internal/sandbox"
 	"github.com/inkatze/planwright/core/internal/service"
+	"github.com/inkatze/planwright/core/internal/sessions"
 	stepmachine "github.com/inkatze/planwright/core/internal/steps"
 )
 
@@ -37,6 +38,7 @@ var registered = []liveswitch.Slice{
 	judgedBy(stepmachine.Slice, liveswitch.Package{Path: "core/internal/recorder", Code: recorder.Code}),
 	readiness.Slice,
 	reviewloop.Slice,
+	sessions.Slice,
 }
 
 // floorJudges are the packages that judge a floor disagreement: the floor, the

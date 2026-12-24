@@ -117,7 +117,7 @@ b=$(cat "$(field "$OUT" brief)")
 printf '%s\n' "$b" | grep -qF "*Points*" || fail "the brief must name /execute-task's *Points* procedure"
 printf '%s\n' "$b" | grep -qF "\`$ROOT/skills/execute-task/SKILL.md\`" \
   || fail "the brief must read the procedure from the pinned root's skill"
-printf '%s\n' "$b" | grep -qF "\`'$ROOT/scripts/resolve-steps.sh' <point> --explain --unattended\`" \
+printf '%s\n' "$b" | grep -qF "\`$ROOT/scripts/resolve-steps.sh <point> --explain --unattended\`" \
   || fail "the brief must pin the resolver to the root it names"
 printf '%s\n' "$b" | grep -q 'never `--attended`' || fail "the brief must resolve every point unattended"
 printf '%s\n' "$b" | grep -qF 'PLANWRIGHT_STEP_UNIT_KIND=flight' || fail "the brief must set unit kind flight"
@@ -138,7 +138,7 @@ flat "$b" | sed 's/takes no `resume` skip//' | grep -qi 'resum' && fail "the bri
 flat "$b" | grep -q 'each from the latest run holding that point.s completion record' \
   || fail "each step table must render from the latest run that completed its point"
 case $(field "$OUT" launch) in
-  *"fleet-dispatch-env.sh' '--root' '$ROOT' 'claude' '--worktree'"*) ;;
+  *" && $ROOT/scripts/fleet-dispatch-env.sh --root $ROOT claude --worktree flight-$fid -- 'Read "*) ;;
   *) fail "the print launch must pin the brief's root: $(field "$OUT" launch)" ;;
 esac
 flat "$b" | grep -q 'write nothing to any `tasks.md`' || fail "the flight park must write no spec state"
@@ -149,9 +149,9 @@ grep -v '^[[:space:]]*#' "$ROOT/scripts/flight-dispatch.sh" | grep -q 'skill ste
   && fail "flight-dispatch.sh must not refuse a step for its kind"
 
 # --- 3 + 4. the pr home: main sync, post-pr, the after-post-pr sequence ------
-printf '%s\n' "$b" | grep -qF "'$ROOT/scripts/converge-sync-main.sh'" \
+printf '%s\n' "$b" | grep -qF "\`$ROOT/scripts/converge-sync-main.sh\`" \
   || fail "a flight with a remote must run the convergence main sync"
-printf '%s\n' "$b" | grep -qF "'$ROOT/scripts/base-merge-test.sh'" \
+printf '%s\n' "$b" | grep -qF "\`$ROOT/scripts/base-merge-test.sh\`" \
   || fail "a flight with a remote must test its head merged with main through the helper, not a merge spelled by hand"
 printf '%s\n' "$b" | grep -q 'main sync not run' && fail "a flight with a remote must not record the sync as not run"
 post=$(printf '%s\n' "$b" | awk '/^Now the draft PR exists/ {on=1} on')
@@ -168,7 +168,7 @@ flat "$post" | grep -q 'less the unit-PR ready flip' \
 flat "$b" | grep -q "Do not wait on the PR's remote checks before its steps" \
   || fail "the brief must let post-pr run while the PR's remote checks are pending"
 record_dir="$(dirname "$(field "$OUT" brief)")/record"
-printf '%s\n' "$post" | grep -qF "flight-record.sh' render --home pr --flight-id $fid " \
+printf '%s\n' "$post" | grep -qF "flight-record.sh render --home pr --flight-id $fid " \
   || fail "the re-emit must go only through flight-record.sh render"
 printf '%s\n' "$post" | grep -qF -- " --post-pr > '$record_dir/body.new.md' && gh pr edit <number> --repo github.com/acme/widgets --body-file '$record_dir/body.new.md'" \
   || fail "the re-emit must render with --post-pr to its own file and only then replace the PR body"
@@ -417,16 +417,47 @@ printf '%s\n' "$OUT" | grep -qx "steps${TAB}convergence${TAB}self-review" \
 skew_brief=$(field "$OUT" brief)
 [ "$(cat "$(dirname "$skew_brief")/root")" = "$inst" ] \
   || fail "the brief directory must record the worker's pinned root, not the tower's"
-grep -qF "\`'$inst/scripts/resolve-steps.sh' <point> --explain --unattended\`" "$skew_brief" \
+grep -qF "\`$inst/scripts/resolve-steps.sh <point> --explain --unattended\`" "$skew_brief" \
   || fail "the brief must call the worker root's resolver"
 case $(field "$OUT" launch) in
-  *"'--root' '$inst' 'claude'"*) ;;
+  *"/fleet-dispatch-env.sh --root $inst claude --worktree "*) ;;
   *) fail "the print launch must pin the worker's root: $(field "$OUT" launch)" ;;
 esac
 grep -qF "\`$inst/skills/execute-task/SKILL.md\`" "$skew_brief" \
   || fail "the brief must read the procedure from the worker's root, not the tower's"
-grep -qF "'$inst/scripts/converge-sync-main.sh'" "$skew_brief" \
+grep -qF "\`$inst/scripts/converge-sync-main.sh\`" "$skew_brief" \
   || fail "the brief must run the main sync from the worker's root"
+# The script lines as the brief prints them, judged by the worker root's
+# guard under the record a launch into this worktree writes.
+# brief_word <pattern>: the first code span the brief prints for a script,
+# from its path on.
+brief_word() { grep -o "\`[^\`]*/scripts/$1[^\`]*\`" "$(field "$OUT" brief)" | head -n 1 | tr -d '`'; }
+# write_rec <session>: sets rec to that launch's session record.
+write_rec() {
+  rec=$(/bin/sh "$inst/scripts/worker-session-record.sh" write "$(field "$OUT" worktree)" --session "$1" 2>"$tmp/err")
+  [ -n "$rec" ] || fail "the $1 session record could not be written: $(cat "$tmp/err")"
+}
+# guard_says <command>: allow, prompt, or the guard's odd answer.
+guard_says() {
+  gs_wt=$(field "$OUT" worktree)
+  gs_out=$(jq -cn --arg c "$1" --arg w "$gs_wt" '{tool_name:"Bash",tool_input:{command:$c},cwd:$w}' \
+    | (cd "$gs_wt" && PLANWRIGHT_WORKER_SESSION_RECORD="$rec" /bin/bash "$inst/scripts/worker-command-guard.sh" 2>/dev/null)) \
+    || gs_out="exit $?"
+  case $gs_out in
+    '') printf 'prompt' ;;
+    *'"permissionDecision": "allow"'* | *'"permissionDecision":"allow"'*) printf 'allow' ;;
+    *) printf 'unexpected: %s' "$gs_out" ;;
+  esac
+}
+write_rec brief-plain
+for line in "$(brief_word converge-sync-main.sh)" "$(brief_word base-merge-test.sh) --check" \
+  "$(brief_word resolve-steps.sh)" "$(brief_word 'step-record.sh new-run')" \
+  "$(brief_word 'step-record.sh render')" "$(brief_word 'flight-lifecycle.sh push awaiting-decision')" \
+  "$(brief_word 'flight-record.sh partial')"; do
+  line=$(printf '%s\n' "$line" | sed 's/<point>/pre-ci/; s/<id>/000001/; s/<run>/000001/; s/<kind>/landing/')
+  got=$(guard_says "$line")
+  [ "$got" = allow ] || fail "the brief's script line must pass the guard as printed, got $got: $line"
+done
 run dispatch readme-typo --backend tmux --ask-file "$c/ask.txt" --grounds-file "$c/grounds.txt" \
   --repo-root "$c/primary" --attach-dry-run
 [ "$RC" -eq 0 ] || fail "a skewed tmux dry run must place the flight (rc $RC: $ERR)"
@@ -435,6 +466,23 @@ case $plan in
   *"fleet-dispatch-env.sh${TAB}"*"--root${TAB}$inst${TAB}"*) ;;
   *) fail "the tmux launch must pin the worker's root: $plan" ;;
 esac
+# A root whose path the shell would not read as itself is quoted: the line
+# still runs that root's script, and goes to the prompt.
+new_case
+inst="$c/claude/plugins/cache/mk/planwright/0.0.1 it's \$HOME;x"
+install_plugin_copy "$inst" 0.0.1-odd
+dispatch_print
+[ "$RC" -eq 0 ] || fail "a root whose path needs quoting must place the flight (rc $RC: $ERR)"
+write_rec brief-odd
+for script in converge-sync-main.sh base-merge-test.sh; do
+  word=$(brief_word "$script")
+  got=$(guard_says "$word --check")
+  [ "$got" = prompt ] || fail "the brief's quoted $script line must go to the prompt, got $got"
+  printf '#!/bin/sh\nprintf "%%s|%%s|%%s" "$0" "$#" "$1"\n' >"$inst/scripts/$script"
+  got=$(cd "$tmp" && sh -c "$word --check" 2>&1)
+  [ "$got" = "$inst/scripts/$script|1|--check" ] \
+    || fail "the brief's quoted $script line must run that script with its argument, got: $got"
+done
 # A degraded list beside a parked point is named, not only the park.
 new_case
 inst="$c/claude/plugins/cache/mk/planwright/0.0.1-skew"

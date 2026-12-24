@@ -323,10 +323,12 @@ mode; `planwright service run`, which asks `Current` and `Live` at every turn
 slice's `Live`; the step recorders ([the step machine](step-machine.md));
 `planwright sandbox profile`, the launch path that asks the profile's `Live`
 ([sandbox.md](sandbox.md)); `planwright review-loop` ([the review
-loop](review-loop.md)); and `planwright readiness judge`
-([readiness](readiness.md)). The sandbox launch path does not call `Rebase`,
-but the hook's shadow run records a changed profile, so a launch before that
-run's next input still finds the switch as it was.
+loop](review-loop.md)); `planwright readiness judge`
+([readiness](readiness.md)); and the registry and lock calls, the session
+path's turn and `planwright sessions move` ([sessions](sessions.md)). The
+sandbox launch path does not call `Rebase`, but the hook's shadow run records a
+changed profile, so a launch before that run's next input still finds the
+switch as it was.
 
 For the engine, the hook and the guard read the kill switch, `Live` and the
 version the switch was turned for before the call's decision or shadow input

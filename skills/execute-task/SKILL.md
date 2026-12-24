@@ -224,12 +224,13 @@ session.
 
 ### Commit convention (REQ-C1.4, D-2)
 
-Every commit this skill authors for the unit carries the
+Every commit this skill authors carries the
 `Planwright-Task` trailer `spec-format` defines under *Branch, worktree, and
-task-id grammar*, stamped by the helper:
+task-id grammar*, copied from the first call's output:
 
 ```sh
-scripts/planwright-commit-trailers.sh <spec>/<id> [<spec>/<id> ...] < <message-file> | git commit -F -
+scripts/planwright-commit-trailers.sh <spec>/<id>...
+git commit -F <message-file> --trailer "Planwright-Task: <spec>/<id>"...
 ```
 
 ### Test-first development (REQ-E1.1, `validation-rigor`)

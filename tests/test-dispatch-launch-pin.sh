@@ -32,8 +32,8 @@
 #      location, not a cwd-relative fabrication, so the emitted verb stays the
 #      guard-trusted scripts/*.sh path.
 #   c8 (REQ-B1.1/B1.2): an apostrophe in the wrapper path or an argv token is
-#      emitted via the guard-accepted `'"'"'` form (still auto-approved, still
-#      round-trips); only a newline is refused (exit 2).
+#      quoted and still round-trips, the quoted wrapper path going to the
+#      prompt; only a newline is refused (exit 2).
 #   c9 (REQ-B1.2): a relative PATH element still yields the absolute wrapper verb
 #      (a relative `command -v` result is absolutized, not emitted bare).
 #
@@ -394,21 +394,22 @@ c7() {
     rm -rf "$tmp"
     return
   }
-  # The emitted (shell-quoted) verb must be the wrapper's real path, not a
+  # The emitted verb must be the wrapper's real path, not a
   # cwd-relative fabrication.
-  case $emitted in
-    "'$FDE'"*) pass "c7: bare-name PATH invocation emits the real wrapper path, not a cwd-relative one (REQ-B1.2)" ;;
-    *) fail "c7: bare-name invocation emitted the wrong verb (want prefix '$FDE'): $emitted" ;;
-  esac
+  if [ "$emitted" = "$FDE claude --model opus" ]; then
+    pass "c7: bare-name PATH invocation emits the real wrapper path, not a cwd-relative one (REQ-B1.2)"
+  else
+    fail "c7: bare-name invocation emitted the wrong line (want verb $FDE, every word bare): $emitted"
+  fi
   rm -rf "$tmp"
 }
 
 # --- c8: an apostrophe (in the wrapper path or an argv token) is handled -------
-# An embedded single quote is emitted with the backslash-free `'"'"'` form the
-# guard accepts, so a checkout path containing an apostrophe (e.g.
-# /Users/O'Connor) or an apostrophe in a launch token does NOT break the
-# auto-approved launch. A newline, which cannot sit in a single-line launch, is
-# refused (exit 2).
+# An embedded single quote is emitted as `'"'"'`, so a checkout path containing
+# an apostrophe (e.g. /Users/O'Connor) or an apostrophe in a launch token does
+# NOT break the launch. The guard approves only a bare command word, so the
+# launch from such a checkout goes to the prompt. A newline, which cannot sit in
+# a single-line launch, is refused (exit 2).
 c8() {
   local tmp aporepo fde2 emitted out
   tmp=$(mktemp -d "$FIX/c8.XXXXXX") || {
@@ -416,8 +417,8 @@ c8() {
     return
   }
   # (1) Wrapper path containing an apostrophe: copy the wrapper into an
-  #     apostrophe-named repo, invoke it there, and assert the emitted launch is
-  #     still auto-approved by the guard (cwd = that repo).
+  #     apostrophe-named repo, invoke it there, run the emitted launch, and
+  #     feed the one a dispatch would emit to the guard.
   aporepo="$tmp/O'Connor/repo"
   if ! fixture_checkout "$aporepo" || ! fixture_record "$tmp/apo.record" "$aporepo"; then
     fail "c8: cannot build the fixture repository and record"
@@ -425,18 +426,6 @@ c8() {
     return
   fi
   fde2="$aporepo/scripts/fleet-dispatch-env.sh"
-  emitted=$(/bin/sh "$fde2" --emit-launch claude --worktree task-5) || {
-    fail "c8: emit from an apostrophe wrapper path failed"
-    rm -rf "$tmp"
-    return
-  }
-  run_guard "$emitted" "$aporepo" "$tmp/apo.record"
-  if guard_invariants_ok "c8" && is_allow; then
-    pass "c8: an apostrophe wrapper path still yields an auto-approved launch (REQ-B1.2)"
-  else
-    fail "c8: apostrophe wrapper path was not auto-approved; guard emitted: '${GOUT:-<defer>}'"
-  fi
-  # (2) An apostrophe in a launch token round-trips through the emitted line.
   local fake
   fake="$tmp/fake.sh"
   cat >"$fake" <<EOF
@@ -444,6 +433,31 @@ c8() {
 printf 'arg1=%s\n' "\${1-<none>}"
 EOF
   chmod +x "$fake"
+  emitted=$(/bin/sh "$fde2" --emit-launch "$fake" a) || {
+    fail "c8: emit from an apostrophe wrapper path failed"
+    rm -rf "$tmp"
+    return
+  }
+  out=$(sh -c "$emitted")
+  if printf '%s\n' "$out" | grep -qx "arg1=a"; then
+    pass "c8: an apostrophe wrapper path still yields a launch that runs (REQ-B1.1)"
+  else
+    fail "c8: the launch from an apostrophe wrapper path did not run, got: $out"
+  fi
+  emitted=$(/bin/sh "$fde2" --emit-launch claude --worktree task-5) || {
+    fail "c8: emit of a worker launch from an apostrophe wrapper path failed"
+    rm -rf "$tmp"
+    return
+  }
+  run_guard "$emitted" "$aporepo" "$tmp/apo.record"
+  if guard_invariants_ok "c8"; then
+    if is_defer; then
+      pass "c8: an apostrophe wrapper path goes to the prompt (REQ-B1.2)"
+    else
+      fail "c8: an apostrophe wrapper path did not go to the prompt: '$GOUT'"
+    fi
+  fi
+  # (2) An apostrophe in a launch token round-trips through the emitted line.
   out=$(sh -c "$("$FDE" --emit-launch "$fake" "a'b")")
   if printf '%s\n' "$out" | grep -qx "arg1=a'b"; then
     pass "c8b: an apostrophe in a launch token round-trips intact (REQ-B1.1)"
@@ -472,10 +486,11 @@ c9() {
     fail "c9: relative-PATH --emit-launch failed"
     return
   }
-  case $emitted in
-    "'$FDE'"*) pass "c9: a relative PATH element still emits the absolute wrapper path (REQ-B1.2)" ;;
-    *) fail "c9: relative-PATH invocation emitted a non-absolute verb: $emitted" ;;
-  esac
+  if [ "$emitted" = "$FDE claude --model opus" ]; then
+    pass "c9: a relative PATH element still emits the absolute wrapper path (REQ-B1.2)"
+  else
+    fail "c9: relative-PATH invocation emitted the wrong line (want verb $FDE, every word bare): $emitted"
+  fi
 }
 
 # --- The `-p`-family launch-pin scan (execution-backends Task 3, REQ-A1.5) ---

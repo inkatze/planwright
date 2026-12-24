@@ -553,7 +553,10 @@ echo "ok: registry fields pass the echo-safety sanitizer before rendering"
 #     what reads as a configuration gap. The oracle is still probed.
 # ---------------------------------------------------------------------------
 nofs="$tmp/scripts-nofs"
+# shellcheck source=tests/lib/core-shims.sh
+. "$here/lib/core-shims.sh"
 cp -R "$here/../scripts" "$nofs"
+stage_shell_bodies "$nofs"
 rm -f "$nofs/fleet-state.sh"
 h21="$tmp/h21"
 mkdir -p "$h21"

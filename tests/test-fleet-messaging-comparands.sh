@@ -54,12 +54,25 @@ tree_at() {
 
 cur="$tmp/trees/cur"
 mkdir -p "$cur"
+# shellcheck source=tests/lib/core-shims.sh
+. "$root/tests/lib/core-shims.sh"
 cp -R "$root/scripts" "$root/config" "$cur/"
+stage_shell_bodies "$cur/"
 
 # norm <file> — mask the per-tree and per-home paths so two runs compare.
 norm() {
   sed -e "s|$tmp/trees/[a-z0-9-]*|<tree>|g" -e "s|$tmp/homes/[a-z0-9-]*|<home>|g" \
     -e "s|generated [0-9][0-9T:-]*Z|generated <stamp>|g" "$1"
+}
+
+# bare_paths — stdin with the quotes taken off the script path of a printed
+# deliver, steer or status command. The recorded commits print it quoted, this
+# tree prints it bare when no character needs quoting; nothing else in the line
+# is touched.
+bare_paths() {
+  sed -e "s|^'\(<tree>/scripts/orchestrate-relay\.sh\)' deliver |\1 deliver |" \
+    -e "s|^'\(<tree>/scripts/fleet-streamjson\.sh\)' steer |\1 steer |" \
+    -e "s|^'\(<tree>/scripts/fleet-streamjson\.sh\)' status |\1 status |"
 }
 
 henv() {
@@ -80,8 +93,9 @@ seed_store() {
   } >"$1/attention/state"
 }
 
-# run_comparand <name> <scenario-fn> <primary-output> — run the scenario in the base tree and in
-# this tree, each with its own home, and compare the normalized outputs.
+# run_comparand <name> <scenario-fn> <primary-output> [bare-paths] — run the scenario in the
+# base tree and in this tree, each with its own home, and compare the normalized outputs, the
+# base's stdout read through bare_paths when asked.
 run_comparand() {
   rc_name=$1
   rc_fn=$2
@@ -98,8 +112,13 @@ run_comparand() {
   for f in "$tmp/out/$rc_name-base"/*; do
     g="$tmp/out/$rc_name-cur/${f##*/}"
     [ -f "$g" ] || fail "$rc_name: ${f##*/} produced at the base but not now"
-    if [ "$(norm "$f")" != "$(norm "$g")" ]; then
-      diff <(norm "$f") <(norm "$g") >&2 || :
+    norm "$f" >"$tmp/out/want"
+    if [ "${4:-}" = bare-paths ] && [ "${f##*/}" = stdout ]; then
+      bare_paths <"$tmp/out/want" >"$tmp/out/want.bare"
+      mv "$tmp/out/want.bare" "$tmp/out/want"
+    fi
+    if [ "$(cat "$tmp/out/want")" != "$(norm "$g")" ]; then
+      diff "$tmp/out/want" <(norm "$g") >&2 || :
       fail "$rc_name: ${f##*/} differs from base commit $rc_base"
     fi
   done
@@ -154,8 +173,10 @@ decision_scenario() {
 
 run_comparand dashboard-page dashboard_scenario page.html
 run_comparand attention-watch-once watch_scenario stdout
-run_comparand relay-commands relay_scenario stdout
-run_comparand decision-commands decision_scenario stdout
+# Both trees sit under $tmp, so its path decides whether this one prints quotes.
+case $cur in *[!A-Za-z0-9/._-]*) paths='' ;; *) paths=bare-paths ;; esac
+run_comparand relay-commands relay_scenario stdout "$paths"
+run_comparand decision-commands decision_scenario stdout "$paths"
 
 # fleet-attention.sh's four signal write verbs, byte-identical to the base.
 verbs_base=$(base_of fleet-attention-write-verbs)

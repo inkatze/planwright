@@ -4,7 +4,7 @@
 #
 # The per-change check picks a test by the paths its text names, so keep these:
 # scripts/worker-command-guard.sh, tests/fixtures/worker-guard-corpus.tsv,
-# tests/lib/worker-guard-corpus.sh.
+# tests/lib/worker-guard-corpus.sh, tests/lib/guard-analysis-copy.sh.
 set -u
 unset CDPATH
 # shellcheck source=tests/lib/worker-guard-corpus-suite.sh

@@ -35,6 +35,8 @@ export LC_ALL
 REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 # shellcheck source=tests/lib/hermetic-env.sh
 . "$REPO_ROOT/tests/lib/hermetic-env.sh"
+# shellcheck source=tests/lib/guard-analysis-copy.sh
+. "$REPO_ROOT/tests/lib/guard-analysis-copy.sh"
 HOOK="$REPO_ROOT/scripts/tower-command-guard.sh"
 WORKER_HOOK="$REPO_ROOT/scripts/worker-command-guard.sh"
 
@@ -82,6 +84,11 @@ LOOKALIKE="$(mktemp -d)" || exit 1
 SLASH_TMP_FILE=''
 REAL_TMP_FILE=''
 trap 'rm -rf "$SANDBOX" "$PLUGIN_ROOT" "$LOOKALIKE" ${SLASH_TMP_FILE:+"$SLASH_TMP_FILE"} ${REAL_TMP_FILE:+"$REAL_TMP_FILE"}' EXIT
+# Both guards run as their analysis alone; tests/test-command-guards-plain.sh
+# runs them as shipped.
+guard_analysis_copy "$REPO_ROOT" "$SANDBOX/analysis" || exit 1
+HOOK="$SANDBOX/analysis/scripts/tower-command-guard.sh"
+WORKER_HOOK="$SANDBOX/analysis/scripts/worker-command-guard.sh"
 mkdir -p "$LOOKALIKE/scripts"
 : >"$LOOKALIKE/scripts/fleet-streamjson.sh"
 : >"$LOOKALIKE/scripts/orchestrate-relay.sh"
@@ -1320,7 +1327,8 @@ assign_name_ok plugin_root_unlinked dollar_form_ok loop_enter \
 loop_next opaque_words_ok test_opaque_ok jq_program_safe jq_home_safe guard_jq zsh_opt_word_ok \
 opens_operands opener_word_risky environ_word_risky environ_words_ok environ_redirect_ok \
 canon_dir_cached secret_lexical secret_glob secret_glob_word secret_home_glob lexical_path glob_any_risky secret_word_risky secret_path_risky \
-broad_dir broad_canon broad_path_risky ci_has gh_jq_ok gh_no_web gh_no_token"
+broad_dir broad_canon broad_path_risky ci_has gh_jq_ok gh_no_web gh_no_token \
+plain_command parent_step"
 
 # fn_body <file> <name>: the function's text, from its `name() {` line to the
 # first `}` at column 0, with full-line comments dropped.

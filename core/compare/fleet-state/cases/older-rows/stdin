@@ -1,0 +1,5 @@
+registry
+retire w3 demo:3
+register w7 demo:7 --if-changed --owner tower-a --backend tmux --state-dir /srv/w7 --death-handle none
+amend w7 --name named
+retire w9 demo:9 --owner tower-a --backend tmux --state-dir /srv/w9 --death-handle none

@@ -541,6 +541,29 @@ echo "ok: --sign-off stamps the next free ids without touching the subject"
 [ "$(ids "$l")" = "PS-1,PS-2" ] || fail "round trip: expected PS-1,PS-2, got [$(ids "$l")]"
 echo "ok: a stamped commit round-trips into the checklist"
 
+# 13b. The taught form: the ids the helper prints alone, written out with
+#      --trailer, make the commit the stamped message would have made.
+w="$tmp/written-out"
+new_repo "$w"
+git -C "$w" checkout -q -b task
+body() { git -C "$w" cat-file commit HEAD | sed '1,/^$/d'; }
+printf 'fix: shared\n\nwhy\n' >"$tmp/shared-msg"
+lines=$(cd "$w" && /bin/bash "$STAMP" demo/2 --base main --sign-off --sign-off </dev/null | sed '/^$/d')
+[ "$lines" = "Planwright-Task: demo/2
+Planwright-Sign-Off: PS-1
+Planwright-Sign-Off: PS-2" ] || fail "written out: the helper alone printed [$lines]"
+(cd "$w" && /bin/bash "$STAMP" demo/2 --base main --sign-off --sign-off <"$tmp/shared-msg" | git commit -q --allow-empty -F -)
+body >"$tmp/through-helper"
+git -C "$w" reset -q --hard HEAD~1
+git -C "$w" commit -q --allow-empty -F "$tmp/shared-msg" --trailer "Planwright-Task: demo/2" \
+  --trailer "Planwright-Sign-Off: PS-1" --trailer "Planwright-Sign-Off: PS-2"
+body >"$tmp/by-trailer"
+cmp "$tmp/through-helper" "$tmp/by-trailer" || fail "written out: the commit's bytes differ"
+[ "$(ids "$w")" = "PS-1,PS-2" ] || fail "written out: expected PS-1,PS-2, got [$(ids "$w")]"
+lines=$(cd "$w" && /bin/bash "$STAMP" --base main --sign-off </dev/null | sed '/^$/d')
+[ "$lines" = "Planwright-Sign-Off: PS-3" ] || fail "written out: the next id is [$lines], expected PS-3"
+echo "ok: sign-off ids written out with --trailer hold the same bytes and are counted"
+
 # 14. --reject stamps both id forms; a malformed one is refused unechoed.
 got=$(printf 'fix: undo\n' | /bin/bash "$STAMP" --reject PS-3 --reject PS-legacy-abc1234 \
   | git interpret-trailers --parse | tr '\n' ',')

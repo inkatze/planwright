@@ -55,10 +55,40 @@ check "and finishes its steps first" grep -q "^wake${tab}" "$tmp/term-pass.out"
 mc_run mc-watch.sh pass --program alpha
 expect_no_out "and leaves the runner lock free" "busy"
 
+# The wait a signalled runner makes for its pass ends when the pass ends as the
+# signal lands. The file size limit ends one that spins on its error instead.
+cat >"$tmp/race.sh" <<EOF
+prog=race script_dir="$repo_root/scripts"
+. "\$script_dir/echo-safety.sh"
+. "\$script_dir/mc-lib.sh"
+on_term() {
+  trap '' TERM
+  mc_wait_children
+  exit 143
+}
+trap on_term TERM
+{ (:); kill -TERM \$\$; } &
+wait "\$!"
+wait "\$!"
+EOF
+spun=0
+for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25; do
+  (ulimit -f 64 && ulimit -c 0 && exec /bin/bash "$tmp/race.sh") >"$tmp/race.out" 2>&1
+  [ "$?" -eq 143 ] || spun=$((spun + 1))
+done
+if [ "$spun" -eq 0 ]; then
+  ok "a runner's wait ends with a pass that ends as the signal lands"
+else
+  fail "the runner's wait went wrong in $spun of 25 tries: $(tail -n 1 "$tmp/race.out")"
+fi
+
 # A runner installed under a path with a space still recognizes its loops.
 setup '[alpha-duty]'
 mkdir -p "$tmp/with space"
+# shellcheck source=tests/lib/core-shims.sh
+. "$repo_root/tests/lib/core-shims.sh"
 cp -R "$repo_root/scripts" "$tmp/with space/scripts"
+stage_shell_bodies "$tmp/with space/scripts"
 (mc_env /bin/bash "$tmp/with space/scripts/mc-watch.sh" pass --program alpha) >"$tmp/space.out" 2>&1
 (mc_env /bin/bash "$tmp/with space/scripts/mc-watch.sh" pass --program alpha) >"$tmp/space.out" 2>&1
 if grep -q "^running${tab}alpha-duty${tab}scripts/alpha-watch.sh" "$tmp/space.out"; then
@@ -221,6 +251,76 @@ mc_run mc-watch.sh stop --program nosuch
 expect_rc "a program that never ran here has nothing to stop" 3
 # shellcheck disable=SC2086 # one pid per word
 check "its watchers end" poll_until --what "the dropped program's watchers' exit" -- pid_gone $pids
+
+# ---------------------------------------------------------------------------
+# core-rewrite REQ-F1.7: each loop is a recorded process naming the install it
+# runs from.
+# ---------------------------------------------------------------------------
+setup '[alpha-duty]'
+# A core that is no release keeps a store only where it is told to.
+PLANWRIGHT_CORE_STORE="$tmp/core-store"
+export PLANWRIGHT_CORE_STORE
+mc_run mc-watch.sh pass --program alpha
+sweep_slot=$(slot_for alpha-sweep.sh)
+sweep_pid=$(rec_pid "$sweep_slot")
+recorded() {
+  (mc_env "$repo_root/libexec/planwright" doctor processes) >"$tmp/processes" 2>"$tmp/processes.err"
+  grep -qxF "process${tab}alpha${tab}loop${tab}$sweep_slot${tab}$sweep_pid${tab}alive${tab}$real_root" "$tmp/processes"
+}
+real_root=$(cd "$repo_root" && pwd -P)
+if poll_until --what "the loop's record" -- recorded; then
+  ok "REQ-F1.7: the core records a loop with the install it runs from"
+else
+  fail "the core has no record of the loop: $(cat "$tmp/processes" "$tmp/processes.err")"
+fi
+# BusyBox ps takes no pid to look up; a group answers to its leader's pid.
+if [ "${sweep_pid:-0}" -gt 1 ] && kill -0 -- "-$sweep_pid" 2>/dev/null; then
+  ok "REQ-F1.7: a loop leads a process group of its own"
+else
+  fail "a loop shares the runner's process group"
+fi
+
+# Another install's processes are the core's to end, ahead of the lock. A
+# stand-in core answers here: the real one ends nothing before its go-live.
+setup '[alpha-duty]'
+mkdir -p "$tmp/fresh/libexec"
+cp -R "$repo_root/scripts" "$tmp/fresh/scripts"
+stage_shell_bodies "$tmp/fresh/scripts"
+cat >"$tmp/fresh/libexec/planwright" <<'EOF'
+#!/bin/sh
+printf '%s\n' "$*" >>"$CORE_CALLS"
+[ "$2" = move ] || exit 0
+[ -z "${CORE_MOVED:-}" ] || printf '%s\n' "$CORE_MOVED"
+exit "${CORE_MOVE_EXIT:-0}"
+EOF
+chmod +x "$tmp/fresh/libexec/planwright"
+fresh_run() {
+  : >"$tmp/core-calls"
+  RC=0
+  OUT=$(CORE_CALLS="$tmp/core-calls" mc_env /bin/bash "$tmp/fresh/scripts/mc-watch.sh" run --program alpha --once 2>"$tmp/stderr") || RC=$?
+  ERR=$(cat "$tmp/stderr")
+}
+CORE_MOVE_EXIT=3 fresh_run
+expect_rc "REQ-F1.7: a runner does not start beside another install's process that would not end" 1
+if ls "$wdir"/*.rec >/dev/null 2>&1; then fail "it armed a watcher all the same"; else ok "and arms nothing"; fi
+
+fresh_run
+expect_rc "with nothing in its way it makes its pass" 0
+if [ "$(grep -c "^sessions move --program alpha\$" "$tmp/core-calls")" -eq 1 ] \
+  && [ "$(head -n 1 "$tmp/core-calls")" = "sessions move --program alpha" ] \
+  && grep -q "^sessions record --program alpha --kind runner --name runner --pid [0-9]" "$tmp/core-calls"; then
+  ok "REQ-F1.7: a runner has the other installs' processes ended, then records itself"
+else
+  fail "the runner's calls of the core were: $(cat "$tmp/core-calls")"
+fi
+
+sweep_slot=$(slot_for alpha-sweep.sh)
+sweep_pid=$(rec_pid "$sweep_slot")
+kill "$sweep_pid"
+check "the moved loop ends" poll_until --what "the moved loop's exit" -- pid_gone "$sweep_pid"
+CORE_MOVED="ended${tab}loop${tab}$sweep_slot${tab}$sweep_pid" fresh_run
+expect_out "a loop the core ended is armed anew" "armed${tab}alpha-duty${tab}scripts/alpha-sweep.sh"
+expect_no_out "and is no stop to report" "stopped${tab}"
 
 if [ "$failures" -ne 0 ]; then
   echo "test-mc-watch-runner: $failures failure(s)" >&2

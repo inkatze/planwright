@@ -72,7 +72,8 @@ func TestOpensInWALWithEveryTable(t *testing.T) {
 	}
 	for _, table := range []string{"sessions", "leases", "events", "prompts", "inbox", "approvals",
 		"rules", "duties", "step_records", "decisions", "capabilities", "prunings", "live_switches",
-		"shadow_windows", "shadow_tallies"} {
+		"shadow_windows", "shadow_tallies", "processes", "event_subjects", "event_requests", "event_drops",
+		"event_wakes", "work_products", "exports_due", "collection_candidates", "collections"} {
 		if s.one(t, "SELECT count(*) FROM sqlite_master WHERE type='table' AND name=?", table) != "1" {
 			t.Errorf("no table %s", table)
 		}

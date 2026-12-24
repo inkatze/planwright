@@ -24,10 +24,11 @@ gitc() { git -C "$repo" -c user.name=fixture -c user.email=fixture@example.inval
 launched_in() { wait_for "$1/cwd" && cat "$1/cwd"; }
 
 # The gh stub answers `gh pr view <n>` from $tmp/pr-view (the JSON to print,
-# or `fail`).
+# or `fail`), after printing $tmp/gh-hint, when there is one, on stderr.
 cat >"$tmp/bin/gh" <<EOF
 #!/bin/sh
 printf '%s\n' "gh \$*" >>"$tmp/gh.log"
+[ ! -f "$tmp/gh-hint" ] || cat "$tmp/gh-hint" >&2
 v=\$(cat "$tmp/pr-view" 2>/dev/null) || exit 1
 [ "\$v" != fail ] || exit 1
 printf '%s\n' "\$v"
@@ -104,6 +105,24 @@ else
   wait_done "$placed_name"
   wait_cwd_free "$placed"
   ml retire "$placed_name"
+
+  # A hint gh prints on stderr is no part of the JSON it prints on stdout.
+  printf 'A new release of gh is available\n' >"$tmp/gh-hint"
+  rec="$tmp/rec-pr-hint"
+  mkdir -p "$rec"
+  SHIM_RECORD_DIR=$rec ml launch --program alpha --kind worker --scope fix-pr-12h --pr 12 --brief "$tmp/brief.md"
+  if [ "$RC" != 0 ]; then
+    fail "a --pr launch with a gh hint on stderr exited $RC: $ERR"
+  else
+    [ "$(launched_in "$rec")" = "$placed" ] \
+      && ok "a hint gh prints on stderr leaves the pull request readable" \
+      || fail "the --pr launch with a gh hint ran in '$(cat "$rec/cwd" 2>/dev/null)', not $placed"
+    hint_name=$(field name)
+    wait_done "$hint_name"
+    wait_cwd_free "$placed"
+    ml retire "$hint_name"
+  fi
+  rm -f "$tmp/gh-hint"
 fi
 
 # --- refusals -------------------------------------------------------------------
@@ -127,6 +146,23 @@ view "feature/x"
 refused_launch "a pull request whose head is not a flight or task branch is refused" 4 --scope fix-other --pr 12
 printf 'fail\n' >"$tmp/pr-view"
 refused_launch "a pull request gh cannot read is refused" 4 --scope fix-nogh --pr 12
+case $ERR in *'(no error text)'*) ok "a gh failure with nothing on stderr says so" ;; *) fail "the silent gh failure reads: $ERR" ;; esac
+printf 'HTTP 401: Bad credentials\nTry authenticating again\n' >"$tmp/gh-hint"
+refused_launch "a pull request gh fails on is refused" 4 --scope fix-gherr --pr 12
+case $ERR in
+  *'could not read pull request #12 (HTTP 401: Bad credentials Try authenticating again)'*) ok "the refusal carries gh's stderr" ;;
+  *) fail "the refusal lacks gh's stderr: $ERR" ;;
+esac
+printf 'A new release of gh is available\n' >"$tmp/gh-hint"
+for bad in '<html>Bad gateway</html>' '{"headRefName":' ''; do
+  printf '%s\n' "$bad" >"$tmp/pr-view"
+  refused_launch "gh stdout '$bad', which is not JSON, is refused" 4 --scope fix-nojson --pr 12
+  case $ERR in
+    *'gh printed output that is not JSON'*'A new release of gh is available'*) ok "the refusal says so and carries gh's stderr" ;;
+    *) fail "the refusal for gh stdout '$bad' reads: $ERR" ;;
+  esac
+done
+rm -f "$tmp/gh-hint"
 view planwright/flight/nowhere-0000aaaa
 refused_launch "a PR branch no worktree holds and no local branch carries is refused" 4 --scope fix-nowhere --pr 12
 git -C "$repo" show-ref --verify --quiet refs/heads/planwright/flight/nowhere-0000aaaa \

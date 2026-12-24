@@ -54,9 +54,33 @@ func TestMain(m *testing.M) {
 		panic(err)
 	}
 	builds.dir = dir
+	// The real one would run this test binary, whole, once per hook call.
+	startTurn = func(string, string) error { return nil }
 	code := m.Run()
 	os.RemoveAll(dir)
 	os.Exit(code)
+}
+
+// noTurn makes the store at dir one whose next turn is half a day away by the
+// machine's own clock, so an executable built here and run over it starts
+// none: that would outlive the test and read this host's worker registry.
+func noTurn(t *testing.T, dir string) {
+	t.Helper()
+	s, _, err := openSessions(t.Context(), fixed, dir)
+	if err == nil {
+		err = s.Close()
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := storeDB(t, dir).ExecContext(t.Context(), "INSERT INTO passes (name,at) VALUES ('turn',unixepoch()+43200)"); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if _, err := os.Stat(filepath.Join(dir, "turn.log")); !os.IsNotExist(err) {
+			t.Errorf("a built executable started a turn: %v", err)
+		}
+	})
 }
 
 func compile(t *testing.T, tags string) string {

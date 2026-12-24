@@ -220,7 +220,10 @@ out=$(supervise "$((t + 35))")
 # brief, not the sweep's own.
 pinned="$tmp/pinned-root"
 mkdir -p "$pinned"
+# shellcheck source=tests/lib/core-shims.sh
+. "$ROOT/tests/lib/core-shims.sh"
 cp -R "$ROOT/scripts" "$ROOT/doctrine" "$ROOT/config" "$pinned/"
+stage_shell_bodies "$pinned/"
 printf '%s\n' "$pinned" >"$tmp/fleet/flights/$C/root"
 die_as 2
 out=$(supervise "$((t + 40))")

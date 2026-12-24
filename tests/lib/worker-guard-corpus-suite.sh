@@ -2,13 +2,15 @@
 # worker-guard-corpus-suite.sh — what the worker-guard corpus test files share
 # (sourced, never executed). Each replays the policy columns its own
 # `replay_columns` line names, so no file replays more than one column within
-# the per-file time limit. Sourcing builds the sandbox.
+# the per-file time limit. Sourcing builds the sandbox. The rows judge the
+# guard's analysis, so HOOK is a copy with the shape check off.
 unset CDPATH
 LC_ALL=C
 export LC_ALL
 
 REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-HOOK="$REPO_ROOT/scripts/worker-command-guard.sh"
+# shellcheck source=tests/lib/guard-analysis-copy.sh
+. "$REPO_ROOT/tests/lib/guard-analysis-copy.sh"
 CORPUS="$REPO_ROOT/tests/fixtures/worker-guard-corpus.tsv"
 # shellcheck source=tests/lib/worker-guard-corpus.sh
 . "$REPO_ROOT/tests/lib/worker-guard-corpus.sh"
@@ -36,6 +38,8 @@ corpus_sandbox "$SANDBOX/box" "$REPO_ROOT" || {
   exit 1
 }
 
+guard_analysis_copy "$REPO_ROOT" "$SANDBOX/analysis" || exit 1
+HOOK="$SANDBOX/analysis/scripts/worker-command-guard.sh"
 run_guard() { /bin/bash "$HOOK"; }
 
 # replay_columns <column>...: every corpus row under the named columns.

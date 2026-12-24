@@ -46,7 +46,10 @@ EOF
 # and host bound read their answers from files in $tmp.
 pw="$tmp/pw"
 mkdir -p "$pw"
+# shellcheck source=tests/lib/core-shims.sh
+. "$repo_root/tests/lib/core-shims.sh"
 cp -R "$repo_root/scripts" "$pw/scripts"
+stage_shell_bodies "$pw/scripts"
 cat >"$pw/scripts/mc-readiness.sh" <<EOF
 #!/bin/bash
 verb=\$1
