@@ -213,7 +213,12 @@ also carries the verification cadence: the in-run points and the
 
 The name is derived from program, kind and scope alone, so the same inputs
 always name the same session, and a name with a registry row is held until
-it is retired. No output names a pane, window or attach hint.
+it is retired. An orchestrator session that runs one step of a plan is
+launched with --scope <spec>:task-<id>, the unit scripts/mc-keeper.sh next
+prints, so each step has its own name. Under <spec> alone every step gets one
+name: the second is refused while the first is registered, and after a retire
+starts under the first one's name and reads its records as its own. No output
+names a pane, window or attach hint.
 
 reparent moves a live session to another program, as when one program folds
 into another: its registry program becomes <dest> and its owner
@@ -423,6 +428,18 @@ session_name() {
   sn_name="mc-$1-$2-$(printf '%s' "$sn_h" | cut -c1-10)"
   [ "${#sn_name}" -le 64 ] || sn_name="mc-$2-$(printf '%s' "$sn_h" | cut -c1-16)"
   printf '%s\n' "$sn_name"
+}
+
+# name_held — refuse a launch whose name a row holds. Two steps of one plan
+# launched under the plan's name share it, so an orchestrator's refusal says
+# how to name a step; one already named by its task is a repeat.
+name_held() {
+  nh_hint=''
+  case $kind:$scope in
+    orchestrator:*:task-*) ;;
+    orchestrator:*) nh_hint=", or, for another step of the same plan, launch it with --scope <spec>:task-<id>" ;;
+  esac
+  die "the session name $name is held by a registered session; retire it before launching again$nh_hint" 3
 }
 
 # The registry and the composed briefs are runtime state, so they live under
@@ -1317,7 +1334,7 @@ cmd_launch() {
   # finding it free knows a `launching` row is a launch that died.
   name_lock "$name"
   if [ -e "$row" ] || [ -L "$row" ]; then
-    die "the session name $name is held by a registered session; retire it before launching again" 3
+    name_held
   fi
   rtmp=$(mktemp "$REG/.reserve.XXXXXX") || die "cannot write the reservation for $name"
   # The host-wide bound orders launches by a sequence number taken and linked
@@ -1350,7 +1367,7 @@ cmd_launch() {
   if ! ln "$rtmp" "$row" 2>/dev/null; then
     pw_lock_release "$order_lock" || :
     rm -f "$rtmp"
-    [ ! -e "$row" ] || die "the session name $name is held by a registered session; retire it before launching again" 3
+    [ ! -e "$row" ] || name_held
     die "cannot reserve the session name $name"
   fi
   pw_lock_release "$order_lock" || :
