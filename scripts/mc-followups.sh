@@ -47,7 +47,9 @@ Usage:
       raised is not raised again while it stays open: its id is kept in
       <runtime>/followups-raised, so pruning the event does not raise it
       afresh. Closing the item (mc-kb.sh followup close) is the act that
-      ends it. A program with no ledger yet raises nothing.
+      ends it. A program with no ledger yet raises nothing. Exit 0 says no
+      event in the store is still owed a follow-up, which the runner's
+      clean-up relies on.
 
 Exit codes: 0 done; 1 the ledger, the event store or the record cannot be
 read or written; 2 usage; 3 the program is not configured.
@@ -97,8 +99,9 @@ day=${day%%T*}
 
 # The event kinds the store holds are the events the pass has seen; the
 # followup-due events this script wrote are left out, so an item never
-# triggers itself.
-events=$(mc_event list --program "$program" --limit 500 2>/dev/null) || mc_fail "cannot read the event store"
+# triggers itself. All of them are read: the runner takes this script's success
+# as leave to drop events.
+events=$(mc_event list --program "$program" --limit 1000000 2>/dev/null) || mc_fail "cannot read the event store"
 event_args=()
 for kind in $(printf '%s\n' "$events" | awk -F '\t' '$3 != "followup-due" && $3 != "" { print $3 }' | sort -u); do
   event_args+=(--event "$kind")

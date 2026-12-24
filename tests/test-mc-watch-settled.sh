@@ -90,20 +90,48 @@ again=$OUT
 mc_run mc-watch.sh pass --program alpha --now "$T"
 check "a stamp ahead of the clock does not hold the removal back" gone "$again"
 
+asked() { # asked <epoch>: a program with one follow-up on a prompt event, and one settled event
+  setup '[]'
+  T=$1
+  mc_run mc-kb.sh init --program alpha
+  mc_run mc-kb.sh followup add --program alpha --owner mission-control --trigger event:pending-prompt --done operator --text "look at the prompt"
+  mkdir -p "$fleet/streamjson/pw-1"
+  printf 'dddd4444-0002\tpermission\t1000\tanswered\t1001\n' >"$fleet/streamjson/pw-1/journal"
+  prompt $((T - 7200)) dddd4444-0002
+  settled=$OUT
+}
+
 # A follow-up waiting for a prompt event is raised by the pass that drops the
 # only one there is, as the event was in the store when the pass began.
-setup '[]'
-T=300000
-mc_run mc-kb.sh init --program alpha
-mc_run mc-kb.sh followup add --program alpha --owner mission-control --trigger event:pending-prompt --done operator --text "look at the prompt"
-expect_rc "a follow-up on a prompt event is recorded" 0
-mkdir -p "$fleet/streamjson/pw-1"
-printf 'dddd4444-0002\tpermission\t1000\tanswered\t1001\n' >"$fleet/streamjson/pw-1/journal"
-prompt $((T - 7200)) dddd4444-0002
-settled=$OUT
+asked 300000
 mc_run mc-watch.sh pass --program alpha --now "$T"
 expect_out "a follow-up is raised for a prompt event the same pass drops" "followup${tab}raised${tab}"
 check "and the event is dropped" gone "$settled"
+
+# An event goes only once its follow-up was raised. A failed raise leaves it for
+# the next pass to try again.
+asked 400000
+mkdir -p "$fleet/mission-control/alpha/followups-raised"
+mc_run mc-watch.sh pass --program alpha --now "$T"
+expect_no_out "a pass whose follow-ups cannot be raised raises none" "followup${tab}raised${tab}"
+if [ "$RC" -ne 0 ]; then ok "and fails"; else fail "a pass whose follow-ups failed exited 0"; fi
+check "and keeps the event the follow-up waits for" stored "$settled"
+rmdir "$fleet/mission-control/alpha/followups-raised"
+mc_run mc-watch.sh pass --program alpha --now $((T + 60))
+expect_out "the next pass raises it" "followup${tab}raised${tab}"
+check "and then drops the event" gone "$settled"
+
+# However many older events the store holds.
+asked 500000
+for i in $(seq 1 520); do
+  printf -v older '%04d' "$i"
+  printf '%s\told-kind\told-%s\ttext\n' $((T - 9000)) "$i" >"$WATCH_EVENTS/e$((T - 9000)).${older}ab"
+done
+mc_run mc-watch.sh pass --program alpha --now "$T"
+expect_out "a follow-up is raised behind 520 older events" "followup${tab}raised${tab}"
+check "and its event is dropped" gone "$settled"
+older=$(find "$WATCH_EVENTS" -name "e$((T - 9000)).*" | grep -c .)
+if [ "$older" -eq 520 ]; then ok "and every older event of another kind stays"; else fail "$older of 520 older events stay"; fi
 
 if [ "$failures" -ne 0 ]; then
   echo "test-mc-watch-settled: $failures failure(s)" >&2
