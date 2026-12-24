@@ -687,9 +687,11 @@ leg_b=$!
 #     section with the breaker.
 plant_leg sjw18c $$ 200001010000
 answer_leg sjw18c
-expect_leg sjw18c 2 "$?"
+rc_c=$?
+# Both are in before either is judged, so a failure leaves no leg running.
 wait "$leg_b"
 expect_leg sjw18b 2 "$?"
+expect_leg sjw18c 2 "$rc_c"
 # Asserted here rather than after the last leg, because `planted_token` names
 # the most recent plant. Refusing is not the same as refusing and then meddling.
 [ "$(readlink "$home/streamjson/sjw18c/journal.lock")" = "$planted_token" ] \
