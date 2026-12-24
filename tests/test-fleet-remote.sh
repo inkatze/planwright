@@ -86,6 +86,10 @@ export FAKE_SSH_LOG="$tmp/ssh.log"
 export FAKE_REMOTE_HOME="$rhome"
 export FAKE_REMOTE_SHELL=/bin/sh
 export PATH="$bin:$PATH"
+# A launch, a stop and a retire keep a record in the fleet home, for the
+# session that ran them: here neither is the caller's.
+export PLANWRIGHT_FLEET_STATE_DIR="$tmp/fleet"
+unset CLAUDE_PID
 
 # The launching host: a HOME whose settings pass mission control's posture
 # check, and nothing of the session running this suite.
