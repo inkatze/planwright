@@ -153,7 +153,7 @@ SSH
 chmod +x "$tmp/sshbin/ssh"
 far() { # far <scope>: a worker launch sent from a host whose posture passes
   OUT=$(cd "$tmp" && printf 'do the work\n' | env -u CLAUDE_CONFIG_DIR -u CLAUDE_PLUGIN_ROOT -u CLAUDE_PROJECT_DIR -u PLANWRIGHT_MC_TOKEN \
-    -u PLANWRIGHT_ROOT HOME="$fixhome" PATH="$tmp/sshbin:$PATH" /bin/sh "$repo_root/scripts/fleet-remote.sh" --host mac \
+    -u PLANWRIGHT_ROOT -u CLAUDE_PID PLANWRIGHT_FLEET_STATE_DIR="$tmp/near-fleet" HOME="$fixhome" PATH="$tmp/sshbin:$PATH" /bin/sh "$repo_root/scripts/fleet-remote.sh" --host mac \
     launch --program alpha --kind worker --scope "$1" --repo "$repo" 2>"$tmp/stderr")
   RC=$?
   ERR=$(cat "$tmp/stderr")

@@ -53,7 +53,7 @@ pending-cleanup|scripts/fleet-reap-lock.sh|Task 6|over the error threshold when 
 pending-cleanup|scripts/fleet-register.sh|Task 6|over the error threshold when the guard landed
 pending-cleanup|scripts/fleet-registry-reconcile.sh|Task 6|over the error threshold when the guard landed
 pending-cleanup|scripts/fleet-resource-select.sh|Task 6|over the error threshold when the guard landed
-pending-cleanup|scripts/fleet-state.sh|Task 6|over the error threshold when the guard landed
+pending-cleanup|scripts/fleet-state-shell.sh|Task 6|over the error threshold when the guard landed
 pending-cleanup|scripts/fleet-stats.sh|Task 6|over the error threshold when the guard landed
 pending-cleanup|scripts/fleet-status.sh|Task 6|over the error threshold when the guard landed
 pending-cleanup|scripts/fleet-statusline.sh|Task 6|over the error threshold when the guard landed
@@ -84,7 +84,7 @@ pending-cleanup|scripts/main-currency.sh|Task 7|over the error threshold when th
 pending-cleanup|scripts/offload-dispatch.sh|Task 7|over the error threshold when the guard landed
 pending-cleanup|scripts/orchestrate-backends.sh|Task 7|over the error threshold when the guard landed
 pending-cleanup|scripts/orchestrate-degrade.sh|Task 7|over the error threshold when the guard landed
-pending-cleanup|scripts/orchestrate-lock.sh|Task 7|over the error threshold when the guard landed
+pending-cleanup|scripts/orchestrate-lock-shell.sh|Task 7|over the error threshold when the guard landed
 pending-cleanup|scripts/orchestrate-marker-home.sh|Task 7|over the error threshold when the guard landed
 pending-cleanup|scripts/orchestrate-marker.sh|Task 7|over the error threshold when the guard landed
 pending-cleanup|scripts/orchestrate-meta-select.sh|Task 7|over the error threshold when the guard landed

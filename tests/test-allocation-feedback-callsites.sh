@@ -79,7 +79,10 @@ trap 'rm -rf "$tmp"; exit 129' HUP
 # them out of one copied tree (the sweep suite's fixture shape).
 sbin="$tmp/sbin"
 mkdir -p "$sbin"
+# shellcheck source=tests/lib/core-shims.sh
+. "$here/lib/core-shims.sh"
 cp "$here/../scripts/"*.sh "$sbin/"
+stage_shell_bodies "$sbin/"
 
 FLV="$sbin/fleet-liveness.sh"
 FF="$sbin/fleet-fence.sh"

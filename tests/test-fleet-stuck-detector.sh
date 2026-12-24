@@ -62,7 +62,10 @@ trap 'rm -rf "$tmp"' EXIT
 # a fixture file rather than the host's processes.
 stubbin="$tmp/stub-scripts"
 mkdir -p "$stubbin"
+# shellcheck source=tests/lib/core-shims.sh
+. "$here/lib/core-shims.sh"
 cp "$here/../scripts/"*.sh "$stubbin/"
+stage_shell_bodies "$stubbin/"
 cat >"$stubbin/fleet-death-evidence.sh" <<STUB
 #!/bin/sh
 printf '%s\n' "\$*" >>"$tmp/evidence-calls"
@@ -707,6 +710,7 @@ echo "ok: every state renders with each attribution; degradations never read as 
 realbin="$tmp/real-scripts"
 mkdir -p "$realbin"
 cp "$here/../scripts/"*.sh "$realbin/"
+stage_shell_bodies "$realbin/"
 h8="$tmp/h8"
 env -u CLAUDE_PLUGIN_DATA -u CLAUDE_PLUGIN_ROOT -u CLAUDE_DIR PLANWRIGHT_FLEET_STATE_DIR="$h8" \
   /bin/sh "$realbin/fleet-presence.sh" publish --checkout "$wt" --session-id "$peer_id" --pid $$ >/dev/null \

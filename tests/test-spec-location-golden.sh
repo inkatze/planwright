@@ -54,7 +54,9 @@ trap 'rm -rf "$tmp"' EXIT
 # Every PLANWRIGHT_* variable the caller exports, as `-u` arguments: any of
 # them (a base ref, a state directory) changes what a probe prints or where it
 # writes.
-inherited_unsets=$(env | sed -n 's/^\(PLANWRIGHT_[A-Za-z0-9_]*\)=.*/-u \1/p')
+# shellcheck source=tests/lib/core-shims.sh
+. "$REPO_ROOT/tests/lib/core-shims.sh"
+inherited_unsets=$(inherited_planwright_names | sed 's/^/-u /')
 
 # Hermetic environment: no inherited planwright variables, roots, or overlay
 # pointers, a private HOME and tmux socket directory, git discovery fenced at
@@ -177,7 +179,7 @@ record_vantage() {
     (
       cd "$rv_dir" && hermetic PLANWRIGHT_ROOT="$REPO_ROOT" PLANWRIGHT_FLEET_STATE_DIR="$rv_t/fleet" "$@" 2>&1
       echo "rc=$?"
-    ) | sed 's/^@@/\\@@/'
+    ) | without_core_notice | sed 's/^@@/\\@@/'
   }
   # The install-root chain with no explicit root and a content-less plugin
   # arm: the arm the chain convergence starts skipping with a warning.

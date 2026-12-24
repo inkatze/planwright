@@ -35,7 +35,11 @@ Verbs (each runs on the remote host, through its own planwright and tools):
                                 the worker it starts, and takes the launch only
                                 where its account opted in or its own settings
                                 pass mission control's check (docs/fleet.md,
-                                "Setting up the remote host")
+                                "Setting up the remote host"). A stream-json
+                                worker it starts is recorded on this host, so
+                                its prompts raise events here (mc-remote.sh);
+                                one that cannot be recorded is a warning on
+                                stderr, never a failure
   pending [<worker>...]         fleet-streamjson.sh pending
   answer <worker> <request-id> (--allow | --deny [--message <text>])
   steer <worker>                fleet-streamjson.sh steer, the message read
@@ -46,7 +50,8 @@ Verbs (each runs on the remote host, through its own planwright and tools):
                                 own close; --grace is a whole number of seconds,
                                 at most four digits)
   retire <name-or-worker> [--force-parked]
-                                mission-control-launch.sh retire
+                                mission-control-launch.sh retire. This and stop
+                                drop the worker's record here when they succeed
   version                       print "version <remote planwright version>" then
                                 "verbs <the verbs of this list the remote's own
                                 supervisor and launcher offer>", each
@@ -91,7 +96,8 @@ since compute runs the caller's code in that environment. The remote root is
 the first root the remote's installed-plugin record names (its
 resolve-installed-roots.sh --current, which needs jq there); no caller can
 point a verb at another copy. compute needs no root, only the clone, git,
-perl, and mise (--check, --task) or /bin/bash (--test); load needs only
+perl, and mise (--check, --task) or /bin/bash (--test, plus go where the
+repository builds a core, which is staged for the suite); load needs only
 getconf, sysctl or nproc and a readable load average; it unsets
 PLANWRIGHT_ROOT so the shipped commit tests itself. It runs that code as the
 remote account, so whatever that account can read (a CLI login included),
@@ -102,7 +108,8 @@ upstream, since the remote runs the worktree's own HEAD, not the upstream's.
 
 Exit codes: 2 usage error or a refused argument; 3 the remote is not set up
 (no planwright root, an env file that fails, or for compute no clone, no
-perl, or no mise or /bin/bash for the chosen command); 4 compute could not
+perl, no mise or /bin/bash for the chosen command, no such test file, or a
+core that did not build or install for one); 4 compute could not
 ship HEAD (no clone there, or SSH failed), or a launch this host's posture check
 refused; 255 SSH could not connect;
 otherwise the remote verb's own exit. compute exits with the command's own
@@ -199,7 +206,7 @@ case $verb in
     ;;
   launch)
     [ $# -ge 1 ] || usage
-    launch_kind='' prev=''
+    launch_kind='' launch_program='' prev=''
     for a in "$@"; do
       case $a in --brief | --brief=*) die "launch takes the brief on stdin, never --brief" ;; esac
       if [ "$prev" = --kind ]; then
@@ -210,6 +217,7 @@ case $verb in
           -*) die "refusing a --kind followed by an option" ;;
         esac
       fi
+      [ "$prev" != --program ] || launch_program=$a
       prev=$a
     done
     stdin_verb=1
@@ -442,6 +450,24 @@ if [ "$verb" = compute ]; then
     task) set -- mise run "$target" ;;
     test)
       [ -f "$target" ] || { echo "fleet-remote: no $target at $sha" >&2; exit 3; }
+      # The whole-suite runner stages the core its files run against; a file
+      # run alone would otherwise reach the published one.
+      if [ -f scripts/stage-core-release.sh ]; then
+        /bin/sh scripts/stage-core-release.sh "$run/core-release" >&2 || { echo "fleet-remote: the core did not build at $sha" >&2; exit 3; }
+        mkdir "$run/core-home" || exit 3
+        PLANWRIGHT_TEST_CORE_RELEASE="$run/core-release"
+        PLANWRIGHT_TEST_CORE_HOME="$run/core-home"
+        PLANWRIGHT_CORE_FIXTURE_RELEASE=$PLANWRIGHT_TEST_CORE_RELEASE
+        PLANWRIGHT_CORE_FIXTURE_OPT_IN=test-only
+        PLANWRIGHT_CORE_HOME=$PLANWRIGHT_TEST_CORE_HOME
+        export PLANWRIGHT_TEST_CORE_RELEASE PLANWRIGHT_TEST_CORE_HOME
+        export PLANWRIGHT_CORE_FIXTURE_RELEASE PLANWRIGHT_CORE_FIXTURE_OPT_IN PLANWRIGHT_CORE_HOME
+        # The registry and lock shims run their shell code while none is
+        # installed, and the file would pass without the core.
+        if [ -x libexec/planwright ]; then
+          libexec/planwright --core-fetch >&2 || { echo "fleet-remote: the core did not install at $sha" >&2; exit 3; }
+        fi
+      fi
       set -- /bin/bash "$target"
       ;;
   esac
@@ -594,6 +620,101 @@ cmd="exec /bin/sh -c $(q "$remote") fleet-remote '' $(q "$verb")"
 for a in "$@"; do
   cmd="$cmd $(q "$a")"
 done
+
+# warn_untracked: said where a worker started, or may, with no record of it.
+warn_untracked() {
+  printf '%s\n' "$prog: warning: this launch is not recorded here, so a worker it started on $host raises no event for its prompts; mc-remote.sh track --program <program> --host $host --worker <worker> records it" >&2
+}
+
+# track_launch: record the worker the copied output names. The launcher names
+# it only once it runs, so an exit that is not 0 after that (a connection
+# lost, a signal here) still left a worker there. Where such an exit cut the
+# name off too, a worker may be there; any other is the launcher's own refusal.
+track_launch() {
+  if [ "$rc" -ne 0 ] && ! grep '^launch	name	' "$ld/out" >/dev/null 2>&1; then
+    # 255 is ssh's own; more than 128 a signal's, on either side.
+    [ "$rc" -le 128 ] || warn_untracked
+    return 0
+  fi
+  set -- --host "$host" --output "$ld/out"
+  [ -z "$launch_program" ] || set -- "$@" --program "$launch_program"
+  /bin/bash "$script_dir/mc-remote.sh" launched "$@" </dev/null >/dev/null || warn_untracked
+}
+
+# held_ssh: the verb over ssh, standard input from fd 3, for a verb with more
+# to do here once it ends. A signal that ends this script ends ssh too, as when
+# ssh is run in its place.
+ld='' sshp='' teep=''
+held_ssh() {
+  # shellcheck disable=SC2086,SC2029 # ssh_opts is a fixed word list; cmd is quoted for the far side above
+  ssh $ssh_opts "$host" "$cmd" <&3 3<&- &
+  sshp=$!
+  wait "$sshp"
+  rc=$?
+  sshp=''
+}
+held_end() {
+  trap '' HUP INT QUIT TERM
+  # Standard output can be the pipe tee reads, which must end for tee to.
+  exec >/dev/null
+  if [ -n "$sshp" ]; then
+    kill "$sshp" 2>/dev/null
+    wait "$sshp" 2>/dev/null
+  fi
+  if [ -n "$ld" ]; then
+    if [ -n "$teep" ]; then
+      # tee ends with its input, unless ssh never ran or its reader stalls.
+      (sleep 2 && kill "$teep") >/dev/null 2>&1 3<&- &
+      timerp=$!
+      wait "$teep" 2>/dev/null
+      # KILL: the timer inherits the signals ignored above.
+      kill -KILL "$timerp" 2>/dev/null
+    fi
+    rc=$1
+    track_launch
+    rm -rf "$ld"
+  fi
+  exit "$1"
+}
+case $verb in
+  launch | stop | retire)
+    trap 'held_end 129' HUP
+    trap 'held_end 130' INT
+    trap 'held_end 131' QUIT
+    trap 'held_end 143' TERM
+    ;;
+esac
+
+# A launch's output goes on as it arrives, and a copy of it names the worker
+# to record. No copy means no record, never no launch.
+if [ "$verb" = launch ]; then
+  if ld=$(mktemp -d "${TMPDIR:-/tmp}/fleet-remote-launch.XXXXXX") && mkfifo "$ld/pipe"; then
+    # Tried in a subshell: a closed standard input would end this shell.
+    if (exec 3<&0) 2>/dev/null; then exec 3<&0; else exec 3</dev/null; fi
+    tee "$ld/out" <"$ld/pipe" &
+    teep=$!
+    held_ssh >"$ld/pipe"
+    wait "$teep"
+    track_launch
+    trap '' HUP INT QUIT TERM
+    rm -rf "$ld"
+    exit "$rc"
+  fi
+  [ -z "$ld" ] || rm -rf "$ld"
+  ld=''
+  warn_untracked
+  trap - HUP INT QUIT TERM
+fi
+case $verb in
+  stop | retire)
+    worker=$1
+    exec 3</dev/null
+    held_ssh
+    [ "$rc" -ne 0 ] || /bin/bash "$script_dir/mc-remote.sh" drop --host "$host" --worker "$worker" </dev/null >/dev/null \
+      || printf '%s\n' "$prog: warning: the record of $worker on $host is still here; mc-remote.sh drop --host $host --worker $worker drops it" >&2
+    exit "$rc"
+    ;;
+esac
 
 # shellcheck disable=SC2086 # ssh_opts is a fixed word list
 if [ "$stdin_verb" = 1 ]; then

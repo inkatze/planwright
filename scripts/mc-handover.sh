@@ -602,23 +602,10 @@ wait_release() {
   done
 }
 
-# proc_start <pid>: an identity for the process fixed for its life, or
-# nothing: the boot and the start in clock ticks where procfs shows them,
-# else ps's start time in UTC, so the caller's time zone never changes it
-# and a recycled pid never matches it.
-proc_start() {
-  if [ -r "/proc/$1/stat" ]; then
-    ps_boot=$(head -n 1 /proc/sys/kernel/random/boot_id 2>/dev/null) || ps_boot=''
-    B=$ps_boot awk '{ sub(/.*\) /, ""); print "boot:" ENVIRON["B"] ":" $20 }' "/proc/$1/stat" 2>/dev/null
-  elif [ ! -d /proc/self ]; then
-    TZ=UTC0 ps -p "$1" -o lstart= 2>/dev/null | awk 'NF { $1 = $1; print }'
-  fi
-}
-
 # proc_alive <pid> <start>: the process the identity was taken from still
 # runs and is not a zombie.
 proc_alive() {
-  [ -n "$2" ] && [ "$(proc_start "$1")" = "$2" ] || return 1
+  [ -n "$2" ] && [ "$(mc_proc_start "$1")" = "$2" ] || return 1
   case $(ps -o stat= -p "$1" 2>/dev/null) in
     *Z*) return 1 ;;
   esac
@@ -805,7 +792,7 @@ succeed() {
   fi
   s_own_start=''
   if [ -n "$own_pid" ]; then
-    s_own_start=$(proc_start "$own_pid")
+    s_own_start=$(mc_proc_start "$own_pid")
     [ -n "$s_own_start" ] || say "warning: process $own_pid is not running, so the holder record names no process for the next take to confirm"
   fi
   lock

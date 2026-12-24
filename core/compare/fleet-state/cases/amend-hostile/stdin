@@ -1,0 +1,2 @@
+register w1 demo:1
+amend w1 --inbox a/b

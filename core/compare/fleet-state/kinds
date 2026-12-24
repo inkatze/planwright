@@ -1,0 +1,7 @@
+usage	^usage:
+refused-value	refusing (malformed|the reserved|spec id)
+held	is held by another token
+empty-token	given an empty token
+unknown-verb	unknown (command|flag|option)
+needs-value	needs a
+refused	^fleet-state: 

@@ -43,8 +43,8 @@
 #                          store's tasks.md holds, so concurrent halts all land
 #   scripts/step-record-shell.sh   the record-cache lock that run ids and records
 #                          are issued under
-#   scripts/orchestrate-lock.sh   the per-spec orchestration lock
-#   scripts/fleet-state.sh        the fleet state registry and its counters
+#   scripts/orchestrate-lock-shell.sh   the per-spec orchestration lock
+#   scripts/fleet-state-shell.sh   the fleet state registry and its counters
 #   scripts/allocation-ledger.sh  the per-unit allocation ledgers
 #   scripts/quota-hold.sh         the per-vendor hold store and usage ledger
 #   scripts/fleet-streamjson.sh   the supervisor's journal/launch/recover locks
@@ -86,6 +86,9 @@
 #                          through the keystroke and the record's drop
 #   scripts/mc-reclaim.sh  a reclaim folder, so two reclaims of one branch
 #                          never copy into or roll back the same folder
+#   scripts/mc-remote.sh   the record of workers launched on other hosts, so
+#                          two launches each keep their line; and one host's
+#                          read, so a pass never asks a host still being asked
 #   scripts/mc-config.sh   the adopter layer's planwright.yml, so two writes
 #                          never stage over each other's key
 #   libexec/planwright     the core executable's data home, so concurrent

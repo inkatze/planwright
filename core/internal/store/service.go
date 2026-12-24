@@ -95,11 +95,11 @@ func (s *Store) SetCapability(ctx context.Context, name string, enabled bool, ap
 
 // owed selects the items a push to the operator is owed for: one its timer
 // pushed since the seam last took a push for it, and one the operator owns
-// once it is delivered. Its argument is the time a push tried since then
-// may be tried again from.
+// once it is delivered. A push tried after its first argument, and not after
+// its second, the time now, is not owed yet.
 const owed = `state IN ('queued','delivered') AND (pushed IS NOT NULL OR (owner='operator' AND kind<>'message' AND state='delivered'))
 	AND NOT EXISTS (SELECT 1 FROM inbox_notices AS n WHERE n.item=inbox_items.id
-		AND (n.at >= coalesce(pushed,0) OR (n.tried >= coalesce(pushed,0) AND n.tried > ?)))`
+		AND (n.at >= coalesce(pushed,0) OR (n.tried >= coalesce(pushed,0) AND n.tried > ? AND n.tried <= ?)))`
 
 // Notifications claims, and returns, the pushes owed to the operator now, the
 // oldest first and no more than most, without the items' text. One claimed is
@@ -109,7 +109,7 @@ func (s *Store) Notifications(ctx context.Context, rt Routing, most int) ([]Push
 	var out []Push
 	err := s.write(ctx, func(tx *sql.Tx) error {
 		now := s.clock.Now()
-		its, err := scan(ctx, tx, owed, now.Add(-rt.Redeliver).Unix())
+		its, err := scan(ctx, tx, owed, now.Add(-rt.Redeliver).Unix(), now.Unix())
 		if err != nil {
 			return err
 		}
@@ -132,9 +132,11 @@ func (s *Store) Notifications(ctx context.Context, rt Routing, most int) ([]Push
 	return out, err
 }
 
-// Notified records that the notification seam took the push owed for an item.
+// Notified records that the notification seam took the push owed for an item,
+// at no time before the one it was owed from, wherever the clock is set.
 func (s *Store) Notified(ctx context.Context, id string) error {
-	return s.exec(ctx, "UPDATE inbox_notices SET at=? WHERE item=?", s.clock.Now().Unix(), id)
+	return s.exec(ctx, "UPDATE inbox_notices SET at=max(?, coalesce((SELECT pushed FROM inbox_items WHERE id=item),0)) WHERE item=?",
+		s.clock.Now().Unix(), id)
 }
 
 // placed selects the items a pass can deliver now. One for a mission control
@@ -158,7 +160,7 @@ func (s *Store) Due(ctx context.Context, rt Routing) (bool, error) {
 		OR (kind IN ('prompt','result') AND state IN ('queued','delivered') AND pushed IS NULL AND at <= ? AND (raised_to IS NULL OR at <= ?))
 		OR (`+owed+`)))`,
 		string(sources), string(sources), now.Add(-rt.Redeliver).Unix(), now.Add(-rt.Timer).Unix(), now.Add(-2*rt.Timer).Unix(),
-		now.Add(-rt.Redeliver).Unix()).Scan(&due)
+		now.Add(-rt.Redeliver).Unix(), now.Unix()).Scan(&due)
 	return due, busy(err)
 }
 

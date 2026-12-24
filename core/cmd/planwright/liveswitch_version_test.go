@@ -15,6 +15,7 @@ import (
 	"github.com/inkatze/planwright/core/internal/question"
 	"github.com/inkatze/planwright/core/internal/sandbox"
 	"github.com/inkatze/planwright/core/internal/service"
+	"github.com/inkatze/planwright/core/internal/sessions"
 )
 
 // closedWindows is a store whose registered slices each recorded this
@@ -48,6 +49,9 @@ func closedWindows(t *testing.T, clk *clock.Fake) (dir, root string) {
 			shadowInput(t, m, slice, digest, liveswitch.Observation{SessionType: typ})
 		}
 	}
+	for _, typ := range call.Types() {
+		shadowInput(t, m, sessions.Slice.Name, "", liveswitch.Observation{SessionType: typ})
+	}
 	clk.Advance(time.Hour)
 	return dir, root
 }
@@ -55,8 +59,8 @@ func closedWindows(t *testing.T, clk *clock.Fake) (dir, root string) {
 // REQ-H1.5, REQ-H1.6: the core's turn holds each registered slice to the
 // version it tested: the engine's with the routine policy the must-allow
 // check judged, the question check's with its rule block, the sandbox
-// profile's and service mode's with none. Every one recorded under that
-// version goes on.
+// profile's, service mode's and the session path's with none. Every one
+// recorded under that version goes on.
 func TestEachRegisteredSliceGoesOnUnderTheVersionTested(t *testing.T) {
 	clk := newClock()
 	dir, root := closedWindows(t, clk)

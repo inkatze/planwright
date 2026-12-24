@@ -72,7 +72,8 @@ func TestOpensInWALWithEveryTable(t *testing.T) {
 	}
 	for _, table := range []string{"sessions", "leases", "events", "prompts", "inbox", "approvals",
 		"rules", "duties", "step_records", "decisions", "capabilities", "prunings", "live_switches",
-		"shadow_windows", "shadow_tallies"} {
+		"shadow_windows", "shadow_tallies", "processes", "event_subjects", "event_requests", "event_drops",
+		"event_wakes", "work_products", "exports_due", "collection_candidates", "collections"} {
 		if s.one(t, "SELECT count(*) FROM sqlite_master WHERE type='table' AND name=?", table) != "1" {
 			t.Errorf("no table %s", table)
 		}
@@ -457,7 +458,7 @@ func TestPruningRecordsItself(t *testing.T) {
 // A clock that reads the same twice still gives two snapshots, newest last.
 func TestSnapshotsAtOneClockReading(t *testing.T) {
 	o := options(t)
-	o.Snapshots = 10
+	o.Snapshots = len(migrations) + 2
 	s := open(t, o)
 	before, _ := filepath.Glob(filepath.Join(o.Dir, "snapshots", "*.db"))
 	for _, rule := range []string{"first", "second"} {

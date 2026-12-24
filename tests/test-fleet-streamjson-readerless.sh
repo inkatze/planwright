@@ -14,6 +14,8 @@ here=$(cd "$(dirname "$0")" && pwd)
 . "$here/lib/fleet-streamjson-fixture.sh" || exit 1
 # shellcheck source=tests/lib/fleet-streamjson-pipe.sh
 . "$here/lib/fleet-streamjson-pipe.sh" || exit 1
+# shellcheck source=tests/lib/core-shims.sh
+. "$here/lib/core-shims.sh"
 
 printf 'fleet_input_write_timeout_seconds: 1\n' >"$tmp/local.yml"
 knob="PLANWRIGHT_LOCAL_CONFIG=$tmp/local.yml"
@@ -117,7 +119,7 @@ bounded "$tmp/r2.out" "$tmp/r2.err" senv "$home" "$tmp" "$knob" -- pending sjr2
 [ "$bounded_rc" = 0 ] || fail "r2: pending must exit 0, got $bounded_rc: $(cat "$tmp/r2.err")"
 grep -qx "== sjr2 $req_perm Write" "$tmp/r2.out" || fail "r2: the request header is missing, got: $(cat "$tmp/r2.out")"
 grep -q '^-- input pipe has no reader' "$tmp/r2.out" || fail "r2: pending must flag the readerless pipe, got: $(cat "$tmp/r2.out")"
-[ ! -s "$tmp/r2.err" ] || fail "r2: pending must print nothing on stderr, got: $(cat "$tmp/r2.err")"
+only_core_notice "$tmp/r2.err" || fail "r2: pending must print nothing on stderr, got: $(cat "$tmp/r2.err")"
 lock_free "$w" || fail "r2: pending must take no lock"
 release_writer
 
@@ -224,6 +226,7 @@ for z2_f in "$here/../scripts"/* "$here/../scripts"/.[!.]*; do
   ln -s "$z2_f" "$z2/scripts/${z2_f##*/}"
 done
 ln -s "$here/../config" "$z2/config"
+ln -s "$here/../libexec" "$z2/libexec"
 rm -f "$z2/scripts/resolve-config-knob.sh"
 cat >"$z2/scripts/resolve-config-knob.sh" <<EOF
 #!/bin/sh

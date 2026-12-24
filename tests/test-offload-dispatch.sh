@@ -323,7 +323,10 @@ for opt in '--profile worker' '--scope s'; do
   [ "$rc" -eq 2 ] || fail "dispatch print $opt: expected exit 2 (tmux only), got $rc"
 done
 mkdir -p "$tmp/noprof/scripts"
+# shellcheck source=tests/lib/core-shims.sh
+. "$here/lib/core-shims.sh"
 cp "$here"/../scripts/*.sh "$tmp/noprof/scripts/"
+stage_shell_bodies "$tmp/noprof/scripts/"
 : >"$tmp/tmux-argv"
 rc=0
 PATH="$stubbin:$PATH" sandbox_env env PLANWRIGHT_ROOT="$tmp/noprof" /bin/sh "$tmp/noprof/scripts/offload-dispatch.sh" \
@@ -334,6 +337,7 @@ PATH="$stubbin:$PATH" sandbox_env env PLANWRIGHT_ROOT="$tmp/noprof" /bin/sh "$tm
 # refuses with exit 6 and no tmux call, where the default degrades.
 mkdir -p "$tmp/store6/config"
 cp -R "$here/../scripts" "$tmp/store6/scripts"
+stage_shell_bodies "$tmp/store6/scripts"
 cp "$here/../config/"*-settings.json "$tmp/store6/config/"
 printf '#!/bin/sh\nexit 6\n' >"$tmp/store6/scripts/allocation-apply.sh"
 : >"$tmp/tmux-argv"
@@ -404,6 +408,7 @@ ok "every launch form starts its session with prompt suggestions off"
 eq_od="$tmp/eq=install/scripts/offload-dispatch.sh"
 mkdir -p "$tmp/eq=install" || exit 1
 cp -R "$here/../scripts" "$here/../config" "$tmp/eq=install/" || exit 1
+stage_shell_bodies "$tmp/eq=install/"
 for form in 'tmux' 'tmux --profile worker --name eq-worker' 'print'; do
   : >"$tmp/tmux-argv"
   rm -f "$tmp/pin-suggestion" "$tmp/pin-argv"

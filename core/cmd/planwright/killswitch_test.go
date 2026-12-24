@@ -18,6 +18,7 @@ import (
 	"github.com/inkatze/planwright/core/internal/engine"
 	corehook "github.com/inkatze/planwright/core/internal/hook"
 	"github.com/inkatze/planwright/core/internal/liveswitch"
+	"github.com/inkatze/planwright/core/internal/sessions"
 	"github.com/inkatze/planwright/core/internal/store"
 )
 
@@ -120,10 +121,17 @@ func TestTheKillSwitchReturnsTheShellPath(t *testing.T) {
 	}
 }
 
-// D-25: the engine's switch does not turn on with no clean closed window,
-// on the core's own turn or on an operator's early go-live the settings do
-// not allow.
-func TestTheEngineSwitchRefusesToTurnOnWithoutACleanWindow(t *testing.T) {
+// D-25, REQ-H1.7: neither the engine's switch nor the session path's turns on
+// with no clean closed window, on the core's own turn or on an operator's early
+// go-live the settings do not allow.
+func TestASwitchRefusesToTurnOnWithoutACleanWindow(t *testing.T) {
+	for _, slice := range []string{"engine", sessions.Slice.Name} {
+		t.Run(slice, func(t *testing.T) { refusesWithoutAWindow(t, slice) })
+	}
+}
+
+func refusesWithoutAWindow(t *testing.T, slice string) {
+	t.Helper()
 	dir := filepath.Join(t.TempDir(), "store")
 	root := settingsRoot(t)
 	worker(t, dir)
@@ -141,11 +149,11 @@ func TestTheEngineSwitchRefusesToTurnOnWithoutACleanWindow(t *testing.T) {
 		t.Errorf("the core's turn: %+v, %v", out, err)
 	}
 	approve(t, dir, "rec-on", liveswitch.ActOn)
-	if _, err := m.Act(t.Context(), liveswitch.Request{Act: liveswitch.ActOn, Slice: "engine", Approval: "rec-on", Commit: "c0ffee"}); !errors.Is(err, liveswitch.ErrRefused) {
+	if _, err := m.Act(t.Context(), liveswitch.Request{Act: liveswitch.ActOn, Slice: slice, Approval: "rec-on", Commit: "c0ffee"}); !errors.Is(err, liveswitch.ErrRefused) {
 		t.Errorf("an early go-live: %v", err)
 	}
-	if m.Live(t.Context(), "engine", "alpha") {
-		t.Error("the engine's switch is on")
+	if m.Live(t.Context(), slice, "alpha") {
+		t.Error("the switch is on")
 	}
 }
 

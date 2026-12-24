@@ -594,7 +594,7 @@ audtree="$tmp/audit-fail-tree"
 mkdir -p "$audtree"
 cp "$FT" "$audtree/fleet-throttle.sh"
 cp "$here/../scripts/echo-safety.sh" "$audtree/echo-safety.sh"
-cp "$here/../scripts/fleet-state.sh" "$audtree/fleet-state.sh"
+cp "$here/../scripts/fleet-state-shell.sh" "$audtree/fleet-state.sh"
 # fleet-state.sh takes its lock through the shared primitive, so a faithful
 # fixture install carries it too.
 cp "$here/../scripts/lock-lib.sh" "$audtree/lock-lib.sh"

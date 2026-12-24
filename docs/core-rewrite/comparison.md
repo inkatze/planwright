@@ -75,6 +75,19 @@ past the bound ends the case as a difference. A side that cannot be started
 (its interpreter missing, say) fails the slice closed rather than comparing
 equal to another that cannot.
 
+### A case of several calls
+
+A registry or a lock shows what it does only over several calls. Such a slice
+names `scripts/core-compare-calls.sh` on both sides, with the side under test
+as its fixed argument (`shell=scripts/core-compare-calls.sh
+scripts/fleet-state-shell.sh`), and lists a case's calls in its `stdin`, one a
+line. The driver runs each against a fleet state inside the working directory
+and prints the call, its output and its exit code, then the registry and the
+orchestration locks left behind, with times and lock tokens replaced, so the
+whole transcript is what the two sides must agree on. The driver itself exits
+0 once every call was made. Its header lists the placeholder words a call may
+use; `--repo` makes the working directory a git repository first.
+
 ## What is compared
 
 For each case, both sides' exit code, error kind and stdout bytes. The error

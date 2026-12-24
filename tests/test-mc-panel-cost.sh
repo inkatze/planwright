@@ -64,6 +64,9 @@ for f in "$repo_root"/scripts/*.sh; do
   # A sourced library has no first line of its own to log from.
   [ ! -s "$tmp/one" ] || cat "$tmp/one" >"$counted/scripts/${f##*/}"
 done
+# shellcheck source=tests/lib/core-shims.sh
+. "$here/lib/core-shims.sh"
+stage_shell_bodies "$counted"
 for p in awk basename cat cksum cut date dirname env expr find git grep head jq ls mkdir mktemp mv \
   ps readlink rm sed sleep sort stat tail tmux tr uname uniq wc xargs; do
   real=$(command -v "$p") || continue

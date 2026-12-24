@@ -96,7 +96,10 @@ esac
 # out of one copied tree (the callsites suite's fixture shape).
 sbin="$tmp/sbin"
 mkdir -p "$sbin"
+# shellcheck source=tests/lib/core-shims.sh
+. "$here/lib/core-shims.sh"
 cp "$here/../scripts/"*.sh "$sbin/"
+stage_shell_bodies "$sbin/"
 
 # The spy. The evaluation is invoked as a SIBLING of each owner, so that
 # sibling's own path is the seam that records whether the owner was reached.
