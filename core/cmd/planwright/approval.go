@@ -16,6 +16,7 @@ import (
 	"github.com/inkatze/planwright/core/internal/knobs"
 	"github.com/inkatze/planwright/core/internal/records"
 	"github.com/inkatze/planwright/core/internal/store"
+	"github.com/inkatze/planwright/core/internal/verb"
 )
 
 const approvalUsage = "usage: planwright approval ask --act <act> --target <target> [--commit <sha> | --text-file <file>] [--scope <words> --for <duration>] [--store <dir>] [--root <dir>]"
@@ -109,7 +110,12 @@ func askApproval(ctx context.Context, clk clock.Clock, root, dir string, w recor
 	}
 	a := store.Ask{ID: "ap-" + hex.EncodeToString(id), Session: session, Question: raw,
 		Approves: &store.Approves{Act: w.Act, Target: w.Target, Commit: w.Commit, Yes: yes, Scope: w.Scope, Expires: w.Expires}}
-	if w.Text != "" {
+	switch {
+	case w.Act == verb.PRReview:
+		// The question shows no comments file, so its record answers for a
+		// review with none.
+		a.Approves.Text = act.ReviewDigest(w.Text, "")
+	case w.Text != "":
 		a.Approves.Text = act.Digest(w.Text)
 	}
 	if err := s.OpenAsk(ctx, a); err != nil {

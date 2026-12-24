@@ -151,7 +151,9 @@ A session that needs an approval runs `planwright approval ask` with the act,
 its target, and the commit or the file holding the text the act sends. The
 core words the question itself, showing that text whole, and prints it with
 the id the approval record will have. The question is then shown to the
-operator exactly as printed, by the asking session or one it hands it to.
+operator exactly as printed, by the asking session or one it hands it to. The
+question shows no comments file, so a review's record answers only for a
+review with none.
 
 A record is written only from a question the harness showed, in a session a
 person started, by a hook the harness started: the core reads the processes

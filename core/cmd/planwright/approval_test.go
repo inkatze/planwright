@@ -2,16 +2,22 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/inkatze/planwright/core/internal/act"
+	"github.com/inkatze/planwright/core/internal/call"
 	"github.com/inkatze/planwright/core/internal/clock"
+	"github.com/inkatze/planwright/core/internal/forge"
 	"github.com/inkatze/planwright/core/internal/records"
 	"github.com/inkatze/planwright/core/internal/store"
+	"github.com/inkatze/planwright/core/internal/verb"
 )
 
 func askFor(t *testing.T, clk clock.Clock, args ...string) (rc int, out, errw string) {
@@ -35,15 +41,12 @@ func liveRecords(t *testing.T) (clk *clock.Fake, dir, root string) {
 	return clk, dir, root
 }
 
-// REQ-E1.5: a relayed go performs its act on the record the operator's own
-// answer wrote, with no session carrying more than the question.
-func TestAnApprovalIsAskedAnsweredAndRecorded(t *testing.T) {
-	clk, dir, root := liveRecords(t)
-	text := filepath.Join(t.TempDir(), "body.md")
-	if err := os.WriteFile(text, []byte("Is Friday fine?"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	rc, out, errw := askFor(t, clk, "ask", "--act", "message", "--target", "acme/widgets#7:ana", "--text-file", text, "--store", dir, "--root", root)
+// answered asks for an approval as the worker, puts the question to the
+// operator in the desk session through the hook the harness runs, and has
+// them pick answer. It returns the id the record has if they approved.
+func answered(t *testing.T, clk clock.Clock, dir, root, toolUse, answer string, args ...string) string {
+	t.Helper()
+	rc, out, errw := askFor(t, clk, append(append([]string{"ask"}, args...), "--store", dir, "--root", root)...)
 	if rc != exitOK {
 		t.Fatalf("exit %d, stderr %q", rc, errw)
 	}
@@ -54,24 +57,103 @@ func TestAnApprovalIsAskedAnsweredAndRecorded(t *testing.T) {
 	if err := json.Unmarshal([]byte(out), &asked); err != nil {
 		t.Fatalf("%v in %q", err, out)
 	}
-	const ask = "Should this message be sent to acme/widgets#7:ana?"
-	for _, event := range [][2]string{{"PreToolUse", ""}, {"PostToolUse", `,"tool_response":{"answers":{"` + ask + `":"Send it"}}`}} {
+	var q struct {
+		Question string `json:"question"`
+	}
+	if err := json.Unmarshal(asked.Question, &q); err != nil {
+		t.Fatal(err)
+	}
+	answers, err := json.Marshal(map[string]any{"answers": map[string]string{q.Question: answer}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, event := range [][2]string{{"PreToolUse", ""}, {"PostToolUse", `,"tool_response":` + string(answers)}} {
 		name := strings.ToLower(event[0])
 		byHarness(t, root, name)
-		call := `{"session_id":"` + deskID + `","hook_event_name":"` + event[0] + `","tool_name":"AskUserQuestion","tool_use_id":"toolu_q","cwd":"/w/unit",` +
+		call := `{"session_id":"` + deskID + `","hook_event_name":"` + event[0] + `","tool_name":"AskUserQuestion","tool_use_id":"` + toolUse + `","cwd":"/w/unit",` +
 			`"tool_input":{"questions":[` + string(asked.Question) + `]}` + event[1] + `}`
 		if rc, out, errw := hook(t, call, name, "--store", dir, "--root", root); rc != exitOK || refuses([]byte(out)) {
 			t.Fatalf("%s: exit %d, %q, %q", name, rc, out, errw)
 		}
+	}
+	return asked.Record
+}
+
+// spends reads the store's approval records for the core's verbs.
+type spends struct{ s *store.Store }
+
+func (u spends) Use(ctx context.Context, a act.Approval) error {
+	return u.s.UseApproval(ctx, store.ApprovalUse(a))
+}
+
+// REQ-E1.5: a relayed go performs its act on the forge on the record the
+// operator's own answer wrote, with no session carrying more than the
+// question. The act is refused with no approval, for another text and a
+// second time.
+func TestAnApprovedActReachesTheForge(t *testing.T) {
+	clk, dir, root := liveRecords(t)
+	files := t.TempDir()
+	body, other, comments := filepath.Join(files, "body.md"), filepath.Join(files, "other.md"), filepath.Join(files, "comments.json")
+	for path, text := range map[string]string{body: "Is Friday fine?", other: "Is Monday fine?", comments: `[{"path":"a","line":1,"body":"x"}]`} {
+		if err := os.WriteFile(path, []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	acts := []struct {
+		verb, target, yes, sent string
+		argv                    []string
+	}{
+		{verb.Message, "acme/widgets#7:ana", "Send it", `repos/acme/widgets/issues/7/comments {"body":"@ana Is Friday fine?"}`,
+			[]string{"--repo", "acme/widgets", "--issue", "7", "--to", "ana"}},
+		{verb.PRReview, "acme/widgets#9", "Post it", `repos/acme/widgets/pulls/9/reviews {"body":"Is Friday fine?","event":"COMMENT"}`,
+			[]string{"--repo", "acme/widgets", "--pr", "9", "--event", "comment"}},
+	}
+	record := map[string]string{}
+	for i, a := range acts {
+		ask := []string{"--act", a.verb, "--target", a.target, "--text-file", body}
+		record[a.verb] = answered(t, clk, dir, root, fmt.Sprintf("toolu_yes%d", i), a.yes, ask...)
+		record[a.verb+" declined"] = answered(t, clk, dir, root, fmt.Sprintf("toolu_no%d", i), "No", ask...)
 	}
 	s, err := openStore(t.Context(), clk, root, dir)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer s.Close()
-	use := store.ApprovalUse{ID: asked.Record, Act: "message", Target: "acme/widgets#7:ana", Text: act.Digest("Is Friday fine?")}
-	if err := s.UseApproval(t.Context(), use); err != nil {
-		t.Error(err)
+	var posted []string
+	r := &act.Runner{
+		Row: &call.Session{ID: workerID, Type: call.HeadlessWorker, Repo: "acme/widgets", Branch: "planwright/alpha/task-1", PR: "5"},
+		Forge: forge.NewGH(func(_ context.Context, stdin []byte, args ...string) ([]byte, error) {
+			if stdin != nil {
+				posted = append(posted, args[3]+" "+string(stdin))
+			}
+			return []byte(`{"number":9,"user":{"login":"ana","type":"User"},"state":"open"}`), nil
+		}),
+		Approvals: spends{s}, ReadFile: os.ReadFile,
+	}
+	refusal, err := r.Run(t.Context(), verb.PRReview, append(slices.Clone(acts[1].argv),
+		"--body-file", body, "--comments-file", comments, "--approval", record[verb.PRReview]))
+	if refusal == nil || err != nil || posted != nil {
+		t.Errorf("comments the question did not show: refusal %v, %v, posted %q", refusal, err, posted)
+	}
+	for _, a := range acts {
+		for _, step := range []struct {
+			name, file, record string
+			done               bool
+		}{
+			{"the operator said no", body, record[a.verb+" declined"], false},
+			{"another text", other, record[a.verb], false},
+			{"approved", body, record[a.verb], true},
+			{"a second time", body, record[a.verb], false},
+		} {
+			posted = nil
+			refusal, err := r.Run(t.Context(), a.verb, append(slices.Clone(a.argv), "--body-file", step.file, "--approval", step.record))
+			if err != nil || (refusal == nil) != step.done {
+				t.Errorf("%s, %s: refusal %v, %v", a.verb, step.name, refusal, err)
+			}
+			if want := []string{a.sent}; step.done && !slices.Equal(posted, want) || !step.done && posted != nil {
+				t.Errorf("%s, %s: posted %q", a.verb, step.name, posted)
+			}
+		}
 	}
 }
 
