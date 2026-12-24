@@ -1245,15 +1245,16 @@ fifo_send_bounded() {
   # The writer is reaped and its pid may be handed to another process, so the
   # signal path must not run again: what the writer did is settled, and the
   # caller, which records its own signals, acts on one once it has written
-  # that down. The traps stay recording until the subshell exits: reset, a
-  # signal before the exit would end it with 128+n after a delivered frame.
-  signals_record fb_sig
+  # that down. Ignored from here until the subshell exits, and so by the
+  # commands below too: one that killed the rm or the mv would leave a claim
+  # that reads as a cut, or no record of a real one.
+  trap '' INT HUP TERM QUIT
   fb_w=''
   kill -USR1 "$fb_d" 2>/dev/null
   wait "$fb_d" 2>/dev/null
   fb_d=''
   fifo_send_verdict
-  rm -f "$fb_mark" "$fb_mark.w" "$fb_mark.t" "$fb_mark.x"
+  fifo_send_clear
   return "$fb_out"
 }
 
@@ -1308,7 +1309,8 @@ fifo_send_cutter() {
 # is marked (input-cut) and frame_send writes nothing more there. Only
 # supervise, which gives the next worker process a fresh pipe, clears the mark.
 # The claim itself becomes the mark: a rename needs no room on a full disk, and
-# replaces a link of that name rather than writing through it.
+# replaces a link of that name rather than writing through it. A probe wrote
+# nothing, so its killed writer cut nothing.
 fifo_send_verdict() {
   fb_out=1
   if [ -e "$fb_mark.t" ]; then
@@ -1321,6 +1323,7 @@ fifo_send_verdict() {
     *)
       [ "$fb_rc" -gt 128 ] || return 0
       if [ -e "$fb_mark.w" ]; then
+        [ "$fb_kind" = send ] || return 0
         fb_out=5
         mv -f -- "$fb_mark.w" "${fb_mark%/*}/input-cut" 2>/dev/null
       elif [ ! -e "$fb_mark" ]; then
@@ -1330,6 +1333,13 @@ fifo_send_verdict() {
       fi
       ;;
   esac
+}
+
+# fifo_send_clear — remove a settled send's marker. The claim of a cut one is
+# input-cut by now; where that rename failed it stays, and frame_send reads it.
+fifo_send_clear() {
+  [ "$fb_out" = 5 ] || rm -f "$fb_mark.w"
+  rm -f "$fb_mark" "$fb_mark.t" "$fb_mark.x"
 }
 
 # fifo_send_writer <fifo> <frame-file> <marker> <secs> — fifo_send_bounded's
@@ -1417,7 +1427,7 @@ fifo_send_abort() {
       wait "$fb_d" 2>/dev/null
       fb_d=''
       fifo_send_verdict
-      rm -f "$fb_mark" "$fb_mark.w" "$fb_mark.t" "$fb_mark.x"
+      fifo_send_clear
       exit "$fb_out"
     fi
   fi
@@ -1464,7 +1474,9 @@ channel_live() {
 #
 # A send killed outright mid-frame, its shell with it, records no cut, but its
 # claim stays. No live send's can be there under the lock, so one found is that,
-# or a writer still going whose verb was killed: either way 7.
+# or a send still going whose verb alone was killed: either way 7. Once that one
+# finishes nothing shows it, and its request, still pending, can be answered
+# again.
 #
 # The frame is judged first so the liveness probe sits next to the open it
 # guards: a fifo with no reader blocks its opener, so a dead supervisor or
@@ -1499,7 +1511,8 @@ frame_send() {
 # way_back <worker> <dir> — how a worker whose input channel is lost comes back:
 # the stop ends it with its pipe, and the recover resumes the same session on
 # a fresh one, from the directory it was launched in. One whose name carries a
-# control byte is left out: it reaches a terminal and `pending`'s listing.
+# byte sanitize_printable strips (a control byte, or part of some accented
+# letters) is left out: it reaches a terminal and `pending`'s listing.
 way_back() {
   wb_cwd=$(cat "$2/cwd" 2>/dev/null) || wb_cwd=''
   [ "$(sanitize_printable "$wb_cwd")" = "$wb_cwd" ] || wb_cwd=''
