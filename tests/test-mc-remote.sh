@@ -101,8 +101,8 @@ events() { # events [<kind>]: the program's events of that kind, kind|subject|te
   OUT=$(printf '%s\n' "$OUT" | awk -F '\t' -v k="${1:-pending-prompt}" '$3 == k { print $3 "|" $4 "|" $5 }')
 }
 count() { printf '%s' "$OUT" | grep -c .; }
-# in_group <group id>: its processes, one line each with the group and the whole
-# command line. busybox ps knows no -ww, and cuts no line that goes to a pipe.
+# in_group <group id>: its processes, one line each with the group and the
+# command line. busybox ps knows no -ww, and cuts a line at 2048 characters.
 in_group() {
   { ps -A -ww -o pgid= -o args= 2>"$tmp/ps.err" || ps -A -o pgid= -o args=; } | awk -v g="$1" '$1 == g'
 }
