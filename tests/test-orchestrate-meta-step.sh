@@ -931,6 +931,8 @@ m24() {
     # Its end too, so no supervisor still writes when the scratch tree goes.
     poll_until --what "task $t's worker to end" -- test -s "$C/fleet/streamjson/$want/result" \
       || fail "m24: task $t's worker never ended"
+    grep -q "^exit${TAB}0${TAB}" "$C/fleet/streamjson/$want/result" 2>/dev/null \
+      || fail "m24: task $t's worker did not exit 0: $(cat "$C/fleet/streamjson/$want/result" 2>/dev/null)"
   done
   before=$(ls "$C/fleet/streamjson")
   orch=$("$launcher" name --program alpha --kind orchestrator --scope demo:task-1)

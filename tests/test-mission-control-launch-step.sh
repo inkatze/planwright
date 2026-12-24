@@ -3,9 +3,9 @@
 # orchestrator session under the scope <spec>:task-<id>: a step starts beside
 # a registered one and after a retired one, reads nothing that names an
 # earlier step as itself, and list, wait, adopt, prompts, answers and retire
-# reach the step they name. A repeated step never gets a second worker. What a
-# session concludes from what it reads is its own judgement, which no case
-# covers.
+# reach the step they name. A repeated step is refused while registered, and
+# once retired finds its unit's worker name still held. What a session concludes
+# from what it reads is its own judgement, which no case covers.
 #
 # The shared fixture is tests/lib/mc-launch-fixture.sh.
 #
@@ -56,7 +56,9 @@ step() {
 launch_line() { tail -n 1 "$fleet/mission-control/launch/$1/brief.md"; }
 
 # dispatch_from <orchestrator> <task scope> — launch and adopt the unit's
-# worker as /orchestrate's meta step does. Sets WORKER and RC.
+# worker under the name the launcher plans, as /orchestrate's meta step does. A
+# refused plan ends it here; the meta step goes on with no owner. Sets WORKER
+# and RC.
 dispatch_from() {
   ml adopt "$1" --scope "$2" --plan
   WORKER=$(printf '%s\n' "$OUT" | awk -F '\t' '$1 == "adopt" && $2 == "name" { print $3 }')
@@ -230,7 +232,7 @@ wait_done "$tower"
 SHIM_RECORD_DIR=$tmp ml launch --program alpha --kind tower --scope demo --brief "$tmp/brief.md"
 case $RC:$ERR in
   3:*'<spec>:task-<id>'*) fail "another kind's refusal suggests a step scope: $ERR" ;;
-  3:*) ok "another kind's refusal is unchanged" ;;
+  3:*"the session name $tower is held by a registered session; retire it before launching again") ok "another kind's refusal is unchanged" ;;
   *) fail "a second tower launch exited $RC: $ERR" ;;
 esac
 
