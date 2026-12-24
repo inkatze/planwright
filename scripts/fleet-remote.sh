@@ -676,6 +676,7 @@ if [ "$verb" = launch ]; then
     held_ssh >"$ld/pipe"
     wait "$teep"
     track_launch
+    trap '' HUP INT QUIT TERM
     rm -rf "$ld"
     exit "$rc"
   fi

@@ -180,6 +180,22 @@ rows
 expect_eq "and still records the worker that started" "mac|$w1|demo:task-9|-|alpha"
 if [ -z "$(ls "$tmp/scratch")" ]; then ok "leaving no folder behind"; else fail "a folder was left: $(ls "$tmp/scratch")"; fi
 
+# A signal that comes once all is done changes nothing: here, from the removal
+# of the launch's folder.
+fresh
+launched mac "$w1"
+cat >"$tmp/bin/rm" <<'EOF'
+#!/bin/sh
+/bin/rm "$@"
+case $* in *fleet-remote-launch*) kill -TERM "$PPID" ;; esac
+EOF
+chmod +x "$tmp/bin/rm"
+channel --host mac launch --program alpha --kind worker --scope s
+/bin/rm -f "$tmp/bin/rm"
+expect_rc "a signal after the launch was recorded leaves its exit code" 0
+OUT=$ERR
+expect_eq "and is not said to have left it unrecorded" ""
+
 # Before the name, no telling whether the host still starts one.
 fresh
 echo 255 >"$far/mac.launch.rc"
