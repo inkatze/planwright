@@ -311,17 +311,24 @@ keep() {
   exec dd bs=1024 count=$((MAX_BYTES / 1024)) <"$1" >"$2" 2>"$2.dd"
 }
 
+# running <pid>: it is still a job of this shell. Not `kill -0`: the id of one
+# that ended may be another process by now.
+running() {
+  listed "$1" "$(jobs -pr)"
+}
+
 # kept <pid> <file>: that keep is over, and took in the whole stream. A process
 # the read left behind can hold the stream open, so it gets a second, then is
 # ended. Fails then, on a write that failed, and at the bound, which dd counts
 # in pieces, small ones included.
 kept() {
   k_n=0
-  while kill -0 "$1" 2>/dev/null && [ "$k_n" -lt 10 ]; do
+  while running "$1" && [ "$k_n" -lt 10 ]; do
     sleep 0.1
     k_n=$((k_n + 1))
   done
-  ! kill -0 "$1" 2>/dev/null || kill "$1" 2>/dev/null
+  # KILL: a reader started with TERM ignored would not end by it.
+  ! running "$1" || kill -KILL "$1" 2>/dev/null
   wait "$1" 2>/dev/null || return 1
   awk -v max=$((MAX_BYTES / 1024)) '/ records in$/ { split($1, r, "+"); if (r[1] + r[2] < max) ok = 1 } END { exit !ok }' "$2.dd"
 }

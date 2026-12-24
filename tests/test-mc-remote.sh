@@ -20,7 +20,8 @@ repo_root=$(cd "$here/.." && pwd)
 # $far/<alias>.<verb>.out, its stderr .err, its exit .rc, and a file
 # $far/<alias>.hang holds the call while it is there, a minute at most;
 # $far/<alias>.linger holds it after the answer, .answered saying it is out;
-# $far/<alias>.stray leaves a process behind that keeps its stderr open;
+# $far/<alias>.stray leaves a process behind that keeps its stderr open, for as
+# many seconds as it says, 12 when it is empty;
 # $far/<alias>.own is a file of ssh's own, a proxy's log, that it adds to.
 far="$tmp/far"
 mkdir -p "$far"
@@ -51,7 +52,7 @@ while [ -f "$far/\$h.linger" ] && [ "\$n" -lt 600 ]; do
   sleep 0.1
   n=\$((n + 1))
 done
-[ ! -f "$far/\$h.stray" ] || (sleep 12 >/dev/null </dev/null &)
+[ ! -f "$far/\$h.stray" ] || (sleep "\$(grep . "$far/\$h.stray" || echo 12)" >/dev/null </dev/null &)
 [ ! -f "$far/\$h.\$v.rc" ] || exit "\$(cat "$far/\$h.\$v.rc")"
 exit 0
 EOF
@@ -582,6 +583,16 @@ mc_run mc-event.sh prune --program alpha --kind pending-prompt --gone --dry-run
 expect_eq "an answer that could not be written here settles nothing" "would-prune${tab}0"
 events keeper-sweep-failed
 expect_out "and is said" "only partly known"
+
+# Nor when this side was started with the signal that ends its reader ignored.
+fresh
+track mac "$w1"
+waits mac "$w1" "$r1"
+: >"$far/mac.stray"
+began=$SECONDS
+OUT=$(trap '' TERM && mc_env /bin/bash "$repo_root/scripts/mc-remote.sh" watch --program alpha 2>"$tmp/stderr")
+took=$((SECONDS - began))
+if [ "$took" -lt 9 ]; then ok "started with TERM ignored, a read does not wait for it either"; else fail "the read took ${took}s with TERM ignored"; fi
 
 # A list cut in the middle of a line, and an id outside the grammar.
 fresh
