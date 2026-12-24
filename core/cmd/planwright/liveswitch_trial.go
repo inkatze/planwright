@@ -169,7 +169,7 @@ func reviewSample(ctx context.Context, clk clock.Clock, root, dir, slice string,
 var operatorTerminal = func() (io.ReadWriteCloser, error) {
 	t, err := os.OpenFile("/dev/tty", os.O_RDWR, 0)
 	if err != nil {
-		return nil, errors.New("these calls are shown to the operator alone, at a terminal of their own")
+		return nil, fmt.Errorf("these calls are shown to the operator alone, at a terminal of their own: %w", err)
 	}
 	return t, nil
 }

@@ -8,8 +8,10 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -237,6 +239,33 @@ func TestTheCallsAreShownAtATerminalAlone(t *testing.T) {
 	operatorTerminal = func() (io.ReadWriteCloser, error) { return nil, errors.New("no terminal") }
 	if rc, out, errw := run("", "unjudged", name); rc != exitFailed || !strings.Contains(errw, "no terminal") || out != "" {
 		t.Errorf("exit %d, %q, %q; want a refusal", rc, out, errw)
+	}
+}
+
+// A process with no controlling terminal is refused one, and told what the
+// system said.
+func TestNoTerminalSaysWhy(t *testing.T) {
+	const alone = "PLANWRIGHT_CMD_FIXTURE_NO_TERMINAL"
+	if os.Getenv(alone) != "" {
+		_, err := operatorTerminal()
+		fmt.Println("refused:", err)
+		return
+	}
+	self, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := exec.CommandContext(t.Context(), self, "-test.run=^"+t.Name()+"$")
+	c.Env = append(os.Environ(), alone+"=1")
+	c.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+	out, err := c.CombinedOutput()
+	if err != nil {
+		t.Fatalf("%v: %s", err, out)
+	}
+	for _, want := range []string{"refused: these calls are shown to the operator alone", "open /dev/tty: "} {
+		if !strings.Contains(string(out), want) {
+			t.Errorf("%q does not say %q", out, want)
+		}
 	}
 }
 
