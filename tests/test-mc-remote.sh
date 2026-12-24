@@ -180,15 +180,18 @@ channel --host mac launch --program alpha --kind worker --scope s
 expect_rc "a connection lost before any name keeps its exit code" 255
 expect_err "and says that a worker may be there unrecorded" "not recorded"
 
-# A signal ends the launch though nobody reads its output any more.
+# A signal ends the launch though nobody reads its output any more. ssh is held
+# after its answer: a pipe that takes in the whole of it, or a tee that ends
+# early, would let the launch end by itself before the signal.
 fresh
+: >"$far/mac.linger"
 awk 'BEGIN { for (i = 0; i < 4000; i++) print "a line of sixty characters, more or less, that nobody will read" }' >"$far/mac.launch.out"
 mkfifo "$tmp/unread"
 # shellcheck disable=SC2217 # it holds the pipe open and reads nothing, on purpose
 sleep 20 <"$tmp/unread" &
 reader=$!
 mc_env /bin/sh "$repo_root/scripts/fleet-remote.sh" --host mac launch --program alpha --kind worker --scope s \
-  </dev/null >"$tmp/unread" 2>/dev/null &
+  </dev/null >"$tmp/unread" 2>"$tmp/stderr" &
 launch_pid=$!
 n=0
 while [ ! -s "$far/log" ] && [ "$n" -lt 100 ]; do
@@ -199,7 +202,8 @@ sleep 0.5
 began=$SECONDS
 kill -TERM "$launch_pid"
 wait "$launch_pid"
-RC=$? took=$((SECONDS - began)) OUT='' ERR=''
+RC=$? took=$((SECONDS - began)) OUT='' ERR=$(cat "$tmp/stderr")
+rm -f "$far/mac.linger"
 kill "$reader" 2>/dev/null
 expect_rc "a launch whose output nobody reads still ends by a signal" 143
 if [ "$took" -lt 10 ]; then ok "without waiting for that reader"; else fail "it took ${took}s"; fi
