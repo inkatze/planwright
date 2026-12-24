@@ -425,8 +425,14 @@ func (c *launchCall) holds(ctx context.Context) int {
 	}
 	rc := exitOK
 	for _, r := range readings {
-		if r.State == admission.Held || r.State == admission.Unreadable {
+		switch r.State {
+		case admission.Unreadable:
+			fmt.Fprintf(c.errw, "planwright: launch-check: %s could not be read: %s\n", r.Input, r.Why)
+			r.Why = ""
 			rc = exitHeld
+		case admission.Held:
+			rc = exitHeld
+		case admission.Off, admission.Clear:
 		}
 		fmt.Fprintf(c.out, "%s\t%s\t%s\n", r.Input, r.State, strings.Join(strings.Fields(r.Why), " "))
 	}

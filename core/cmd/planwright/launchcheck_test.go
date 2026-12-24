@@ -311,6 +311,11 @@ func TestTheReadingsArePrinted(t *testing.T) {
 	if rc, out, _ := d.launch("holds"); rc != exitHeld || !strings.HasPrefix(out, "usage\tclear\t\nbound\theld\tthis host already runs 2") {
 		t.Errorf("exit %d, %q", rc, out)
 	}
+	d.setting(admission.BoundKey, "many")
+	if rc, out, errw := d.launch("holds"); rc != exitHeld || out != "usage\tclear\t\nbound\tunreadable\t\n" ||
+		!strings.Contains(errw, "bound could not be read") || !strings.Contains(errw, "many") {
+		t.Errorf("unreadable: exit %d, %q, %q", rc, out, errw)
+	}
 }
 
 // core-rewrite REQ-H1.5.

@@ -1,0 +1,196 @@
+#!/bin/bash
+# Tests for scripts/mission-control-launch.sh as a caller of the core's launch
+# check (`planwright launch-check`): switched off, the script's own holds
+# decide and are handed over for comparison; live, the core's answer decides,
+# and a core that cannot answer refuses (core-rewrite REQ-G1.16, REQ-H1.5).
+#
+# The scripts run from a copy of this tree whose launcher is a stub: it
+# answers the launch check from files and hands every other verb to this
+# tree's real launcher.
+#
+# Runs standalone under /bin/bash (the bash 3.2 floor).
+
+# shellcheck disable=SC2015 # ok only prints, so a fail arm never follows a passing check
+set -u
+export PLANWRIGHT_USAGE_MIRROR=""
+LC_ALL=C
+export LC_ALL
+unset CDPATH
+
+here=$(cd "$(dirname "$0")" && pwd)
+repo_root=$(cd "$here/.." && pwd -P)
+# shellcheck source=tests/lib/hermetic-env.sh
+. "$here/lib/hermetic-env.sh"
+# shellcheck source=tests/lib/mc-launch-fixture.sh
+. "$here/lib/mc-launch-fixture.sh"
+
+tree="$tmp/tree"
+CORE_STUB="$tree/stub"
+export CORE_STUB
+mkdir -p "$tree/libexec" "$CORE_STUB"
+cp -R "$repo_root/scripts" "$repo_root/config" "$tree/" || fail "fixture: the tree could not be copied"
+{
+  printf '#!/bin/sh\n'
+  printf 'real=%s\n' "'$repo_root/libexec/planwright'"
+  cat <<'STUB'
+case ${1-} in
+  launch-check)
+    printf '%s\n' "$*" >>"$CORE_STUB/log"
+    printf '%s\n' "$2 ${PLANWRIGHT_CORE_NO_FETCH-unset}" >>"$CORE_STUB/nofetch"
+    [ ! -f "$CORE_STUB/$2" ] || cat "$CORE_STUB/$2"
+    rc=0
+    [ ! -f "$CORE_STUB/$2.rc" ] || rc=$(cat "$CORE_STUB/$2.rc")
+    exit "$rc"
+    ;;
+esac
+exec "$real" "$@"
+STUB
+} >"$tree/libexec/planwright"
+chmod +x "$tree/libexec/planwright"
+LAUNCH="$tree/scripts/mission-control-launch.sh"
+
+reg="$fleet/mission-control/sessions"
+mark="$fleet/mission-control/launch-check-live"
+mkdir -p "$reg"
+# One working session of another program, so a bound of 1 holds.
+printf '%s\n' "format${TAB}1" "name${TAB}mc-beta-worker-0000000001" "state${TAB}launched" "program${TAB}beta" \
+  "kind${TAB}worker" "launched${TAB}1" >"$reg/mc-beta-worker-0000000001"
+set_cap() { printf 'fleet_host_max_live_workers: %s\n' "$1" >"$tmp/absent.yml"; }
+
+# core <verb> <answer> [<exit>] — what the stub says to a verb.
+core() {
+  printf '%s' "$2" >"$CORE_STUB/$1"
+  printf '%s\n' "${3:-0}" >"$CORE_STUB/$1.rc"
+}
+OFF="switch${TAB}off
+"
+LIVE="switch${TAB}live
+"
+# try <scope> [<launch args>...] — one launch with fresh logs; sets NAME, LOG.
+try() {
+  t_scope="spec:$1"
+  shift
+  : >"$CORE_STUB/log"
+  : >"$CORE_STUB/nofetch"
+  mkdir -p "$tmp/rec-$t_scope"
+  NAME=$(cd "$repo" && /bin/sh "$LAUNCH" name --program alpha --kind worker --scope "$t_scope")
+  SHIM_RECORD_DIR="$tmp/rec-$t_scope" ml launch --program alpha --kind worker --scope "$t_scope" --brief "$tmp/brief.md" "$@"
+  LOG=$(cat "$CORE_STUB/log")
+}
+launched() { [ "$RC" = 0 ] && [ -e "$reg/$NAME" ]; }
+refused() { [ "$RC" = 4 ] && [ ! -e "$reg/$NAME" ]; }
+
+# The calls themselves, without a launch around them.
+# shellcheck source=scripts/launch-holds-lib.sh
+. "$tree/scripts/launch-holds-lib.sh"
+script_dir="$tree/scripts"
+FH=$fleet
+program=alpha
+name=mc-alpha-worker-0123456789
+fresh() {
+  : >"$CORE_STUB/log"
+  : >"$CORE_STUB/nofetch"
+}
+# decides <want 0|1> <want lc_off> <label>
+decides() {
+  fresh
+  d_rc=0
+  launch_core_decides || d_rc=$?
+  [ "$d_rc:$lc_off" = "$1:$2" ] && ok "$3" || fail "$3: exit $d_rc, off $lc_off"
+}
+core deciding "$OFF"
+decides 1 1 "switched off, the script's holds decide and can be compared"
+grep -qx 'deciding 1' "$CORE_STUB/nofetch" && ok "never live here, asking downloads nothing" || fail "asking could download: $(cat "$CORE_STUB/nofetch")"
+core deciding "$LIVE"
+decides 0 0 "live, the core decides"
+core deciding "" 1
+decides 1 0 "a core that cannot answer, never live here, leaves the script's holds and is not compared"
+core deciding "$LIVE" 1
+decides 1 0 "an answer beside a failure is none"
+: >"$mark"
+core deciding "" 1
+decides 0 0 "once live here, a core that cannot answer still decides"
+grep -qx 'deciding unset' "$CORE_STUB/nofetch" && ok "and may be downloaded first" || fail "once live: $(cat "$CORE_STUB/nofetch")"
+rm -f "$mark"
+ln -s "$tmp/nowhere" "$mark"
+decides 0 0 "a mark that is a dangling link is the mark"
+chmod -x "$tree/libexec/planwright"
+decides 0 0 "once live here, a missing core still decides"
+launch_core_admits --name "$name" && fail "a missing core admitted a launch" || ok "and refuses"
+chmod +x "$tree/libexec/planwright"
+core deciding "$OFF"
+decides 1 1 "a switch turned back off gives the holds back"
+rm -f "$mark"
+
+# admits <want 0|1> <text in lc_why> <label>
+admits() {
+  a_rc=0
+  launch_core_admits --name "$name" --kind worker || a_rc=$?
+  case $a_rc:$lc_why in "$1:"*"$2"*) ok "$3" ;; *) fail "$3: exit $a_rc, $lc_why" ;; esac
+}
+core admit "admitted
+"
+admits 0 '' "an admitted launch goes on"
+core admit "admitted
+" 1
+admits 1 'could not judge' "an admission beside a failure is none"
+core admit "refused${TAB}held by usage: u; bound: b
+" 4
+admits 1 'held by usage: u; bound: b' "a refusal carries the core's message"
+core admit "refused${TAB}
+" 4
+admits 1 'could not judge' "a refusal with no message is said so"
+core admit "" 0
+admits 1 'could not judge' "no answer is no admission"
+
+fresh
+lc_off=1
+core observe "" 1
+launch_core_observe clear held --name "$name" && ok "a comparison that fails is nothing to the launch" || fail "a failing comparison failed the call"
+grep -q -- "--name $name --reading usage=clear --reading bound=held\$" "$CORE_STUB/log" && ok "both readings are handed over" || fail "handed over: $(cat "$CORE_STUB/log")"
+grep -qx 'observe 1' "$CORE_STUB/nofetch" && ok "comparing downloads nothing" || fail "comparing could download"
+fresh
+launch_core_observe held '' --name "$name"
+grep -q -- '--reading usage=held$' "$CORE_STUB/log" && ok "a hold not read is not handed over" || fail "handed over: $(cat "$CORE_STUB/log")"
+fresh
+# shellcheck disable=SC2034 # read by the library
+lc_off=0
+launch_core_observe clear clear --name "$name"
+[ ! -s "$CORE_STUB/log" ] && ok "a core that did not say off is not asked to compare" || fail "asked: $(cat "$CORE_STUB/log")"
+
+# Whole launches, one down each path.
+core deciding "$OFF"
+set_cap 1
+try off-held
+refused && ok "off: the script's own bound refuses" || fail "off, held: exit $RC: $ERR"
+case $ERR in *"host-wide bound of 1"*"--operator-asked"*) ok "off: with its own message" ;; *) fail "off, held: $ERR" ;; esac
+case $LOG in
+  *admit*) fail "off: the core was asked to admit" ;;
+  *"launch-check observe "*"--reading usage=clear --reading bound=held"*) ok "off: its readings are handed over and the core admits nothing" ;;
+  *) fail "off, held: $LOG" ;;
+esac
+
+core deciding "$LIVE"
+core admit "refused${TAB}held by usage: u; bound: b
+" 4
+try live-refused --operator-asked
+refused && ok "live: the core's refusal refuses and leaves no row" || fail "live, refused: exit $RC: $ERR"
+case $ERR in *"held by usage: u; bound: b"*) ok "live: with the core's message" ;; *) fail "live, refused: $ERR" ;; esac
+case $LOG in
+  *observe*) fail "live: the core was asked to compare" ;;
+  *"launch-check admit --program alpha --fleet $fleet --name $NAME --kind worker --launched "*" --seq "*" --branch planwright/flight/"*" --dir $repo --operator-asked"*) ok "live: the launch is described to the core" ;;
+  *) fail "live: the core was asked $LOG" ;;
+esac
+[ -z "$(ls "$fleet/attention/mission-control/alpha/events" 2>/dev/null)" ] \
+  && ok "live: the script records no pass of its own" || fail "live: the script recorded a pass"
+
+core admit "admitted
+"
+try live-admitted
+launched && ok "live: the core admits past the script's bound" || fail "live, admitted: exit $RC: $ERR"
+
+if [ "$failures" -gt 0 ]; then
+  echo "FAIL: $failures check(s) failed" >&2
+  exit 1
+fi
+echo "PASS: test-mission-control-launch-check"
