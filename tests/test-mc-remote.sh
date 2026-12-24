@@ -594,6 +594,52 @@ OUT=$(trap '' TERM && mc_env /bin/bash "$repo_root/scripts/mc-remote.sh" watch -
 took=$((SECONDS - began))
 if [ "$took" -lt 9 ]; then ok "started with TERM ignored, a read does not wait for it either"; else fail "the read took ${took}s with TERM ignored"; fi
 
+# A read whose own reader never starts is cut at the bound like any other.
+fresh
+track mac "$w1"
+waits mac "$w1" "$r1"
+printf '#!/bin/sh\nPATH=/usr/bin:/bin mkfifo "$@" && chmod 200 "$@"\n' >"$tmp/bin/mkfifo"
+chmod +x "$tmp/bin/mkfifo"
+mc_env env PLANWRIGHT_MC_REMOTE_SECONDS=1 /bin/bash "$repo_root/scripts/mc-remote.sh" watch --program alpha >/dev/null 2>&1 &
+read_pid=$!
+n=0
+while kill -0 "$read_pid" 2>/dev/null && [ "$n" -lt 150 ]; do
+  sleep 0.1
+  n=$((n + 1))
+done
+/bin/rm -f "$tmp/bin/mkfifo"
+if [ "$n" -lt 150 ]; then ok "a read whose reader cannot start still ends"; else
+  fail "a read whose reader cannot start hangs"
+  # Opening the other end lets it go on.
+  for f in out err; do
+    chmod 600 "$fleet/mission-control/alpha/remote/mac/ask.$f.in"
+    cat "$fleet/mission-control/alpha/remote/mac/ask.$f.in" >/dev/null &
+  done
+fi
+wait "$read_pid"
+
+# A read that is ended ends its readers, though the host still answers.
+fresh
+track mac "$w1"
+: >"$far/mac.hang"
+set -m
+mc_env /bin/bash "$repo_root/scripts/mc-remote.sh" poll --program alpha --host mac >/dev/null 2>&1 &
+read_pid=$!
+set +m
+n=0
+while [ ! -s "$far/log" ] && [ "$n" -lt 100 ]; do
+  sleep 0.1
+  n=$((n + 1))
+done
+readers() { ps -A -ww -o pgid= -o args= | awk -v g="$read_pid" '$1 == g && $2 ~ /dd$/'; }
+OUT=$(readers)
+expect_count "a read has one reader for each stream" 2
+kill -TERM "$read_pid"
+wait "$read_pid" 2>/dev/null
+OUT=$(readers)
+expect_count "and one that is ended leaves none" 0
+rm -f "$far/mac.hang"
+
 # A list cut in the middle of a line, and an id outside the grammar.
 fresh
 track mac "$w1"

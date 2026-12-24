@@ -165,7 +165,14 @@ case $verb in
 esac
 home=$(mc_fleet_home) || mc_fail "cannot resolve the fleet home"
 store=$(mc_remote_store "$home")
-trap pw_lock_release_all EXIT
+readers=''
+at_exit() {
+  for r in $readers; do
+    ! running "$r" || kill -KILL "$r" 2>/dev/null
+  done
+  pw_lock_release_all
+}
+trap at_exit EXIT
 
 # rewrite <host> <worker> [<line>]: the record without that worker's line, and
 # with <line> when given. Names compare as strings: awk takes 1.1 and 1.10 for
@@ -347,14 +354,19 @@ ask() {
     || mc_fail "cannot prepare the read of host $host"
   keep "$dir/ask.out.in" "$dir/ask.out" &
   ask_outp=$!
+  readers=$ask_outp
   keep "$dir/ask.err.in" "$dir/ask.err" &
   ask_errp=$!
-  /bin/sh "$script_dir/bounded-run.sh" -k 5 "$secs" /bin/sh "$script_dir/fleet-remote.sh" --host "$host" pending "$@" \
-    </dev/null >"$dir/ask.out.in" 2>"$dir/ask.err.in"
+  readers="$ask_outp $ask_errp"
+  # The pipes are opened inside the bound: opening one waits for its reader.
+  # shellcheck disable=SC2016 # expanded by that shell
+  /bin/sh "$script_dir/bounded-run.sh" -k 5 "$secs" /bin/sh -c 'o=$1 e=$2; shift 2; exec "$@" >"$o" 2>"$e"' ask \
+    "$dir/ask.out.in" "$dir/ask.err.in" /bin/sh "$script_dir/fleet-remote.sh" --host "$host" pending "$@" </dev/null >/dev/null 2>&1
   code=$?
   cut=0 sure=1
   kept "$ask_outp" "$dir/ask.out" || cut=1
   kept "$ask_errp" "$dir/ask.err" || sure=0
+  readers=''
   heard=$(headers <"$dir/ask.out")
   ask_out=$?
   unread=$(unreadable "$@" <"$dir/ask.err")
