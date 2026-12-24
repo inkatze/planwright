@@ -537,7 +537,9 @@ say_unread() {
       su_text="what waits on host $host is only partly known: its answer was incomplete, or listed more than $MAX_REQUESTS requests, so none counts as settled and a prompt there may be unheard"
       if [ -n "$unread" ]; then
         # One name: with more, the text could outgrow an event's.
-        su_key="partial, open $(printf '%s\n' "$unread" | sort | tr '\n' ' ')"
+        # What else stderr held is no news of its own: it can change each time.
+        su_key="partial $(printf '%s\n' "$unread" | sort | tr '\n' ' ')"
+        [ "$short" -eq 0 ] || su_key="short $su_key"
         su_text="$su_text; it cannot read $(printf '%s\n' "$unread" | awk 'NR == 1 { printf "%s", $0 } END { if (NR > 1) printf " and %d more", NR - 1 }'); $su_drop"
       fi
     fi

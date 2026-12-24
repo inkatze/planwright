@@ -500,6 +500,25 @@ events keeper-sweep-failed
 expect_out "the worker it did name is still said" "it cannot read $w2"
 expect_out "with what drops it" "mc-remote.sh drop --host mac"
 expect_out "and that a prompt there may be unheard" "may be unheard"
+# The rest of stderr comes and goes: clean, then held open by a process.
+printf 'fleet-streamjson: warning: no stream-json worker %s; skipped\n' "$w2" >"$far/mac.pending.err"
+mc_run mc-remote.sh watch --program alpha
+events keeper-sweep-failed
+expect_count "a worker still unread is not said again when only the rest changes" 1
+events
+expect_count "with both requests raised once" 2
+fresh
+track mac "$w1"
+track mac "$w2"
+waits mac "$w1" "$r1" "$w2" "$r2"
+mc_run mc-remote.sh watch --program alpha
+echo 2 >"$far/mac.pending.rc"
+printf 'fleet-streamjson: warning: no stream-json worker %s; skipped\n' "$w2" >"$far/mac.pending.err"
+waits mac
+echo 4 >"$far/mac.stray"
+mc_run mc-remote.sh watch --program alpha
+mc_run mc-event.sh prune --program alpha --kind pending-prompt --gone --dry-run
+expect_eq "a stderr that was not heard to its end settles nobody" "would-prune${tab}0"
 
 # At the bound, a request known and still listed is never the one left out.
 fresh
