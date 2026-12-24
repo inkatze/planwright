@@ -101,6 +101,11 @@ events() { # events [<kind>]: the program's events of that kind, kind|subject|te
   OUT=$(printf '%s\n' "$OUT" | awk -F '\t' -v k="${1:-pending-prompt}" '$3 == k { print $3 "|" $4 "|" $5 }')
 }
 count() { printf '%s' "$OUT" | grep -c .; }
+# in_group <group id>: its processes, one line each with the group and the whole
+# command line. busybox ps knows no -ww, and cuts no line that goes to a pipe.
+in_group() {
+  { ps -A -ww -o pgid= -o args= 2>"$tmp/ps.err" || ps -A -o pgid= -o args=; } | awk -v g="$1" '$1 == g'
+}
 expect_count() { # expect_count <label> <n>: OUT holds that many lines
   ec_n=$(count)
   if [ "$ec_n" -eq "$2" ]; then ok "$1"; else
@@ -172,7 +177,8 @@ done
 kill -TERM "$launch_pid"
 wait "$launch_pid"
 RC=$? ERR=$(cat "$tmp/stderr") OUT=''
-left=$(ps -A -ww -o pgid= -o args= | awk -v g="$launch_pid" '$1 == g && /fleet-remote\.sh/')
+# hermetic-exempt: a group id, which no new process gets while a member is left
+left=$(in_group "$launch_pid" | grep 'fleet-remote\.sh')
 rm -f "$far/mac.linger"
 expect_rc "a launch ended by a signal says so" 143
 if [ -z "$left" ]; then ok "leaving no part of itself to signal a process id later"; else fail "still running: $left"; fi
@@ -679,7 +685,7 @@ while [ ! -s "$far/log" ] && [ "$n" -lt 100 ]; do
   sleep 0.1
   n=$((n + 1))
 done
-readers() { ps -A -ww -o pgid= -o args= | awk -v g="$read_pid" '$1 == g && $2 ~ /dd$/'; }
+readers() { in_group "$read_pid" | awk '$2 ~ /dd$/'; }
 OUT=$(readers)
 expect_count "a read has one reader for each stream" 2
 kill -TERM "$read_pid"
