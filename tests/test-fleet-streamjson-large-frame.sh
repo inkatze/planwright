@@ -9,9 +9,11 @@
 # here sleeps the same way. A `cat` or a select(2) reader wakes regardless and
 # would pass against the broken writer.
 #
-# What a Linux run cannot show: its pipes wake the reader on any write, so l1,
-# l2 and l3 pass there with the old single write too. They still prove that a
+# What a Linux run cannot show: its pipes wake the reader on any write, so l1
+# and l2 pass there with the old single write too. They still prove that a
 # large frame arrives whole; only a macOS run proves the lost wake-up is gone.
+# l3's launch message arrives with the old write on macOS as well, the reader
+# coming to a pipe already full; the steer suite's s4 is what holds its writer.
 #
 # Runs standalone under /bin/bash (bash 3.2).
 unset CDPATH
@@ -29,9 +31,9 @@ knob20="PLANWRIGHT_LOCAL_CONFIG=$tmp/local20.yml"
 cut2='PLANWRIGHT_STREAMJSON_FRAME_BOUND=2'
 req_two='aaaa1111-bbbb-cccc-dddd-eeee00000003'
 
-have_python=0
-! command -v python3 >/dev/null 2>&1 || have_python=1
-if [ "$have_python" = 1 ]; then sleeper=python3; else sleeper=none; fi
+# Run, not only found: a macOS host may have a python3 that is a stub.
+sleeper=none
+! python3 -c 'import select' >/dev/null 2>&1 || sleeper=python3
 
 # big_line <id> <bytes> — a Write request whose content is <bytes> long.
 big_line() {
@@ -104,7 +106,7 @@ store_says() {
 }
 
 skip_reader() {
-  echo "skip: $1 needs python3 for a reader that sleeps in kqueue or poll, and this host has none"
+  echo "skip: $1 needs python3 for a reader that sleeps in kqueue or poll, and this host has none that runs"
 }
 
 # ---------------------------------------------------------------------------
@@ -157,11 +159,11 @@ if [ "$sleeper" != none ]; then
   home="$tmp/h3"
   rec="$tmp/r3"
   mkdir -p "$rec"
-  # Two seconds pass before this worker first looks at its input, as on a
-  # loaded host.
+  # This worker looks at its input only once the steer holds the journal lock,
+  # so the steer is there while the launch message is still going out.
   cat >"$tmp/bin/slow-claude" <<EOF
 #!/bin/sh
-sleep 2
+while [ ! -e "\$SHIM_RECORD_DIR/go" ]; do sleep 0.2; done
 python3 "$tmp/sleeper.py" - "\$SHIM_RECORD_DIR/got" 2
 printf '%s\n' '$line_init' '$line_result'
 EOF
@@ -175,9 +177,14 @@ EOF
   poll_until --deadline 30 --what 'the worker to be recorded' -- test -s "$w/worker.pid" || fail "l3: the worker never started"
   [ -e "$w/.init.sending" ] || fail "l3: a launch message still going out must be on record"
   printf 'after the launch message\n' >"$tmp/l3.msg"
+  (
+    poll_until --deadline 30 --what 'the steer to hold the lock' -- lock_held "$w" && : >"$rec/go"
+  ) &
+  l3_go=$!
   bounded "$tmp/l3.out" "$tmp/l3.err" senv "$home" "$rec" "$knob20" -- steer sjl3 --message-file "$tmp/l3.msg"
   [ "$bounded_rc" = 0 ] \
     || fail "l3: a steer during the launch must land after the launch message, got $bounded_rc: $(cat "$tmp/l3.err"); the worker read $(wc -c <"$rec/got" | tr -d ' ') bytes"
+  wait "$l3_go" || fail "l3: the steer never took the journal lock"
   poll_until --deadline 30 --what 'the launch to end' -- sh -c "! kill -0 $l3_launch 2>/dev/null" || fail "l3: the launch never ended"
   wait "$l3_launch" || fail "l3: the launch exited non-zero: $(cat "$tmp/l3.launch")"
   whole_lines "$rec/got" 2 || fail "l3: the worker must read two whole frames"
@@ -199,23 +206,23 @@ fi
 # ---------------------------------------------------------------------------
 home="$tmp/h4"
 w=$(stub_worker "$home" sjl4 "$(big_line "$req_perm" 100000)")
-# Longer than an attention item may be, so the item cannot depend on it.
-l4_cwd="/x/the worktree/$(head -c 500 /dev/zero | tr '\0' d)"
+# Longer than an attention item may be, so the item cannot depend on it, and
+# with a quote, which the command the message names must carry.
+l4_dirs=$(head -c 500 /dev/zero | tr '\0' d)
+l4_cwd="/x/the crew's tree/$l4_dirs"
+l4_quoted="'/x/the crew'\\''s tree/$l4_dirs'"
 printf '%s\n' "$l4_cwd" >"$w/cwd"
 start_quiet "$w/in.fifo" "$tmp/l4.got" "$tmp/l4.go"
-start=$(date +%s)
+# An override that stopped reaching the 60s default would read as hung here.
 bounded "$tmp/l4.out" "$tmp/l4.err" senv "$home" "$tmp" "$knob" "$cut2" -- answer sjl4 "$req_perm" --allow
-took=$(($(date +%s) - start))
 [ "$bounded_rc" != hung ] || fail "l4: an answer to a worker that stopped reading hung"
 [ "$bounded_rc" = 3 ] || fail "l4: a frame cut short must exit 3, got $bounded_rc: $(cat "$tmp/l4.err")"
-# Well under the 60s default, so an override that stopped reaching it fails.
-[ "$took" -le 15 ] || fail "l4: the answer took ${took}s against bounds of 1s and 2s"
 lock_free "$w" || fail "l4: the journal lock must be free after the bound"
 no_marker_left "$w" || fail "l4: the cut send left its open marker"
 [ "$(journal_reads "$w")" = undeliverable ] || fail "l4: the request must read undeliverable, got: $(journal_reads "$w")"
 { grep -q 'sjl4' "$tmp/l4.err" && grep -q 'half written' "$tmp/l4.err"; } \
   || fail "l4: the message must name the worker and the half-written frame, got: $(cat "$tmp/l4.err")"
-{ grep -q 'fleet-streamjson.sh stop sjl4' "$tmp/l4.err" && grep -qF "fleet-streamjson.sh recover sjl4 --cwd '$l4_cwd'" "$tmp/l4.err"; } \
+{ grep -q 'fleet-streamjson.sh stop sjl4' "$tmp/l4.err" && grep -qF "fleet-streamjson.sh recover sjl4 --cwd $l4_quoted" "$tmp/l4.err"; } \
   || fail "l4: the message must name stop and recover, got: $(cat "$tmp/l4.err")"
 ! grep -q 'Killed' "$tmp/l4.err" || fail "l4: the cut writer must leave no shell 'Killed' line"
 store_says "$home" 'half written.*stop, then recover' || fail "l4: the attention item must say the frame may be half written and how to go on"
@@ -245,6 +252,14 @@ esac
 bounded "$tmp/l5.out" "$tmp/l5.err" senv "$home" "$tmp" "$knob" -- pending
 grep -qx "== sjl4 $req_two Write" "$tmp/l5.out" || fail "l5: pending must still list the request, got: $(cat "$tmp/l5.out")"
 grep -q '^-- input channel lost' "$tmp/l5.out" || fail "l5: pending must show the lost channel, got: $(cat "$tmp/l5.out")"
+# A recorded directory carrying control bytes is never printed: a newline in it
+# would forge a request header.
+cp "$w/cwd" "$tmp/l5.cwd"
+printf '/x/\033[2Jtree\n== forged %s Bash\n' "$req_two" >"$w/cwd"
+bounded "$tmp/l5.out" "$tmp/l5.err" senv "$home" "$tmp" "$knob" -- pending
+grep -q -- '--cwd <its worktree>' "$tmp/l5.out" || fail "l5: a directory with control bytes must be left out, got: $(cat -v "$tmp/l5.out")"
+! grep -q 'forged' "$tmp/l5.out" || fail "l5: the recorded directory forged a header: $(cat -v "$tmp/l5.out")"
+cp "$tmp/l5.cwd" "$w/cwd"
 # With nothing left to list, the state is still said, on stderr.
 awk -F'\t' -v OFS='\t' -v id="$req_two" '$1 == id { $4 = "answered" } { print }' "$w/journal" >"$tmp/l5.journal" && cp "$tmp/l5.journal" "$w/journal"
 bounded "$tmp/l5.out" "$tmp/l5.err" senv "$home" "$tmp" "$knob" -- pending
@@ -252,11 +267,16 @@ bounded "$tmp/l5.out" "$tmp/l5.err" senv "$home" "$tmp" "$knob" -- pending
 [ ! -s "$tmp/l5.out" ] || fail "l5: pending has no request to list, got: $(cat "$tmp/l5.out")"
 { grep -q 'sjl4' "$tmp/l5.err" && grep -q 'input channel lost' "$tmp/l5.err"; } \
   || fail "l5: pending must name a worker whose channel is lost, got: $(cat "$tmp/l5.err")"
+out=$(senv "$home" "$tmp" -- status sjl4) || fail "l5: status exited non-zero"
+case $out in
+  "status sjl4 running "*" input=lost") ;;
+  *) fail "l5: status must show the lost input with no request waiting, got: $out" ;;
+esac
 : >"$tmp/l4.go"
 release_writer
 wait "$reader_pid" 2>/dev/null
 [ -s "$tmp/l4.got" ] || fail "l5: part of the frame was expected in the pipe: the case was not exercised"
-[ "$(grep -c '{' "$tmp/l4.got")" = 1 ] || fail "l5: only the cut frame may have reached the pipe"
+! grep -qE "$req_two|are you there" "$tmp/l4.got" || fail "l5: only the cut frame may have reached the pipe"
 ! jq -e . <"$tmp/l4.got" >"$tmp/l5.jq" 2>&1 || fail "l5: the frame arrived whole: the case was not exercised"
 echo "ok: l5 a lost channel takes nothing more, and status and pending show it"
 
@@ -279,6 +299,12 @@ bounded "$tmp/l6.out" "$tmp/l6.err" senv "$home" "$tmp" "$knob" "$cut2" -- steer
 [ ! -e "$w/steers" ] || fail "l6: a steer cut short must leave no receipt"
 out=$(senv "$home" "$tmp" -- status sjl6) || fail "l6: status exited non-zero"
 [ "$out" = 'status sjl6 completed result=success input=lost' ] || fail "l6: status must show the result and the lost input, got: $out"
+printf 'result\terror_during_execution\t1700000000\ttrue\n' >"$w/result"
+out=$(senv "$home" "$tmp" -- status sjl6) || fail "l6: status exited non-zero"
+case $out in
+  "status sjl6 ended "*" input=lost") ;;
+  *) fail "l6: status must show the lost input on an errored turn, got: $out" ;;
+esac
 lock_free "$w" || fail "l6: the journal lock was left held"
 : >"$tmp/l6.go"
 release_writer
@@ -286,15 +312,18 @@ wait "$reader_pid" 2>/dev/null
 echo "ok: l6 a steer to a worker that stopped reading ends within the bound with a clear verdict"
 
 # ---------------------------------------------------------------------------
-# l7: a signal mid-frame does not lift the bound: the verb still ends, on the
-#     signal's code, with the cut recorded.
+# l7: a signal mid-frame does not lift the bound, nor does a second one: the
+#     verb still ends, on the signal's code, with the cut recorded.
 # ---------------------------------------------------------------------------
+cut5='PLANWRIGHT_STREAMJSON_FRAME_BOUND=5'
 for l7_sig in TERM HUP; do
   home="$tmp/h7-$l7_sig"
   w=$(stub_worker "$home" sjl7 "$(big_line "$req_perm" 100000)")
   start_quiet "$w/in.fifo" "$tmp/l7.got" "$tmp/l7.go-$l7_sig"
-  spawn_verb "l7-$l7_sig" "$home" "$tmp" "$knob" "$cut2" -- answer sjl7 "$req_perm" --allow
+  spawn_verb "l7-$l7_sig" "$home" "$tmp" "$knob" "$cut5" -- answer sjl7 "$req_perm" --allow
   poll_until --deadline 30 --what 'the writer to claim the frame' -- marker_there "$w" .w || fail "l7: the frame never began"
+  kill -"$l7_sig" -- "-$verb_job" 2>/dev/null
+  sleep 1
   kill -"$l7_sig" -- "-$verb_job" 2>/dev/null
   await_verb "l7-$l7_sig"
   case $l7_sig in TERM) l7_want=143 ;; HUP) l7_want=129 ;; esac
@@ -308,6 +337,73 @@ for l7_sig in TERM HUP; do
   wait "$reader_pid" 2>/dev/null
 done
 echo "ok: l7 a signal mid-frame leaves the bound in force"
+
+# ---------------------------------------------------------------------------
+# l12: a second signal once the frame is out does not make a delivered answer
+#      read as one that wrote nothing.
+# l13: a send killed outright mid-frame leaves no verdict, only its claim. The
+#      next one takes that for a cut: exit 4, nothing written, the request
+#      pending.
+# ---------------------------------------------------------------------------
+mkdir -p "$tmp/l12bin"
+# The send's own cleanup holds on, so the second signal lands after the frame
+# went out and before the send exits. Only a host whose /bin/sh is dash shows
+# the fault here: bash exits without acting on a signal that waited out the hold.
+cat >"$tmp/l12bin/rm" <<EOF
+#!/bin/sh
+case "\$*" in
+  */.frame.send.*)
+    if [ ! -e "$tmp/l12.held" ]; then
+      trap '' TERM
+      : >"$tmp/l12.held"
+      sleep 3
+    fi
+    ;;
+esac
+exec $(command -v rm) "\$@"
+EOF
+chmod +x "$tmp/l12bin/rm"
+home="$tmp/h12"
+w=$(stub_worker "$home" sjl12 "$(big_line "$req_perm" 100000)")
+start_quiet "$w/in.fifo" "$tmp/l12.got" "$tmp/l12.go"
+spawn_verb l12 "$home" "$tmp" "$knob20" "PATH=$tmp/l12bin:$PATH" -- answer sjl12 "$req_perm" --allow
+poll_until --deadline 30 --what 'the writer to claim the frame' -- marker_there "$w" .w || fail "l12: the frame never began"
+kill -TERM -- "-$verb_job" 2>/dev/null
+sleep 1
+: >"$tmp/l12.go"
+poll_until --deadline 30 --what 'the send to clear its marker' -- test -e "$tmp/l12.held" || fail "l12: the send never reached its cleanup"
+kill -TERM -- "-$verb_job" 2>/dev/null
+await_verb l12
+release_writer
+wait "$reader_pid" 2>/dev/null
+whole_lines "$tmp/l12.got" 1 || fail "l12: the frame did not arrive whole: the case was not exercised"
+[ "$(journal_reads "$w")" = answered ] || fail "l12: a delivered answer must read answered, got: $(journal_reads "$w"): $(cat "$tmp/l12.err")"
+[ ! -e "$w/input-cut" ] || fail "l12: a delivered frame is no cut"
+echo "ok: l12 a second signal after the frame is out leaves the answer recorded"
+
+home="$tmp/h13"
+w=$(stub_worker "$home" sjl13 "$(big_line "$req_perm" 100000)")
+start_quiet "$w/in.fifo" "$tmp/l13.got" "$tmp/l13.go"
+spawn_verb l13 "$home" "$tmp" "$knob20" -- answer sjl13 "$req_perm" --allow
+poll_until --deadline 30 --what 'the writer to claim the frame' -- marker_there "$w" .w || fail "l13: the frame never began"
+# Until the first writes are in the pipe, a kill would leave nothing there.
+sleep 1
+kill -KILL -- "-$verb_job" 2>/dev/null
+wait "$verb_job" 2>/dev/null
+[ ! -e "$w/input-cut" ] || fail "l13: the killed send recorded its cut: the case was not exercised"
+bounded "$tmp/l13.out" "$tmp/l13.err" senv "$home" "$tmp" "$knob" -- answer sjl13 "$req_perm" --allow
+[ "$bounded_rc" = 4 ] || fail "l13: an answer after a send killed mid-frame must exit 4, got $bounded_rc: $(cat "$tmp/l13.err")"
+grep -q 'nothing was written' "$tmp/l13.err" || fail "l13: the message must say nothing was written, got: $(cat "$tmp/l13.err")"
+[ -e "$w/input-cut" ] || fail "l13: the cut must be on record from then on"
+[ "$(journal_reads "$w")" = pending ] || fail "l13: the request must stay pending, got: $(journal_reads "$w")"
+no_marker_left "$w" || fail "l13: the killed send's claim must not stay"
+lock_free "$w" || fail "l13: the journal lock was left held"
+: >"$tmp/l13.go"
+release_writer
+wait "$reader_pid" 2>/dev/null
+[ -s "$tmp/l13.got" ] || fail "l13: part of the frame was expected in the pipe: the case was not exercised"
+[ "$(wc -l <"$tmp/l13.got" | tr -d ' ')" = 0 ] || fail "l13: a second frame ran into the half-written one"
+echo "ok: l13 a send killed outright mid-frame counts as cut"
 
 # ---------------------------------------------------------------------------
 # l8: a launch message that never goes out ends a waiting answer and steer
@@ -325,7 +421,11 @@ for l8_verb in answer steer; do
     answer) set -- answer sjl8 "$req_perm" --allow ;;
     steer) set -- steer sjl8 --message-file "$tmp/l5.msg" ;;
   esac
+  start=$(date +%s)
   bounded "$tmp/l8.out" "$tmp/l8.err" senv "$home" "$tmp" "$knob" -- "$@"
+  took=$(($(date +%s) - start))
+  # The knob says 1s; its default is 10s.
+  [ "$took" -lt 10 ] || fail "l8: $l8_verb waited ${took}s against a bound of 1s"
   [ "$bounded_rc" = 4 ] || fail "l8: $l8_verb must give up on the launch message with exit 4, got $bounded_rc: $(cat "$tmp/l8.err")"
   { grep -q 'launch message' "$tmp/l8.err" && grep -q 'nothing was written' "$tmp/l8.err"; } \
     || fail "l8: $l8_verb must name the launch message and say nothing was written, got: $(cat "$tmp/l8.err")"
@@ -338,11 +438,8 @@ echo "ok: l8 a send waiting on the launch message gives up within the bound, not
 
 rm -f "$w/.init.sending"
 printf 'old launch message\n' >"$w/.init.AbC123"
-start=$(date +%s)
-bounded "$tmp/l9.out" "$tmp/l9.err" senv "$home" "$tmp" "$knob20" -- answer sjl8 "$req_perm" --allow
-took=$(($(date +%s) - start))
+bounded "$tmp/l9.out" "$tmp/l9.err" senv "$home" "$tmp" "$knob" -- answer sjl8 "$req_perm" --allow
 [ "$bounded_rc" = 0 ] || fail "l9: a worker with no launch record must be answered, got $bounded_rc: $(cat "$tmp/l9.err")"
-[ "$took" -lt 15 ] || fail "l9: the answer waited ${took}s for a record an older supervisor never writes"
 release_writer
 wait "$reader_pid" 2>/dev/null
 whole_lines "$tmp/l8.got" 1 || fail "l9: the answer did not arrive as one whole frame"
@@ -377,7 +474,9 @@ echo "ok: l10 the journal lock keeps two sends out of one frame"
 
 # ---------------------------------------------------------------------------
 # l11: the way back the messages name works: a stop leaves the cut on record,
-#      the recover of the same session clears it, and the next answer arrives.
+#      which `status` and `pending` then no longer show, the recover of the same
+#      session clears it with whatever a killed supervisor or send left, and the
+#      next answer arrives.
 # ---------------------------------------------------------------------------
 home="$tmp/h11"
 rec="$tmp/r11"
@@ -397,6 +496,13 @@ bounded "$tmp/l11.out" "$tmp/l11.err" senv "$home" "$rec" "$knob" "$cut2" -- ans
 [ "$bounded_rc" = 3 ] || fail "l11: the answer must be cut, got $bounded_rc: $(cat "$tmp/l11.err")"
 senv "$home" "$rec" -- stop sjl11 --grace 2 >"$tmp/l11.stop" 2>&1 || fail "l11: the stop failed: $(cat "$tmp/l11.stop")"
 [ -e "$w/input-cut" ] || fail "l11: a stop starts no worker, so the cut must stay on record"
+out=$(senv "$home" "$rec" -- status sjl11) || fail "l11: status exited non-zero"
+case $out in *input=lost*) fail "l11: a stopped worker has no input to lose, got: $out" ;; esac
+bounded "$tmp/l11.out" "$tmp/l11.err" senv "$home" "$rec" "$knob" -- pending
+! cat "$tmp/l11.out" "$tmp/l11.err" | grep -q 'input channel lost' \
+  || fail "l11: pending must not warn about a stopped worker, got: $(cat "$tmp/l11.out" "$tmp/l11.err")"
+: >"$w/.init.sending"
+: >"$w/.frame.send.AbC123.w"
 printf '%s\n' "$line_perm" >"$tmp/l11.ev2"
 senv "$home" "$rec" SHIM_READ_FIRST=0 SHIM_EVENTS="$tmp/l11.ev2" SHIM_WAIT_RESPONSE=1 SHIM_RESULT_LINE="$line_result" -- \
   recover sjl11 --cwd "$(cat "$w/cwd")" >"$tmp/l11.recover" 2>&1 || fail "l11: the recover failed: $(cat "$tmp/l11.recover")"

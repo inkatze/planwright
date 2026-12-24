@@ -1077,8 +1077,9 @@ ended: exit 3, the lock released, an answered request marked undeliverable, and
 a message saying the frame may be half written. The next frame would run into
 that half, so nothing more is written to the worker: a later `answer` or `steer`
 exits 4 with nothing written, `status` ends its detail with `input=lost`, and
-`pending` shows `-- input channel lost`. A `stop`, then a `recover --cwd` with
-the worker's worktree, resumes the same session on a fresh pipe; only a start
+`pending` shows `-- input channel lost`. A send killed outright mid-frame cannot
+say so itself; the next one finds what it left and exits the same way. A `stop`,
+then a `recover --cwd` with the worker's worktree, resumes the same session on a fresh pipe; only a start
 of a new worker process clears that state. The launch message goes through
 the same pipe in the same small writes, with no bound, since a worker on a loaded
 computer can be slow to start reading; its writer ends with the worker. An

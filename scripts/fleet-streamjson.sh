@@ -138,6 +138,8 @@
 #   input-cut        a frame was cut short in in.fifo, so nothing more is
 #                    written to this worker; cleared only where a launch,
 #                    recover or relaunch gives the next process a fresh pipe
+#   .frame.send.*.w  a frame is going out. Found by the next send, which holds
+#                    the lock, it is a send killed outright: a cut frame too
 #   deferred-<id>    a receipt the journal lock refused, until it is journaled
 #   .deferred.*      its staging temp
 #   undrained-<id>   a spooled receipt whose journal write failed, set aside
@@ -1211,7 +1213,11 @@ fifo_send_bounded() {
   # known would leak the one or orphan the other. It is acted on once they are.
   fb_w='' fb_d='' fb_sig='' fb_rc='' fb_stop=''
   signals_record fb_sig
-  fb_mark=$(mktemp -- "${1%/*}/.frame.open.XXXXXX" 2>/dev/null) || {
+  # A claim a killed send left is a cut frame (frame_send), a probe's is not,
+  # and probes run outside the lock: the two are named apart.
+  fb_kind=send
+  [ -n "$2" ] || fb_kind=open
+  fb_mark=$(mktemp -- "${1%/*}/.frame.$fb_kind.XXXXXX" 2>/dev/null) || {
     # bash 3.2 runs the substitution in a subshell of its own, which a signal
     # ends with a failing status after mktemp has made and named the marker.
     [ -z "$fb_mark" ] || rm -f "$fb_mark"
@@ -1261,6 +1267,7 @@ fifo_send_watchdog() {
   sleep "$1" &
   fd_s=$!
   wait "$fd_s" || exit 0
+  fd_s=''
   # Past the bound a claim and its kill go together: stopped between the two,
   # this would leave a writer it claimed blocked in the open, which the
   # signal path, finding the claim taken, waits on rather than kills. A
@@ -1300,6 +1307,8 @@ fifo_send_cutter() {
 # after its claim leaves part of a frame in the pipe, so the worker directory
 # is marked (input-cut) and frame_send writes nothing more there. Only
 # supervise, which gives the next worker process a fresh pipe, clears the mark.
+# The claim itself becomes the mark: a rename needs no room on a full disk, and
+# replaces a link of that name rather than writing through it.
 fifo_send_verdict() {
   fb_out=1
   if [ -e "$fb_mark.t" ]; then
@@ -1313,7 +1322,7 @@ fifo_send_verdict() {
       [ "$fb_rc" -gt 128 ] || return 0
       if [ -e "$fb_mark.w" ]; then
         fb_out=5
-        printf '' 2>/dev/null >"${fb_mark%/*}/input-cut" || true
+        mv -f -- "$fb_mark.w" "${fb_mark%/*}/input-cut" 2>/dev/null
       elif [ ! -e "$fb_mark" ]; then
         # No claim on record, so a close cleared the scratch while the writer
         # waited on the open: the channel is gone and nothing was written.
@@ -1375,7 +1384,9 @@ fifo_send_writer_lost() {
 # is let finish within frame_bound of the signal, since a frame cut short
 # would run into the next; `.x` an exit with nothing written; `.t` the watchdog's kill. The path waits for it and
 # exits with the verdict, so a delivered frame reads as delivered and the
-# caller records it before acting on its own copy of the signal.
+# caller records it before acting on its own copy of the signal. It ends the
+# shell whatever happens, so it hears no second signal: one would start it over
+# with the writer reaped, and exit as if nothing had been written.
 #
 # Accepted residuals, each a window of a few instructions: a signal in the
 # instant after fifo_send_bounded's wait returns and before its status is kept
@@ -1384,6 +1395,7 @@ fifo_send_writer_lost() {
 # the watchdog's kill on a cleared marker, with no claim to show for it, kills
 # that reaped pid.
 fifo_send_abort() {
+  trap '' INT HUP TERM QUIT
   if [ -n "$fb_d" ]; then
     kill -USR1 "$fb_d" 2>/dev/null
     wait "$fb_d" 2>/dev/null
@@ -1450,6 +1462,10 @@ channel_live() {
 # have written anything, but for fifo_send_bounded's accepted residual: a close
 # clearing a claimed writer's scratch mid-frame reads as 3.
 #
+# A send killed outright mid-frame, its shell with it, records no cut, but its
+# claim stays. No live send's can be there under the lock, so one found is that,
+# or a writer still going whose verb was killed: either way 7.
+#
 # The frame is judged first so the liveness probe sits next to the open it
 # guards: a fifo with no reader blocks its opener, so a dead supervisor or
 # worker must become a verdict, never a wait. A worker that dies between the
@@ -1470,15 +1486,23 @@ frame_send() {
     done
     channel_live "$1" || return 3
   fi
+  # Callers run this in a subshell, so globbing stays on in no shell but this.
+  set +f
+  for fs_claim in "$1"/.frame.send.*.w; do
+    [ ! -e "$fs_claim" ] || mv -f -- "$fs_claim" "$1/input-cut" 2>/dev/null || return 7
+  done
+  set -f
   [ ! -e "$1/input-cut" ] || return 7
   fifo_send_bounded "$1/in.fifo" "$2" "$3"
 }
 
 # way_back <worker> <dir> — how a worker whose input channel is lost comes back:
 # the stop ends it with its pipe, and the recover resumes the same session on
-# a fresh one, from the directory it was launched in.
+# a fresh one, from the directory it was launched in. One whose name carries a
+# control byte is left out: it reaches a terminal and `pending`'s listing.
 way_back() {
   wb_cwd=$(cat "$2/cwd" 2>/dev/null) || wb_cwd=''
+  [ "$(sanitize_printable "$wb_cwd")" = "$wb_cwd" ] || wb_cwd=''
   case $wb_cwd in
     /*) wb_cwd="'$(printf '%s' "$wb_cwd" | sed "s/'/'\\\\''/g")'" ;;
     *) wb_cwd='<its worktree>' ;;
@@ -2281,7 +2305,9 @@ supervise() {
   # A fresh pipe and a fresh process: what an earlier frame left half written
   # is gone with the old pipe. The launch message is on record as going out
   # before any pid file makes this worker one that can be sent to.
-  rm -f "$sv_dir/input-cut" "$sv_dir/.init.sending"
+  set +f
+  rm -f "$sv_dir/input-cut" "$sv_dir/.init.sending" "$sv_dir"/.frame.send.*.w
+  set -f
   if [ -s "$sv_init" ]; then
     printf '' >"$sv_dir/.init.sending" || return 2
   fi
@@ -5840,7 +5866,8 @@ pending_worker() {
     return 2
   }
   pw_lost=0
-  if [ -e "$2/input-cut" ] && ! worker_dead "$2"; then pw_lost=1; fi
+  # Live, not merely not known dead: a stopped worker leaves no such evidence.
+  if [ -e "$2/input-cut" ] && channel_live "$2"; then pw_lost=1; fi
   if [ -z "$pw_ids" ]; then
     # Nothing to list, but the next request would meet the same channel.
     [ "$pw_lost" = 0 ] \
