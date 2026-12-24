@@ -586,8 +586,8 @@ func TestMeasuringLargeReasonsBuildsNoText(t *testing.T) {
 	}
 }
 
-// The other tests size their text by maxRedacted, so they pass at any value
-// of it; this one fails when it is raised.
+// The tests at the bound size their text by maxRedacted, so a small raise of
+// it fails none of them; this one fails on any raise.
 func TestTheRedactedSizeStaysSmall(t *testing.T) {
 	if got := loggedReasons([]string{strings.Repeat("x", 64<<10+1)}); !strings.HasPrefix(got, "the reasons are too large to log: ") {
 		t.Errorf("%d bytes of reasons were redacted", 64<<10+1)
