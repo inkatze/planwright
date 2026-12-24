@@ -181,6 +181,13 @@ echo 255 >"$far/mac.launch.rc"
 channel --host mac launch --program alpha --kind worker --scope s
 expect_rc "a connection lost before any name keeps its exit code" 255
 expect_err "and says that a worker may be there unrecorded" "not recorded"
+# 141: the far side lost its reader; 137: ssh was killed here.
+for rc in 141 137; do
+  echo "$rc" >"$far/mac.launch.rc"
+  channel --host mac launch --program alpha --kind worker --scope s
+  expect_rc "a launch a signal ended, before any name, keeps its exit code" "$rc"
+  expect_err "and says so too" "not recorded"
+done
 
 # A signal ends the launch though nobody reads its output any more. ssh is held
 # after its answer: a pipe that takes in the whole of it, or a tee that ends

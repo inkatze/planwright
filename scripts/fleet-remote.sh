@@ -612,9 +612,8 @@ warn_untracked() {
 # name off too, a worker may be there; any other is the launcher's own refusal.
 track_launch() {
   if [ "$rc" -ne 0 ] && ! grep '^launch	name	' "$ld/out" >/dev/null 2>&1; then
-    case $rc in
-      255 | 129 | 130 | 131 | 143) warn_untracked ;;
-    esac
+    # 255 is ssh's own; more than 128 a signal's, on either side.
+    [ "$rc" -le 128 ] || warn_untracked
     return 0
   fi
   set -- --host "$host" --output "$ld/out"
