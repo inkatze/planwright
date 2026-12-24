@@ -176,7 +176,16 @@ func TestASlowPushHoldsUpNoDelivery(t *testing.T) {
 	r.raise()
 	r.step(bound)
 	r.step(timer)
-	<-asked
+	// A turn starts no push pass while the last one still runs, so the push may
+	// come at a later turn.
+	r.until(func() bool {
+		select {
+		case <-asked:
+			return true
+		default:
+			return false
+		}
+	})
 	if _, err := r.s.Raise(t.Context(), r.routing(), "p2", store.KindPrompt, "w", "another"); err != nil {
 		t.Fatal(err)
 	}
