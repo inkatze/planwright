@@ -304,28 +304,57 @@ unreadable() {
     END { exit (other || bytes >= cap) ? 3 : 0 }'
 }
 
+# keep <fifo> <file>: what comes through the fifo, up to the bound, dd's own
+# report beside it. dd writes each piece as it reads it, so one that is ended
+# loses nothing it took in.
+keep() {
+  exec dd bs=1024 count=$((MAX_BYTES / 1024)) <"$1" >"$2" 2>"$2.dd"
+}
+
+# kept <pid> <file>: that keep is over, and took in the whole stream. A process
+# the read left behind can hold the stream open, so it gets a second, then is
+# ended. Fails then, on a write that failed, and at the bound, which dd counts
+# in pieces, small ones included.
+kept() {
+  k_n=0
+  while kill -0 "$1" 2>/dev/null && [ "$k_n" -lt 10 ]; do
+    sleep 0.1
+    k_n=$((k_n + 1))
+  done
+  ! kill -0 "$1" 2>/dev/null || kill "$1" 2>/dev/null
+  wait "$1" 2>/dev/null || return 1
+  awk -v max=$((MAX_BYTES / 1024)) '/ records in$/ { split($1, r, "+"); if (r[1] + r[2] < max) ok = 1 } END { exit !ok }' "$2.dd"
+}
+
 # ask <worker>...: one bounded read of the host. Sets code, its exit; heard,
-# its requests (headers); unread, the workers it could not read, and sure, 1
-# when nothing else went wrong there. The streams go to files of a bounded
-# size, not pipes: a process the read leaves behind would hold a pipe open past
-# the time bound. They hold the requests' own text, so they are removed at once.
+# its requests (headers); cut, 1 when the listing was not kept whole; unread,
+# the workers it could not read, and sure, 1 when nothing else went wrong
+# there. The bound is on the readers here, not on ssh: a limit on its files
+# would reach a proxy's own log and a shared connection that outlives the read,
+# and would not reach one that was there before. The files hold the requests'
+# own text, so they are removed at once.
 ask() {
-  rm -f -- "$dir/ask.out" "$dir/ask.err"
-  (
-    umask 077
-    ulimit -c 0
-    ulimit -f $((MAX_BYTES / 1024))
-    exec /bin/sh "$script_dir/bounded-run.sh" -k 5 "$secs" /bin/sh "$script_dir/fleet-remote.sh" --host "$host" pending "$@" \
-      </dev/null >"$dir/ask.out" 2>"$dir/ask.err"
-  )
+  ask_files=("$dir/ask.out" "$dir/ask.err" "$dir/ask.out.dd" "$dir/ask.err.dd" "$dir/ask.out.in" "$dir/ask.err.in")
+  rm -f -- "${ask_files[@]}"
+  (umask 077 && mkfifo "$dir/ask.out.in" "$dir/ask.err.in" && : >"$dir/ask.out" && : >"$dir/ask.err") \
+    || mc_fail "cannot prepare the read of host $host"
+  keep "$dir/ask.out.in" "$dir/ask.out" &
+  ask_outp=$!
+  keep "$dir/ask.err.in" "$dir/ask.err" &
+  ask_errp=$!
+  /bin/sh "$script_dir/bounded-run.sh" -k 5 "$secs" /bin/sh "$script_dir/fleet-remote.sh" --host "$host" pending "$@" \
+    </dev/null >"$dir/ask.out.in" 2>"$dir/ask.err.in"
   code=$?
+  cut=0 sure=1
+  kept "$ask_outp" "$dir/ask.out" || cut=1
+  kept "$ask_errp" "$dir/ask.err" || sure=0
   heard=$(headers <"$dir/ask.out")
   ask_out=$?
   unread=$(unreadable "$@" <"$dir/ask.err")
   ask_err=$?
-  rm -f -- "$dir/ask.out" "$dir/ask.err"
+  rm -f -- "${ask_files[@]}"
   case $ask_out$ask_err in
-    00) sure=1 ;;
+    00) ;;
     03) sure=0 ;;
     *) mc_fail "cannot read back what host $host said" ;;
   esac
@@ -360,7 +389,7 @@ EOF
   done <<EOF
 $asked
 EOF
-  now_waits='' now_dead='' short=0
+  now_waits='' now_dead='' short=$cut
   while IFS='	' read -r state w id; do
     case $state in
       '') continue ;;

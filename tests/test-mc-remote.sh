@@ -20,7 +20,8 @@ repo_root=$(cd "$here/.." && pwd)
 # $far/<alias>.<verb>.out, its stderr .err, its exit .rc, and a file
 # $far/<alias>.hang holds the call while it is there, a minute at most;
 # $far/<alias>.linger holds it after the answer, .answered saying it is out;
-# $far/<alias>.stray leaves a process behind that keeps its stderr open.
+# $far/<alias>.stray leaves a process behind that keeps its stderr open;
+# $far/<alias>.own is a file of ssh's own, a proxy's log, that it adds to.
 far="$tmp/far"
 mkdir -p "$far"
 cat >"$tmp/bin/ssh" <<EOF
@@ -42,6 +43,7 @@ while [ -f "$far/\$h.hang" ] && [ "\$n" -lt 600 ]; do
   sleep 0.1
   n=\$((n + 1))
 done
+[ ! -f "$far/\$h.own" ] || echo 'a line of its own' >>"$far/\$h.own"
 [ ! -f "$far/\$h.\$v.out" ] || cat "$far/\$h.\$v.out"
 [ ! -f "$far/\$h.\$v.err" ] || cat "$far/\$h.\$v.err" >&2
 [ ! -f "$far/\$h.linger" ] || : >"$far/\$h.answered"
@@ -521,6 +523,33 @@ took=$((SECONDS - began))
 events
 expect_count "a read that leaves a process behind raises what it lists" 1
 if [ "$took" -lt 9 ]; then ok "and ends without waiting for it"; else fail "the read took ${took}s, waiting for a process left behind"; fi
+
+# The bound on an answer is on what is kept of it, not on what ssh may write.
+fresh
+track mac "$w1"
+waits mac "$w1" "$r1"
+awk 'BEGIN { for (i = 0; i < 9000; i++) printf "%1023s\n", "" }' >"$far/mac.own"
+mc_run mc-remote.sh watch --program alpha
+events
+expect_count "a read whose ssh keeps a large file of its own is heard" 1
+awk -v w="$w1" 'BEGIN { printf "== %s other Bash\n", w; for (i = 0; i < 9000; i++) printf "| %1021s\n", "" }' >"$far/mac.pending.out"
+mc_run mc-remote.sh watch --program alpha
+mc_run mc-event.sh prune --program alpha --kind pending-prompt --gone --dry-run
+expect_eq "an answer past the bound settles nothing" "would-prune${tab}0"
+
+# An answer this side could not keep whole, its disk full, is not a short one.
+fresh
+track mac "$w1"
+waits mac "$w1" "$r1"
+mc_run mc-remote.sh watch --program alpha
+printf '#!/bin/sh\ncat >/dev/null\necho "dd: writing: No space left on device" >&2\nexit 1\n' >"$tmp/bin/dd"
+chmod +x "$tmp/bin/dd"
+mc_run mc-remote.sh watch --program alpha
+rm -f "$tmp/bin/dd"
+mc_run mc-event.sh prune --program alpha --kind pending-prompt --gone --dry-run
+expect_eq "an answer that could not be written here settles nothing" "would-prune${tab}0"
+events keeper-sweep-failed
+expect_out "and is said" "only partly known"
 
 # A list cut in the middle of a line, and an id outside the grammar.
 fresh
