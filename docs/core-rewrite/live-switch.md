@@ -207,9 +207,12 @@ slice's `Live`; the step recorders, which ask `Live` on every call ([the step
 machine](step-machine.md)); `planwright sandbox profile`, the launch path
 that asks the profile's `Live` ([sandbox.md](sandbox.md)); `planwright
 review-loop`, which asks `Live` when a loop starts and calls `Observe` when a
-loop the replaced rule ran ends ([the review loop](review-loop.md)); and
+loop the replaced rule ran ends ([the review loop](review-loop.md));
 `planwright readiness judge`, which asks `Deciding` and calls `Observe` while
-the switch is off ([readiness](readiness.md)). The step recorders, the review
+the switch is off ([readiness](readiness.md)); the registry and lock shims,
+which call `Rebase` and `Observe` and ask `Deciding`; and the session path's
+turn and `planwright sessions move`, which ask
+`Deciding` and `Current` ([sessions](sessions.md)). The step recorders, the review
 loop and readiness do not call `Rebase`, so a change to their code restarts no
 window yet, and with no version recorded none of the three can go live. The
 sandbox launch path does not call `Rebase` either, but the hook's shadow run

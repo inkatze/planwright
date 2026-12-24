@@ -96,7 +96,8 @@ since compute runs the caller's code in that environment. The remote root is
 the first root the remote's installed-plugin record names (its
 resolve-installed-roots.sh --current, which needs jq there); no caller can
 point a verb at another copy. compute needs no root, only the clone, git,
-perl, and mise (--check, --task) or /bin/bash (--test); load needs only
+perl, and mise (--check, --task) or /bin/bash (--test, plus go where the
+repository builds a core, which is staged for the suite); load needs only
 getconf, sysctl or nproc and a readable load average; it unsets
 PLANWRIGHT_ROOT so the shipped commit tests itself. It runs that code as the
 remote account, so whatever that account can read (a CLI login included),
@@ -107,7 +108,8 @@ upstream, since the remote runs the worktree's own HEAD, not the upstream's.
 
 Exit codes: 2 usage error or a refused argument; 3 the remote is not set up
 (no planwright root, an env file that fails, or for compute no clone, no
-perl, or no mise or /bin/bash for the chosen command); 4 compute could not
+perl, no mise or /bin/bash for the chosen command, no such test file, or a
+core that did not build or install for one); 4 compute could not
 ship HEAD (no clone there, or SSH failed), or a launch this host's posture check
 refused; 255 SSH could not connect;
 otherwise the remote verb's own exit. compute exits with the command's own
@@ -448,6 +450,24 @@ if [ "$verb" = compute ]; then
     task) set -- mise run "$target" ;;
     test)
       [ -f "$target" ] || { echo "fleet-remote: no $target at $sha" >&2; exit 3; }
+      # The whole-suite runner stages the core its files run against; a file
+      # run alone would otherwise reach the published one.
+      if [ -f scripts/stage-core-release.sh ]; then
+        /bin/sh scripts/stage-core-release.sh "$run/core-release" >&2 || { echo "fleet-remote: the core did not build at $sha" >&2; exit 3; }
+        mkdir "$run/core-home" || exit 3
+        PLANWRIGHT_TEST_CORE_RELEASE="$run/core-release"
+        PLANWRIGHT_TEST_CORE_HOME="$run/core-home"
+        PLANWRIGHT_CORE_FIXTURE_RELEASE=$PLANWRIGHT_TEST_CORE_RELEASE
+        PLANWRIGHT_CORE_FIXTURE_OPT_IN=test-only
+        PLANWRIGHT_CORE_HOME=$PLANWRIGHT_TEST_CORE_HOME
+        export PLANWRIGHT_TEST_CORE_RELEASE PLANWRIGHT_TEST_CORE_HOME
+        export PLANWRIGHT_CORE_FIXTURE_RELEASE PLANWRIGHT_CORE_FIXTURE_OPT_IN PLANWRIGHT_CORE_HOME
+        # The registry and lock shims run their shell code while none is
+        # installed, and the file would pass without the core.
+        if [ -x libexec/planwright ]; then
+          libexec/planwright --core-fetch >&2 || { echo "fleet-remote: the core did not install at $sha" >&2; exit 3; }
+        fi
+      fi
       set -- /bin/bash "$target"
       ;;
   esac

@@ -79,6 +79,9 @@ expect_rc "and so is an invalid program name" 2
 # A copy whose `fields` is cut short: what it printed first is no answer.
 mkdir "$tmp/cut"
 cp -R "$repo_root/scripts" "$repo_root/config" "$tmp/cut/"
+# shellcheck source=tests/lib/core-shims.sh
+. "$here/lib/core-shims.sh"
+stage_shell_bodies "$tmp/cut"
 mv "$tmp/cut/scripts/mc-program.sh" "$tmp/cut/scripts/mc-program-whole.sh"
 cat >"$tmp/cut/scripts/mc-program.sh" <<'EOF'
 #!/bin/bash

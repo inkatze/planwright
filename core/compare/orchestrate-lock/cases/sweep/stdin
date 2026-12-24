@@ -1,0 +1,5 @@
+sweep specs/demo
+acquire specs/demo
+sweep specs/demo
+break specs/demo
+sweep specs/demo

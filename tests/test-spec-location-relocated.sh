@@ -32,7 +32,9 @@ tmp=$(mktemp -d "${TMPDIR:-/tmp}/spec-location-relocated.XXXXXX") || exit 1
 tmp=$(cd "$tmp" && pwd -P) || exit 1
 trap 'rm -rf "$tmp"' EXIT
 
-inherited_unsets=$(env | sed -n 's/^\(PLANWRIGHT_[A-Za-z0-9_]*\)=.*/-u \1/p')
+# shellcheck source=tests/lib/core-shims.sh
+. "$REPO_ROOT/tests/lib/core-shims.sh"
+inherited_unsets=$(inherited_planwright_names | sed 's/^/-u /')
 mkdir -p "$tmp/home" "$tmp/fleet"
 # A hermetic environment with the install root pinned to this tree.
 hermetic() {
@@ -50,6 +52,7 @@ at() {
   shift
   out=$(cd "$at_dir" && hermetic "$@" 2>&1)
   rc=$?
+  out=$(printf '%s\n' "$out" | without_core_notice)
 }
 gitq() { hermetic git "$@" >/dev/null 2>&1; }
 

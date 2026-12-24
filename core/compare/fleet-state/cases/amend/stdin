@@ -1,0 +1,5 @@
+register w1 demo:1 --owner tower-a
+amend w1 --name reviewer-1 --inbox w1.sock
+amend w1 --name reviewer-1 --inbox w1.sock
+amend w1 --clear-inbox
+amend w1 --name reviewer-2

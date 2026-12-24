@@ -54,7 +54,10 @@ tree_at() {
 
 cur="$tmp/trees/cur"
 mkdir -p "$cur"
+# shellcheck source=tests/lib/core-shims.sh
+. "$root/tests/lib/core-shims.sh"
 cp -R "$root/scripts" "$root/config" "$cur/"
+stage_shell_bodies "$cur/"
 
 # norm <file> — mask the per-tree and per-home paths so two runs compare.
 norm() {

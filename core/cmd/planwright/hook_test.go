@@ -193,6 +193,7 @@ func TestTheShadowReportNamesFloorDisagreements(t *testing.T) {
 	}
 
 	broken := filepath.Join(t.TempDir(), "store")
+	noTurn(t, broken)
 	cmd := exec.CommandContext(t.Context(), compile(t, "planwright_allowall"), "hook", "pretooluse", "--store", broken, "--root", root)
 	cmd.Stdin = strings.NewReader(mergeCall)
 	// The built binary reads the machine's clock, so its entry is found by a

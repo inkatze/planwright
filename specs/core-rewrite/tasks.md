@@ -1312,6 +1312,17 @@ working time; a go-live task's calendar time is also its shadow window
   a task of this bundle. Confidence: high.
   **Gate:** GATE(when: task 9 completed).
   Citations: D-22, D-3.
+- **What must hold before the session path and service mode go live.** Three
+  things. (1) A core turn acts only when the session that set it off overrides
+  none of the worker registry, the program homes and the installed root. (2) A
+  process that carries another worker's handle reads as unclear, once it is
+  checked that no launcher passes a parent's handle on. (3) Service mode's
+  daemon and the workers it launches are recorded processes, and evidence is
+  read before one is retired. All three hold before Task 10.1 turns the session
+  path on, and the third before Task 9.1. Deferred because: none is needed while
+  the live switches are off. Confidence: high.
+  **Gate:** GATE(when: task 10 completed).
+  Citations: D-25, D-32 · REQ-F1.4, REQ-F1.5, REQ-H1.5.
 
 - **Task 1.1's direction beyond the signed text, for amendment 6.** The
   operator's direction on resuming Task 1.1 (hub call under

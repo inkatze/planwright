@@ -27,6 +27,7 @@ import (
 	"github.com/inkatze/planwright/core/internal/question"
 	"github.com/inkatze/planwright/core/internal/sandbox"
 	"github.com/inkatze/planwright/core/internal/service"
+	"github.com/inkatze/planwright/core/internal/sessions"
 	"github.com/inkatze/planwright/core/internal/shadow"
 	"github.com/inkatze/planwright/core/internal/store"
 )
@@ -67,6 +68,7 @@ var registered = []liveswitch.Slice{
 	{Name: corehook.EngineSlice, GoLive: engineGoLive, Kind: liveswitch.Permission, WindowKey: liveswitch.WindowEngine, Code: engine.Code},
 	sandbox.Slice,
 	service.Slice,
+	sessions.Slice,
 }
 
 // engineGoLive is the task that turns the engine's switch on.
@@ -173,6 +175,9 @@ func runHook(ctx context.Context, args []string, clk clock.Clock, out, errw io.W
 			}
 		}}.run
 		err = h.PreToolUse(ctx, input)
+		if after := afterAnswer(ctx, s, *root, p.dir); after != nil {
+			fmt.Fprintln(errw, "planwright: hook: the core's turn, which changes no answer:", oneLine(after.Error()))
+		}
 	} else {
 		err = h.PermissionDenied(ctx, input)
 	}
@@ -270,9 +275,9 @@ func mustAllowPasses(root string, routine *policy.Policy) (string, error) {
 // rulesInForce gives the digest of the rules each registered slice's check
 // reads, as the hook rebases that slice: the engine's is the policy the
 // must-allow check judged, the question check's is read under root, and the
-// sandbox profile and service mode have none. A rule block naming a rule this build has no judge
-// for is an error, though the hook rebases on it: the hook keeps that check in
-// shadow.
+// sandbox profile, service mode and the session path have none. A rule block
+// naming a rule this build has no judge for is an error, though the hook
+// rebases on it: the hook keeps that check in shadow.
 func rulesInForce(root string) func(ctx context.Context, slice, judged string) (string, error) {
 	return func(ctx context.Context, slice, judged string) (string, error) {
 		switch slice {
@@ -281,6 +286,8 @@ func rulesInForce(root string) func(ctx context.Context, slice, judged string) (
 				return "", errors.New("the must-allow check judged no routine policy")
 			}
 			return judged, nil
+		case sessions.Slice.Name:
+			return "", nil
 		case question.Slice:
 			r, err := question.Load(ctx, root)
 			if err == nil && len(r.Unknown) > 0 {

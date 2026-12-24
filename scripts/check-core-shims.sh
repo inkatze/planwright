@@ -2,7 +2,7 @@
 # check-core-shims.sh — every scripts/*.sh carrying a
 # `# planwright-core-shim: <verb>` line is, under a `#!/bin/sh` first line,
 # exactly these two code lines and nothing else:
-#   libexec=$(CDPATH='' cd -- "$(dirname -- "$0")/../libexec" && pwd -P) || exit 69
+#   libexec=$(CDPATH='' cd -P -- "$(dirname -- "$0")/../libexec" && pwd -P) || exit 69
 #   exec "$libexec/planwright" <verb> "$@"
 # so it runs its own tree's launcher by path whatever PATH or CDPATH say, and
 # no body survives beside it. 69 is every shim's code (check-entry-points.sh).
@@ -88,7 +88,7 @@ for f in $marked; do
   [ "$(sed -n 1p "$f")" = '#!/bin/sh' ] || finding "$rel: a shim's first line is #!/bin/sh"
   # shellcheck disable=SC2016 # the shim's own text, compared literally
   want=$(printf '%s\n' \
-    'libexec=$(CDPATH='"''"' cd -- "$(dirname -- "$0")/../libexec" && pwd -P) || exit 69' \
+    'libexec=$(CDPATH='"''"' cd -P -- "$(dirname -- "$0")/../libexec" && pwd -P) || exit 69' \
     "exec \"\$libexec/planwright\" $verb \"\$@\"")
   got=$(grep -v '^[[:space:]]*#' "$f" | grep -v '^[[:space:]]*$')
   [ "$got" = "$want" ] \

@@ -98,6 +98,7 @@ type trial struct {
 func newTrial(t *testing.T) trial {
 	t.Helper()
 	tr := trial{dir: filepath.Join(t.TempDir(), "store"), root: questionRoot(t), fleet: t.TempDir()}
+	noTurn(t, tr.dir)
 	// A minute for every duration: a loaded host must not spend the hook's
 	// limit before the check has read its rules.
 	body := "case \"$*\" in *duration*) echo 60s ;; *) echo 7 ;; esac\n"

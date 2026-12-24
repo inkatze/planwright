@@ -72,6 +72,11 @@ func holderOf(ctx context.Context, q querier, program string) (string, error) {
 // of its launcher's program. A mission control launched while no session
 // holds its program's name takes the name.
 func (s *Store) LaunchSession(ctx context.Context, r Session, l Launch) error {
+	return s.launch(ctx, r, l, func(*sql.Tx) error { return nil })
+}
+
+// launch is LaunchSession with more to write in the same transaction.
+func (s *Store) launch(ctx context.Context, r Session, l Launch, more func(*sql.Tx) error) error {
 	protected, policy, err := rowValues(r)
 	if err != nil {
 		return err
@@ -112,7 +117,10 @@ func (s *Store) LaunchSession(ctx context.Context, r Session, l Launch) error {
 			VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,0,?,?,nullif(?,''),?,?)`,
 			r.ID, r.Type, program, owner, ownerRole, r.Unit, r.Branch, r.PR, r.Worktree, protected, policy,
 			r.Repo, r.Release, l.Launcher, holds, l.Scratch, l.Root, at, at)
-		return err
+		if err != nil {
+			return err
+		}
+		return more(tx)
 	})
 }
 
@@ -171,6 +179,9 @@ func (s *Store) Handover(ctx context.Context, predecessor, successor string) err
 		if _, err := tx.ExecContext(ctx, "UPDATE sessions SET state='retired', holds=NULL, updated=? WHERE id=?", at, predecessor); err != nil {
 			return err
 		}
+		if err := oweRegistry(ctx, tx, predecessor); err != nil {
+			return err
+		}
 		holds := sql.NullString{String: pred.holds, Valid: pred.holds != ""}
 		if !holds.Valid && succ.holds != "" {
 			holds = sql.NullString{String: succ.holds, Valid: true}
@@ -204,6 +215,12 @@ func (s *Store) Holder(ctx context.Context, program string) (string, error) {
 // item, while a prompt or result of that worker is unread; the worker's status
 // does not change that.
 func (s *Store) Retire(ctx context.Context, id string) error {
+	return s.RetireIf(ctx, id, func(Worker) error { return nil })
+}
+
+// RetireIf is Retire of the row the caller judged: still reads it again inside
+// the transaction, and an error from it retires nothing.
+func (s *Store) RetireIf(ctx context.Context, id string, still func(Worker) error) error {
 	return s.write(ctx, func(tx *sql.Tx) error {
 		var item string
 		err := tx.QueryRowContext(ctx, `SELECT id FROM inbox_items WHERE source=? AND kind IN ('prompt','result')
@@ -214,12 +231,21 @@ func (s *Store) Retire(ctx context.Context, id string) error {
 		case !errors.Is(err, sql.ErrNoRows):
 			return err
 		}
+		w, err := workerOf(ctx, tx, id)
+		if err != nil {
+			return err
+		}
+		if w != nil {
+			if err := still(*w); err != nil {
+				return err
+			}
+		}
 		return s.retire(ctx, tx, id)
 	})
 }
 
-// Collect is the core's own collection of a session proven dead. An unread
-// item does not hold it: the item outlives the row.
+// Collect retires a session its caller saw end. An unread item does not hold
+// it: the item outlives the row.
 func (s *Store) Collect(ctx context.Context, id string) error {
 	return s.write(ctx, func(tx *sql.Tx) error { return s.retire(ctx, tx, id) })
 }
@@ -233,7 +259,7 @@ func (s *Store) retire(ctx context.Context, tx *sql.Tx, id string) error {
 	if n, err := r.RowsAffected(); err != nil || n == 0 {
 		return errors.Join(err, fmt.Errorf("store: session %q has no row to retire", id))
 	}
-	return nil
+	return oweRegistry(ctx, tx, id)
 }
 
 // Place says what a messaging call's addressee is: the operator, an attended

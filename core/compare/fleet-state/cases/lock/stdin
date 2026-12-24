@@ -1,0 +1,10 @@
+lock
+lock
+unlock detached-0-0
+unlock @TOKEN@
+unlock @TOKEN@
+lock --owner-pid @PID@
+lock
+unlock
+lock --owner-pid @GONE@
+lock

@@ -1387,7 +1387,8 @@ core_snapshot_keep: 7
 # How long decisions, answered prompts and events stay in the store (for
 # decisions, its index: the decision log file is not trimmed). The first two
 # match worker_audit_log_retention_days, the last
-# mission_control_event_retention.
+# mission_control_event_retention. The last also keeps the record of dropped
+# events and the collection log.
 core_decision_log_max_age: 30d
 core_prompts_max_age: 30d
 core_events_max_age: 7d
@@ -1395,6 +1396,15 @@ core_events_max_age: 7d
 # pending prompt or one still in an inbox: about twice the prompts one busy
 # host had recorded when this was set.
 core_retention_max_rows: 200000
+# The collection of dead work (docs/core-rewrite/sessions.md): how often the
+# core looks for workers whose work is proven dead, after how many looks a
+# worker it still leaves running is reported to its owner again, and how long
+# a worker nothing else speaks against is unheard of before it is reported,
+# which never counts against it. They rule the whole host, so the core reads
+# them from this file and the adopter overlay alone.
+core_collection_interval: 15m
+core_collection_raise_after: 16
+core_collection_idle: 1d
 # Service mode (docs/core-rewrite/service-mode.md): how long an owner may wait
 # for a prompt, answer or report the core delivers; how long one stays
 # unacknowledged before it is delivered again; how often the daemon runs the
