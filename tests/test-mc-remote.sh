@@ -20,8 +20,7 @@ repo_root=$(cd "$here/.." && pwd)
 # $far/<alias>.<verb>.out, its stderr .err, its exit .rc, and a file
 # $far/<alias>.hang holds the call while it is there, a minute at most;
 # $far/<alias>.linger holds it after the answer, .answered saying it is out;
-# $far/<alias>.stray leaves a process behind that keeps its stderr open, for as
-# many seconds as it says, 12 when it is empty;
+# $far/<alias>.stray leaves a process behind that keeps its stderr open;
 # $far/<alias>.own is a file of ssh's own, a proxy's log, that it adds to.
 far="$tmp/far"
 mkdir -p "$far"
@@ -52,7 +51,7 @@ while [ -f "$far/\$h.linger" ] && [ "\$n" -lt 600 ]; do
   sleep 0.1
   n=\$((n + 1))
 done
-[ ! -f "$far/\$h.stray" ] || (sleep "\$(grep . "$far/\$h.stray" || echo 12)" >/dev/null </dev/null &)
+[ ! -f "$far/\$h.stray" ] || (sleep 12 >/dev/null </dev/null &)
 [ ! -f "$far/\$h.\$v.rc" ] || exit "\$(cat "$far/\$h.\$v.rc")"
 exit 0
 EOF
@@ -500,13 +499,15 @@ events keeper-sweep-failed
 expect_out "the worker it did name is still said" "it cannot read $w2"
 expect_out "with what drops it" "mc-remote.sh drop --host mac"
 expect_out "and that a prompt there may be unheard" "may be unheard"
-# The rest of stderr comes and goes: clean, then held open by a process.
+# The rest of stderr can come and go.
 printf 'fleet-streamjson: warning: no stream-json worker %s; skipped\n' "$w2" >"$far/mac.pending.err"
 mc_run mc-remote.sh watch --program alpha
 events keeper-sweep-failed
 expect_count "a worker still unread is not said again when only the rest changes" 1
 events
 expect_count "with both requests raised once" 2
+
+# Nor does a stderr held open by a process, whatever it held so far.
 fresh
 track mac "$w1"
 track mac "$w2"
@@ -515,7 +516,7 @@ mc_run mc-remote.sh watch --program alpha
 echo 2 >"$far/mac.pending.rc"
 printf 'fleet-streamjson: warning: no stream-json worker %s; skipped\n' "$w2" >"$far/mac.pending.err"
 waits mac
-echo 4 >"$far/mac.stray"
+: >"$far/mac.stray"
 mc_run mc-remote.sh watch --program alpha
 mc_run mc-event.sh prune --program alpha --kind pending-prompt --gone --dry-run
 expect_eq "a stderr that was not heard to its end settles nobody" "would-prune${tab}0"
@@ -633,8 +634,11 @@ began=$SECONDS
 OUT=$(trap '' TERM && mc_env /bin/bash "$repo_root/scripts/mc-remote.sh" watch --program alpha 2>"$tmp/stderr")
 took=$((SECONDS - began))
 if [ "$took" -lt 9 ]; then ok "started with TERM ignored, a read does not wait for it either"; else fail "the read took ${took}s with TERM ignored"; fi
+events
+expect_count "and raises what it lists" 1
 
-# A read whose own reader never starts is cut at the bound like any other.
+# A read whose own reader never starts is cut at the bound like any other. The
+# reader cannot open a pipe of mode 200, save as root, where it reads as usual.
 fresh
 track mac "$w1"
 waits mac "$w1" "$r1"
@@ -657,6 +661,10 @@ if [ "$n" -lt 150 ]; then ok "a read whose reader cannot start still ends"; else
   done
 fi
 wait "$read_pid"
+if [ "$(id -u)" -ne 0 ]; then
+  events keeper-sweep-failed
+  expect_out "and is said to have had no answer in time" "did not answer within 1s"
+fi
 
 # A read that is ended ends its readers, though the host still answers.
 fresh
