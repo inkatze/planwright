@@ -579,6 +579,8 @@ out="$(speed_run "$mix" 1.3 1)"
 assert "every test 1.3x slower on ordinary runners fails" 1 $?
 assert_contains "the spread slowdown is named" "$out" "groups ran at 1.300x main's recent average time, at or over suite_slowdown_max 1.15"
 assert_not_contains "a spread slowdown is not blamed on particular files" "$out" "at or over the mean-per-file budget"
+# Re-running only the failed check job would judge the same reports again.
+assert_contains "the advice is to re-run every job" "$out" "re-run all jobs once, not only the failed one"
 speed_run "$mix" 1.15 1 >"$sp/out"
 assert "a spread slowdown at the limit fails" 1 $?
 speed_run "$mix" 1.14 1 >"$sp/out"
@@ -616,14 +618,34 @@ rm -f "$sp/durations.tsv"
 speed_bad "a missing duration table" "duration table not readable"
 sed '22,$d' "$sp/durations.good" >"$sp/durations.tsv"
 speed_bad "a duration table cut short" "too few of report 5's files"
+sed '21,$d' "$sp/durations.good" >"$sp/durations.tsv"
+speed_bad "a table timing under half of a group" "too few of report 4's files to measure its speed (2 of 6)"
+sed 's/^run	3	.*/run	3	0/' "$sp/speeds.good" >"$sp/speeds.tsv"
+speed_bad "a group speed of zero" "group speed table is malformed at line 5"
+
+# Files the table puts under a second say nothing about the runner's speed.
+sed 's/^\(test-g0-[1-4]\.sh	\).*/\10.1/' "$sp/durations.good" >"$sp/durations.tsv"
+out="$(speed_run "$mix" 1 1)"
+assert "sub-second files do not move a group's speed" 0 $?
+assert_contains "the group keeps its speed" "$out" "groups ran at 1.000x"
+cp "$sp/durations.good" "$sp/durations.tsv"
 
 grep -v suite_slowdown_max "$sp/budget.yml" >"$sp/budget.new" && mv "$sp/budget.new" "$sp/budget.yml"
 out="$(speed_run "$mix" 1 1)"
 assert "a budget file without the slowdown limit fails closed" 2 $?
 assert_contains "the missing slowdown limit is named" "$out" "suite_slowdown_max"
+cp "$sp/budget.yml" "$sp/budget.none"
+for limit in 1 fast '1.15\nsuite_slowdown_max: 1.15'; do
+  { cat "$sp/budget.none" && printf 'suite_slowdown_max: %b\n' "$limit"; } >"$sp/budget.yml"
+  out="$(speed_run "$mix" 1 1)"
+  assert "a slowdown limit of '$limit' fails closed" 2 $?
+  assert_contains "the bad slowdown limit is named" "$out" "suite_slowdown_max"
+done
 
 # The committed tables, read by default for the real suite: every file at its
-# table time, on one shard.
+# table time, on one shard. The budget is a wide one, so that a table refresh
+# cannot fail this.
+write_budget "$sp/wide.yml" 1000 1000 1000
 awk -F'\t' -v tests="$REPO_ROOT/tests" '
   !/^#/ { t[$1] = $2 }
   END {
@@ -631,7 +653,7 @@ awk -F'\t' -v tests="$REPO_ROOT/tests" '
     while (("ls " tests | getline f) > 0) if (f ~ /\.sh$/) printf "file\t%s\t%s\t0\n", f, (f in t ? t[f] : 5)
     printf "suite\twall\t100\n"
   }' "$REPO_ROOT/config/test-durations.tsv" >"$sp/real.tsv"
-out="$(/bin/bash "$CHECKER" --mode ci --report "$sp/real.tsv" 2>&1)"
+out="$(/bin/bash "$CHECKER" --mode ci --budget "$sp/wide.yml" --report "$sp/real.tsv" 2>&1)"
 assert "the committed speed and duration tables are read by default" 0 $?
 assert_contains "the default run divides out the runner's speed" "$out" "as measured"
 
