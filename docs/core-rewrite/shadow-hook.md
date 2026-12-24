@@ -12,11 +12,13 @@ live switch is on ([The engine's switch](#the-engines-switch-and-the-kill-switch
 
 ## Where it is registered
 
-`hooks/hooks.json` registers one entry, `scripts/core-shadow-hook.sh`, twice:
+`hooks/hooks.json` registers one entry, `scripts/core-shadow-hook.sh`, on three events:
 
 - on `PreToolUse` for every tool, beside the existing guards;
 - on `PermissionDenied`, the harness's event for a call its auto-mode
-  classifier refused.
+  classifier refused;
+- on `PostToolUse` for the selector alone, which hands over the operator's
+  answer ([The operator's answers](#the-operators-answers)).
 
 `hooks.json` reaches every session the plugin is loaded in, so every session
 type gets the hook once: a headless worker, a tmux session, a tower, a mission
@@ -70,6 +72,9 @@ entry carries:
   its input, the working directory, the resolved write targets, and, for a
   message or a thread reply, how its addressees were placed and who has posted
   in the thread);
+- `call`: the digest of the call alone: the session's type, the tool and the
+  input the engine judges, without a shell call's description and limits. Two
+  sessions of one type making the same call share it, in any directory;
 - `path`: on an engine refusal outside the floor, where the act goes instead,
   as `kind:name`;
 - `session` and `tool_use`: the harness's own ids for the session and the
@@ -124,6 +129,39 @@ refused question is answered with a `PreToolUse` deny whose reason tells the
 session to rewrite it, and is never shown to the operator. Once that answer is
 written the executable exits 0 whatever else failed in the call, naming the
 failure on stderr, so the entry passes the answer on.
+
+## The operator's answers
+
+The core writes the operator's answers and approvals itself, from what the
+harness hands the hook (`core/internal/records` over `core/internal/store`):
+the question a selector is about to show, and the answer given there. No
+command takes either as an argument.
+
+- **An answer record** holds the operator's words with credentials masked, the
+  time, the question's id and digest, the session that asked and the one it was
+  given in. It is delivered once, to the session that asked. A question another
+  session asked is recognised only when the selector shows it exactly as it was
+  recorded, its header, options and descriptions included.
+- **An approval record** is written only when the operator picks the approving
+  option of such a question. It names the act, its target, the commit and the
+  digest of the text the question was opened for, answers for one act unless it
+  carries a scope with an expiry, and any other answer writes none.
+
+A session that needs an approval runs `planwright approval ask` with the act,
+its target, and the commit or the file holding the text the act sends. The
+core words the question itself, showing that text whole, and prints it with
+the id the approval record will have. The question is then shown to the
+operator exactly as printed, by the asking session or one it hands it to.
+
+A record is written only from a question the harness showed, in a session a
+person started, by a hook the harness started: the core reads the processes
+above the hook and records nothing unless they are the registered command's,
+directly under the harness. An answer in a launched session or from a subagent
+writes none. The thrown kill switch stops the records.
+
+Their switch, `approval-records`, is off when merged. Until it is on the hook
+writes no record: its trial counts each of the operator's answers, and one it
+could not have read makes the window unclean.
 
 ## Routine classes
 
