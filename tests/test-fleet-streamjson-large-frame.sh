@@ -431,6 +431,54 @@ wait "$reader_pid" 2>/dev/null
 echo "ok: l14 a signal while a cut is recorded does not lose it"
 
 # ---------------------------------------------------------------------------
+# l15: ^C mid-frame does not cut the frame, whose text holds multi-byte
+#      characters across the write boundaries: it finishes, and the request
+#      reads answered. Only a macOS run shows the fault this guards against, a
+#      writer whose program takes SIGINT back from a caller that ignores it.
+# ---------------------------------------------------------------------------
+home="$tmp/h15"
+w=$(stub_worker "$home" sjl15 "$(big_line "$req_perm" 99999 | sed 's/bbb/bé/g')")
+start_quiet "$w/in.fifo" "$tmp/l15.got" "$tmp/l15.go"
+spawn_verb l15 "$home" "$tmp" "$knob20" -- answer sjl15 "$req_perm" --allow
+poll_until --deadline 30 --what 'the writer to claim the frame' -- marker_there "$w" .w || fail "l15: the frame never began"
+# Until the writer's program runs, the signal would only meet the shell.
+sleep 1
+kill -INT -- "-$verb_job" 2>/dev/null
+sleep 1
+: >"$tmp/l15.go"
+await_verb l15
+release_writer
+wait "$reader_pid" 2>/dev/null
+[ ! -e "$w/input-cut" ] || fail "l15: ^C mid-frame cut the frame at $(wc -c <"$tmp/l15.got" | tr -d ' ') bytes"
+[ "$exit_rc" = 130 ] || fail "l15: the interrupted answer must exit 130, got $exit_rc: $(cat "$tmp/l15.err")"
+whole_lines "$tmp/l15.got" 1 || fail "l15: the frame did not arrive whole"
+[ "$(jq -r '.response.response.updatedInput.content | length' <"$tmp/l15.got")" = 66666 ] || fail "l15: the frame did not carry the whole text"
+[ "$(journal_reads "$w")" = answered ] || fail "l15: the request must read answered, got: $(journal_reads "$w")"
+echo "ok: l15 ^C mid-frame lets the frame finish"
+
+# ---------------------------------------------------------------------------
+# l16: the writer says so when its reader has gone, for a frame of any size: a
+#      frame that went nowhere must not read as delivered.
+# ---------------------------------------------------------------------------
+l16_copy=$(sed -n '/^frame_copy() {$/,/^}$/p' "$SJ")
+[ -n "$l16_copy" ] || fail "l16: frame_copy is not where this case reads it from"
+for l16_n in 100 100000; do
+  big_line "$req_perm" "$l16_n" >"$tmp/l16.frame"
+  printf '\n' >>"$tmp/l16.frame"
+  mkfifo "$tmp/l16.fifo-$l16_n"
+  # Opens the pipe with the writer and is gone before it writes.
+  : <"$tmp/l16.fifo-$l16_n" &
+  l16_reader=$!
+  LC_ALL=C sh -c "$l16_copy"'
+    trap "" PIPE
+    while kill -0 "$2" 2>/dev/null; do sleep 0.2; done
+    frame_copy "$1"' _ "$tmp/l16.frame" "$l16_reader" >"$tmp/l16.fifo-$l16_n"
+  l16_rc=$?
+  { [ "$l16_rc" -gt 0 ] && [ "$l16_rc" -le 128 ]; } || fail "l16: a frame of $l16_n bytes with no reader left must fail, got $l16_rc"
+done
+echo "ok: l16 a frame whose reader has gone is reported"
+
+# ---------------------------------------------------------------------------
 # l8: a launch message that never goes out ends a waiting answer and steer
 #     within the bound: exit 4, nothing written, the request pending.
 # l9: a worker started before the record existed has none, only the message

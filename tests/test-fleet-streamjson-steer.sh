@@ -391,10 +391,11 @@ LINES
 [ "$(printf '%s\n' "$fifo_lines" | sort)" = "$(printf '%s\n' "$want_lines" | sort)" ] || fail "s4: an unlisted line names the worker's stdin fifo: $fifo_lines"
 # Both writes go through frame_copy, in blocks that fit an empty macOS pipe.
 # Only a macOS run of test-fleet-streamjson-large-frame.sh shows what a larger
-# write does, so the source is held to it here on every host.
+# write does, or a writer that takes ^C, so the source is held to it here on
+# every host.
 case $code in
-  *'exec dd bs=4096 if="$1"'*'frame_copy "$2" >&4'*) ;;
-  *) fail "s4: frame_copy must write in 4096-byte blocks, and an answer or a steer must go through it" ;;
+  *'exec awk '*'i += 4096'*'substr(s, i, 4096) >"/dev/stdout"'*'if (fflush("/dev/stdout") != 0) exit 1'*'frame_copy "$2" >&4'*) ;;
+  *) fail "s4: frame_copy must write in 4096-byte blocks and check each one, and an answer or a steer must go through it" ;;
 esac
 # The launch frame's write is safe only because build_initial_msg checked it.
 printf '%s\n' "$code" | grep -qF 'bi_why=$(frame_check "$2")' \
