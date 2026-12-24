@@ -25,6 +25,11 @@ through the core; any other goes to the shell body whole.
   call that names the worker or the next look at the workers, unless the body
   has registered the worker since: that later line is taken in instead. A later
   line that only repeats the row is an export cut short, and is finished.
+- **A changed session path.** Each call that goes through the core first
+  records this build's version of the session path. One that differs from the
+  version on record ends the trial's window and turns a live switch off. The
+  core's turn and `planwright sessions move` record none: they take a switch
+  turned on for another version as off.
 - **The store cannot be read.** The body answers, but once the core has
   decided in that fleet home a `retire` is refused.
 - **No core that knows the two is installed**, as after an update whose core

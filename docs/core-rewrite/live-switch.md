@@ -229,7 +229,9 @@ reads now, as the slice passes it to `Rebase`. The slice calls `Rebase` with
 the digest of the rules it read (empty only for a slice that has none)
 whether its switch is on or off, before it asks `Live` or calls `Observe`:
 `Live` alone does not notice a changed check. When `Rebase` fails, the slice
-takes its switch as off and observes nothing. The engine is the exception: it
+takes its switch as off and observes nothing; where the core has decided
+before, the step machine then refuses the call, and the session path a
+`retire`. The engine differs: it
 rebases only once its answer is out, so a failed `Rebase` costs it that call's
 shadow input and not the answer. Before the answer it asks `Current`, which
 says whether the switch was turned for this check, and then `Live`, in that
