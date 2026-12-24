@@ -281,6 +281,25 @@ if [ -f "$kp_ev/$kp_shut" ]; then ok "a prompt whose journal cannot be read stay
 if [ -f "$kp_ev/$kp_odd" ]; then ok "and one whose text names no request"; else fail "a prompt naming no request was dropped"; fi
 if [ -z "$(find "$kp_mk" -name 'e2000.*')" ]; then ok "the dropped events' marks go with them"; else fail "marks of dropped events are left"; fi
 
+# A marks folder with a line break in its name is one path to the prune, never
+# two: the part after the break names a linked folder the prune skips, and the
+# file behind it stays.
+setup
+emit pr-merged acme:widgets:12 "the landing notice itself"
+nl_id=$OUT
+nl_marks=$fleet/attention/mission-control/alpha/marks
+mkdir -p "$tmp/outside" "$nl_marks/odd
+linked"
+ln -s "$tmp/outside" "$nl_marks/linked"
+printf 'keep me\n' >"$tmp/outside/$nl_id"
+printf 'submitted\n' >"$nl_marks/odd
+linked/$nl_id"
+mc_run mc-event.sh prune --program alpha --kind pr-merged
+case $OUT in "pruned${tab}1") ok "a store with an odd marks folder is pruned" ;; *) fail "the prune beside an odd marks folder said '$OUT' $ERR" ;; esac
+if [ -f "$tmp/outside/$nl_id" ]; then ok "a file outside the marks survives it"; else fail "the prune deleted a file outside the marks"; fi
+if [ -e "$nl_marks/odd
+linked/$nl_id" ]; then fail "the odd folder kept its mark"; else ok "and the odd folder's own mark goes"; fi
+
 if [ "$failures" -ne 0 ]; then
   echo "test-mc-event-gone: $failures failure(s)" >&2
   exit 1

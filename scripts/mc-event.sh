@@ -192,16 +192,13 @@ drop_events() (
     de_dirs+=("$de_md")
   done
   set -f
-  de_marks=$(printf '%s\n' "$1" | while IFS= read -r de_id; do
+  printf '%s\n' "$1" | while IFS= read -r de_id; do
     [ ! -e "$store/events/$de_id" ] && [ ! -L "$store/events/$de_id" ] || continue
     for de_md in ${de_dirs[@]+"${de_dirs[@]}"}; do
       # A directory that cannot be searched hides its mark, so rm is left to say so.
       [ -e "$de_md/$de_id" ] || [ -L "$de_md/$de_id" ] || [ ! -x "$de_md" ] || continue
-      printf '%s\n' "${de_md##*/}/$de_id"
+      printf '%s\0' "$de_md/$de_id"
     done
-  done)
-  [ -z "$de_marks" ] || printf '%s\n' "$de_marks" | while IFS= read -r de_mark; do
-    printf '%s\0' "$store/marks/$de_mark"
   done | xargs -0 rm -f || de_rc=1
   exit "$de_rc"
 )
