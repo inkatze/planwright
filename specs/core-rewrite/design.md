@@ -1,7 +1,7 @@
 # Core rewrite — Design
 
 **Status:** Ready
-**Last reviewed:** 2026-12-22
+**Last reviewed:** 2026-12-24
 **Format-version:** 2
 **Execution:** derived — see the status render
 
@@ -1861,6 +1861,131 @@ circle.
 
 **Chosen because:** the findings fall in two groups, and only one of them
 concerns every slice.
+
+### D-52: A launch says what it is for, and signed work starts one way (N, amendment 9; extends D-44's launch check)
+
+**Decision:** Nothing in the code ties a launch to a goal or to a signed plan,
+so a mission control can work from a list of its own while the plans wait.
+Three rules close that, each held to D-45's test.
+
+1. *The launch check also reads the purpose* (REQ-G1.16), in the same refusal
+   as the usage ladder, the host-wide bound and the landing hold. A stated
+   reason always satisfies it, since the operator asked for a goal or a reason,
+   and one that is written down can be read later. So an urgent fix needs no
+   exemption, and never waits on a list that cannot be read. A reason's words
+   stay on the host where they were given.
+2. *A signed task starts only through `/orchestrate`* (REQ-G1.17), since that
+   is where the sign-off, dependency and one-worker checks are made. Work that
+   is no task of a signed plan is not covered. A launch onto a pull request
+   already open is let through, and the ready flip judges that pull request.
+   The proof is the core's own dispatch record, written when those checks pass;
+   the tasks in flight when the rule turns on are recorded without them. A
+   branch or a name can be made by hand.
+3. *Work under another name* (REQ-G1.18) is judged at the ready flip by the
+   task the pull request itself claims. One that claims no unfinished signed
+   task, but changes a file such a task will deliver, is listed as a suspect
+   and never held.
+
+**What was tested.** The direction weighed first was to refuse, at readiness, a
+pull request from outside `/orchestrate` that changes a file an unfinished
+signed task lists as a deliverable. `scripts/spec-drift-check.sh` makes that
+link today, for tasks finished or not, and accepts a reason in the description
+or a trailer naming the task. Run over the last 200 merged pull requests
+(Sources), it does not hold as a refusal:
+
+- *False refusals.* Of 132 pull requests from outside `/orchestrate` that
+  changed more than specs, up to 92 change a file some unfinished signed task
+  lists. Fixes to shared scripts, the defaults file and the docs are most of
+  the work.
+- *A reason is already routine.* 96 of the 132 carry the line that check asks
+  for. One more reason of the same kind would be written the same way.
+- *It misses real cases.* Four of the 132 say they built a signed task, from a
+  branch `/orchestrate` had not made. Two of those were this bundle's Tasks
+  5.1 and 7, which list no file, so the link says nothing about them. It
+  reaches only a task that names files: 111 of the 171 tasks with no merge
+  found, and Tasks 13 and 15 alone among this bundle's unfinished ones.
+
+Judging by the claim holds only a pull request that says it did signed work.
+That includes a fix that names an unfinished task only to satisfy the drift
+check. Work that hides its claim is not held. The changed files cannot refuse
+it, but they can point at it, so the operator chose to list it
+(`kickoff-brief.md`, amendment 9). The list will be long: 84 of 200 merged pull
+requests would have been on it, about 19 a week (Sources). The 92 above were
+judged by the plans as they stood on the day of measuring, these by the plans
+just before each merge. The list is blind to a task that names no file, or only
+a folder.
+
+**At the launch** nothing reliable was found for relabelled work. A launch that
+names the task in its scope, or in the opening line of its brief or a flight's
+ask, is refused (REQ-G1.17). One that does not looks like any other fix.
+
+**What still gets past.** Stated, with no mechanism invented:
+
+- a goal or a reason that is untrue, or a goal a mission control wrote into
+  the list itself;
+- a purpose carried over to a relaunch, a child session or a pull request's
+  later rounds after the work has changed;
+- signed work that claims no task, or drops the claim once held: it is listed
+  where it changes a file its task names, perhaps only after the merge;
+- a launch whose served record (REQ-E1.19) names the task while its scope and
+  opening line do not: the record is not read;
+- work on one signed task in a pull request that claims another, dispatched
+  one, which is neither held nor listed;
+- a pull request that changes only specs and claims a task `/orchestrate` did
+  not start, which is neither held nor listed;
+- signed work that claims its task only after the ready flip, or openly while
+  REQ-G1.17's switch is off, which is neither held nor listed;
+- a task launched onto a pull request opened for it by hand, up to the ready
+  flip;
+- a task branch made by hand before the rule turned on, recorded as dispatched
+  with the tasks then in flight;
+- a live session told to take on other work, or its subagent, neither being a
+  launch;
+- a session started by calling a launch primitive directly, by a person by
+  hand, or on a host that does not run the core.
+
+**Cost and what it removes** (D-45). Cost: a list the operator keeps, a goal or
+reason on each launch, two refusals, a dispatch verb and its record, one
+readiness condition, one status verb with its list of suspects, and one new act
+of the operator's, approving a pull request that did signed work outside
+`/orchestrate`. Removes: checking each launch against the goals by hand. How
+often: four pull requests in the month measured say they did signed work that
+way. Work that did not say so is not counted, so four is the least it can be.
+
+**Tasks of their own.** Amendment 6's draft already takes Task 15 from three
+days to five, and the dispatch verb and the readiness condition are not in its
+surface. Task 15.2 builds the launch rules and Task 15.3 the ready flip. Each
+rule replaces no path, and sits in a package of its own, so merging one ends
+neither the launch check's window nor readiness's (REQ-H1.13).
+
+**Alternatives considered:**
+- Refuse on any changed file a signed task lists. Rejected because: of the
+  measurement above. The same comparison makes the list of suspects.
+- Narrow that to files the pull request creates, or to over half of a task's
+  listed files. Rejected because: the first flags three, all fixes that
+  existed before an amendment wrote them into a plan; the second flags 37.
+- Ask at the launch how the work differs from the goal's startable tasks.
+  Rejected because: a signed task can nearly always start, so it would be
+  asked nearly every time and answered by rote, and giving a reason in place
+  of a goal skips it.
+- Search the brief at launch for a signed task's name or files. Rejected
+  because: ordinary fixes and reviews name tasks too, and leaving the name
+  out passes it.
+- Accept a recorded reason at the ready flip in place of the operator's
+  approval. Rejected because: the session that did the work would write it,
+  and at about four cases a month the approval costs the operator little.
+- Hold every launch outside the plans while a signed task could start.
+  Rejected because: it would hold most fixes.
+- A closed list of reasons (a red default branch, a fault, something a goal
+  waits on). Rejected because: work that fits none would be given the nearest
+  name.
+- Show the figures as a panel line. Rejected because: the panel's signed rules
+  leave counts out (REQ-C1.9, Task 13.3), and the verb gives them on request.
+
+**Chosen because:** the operator asked for it (Sources), and each rule uses a
+fact the core holds or a claim the work itself makes. Where the walk put a
+choice to the operator, this text holds their answer; `kickoff-brief.md`,
+amendment 9, names the choices that were the drafter's.
 
 ## Cross-cutting concerns
 

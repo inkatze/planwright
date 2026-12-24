@@ -1,7 +1,7 @@
 # Core rewrite — Requirements
 
 **Status:** Ready
-**Last reviewed:** 2026-12-22
+**Last reviewed:** 2026-12-24
 **Format-version:** 2
 **Execution:** derived — see the status render
 
@@ -1191,6 +1191,109 @@ guard mechanism while keeping its outcomes (D-16).
   landing hold, never an unreadable input.
   *(Cites: D-44, D-17; REQ-A1.3; obs:281716e8, obs:f8cb8d43; hub rule r-87
   (Sources).)*
+  **Superseded-by: REQ-G1.16** (2026-12-24) — the check also reads what the
+  launch is for.
+- **REQ-G1.16** (supersedes REQ-G1.11) REQ-G1.11 holds, and the check it
+  defines SHALL read one more input, the launch's purpose. A launch whose
+  settings profile may change a repository, or that has no profile, SHALL name
+  the goal it moves, one on the operator's goals list, or state in words the
+  reason it serves none.
+  - *The list* is a file of the operator's, named by a setting that no
+    repository's own settings can give. It names each goal and the specs that
+    serve it, each with its repository. The core reads it and never writes it.
+  - *Refusal.* A launch that states no reason and names no goal on the list
+    SHALL be refused in the check's one message, beside every other input that
+    held, naming the goals on the list or saying that it cannot be read. The
+    operator-asked pass SHALL NOT pass this input: the operator's ask is a
+    reason, and the launch states it.
+  - *Not asked.* A mission control, a tower and any other session whose
+    profile changes no repository. An urgent fix (a red default branch, a
+    security or money fault) is asked, and naming the fault is its reason.
+  - *Record.* The goal or reason SHALL be written on the session's row before
+    the session starts, and a launch whose record cannot be written SHALL be
+    refused. Unless it names its own, a relaunch or a launch onto a pull
+    request already open takes the one recorded for that work, a session
+    started by another session its starter's, and a worker `/orchestrate`
+    dispatches the goal its spec is listed under or, with none or where the
+    list or its setting cannot be read, that signed spec as its reason. A
+    purpose so taken is not checked again, against the list or its setting.
+  - *Queue.* A launch put in a queue SHALL be checked for its purpose then, and
+    not queued where a launch would be refused for it. It is replayed with the
+    goal or reason it was queued with, and is not checked for one again.
+  - *Another host.* A reason's words SHALL stay on the host where they were
+    given, since they can quote the operator (REQ-E1.19). That host SHALL write
+    them to its own record before it sends the launch, and refuse the launch if
+    it cannot. A launch sent to another host SHALL carry its goal, or only the
+    fact that a reason was given and which launch holds it. That fact is the
+    recorded purpose there, for a relaunch, a queued launch or a child on that
+    host too.
+  - *No list, or an unreadable one.* With none configured, as shipped, nothing
+    is asked, what is given is recorded, and the doctor says no list is
+    configured. A list that cannot be read is an unreadable input to a launch
+    that names a goal. A setting that cannot be read is one to every launch
+    asked, save one that states a reason or takes a recorded purpose: either
+    satisfies this input whatever the list holds, so the list is no input to
+    that launch.
+
+  Whether a goal or a reason is true is outside what code can judge (D-52).
+  *(Cites: D-52, D-44, D-17; REQ-A1.3, REQ-E1.19.)*
+- **REQ-G1.17** An unfinished task of a signed spec (one Ready or Active) SHALL
+  be started only through `/orchestrate`. The core SHALL refuse any other
+  launch that would start one, whether or not a goals list is configured,
+  naming the `/orchestrate` step that starts it, and neither a reason nor the
+  operator-asked pass SHALL let it through. This rule covers tasks of signed
+  specs only: work that is no such task is not held by it. What purpose its
+  launch is asked is REQ-G1.16's to say, beside the record REQ-E1.19 has it
+  name.
+  - *A launch would start a task* when its profile may change a repository, or
+    it has none, and its scope (in the launcher's task form) or the
+    `/execute-task` line that opens its brief or, for a flight, the caller's
+    ask names an unfinished task that has no dispatch record for the launch's
+    branch. A launch onto a pull request already open is not refused here;
+    REQ-G1.18 judges that pull request.
+  - *The dispatch record* SHALL be written only by the core, and kept in the
+    decision log (REQ-B1.6): by its own dispatch verb, once the checks
+    `/orchestrate` makes before a dispatch have passed, and, each time this
+    rule's switch turns on, once for each task then in flight. Apart from that
+    recording, a branch, a marker or a session's name SHALL never stand for it.
+    A launch that fails after it ends it, and a dispatch sent to another host
+    carries it there.
+  - *Signed and unfinished* are read from the default branch, never from the
+    launch's or the pull request's own. A task whose work has merged is
+    finished here. A spec whose status cannot be read counts as signed, and a
+    task whose state cannot be read as unfinished.
+
+  *(Cites: D-52; REQ-A1.1, REQ-A1.3, REQ-B1.6.)*
+- **REQ-G1.18** Signed work done under another name SHALL be met at the ready
+  flip, and work outside the signed plans SHALL be listed.
+  - *At the ready flip.* Readiness (REQ-C1.6) SHALL show a pull request not
+    ready while it claims an unfinished task of a signed spec that has no
+    dispatch record for its branch, unless an operator approval record
+    (REQ-E1.5) for its ready flip names its current head. A claim is one of
+    three things: a commit's `Planwright-Task` trailer, that line in the
+    description, or a task branch's name. A claim that cannot be read holds the
+    flip. A pull request that changes only specs is not held: a task may itself
+    deliver plan amendments. No claim is judged for a ready flip while
+    REQ-G1.17's switch is off, so this rule's shadow window opens only once
+    that switch is on and the tasks in flight have their records.
+  - *Listed.* A status verb SHALL list a program's launches of the last seven
+    days under signed tasks, goals outside them, stated reasons, and none
+    given, each with its recorded words or, for a reason held on another host,
+    the launch that holds it.
+  - *Suspects.* The same list SHALL show each pull request of the program's
+    repositories, open now or merged in those seven days, that claims no
+    unfinished task of a signed spec but changes a file such a task will
+    deliver, with the files and the tasks. An open one is judged by the plans
+    on their own default branch when the list is read, a merged one by those
+    there just before its merge. Being on the list SHALL never hold a ready
+    flip, so the operator may see a suspect only after it has merged. What a
+    task will deliver is each path in backquotes in its Deliverables, compared
+    whole and only with changes to the repository the task belongs to; a task
+    that names no path matches nothing. A plan that cannot be read, or a pull
+    request whose claim or changed files cannot be, SHALL be a line of its own
+    on the list, saying so. The list waits on no switch.
+
+  *(Cites: D-52, D-11; REQ-A1.1, REQ-C1.6, REQ-E1.5.)*
 - **REQ-G1.6** Model and effort tiers SHALL be resolved by the core per launch
   kind and per step, and a shipped default SHALL change only with the
   measured cost and catch data that justify it, cited in the change.
@@ -1656,6 +1759,15 @@ guard mechanism while keeping its outcomes (D-16).
   Tasks 5.2 and 8.1 follow the split. Expression-only: REQ-G1.9, D-25's window
   defaults and the unmerged tasks that cited REQ-H1.5 or REQ-H1.11 name the
   successors.
+- 2026-12-24: Amendment 9, drafted at the operator's ask for a walk with them,
+  whose sign-off decides whether D-45's freeze lifts for it (the record is in
+  `kickoff-brief.md`'s amendment log). REQ-G1.16 supersedes REQ-G1.11: the
+  launch check also reads what a launch is for, a goal on the operator's list
+  or a stated reason. New REQ-G1.17 (a signed task starts only through
+  `/orchestrate`) and REQ-G1.18 (signed work under another name is held at the
+  ready flip, and work outside the plans is listed); design D-52. New Tasks
+  15.2 and 15.3 build them, and Task 15.1 waits on Tasks 15.3 and 12.1.
+  Expression-only: Task 15's citation names the successor.
 
 ## Sources
 
@@ -1878,3 +1990,19 @@ guard mechanism while keeping its outcomes (D-16).
   mechanisms as more than they yield (a word list for dateless requests,
   a sign-off check on the export, a fix looked up in another program's
   store), each then cut (D-45, judged and not added).
+- **Amendment 9's evidence** (this host, read 2026-12-24). The operator's ask,
+  put to them by the hub: "Nothing stops a mission control from running its own
+  hand-made list instead of your signed plans, and no planned task fixes that.
+  Should I have a plan change drafted so that every launch must name its goal
+  or give a reason, and work on a signed task has to go through /orchestrate?"
+  Their answer: "Draft the plan change (Recommended)". The measurement D-52
+  cites: this repository's last 200 merged pull requests (2026-11-21 to
+  2026-12-24), each one's changed files, commit trailers, added test labels and
+  description read against the task deliverables of every Ready bundle as main
+  held them that day. A task counted as finished from its task branch's merge
+  or a merged commit's trailer, so one finished another way counted as
+  unfinished. A pull request counted as `/orchestrate`'s when its branch had a
+  task branch's name, so one made by hand under such a name is not among the
+  four D-52 counts. The suspects D-52 counts were measured separately, over the
+  200 merged from 2026-11-23 to 2026-12-24, each against the plans as they
+  stood just before its merge.
