@@ -368,3 +368,13 @@ for review, where your repository leaves that to you, still asks you in
 its window. If that safety check keeps refusing, the session pauses auto
 mode and asks you in its window. A mission-control session you open
 yourself keeps your own settings.
+
+In auto mode, the same check also judges the approvals mission control
+gives to the sessions it runs, and the messages it sends them. It can
+refuse one even when that session's own settings allow the act. planwright
+cannot turn the check off while auto mode is on, and the check gives only
+a short label as its reason, not how it decided. In one session we looked
+at, one of 189 approvals written in the same form was refused; why that one
+was is a guess, and it can happen again. When it does, mission control
+gives you the refusal in its exact words, looks for no other way to get the
+same thing done, and leaves the act to you.
