@@ -98,6 +98,27 @@ var profiles = map[string]profile{
 		extra: map[string]any{"agent_id": "agent-7", "agent_type": "Explore"}},
 }
 
+// REQ-E1.16: two sessions of one kind making one call log one call digest,
+// and sessions of two kinds do not, on the decision and on the harness's
+// refusal alike.
+func TestTheSameCallLogsTheSameCallDigest(t *testing.T) {
+	s := open(t)
+	one := func(id, kind, cwd string) {
+		h := &Hook{Store: s, Decide: floorOnly(), Getenv: env(profiles[kind].env)}
+		if err := h.PreToolUse(t.Context(), payload(t, map[string]any{"session_id": id, "tool_name": "Bash", "tool_use_id": "toolu_1", "cwd": cwd,
+			"tool_input": map[string]any{"command": "make", "description": cwd}})); err != nil {
+			t.Fatal(err)
+		}
+	}
+	one("s-1", call.HeadlessWorker, "/w/one")
+	one("s-2", call.HeadlessWorker, "/w/two")
+	one("s-3", call.TmuxSession, "/w/one")
+	es := logged(t, s)
+	if len(es) != 3 || es[0].Call == "" || es[0].Call != es[1].Call || es[0].Call == es[2].Call || es[0].Digest == es[0].Call {
+		t.Errorf("logged %+v", es)
+	}
+}
+
 // REQ-D1.1: the hook decides in every session type, and each decision is in
 // the decision log with the digest of its inputs.
 func TestEverySessionTypeIsLoggedWithItsDigest(t *testing.T) {

@@ -728,6 +728,9 @@ type DecisionEntry struct {
 	// kind:name.
 	Path   string `json:"path,omitempty"`
 	Digest string `json:"digest"`
+	// Call is the digest of the call apart from its session: equal for two
+	// sessions of one kind making the same call.
+	Call string `json:"call,omitempty"`
 	// Floor names the floor acts an allowed call holds: a floor disagreement.
 	Floor string `json:"floor,omitempty"`
 }
