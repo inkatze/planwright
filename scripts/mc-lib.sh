@@ -414,19 +414,39 @@ mc_unread_workers() {
 # other hosts; scripts/mc-remote.sh --help has its format.
 mc_remote_store() { printf '%s\n' "$1/mission-control/remote-workers"; }
 
+# mc_remote_dir <fleet home> <program> <host>: what that host said last, for the
+# program. Each capital carries a mark, since a file system may fold the case.
+mc_remote_dir() {
+  printf '%s/mission-control/%s/remote/%s\n' "$1" "$2" "$(printf '%s' "$3" | sed 's/[A-Z]/+&/g')"
+}
+
+# mc_proc_start <pid>: an identity for the process fixed for its life, or
+# nothing: the boot and the start in clock ticks where procfs shows them,
+# else ps's start time in UTC, so the caller's time zone never changes it
+# and a recycled pid never matches it.
+mc_proc_start() {
+  if [ -r "/proc/$1/stat" ]; then
+    mps_boot=$(head -n 1 /proc/sys/kernel/random/boot_id 2>/dev/null) || mps_boot=''
+    B=$mps_boot awk '{ sub(/.*\) /, ""); print "boot:" ENVIRON["B"] ":" $20 }' "/proc/$1/stat" 2>/dev/null
+  elif [ ! -d /proc/self ]; then
+    TZ=UTC0 ps -p "$1" -o lstart= 2>/dev/null | awk 'NF { $1 = $1; print }'
+  fi
+}
+
 # mc_remote_tracked <fleet home> <program>: the program's lines of that record,
-# <host><TAB><worker> each. None when there is no record; fails on one that
-# cannot be read.
+# <host><TAB><worker><TAB><dispatch epoch> each. None when there is no record;
+# fails on one that cannot be read. Compared as strings: awk takes 1.1 and 1.10
+# for one number.
 mc_remote_tracked() {
   mrt_f=$(mc_remote_store "$1")
   [ -e "$mrt_f" ] || [ -L "$mrt_f" ] || return 0
   [ ! -L "$mrt_f" ] && mc_format_ok "$mrt_f" || return 1
-  P=$2 awk -F '\t' 'NR > 1 && $6 == ENVIRON["P"] { print $1 "\t" $2 }' "$mrt_f"
+  P=$2 awk -F '\t' 'NR > 1 && ($6 "") == (ENVIRON["P"] "") { print $1 "\t" $2 "\t" $5 }' "$mrt_f"
 }
 
 # mc_remote_facts <program>: what a pending-prompt of a worker on another host
-# is judged by: `J`, once the record was read; a `T<TAB><host><TAB><worker>`
-# line per recorded worker; and per host whose waiting list reads, `H<TAB>
+# is judged by: `J`, once the record was read; a `T<TAB><host><TAB><worker>
+# <TAB><epoch>` line per recorded worker; and per host whose waiting list reads, `H<TAB>
 # <host>` and a `W<TAB><host><TAB><worker><TAB><id>` line per request on it.
 mc_remote_facts() {
   mrf_home=$(mc_fleet_home) || return 0
@@ -436,7 +456,7 @@ mc_remote_facts() {
   printf '%s\n' "$mrf_rows" | awk 'NF { print "T\t" $0 }'
   while IFS= read -r mrf_h; do
     mc_valid_handle "$mrf_h" || continue
-    mrf_f="$mrf_home/mission-control/$1/remote/$mrf_h/waiting"
+    mrf_f="$(mc_remote_dir "$mrf_home" "$1" "$mrf_h")/waiting"
     [ -f "$mrf_f" ] || continue
     mrf_w=$(awk 'NF' "$mrf_f" 2>/dev/null) || continue
     printf 'H\t%s\n' "$mrf_h"
@@ -461,8 +481,8 @@ EOF
 # request its text says how to answer; one whose text is not whole, or not the
 # keeper's (scripts/mc-keeper.sh pending_arrivals_pass and pending_prompts), is
 # kept, and so is one naming a worker whose journal cannot be read. One raised
-# for a worker on another host (scripts/mc-remote.sh) is gone only once a whole
-# read of that host no longer lists its request, or the worker's record was
+# for a worker on another host (scripts/mc-remote.sh) is gone only once a read
+# of that worker there no longer lists its request, or the worker's record was
 # dropped: a failed read leaves the list as it was. <seconds> is all it may spend asking the forge, the events it does not
 # get to being kept; without it every pull request is asked about.
 mc_event_gone() {
