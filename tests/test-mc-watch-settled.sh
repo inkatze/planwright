@@ -90,6 +90,21 @@ again=$OUT
 mc_run mc-watch.sh pass --program alpha --now "$T"
 check "a stamp ahead of the clock does not hold the removal back" gone "$again"
 
+# A follow-up waiting for a prompt event is raised by the pass that drops the
+# only one there is, as the event was in the store when the pass began.
+setup '[]'
+T=300000
+mc_run mc-kb.sh init --program alpha
+mc_run mc-kb.sh followup add --program alpha --owner mission-control --trigger event:pending-prompt --done operator --text "look at the prompt"
+expect_rc "a follow-up on a prompt event is recorded" 0
+mkdir -p "$fleet/streamjson/pw-1"
+printf 'dddd4444-0002\tpermission\t1000\tanswered\t1001\n' >"$fleet/streamjson/pw-1/journal"
+prompt $((T - 7200)) dddd4444-0002
+settled=$OUT
+mc_run mc-watch.sh pass --program alpha --now "$T"
+expect_out "a follow-up is raised for a prompt event the same pass drops" "followup${tab}raised${tab}"
+check "and the event is dropped" gone "$settled"
+
 if [ "$failures" -ne 0 ]; then
   echo "test-mc-watch-settled: $failures failure(s)" >&2
   exit 1

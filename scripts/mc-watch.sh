@@ -107,20 +107,20 @@ scripts/lock-lib.sh), so two runners never interleave, and in order:
      resolve, or a cadence that does not parse, is reported unresolvable and neither armed nor
      evented, a live loop for it stopped; a record no longer in the
      catalog's armed set is disarmed;
-  4. old events pruned (scripts/mc-event.sh prune) and, once an hour, the
-     pending-prompt events over an hour old whose requests are all settled
-     (its --gone rule, which keeps one it cannot judge; printed as
-     `event<TAB>settled<TAB>pruned<TAB><n>`), the snapshots
+  4. old events pruned (scripts/mc-event.sh prune), the snapshots
      (scripts/mc-snapshot.sh refresh), the due follow-ups raised as events
-     (scripts/mc-followups.sh raise), the wake relay and the tick
+     (scripts/mc-followups.sh raise) and, once an hour, the pending-prompt
+     events over an hour old whose requests are all settled dropped (the
+     prune's --gone rule, which keeps one it cannot judge; printed as
+     `event<TAB>settled<TAB>pruned<TAB><n>`), the wake relay and the tick
      (scripts/mc-wake.sh relay, tick), each of these two stopped after two
      minutes, and killed 15 seconds later if still running, so a hung one
      cannot hold up the next pass: that prints
      `wake<TAB>cut<TAB>relay|tick<TAB><seconds>` and fails the pass, and
      what was not delivered stays pending for the next one.
 A step that took over five seconds adds `slow<TAB><step><TAB><seconds>`, the
-step being duties, budget, watchers (when it did not fail), prune, settled,
-snapshot, followups, relay or tick.
+step being duties, budget, watchers (when it did not fail), prune, snapshot,
+followups, settled, relay or tick.
 One line per act: armed, rearmed, updated, running (with `unverified` when the
 process table could not be read for its pid, and nothing is re-armed),
 paused (with the rung or the spend class), unresolvable, disarmed, stopped
@@ -548,10 +548,11 @@ EOF
   done
   took watchers "$from"
   step event prune mc_event prune --program "$program" ${now_args[@]+"${now_args[@]}"} || status=1
-  step event settled prune_settled || status=1
   step snapshot snapshot /bin/bash "$script_dir/mc-snapshot.sh" refresh --program "$program" \
     --rung "$rung" ${now_args[@]+"${now_args[@]}"} || status=1
   step followup followups /bin/bash "$script_dir/mc-followups.sh" raise --program "$program" ${now_args[@]+"${now_args[@]}"} || status=1
+  # After the follow-ups, which can wait on a kind this may drop the last of.
+  step event settled prune_settled || status=1
   wake_step relay || status=1
   wake_step tick ${now_args[@]+"${now_args[@]}"} || status=1
   return "$status"
