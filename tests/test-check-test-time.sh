@@ -844,8 +844,7 @@ gate_script="$(cat "$REPO_ROOT/scripts/ci-check-gate.sh")"
   assert_contains "the check job passes each report as --report" "$check_block" 'set -- "$@" --report "$r"'
   assert_contains "the test job runs one shard of the suite" "$test_block" 'mise run test -- --shard "$SHARD/$SHARDS"'
   assert_contains "the shard count comes from the matrix" "$test_block" 'SHARDS: ${{ strategy.job-total }}'
-  assert_contains "each shard logs its processor model" "$test_block" "grep -m1 'model name' /proc/cpuinfo"
-  assert_contains "each shard logs the time of a fixed piece of work" "$test_block" 'fixed work: 500 process starts in'
+  assert_contains "each shard logs its runner's speed" "$test_block" 'run: /bin/sh scripts/ci-runner-speed.sh'
   assert_contains "each shard uploads its timing report" "$test_block" 'name: timing-report-${{ matrix.shard }}'
   assert_contains "the lint job runs every gate but the suite and the core jobs' gates" "$lint_block" "mise run check:non-test"
 }
