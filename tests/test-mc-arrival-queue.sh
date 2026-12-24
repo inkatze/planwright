@@ -139,6 +139,36 @@ case $OUT in
 esac
 
 # ---------------------------------------------------------------------------
+# The waiter gives up its place before it reads the journal: in the other
+# order, a request recorded between the two would find the place taken and be
+# read by nobody but the watch.
+# ---------------------------------------------------------------------------
+real_awk=$(type -P awk)
+mkdir "$tmp/orderbin"
+cat >"$tmp/orderbin/awk" <<EOF
+#!/bin/sh
+for a in "\$@"; do
+  [ "\$a" = "$fleet/streamjson/cp-q-h/journal" ] || continue
+  if [ -L "$fleet/streamjson/cp-q-h/arrival.lock" ]; then echo taken; else echo free; fi >>"$tmp/reads"
+done
+exec "$real_awk" "\$@"
+EOF
+chmod +x "$tmp/orderbin/awk"
+pp_fresh cp-q-h 1 7000
+hold
+PATH="$tmp/orderbin:$PATH" arrive cp-q-h first.out
+first=$ARRIVED
+poll_until --what "the waiter's place" -- queued cp-q-h || fail "the waiter never queued"
+: >"$tmp/reads"
+free
+wait "$first"
+if grep -q free "$tmp/reads" && ! grep -q taken "$tmp/reads"; then
+  ok "the waiter reads the journal only once its place is given up"
+else
+  fail "the waiter's journal reads found its place: $(tr '\n' ' ' <"$tmp/reads")"
+fi
+
+# ---------------------------------------------------------------------------
 # A waiter killed outright leaves its place behind; the next arrival takes it
 # over and raises both requests.
 # ---------------------------------------------------------------------------
