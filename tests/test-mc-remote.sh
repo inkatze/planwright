@@ -173,7 +173,7 @@ done
 kill -TERM "$launch_pid"
 wait "$launch_pid"
 RC=$? ERR=$(cat "$tmp/stderr") OUT=''
-left=$(ps -A -o pgid= -o args= | awk -v g="$launch_pid" '$1 == g && /fleet-remote\.sh/')
+left=$(ps -A -ww -o pgid= -o args= | awk -v g="$launch_pid" '$1 == g && /fleet-remote\.sh/')
 rm -f "$far/mac.linger"
 expect_rc "a launch ended by a signal says so" 143
 if [ -z "$left" ]; then ok "leaving no part of itself to signal a process id later"; else fail "still running: $left"; fi
