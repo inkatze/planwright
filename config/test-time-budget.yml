@@ -102,9 +102,9 @@
 # raise is for that, not for slow runners. Six comparable runs measured 13.25s
 # to 13.78s (mean 13.44s, standard deviation 0.19s); 14.0s is their mean plus
 # three deviations. That is under 2% over the slowest run, not the usual 30-50%
-# headroom, so a further slowdown still trips the gate. The way back: make
-# those script calls cheaper with every check kept, then lower this to 13.5s or
-# less.
+# headroom, so a further slowdown still trips the gate. The way back:
+# make this check allow for runner speed and lower this to 13.5s or less, then
+# make those script calls cheaper with every check kept.
 per_file_seconds: 120
 suite_mean_file_seconds: 14.0
 shard_wall_seconds: 400
