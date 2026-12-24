@@ -97,12 +97,14 @@
 # setup, about a minute, and the cap is about twice the day's suite, past
 # which the per-shard budget makes the growth visible again.
 #
-# Mean per file raised for now. Scripts the suite calls constantly start the
-# compiled core on each call, which made those calls slower; the raise is for
-# that, not for slow runners. Six comparable runs measured 13.25s to 13.78s
-# (mean 13.44s, standard deviation 0.19s); 14.0s is their mean plus three
-# deviations. The way back: make those script calls cheaper with every check
-# kept, then lower this to 13.5s or less.
+# Mean per file raised 2026-12-24, for now. Scripts the suite calls constantly
+# start the compiled core on each call, which made those calls slower; the
+# raise is for that, not for slow runners. Six comparable runs measured 13.25s
+# to 13.78s (mean 13.44s, standard deviation 0.19s); 14.0s is their mean plus
+# three deviations. That is under 2% over the slowest run, not the usual 30-50%
+# headroom, so a further slowdown still trips the gate. The way back: make
+# those script calls cheaper with every check kept, then lower this to 13.5s or
+# less.
 per_file_seconds: 120
 suite_mean_file_seconds: 14.0
 shard_wall_seconds: 400
