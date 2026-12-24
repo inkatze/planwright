@@ -172,6 +172,11 @@ on this account can already start a worker. The file changes nothing for a
 launch without the flag, nor for a caller that is itself a session on this
 host.
 
+What holds a launch is below. Once the core's launch check is switched on
+(docs/core-rewrite/launch-check.md) it judges these holds together, with a hold
+on the program's pull requests that are not ready (launch_landing_hold), and
+refuses once, naming each that held.
+
 While the program's usage hold lasts
 (scripts/mc-usage.sh held) every kind but mission-control is refused unless
 --operator-asked marks work the operator asked for; the refusal names the

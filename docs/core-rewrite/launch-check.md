@@ -1,0 +1,89 @@
+# The launch check
+
+Whether a session may be launched is judged once, in the core
+(`core/internal/admission`), from three inputs read together. A launch that is
+held gets one refusal naming each input that held it. Its live switch is off
+when it merges: until it goes live, `scripts/mission-control-launch.sh` decides
+with its own two holds and the core only compares.
+
+## The inputs
+
+| Input | Holds when | Setting |
+| --- | --- | --- |
+| `usage` | the program's usage hold is on (`scripts/mc-usage.sh held`) | `mission_control_usage_hold` |
+| `bound` | the sessions at work on this host, of every program, reach the bound | `fleet_host_max_live_workers` |
+| `landing` | the program's open pull requests that are not ready reach the hold | `launch_landing_hold` |
+
+| Launch kind | Held by |
+| --- | --- |
+| worker, reviewer, ad-hoc | all three |
+| tower, orchestrator | `usage` |
+| mission-control | nothing |
+
+The bound counts the registry rows that reserved their place before this
+launch, leaving out mission controls and sessions marked waiting. The number of
+sessions at work is the load the check reads; it does not look at the
+processor.
+
+Landing counts the pull requests open in the program's repositories whose
+branch is a unit's (a spec task's or a flight's) in that repository itself, and
+that [readiness](readiness.md) does not call ready. It holds only a launch that
+would open another: one given `--pr`, or whose branch already heads an open
+pull request, passes it. The forge is asked for readiness only while the count
+could still reach the hold.
+
+## An input that cannot be read
+
+It holds the launch, whoever asked for it, and raises a
+`launch-input-unreadable` event. It is never taken for zero or for clear. A
+session row that is torn or of another form, a setting that does not resolve, a
+usage store that does not parse, a program repository whose origin is not on
+the forge, and a pull request whose state did not arrive whole are all
+unreadable. A program repository with no origin has no pull requests.
+
+## The operator's ask
+
+`--operator-asked` takes a launch past every hold that was read. Each pass is
+recorded first (`usage-bypass`, `host-cap-bypass`, `landing-bypass`), and a
+pass that cannot be recorded refuses the launch.
+
+## The command
+
+`planwright launch-check` is called by the launch script, with `--program` and
+`--fleet` (the fleet home) on every call:
+
+- `deciding` prints `switch<TAB>off` or `switch<TAB>live`: whose holds decide.
+- `admit` prints `admitted`, or `refused<TAB><message>` and exits 4.
+- `holds` prints a line for `usage` and `bound`, `<input><TAB><state><TAB><why>`,
+  and exits 4 when either holds. The state is `off`, `clear`, `held` or
+  `unreadable`.
+- `observe` compares the script's readings with the core's, for the shadow.
+
+## Switched off, and live
+
+- **Switch off.** The script's holds decide, exactly as without the core. It
+  then hands their readings to `observe`, which can neither hold nor pass the
+  launch, and never downloads a core. Where the two differ, both are read
+  again, and a difference is recorded only if it lasts: a session that started
+  in between is none.
+- **Switch on.** The script reserves the session's name, asks `admit`, and
+  releases the reservation on a refusal.
+- **The switch cannot be read, or there is no core.** The script's holds
+  decide, unless the core has decided in that fleet home before
+  (`mission-control/launch-check-live` marks it). Then the launch is refused.
+- **The kill switch** ([the shadow hook](shadow-hook.md)) gives the holds back
+  to the script while it is thrown.
+
+The shadow compares `usage` and `bound`. Landing replaces nothing, so there is
+nothing to compare it with, and while the switch is off it is not read. It
+reads the store's step records, so turn on
+[the step machine](step-machine.md) and [readiness](readiness.md) first:
+without their records no pull request reads as ready.
+
+Two differences from the script's holds are meant. The script passes over a
+session row it cannot read, which the shadow records as a difference when it
+happens. And it lets the operator's ask past a usage hold it cannot read, which
+no reading shows.
+
+The committed comparison (`core/compare/launch-check`) runs `holds` beside
+`scripts/launch-holds.sh`, which prints the script's own readings.

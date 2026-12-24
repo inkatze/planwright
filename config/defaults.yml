@@ -116,6 +116,15 @@ fleet_max_parallel_units: 3
 # host-cap-bypass event recorded first.
 fleet_host_max_live_workers: 6
 
+# How many of a program's open pull requests may be not ready before a launch
+# that would open another is held, so finished work lands before more starts.
+# Read by the core's launch check once that is switched on
+# (docs/core-rewrite/launch-check.md); until then nothing reads it. A positive
+# integer, `off` for no hold, or `fleet_max_parallel_units` for that setting's
+# number. A launch onto an open pull request is never held by it, and an
+# operator-asked launch passes it, with a landing-bypass event recorded first.
+launch_landing_hold: fleet_max_parallel_units
+
 # How /execute-task sequences a unit's steps (D-5, REQ-C1.3). `per-step` runs
 # implementation and each step the convergence point runs in its own fresh
 # /resume-seeded session, so context stays bounded and each review's perspective
