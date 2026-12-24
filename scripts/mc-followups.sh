@@ -26,9 +26,10 @@ done
 . "$script_dir/mc-lib.sh" || exit 2
 
 EVENT_TEXT_MAX=300
+tab=$(printf '\t')
 
 usage() {
-  mc_usage_fail "usage: mc-followups.sh raise --program <p> [--now <epoch>]"
+  mc_usage_fail "usage: mc-followups.sh raise|list --program <p> [--now <epoch>]"
 }
 
 help_text() {
@@ -43,14 +44,32 @@ Usage:
       of now and every event kind the program's attention store holds, and
       emit one followup-due event per due item, its subject the item's id
       and its text the owner, the trigger and the ask. Prints
-      raised<TAB><follow-up id><TAB><event id> per event. An item already
-      raised is not raised again while it stays open: its id is kept in
-      <runtime>/followups-raised, so pruning the event does not raise it
-      afresh. Closing the item (mc-kb.sh followup close) is the act that
-      ends it. A program with no ledger yet raises nothing.
+      raised<TAB><follow-up id><TAB><event id> per item. An item goes off
+      once for each time it is scheduled: once when it is opened, and once
+      more after each acknowledgement (mc-kb.sh followup ack), when its new
+      date comes or an event of its new class is raised no earlier than the
+      acknowledgement. Until it is acknowledged again it stays quiet, even
+      once the event is pruned: <runtime>/followups-raised keeps
+      id<TAB>acked<TAB>trigger<TAB>event id for the last time it went off.
+      Closing the item (mc-kb.sh followup close) ends it. A program with no
+      ledger yet raises nothing.
+
+      A line of that file holding only an id is from a version that never
+      raised an item twice. Its item is due again when it was acknowledged
+      since, unless the store still holds a later followup-due event for
+      it. Two or more such items due in one pass are raised as one event,
+      its subject followups-due-again and its text their count and the list
+      command below.
+  mc-followups.sh list --program <p> [--now <epoch>]
+      the open items that went off and were not acknowledged since, and
+      those due but not recorded as raised, one line each:
+      <event id><TAB><id><TAB><owner><TAB><trigger><TAB><acked><TAB><next>
+      <TAB><text>, the event being the one that raised the item, or - when
+      none is recorded.
 
 Exit codes: 0 done; 1 the ledger, the event store or the record cannot be
-read or written; 2 usage; 3 the program is not configured.
+read or written (an alert that could not be recorded is raised again on the
+next pass); 2 usage; 3 the program is not configured.
 
 Portable bash 3.2 / BSD tooling.
 HELP
@@ -64,7 +83,7 @@ esac
 [ $# -ge 1 ] || usage
 verb=$1
 shift
-[ "$verb" = raise ] || usage
+case $verb in raise | list) ;; *) usage ;; esac
 program=""
 now=""
 while [ $# -gt 0 ]; do
@@ -97,8 +116,9 @@ day=${day%%T*}
 
 # The event kinds the store holds are the events the pass has seen; the
 # followup-due events this script wrote are left out, so an item never
-# triggers itself.
-events=$(mc_event list --program "$program" --limit 500 2>/dev/null) || mc_fail "cannot read the event store"
+# triggers itself. The limit is far past any store: the listing starts at the
+# oldest event, and the one an item waits on is among the newest.
+events=$(mc_event list --program "$program" --limit 1000000 2>/dev/null) || mc_fail "cannot read the event store"
 event_args=()
 for kind in $(printf '%s\n' "$events" | awk -F '\t' '$3 != "followup-due" && $3 != "" { print $3 }' | sort -u); do
   event_args+=(--event "$kind")
@@ -106,38 +126,119 @@ done
 
 due=$(mc_kb followup due --program "$program" --date "$day" ${event_args[@]+"${event_args[@]}"}) \
   || mc_fail "cannot read the follow-up ledger"
-[ -n "$due" ] || exit 0
-
+rows=""
+if [ "$verb" = list ]; then
+  rows=$(mc_kb followup list --program "$program") || mc_fail "cannot read the follow-up ledger"
+elif [ -z "$due" ]; then
+  exit 0
+fi
 seen=""
 if [ -f "$raised" ]; then seen=$(cat "$raised") || mc_fail "cannot read $raised"; fi
+
+# tagged <tag> <rows>: the rows, each with the tag as a first field.
+tagged() { [ -z "$2" ] || printf '%s\n' "$2" | T=$1 awk '{ print ENVIRON["T"] "\t" $0 }'; }
+
+# The one reading of what went off: the events (E), the record (R), the due
+# rows (D) and, to list, the whole ledger (L). For raise, one
+# <again|new><TAB><id><TAB><acked><TAB><trigger><TAB><owner><TAB><text> line
+# per due item that has not gone off for its present schedule, `again` for
+# one an id-only line holds; for list, the lines the help describes.
+items=$(
+  {
+    tagged E "$events"
+    tagged R "$seen"
+    tagged D "$due"
+    tagged L "$rows"
+  } | V=$verb awk -F '\t' -v OFS='\t' '
+    # at <time stamp>: its epoch; 0 for one that is no time stamp, so an
+    # unreadable acknowledgement alerts rather than hides. Civil-date
+    # arithmetic, since the date flags differ across GNU, BSD and busybox.
+    function at(s,   a, y, m, era, yoe, doy) {
+      if (s !~ /^[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9]Z$/) return 0
+      split(s, a, /[-T:Z]/)
+      y = a[1] + 0; m = a[2] + 0
+      if (m <= 2) y--
+      era = int(y / 400); yoe = y - era * 400
+      doy = int((153 * (m + (m > 2 ? -3 : 9)) + 2) / 5) + a[3] - 1
+      return (era * 146097 + yoe * 365 + int(yoe / 4) - int(yoe / 100) + doy - 719468) * 86400 + a[4] * 3600 + a[5] * 60 + a[6]
+    }
+    # went_off: whether the item went off for its present schedule, BY the
+    # event that raised it.
+    function went_off(id, acked, trig) {
+      BY = "-"
+      if ((id, acked, trig) in rec) { BY = rec[id, acked, trig]; return 1 }
+      if (!(id in old) || (id in kept)) return 0
+      if (id in last && (acked == "-" || last[id] > at(acked))) { BY = by[id]; return 1 }
+      return acked == "-"
+    }
+    # came: whether a due trigger came for this schedule. A date did; an
+    # event raised before the acknowledgement is the one it answered.
+    function came(acked, trig) {
+      return trig !~ /^event:/ || acked == "-" || newest[substr(trig, 7)] + 0 >= at(acked)
+    }
+    { acked = $11 == "" ? "-" : $11 }
+    $1 == "E" && $4 == "followup-due" { if (!($5 in last) || $3 + 0 >= last[$5]) { last[$5] = $3 + 0; by[$5] = $2 } }
+    $1 == "E" && $4 != "followup-due" { if ($3 + 0 > newest[$4] + 0) newest[$4] = $3 + 0 }
+    $1 == "R" && NF == 2 { old[$2] = 1 }
+    $1 == "R" && NF > 2 { kept[$2] = 1; rec[$2, $3, $4] = $5 }
+    $1 == "D" && came(acked, $5) {
+      due[$2, acked, $5] = 1
+      if (ENVIRON["V"] == "raise" && !went_off($2, acked, $5)) print (($2 in old) && !($2 in kept) ? "again" : "new"), $2, acked, $5, $4, $7
+    }
+    $1 == "L" && $6 == "open" && (went_off($2, acked, $5) || (($2, acked, $5) in due)) { print BY, $2, $4, $5, acked, $12, $7 }
+  '
+) || mc_fail "cannot tell which follow-ups are due"
+[ -n "$items" ] || exit 0
+if [ "$verb" = list ]; then
+  printf '%s\n' "$items"
+  exit 0
+fi
+
+# record <event id> <items>: the items as gone off, each in place of its line
+# before. Called after the event lands, so a failed write repeats the event
+# on the next pass instead of losing the alert.
+record() {
+  rc_kept=""
+  if [ -e "$raised" ]; then
+    rc_kept=$(printf '%s\n' "$2" | awk -F '\t' 'NR == FNR { drop[$2] = 1; next } !($1 in drop)' - "$raised") || return 1
+  fi
+  {
+    [ -z "$rc_kept" ] || printf '%s\n' "$rc_kept"
+    printf '%s\n' "$2" | E=$1 awk -F '\t' -v OFS='\t' '{ print $2, $3, $4, ENVIRON["E"] }'
+  } | mc_write "$raised"
+}
+
 status=0
-while IFS='	' read -r id _ owner trigger _ text _; do
-  [ -n "$id" ] || continue
-  case "
-$seen
-" in
-    *"
-$id
-"*) continue ;;
-  esac
-  text=$(sanitize_printable "$text")
-  text=$(printf '%s' "$text" | cut -c "1-$EVENT_TEXT_MAX")
-  ev=$(mc_event emit --program "$program" ${now_args[@]+"${now_args[@]}"} -- \
-    followup-due "$id" "$owner, trigger $trigger: $text") || {
+# raise_items <subject> <text> <items>: one event for the items, recorded
+# and printed.
+raise_items() {
+  ri_ev=$(mc_event emit --program "$program" ${now_args[@]+"${now_args[@]}"} -- followup-due "$1" "$2") || {
     status=1
-    continue
+    return
   }
-  # Recorded after the event lands, so a failed write repeats the event on
-  # the next pass instead of losing the alert.
-  if ! printf '%s\n' "${seen:+$seen
-}$id" | mc_write "$raised"; then
-    printf '%s\n' "$prog: cannot record $id as raised" >&2
+  if ! record "$ri_ev" "$3"; then
+    printf '%s\n' "$prog: cannot record $1 as raised" >&2
     status=1
   fi
-  seen="${seen:+$seen
-}$id"
-  printf 'raised\t%s\t%s\n' "$id" "$ev"
-done <<EOF
-$due
-EOF
+  printf '%s\n' "$3" | E=$ri_ev awk -F '\t' '{ print "raised\t" $2 "\t" ENVIRON["E"] }'
+}
+
+# Items an id-only line holds can fall due by the hundred on the first pass
+# of this version, so they share one event instead of a wake each.
+again=$(printf '%s\n' "$items" | grep "^again$tab")
+again_n=$(printf '%s\n' "$again" | grep -c .)
+if [ "$again_n" -ge 2 ]; then
+  raise_items followups-due-again \
+    "$again_n follow-ups are due again, acknowledged since they were last raised. List them: mc-followups.sh list --program $program (first column: this event, or - where it could not be recorded)" \
+    "$again"
+  items=$(printf '%s\n' "$items" | grep "^new$tab")
+fi
+while IFS="$tab" read -r state id acked trigger owner text; do
+  [ -n "$id" ] || continue
+  text=$(sanitize_printable "$text")
+  text=$(printf '%s' "$text" | cut -c "1-$EVENT_TEXT_MAX")
+  raise_items "$id" "$owner, trigger $trigger: $text" "$state$tab$id$tab$acked$tab$trigger"
+done <<ITEMS
+$items
+ITEMS
 exit "$status"
