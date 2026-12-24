@@ -410,6 +410,42 @@ mc_unread_workers() {
   )
 }
 
+# mc_remote_store <fleet home>: the record of the workers launched from here on
+# other hosts; scripts/mc-remote.sh --help has its format.
+mc_remote_store() { printf '%s\n' "$1/mission-control/remote-workers"; }
+
+# mc_remote_tracked <fleet home> <program>: the program's lines of that record,
+# <host><TAB><worker> each. None when there is no record; fails on one that
+# cannot be read.
+mc_remote_tracked() {
+  mrt_f=$(mc_remote_store "$1")
+  [ -e "$mrt_f" ] || [ -L "$mrt_f" ] || return 0
+  [ ! -L "$mrt_f" ] && mc_format_ok "$mrt_f" || return 1
+  P=$2 awk -F '\t' 'NR > 1 && $6 == ENVIRON["P"] { print $1 "\t" $2 }' "$mrt_f"
+}
+
+# mc_remote_facts <program>: what a pending-prompt of a worker on another host
+# is judged by: `J`, once the record was read; a `T<TAB><host><TAB><worker>`
+# line per recorded worker; and per host whose waiting list reads, `H<TAB>
+# <host>` and a `W<TAB><host><TAB><worker><TAB><id>` line per request on it.
+mc_remote_facts() {
+  mrf_home=$(mc_fleet_home) || return 0
+  [ -f "$(mc_remote_store "$mrf_home")" ] || return 0
+  mrf_rows=$(mc_remote_tracked "$mrf_home" "$1") || return 0
+  printf 'J\n'
+  printf '%s\n' "$mrf_rows" | awk 'NF { print "T\t" $0 }'
+  while IFS= read -r mrf_h; do
+    mc_valid_handle "$mrf_h" || continue
+    mrf_f="$mrf_home/mission-control/$1/remote/$mrf_h/waiting"
+    [ -f "$mrf_f" ] || continue
+    mrf_w=$(awk 'NF' "$mrf_f" 2>/dev/null) || continue
+    printf 'H\t%s\n' "$mrf_h"
+    printf '%s\n' "$mrf_w" | H=$mrf_h awk 'NF { print "W\t" ENVIRON["H"] "\t" $0 }'
+  done <<EOF
+$(printf '%s\n' "$mrf_rows" | awk -F '\t' 'NF && !seen[$1]++ { print $1 }')
+EOF
+}
+
 # mc_event_gone <program> [<seconds>]: the ids of the event rows on stdin
 # (`mc-event.sh list` lines) whose subject no longer exists, one per line: a
 # pending-prompt-overdue whose request no longer waits or, where that cannot be
@@ -424,7 +460,10 @@ mc_unread_workers() {
 # included, never by its subject, the first of them, and an overdue one by the
 # request its text says how to answer; one whose text is not whole, or not the
 # keeper's (scripts/mc-keeper.sh pending_arrivals_pass and pending_prompts), is
-# kept, and so is one naming a worker whose journal cannot be read. <seconds> is all it may spend asking the forge, the events it does not
+# kept, and so is one naming a worker whose journal cannot be read. One raised
+# for a worker on another host (scripts/mc-remote.sh) is gone only once a whole
+# read of that host no longer lists its request, or the worker's record was
+# dropped: a failed read leaves the list as it was. <seconds> is all it may spend asking the forge, the events it does not
 # get to being kept; without it every pull request is asked about.
 mc_event_gone() {
   meg_prog=$1
@@ -432,7 +471,10 @@ mc_event_gone() {
   meg_rows=$(cat)
   [ -n "$meg_rows" ] || return 0
   meg_kinds=$(printf '%s\n' "$meg_rows" | awk -F '\t' '!seen[$3]++ { printf " %s", $3 } END { print " " }')
-  meg_sess="" meg_hold="" meg_wait="" meg_unread="" meg_judged=0
+  meg_sess="" meg_hold="" meg_wait="" meg_unread="" meg_judged=0 meg_far=""
+  case $meg_rows in
+    *"; fleet-remote.sh --host "*) meg_far=$(mc_remote_facts "$meg_prog") ;;
+  esac
   case $meg_kinds in
     *" pending-prompt-overdue "*)
       meg_sess=$(/bin/sh "$script_dir/mc-session-names.sh" 2>/dev/null </dev/null) || meg_sess=""
@@ -491,12 +533,25 @@ EOF
     printf '%s\n' "$meg_wait" | awk 'NF { print "W\t" $0 }'
     printf '%s\n' "$meg_unread" | awk 'NF { print "U\t" $0 }'
     printf '%s\n' "$meg_prs" | awk 'NF { print "P\t" $0 }'
+    printf '%s\n' "$meg_far" | awk 'NF { print "F\t" $0 }'
     printf 'H\t%s\nJ\t%s\n' "$meg_hold" "$meg_judged"
     printf '%s\n' "$meg_rows" | awk 'NF { print "E\t" $0 }'
   } | awk -F '\t' '
+    # far(text): 0 only when the text is whole and the request it names no
+    # longer waits on its host.
+    function far(t,   w, id) {
+      split(t, w, " ")
+      id = w[11]
+      sub(/;$/, "", id)
+      if (t != "worker " w[2] " on host " w[5] " waits on a decision, request " id "; fleet-remote.sh --host " w[5] " answer " w[2] " " id " --allow or --deny settles it") return 1
+      if (!fjudged) return 1
+      if (!((w[5] "\t" w[2]) in ftracked)) return 0
+      return !(w[5] in fhost) || ((w[5] "\t" w[2] "\t" id) in fwait)
+    }
     # waits(text): 0 only when the text names its requests whole and none of
     # them is pending.
     function waits(t,   n, i, head, tail, part, c, w) {
+      if (t ~ /^worker [^ ]+ on host /) return far(t)
       if (!judged || !match(t, /^[0-9]+ requests? waiting on a decision: /)) return 1
       head = substr(t, 1, RLENGTH)
       t = substr(t, RLENGTH + 1)
@@ -523,6 +578,13 @@ EOF
     $1 == "W" { wait[$2 "\t" $3] = 1; next }
     $1 == "U" { unread[$2] = 1; next }
     $1 == "P" { landed[$2] = 1; next }
+    $1 == "F" {
+      if ($2 == "J") fjudged = 1
+      else if ($2 == "T") ftracked[$3 "\t" $4] = 1
+      else if ($2 == "H") fhost[$3] = 1
+      else fwait[$3 "\t" $4 "\t" $5] = 1
+      next
+    }
     $1 == "H" { hold = $2; next }
     $1 == "J" { judged = $2 + 0; next }
     $1 != "E" { next }

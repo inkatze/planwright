@@ -35,7 +35,11 @@ Verbs (each runs on the remote host, through its own planwright and tools):
                                 the worker it starts, and takes the launch only
                                 where its account opted in or its own settings
                                 pass mission control's check (docs/fleet.md,
-                                "Setting up the remote host")
+                                "Setting up the remote host"). A launch that
+                                succeeds is recorded on this host, so the
+                                worker's prompts raise events here
+                                (mc-remote.sh); one that cannot be recorded is
+                                a warning on stderr, never a failure
   pending [<worker>...]         fleet-streamjson.sh pending
   answer <worker> <request-id> (--allow | --deny [--message <text>])
   steer <worker>                fleet-streamjson.sh steer, the message read
@@ -46,7 +50,8 @@ Verbs (each runs on the remote host, through its own planwright and tools):
                                 own close; --grace is a whole number of seconds,
                                 at most four digits)
   retire <name-or-worker> [--force-parked]
-                                mission-control-launch.sh retire
+                                mission-control-launch.sh retire. This and stop
+                                drop the worker's record here when they succeed
   version                       print "version <remote planwright version>" then
                                 "verbs <the verbs of this list the remote's own
                                 supervisor and launcher offer>", each
@@ -199,7 +204,7 @@ case $verb in
     ;;
   launch)
     [ $# -ge 1 ] || usage
-    launch_kind='' prev=''
+    launch_kind='' launch_program='' prev=''
     for a in "$@"; do
       case $a in --brief | --brief=*) die "launch takes the brief on stdin, never --brief" ;; esac
       if [ "$prev" = --kind ]; then
@@ -210,6 +215,7 @@ case $verb in
           -*) die "refusing a --kind followed by an option" ;;
         esac
       fi
+      [ "$prev" != --program ] || launch_program=$a
       prev=$a
     done
     stdin_verb=1
@@ -594,6 +600,63 @@ cmd="exec /bin/sh -c $(q "$remote") fleet-remote '' $(q "$verb")"
 for a in "$@"; do
   cmd="$cmd $(q "$a")"
 done
+
+# warn_untracked: said where a worker started and its record could not be left.
+warn_untracked() {
+  printf '%s\n' "$prog: warning: the worker launched on $host is not recorded here, so its prompts raise no event; mc-remote.sh track --program <program> --host $host --worker <worker> records it" >&2
+}
+
+# held_ssh: the verb over ssh, standard input from fd 3, for a verb with more
+# to do here once it ends. A signal that ends this script ends ssh too, as when
+# ssh is run in its place.
+held_ssh() {
+  # shellcheck disable=SC2086,SC2029 # ssh_opts is a fixed word list; cmd is quoted for the far side above
+  ssh $ssh_opts "$host" "$cmd" <&3 3<&- &
+  sshp=$!
+  trap 'held_end 129' HUP
+  trap 'held_end 130' INT
+  trap 'held_end 143' TERM
+  wait "$sshp"
+  rc=$?
+  trap - HUP INT TERM
+}
+held_end() {
+  kill "$sshp" 2>/dev/null
+  [ -z "$ld" ] || rm -rf "$ld"
+  exit "$1"
+}
+
+# A launch's output goes on as it arrives, and a copy of it names the worker
+# to record. No copy means no record, never no launch.
+ld=''
+if [ "$verb" = launch ]; then
+  if ld=$(mktemp -d "${TMPDIR:-/tmp}/fleet-remote-launch.XXXXXX") && mkfifo "$ld/pipe"; then
+    exec 3<&0
+    tee "$ld/out" <"$ld/pipe" &
+    teep=$!
+    held_ssh >"$ld/pipe"
+    wait "$teep"
+    if [ "$rc" -eq 0 ]; then
+      set -- --host "$host" --output "$ld/out"
+      [ -z "$launch_program" ] || set -- "$@" --program "$launch_program"
+      /bin/bash "$script_dir/mc-remote.sh" launched "$@" </dev/null >/dev/null || warn_untracked
+    fi
+    rm -rf "$ld"
+    exit "$rc"
+  fi
+  [ -z "$ld" ] || rm -rf "$ld"
+  warn_untracked
+fi
+case $verb in
+  stop | retire)
+    worker=$1
+    exec 3</dev/null
+    held_ssh
+    [ "$rc" -ne 0 ] || /bin/bash "$script_dir/mc-remote.sh" drop --host "$host" --worker "$worker" </dev/null >/dev/null \
+      || printf '%s\n' "$prog: warning: the record of $worker on $host is still here; mc-remote.sh drop --host $host --worker $worker drops it" >&2
+    exit "$rc"
+    ;;
+esac
 
 # shellcheck disable=SC2086 # ssh_opts is a fixed word list
 if [ "$stdin_verb" = 1 ]; then
