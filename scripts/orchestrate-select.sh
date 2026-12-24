@@ -63,9 +63,10 @@
 #
 # Exit: 0 a unit/path was produced (on stdout); 1 (selection only) no ready
 # unit this step, or the task --task names is not ready; 2 --task was given no
-# task id, or one the plan does not have; the tasks.md is missing, unreadable,
-# NUL-laden, holds no task records, or has a missing, unparseable, or
-# undefined `Format-version:` line (REQ-C1.8 — the candidacy rules cannot be known without a parsed
+# task id, or one the plan does not have, or is not the leading argument; the
+# tasks.md is missing, unreadable, NUL-laden, holds no task records, or has a
+# missing, unparseable, or undefined `Format-version:` line (REQ-C1.8 — the
+# candidacy rules cannot be known without a parsed
 # version; both modes refuse rather than guess; unparseable includes a
 # DUPLICATE in-header declaration, REQ-A1.2), or a parse the shared grammar
 # lib refused — the parked map or the task graph, either of which fails closed
@@ -132,8 +133,8 @@ fi
 # shellcheck source=scripts/spec-parse.sh
 . "$spec_parse_sh" || exit 2
 
-# Mode: the optional leading --critical-path flag selects the path-emitting mode
-# (D-6); without it the script is the unchanged ready-unit selector.
+# Mode: an optional leading flag. --critical-path selects the path-emitting mode
+# (D-6); --task narrows the ready-unit selector to one task.
 mode=select
 want=""
 usage="usage: orchestrate-select.sh [--critical-path | --task <id>] <spec-dir>"
@@ -157,6 +158,15 @@ case "${1:-}" in
     shift 2
     ;;
 esac
+# Passed over, a misplaced --task would get another task offered in its place.
+for arg in "$@"; do
+  case $arg in
+    --task | --task=*)
+      printf '%s\n' "$usage" >&2
+      exit 2
+      ;;
+  esac
+done
 
 spec_dir="${1:-}"
 if [ -z "$spec_dir" ]; then
@@ -580,6 +590,10 @@ for w in $withheld; do
   esac
 done
 if [ "$sel_rc" -eq 1 ] && [ -n "$pending_held" ]; then
+  if [ -n "$want" ]; then
+    printf '%s\n' "orchestrate-select: Task $want is withheld behind a failed repository; dispatching nothing (REQ-B1.7)" >&2
+    exit 3
+  fi
   printf '%s\n' "orchestrate-select: no unit is ready; withheld behind a failed repository: Task $(sanitize_printable "$(printf '%s' "$pending_held" | sed 's/ $//; s/ /, Task /g')"); dispatching nothing (REQ-B1.7)" >&2
   exit 3
 fi

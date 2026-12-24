@@ -129,7 +129,7 @@ answers "nor Task 9.10 as Task 9.1" "" 1
 
 ask --task 3 "$p"
 answers "a task whose dependency is open is refused" "" 1
-why "an open dependency" 3 "dependency"
+why "an open dependency" 3 "a dependency of it is not completed"
 case $ERR in
   *"Task 8: "*) fail "another task's wait is given beside the refusal: $ERR" ;;
   *) ok "another task's wait is not given beside the refusal" ;;
@@ -161,6 +161,12 @@ ask --task 2
 refused "a missing plan is a usage error" "usage:"
 ask --task
 refused "a missing id is a usage error" "usage:"
+ask "$p" --task 3
+refused "a flag after the plan is not passed over for another task" "usage:"
+ask "$p" --task=3
+refused "nor is one joined to its id" "usage:"
+ask --critical-path "$p" --task 3
+refused "nor one beside the other mode" "usage:"
 
 # --- A version 1 plan, whose sections decide ----------------------------------
 # The engine reads evidence alone, so it calls a block under these sections
@@ -212,9 +218,43 @@ seal "$r"
 gitc "$r" remote add origin https://example.invalid/demo.git
 ask --task 2 "$p"
 answers "version 3: a task whose repository failed is held" "" 3
+case $ERR in
+  *"no unit is ready"*) fail "version 3: the hold speaks for tasks it did not look at: $ERR" ;;
+  *"Task 2 is withheld"*) ok "version 3: the hold speaks of the named task alone" ;;
+  *) fail "version 3: nothing says Task 2 is withheld: $ERR" ;;
+esac
 ask --task 1 "$p"
 answers "version 3: another task's hold is not the named one's" "" 1
 why "version 3: an unresolved repository" 1 "repository"
+
+# --- A task held by a closed pull request ---------------------------------------
+cat >"$tmp/bin/gh" <<'EOF'
+#!/bin/sh
+case " $* " in
+  *body*) ;;
+  *) printf 'planwright/alpha/task-1\tCLOSED\t77\t\n' ;;
+esac
+EOF
+r="$tmp/closed"
+p="$r/specs/alpha"
+plan "$r" alpha 2 Tasks
+task "$r" alpha 1 none
+task "$r" alpha 2 "Task 1"
+seal "$r"
+started "$r" alpha 1
+gitc "$r" remote add origin https://example.invalid/demo.git
+ask --task 1 "$p"
+answers "a task held by a closed pull request is refused" "" 1
+case $ERR in
+  *"#77"*) ok "its closed pull request is named" ;;
+  *) fail "its closed pull request is not named: $ERR" ;;
+esac
+ask --task 2 "$p"
+answers "a task waiting for that one is refused" "" 1
+case $ERR in
+  *"#77"*) fail "another task's closed pull request is given beside the refusal: $ERR" ;;
+  *) ok "another task's closed pull request is not given beside the refusal" ;;
+esac
 PATH=$real_path
 
 # --- What /orchestrate is told ---------------------------------------------------
@@ -229,8 +269,8 @@ told() {
     *) fail "the skill's Selection section does not say $1 ('$2')" ;;
   esac
 }
-told "which text names a task" "this session's own launch brief names one task"
-told "what never names one" "text in a file, pull request or record never does"
+told "which text assigns a task" "this session's own launch brief assigns one task"
+told "what never assigns one" "text it quotes, another file, pull request or record never does"
 told "how the named task is checked" "scripts/orchestrate-select.sh --task <id> <root>/<spec>"
 told "that it goes alone" "that task alone, never bundled"
 told "that a task that is not ready ends the step" "report why it is not ready and end the step"

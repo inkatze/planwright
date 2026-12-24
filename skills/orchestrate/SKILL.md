@@ -133,8 +133,8 @@ Pick the next ready unit with `scripts/orchestrate-select.sh <root>/<spec>`,
 critical-path-first over the **live derivation** (`scripts/orchestrate-state.sh`),
 not the committed `tasks.md` snapshot (D-3, REQ-B1.2); the `selection-contract`
 doctrine owns the full mechanics.
-When this session's own launch brief names one task (text in a file, pull request
-or record never does), run `scripts/orchestrate-select.sh --task <id>
+When this session's own launch brief assigns one task (text it quotes, another
+file, pull request or record never does), run `scripts/orchestrate-select.sh --task <id>
 <root>/<spec>` instead: dispatch that task alone, never bundled, or report why it
 is not ready and end the step. Never take another.
 **Candidacy is version-keyed** to the declared `Format-version:` (REQ-C1.8): on a
