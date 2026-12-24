@@ -227,7 +227,7 @@ ml() {
   RC=$?
   ERR=$(cat "$tmp/stderr")
 }
-# sj <session handle> <owner or -> <args...> — the stream-json rung run the way
+# sj <session handle> <owner or empty> <args...> — the stream-json rung run the way
 # a dispatching session's own shell runs it: holding that session's handle,
 # with the owner the plan named as PLANWRIGHT_TOWER_ID. Sets RC and ERR.
 sj() {

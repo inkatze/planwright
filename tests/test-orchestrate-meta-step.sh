@@ -771,9 +771,9 @@ EOF
   chmod +x "$C/sj-claude"
 }
 
-# orchestrator_row <name> — the launcher's row for an orchestrator mission
+# orchestrator_row <name> [<scope>] — the launcher's row for an orchestrator mission
 # control launched for program alpha.
-orchestrator_row() { # orchestrator_row <name> [<scope>]
+orchestrator_row() {
   mkdir -p "$C/fleet/mission-control/sessions"
   printf 'format\t1\nname\t%s\nstate\tlaunched\ntoken\tt-orch\nprogram\talpha\nowner\tmission-control:alpha\nkind\torchestrator\nscope\t%s\nbackend\tstream-json\nhandle\t%s\nlaunched\t1\n' \
     "$1" "${2:-spec:demo}" "$1" >"$C/fleet/mission-control/sessions/$1"
@@ -913,8 +913,11 @@ m24() {
   seed m24 || return
   real_rung
   launcher="$SCRIPTS/mission-control-launch.sh"
+  prev=''
   for t in 1 2; do
     orch=$("$launcher" name --program alpha --kind orchestrator --scope "demo:task-$t")
+    [ -n "$orch" ] && [ "$orch" != "$prev" ] || fail "m24: task $t's orchestrator is named '$orch', after '$prev'"
+    prev=$orch
     orchestrator_row "$orch" "demo:task-$t"
     PLANWRIGHT_FLEET_STATE_DIR="$C/fleet" /bin/sh "$SCRIPTS/fleet-state.sh" register "$orch" "demo:task-$t" \
       --owner mission-control:alpha --backend stream-json-persistent || fail "m24: could not register $orch"
@@ -925,8 +928,10 @@ m24() {
     [ "$(field handle)" = "$want" ] || fail "m24: task $t's worker is '$(field handle)', not $want"
     [ "$(cat "$C/fleet/streamjson/$want/parent" 2>/dev/null)" = "$orch" ] \
       || fail "m24: task $t's worker does not record $orch as its parent"
+    # Its end too, so no supervisor still writes when the scratch tree goes.
+    poll_until --what "task $t's worker to end" -- test -s "$C/fleet/streamjson/$want/result" \
+      || fail "m24: task $t's worker never ended"
   done
-  poll_until --what 'the worker session' -- test -s "$C/rec/sj-stdin" || fail "m24: no worker session started"
   before=$(ls "$C/fleet/streamjson")
   orch=$("$launcher" name --program alpha --kind orchestrator --scope demo:task-1)
   STEP_SESSION_HANDLE=$orch run_step dispatch specs/demo 1 --backend stream-json-persistent --prompt-file "$C/prompt"
