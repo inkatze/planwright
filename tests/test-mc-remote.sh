@@ -603,7 +603,7 @@ mc_run mc-remote.sh watch --program alpha
 mc_run mc-event.sh prune --program alpha --kind pending-prompt --gone --dry-run
 expect_eq "an answer past the bound settles nothing" "would-prune${tab}0"
 
-awk -v w="$w1" -v r="$r1" 'BEGIN { printf "== %s %s Bash\n| x\n", w, r; for (i = 0; i < 100001; i++) print "|" }' >"$far/mac.pending.out"
+awk -v w="$w1" -v r="$r1" 'BEGIN { printf "== %s %s Bash\n| x\n", w, r; for (i = 0; i < 250001; i++) print "|" }' >"$far/mac.pending.out"
 mc_run mc-event.sh prune --program alpha --kind keeper-sweep-failed
 rm -f "$fleet/mission-control/alpha/remote/mac/unread"
 mc_run mc-remote.sh watch --program alpha
@@ -736,6 +736,17 @@ mc_run mc-remote.sh watch --program alpha
 mc_run mc-remote.sh watch --program alpha
 mc_run mc-event.sh prune --program alpha --gone --dry-run
 expect_eq "each alias keeps a list of its own" "would-prune${tab}0"
+
+# As many requests as are kept, each as long as the far side prints one, all
+# of it line ends.
+fresh
+track mac "$w1"
+awk -v w="$w1" 'BEGIN { for (i = 1; i <= 50; i++) { printf "== %s long-%d Bash\n", w, i; for (j = 0; j < 4096; j++) print "| " } }' >"$far/mac.pending.out"
+mc_run mc-remote.sh watch --program alpha
+events
+expect_count "fifty requests of the greatest length are all heard" 50
+events keeper-sweep-failed
+expect_count "as a whole answer" 0
 
 # What one host can put here is bounded.
 fresh

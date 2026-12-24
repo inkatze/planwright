@@ -28,8 +28,10 @@ done
 # of it takes in, well above what that many requests print.
 MAX_REQUESTS=50
 MAX_BYTES=8388608
-# Lines, since what one costs to parse does not depend on its length.
-MAX_LINES=100000
+# Lines, since what one costs to parse does not depend on its length. More than
+# that many requests print, each cut at 4096 bytes there, were all of it line
+# ends.
+MAX_LINES=250000
 
 help_text() {
   cat <<'HELP'
