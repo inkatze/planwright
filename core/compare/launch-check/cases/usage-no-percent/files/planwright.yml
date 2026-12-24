@@ -1,0 +1,2 @@
+mission_control_programs: [alpha]
+program_alpha_repositories: [/srv/alpha]
