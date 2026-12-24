@@ -161,7 +161,7 @@ esac
 # Passed over, a misplaced --task would get another task offered in its place.
 for arg in "$@"; do
   case $arg in
-    --task | --task=*)
+    --task*)
       printf '%s\n' "$usage" >&2
       exit 2
       ;;

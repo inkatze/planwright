@@ -165,6 +165,8 @@ ask "$p" --task 3
 refused "a flag after the plan is not passed over for another task" "usage:"
 ask "$p" --task=3
 refused "nor is one joined to its id" "usage:"
+ask "$p" "--task 3"
+refused "nor is one quoted with its id" "usage:"
 ask --critical-path "$p" --task 3
 refused "nor one beside the other mode" "usage:"
 
