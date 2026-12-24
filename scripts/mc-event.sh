@@ -174,34 +174,50 @@ old_ids() (
     }'
 )
 
-# drop_events <ids>: remove the events, one id per line, then their marks, in as
-# few processes as the argument list allows: one for each event made a prune of
-# a few thousand take minutes. The events go first, and one that would not go
-# keeps its marks: an event left without them would wake every target again.
-drop_events() (
-  set -o pipefail
-  [ -n "$1" ] || exit 0
-  de_rc=0
-  printf '%s\n' "$1" | while IFS= read -r de_id; do
-    printf '%s\0' "$store/events/$de_id"
-  done | xargs -0 rm -f || de_rc=1
-  set +f
-  de_dirs=()
-  for de_md in "$store/marks"/*; do
-    [ -d "$de_md" ] && [ ! -L "$de_md" ] || continue
-    de_dirs+=("$de_md")
-  done
-  set -f
-  printf '%s\n' "$1" | while IFS= read -r de_id; do
-    [ ! -e "$store/events/$de_id" ] && [ ! -L "$store/events/$de_id" ] || continue
-    for de_md in ${de_dirs[@]+"${de_dirs[@]}"}; do
+# drop_events <ids>: remove the events, one id per line, stopping at the first
+# that will not go. Each goes before its own marks, and the marks only once it
+# is gone: an event left without them would wake every target again. The next
+# event waits for them, so a prune that is killed leaves one event's marks at
+# most. One perl does it all where there is one, as a process or two for each
+# event made a prune of a few thousand take minutes.
+drop_events() {
+  [ -n "$1" ] || return 0
+  if command -v perl >/dev/null 2>&1; then
+    # shellcheck disable=SC2016 # perl's variables, not the shell's
+    printf '%s\n' "$1" | perl -e '
+      use strict;
+      my ($prog, $store) = @ARGV;
+      my $absent = 2; # ENOENT, on every system
+      sub refuse { print STDERR "$prog: cannot prune $_[0]: $!\n"; exit 1 }
+      while (my $id = <STDIN>) {
+        chomp $id;
+        unlink "$store/events/$id" or $! == $absent or refuse($id);
+        opendir my $marks, "$store/marks" or next;
+        for my $target (readdir $marks) {
+          my $dir = "$store/marks/$target";
+          next if $target =~ /^\./ or -l $dir or !-d $dir;
+          unlink "$dir/$id" or $! == $absent or refuse("the marks of $id");
+        }
+      }
+    ' -- "$prog" "$store"
+    return
+  fi
+  while IFS= read -r de_id; do
+    rm -f "$store/events/$de_id" || mc_fail "cannot prune $de_id"
+    de_marks=()
+    set +f
+    for de_md in "$store/marks"/*; do
+      [ -d "$de_md" ] && [ ! -L "$de_md" ] || continue
       # A directory that cannot be searched hides its mark, so rm is left to say so.
       [ -e "$de_md/$de_id" ] || [ -L "$de_md/$de_id" ] || [ ! -x "$de_md" ] || continue
-      printf '%s\0' "$de_md/$de_id"
+      de_marks+=("$de_md/$de_id")
     done
-  done | xargs -0 rm -f || de_rc=1
-  exit "$de_rc"
-)
+    set -f
+    [ "${#de_marks[@]}" -eq 0 ] || rm -f "${de_marks[@]}" || mc_fail "cannot prune the marks of $de_id"
+  done <<EOF
+$1
+EOF
+}
 
 help_text() {
   cat <<'HELP'

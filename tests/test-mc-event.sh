@@ -532,8 +532,8 @@ else
   fail "listing six links started printf $printf_n times: $OUT / $ERR"
 fi
 
-# A pruned event takes its marks with it in one removal, however many targets
-# the store holds, and leaves the other events' marks alone.
+# A pruned event takes its marks with it, however many targets the store holds,
+# and leaves the other events' marks alone. The remover is one process.
 for t in t1 t2 t3 t4 t5 t6; do
   mkdir -p "$fleet/attention/mission-control/small/marks/$t"
   printf 'submitted\n' >"$fleet/attention/mission-control/small/marks/$t/e5000.0001ab"
@@ -544,12 +544,18 @@ for t in t1 t2 t3 t4 t5 t6; do
   printf 'submitted\n' >"$fleet/attention/mission-control/small/marks/$t/e4000.0000ab"
 done
 real_rm=$(command -v rm)
-cat >"$shim/rm" <<EOF
+real_perl=$(command -v perl)
+for tool in rm perl; do
+  real=$real_rm
+  [ "$tool" = rm ] || real=$real_perl
+  [ -n "$real" ] || continue
+  cat >"$shim/$tool" <<EOF
 #!/bin/sh
 echo started >>"$tmp/rm.log"
-exec "$real_rm" "\$@"
+exec "$real" "\$@"
 EOF
-chmod +x "$shim/rm"
+  chmod +x "$shim/$tool"
+done
 rm -f "$tmp/rm.log"
 PATH="$shim:$PATH" mc_run mc-event.sh prune --program small --older-than 10m --now 5001
 expect_out "the old event is pruned" "pruned${tab}1"
@@ -559,24 +565,8 @@ kept=$(find "$fleet/attention/mission-control/small/marks" -name 'e5000.*' | gre
 if [ "$left" -eq 0 ] && [ "$kept" -eq 12 ] && [ "$rm_n" -gt 0 ] && [ "$rm_n" -le 2 ]; then
   ok "its marks go in one removal, and no other event's do"
 else
-  fail "a prune left $left of the event's files, kept $kept other marks of 12, and ran rm $rm_n times"
+  fail "a prune left $left of the event's files, kept $kept other marks of 12, and started $rm_n removers"
 fi
-
-# A list too long for one command is split over several, and the prune drops the
-# same events. The shim makes xargs split at seven names.
-real_xargs=$(command -v xargs)
-cat >"$shim/xargs" <<EOF
-#!/bin/sh
-exec "$real_xargs" -n 7 "\$@"
-EOF
-chmod +x "$shim/xargs"
-rm -f "$tmp/rm.log"
-had_path=$PATH
-PATH="$shim:$PATH"
-drops_exactly "a prune whose list is split drops what its filters name and nothing else" 60
-PATH=$had_path
-rm_n=$(grep -c . "$tmp/rm.log")
-if [ "$rm_n" -ge 6 ]; then ok "and it was split"; else fail "the split prune ran rm $rm_n times, so nothing was split"; fi
 
 # Every filter, over events of each age, kind and pair of marks: what goes is
 # named here by the event's id, whose digits are its kind and its two marks.

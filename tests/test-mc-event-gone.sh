@@ -269,13 +269,21 @@ mkdir -p "$tmp/countbin"
 real_rm=$(type -P rm)
 printf '#!/bin/sh\necho started >>"%s"\nexec "%s" "$@"\n' "$tmp/rm.log" "$real_rm" >"$tmp/countbin/rm"
 chmod +x "$tmp/countbin/rm"
+if real_perl=$(type -P perl); then
+  printf '#!/bin/sh\necho started >>"%s"\nexec "%s" "$@"\n' "$tmp/rm.log" "$real_perl" >"$tmp/countbin/perl"
+  chmod +x "$tmp/countbin/perl"
+  kp_most=5
+else
+  # Without perl each event takes a removal, and its marks one more.
+  kp_most=45
+fi
 : >"$tmp/rm.log"
 : >"$GH_LOG"
 PATH="$tmp/countbin:$PATH" mc_run mc-event.sh prune --program alpha --gone --kind pending-prompt
 case $OUT in "pruned${tab}20") ok "a prune of one kind drops its settled prompts" ;; *) fail "the prune of settled prompts said '$OUT' $ERR" ;; esac
 if [ ! -s "$GH_LOG" ]; then ok "without asking the forge about the other kinds"; else fail "the prune of prompts asked the forge"; fi
 rm_n=$(grep -c . "$tmp/rm.log")
-if [ "$rm_n" -ge 1 ] && [ "$rm_n" -le 5 ]; then ok "and in a few removals, not one per event"; else fail "20 events took $rm_n removals"; fi
+if [ "$rm_n" -ge 1 ] && [ "$rm_n" -le "$kp_most" ]; then ok "and in $rm_n removals"; else fail "20 events took $rm_n removals"; fi
 if [ -f "$kp_ev/$kp_waits" ] && [ -f "$kp_mk/$kp_waits" ]; then ok "a prompt still waiting stays, with its mark"; else fail "a waiting prompt or its mark was dropped"; fi
 if [ -f "$kp_ev/$kp_shut" ]; then ok "a prompt whose journal cannot be read stays"; else fail "a prompt nobody could judge was dropped"; fi
 if [ -f "$kp_ev/$kp_odd" ]; then ok "and one whose text names no request"; else fail "a prompt naming no request was dropped"; fi
