@@ -17,8 +17,9 @@ repo_root=$(cd "$here/.." && pwd)
 
 # The fake ssh: <alias> <command>, the verb and its arguments the last line of
 # the command. Each call is logged as "<alias> <verb> <args>"; the answer is
-# $far/<alias>.<verb>.out, its exit $far/<alias>.<verb>.rc, and a file
-# $far/<alias>.hang holds the call while it is there, a minute at most.
+# $far/<alias>.<verb>.out, its stderr .err, its exit .rc, and a file
+# $far/<alias>.hang holds the call while it is there, a minute at most;
+# $far/<alias>.linger holds it after the answer, .answered saying it is out.
 far="$tmp/far"
 mkdir -p "$far"
 cat >"$tmp/bin/ssh" <<EOF
@@ -40,8 +41,13 @@ while [ -f "$far/\$h.hang" ] && [ "\$n" -lt 600 ]; do
   sleep 0.1
   n=\$((n + 1))
 done
-[ "\$n" -eq 0 ] || : >"$far/\$h.woke"
 [ ! -f "$far/\$h.\$v.out" ] || cat "$far/\$h.\$v.out"
+[ ! -f "$far/\$h.\$v.err" ] || cat "$far/\$h.\$v.err" >&2
+[ ! -f "$far/\$h.linger" ] || : >"$far/\$h.answered"
+while [ -f "$far/\$h.linger" ] && [ "\$n" -lt 600 ]; do
+  sleep 0.1
+  n=\$((n + 1))
+done
 [ ! -f "$far/\$h.\$v.rc" ] || exit "\$(cat "$far/\$h.\$v.rc")"
 exit 0
 EOF
@@ -55,6 +61,7 @@ store="$fleet/mission-control/remote-workers"
 w1=mc-alpha-worker-0123456789
 r1=11111111-aaaa-bbbb-cccc-000000000001
 r2=11111111-aaaa-bbbb-cccc-000000000002
+w2=mc-alpha-worker-abcdef0123
 
 channel() { # channel <args...>: fleet-remote.sh against the fixture, its stdin a brief; sets RC, OUT, ERR
   OUT=$(printf 'the brief' | mc_env ${CHANNEL_ENV[@]+"${CHANNEL_ENV[@]}"} /bin/sh "$repo_root/scripts/fleet-remote.sh" "$@" 2>"$tmp/stderr")
@@ -66,7 +73,7 @@ launched() { # launched <host> <worker> [<scope>]: what the remote launcher prin
   {
     printf 'launch\tname\t%s\n' "$2"
     printf 'launch\tkind\tworker\nlaunch\tprogram\tfar\nlaunch\tscope\t%s\n' "${3:-demo:task-9}"
-    printf 'launch\tbackend\tstream-json\n'
+    printf 'launch\tbackend\tstream-json\nlaunch\tprofile\tworker\n'
   } >"$far/$1.launch.out"
 }
 rows() { # rows: the records, less the format line and the dispatch time
@@ -125,12 +132,66 @@ rows
 expect_eq "a branch the launch names is recorded" "mac|$w1|demo:task-9|planwright/demo/task-9|alpha"
 
 fresh
-launched mac "$w1"
 echo 4 >"$far/mac.launch.rc"
 channel --host mac launch --program alpha --kind worker --scope s
 expect_rc "a refused launch keeps its exit code" 4
+OUT=$ERR
+expect_eq "says nothing of its own" ""
 rows
 expect_eq "and leaves no record" ""
+
+# The launcher names a worker only once it runs, so a connection lost after
+# that still left one there.
+fresh
+launched mac "$w1"
+echo 255 >"$far/mac.launch.rc"
+channel --host mac launch --program alpha --kind worker --scope s
+expect_rc "a connection lost after the worker started keeps its exit code" 255
+rows
+expect_eq "and the worker is recorded" "mac|$w1|demo:task-9|-|alpha"
+
+fresh
+launched mac "$w1"
+: >"$far/mac.linger"
+mkdir -p "$tmp/scratch"
+mc_env env TMPDIR="$tmp/scratch" /bin/sh "$repo_root/scripts/fleet-remote.sh" --host mac launch --program alpha --kind worker --scope s \
+  <"$far/mac.launch.out" >"$tmp/raw" 2>"$tmp/stderr" &
+launch_pid=$!
+n=0
+while [ ! -e "$far/mac.answered" ] && [ "$n" -lt 100 ]; do
+  sleep 0.1
+  n=$((n + 1))
+done
+kill -TERM "$launch_pid"
+wait "$launch_pid"
+RC=$? ERR=$(cat "$tmp/stderr") OUT=''
+rm -f "$far/mac.linger"
+expect_rc "a launch ended by a signal says so" 143
+rows
+expect_eq "and still records the worker that started" "mac|$w1|demo:task-9|-|alpha"
+if [ -z "$(ls "$tmp/scratch")" ]; then ok "leaving no folder behind"; else fail "a folder was left: $(ls "$tmp/scratch")"; fi
+
+fresh
+printf 'launch\tname\tmc-alpha-work' >"$far/mac.launch.out"
+channel --host mac launch --program alpha --kind worker --scope s
+expect_err "a name cut short is not taken for a worker's" "not recorded"
+rows
+expect_eq "and leaves no record" ""
+
+fresh
+launched mac "$w1"
+sed 's/stream-json/tmux/' "$far/mac.launch.out" >"$tmp/raw"
+cp "$tmp/raw" "$far/mac.launch.out"
+channel --host mac launch --program alpha --kind tower --scope s
+rows
+expect_eq "a session with no journal to ask about is not recorded" ""
+
+fresh
+launched mac "$w1"
+OUT=$(mc_env /bin/sh "$repo_root/scripts/fleet-remote.sh" --host mac launch --program alpha --kind worker --scope s 2>"$tmp/stderr" <&-)
+RC=$? ERR=$(cat "$tmp/stderr")
+expect_rc "a launch with no standard input still reaches the host" 0
+expect_eq "and passes its answer on" "$(cat "$far/mac.launch.out")"
 
 fresh
 printf 'launch\tname\t../../x;y\n' >"$far/mac.launch.out"
@@ -165,13 +226,24 @@ expect_eq "is recorded under that session's program" "mac|$w1|demo:task-9|-|beta
 
 fresh
 launched mac "$w1"
-mkdir -p "$fleet/mission-control/alpha"
-printf 'format\t1\nsession\tme\nkind\tattended\nsince\t1\ngeneration\t1\npid\t4242\npid-start\tx\n' >"$fleet/mission-control/alpha/holder"
-CHANNEL_ENV=(env CLAUDE_PID=4242)
+holder() { # holder <program> <pid> <pid-start>
+  mkdir -p "$fleet/mission-control/$1"
+  printf 'format\t1\nsession\tme\nkind\tattended\nsince\t1\ngeneration\t1\npid\t%s\npid-start\t%s\n' "$2" "$3" >"$fleet/mission-control/$1/holder"
+}
+started=$(script_dir="$repo_root/scripts" && . "$repo_root/scripts/mc-lib.sh" && mc_proc_start "$$")
+holder alpha "$$" "$started"
+CHANNEL_ENV=(env CLAUDE_PID="$$")
 channel --host mac launch --program far --kind worker --scope s
-CHANNEL_ENV=()
 rows
 expect_eq "one from the attended holder, under the program it holds" "mac|$w1|demo:task-9|-|alpha"
+
+fresh
+launched mac "$w1"
+holder beta "$$" "another start"
+channel --host mac launch --program alpha --kind worker --scope s
+CHANNEL_ENV=()
+rows
+expect_eq "a holder whose process is gone, its pid reused, is not asked" "mac|$w1|demo:task-9|-|alpha"
 
 fresh
 launched mac "$w1"
@@ -202,6 +274,12 @@ pc|$w1|-|-|alpha"
 channel --host pc stop "$w1"
 rows
 expect_eq "a stop drops it too" "mac|mc-alpha-worker-other|-|-|alpha"
+
+fresh
+track 1.10 "$w1"
+track 1.1 "$w1"
+rows
+expect_count "aliases that read as one number are two hosts" 2
 
 # --- nothing launched elsewhere ------------------------------------------------
 
@@ -303,37 +381,140 @@ rm -f "$far/mac.pending.rc"
 channel --host mac stop "$w1"
 mc_run mc-event.sh prune --program alpha --kind pending-prompt --gone
 expect_eq "a stopped worker's events are gone" "pruned${tab}2"
+sleep 1.1
+track mac "$w1"
+waits mac "$w1" "$r1"
+mc_run mc-remote.sh watch --program alpha
+events
+expect_count "recorded anew, its request is raised again" 1
+
+# One worker the host cannot read holds back its own requests alone.
+fresh
+track mac "$w1"
+track mac "$w2"
+waits mac "$w1" "$r1" "$w2" "$r2"
+mc_run mc-remote.sh watch --program alpha
+echo 2 >"$far/mac.pending.rc"
+printf 'fleet-streamjson: warning: no stream-json worker %s; skipped\n' "$w2" >"$far/mac.pending.err"
+waits mac
+mc_run mc-remote.sh watch --program alpha
+mc_run mc-event.sh prune --program alpha --kind pending-prompt --gone
+expect_eq "beside a worker that cannot be read, another's answered request is gone" "pruned${tab}1"
+events
+expect_out "and the unread worker's own is kept" "request $r2;"
+events keeper-sweep-failed
+expect_count "which is said once" 1
+expect_out "naming that worker" "$w2"
+echo 255 >"$far/mac.pending.rc"
+mc_run mc-remote.sh watch --program alpha
+events keeper-sweep-failed
+expect_count "an outage after that is still said" 2
+expect_out "as one" "cannot be reached"
+
+# An outage outlives no record: a worker recorded after it hears of the next.
+mc_run mc-remote.sh drop --host mac --worker "$w1"
+mc_run mc-remote.sh drop --host mac --worker "$w2"
+track mac "$w1"
+mc_run mc-remote.sh watch --program alpha
+events keeper-sweep-failed
+expect_count "a worker recorded during an outage raises it anew" 3
+
+# A list cut in the middle of a line, and an id outside the grammar.
+fresh
+track mac "$w1"
+printf '== %s 11111111-aa' "$w1" >"$far/mac.pending.out"
+echo 255 >"$far/mac.pending.rc"
+mc_run mc-remote.sh watch --program alpha
+rm -f "$far/mac.pending.rc"
+printf '== %s %s Bash\n' "$w1" 'x;y' >"$far/mac.pending.out"
+mc_run mc-remote.sh watch --program alpha
+events
+expect_count "a request cut short, or with an id outside the grammar, raises nothing" 0
+
+# A dead worker's request can be answered by nobody.
+fresh
+track mac "$w1"
+waits mac "$w1" "$r1"
+mc_run mc-remote.sh watch --program alpha
+printf '== %s %s Bash\n-- worker dead: its processes are gone\n| x\n' "$w1" "$r1" >"$far/mac.pending.out"
+mc_run mc-remote.sh watch --program alpha
+mc_run mc-remote.sh watch --program alpha
+events stream-json-worker-dead
+expect_count "a worker that died with a request is one event" 1
+expect_out "naming it and its host" "worker $w1 on host mac"
+mc_run mc-event.sh prune --program alpha --kind pending-prompt --gone
+expect_eq "and its request is no longer waiting" "pruned${tab}1"
+
+# Two aliases that differ only in case, on a file system that folds it too.
+fresh
+track mac "$w1"
+track Mac "$w1"
+waits mac "$w1" "$r1"
+waits Mac
+mc_run mc-remote.sh watch --program alpha
+mc_run mc-remote.sh watch --program alpha
+mc_run mc-event.sh prune --program alpha --gone --dry-run
+expect_eq "each alias keeps a list of its own" "would-prune${tab}0"
+
+# What one host can put here is bounded.
+fresh
+track mac "$w1"
+awk -v w="$w1" 'BEGIN { for (i = 1; i <= 60; i++) printf "== %s flood-%d Bash\n", w, i }' >"$far/mac.pending.out"
+mc_run mc-remote.sh watch --program alpha
+events
+expect_count "a host raises at most fifty requests" 50
+events keeper-sweep-failed
+expect_out "and the rest is said" "only partly known"
 
 # --- the keeper's pass ---------------------------------------------------------
 
 fresh
 mc_row alpha live
-track mac "$w1"
 track slow "$w1"
+track mac "$w1"
 waits mac "$w1" "$r1"
 : >"$far/slow.hang"
 pp_fresh cp-near 1 6990
+began=$SECONDS
 keeper_as alpha 7000
+took=$((SECONDS - began))
 expect_out "a local prompt is announced in the pass" "announced${tab}pending-prompt${tab}cp-near"
-if [ ! -e "$far/slow.woke" ]; then ok "which ends while a host still hangs"; else fail "the pass waited for the hung host"; fi
+# The read of the hung host is cut after 45 seconds, so a pass that waited
+# for it takes at least that long.
+if [ "$took" -lt 40 ]; then ok "which does not wait for a host that hangs"; else fail "the pass took ${took}s, waiting for the hung host"; fi
 n=0
-while [ "$n" -lt 100 ]; do
+while [ "$((SECONDS - began))" -lt 40 ]; do
   events
   case $OUT in *"on host mac"*) break ;; esac
   sleep 0.1
   n=$((n + 1))
 done
-expect_out "and a remote prompt is raised beside it" "request $r1; fleet-remote.sh --host mac answer $w1 $r1"
-if [ ! -e "$far/slow.woke" ]; then ok "the hung host holds up no other host"; else fail "the reachable host waited for the hung one"; fi
+expect_out "and a remote prompt is raised beside it, the hung host asked first" "request $r1; fleet-remote.sh --host mac answer $w1 $r1"
 # A second pass leaves the read in flight alone.
-mc_run mc-remote.sh watch --program alpha
-if [ "$(grep -c '^slow ' "$far/log")" -eq 1 ]; then ok "a host still being read is not asked again"; else fail "the hung host was asked twice: $(cat "$far/log")"; fi
-rm -f "$far/slow.hang"
 n=0
-while [ ! -e "$far/slow.woke" ] && [ "$n" -lt 50 ]; do
+while ! grep -q '^slow ' "$far/log" && [ "$n" -lt 100 ]; do
   sleep 0.1
   n=$((n + 1))
 done
+mc_run mc-remote.sh watch --program alpha
+if [ "$(grep -c '^slow ' "$far/log")" -eq 1 ]; then ok "a host still being read is not asked again"; else fail "the hung host was asked twice: $(cat "$far/log")"; fi
+# settled: no read of a host is running any more.
+settled() {
+  n=0
+  while [ -n "$(find "$fleet/mission-control/alpha/remote" -name 'lock*' 2>/dev/null)" ] && [ "$n" -lt 100 ]; do
+    sleep 0.1
+    n=$((n + 1))
+  done
+}
+rm -f "$far/slow.hang"
+settled
+
+# A record that cannot be read is said by the pass, not swallowed.
+printf 'format\t9\n' >"$store"
+keeper_as alpha 7100
+events keeper-sweep-failed
+expect_out "a record that cannot be read is an event" "remote-prompts"
+settled
 
 if [ "$failures" -ne 0 ]; then
   echo "test-mc-remote: $failures failure(s)" >&2

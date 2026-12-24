@@ -1585,7 +1585,8 @@ EOF
 # read beside this pass and never waited for (scripts/mc-remote.sh watch), so
 # a host that hangs holds up nothing here. With no record nothing is started.
 remote_prompts() {
-  [ -s "$(mc_remote_store "${runtime%/mission-control/*}")" ] || return 0
+  rp_rows=$(mc_remote_tracked "${runtime%/mission-control/*}" "$program") || return 1
+  [ -n "$rp_rows" ] || return 0
   /bin/bash "$script_dir/mc-remote.sh" watch --program "$program" </dev/null >/dev/null 2>"$runtime/remote.log" &
 }
 
@@ -1707,7 +1708,7 @@ case $verb in
     if [ "$verb" = watch ]; then
       events=1
       scan_ok=1
-      remote_prompts
+      run_sweep remote-prompts remote_prompts || rc=1
       # The stall scan needs no forge, so a missing gh never stops it.
       /bin/bash "$script_dir/mc-stall.sh" scan --program "$program" ${now:+--now "$now"} >/dev/null || {
         rc=1

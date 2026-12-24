@@ -35,11 +35,11 @@ Verbs (each runs on the remote host, through its own planwright and tools):
                                 the worker it starts, and takes the launch only
                                 where its account opted in or its own settings
                                 pass mission control's check (docs/fleet.md,
-                                "Setting up the remote host"). A launch that
-                                succeeds is recorded on this host, so the
-                                worker's prompts raise events here
-                                (mc-remote.sh); one that cannot be recorded is
-                                a warning on stderr, never a failure
+                                "Setting up the remote host"). A stream-json
+                                worker it starts is recorded on this host, so
+                                its prompts raise events here (mc-remote.sh);
+                                one that cannot be recorded is a warning on
+                                stderr, never a failure
   pending [<worker>...]         fleet-streamjson.sh pending
   answer <worker> <request-id> (--allow | --deny [--message <text>])
   steer <worker>                fleet-streamjson.sh steer, the message read
@@ -601,51 +601,77 @@ for a in "$@"; do
   cmd="$cmd $(q "$a")"
 done
 
-# warn_untracked: said where a worker started and its record could not be left.
+# warn_untracked: said where a worker started, or may, with no record of it.
 warn_untracked() {
-  printf '%s\n' "$prog: warning: the worker launched on $host is not recorded here, so its prompts raise no event; mc-remote.sh track --program <program> --host $host --worker <worker> records it" >&2
+  printf '%s\n' "$prog: warning: this launch is not recorded here, so a worker it started on $host raises no event for its prompts; mc-remote.sh track --program <program> --host $host --worker <worker> records it" >&2
+}
+
+# track_launch: record the worker the copied output names. The launcher names
+# it only once it runs, so an exit that is not 0 after that (a connection
+# lost, a signal here) still left a worker there.
+track_launch() {
+  [ "$rc" -eq 0 ] || grep '^launch	name	' "$ld/out" >/dev/null 2>&1 || return 0
+  set -- --host "$host" --output "$ld/out"
+  [ -z "$launch_program" ] || set -- "$@" --program "$launch_program"
+  /bin/bash "$script_dir/mc-remote.sh" launched "$@" </dev/null >/dev/null || warn_untracked
 }
 
 # held_ssh: the verb over ssh, standard input from fd 3, for a verb with more
 # to do here once it ends. A signal that ends this script ends ssh too, as when
 # ssh is run in its place.
+ld='' sshp='' teep=''
 held_ssh() {
   # shellcheck disable=SC2086,SC2029 # ssh_opts is a fixed word list; cmd is quoted for the far side above
   ssh $ssh_opts "$host" "$cmd" <&3 3<&- &
   sshp=$!
-  trap 'held_end 129' HUP
-  trap 'held_end 130' INT
-  trap 'held_end 143' TERM
   wait "$sshp"
   rc=$?
-  trap - HUP INT TERM
 }
 held_end() {
-  kill "$sshp" 2>/dev/null
-  [ -z "$ld" ] || rm -rf "$ld"
+  trap '' HUP INT QUIT TERM
+  # Standard output can be the pipe tee reads, which must end for tee to.
+  exec >/dev/null
+  if [ -n "$sshp" ]; then
+    kill "$sshp" 2>/dev/null
+    wait "$sshp" 2>/dev/null
+  elif [ -n "$teep" ]; then
+    kill "$teep" 2>/dev/null
+  fi
+  if [ -n "$ld" ]; then
+    [ -z "$teep" ] || wait "$teep" 2>/dev/null
+    rc=$1
+    track_launch
+    rm -rf "$ld"
+  fi
   exit "$1"
 }
+case $verb in
+  launch | stop | retire)
+    trap 'held_end 129' HUP
+    trap 'held_end 130' INT
+    trap 'held_end 131' QUIT
+    trap 'held_end 143' TERM
+    ;;
+esac
 
 # A launch's output goes on as it arrives, and a copy of it names the worker
 # to record. No copy means no record, never no launch.
-ld=''
 if [ "$verb" = launch ]; then
   if ld=$(mktemp -d "${TMPDIR:-/tmp}/fleet-remote-launch.XXXXXX") && mkfifo "$ld/pipe"; then
-    exec 3<&0
+    # Tried in a subshell: a closed standard input would end this shell.
+    if (exec 3<&0) 2>/dev/null; then exec 3<&0; else exec 3</dev/null; fi
     tee "$ld/out" <"$ld/pipe" &
     teep=$!
     held_ssh >"$ld/pipe"
     wait "$teep"
-    if [ "$rc" -eq 0 ]; then
-      set -- --host "$host" --output "$ld/out"
-      [ -z "$launch_program" ] || set -- "$@" --program "$launch_program"
-      /bin/bash "$script_dir/mc-remote.sh" launched "$@" </dev/null >/dev/null || warn_untracked
-    fi
+    track_launch
     rm -rf "$ld"
     exit "$rc"
   fi
   [ -z "$ld" ] || rm -rf "$ld"
+  ld=''
   warn_untracked
+  trap - HUP INT QUIT TERM
 fi
 case $verb in
   stop | retire)
