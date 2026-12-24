@@ -84,7 +84,7 @@ func TestALaunchHeldByTwoInputsGetsOneRefusalNamingBoth(t *testing.T) {
 		t.Fatalf("holds %q", inputs(v.Holds))
 	}
 	msg := v.Message(name)
-	for _, want := range []string{name, d.usage.Why, d.landing.Why, "--operator-asked"} {
+	for _, want := range []string{name, d.usage.Why, d.landing.Why, "--operator-asked", "mc-usage.sh enqueue"} {
 		if strings.Count(msg, want) != 1 {
 			t.Errorf("the refusal names %q %d times: %s", want, strings.Count(msg, want), msg)
 		}

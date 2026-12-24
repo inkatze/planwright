@@ -207,6 +207,10 @@ func (c *launchCall) live(ctx context.Context) (bool, error) {
 	if err != nil {
 		return false, err
 	}
+	// A changed check goes back to its trial before it is asked.
+	if err := m.Rebase(ctx, admission.Slice.Name, ""); err != nil {
+		return false, err
+	}
 	_, live, err := m.Deciding(ctx, admission.Slice.Name, c.ask.Program)
 	return live, err
 }
@@ -515,6 +519,9 @@ func (c *launchCall) compare(ctx context.Context) error {
 	defer func() { _ = st.Close() }()
 	m, err := switches(c.root)(st)
 	if err != nil {
+		return err
+	}
+	if err := m.Rebase(ctx, admission.Slice.Name, ""); err != nil {
 		return err
 	}
 	return m.Observe(ctx, admission.Slice.Name, liveswitch.Observation{Differs: field})

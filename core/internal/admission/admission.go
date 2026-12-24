@@ -103,6 +103,9 @@ func (v Verdict) Message(name string) string {
 		parts = append(parts, r.Input+": "+r.Why)
 	}
 	msg := fmt.Sprintf("refusing to launch %s, held by %s", name, strings.Join(parts, "; "))
+	if v.Holds[0].Input == Usage && v.Holds[0].State == Held {
+		msg += "; queue it for the usage window's reset with mc-usage.sh enqueue and these same arguments"
+	}
 	if offer {
 		msg += "; pass --operator-asked only when the operator asked for this launch"
 	}

@@ -14,6 +14,7 @@ import (
 	"github.com/inkatze/planwright/core/internal/admission"
 	"github.com/inkatze/planwright/core/internal/clock"
 	"github.com/inkatze/planwright/core/internal/forge"
+	"github.com/inkatze/planwright/core/internal/policy"
 	"github.com/inkatze/planwright/core/internal/store"
 )
 
@@ -138,7 +139,7 @@ func (d *launchDesk) turn(state string) {
 	d.t.Helper()
 	d.withStore(func(st *store.Store) error {
 		return st.UpdateSwitch(d.t.Context(), admission.Slice.Name, nil, func(store.Switch, time.Time) (*store.SwitchWrite, error) {
-			return &store.SwitchWrite{State: state}, nil
+			return &store.SwitchWrite{State: state, Version: "code " + admission.Code}, nil
 		})
 	})
 }
@@ -350,6 +351,50 @@ func TestTheSwitchDecidesWhoseHoldsAreRead(t *testing.T) {
 	t.Setenv(storeOverride, "")
 	if rc, out, _ := d.run("deciding"); rc != exitOK || out != "switch\toff\n" {
 		t.Errorf("unreadable and never live: exit %d, %q", rc, out)
+	}
+}
+
+// core-rewrite REQ-H1.6, REQ-H1.13: a switch turned for another build's check
+// goes back to its trial, and every comparison is of the check as built.
+func TestAChangedCheckIsBackInItsTrial(t *testing.T) {
+	d := newLaunchDesk(t)
+	d.withStore(func(st *store.Store) error {
+		return st.UpdateSwitch(t.Context(), admission.Slice.Name, nil, func(store.Switch, time.Time) (*store.SwitchWrite, error) {
+			return &store.SwitchWrite{State: store.SwitchOn, Version: "code of another build"}, nil
+		})
+	})
+	if rc, out, _ := d.run("deciding"); rc != exitOK || out != "switch\toff\n" {
+		t.Errorf("exit %d, %q", rc, out)
+	}
+	d = newLaunchDesk(t)
+	d.launch("observe", "--reading", "usage=clear")
+	d.withStore(func(st *store.Store) error {
+		v, err := st.SwitchVersion(t.Context(), admission.Slice.Name)
+		if v != "code "+admission.Code {
+			t.Errorf("the comparison was recorded for %q", v)
+		}
+		return err
+	})
+}
+
+// core-rewrite REQ-H1.5: no window, and one that saw a difference, turn
+// nothing on.
+func TestTheSwitchStaysOffWithoutACleanWindow(t *testing.T) {
+	for what, readings := range map[string][]string{"no window": nil, "a difference": {"--reading", "bound=clear"}} {
+		d := newLaunchDesk(t)
+		if readings != nil {
+			d.busy()
+			d.script("launch-holds.sh", `printf 'usage\tclear\t\nbound\tclear\t\n'`)
+			d.launch("observe", readings...)
+		}
+		d.clk.Advance(100 * 24 * time.Hour)
+		old := mustAllowCheck
+		mustAllowCheck = func(_ string, routine *policy.Policy) (string, error) { return routine.Digest, nil }
+		liveSwitch(t.Context(), t, d.clk, "evaluate", "--store", d.storeDir, "--root", repo(t))
+		mustAllowCheck = old
+		if rc, out, _ := d.run("deciding"); rc != exitOK || out != "switch\toff\n" {
+			t.Errorf("%s: exit %d, %q", what, rc, out)
+		}
 	}
 }
 
