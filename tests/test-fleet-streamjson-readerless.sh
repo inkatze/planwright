@@ -12,41 +12,11 @@ unset CDPATH
 here=$(cd "$(dirname "$0")" && pwd)
 # shellcheck source=tests/lib/fleet-streamjson-fixture.sh
 . "$here/lib/fleet-streamjson-fixture.sh" || exit 1
+# shellcheck source=tests/lib/fleet-streamjson-pipe.sh
+. "$here/lib/fleet-streamjson-pipe.sh" || exit 1
 
 printf 'fleet_input_write_timeout_seconds: 1\n' >"$tmp/local.yml"
 knob="PLANWRIGHT_LOCAL_CONFIG=$tmp/local.yml"
-
-# stub_worker <home> <worker> — a worker dir with one pending Write request,
-# both pids live, and a capture written since its supervisor started; prints
-# the dir.
-stub_worker() {
-  sw_dir="$1/streamjson/$2"
-  mkdir -p "$sw_dir"
-  printf '%s\tpermission\t1700000000\tpending\n' "$req_perm" >"$sw_dir/journal"
-  printf '%s\n' "$line_perm" >"$sw_dir/req-$req_perm.json"
-  live_pids "$sw_dir"
-  touch -t 202001010000 "$sw_dir/supervisor.pid" "$sw_dir/worker.pid"
-  printf '%s\n%s\n' "$line_init" "$line_perm" >"$sw_dir/events.jsonl"
-  mkfifo "$sw_dir/in.fifo" || fail "cannot make the stub's input pipe"
-  printf '%s\n' "$sw_dir"
-}
-
-# start_reader <fifo> <out> — a reader on the pipe; its pid in reader_pid. The
-# path rides argv so the fixture's reap finds a reader a failed case leaves. It
-# must not inherit the held write end, or it never reads end-of-file.
-start_reader() {
-  cat "$1" >"$2" 8>&- &
-  reader_pid=$!
-}
-
-# hold_writer <fifo> — this shell takes the pipe's write end on fd 8, as a
-# supervisor holds fd 3, so a reader never sees end-of-file between frames.
-hold_writer() {
-  exec 8>"$1"
-}
-release_writer() {
-  exec 8>&-
-}
 
 # make_readerless <fifo> — a pipe whose write end is held and whose last reader
 # has gone: the state that wedged the answer path.
@@ -55,39 +25,6 @@ make_readerless() {
   hold_writer "$1"
   kill "$reader_pid" 2>/dev/null
   wait "$reader_pid" 2>/dev/null
-}
-
-# bounded <out> <err> <args...> — run the verb in the background and fail the
-# case rather than hang when it never returns; its exit code in bounded_rc.
-bounded() {
-  bd_out=$1 bd_err=$2
-  shift 2
-  "$@" >"$bd_out" 2>"$bd_err" 8>&- &
-  bd_pid=$!
-  if ! poll_until --deadline 30 --what 'the verb to return' -- sh -c "! kill -0 $bd_pid 2>/dev/null"; then
-    kill -9 "$bd_pid" 2>/dev/null
-    wait "$bd_pid" 2>/dev/null
-    bounded_rc=hung
-    return 0
-  fi
-  wait "$bd_pid"
-  bounded_rc=$?
-}
-
-lock_free() {
-  [ ! -e "$1/journal.lock" ] && [ ! -L "$1/journal.lock" ]
-}
-
-journal_reads() {
-  awk -F'\t' -v id="$req_perm" '$1 == id { print $4 }' "$1/journal"
-}
-
-# marker_there <dir> <suffix> — a send's open marker (with <suffix>) exists.
-marker_there() {
-  sh -c 'for f in "$1"/.frame.open.*"$2"; do [ -e "$f" ] && exit 0; done; exit 1' _ "$1" "$2"
-}
-no_marker_left() {
-  [ -z "$(find "$1" -name '.frame.open.*')" ]
 }
 
 # verb_pid <dir> — the pid of the verb holding the worker's journal lock: the
@@ -117,35 +54,6 @@ await_mid_frame() {
     sh -c '[ "$(wc -c <"$1" | tr -d " ")" -ge 16384 ]' _ "$tmp/$2.got" \
     || fail "$2: the reader never took its share of the filler"
   sleep 1
-}
-
-# spawn_verb <case> <senv-args...> — run the verb in a process group of its
-# own, as a terminal runs a job, so a group signal reaches it the way ^C does,
-# and only it. The job's shell outlives the signal (bash 3.2's would die of it
-# while the verb still runs) and keeps the verb's own exit code in
-# <case>.rc; the job's pid, its group's id, in verb_job.
-spawn_verb() {
-  sv_case=$1
-  shift
-  set -m
-  (
-    trap ':' INT HUP TERM QUIT
-    senv "$@" >"$tmp/$sv_case.out" 2>"$tmp/$sv_case.err" 8>&-
-    printf '%s\n' "$?" >"$tmp/$sv_case.rc"
-  ) &
-  verb_job=$!
-  set +m
-}
-
-# await_verb <case> — the spawned verb exited; its code in exit_rc.
-await_verb() {
-  if ! poll_until --deadline 30 --what 'the signalled verb to exit' -- test -s "$tmp/$1.rc"; then
-    kill -KILL -- "-$verb_job" 2>/dev/null
-    wait "$verb_job" 2>/dev/null
-    fail "$1: the signalled verb did not exit"
-  fi
-  wait "$verb_job" 2>/dev/null
-  exit_rc=$(cat "$tmp/$1.rc")
 }
 
 # fill_pipe — fill the pipe through the held write end, whatever its capacity
@@ -272,8 +180,9 @@ release_writer
 echo "ok: r4 a readerless input pipe ends a steer within the bound, nothing written"
 
 # ---------------------------------------------------------------------------
-# r5: a reader that holds the pipe open but drains it only after the bound
-#     still gets the whole frame, once, newline-terminated.
+# r5: a reader that holds the pipe open but drains it only after the open's
+#     bound, and within the frame's, still gets the whole frame, once,
+#     newline-terminated.
 # ---------------------------------------------------------------------------
 home="$tmp/h5"
 w=$(stub_worker "$home" sjr5)
@@ -283,21 +192,10 @@ sh -c 'sleep 4; exec cat' <"$w/in.fifo" >"$tmp/r5.got" 8>&- &
 reader_pid=$!
 hold_writer "$w/in.fifo"
 # The filler and the frame together overrun the pipe, so the answer's write
-# has to wait on the reader. A `cat` that splices (uutils) grows the pipe
-# instead of waiting, so the frame copy goes through plain dd writes, which
-# wait on any host; every other `cat` call is the real one.
+# has to wait on the reader.
 fill_pipe
-mkdir -p "$tmp/r5bin"
-cat >"$tmp/r5bin/cat" <<EOF
-#!/bin/sh
-case \${1:-} in
-  */.frame.*) exec dd if="\$1" bs=4096 2>/dev/null ;;
-esac
-exec $(command -v cat) "\$@"
-EOF
-chmod +x "$tmp/r5bin/cat"
 start=$(date +%s)
-bounded "$tmp/r5.out" "$tmp/r5.err" senv "$home" "$tmp" "$knob" "PATH=$tmp/r5bin:$PATH" -- \
+bounded "$tmp/r5.out" "$tmp/r5.err" senv "$home" "$tmp" "$knob" -- \
   answer sjr5 "$req_perm" --response-file "$tmp/r5.resp"
 took=$(($(date +%s) - start))
 [ "$bounded_rc" = 0 ] || fail "r5: an answer to an open but slow reader must land, got $bounded_rc: $(cat "$tmp/r5.err")"
@@ -310,7 +208,7 @@ wait "$reader_pid" 2>/dev/null
 frame_whole "$tmp/r5.got" || fail "r5: exactly one whole frame must reach the reader after the filler"
 tail -n 1 "$tmp/r5.got" | sed 's/^j*//' | jq -e --arg id "$req_perm" '.response.request_id == $id' >"$tmp/r5.jq" 2>&1 \
   || fail "r5: the frame that reached the reader is not the answer's control_response"
-echo "ok: r5 only the open is bounded: a slow reader still gets the whole frame"
+echo "ok: r5 a reader slower than the open's bound still gets the whole frame"
 
 # ---------------------------------------------------------------------------
 # r6: the knob is resolved before the journal lock, once per call and once per
@@ -425,7 +323,7 @@ took=$(($(date +%s) - start))
 [ "$took" -lt 10 ] || fail "r9: pending took ${took}s over three 5s probes: they ran one after another"
 echo "ok: r9 pending probes readerless workers in parallel under one deadline"
 
-# r10-r14 reuse r5's large response, its dd `cat` shim and r8's 60s knob.
+# r10-r14 reuse r5's large response and r8's 60s knob.
 
 # ---------------------------------------------------------------------------
 # r10: a signal to the caller's group while the writer is mid-frame never cuts
@@ -436,7 +334,7 @@ w=$(stub_worker "$home" sjr10)
 # The frame takes the room the reader frees and waits mid-frame, so a kill
 # would leave part of it in the pipe.
 start_mid_frame "$w" r10
-spawn_verb r10 "$home" "$tmp" "PLANWRIGHT_LOCAL_CONFIG=$tmp/local60.yml" "PATH=$tmp/r5bin:$PATH" -- \
+spawn_verb r10 "$home" "$tmp" "PLANWRIGHT_LOCAL_CONFIG=$tmp/local60.yml" -- \
   answer sjr10 "$req_perm" --response-file "$tmp/r5.resp"
 await_mid_frame "$w" r10
 kill -TERM -- "-$verb_job" 2>/dev/null
@@ -636,7 +534,7 @@ fi
 home="$tmp/h18"
 w=$(stub_worker "$home" sjr18)
 start_mid_frame "$w" r18
-spawn_verb r18 "$home" "$tmp" "PLANWRIGHT_LOCAL_CONFIG=$tmp/local60.yml" "PATH=$tmp/r5bin:$PATH" -- \
+spawn_verb r18 "$home" "$tmp" "PLANWRIGHT_LOCAL_CONFIG=$tmp/local60.yml" -- \
   answer sjr18 "$req_perm" --response-file "$tmp/r5.resp"
 await_mid_frame "$w" r18
 r18_verb=$(verb_pid "$w") || fail "r18: the answer holds no journal lock mid-frame"
@@ -659,7 +557,7 @@ w=$(stub_worker "$home" sjr19)
 printf 'result\tsuccess\t1700000000\tfalse\n' >"$w/result"
 head -c 60000 /dev/zero | tr '\0' a >"$tmp/r19.msg"
 start_mid_frame "$w" r19
-spawn_verb r19 "$home" "$tmp" "PLANWRIGHT_LOCAL_CONFIG=$tmp/local60.yml" "PATH=$tmp/r5bin:$PATH" -- \
+spawn_verb r19 "$home" "$tmp" "PLANWRIGHT_LOCAL_CONFIG=$tmp/local60.yml" -- \
   steer sjr19 --message-file "$tmp/r19.msg"
 await_mid_frame "$w" r19
 kill -TERM -- "-$verb_job" 2>/dev/null

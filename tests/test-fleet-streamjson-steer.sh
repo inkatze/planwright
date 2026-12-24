@@ -380,8 +380,8 @@ rm -f "$sv_dir/in.fifo" "$sv_dir/out.fifo"
 mkfifo "$sv_dir/in.fifo" "$sv_dir/out.fifo" || return 2
 PLANWRIGHT_HOOK_HEARTBEAT=$sv_hb "$@" <"$sv_dir/in.fifo" >"$sv_dir/out.fifo" 2>>"$sv_dir/stderr.log" &
 exec 3>"$sv_dir/in.fifo"
-cat "$sv_init" >&3 2>/dev/null &
-[ -p "$1/in.fifo" ] || return 3
+(frame_copy "$sv_init" >&3)
+[ -p "$1/in.fifo" ]
 fifo_send_bounded "$1/in.fifo" "$2" "$3"
 [ -p "$1/in.fifo" ] && [ "$1/events.jsonl" -nt "$1/supervisor.pid" ] || return 1
 (fifo_send_bounded "$1/in.fifo" '' "$2" >/dev/null)
@@ -389,6 +389,13 @@ scratch_patterns='in.fifo out.fifo .init.* .frame.* .journal.* .session.* .pid.*
 LINES
 )
 [ "$(printf '%s\n' "$fifo_lines" | sort)" = "$(printf '%s\n' "$want_lines" | sort)" ] || fail "s4: an unlisted line names the worker's stdin fifo: $fifo_lines"
+# Both writes go through frame_copy, in blocks that fit an empty macOS pipe.
+# Only a macOS run of test-fleet-streamjson-large-frame.sh shows what a larger
+# write does, so the source is held to it here on every host.
+case $code in
+  *'exec dd bs=4096 if="$1"'*'frame_copy "$2" >&4'*) ;;
+  *) fail "s4: frame_copy must write in 4096-byte blocks, and an answer or a steer must go through it" ;;
+esac
 # The launch frame's write is safe only because build_initial_msg checked it.
 printf '%s\n' "$code" | grep -qF 'bi_why=$(frame_check "$2")' \
   || fail "s4: build_initial_msg must check the launch frame"
