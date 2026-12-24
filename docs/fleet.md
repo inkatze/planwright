@@ -3361,6 +3361,42 @@ The channel installs nothing there; you set the host up once:
    writable by nobody else and holding exactly that line. To undo it, delete the
    file; the next launch is refused again.
 
+### A remote worker's prompts
+
+A prompt of a stream-json worker launched on another host wakes the mission
+control that launched it. The launch is recorded here, in
+`<fleet home>/mission-control/remote-workers`: host alias, worker, unit, branch
+(`-` until the launcher reports one), dispatch time and program. Every
+session-keeper pass then starts one read of each host that record names for its
+program (`scripts/mc-remote.sh`), beside the pass and never waited for; a host
+still being read is left to that read. Each request found is one
+`pending-prompt` event, which names the host, the worker, the request and the
+`fleet-remote.sh --host <alias> answer` command that settles it. With no worker
+recorded, no connection is opened.
+
+Unlike a local prompt, a remote one waits for the next keeper pass, is raised
+once, and never becomes a `pending-prompt-overdue` event or an escalation.
+Nothing says either that a remote worker has been silent for too long.
+
+- **A host that does not answer** within 45 seconds
+  (`PLANWRIGHT_MC_REMOTE_SECONDS`, 1 to 600), or cannot be reached, is one
+  `keeper-sweep-failed` event saying that what waits there is unknown, said
+  once until a read succeeds. A read that fails settles nothing: a request known
+  to wait still counts as waiting, and its event is not pruned.
+- **An incomplete answer** is said once the same way. When the host names a
+  worker it cannot read, only that worker's requests stay as they were. In any
+  other case, more than 50 requests on one host included, nothing is settled
+  until a whole answer arrives.
+- **A worker that died** with a request pending is one
+  `stream-json-worker-dead` event: nobody can answer that request.
+- **`stop` and `retire` drop the record** when they succeed. A worker closed on
+  its own host stays recorded, and is asked about, until
+  `mc-remote.sh drop --host <alias> --worker <worker>`.
+- **A launch that cannot be recorded** keeps its output and exit code, with a
+  warning on stderr.
+  `mc-remote.sh track --program <program> --host <alias> --worker <worker>`
+  records its worker by hand, or one launched before the record existed.
+
 ### What each host checks of a remote worker launch
 
 The launching host runs mission control's own posture check

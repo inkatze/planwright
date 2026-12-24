@@ -86,6 +86,9 @@
 #                          through the keystroke and the record's drop
 #   scripts/mc-reclaim.sh  a reclaim folder, so two reclaims of one branch
 #                          never copy into or roll back the same folder
+#   scripts/mc-remote.sh   the record of workers launched on other hosts, so
+#                          two launches each keep their line; and one host's
+#                          read, so a pass never asks a host still being asked
 #   scripts/mc-config.sh   the adopter layer's planwright.yml, so two writes
 #                          never stage over each other's key
 #   libexec/planwright     the core executable's data home, so concurrent
