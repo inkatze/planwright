@@ -520,6 +520,20 @@ mc_run mc-remote.sh watch --program alpha
 mc_run mc-event.sh prune --program alpha --kind pending-prompt --gone --dry-run
 expect_eq "a stderr that was not heard to its end settles nobody" "would-prune${tab}0"
 
+# An answer that gets worse is news, said once however often it comes and goes.
+fresh
+track mac "$w1"
+track mac "$w2"
+echo 2 >"$far/mac.pending.rc"
+waits mac
+for more in '' '/bin/sh: 5661: Cannot fork' '' '/bin/sh: 5661: Cannot fork'; do
+  printf 'fleet-streamjson: warning: no stream-json worker %s; skipped\n%s\n' "$w2" "$more" >"$far/mac.pending.err"
+  mc_run mc-remote.sh watch --program alpha
+done
+events keeper-sweep-failed
+expect_count "an unread worker, then an answer that settles nobody, are two events" 2
+expect_out "the second saying so" "none counts as settled"
+
 # At the bound, a request known and still listed is never the one left out.
 fresh
 track mac "$w1"

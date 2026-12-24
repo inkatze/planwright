@@ -533,22 +533,26 @@ say_unread() {
     mc_announce_prune "$dir/unread" ""
     return $?
   elif [ "$code" = 0 ] || [ "$code" = 2 ]; then
+    # Two states of the same workers, each said once until those change: what
+    # else is wrong can come and go with every read. The worse one says all that
+    # the other would.
+    su_names=$(printf '%s\n' "$unread" | sort | tr '\n' ' ')
     if [ "$short" -eq 0 ] && [ "$sure" -eq 1 ] && [ -n "$unread" ]; then
-      su_key="partial $(printf '%s\n' "$unread" | sort | tr '\n' ' ')"
+      su_key="partial $su_names"
       su_text="what waits on host $host is only partly known: it cannot read $(printf '%s\n' "$unread" | awk 'NR <= 3 { printf "%s%s", s, $0; s = ", " } END { if (NR > 3) printf " and %d more", NR - 3 }'); $su_drop"
-    else
-      su_key=partial
-      su_text="what waits on host $host is only partly known: its answer was incomplete, or listed more than $MAX_REQUESTS requests, so none counts as settled and a prompt there may be unheard"
-      if [ -n "$unread" ]; then
-        # One name: with more, the text could outgrow an event's.
-        # What else stderr held is no news of its own: it can change each time.
-        su_key="partial $(printf '%s\n' "$unread" | sort | tr '\n' ' ')"
-        [ "$short" -eq 0 ] || su_key="short $su_key"
-        su_text="$su_text; it cannot read $(printf '%s\n' "$unread" | awk 'NR == 1 { printf "%s", $0 } END { if (NR > 1) printf " and %d more", NR - 1 }'); $su_drop"
+      if [ -f "$dir/unread" ]; then
+        su_said=$(cat "$dir/unread") || return 1
+        ! listed "open $su_names" "$su_said" || su_key="open $su_names"
       fi
+    else
+      su_key="open $su_names"
+      su_text="what waits on host $host is only partly known: its answer was incomplete, or listed more than $MAX_REQUESTS requests, so none counts as settled and a prompt there may be unheard"
+      # One name: with more, the text could outgrow an event's.
+      [ -z "$unread" ] || su_text="$su_text; it cannot read $(printf '%s\n' "$unread" | awk 'NR == 1 { printf "%s", $0 } END { if (NR > 1) printf " and %d more", NR - 1 }'); $su_drop"
     fi
     mc_announce "$program" "$dir/unread" "$su_key" keeper-sweep-failed "$host" "$su_text" \
-      && mc_announce_prune "$dir/unread" "$su_key"
+      && mc_announce_prune "$dir/unread" "partial $su_names
+open $su_names"
     return $?
   fi
   case $code in
