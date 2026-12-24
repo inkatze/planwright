@@ -28,6 +28,8 @@ done
 # of it takes in, well above what that many requests print.
 MAX_REQUESTS=50
 MAX_BYTES=8388608
+# Lines, since what one costs to parse does not depend on its length.
+MAX_LINES=100000
 
 help_text() {
   cat <<'HELP'
@@ -279,7 +281,8 @@ workers() {
 # the one of a dead worker among them, come before its content: a request with
 # no content line after it was cut, and is left out.
 headers() {
-  awk -v max="$MAX_REQUESTS" -v cap="$MAX_BYTES" '
+  awk -v max="$MAX_REQUESTS" -v cap="$MAX_BYTES" -v lines="$MAX_LINES" '
+    NR > lines { short = 1; exit }
     { bytes += length($0) + 1; $0 = substr($0, 1, 400) }
     /^==/ {
       if (cur) short = 1
@@ -302,7 +305,8 @@ headers() {
 # unprobed are not. NF is no test for a blank line here: mawk leaves it 0 on a
 # line none of whose fields was read yet.
 unreadable() {
-  ASKED=" $* " awk -v cap="$MAX_BYTES" '
+  ASKED=" $* " awk -v cap="$MAX_BYTES" -v lines="$MAX_LINES" '
+    NR > lines { other = 1; exit }
     { bytes += length($0) + 1; $0 = substr($0, 1, 400); w = "" }
     /^[^ ]+: warning: no stream-json worker [^ ]+; skipped$/ { w = $(NF - 1); sub(/;$/, "", w) }
     /^[^ ]+: cannot read the receipt journal of worker [^ ]+$/ { w = $NF }

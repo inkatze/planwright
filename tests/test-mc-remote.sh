@@ -589,6 +589,13 @@ mc_run mc-remote.sh watch --program alpha
 mc_run mc-event.sh prune --program alpha --kind pending-prompt --gone --dry-run
 expect_eq "an answer past the bound settles nothing" "would-prune${tab}0"
 
+awk -v w="$w1" -v r="$r1" 'BEGIN { printf "== %s %s Bash\n| x\n", w, r; for (i = 0; i < 100001; i++) print "|" }' >"$far/mac.pending.out"
+mc_run mc-event.sh prune --program alpha --kind keeper-sweep-failed
+rm -f "$fleet/mission-control/alpha/remote/mac/unread"
+mc_run mc-remote.sh watch --program alpha
+events keeper-sweep-failed
+expect_out "nor is one of endless lines read to its end" "only partly known"
+
 # An answer this side could not keep whole, its disk full, is not a short one.
 fresh
 track mac "$w1"
