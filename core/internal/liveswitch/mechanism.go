@@ -563,7 +563,7 @@ func (t turn) judge(sw store.Switch) (*store.SwitchWrite, *Flip, *Entry, string)
 			return nil, nil, nil, fmt.Sprintf("%s holds no decision yet from %s, and is raised if it still holds none at %s%s",
 				opened, types, w.Opened.Add(2*t.length).Format(time.RFC3339), also)
 		}
-		return raise(kept(sw), "holds no decision from "+types)
+		return raise(kept(sw), "holds no decision from "+types+also)
 	}
 	if !clean(w) {
 		return nil, nil, nil, opened + " is " + unclean + " it"

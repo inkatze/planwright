@@ -182,6 +182,31 @@ func TestAnUncleanWindowStillOpenSaysSo(t *testing.T) {
 	}
 }
 
+// REQ-H1.5: a window raised for a session type it never saw also says when a
+// difference keeps it from closing clean, to the go-live task and the operator.
+func TestARaiseSaysTheWindowIsUnclean(t *testing.T) {
+	for _, differs := range []string{"", FloorDisagreement} {
+		f := build(t, engine)
+		f.see(engine, differs, sessionTypes[1])
+		f.see(engine, "", sessionTypes[2:]...)
+		f.clk.Advance(6 * day)
+		out, reports := f.eval(), f.reports()
+		if len(out.Raised) != 1 || len(reports) != 1 {
+			t.Fatalf("differing on %q: got %+v and the reports %q; want one raise, reported once", differs, out, reports)
+		}
+		for _, text := range []string{out.Raised[0].Text, reports[0]} {
+			if !strings.Contains(text, "holds no decision from "+sessionTypes[0]) {
+				t.Errorf("differing on %q: %q does not name the type missing", differs, text)
+			}
+			for _, want := range []string{"also unclean", FloorDisagreement, "only a changed check or the operator's return to its trial clears that"} {
+				if strings.Contains(text, want) != (differs != "") {
+					t.Errorf("differing on %q: %q; want %q only of an unclean window", differs, text, want)
+				}
+			}
+		}
+	}
+}
+
 // Each way a window's inputs differed is named once, however many session
 // types saw it.
 func TestADifferenceIsNamedOnce(t *testing.T) {
