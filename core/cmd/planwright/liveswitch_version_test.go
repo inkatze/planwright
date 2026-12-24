@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/inkatze/planwright/core/internal/admission"
 	"github.com/inkatze/planwright/core/internal/call"
 	"github.com/inkatze/planwright/core/internal/clock"
 	corehook "github.com/inkatze/planwright/core/internal/hook"
@@ -52,6 +53,7 @@ func closedWindows(t *testing.T, clk *clock.Fake) (dir, root string) {
 	for _, typ := range call.Types() {
 		shadowInput(t, m, sessions.Slice.Name, "", liveswitch.Observation{SessionType: typ})
 	}
+	shadowInput(t, m, admission.Slice.Name, "", liveswitch.Observation{})
 	clk.Advance(time.Hour)
 	return dir, root
 }
@@ -59,7 +61,8 @@ func closedWindows(t *testing.T, clk *clock.Fake) (dir, root string) {
 // REQ-H1.5, REQ-H1.6: the core's turn holds each registered slice to the
 // version it tested: the engine's with the routine policy the must-allow
 // check judged, the question check's with its rule block, the sandbox
-// profile's, service mode's and the session path's with none. Every one
+// profile's, service mode's, the session path's and the launch check's with
+// none. Every one
 // recorded under that version goes on.
 func TestEachRegisteredSliceGoesOnUnderTheVersionTested(t *testing.T) {
 	clk := newClock()

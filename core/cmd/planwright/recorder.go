@@ -11,6 +11,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/inkatze/planwright/core/internal/admission"
 	"github.com/inkatze/planwright/core/internal/clock"
 	"github.com/inkatze/planwright/core/internal/liveswitch"
 	"github.com/inkatze/planwright/core/internal/mustallow"
@@ -102,7 +103,7 @@ func mustAllowHolds(root string) error {
 func switches(root string) func(*store.Store) (*liveswitch.Mechanism, error) {
 	return func(st *store.Store) (*liveswitch.Mechanism, error) {
 		return liveswitch.New(st, liveswitch.Options{
-			Slices:      append(recorder.Slices(), readiness.Slice, sessions.Slice),
+			Slices:      append(recorder.Slices(), readiness.Slice, sessions.Slice, admission.Slice),
 			Window:      liveswitch.ConfigWindow(root),
 			EarlyGoLive: liveswitch.ConfigEarlyGoLive(root),
 			MustAllow:   func() (string, error) { return "", mustAllowHolds(root) },

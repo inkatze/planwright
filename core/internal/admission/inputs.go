@@ -191,8 +191,12 @@ func ReadBound(reg string, limit func(context.Context) (string, error)) func(con
 	}
 }
 
-// LandingKey is the setting of the landing hold.
-const LandingKey = "launch_landing_hold"
+// LandingKey is the setting of the landing hold: a positive number, off, or
+// ParallelKey, the name of the setting whose number it then takes.
+const (
+	LandingKey  = "launch_landing_hold"
+	ParallelKey = "fleet_max_parallel_units"
+)
 
 // LandingReads is where the landing hold reads from.
 type LandingReads struct {

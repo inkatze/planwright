@@ -1,0 +1,400 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/inkatze/planwright/core/internal/admission"
+	"github.com/inkatze/planwright/core/internal/clock"
+	"github.com/inkatze/planwright/core/internal/forge"
+	"github.com/inkatze/planwright/core/internal/store"
+)
+
+const launchName = "mc-alpha-worker-0123456789"
+
+// launchDesk is an install whose scripts answer from files, a fleet home
+// with a registry, a program of one repository, and a store only this test
+// names.
+type launchDesk struct {
+	t                       *testing.T
+	root, fleet, repo, said string
+	storeDir                string
+	clk                     *clock.Fake
+	pulls                   *launchForge
+}
+
+// launchForge is a forge holding open pull requests, each with one check.
+type launchForge struct {
+	pullFixture
+	open []forge.OpenPull
+	fail bool
+}
+
+func (f *launchForge) OpenPulls(context.Context, string) ([]forge.OpenPull, error) {
+	if f.fail {
+		return nil, errors.New("the forge is down")
+	}
+	return f.open, nil
+}
+
+func (d *launchDesk) write(path, text string) {
+	d.t.Helper()
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		d.t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(text), 0o600); err != nil {
+		d.t.Fatal(err)
+	}
+}
+
+func (d *launchDesk) script(name, body string) {
+	d.t.Helper()
+	d.write(filepath.Join(d.root, "scripts", name), body+"\n")
+}
+
+func (d *launchDesk) setting(key, v string) {
+	d.t.Helper()
+	d.write(filepath.Join(d.root, "settings", key), v+"\n")
+}
+
+func (d *launchDesk) session(name string, fields ...string) {
+	d.t.Helper()
+	d.write(filepath.Join(d.fleet, "mission-control", "sessions", name), strings.Join(fields, "\n")+"\n")
+}
+
+func newLaunchDesk(t *testing.T) *launchDesk {
+	t.Helper()
+	base := t.TempDir()
+	d := &launchDesk{t: t, root: filepath.Join(base, "root"), fleet: filepath.Join(base, "fleet"), repo: filepath.Join(base, "alpha"),
+		said: filepath.Join(base, "events"), storeDir: filepath.Join(base, "core"),
+		clk: clock.NewFake(time.Date(2026, 12, 24, 12, 0, 0, 0, time.UTC)), pulls: &launchForge{}}
+	for _, args := range [][]string{{"init", "-q", d.repo}, {"-C", d.repo, "remote", "add", "origin", "git@github.com:acme/widgets.git"}} {
+		if out, err := exec.CommandContext(t.Context(), "git", args...).CombinedOutput(); err != nil {
+			t.Fatalf("git %q: %v: %s", args, err, out)
+		}
+	}
+	d.script("mc-usage.sh", "echo clear; exit 1")
+	d.script("mc-program.sh", `[ "$*" = "get alpha repositories" ] || exit 3; printf '%s\n' "`+d.repo+`"`)
+	d.script("mc-event.sh", `printf '%s\n' "$*" >>"`+d.said+`"`)
+	d.script("resolve-config-knob.sh", `while [ "$1" != --key ]; do shift; done; cat "`+d.root+`/settings/$2"`)
+	d.setting(admission.BoundKey, "2")
+	d.setting(admission.LandingKey, "1")
+	d.setting("operator_facing_paths", "")
+	d.setting("hosted_review_checks", "")
+	d.setting("ready_base_state_checks", "")
+	if err := os.MkdirAll(filepath.Join(d.fleet, "mission-control", "sessions"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PLANWRIGHT_ROOT", d.root)
+	t.Setenv(storeOverride, d.storeDir)
+	was := launchForgeOf
+	launchForgeOf = func() landingForge { return d.pulls }
+	t.Cleanup(func() { launchForgeOf = was })
+	return d
+}
+
+func (d *launchDesk) run(args ...string) (rc int, stdout, stderr string) {
+	d.t.Helper()
+	var out, errw bytes.Buffer
+	args = append(append([]string{"launch-check"}, args...), "--program", "alpha", "--fleet", d.fleet)
+	rc = run(d.t.Context(), args, d.clk, &out, &errw)
+	return rc, out.String(), errw.String()
+}
+
+func (d *launchDesk) launch(verb string, more ...string) (rc int, stdout, stderr string) {
+	d.t.Helper()
+	return d.run(append([]string{verb, "--name", launchName, "--kind", "worker", "--launched", "100", "--seq", "5"}, more...)...)
+}
+
+func (d *launchDesk) events() string {
+	d.t.Helper()
+	b, err := os.ReadFile(d.said)
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		d.t.Fatal(err)
+	}
+	return string(b)
+}
+
+func (d *launchDesk) withStore(do func(*store.Store) error) {
+	d.t.Helper()
+	st, err := store.Open(d.t.Context(), store.Options{Dir: d.storeDir, BusyTimeout: time.Second, Snapshots: 1, Clock: d.clk})
+	if err != nil {
+		d.t.Fatal(err)
+	}
+	defer st.Close()
+	if err := do(st); err != nil {
+		d.t.Fatal(err)
+	}
+}
+
+func (d *launchDesk) turn(state string) {
+	d.t.Helper()
+	d.withStore(func(st *store.Store) error {
+		return st.UpdateSwitch(d.t.Context(), admission.Slice.Name, nil, func(store.Switch, time.Time) (*store.SwitchWrite, error) {
+			return &store.SwitchWrite{State: state}, nil
+		})
+	})
+}
+
+func (d *launchDesk) shadow() (seen int, differs string) {
+	d.t.Helper()
+	d.withStore(func(st *store.Store) error {
+		return st.UpdateSwitch(d.t.Context(), admission.Slice.Name, nil, func(sw store.Switch, _ time.Time) (*store.SwitchWrite, error) {
+			if sw.Window != nil {
+				for _, tl := range sw.Window.Tallies {
+					seen += int(tl.Seen)
+					differs += tl.Differs
+				}
+			}
+			return nil, nil //nolint:nilnil // no write leaves the switch as it is
+		})
+	})
+	return seen, differs
+}
+
+func openUnit() forge.OpenPull {
+	return forge.OpenPull{Pull: forge.Pull{Number: "7", Open: true, Head: branch12}, HeadRepo: "acme/widgets"}
+}
+
+func (d *launchDesk) busy() {
+	d.session("mc-alpha-a", "format\t1", "program\talpha", "kind\tworker", "launched\t90", "seq\t1")
+	d.session("mc-beta-b", "format\t1", "program\tbeta", "kind\tworker", "launched\t90", "seq\t2")
+}
+
+func TestALaunchCheckCallIsChecked(t *testing.T) {
+	d := newLaunchDesk(t)
+	for _, args := range [][]string{
+		{"launch-check"},
+		{"launch-check", "start", "--program", "alpha", "--fleet", d.fleet},
+		{"launch-check", "deciding", "--program", "Alpha/..", "--fleet", d.fleet},
+		{"launch-check", "deciding", "--program", "alpha", "--fleet", ""},
+		{"launch-check", "admit", "--program", "alpha", "--fleet", d.fleet, "--kind", "worker"},
+		{"launch-check", "admit", "--program", "alpha", "--fleet", d.fleet, "--kind", "worker", "--name", "x y"},
+		{"launch-check", "admit", "--program", "alpha", "--fleet", d.fleet, "--kind", "helper", "--name", launchName},
+		{"launch-check", "admit", "--program", "alpha", "--fleet", d.fleet, "--kind", "worker", "--name", launchName, "--pr", "07"},
+		{"launch-check", "observe", "--program", "alpha", "--fleet", d.fleet, "--kind", "worker", "--name", launchName, "--reading", "landing=held"},
+		{"launch-check", "observe", "--program", "alpha", "--fleet", d.fleet, "--kind", "worker", "--name", launchName, "--reading", "usage=fine"},
+	} {
+		var out, errw bytes.Buffer
+		if rc := run(t.Context(), args, d.clk, &out, &errw); rc != exitUsage || !strings.Contains(errw.String(), "usage") {
+			t.Errorf("%q: exit %d, %q", args, rc, errw.String())
+		}
+	}
+}
+
+// core-rewrite REQ-G1.16: held by the bound and by landing, one refusal.
+func TestALaunchHeldTwiceIsRefusedOnce(t *testing.T) {
+	d := newLaunchDesk(t)
+	d.busy()
+	d.pulls.open = []forge.OpenPull{openUnit()}
+	rc, out, errw := d.launch("admit")
+	if rc != exitHeld || strings.Count(out, "\n") != 1 || !strings.HasPrefix(out, "refused\t") {
+		t.Fatalf("exit %d, %q, %q", rc, out, errw)
+	}
+	for _, want := range []string{"host-wide bound of 2", "acme/widgets#7", "landing hold of 1"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("no %q in %q", want, out)
+		}
+	}
+	if d.events() != "" {
+		t.Errorf("events for a launch only held: %s", d.events())
+	}
+	if rc, out, _ := d.launch("admit", "--pr", "7"); rc != exitHeld || strings.Contains(out, "landing") {
+		t.Errorf("onto the pull request: exit %d, %q", rc, out)
+	}
+	d.setting(admission.BoundKey, "off")
+	for _, onto := range [][]string{{"--pr", "7"}, {"--branch", branch12, "--dir", d.repo}} {
+		if rc, out, errw := d.launch("admit", onto...); rc != exitOK || out != "admitted\n" {
+			t.Errorf("onto the pull request by %q: exit %d, %q, %q", onto, rc, out, errw)
+		}
+	}
+}
+
+func TestAnOperatorAskedLaunchIsRecordedFirst(t *testing.T) {
+	d := newLaunchDesk(t)
+	d.busy()
+	d.pulls.open = []forge.OpenPull{openUnit()}
+	d.script("mc-usage.sh", `printf 'held\tweekly\t95\t1790000000\n'`)
+	rc, out, errw := d.launch("admit", "--operator-asked")
+	if rc != exitOK || out != "admitted\n" {
+		t.Fatalf("exit %d, %q, %q", rc, out, errw)
+	}
+	for i, line := range strings.Split(strings.TrimSpace(d.events()), "\n") {
+		want := "emit --program alpha -- " + []string{"usage-bypass", "host-cap-bypass", "landing-bypass"}[i] + " " + launchName + " "
+		if !strings.HasPrefix(line, want) {
+			t.Errorf("event %d is %q, want %q", i, line, want)
+		}
+	}
+	d.script("mc-event.sh", "exit 1")
+	if rc, out, _ := d.launch("admit", "--operator-asked"); rc != exitHeld || !strings.Contains(out, "could not be recorded") {
+		t.Errorf("a pass that cannot be recorded: exit %d, %q", rc, out)
+	}
+}
+
+// core-rewrite REQ-A1.3.
+func TestAnUnreadableInputHoldsTheLaunchAndIsRaised(t *testing.T) {
+	for what, tc := range map[string]struct {
+		input string
+		spoil func(*launchDesk)
+	}{
+		"the usage hold":      {"usage", func(d *launchDesk) { d.script("mc-usage.sh", "exit 1") }},
+		"the bound's setting": {"bound", func(d *launchDesk) { d.setting(admission.BoundKey, "many") }},
+		"a session":           {"bound", func(d *launchDesk) { d.session("mc-beta-torn", "") }},
+		"the forge":           {"landing", func(d *launchDesk) { d.pulls.fail = true }},
+		"the program":         {"landing", func(d *launchDesk) { d.script("mc-program.sh", "exit 1") }},
+		"the store":           {"landing", func(d *launchDesk) { t.Setenv(storeOverride, "") }},
+		"a remote elsewhere": {"landing", func(d *launchDesk) {
+			if err := exec.CommandContext(t.Context(), "git", "-C", d.repo, "remote", "set-url", "origin", "https://example.com/a/b").Run(); err != nil { //nolint:gosec // G204: the test's own repository
+				t.Fatal(err)
+			}
+		}},
+	} {
+		for _, asked := range []string{"--operator-asked=false", "--operator-asked"} {
+			d := newLaunchDesk(t)
+			d.pulls.open = []forge.OpenPull{openUnit()}
+			tc.spoil(d)
+			rc, out, _ := d.launch("admit", asked)
+			if rc != exitHeld || !strings.Contains(out, tc.input+" could not be read") {
+				t.Errorf("%s, %s: exit %d, %q", what, asked, rc, out)
+			}
+			if want := "emit --program alpha -- launch-input-unreadable " + launchName + " " + tc.input; !strings.Contains(d.events(), want) {
+				t.Errorf("%s, %s: raised %q", what, asked, d.events())
+			}
+		}
+	}
+}
+
+// A program repository with no origin has no pull requests to count.
+func TestARepositoryWithNoRemoteHoldsNothing(t *testing.T) {
+	d := newLaunchDesk(t)
+	d.pulls.fail = true
+	if err := exec.CommandContext(t.Context(), "git", "-C", d.repo, "remote", "remove", "origin").Run(); err != nil { //nolint:gosec // G204: the test's own repository
+		t.Fatal(err)
+	}
+	if rc, out, errw := d.launch("admit"); rc != exitOK {
+		t.Errorf("exit %d, %q, %q", rc, out, errw)
+	}
+}
+
+func TestTheLandingHoldFollowsTheParallelUnits(t *testing.T) {
+	d := newLaunchDesk(t)
+	d.pulls.open = []forge.OpenPull{openUnit()}
+	d.setting(admission.LandingKey, admission.ParallelKey)
+	d.setting(admission.ParallelKey, "2")
+	if rc, out, _ := d.launch("admit"); rc != exitOK {
+		t.Errorf("one below it: exit %d, %q", rc, out)
+	}
+	d.setting(admission.ParallelKey, "1")
+	if rc, out, _ := d.launch("admit"); rc != exitHeld || !strings.Contains(out, "landing hold of 1") {
+		t.Errorf("at it: exit %d, %q", rc, out)
+	}
+	d.setting(admission.ParallelKey, "off")
+	if rc, out, _ := d.launch("admit"); rc != exitHeld || !strings.Contains(out, "could not be read") {
+		t.Errorf("a number of units that is none: exit %d, %q", rc, out)
+	}
+}
+
+func TestTheReadingsArePrinted(t *testing.T) {
+	d := newLaunchDesk(t)
+	d.pulls.fail = true
+	if rc, out, _ := d.launch("holds"); rc != exitOK || out != "usage\tclear\t\nbound\tclear\t\n" {
+		t.Errorf("exit %d, %q", rc, out)
+	}
+	d.busy()
+	if rc, out, _ := d.launch("holds"); rc != exitHeld || !strings.HasPrefix(out, "usage\tclear\t\nbound\theld\tthis host already runs 2") {
+		t.Errorf("exit %d, %q", rc, out)
+	}
+}
+
+// core-rewrite REQ-H1.5.
+func TestTheSwitchDecidesWhoseHoldsAreRead(t *testing.T) {
+	d := newLaunchDesk(t)
+	mark := filepath.Join(d.fleet, launchMark)
+	if rc, out, _ := d.run("deciding"); rc != exitOK || out != "switch\toff\n" {
+		t.Errorf("off: exit %d, %q", rc, out)
+	}
+	if _, err := os.Lstat(mark); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("off left the mark: %v", err)
+	}
+	d.turn(store.SwitchOn)
+	if rc, out, _ := d.run("deciding"); rc != exitOK || out != "switch\tlive\n" {
+		t.Errorf("on: exit %d, %q", rc, out)
+	}
+	if _, err := os.Lstat(mark); err != nil {
+		t.Errorf("live left no mark: %v", err)
+	}
+	t.Setenv(storeOverride, "")
+	if rc, out, errw := d.run("deciding"); rc != exitOK || out != "switch\tlive\n" || errw == "" {
+		t.Errorf("unreadable once live: exit %d, %q, %q", rc, out, errw)
+	}
+	t.Setenv(storeOverride, d.storeDir)
+	d.turn(store.SwitchOff)
+	if rc, out, _ := d.run("deciding"); rc != exitOK || out != "switch\toff\n" {
+		t.Errorf("turned back off: exit %d, %q", rc, out)
+	}
+	if err := os.Remove(mark); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv(storeOverride, "")
+	if rc, out, _ := d.run("deciding"); rc != exitOK || out != "switch\toff\n" {
+		t.Errorf("unreadable and never live: exit %d, %q", rc, out)
+	}
+}
+
+func TestAThrownKillSwitchGivesTheHoldsBack(t *testing.T) {
+	d := newLaunchDesk(t)
+	d.turn(store.SwitchOn)
+	was := launchKilled
+	launchKilled = func(context.Context, *store.Store) (bool, error) { return true, nil }
+	t.Cleanup(func() { launchKilled = was })
+	if rc, out, _ := d.run("deciding"); rc != exitOK || out != "switch\toff\n" {
+		t.Errorf("exit %d, %q", rc, out)
+	}
+}
+
+func TestTheShadowComparesTheReadings(t *testing.T) {
+	observed := func(d *launchDesk, readings ...string) (int, string) {
+		t.Helper()
+		var args []string
+		for _, r := range readings {
+			args = append(args, "--reading", r)
+		}
+		rc, out, errw := d.launch("observe", args...)
+		if rc != exitOK || out != "" {
+			t.Errorf("%q: exit %d, %q, %q", readings, rc, out, errw)
+		}
+		return d.shadow()
+	}
+	d := newLaunchDesk(t)
+	if seen, differs := observed(d, "usage=clear", "bound=clear"); seen != 1 || differs != "" {
+		t.Errorf("the same readings: saw %d, differing on %q", seen, differs)
+	}
+	// The script's holds, read again, still say what the caller said.
+	d = newLaunchDesk(t)
+	d.busy()
+	d.script("launch-holds.sh", `printf 'usage\tclear\t\nbound\tclear\t\n'`)
+	if seen, differs := observed(d, "usage=clear", "bound=clear"); seen != 1 || differs != "bound" {
+		t.Errorf("a lasting difference: saw %d, differing on %q", seen, differs)
+	}
+	// Read again they agree: a session came between the two readings.
+	d = newLaunchDesk(t)
+	d.busy()
+	d.script("launch-holds.sh", `printf 'usage\tclear\t\nbound\theld\tx\n'; exit 4`)
+	if seen, differs := observed(d, "usage=clear", "bound=clear"); seen != 1 || differs != "" {
+		t.Errorf("a passing difference: saw %d, differing on %q", seen, differs)
+	}
+	d = newLaunchDesk(t)
+	d.busy()
+	d.script("launch-holds.sh", "exit 2")
+	rc, out, errw := d.launch("observe", "--reading", "bound=clear")
+	if seen, _ := d.shadow(); rc != exitOK || out != "" || errw == "" || seen != 0 {
+		t.Errorf("a script that cannot be read again: exit %d, %q, %q, saw %d", rc, out, errw, seen)
+	}
+}

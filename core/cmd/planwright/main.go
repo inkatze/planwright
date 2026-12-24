@@ -80,7 +80,7 @@ func run(ctx context.Context, args []string, clk clock.Clock, out, errw io.Write
 
 func dispatch(ctx context.Context, args []string, clk clock.Clock, out, errw io.Writer) int {
 	if len(args) == 0 {
-		fmt.Fprintln(errw, "usage: planwright --version | replay | fixtures | must-allow | workflow-steps | step-record | step-run | fleet-state | orchestrate-lock | sessions | hook | shadow | live-switch | verb | verbs-live | pre-push-check | kickoff-publish | doctor | review-loop | readiness | sandbox | record-broker | kill-switch | guard | host | service")
+		fmt.Fprintln(errw, "usage: planwright --version | replay | fixtures | must-allow | workflow-steps | step-record | step-run | fleet-state | orchestrate-lock | sessions | hook | shadow | live-switch | verb | verbs-live | pre-push-check | kickoff-publish | doctor | review-loop | readiness | launch-check | sandbox | record-broker | kill-switch | guard | host | service")
 		return exitUsage
 	}
 	switch args[0] {
@@ -125,6 +125,8 @@ func dispatch(ctx context.Context, args []string, clk clock.Clock, out, errw io.
 		return reviewLoopCmd(ctx, args[1:], clk, out, errw)
 	case "readiness":
 		return readinessCmd(ctx, args[1:], clk, out, errw)
+	case "launch-check":
+		return launchCheckCmd(ctx, args[1:], clk, out, errw)
 	case "sandbox":
 		return sandboxCmd(ctx, args[1:], clk, out, errw)
 	case "record-broker":

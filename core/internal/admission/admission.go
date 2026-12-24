@@ -11,6 +11,7 @@ import (
 	"embed"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"unicode"
 
@@ -133,8 +134,15 @@ var heldBy = map[string][]string{
 	"mission-control": nil,
 }
 
-// Read reads every input that may hold the launch, in one order.
-func (c *Check) Read(ctx context.Context, a Ask) ([]Reading, error) {
+// Kind says whether kind is a launch kind the check knows.
+func Kind(kind string) bool {
+	_, ok := heldBy[kind]
+	return ok
+}
+
+// Read reads every input that may hold the launch, in one order, or of those
+// only the ones named.
+func (c *Check) Read(ctx context.Context, a Ask, only ...string) ([]Reading, error) {
 	by, ok := heldBy[a.Kind]
 	if !ok {
 		return nil, fmt.Errorf("unknown launch kind %q", a.Kind)
@@ -142,7 +150,7 @@ func (c *Check) Read(ctx context.Context, a Ask) ([]Reading, error) {
 	read := map[string]func(context.Context, Ask) Reading{Usage: c.Usage, Bound: c.Bound, Landing: c.Landing}
 	var out []Reading
 	for _, input := range by {
-		if input == Landing && a.Pull != "" {
+		if (input == Landing && a.Pull != "") || (len(only) > 0 && !slices.Contains(only, input)) {
 			continue
 		}
 		r := read[input](ctx, a)
