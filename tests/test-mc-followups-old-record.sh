@@ -41,29 +41,73 @@ tab=$(printf '\t')
 # shellcheck source=tests/lib/mc-followups-fixture.sh
 . "$here/lib/mc-followups-fixture.sh"
 
+# The acknowledgement, and an event a minute after it.
 acked="${today_day}T00:00:01Z"
+raised_at=$((real - real % 86400 + 61))
 mkdir -p "${record%/*}"
 
 # --- ids only --------------------------------------------------------------
-row f-1 date:2026-11-09 "never acknowledged"
+row f-1 "date:$today_day" "never acknowledged"
 row f-2 "date:$day1" "acknowledged after it was raised" "$acked"
 row f-3 "date:$day2" "acknowledged, not due yet" "$acked"
 row f-4 "date:$day1" "acknowledged before it was raised" "$acked"
-emit_at "$real" followup-due f-4 "raised already"
+emit_at $((raised_at - 120)) followup-due f-2 "raised before"
+emit_at "$raised_at" followup-due f-4 "raised already"
 printf 'f-1\nf-2\nf-3\nf-4\nf-9999\n' >"$record"
 raise_at "$base"
 expect_out "an item acknowledged since goes off again" "raised${tab}f-2${tab}"
 expect_no_out "one not acknowledged stays quiet" "raised${tab}f-1${tab}"
 expect_no_out "one whose new date has not come stays quiet" "raised${tab}f-3${tab}"
 expect_no_out "one the store shows raised since its acknowledgement stays quiet" "raised${tab}f-4${tab}"
-for id in f-1 f-3 f-4 f-9999; do
+for id in f-1 f-3 f-9999; do
   if grep -qx "$id" "$record"; then ok "the line of $id is kept"; else fail "the line of $id is lost"; fi
 done
+if grep -q "^f-4$tab$acked$tab" "$record"; then ok "the line of f-4 gains its schedule"; else fail "the line of f-4 does not hold its schedule"; fi
 raise_at "$base"
 expect_eq "the next pass raises nothing" ""
 raise_at $((base + 86400))
 expect_out "the later one goes off on its date" "raised${tab}f-3${tab}"
 expect_no_out "and the first is not raised twice" "raised${tab}f-2${tab}"
+
+# --- quiet by an event the store holds, then the event is pruned -----------
+reset_store
+row f-1 "date:$day1" "raised since its acknowledgement" "$acked"
+emit_at "$raised_at" followup-due f-1 "raised already"
+printf 'f-1\n' >"$record"
+raise_at "$base"
+expect_eq "an item the store shows raised is quiet" ""
+expect_rc "and the pass succeeds" 0
+rm -rf "$events"
+raise_at "$base"
+expect_eq "it stays quiet once that event is pruned" ""
+
+# --- an acknowledgement that cannot be read --------------------------------
+reset_store
+row f-1 "date:$day1" "acknowledged at no readable time" garbage
+emit_at "$raised_at" followup-due f-1 "raised already"
+printf 'f-1\n' >"$record"
+raise_at "$base"
+expect_out "an unreadable acknowledgement alerts" "raised${tab}f-1${tab}"
+raise_at "$base"
+expect_eq "and only once" ""
+
+# --- one item, and a record that cannot be written -------------------------
+reset_store
+row f-1 "date:$day1" "the only old item due" "$acked"
+printf 'f-1\n' >"$record"
+chmod 500 "${record%/*}"
+if hermetic_access_denied w "${record%/*}"; then
+  raise_at "$base"
+  expect_rc "one old item: an unwritable record fails the pass" 1
+  chmod 700 "${record%/*}"
+  raise_at "$base"
+  expect_out "one old item: unrecorded, its alert repeats" "raised${tab}f-1${tab}"
+  raise_at "$base"
+  expect_eq "one old item: recorded, it is quiet" ""
+else
+  chmod 700 "${record%/*}"
+  echo "skip: one old item and an unwritable record (the mode does not deny access here)"
+fi
 
 # --- many at once: one event, every item named -----------------------------
 reset_store

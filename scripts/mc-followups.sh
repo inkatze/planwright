@@ -142,7 +142,9 @@ tagged() { [ -z "$2" ] || printf '%s\n' "$2" | T=$1 awk '{ print ENVIRON["T"] "\
 # rows (D) and, to list, the whole ledger (L). For raise, one
 # <again|new><TAB><id><TAB><acked><TAB><trigger><TAB><owner><TAB><text> line
 # per due item that has not gone off for its present schedule, `again` for
-# one an id-only line holds; for list, the lines the help describes.
+# one an id-only line holds, and one went<TAB><id><TAB><acked><TAB><trigger>
+# <TAB><event id> line per due item only the store shows went off for it; for
+# list, the lines the help describes.
 items=$(
   {
     tagged E "$events"
@@ -168,7 +170,7 @@ items=$(
       BY = "-"
       if ((id, acked, trig) in rec) { BY = rec[id, acked, trig]; return 1 }
       if (!(id in old) || (id in kept)) return 0
-      if (id in last && (acked == "-" || last[id] > at(acked))) { BY = by[id]; return 1 }
+      if (id in last && (acked == "-" || (at(acked) && last[id] > at(acked)))) { BY = by[id]; return 1 }
       return acked == "-"
     }
     # came: whether a due trigger came for this schedule. A date did; an
@@ -177,13 +179,20 @@ items=$(
       return trig !~ /^event:/ || acked == "-" || newest[substr(trig, 7)] + 0 >= at(acked)
     }
     { acked = $11 == "" ? "-" : $11 }
-    $1 == "E" && $4 == "followup-due" { if (!($5 in last) || $3 + 0 >= last[$5]) { last[$5] = $3 + 0; by[$5] = $2 } }
+    # A `due again` event is this version raising an id-only item. While the
+    # line still holds only the id, that event was not recorded, so it does
+    # not count and the alert repeats.
+    $1 == "E" && $4 == "followup-due" && $6 !~ /^due again: / { if (!($5 in last) || $3 + 0 >= last[$5]) { last[$5] = $3 + 0; by[$5] = $2 } }
     $1 == "E" && $4 != "followup-due" { if ($3 + 0 > newest[$4] + 0) newest[$4] = $3 + 0 }
     $1 == "R" && NF == 2 { old[$2] = 1 }
     $1 == "R" && NF > 2 { kept[$2] = 1; rec[$2, $3, $4] = $5 }
     $1 == "D" && came(acked, $5) {
       due[$2, acked, $5] = 1
-      if (ENVIRON["V"] == "raise" && !went_off($2, acked, $5)) print (($2 in old) && !($2 in kept) ? "again" : "new"), $2, acked, $5, $4, $7
+      if (ENVIRON["V"] == "raise") {
+        bare = ($2 in old) && !($2 in kept)
+        if (!went_off($2, acked, $5)) print (bare ? "again" : "new"), $2, acked, $5, $4, $7
+        else if (bare && acked != "-") print "went", $2, acked, $5, BY
+      }
     }
     $1 == "L" && $6 == "open" && (went_off($2, acked, $5) || (($2, acked, $5) in due)) { print BY, $2, $4, $5, acked, $12, $7 }
   '
@@ -194,21 +203,31 @@ if [ "$verb" = list ]; then
   exit 0
 fi
 
-# record <event id> <items>: the items as gone off, each in place of its line
-# before. Called after the event lands, so a failed write repeats the event
-# on the next pass instead of losing the alert.
+# record <lines>: the record lines of items that went off, each in place of
+# its item's line before. Called after the event lands, so a failed write
+# repeats the event on the next pass instead of losing the alert.
 record() {
+  [ -n "$1" ] || return 1
   rc_kept=""
   if [ -e "$raised" ]; then
-    rc_kept=$(printf '%s\n' "$2" | awk -F '\t' 'NR == FNR { drop[$2] = 1; next } !($1 in drop)' - "$raised") || return 1
+    rc_kept=$(printf '%s\n' "$1" | awk -F '\t' 'NR == FNR { drop[$1] = 1; next } !($1 in drop)' - "$raised") || return 1
   fi
-  {
-    [ -z "$rc_kept" ] || printf '%s\n' "$rc_kept"
-    printf '%s\n' "$2" | E=$1 awk -F '\t' -v OFS='\t' '{ print $2, $3, $4, ENVIRON["E"] }'
-  } | mc_write "$raised"
+  printf '%s\n' "${rc_kept:+$rc_kept
+}$1" | mc_write "$raised"
 }
 
 status=0
+# An item only the store shows went off is recorded, so it stays quiet once
+# its event is pruned.
+went=$(printf '%s\n' "$items" | grep "^went$tab" | cut -f 2-)
+if [ -n "$went" ]; then
+  if ! record "$went"; then
+    printf '%s\n' "$prog: cannot record the items the store shows raised" >&2
+    status=1
+  fi
+  items=$(printf '%s\n' "$items" | grep -v "^went$tab")
+fi
+
 # raise_items <subject> <text> <items>: one event for the items, recorded
 # and printed.
 raise_items() {
@@ -216,7 +235,7 @@ raise_items() {
     status=1
     return
   }
-  if ! record "$ri_ev" "$3"; then
+  if ! record "$(printf '%s\n' "$3" | E=$ri_ev awk -F '\t' -v OFS='\t' '{ print $2, $3, $4, ENVIRON["E"] }')"; then
     printf '%s\n' "$prog: cannot record $1 as raised" >&2
     status=1
   fi
@@ -237,7 +256,9 @@ while IFS="$tab" read -r state id acked trigger owner text; do
   [ -n "$id" ] || continue
   text=$(sanitize_printable "$text")
   text=$(printf '%s' "$text" | cut -c "1-$EVENT_TEXT_MAX")
-  raise_items "$id" "$owner, trigger $trigger: $text" "$state$tab$id$tab$acked$tab$trigger"
+  mark=""
+  [ "$state" != again ] || mark="due again: "
+  raise_items "$id" "$mark$owner, trigger $trigger: $text" "$state$tab$id$tab$acked$tab$trigger"
 done <<ITEMS
 $items
 ITEMS
