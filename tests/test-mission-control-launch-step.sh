@@ -1,17 +1,11 @@
 #!/bin/bash
 # Tests for several /orchestrate steps of one plan, each launched as its own
-# orchestrator session by scripts/mission-control-launch.sh under the scope
-# <spec>:task-<id>: the next step starts while an earlier one is registered
-# and after it was retired; what the new session reads (its name, the parent
-# an earlier step's worker records, the launch line of its brief) never points
-# at an earlier step as its own; list, wait, adopt, prompts, answers and
-# retire each reach the step they name. A step launched twice is refused while
-# registered, and after a retire comes back under its own name, where its
-# unit's worker is already held. Two steps launched under the plan's name
-# alone still share one name: the refusal says how to name them.
-#
-# What a session concludes from what it reads is its own judgement, which no
-# case here covers.
+# orchestrator session under the scope <spec>:task-<id>: a step starts beside
+# a registered one and after a retired one, reads nothing that names an
+# earlier step as itself, and list, wait, adopt, prompts, answers and retire
+# reach the step they name. A repeated step never gets a second worker. What a
+# session concludes from what it reads is its own judgement, which no case
+# covers.
 #
 # The shared fixture is tests/lib/mc-launch-fixture.sh.
 #
@@ -240,17 +234,18 @@ case $RC:$ERR in
   *) fail "a second tower launch exited $RC: $ERR" ;;
 esac
 
-# The naming is the caller's to use, so what the caller reads must say it.
+# The scope and the brief are the caller's to write, so what it reads must say
+# how.
 help=$(/bin/sh "$LAUNCH" --help | tr '\n' ' ' | tr -s ' ')
 case $help in
-  *'one step of a plan'*'--scope <spec>:task-<id>'*) ok "the help says how to name one step of a plan" ;;
-  *) fail "the help does not say how to name one step of a plan" ;;
+  *'one step of a plan'*'--scope <spec>:task-<id>'*'its brief says which one to dispatch'*) ok "the help says how to name one step of a plan, and that its brief names the task" ;;
+  *) fail "the help does not say how to name one step of a plan and its task" ;;
 esac
 skill=$(awk '/^- \*\*Launch\*\* every session/ { on = 1; print; next } on && /^- \*\*/ { exit } on' \
   "$repo_root/skills/mission-control/SKILL.md" | tr '\n' ' ' | tr -s ' ')
 case $skill in
-  *'/orchestrate'*'<spec>:task-<id>'*) ok "the mission-control skill launches a step under its task's scope" ;;
-  *) fail "the mission-control skill's Launch rule does not name a step's scope: $skill" ;;
+  *'/orchestrate'*'<spec>:task-<id>'*'brief naming that task'*) ok "the mission-control skill launches a step under its task's scope, with a brief naming it" ;;
+  *) fail "the mission-control skill's Launch rule does not name a step's scope and brief: $skill" ;;
 esac
 
 for n in "$first" "$second" "$third" "$plan" "$tower" "$worker1" "$worker2"; do

@@ -215,7 +215,8 @@ The name is derived from program, kind and scope alone, so the same inputs
 always name the same session, and a name with a registry row is held until
 it is retired. An orchestrator session that runs one step of a plan is
 launched with --scope <spec>:task-<id>, the unit scripts/mc-keeper.sh next
-prints, so each step has its own name. Under <spec> alone every step gets one
+prints, so each step has its own name; the scope does not choose the task, so
+its brief says which one to dispatch. Under <spec> alone every step gets one
 name: the second is refused while the first is registered, and after a retire
 starts under the first one's name and reads its records as its own. No output
 names a pane, window or attach hint.
