@@ -461,6 +461,10 @@ waits mac
 mc_run mc-remote.sh watch --program alpha
 mc_run mc-event.sh prune --program alpha --kind pending-prompt --gone --dry-run
 expect_eq "a list that ended early for another reason settles nobody" "would-prune${tab}0"
+printf '/bin/sh: 5661: Cannot fork\nfleet-streamjson: warning: no stream-json worker %s; skipped\n' "$w2" >"$far/mac.pending.err"
+mc_run mc-remote.sh watch --program alpha
+mc_run mc-event.sh prune --program alpha --kind pending-prompt --gone --dry-run
+expect_eq "nor does one that says that reason first" "would-prune${tab}0"
 
 # At the bound, a request known and still listed is never the one left out.
 fresh

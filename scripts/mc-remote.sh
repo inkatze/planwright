@@ -292,14 +292,15 @@ headers() {
 # about that it says it could not read, by its two ways of saying so. Exit 3
 # when it says anything else that could be why it ended as it did: a shell that
 # cannot fork ends with the same exit. ssh's own notes and a worker's pipe left
-# unprobed are not.
+# unprobed are not. NF is no test for a blank line here: mawk leaves it 0 on a
+# line none of whose fields was read yet.
 unreadable() {
   ASKED=" $* " awk -v cap="$MAX_BYTES" '
     { bytes += length($0) + 1; $0 = substr($0, 1, 400); w = "" }
     /^[^ ]+: warning: no stream-json worker [^ ]+; skipped$/ { w = $(NF - 1); sub(/;$/, "", w) }
     /^[^ ]+: cannot read the receipt journal of worker [^ ]+$/ { w = $NF }
     w != "" { if (index(ENVIRON["ASKED"], " " w " ") && !seen[w]++) print w; next }
-    NF && !/^\*\* / && !/^Warning: / && !/^[^ ]+: could not probe the input pipe of worker / { other = 1 }
+    /[^ \t]/ && !/^\*\* / && !/^Warning: / && !/^[^ ]+: could not probe the input pipe of worker / { other = 1 }
     END { exit (other || bytes >= cap) ? 3 : 0 }'
 }
 
