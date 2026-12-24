@@ -104,7 +104,7 @@ already acted and nothing in it is for the operator; it stays listable.
 With the table unreadable every event wakes, said on stderr.
 AN EVENT WHOSE SUBJECT IS GONE never wakes either: relay, tick and compose
 mark it submitted unsent (mc-event.sh prune --gone, run by hand, clears the
-same ones from the store). Gone is a pending-prompt-overdue whose
+same ones from the store; the runner clears the settled pending-prompts). Gone is a pending-prompt-overdue whose
 request is no longer pending or, where that cannot be told, whose session
 scripts/mc-session-names.sh does not name, a handover-requested or
 mission-control-announce naming a session that is not the program's holder,

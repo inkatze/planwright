@@ -1233,7 +1233,8 @@ mission_control_worker_completed_grace: 5m
 # config/snapshot-adapters.yaml.
 mission_control_snapshot_cadence: {forge: 5m}
 # How long a program's events stay in the attention store before the runner
-# prunes them, with their delivery marks. A cadence.
+# prunes them, with their delivery marks. A cadence. A pending-prompt event
+# whose requests are all settled goes within about two hours instead.
 mission_control_event_retention: 7d
 # Which pull requests the forge adapter tracks in a program's repositories:
 # open (every open pull request) or authored (the open ones the forge CLI's

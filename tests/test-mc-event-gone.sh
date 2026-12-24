@@ -240,6 +240,47 @@ else
 fi
 chmod 600 "$fleet/attention/mission-control/alpha/events/$shut"
 
+# Of one kind, only that kind is judged: settled prompts go with no question to
+# the forge, a waiting one and one that cannot be judged stay, and the removal
+# starts no process per event.
+setup
+prompt_tail='; fleet-streamjson.sh answer <worker> <id> --allow or --deny settles one'
+sj=$fleet/streamjson
+mkdir -p "$sj/pw-1" "$sj/pw-shut"
+printf 'dddd4444-0001\tpermission\t1000\tpending\ndddd4444-0002\tpermission\t1000\tanswered\t1001\n' >"$sj/pw-1/journal"
+emit merge-ready acme:widgets:12 "merged pr"
+emit pending-prompt pw-1 "1 request waiting on a decision: pw-1 dddd4444-0001$prompt_tail"
+kp_waits=$OUT
+emit pending-prompt pw-1 "1 request waiting on a decision: pw-shut dddd4444-0003$prompt_tail"
+kp_shut=$OUT
+emit pending-prompt pw-1 "a text the rule does not know"
+kp_odd=$OUT
+kp_ev=$fleet/attention/mission-control/alpha/events
+kp_mk=$fleet/attention/mission-control/alpha/marks/tw
+mkdir -p "$kp_mk"
+for i in 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29; do
+  printf '2000\tpending-prompt\tpw-1\t1 request waiting on a decision: pw-1 dddd4444-0002%s\n' "$prompt_tail" >"$kp_ev/e2000.00${i}ab"
+  printf 'submitted\n' >"$kp_mk/e2000.00${i}ab"
+done
+printf 'submitted\n' >"$kp_mk/$kp_waits"
+# A journal that is a directory is one nobody can read, root included.
+mkdir "$sj/pw-shut/journal"
+mkdir -p "$tmp/countbin"
+real_rm=$(type -P rm)
+printf '#!/bin/sh\necho started >>"%s"\nexec "%s" "$@"\n' "$tmp/rm.log" "$real_rm" >"$tmp/countbin/rm"
+chmod +x "$tmp/countbin/rm"
+: >"$tmp/rm.log"
+: >"$GH_LOG"
+PATH="$tmp/countbin:$PATH" mc_run mc-event.sh prune --program alpha --gone --kind pending-prompt
+case $OUT in "pruned${tab}20") ok "a prune of one kind drops its settled prompts" ;; *) fail "the prune of settled prompts said '$OUT' $ERR" ;; esac
+if [ ! -s "$GH_LOG" ]; then ok "without asking the forge about the other kinds"; else fail "the prune of prompts asked the forge"; fi
+rm_n=$(grep -c . "$tmp/rm.log")
+if [ "$rm_n" -le 5 ]; then ok "and in a few removals, not one per event"; else fail "20 events took $rm_n removals"; fi
+if [ -f "$kp_ev/$kp_waits" ] && [ -f "$kp_mk/$kp_waits" ]; then ok "a prompt still waiting stays, with its mark"; else fail "a waiting prompt or its mark was dropped"; fi
+if [ -f "$kp_ev/$kp_shut" ]; then ok "a prompt whose journal cannot be read stays"; else fail "a prompt nobody could judge was dropped"; fi
+if [ -f "$kp_ev/$kp_odd" ]; then ok "and one whose text names no request"; else fail "a prompt naming no request was dropped"; fi
+if [ -z "$(find "$kp_mk" -name 'e2000.*')" ]; then ok "the dropped events' marks go with them"; else fail "marks of dropped events are left"; fi
+
 if [ "$failures" -ne 0 ]; then
   echo "test-mc-event-gone: $failures failure(s)" >&2
   exit 1

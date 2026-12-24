@@ -128,6 +128,8 @@
 #                    staging temp
 #   unowned-announced.<id>  the session-keeper's claim that request <id>
 #                    was raised as unowned, while it stays pending
+#   arrival.lock     the place of the one prompt arrival waiting for the
+#                    program's arrivals lock (scripts/mc-keeper.sh arrival)
 #   supervisor.log   the detached supervisor's own stderr, and that of the
 #                    prompt arrivals it starts
 #   .init.* / .frame.* / .journal.* / .session.* / .pid.* / .ratelimit.*
@@ -1696,7 +1698,7 @@ receipt_record() {
 # worker: the identity the launch exported names the session, not this
 # supervisor, and the scripts that refuse a worker would refuse it. The bound
 # outlasts the two lock waits the arrival may make in turn (the arrivals lock,
-# then the relay's wake lock, each lock-lib's full budget), so contention alone
+# then the relay's wake lock, each wait bounded by its script), so contention alone
 # never cuts it off between storing an event and recording it announced.
 ARRIVAL_BOUND=300
 prompt_arrival() {
