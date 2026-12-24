@@ -102,6 +102,29 @@ assert_contains "a repeated shard is named" "run 107: shard 1 appears twice, ski
 assert_eq "a skipped run moves no median" 12 "$(row test-a.sh)"
 assert_eq "a skipped run has no speed row" "runs	3" "$(grep '^runs' "$speeds")"
 
+# 2b. The two tables are only good as a pair: when either cannot be made,
+#     neither is replaced.
+cp "$tmp/table.tsv" "$tmp/table.before"
+cp "$speeds" "$tmp/speeds.before"
+pair_kept() {
+  run
+  assert_eq "$1 fails" 2 "$(cat "$tmp/rc")"
+  assert_contains "$1 is named" "$2" "$(cat "$tmp/out")"
+  assert_eq "$1 leaves the duration table" "" "$(diff "$tmp/table.before" "$tmp/table.tsv")"
+  assert_eq "$1 leaves the speed table" "" "$(diff "$tmp/speeds.before" "$speeds")"
+}
+rm -rf "$tmp/runs"
+shard main-run 1/1 test-a.sh=5 test-b.sh=5 test-c.sh=5
+pair_kept "a run directory without a run id" "not named by its run id"
+rm -rf "$tmp/runs"
+shard 108 1/2 test-a.sh=5
+shard 108 2/2 test-b.sh=0.5 test-c.sh=0.5
+pair_kept "a shard too quick to measure" "run 108: its speeds could not be measured"
+rm -rf "$tmp/runs"
+shard 109 1/1 test-a.sh=5 test-b.sh=5 test-c.sh=5
+shard 110 1/1 test-a.sh=5 test-b.sh=5 test-c.sh=5
+pair_kept "the same reports under two run ids" "source given twice"
+
 # 3. A report without a shard header is not one shard of a run.
 rm -rf "$tmp/runs"
 shard 201 1/1 test-a.sh=1 test-b.sh=1 test-c.sh=1
@@ -162,6 +185,9 @@ assert_contains "a short sample warns with its count" "3 of the 5 requested runs
 assert_eq "--runs 0 is a usage error" 2 "$?"
 /bin/bash "$SCRIPT" --from "$tmp/no-such-dir" >/dev/null 2>&1
 assert_eq "a missing --from directory fails" 2 "$?"
+out="$(/bin/bash "$SCRIPT" --from "$tmp/no-such-dir" --out "" 2>&1)"
+assert_eq "an empty --out is a usage error" 2 "$?"
+assert_contains "the empty --out is named" "--out needs a path" "$out"
 /bin/bash "$SCRIPT" --bogus >/dev/null 2>&1
 assert_eq "an unknown argument is a usage error" 2 "$?"
 
