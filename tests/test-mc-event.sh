@@ -578,6 +578,50 @@ PATH=$had_path
 rm_n=$(grep -c . "$tmp/rm.log")
 if [ "$rm_n" -ge 6 ]; then ok "and it was split"; else fail "the split prune ran rm $rm_n times, so nothing was split"; fi
 
+# Every filter, over events of each age, kind and pair of marks: what goes is
+# named here by the event's id, whose digits are its kind and its two marks.
+every() { # every: ids e<at>.<kind><t1><t2>0ab, a mark digit 0 submitted, 1 staged, 2 none
+  ev_dir=$fleet/attention/mission-control/every
+  rm -rf "$ev_dir"
+  mkdir -p "$ev_dir/events" "$ev_dir/marks/t1" "$ev_dir/marks/t2"
+  for at in 1000 600000 699000; do
+    for k in 1 2; do
+      for m1 in 0 1 2; do
+        for m2 in 0 1 2; do
+          ev_id=e$at.$k$m1${m2}0ab
+          printf '%s\tkind-%s\ts\ttext\n' "$at" "$k" >"$ev_dir/events/$ev_id"
+          case $m1 in 0) echo submitted ;; 1) echo staged ;; esac >"$ev_dir/marks/t1/$ev_id"
+          case $m2 in 0) echo submitted ;; 1) echo staged ;; esac >"$ev_dir/marks/t2/$ev_id"
+          [ "$m1" -ne 2 ] || rm -f "$ev_dir/marks/t1/$ev_id"
+          [ "$m2" -ne 2 ] || rm -f "$ev_dir/marks/t2/$ev_id"
+        done
+      done
+    done
+  done
+}
+prunes() { # prunes <pattern of the ids that go> <prune arguments...>
+  pr_go=$1
+  shift
+  every
+  for d in events marks/t1 marks/t2; do left_in "$ev_dir/$d" | grep -Ev "$pr_go" | sed "s,^,$d/,"; done >"$tmp/every.want"
+  pr_n=$(left_in "$ev_dir/events" | grep -Ec "$pr_go")
+  mc_run mc-event.sh prune --program every --now 700000 "$@"
+  for d in events marks/t1 marks/t2; do left_in "$ev_dir/$d" | sed "s,^,$d/,"; done >"$tmp/every.left"
+  if [ "$OUT" = "pruned${tab}$pr_n" ] && cmp -s "$tmp/every.want" "$tmp/every.left"; then
+    ok "a prune (${*:-by retention}) drops exactly its $pr_n events"
+  else
+    fail "a prune (${*:-by retention}) said '$OUT' for $pr_n events; $(diff "$tmp/every.want" "$tmp/every.left" | grep -c '^[<>]') files differ $ERR"
+  fi
+}
+prunes '^e1000[.]'
+prunes '[.]1' --kind kind-1
+prunes '^e(1000|600000)[.]' --older-than 1h
+prunes '^e(1000|600000)[.]2' --kind kind-2 --older-than 1h
+prunes '[.].00' --target t1 --submitted
+prunes '^e(1000|600000)[.]100' --kind kind-1 --older-than 1h --target t2 --submitted
+prunes 'none' --kind kind-3
+prunes 'none' --gone
+
 if [ "$failures" -ne 0 ]; then
   echo "test-mc-event: $failures failure(s)" >&2
   exit 1
