@@ -2,7 +2,8 @@
 # Tests for scripts/fleet-streamjson.sh: the shape a launch pins and what the
 # worker is started with (REQ-A1.9, D-12): the argv and prompt, the shipped
 # profile by kind, the sandbox profile's launch hook, and the spec root, session
-# record and scratch root a worker gets.
+# record and scratch root a worker gets, with that root's life across a recover
+# and a stop and its release by the final stop (scripts/fleet-stop-lib.sh).
 #
 # Companions: tests/test-fleet-streamjson.sh and
 # tests/test-fleet-streamjson-opt-in.sh.
