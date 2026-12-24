@@ -109,10 +109,9 @@ scripts/lock-lib.sh), so two runners never interleave, and in order:
      catalog's armed set is disarmed;
   4. old events pruned (scripts/mc-event.sh prune), the snapshots
      (scripts/mc-snapshot.sh refresh), the due follow-ups raised as events
-     (scripts/mc-followups.sh raise) and, once an hour and only when that
-     raised every one due, the pending-prompt events over an hour old whose
-     requests are all settled dropped (the prune's --gone rule, which keeps
-     one it cannot judge; printed as
+     (scripts/mc-followups.sh raise) and, once an hour, the pending-prompt
+     events over an hour old whose requests are all settled dropped (the
+     prune's --gone rule, which keeps one it cannot judge; printed as
      `event<TAB>settled<TAB>pruned<TAB><n>`), the wake relay and the tick
      (scripts/mc-wake.sh relay, tick), each of these two stopped after two
      minutes, and killed 15 seconds later if still running, so a hung one
@@ -551,9 +550,9 @@ EOF
   step event prune mc_event prune --program "$program" ${now_args[@]+"${now_args[@]}"} || status=1
   step snapshot snapshot /bin/bash "$script_dir/mc-snapshot.sh" refresh --program "$program" \
     --rung "$rung" ${now_args[@]+"${now_args[@]}"} || status=1
-  # Settled events go only once every follow-up waiting for one was raised.
-  step followup followups /bin/bash "$script_dir/mc-followups.sh" raise --program "$program" ${now_args[@]+"${now_args[@]}"} \
-    && step event settled prune_settled || status=1
+  step followup followups /bin/bash "$script_dir/mc-followups.sh" raise --program "$program" ${now_args[@]+"${now_args[@]}"} || status=1
+  # After the follow-ups, which can wait on a kind this may drop the last of.
+  step event settled prune_settled || status=1
   wake_step relay || status=1
   wake_step tick ${now_args[@]+"${now_args[@]}"} || status=1
   return "$status"
