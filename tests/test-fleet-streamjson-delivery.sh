@@ -647,14 +647,12 @@ rec="$tmp/r18"
 mkdir -p "$rec"
 unknown_req='cccc2222-dddd-eeee-ffff-000011112222'
 
-# lock_leg <name> <owner-pid> <back-date|-> <want-rc> — plant a worker dir
-# holding a locked journal, run one `answer` against it, and assert the outcome
-# the break decision produces.
-lock_leg() {
+# plant_leg <name> <owner-pid> <back-date|-> — plant a worker dir holding a
+# locked journal.
+plant_leg() {
   ll_name=$1
   ll_owner=$2
   ll_stamp=$3
-  ll_want=$4
   ll_dir="$home/streamjson/$ll_name"
   mkdir -p "$ll_dir" || fail "c18/$ll_name: cannot plant the worker dir"
   plant_lock "$ll_dir/journal.lock" "$ll_owner"
@@ -663,29 +661,46 @@ lock_leg() {
   # nothing.
   [ "$ll_stamp" = '-' ] || touch -h -t "$ll_stamp" "$ll_dir/journal.lock" \
     || fail "c18/$ll_name: cannot back-date the lock"
-  senv "$home" "$rec" -- answer "$ll_name" "$unknown_req" --allow >/dev/null 2>&1
-  ll_rc=$?
-  [ "$ll_rc" = "$ll_want" ] \
-    || fail "c18/$ll_name: expected rc=$ll_want from the break decision, got rc=$ll_rc"
+}
+answer_leg() { # answer_leg <name> — one `answer` against the planted lock
+  senv "$home" "$rec" -- answer "$1" "$unknown_req" --allow >/dev/null 2>&1
+}
+expect_leg() { # expect_leg <name> <want-rc> <rc> — what the break decision produced
+  [ "$3" = "$2" ] \
+    || fail "c18/$1: expected rc=$2 from the break decision, got rc=$3"
 }
 
 # (a) a lock whose holder's process is gone: broken at once, and `answer`
 #     reaches the not-journaled refusal. Nothing waits for a threshold.
-lock_leg sjw18a "$dead_pid" - 3
-# (b) the same lock held by a live process: refused, the lock untouched.
-lock_leg sjw18b $$ - 2
+plant_leg sjw18a "$dead_pid" -
+answer_leg sjw18a
+expect_leg sjw18a 3 "$?"
+# (b) the same lock held by a live process: refused, the lock untouched. This
+#     leg and (c) each wait out the whole lock budget, on locks of their own, so
+#     the two run side by side.
+plant_leg sjw18b $$ -
 # (c) an ANCIENT lock whose holder is still running, still refused. This is the
 #     load-bearing leg: under the age rule this replaces, a lock this old was
 #     broken on sight and its live holder found itself sharing the critical
 #     section with the breaker.
-lock_leg sjw18c $$ 200001010000 2
+plant_leg sjw18c $$ 200001010000
+answer_leg sjw18b &
+leg_b=$!
+answer_leg sjw18c
+rc_c=$?
+# Both are in before either is judged, so a failure leaves no leg running.
+wait "$leg_b"
+expect_leg sjw18b 2 "$?"
+expect_leg sjw18c 2 "$rc_c"
 # Asserted here rather than after the last leg, because `planted_token` names
 # the most recent plant. Refusing is not the same as refusing and then meddling.
 [ "$(readlink "$home/streamjson/sjw18c/journal.lock")" = "$planted_token" ] \
   || fail "c18/sjw18c: a refused break must leave the holder's own lock in place"
 # (d) an ancient lock whose holder is gone is broken like any other, so age has
 #     not come back as a quiet second condition on the break.
-lock_leg sjw18d "$dead_pid" 200001010000 3
+plant_leg sjw18d "$dead_pid" 200001010000
+answer_leg sjw18d
+expect_leg sjw18d 3 "$?"
 echo "ok: c18 the journal lock breaks on the holder's absence, never on age (REQ-E1.5)"
 
 # ---------------------------------------------------------------------------
