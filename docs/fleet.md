@@ -1006,8 +1006,9 @@ program owns is left to it as before. The two share one lock per program and
 one record of what was announced, so they never race to raise one request
 twice. While that lock is held, one arrival per worker waits for it and raises
 every request the worker records meanwhile; the others end at once, and one
-that dies or gives up waiting leaves its requests to the watcher's pass. A request still inside the pending age can be raised again all the
-same. A pass, an arrival's or the watcher's, that stores a request's event
+that dies or gives up waiting leaves its requests to the watcher's pass. A
+request still inside the pending age can be raised again all the same.
+A pass, an arrival's or the watcher's, that stores a request's event
 but stops or fails before recording the request as announced leaves the next
 pass for that worker to raise it again. A watcher's pass keeps in that record
 every request still waiting, whoever it reads as its owner, and every one of a
