@@ -124,8 +124,9 @@ term_check() {
   poll_until --what 'the session to start' -- test -s "$T/session.started" || :
   kill -TERM "$hpid"
   wait "$hpid" 2>/dev/null
-  if poll_until --what 'the session to be gone' -- pid_gone "$(cat "$T/session.started")" \
-    && [ -e "$T/session.started" ] && [ ! -e "$T/session.finished" ]; then ok "$label"; else fail "$label"; fi
+  if [ -s "$T/session.started" ] \
+    && poll_until --what 'the session to be gone' -- pid_gone "$(cat "$T/session.started")" \
+    && [ ! -e "$T/session.finished" ]; then ok "$label"; else fail "$label"; fi
 }
 # shellcheck disable=SC2016 # the inner shell expands its own positionals
 PLANWRIGHT_BACKTEST_CLAUDE="$T/slow-claude" term_check "a TERM to the reviewer ends its session" sh -c 'cd "$1" && exec "$2"' _ "$T/row/copy" "$REVIEWER"

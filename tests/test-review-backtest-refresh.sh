@@ -311,8 +311,9 @@ rpid=$!
 poll_until --what 'the annotator to start' -- test -s "$T/annotate.started" || :
 kill -TERM "$rpid"
 wait "$rpid" 2>/dev/null
-if poll_until --what 'the annotator to be gone' -- pid_gone "$(cat "$T/annotate.started")" \
-  && [ -e "$T/annotate.started" ] && [ ! -e "$T/annotate.finished" ]; then ok "a TERM to the refresh ends its annotator"; else fail "the annotator outlived the refresh"; fi
+if [ -s "$T/annotate.started" ] \
+  && poll_until --what 'the annotator to be gone' -- pid_gone "$(cat "$T/annotate.started")" \
+  && [ ! -e "$T/annotate.finished" ]; then ok "a TERM to the refresh ends its annotator"; else fail "the annotator outlived the refresh"; fi
 if [ ! -e "$T/croot2/v1" ]; then ok "an interrupted refresh writes no version"; else fail "an interrupted refresh left a version"; fi
 "$REFRESH" --fetch-only --dump-history "$T/x.json" --history "$hist" >/dev/null 2>&1
 assert_exit "--fetch-only refuses --history" 2 $?
