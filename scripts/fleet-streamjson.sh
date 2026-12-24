@@ -1163,20 +1163,22 @@ valid_posnum "$frame_bound" || frame_bound=60
 # a single write larger than its free space puts the first part in without
 # waking a reader asleep in kqueue or poll, as the CLI is: the reader sleeps on,
 # the pipe stays full, and the write never returns. A write that fits in the
-# empty pipe always wakes it. Never `cat`, which writes a small file whole, nor
-# `dd`, which on macOS takes back the SIGINT its caller ignores, so ^C would cut
-# the frame. A frame is one line of text (frame_check), so awk can carry it. The
-# flush is checked by name: a bare fflush() reports no failed write everywhere,
-# and a small frame whose reader had gone would read as delivered.
+# empty pipe always wakes it. Never `cat`, which writes a small file whole.
+#
+# On macOS `dd` takes back the SIGINT its caller ignores, so ^C would cut the
+# frame. There, and only there, the system's awk writes it, a frame being one
+# line of text (frame_check). Not on other hosts: busybox awk's fflush returns
+# no usable status, so it cuts a large frame and misses a reader that has gone.
 frame_copy() {
-  exec awk '{
+  [ "$(uname -s)" = Darwin ] || exec dd bs=4096 if="$1" 2>/dev/null
+  exec /usr/bin/awk '{
     s = $0 "\n"
     n = length(s)
     for (i = 1; i <= n; i += 4096) {
       printf "%s", substr(s, i, 4096) >"/dev/stdout"
       if (fflush("/dev/stdout") != 0) exit 1
     }
-  }' "$1" 2>/dev/null
+  }' <"$1" 2>/dev/null
 }
 
 # fifo_send_bounded <fifo> <frame-file> <secs> — open the fifo for writing,

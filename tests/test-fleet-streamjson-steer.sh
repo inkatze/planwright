@@ -394,8 +394,8 @@ LINES
 # write does, or a writer that takes ^C, so the source is held to it here on
 # every host.
 case $code in
-  *'exec awk '*'i += 4096'*'substr(s, i, 4096) >"/dev/stdout"'*'if (fflush("/dev/stdout") != 0) exit 1'*'frame_copy "$2" >&4'*) ;;
-  *) fail "s4: frame_copy must write in 4096-byte blocks and check each one, and an answer or a steer must go through it" ;;
+  *'= Darwin ] || exec dd bs=4096 if="$1"'*'exec /usr/bin/awk '*'i += 4096'*'substr(s, i, 4096) >"/dev/stdout"'*'if (fflush("/dev/stdout") != 0) exit 1'*'<"$1"'*'frame_copy "$2" >&4'*) ;;
+  *) fail "s4: frame_copy must write in 4096-byte blocks, with dd but on macOS, and an answer or a steer must go through it" ;;
 esac
 # The launch frame's write is safe only because build_initial_msg checked it.
 printf '%s\n' "$code" | grep -qF 'bi_why=$(frame_check "$2")' \
