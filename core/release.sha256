@@ -3,8 +3,8 @@
 # against a checksum served beside the asset. Written by
 # scripts/core-dist.sh (--out on the release pull request, --pin
 # locally) and checked by scripts/check-core-pin.sh; never edit it by hand.
-version 0.96.0
-c31f0843f2ba6810c2fdd97c86e5c9554f495b03e05f76e94b0bdf47e0e81591  planwright-0.96.0-linux-amd64
-318a8aea8d5e060b432c9f24546ff673700f152abcd33eb35901d7feb181a879  planwright-0.96.0-linux-arm64
-30feef13d792a57abc477b70cea755ae6d80bf0ec276eff71ab059aff8eac54e  planwright-0.96.0-darwin-amd64
-d38e18972a132a855b368432c4f41855c88e2584b2ed0d05e38f587f9bc15954  planwright-0.96.0-darwin-arm64
+version 0.97.0
+c549af2d50c845d03ab91810c2aef1b7be2ccb13bef78eb7674c228fabb2b96d  planwright-0.97.0-linux-amd64
+f940fe22918c05f9dc6692078d3ef46210efb02993c1e1eadca049ea58b40c67  planwright-0.97.0-linux-arm64
+b42e88f8f9177d4aecb5e157756e29d405e751a079e894ffff3057c48402ebe2  planwright-0.97.0-darwin-amd64
+45c13c444ed60ff4dc15709d066149d4739db8bb95a8ca4a157ec96c41e917da  planwright-0.97.0-darwin-arm64
