@@ -339,47 +339,57 @@ done
 echo "ok: l7 a signal mid-frame leaves the bound in force"
 
 # ---------------------------------------------------------------------------
-# l12: a second signal once the frame is out does not make a delivered answer
-#      read as one that wrote nothing.
+# l12: a signal once the frame is out, whether or not one came before it,
+#      leaves the answer recorded and the channel good.
 # l13: a send killed outright mid-frame leaves no verdict, only its claim. The
 #      next one takes that for a cut: exit 4, nothing written, the request
 #      pending.
+# l14: a signal while a cut is being recorded does not lose the record.
 # ---------------------------------------------------------------------------
 mkdir -p "$tmp/l12bin"
-# The send's own cleanup holds on, so the second signal lands after the frame
-# went out and before the send exits. Only a host whose /bin/sh is dash shows
-# the fault here: bash exits without acting on a signal that waited out the hold.
-cat >"$tmp/l12bin/rm" <<EOF
+# The commands that settle a send hold on once, so a signal to the group lands
+# on them: rm as it clears the claim, mv as it records the cut.
+for l12_c in rm mv; do
+  case $l12_c in rm) l12_on='*/.frame.send.*.w*' ;; mv) l12_on='*/input-cut' ;; esac
+  cat >"$tmp/l12bin/$l12_c" <<EOF
 #!/bin/sh
 case "\$*" in
-  */.frame.send.*)
-    if [ ! -e "$tmp/l12.held" ]; then
-      trap '' TERM
-      : >"$tmp/l12.held"
-      sleep 3
+  $l12_on)
+    if [ ! -e "\$L12_HELD" ]; then
+      : >"\$L12_HELD"
+      sleep 2
     fi
     ;;
 esac
-exec $(command -v rm) "\$@"
+exec $(command -v "$l12_c") "\$@"
 EOF
-chmod +x "$tmp/l12bin/rm"
-home="$tmp/h12"
-w=$(stub_worker "$home" sjl12 "$(big_line "$req_perm" 100000)")
-start_quiet "$w/in.fifo" "$tmp/l12.got" "$tmp/l12.go"
-spawn_verb l12 "$home" "$tmp" "$knob20" "PATH=$tmp/l12bin:$PATH" -- answer sjl12 "$req_perm" --allow
-poll_until --deadline 30 --what 'the writer to claim the frame' -- marker_there "$w" .w || fail "l12: the frame never began"
-kill -TERM -- "-$verb_job" 2>/dev/null
-sleep 1
-: >"$tmp/l12.go"
-poll_until --deadline 30 --what 'the send to clear its marker' -- test -e "$tmp/l12.held" || fail "l12: the send never reached its cleanup"
-kill -TERM -- "-$verb_job" 2>/dev/null
-await_verb l12
-release_writer
-wait "$reader_pid" 2>/dev/null
-whole_lines "$tmp/l12.got" 1 || fail "l12: the frame did not arrive whole: the case was not exercised"
-[ "$(journal_reads "$w")" = answered ] || fail "l12: a delivered answer must read answered, got: $(journal_reads "$w"): $(cat "$tmp/l12.err")"
-[ ! -e "$w/input-cut" ] || fail "l12: a delivered frame is no cut"
-echo "ok: l12 a second signal after the frame is out leaves the answer recorded"
+  chmod +x "$tmp/l12bin/$l12_c"
+done
+for l12_case in second only; do
+  home="$tmp/h12-$l12_case"
+  held="$tmp/l12.held-$l12_case"
+  w=$(stub_worker "$home" sjl12 "$(big_line "$req_perm" 100000)")
+  start_quiet "$w/in.fifo" "$tmp/l12.got" "$tmp/l12.go-$l12_case"
+  spawn_verb "l12-$l12_case" "$home" "$tmp" "$knob20" "PATH=$tmp/l12bin:$PATH" "L12_HELD=$held" -- \
+    answer sjl12 "$req_perm" --allow
+  poll_until --deadline 30 --what 'the writer to claim the frame' -- marker_there "$w" .w || fail "l12: the frame never began"
+  if [ "$l12_case" = second ]; then
+    kill -TERM -- "-$verb_job" 2>/dev/null
+    sleep 1
+  fi
+  : >"$tmp/l12.go-$l12_case"
+  poll_until --deadline 30 --what 'the send to clear its claim' -- test -e "$held" || fail "l12: the send never reached its cleanup"
+  kill -TERM -- "-$verb_job" 2>/dev/null
+  await_verb "l12-$l12_case"
+  release_writer
+  wait "$reader_pid" 2>/dev/null
+  whole_lines "$tmp/l12.got" 1 || fail "l12: the frame did not arrive whole: the case was not exercised"
+  [ "$(journal_reads "$w")" = answered ] \
+    || fail "l12: a delivered answer must read answered ($l12_case signal), got: $(journal_reads "$w"): $(cat "$tmp/l12-$l12_case.err")"
+  no_marker_left "$w" || fail "l12: a claim left behind would read as a cut ($l12_case signal)"
+  [ ! -e "$w/input-cut" ] || fail "l12: a delivered frame is no cut"
+done
+echo "ok: l12 a signal after the frame is out leaves the answer recorded and the channel good"
 
 home="$tmp/h13"
 w=$(stub_worker "$home" sjl13 "$(big_line "$req_perm" 100000)")
@@ -405,11 +415,27 @@ wait "$reader_pid" 2>/dev/null
 [ "$(wc -l <"$tmp/l13.got" | tr -d ' ')" = 0 ] || fail "l13: a second frame ran into the half-written one"
 echo "ok: l13 a send killed outright mid-frame counts as cut"
 
+home="$tmp/h14"
+held="$tmp/l14.held"
+w=$(stub_worker "$home" sjl14 "$(big_line "$req_perm" 100000)")
+start_quiet "$w/in.fifo" "$tmp/l14.got" "$tmp/l14.go"
+spawn_verb l14 "$home" "$tmp" "$knob" "$cut2" "PATH=$tmp/l12bin:$PATH" "L12_HELD=$held" -- answer sjl14 "$req_perm" --allow
+poll_until --deadline 30 --what 'the send to record the cut' -- test -e "$held" || fail "l14: the send never recorded its cut"
+kill -TERM -- "-$verb_job" 2>/dev/null
+await_verb l14
+[ -e "$w/input-cut" ] || fail "l14: a signal lost the record of the cut"
+[ "$(journal_reads "$w")" = undeliverable ] || fail "l14: the request must read undeliverable, got: $(journal_reads "$w")"
+: >"$tmp/l14.go"
+release_writer
+wait "$reader_pid" 2>/dev/null
+echo "ok: l14 a signal while a cut is recorded does not lose it"
+
 # ---------------------------------------------------------------------------
 # l8: a launch message that never goes out ends a waiting answer and steer
 #     within the bound: exit 4, nothing written, the request pending.
 # l9: a worker started before the record existed has none, only the message
-#     file its supervisor keeps, and is answered at once.
+#     file its supervisor keeps, and is answered. So is one a `pending` probe
+#     left a claim on: a probe writes nothing, and names its marker apart.
 # ---------------------------------------------------------------------------
 home="$tmp/h8"
 w=$(stub_worker "$home" sjl8)
@@ -438,12 +464,23 @@ echo "ok: l8 a send waiting on the launch message gives up within the bound, not
 
 rm -f "$w/.init.sending"
 printf 'old launch message\n' >"$w/.init.AbC123"
+mkdir -p "$tmp/l9bin"
+cat >"$tmp/l9bin/mktemp" <<EOF
+#!/bin/sh
+printf '%s\\n' "\$*" >>"$tmp/l9.made"
+exec $(command -v mktemp) "\$@"
+EOF
+chmod +x "$tmp/l9bin/mktemp"
+bounded "$tmp/l9.out" "$tmp/l9.err" senv "$home" "$tmp" "$knob" "PATH=$tmp/l9bin:$PATH" -- pending sjl8
+{ grep -q '/\.frame\.open\.' "$tmp/l9.made" && ! grep -q '/\.frame\.send\.' "$tmp/l9.made"; } \
+  || fail "l9: a probe must name its marker apart from a send's, made: $(cat "$tmp/l9.made")"
+: >"$w/.frame.open.AbC123.w"
 bounded "$tmp/l9.out" "$tmp/l9.err" senv "$home" "$tmp" "$knob" -- answer sjl8 "$req_perm" --allow
 [ "$bounded_rc" = 0 ] || fail "l9: a worker with no launch record must be answered, got $bounded_rc: $(cat "$tmp/l9.err")"
 release_writer
 wait "$reader_pid" 2>/dev/null
 whole_lines "$tmp/l8.got" 1 || fail "l9: the answer did not arrive as one whole frame"
-echo "ok: l9 a worker started before the record existed is answered at once"
+echo "ok: l9 a worker started before the record existed is answered, and a probe's claim is no cut"
 
 # ---------------------------------------------------------------------------
 # l10: two sends to one worker never share a frame. The journal lock alone
@@ -475,8 +512,8 @@ echo "ok: l10 the journal lock keeps two sends out of one frame"
 # ---------------------------------------------------------------------------
 # l11: the way back the messages name works: a stop leaves the cut on record,
 #      which `status` and `pending` then no longer show, the recover of the same
-#      session clears it with whatever a killed supervisor or send left, and the
-#      next answer arrives.
+#      session clears it with whatever a killed send left, and the next answer
+#      arrives.
 # ---------------------------------------------------------------------------
 home="$tmp/h11"
 rec="$tmp/r11"
@@ -501,7 +538,6 @@ case $out in *input=lost*) fail "l11: a stopped worker has no input to lose, got
 bounded "$tmp/l11.out" "$tmp/l11.err" senv "$home" "$rec" "$knob" -- pending
 ! cat "$tmp/l11.out" "$tmp/l11.err" | grep -q 'input channel lost' \
   || fail "l11: pending must not warn about a stopped worker, got: $(cat "$tmp/l11.out" "$tmp/l11.err")"
-: >"$w/.init.sending"
 : >"$w/.frame.send.AbC123.w"
 printf '%s\n' "$line_perm" >"$tmp/l11.ev2"
 senv "$home" "$rec" SHIM_READ_FIRST=0 SHIM_EVENTS="$tmp/l11.ev2" SHIM_WAIT_RESPONSE=1 SHIM_RESULT_LINE="$line_result" -- \
