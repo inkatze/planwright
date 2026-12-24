@@ -106,7 +106,9 @@ Usage:
       (operator, ci or ready-flip: parked, never idle), and a kickoff relay (scope kickoff-<spec>) is never bound
   mc-keeper.sh watch [--program <p>] [--now <epoch>]
       the duty's watcher (also what a run with no arguments does under the
-      runner): the stall scan (scripts/mc-stall.sh scan, which emits its own
+      runner): first, where a worker was launched on another host from here,
+      scripts/mc-remote.sh watch, started and not waited for, which raises
+      the prompts of such workers; then the stall scan (scripts/mc-stall.sh scan, which emits its own
       events); the removal of every panel activation record whose session
       has no live process (scripts/mc-panel.sh prune); the pending-prompt
       sweep (scripts/fleet-streamjson.sh alarm-scan --once over every stream-json worker on the machine,
@@ -1579,6 +1581,14 @@ EOF
   return "$pa_rc"
 }
 
+# remote_prompts: the prompts of the workers this host launched on others,
+# read beside this pass and never waited for (scripts/mc-remote.sh watch), so
+# a host that hangs holds up nothing here. With no record nothing is started.
+remote_prompts() {
+  [ -s "$(mc_remote_store "${runtime%/mission-control/*}")" ] || return 0
+  /bin/bash "$script_dir/mc-remote.sh" watch --program "$program" </dev/null >/dev/null 2>"$runtime/remote.log" &
+}
+
 PARK_QUOTE_LINES=3
 PARK_QUOTE_MAX=280
 # park_quote <worker dir>: the first lines of the worker's last result, joined
@@ -1697,6 +1707,7 @@ case $verb in
     if [ "$verb" = watch ]; then
       events=1
       scan_ok=1
+      remote_prompts
       # The stall scan needs no forge, so a missing gh never stops it.
       /bin/bash "$script_dir/mc-stall.sh" scan --program "$program" ${now:+--now "$now"} >/dev/null || {
         rc=1
