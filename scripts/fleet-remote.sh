@@ -608,9 +608,15 @@ warn_untracked() {
 
 # track_launch: record the worker the copied output names. The launcher names
 # it only once it runs, so an exit that is not 0 after that (a connection
-# lost, a signal here) still left a worker there.
+# lost, a signal here) still left a worker there. Where such an exit cut the
+# name off too, a worker may be there; any other is the launcher's own refusal.
 track_launch() {
-  [ "$rc" -eq 0 ] || grep '^launch	name	' "$ld/out" >/dev/null 2>&1 || return 0
+  if [ "$rc" -ne 0 ] && ! grep '^launch	name	' "$ld/out" >/dev/null 2>&1; then
+    case $rc in
+      255 | 129 | 130 | 131 | 143) warn_untracked ;;
+    esac
+    return 0
+  fi
   set -- --host "$host" --output "$ld/out"
   [ -z "$launch_program" ] || set -- "$@" --program "$launch_program"
   /bin/bash "$script_dir/mc-remote.sh" launched "$@" </dev/null >/dev/null || warn_untracked
@@ -626,6 +632,7 @@ held_ssh() {
   sshp=$!
   wait "$sshp"
   rc=$?
+  sshp=''
 }
 held_end() {
   trap '' HUP INT QUIT TERM
@@ -634,11 +641,15 @@ held_end() {
   if [ -n "$sshp" ]; then
     kill "$sshp" 2>/dev/null
     wait "$sshp" 2>/dev/null
-  elif [ -n "$teep" ]; then
-    kill "$teep" 2>/dev/null
   fi
   if [ -n "$ld" ]; then
-    [ -z "$teep" ] || wait "$teep" 2>/dev/null
+    if [ -n "$teep" ]; then
+      # tee ends with its input, unless ssh never ran or its reader stalls.
+      (sleep 2 && kill "$teep") >/dev/null 2>&1 3<&- &
+      timerp=$!
+      wait "$teep" 2>/dev/null
+      kill "$timerp" 2>/dev/null
+    fi
     rc=$1
     track_launch
     rm -rf "$ld"

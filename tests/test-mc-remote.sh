@@ -19,7 +19,8 @@ repo_root=$(cd "$here/.." && pwd)
 # the command. Each call is logged as "<alias> <verb> <args>"; the answer is
 # $far/<alias>.<verb>.out, its stderr .err, its exit .rc, and a file
 # $far/<alias>.hang holds the call while it is there, a minute at most;
-# $far/<alias>.linger holds it after the answer, .answered saying it is out.
+# $far/<alias>.linger holds it after the answer, .answered saying it is out;
+# $far/<alias>.stray leaves a process behind that keeps its stderr open.
 far="$tmp/far"
 mkdir -p "$far"
 cat >"$tmp/bin/ssh" <<EOF
@@ -48,6 +49,7 @@ while [ -f "$far/\$h.linger" ] && [ "\$n" -lt 600 ]; do
   sleep 0.1
   n=\$((n + 1))
 done
+[ ! -f "$far/\$h.stray" ] || (sleep 12 >/dev/null </dev/null &)
 [ ! -f "$far/\$h.\$v.rc" ] || exit "\$(cat "$far/\$h.\$v.rc")"
 exit 0
 EOF
@@ -170,6 +172,37 @@ expect_rc "a launch ended by a signal says so" 143
 rows
 expect_eq "and still records the worker that started" "mac|$w1|demo:task-9|-|alpha"
 if [ -z "$(ls "$tmp/scratch")" ]; then ok "leaving no folder behind"; else fail "a folder was left: $(ls "$tmp/scratch")"; fi
+
+# Before the name, no telling whether the host still starts one.
+fresh
+echo 255 >"$far/mac.launch.rc"
+channel --host mac launch --program alpha --kind worker --scope s
+expect_rc "a connection lost before any name keeps its exit code" 255
+expect_err "and says that a worker may be there unrecorded" "not recorded"
+
+# A signal ends the launch though nobody reads its output any more.
+fresh
+awk 'BEGIN { for (i = 0; i < 4000; i++) print "a line of sixty characters, more or less, that nobody will read" }' >"$far/mac.launch.out"
+mkfifo "$tmp/unread"
+# shellcheck disable=SC2217 # it holds the pipe open and reads nothing, on purpose
+sleep 20 <"$tmp/unread" &
+reader=$!
+mc_env /bin/sh "$repo_root/scripts/fleet-remote.sh" --host mac launch --program alpha --kind worker --scope s \
+  </dev/null >"$tmp/unread" 2>/dev/null &
+launch_pid=$!
+n=0
+while [ ! -s "$far/log" ] && [ "$n" -lt 100 ]; do
+  sleep 0.1
+  n=$((n + 1))
+done
+sleep 0.5
+began=$SECONDS
+kill -TERM "$launch_pid"
+wait "$launch_pid"
+RC=$? took=$((SECONDS - began)) OUT='' ERR=''
+kill "$reader" 2>/dev/null
+expect_rc "a launch whose output nobody reads still ends by a signal" 143
+if [ "$took" -lt 10 ]; then ok "without waiting for that reader"; else fail "it took ${took}s"; fi
 
 fresh
 printf 'launch\tname\tmc-alpha-work' >"$far/mac.launch.out"
@@ -411,13 +444,75 @@ events keeper-sweep-failed
 expect_count "an outage after that is still said" 2
 expect_out "as one" "cannot be reached"
 
+# The same exit with anything else on stderr proves nothing about the others:
+# a shell over there that could not fork ends so too.
+fresh
+track mac "$w1"
+track mac "$w2"
+waits mac "$w1" "$r1" "$w2" "$r2"
+mc_run mc-remote.sh watch --program alpha
+echo 2 >"$far/mac.pending.rc"
+printf 'fleet-streamjson: warning: no stream-json worker %s; skipped\n/bin/sh: 5661: Cannot fork\n' "$w2" >"$far/mac.pending.err"
+waits mac
+mc_run mc-remote.sh watch --program alpha
+mc_run mc-event.sh prune --program alpha --kind pending-prompt --gone --dry-run
+expect_eq "a list that ended early for another reason settles nobody" "would-prune${tab}0"
+
+# At the bound, a request known and still listed is never the one left out.
+fresh
+track mac "$w1"
+track mac "$w2"
+said_dir="$fleet/mission-control/alpha/remote/mac"
+mkdir -p "$said_dir"
+awk -v a="$w2" -v b="$w1" 'BEGIN { for (i = 1; i <= 10; i++) print a "\told-" i; for (i = 1; i <= 40; i++) print b "\tkept-" i }' >"$said_dir/waiting"
+at=$(awk -F '\t' 'NR == 2 { print $5 }' "$store")
+at2=$(awk -F '\t' 'NR == 3 { print $5 }' "$store")
+awk -F '\t' -v b="$w1" -v at="$at" -v at2="$at2" '{ print $0 "\t" ($1 == b ? at : at2) }' "$said_dir/waiting" >"$said_dir/announced"
+echo 2 >"$far/mac.pending.rc"
+printf 'fleet-streamjson: cannot read the receipt journal of worker %s\n' "$w2" >"$far/mac.pending.err"
+awk -v b="$w1" 'BEGIN { for (i = 1; i <= 10; i++) printf "== %s new-%d Bash\n| x\n", b, i; for (i = 1; i <= 40; i++) printf "== %s kept-%d Bash\n| x\n", b, i }' >"$far/mac.pending.out"
+mc_run mc-remote.sh watch --program alpha
+OUT=$(grep -c "kept-" "$said_dir/waiting")
+expect_eq "past the bound the known requests are kept before new ones" 40
+
 # An outage outlives no record: a worker recorded after it hears of the next.
-mc_run mc-remote.sh drop --host mac --worker "$w1"
+fresh
+track mac "$w2"
+echo 255 >"$far/mac.pending.rc"
+mc_run mc-remote.sh watch --program alpha
 mc_run mc-remote.sh drop --host mac --worker "$w2"
 track mac "$w1"
 mc_run mc-remote.sh watch --program alpha
 events keeper-sweep-failed
-expect_count "a worker recorded during an outage raises it anew" 3
+expect_count "a worker recorded during an outage raises it anew" 2
+
+# A failure on this side, said once for each time it starts.
+fresh
+track mac "$w1"
+mkdir -p "$fleet/mission-control/alpha/remote"
+: >"$fleet/mission-control/alpha/remote/mac"
+mc_run mc-remote.sh watch --program alpha
+mc_run mc-remote.sh watch --program alpha
+events keeper-sweep-failed
+expect_count "a read that fails on this side is one event" 1
+expect_out "of its own" "|remote-prompts|"
+mc_run mc-remote.sh drop --host mac --worker "$w1"
+track mac "$w1"
+mc_run mc-remote.sh watch --program alpha
+events keeper-sweep-failed
+expect_count "said again for a worker recorded since" 2
+
+# A process the read leaves behind does not hold it past its end.
+fresh
+track mac "$w1"
+waits mac "$w1" "$r1"
+: >"$far/mac.stray"
+began=$SECONDS
+mc_run mc-remote.sh watch --program alpha
+took=$((SECONDS - began))
+events
+expect_count "a read that leaves a process behind raises what it lists" 1
+if [ "$took" -lt 9 ]; then ok "and ends without waiting for it"; else fail "the read took ${took}s, waiting for a process left behind"; fi
 
 # A list cut in the middle of a line, and an id outside the grammar.
 fresh
@@ -425,8 +520,11 @@ track mac "$w1"
 printf '== %s 11111111-aa' "$w1" >"$far/mac.pending.out"
 echo 255 >"$far/mac.pending.rc"
 mc_run mc-remote.sh watch --program alpha
+# Cut after the header, before the line that says nobody can answer it.
+printf '== %s %s Bash\n' "$w1" "$r1" >"$far/mac.pending.out"
+mc_run mc-remote.sh watch --program alpha
 rm -f "$far/mac.pending.rc"
-printf '== %s %s Bash\n' "$w1" 'x;y' >"$far/mac.pending.out"
+printf '== %s %s Bash\n| x\n' "$w1" 'x;y' >"$far/mac.pending.out"
 mc_run mc-remote.sh watch --program alpha
 events
 expect_count "a request cut short, or with an id outside the grammar, raises nothing" 0
@@ -444,6 +542,23 @@ expect_count "a worker that died with a request is one event" 1
 expect_out "naming it and its host" "worker $w1 on host mac"
 mc_run mc-event.sh prune --program alpha --kind pending-prompt --gone
 expect_eq "and its request is no longer waiting" "pruned${tab}1"
+track mac "$w2"
+echo 2 >"$far/mac.pending.rc"
+printf 'fleet-streamjson: cannot read the receipt journal of worker %s\n' "$w1" >"$far/mac.pending.err"
+cp "$far/mac.pending.out" "$tmp/raw"
+waits mac "$w2" dead
+mc_run mc-remote.sh watch --program alpha
+events
+expect_count "a request that is called dead is a request like any other" 1
+rm -f "$far/mac.pending.rc" "$far/mac.pending.err"
+cp "$tmp/raw" "$far/mac.pending.out"
+mc_run mc-remote.sh watch --program alpha
+events stream-json-worker-dead
+expect_count "a dead worker is not said twice after a read that missed it" 1
+printf '== %s dead Bash\n-- worker dead: its processes are gone\n| x\n' "$w2" >>"$far/mac.pending.out"
+mc_run mc-remote.sh watch --program alpha
+events stream-json-worker-dead
+expect_count "and that id never hides a worker's death" 2
 
 # Two aliases that differ only in case, on a file system that folds it too.
 fresh
@@ -459,7 +574,7 @@ expect_eq "each alias keeps a list of its own" "would-prune${tab}0"
 # What one host can put here is bounded.
 fresh
 track mac "$w1"
-awk -v w="$w1" 'BEGIN { for (i = 1; i <= 60; i++) printf "== %s flood-%d Bash\n", w, i }' >"$far/mac.pending.out"
+awk -v w="$w1" 'BEGIN { for (i = 1; i <= 60; i++) printf "== %s flood-%d Bash\n| x\n", w, i }' >"$far/mac.pending.out"
 mc_run mc-remote.sh watch --program alpha
 events
 expect_count "a host raises at most fifty requests" 50

@@ -67,9 +67,9 @@ Usage:
       A read that fails or is cut settles nothing: what was known to wait
       still waits, and one keeper-sweep-failed event, subject the host, says
       that what waits there is unknown, once until a read succeeds. Where the
-      host names the workers it could not read, their requests alone are left
-      as they were and the others' are settled; an answer incomplete in any
-      other way settles nothing. Either is said the same way, once. A host
+      host names the workers it could not read, and reports no other trouble,
+      their requests alone are left as they were and the others' are settled;
+      an answer incomplete in any other way settles nothing. Either is said the same way, once. A host
       whose last read is still running is left to it.
       Prints announced<TAB><kind><TAB><subject> per event
   mc-remote.sh launched --host <alias> [--program <p>] --output <file>
@@ -91,7 +91,8 @@ Usage:
 
 Exit codes: 0 done; 1 a store that cannot be read or written, a refused
 event, or a launch that names no worker or no program of this host; 2 usage;
-3 the program is not configured. A host that cannot be read is not a failure.
+3 the program is not configured; 4 (poll) another read of the host still runs.
+A host that cannot be read is not a failure.
 
 Portable bash 3.2 / BSD tooling.
 HELP
@@ -187,11 +188,12 @@ rewrite() {
   pw_lock_release "$store.lock" || mc_fail "cannot release the lock on the remote worker record"
 }
 
-# record <program> <worker> <unit> <branch>. An outage said before this worker
-# was recorded was not said of it, so the next failing read says it again.
+# record <program> <worker> <unit> <branch>. An outage, or a failure here, said
+# before this worker was recorded was not said of it, so the next one is said
+# again.
 record() {
   rewrite "$host" "$2" "$host	$2	$3	$4	$(mc_now)	$1"
-  rm -f -- "$(mc_remote_dir "$home" "$1" "$host")/unread"
+  rm -f -- "$(mc_remote_dir "$home" "$1" "$host")/unread" "$home/mission-control/$1/remote-failed"
   printf 'tracked\t%s\t%s\n' "$host" "$2"
 }
 
@@ -266,45 +268,66 @@ workers() {
 # headers: of a `pending` listing on stdin, `wait` or `dead`<TAB><worker><TAB>
 # <id> per request, up to the bound, and `short` when the listing is more than
 # that or not whole. A request's own lines start with `| `, `+ ` or `-- `
-# (fleet-streamjson.sh pending_show), so none passes for a header, and a header
-# has a tool after the id, so a cut one is not taken for a shorter id.
+# (fleet-streamjson.sh pending_show), so none passes for a header. Its notices,
+# the one of a dead worker among them, come before its content: a request with
+# no content line after it was cut, and is left out.
 headers() {
   awk -v max="$MAX_REQUESTS" -v cap="$MAX_BYTES" '
-    { bytes += length($0) + 1 }
+    { bytes += length($0) + 1; $0 = substr($0, 1, 400) }
     /^==/ {
+      if (cur) short = 1
       cur = 0
       if ($1 != "==" || NF < 4 || n >= max) { short = 1; next }
-      cur = ++n
-      name[n] = substr($2, 1, 100) "\t" substr($3, 1, 100)
+      cur = 1
+      name = substr($2, 1, 100) "\t" substr($3, 1, 100)
+      state = "wait"
       next
     }
-    /^-- worker dead/ && cur { dead[cur] = 1 }
-    END {
-      for (i = 1; i <= n; i++) print ((i in dead) ? "dead" : "wait") "\t" name[i]
-      if (short || bytes >= cap) print "short"
-    }'
+    /^-- worker dead/ { state = "dead" }
+    cur && (/^[|+] / || /^-- request envelope unreadable/) { n++; print state "\t" name; cur = 0 }
+    END { if (short || cur || bytes >= cap) print "short" }'
 }
 
 # unreadable <worker>...: of the listing's stderr on stdin, the workers asked
-# about that it says it could not read, by its two ways of saying so.
+# about that it says it could not read, by its two ways of saying so. Exit 3
+# when it says anything else that could be why it ended as it did: a shell that
+# cannot fork ends with the same exit. ssh's own notes and a worker's pipe left
+# unprobed are not.
 unreadable() {
-  ASKED=" $* " awk '
-    / no stream-json worker [^ ]+; skipped$/ { w = $(NF - 1); sub(/;$/, "", w) }
-    / cannot read the receipt journal of worker [^ ]+$/ { w = $NF }
-    w != "" { if (index(ENVIRON["ASKED"], " " w " ") && !seen[w]++) print w; w = "" }'
+  ASKED=" $* " awk -v cap="$MAX_BYTES" '
+    { bytes += length($0) + 1; $0 = substr($0, 1, 400); w = "" }
+    /^[^ ]+: warning: no stream-json worker [^ ]+; skipped$/ { w = $(NF - 1); sub(/;$/, "", w) }
+    /^[^ ]+: cannot read the receipt journal of worker [^ ]+$/ { w = $NF }
+    w != "" { if (index(ENVIRON["ASKED"], " " w " ") && !seen[w]++) print w; next }
+    NF && !/^\*\* / && !/^Warning: / && !/^[^ ]+: could not probe the input pipe of worker / { other = 1 }
+    END { exit (other || bytes >= cap) ? 3 : 0 }'
 }
 
-# ask <worker>...: one bounded read of the host, into ask.headers, ask.unread
-# and ask.code. The three streams stay apart, and nothing the read starts keeps
-# one of them open.
+# ask <worker>...: one bounded read of the host. Sets code, its exit; heard,
+# its requests (headers); unread, the workers it could not read, and sure, 1
+# when nothing else went wrong there. The streams go to files of a bounded
+# size, not pipes: a process the read leaves behind would hold a pipe open past
+# the time bound. They hold the requests' own text, so they are removed at once.
 ask() {
-  rm -f -- "$dir/ask.code"
-  {
-    {
-      /bin/sh "$script_dir/bounded-run.sh" -k 5 "$secs" /bin/sh "$script_dir/fleet-remote.sh" --host "$host" pending "$@" 2>&3 3>&- </dev/null
-      printf '%s\n' "$?" >"$dir/ask.code"
-    } | head -c "$MAX_BYTES" | headers >"$dir/ask.headers"
-  } 3>&1 | head -c 65536 | unreadable "$@" >"$dir/ask.unread"
+  rm -f -- "$dir/ask.out" "$dir/ask.err"
+  (
+    umask 077
+    ulimit -c 0
+    ulimit -f $((MAX_BYTES / 1024))
+    exec /bin/sh "$script_dir/bounded-run.sh" -k 5 "$secs" /bin/sh "$script_dir/fleet-remote.sh" --host "$host" pending "$@" \
+      </dev/null >"$dir/ask.out" 2>"$dir/ask.err"
+  )
+  code=$?
+  heard=$(headers <"$dir/ask.out")
+  ask_out=$?
+  unread=$(unreadable "$@" <"$dir/ask.err")
+  ask_err=$?
+  rm -f -- "$dir/ask.out" "$dir/ask.err"
+  case $ask_out$ask_err in
+    00) sure=1 ;;
+    03) sure=0 ;;
+    *) mc_fail "cannot read back what host $host said" ;;
+  esac
 }
 
 poll() {
@@ -313,7 +336,7 @@ poll() {
   pw_lock_try "$dir/lock"
   case $? in
     0) ;;
-    1) return 0 ;;
+    1) return 4 ;;
     *) mc_fail "cannot take the lock on host $host" ;;
   esac
   asked=$(workers) || mc_fail "cannot read $store"
@@ -327,12 +350,15 @@ EOF
   secs=${PLANWRIGHT_MC_REMOTE_SECONDS:-45}
   if ! mc_valid_uint "$secs" || [ "${#secs}" -gt 3 ] || [ "$secs" -eq 0 ] || [ "$secs" -gt 600 ]; then secs=45; fi
   ask "${names[@]}"
-  if ! code=$(cat "$dir/ask.code") || ! heard=$(cat "$dir/ask.headers") || ! unread=$(cat "$dir/ask.unread"); then
-    mc_fail "cannot read back what host $host said"
-  fi
   # Read again: a worker retired while the host was asked raises nothing.
   asked=$(workers) || mc_fail "cannot read $store"
-  recorded=$(printf '%s\n' "$asked" | awk -F '\t' 'NF { print $1 }')
+  recorded=''
+  while IFS='	' read -r w _; do
+    recorded="$recorded$w
+"
+  done <<EOF
+$asked
+EOF
   now_waits='' now_dead='' short=0
   while IFS='	' read -r state w id; do
     case $state in
@@ -360,7 +386,7 @@ EOF
   # those of the workers the host says it could not read, or everybody's.
   if [ "$code" = 0 ] && [ "$short" -eq 0 ]; then
     unsettled=''
-  elif [ "$code" = 2 ] && [ "$short" -eq 0 ] && [ -n "$unread" ]; then
+  elif [ "$code" = 2 ] && [ "$short" -eq 0 ] && [ "$sure" -eq 1 ] && [ -n "$unread" ]; then
     unsettled=$unread
   else
     unsettled=$recorded
@@ -371,7 +397,7 @@ EOF
   fi
   # The known list may shrink only by what this read settles, so one awk does it
   # all: a stage of a pipeline that failed would read as nothing known. Exit 9:
-  # more than the bound, the earliest known kept.
+  # more than the bound, new requests left out before any known one.
   waiting=$(OPEN=$unsettled DEAD=$now_dead KNOWN=$known NEW=$now_waits awk -v max="$MAX_REQUESTS" '
     function keep(k) {
       if (k == "" || (k in dead) || seen[k]++) return
@@ -382,10 +408,11 @@ EOF
     BEGIN {
       c = split(ENVIRON["OPEN"], l, "\n"); for (i = 1; i <= c; i++) open[l[i]] = 1
       c = split(ENVIRON["DEAD"], l, "\n"); for (i = 1; i <= c; i++) dead[l[i]] = 1
+      m = split(ENVIRON["NEW"], new, "\n"); for (i = 1; i <= m; i++) listed[new[i]] = 1
       c = split(ENVIRON["KNOWN"], l, "\n")
-      for (i = 1; i <= c; i++) { split(l[i], f, "\t"); if (f[1] in open) keep(l[i]) }
-      c = split(ENVIRON["NEW"], l, "\n"); for (i = 1; i <= c; i++) keep(l[i])
-      exit over ? 9 : 0
+      for (i = 1; i <= c; i++) { split(l[i], f, "\t"); if ((f[1] in open) || (l[i] in listed)) keep(l[i]) }
+      for (i = 1; i <= m; i++) keep(new[i])
+      exit (over ? 9 : 0)
     }')
   case $? in
     0) ;;
@@ -397,6 +424,9 @@ EOF
   { [ -z "$waiting" ] || printf '%s\n' "$waiting"; } | mc_write "$dir/waiting" || mc_fail "cannot write $dir/waiting"
   rc=0
   # The dispatch time is part of the key: a worker recorded anew is raised anew.
+  # A death is marked with a word no request id can be.
+  waits_at=$(dated "$waiting") || mc_fail "cannot date what waits on host $host"
+  dead_at=$(dated "$now_dead") || mc_fail "cannot date what waits on host $host"
   live=''
   while IFS='	' read -r w id at; do
     [ -n "$w" ] || continue
@@ -406,32 +436,39 @@ EOF
       "worker $w on host $host waits on a decision, request $id; fleet-remote.sh --host $host answer $w $id --allow or --deny settles it" \
       || rc=1
   done <<EOF
-$(dated "$waiting")
+$waits_at
 EOF
   while IFS='	' read -r w id at; do
     [ -n "$w" ] || continue
-    live="$live$w	dead	$at
+    live="$live$w	!dead	$at
 "
-    mc_announce "$program" "$dir/announced" "$w	dead	$at" stream-json-worker-dead "$w" \
+    mc_announce "$program" "$dir/announced" "$w	!dead	$at" stream-json-worker-dead "$w" \
       "worker $w on host $host died with a request pending, which nobody can answer any more; fleet-remote.sh --host $host retire $w closes it" \
       || rc=1
   done <<EOF
-$(dated "$now_dead")
+$dead_at
 EOF
-  # A read that settled nobody may have missed a worker already said to be dead.
-  if [ "$code" = 0 ] || [ "$unsettled" != "$recorded" ]; then
-    mc_announce_prune "$dir/announced" "$live" || rc=1
+  # The death of a worker this read does not speak for stays said.
+  if [ -f "$dir/announced" ]; then
+    while IFS='	' read -r w id at; do
+      if [ "$id" = '!dead' ] && listed "$w" "$unsettled"; then
+        live="$live$w	$id	$at
+"
+      fi
+    done <"$dir/announced"
   fi
+  mc_announce_prune "$dir/announced" "$live" || rc=1
   say_unread || rc=1
   return "$rc"
 }
 
 # dated <worker/id lines>: each with its worker's dispatch time as recorded.
 dated() {
-  {
-    printf '%s\n' "$asked" | awk 'NF { print "A\t" $0 }'
-    printf '%s\n' "$1" | awk 'NF { print "R\t" $0 }'
-  } | awk -F '\t' '$1 == "A" { at[$2] = $3; next } ($2 in at) { print $2 "\t" $3 "\t" at[$2] }'
+  ASKED=$asked LINES_OF=$1 awk 'BEGIN {
+    c = split(ENVIRON["ASKED"], l, "\n"); for (i = 1; i <= c; i++) { split(l[i], f, "\t"); at[f[1]] = f[2] }
+    c = split(ENVIRON["LINES_OF"], l, "\n")
+    for (i = 1; i <= c; i++) if (l[i] != "") { split(l[i], f, "\t"); if (f[1] in at) print l[i] "\t" at[f[1]] }
+  }'
 }
 
 # say_unread: one event for a read that failed or fell short, by what it left
@@ -443,7 +480,7 @@ say_unread() {
     mc_announce_prune "$dir/unread" ""
     return $?
   elif [ "$code" = 0 ] || [ "$code" = 2 ]; then
-    if [ "$short" -eq 0 ] && [ -n "$unread" ]; then
+    if [ "$short" -eq 0 ] && [ "$sure" -eq 1 ] && [ -n "$unread" ]; then
       su_key="partial $(printf '%s\n' "$unread" | sort | tr '\n' ' ')"
       su_text="what waits on host $host is only partly known: it cannot read $(printf '%s\n' "$unread" | awk 'NR <= 3 { printf "%s%s", s, $0; s = ", " } END { if (NR > 3) printf " and %d more", NR - 3 }'); $su_drop"
     else
@@ -489,6 +526,7 @@ case $verb in
   watch)
     tracked=$(mc_remote_tracked "$home" "$program") || mc_fail "cannot read $store"
     rc=0
+    busy=0
     pids=''
     while IFS= read -r host; do
       valid_host "$host" || continue
@@ -499,8 +537,15 @@ $(printf '%s\n' "$tracked" | awk -F '\t' 'NF && !seen[$1]++ { print $1 }')
 EOF
     [ -n "$pids" ] || exit 0
     for pid in $pids; do
-      wait "$pid" || rc=1
+      wait "$pid"
+      case $? in
+        0) ;;
+        4) busy=1 ;;
+        *) rc=1 ;;
+      esac
     done
+    # A host another read still has says nothing of how that read ends.
+    [ "$rc" -ne 0 ] || [ "$busy" -eq 0 ] || exit 0
     failed="$home/mission-control/$program/remote-failed"
     if [ "$rc" -eq 0 ]; then
       mc_announce_prune "$failed" "" || rc=1
@@ -511,6 +556,6 @@ EOF
     exit "$rc"
     ;;
   poll)
-    poll || exit 1
+    poll
     ;;
 esac
