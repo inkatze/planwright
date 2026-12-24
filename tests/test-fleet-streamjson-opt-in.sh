@@ -1,8 +1,9 @@
 #!/bin/bash
 # Tests for scripts/fleet-streamjson.sh: the per-launch opt-ins, --mise-task-edit,
-# --lefthook-edit and --spec-branch: what each opens, what the launch records
-# (the launcher kind included), what a recover will and will not read back, and
-# the preflight proof that the file-tool hook judges the opted-in names.
+# --lefthook-edit and --spec-branch: what the two edit flags open, what the
+# launch records, what a recover will and will not read back (a recorded
+# launcher kind included), and the preflight proof that the file-tool hook
+# judges the opted-in names.
 #
 # Companions: tests/test-fleet-streamjson.sh and
 # tests/test-fleet-streamjson-launch.sh.
