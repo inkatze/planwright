@@ -515,7 +515,12 @@ say_unread() {
       su_text="what waits on host $host is only partly known: it cannot read $(printf '%s\n' "$unread" | awk 'NR <= 3 { printf "%s%s", s, $0; s = ", " } END { if (NR > 3) printf " and %d more", NR - 3 }'); $su_drop"
     else
       su_key=partial
-      su_text="what waits on host $host is only partly known: its answer was incomplete, or listed more than $MAX_REQUESTS requests, so none counts as settled"
+      su_text="what waits on host $host is only partly known: its answer was incomplete, or listed more than $MAX_REQUESTS requests, so none counts as settled and a prompt there may be unheard"
+      if [ -n "$unread" ]; then
+        # One name: with more, the text could outgrow an event's.
+        su_key="partial, open $(printf '%s\n' "$unread" | sort | tr '\n' ' ')"
+        su_text="$su_text; it cannot read $(printf '%s\n' "$unread" | awk 'NR == 1 { printf "%s", $0 } END { if (NR > 1) printf " and %d more", NR - 1 }'); $su_drop"
+      fi
     fi
     mc_announce "$program" "$dir/unread" "$su_key" keeper-sweep-failed "$host" "$su_text" \
       && mc_announce_prune "$dir/unread" "$su_key"

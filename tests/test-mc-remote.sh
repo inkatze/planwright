@@ -495,6 +495,10 @@ printf '/bin/sh: 5661: Cannot fork\nfleet-streamjson: warning: no stream-json wo
 mc_run mc-remote.sh watch --program alpha
 mc_run mc-event.sh prune --program alpha --kind pending-prompt --gone --dry-run
 expect_eq "nor does one that says that reason first" "would-prune${tab}0"
+events keeper-sweep-failed
+expect_out "the worker it did name is still said" "it cannot read $w2"
+expect_out "with what drops it" "mc-remote.sh drop --host mac"
+expect_out "and that a prompt there may be unheard" "may be unheard"
 
 # At the bound, a request known and still listed is never the one left out.
 fresh
