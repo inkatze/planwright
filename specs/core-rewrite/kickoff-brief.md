@@ -2081,3 +2081,273 @@ Lens-pass: the two rounds of read-only lens agents recorded above in this entry
 again)
 Anchor: `bb737678d63800ed639fe0afcdf1024b76f56673` — computed as
 `scripts/spec-anchor.sh specs/core-rewrite`
+
+### Amendment 9 (drafted, walked and signed off 2026-12-24)
+
+Its launch scope and branch carry the number 10 because a branch numbered 9
+was already used to record Amendment 8's sign-off.
+
+Opened by mission control on the operator's answer of 2026-12-24, "Draft the
+plan change (Recommended)", to the question quoted in `requirements.md`
+(Sources, Amendment 9's evidence). The option read: "You get a short change to
+the core rewrite plan to sign. Most of the code already exists, unreviewed.
+One gap is still to solve: the same work launched under another name." (That
+code is on an unmerged branch.) The answer asks for the draft. It approves none
+of its choices.
+
+**Scope of the draft.** As the Changelog entry of 2026-12-24 lists it. Test
+entries follow each new requirement.
+
+**The drafter's picks**, put to the operator in the walk below:
+
+1. With no goals list configured, nothing about goals is asked.
+2. Nothing starts a signed task outside `/orchestrate`, not an urgent fix or
+   the operator's own ask. A launch onto a pull request already open passes,
+   and the ready flip judges that pull request.
+3. Relabelled work is judged at the ready flip by the task it claims, not by
+   the files it changes, and nothing more is asked at the launch.
+4. Such a pull request becomes ready on the operator's approval, not on a
+   recorded reason.
+5. Launches outside the plans are listed on request, not on the panel.
+6. Asked as a question of its own (the seventh): a mission control, a tower and
+   any other session that changes no repository are not asked for a goal or a
+   reason.
+
+Three choices were the drafter's and were not asked in the walk: a claim that
+cannot be read holds the ready flip, a pull request that changes only specs is
+not held, and the list looks back seven days. They go to the operator with the
+sign-off.
+
+Mission control's brief asked to exempt urgent fixes from naming a goal. The
+draft has no such exemption, since naming the fault is a reason and satisfies
+the rule.
+
+**The walk** (2026-12-24, 08:55 to 09:13; each answer the operator's own
+words from the hub's picklist, relayed through mission control).
+
+1. *What is asked where there is no goals list.* Answer: "Nothing
+   (Recommended)". The draft stands (REQ-G1.16).
+2. *Whether anything may start a signed task without `/orchestrate`.* Answer:
+   "No, nothing (Recommended)". They asked whether that covers ad hoc work,
+   were told it covers only tasks from signed plans, and confirmed: "Yes, it
+   stands (Recommended)". Edit: REQ-G1.17 and D-52 now say so plainly.
+3. *How signed work under another name is caught at the ready flip.* They asked
+   first: "Anything we can do about the recommendation's downside?" Answer, a
+   new option: "Hold by name, list the suspects (Recommended)", reading: "Held
+   if it names a signed task that /orchestrate did not start. One that only
+   touches a signed task's files isn't held, but goes on the list of work
+   outside your plans. Downside: you may see it after it merged. A small change
+   to the draft before you sign." Edit: the list of suspects (REQ-G1.18, D-52,
+   Task 15.3, the test entry). Task 15.3's estimate rose from 1 day to 1.5.
+4. *What releases a held pull request.* Answer: "Your approval of that version
+   (Recommended)". They were shown it twice and chose the same both times. The
+   draft stands (REQ-G1.18).
+5. *How work outside the plans is shown.* They wrote first: "I do want a known
+   but I don't want much noise. What about the mod whenever we revamp it?"
+   Answer: "Yes, list now, mod later (Recommended)", reading: "Nothing in this
+   draft changes. I record the quiet line as a request for the mod redesign,
+   where you see it drawn before it's built. It would need a small exception to
+   your rule that the panel shows no counts." The draft stands; the quiet line
+   is not part of this amendment.
+6. *The class of this change.* Answer: "Meaning (Recommended)".
+7. *Whether sessions that change no repository are asked for a goal or reason.*
+   Answer: "No, leave them out (Recommended)". The draft stands (REQ-G1.16).
+
+**No circle.** The new edges are Task 15.2 to Task 15, Task 15.3 to Tasks 13
+and 15.2, and Task 15.1 to Tasks 15.3 and 12.1. Only Task 15.1 waits on Task
+15.3, and none of Tasks 12.1, 13 and 15 reaches a new task or Task 15.1. A
+script over the `Dependencies:` lines finds no circle.
+
+**Deliberate non-edge.** Task 15.3 names none to Task 13.1, which brings the
+approval records live: Task 15.1, where the rules go live, reaches it through
+Task 10.1.
+
+**Freeze.** The bundle is frozen until every task has merged (D-45). The
+sign-off below lifts the freeze for this amendment only, once it merges.
+
+**Landing beside amendment 6.** Its reserved IDs, read from its branch and its
+work tree on 2026-12-24: REQ-A1.12, REQ-C1.12, REQ-C1.13, REQ-E1.20, REQ-F1.8
+to REQ-F1.10, REQ-G1.12 to REQ-G1.15, REQ-H1.10, D-46, D-47 and Tasks 1.7, 1.8
+and 6.1. This draft's IDs sit past them. Its REQ-G1.12 also supersedes
+REQ-G1.11, and both edit that requirement's test entry and Task 15's
+citations.
+
+- *If this amendment lands first*, amendment 6's REQ-G1.12 is changed to
+  supersede REQ-G1.16 and keep its purpose input, before its own walk. This
+  amendment's citations of REQ-G1.16 then move to REQ-G1.12.
+- *If amendment 6 lands first*, REQ-G1.16 is changed to supersede REQ-G1.12,
+  before this one's sign-off, and amendment 6's citations of REQ-G1.12 move to
+  REQ-G1.16.
+
+Whichever lands second takes the other's text on merge and joins the two test
+entries. Tasks and Changelog lines go back into number and date order; a
+superseding requirement stays beside the one it replaces, and the amendment
+signed last stays last in this log. Its text must also settle what the two
+drafts leave open between them:
+
+- amendment 6 gives slots by goal and defines a goal as a set of units in
+  configuration, where this draft has the operator's list: one definition is
+  needed, the list;
+- a launch that states a reason, or an `/orchestrate` worker whose spec is
+  under no goal, has no share there, and unless it is safety work or a red
+  default branch would never be the one owed a slot;
+- its rule that the operator-asked pass takes a separate flag for the
+  host-wide bound stands, in the joined test entry too;
+- its REQ-C1.12 calls some merged tasks partly done; here they count as
+  finished;
+- the operator's pause of one guard (its REQ-H1.10) would reach REQ-G1.17,
+  which names no exception.
+
+**Lens review** (2026-12-24, delta-scoped, four read-only agents in the
+foreground over the uncommitted text). The counts are what the agents
+reported; several findings came from more than one. The dispositions are
+proposed for the operator's sign-off.
+
+| Lens | Findings | Notes |
+| --- | --- | --- |
+| Correctness against the code | 7 | finished tasks refused; the dispatch record lost on a rebuild; fix rounds refused |
+| Cross-file consistency and landing | 9 | goal shares against stated reasons; the panel's signed rules; stale references by landing order |
+| Testability and buildability | 10, with missing tests and unclear words | the task too large; a missing dependency; the wrong kind of trial; launch paths not named |
+| Ways past the rules, and what to cut | 10, with wording cuts | the launch-time question skipped by giving a reason; the urgent-fix machinery; gaps not admitted |
+
+*Applied:* every finding, except these. Cut on their account: a question at the
+launch on how the work differs from the goal's startable tasks, the special
+causes for urgent fixes with the core's own reading of the default branch, and
+the panel line. The one task became two.
+
+- *Settled another way.* Making Task 12.1 wait, so that merging the new
+  condition would not turn readiness off: the condition sits in a package of
+  its own instead, so merging it ends no window of readiness's.
+- *Outside this draft.* Amendment 6's rule for judging a release pull request
+  leaves this condition out; a release pull request claims no task.
+
+**Second round** (2026-12-24, two read-only agents over the rewritten text:
+correctness and testability, 7 findings; ways past the rules, 9 and wording).
+Applied, every one: a reviewer of a live task no longer refused (the served
+record is not read); the tasks in flight at the switch-on, and the order of the
+two switches; the dependency check the dispatch step does not make itself; an
+inherited purpose not checked again; signed and unfinished read from the
+default branch; limits D-52 had left out or understated.
+
+**Third reading** (2026-12-24, one fresh read-only agent, over the edits the
+second round led to and what they touch: 8 findings and 3 smaller points).
+Applied: the ready-flip rule judging nothing until the launch rule is on, in
+place of an order nothing enforced; a queued launch keeping its purpose; the
+dispatch record's two writers stated, and the unchecked recording at each
+switch-on admitted in D-52; each launch script tested, a launch with no profile
+asked; tests for a branch that marks its own spec Draft or task finished; an
+inherited goal starting while the setting cannot be read; the refusal's words
+when the list cannot be read; the one-worker check tested. A reason's words now
+stay on their host, which is what REQ-G1.16 cites REQ-E1.19 for. Left to the
+walk: whether sessions that change no repository are asked (pick 6).
+
+**Check of those edits** (2026-12-24, the same agent, on its own points). It
+found four gaps, since fixed:
+
+- where the host that sends a launch keeps a reason's words was not stated: it
+  now writes them before it sends, or refuses;
+- REQ-G1.17 pointed at who REQ-G1.16 asks, so with no goals list it could be
+  read as covering nothing: it now states its own condition;
+- a queued goal was checked neither when queued nor when replayed: it is now
+  checked when queued;
+- the flight script writes its own scope and opening line, so REQ-G1.17 could
+  not refuse a flight: the opening line of the caller's ask is now read.
+
+Task 15.2's estimate rose from 3 days to 4 for the work these readings added.
+
+**Last check** (2026-12-24, the same agent): those four fixes, this review
+record with what had changed in it since the check before, and what the edits
+touch. Its verdict is in the drafting session's report to mission control.
+Whatever it left open is not fixed here, and goes to the operator with the
+sign-off.
+
+**Reading of the walk's edits** (2026-12-24, one fresh read-only agent, one
+round, over the text after answer 3: 8 findings and wording). Applied, every
+one: a merged suspect judged by the plans just before its merge, which also
+keeps off the list the pull request that finishes a task `/orchestrate`
+dispatched, and one the operator approved; whose pull requests are listed, and
+the forge read that needs; the list not waiting on the launch rule's switch; a
+late claim admitted as neither held nor listed; REQ-G1.17's new sentence no
+longer asking for a goal where REQ-G1.16 asks nothing; a script's path taken
+out of Task 15.3's deliverables; two tests added. The list's length was then
+measured by the rule as it stands. That agent has not read the edits made for
+its findings.
+
+**Reading of what was left unread** (2026-12-24, another fresh read-only agent,
+one round, over those edits and the record of answers 4 to 7: 7 findings and
+wording). It found the record of the answers faithful and no hold the operator
+had refused. Applied: each task matched only in its own repository; the list
+waiting on no switch; the drafter's own choices named above; two more limits
+admitted in D-52; tests added. Answered in this record and not by a rule: a
+later pull request that claims an already finished task can be listed,
+`/orchestrate`'s own included. The closing pass below read these last edits.
+
+*Altitude check:* not triggered; the delta adds an input to a check the bundle
+already decided (D-44), and a condition to readiness (D-11), with a list beside
+it. *Ship-gate check:* no fix sits outside a task. *Enforcement check:*
+`scripts/enforcement-lens.sh` flags none of the new requirements.
+
+**Checked:** the validator, `markdownlint-cli2` over the five files and the
+circle check, after the last edit. The validator's one error then was the
+anchor mismatch every unsigned draft has off its amendment branch. Not checked:
+no code was built or run against this text, and the test suite was not run.
+
+**The closing lens pass** (2026-12-24, after the operator's first answer below
+and before anything was recorded: delta-scoped, one fresh read-only agent
+walking every lens, since the change had already had the rounds above).
+
+| Lens | Findings | Notes |
+| --- | --- | --- |
+| Contract correctness and consistency | 1 | REQ-G1.17 and its test against REQ-E1.19 |
+| Ambiguity | 0 | |
+| Citations and coverage | 1 | three cases D-52 did not admit |
+| Agreement between the five files | 1 | the plan reader Task 15.3 names reports no task's repository |
+| Stale references | 1 | two lines of this record, corrected |
+| Test paths that cannot run or cannot fail | 0 | |
+| Dependency circles | 0 | |
+| Weakening of an existing guard | 0 | |
+| Undecided questions the change touches | 0 | |
+| Content unfit for a public repository | 0 | |
+
+*Applied:* every finding, once the operator had signed the corrections. REQ-G1.17
+had said that REQ-G1.16 alone says what a launch is asked, where REQ-E1.19 also
+has it name the record it serves; the sentence and its test case now name both.
+Task 15.3 says how a task's repository is found, and D-52 admits the three
+cases. No fresh agent has read these corrections; their writer, mission control
+and the hub have.
+
+**Classification.** Meaning-class, the operator's answer 6.
+
+**Sign-off** (2026-12-24, both answers the operator's own words from the hub's
+picklist, relayed through the hub and mission control).
+
+1. At about 12:40, choosing between this draft and one with a shorter list of
+   suspects: "I sign A (Recommended)", A being this draft. They were told that
+   the list shows every suspect, about 19 a week; that the work is about 5.5
+   days; that a pull request whose claim cannot be read is held, one that
+   changes only specs is not, and the list looks back seven days; and that the
+   last wording edits had been read only by mission control. The closing pass
+   then found the contradiction, so nothing was recorded on this answer.
+2. Asked: "Core plan: the last check found that one sentence in version A
+   contradicts a rule you signed earlier (every launch must also name the
+   request or task it serves). Your seven answers and the 5.5 days stay the
+   same. Do you sign version A with that corrected?" Answer: "Yes, sign it with
+   the corrections (Recommended)", the option reading: "Fixes that sentence and
+   its test, makes one task clearer, and lists three more gaps the new rules
+   won't catch. Only its writer, planwright and the hub have read the
+   corrections."
+
+The sign-off covers the text as it stood then and accepts the dispositions
+proposed above. Recording it changed no requirement, decision, task or test
+text. `Last reviewed:` moved to 2026-12-24 on all four spec files, each touched
+by this amendment. Signing and merging turn nothing on.
+
+Not checked: as listed above; the convergence loop was not run on it (a
+spec-only change).
+
+Class: meaning
+Lens-pass: the rounds and readings of read-only lens agents recorded above in
+this entry, the closing pass last (delta-scoped, every finding dispositioned;
+the corrections it led to not read again by a fresh agent)
+Anchor: `9e64b81970563ebef0d41efbdc8df20d3d2b323a` — computed as
+`scripts/spec-anchor.sh specs/core-rewrite`

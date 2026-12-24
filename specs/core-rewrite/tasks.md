@@ -1,7 +1,7 @@
 # Core rewrite — Tasks
 
 **Status:** Ready
-**Last reviewed:** 2026-12-22
+**Last reviewed:** 2026-12-24
 **Format-version:** 2
 **Execution:** derived — see the status render
 
@@ -1165,19 +1165,70 @@ working time; a go-live task's calendar time is also its shadow window
   fixture with no clean closed window.
 - **Dependencies:** Task 1, Task 1.5, Task 3.1, Task 10, Task 12
 - **Citations:** D-17, D-19, D-25, D-34, D-44 · REQ-A1.3, REQ-C1.6,
-  REQ-G1.4, REQ-G1.11, REQ-G1.6, REQ-H1.12, REQ-H1.7
+  REQ-G1.4, REQ-G1.16, REQ-G1.6, REQ-H1.12, REQ-H1.7
 - **Estimated effort:** 3 days
 
 ### Task 15.1 — CI rounds, the usage ladder and model tiers go live
 
-- **Deliverables:** Each mechanism's shadow record over its window; each
-  switched live after a clean closed window; the slice report.
+- **Deliverables:** Each mechanism's shadow record over its window, those of
+  Tasks 15.2 and 15.3 included; each switched live after a clean closed window;
+  the slice report.
 - **Done when:** each shadow record shows a clean closed window at the
   slice's configured length; the must-allow set passes (Task 1.2); once each
   decides live, the slice report is recorded (REQ-G1.9).
-- **Dependencies:** Task 15, Task 10.1
+- **Dependencies:** Task 15, Task 15.3, Task 10.1, Task 12.1
 - **Citations:** D-25 · REQ-G1.9, REQ-H1.12, REQ-H1.6, REQ-H1.14, REQ-H1.15
 - **Estimated effort:** half day
+
+### Task 15.2 — A launch says what it is for, and signed tasks start through /orchestrate
+
+- **Deliverables:** The launch check's purpose input (REQ-G1.16; Task 15 builds
+  the other three): the goals list's setting, shipped unset, with its
+  defaults-file entry and options-reference row, and its documented format; the
+  goal and the reason as launch arguments, kept on the session's row, checked
+  by and kept through the usage hold's queue (`scripts/mc-usage.sh`), and taken
+  to another host (`scripts/fleet-remote.sh`) as REQ-G1.16 says; the doctor's
+  line where no list is configured. The refusal of a signed task's launch that
+  is not `/orchestrate`'s (REQ-G1.17), and the core's dispatch verb and record:
+  the verb runs the existing selection and dispatch scripts' checks (the task
+  derived ready among them) and ports none of them, every dispatch path of
+  `/orchestrate` calls it, and each task in flight when the rule's switch turns
+  on is recorded once as dispatched. Both rules reached from the three scripts
+  that launch such a session outside `/orchestrate`
+  (`scripts/mission-control-launch.sh`, `scripts/flight-dispatch.sh`,
+  `scripts/offload-dispatch.sh`). One live switch for the two, off when merged,
+  registered to a package of their own as a slice that replaces no path
+  (REQ-H1.14), with must-allow cases for the launches each rule lets through.
+- **Done when:** the fixtures of REQ-G1.16's and REQ-G1.17's test entries pass,
+  each rule's refusal shown through each of the three launch scripts and
+  failing once against the broken-build harness; with no list configured a
+  fixture launch is judged as before, save a signed task's; with the switch off
+  no session's outcome changes, and it refuses to turn on in a fixture with no
+  clean closed window; the security pass is recorded.
+- **Dependencies:** Task 15
+- **Citations:** D-52, D-45, D-25 · REQ-A1.3, REQ-B1.6, REQ-G1.16,
+  REQ-G1.17, REQ-H1.4, REQ-H1.6, REQ-H1.12, REQ-H1.13, REQ-H1.14
+- **Estimated effort:** 4 days
+
+### Task 15.3 — Signed work under another name is held at the ready flip
+
+- **Deliverables:** The readiness condition on a claimed task (REQ-G1.18), in a
+  package of its own that readiness's callers join to its result, with the
+  forge reads it needs (the description and the commits' trailers) and its own
+  live switch, off when merged, as a slice that replaces no path (REQ-H1.14);
+  the status verb listing a program's launches and its suspect pull requests,
+  with the forge read that lists a repository's open and recently merged pull
+  requests, and the plans read by the parser today's drift check uses, with
+  each task's repository as the spec format resolves it.
+- **Done when:** the fixtures of REQ-G1.18's test entry pass, the refusal
+  failing once against the broken-build harness; with the switch off no pull
+  request's readiness changes, and it refuses to turn on in a fixture with no
+  clean closed window; merging it leaves readiness's own window and switch as
+  they were; the security pass is recorded.
+- **Dependencies:** Task 13, Task 15.2
+- **Citations:** D-52, D-11, D-25 · REQ-C1.6, REQ-E1.5, REQ-G1.18, REQ-H1.4,
+  REQ-H1.6, REQ-H1.12, REQ-H1.13, REQ-H1.14
+- **Estimated effort:** 1.5 days
 
 ### Task 16 — Measure the slices and retire the shell guards
 

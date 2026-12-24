@@ -1,7 +1,7 @@
 # Core rewrite — Test Spec
 
 **Status:** Ready
-**Last reviewed:** 2026-12-22
+**Last reviewed:** 2026-12-24
 **Format-version:** 2
 **Execution:** derived — see the status render
 
@@ -703,14 +703,100 @@ fix round between, reports the defect.
 An untouched file over budget is retried once and reported; a touched file
 over budget fails.
 
-### REQ-G1.11 — One launch admission check (supersedes REQ-G1.5's entry) [test]
+### REQ-G1.16 — One launch admission check that reads the purpose (supersedes REQ-G1.11's entry) [test]
 
-An unreadable or refused usage, load, session or readiness read holds
-launches and raises an event; a launch held by two inputs gets one refusal
-naming both; at the landing hold's value a new unit's launch is refused and
-a launch onto an open pull request is not; an operator-asked launch,
-recorded first, passes every hold but an unreadable read, and one whose
-record cannot be written is refused; the side-by-side comparison against the launch script's two holds passes.
+An unreadable or refused usage, load, session or readiness read holds launches
+and raises an event; a launch held by two inputs gets one refusal naming both;
+at the landing hold's value a new unit's launch is refused and a launch onto an
+open pull request is not; an operator-asked launch, recorded first, passes the
+usage ladder, the bound and the landing hold but never an unreadable read, and
+one whose record cannot be written is refused; the side-by-side comparison
+against the launch script's two holds passes.
+
+With a fixture goals list, a launch that may change a repository starts with a
+listed goal and with a stated reason, each on its row before the session
+starts, and is refused with neither, with a goal the list lacks, and when the
+row cannot be written, the refusal naming the listed goals; one also held by
+the host-wide bound gets one refusal naming both; the operator-asked pass does
+not pass it. A relaunch, a launch onto an open pull request and a child take
+the recorded goal unless they name their own, and a child whose starter has
+none is asked; an `/orchestrate` worker takes the goal its spec is listed
+under, and its spec as the reason where there is none or the list is
+unreadable; a relaunch whose recorded goal has left the list starts, and so
+does one with a recorded goal while the setting cannot be read. A launch put in
+the usage hold's queue is refused there with neither, with a goal the list
+lacks, and with a goal while the list cannot be read, and nothing is queued;
+one queued is replayed with the goal or reason it was queued with, also when
+that goal has left the list since, and one queued with neither while no list
+was configured is replayed once one is. A launch sent to a fixture second host
+has its goal on its row there; one with a reason has there only that a reason
+was given and which launch holds it, starts, is relaunched and is replayed from
+that host's queue, and none of the reason's words is in anything sent or stored
+there, while they can be read on the sending host under that launch; where the
+sending host cannot write them, the launch is refused and nothing is sent. A
+mission control, its successor, a tower and an orchestrator are asked nothing;
+a launch with no profile is asked. Each of the three launch scripts (mission
+control's, the flight's and the offload's) refuses a launch giving neither.
+With the list unreadable a launch naming a goal is held and raises an event,
+and one giving neither is refused with a message that says the list cannot be
+read; with the setting unreadable a launch naming a goal or nothing is held and
+raises an event; one stating a reason starts in both. With no list nothing is
+asked, a goal given is recorded, and the doctor says so. A list named by a
+repository's own settings is ignored, and no case changes the list file.
+
+### REQ-G1.17 — A signed task starts only through /orchestrate [test]
+
+A fixture launch naming an undispatched, unfinished task of a Ready spec, and
+of an Active one, is refused, naming the `/orchestrate` step, when the task is
+in its scope and in its brief's opening `/execute-task` line, with and without
+a goals list, and through each of the three launch scripts, the flight's when
+the caller's ask opens with that line; one with no profile is refused too; so
+is one with a reason, an operator-asked one, one whose task branch, marker or
+session name was made by hand, one for a dispatched task on another branch, one
+whose own branch marks the spec Draft or the task finished while the default
+branch holds neither, and one whose spec's status or task's state cannot be
+read. The dispatch verb records and starts the same task, and refuses one whose
+dependencies are unmet, whose spec changed since its sign-off or that a worker
+already has, writing no record; a launch that fails after the record leaves the
+task undispatched. These start: a relaunch and a review of a dispatched task,
+on this host and on a fixture second one; a launch onto a pull request already
+open; a launch naming a finished task or a task of a Draft spec; an
+orchestrator; a task in flight when the switch turned on. So does a launch that
+names no task of a signed spec, on a stated reason and the record it serves
+(REQ-E1.19). A store rebuilt from its exports still holds the record.
+
+### REQ-G1.18 — Signed work under another name is held at the ready flip [test]
+
+A fixture pull request claiming an undispatched, unfinished signed task by a
+trailer, by its description's task line and by its branch's name is not ready
+each time, naming the task; it is ready with an operator record for its current
+head and not with one for an earlier head; one whose description or commits
+cannot be read is not ready, nor is one whose own changes mark the spec Draft
+or the task finished while the default branch holds neither. One whose task was
+dispatched to its branch, one claiming a finished task or a Draft spec's, one
+that changes only specs, and one that claims no task but changes a file a
+signed task lists, are judged as before. The status verb lists fixture launches
+of each group inside the seven days and none older, each with its recorded
+words, and one whose reason is held on another host with the launch that holds
+it. While REQ-G1.17's switch is off no claim is judged for a ready flip and the
+shadow window stays unopened; the suspects are listed with that switch and this
+rule's own both off; a pull request of a task in flight when that switch turns
+on is judged as before. The list shows as a suspect, with its files and tasks,
+a fixture pull request that claims no task, or only a finished one, and changes
+a path an unfinished signed task names in its Deliverables, open and merged
+alike; it is ready as before. A merged one stays shown when another pull
+request finishes the task after it, and one in a second repository of the
+program is shown for a task that belongs there, by a plan held in the first.
+Not shown are one claiming an unfinished signed task, before its merge and
+after, as one `/orchestrate` dispatched does, one changing only a path a
+finished task or a Draft spec's names, one changing a file whose path merely
+contains a named one, any for a task that names no path, one changing a file of
+the same path in a repository the task does not belong to, one in a repository
+outside the program, one merged before the task was signed, one closed
+unmerged, and one merged before the seven days. The plan is read from the
+default branch, not the pull request's own. A plan with a file missing or
+unreadable, and a pull request whose claim or changed files cannot be read, are
+each a line saying so, and hold no ready flip that was not held before.
 
 ### REQ-G1.6 — Tiers resolved per launch kind and step [test]
 
