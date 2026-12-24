@@ -55,6 +55,9 @@ bounded() {
   bounded_rc=$?
 }
 
+lock_held() {
+  [ -e "$1/journal.lock" ] || [ -L "$1/journal.lock" ]
+}
 lock_free() {
   [ ! -e "$1/journal.lock" ] && [ ! -L "$1/journal.lock" ]
 }
@@ -63,12 +66,12 @@ journal_reads() {
   awk -F'\t' -v id="$req_perm" '$1 == id { print $4 }' "$1/journal"
 }
 
-# marker_there <dir> <suffix> — a send's open marker (with <suffix>) exists.
+# marker_there <dir> <suffix> — a send's marker (with <suffix>) exists.
 marker_there() {
-  sh -c 'for f in "$1"/.frame.open.*"$2"; do [ -e "$f" ] && exit 0; done; exit 1' _ "$1" "$2"
+  sh -c 'for f in "$1"/.frame.send.*"$2"; do [ -e "$f" ] && exit 0; done; exit 1' _ "$1" "$2"
 }
 no_marker_left() {
-  [ -z "$(find "$1" -name '.frame.open.*')" ]
+  [ -z "$(find "$1" -name '.frame.open.*' -o -name '.frame.send.*')" ]
 }
 
 # spawn_verb <case> <senv-args...> — run the verb in a process group of its

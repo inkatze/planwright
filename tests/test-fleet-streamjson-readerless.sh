@@ -300,7 +300,7 @@ release_writer
 wait "$reader_pid" 2>/dev/null
 [ ! -s "$tmp/r8.got" ] || fail "r8: a frame landed after the caller was interrupted: $(cat "$tmp/r8.got")"
 [ "$(journal_reads "$w")" = pending ] || fail "r8: the request must stay pending, journal reads: $(journal_reads "$w")"
-no_marker_left "$w" || fail "r8: the interrupted answer left its open marker: $(find "$w" -name '.frame.open.*')"
+no_marker_left "$w" || fail "r8: the interrupted answer left its open marker: $(find "$w" -name '.frame.send.*')"
 echo "ok: r8 an interrupt takes the waiting writer down with the caller"
 
 # ---------------------------------------------------------------------------
@@ -366,7 +366,7 @@ sleep 2
 release_writer
 wait "$reader_pid" 2>/dev/null
 [ ! -s "$tmp/r11.got" ] || fail "r11: a frame landed after the caller quit: $(cat "$tmp/r11.got")"
-no_marker_left "$w" || fail "r11: the quit answer left its open marker: $(find "$w" -name '.frame.open.*')"
+no_marker_left "$w" || fail "r11: the quit answer left its open marker: $(find "$w" -name '.frame.send.*')"
 echo "ok: r11 SIGQUIT takes the waiting writer down with the caller"
 
 # ---------------------------------------------------------------------------
@@ -380,7 +380,7 @@ printf 'fleet_input_write_timeout_seconds: 3\n' >"$tmp/local3.yml"
 set +f
 (
   poll_until --deadline 30 --what 'the writer to wait on the open' -- marker_there "$w" '' \
-    && rm -f "$w"/.frame.open.*
+    && rm -f "$w"/.frame.send.*
 ) 8>&- &
 r12_clear=$!
 bounded "$tmp/r12.out" "$tmp/r12.err" senv "$home" "$tmp" "PLANWRIGHT_LOCAL_CONFIG=$tmp/local3.yml" -- \
@@ -462,7 +462,7 @@ mkdir -p "$tmp/r15bin"
 cat >"$tmp/r15bin/mktemp" <<EOF
 #!/bin/sh
 case "\$*" in
-  *'.frame.open.'*) rm -f "\$R15_FIFO"; : >"\$R15_FIFO" ;;
+  *'.frame.send.'*) rm -f "\$R15_FIFO"; : >"\$R15_FIFO" ;;
 esac
 exec $(command -v mktemp) "\$@"
 EOF
@@ -603,7 +603,7 @@ mkdir -p "$tmp/r21bin"
 cat >"$tmp/r21bin/mktemp" <<EOF
 #!/bin/sh
 case "\$*" in
-  *'.frame.open.'*)
+  *'.frame.send.'*)
     trap '' INT HUP TERM QUIT
     $(command -v mktemp) "\$@" || exit 1
     exec sleep 3
@@ -621,7 +621,7 @@ poll_until --deadline 30 --what 'the open marker' -- marker_there "$w" '' \
 kill -TERM -- "-$verb_job" 2>/dev/null
 await_verb r21
 release_writer
-no_marker_left "$w" || fail "r21: a signal during the marker's mktemp leaked it: $(find "$w" -name '.frame.open.*')"
+no_marker_left "$w" || fail "r21: a signal during the marker's mktemp leaked it: $(find "$w" -name '.frame.send.*')"
 [ "$(journal_reads "$w")" = pending ] || fail "r21: the request must stay pending, journal reads: $(journal_reads "$w")"
 [ "$exit_rc" = 143 ] || fail "r21: the signalled answer must exit 143, got $exit_rc: $(cat "$tmp/r21.err")"
 lock_free "$w" || fail "r21: the journal lock was left held"
@@ -640,7 +640,7 @@ cat >"$tmp/r22bin/mv" <<EOF
 #!/bin/sh
 $(command -v mv) "\$@" || exit
 case "\$*" in
-  */.frame.open.*.t)
+  */.frame.send.*.t)
     trap '' INT HUP TERM QUIT
     i=0
     while [ ! -e "\$R22_GO" ] && [ "\$i" -lt 300 ]; do
@@ -745,7 +745,7 @@ mkdir -p "$tmp/r24bin"
 cat >"$tmp/r24bin/mv" <<EOF
 #!/bin/sh
 case "\$*" in
-  */.frame.open.*.w)
+  */.frame.send.*.w)
     trap '' INT HUP TERM QUIT
     $(command -v mv) "\$@" || exit
     exec sleep 3
