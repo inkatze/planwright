@@ -528,6 +528,9 @@ func TestAVeryLargeQuestionIsLoggedAsANote(t *testing.T) {
 		if a.out.String() != answer.String() {
 			t.Errorf("live=%v: the session was told %.200q, want %.200q", live, a.out, &answer)
 		}
+		if live && !strings.Contains(a.out.String(), question.NoSectionTags) {
+			t.Errorf("the session was told %.200q, which holds none of the reasons", a.out)
+		}
 	}
 }
 
@@ -550,6 +553,9 @@ func TestTheLargestReasonsRedacted(t *testing.T) {
 		if len(es) != 1 {
 			t.Fatalf("%s: logged %d question entries, want 1", c.name, len(es))
 		}
+		if es[0].Outcome != "ask" {
+			t.Errorf("%s: the verdict logged is %q", c.name, es[0].Outcome)
+		}
 		got := es[0].Reason
 		if c.note {
 			if want := fmt.Sprintf("the reasons are too large to log: %d bytes", maxRedacted+1); got != want {
@@ -557,7 +563,7 @@ func TestTheLargestReasonsRedacted(t *testing.T) {
 			}
 			continue
 		}
-		if !strings.HasPrefix(got, lead+"xxx") || len(got) < maxReason-20 || len(got) > maxReason || strings.Contains(got, "ghp_") {
+		if !strings.HasPrefix(got, lead+"xxx") || len(got) < maxReason-20 || len(got) > maxReason || strings.Contains(got, "ghp_") || strings.Contains(got, "AAAA") {
 			t.Errorf("%s: logged %d bytes, ending %q", c.name, len(got), got[max(0, len(got)-40):])
 		}
 	}
@@ -577,5 +583,13 @@ func TestMeasuringLargeReasonsBuildsNoText(t *testing.T) {
 	}
 	if !strings.HasPrefix(got, "the reasons are too large to log: ") {
 		t.Errorf("logged %.80q", got)
+	}
+}
+
+// The other tests size their text by maxRedacted, so they pass at any value
+// of it; this one fails when it is raised.
+func TestTheRedactedSizeStaysSmall(t *testing.T) {
+	if got := loggedReasons([]string{strings.Repeat("x", 64<<10+1)}); !strings.HasPrefix(got, "the reasons are too large to log: ") {
+		t.Errorf("%d bytes of reasons were redacted", 64<<10+1)
 	}
 }
