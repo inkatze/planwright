@@ -75,6 +75,12 @@ assert_contains "the refresh names its source count" "from 3 sources" "$(cat "$t
 assert_eq "test-a.sh takes its median" 12 "$(row test-a.sh)"
 assert_eq "test-b.sh takes its median" 2 "$(row test-b.sh)"
 assert_eq "test-c.sh takes its median" 4 "$(row test-c.sh)"
+# Each run's shard speeds go beside the table, measured against it: run 101's
+# first shard is the median of 10/12 and 1/2.
+speeds="$tmp/test-group-speeds.tsv"
+assert_eq "the speed table announces its runs" "runs	3" "$(grep '^runs' "$speeds")"
+assert_eq "a run's row holds one speed per shard" "run	101	0.667	1.000" "$(grep '^run	101' "$speeds")"
+assert_eq "every usable run has a row" 3 "$(grep -c '^run	' "$speeds")"
 
 # 2. A run missing a shard, or naming one twice, or mixing shard counts, is
 #    skipped with its reason; the rest still refresh.
@@ -94,6 +100,7 @@ assert_contains "mixed shard counts are named" "run 105: its reports disagree on
 assert_contains "a run without reports is named" "run 106: no timing reports, skipped" "$(cat "$tmp/out")"
 assert_contains "a repeated shard is named" "run 107: shard 1 appears twice, skipped" "$(cat "$tmp/out")"
 assert_eq "a skipped run moves no median" 12 "$(row test-a.sh)"
+assert_eq "a skipped run has no speed row" "runs	3" "$(grep '^runs' "$speeds")"
 
 # 3. A report without a shard header is not one shard of a run.
 rm -rf "$tmp/runs"

@@ -347,6 +347,15 @@ jobs:
 
       - run: /bin/sh scripts/wire-githooks.sh
 
+      # Logged, not judged: what may later tell a slow runner from slow code.
+      # The fixed work is the same on every commit, unlike the suite.
+      - name: runner speed
+        run: |
+          grep -m1 'model name' /proc/cpuinfo
+          start=$(date +%s%N)
+          for _ in $(seq 500); do /bin/true; done
+          echo "fixed work: 500 process starts in $((($(date +%s%N) - start) / 1000000)) ms"
+
       # The report goes outside the checkout: the runner's default path is a
       # dotfile, which upload-artifact skips.
       - env:

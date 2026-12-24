@@ -451,7 +451,20 @@ its budget trips. The mean does not grow with the file count, so adding tests
 is free; a suite that gets slower per file trips it. Each file's row records
 its execution time and, separately, how long it waited for a test-pool ticket
 (below); the per-file and mean-per-file budgets read the execution time only,
-while a shard's wall-clock includes the waiting. On GitHub Actions, the
+while a shard's wall-clock includes the waiting.
+
+CI's runners differ in speed by up to about 1.7x, so the mean is judged with
+each shard's own speed divided out: the median of its files' times over the
+ones in `config/test-durations.tsv`. A slow runner does not trip it, and a fast
+one does not hide files that got slower. A slowdown shared by most tests is
+divided out too, so the shards' average speed is also compared with main's
+recent runs in
+[`config/test-group-speeds.tsv`](../config/test-group-speeds.tsv) and fails at
+`suite_slowdown_max`. One run cannot tell a small shared slowdown from a draw of
+slow runners, so that limit finds one reliably only from about 24%; the budget
+file has the figures. If it trips, re-run once: a second red points to the code.
+
+On GitHub Actions, the
 reference runner the budgets are measured on, an overrun fails CI's `check`
 job; on a dev box it only warns, loudly,
 because local timings measure your machine's contention rather than the file.
@@ -482,10 +495,12 @@ suite has no row), regenerate it from CI rather than editing it by hand:
 mise run test:refresh-durations
 ```
 
-That downloads the shard timing reports of the last five main runs whose shard
-jobs all passed (`gh` must be signed in; it warns when the last twenty
+That downloads the shard timing reports of the last fifteen main runs whose
+shard jobs all passed (`gh` must be signed in; it warns when the last sixty
 completed runs hold fewer) and gives each file the median of its
-times, since one runner can run its whole shard slow.
+times, since one runner can run its whole shard slow. It also rewrites
+`config/test-group-speeds.tsv`, the same runs' shard speeds against the new
+table; commit the two together.
 `scripts/refresh-test-durations.sh` also takes `check` job logs or a local
 timing report directly.
 

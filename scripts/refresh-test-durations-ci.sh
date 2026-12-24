@@ -5,10 +5,12 @@
 # run's reports merge into one whole-suite source, skipped unless they are
 # shards 1..N of one N, each once; refresh-test-durations.sh then takes each
 # file's median over the runs (fewer than K within 4K completed runs warns).
+# The runs' shard speeds against that table go to test-group-speeds.tsv beside
+# it (refresh-test-group-speeds.sh).
 #
 # Usage: refresh-test-durations-ci.sh [--runs <K>] [--from <dir>]
 #          [--suite <dir>] [--out <path>]
-#   --runs K (default 5); --from reads runs already downloaded, one directory
+#   --runs K (default 15); --from reads runs already downloaded, one directory
 #   per run as `gh run download` leaves it; --suite and --out pass through.
 # Exit: 0 written · 2 usage, gh failure, no usable run, or a refused refresh
 set -u
@@ -23,7 +25,7 @@ die() {
   exit 2
 }
 
-runs=5
+runs=15
 from=""
 pass=()
 while [ "$#" -gt 0 ]; do
@@ -81,6 +83,7 @@ fi
 [ -d "$from" ] || die "not a directory: $from"
 
 srcs=()
+used=()
 n=0
 for run in "$from"/*/; do
   [ -d "$run" ] || continue
@@ -114,6 +117,7 @@ for run in "$from"/*/; do
     }
   ' "$@" 2>&1)"; then
     srcs+=("$merged")
+    used+=("$run")
   else
     echo "refresh-test-durations-ci: run $name: ${why:-its reports could not be read}, skipped" >&2
   fi
@@ -123,4 +127,12 @@ if [ "$scanned" -eq 1 ] && [ "${#srcs[@]}" -lt "$runs" ]; then
   echo "refresh-test-durations-ci: WARNING: only ${#srcs[@]} of the $runs requested runs were usable within the last $((runs * 4)) completed main runs; the medians rest on fewer runs" >&2
 fi
 
-/bin/bash "$self_dir/refresh-test-durations.sh" ${pass[@]+"${pass[@]}"} "${srcs[@]}"
+/bin/bash "$self_dir/refresh-test-durations.sh" ${pass[@]+"${pass[@]}"} "${srcs[@]}" || exit
+table="$self_dir/../config/test-durations.tsv"
+set -- ${pass[@]+"${pass[@]}"}
+while [ "$#" -gt 0 ]; do
+  [ "$1" != --out ] || table="$2"
+  shift 2
+done
+speeds="$(dirname "$table")/test-group-speeds.tsv"
+/bin/bash "$self_dir/refresh-test-group-speeds.sh" --durations "$table" --out "$speeds" "${used[@]}"
