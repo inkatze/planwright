@@ -647,7 +647,8 @@ held_end() {
       (sleep 2 && kill "$teep") >/dev/null 2>&1 3<&- &
       timerp=$!
       wait "$teep" 2>/dev/null
-      kill "$timerp" 2>/dev/null
+      # KILL: the timer inherits the signals ignored above.
+      kill -KILL "$timerp" 2>/dev/null
     fi
     rc=$1
     track_launch

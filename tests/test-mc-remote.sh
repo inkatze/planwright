@@ -158,9 +158,12 @@ fresh
 launched mac "$w1"
 : >"$far/mac.linger"
 mkdir -p "$tmp/scratch"
+# A process group of its own, to see what it leaves running.
+set -m
 mc_env env TMPDIR="$tmp/scratch" /bin/sh "$repo_root/scripts/fleet-remote.sh" --host mac launch --program alpha --kind worker --scope s \
   <"$far/mac.launch.out" >"$tmp/raw" 2>"$tmp/stderr" &
 launch_pid=$!
+set +m
 n=0
 while [ ! -e "$far/mac.answered" ] && [ "$n" -lt 100 ]; do
   sleep 0.1
@@ -169,8 +172,10 @@ done
 kill -TERM "$launch_pid"
 wait "$launch_pid"
 RC=$? ERR=$(cat "$tmp/stderr") OUT=''
+left=$(ps -A -o pgid= -o args= | awk -v g="$launch_pid" '$1 == g && /fleet-remote\.sh/')
 rm -f "$far/mac.linger"
 expect_rc "a launch ended by a signal says so" 143
+if [ -z "$left" ]; then ok "leaving no part of itself to signal a process id later"; else fail "still running: $left"; fi
 rows
 expect_eq "and still records the worker that started" "mac|$w1|demo:task-9|-|alpha"
 if [ -z "$(ls "$tmp/scratch")" ]; then ok "leaving no folder behind"; else fail "a folder was left: $(ls "$tmp/scratch")"; fi
