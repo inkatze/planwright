@@ -33,16 +33,24 @@ the candidacy rules cannot be known without a parsed version:
   `## Awaiting input`, `## Deferred`, or `## Out of scope` (a live bullet on the
   primary checkout's main view outranks git evidence).
 
+## One named task
+
+`--task <id>` asks about that task alone. It is ready by the checks above and by
+no others; only the choice among ready tasks is gone. It is printed when ready,
+and goes alone, never bundled. Another task is never printed in its place.
+
 ## Exit contract
 
 The selector's shipped exit codes (cross-read: `scripts/orchestrate-select.sh`):
 
 - **Exit 0** with an id → that is the unit (subject to cohesion bundling).
 - **Exit 1** (no ready unit) → nothing to dispatch this step. In `--watch` stop the
-  loop; else report it and exit cleanly.
+  loop; else report it and exit cleanly. With `--task`, the named task is not
+  ready, and stderr says why.
 - **Exit 2** (missing/taskless `tasks.md`, or the derivation failed closed) → fail
   closed; halt with the message. Selecting against absent live truth would risk the
-  double-dispatch the derivation exists to prevent.
+  double-dispatch the derivation exists to prevent. A `--task` value that is no task
+  id, or names no task of the plan, is refused the same way.
 - **Exit 3** (transient evidence hold, format-version 2 and 3) → a configured
   remote's evidence fetch failed (the engine's `degraded` record), so the
   derivation is partial. A format-version 2 bundle has no committed placement to
