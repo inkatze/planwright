@@ -94,10 +94,10 @@ The store holds every record, and the record cache under
 - the runner's `resolve` is recorded as the points' delivery once it printed
   rows that deliver every step;
 - the first live call leaves `.core-live` in the cache, and from then on a
-  store or switch the core cannot read, or a build that keeps no store,
-  fails the call in that worktree, or in any directory below it (a worktree
-  nested under a decided checkout included), rather than handing it to the
-  shell body.
+  store or switch the core cannot read, a changed version it cannot record
+  while the switch is on, or a build that keeps no store, fails the call in
+  that worktree, or in any directory below it (a worktree nested under a
+  decided checkout included), rather than handing it to the shell body.
 
 ## Where the store is
 

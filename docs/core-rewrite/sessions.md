@@ -29,9 +29,13 @@ through the core; any other goes to the shell body whole.
   records this build's version of the session path. One that differs from the
   version on record ends the trial's window and turns a live switch off. The
   core's turn and `planwright sessions move` record none: they take a switch
-  turned on for another version as off.
-- **The store cannot be read.** The body answers, but once the core has
-  decided in that fleet home a `retire` is refused.
+  turned on for another version as off. Each asks once, as it starts, so one
+  already under way when the switch turns off runs on; the kill switch stops a
+  collection before its next step.
+- **The store cannot be read, or the version cannot be recorded in it.** The
+  body answers, but once the core has decided a registry call in that fleet
+  home, or taken in a worker's line there, a `retire` is refused, whether the
+  switch is on or off.
 - **No core that knows the two is installed**, as after an update whose core
   is still to come. The launcher runs the body, with the same refusal
   ([delivery](delivery.md#the-registry-and-lock-scripts-before-their-core-is-here)).
