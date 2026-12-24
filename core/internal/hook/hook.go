@@ -10,6 +10,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -66,6 +67,10 @@ const (
 	maxLabel  = 128
 	maxReason = 4096
 )
+
+// maxRedacted bounds the refusal reasons redacted for a question's entry: at
+// this size redaction takes a small part of the hook's time limit.
+const maxRedacted = 64 << 10
 
 // Hook decides and logs for one store.
 type Hook struct {
@@ -344,7 +349,7 @@ func (h *Hook) ask(ctx context.Context, j judged) (store.DecisionEntry, bool, fu
 				strings.Join(rules.Unknown, ", ")}, v.Reasons...)
 		}
 	}
-	e.Reason = clip(redact.Text(strings.Join(v.Reasons, "; ")), maxReason)
+	e.Reason = loggedReasons(v.Reasons)
 	back := v.Refused() && holds && h.Out != nil && q.Switch.Live(ctx, question.Slice, program)
 	if back {
 		errs = append(errs, returned(h.Out, v.Reasons))
@@ -363,6 +368,22 @@ func (q *Questions) observe(ctx context.Context, c call.Call, kind string, v que
 		kind = ""
 	}
 	return q.Switch.Observe(ctx, question.Slice, liveswitch.Observation{SessionType: kind, Differs: differs})
+}
+
+// loggedReasons is the reasons as a question's entry holds them: redacted and
+// then cut, or, past maxRedacted, a note of their size alone, summed so that
+// the text is never built. Cutting first instead could split a credential into
+// a part the redaction does not recognise.
+func loggedReasons(reasons []string) string {
+	const sep = "; "
+	size := len(sep) * max(0, len(reasons)-1)
+	for _, r := range reasons {
+		size += len(r)
+	}
+	if size > maxRedacted {
+		return fmt.Sprintf("the reasons are too large to log: %d bytes", size)
+	}
+	return clip(redact.Text(strings.Join(reasons, sep)), maxReason)
 }
 
 // returned answers the harness with the question refused, the reasons going

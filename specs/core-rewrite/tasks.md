@@ -1232,14 +1232,14 @@ working time; a go-live task's calendar time is also its shadow window
   not passed (CI on the PR head is the gate). Question: how should the
   enforcement lens treat a superseded pointer, and is the last lens commit
   kept or reverted?
-- **Task 5.2** — before the question check goes live, settle how a very large
-  question is logged: its whole refusal reason is redacted before the answer
-  goes out, which on a loaded host can use up the hook's time limit.
-  Recommended: log a fixed note in place of a reason over a set size. Settled
-  before `planwright live-switch evaluate question-check` is run, which also
+- **Task 5.2** — before the question check goes live,
+  `planwright live-switch evaluate question-check` is run, which
   waits for an installed release REQ-H1.15 allows it on: the check's log entry
   written before its shadow record, and no trial input counted, nor switch
-  turned on, under another version. None of these waits for Task 8.1.
+  turned on, under another version. None of these waits for Task 8.1. That
+  release must also hold the fix taken off this list: a fixed note logged in
+  place of a very large refusal reason. No other fix is recorded for this
+  slice; one that is found is added here first.
 - **Task 7.1** — before the core's turn is run for the sandbox profile, the
   installed release holds the fixes REQ-H1.15 names for every slice: the
   profile's log entry written before its shadow record, and no trial input

@@ -105,11 +105,14 @@ or mission control relays, also passes the question check
 root through `scripts/rule-block.sh`, so a change to the block changes the
 check. Its entry sits beside the engine's for the same call, with event
 `question`, tier and class `question-check`, outcome `allow` or `deny`, and
-the reasons a refused question is returned with. A check that cannot read its
+the reasons a refused question is returned with, credentials redacted. A check that cannot read its
 rules logs an `ask` naming why, and while live returns every question. A block
 naming a rule this build has no judge for is judged by the rules it knows, the
 unknown one named in the entry, and keeps the check in shadow: it holds
-nothing and feeds no window. The report does not count these entries.
+nothing and feeds no window. Whichever of these an entry would hold, a text
+over a fixed size, which could use up the hook's time limit to redact, is
+replaced whole by a note of its length. The report does not count these
+entries.
 
 The check is logged always and holds a question only while its live switch is
 on. Each question records the digest of the check's own package and of the
