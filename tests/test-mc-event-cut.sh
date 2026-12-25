@@ -107,6 +107,35 @@ cuts() { # cuts <label> <PATH>
 cuts "a prune killed part way leaves one event's marks at most" "$PATH"
 cuts "nor more without perl" "$noperl"
 
+# The script killed on its own, as its first event goes: the perl it started
+# finishes that event with its marks and removes no other.
+cat >"$cut/Orphan.pm" <<'PM'
+package Orphan;
+my $n = 0;
+*CORE::GLOBAL::unlink = sub {
+  if (++$n == 1) {
+    my $script = getppid;
+    kill KILL => $script;
+    for (1 .. 100) { last if getppid != $script; select undef, undef, undef, 0.05 }
+  }
+  return CORE::unlink(@_ ? @_ : $_);
+};
+1;
+PM
+if command -v perl >/dev/null 2>&1; then
+  fill
+  PERL5OPT="-I$cut -MOrphan" prune_cut
+  left=$(names "$store/events" | grep -c .)
+  marks=$({ names "$store/marks/t1" && names "$store/marks/t2"; } | grep -c .)
+  if [ "$RC" -ne 0 ] && [ "$left" -eq 39 ] && [ "$marks" -eq 78 ]; then
+    ok "a prune whose script is killed stops with the event at hand"
+  else
+    fail "a prune whose script was killed left $left events and $marks marks of 39 and 78 (exit $RC)"
+  fi
+else
+  echo "skip: a killed script's perl: no perl here"
+fi
+
 # The events folder shut as the removal starts.
 shut=$tmp/shut
 mkdir "$shut"

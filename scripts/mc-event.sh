@@ -189,8 +189,10 @@ drop_events() {
       my ($prog, $store) = @ARGV;
       my $absent = 2; # ENOENT, on every system
       my $refused = 0;
+      my $script = getppid;
       sub refuse { print STDERR "$prog: cannot prune $_[0]: $!\n"; $refused = 1 }
       while (my $id = <STDIN>) {
+        exit 1 if getppid != $script; # killed: go no further than it would
         chomp $id;
         unlink "$store/events/$id" or $! == $absent or refuse($id);
         exit 1 if $refused;
