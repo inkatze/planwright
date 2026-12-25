@@ -2385,7 +2385,7 @@ init_watch() {
     '{"type":"system",'*'"subtype":"init"'* | '{"type":"assistant",'* | '{"type":"user",'* | \
       '{"type":"result",'* | '{"type":"control_request",'*)
       init_claim "$1" || return 1
-      rm -f "$1/.init.queue"
+      rm -f -- "$1/.init.queue"
       sv_waiting=0
       ;;
     *) [ ! -e "$1/.init.expired" ] ;;
@@ -2397,7 +2397,7 @@ init_watch() {
 # mark: the ticker would later expire a session that started.
 init_claim() {
   mv -- "$1/.init.waiting" "$1/.init.started" 2>/dev/null || [ ! -e "$1/.init.expired" ] || return 1
-  rm -f "$1/.init.started" "$1/.init.waiting"
+  rm -f -- "$1/.init.started" "$1/.init.waiting"
   [ ! -e "$1/.init.expired" ]
 }
 
@@ -2476,10 +2476,10 @@ log_tail() {
 # pid file makes this worker one that can be sent to. No message, no wait: a
 # resumed session writes its init event only once a message reaches it.
 attempt_open() {
-  rm -f "$1/in.fifo" "$1/out.fifo"
+  rm -f -- "$1/in.fifo" "$1/out.fifo"
   mkfifo "$1/in.fifo" "$1/out.fifo" || return 2
   set +f
-  rm -f "$1/input-cut" "$1/.init.sending" "$1/.init.waiting" "$1/.init.expired" "$1"/.frame.send.*.w
+  rm -f -- "$1/input-cut" "$1/.init.sending" "$1/.init.waiting" "$1/.init.expired" "$1"/.frame.send.*.w
   set -f
   sv_waiting=0
   if [ -s "$2" ]; then
@@ -2506,7 +2506,7 @@ attempt_retry() {
   fi
   attempt_open "$1" "$2" || return 2
   sv_steered=$(steers_kept "$1")
-  rm -f "$1/.init.queue"
+  rm -f -- "$1/.init.queue"
 }
 
 # supervise <worker> <dir> <initial-msg-file> <claude-argv...> — run the
