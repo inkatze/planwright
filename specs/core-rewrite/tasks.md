@@ -1,14 +1,16 @@
 # Core rewrite — Tasks
 
 **Status:** Ready
-**Last reviewed:** 2026-12-24
+**Last reviewed:** 2026-12-25
 **Format-version:** 2
 **Execution:** derived — see the status render
 
 The tasks follow the migration order D-14 sets, as D-25 amends it: the
 offline replay first, then the shadow hook, then each slice's code merged
 with its live switch off, and each slice going live through its own go-live
-task (Task 7.1 for Task 7, and so on) behind its shadow window. Every policy
+task (Task 7.1 for Task 7, and so on) behind its shadow window. Two checks of
+Task 15 that judge a change only in the project's gate have no switch
+(REQ-H1.16). Every policy
 and guard task lands its failing fixtures first (REQ-H1.4). Tasks that touch
 the engine, verbs, sandbox profile or parser get the write-time security
 pass. The supersession bookkeeping (Task 2) lands before the engine goes live
@@ -870,8 +872,9 @@ working time; a go-live task's calendar time is also its shadow window
 - **Done when:** the shadow record shows a clean closed window at the
   slice's configured length; the must-allow set passes (Task 1.2); once it
   decides live, its slice report is recorded (REQ-G1.9).
-- **Dependencies:** Task 11, Task 11.2, Task 10.1
-- **Citations:** D-25 · REQ-G1.9, REQ-H1.12, REQ-H1.6, REQ-H1.14, REQ-H1.15
+- **Dependencies:** Task 11, Task 11.2, Task 11.3, Task 10.1
+- **Citations:** D-25 · REQ-G1.9, REQ-H1.12, REQ-H1.6, REQ-H1.14, REQ-H1.15,
+  REQ-H1.17
 - **Estimated effort:** half day
 
 ### Task 11.2 — What the step machine's trial counts
@@ -894,6 +897,24 @@ working time; a go-live task's calendar time is also its shadow window
 - **Dependencies:** Task 1.9, Task 11, Task 14
 - **Citations:** D-49, D-10, D-11, D-18 · REQ-C1.2, REQ-C1.4, REQ-H1.14
 - **Estimated effort:** 1 day
+
+### Task 11.3 — What the last review pass is, and what the trial keeps
+
+- **Deliverables:** The step machine reading the last review pass as REQ-C1.14
+  says; its trial counting as REQ-H1.17 says, with a record of each completion
+  it compared and a tally of each it passed over; the self-review skill keeping
+  a loop record of its one pass where it runs as a step, which the step machine
+  reads and the review loop's own trial does not count; the step-machine and
+  review-loop docs following.
+- **Done when:** the fixtures of REQ-C1.14's and REQ-H1.17's test entries pass; a
+  fixture one-pass loop recorded as self-review records it is read by the step
+  machine and adds nothing to the review loop's window; a check fails the `polish`
+  or the `self-review` skill when it leaves out a verb that starts the loop, begins
+  or ends a pass, or ends the loop; no session's outcome changed.
+- **Dependencies:** Task 11.2, Task 14
+- **Citations:** D-55, D-49, D-11, D-18 · REQ-C1.4, REQ-C1.14, REQ-H1.14,
+  REQ-H1.17
+- **Estimated effort:** 1.5 days
 
 ### Task 12 — Readiness computed once for every unit kind
 
@@ -1138,8 +1159,10 @@ working time; a go-live task's calendar time is also its shadow window
 ### Task 15 — CI rounds, the usage ladder and model tiers
 
 - **Deliverables:** The per-file test-time budget (`scripts/check-test-time.sh`)
-  judging only files the pull request's diff touches, with one retry for an
-  untouched file; one launch admission check in the core reading the usage
+  judging, on a pull request, only files its diff touches, with one retry for an
+  untouched file, and every file on any other CI run or where the diff cannot be
+  read (REQ-G1.19), the CI job that makes the retry having the history back to the
+  merge base and what a test file needs to run; one launch admission check in the core reading the usage
   ladder, the host-wide bound and the landing hold together, failing closed
   on an unreadable or refused read and refusing with one message naming
   each input that held, `scripts/mission-control-launch.sh` calling it in
@@ -1147,10 +1170,19 @@ working time; a go-live task's calendar time is also its shadow window
   defaults-file entry and options-reference row; the launch script's
   operator-asked pass, recorded first, passing the three holds; model and
   effort tiers resolved by the core per
-  launch kind and step; a defaults check failing a shipped default change
-  that cites no measurement; each mechanism's live switch, off when merged.
-- **Done when:** an untouched file over budget is retried and reported, not
-  failed, and a touched one fails; an unreadable usage, load, session or
+  launch kind and step; a defaults check failing a change to a shipped
+  default of a cost measure (D-17) that cites no measurement, with the committed
+  list of the settings it covers, each under its measure and a measure with none
+  yet saying so; a live switch, off when
+  merged, for the launch admission check and one for the model and effort tiers,
+  and none for the test-time budget and the defaults check, which apply once
+  merged (REQ-H1.16); the intended differences of the admission check and of the
+  tiers listed in the package of each (REQ-H1.14), the landing hold's refusals
+  among them.
+- **Done when:** on a pull request an untouched file over budget is retried and
+  reported, not failed, and a touched one fails; on a fixture run of the default
+  branch, and on one of a pull request whose diff cannot be read, any file over
+  budget fails; an unreadable usage, load, session or
   readiness read holds launches and raises an event; a fixture launch held
   by two inputs at once gets one refusal naming both; with the program's
   not-ready pull requests at the landing hold's value a new unit's launch
@@ -1159,25 +1191,33 @@ working time; a go-live task's calendar time is also its shadow window
   first, and one whose record cannot be written is refused; the admission
   check's committed side-by-side comparison against the launch
   script's two holds passes (Task 3.1); the tier resolver's fixtures pass; the defaults check fails
-  a fixture default change with no cited measurement; a script whose body
+  a fixture change to such a default with no cited measurement, and passes one
+  that cites its measurement and one that changes only another default; a script
+  whose body
   moves here has its committed side-by-side comparison passing (Task 3.1); with each live switch
   off no session's outcome changes, and each switch refuses to turn on in a
-  fixture with no clean closed window.
+  fixture with no clean closed window; the test-time budget and the defaults
+  check have no registered switch, and no hook, core verb or launch calls either
+  by itself; the fixtures of REQ-G1.19's and REQ-H1.16's test entries pass; each
+  listed difference has a case it excuses and a near miss it does not.
 - **Dependencies:** Task 1, Task 1.5, Task 3.1, Task 10, Task 12
-- **Citations:** D-17, D-19, D-25, D-34, D-44 · REQ-A1.3, REQ-C1.6,
-  REQ-G1.4, REQ-G1.16, REQ-G1.6, REQ-H1.12, REQ-H1.7
+- **Citations:** D-17, D-19, D-25, D-34, D-44, D-53, D-54 · REQ-A1.3, REQ-C1.6,
+  REQ-G1.4, REQ-G1.16, REQ-G1.19, REQ-G1.6, REQ-H1.12, REQ-H1.14, REQ-H1.16,
+  REQ-H1.7
 - **Estimated effort:** 3 days
 
 ### Task 15.1 — CI rounds, the usage ladder and model tiers go live
 
-- **Deliverables:** Each mechanism's shadow record over its window, those of
-  Tasks 15.2 and 15.3 included; each switched live after a clean closed window;
-  the slice report.
+- **Deliverables:** The shadow record over its window of each mechanism that
+  has a live switch (REQ-H1.16 names the two of Task 15 that have none), those
+  of Tasks 15.2 and 15.3 included; each switched live after a clean closed
+  window; the slice report.
 - **Done when:** each shadow record shows a clean closed window at the
   slice's configured length; the must-allow set passes (Task 1.2); once each
   decides live, the slice report is recorded (REQ-G1.9).
 - **Dependencies:** Task 15, Task 15.3, Task 10.1, Task 12.1
-- **Citations:** D-25 · REQ-G1.9, REQ-H1.12, REQ-H1.6, REQ-H1.14, REQ-H1.15
+- **Citations:** D-25, D-53 · REQ-G1.9, REQ-H1.12, REQ-H1.6, REQ-H1.14, REQ-H1.15,
+  REQ-H1.16
 - **Estimated effort:** half day
 
 ### Task 15.2 — A launch says what it is for, and signed tasks start through /orchestrate
@@ -1312,6 +1352,23 @@ working time; a go-live task's calendar time is also its shadow window
   differences (REQ-H1.13), is the engine's own package enough to say when its
   trial restarts and its switch turns off, when it decides mostly through the
   floor, the parser and the routine classes' matcher?
+- **Task 11.1** — before the core's turn is run for the step machine
+  (`planwright live-switch evaluate step-machine`), the installed release holds
+  the fixes REQ-H1.15 names for every slice: the machine's log entry written
+  before its shadow record, and no trial input counted, nor switch turned on,
+  under another version. It also holds Task 11.3 and, if the sandbox profile is
+  live by then, the record broker answering a session's `step-run` and
+  `review-loop` calls. No other fix is recorded for this slice; one that is
+  found is added here first.
+- **Task 15.1** — before the core's turn is run for a slice of Tasks 15, 15.2 or
+  15.3, each named in a turn of its own, the installed release holds the fixes
+  REQ-H1.15 names for every slice: the slice's log entry written before its
+  shadow record, and no trial input counted, nor switch turned on, under another
+  version. For the launch admission check and for the model and effort tiers it
+  also holds Task 15's lists of intended differences, covering each answer the
+  slice is built to give otherwise than the path it replaces. No other fix is
+  recorded for these slices; one that is found, in the reviews of the three
+  tasks included, is added here first, naming its slice.
 
 ## Deferred
 
