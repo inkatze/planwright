@@ -542,6 +542,9 @@ func TestTheReportShowsWhatAnExcusedDifferenceHeld(t *testing.T) {
 		t.Fatal(err)
 	}
 	report()
+	if got, err := f.Report(t.Context(), listed.Name); err != nil || !strings.Contains(got, "\nearlier window: ") {
+		t.Errorf("the changed check ended no window: %q, %v", got, err)
+	}
 
 	f = build(t, listed)
 	f.rebase(listed, "sha256:a")

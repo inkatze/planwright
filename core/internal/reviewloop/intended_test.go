@@ -134,9 +134,13 @@ func TestTheListedDifferencesHold(t *testing.T) {
 			t.Errorf("%s excuses what is no comparison", d.Name)
 		}
 	}
-	// The late record's near miss on the budget lacks that sign alone.
-	first := Slice.Intended[1].NearMiss[0].(Comparison).Loop.Passes[0]
-	if took := first.Ended.Sub(first.Began); took < 0 || took > lateWithin {
-		t.Errorf("the near miss begun as the budget is reached took %v too", took)
+	// The late record's near miss on the budget lacks that sign alone: begun a
+	// moment later, it is excused.
+	late := Slice.Intended[1]
+	c := late.NearMiss[0].(Comparison)
+	c.Loop.Passes = slices.Clone(c.Loop.Passes)
+	c.Loop.Passes[0].Began = c.Loop.Passes[0].Began.Add(time.Nanosecond)
+	if !late.Excuses(c) {
+		t.Error("the near miss begun as the budget is reached lacks another sign too")
 	}
 }
