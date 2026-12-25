@@ -13,10 +13,10 @@
 # that mark.
 #
 # A setting that decides what a session costs (the model and effort tiers, the
-# usage ladder, mission control's handover threshold, the idle end, the
-# hosted-review rule, whether sessions spend credits past the usage limit)
-# changes its shipped value only with the measured cost and what was still
-# caught, in a committed file named beside it:
+# usage ladder, mission control's handover threshold, how long a worker may
+# idle or run, the hosted-review rule, whether sessions spend credits past the
+# usage limit) changes its shipped value only with the measured cost and what
+# was still caught, in a committed file named beside it:
 #   # Measured <key>[, <key>]...: <file>
 # `mise run check:measured-defaults` holds it.
 

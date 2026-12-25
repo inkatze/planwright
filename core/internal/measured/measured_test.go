@@ -134,7 +134,7 @@ func TestChangesHoldsEveryMeasure(t *testing.T) {
 		"allocation_model_offload", "allocation_effort_step_polish", "allocation_adaptation", "allocation_adjustment_cap",
 		"fleet_model_execution", "fleet_effort_execution",
 		"mission_control_handover_context", "mission_control_handover_wakes", "mission_control_handover_compactions",
-		"mission_control_worker_idle", "mission_control_worker_completed_grace",
+		"mission_control_worker_idle", "mission_control_worker_completed_grace", "mission_control_worker_lifetime",
 	} {
 		if _, ok := ships[key]; !ok {
 			t.Errorf("%s is not shipped", key)
@@ -142,6 +142,9 @@ func TestChangesHoldsEveryMeasure(t *testing.T) {
 		if got := keys(t, key+": 1\n", key+": 2\n"); !slices.Equal(got, []string{key + " 1>2"}) {
 			t.Errorf("a changed %s: got %q", key, got)
 		}
+	}
+	if got := keys(t, "allocation_petition: 1\n", "allocation_petition: 2\n"); got != nil {
+		t.Errorf("a setting outside the list: got %q", got)
 	}
 }
 

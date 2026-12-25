@@ -52,7 +52,9 @@ var list = []measure{
 	{"the handover threshold", []string{
 		"mission_control_handover_context", "mission_control_handover_wakes", "mission_control_handover_compactions",
 	}},
-	{"the idle-wait end", []string{"mission_control_worker_idle", "mission_control_worker_completed_grace"}},
+	{"the idle-wait end", []string{
+		"mission_control_worker_idle", "mission_control_worker_completed_grace", "mission_control_worker_lifetime",
+	}},
 }
 
 var setting = regexp.MustCompile(`^[a-z_][a-z0-9_]*\*?$`)
