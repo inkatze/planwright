@@ -462,7 +462,9 @@ recent runs in
 [`config/test-group-speeds.tsv`](../config/test-group-speeds.tsv) and fails at
 `suite_slowdown_max`. One run cannot tell a small shared slowdown from a draw of
 slow runners, so that limit finds one reliably only from about 24%; the budget
-file has the figures. If it trips, re-run once: a second red points to the code.
+file has the figures. If it trips, re-run all jobs once, not only the failed
+one: `check` alone would judge the same shard reports again. A second red on new
+reports points to the code.
 
 On GitHub Actions, the
 reference runner the budgets are measured on, an overrun fails CI's `check`

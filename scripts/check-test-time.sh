@@ -629,7 +629,7 @@ if [ "$mean_over" -eq 1 ]; then
 fi
 if [ "$slowdown_over" -eq 1 ]; then
   [ -z "$reason" ] || reason="$reason; "
-  reason="${reason}groups ran at ${slowdown}x main's recent average time, at or over suite_slowdown_max $slowdown_max (most tests got slower, or the run drew unusually slow runners: re-run once, and a second red points to the code)"
+  reason="${reason}groups ran at ${slowdown}x main's recent average time, at or over suite_slowdown_max $slowdown_max (most tests got slower, or the run drew unusually slow runners: re-run all jobs once, not only the failed one, which judges the same reports again; a second red points to the code)"
 fi
 if [ "$shard_over" -eq 1 ]; then
   [ -z "$reason" ] || reason="$reason; "
