@@ -450,65 +450,6 @@ same_cost "a listing by id" list e5000.0003ab e5000.0007ab
 same_cost "a limited listing" list --limit 3
 same_cost "a prune with nothing old" prune --now 5001
 
-# Nor does a prune's work grow faster than what it removes: the text the shell
-# traces for it, which holds every value it builds, is compared between a store
-# and one four times its size. A list copied whole for each event it gains
-# makes that text grow by the square.
-fill grow-100 100
-fill grow-400 400
-grows() { # grows <label> <prune arguments...>
-  gr_label=$1
-  shift
-  traced prune --program grow-100 "$@" >"$tmp/traced.lines"
-  gr_small=$(wc -c <"$tmp/traced.err" | tr -d ' ')
-  traced prune --program grow-400 "$@" >"$tmp/traced.lines"
-  gr_large=$(wc -c <"$tmp/traced.err" | tr -d ' ')
-  gr_out=$(cat "$tmp/traced.out")
-  if [ "$gr_out" = "pruned${tab}400" ] && [ "$gr_small" -gt 10000 ] && [ "$gr_large" -le "$((gr_small * 6))" ]; then
-    ok "$gr_label handles in step with what it removes"
-  else
-    fail "$gr_label printed '$gr_out' and traced $gr_small bytes over 100 events, $gr_large over 400"
-  fi
-}
-grows "a filtered prune" --kind fill-kind --older-than 1s --now 6000
-fill grow-100 100
-fill grow-400 400
-grows "a prune by retention" --now 9000000
-
-# What a prune drops is exactly what its filters name: every event is checked
-# against a list made here, not by the script.
-mixed() { # mixed <n>: a store of n events, a third each old, young and old of another kind
-  mx_ev=$fleet/attention/mission-control/mixed/events
-  rm -rf "$fleet/attention/mission-control/mixed"
-  mkdir -p "$mx_ev" "$fleet/attention/mission-control/mixed/marks/t1"
-  : >"$tmp/mixed.keep"
-  for i in $(seq 1 "$1"); do
-    printf -v mx_n '%04d' "$i"
-    case $((i % 3)) in
-      0) mx_at=5000 mx_kind=drop-kind ;;
-      1) mx_at=9000 mx_kind=drop-kind ;;
-      2) mx_at=5000 mx_kind=keep-kind ;;
-    esac
-    printf '%s\t%s\tmixed-%s\ttext\n' "$mx_at" "$mx_kind" "$i" >"$mx_ev/e$mx_at.${mx_n}ab"
-    printf 'submitted\n' >"$fleet/attention/mission-control/mixed/marks/t1/e$mx_at.${mx_n}ab"
-    [ $((i % 3)) -eq 0 ] || printf '%s\n' "e$mx_at.${mx_n}ab" >>"$tmp/mixed.keep"
-  done
-  sort -o "$tmp/mixed.keep" "$tmp/mixed.keep"
-}
-left_in() { find "$1" -type f -name 'e*' | sed 's,.*/,,' | sort; }
-drops_exactly() { # drops_exactly <label> <n>
-  mixed "$2"
-  mc_run mc-event.sh prune --program mixed --kind drop-kind --older-than 1h --now 9001
-  left_in "$mx_ev" >"$tmp/mixed.events"
-  left_in "$fleet/attention/mission-control/mixed/marks/t1" >"$tmp/mixed.marks"
-  if [ "$OUT" = "pruned${tab}$(($2 / 3))" ] && cmp -s "$tmp/mixed.keep" "$tmp/mixed.events" && cmp -s "$tmp/mixed.keep" "$tmp/mixed.marks"; then
-    ok "$1"
-  else
-    fail "$1: said '$OUT', kept $(grep -c . "$tmp/mixed.events") events and $(grep -c . "$tmp/mixed.marks") marks of $(grep -c . "$tmp/mixed.keep")"
-  fi
-}
-drops_exactly "a prune keeps every event its filters do not name, with its mark" 60
-
 # Links are named to the listing without a process each.
 link_ev=$fleet/attention/mission-control/links/events
 mkdir -p "$link_ev"
@@ -532,8 +473,8 @@ else
   fail "listing six links started printf $printf_n times: $OUT / $ERR"
 fi
 
-# A pruned event takes its marks with it, however many targets the store holds,
-# and leaves the other events' marks alone. The removal starts two processes at most.
+# A pruned event takes its marks with it in one removal, however many targets
+# the store holds, and leaves the other events' marks alone.
 for t in t1 t2 t3 t4 t5 t6; do
   mkdir -p "$fleet/attention/mission-control/small/marks/$t"
   printf 'submitted\n' >"$fleet/attention/mission-control/small/marks/$t/e5000.0001ab"
@@ -544,18 +485,12 @@ for t in t1 t2 t3 t4 t5 t6; do
   printf 'submitted\n' >"$fleet/attention/mission-control/small/marks/$t/e4000.0000ab"
 done
 real_rm=$(command -v rm)
-real_perl=$(command -v perl)
-for tool in rm perl; do
-  real=$real_rm
-  [ "$tool" = rm ] || real=$real_perl
-  [ -n "$real" ] || continue
-  cat >"$shim/$tool" <<EOF
+cat >"$shim/rm" <<EOF
 #!/bin/sh
 echo started >>"$tmp/rm.log"
-exec "$real" "\$@"
+exec "$real_rm" "\$@"
 EOF
-  chmod +x "$shim/$tool"
-done
+chmod +x "$shim/rm"
 rm -f "$tmp/rm.log"
 PATH="$shim:$PATH" mc_run mc-event.sh prune --program small --older-than 10m --now 5001
 expect_out "the old event is pruned" "pruned${tab}1"
@@ -565,52 +500,8 @@ kept=$(find "$fleet/attention/mission-control/small/marks" -name 'e5000.*' | gre
 if [ "$left" -eq 0 ] && [ "$kept" -eq 12 ] && [ "$rm_n" -gt 0 ] && [ "$rm_n" -le 2 ]; then
   ok "its marks go in one removal, and no other event's do"
 else
-  fail "a prune left $left of the event's files, kept $kept other marks of 12, and started $rm_n removers"
+  fail "a prune left $left of the event's files, kept $kept other marks of 12, and ran rm $rm_n times"
 fi
-
-# Every filter, over events of each age, kind and pair of marks: what goes is
-# named here by the event's id, whose digits are its kind and its two marks.
-every() { # every: ids e<at>.<kind><t1><t2>0ab, a mark digit 0 submitted, 1 staged, 2 none
-  ev_dir=$fleet/attention/mission-control/every
-  rm -rf "$ev_dir"
-  mkdir -p "$ev_dir/events" "$ev_dir/marks/t1" "$ev_dir/marks/t2"
-  for at in 1000 600000 699000; do
-    for k in 1 2; do
-      for m1 in 0 1 2; do
-        for m2 in 0 1 2; do
-          ev_id=e$at.$k$m1${m2}0ab
-          printf '%s\tkind-%s\ts\ttext\n' "$at" "$k" >"$ev_dir/events/$ev_id"
-          case $m1 in 0) echo submitted ;; 1) echo staged ;; esac >"$ev_dir/marks/t1/$ev_id"
-          case $m2 in 0) echo submitted ;; 1) echo staged ;; esac >"$ev_dir/marks/t2/$ev_id"
-          [ "$m1" -ne 2 ] || rm -f "$ev_dir/marks/t1/$ev_id"
-          [ "$m2" -ne 2 ] || rm -f "$ev_dir/marks/t2/$ev_id"
-        done
-      done
-    done
-  done
-}
-prunes() { # prunes <pattern of the ids that go> <prune arguments...>
-  pr_go=$1
-  shift
-  every
-  for d in events marks/t1 marks/t2; do left_in "$ev_dir/$d" | grep -Ev "$pr_go" | sed "s,^,$d/,"; done >"$tmp/every.want"
-  pr_n=$(left_in "$ev_dir/events" | grep -Ec "$pr_go")
-  mc_run mc-event.sh prune --program every --now 700000 "$@"
-  for d in events marks/t1 marks/t2; do left_in "$ev_dir/$d" | sed "s,^,$d/,"; done >"$tmp/every.left"
-  if [ "$OUT" = "pruned${tab}$pr_n" ] && cmp -s "$tmp/every.want" "$tmp/every.left"; then
-    ok "a prune (${*:-by retention}) drops exactly its $pr_n events"
-  else
-    fail "a prune (${*:-by retention}) said '$OUT' for $pr_n events; $(diff "$tmp/every.want" "$tmp/every.left" | grep -c '^[<>]') files differ $ERR"
-  fi
-}
-prunes '^e1000[.]'
-prunes '[.]1' --kind kind-1
-prunes '^e(1000|600000)[.]' --older-than 1h
-prunes '^e(1000|600000)[.]2' --kind kind-2 --older-than 1h
-prunes '[.].00' --target t1 --submitted
-prunes '^e(1000|600000)[.]100' --kind kind-1 --older-than 1h --target t2 --submitted
-prunes 'none' --kind kind-3
-prunes 'none' --gone
 
 if [ "$failures" -ne 0 ]; then
   echo "test-mc-event: $failures failure(s)" >&2

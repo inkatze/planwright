@@ -174,54 +174,20 @@ old_ids() (
     }'
 )
 
-# drop_events <ids>: remove the events, one id per line, stopping after the
-# first that will not go whole. Each goes before its own marks, and the marks
-# only once it is gone: an event left without them would wake every target
-# again. The next event waits for them, so a prune that is killed leaves one
-# event's marks at most. One perl does it all where one runs, as a process or
-# two for each event made a prune of a few thousand take minutes.
-drop_events() {
-  [ -n "$1" ] || return 0
-  if perl -Mstrict -e 1 >/dev/null 2>&1; then
-    # shellcheck disable=SC2016 # perl's variables, not the shell's
-    printf '%s\n' "$1" | perl -e '
-      use strict;
-      my ($prog, $store, $script) = @ARGV;
-      my $absent = 2; # ENOENT, on every system
-      my $refused = 0;
-      sub refuse { print STDERR "$prog: cannot prune $_[0]: $!\n"; $refused = 1 }
-      while (my $id = <STDIN>) {
-        # The script was killed, maybe before this perl first ran: go no further.
-        exit 1 if getppid != $script;
-        chomp $id;
-        unlink "$store/events/$id" or $! == $absent or refuse($id);
-        exit 1 if $refused;
-        opendir my $marks, "$store/marks" or next;
-        for my $target (readdir $marks) {
-          my $dir = "$store/marks/$target";
-          next if $target =~ /^\./ or -l $dir or !-d $dir;
-          unlink "$dir/$id" or $! == $absent or refuse("a mark of $id");
-        }
-        exit 1 if $refused;
-      }
-    ' -- "$prog" "$store" "$$"
-    return
-  fi
-  while IFS= read -r de_id; do
-    rm -f "$store/events/$de_id" || mc_fail "cannot prune $de_id"
-    de_marks=()
-    set +f
-    for de_md in "$store/marks"/*; do
-      [ -d "$de_md" ] && [ ! -L "$de_md" ] || continue
-      # A directory that cannot be searched hides its mark, so rm is left to say so.
-      [ -e "$de_md/$de_id" ] || [ -L "$de_md/$de_id" ] || [ ! -x "$de_md" ] || continue
-      de_marks+=("$de_md/$de_id")
-    done
-    set -f
-    [ "${#de_marks[@]}" -eq 0 ] || rm -f "${de_marks[@]}" || mc_fail "cannot prune the marks of $de_id"
-  done <<EOF
-$1
-EOF
+# drop_event <id>: remove the event, then its marks. The event goes first: one
+# left behind without its marks would wake every target again.
+drop_event() {
+  rm -f "$store/events/$1" || mc_fail "cannot prune $1"
+  de_marks=()
+  set +f
+  for md in "$store/marks"/*; do
+    [ -d "$md" ] && [ ! -L "$md" ] || continue
+    # A directory that cannot be searched hides its mark, so rm is left to say so.
+    [ -e "$md/$1" ] || [ -L "$md/$1" ] || [ ! -x "$md" ] || continue
+    de_marks+=("$md/$1")
+  done
+  set -f
+  [ "${#de_marks[@]}" -eq 0 ] || rm -f "${de_marks[@]}" || mc_fail "cannot prune the marks of $1"
 }
 
 help_text() {
@@ -279,9 +245,7 @@ Usage:
       session that is not the program's holder, a merge-ready,
       readiness-due, ready-to-merge or ready-offer whose pull request
       (<owner>:<name>:<n>) is merged or closed; a read that fails or comes
-      back empty, or a subject that cannot be resolved, keeps the event;
-      with --kind only that kind is judged, and a pending-prompt needs no
-      forge read),
+      back empty, or a subject that cannot be resolved, keeps the event),
       and their marks;
       prints `pruned<TAB><n>`, or `would-prune<TAB><n>` with --dry-run,
       which removes nothing. A filter is required with --dry-run.
@@ -536,8 +500,6 @@ EOF
     ;;
   prune)
     [ "${#args[@]}" -eq 0 ] || usage
-    nl='
-'
     if [ "$have_kind" -eq 1 ] || [ "$have_older" -eq 1 ] || [ "$submitted_only" -eq 1 ] || [ "$gone_only" -eq 1 ]; then
       # A filtered prune: the events matching every filter given, and their
       # marks. --dry-run counts them and removes nothing.
@@ -553,9 +515,6 @@ EOF
       gone_dir=""
       if [ "$gone_only" -eq 1 ]; then
         gone_rows=$(mc_event list --program "$program" --limit 1000000 2>/dev/null) || mc_fail "cannot list the events of '$program'"
-        # Only the kind asked for is judged, so a prune of prompts never asks
-        # the forge about pull requests.
-        [ -z "$kind" ] || gone_rows=$(printf '%s\n' "$gone_rows" | K=$kind awk -F '\t' '$3 == ENVIRON["K"]')
         gone_dir=$(mktemp -d "${TMPDIR:-/tmp}/mc-event-gone.XXXXXX") || mc_fail "cannot make a scratch directory"
         trap 'rm -rf "$gone_dir"' EXIT
         while IFS= read -r gone_id; do
@@ -565,7 +524,6 @@ $(printf '%s\n' "$gone_rows" | mc_event_gone "$program")
 EOF
       fi
       n=0
-      drop=""
       ids=$(old_ids "$cutoff") || mc_fail "cannot list the events of '$program'"
       while IFS= read -r id; do
         f="$store/events/$id"
@@ -597,12 +555,11 @@ EOF
           set -f
           [ "$all_mk" -eq 1 ] || continue
         fi
-        drop+="${drop:+$nl}$id"
+        [ "$dry" -eq 1 ] || drop_event "$id"
         n=$((n + 1))
       done <<EOF
 $ids
 EOF
-      [ "$dry" -eq 1 ] || drop_events "$drop" || mc_fail "cannot prune every event of '$program'"
       if [ "$dry" -eq 1 ]; then
         printf 'would-prune\t%s\n' "$n"
       else
@@ -614,16 +571,14 @@ EOF
     retention=$(mc_knob mission_control_event_retention mc_parse_cadence) || exit 1
     cutoff=$((NOW - $(mc_seconds "$retention")))
     n=0
-    drop=""
     ids=$(old_ids "$cutoff") || mc_fail "cannot list the events of '$program'"
     while IFS= read -r id; do
       [ -n "$id" ] && [ -f "$store/events/$id" ] || continue
-      drop+="${drop:+$nl}$id"
+      drop_event "$id"
       n=$((n + 1))
     done <<EOF
 $ids
 EOF
-    drop_events "$drop" || mc_fail "cannot prune every event of '$program'"
     printf 'pruned\t%s\n' "$n"
     ;;
   *) usage ;;
