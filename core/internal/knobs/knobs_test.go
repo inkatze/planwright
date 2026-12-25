@@ -450,7 +450,7 @@ func TestChoiceOrGivesTheResolversWarningAndExit(t *testing.T) {
 func TestTheSettingsFilesTheEnvironmentNamesAreListed(t *testing.T) {
 	root := t.TempDir()
 	names := []string{"PLANWRIGHT_LOCAL_CONFIG", "PLANWRIGHT_CONFIG_DEFAULTS", "PLANWRIGHT_ADOPTER_OVERLAY"}
-	// The resolver sets this one itself on every read.
+	// The resolver sets this one itself on every read that is compared.
 	t.Setenv("PLANWRIGHT_CONFIG_STRICT_OVERLAYS", "1")
 	for _, name := range names {
 		t.Setenv(name, "")
