@@ -22,18 +22,74 @@ type Change struct {
 	Key, Before, After string
 }
 
-// cost lists the settings that decide what a session costs, by prefix.
-var cost = []string{
-	"allocation_adaptation", "allocation_adjustment_cap", "allocation_model_", "allocation_effort_",
-	"fleet_model_", "fleet_effort_", "fleet_downshift_", "fleet_usage_", "fleet_cap_", "fleet_concurrency_",
-	"fleet_credit_continuation_spend",
-	"mission_control_usage_", "hosted_review_checks",
-	"mission_control_handover_context", "mission_control_handover_wakes", "mission_control_handover_compactions",
-	"mission_control_worker_idle", "mission_control_worker_completed_grace",
+// measure is a cost measure and the settings that decide it, each a whole key
+// or, with a trailing *, every key that starts so.
+type measure struct {
+	name     string
+	settings []string
 }
 
-func isCost(key string) bool {
-	return slices.ContainsFunc(cost, func(p string) bool { return strings.HasPrefix(key, p) })
+// noneYet is all a measure with no setting lists.
+const noneYet = "none yet"
+
+// measures are the ones the list must hold.
+var measures = []string{
+	"the hosted-review rule", "the usage ladder", "the model and effort tiers", "the handover threshold", "the idle-wait end",
+}
+
+// list is the committed list of cost settings. A change that adds a setting of
+// one of these measures adds it here.
+var list = []measure{
+	{"the hosted-review rule", []string{"hosted_review_checks"}},
+	{"the usage ladder", []string{
+		"fleet_usage_*", "fleet_downshift_*", "fleet_concurrency_*", "fleet_cap_*", "fleet_credit_continuation_spend",
+		"mission_control_usage_*",
+	}},
+	{"the model and effort tiers", []string{
+		"allocation_model_*", "allocation_effort_*", "allocation_adaptation", "allocation_adjustment_cap",
+		"fleet_model_*", "fleet_effort_*",
+	}},
+	{"the handover threshold", []string{
+		"mission_control_handover_context", "mission_control_handover_wakes", "mission_control_handover_compactions",
+	}},
+	{"the idle-wait end", []string{"mission_control_worker_idle", "mission_control_worker_completed_grace"}},
+}
+
+var setting = regexp.MustCompile(`^[a-z_][a-z0-9_]*\*?$`)
+
+// whole says what a list lacks: each measure once, with settings or the words
+// that it has none.
+func whole(l []measure) error {
+	for _, name := range measures {
+		var given []measure
+		for _, m := range l {
+			if m.name == name {
+				given = append(given, m)
+			}
+		}
+		if len(given) != 1 {
+			return fmt.Errorf("the list of cost settings gives %s %d times, not once", name, len(given))
+		}
+		s := given[0].settings
+		if slices.Equal(s, []string{noneYet}) {
+			continue
+		}
+		if len(s) == 0 || slices.ContainsFunc(s, func(k string) bool { return !setting.MatchString(k) }) {
+			return fmt.Errorf("the list of cost settings gives %s neither its settings nor %q", name, noneYet)
+		}
+	}
+	return nil
+}
+
+func holds(setting, key string) bool {
+	start, family := strings.CutSuffix(setting, "*")
+	return key == setting || family && strings.HasPrefix(key, start)
+}
+
+func isCost(l []measure, key string) bool {
+	return slices.ContainsFunc(l, func(m measure) bool {
+		return slices.ContainsFunc(m.settings, func(s string) bool { return holds(s, key) })
+	})
 }
 
 func isStep(key string) bool {
@@ -44,6 +100,13 @@ func isStep(key string) bool {
 // copies of the defaults file, a removed key's included. A key the change
 // adds had no default to change, but for a step's tier.
 func Changes(before, after []byte) ([]Change, error) {
+	return changes(list, before, after)
+}
+
+func changes(l []measure, before, after []byte) ([]Change, error) {
+	if err := whole(l); err != nil {
+		return nil, err
+	}
 	was, err := read(before)
 	if err != nil {
 		return nil, fmt.Errorf("the base copy: %w", err)
@@ -56,7 +119,7 @@ func Changes(before, after []byte) ([]Change, error) {
 	maps.Copy(all, is)
 	var out []Change
 	for _, key := range slices.Sorted(maps.Keys(all)) {
-		if !isCost(key) {
+		if !isCost(l, key) {
 			continue
 		}
 		b, had := was[key]

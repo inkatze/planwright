@@ -1,6 +1,7 @@
 package measured
 
 import (
+	"os"
 	"slices"
 	"strings"
 	"testing"
@@ -66,6 +67,59 @@ func TestChangesFindsAChangedCostDefault(t *testing.T) {
 				t.Errorf("got %q, want %q", got, c.want)
 			}
 		})
+	}
+}
+
+// REQ-H1.16: a list that leaves out a cost measure, or gives one neither a
+// setting nor the words that it has none, fails every comparison.
+func TestChangesRefusesAnIncompleteList(t *testing.T) {
+	with := func(settings ...string) []measure {
+		l := slices.Clone(list)
+		l[0].settings = settings
+		return l
+	}
+	for name, c := range map[string]struct {
+		list []measure
+		ok   bool
+	}{
+		"the committed list":      {list, true},
+		"a measure with none yet": {with(noneYet), true},
+		"a measure left out":      {list[1:], false},
+		"a measure given twice":   {append(slices.Clone(list), list[0]), false},
+		"nothing for a measure":   {with(), false},
+		"an empty setting":        {with(""), false},
+		"every key":               {with("*"), false},
+		"none yet and a setting":  {with(noneYet, "hosted_review_checks"), false},
+	} {
+		if _, err := changes(c.list, []byte(shipped), []byte(shipped)); (err == nil) != c.ok {
+			t.Errorf("%s: %v", name, err)
+		} else if err != nil && !strings.Contains(err.Error(), list[0].name) {
+			t.Errorf("%s: %v does not name the measure", name, err)
+		}
+	}
+}
+
+// Each listed setting is one the defaults file ships, so a misspelt or
+// renamed one does not leave its measure unheld.
+func TestListNamesShippedSettings(t *testing.T) {
+	b, err := os.ReadFile("../../../config/defaults.yml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ships, err := read(b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, m := range list {
+		for _, s := range m.settings {
+			found := s == noneYet
+			for key := range ships {
+				found = found || holds(s, key)
+			}
+			if !found {
+				t.Errorf("%s: %s names no shipped setting", m.name, s)
+			}
+		}
 	}
 }
 

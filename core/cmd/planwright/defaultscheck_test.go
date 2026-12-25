@@ -92,6 +92,10 @@ func TestDefaultsCheckPassesOtherChanges(t *testing.T) {
 	if rc, out, errw := defaultsCheck(t, dir, base); rc != exitOK || !strings.Contains(out, "changed\t0") {
 		t.Errorf("another setting: exit %d\n%s%s", rc, out, errw)
 	}
+	defaults(t, dir, "# A reworded comment.", "sonnet")
+	if rc, out, errw := defaultsCheck(t, dir, base); rc != exitOK || !strings.Contains(out, "changed\t0") {
+		t.Errorf("a comment beside a listed setting: exit %d\n%s%s", rc, out, errw)
+	}
 	dir, base = change(t)
 	if rc, out, errw := defaultsCheck(t, dir, base); rc != exitOK {
 		t.Errorf("no defaults file: exit %d\n%s%s", rc, out, errw)
