@@ -51,6 +51,13 @@
 # speed, which is exit 2. The table is read only for the default suite or with
 # --durations.
 #
+# A pull request does not fail for a slow file it does not change. CI's shard
+# runs such a file once more (scripts/retry-slow-tests.sh) and adds a `retry`
+# row holding the second time after its report's own rows; a file at or over the
+# per-file budget with that row is reported with both times, whatever the
+# second. The row decides nothing else: the first time is the one ranked and
+# counted in the mean. A slow file without it fails.
+#
 # CI hard-fails, local warns. The budgets are measured on the reference runner
 # (GitHub Actions), and a dev box differs from it in core count, contention,
 # and platform cost by factors that swamp any headroom: one contended local
@@ -141,7 +148,9 @@ Usage:
   --all     print every file in the ranked table, not only the slowest few
             (CI mode always prints every file so the log carries the baseline)
 
-Budgets: per_file_seconds applies to every file; suite_mean_file_seconds to
+Budgets: per_file_seconds applies to every file, except that one with a `retry`
+row (scripts/retry-slow-tests.sh: a pull request does not change it, and it ran
+once more) is reported with both times instead of failing; suite_mean_file_seconds to
 the mean of every file's time; shard_wall_seconds to the slowest report's
 wall-clock, when there are several reports or a lone shard report. Measured >=
 budget trips.
@@ -381,7 +390,7 @@ done
 
 # One awk pass validates the reports against the discovered set and emits
 # either `E<TAB>message` (the gate fails closed on the first) or the rows
-# (`R<TAB>name<TAB>seconds`), the slowest wall-clock (`W<TAB>seconds`), the
+# (`R<TAB>name<TAB>seconds[<TAB>second time]`), the slowest wall-clock (`W<TAB>seconds`), the
 # wall-clocks' sum (`T<TAB>seconds`), and the mean file time (`M<TAB>seconds`).
 # With several reports a message names the report by its position.
 awk -F'\t' -v discovered="$work/discovered" -v nreports="${#operands[@]}" '
@@ -425,7 +434,17 @@ awk -F'\t' -v discovered="$work/discovered" -v nreports="${#operands[@]}" '
       next
     }
     seen[$2] = $3
+    holds[k, $2] = 1
     if (!($2 in want)) extra[$2] = 1
+    next
+  }
+  $1 == "retry" {
+    if (NF != 3 || $3 !~ num || !((k, $2) in holds) || ($2 in again)) {
+      print "E\tretry row at line " FNR where " is malformed, repeated, or names a file without a row of its own above it: " $2
+      err = 1
+      next
+    }
+    again[$2] = $3
     next
   }
   $1 == "suite" && $2 == "wall" {
@@ -464,7 +483,7 @@ awk -F'\t' -v discovered="$work/discovered" -v nreports="${#operands[@]}" '
     if (stale != "") { print "E\treport is stale: it names file(s) the suite no longer has:" stale; exit 0 }
     files = 0
     ftotal = 0
-    for (n in seen) { print "R\t" n "\t" seen[n]; files++; ftotal += seen[n] }
+    for (n in seen) { print "R\t" n "\t" seen[n] ((n in again) ? "\t" again[n] : ""); files++; ftotal += seen[n] }
     print "W\t" wall
     print "S\t" (shardrep ? 1 : 0)
     mean = sprintf("%.3f", files ? ftotal / files : 0)
@@ -568,7 +587,7 @@ awk -F'\t' -v per_file="$per_file" -v limit="$limit" '
   {
     n++
     over = ($3 + 0 >= per_file + 0)
-    if (n <= limit || over) printf "  %10ss  %s%s\n", $3, $2, (over ? "  >= per-file budget" : "")
+    if (n <= limit || over) printf "  %10ss  %s%s\n", $3, $2, (over ? "  >= per-file budget" ($4 == "" ? "" : ", " $4 "s when run again") : "")
   }
   END { if (n > limit) printf "  (%d more under budget; --all lists them)\n", n - limit }
 ' "$work/ranked" | tr -d '\000-\010\013\014\016-\037\177'
@@ -609,7 +628,17 @@ if [ -n "$durations" ]; then
   fi
 fi
 
-offenders="$(awk -F'\t' -v per_file="$per_file" '$3 + 0 >= per_file + 0 { printf " %s (%ss)", $2, $3 }' "$work/ranked" | tr -d '\000-\010\013\014\016-\037\177')"
+# announce <text> — a warning that fails nothing, in CI also in the run's summary.
+announce() {
+  echo "check-test-time: $1" >&2
+  if [ "$mode" = ci ] && [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
+    printf 'check-test-time: %s\n' "$1" >>"$GITHUB_STEP_SUMMARY"
+  fi
+}
+offenders="$(awk -F'\t' -v per_file="$per_file" '$3 + 0 >= per_file + 0 && $4 == "" { printf " %s (%ss)", $2, $3 }' "$work/ranked" | tr -d '\000-\010\013\014\016-\037\177')"
+retried="$(awk -F'\t' -v per_file="$per_file" '$3 + 0 >= per_file + 0 && $4 != "" { printf " %s (%ss, then %ss)", $2, $3, $4 }' "$work/ranked" | tr -d '\000-\010\013\014\016-\037\177')"
+[ -z "$retried" ] \
+  || announce "WARNING: file(s) at or over the per-file budget of ${per_file}s that the pull request does not change, run again and not failed:$retried"
 mean_over=0
 awk -v m="$mean" -v t="$suite_mean" 'BEGIN { exit !(m + 0 >= t + 0) }' && mean_over=1
 shard_over=0
@@ -618,18 +647,15 @@ if [ "$sharded" -eq 1 ]; then
 fi
 if [ -n "$slowdown" ] && [ "$sharded" -eq 1 ] \
   && awk -v s="$slowdown" -v w="$slowdown_warn" 'BEGIN { exit !(s + 0 >= w + 0) }'; then
-  slowdown_note="WARNING: groups ran at ${slowdown}x main's recent average time (warns from ${slowdown_warn}x, never fails): slow runners do this, and so does a slowdown shared by all tests, which repeats on every run"
-  echo "check-test-time: $slowdown_note" >&2
-  if [ "$mode" = ci ] && [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
-    printf 'check-test-time: %s\n' "$slowdown_note" >>"$GITHUB_STEP_SUMMARY"
-  fi
+  announce "WARNING: groups ran at ${slowdown}x main's recent average time (warns from ${slowdown_warn}x, never fails): slow runners do this, and so does a slowdown shared by all tests, which repeats on every run"
 fi
 
 if [ -z "$offenders" ] && [ "$mean_over" -eq 0 ] && [ "$shard_over" -eq 0 ]; then
   slowest="$(head -n 1 "$work/ranked" | cut -f3)"
+  over="$(awk -F'\t' -v per_file="$per_file" '$3 + 0 >= per_file + 0 { n++ } END { if (n) printf " (%d over it, run again)", n }' "$work/ranked")"
   shard_clean=""
   [ "$sharded" -eq 0 ] || shard_clean="; slowest shard ${wall}s of per-shard budget ${shard_wall}s"
-  echo "check-test-time: clean ($count files; slowest ${slowest}s of per-file budget ${per_file}s; mean ${mean}s of mean-per-file budget ${suite_mean}s$shard_clean)"
+  echo "check-test-time: clean ($count files; slowest ${slowest}s of per-file budget ${per_file}s$over; mean ${mean}s of mean-per-file budget ${suite_mean}s$shard_clean)"
   exit 0
 fi
 
