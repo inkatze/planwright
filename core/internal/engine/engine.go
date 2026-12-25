@@ -7,7 +7,6 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"sort"
-	"strings"
 
 	"github.com/inkatze/planwright/core/internal/call"
 	"github.com/inkatze/planwright/core/internal/verb"
@@ -121,29 +120,6 @@ func Digest(row *call.Session, c call.Call) string {
 	}
 	s := sha256.Sum256(b)
 	return "sha256:" + hex.EncodeToString(s[:])
-}
-
-// CallDigest identifies the call itself, apart from who made it and where:
-// the session's kind, the tool and the input the engine judges. A shell
-// tool's description and limits decide nothing, so a call made again with
-// others is the same call.
-func CallDigest(kind string, c call.Call) string {
-	in := string(c.Input)
-	var fields map[string]any
-	dec := json.NewDecoder(strings.NewReader(in))
-	dec.UseNumber()
-	if json.Valid(c.Input) && dec.Decode(&fields) == nil && fields != nil {
-		if c.Tool == "Bash" || c.Tool == "Monitor" || c.Tool == "PowerShell" {
-			for _, k := range []string{"description", "timeout", "timeout_ms", "run_in_background"} {
-				delete(fields, k)
-			}
-		}
-		if b, err := json.Marshal(fields); err == nil {
-			in = string(b)
-		}
-	}
-	s := sha256.Sum256([]byte(kind + "\x00" + c.Tool + "\x00" + in))
-	return "call:sha256:" + hex.EncodeToString(s[:])
 }
 
 func ownerOf(row *call.Session) string {

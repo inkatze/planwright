@@ -183,7 +183,7 @@ func (h *Hook) judge(ctx context.Context, input []byte) judged {
 		Outcome: string(j.decision.Outcome), Tier: string(j.decision.Tier), Class: j.decision.Class,
 		Reason: j.decision.Reason, Digest: j.decision.Digest,
 	}
-	j.entry.Call = engine.CallDigest(j.entry.Kind, c)
+	j.entry.Call = call.Digest(j.entry.Kind, c)
 	if row != nil {
 		j.entry.Program = row.Program
 	}
