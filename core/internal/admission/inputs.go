@@ -121,7 +121,7 @@ type count struct{ working, waiting int }
 func countSessions(reg string, a Ask) (map[string]count, error) {
 	entries, err := os.ReadDir(reg)
 	if errors.Is(err, fs.ErrNotExist) {
-		return nil, nil
+		return map[string]count{}, nil
 	}
 	if err != nil {
 		return nil, err
@@ -209,6 +209,31 @@ type LandingReads struct {
 	Ready func(ctx context.Context, repo, n string) (bool, error)
 }
 
+type unit struct{ repo, n string }
+
+// openUnits lists the units' open pull requests in the program's
+// repositories, or says that the launch's own branch heads one.
+func openUnits(ctx context.Context, from LandingReads, repos []string, a Ask) (units []unit, own bool, err error) {
+	for _, repo := range repos {
+		pulls, err := from.Open(ctx, repo)
+		if err != nil {
+			return nil, false, fmt.Errorf("the open pull requests of %s: %w", repo, err)
+		}
+		for _, p := range pulls {
+			if !strings.EqualFold(p.HeadRepo, repo) {
+				continue
+			}
+			if a.Branch != "" && p.Head == a.Branch && strings.EqualFold(a.Repo, repo) {
+				return nil, true, nil
+			}
+			if readiness.KindOf(p.Head) != readiness.Other {
+				units = append(units, unit{repo, p.Number})
+			}
+		}
+	}
+	return units, false, nil
+}
+
 // ReadLanding reads the landing hold: whether the program has as many open
 // pull requests that are not ready as the setting allows. Only a unit's pull
 // request counts, by its branch, and only from the repository itself. A launch
@@ -231,24 +256,12 @@ func ReadLanding(from LandingReads) func(context.Context, Ask) Reading {
 		if err != nil {
 			return unreadable("the program's repositories: %v", err)
 		}
-		type unit struct{ repo, n string }
-		var units []unit
-		for _, repo := range repos {
-			pulls, err := from.Open(ctx, repo)
-			if err != nil {
-				return unreadable("the open pull requests of %s: %v", repo, err)
-			}
-			for _, p := range pulls {
-				if !strings.EqualFold(p.HeadRepo, repo) {
-					continue
-				}
-				if a.Branch != "" && p.Head == a.Branch && strings.EqualFold(a.Repo, repo) {
-					return Reading{State: Clear}
-				}
-				if readiness.KindOf(p.Head) != readiness.Other {
-					units = append(units, unit{repo, p.Number})
-				}
-			}
+		units, own, err := openUnits(ctx, from, repos, a)
+		if err != nil {
+			return unreadable("%v", err)
+		}
+		if own {
+			return Reading{State: Clear}
 		}
 		var waiting []string
 		for i, u := range units {

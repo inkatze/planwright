@@ -159,7 +159,7 @@ func (l *land) landing() func(context.Context, Ask) Reading {
 }
 
 func open(n, head string) forge.OpenPull {
-	return forge.OpenPull{Pull: forge.Pull{Number: n, Head: head, Open: true}, HeadRepo: "example/alpha"}
+	return forge.OpenPull{Number: n, Head: head, Open: true, HeadRepo: "example/alpha"}
 }
 
 func landing() *land {

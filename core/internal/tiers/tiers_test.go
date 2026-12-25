@@ -20,7 +20,7 @@ func (s settings) read(_ context.Context, key, fallback string, values []string)
 		return fallback, nil
 	}
 	if !slices.Contains(values, v) {
-		return "", &Refused{Code: 4, Err: errors.New(key + " is malformed")}
+		return "", &RefusedError{Code: 4, Err: errors.New(key + " is malformed")}
 	}
 	return v, nil
 }
@@ -91,7 +91,7 @@ func TestAMalformedCallOrSettingIsRefused(t *testing.T) {
 		{"a last row that is malformed prints none", shipped().with("allocation_effort_offload", "max"), []string{"list"}, 4},
 	} {
 		got, err := answer(tc.set, tc.args...)
-		var r *Refused
+		var r *RefusedError
 		if got != "" || !errors.As(err, &r) || r.Code != tc.code {
 			t.Errorf("%s: %q, %v, want exit %d", tc.name, got, err, tc.code)
 		}

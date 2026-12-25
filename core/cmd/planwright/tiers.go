@@ -37,7 +37,7 @@ func tierCall(ctx context.Context, root string, args []string) (out, said string
 		return out, notes.String(), exitOK
 	}
 	fmt.Fprintf(&notes, "planwright: tiers: %v\n", err)
-	var refused *tiers.Refused
+	var refused *tiers.RefusedError
 	var exit *exec.ExitError
 	switch {
 	case errors.As(err, &refused):

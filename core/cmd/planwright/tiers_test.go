@@ -56,6 +56,7 @@ func (d *tierDesk) run(args ...string) (rc int, stdout, stderr string) {
 
 func (d *tierDesk) sw(write *store.SwitchWrite) (seen int, differs string) {
 	d.t.Helper()
+	var said []string
 	st, err := store.Open(d.t.Context(), store.Options{Dir: d.storeDir, BusyTimeout: time.Second, Snapshots: 1, Clock: d.clk})
 	if err != nil {
 		d.t.Fatal(err)
@@ -65,7 +66,7 @@ func (d *tierDesk) sw(write *store.SwitchWrite) (seen int, differs string) {
 		if sw.Window != nil {
 			for _, tl := range sw.Window.Tallies {
 				seen += int(tl.Seen)
-				differs += tl.Differs
+				said = append(said, tl.Differs)
 			}
 		}
 		return write, nil
@@ -73,7 +74,7 @@ func (d *tierDesk) sw(write *store.SwitchWrite) (seen int, differs string) {
 	if err != nil {
 		d.t.Fatal(err)
 	}
-	return seen, differs
+	return seen, strings.Join(said, "")
 }
 
 func live() *store.SwitchWrite {

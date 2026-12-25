@@ -92,17 +92,17 @@ var steps = []string{"implementation", "polish", "self-review"}
 
 var stepName = regexp.MustCompile(`^[a-z][a-z0-9-]{0,63}$`)
 
-// Refused is a call or a setting the resolver refuses, with its exit code.
-type Refused struct {
+// RefusedError is a call or a setting the resolver refuses, with its exit code.
+type RefusedError struct {
 	Code int
 	Err  error
 }
 
-func (r *Refused) Error() string { return r.Err.Error() }
-func (r *Refused) Unwrap() error { return r.Err }
+func (r *RefusedError) Error() string { return r.Err.Error() }
+func (r *RefusedError) Unwrap() error { return r.Err }
 
 func misused(format string, args ...any) error {
-	return &Refused{Code: exitUsage, Err: fmt.Errorf(format, args...)}
+	return &RefusedError{Code: exitUsage, Err: fmt.Errorf(format, args...)}
 }
 
 // Resolver reads tiers. Read gives a setting that takes one of values, or

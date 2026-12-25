@@ -146,22 +146,23 @@ func (d *launchDesk) turn(state string) {
 
 func (d *launchDesk) shadow() (seen int, differs string) {
 	d.t.Helper()
+	var said []string
 	d.withStore(func(st *store.Store) error {
 		return st.UpdateSwitch(d.t.Context(), admission.Slice.Name, nil, func(sw store.Switch, _ time.Time) (*store.SwitchWrite, error) {
 			if sw.Window != nil {
 				for _, tl := range sw.Window.Tallies {
 					seen += int(tl.Seen)
-					differs += tl.Differs
+					said = append(said, tl.Differs)
 				}
 			}
-			return nil, nil //nolint:nilnil // no write leaves the switch as it is
+			return nil, nil
 		})
 	})
-	return seen, differs
+	return seen, strings.Join(said, "")
 }
 
 func openUnit() forge.OpenPull {
-	return forge.OpenPull{Pull: forge.Pull{Number: "7", Open: true, Head: branch12}, HeadRepo: "acme/widgets"}
+	return forge.OpenPull{Number: "7", Open: true, Head: branch12, HeadRepo: "acme/widgets"}
 }
 
 func (d *launchDesk) busy() {
@@ -250,9 +251,9 @@ func TestAnUnreadableInputHoldsTheLaunchAndIsRaised(t *testing.T) {
 		"a session":           {"bound", func(d *launchDesk) { d.session("mc-beta-torn", "") }},
 		"the forge":           {"landing", func(d *launchDesk) { d.pulls.fail = true }},
 		"the program":         {"landing", func(d *launchDesk) { d.script("mc-program.sh", "exit 1") }},
-		"the store":           {"landing", func(d *launchDesk) { t.Setenv(storeOverride, "") }},
+		"the store":           {"landing", func(*launchDesk) { t.Setenv(storeOverride, "") }},
 		"a remote elsewhere": {"landing", func(d *launchDesk) {
-			if err := exec.CommandContext(t.Context(), "git", "-C", d.repo, "remote", "set-url", "origin", "https://example.com/a/b").Run(); err != nil { //nolint:gosec // G204: the test's own repository
+			if err := exec.CommandContext(t.Context(), "git", "-C", d.repo, "remote", "set-url", "origin", "https://example.com/a/b").Run(); err != nil {
 				t.Fatal(err)
 			}
 		}},
@@ -276,7 +277,7 @@ func TestAnUnreadableInputHoldsTheLaunchAndIsRaised(t *testing.T) {
 func TestARepositoryWithNoRemoteHoldsNothing(t *testing.T) {
 	d := newLaunchDesk(t)
 	d.pulls.fail = true
-	if err := exec.CommandContext(t.Context(), "git", "-C", d.repo, "remote", "remove", "origin").Run(); err != nil { //nolint:gosec // G204: the test's own repository
+	if err := exec.CommandContext(t.Context(), "git", "-C", d.repo, "remote", "remove", "origin").Run(); err != nil {
 		t.Fatal(err)
 	}
 	if rc, out, errw := d.launch("admit"); rc != exitOK {

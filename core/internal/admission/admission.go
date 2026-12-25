@@ -190,6 +190,7 @@ func (c *Check) Admit(ctx context.Context, a Ask) (Verdict, error) {
 			if !a.OperatorAsked {
 				v.Holds = append(v.Holds, r)
 			}
+		case Off, Clear:
 		}
 	}
 	if !a.OperatorAsked || len(v.Holds) > 0 {

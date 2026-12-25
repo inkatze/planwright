@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -246,7 +247,7 @@ func (c *launchCall) threshold(ctx context.Context, key string) (string, error) 
 func (c *launchCall) landingLimit(ctx context.Context) (string, error) {
 	if v, err := knobs.Choice(ctx, c.root, admission.LandingKey, admission.ParallelKey); err == nil && v == admission.ParallelKey {
 		n, err := knobs.Count(ctx, c.root, admission.ParallelKey)
-		return fmt.Sprint(n), err
+		return strconv.Itoa(n), err
 	}
 	return c.threshold(ctx, admission.LandingKey)
 }
@@ -457,7 +458,7 @@ func differs(shell launchReadings, core []admission.Reading) string {
 // scriptHolds reads the launch script's own holds again.
 func (c *launchCall) scriptHolds(ctx context.Context) (launchReadings, error) {
 	out, code, err := c.script(ctx, "launch-holds.sh", "--program", c.ask.Program, "--fleet", c.fleet, "--name", c.ask.Name,
-		"--kind", c.ask.Kind, "--launched", fmt.Sprint(c.ask.Launched), "--seq", fmt.Sprint(c.ask.Seq))
+		"--kind", c.ask.Kind, "--launched", strconv.FormatInt(c.ask.Launched, 10), "--seq", strconv.FormatInt(c.ask.Seq, 10))
 	if err != nil {
 		return nil, err
 	}
