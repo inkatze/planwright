@@ -31,7 +31,7 @@ func New() *Floor { return &Floor{} }
 
 // Classify returns every floor act the call holds or may hold.
 func (f *Floor) Classify(row *call.Session, c call.Call) []Hit {
-	h := &hits{cwd: c.Cwd, paths: c.Paths, addressees: c.Targets}
+	h := &hits{cwd: c.Cwd, paths: c.Paths, addressees: c.Targets, place: start}
 	if f == nil {
 		h.unsure("the floor is not loaded", Kinds...)
 		return h.out
@@ -45,7 +45,7 @@ func (f *Floor) Classify(row *call.Session, c call.Call) []Hit {
 
 // WriteTargets names every path the call writes that a caller can resolve.
 func WriteTargets(c call.Call) []string {
-	h := &hits{cwd: c.Cwd}
+	h := &hits{cwd: c.Cwd, place: start}
 	h.judge(c)
 	return h.targets
 }

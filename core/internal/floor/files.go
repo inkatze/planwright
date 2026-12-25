@@ -199,6 +199,7 @@ func credentialPath(p string, lit bool) (hit, certain bool) {
 		parent != "" && len(seg) > 2 && seg[1] == "proc" && last == "environ":
 		return true, lit && !strings.ContainsAny(p, "*?[{$")
 	case last == ".ssh" || last == "gh" && parent == ".config",
+		parent == ".ssh" && !lit && strings.ContainsAny(last, "*?[{$") && !strings.HasSuffix(last, ".pub"),
 		len(seg) > 2 && seg[0] == "proc" && last == "environ": // /proc from /
 		return true, false
 	}
@@ -215,6 +216,21 @@ func credentialPath(p string, lit bool) (hit, certain bool) {
 		}
 	}
 	return false, false
+}
+
+// credentialDirs are where the files the floor knows by name are kept.
+var credentialDirs = []string{"/home/.ssh", "/home/.config/gh", "/home/.config/git", "/home/.docker", "/proc/self"}
+
+// credentialName reports a path ending in the name of a credential file, which
+// is one or not by the directory it is read from.
+func credentialName(p string) bool {
+	last := path.Base(p)
+	return slices.ContainsFunc(credentialDirs, func(dir string) bool {
+		_, certain := credentialPath(dir+"/"+last, true)
+		in, _ := credentialPath(dir+"/x", true)
+		hit, _ := credentialPath(dir+"/"+last, true)
+		return certain || hit && !in
+	})
 }
 
 // catalogNames are the sandbox catalog's credential sources below the home,
@@ -316,9 +332,22 @@ func pathWords(name string, args []word) []word {
 	return out
 }
 
-// credential judges a path a call names for reading or writing.
+// credential judges a path a call names for reading or writing, from each
+// directory the command may run in.
 func (h *hits) credential(w word, how string) {
-	switch hit, certain := credentialPath(w.text, w.lit); {
+	hit, certain := credentialPath(w.text, w.lit)
+	switch {
+	case relative(w.text):
+		sure := w.lit && !h.place.lost && len(h.place.dirs) == 1
+		for _, d := range h.place.dirs {
+			there, surely := credentialPath(under(d, w.text), sure)
+			hit, certain = hit || there, certain || surely
+		}
+		hit = hit || h.place.lost && credentialName(w.text)
+	case strings.HasPrefix(path.Dir(w.text), "$"):
+		hit = hit || credentialName(w.text)
+	}
+	switch {
 	case certain:
 		h.deny(ClassSecret, how+" reaches a file that holds a forge credential")
 	case hit:
@@ -336,6 +365,8 @@ vim nvim nano emacs 7z ar`)
 	// readers never write a file they are given as an operand.
 	readers = wordSet(`cat head tail grep egrep fgrep ls stat file wc cut tr cmp diff test [ [[ echo
 printf true false jq basename dirname realpath readlink cd pwd md5sum sha256sum shasum od nl export`)
+	// prints read no file.
+	prints = wordSet(`echo printf true false`)
 	// namesOnly read a path's name or attributes, never what it holds.
 	namesOnly = wordSet(`ls stat test [ [[ basename dirname realpath readlink cd pwd chmod chown chgrp mkdir`)
 )
@@ -417,6 +448,10 @@ func (h *hits) files(full, name string, args []word) {
 		args = pathWords(name, args)
 	}
 	if !namesOnly[name] {
+		// With no path named, or a pattern, it reads what the directory holds.
+		if !prints[name] && slices.ContainsFunc(h.place.dirs, func(d string) bool { hit, _ := credentialPath(d, true); return hit }) {
+			h.unsure(name+" runs in a directory that holds forge credentials", ClassSecret)
+		}
 		for _, a := range args {
 			t := a.text
 			if strings.HasPrefix(t, "-") || name == "dd" {

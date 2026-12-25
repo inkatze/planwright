@@ -50,6 +50,10 @@ type hits struct {
 	// other than the session's own, where its branch name is another branch;
 	// repoMoved once the command may change which repository git acts on.
 	elsewhere, repoMoved bool
+	// place is where the command being judged runs, and vars the variables the
+	// script it is in gives one literal value.
+	place place
+	vars  map[string]string
 	// limited is set once text judged passed the parsing limit.
 	limited bool
 }
@@ -103,6 +107,9 @@ func (h *hits) shell(src string, depth int) {
 		h.unsure("the command does not parse as shell", Kinds...)
 		return
 	}
+	from, outer := h.place, h.vars
+	defer func() { h.place, h.vars = from, outer }()
+	h.vars = knownVars(f)
 	syntax.Walk(f, func(n syntax.Node) bool {
 		switch n := n.(type) {
 		case *syntax.CallExpr:
@@ -115,7 +122,7 @@ func (h *hits) shell(src string, depth int) {
 			// and their options, which run cd as the shell's own.
 			lead := 0
 			for i, a := range n.Args {
-				w := toWord(a)
+				w := h.fill(a)
 				h.moved = h.moved || movers[progName(w.text)] ||
 					strings.HasPrefix(w.text, "--chdir") || w.text == "-C"
 				if i == lead {
@@ -143,10 +150,15 @@ func (h *hits) shell(src string, depth int) {
 		}
 		return true
 	})
-	vars := knownVars(f)
+	places := h.places(f)
 	syntax.Walk(f, func(n syntax.Node) bool {
 		switch n := n.(type) {
 		case *syntax.Stmt:
+			at, known := places[n]
+			if !known {
+				at = adriftPlace
+			}
+			h.place = at
 			for _, r := range n.Redirs {
 				h.redirect(r)
 			}
@@ -169,14 +181,7 @@ func (h *hits) shell(src string, depth int) {
 			}
 			words := make([]word, 0, len(n.Args))
 			for _, w := range n.Args {
-				if name, quoted, ok := simpleParam(w); ok {
-					// Unquoted, the shell splits the value and expands its globs.
-					if v, known := vars[name]; known && (quoted || !strings.ContainsAny(v, " \t\n*?[")) {
-						words = append(words, word{v, true})
-						continue
-					}
-				}
-				words = append(words, toWord(w))
+				words = append(words, h.fill(w))
 			}
 			h.command(words, depth)
 		case *syntax.DeclClause:
@@ -217,6 +222,18 @@ func (h *hits) shell(src string, depth int) {
 		}
 		return true
 	})
+}
+
+// fill is a word as the shell gives it to a command, a variable the script
+// gives one literal value read as that value.
+func (h *hits) fill(w *syntax.Word) word {
+	if name, quoted, ok := simpleParam(w); ok {
+		// Unquoted, the shell splits the value and expands its globs.
+		if v, known := h.vars[name]; known && (quoted || !strings.ContainsAny(v, " \t\n*?[")) {
+			return word{v, true}
+		}
+	}
+	return toWord(w)
 }
 
 // listsNames reports a ${!...} that reads no value: the names sharing a
@@ -757,7 +774,7 @@ var wrappers = map[string]struct {
 	"command": {"", 0}, "builtin": {"", 0}, "exec": {"-a", 0}, "nohup": {"", 0},
 	"setsid": {"", 0}, "time": {"-f -o", 0}, "nice": {"-n --adjustment", 0}, "ionice": {"-c -n", 0},
 	"timeout": {"-k -s --signal --kill-after", 1}, "stdbuf": {"-i -o -e", 0},
-	"sudo": {"-u -g -C -h -p -r -t -T -U", 0}, "doas": {"-u -C", 0},
+	"sudo": {"-u -g -C -h -p -r -t -T -U -D -R", 0}, "doas": {"-u -C", 0},
 	"caffeinate": {"-t -w", 0}, "chronic": {"", 0}, "unbuffer": {"", 0},
 	"xargs": {"-I -i -n -P -L -d -s -E -a --arg-file --delimiter --max-args --max-procs --replace", 0},
 	"flock": {"-w -E", 1}, "strace": {"-o -e -p", 0},
@@ -1055,6 +1072,8 @@ func (h *hits) wrapper(name string, args []word, depth int) {
 	i, pos := 0, 0
 	viaShell := false // sudo -s and -i run the command through a shell
 	envShell := false // env set ENV, which a shell it starts sources
+	from := h.place
+	defer func() { h.place = from }()
 	for i < len(args) {
 		a := args[i]
 		if name == "flock" {
@@ -1077,7 +1096,10 @@ func (h *hits) wrapper(name string, args []word, depth int) {
 				if a.text[j] == 's' || a.text[j] == 'i' {
 					viaShell = true
 				}
-				if strings.IndexByte("ugChprtTUD", a.text[j]) >= 0 {
+				if a.text[j] == 'D' || a.text[j] == 'R' {
+					h.movesTo(name, args, i, j)
+				}
+				if strings.IndexByte("ugChprtTUDR", a.text[j]) >= 0 {
 					if j == len(a.text)-1 {
 						i++
 					}
@@ -1104,7 +1126,9 @@ func (h *hits) wrapper(name string, args []word, depth int) {
 			}
 			// The command runs from the directory, or under the root, the
 			// wrapper moves to, which may be another repository.
-			h.repoMoved = h.repoMoved || wrapperMoves(name, a.text)
+			if wrapperMoves(name, a.text) {
+				h.movesTo(name, args, i, 1)
+			}
 			switch {
 			case takesValue(a.text, spec.valued):
 				i++
@@ -1185,13 +1209,32 @@ func wrapperMoves(name, opt string) bool {
 	}
 	for _, c := range opt[1:] {
 		switch {
-		case name == "env" && c == 'C':
+		case name == "env" && c == 'C', name == "sudo" && (c == 'D' || c == 'R'):
 			return true
 		case c == 'u' || c == 'S':
 			return false
 		}
 	}
 	return false
+}
+
+// movesTo moves the place to the directory the option at args[i] of env or
+// sudo names, its letter at the given one of its word: what follows the letter
+// or the =, or the next word. Under another root no path is the one it spells.
+func (h *hits) movesTo(name string, args []word, i, letter int) {
+	h.repoMoved = true
+	opt := args[i]
+	var dir word
+	switch _, value, attached := strings.Cut(opt.text, "="); {
+	case strings.HasPrefix(opt.text, "--chr"), name == "sudo" && opt.text[1] != '-' && opt.text[letter] == 'R':
+	case strings.HasPrefix(opt.text, "--") && attached:
+		dir = word{value, opt.lit}
+	case !strings.HasPrefix(opt.text, "--") && len(opt.text) > letter+1:
+		dir = word{opt.text[letter+1:], opt.lit}
+	case i+1 < len(args):
+		dir = args[i+1]
+	}
+	h.place = h.place.moved(dir)
 }
 
 // flockCommand reads flock's -c, -cTEXT, --command TEXT or --command=TEXT at
