@@ -3,9 +3,11 @@ package main
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"syscall"
 	"testing"
@@ -112,6 +114,42 @@ func (f *loopFixture) start() string {
 		f.t.Fatalf("start printed %q, want %q", lines[1], want)
 	}
 	return strings.TrimPrefix(lines[0], "loop ")
+}
+
+// stored is the loop the store holds under id.
+func (f *loopFixture) stored(id string) reviewloop.Loop {
+	f.t.Helper()
+	st, err := openRecorderStore(f.t.Context(), f.clk)
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	defer st.Close()
+	n, err := strconv.ParseInt(id, 10, 64)
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	var l reviewloop.Loop
+	if err := st.UpdateReviewLoop(f.t.Context(), n, f.wt, func(body string) (string, error) {
+		return body, json.Unmarshal([]byte(body), &l)
+	}); err != nil {
+		f.t.Fatal(err)
+	}
+	return l
+}
+
+// REQ-H1.14: the head the core reads at a loop's start is kept with the loop,
+// whichever rule decides it, and a later commit does not move it.
+func TestTheReviewLoopKeepsTheHeadItStartedOn(t *testing.T) {
+	for _, live := range []bool{false, true} {
+		f := newLoopFixture(t, live)
+		head := strings.TrimSpace(gitT(t, f.wt, "rev-parse", "HEAD"))
+		id := f.start()
+		f.commit("a.go", "after the start")
+		f.loop("begin", "--loop", id)
+		if got := f.stored(id).StartHead; got != head || got == "" {
+			t.Errorf("live %v: the loop keeps the start head %q, want %q", live, got, head)
+		}
+	}
 }
 
 // REQ-G1.10, REQ-G1.1: in a pass that applies three fixes the gates run

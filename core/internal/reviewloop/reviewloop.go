@@ -92,13 +92,15 @@ type Pass struct {
 // Loop is one review loop. Live says which rule decides it, fixed at its
 // start: the new rule, or the polish skill's that it replaces.
 type Loop struct {
-	Base    string    `json:"base"`
-	Gate    string    `json:"gate,omitempty"`
-	Live    bool      `json:"live"`
-	Started time.Time `json:"started"`
-	Passes  []Pass    `json:"passes"`
-	Outcome string    `json:"outcome,omitempty"`
-	Ended   time.Time `json:"ended,omitzero"`
+	Base string `json:"base"`
+	// StartHead is the head the core read as the loop started.
+	StartHead string    `json:"start_head,omitempty"`
+	Gate      string    `json:"gate,omitempty"`
+	Live      bool      `json:"live"`
+	Started   time.Time `json:"started"`
+	Passes    []Pass    `json:"passes"`
+	Outcome   string    `json:"outcome,omitempty"`
+	Ended     time.Time `json:"ended,omitzero"`
 }
 
 // Decision is what Begin decided: a pass to run, or the loop's end.

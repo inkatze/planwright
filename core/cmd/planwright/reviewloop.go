@@ -208,7 +208,7 @@ func (c *loopCall) start(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("%w: the base shares no history with HEAD", reviewloop.ErrRefused)
 	}
-	l := reviewloop.Loop{Base: strings.TrimSpace(string(mb)), Live: loopLive(ctx, c.m), Started: c.clk.Now()}
+	l := reviewloop.Loop{Base: strings.TrimSpace(string(mb)), StartHead: head, Live: loopLive(ctx, c.m), Started: c.clk.Now()}
 	if f := c.flags["--gate-file"]; f != "" {
 		if l.Gate, err = readGate(f); err != nil {
 			return err
