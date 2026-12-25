@@ -1,7 +1,8 @@
 #!/bin/bash
 # Tests for a prune that is killed or fails part way (scripts/mc-event.sh
 # prune): it leaves the marks of one removed event at most, and an event that
-# stays keeps its marks. Each case runs with perl on PATH and without it.
+# stays keeps its marks. Each case runs with perl on PATH and without it, but
+# for the ones about perl itself.
 #
 # Runs standalone under /bin/bash (the bash 3.2 floor):
 #   ./tests/test-mc-event-cut.sh
