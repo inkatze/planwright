@@ -30,6 +30,8 @@
 #     and 5 refer no petition to /orchestrate, the rungs that start no worker
 #     are the operator's pick alone, and the operator's options are named when
 #     no rung fits;
+#   - a signed spec's task stops at step 1 with /orchestrate named, and both
+#     asks (steps 3 and 4) wait for the operator's answer;
 #   - the report contract is stated: handle plus observe/attach hint, and a
 #     failed dispatch is reported, never silently dropped (REQ-C1.5).
 #
@@ -217,6 +219,15 @@ else
     ok "steps 4 and 5 refer no petition to /orchestrate"
   fi
 
+  petition_text=$(sed -n '/^### 1\. /,/^### 2\. /p' "$skill" | tr '\n' ' ')
+  # shellcheck disable=SC2016 # literal markdown backticks
+  if printf '%s\n' "$petition_text" \
+    | grep -qF 'A task of a signed spec belongs to `/orchestrate`: say so and stop (a petition to run'; then
+    ok "a signed spec's task is sent to /orchestrate, not offloaded"
+  else
+    fail "step 1 does not name /orchestrate for a signed spec's task and stop"
+  fi
+
   # Both advertise the lowest overhead, so the overhead rule would pick them.
   # shellcheck disable=SC2016 # literal markdown backticks
   if printf '%s\n' "$select_text" \
@@ -233,10 +244,18 @@ else
     fail "step 3 does not reserve print for the operator's own pick on a flight petition"
   fi
 
-  if printf '%s\n' "$select_text" | grep -qF 'tmux failed because no session runs, say so'; then
+  if printf '%s\n' "$sufficient_text" \
+    | grep -qF 'offer the operator the rungs step 5 dispatches, with the predicate each buys, and do not dispatch until answered.'; then
+    ok "an under-determined petition is offered only the rungs step 5 dispatches"
+  else
+    fail "step 3 does not limit its offer to the rungs step 5 dispatches and wait for the answer"
+  fi
+
+  if printf '%s\n' "$select_text" | grep -qF 'or tmux failed because no session runs, say so:' \
+    && printf '%s\n' "$select_text" | grep -qF 'Do not dispatch until answered'; then
     ok "skill asks when tmux is present but has no session running"
   else
-    fail "step 4 does not cover a tmux dispatch that failed for want of a session"
+    fail "step 4 does not say so and wait for an answer when tmux failed for want of a session"
   fi
 
   none_fits=
