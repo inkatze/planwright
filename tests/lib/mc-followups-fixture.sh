@@ -1,4 +1,5 @@
 # shellcheck shell=bash
+# shellcheck disable=SC2034 # day1 and day2 are read by the sourcing tests
 # Shared fixture for the follow-up due-check tests, sourced after
 # tests/lib/mc-autonomy-fixture.sh.
 #
