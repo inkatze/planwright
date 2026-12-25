@@ -334,8 +334,18 @@ func TestAStoppedPassReadsItsWorkTreeOutsideTheStore(t *testing.T) {
 		rc, _ := f.loop("finish", "--loop", id, "--outcome", "loop-detection")
 		done <- rc
 	}()
-	if _, err := os.ReadFile(reading); err != nil {
-		t.Fatal(err)
+	began := make(chan error, 1)
+	go func() {
+		_, err := os.ReadFile(reading)
+		began <- err
+	}()
+	select {
+	case err := <-began:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case rc := <-done:
+		t.Fatalf("the stop read no work tree: exit %d", rc)
 	}
 	if _, err := st.NewReviewLoop(t.Context(), f.wt, "{}"); err != nil {
 		t.Errorf("a write while git reads the work tree: %v", err)
@@ -346,15 +356,32 @@ func TestAStoppedPassReadsItsWorkTreeOutsideTheStore(t *testing.T) {
 	}
 }
 
+// A stop with no pass under way takes no reading, so it says nothing of one it
+// could not make.
+func TestAStopBetweenPassesSaysNothingOfTheWorkTree(t *testing.T) {
+	f := newLoopFixture(t, false)
+	id := f.start()
+	f.pass(id, "1")
+	writeFile(t, filepath.Join(f.wt, ".git", "index"), "no index")
+	var out, errw bytes.Buffer
+	rc := run(t.Context(), []string{"review-loop", "finish", "--loop", id, "--outcome", "loop-detection"}, f.clk, &out, &errw)
+	if rc != exitOK || out.String() != "finished loop-detection\n" || strings.Contains(errw.String(), "work tree") {
+		t.Errorf("exit %d, %q, %q", rc, out.String(), errw.String())
+	}
+}
+
 // What a pass left is every file with a change no commit holds, by its own
 // name: not an ignored file, nor what lies inside a submodule. Reading it
 // leaves the index as it was.
 func TestTheWorkTreeAPassLeaves(t *testing.T) {
 	f := newLoopFixture(t, false)
-	c := &loopCall{wt: f.wt, errw: t.Output()}
+	c := &loopCall{wt: f.wt}
 	left := func(name string, want ...string) {
 		t.Helper()
-		got := c.tree()
+		got, err := c.tree()
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
 		slices.Sort(got.Uncommitted)
 		if got.Clean != (len(want) == 0) || !slices.Equal(got.Uncommitted, want) {
 			t.Errorf("%s: %+v, want %q", name, got, want)

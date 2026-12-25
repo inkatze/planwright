@@ -195,14 +195,17 @@ func (c *loopCall) changed(from, to string) ([]string, error) {
 	return files, nil
 }
 
-// tree reads the work tree a pass leaves. One that cannot be read never fails
-// the call: the pass keeps no reading, which no rule takes as clean.
-func (c *loopCall) tree() reviewloop.Tree {
-	left, err := reviewloop.ReadTree(func(args ...string) ([]byte, error) { return git(c.wt, args...) })
+// tree reads the work tree a pass leaves.
+func (c *loopCall) tree() (reviewloop.Tree, error) {
+	return reviewloop.ReadTree(func(args ...string) ([]byte, error) { return git(c.wt, args...) })
+}
+
+// unread says that the tree of the pass just ended could not be read, which
+// never fails the call: the pass keeps no reading, and the new rule goes on.
+func (c *loopCall) unread(err error) {
 	if err != nil {
 		fmt.Fprintln(c.errw, "review-loop: the work tree could not be read, so the pass is not taken as leaving it clean:", err)
 	}
-	return left
 }
 
 func (c *loopCall) start(ctx context.Context) error {
@@ -386,7 +389,7 @@ func (c *loopCall) end(ctx context.Context) int {
 	}
 	var pass int
 	var applied bool
-	left := c.tree()
+	left, treeErr := c.tree()
 	_, err = c.update(ctx, func(l *reviewloop.Loop) error {
 		p := l.Passes[len(l.Passes)-1]
 		files, err := c.changed(p.StartHead, head)
@@ -399,6 +402,7 @@ func (c *loopCall) end(ctx context.Context) int {
 	if err != nil {
 		return c.fail(err)
 	}
+	c.unread(treeErr)
 	word := "unchanged"
 	if applied {
 		word = "applied"
@@ -437,10 +441,12 @@ func (c *loopCall) finish(ctx context.Context) error {
 	cfg, cfgErr := loopConfig(ctx, c.root)
 	// Read before the store is held, whether or not a pass is under way: on a
 	// large tree git takes longer than another session's write waits.
-	left := c.tree()
+	left, treeErr := c.tree()
+	var open bool
 	l, err := c.update(ctx, func(l *reviewloop.Loop) error {
 		var files []string
 		if n := len(l.Passes); n > 0 && l.Passes[n-1].Ended.IsZero() {
+			open = true
 			var err error
 			if files, err = c.changed(l.Passes[n-1].StartHead, head); err != nil {
 				return err
@@ -450,6 +456,9 @@ func (c *loopCall) finish(ctx context.Context) error {
 	})
 	if err != nil {
 		return err
+	}
+	if open {
+		c.unread(treeErr)
 	}
 	fmt.Fprintln(c.out, "finished", l.Outcome)
 	c.observe(ctx, l, cfg, cfgErr)
