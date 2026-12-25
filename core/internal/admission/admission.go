@@ -110,12 +110,17 @@ func (v Verdict) Message(name string) string {
 	if offer {
 		msg += "; pass --operator-asked only when the operator asked for this launch"
 	}
+	return Printable(msg)
+}
+
+// Printable is s with every control character a space.
+func Printable(s string) string {
 	return strings.Map(func(r rune) rune {
 		if unicode.IsControl(r) {
 			return ' '
 		}
 		return r
-	}, msg)
+	}, s)
 }
 
 // Check reads the inputs and judges launches.

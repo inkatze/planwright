@@ -5,7 +5,8 @@
 # registry reads they make, and the calls that ask the core
 # (docs/core-rewrite/launch-check.md). Sourced, never executed. The caller sets
 # script_dir, FORMAT (the registry row form it knows), REG (the session
-# registry) and, to ask the core, FH (the fleet home), program and name.
+# registry) and, to ask the core, FH (the fleet home), program, name and
+# sanitize_printable (echo-safety.sh).
 
 # row_get <file> <key> — print the value of <key> in a registry row.
 row_get() {
@@ -96,11 +97,26 @@ bound_hold() {
   hc_why="this host already runs $hc_total working sessions across programs (${hc_who:-none}), at the host-wide bound of $hc_limit (fleet_host_max_live_workers); $hc_idle waiting sessions are not counted"
 }
 
-# launch_core <verb> [<arg>...]: one call of the core's launch check.
+# launch_core <verb> [<arg>...]: one call of the core's launch check. What it
+# writes on stderr goes to the file lc_errf names, if one is open.
 launch_core() {
   lc_verb=$1
   shift
-  "$script_dir/../libexec/planwright" launch-check "$lc_verb" --program "$program" --fleet "$FH" "$@" 2>/dev/null </dev/null
+  "$script_dir/../libexec/planwright" launch-check "$lc_verb" --program "$program" --fleet "$FH" "$@" 2>"${lc_errf:-/dev/null}" </dev/null
+}
+
+# launch_core_listen: keep what the next calls write on stderr, until
+# launch_core_tell <0|1> drops it, on 0 after showing its last line.
+launch_core_listen() {
+  lc_errf=$(mktemp "${TMPDIR:-/tmp}/launch-core.XXXXXX") || lc_errf=''
+}
+launch_core_tell() {
+  [ -n "$lc_errf" ] || return 0
+  if [ "$1" = 0 ] && [ -s "$lc_errf" ]; then
+    printf '%s\n' "$(sanitize_printable "$(tail -n 1 "$lc_errf" | cut -c1-300)")" >&2
+  fi
+  rm -f "$lc_errf"
+  lc_errf=''
 }
 
 # launch_core_decides: 0 when the core's launch check decides this launch,
@@ -117,26 +133,29 @@ launch_core_decides() {
     && { [ ! -d "$FH/mission-control" ] || [ -x "$FH/mission-control" ]; }; then
     lc_mark=0
   fi
+  launch_core_listen
   if [ "$lc_mark" = 1 ]; then
     lc_said=$(unset PLANWRIGHT_CORE_NO_FETCH && launch_core deciding) || lc_said=''
   else
     lc_said=$(PLANWRIGHT_CORE_NO_FETCH=1 && export PLANWRIGHT_CORE_NO_FETCH && launch_core deciding) || lc_said=''
   fi
+  lc_rc=1
   case $lc_said in
-    "switch$(printf '\t')live") return 0 ;;
-    "switch$(printf '\t')off")
-      lc_off=1
-      return 1
-      ;;
+    "switch$(printf '\t')live") lc_rc=0 ;;
+    "switch$(printf '\t')off") lc_off=1 ;;
+    *) [ "$lc_mark" = 0 ] || lc_rc=0 ;;
   esac
-  [ "$lc_mark" = 1 ]
+  launch_core_tell "$lc_rc"
+  return "$lc_rc"
 }
 
 # launch_core_admits <arg>...: 0 when the core admits the launch the
 # arguments describe, else 1 with lc_why its refusal.
 launch_core_admits() {
   lc_rc=0
+  launch_core_listen
   lc_said=$(unset PLANWRIGHT_CORE_NO_FETCH && launch_core admit "$@") || lc_rc=$?
+  launch_core_tell 0
   lc_why=''
   case $lc_rc:$lc_said in
     0:admitted) return 0 ;;

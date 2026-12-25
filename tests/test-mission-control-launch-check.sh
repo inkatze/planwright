@@ -38,6 +38,7 @@ case ${1-} in
     printf '%s\n' "$*" >>"$CORE_STUB/log"
     printf '%s\n' "$2 ${PLANWRIGHT_CORE_NO_FETCH-unset}" >>"$CORE_STUB/nofetch"
     [ ! -f "$CORE_STUB/$2" ] || cat "$CORE_STUB/$2"
+    [ ! -f "$CORE_STUB/$2.err" ] || cat "$CORE_STUB/$2.err" >&2
     rc=0
     [ ! -f "$CORE_STUB/$2.rc" ] || rc=$(cat "$CORE_STUB/$2.rc")
     exit "$rc"
@@ -89,6 +90,8 @@ refused() { [ "$RC" = 4 ] && [ ! -e "$reg/$NAME" ]; }
 # The calls themselves, without a launch around them.
 # shellcheck source=scripts/launch-holds-lib.sh
 . "$tree/scripts/launch-holds-lib.sh"
+# shellcheck source=scripts/echo-safety.sh
+. "$tree/scripts/echo-safety.sh"
 script_dir="$tree/scripts"
 FH=$fleet
 program=alpha
@@ -148,6 +151,34 @@ core admit "refused${TAB}
 admits 1 'could not judge' "a refusal with no message is said so"
 core admit "" 0
 admits 1 'could not judge' "no answer is no admission"
+
+# says <want shown|nothing> <label> <call>...: what the core wrote reaches the
+# launch's own messages as one clean line, or not at all.
+says() {
+  s_want=$1 s_label=$2
+  shift 2
+  "$@" 2>"$tmp/said"
+  case $s_want:$(cat "$tmp/said") in
+    nothing: | "shown:planwright: launch-check: the mark"*" is lost") [ "$(wc -l <"$tmp/said")" -le 1 ] && ! grep -q "$(printf '\033')" "$tmp/said" && ok "$s_label" || fail "$s_label: $(cat -v "$tmp/said")" ;;
+    *) fail "$s_label: $(cat -v "$tmp/said")" ;;
+  esac
+}
+for verb in deciding admit; do
+  printf 'an earlier line\nplanwright: launch-check: the mark \033[2J is lost\n' >"$CORE_STUB/$verb.err"
+done
+core deciding "$LIVE"
+says shown "live, what the core warns of is shown" launch_core_decides
+core deciding "$OFF"
+says nothing "switched off, nothing more is said" launch_core_decides
+core deciding "" 1
+says nothing "never live here, a core that cannot answer says nothing more" launch_core_decides
+: >"$mark"
+says shown "once live here, why the core cannot answer is shown" launch_core_decides
+rm -f "$mark"
+core admit "admitted
+"
+says shown "what the core warns of beside an admission is shown" launch_core_admits --name "$name"
+rm -f "$CORE_STUB/deciding.err" "$CORE_STUB/admit.err"
 
 fresh
 lc_off=1

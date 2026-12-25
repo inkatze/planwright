@@ -77,6 +77,7 @@ pass that cannot be recorded refuses the launch.
   (`mission-control/launch-check-live` marks it). Then the launch is refused.
   A store that holds no record of the switch in such a home cannot be read
   either; turning the switch off there gives the holds back to the script.
+  A launch is also refused where the mark cannot be left.
 - **The kill switch** ([the shadow hook](shadow-hook.md)) gives the holds back
   to the script while it is thrown.
 

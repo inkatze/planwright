@@ -527,3 +527,29 @@ func TestALaunchHeldAtItsDeadlineIsRaised(t *testing.T) {
 		}
 	}
 }
+
+// With no mark, a later failure here would read as a switch that is off.
+func TestALaunchIsRefusedWhereTheLiveMarkCannotBeLeft(t *testing.T) {
+	d := newLaunchDesk(t)
+	home := filepath.Join(d.fleet, "mission-control")
+	was := afterMarkDirCheck
+	t.Cleanup(func() { afterMarkDirCheck = was })
+	afterMarkDirCheck = func() {
+		if err := os.Rename(home, home+".was"); err != nil {
+			t.Error(err)
+		}
+		if err := os.Mkdir(home, 0o700); err != nil {
+			t.Error(err)
+		}
+	}
+	if rc, out, errw := d.launch("admit", "--operator-asked"); rc != exitHeld || !strings.Contains(out, "live mark could not be left") {
+		t.Errorf("exit %d, %q, %q", rc, out, errw)
+	}
+	afterMarkDirCheck = was
+	if rc, out, errw := d.launch("admit"); rc != exitOK {
+		t.Errorf("exit %d, %q, %q", rc, out, errw)
+	}
+	if _, err := os.Lstat(filepath.Join(d.fleet, launchMark)); err != nil {
+		t.Errorf("an admission left no mark: %v", err)
+	}
+}

@@ -15,7 +15,6 @@ import (
 	"strings"
 	"syscall"
 	"time"
-	"unicode"
 
 	"github.com/inkatze/planwright/core/internal/admission"
 	"github.com/inkatze/planwright/core/internal/call"
@@ -291,12 +290,7 @@ func (c *launchCall) script(ctx context.Context, name string, args ...string) (s
 }
 
 func (c *launchCall) event(ctx context.Context, a admission.Ask, kind, text string) error {
-	text = strings.Map(func(r rune) rune {
-		if unicode.IsControl(r) {
-			return ' '
-		}
-		return r
-	}, text)
+	text = admission.Printable(text)
 	if len(text) > eventLimit {
 		text = strings.ToValidUTF8(text[:eventLimit], "")
 	}
@@ -307,8 +301,14 @@ func (c *launchCall) event(ctx context.Context, a admission.Ask, kind, text stri
 	return err
 }
 
-// admit judges the launch: `admitted`, or `refused<TAB><message>`.
+// admit judges the launch: `admitted`, or `refused<TAB><message>`. It judges
+// none where the live mark cannot be left.
 func (c *launchCall) admit(ctx context.Context) int {
+	if err := leaveMark(filepath.Join(c.fleet, launchMark)); err != nil {
+		fmt.Fprintf(c.out, "refused\t%s\n", admission.Printable(fmt.Sprintf(
+			"refusing to launch %s: the launch check's live mark could not be left: %v", c.ask.Name, err)))
+		return exitHeld
+	}
 	st, serr := openRecorderStore(ctx, c.clk)
 	if serr == nil {
 		defer func() { _ = st.Close() }()
