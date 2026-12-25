@@ -353,3 +353,24 @@ func TestAnAnswerIsNotPassedOnFromAnEndedSession(t *testing.T) {
 		t.Errorf("the undelivered answer is not kept as pending: %+v, %v", p, err)
 	}
 }
+
+// A question a session shows for itself is that session's alone: it takes no
+// answer given elsewhere to the same words, and stands in no ask's way.
+func TestASessionsOwnQuestionTakesNoOtherSessionsAnswer(t *testing.T) {
+	s, ctx := asking(t), t.Context()
+	s.show(t, "other", "use-2", relayedQuestion, approvalQuestion)
+	s.ask(t, mergeAsk("ap-1"))
+	s.show(t, "desk", "use-1", relayedQuestion, approvalQuestion)
+	if got := s.give(t, "Which day?", "Friday"); len(got) != 1 || got[0].Session != "desk" {
+		t.Errorf("the answer given at desk: %+v", got)
+	}
+	if got := s.give(t, "Merge the widget change?", "Merge it"); len(got) != 1 || got[0].Ask != "ap-1" || got[0].Approval != ApprovalID("ap-1") {
+		t.Errorf("the ask answered at desk: %+v", got)
+	}
+	if p, err := s.PendingAnswers(ctx, "other"); err != nil || len(p) != 0 {
+		t.Errorf("answers for the other session: %+v, %v", p, err)
+	}
+	if n := s.one(t, "SELECT count(*) FROM asks WHERE session='other' AND state='open'"); n != "2" {
+		t.Errorf("%s of its two questions still open", n)
+	}
+}

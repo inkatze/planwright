@@ -75,6 +75,14 @@ type AnswerRecord struct {
 	Approval string
 }
 
+// Where an ask came from: opened for its session, held by a worker's prompt, or
+// shown by a session for itself, which only that session's selector answers.
+const (
+	originAsked  = "asked"
+	originPrompt = "prompt"
+	originShown  = "shown"
+)
+
 // ApprovalID is the id of the approval record the ask writes when approved.
 func ApprovalID(ask string) string { return "approval:" + ask }
 
@@ -140,11 +148,11 @@ func (s *Store) OpenAsk(ctx context.Context, a Ask) error {
 		if !by.live() {
 			return fmt.Errorf("store: the asking session %q has no live row", a.Session)
 		}
-		return s.insertAsk(ctx, tx, a, text, shape)
+		return s.insertAsk(ctx, tx, a, originAsked, text, shape)
 	})
 }
 
-func (s *Store) insertAsk(ctx context.Context, tx *sql.Tx, a Ask, text, shape string) error {
+func (s *Store) insertAsk(ctx context.Context, tx *sql.Tx, a Ask, origin, text, shape string) error {
 	var act, target, commit, sent, yes, scope sql.NullString
 	var expires sql.NullInt64
 	if p := a.Approves; p != nil {
@@ -153,14 +161,14 @@ func (s *Store) insertAsk(ctx context.Context, tx *sql.Tx, a Ask, text, shape st
 		scope = sql.NullString{String: p.Scope, Valid: p.Scope != ""}
 		expires = sql.NullInt64{Int64: p.Expires.Unix(), Valid: !p.Expires.IsZero()}
 	}
-	_, err := tx.ExecContext(ctx, `INSERT INTO asks (id,session,question,body,text_sha,shape,act,target,commit_sha,sends_sha,yes,scope,expires,at)
-		VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, a.ID, a.Session, redact.Text(text), redact.Text(string(a.Question)), textDigest(text), shape,
+	_, err := tx.ExecContext(ctx, `INSERT INTO asks (id,session,origin,question,body,text_sha,shape,act,target,commit_sha,sends_sha,yes,scope,expires,at)
+		VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, a.ID, a.Session, origin, redact.Text(text), redact.Text(string(a.Question)), textDigest(text), shape,
 		act, target, commit, sent, yes, scope, expires, s.clock.Now().Unix())
 	return err
 }
 
 // ShowAsks records what an attended session is about to show the operator,
-// each question tied to the open ask it is: the one with exactly that
+// each question tied to the open ask it is: the one opened with exactly that
 // question, or, where there is none or more than one, the session's own. Any
 // other session's selector is not answered by the operator there, so nothing
 // is recorded for it.
@@ -178,14 +186,14 @@ func (s *Store) ShowAsks(ctx context.Context, sh Shown) error {
 			if err != nil {
 				return err
 			}
-			open, err := texts(ctx, tx, "SELECT id FROM asks WHERE shape=? AND state='open' AND session<>? ORDER BY id LIMIT 2", shape, sh.Session)
+			open, err := texts(ctx, tx, "SELECT id FROM asks WHERE shape=? AND state='open' AND origin<>'shown' AND session<>? ORDER BY id LIMIT 2", shape, sh.Session)
 			if err != nil {
 				return err
 			}
 			id := fmt.Sprintf("%s:%s:%d", sh.Session, sh.ToolUse, i+1)
 			if len(open) == 1 {
 				id = open[0]
-			} else if err := s.insertAsk(ctx, tx, Ask{ID: id, Session: sh.Session, Question: raw}, text, shape); err != nil {
+			} else if err := s.insertAsk(ctx, tx, Ask{ID: id, Session: sh.Session, Question: raw}, originShown, text, shape); err != nil {
 				return err
 			}
 			if _, err := tx.ExecContext(ctx, "INSERT INTO asks_shown (session,tool_use,text_sha,ask,at) VALUES (?,?,?,?,?)",

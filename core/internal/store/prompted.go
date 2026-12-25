@@ -55,7 +55,7 @@ func (s *Store) openPromptAsks(ctx context.Context, tx *sql.Tx, it Item, body st
 	}
 	for i, raw := range in.Questions {
 		id := fmt.Sprintf("%s:%d", it.ID, i+1)
-		if err := s.insertAsk(ctx, tx, Ask{ID: id, Session: it.Source, Question: raw}, read[i].text, read[i].shape); err != nil {
+		if err := s.insertAsk(ctx, tx, Ask{ID: id, Session: it.Source, Question: raw}, originPrompt, read[i].text, read[i].shape); err != nil {
 			return err
 		}
 		if _, err := tx.ExecContext(ctx, "UPDATE asks SET prompt=?, position=? WHERE id=?", it.ID, i, id); err != nil {

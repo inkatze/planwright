@@ -141,7 +141,8 @@ command takes either as an argument.
   time, the question's id and digest, the session that asked and the one it was
   given in. It is delivered once, to the session that asked. A question another
   session asked is recognised only when the selector shows it exactly as it was
-  recorded, its header, options and descriptions included.
+  recorded, its header, options and descriptions included. One a session shows
+  for itself is answered there alone, whatever another session shows.
 - **An approval record** is written only when the operator picks the approving
   option of such a question. It names the act, its target, the commit and the
   digest of the text the question was opened for, answers for one act unless it
