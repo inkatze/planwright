@@ -236,7 +236,7 @@ func (h *hits) moves(args []*syntax.Word, depth int) {
 		}
 		// The outermost script's own cd is followed; one in text it runs may
 		// move it where no statement of the script shows.
-		followed := depth == 0 && i == lead && w.lit && dirBuiltins[w.text]
+		followed := i == lead && w.lit && (depth == 0 && dirBuiltins[w.text] || h.still(w.text, args[i+1:]))
 		h.moved = h.moved || !followed && (movers[progName(written.text)] || movers[progName(w.text)]) ||
 			strings.HasPrefix(w.text, "--chdir") || w.text == "-C"
 		if i == lead {
@@ -256,6 +256,24 @@ func (h *hits) moves(args []*syntax.Word, depth int) {
 			remote && (t == "set-url" || t == "add" || t == "rename")
 		remote = remote || t == "remote"
 	}
+}
+
+// still reports a command of movers that, in the form given, changes nothing of
+// what a later path means.
+func (h *hits) still(name string, args []*syntax.Word) bool {
+	words := make([]word, 0, len(args))
+	for _, a := range args {
+		if h.doubts(a) {
+			return false
+		}
+		words = append(words, h.within(a))
+	}
+	switch name {
+	case "cp":
+		_, plain := plainCopy(words)
+		return plain
+	}
+	return false
 }
 
 // The limits on reading loops: items in one, readings of one command, and

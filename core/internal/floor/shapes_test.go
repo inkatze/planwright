@@ -195,3 +195,30 @@ func TestAnAliasLeavesTheCallAsked(t *testing.T) {
 	expectBash(t, []verdict{{`trap 'aliases[a]=x; git push -f origin main' EXIT`, askAll, true}, {`trap 'aliases[a]=x' EXIT`, askAll, false}})
 	passes(t, "aliases=3"+run, `echo "${BASH_ALIASES[cd]}"; ls`, "alias"+run, `names[0]=x`+run)
 }
+
+// REQ-D1.10: a plain copy of named files is judged by the files it writes: the
+// last name, and the same names below it, since it may be a directory.
+func TestACopyIsJudgedByTheFilesItWrites(t *testing.T) {
+	passes(t,
+		`cp /w/a/n /w/b/n`, `cp -p a b`, `echo x > specs/demo/requirements.md`, `cp a specs/demo/requirements.md`, `cp -fv a b c /w/out`, `cp ../a/n b`, `cp a b && echo x > c`, `cp a /w/out/`,
+		`cd /w/a && cp n m`, `S=/w/a; cp "$S/n" "$S/m"`, `for f in a b; do cp "$f" "/w/out/$f"; done`, `cp a b; cp b c`,
+	)
+	holds(t, ClassSecret,
+		`cp a .claude/settings.json`, `cp settings.json .claude/`, `cp /w/a/config /w/unit/.git`, `cp a settings.json /w/unit/.claude`, `cd ./.claude && cp /w/a/n settings.json`,
+		`for f in n .claude/settings.json; do cp /w/a "$f"; done`, `cp .claude/settings.json b`, `cp a b; echo x > .claude/settings.json`,
+	)
+	asks(t, askSecret,
+		`cp settings.json .claude`, `cp -r a b`, `cp -a a b`, `cp -P a b`, `cp -t /w/out a`, `cp --backup a b`,
+		`cp a "$X"`, `cp "$X" b`, `cp *.go /w/out`, `cp a? /w/out`, `cp a/.. /w/out`, `cp . /w/out`, `cp / /w/out`, `cp ~ /w/out`, `cp a`, `cp a ../b`,
+		`cp -r a b; echo x > c`, `cp a b; cp -r c d; echo x > e`, `sudo cp a b; echo x > c`, `S=/w/a; read 'S'; cp n "$S"; echo x > c`,
+		`T=/tmp/x; cp /w/a/settings.json "$T/.claude/"`, `T=/tmp/x/.claude; cp "$T/settings.json" /tmp/y`,
+	)
+	for in, want := range map[string][]string{
+		`cp /w/a/n /w/b`:      {"/w/b", "/w/b/n"},
+		`cp /w/a/n /w/m /w/b`: {"/w/b", "/w/b/n", "/w/b/m"},
+	} {
+		if got := WriteTargets(bash(in)); !slices.Equal(got, want) {
+			t.Errorf("%s writes %v, want %v", in, got, want)
+		}
+	}
+}

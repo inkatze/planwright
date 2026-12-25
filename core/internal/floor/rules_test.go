@@ -189,7 +189,7 @@ func TestEnvSplitStringIsUnreadable(t *testing.T) {
 func TestWritesAndPushTargetsTheCallDoesNotShowAsk(t *testing.T) {
 	f := New()
 	for s, want := range map[string]Class{
-		`cp a specs/demo/requirements.md`:                                ClassSecret,
+		`cp -r a specs/demo/requirements.md`:                             ClassSecret,
 		`mv a b`:                                                         ClassSecret,
 		`git config url.x.insteadOf y`:                                   ClassBranch,
 		`git config url.x.pushInsteadOf y`:                               ClassBranch,

@@ -163,7 +163,7 @@ func (h *hits) resolved(p, how string) {
 		}
 		h.landed(at, how)
 	}
-	if len(h.place.dirs) > 1 && slices.ContainsFunc(h.out[from:], func(x Hit) bool { return x.Certain }) {
+	if len(h.place.dirs) > 1 {
 		h.demote(from, how+" writes a path that may set what the session may do")
 	}
 }
@@ -496,7 +496,12 @@ func (h *hits) files(full, name string, args []word) {
 		return
 	}
 	editing := writers[name]
+	to, plain := []string(nil), false
+	if name == "cp" {
+		to, plain = plainCopy(args)
+	}
 	switch {
+	case plain:
 	case spreads[name]:
 		h.unsure(name+" writes names the command does not show", ClassSecret)
 	case name == "curl" || name == "wget" || name == "aria2c":
@@ -548,6 +553,61 @@ func (h *hits) files(full, name string, args []word) {
 		case editing && !spreads[name] && t != "" && !strings.HasPrefix(t, "-"):
 			h.resolved(t, name)
 		}
+	}
+	if plain {
+		h.copies(to, args)
+	}
+}
+
+// plainCopy gives the files a cp of named files writes: its last operand,
+// where there is one source and so it may be a file, then each source's name
+// below it. ok is false where cp may write names or links the call does not
+// spell.
+func plainCopy(args []word) (to []string, ok bool) {
+	var names []string
+	for _, a := range args {
+		switch {
+		case !a.lit || a.text == "":
+			return nil, false
+		case a.text[0] != '-':
+			names = append(names, a.text)
+		case strings.Trim(a.text[1:], "finpv") != "" || a.text == "-":
+			return nil, false
+		}
+	}
+	if len(names) < 2 {
+		return nil, false
+	}
+	last := names[len(names)-1]
+	to = append(to, last)
+	for _, n := range names[:len(names)-1] {
+		base := path.Base(n)
+		if base == ".." || base == "." || base == "/" || base == "~" {
+			return nil, false
+		}
+		to = append(to, strings.TrimSuffix(last, "/")+"/"+base)
+	}
+	return to, true
+}
+
+// copies judges the files a plain copy writes. The words it was given are
+// judged already, so its last operand only by where it lands.
+func (h *hits) copies(to []string, args []word) {
+	h.resolved(to[0], "cp")
+	from := len(h.out)
+	outer := h.mixed
+	defer func() { h.mixed = outer }()
+	if slices.ContainsFunc(args, func(a word) bool { return outer[a.text] }) {
+		h.mixed = map[string]bool{}
+		for _, p := range to[1:] {
+			h.mixed[p] = true
+		}
+	}
+	for _, p := range to[1:] {
+		h.writeTarget(word{p, true}, "cp")
+	}
+	if len(to) == 2 && !strings.HasSuffix(to[0], "/") {
+		h.demote(from, "cp may write a file that sets what the session may do")
 	}
 }
 
