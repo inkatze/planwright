@@ -99,7 +99,9 @@
 #   scripts/mc-keeper.sh   a mission-control program's keeper ledger, so a
 #                          track never re-points a session mid-retire; its
 #                          arrivals record, so a watch and a prompt's arrival
-#                          never race to raise one request twice; its bounds
+#                          never race to raise one request twice; a worker's
+#                          place among the arrivals waiting for that record, so
+#                          one waits for all of its prompts; its bounds
 #                          actions, so two passes never act on one verdict
 #                          twice; and
 #                          the machine-wide orphan record every program's

@@ -43,11 +43,15 @@
 # pull request closed unmerged or by one merged into another branch, are said
 # when nothing is ready. Each is one stderr line starting
 # `orchestrate-select: held: ` and naming the plan's tasks.md and the line.
+# With --task, a line about another task is left out.
 #
 # Usage:
 #   orchestrate-select.sh <spec-dir>
 #       prints the selected ready task id on stdout (the default; for
 #       /orchestrate dispatch).
+#   orchestrate-select.sh --task <id> <spec-dir>
+#       asks about that one task: prints its id when it is ready by the same
+#       checks, else says on stderr why it is not, and never prints another.
 #   orchestrate-select.sh --critical-path <spec-dir>
 #       prints the effort-weighted longest-dependent chain — the structural
 #       critical path — as ordered task ids, one per line. This is the single
@@ -59,9 +63,11 @@
 #       visualization. On a bundle with nothing completed the two coincide.
 #
 # Exit: 0 a unit/path was produced (on stdout); 1 (selection only) no ready
-# unit this step; 2 the tasks.md is missing, unreadable, NUL-laden, holds no
-# task records, or has a missing, unparseable, or undefined `Format-version:`
-# line (REQ-C1.8 — the candidacy rules cannot be known without a parsed
+# unit this step, or the task --task names is not ready; 2 --task was given no
+# task id, or one the plan does not have, or is not the leading argument; the
+# tasks.md is missing, unreadable, NUL-laden, holds no task records, or has a
+# missing, unparseable, or undefined `Format-version:` line (REQ-C1.8 — the
+# candidacy rules cannot be known without a parsed
 # version; both modes refuse rather than guess; unparseable includes a
 # DUPLICATE in-header declaration, REQ-A1.2), or a parse the shared grammar
 # lib refused — the parked map or the task graph, either of which fails closed
@@ -77,8 +83,10 @@
 # is per task (REQ-B1.7, REQ-F1.6): a task the engine withholds (its own or a
 # direct dependency's repository failed) is never selected, every other task
 # selects normally, and exit 3 means no unit was ready while withheld work
-# remained. v1 selection keeps its documented degraded-but-proceed behavior
-# (the record is forwarded to stderr) — v1 behavior unchanged.
+# remained (under --task: the named task is the one withheld, or waits for
+# another plan whose evidence fetch failed). v1 selection keeps its documented
+# degraded-but-proceed behavior (the record is forwarded to stderr) — v1
+# behavior unchanged.
 #
 # A task whose `Repository:` field does not resolve (the engine's
 # `repository-unresolved` state) is never selected and never satisfies a
@@ -127,19 +135,44 @@ fi
 # shellcheck source=scripts/spec-parse.sh
 . "$spec_parse_sh" || exit 2
 
-# Mode: the optional leading --critical-path flag selects the path-emitting mode
-# (D-6); without it the script is the unchanged ready-unit selector.
+# Mode: an optional leading flag. --critical-path selects the path-emitting mode
+# (D-6); --task narrows the ready-unit selector to one task.
 mode=select
+want=""
+usage="usage: orchestrate-select.sh [--critical-path | --task <id>] <spec-dir>"
 case "${1:-}" in
   --critical-path)
     mode=path
     shift
     ;;
+  --task)
+    if [ "$#" -ne 3 ]; then
+      printf '%s\n' "$usage" >&2
+      exit 2
+    fi
+    want=$2
+    # The byte screen comes first: grep matches line by line.
+    case $want in *[!0-9.]*) want="" ;; esac
+    if ! printf '%s\n' "$want" | grep -Eq '^[0-9]+(\.[0-9]+)?$'; then
+      printf '%s\n' "orchestrate-select: --task takes one task id" >&2
+      exit 2
+    fi
+    shift 2
+    ;;
 esac
+# Passed over, a misplaced --task would get another task offered in its place.
+for arg in "$@"; do
+  case $arg in
+    --task*)
+      printf '%s\n' "$usage" >&2
+      exit 2
+      ;;
+  esac
+done
 
 spec_dir="${1:-}"
 if [ -z "$spec_dir" ]; then
-  printf '%s\n' "usage: orchestrate-select.sh [--critical-path] <spec-dir>" >&2
+  printf '%s\n' "$usage" >&2
   exit 2
 fi
 tasks_md="$spec_dir/tasks.md"
@@ -275,6 +308,11 @@ if [ "$mode" = select ]; then
     printf '%s\n' "orchestrate-select: derivation failed for $spec_dir (cannot select against live truth)" >&2
     exit 2
   fi
+  if [ -n "$want" ] && ! printf '%s\n' "$state_out" \
+    | awk -F"$TAB" -v w="$want" '$1 == "task" && ($2 "") == (w "") { f = 1 } END { exit !f }'; then
+    printf '%s\n' "orchestrate-select: no Task $want in $(sanitize_printable "$tasks_md" '(unprintable path)')" >&2
+    exit 2
+  fi
   # Read only the evidence-based states (completed / in-progress); ready and
   # blocked are recomputed below from the locally-parsed dependency graph. The
   # other tagged stdout records (contradiction / degraded / refused /
@@ -344,7 +382,7 @@ if [ "$mode" = select ]; then
   fi
   dep_holds=$(printf '%s\n' "$state_out" | awk -F"$TAB" -v p="$quiet" '$1 == "dep-hold" && !index(p, " " $2 " ")')
   held="$held$(printf '%s\n' "$state_out" | awk -F"$TAB" '$1 == "dep-hold" { print $2 }' | tr '\n' ' ')"
-  printf '%s\n' "$dep_holds" | awk -F"$TAB" '$1 != "" && $3 != "other-plan"' \
+  printf '%s\n' "$dep_holds" | awk -F"$TAB" -v w="$want" '$1 != "" && $3 != "other-plan" && (w == "" || ($2 "") == (w ""))' \
     | while IFS="$TAB" read -r _ h_id _ h_line h_why; do
       say_held "$h_line" "Task $h_id: $h_why"
     done
@@ -376,7 +414,7 @@ plan_name=$(basename "$spec_dir")
 case $plan_name in *[!a-z0-9-]*) plan_name="" ;; esac
 sel_rc=0
 sel_out=$(printf '%s\n' "$tasks_content" | ORCHESTRATE_SELECT_TASKS_MD="$tasks_md" \
-  awk -v mode="$mode" -v fv="$fv_arm" -v own="$plan_name" \
+  awk -v mode="$mode" -v fv="$fv_arm" -v own="$plan_name" -v want="$want" \
   -v completed="$completed" -v inprogress="$inprogress" -v held="$held" \
   -v parked="$parked_any" -v parked_oos="$parked_oos" \
   "$spec_parse_awk_fence$spec_parse_awk_grammar"'
@@ -505,6 +543,8 @@ sel_out=$(printf '%s\n' "$tasks_content" | ORCHESTRATE_SELECT_TASKS_MD="$tasks_m
     best_w = -1
     best_order = 0
     for (t in sec) {
+      # Compared as text: as numbers, 1.1 and 1.10 are one task.
+      if (want != "" && (t "") != (want "")) continue
       # Only un-parked candidates: a task parked in Awaiting input / Deferred /
       # Out of scope (a human decision, not git-derivable) is never auto-picked.
       # v1 reads parked-ness as section membership (because dispatch no longer
@@ -545,23 +585,62 @@ sel_out=$(printf '%s\n' "$tasks_content" | ORCHESTRATE_SELECT_TASKS_MD="$tasks_m
 # transient failure, not an empty frontier.
 pending_held=""
 for w in $withheld; do
+  [ -z "$want" ] || [ "$w" = "$want" ] || continue
   case "$completed$inprogress$parked_any" in
     *" $w "*) ;;
     *) pending_held="$pending_held$w " ;;
   esac
 done
 if [ "$sel_rc" -eq 1 ] && [ -n "$pending_held" ]; then
+  if [ -n "$want" ]; then
+    printf '%s\n' "orchestrate-select: Task $want is withheld behind a failed repository; dispatching nothing (REQ-B1.7)" >&2
+    exit 3
+  fi
   printf '%s\n' "orchestrate-select: no unit is ready; withheld behind a failed repository: Task $(sanitize_printable "$(printf '%s' "$pending_held" | sed 's/ $//; s/ /, Task /g')"); dispatching nothing (REQ-B1.7)" >&2
   exit 3
 fi
+# So is a named task that waits for another plan whose evidence fetch failed.
+# The engine gives every other plan it cannot read one class, a missing one
+# included, so its reason tells the failed fetch apart.
+if [ "$sel_rc" -eq 1 ] && [ -n "$want" ] && [ "$fv_arm" = 2 ] \
+  && printf '%s\n' "$dep_holds" | awk -F"$TAB" -v w="$want" '
+    ($2 "") == (w "") && $3 == "other-plan-unreadable" && $5 ~ /: its pull requests could not be read$/ { f = 1 }
+    END { exit !f }'; then
+  printf '%s\n' "orchestrate-select: Task $want waits for another plan whose evidence could not be read; dispatching nothing (REQ-B1.7)" >&2
+  exit 3
+fi
+
+not_ready_why() {
+  case $completed in *" $want "*) echo "it is completed" && return ;; esac
+  case $inprogress in *" $want "*) echo "it is in progress" && return ;; esac
+  case $quiet in
+    *" $want "*)
+      if [ "$fv_arm" = 2 ]; then
+        echo "it is parked by a bullet naming it"
+      else
+        echo "its block is not under ## Forward plan"
+      fi
+      return
+      ;;
+  esac
+  nr_hold=$(printf '%s\n' "$dep_holds" | awk -F"$TAB" -v w="$want" '($2 "") == (w "") { print $5; exit }')
+  if [ -n "$nr_hold" ]; then
+    sanitize_printable "$nr_hold" '(unprintable)'
+    return
+  fi
+  case $held in
+    *" $want "*) echo "its repository does not resolve here" ;;
+    *) echo "a dependency of it is not completed" ;;
+  esac
+}
 
 # Nothing is ready: say what is waiting outside this plan's own order.
 if [ "$sel_rc" -eq 1 ]; then
-  printf '%s\n' "$dep_holds" | awk -F"$TAB" '$3 == "other-plan"' \
+  printf '%s\n' "$dep_holds" | awk -F"$TAB" -v w="$want" '$3 == "other-plan" && (w == "" || ($2 "") == (w ""))' \
     | while IFS="$TAB" read -r _ h_id _ h_line h_why; do
       say_held "$h_line" "Task $h_id: $h_why"
     done
-  printf '%s\n' "$state_out" | awk -F"$TAB" -v p="$quiet" '($1 == "closed-pr" || $1 == "merged-elsewhere") && !index(p, " " $2 " ")' \
+  printf '%s\n' "$state_out" | awk -F"$TAB" -v p="$quiet" -v w="$want" '($1 == "closed-pr" || $1 == "merged-elsewhere") && !index(p, " " $2 " ") && (w == "" || ($2 "") == (w ""))' \
     | while IFS="$TAB" read -r h_tag h_id h_pr; do
       if [ "$h_tag" = closed-pr ]; then
         say_held "" "Task $h_id: it reads as in progress only by its branch, whose pull request #$h_pr was closed unmerged"
@@ -569,6 +648,7 @@ if [ "$sel_rc" -eq 1 ]; then
         say_held "" "Task $h_id: it reads as in progress because its pull request #$h_pr was merged into another branch, not the base"
       fi
     done
+  [ -z "$want" ] || printf '%s\n' "orchestrate-select: Task $want is not ready: $(not_ready_why)" >&2
 fi
 
 case $sel_rc in
