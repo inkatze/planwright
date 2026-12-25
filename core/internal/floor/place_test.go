@@ -105,7 +105,7 @@ func TestAVariableIsReadWhereTheShellExpandsIt(t *testing.T) {
 		{`P=netrc; cat < ~/.$P`, secret, true},
 		{`P=netrc; cat ~/.$P`, secret, true},
 		{`P=netrc; cat "$HOME/.$P"`, askSecret, false},
-		{`D=~/.ssh; cat "$D/id_ed25519"`, []Class{ClassSecret, ClassUnresolved}, true},
+		{`D=~/.ssh; cat "$D/id_ed25519"`, secret, true},
 		{`P=git; IFS=,; $P push -f origin main`, []Class{ClassBranch}, true},
 
 		{`F=README.md; cat < $F`, nil, false},

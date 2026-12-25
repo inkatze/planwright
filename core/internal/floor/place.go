@@ -124,7 +124,11 @@ func (h *hits) places(f *syntax.File) map[*syntax.Stmt]place {
 func (t *tracker) verb(c *syntax.CallExpr) (string, []word) {
 	args := make([]word, 0, len(c.Args))
 	for _, a := range c.Args {
-		args = append(args, t.h.fill(a))
+		w := t.h.within(a)
+		if t.h.doubts(a) {
+			w.lit = false
+		}
+		args = append(args, w)
 	}
 	if args = builtinArgs(args); len(args) == 0 {
 		return "", nil

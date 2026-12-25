@@ -128,6 +128,7 @@ func (h *hits) writeTarget(w word, how string) {
 	}
 	h.credential(w, how)
 	hit, certain := protectedPath(w.text, w.lit)
+	certain = certain && !(h.mixed[w.text] && temporary(w.text))
 	switch {
 	case certain:
 		h.deny(ClassSecret, how+" writes a file that sets what the session may do")
@@ -508,7 +509,7 @@ func (h *hits) files(full, name string, args []word) {
 			}
 		}
 		hit, certain := protectedPath(t, a.lit)
-		certain = certain && !(h.inside && (temporary(t) || copiesFrom(name, args, i)))
+		certain = certain && !(h.mixed[a.text] && (temporary(t) || copiesFrom(name, args, i)))
 		hit = hit || h.guardedFrom(t)
 		switch {
 		case hit && certain && editing:

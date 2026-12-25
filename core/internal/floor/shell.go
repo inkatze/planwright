@@ -53,13 +53,10 @@ type hits struct {
 	// place is where the command being judged runs, and vars the variables the
 	// script it is in gives one literal value.
 	place place
-	vars  map[string]string
-	// opaque says the script runs text that may set any of vars, and splits
-	// holds the characters it makes the shell split words at.
-	opaque bool
-	splits separators
-	// inside is set while judging the reading that fills longer words.
-	inside bool
+	vars  variables
+	// mixed are the words of the command being judged that a variable's value
+	// is only a part of.
+	mixed map[string]bool
 	// limited is set once text judged passed the parsing limit.
 	limited bool
 }
@@ -113,10 +110,9 @@ func (h *hits) shell(src string, depth int) {
 		h.unsure("the command does not parse as shell", Kinds...)
 		return
 	}
-	from, outer, opaque, splits := h.place, h.vars, h.opaque, h.splits
-	defer func() { h.place, h.vars, h.opaque, h.splits = from, outer, opaque, splits }()
-	h.vars = knownVars(f)
-	h.opaque, h.splits = h.evaluates(f), separatorsOf(f)
+	from, outer := h.place, h.vars
+	defer func() { h.place, h.vars = from, outer }()
+	h.vars = variablesOf(f)
 	syntax.Walk(f, func(n syntax.Node) bool {
 		switch n := n.(type) {
 		case *syntax.CallExpr:
@@ -129,8 +125,12 @@ func (h *hits) shell(src string, depth int) {
 			// and their options, which run cd as the shell's own.
 			lead := 0
 			for i, a := range n.Args {
-				w := h.fill(a)
-				h.moved = h.moved || movers[progName(w.text)] ||
+				written := toWord(a)
+				w := written
+				if h.vars.any() {
+					w = h.within(a)
+				}
+				h.moved = h.moved || movers[progName(written.text)] || movers[progName(w.text)] ||
 					strings.HasPrefix(w.text, "--chdir") || w.text == "-C"
 				if i == lead {
 					switch {
@@ -145,12 +145,12 @@ func (h *hits) shell(src string, depth int) {
 				// A remote given another address is another repository under the
 				// same name: its configuration key, or git remote's verbs for it.
 				t := strings.ToLower(w.text)
-				h.repoMoved = h.repoMoved || remoteURL.MatchString(t) ||
+				h.repoMoved = h.repoMoved || remoteURL.MatchString(t) || w != written && remoteURL.MatchString(strings.ToLower(written.text)) ||
 					remote && (t == "set-url" || t == "add" || t == "rename")
 				remote = remote || t == "remote"
 			}
 		case *syntax.DeclClause:
-			h.moved = true
+			h.moved = h.moved || !plainDecl(n)
 			for _, a := range n.Args {
 				h.repoMoved = h.repoMoved || a.Name != nil && repoEnv[a.Name.Value]
 			}
@@ -186,11 +186,11 @@ func (h *hits) shell(src string, depth int) {
 					h.unsure("an environment assignment injects configuration or a program", Kinds...)
 				}
 			}
-			for i, words := range h.readings(n.Args) {
-				outer := h.inside
-				h.inside = outer || i == 1
-				h.command(words, depth)
-				h.inside = outer
+			for _, words := range h.readings(n.Args) {
+				outer := h.mixed
+				h.mixed = words.mixed
+				h.command(words.words, depth)
+				h.mixed = outer
 			}
 		case *syntax.DeclClause:
 			named, printing, nameref := false, false, false
@@ -232,53 +232,109 @@ func (h *hits) shell(src string, depth int) {
 	})
 }
 
-// fill is a word as the shell gives it to a command, a variable the script
-// gives one literal value read as that value.
+// fill is a word that is one variable read as the value the script gives it.
 func (h *hits) fill(w *syntax.Word) word {
 	if name, quoted, ok := simpleParam(w); ok {
-		// Unquoted, the shell splits the value and expands its globs.
-		if v, known := h.vars[name]; known && (quoted || !strings.ContainsAny(v, " \t\n*?[")) {
+		if v, known := h.vars.alone[name]; known && whole(v, quoted) {
 			return word{v, true}
 		}
 	}
 	return toWord(w)
 }
 
-// within is a word with each variable inside it that fill would read given its
-// value, the rest left as written.
+// whole reports a value the shell gives a command unchanged: unquoted, it
+// splits the value and expands its globs.
+func whole(v string, quoted bool) bool { return quoted || !strings.ContainsAny(v, " \t\n*?[") }
+
+// within is a word with each variable in it the script gives one literal value
+// read as that value, the rest left as written.
 func (h *hits) within(w *syntax.Word) word {
+	if !h.vars.any() {
+		return toWord(w)
+	}
+	start := true
 	return readWord(w, func(p *syntax.ParamExp, quoted bool) (string, bool) {
+		first := start
+		start = false
 		if !plainParam(p) {
 			return "", false
 		}
-		v, known := h.vars[p.Param.Value]
-		return v, known && (quoted || !strings.ContainsAny(v, " \t\n*?["))
+		v, known := h.vars.values[p.Param.Value]
+		// A home a value opens with is one only where it opens the word.
+		return v, known && whole(v, quoted) && (first && opens(w, p) || !strings.HasPrefix(v, "~"))
 	})
 }
 
+// opens reports whether the word begins with the expansion p.
+func opens(w *syntax.Word, p *syntax.ParamExp) bool {
+	part := w.Parts[0]
+	if q, ok := part.(*syntax.DblQuoted); ok && len(q.Parts) > 0 {
+		part = q.Parts[0]
+	}
+	return part == syntax.WordPart(p)
+}
+
+// reading is one way a command's words may read.
+type reading struct {
+	words []word
+	mixed map[string]bool
+}
+
 // readings are the ways a command's words may read, each judged on its own, so
-// one never hides an act another shows: with its variables' values, second with
-// those inside longer words too, and, where the value may not be what the
-// command is given, as written.
-func (h *hits) readings(args []*syntax.Word) [][]word {
+// one never hides an act another shows: with the values the script gives its
+// variables and, where a value may not be what the command is given, with only
+// the words that are one variable filled, and as written.
+func (h *hits) readings(args []*syntax.Word) []reading {
 	n := len(args)
+	if !h.vars.any() {
+		words := make([]word, 0, n)
+		for _, a := range args {
+			words = append(words, toWord(a))
+		}
+		return []reading{{words, nil}}
+	}
 	filled, inside, written := make([]word, n), make([]word, n), make([]word, n)
+	mixed := map[string]bool{}
 	doubt := false
 	for i, a := range args {
 		filled[i], inside[i], written[i] = h.fill(a), h.within(a), toWord(a)
-		if name, quoted, ok := simpleParam(a); ok && filled[i] != written[i] {
-			inside[i] = filled[i]
-			doubt = doubt || h.opaque || !quoted && h.splits.in(h.vars[name])
+		if filled[i] == written[i] && inside[i] != written[i] {
+			mixed[inside[i].text] = true
+		}
+		doubt = doubt || h.doubts(a)
+	}
+	for i := range args {
+		if filled[i] == inside[i] {
+			delete(mixed, inside[i].text)
 		}
 	}
-	out := [][]word{filled}
-	if doubt || !slices.Equal(inside, filled) {
-		out = append(out, inside)
-	}
+	out := []reading{{inside, mixed}}
 	if doubt {
-		out = append(out, written)
+		out = append(out, reading{filled, nil}, reading{written, nil})
 	}
 	return out
+}
+
+// doubts reports a word holding a variable whose value the command may not be
+// given as the script spells it.
+func (h *hits) doubts(w *syntax.Word) bool {
+	if !h.vars.any() {
+		return false
+	}
+	doubt := false
+	check := func(p *syntax.ParamExp, quoted bool) (string, bool) {
+		if !plainParam(p) {
+			return "", false
+		}
+		name := p.Param.Value
+		v, known := h.vars.values[name]
+		_, alone := h.vars.alone[name]
+		doubt = doubt || (known || alone) && (h.vars.opaque || !known || h.vars.changed[name] ||
+			!quoted && (h.vars.splits.in(v) || strings.Contains(v, "(") || v == "" && len(w.Parts) == 1))
+		return "", false
+	}
+	readWord(w, check)
+	return doubt
 }
 
 // separators are the characters a script sets the shell to split words at, or
@@ -333,24 +389,6 @@ func separatorsOf(f *syntax.File) separators {
 	})
 	out.any = out.any || uses > set
 	return out
-}
-
-// evaluates reports a script that runs text the call may not show in the shell
-// itself, by any name its variables give the builtin that does.
-func (h *hits) evaluates(f *syntax.File) bool {
-	found := false
-	syntax.Walk(f, func(n syntax.Node) bool {
-		if c, ok := n.(*syntax.CallExpr); ok && !found {
-			args := make([]word, 0, len(c.Args))
-			for _, a := range c.Args {
-				args = append(args, h.fill(a))
-			}
-			args = builtinArgs(args)
-			found = len(args) > 0 && args[0].lit && evaluators[args[0].text]
-		}
-		return !found
-	})
-	return found
 }
 
 // builtinArgs is a command past builtin, command and their options, which run
@@ -632,23 +670,47 @@ func programTexts(kind string, args []word) []word {
 	return texts
 }
 
-// knownVars are the variables a script gives one literal value: assigned
-// exactly once anywhere in it, in a statement of the top-level list that does
-// nothing else, and read only as a plain expansion after that statement. A
-// name the script uses any other way (read K, for K in, unset K, printf -v K,
-// an arithmetic assignment) may be set by that use, so it stays an expansion,
-// as does every variable of a script that sources or evaluates other text.
-func knownVars(f *syntax.File) map[string]string {
-	count, uses := map[string]int{}, map[string]int{}
+// variables are what a script says of its own.
+type variables struct {
+	// values are those it gives one literal value, and alone the ones of them
+	// a top-level statement of nothing else assigns a text it spells.
+	values, alone map[string]string
+	// opaque says the script runs text that may set any of them, changed
+	// names those it may set by a name given in quotes, and splits holds the
+	// characters it makes the shell split words at.
+	opaque  bool
+	changed map[string]bool
+	splits  separators
+}
+
+func (v variables) any() bool { return len(v.values)+len(v.alone) > 0 }
+
+// shellSets are the variables the shell sets or changes itself, whatever the
+// script gave them.
+var shellSets = wordSet(`_ PWD OLDPWD REPLY MAPFILE COPROC RANDOM SRANDOM SECONDS LINENO OPTARG OPTIND PIPESTATUS
+DIRSTACK FUNCNAME GROUPS HISTCMD UID EUID PPID SHELLOPTS IFS`)
+
+// namers are the builtins that set or unset a variable whose name they are
+// given; printf and wait do with an option.
+var namers = wordSet(`read mapfile readarray getopts unset let trap printf wait declare typeset local export readonly`)
+
+// variablesOf reads a script's variables. One with a literal value is assigned
+// exactly once anywhere, in a statement of the top level that surely runs
+// before each use, and used only as a plain expansion. A name the script uses
+// any other way (read K, for K in, unset K, printf -v K, an arithmetic
+// assignment) may be set by that use, so it stays an expansion, as does every
+// variable of a script that sources or evaluates other text by its own name.
+func variablesOf(f *syntax.File) variables {
+	out := variables{values: map[string]string{}, alone: map[string]string{}, changed: map[string]bool{}, splits: separatorsOf(f)}
+	uses, quoted := map[string]int{}, map[string]bool{}
 	reads := map[string][]syntax.Pos{}
 	tainted := map[string]bool{}
-	opaque := false
+	assigns, naming := false, false
+	var names []*syntax.CallExpr
 	syntax.Walk(f, func(n syntax.Node) bool {
 		switch n := n.(type) {
 		case *syntax.Assign:
-			if n.Name != nil {
-				count[n.Name.Value]++
-			}
+			assigns = true
 		case *syntax.ParamExp:
 			if n.Param != nil {
 				reads[n.Param.Value] = append(reads[n.Param.Value], n.Pos())
@@ -658,43 +720,168 @@ func knownVars(f *syntax.File) map[string]string {
 			for _, id := range identifier.FindAllString(n.Value, -1) {
 				uses[id]++
 			}
+		case *syntax.SglQuoted:
+			for _, id := range identifier.FindAllString(n.Value, -1) {
+				quoted[id] = true
+			}
+		case *syntax.LetClause:
+			naming = true
+		case *syntax.DeclClause:
+			naming = true
+			for _, a := range n.Args {
+				out.opaque = out.opaque || a.Name == nil && a.Value != nil && !toWord(a.Value).lit
+			}
 		case *syntax.CallExpr:
 			if len(n.Args) > 0 {
-				if w := toWord(n.Args[0]); w.lit && evaluators[path.Base(w.text)] {
-					opaque = true
-				}
+				names = append(names, n)
 			}
 		}
 		return true
 	})
-	out := map[string]string{}
-	if opaque {
+	for _, c := range names {
+		if w := toWord(c.Args[0]); w.lit && evaluators[path.Base(w.text)] {
+			out.opaque = true
+			return out
+		}
+	}
+	if !assigns {
 		return out
 	}
-	for _, st := range f.Stmts {
-		c, ok := st.Cmd.(*syntax.CallExpr)
-		if !ok || len(c.Args) > 0 || st.Background || st.Coprocess || st.Negated || len(st.Redirs) > 0 {
-			continue
+	var built []*syntax.Assign
+	take := func(a *syntax.Assign, st *syntax.Stmt, alone, first bool, within uint) {
+		if first {
+			within = 0
 		}
-		for _, a := range c.Assigns {
-			name := ""
-			if a.Name != nil {
-				name = a.Name.Value
+		if a.Name == nil || a.Append || a.Naked || a.Index != nil || a.Array != nil || a.Value == nil {
+			return
+		}
+		name := a.Name.Value
+		if tainted[name] || uses[name] != 1+len(reads[name]) ||
+			slices.ContainsFunc(reads[name], func(p syntax.Pos) bool {
+				return p.Offset() < st.End().Offset() || within > 0 && p.Offset() >= within
+			}) {
+			return
+		}
+		if w := toWord(a.Value); w.lit && alone {
+			out.alone[name] = w.text
+		}
+		from := (&hits{vars: out}).within(a.Value)
+		if home := strings.HasPrefix(from.text, "~"); !from.lit || shellSets[name] || strings.HasPrefix(name, "BASH") || home && !opensHome(a.Value, out.values) {
+			return
+		}
+		out.values[name] = from.text
+		built = append(built, a)
+	}
+	// walk follows a statement's && and || lists to the assignments in them.
+	// One that runs only where others succeeded gives its value to the rest of
+	// its own list, which ends at within, and to nothing after.
+	var top *syntax.Stmt
+	var walk func(st *syntax.Stmt, first bool, within uint)
+	walk = func(st *syntax.Stmt, first bool, within uint) {
+		if st.Background || st.Coprocess || st.Negated || len(st.Redirs) > 0 {
+			return
+		}
+		switch c := st.Cmd.(type) {
+		case *syntax.CallExpr:
+			for _, a := range c.Assigns {
+				if len(c.Args) == 0 {
+					take(a, st, st == top, first, within)
+				}
 			}
-			if name == "" || a.Append || a.Naked || a.Index != nil || a.Array != nil || a.Value == nil ||
-				count[name] != 1 || tainted[name] || uses[name] != 1+len(reads[name]) {
-				continue
+		case *syntax.DeclClause:
+			if plainDecl(c) {
+				for _, a := range c.Args {
+					take(a, st, false, first, within)
+				}
 			}
-			after := true
-			for _, p := range reads[name] {
-				after = after && p.Offset() >= st.End().Offset()
-			}
-			if w := toWord(a.Value); w.lit && after {
-				out[name] = w.text
+		case *syntax.BinaryCmd:
+			switch c.Op {
+			case syntax.OrStmt:
+				walk(c.X, first, c.X.End().Offset())
+			case syntax.AndStmt:
+				if within == 0 {
+					within = c.End().Offset()
+				}
+				walk(c.X, first, within)
+				walk(c.Y, false, within)
 			}
 		}
 	}
+	for _, top = range f.Stmts {
+		walk(top, true, 0)
+	}
+	h := &hits{vars: out}
+	for _, c := range names {
+		args := make([]word, 0, len(c.Args))
+		for _, a := range c.Args {
+			args = append(args, h.within(a))
+		}
+		if args = builtinArgs(args); len(args) == 0 || !args[0].lit {
+			continue
+		}
+		out.opaque = out.opaque || evaluators[args[0].text]
+		if !namers[args[0].text] {
+			continue
+		}
+		naming = true
+		out.opaque = out.opaque || setsAName(args) && slices.ContainsFunc(args[1:], func(a word) bool { return !a.lit })
+	}
+	for name := range quoted {
+		out.changed[name] = out.changed[name] || naming
+	}
+	// A value is no surer than those it is built from.
+	for _, a := range built {
+		for _, n := range namesIn(a.Value) {
+			out.changed[a.Name.Value] = out.changed[a.Name.Value] || out.changed[n]
+		}
+	}
+	out.splits.any = out.splits.any || naming && quoted["IFS"]
 	return out
+}
+
+// setsAName reports whether a builtin of namers sets the variables its words
+// name: printf and wait only with an option to.
+func setsAName(args []word) bool {
+	return args[0].text != "printf" && args[0].text != "wait" ||
+		len(args) > 1 && (!args[1].lit || strings.HasPrefix(args[1].text, "-"))
+}
+
+// opensHome reports a value whose leading ~ is the home: one no quote keeps,
+// or one a variable's value opens with.
+func opensHome(w *syntax.Word, values map[string]string) bool {
+	part := w.Parts[0]
+	if l, ok := part.(*syntax.Lit); ok {
+		return strings.HasPrefix(l.Value, "~")
+	}
+	if q, ok := part.(*syntax.DblQuoted); ok && len(q.Parts) > 0 {
+		part = q.Parts[0]
+	}
+	p, ok := part.(*syntax.ParamExp)
+	return ok && p.Param != nil && strings.HasPrefix(values[p.Param.Value], "~")
+}
+
+func namesIn(w *syntax.Word) []string {
+	var out []string
+	syntax.Walk(w, func(n syntax.Node) bool {
+		if p, ok := n.(*syntax.ParamExp); ok && p.Param != nil {
+			out = append(out, p.Param.Value)
+		}
+		return true
+	})
+	return out
+}
+
+// plainDecl reports a declaration that gives variables their values and no
+// attribute, none of them one that changes what a later path means.
+func plainDecl(n *syntax.DeclClause) bool {
+	switch n.Variant.Value {
+	case "export", "readonly", "declare", "typeset":
+	default:
+		return false
+	}
+	return len(n.Args) > 0 && !slices.ContainsFunc(n.Args, func(a *syntax.Assign) bool {
+		return a.Name == nil || movers[a.Name.Value]
+	})
 }
 
 var identifier = regexp.MustCompile(`[A-Za-z_][A-Za-z0-9_]*`)
@@ -781,7 +968,7 @@ func (h *hits) redirect(r *syntax.Redirect) {
 	case "<", "<&":
 		if r.Word != nil {
 			for _, w := range h.readings([]*syntax.Word{r.Word}) {
-				h.credential(w[0], "a redirect")
+				h.credential(w.words[0], "a redirect")
 			}
 		}
 		return
@@ -790,7 +977,12 @@ func (h *hits) redirect(r *syntax.Redirect) {
 		h.unsure("a redirect has no readable target", ClassSecret)
 		return
 	}
-	h.writeTarget(toWord(r.Word), "a redirect")
+	for _, w := range h.readings([]*syntax.Word{r.Word}) {
+		outer := h.mixed
+		h.mixed = w.mixed
+		h.writeTarget(w.words[0], "a redirect")
+		h.mixed = outer
+	}
 }
 
 func toWord(w *syntax.Word) word { return readWord(w, nil) }
