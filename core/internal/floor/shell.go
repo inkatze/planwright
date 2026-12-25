@@ -237,7 +237,7 @@ func (h *hits) moves(args []*syntax.Word, depth int) {
 		// The outermost script's own cd is followed; one in text it runs may
 		// move it where no statement of the script shows.
 		followed := i == lead && w.lit && (depth == 0 && dirBuiltins[w.text] || h.still(w.text, args[i+1:]))
-		h.moved = h.moved || !followed && (movers[progName(written.text)] || movers[progName(w.text)]) ||
+		h.moved = h.moved || !followed && w.text != "" && (movers[progName(written.text)] || movers[progName(w.text)]) ||
 			strings.HasPrefix(w.text, "--chdir") || w.text == "-C"
 		if i == lead {
 			switch {
@@ -272,9 +272,26 @@ func (h *hits) still(name string, args []*syntax.Word) bool {
 	case "cp":
 		_, plain := plainCopy(words)
 		return plain
+	case "read":
+		return readsPlainNames(words)
 	}
 	return false
 }
+
+// readsPlainNames reports a read into variables the script alone gives meaning
+// to. An option the shells disagree on is not followed, and every word is taken
+// for a name, since an option's value in one shell is a name in another.
+func readsPlainNames(args []word) bool {
+	return !slices.ContainsFunc(args, func(a word) bool {
+		if opts, ok := strings.CutPrefix(a.text, "-"); ok && a.lit {
+			opts = strings.TrimLeft(opts, "rse")
+			return opts != "" && opts != "a" && strings.IndexByte("ptnNdui", opts[0]) < 0
+		}
+		return !a.lit || strings.Contains(a.text, "[") || setsMeaning(leadingName.FindString(a.text))
+	})
+}
+
+var leadingName = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*`)
 
 // The limits on reading loops: items in one, readings of one command, and
 // readings all the loops of a call may add.

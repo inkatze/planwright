@@ -222,3 +222,37 @@ func TestACopyIsJudgedByTheFilesItWrites(t *testing.T) {
 		}
 	}
 }
+
+// REQ-D1.10: a command that writes no file it is given is not asked for the
+// paths it names.
+func TestACommandThatWritesNothingMayNameAGuardedPath(t *testing.T) {
+	const f = ".claude/settings.json"
+	passes(t,
+		`set -- `+f, `set -euo pipefail -- `+f, `: `+f, `type `+f, `which `+f, `du -sh `+f, `comm `+f+` b`, `ls b || exit `+f,
+		`find .claude -name '*.json' -type f`, `find .claude hooks -newer `+f+` -print0`, `find .claude/ -maxdepth 1 -fstype ext4`,
+		`awk '{print $1}' `+f, `awk -F : -v n=3 'NR==n {print $2}' `+f, `gawk -F: '/a/ {n++} END {print n}' `+f,
+	)
+	holds(t, ClassSecret, `du -sh a; rm `+f, `find .claude -name x; echo x > `+f, `awk '{print}' a > `+f, `find ~/.ssh/id_ed25519`, `awk '{print}' ~/.ssh/id_ed25519`)
+	asks(t, askSecret,
+		`hash -p `+f+` ls`, `hash `+f, `getopts a `+f, `jobs -x `+f, `set -k `+f, `set -a `+f, `set -o posix `+f, `set "$X" `+f, `wait -p V `+f, `unset PATH `+f,
+		`du() { rm "$1"; }; du `+f, `find() { rm "$1"; }; find `+f, `read() { rm "$1"; }; read `+f,
+		`/w/a/which `+f, `./du `+f, `other `+f,
+		`find .claude -fprint a`, `find .claude -fls a`, `find .claude -fprintf a %p`, `find .claude "$X"`, `find .claude *`, `find .claude -name *`, `find .claude -name *.json`, `find .claude -name [ab]`, `find .claude -delete`, `find .claude -exec cat {} +`, `find .claude -ok cat {} \;`,
+		`awk '{print > "a"}' `+f, `awk '{print | "cat"}' `+f, `awk '{system("ls")}' `+f, `awk '{"ls" | getline}' `+f, `awk '{getline x < "a"}' `+f, `awk -v "n=$X" '{print}' `+f, `set -oe posix `+f, `awk -f a.awk `+f,
+		`awk "$P" `+f, `awk "$X" '{print}' `+f, `awk -i inplace '{print}' `+f, `gawk '@load "x"; {print}' `+f, `gawk -E `+f,
+	)
+}
+
+// REQ-D1.10: a read into variables of the script's own moves no later path.
+func TestAReadOfPlainNamesMovesNothing(t *testing.T) {
+	passes(t,
+		`while read -r f; do echo x > notes; done`, `while IFS= read -r -d '' f g; do rm notes; done`, `read -rp 'Go on?' a; rm notes`,
+		`read -ra list; rm notes`, `read; rm notes`, `read -t5 a; rm notes`, `grep '' a; rm notes`,
+	)
+	asks(t, askSecret,
+		`read HOME; rm notes`, `read a PATH; rm notes`, `read -r CDPATH; rm notes`, `read "$N"; rm notes`, `read 'a[1]'; rm notes`, `read -aHOME; rm notes`,
+		`read 'HOME?dir'; rm notes`, `read -k a; rm notes`, `X=a; read 'X'; read "$X"; rm notes`, `read GIT_EXEC_PATH; rm notes`,
+		`xargs read; rm notes`, `mapfile a; rm notes`, `read -r f; rm "$f"`, `read GH_TOKEN; rm notes`,
+	)
+	holds(t, ClassSecret, `read -r a; rm .claude/settings.json`)
+}

@@ -492,7 +492,7 @@ func (h *hits) files(full, name string, args []word) {
 	if name == "git" || name == "gh" {
 		return
 	}
-	if readers[name] && !strings.Contains(full, "/") {
+	if (readers[name] || writesNothing(name, args)) && !strings.Contains(full, "/") {
 		return
 	}
 	editing := writers[name]
@@ -557,6 +557,80 @@ func (h *hits) files(full, name string, args []word) {
 	if plain {
 		h.copies(to, args)
 	}
+}
+
+// opensNothing write no file they are given, whatever their options, and
+// change nothing a later command is run by. hash and jobs are not among them:
+// one names the program a later word runs, the other runs one.
+var opensNothing = wordSet(`shift type return exit break continue sleep : umask ulimit times kill which du comm`)
+
+// setNames are the options set takes by name that change no later word.
+var setNames = wordSet(`errexit nounset pipefail noglob xtrace verbose noclobber errtrace functrace`)
+
+// writesNothing reports a command that, in the form given, writes no file its
+// words name.
+func writesNothing(name string, args []word) bool {
+	switch name {
+	case "set":
+		for i := 0; i < len(args); i++ {
+			t := args[i].text
+			if !args[i].lit {
+				return false
+			}
+			if t == "--" || t == "" || t[0] != '-' && t[0] != '+' {
+				return true
+			}
+			if strings.Trim(t[1:], "efuxvCETo") != "" {
+				return false
+			}
+			if strings.HasSuffix(t, "o") {
+				if i++; i >= len(args) || !setNames[args[i].text] {
+					return false
+				}
+			} else if strings.Contains(t, "o") {
+				return false
+			}
+		}
+		return true
+	case "find":
+		return findsOnly(args)
+	case "awk", "gawk", "mawk", "nawk":
+		return awkPrints(args)
+	}
+	return opensNothing[name]
+}
+
+// findsOnly reports a find that runs no program, none of its words one that may
+// expand to an action. Its own writing actions are asked where find is judged.
+func findsOnly(args []word) bool {
+	for _, a := range args {
+		t := a.text
+		if !a.lit || strings.HasPrefix(t, "-exec") || strings.HasPrefix(t, "-ok") {
+			return false
+		}
+	}
+	return true
+}
+
+// awkPrints reports an awk whose program the call spells and that only prints:
+// it has no redirect, pipe, command, include or extension, nor an option that
+// gives it one.
+func awkPrints(args []word) bool {
+	for i := 0; i < len(args); i++ {
+		t := args[i].text
+		switch {
+		case !args[i].lit:
+			return false
+		case t == "-F" || t == "-v":
+			if i++; i >= len(args) || !args[i].lit {
+				return false
+			}
+		case strings.HasPrefix(t, "-F") || strings.HasPrefix(t, "-v"):
+		default:
+			return !strings.HasPrefix(t, "-") && !strings.ContainsAny(t, ">|@") && !strings.Contains(t, "system") && !strings.Contains(t, "getline")
+		}
+	}
+	return false
 }
 
 // plainCopy gives the files a cp of named files writes: its last operand,
