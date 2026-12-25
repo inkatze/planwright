@@ -529,14 +529,17 @@ func (s *Store) Answers(ctx context.Context, source string) ([]Item, error) {
 	return items(ctx, s.db, "source=? AND kind='prompt' AND state='answered' AND sent IS NULL", source)
 }
 
-// AnswerSent marks an answer delivered to its asking session.
+// AnswerSent marks an answer delivered to its asking session, and with it the
+// operator's answers it was made of. One its owner gave withdrew a question of
+// the prompt and holds none of the operator's words.
 func (s *Store) AnswerSent(ctx context.Context, id string) error {
 	now := s.clock.Now().Unix()
 	return s.write(ctx, func(tx *sql.Tx) error {
 		if _, err := tx.ExecContext(ctx, "UPDATE inbox_items SET sent=? WHERE id=? AND state='answered'", now, id); err != nil {
 			return err
 		}
-		_, err := tx.ExecContext(ctx, "UPDATE answers SET delivered=? WHERE delivered IS NULL AND ask IN (SELECT id FROM asks WHERE prompt=?)", now, id)
+		_, err := tx.ExecContext(ctx, `UPDATE answers SET delivered=?1 WHERE delivered IS NULL AND ask IN (SELECT id FROM asks WHERE prompt=?2)
+			AND NOT EXISTS (SELECT 1 FROM asks WHERE prompt=?2 AND state='withdrawn')`, now, id)
 		return err
 	})
 }

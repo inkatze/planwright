@@ -81,6 +81,27 @@ func TestAPromptAnsweredAnotherWayTakesNoRecord(t *testing.T) {
 	}
 }
 
+// A prompt its owner answers after the operator answered part of it carries
+// none of the operator's words, so their answer is not delivered by it.
+func TestAPromptAnsweredAnotherWayDeliversNoRecord(t *testing.T) {
+	s, ctx := asking(t), t.Context()
+	s.raise(t, routing(""), "w:req-1", KindPrompt, "w", frame(relayedQuestion, approvalQuestion))
+	s.show(t, "desk", "use-1", relayedQuestion)
+	r := s.give(t, "Which day?", "Friday")[0]
+	if err := s.Answer(ctx, "w:req-1", "desk", `{"behavior":"deny","message":"not now"}`, 1000); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.AnswerSent(ctx, "w:req-1"); err != nil {
+		t.Fatal(err)
+	}
+	if p, err := s.PendingAnswers(ctx, "w"); err != nil || len(p) != 1 || p[0].ID != r.ID {
+		t.Errorf("pending: %+v, %v", p, err)
+	}
+	if got, err := s.Answers(ctx, "w"); err != nil || len(got) != 0 {
+		t.Errorf("the prompt is still to be sent: %+v, %v", got, err)
+	}
+}
+
 // A prompt raised again opens nothing twice, and one that is no selector, or
 // holds no question the core can read, opens nothing and is raised all the
 // same.
