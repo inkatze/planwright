@@ -15,6 +15,8 @@
 # Exit codes: 0 done, or nothing added, with the cause on stderr; 2 usage.
 set -u
 unset CDPATH
+unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE GIT_OBJECT_DIRECTORY \
+  GIT_CONFIG_PARAMETERS GIT_CONFIG_COUNT
 LC_ALL=C
 export LC_ALL
 

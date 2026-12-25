@@ -7,6 +7,8 @@
 # its first time.
 set -u
 unset CDPATH
+unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE GIT_OBJECT_DIRECTORY \
+  GIT_CONFIG_PARAMETERS GIT_CONFIG_COUNT
 LC_ALL=C
 export LC_ALL
 
@@ -125,6 +127,10 @@ assert_eq "with nothing slow the change is not even read" "0||yes" "$rc|$again|$
 write_report "$tmp/report.tsv" test-alpha.sh=9 test-beta.sh=20 test-new.sh=30
 retry
 assert_eq "touched slow files, a renamed one included, are not run again" "0||yes" "$rc|$again|$(unchanged)"
+git init -q -b main "$tmp/elsewhere"
+GIT_DIR="$tmp/elsewhere/.git" retry
+assert_eq "the change is read from the script's own repository, whatever GIT_DIR names" "0||yes" "$rc|$again|$(unchanged)"
+assert_contains "and the log says the change touches the file" "the change touches it" "$out"
 
 # 4. A change that reads as empty touches no file, so the slow file counts as
 #    untouched and runs again.
