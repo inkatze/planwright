@@ -793,7 +793,9 @@ launch_place() {
   lp_branch='' lp_dir=''
   changes_repo "$kind" || return 0
   lp_dir=${cwd:-${repo:-$(pwd -P)}}
-  if [ -n "$cwd" ]; then
+  if [ -n "$spec_branch" ]; then
+    lp_branch=$spec_branch
+  elif [ -n "$cwd" ]; then
     lp_branch=$(git -C "$cwd" symbolic-ref -q --short HEAD 2>/dev/null </dev/null) || lp_branch=''
   elif [ -n "$task" ]; then
     lp_branch="planwright/${task%/*}/task-${task#*/}"

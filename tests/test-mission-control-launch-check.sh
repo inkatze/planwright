@@ -257,6 +257,9 @@ printf '%s\n' '#!/bin/sh' \
 chmod +x "$tmp/bin/gh"
 try live-pr --pr 12
 asked "--pr 12 --branch planwright/flight/fix-0123abcd --dir $repo" "live: a launch onto a pull request names it and its branch"
+printf '%s\n' '#!/bin/sh' 'echo 1' >"$tmp/bin/gh"
+try live-spec --spec-branch planwright/demo/amendment-2
+asked "--branch planwright/demo/amendment-2 --dir $repo" "live: a launch onto a spec's pull request names the spec's branch"
 rm -f "$tmp/bin/gh"
 try_as worker demo:task-1
 asked "--branch planwright/demo/task-1 --dir $repo" "live: a task's launch names the task's branch"

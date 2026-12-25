@@ -33,8 +33,11 @@ Landing counts the pull requests open in the program's repositories whose
 branch is a unit's (a spec task's or a flight's) in that repository itself, and
 that [readiness](readiness.md) does not call ready. It holds only a launch that
 would open another: one given `--pr`, or whose branch already heads an open
-pull request, passes it. The forge is asked for readiness only while the count
-could still reach the hold.
+pull request, passes it; the branch is the spec's for one given
+`--spec-branch`. Only the program's own repositories are read, so a launch onto
+a branch's pull request in a repository the program does not list is held like
+any other, unless it is given `--pr`. The forge is asked for readiness only
+while the count could still reach the hold.
 
 ## An input that cannot be read
 
