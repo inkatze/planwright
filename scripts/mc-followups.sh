@@ -127,25 +127,26 @@ done
 
 due=$(mc_kb followup due --program "$program" --date "$day" ${event_args[@]+"${event_args[@]}"}) \
   || mc_fail "cannot read the follow-up ledger"
-rows=""
-if [ "$verb" = list ]; then
-  rows=$(mc_kb followup list --program "$program") || mc_fail "cannot read the follow-up ledger"
-elif [ -z "$due" ]; then
-  exit 0
-fi
 seen=""
 if [ -f "$raised" ]; then seen=$(cat "$raised") || mc_fail "cannot read $raised"; fi
+# While the record holds an id-only line, raise reads the whole ledger too:
+# what the store shows went off is recorded even when it is not due now.
+rows=""
+if [ "$verb" = list ] || printf '%s\n' "$seen" | grep -q "^[^$tab][^$tab]*\$"; then
+  rows=$(mc_kb followup list --program "$program") || mc_fail "cannot read the follow-up ledger"
+fi
+[ "$verb" = list ] || [ -n "$due$rows" ] || exit 0
 
 # tagged <tag> <rows>: the rows, each with the tag as a first field.
 tagged() { [ -z "$2" ] || printf '%s\n' "$2" | T=$1 awk '{ print ENVIRON["T"] "\t" $0 }'; }
 
 # The one reading of what went off: the events (E), the record (R), the due
-# rows (D) and, to list, the whole ledger (L). For raise, one
+# rows (D) and, when it was read, the whole ledger (L). For raise, one
 # <again|new><TAB><id><TAB><acked><TAB><trigger><TAB><owner><TAB><text> line
 # per due item that has not gone off for its present schedule, `again` for
 # one an id-only line holds, and one went<TAB><id><TAB><acked><TAB><trigger>
-# <TAB><event id> line per due item only the store shows went off for it; for
-# list, the lines the help describes.
+# <TAB><event id> line per open item, due or not, only the store shows went
+# off for it; for list, the lines the help describes.
 items=$(
   {
     tagged E "$events"
@@ -165,12 +166,14 @@ items=$(
       doy = int((153 * (m + (m > 2 ? -3 : 9)) + 2) / 5) + a[3] - 1
       return (era * 146097 + yoe * 365 + int(yoe / 4) - int(yoe / 100) + doy - 719468) * 86400 + a[4] * 3600 + a[5] * 60 + a[6]
     }
+    # bare: whether the record holds only the id of the item.
+    function bare(id) { return (id in old) && !(id in kept) }
     # went_off: whether the item went off for its present schedule, BY the
     # event that raised it.
     function went_off(id, acked, trig) {
       BY = "-"
       if ((id, acked, trig) in rec) { BY = rec[id, acked, trig]; return 1 }
-      if (!(id in old) || (id in kept)) return 0
+      if (!bare(id)) return 0
       if (id in last && (acked == "-" || (at(acked) && last[id] > at(acked)))) { BY = by[id]; return 1 }
       return acked == "-"
     }
@@ -189,11 +192,11 @@ items=$(
     $1 == "R" && NF > 2 { kept[$2] = 1; rec[$2, $3, $4] = $5 }
     $1 == "D" && came(acked, $5) {
       due[$2, acked, $5] = 1
-      if (ENVIRON["V"] == "raise") {
-        bare = ($2 in old) && !($2 in kept)
-        if (!went_off($2, acked, $5)) print (bare ? "again" : "new"), $2, acked, $5, $4, $7
-        else if (bare && acked != "-") print "went", $2, acked, $5, BY
-      }
+      if (ENVIRON["V"] == "raise" && !went_off($2, acked, $5)) print (bare($2) ? "again" : "new"), $2, acked, $5, $4, $7
+    }
+    $1 == "L" && ENVIRON["V"] == "raise" {
+      if ($6 == "open" && bare($2) && acked != "-" && went_off($2, acked, $5)) print "went", $2, acked, $5, BY
+      next
     }
     $1 == "L" && $6 == "open" && (went_off($2, acked, $5) || (($2, acked, $5) in due)) { print BY, $2, $4, $5, acked, $12, $7 }
   '

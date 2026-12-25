@@ -81,6 +81,23 @@ rm -rf "$events"
 raise_at "$base"
 expect_eq "it stays quiet once that event is pruned" ""
 
+# The same for an item whose trigger does not count at that pass: its event
+# is pruned already, or is older than the acknowledgement.
+for trigger_event in pruned older; do
+  reset_store
+  row f-1 event:merge-ready "raised since its acknowledgement" "$acked"
+  [ "$trigger_event" = pruned ] || emit_at $((raised_at - 120)) merge-ready pr-1
+  emit_at "$raised_at" followup-due f-1 "raised already"
+  printf 'f-1\n' >"$record"
+  raise_at "$base"
+  expect_eq "trigger event $trigger_event: an item the store shows raised is quiet" ""
+  expect_rc "trigger event $trigger_event: and the pass succeeds" 0
+  rm -rf "$events"
+  emit_at "$base" merge-ready pr-2
+  raise_at "$base"
+  expect_eq "trigger event $trigger_event: a later one does not raise it twice" ""
+done
+
 # --- an acknowledgement that cannot be read --------------------------------
 reset_store
 row f-1 "date:$day1" "acknowledged at no readable time" garbage
