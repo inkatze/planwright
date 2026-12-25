@@ -1115,7 +1115,8 @@ and stays up for the next, so `awaiting-input` outranks an earlier turn's
 **A launch whose session never starts.** A session writes its `init` event once
 it has read its first message. One given a launch message that has written none
 `PLANWRIGHT_STREAMJSON_INIT_BOUND` seconds after its start (default 600) is
-taken as hung. The supervisor ends it with everything it started, keeps what it
+taken as hung. The supervisor ends it with the processes that descend from it (one
+whose parent has already exited is not found, as with `stop`), keeps what it
 wrote as `failed-start.<epoch>-<attempt>.events.jsonl` and `.stderr.log` in the
 worker's runtime directory (the newest few attempts, which no later launch
 overwrites), and starts the session once more by itself. The new session gets
@@ -1127,7 +1128,7 @@ failed: `status` reads `ended` with `cause=no-init`, no pid file is left, and
 one high-priority queue item (and its push) names the worker, says where the
 logs are, and says to send again anything steered to it meanwhile. A worker
 mission control launched keeps its place under the host-wide bound until it is
-retired. An attempt that cannot be ended with everything it started is not
+retired. An attempt that cannot be ended with all of those is not
 retried, since what is left could run beside the new session; the launch then
 fails the same way, and the item says so. A first attempt that ends by itself
 before its `init` event is recorded as an exit, like any other, and not retried.

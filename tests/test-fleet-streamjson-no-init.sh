@@ -351,25 +351,29 @@ senv "$home" "$rec" -- steer sjn10 --message-file "$tmp/n10.first" >"$tmp/n10.ou
 { [ ! -L "$w/.init.queue" ] && [ "$(wc -l <"$w/.init.queue" | tr -d ' ')" = 1 ] && grep -q 'sent to the first attempt' "$w/.init.queue"; } \
   || fail "n10: the queue must hold the steer and nothing else, got: $(cat "$w/.init.queue")"
 ln -sf "$tmp/n10.other" "$w/.init.queue" || fail "n10: cannot link the queue again"
-# Every name the logs can get is already in use.
-n10_from=$(date +%s)
-n10_at=$n10_from
-while [ "$n10_at" -lt $((n10_from + 60)) ]; do
-  { ln -s "$tmp/n10.other" "$w/failed-start.$n10_at-1.events.jsonl" \
-    && ln -s "$tmp/n10.other" "$w/failed-start.$n10_at-1.stderr.log"; } || fail "n10: cannot take the names"
-  n10_at=$((n10_at + 1))
-done
+# Every name the logs can get is already in use, however late they are kept:
+# each look for the retry takes the names of the minute to come.
+n10_at=$(date +%s)
+retry_runs() {
+  rr_to=$(($(date +%s) + 60))
+  while [ "$n10_at" -lt "$rr_to" ]; do
+    { ln -s "$tmp/n10.other" "$w/failed-start.$n10_at-1.events.jsonl" \
+      && ln -s "$tmp/n10.other" "$w/failed-start.$n10_at-1.stderr.log"; } || fail "n10: cannot take the names"
+    n10_at=$((n10_at + 1))
+  done
+  [ "$(runs)" = 2 ]
+}
+! retry_runs || fail "n10: a retry ran before the first attempt was ended"
 expire n10
-poll_until --what 'the retry to run' -- sh -c "[ \"\$(wc -l <'$rec/runs' | tr -d ' ')\" = 2 ]" || fail "n10: no retry was made"
+poll_until --what 'the retry to run' -- retry_runs || fail "n10: no retry was made"
 senv "$home" "$rec" -- steer sjn10 --message-file "$tmp/n10.second" >"$tmp/n10.out" 2>&1 \
   || fail "n10: a steer to the retry must be taken: $(cat "$tmp/n10.out")"
 until_there 'the retried session to finish' "$w/result" "n10: the retried session never finished"
+poll_until --what 'the supervisor to go' -- fixture_none "$home/" || fail "n10: left running: $(fixture_report "$home/")"
 cmp -s "$tmp/n10.other" "$tmp/n10.want" || fail "n10: a kept log was written somewhere else: $(cat "$tmp/n10.other")"
 n10_log=$(find "$w" -name 'failed-start.*-1.events.jsonl' -type f)
 [ -n "$n10_log" ] && [ -f "${n10_log%.events.jsonl}.stderr.log" ] && [ ! -L "${n10_log%.events.jsonl}.stderr.log" ] \
   || fail "n10: both logs must be regular files, got: $(kept '*')"
-n10_at=${n10_log##*/failed-start.}
-[ "${n10_at%%-*}" -lt $((n10_from + 60)) ] || fail "n10: the logs were kept too late for this case to tell"
 { grep -q '"attempt":1' "$n10_log" && grep -qx 'attempt 1' "${n10_log%.events.jsonl}.stderr.log"; } \
   || fail "n10: a kept log is not whole: $(cat "$n10_log" "${n10_log%.events.jsonl}.stderr.log")"
 { [ "$(wc -l <"$rec/got" | tr -d ' ')" = 2 ] && tail -n 1 "$rec/got" | grep -q 'sent to the retry'; } \

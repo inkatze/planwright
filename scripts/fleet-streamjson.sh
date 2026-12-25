@@ -216,8 +216,9 @@
 # A START THAT HANGS. A session writes its init event once it has read its
 # first message. One given a launch message that has written none
 # PLANWRIGHT_STREAMJSON_INIT_BOUND seconds after its start (default 600) is
-# ended with everything it started, the message's writer and the tick, and
-# nothing else. What it wrote is kept as failed-start.*, and the supervisor
+# ended with the processes that descend from it, the message's writer and the
+# tick, and nothing else. A process whose parent has already exited is not
+# found, as with a stop. What it wrote is kept as failed-start.*, and the supervisor
 # starts the session once more, itself: it stays up throughout, so a launch or
 # a recover is refused meanwhile as over any live worker, and a stop ends the
 # retry with it. The new session gets the launch message whole, then the steers
@@ -226,7 +227,7 @@
 # either, whether it hangs or ends by itself, or that cannot be started, ends
 # the launch: the run's record reads cause=no-init, no pid file is left, and
 # one attention item says where the logs are and whether a steer has to be sent
-# again. An attempt that cannot be ended with all it started is not retried. A
+# again. An attempt that cannot be ended with all of those is not retried. A
 # first attempt that ends by itself is an exit like any other. A resumed
 # session is sent no message, so its init event is not waited for.
 #
@@ -5300,7 +5301,7 @@ load_stop_lib() {
 }
 
 # _end-attempt <worker> <dir> <pid> — internal: end the session <pid>, which
-# <dir>/worker.pid must record, with everything it started, the way a stop ends
+# <dir>/worker.pid must record, with what descends from it, the way a stop ends
 # a worker's tree, and nothing else of the worker: its supervisor, which runs
 # this, goes on to retry. Only that supervisor may, and only for an attempt out
 # of time. Non-zero when the session could not be found or did not go.
