@@ -472,6 +472,15 @@ recent runs in
 never fails: slow runners look the same in one run. A warning that repeats on
 every run points to the code.
 
+A pull request fails the per-file ceiling only for a test file it changes. In
+CI, each Linux shard runs a slow file the pull request does not change once
+more (`scripts/retry-slow-tests.sh`), and the gate reports both times, in the
+log and in the run's summary, instead of failing. When the pull request's
+changes or the second run cannot be read, the first time decides. A push to
+`main` judges every file, so a file only reported on a pull request can still
+fail `main`'s run. To run single files under the suite's own terms, use
+`mise run test -- --only <name>`, which may repeat.
+
 On GitHub Actions, the
 reference runner the budgets are measured on, an overrun fails CI's `check`
 job; on a dev box it only warns, loudly,

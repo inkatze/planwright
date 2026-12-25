@@ -911,6 +911,10 @@ gate_script="$(cat "$REPO_ROOT/scripts/ci-check-gate.sh")"
   assert_contains "the check job passes each report as --report" "$check_block" 'set -- "$@" --report "$r"'
   assert_contains "the test job runs one shard of the suite" "$test_block" 'mise run test -- --shard "$SHARD/$SHARDS"'
   assert_contains "the shard count comes from the matrix" "$test_block" 'SHARDS: ${{ strategy.job-total }}'
+  assert_contains "each shard runs slow files the pull request does not change once more" "$test_block" \
+    '/bin/bash scripts/retry-slow-tests.sh --base "origin/$BASE_REF"'
+  assert_contains "the second times join the shard's own report" "$test_block" '--report "$RUNNER_TEMP/timing-report.tsv"'
+  assert_contains "a push to main runs no file again" "$test_block" "if: github.event_name == 'pull_request'"
   assert_contains "each shard logs its runner's speed" "$test_block" 'run: /bin/sh scripts/ci-runner-speed.sh'
   assert_contains "each shard uploads its timing report" "$test_block" 'name: timing-report-${{ matrix.shard }}'
   assert_contains "the lint job runs every gate but the suite and the core jobs' gates" "$lint_block" "mise run check:non-test"
