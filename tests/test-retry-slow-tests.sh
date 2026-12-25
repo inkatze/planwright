@@ -188,6 +188,15 @@ for args in "" "--base main" "--report $tmp/report.tsv" "--base -x --report $tmp
   assert_eq "wrong use is refused: '${args%% *}' ..." 2 "$?"
 done
 
+# 9. Without its display helper the script adds nothing and fails nothing, so
+#    each slow file is judged on its first time.
+write_report "$tmp/report.tsv" test-alpha.sh=12
+write_report "$tmp/second.tsv" test-alpha.sh=4
+rm "$repo/scripts/echo-safety.sh"
+retry
+assert_eq "a missing helper adds no row, runs nothing and exits 0" "0||yes" "$rc|$again|$(unchanged)"
+assert_contains "the log says why" "echo-safety.sh cannot be read; each slow file is judged on its first time" "$out"
+
 if [ "$failures" -ne 0 ]; then
   echo "$failures check(s) failed" >&2
   exit 1

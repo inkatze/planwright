@@ -21,8 +21,12 @@ LC_ALL=C
 export LC_ALL
 
 repo_root="$(cd "$(dirname "$0")/.." && pwd -P)" || exit 2
+if [ ! -r "$repo_root/scripts/echo-safety.sh" ]; then
+  echo "retry-slow-tests: scripts/echo-safety.sh cannot be read; each slow file is judged on its first time" >&2
+  exit 0
+fi
 # shellcheck source=scripts/echo-safety.sh
-. "$(dirname "$0")/echo-safety.sh" || exit 2
+. "$repo_root/scripts/echo-safety.sh"
 
 say() { printf 'retry-slow-tests: %s\n' "$(sanitize_printable "$1" "(unprintable)")" >&2; }
 leave() {

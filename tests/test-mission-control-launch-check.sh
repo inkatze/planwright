@@ -90,6 +90,7 @@ refused() { [ "$RC" = 4 ] && [ ! -e "$reg/$NAME" ]; }
 # The calls themselves, without a launch around them.
 # shellcheck source=scripts/launch-holds-lib.sh
 . "$tree/scripts/launch-holds-lib.sh"
+[ -r "$tree/scripts/echo-safety.sh" ] || exit 1
 # shellcheck source=scripts/echo-safety.sh
 . "$tree/scripts/echo-safety.sh"
 script_dir="$tree/scripts"
