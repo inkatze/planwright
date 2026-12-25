@@ -553,3 +553,16 @@ func TestALaunchIsRefusedWhereTheLiveMarkCannotBeLeft(t *testing.T) {
 		t.Errorf("an admission left no mark: %v", err)
 	}
 }
+
+func TestAReadingIsPrintedWithoutControlCharacters(t *testing.T) {
+	d := newLaunchDesk(t)
+	d.setting(admission.BoundKey, "1")
+	d.session("mc-beta-b", "format\t1", "program\tbe\x1b[2Jta", "kind\tworker", "launched\t90", "seq\t2")
+	if _, out, errw := d.launch("holds"); !strings.Contains(out, "bound\theld\t") || strings.Contains(out+errw, "\x1b") {
+		t.Errorf("%q, %q", out, errw)
+	}
+	d.setting(admission.BoundKey, "ma\x1b[2Jny")
+	if _, out, errw := d.launch("holds"); !strings.Contains(errw, "could not be read") || strings.Contains(out+errw, "\x1b") {
+		t.Errorf("unreadable: %q, %q", out, errw)
+	}
+}
