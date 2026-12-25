@@ -204,7 +204,7 @@ func TestAResolverThatDiedIsNoAnswer(t *testing.T) {
 		{"killed", "kill -9 $$\n", "killed"},
 		{"its reader killed", "exit 137\n", "exit status 137"},
 		{"its shell could not run it", "exit 2\n", "exit status 2"},
-		{"it named no value", "exit 0\n", "no answer"},
+		{"it named no value", "exit 0\n", "no answer: a column is empty"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			d := newTierDesk(t)

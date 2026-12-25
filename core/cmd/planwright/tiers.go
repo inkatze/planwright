@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"flag"
@@ -144,7 +145,7 @@ func tiersJudge(ctx context.Context, root string, args []string, clk clock.Clock
 		return fail(context.Cause(ctx))
 	}
 	if !answered {
-		return fail(errors.New("no answer: " + strings.TrimSpace(notes)))
+		return fail(errors.New("no answer: " + cmp.Or(strings.TrimSpace(notes), "a column is empty")))
 	}
 	if live && !thrown {
 		fmt.Fprintln(out, "switch\tlive")
