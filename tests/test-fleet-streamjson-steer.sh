@@ -379,7 +379,7 @@ printf '%s\n' "$code" | grep -nE 'send-keys|paste-buffer|load-buffer|tmux' \
 fifo_lines=$(printf '%s\n' "$code" | grep -E 'in\.fifo|>&3' | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')
 want_lines=$(
   cat <<'LINES'
-rm -f "$1/in.fifo" "$1/out.fifo"
+rm -f -- "$1/in.fifo" "$1/out.fifo"
 mkfifo "$1/in.fifo" "$1/out.fifo" || return 2
 PLANWRIGHT_HOOK_HEARTBEAT=$sv_hb "$@" <"$sv_dir/in.fifo" >"$sv_dir/out.fifo" 2>>"$sv_dir/stderr.log" &
 exec 3>"$sv_dir/in.fifo"
