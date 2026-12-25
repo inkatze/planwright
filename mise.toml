@@ -75,7 +75,7 @@ dir = "{{ config_root }}/core"
 run = "go run ./cmd/planwright workflow-steps --root .."
 
 [tasks."check:measured-defaults"]
-description = "A shipped cost default (the model and effort tiers, the usage ladder, mission control's handover threshold, the idle end, the hosted-review rule) that this branch changes, against origin/main's merge base and uncommitted edits included, names the committed file that measures it (planwright defaults-check, core/internal/measured)"
+description = "A shipped cost default (the model and effort tiers, the usage ladder, mission control's handover threshold, the idle end, the hosted-review rule, whether sessions spend credits past the usage limit) that this branch changes, against origin/main's merge base and uncommitted edits included, names the committed file that measures it (planwright defaults-check, core/internal/measured)"
 env = { CGO_ENABLED = "0", GOFLAGS = "-mod=readonly" }
 dir = "{{ config_root }}/core"
 run = "go run ./cmd/planwright defaults-check --root .."
@@ -437,7 +437,7 @@ description = "bash 3.2 construct lint over every tracked shell file outside tes
 run = "/bin/sh scripts/check-bash32.sh lint"
 
 [tasks."check:test-time"]
-description = "test wall-clock budget gate: reads the per-file timing report scripts/run-tests.sh persisted (never re-runs the suite; the depends edge orders it after `test`) and compares it against config/test-time-budget.yml; measured >= budget trips, hard-failing on GitHub Actions and warning loudly elsewhere; fails closed on a missing, empty, malformed, or stale report, or a discovered test file with no entry (guard-coverage Task 7, REQ-E1.1, REQ-H1.3, D-8)"
+description = "test wall-clock budget gate: reads the per-file timing report scripts/run-tests.sh persisted (never re-runs the suite; the depends edge orders it after `test`) and compares it against config/test-time-budget.yml; measured >= budget trips, hard-failing on GitHub Actions, where a pull request only gets a report of a slow file it does not change, and warning loudly elsewhere; fails closed on a missing, empty, malformed, or stale report, or a discovered test file with no entry (guard-coverage Task 7, REQ-E1.1, REQ-H1.3, D-8)"
 depends = ["test"]
 run = "/bin/bash scripts/check-test-time.sh"
 
