@@ -578,6 +578,26 @@ func TestTheReviewLoopComparesAPassTheSkillStopped(t *testing.T) {
 	}
 }
 
+// REQ-H1.14: a pass whose work tree git could not read is not one that applied
+// nothing, so the loop is compared as going on past it, never left out.
+func TestTheReviewLoopComparesAnUnreadWorkTree(t *testing.T) {
+	f := newLoopFixture(t, false)
+	id := f.start()
+	index := filepath.Join(f.wt, ".git", "index")
+	kept, err := os.ReadFile(index)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.pass(id, "1", func() { writeFile(t, index, "no index") })
+	writeFile(t, index, string(kept))
+	f.pass(id, "1", func() { f.commit("a.go", "a fix a pass later") })
+	f.pass(id, "0")
+	window, details, _ := f.ended(id)
+	if !strings.Contains(window, "1 input, clean, uncounted (intended scope 1)") || len(details) != 1 || !strings.HasSuffix(details[0], `: pass 2: "a.go"`) {
+		t.Errorf("%q, %q", window, details)
+	}
+}
+
 // pass runs one pass that does the work given, found new dispositions
 // reported.
 func (f *loopFixture) pass(id, found string, work ...func()) {

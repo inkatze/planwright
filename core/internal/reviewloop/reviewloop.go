@@ -371,8 +371,8 @@ type Comparison struct {
 // whether each later pass's fixes lay in the files the new rule would have
 // had it review (those of the range the pass before moved, commits made
 // before it included, those it left uncommitted, and those of commits made
-// since). A loop still running, one the new rule decided, limits not set, or
-// a loop whose stop turns on a work tree that was not read are not judged.
+// since). A loop still running, one the new rule decided, one with no pass, or
+// limits not set are not judged.
 func Shadow(l Loop, cfg Config) (c Comparison, judged bool) {
 	c = Comparison{Loop: l, Config: cfg}
 	if l.Live || l.Outcome == "" || len(l.Passes) == 0 || cfg.Cap < 1 || cfg.Budget <= 0 {
@@ -407,10 +407,10 @@ func Shadow(l Loop, cfg Config) (c Comparison, judged bool) {
 		if prev.EndHead != p.StartHead || len(files) > 0 && newStart(i-1) != prev.EndHead {
 			continue
 		}
-		if prev.unread() {
-			return c, false
-		}
-		if prev.Clean {
+		// Live, the rule goes on over a tree it could not read. A loop with no
+		// start head was stored before trees were read: its passes are taken as
+		// clean, which hides no difference.
+		if prev.Clean || l.StartHead == "" && prev.unread() {
 			stop = i
 			break
 		}

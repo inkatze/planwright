@@ -469,7 +469,7 @@ func (c *loopCall) observe(ctx context.Context, l reviewloop.Loop, cfg reviewloo
 	}
 	compared, judged := reviewloop.Shadow(l, cfg)
 	if !judged {
-		fmt.Fprintln(c.errw, "review-loop: the loop was not compared: it holds no pass, its limits are not set, or where it would have stopped turns on a work tree that was not read")
+		fmt.Fprintln(c.errw, "review-loop: the loop was not compared: it holds no pass, or its limits are not set")
 		return
 	}
 	o := liveswitch.Observation{Differs: compared.Differs, Case: compared, Detail: compared.Detail()}

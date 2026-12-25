@@ -149,10 +149,17 @@ func TestTheShadowReadsUncommittedChangesAsApplied(t *testing.T) {
 	if c, judged := Shadow(loop(Tree{Clean: true}), cfg); !judged || c.Differs != FieldEndHead {
 		t.Errorf("a fix after a clean pass that applied nothing: %q, %v", c.Differs, judged)
 	}
-	// With no reading of the tree, where the new rule would have stopped is
-	// not known.
-	if c, judged := Shadow(loop(Tree{}), cfg); judged {
-		t.Errorf("a loop whose deciding tree was not read was judged: %q", c.Differs)
+	// Live, the rule would have gone on over a tree it could not read, with no
+	// file to review.
+	unread := loop(Tree{})
+	unread.StartHead = "h0"
+	if c, judged := Shadow(unread, cfg); !judged || c.Differs != FieldScope {
+		t.Errorf("a fix after a pass whose tree was not read: %q, %v", c.Differs, judged)
+	}
+	// A loop stored before trees were read had none to fail on, and takes the
+	// reading that hides no difference.
+	if c, judged := Shadow(loop(Tree{}), cfg); !judged || c.Differs != FieldEndHead {
+		t.Errorf("the same in a loop stored before trees were read: %q, %v", c.Differs, judged)
 	}
 }
 

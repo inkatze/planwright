@@ -64,10 +64,11 @@ loop that ends is then compared with where the new rule would have ended it:
   since the pass ahead of them ended (a fix the narrowed lens set would not
   have looked at).
 
-A loop with neither goes into the window as agreeing. One whose stop under the
-new rule turns on a work tree that could not be read is not compared, and the
-call says so. Each is recorded under
-the version of the rule that judged it.
+A loop with neither goes into the window as agreeing. A work tree that could
+not be read as a pass ended is not clean here either: live, the new rule would
+have gone on, so the comparison does. A loop stored before the core read work
+trees is compared as if each pass had left its tree clean. Each comparison is
+recorded under the version of the rule that judged it.
 
 ### Intended differences
 
