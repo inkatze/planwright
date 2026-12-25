@@ -665,9 +665,12 @@ func plainCopy(args []word) (to []string, ok bool) {
 }
 
 // copies judges the files a plain copy writes. The words it was given are
-// judged already, so its last operand only by where it lands.
+// judged already, so its last operand only by where it lands, and only where
+// its spelling is not a guarded one.
 func (h *hits) copies(to []string, args []word) {
-	h.resolved(to[0], "cp")
+	if hit, _ := protectedPath(to[0], true); !hit {
+		h.resolved(to[0], "cp")
+	}
 	from := len(h.out)
 	outer := h.mixed
 	defer func() { h.mixed = outer }()

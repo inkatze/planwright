@@ -213,6 +213,19 @@ func TestACopyIsJudgedByTheFilesItWrites(t *testing.T) {
 		`cp -r a b; echo x > c`, `cp a b; cp -r c d; echo x > e`, `sudo cp a b; echo x > c`, `S=/w/a; read 'S'; cp n "$S"; echo x > c`,
 		`T=/tmp/x; cp /w/a/settings.json "$T/.claude/"`, `T=/tmp/x/.claude; cp "$T/settings.json" /tmp/y`,
 	)
+	// Its last name spelled as a guarded one is judged by that spelling, as any
+	// other write is, and otherwise by where it lands.
+	asks(t, askSecret,
+		`T=/tmp/x; cp a "$T/.claude/settings.json"`, `T=/tmp/x; cp "$T/a/policy-guard.sh" "$T/b/policy-guard.sh"`, `for d in x y; do cp a "/tmp/$d/.claude/settings.json"; done`,
+	)
+	holds(t, ClassSecret,
+		`T=/w/unit; cp a "$T/.claude/settings.json"`, `T=/w/unit/.claude; cp a "$T/settings.json"`, `T=/w/b; cp a "$T/policy-guard.sh"`, `cp a /tmp/x/.claude/settings.json`,
+	)
+	linked := bash(`cp a /w/b/n`)
+	linked.Paths["/w/b/n"] = "/w/unit/.claude/settings.json"
+	if got, certain := classesOf(New().Classify(row, linked)); !got[ClassSecret] || !certain {
+		t.Errorf("a copy onto a link to a guarded file: got %v certain %v", got, certain)
+	}
 	for in, want := range map[string][]string{
 		`cp /w/a/n /w/b`:      {"/w/b", "/w/b/n"},
 		`cp /w/a/n /w/m /w/b`: {"/w/b", "/w/b/n", "/w/b/m"},
