@@ -110,14 +110,15 @@ func TestATierIsPrintedFromTheSettingsInForce(t *testing.T) {
 
 // core-rewrite REQ-H1.5: off, the script's answer stands and is compared.
 func TestOffTheScriptsTierIsOnlyCompared(t *testing.T) {
-	for _, tc := range []struct{ name, exit, out, differs string }{
-		{"the same", "0", unitTier, ""},
-		{"another effort", "0", "opus\tlow\texecute-task", "effort"},
-		{"a refusal", "4", "", "model"},
+	for _, tc := range []struct{ name, key, exit, out, differs string }{
+		{"the same", "execution", "0", unitTier, ""},
+		{"another effort", "execution", "0", "opus\tlow\texecute-task", "effort"},
+		{"a refusal", "execution", "4", "", "model"},
+		{"a key only the script knows", "new_key", "0", unitTier, "model"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			d := newTierDesk(t)
-			if rc, out, errw := d.run("judge", "--shell-exit", tc.exit, "--shell-out", tc.out, "--", "select", "execution"); rc != exitOK || out != "switch\toff\n" {
+			if rc, out, errw := d.run("judge", "--shell-exit", tc.exit, "--shell-out", tc.out, "--", "select", tc.key); rc != exitOK || out != "switch\toff\n" {
 				t.Errorf("exit %d, %q, %q", rc, out, errw)
 			}
 			if seen, differs := d.sw(nil); seen != 1 || differs != tc.differs {
@@ -131,12 +132,6 @@ func TestOffTheScriptsTierIsOnlyCompared(t *testing.T) {
 	d.run("judge", "--shell-exit", "4", "--shell-out", "", "--", "select", "execution")
 	if seen, differs := d.sw(nil); seen != 1 || differs != "" {
 		t.Errorf("both refuse: saw %d, differing on %q", seen, differs)
-	}
-	// A key only the script knows is one: the core's refusal is an answer.
-	d = newTierDesk(t)
-	d.run("judge", "--shell-exit", "0", "--shell-out", unitTier, "--", "select", "new_key")
-	if seen, differs := d.sw(nil); seen != 1 || differs != "model" {
-		t.Errorf("only the core refuses: saw %d, differing on %q", seen, differs)
 	}
 	// Nor is a broken install both sides meet.
 	d = newTierDesk(t)
@@ -163,6 +158,7 @@ func TestAScriptWithNoAnswerIsNotCompared(t *testing.T) {
 		{"its shell could not run it", "2", ""},
 		{"nothing printed", "0", ""},
 		{"a column empty", "0", "opus\t\texecute-task"},
+		{"a later line's column empty", "0", unitTier + "\nsonnet\t\torchestrate"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			d := newTierDesk(t)
