@@ -1779,8 +1779,9 @@ case $verb in
     # One arrival per worker waits for the arrivals lock, for all of the
     # worker's requests, and any other ends here. The waiter gives up its place
     # before it reads the journal, so a request recorded while the place was
-    # taken is one it reads, unless it dies or gives up waiting: then the
-    # watch's next pass raises it. A place whose arrival died counts as free.
+    # taken is one it reads. One left unread (the waiter died, gave up waiting
+    # or could not read the journal) is the watch's to raise, if no later
+    # arrival does. A place whose arrival died counts as free.
     ar_place="$ar_home/streamjson/$worker/arrival.lock"
     ar_queued() {
       ar_ahead=$(pw_lock_owner "$ar_place")
