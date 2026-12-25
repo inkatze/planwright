@@ -685,7 +685,7 @@ usage() {
 # can keep it from printing the usage at once. A verb added to the dispatch at
 # the end of this file must be added here too, or it is refused as unknown.
 case ${1:-} in
-  launch | answer | steer | recover | relaunch | alarm-scan | _tick | stop | status | pending | _supervise | _frame-check) ;;
+  launch | answer | steer | recover | relaunch | alarm-scan | _tick | _end-attempt | stop | status | pending | _supervise | _frame-check) ;;
   *) usage ;;
 esac
 
@@ -1158,6 +1158,16 @@ input_write_bound() {
 frame_bound=${PLANWRIGHT_STREAMJSON_FRAME_BOUND:-60}
 valid_posnum "$frame_bound" || frame_bound=60
 
+# How long a session given a launch message may take from its start to its init
+# event, in seconds. Well past the slowest healthy start on record (docs/fleet.md
+# has the figures), because ending a slow one costs more than waiting on a hung
+# one.
+init_bound=${PLANWRIGHT_STREAMJSON_INIT_BOUND:-600}
+valid_posnum "$init_bound" || init_bound=600
+
+# How many ended attempts' logs a worker directory keeps.
+failed_start_keep=4
+
 # frame_copy <file> — write the file to stdout in 4096-byte writes, the one way
 # a frame goes into a worker's input. A macOS named pipe holds 8192 bytes, and
 # a single write larger than its free space puts the first part in without
@@ -1480,7 +1490,8 @@ channel_live() {
 # on stdout; 3 the channel is dead; 4 the pipe has no
 # reader, nothing written; 1 the write itself failed; 5 the frame was cut
 # short, part of it may be in the pipe; 6 the launch message is still going
-# out, nothing written; 7 an earlier frame was cut short, nothing written; 129,
+# out, or the attempt it went to is being replaced (init_expire), nothing
+# written; 7 an earlier frame was cut short, nothing written; 129,
 # 130, 131 or 143 a signal ended the send, nothing written. Only 0, 1 and 5 can
 # have written anything, but for fifo_send_bounded's accepted residual: a close
 # clearing a claimed writer's scratch mid-frame reads as 3.
@@ -1501,11 +1512,12 @@ channel_live() {
 # regular file (3) before writing to it.
 frame_send() {
   frame_check "$2" || return 2
+  [ ! -e "$1/.init.expired" ] || return 6
   channel_live "$1" || return 3
   if [ -e "$1/.init.sending" ]; then
     fs_left=$(($3 * 5))
     while [ -e "$1/.init.sending" ]; do
-      [ "$fs_left" -gt 0 ] || return 6
+      [ "$fs_left" -gt 0 ] && [ ! -e "$1/.init.expired" ] || return 6
       fs_left=$((fs_left - 1))
       sleep 0.2
     done
@@ -1519,6 +1531,13 @@ frame_send() {
   set -f
   [ ! -e "$1/input-cut" ] || return 7
   fifo_send_bounded "$1/in.fifo" "$2" "$3"
+  fs_rc=$?
+  # A send that failed because its session was being ended went into a pipe the
+  # retry throws away, so no session holds any part of it.
+  case $fs_rc in
+    1 | 3 | 4 | 5) [ ! -e "$1/.init.expired" ] || return 6 ;;
+  esac
+  return "$fs_rc"
 }
 
 # way_back <worker> <dir> — how a worker whose input channel is lost comes back:
@@ -2295,10 +2314,119 @@ supervisor_tmpdir() {
   fi
 }
 
+# --- a session that never starts --------------------------------------------
+# A session given a launch message writes its init event once it has read it.
+# One that hangs first would hold its supervisor, its ticker and the message's
+# writer for good, with nothing to say so. While the init event is awaited
+# `.init.waiting` stands. The supervisor renames it when the event arrives
+# (init_watch) and the ticker when the time is up (init_expire): one rename
+# wins, so a session is never both started and ended.
+
+# init_expire <dir> — claim the wait as out of time and wake the supervisor's
+# read loop, which ends the attempt: the session is its child, so only it can
+# signal that pid with no chance of it having been reused. The newline ends any
+# line the session left unfinished, so the loop's read returns either way.
+init_expire() {
+  mv -- "$1/.init.waiting" "$1/.init.expired" 2>/dev/null || return 1
+  [ ! -p "$1/out.fifo" ] || printf '\n' >"$1/out.fifo"
+}
+
+# init_watch <dir> <line> — 0 while the attempt stands, 1 once its time ran
+# out. The events only a started session writes end the wait too, so a CLI that
+# changed its init event would not have every launch ended.
+init_watch() {
+  case $2 in
+    '{"type":"system",'*'"subtype":"init"'* | '{"type":"assistant",'* | '{"type":"user",'* \
+      | '{"type":"result",'* | '{"type":"control_request",'*)
+      init_claim "$1" || return 1
+      sv_waiting=0
+      ;;
+    *) [ ! -e "$1/.init.expired" ] ;;
+  esac
+}
+
+# init_claim <dir> — end the wait for the supervisor; 1 when the ticker already
+# claimed it.
+init_claim() {
+  mv -- "$1/.init.waiting" "$1/.init.started" 2>/dev/null || [ ! -e "$1/.init.expired" ] || return 1
+  rm -f "$1/.init.started" "$1/.init.queue"
+}
+
+# file_bytes <file> — its size, 0 when there is none.
+file_bytes() {
+  [ -f "$1" ] || {
+    printf 0
+    return 0
+  }
+  wc -c <"$1" | tr -d ' '
+}
+
+# failed_start_logs <dir> <attempt> <events-offset> <stderr-offset> — copy what
+# this attempt added to the capture and to stderr.log beside them, under names
+# no later launch writes, then drop all but the newest failed_start_keep
+# attempts. Sets fl_name, the two names' common start. A copy: both logs are
+# append-only and hold earlier runs.
+failed_start_logs() {
+  fl_now=$(now_epoch) || fl_now=0
+  fl_name="failed-start.$fl_now-$2"
+  (
+    umask 077
+    log_tail "$1/events.jsonl" "$3" >"$1/$fl_name.events.jsonl" \
+      && log_tail "$1/stderr.log" "$4" >"$1/$fl_name.stderr.log"
+  ) || printf '%s\n' "$me: could not keep all of the ended attempt's logs in $1" >&2
+  set +f
+  # Oldest first: the names sort by their epoch, then by attempt.
+  set -- "$1"/failed-start.*.events.jsonl
+  set -f
+  while [ $# -gt "$failed_start_keep" ]; do
+    rm -f -- "$1" "${1%.events.jsonl}.stderr.log"
+    shift
+  done
+}
+
+# log_tail <file> <offset> — what the file holds past that many bytes; nothing
+# when there is no file, a session that wrote nothing having made none.
+log_tail() {
+  [ ! -f "$1" ] || tail -c "+$(($2 + 1))" "$1"
+}
+
+# attempt_open <dir> <initial-msg-file> — fresh pipes for a fresh process: what
+# an earlier frame left half written is gone with the old pipe. The launch
+# message is on record as going out, and its init event as awaited, before any
+# pid file makes this worker one that can be sent to. No message, no wait: a
+# resumed session writes its init event only once a message reaches it.
+attempt_open() {
+  rm -f "$1/in.fifo" "$1/out.fifo"
+  mkfifo "$1/in.fifo" "$1/out.fifo" || return 2
+  set +f
+  rm -f "$1/input-cut" "$1/.init.sending" "$1/.init.waiting" "$1/.init.expired" "$1"/.frame.send.*.w
+  set -f
+  sv_waiting=0
+  if [ -s "$2" ]; then
+    { printf '' >"$1/.init.sending" && printf '' >"$1/.init.waiting"; } || return 2
+    sv_waiting=1
+  fi
+}
+
+# attempt_retry <dir> <initial-msg-file> — attempt_open for the second attempt.
+# Run under the journal lock, which every sender holds: a steer sent before it
+# is in .init.queue and joins the launch message, one sent after it goes into
+# the new pipe, and none does both.
+attempt_retry() {
+  if [ -s "$1/.init.queue" ]; then
+    cat -- "$1/.init.queue" >>"$2" || return 2
+  fi
+  attempt_open "$1" "$2" || return 2
+  rm -f "$1/.init.queue"
+}
+
 # supervise <worker> <dir> <initial-msg-file> <claude-argv...> — run the
 # worker owning both stdio ends; capture every stdout line; return the
 # worker's exit code. Runs in the process that IS the supervisor (launch
-# --foreground, or the re-exec'd detached process, so $$ is honest).
+# --foreground, or the re-exec'd detached process, so $$ is honest). A session
+# that never writes its init event is ended and started once more, by this same
+# process: its pid file stands throughout, so no launch or recover can start a
+# second session meanwhile, and a stop that ends it ends the retry with it.
 supervise() {
   sv_worker=$1
   sv_dir=$2
@@ -2326,17 +2454,8 @@ supervise() {
     esac
     sv_prev=$sv_a
   done
-  rm -f "$sv_dir/in.fifo" "$sv_dir/out.fifo"
-  mkfifo "$sv_dir/in.fifo" "$sv_dir/out.fifo" || return 2
-  # A fresh pipe and a fresh process: what an earlier frame left half written
-  # is gone with the old pipe. The launch message is on record as going out
-  # before any pid file makes this worker one that can be sent to.
-  set +f
-  rm -f "$sv_dir/input-cut" "$sv_dir/.init.sending" "$sv_dir"/.frame.send.*.w
-  set -f
-  if [ -s "$sv_init" ]; then
-    printf '' >"$sv_dir/.init.sending" || return 2
-  fi
+  rm -f "$sv_dir/.init.queue"
+  attempt_open "$sv_dir" "$sv_init" || return 2
   # The start is recorded first: a reader that finds the pid file finds, or
   # never finds, a start that was already there.
   record_start "$sv_dir" supervisor.pid "$$"
@@ -2355,6 +2474,94 @@ supervise() {
     printf '%s\n' "$sv_since" >"$sv_dir/replay-since" 2>/dev/null \
       || printf '%s\n' "$me: could not write $sv_dir/replay-since; worker $sv_worker's unread steers will not be reported" >&2
   fi
+  # The worker's own TMPDIR is the launch's; supervisor_tmpdir moves this
+  # process off it, so a retry puts it back for the spawn.
+  sv_tmpdir=${TMPDIR-}
+  sv_why=''
+  attempt_run 1 "$@"
+  case $? in
+    0) ;;
+    3)
+      sv_logs=$fl_name
+      sv_why='its one retry could not be started'
+      printf '%s\n' "$me: worker $sv_worker wrote no init event within ${init_bound}s; that attempt was ended, its logs are $sv_dir/$fl_name.*, and it is retried once" >&2
+      # Long enough to wait out a sender: each one's hold on the lock ends with
+      # the pipe it writes to, or at `.init.expired`.
+      if journal_lock "$sv_dir" 3000; then
+        if attempt_retry "$sv_dir" "$sv_init"; then
+          # An ignored SIGPIPE would be inherited by the session.
+          trap - PIPE
+          if [ -n "$sv_tmpdir" ]; then
+            TMPDIR=$sv_tmpdir
+            export TMPDIR
+          else
+            unset TMPDIR
+          fi
+          # The first attempt's record broker left its mark, which would pass
+          # for the retry's.
+          [ -z "${PLANWRIGHT_RECORD_SPOOL:-}" ] || rm -f "$PLANWRIGHT_RECORD_SPOOL/.ready"
+          attempt_run 2 "$@"
+          case $? in
+            0) sv_why='' ;;
+            3)
+              sv_why='so was its one retry'
+              sv_logs="$sv_logs.* and $fl_name"
+              ;;
+          esac
+        else
+          journal_unlock "$sv_dir"
+        fi
+      fi
+      ;;
+    *) return 2 ;;
+  esac
+  if [ -n "$sv_why" ]; then
+    [ "$sv_ec" != 0 ] || sv_ec=1
+    # The senders of these were told their message is queued.
+    sv_lost=''
+    [ ! -s "$sv_dir/.init.queue" ] || sv_lost=', and send again what was steered to it meanwhile'
+    sv_text="worker $sv_worker never started: its session was ended after ${init_bound}s with no init event, and $sv_why. Nothing of it is running. Launch it again$sv_lost. Logs in $sv_dir: $sv_logs.*"
+    # Recorded and reported before the pid files go, so no new launch can start
+    # between them and have its own record overwritten.
+    sv_now=$(now_epoch) || sv_now=0
+    printf 'exit\t%s\t%s\ttrue\tcause=no-init\n' "$sv_ec" "$sv_now" >"$sv_dir/result"
+    printf '%s\n' "$me: $sv_text" >&2
+    attention_failure "$sv_worker" "$sv_dir" "$sv_text" || :
+  fi
+  rm -f "$sv_init" "$sv_dir/.init.sending" "$sv_dir/.init.waiting" "$sv_dir/.init.expired" "$sv_dir/.init.queue"
+  rm -f "$sv_dir/worker.pid" "$sv_dir/supervisor.pid" "$sv_dir/worker.start" "$sv_dir/supervisor.start"
+  if [ "$sv_hook" = missing ]; then
+    # Retired (retire_session): whatever the stream said after, the run ended there.
+    sv_now=$(now_epoch) || sv_now=0
+    printf 'exit\t%s\t%s\ttrue\tcause=%s\n' "$sv_ec" "$sv_now" "$sv_stop_cause" >"$sv_dir/result"
+  elif [ ! -f "$sv_dir/result" ]; then
+    # The read loop ended with no `result` event: the worker exited without
+    # completing the protocol. This is an END record, not a completion —
+    # `cmd_status` renders a nonzero exit as `ended`, never `completed`, so a
+    # crash or non-zero exit is not conflated with success.
+    # A run can end on an API error with no result frame, the error only in
+    # the stream, and still exit zero.
+    sv_cause=$(death_cause "$sv_worker" "$sv_dir" '')
+    sv_now=$(now_epoch) || sv_now=0
+    if [ -n "$sv_cause" ]; then
+      printf 'exit\t%s\t%s\ttrue\t%s\n' "$sv_ec" "$sv_now" "$sv_cause" >"$sv_dir/result"
+    else
+      printf 'exit\t%s\t%s\n' "$sv_ec" "$sv_now" >"$sv_dir/result"
+    fi
+  fi
+  return "$sv_ec"
+}
+
+# attempt_run <attempt> <claude-argv...> — start the session on the pipes
+# attempt_open made and read it to its end, its exit code in sv_ec. 0 it ended;
+# 3 it wrote no init event in time and was ended, its logs kept; 2 it could not
+# be recorded, and was closed. The second attempt is started under the journal
+# lock, given back once the session can be found.
+attempt_run() {
+  sv_try=$1
+  shift
+  sv_ev_from=$(file_bytes "$sv_dir/events.jsonl")
+  sv_err_from=$(file_bytes "$sv_dir/stderr.log")
   # The hook self-check (hook_check, init_check): each run starts with no
   # heartbeat and no verdict.
   rm -f "$sv_dir/hook-heartbeat"
@@ -2363,8 +2570,11 @@ supervise() {
   PLANWRIGHT_HOOK_HEARTBEAT=$sv_hb "$@" <"$sv_dir/in.fifo" >"$sv_dir/out.fifo" 2>>"$sv_dir/stderr.log" &
   sv_pid=$!
   record_start "$sv_dir" worker.pid "$sv_pid"
-  if ! write_pidfile "$sv_dir/worker.pid" "$sv_pid"; then
-    # Fatal, like its sibling one line above, and for a sharper reason than
+  sv_wp=0
+  write_pidfile "$sv_dir/worker.pid" "$sv_pid" || sv_wp=1
+  [ "$sv_try" = 1 ] || journal_unlock "$sv_dir"
+  if [ "$sv_wp" = 1 ]; then
+    # Fatal, like its sibling in supervise, and for a sharper reason than
     # symmetry. `recover` decides a worker is orphaned by reading these pid
     # files; a worker running with no pid file published is invisible to that
     # check, so a resume would start a second session over a live one. The
@@ -2423,47 +2633,44 @@ supervise() {
   # open the stdout end immediately, unblocking the worker so it drains the
   # init. The background writer holds its own dup of fd 3; the parent keeps
   # fd 3 open for the whole run, so the worker's stdin never sees a premature
-  # EOF. sv_init is removed only after the writer has read it. No bound: a
-  # worker slow to start reads nothing until it is up, and the writer ends with
-  # the worker, whose exit fails the write. The message is out when the record
-  # goes, and frame_send waits for that.
+  # EOF. sv_init is removed only once no attempt needs it. No bound of its own:
+  # a worker slow to start reads nothing until it is up, and the writer ends
+  # with the worker, whose exit fails the write, or with the attempt, whose
+  # SIGTERM it passes on to the copy. The message is out when the record goes,
+  # and frame_send waits for that.
   {
-    (frame_copy "$sv_init" >&3)
+    wr_copy=''
+    trap 'kill -KILL "$wr_copy"; exit 0' TERM
+    frame_copy "$sv_init" >&3 &
+    wr_copy=$!
+    wait "$wr_copy"
+    wr_copy=''
     rm -f "$sv_dir/.init.sending"
   } 2>/dev/null &
   sv_init_writer=$!
   while IFS= read -r sv_line; do
+    if [ "$sv_waiting" = 1 ] && ! init_watch "$sv_dir" "$sv_line"; then
+      [ -z "$sv_line" ] || printf '%s\n' "$sv_line" >>"$sv_dir/events.jsonl"
+      break
+    fi
     printf '%s\n' "$sv_line" >>"$sv_dir/events.jsonl"
     handle_line "$sv_worker" "$sv_dir" "$sv_line"
   done <"$sv_dir/out.fifo"
+  sv_over=0
+  if [ "$sv_waiting" = 1 ] && ! init_claim "$sv_dir"; then
+    sv_over=3
+    /bin/sh "$self" _end-attempt "$sv_worker" "$sv_dir" </dev/null >/dev/null 3>&- \
+      || stop_bounded "$sv_pid"
+    [ ! -e "$sv_dir/.init.sending" ] || kill "$sv_init_writer" 2>/dev/null || :
+  fi
   kill "$sv_ticker" 2>/dev/null || :
   wait "$sv_ticker" 2>/dev/null || :
   wait "$sv_init_writer" 2>/dev/null || :
-  rm -f "$sv_init"
   exec 3>&-
-  wait "$sv_pid"
+  wait "$sv_pid" 2>/dev/null
   sv_ec=$?
-  rm -f "$sv_dir/worker.pid" "$sv_dir/supervisor.pid" "$sv_dir/worker.start" "$sv_dir/supervisor.start"
-  if [ "$sv_hook" = missing ]; then
-    # Retired (retire_session): whatever the stream said after, the run ended there.
-    sv_now=$(now_epoch) || sv_now=0
-    printf 'exit\t%s\t%s\ttrue\tcause=%s\n' "$sv_ec" "$sv_now" "$sv_stop_cause" >"$sv_dir/result"
-  elif [ ! -f "$sv_dir/result" ]; then
-    # The read loop ended with no `result` event: the worker exited without
-    # completing the protocol. This is an END record, not a completion —
-    # `cmd_status` renders a nonzero exit as `ended`, never `completed`, so a
-    # crash or non-zero exit is not conflated with success.
-    # A run can end on an API error with no result frame, the error only in
-    # the stream, and still exit zero.
-    sv_cause=$(death_cause "$sv_worker" "$sv_dir" '')
-    sv_now=$(now_epoch) || sv_now=0
-    if [ -n "$sv_cause" ]; then
-      printf 'exit\t%s\t%s\ttrue\t%s\n' "$sv_ec" "$sv_now" "$sv_cause" >"$sv_dir/result"
-    else
-      printf 'exit\t%s\t%s\n' "$sv_ec" "$sv_now" >"$sv_dir/result"
-    fi
-  fi
-  return "$sv_ec"
+  [ "$sv_over" = 0 ] || failed_start_logs "$sv_dir" "$sv_try" "$sv_ev_from" "$sv_err_from"
+  return "$sv_over"
 }
 
 # build_initial_msg <prompt-file> <out-file> — the REQ-A1.9 data path: the
@@ -4465,6 +4672,12 @@ cmd_steer() {
   fi
   st_why=$(frame_send "$dir" "$st_frame" "$st_bound")
   st_sent=$?
+  # A frame sent before the session's init event is lost if that attempt is
+  # ended, so it is kept for the retry, which reads this under the same lock.
+  if [ "$st_sent" = 0 ] && { [ -e "$dir/.init.waiting" ] || [ -e "$dir/.init.expired" ]; }; then
+    cat -- "$st_frame" >>"$dir/.init.queue" \
+      || printf '%s\n' "$me: the steer was delivered, but it could not be kept for a retry: if worker $worker has to be started again, send it again" >&2
+  fi
   rm -f "$st_frame"
   if [ -n "$st_prev" ]; then
     [ "$st_sent" = 0 ] || ln "$st_prev" "$dir/result" 2>/dev/null || :
@@ -4493,7 +4706,7 @@ cmd_steer() {
       ;;
     6)
       journal_unlock "$dir"
-      printf '%s\n' "$me: steer not delivered to worker $worker: its launch message is still being written (not finished within fleet_input_write_timeout_seconds); nothing was written. Send it again once the worker has started" >&2
+      printf '%s\n' "$me: steer not delivered to worker $worker: its launch message is still being written (not finished within fleet_input_write_timeout_seconds) or its start is being retried; nothing was written. Send it again once the worker has started" >&2
       exit "${held_sig:-4}"
       ;;
     7)
@@ -4936,17 +5149,46 @@ cmd_relaunch() {
   printf 'relaunched %s session %s\n' "$worker" "$sid"
 }
 
-cmd_stop() {
-  [ $# -ge 1 ] || usage
-  # The close this rung shares with the headless one, loaded here so a missing
-  # library costs `stop` and no other verb. Required rather than degraded:
-  # without it the close has no process match at all.
+# load_stop_lib — the close this rung shares with the headless one, loaded by
+# the verbs that need it so a missing library costs no other verb. Required
+# rather than degraded: without it the close has no process match at all.
+load_stop_lib() {
   if [ ! -r "$script_dir/fleet-stop-lib.sh" ]; then
     printf '%s\n' "$me: required helper $script_dir/fleet-stop-lib.sh missing or not readable" >&2
     exit 2
   fi
   # shellcheck source=scripts/fleet-stop-lib.sh
   . "$script_dir/fleet-stop-lib.sh"
+}
+
+# _end-attempt <worker> <dir> — internal: end the session <dir>/worker.pid
+# records, with everything it started, the way a stop ends a worker's tree, and
+# nothing else of the worker: its supervisor, which runs this, goes on to retry.
+# Non-zero when that session could not be found or did not go.
+cmd__end_attempt() {
+  [ $# -eq 2 ] || usage
+  valid_field "$1" || exit 2
+  ea_dir=$(worker_dir "$1") || exit 2
+  [ "$2" = "$ea_dir" ] && [ -d "$ea_dir" ] && [ ! -L "$ea_dir" ] || exit 2
+  load_stop_lib
+  stop_pidfiles=worker.pid
+  [ -n "$(stop_seeds "$ea_dir" "$stop_pidfiles")" ] || exit 1
+  # The session is the supervisor's child, which reaps it only once this
+  # returns, so a zombie counts as gone here.
+  stop_pid_live() {
+    pid_live "$1" || return 1
+    case $(stop_state "$1") in Z | X) return 1 ;; esac
+    return 0
+  }
+  stop_tracked=''
+  # The match is a newline, which no row of the process table holds: the pid
+  # file is the only seed.
+  release_processes "$ea_dir" "$NL" "$stop_pidfiles" 2
+}
+
+cmd_stop() {
+  [ $# -ge 1 ] || usage
+  load_stop_lib
   worker=$1
   shift
   valid_field "$worker" || {
@@ -5050,10 +5292,17 @@ cmd__tick() {
   }
   tk_grace=$(steer_grace)
   tk_i=0
+  tk_age=0
   while :; do
     sleep 1
     pid_live "$tk_sup" || exit 0
     pid_live "$tk_wrk" || exit 0
+    # Counted in beats, not read off the clock: a host that slept, or a clock
+    # that stepped, must not end a healthy start.
+    if [ -e "$tk_dir/.init.waiting" ]; then
+      tk_age=$((tk_age + 1))
+      [ "$tk_age" -lt "$init_bound" ] || ! init_expire "$tk_dir" || exit 0
+    fi
     # Every beat, not every tick: a receipt the journal lock refused is the
     # one thing here that someone is waiting on.
     receipt_drain "$tk_worker" "$tk_dir" 1 || :
@@ -6027,6 +6276,7 @@ case $cmd in
   relaunch) cmd_relaunch "$@" ;;
   alarm-scan) cmd_alarm_scan "$@" ;;
   _tick) cmd__tick "$@" ;;
+  _end-attempt) cmd__end_attempt "$@" ;;
   stop) cmd_stop "$@" ;;
   status) cmd_status "$@" ;;
   pending) cmd_pending "$@" ;;
