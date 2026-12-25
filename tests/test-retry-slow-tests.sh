@@ -1,0 +1,189 @@
+#!/bin/bash
+# Tests for scripts/retry-slow-tests.sh (core-rewrite REQ-G1.4): a test file
+# over the per-file limit that the change does not touch runs once more, and
+# its second time joins the report as a `retry` row. A file the change touches
+# is never retried, and whenever the change or the second run cannot be read
+# the report stays as it was, so scripts/check-test-time.sh judges the file on
+# its first time.
+set -u
+unset CDPATH
+LC_ALL=C
+export LC_ALL
+
+REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+
+failures=0
+assert_eq() {
+  if [ "$2" = "$3" ]; then
+    echo "ok: $1"
+  else
+    echo "FAIL: $1 (expected '$2', got '$3')" >&2
+    failures=$((failures + 1))
+  fi
+}
+assert_contains() {
+  case "$3" in
+    *"$2"*) echo "ok: $1" ;;
+    *)
+      echo "FAIL: $1 (missing '$2' in output; got: $3)" >&2
+      failures=$((failures + 1))
+      ;;
+  esac
+}
+
+tmp="$(mktemp -d "${TMPDIR:-/tmp}/test-retry-slow-tests.XXXXXX")" || exit 1
+trap 'rm -rf "$tmp"' EXIT
+
+# A repository of its own: the script finds the limit, the suite and the
+# history from where it lives.
+repo="$tmp/repo"
+mkdir -p "$repo/scripts" "$repo/config" "$repo/tests/lib" "$tmp/bin"
+cp "$REPO_ROOT/scripts/retry-slow-tests.sh" "$REPO_ROOT/scripts/echo-safety.sh" "$repo/scripts/" || exit 1
+printf -- '---\nper_file_seconds: 10  # the limit\nsuite_mean_file_seconds: 5\n' >"$repo/config/test-time-budget.yml"
+for n in alpha beta gamma old; do
+  printf '#!/bin/bash\nexit 0\n# %s\n' "$n" >"$repo/tests/test-$n.sh"
+done
+g() {
+  git -C "$repo" -c user.name=t -c user.email=t@example.invalid -c commit.gpgsign=false \
+    -c core.hooksPath=/nonexistent "$@"
+}
+g init -q -b main
+g add -A
+g commit -q -m base
+g checkout -q -b change
+printf '# changed\n' >>"$repo/tests/test-beta.sh"
+printf 'helper\n' >"$repo/tests/lib/test-alpha.sh"
+g mv tests/test-old.sh tests/test-new.sh
+g add -A
+g commit -q -m change
+
+# The stub logs its arguments and what it was given, and leaves the report the
+# case wants. A file named in STUB_FAIL makes the run fail as a test would.
+cat >"$tmp/bin/mise" <<'EOF'
+#!/bin/bash
+printf '%s\n' "$@" >"$STUB_LOG.args"
+printf '%s\n' "$PLANWRIGHT_TEST_FILE_DEADLINE" >"$STUB_LOG.deadline"
+echo run >>"$STUB_LOG.runs"
+[ -z "${STUB_SECOND:-}" ] || cp "$STUB_SECOND" "$PLANWRIGHT_TEST_TIMING_REPORT"
+exit "${STUB_RC:-0}"
+EOF
+chmod +x "$tmp/bin/mise"
+
+# write_report <path> <name>=<seconds>...
+write_report() {
+  wr_path=$1
+  shift
+  {
+    printf 'planwright-test-timing\t2\tclock=fixture\tshard=1/2\n'
+    for e in "$@"; do printf 'file\t%s\t%s\t0.000\n' "${e%%=*}" "${e#*=}"; done
+    printf 'suite\twall\t40\n'
+  } >"$wr_path"
+}
+
+# retry [<base>] runs the script on report.tsv and leaves $rc, $out, the files
+# run again in $again and the added rows in $rows.
+retry() {
+  rm -f "$tmp/log".*
+  cp "$tmp/report.tsv" "$tmp/before.tsv"
+  out="$(PATH="$tmp/bin:$PATH" STUB_LOG="$tmp/log" STUB_SECOND="${second-$tmp/second.tsv}" STUB_RC="${stub_rc:-0}" \
+    /bin/bash "$repo/scripts/retry-slow-tests.sh" --base "${1:-main}" --report "$tmp/report.tsv" 2>&1)"
+  rc=$?
+  again=""
+  [ ! -f "$tmp/log.args" ] || again="$(tr '\n' '|' <"$tmp/log.args")"
+  rows="$(awk -F'\t' '$1 == "retry" { print $2 "=" $3 }' "$tmp/report.tsv" | tr '\n' '|')"
+}
+unchanged() {
+  if cmp -s "$tmp/before.tsv" "$tmp/report.tsv"; then echo yes; else echo no; fi
+}
+
+# 1. Of the slow files only the untouched one runs again, once, and its
+#    second time joins the report, whose own rows stand.
+write_report "$tmp/report.tsv" test-alpha.sh=12.5 test-beta.sh=13 test-gamma.sh=9.999 test-new.sh=14
+write_report "$tmp/second.tsv" test-alpha.sh=4.25
+retry
+assert_eq "a retry exits 0" 0 "$rc"
+assert_eq "only the untouched slow file runs again" "run|test|--|--only|test-alpha.sh|" "$again"
+assert_eq "it runs once" 1 "$(wc -l <"$tmp/log.runs" | tr -d ' ')"
+assert_eq "its second time joins the report" "test-alpha.sh=4.25|" "$rows"
+assert_eq "the report's own rows stand" "yes" \
+  "$(grep -v '^retry' "$tmp/report.tsv" | cmp -s - "$tmp/before.tsv" && echo yes || echo no)"
+assert_eq "a second run is bounded at twice the limit" 20 "$(cat "$tmp/log.deadline")"
+
+# 2. The limit itself is slow, two untouched files run together, and a second
+#    time over the limit is recorded as it is.
+write_report "$tmp/report.tsv" test-alpha.sh=10 test-gamma.sh=11
+write_report "$tmp/second.tsv" test-alpha.sh=3 test-gamma.sh=15.5
+retry
+assert_eq "both untouched slow files run in one go" \
+  "run|test|--|--only|test-alpha.sh|--only|test-gamma.sh|" "$again"
+assert_eq "both second times join the report" "test-alpha.sh=3|test-gamma.sh=15.5|" "$rows"
+
+# 3. Nothing slow, and nothing slow but what the change touches: no run.
+write_report "$tmp/report.tsv" test-alpha.sh=9 test-beta.sh=2
+retry no-such-revision
+assert_eq "with nothing slow the change is not even read" "0||yes" "$rc|$again|$(unchanged)"
+write_report "$tmp/report.tsv" test-alpha.sh=9 test-beta.sh=20 test-new.sh=30
+retry
+assert_eq "touched slow files, a renamed one included, are not run again" "0||yes" "$rc|$again|$(unchanged)"
+
+# 4. A change that reads as empty touches no file, so the slow file counts as
+#    untouched and runs again.
+write_report "$tmp/report.tsv" test-beta.sh=13
+write_report "$tmp/second.tsv" test-beta.sh=5
+retry change
+assert_eq "an empty change leaves the slow file untouched, so it runs again" "test-beta.sh=5|" "$rows"
+
+# 5. What cannot be read adds nothing: the file is judged on its first time.
+write_report "$tmp/report.tsv" test-alpha.sh=12
+retry no-such-revision
+assert_eq "an unreadable change runs nothing and leaves the report" "0||yes" "$rc|$again|$(unchanged)"
+assert_contains "the log says the first time decides" "judged on its first time" "$out"
+second='' stub_rc=2 retry
+assert_eq "a runner that leaves no report leaves the first one" "0|yes" "$rc|$(unchanged)"
+assert_contains "the log says so" "judged on its first time" "$out"
+write_report "$tmp/other.tsv" test-gamma.sh=1
+second="$tmp/other.tsv" retry
+assert_eq "a second report without the file adds nothing" "0|yes" "$rc|$(unchanged)"
+printf 'planwright-test-timing\t2\nfile\ttest-alpha.sh\tsoon\t0\n' >"$tmp/other.tsv"
+second="$tmp/other.tsv" retry
+assert_eq "a second time that is no number adds nothing" "0|yes" "$rc|$(unchanged)"
+mv "$repo/config/test-time-budget.yml" "$tmp/budget"
+retry
+assert_eq "an unreadable limit runs nothing and leaves the report" "0||yes" "$rc|$again|$(unchanged)"
+mv "$tmp/budget" "$repo/config/test-time-budget.yml"
+
+# 6. A second run that fails its tests does not undo the first, which passed:
+#    its time is recorded and the log says it failed.
+write_report "$tmp/second.tsv" test-alpha.sh=6
+stub_rc=1 retry
+assert_eq "a second run that fails still gives its time" "0|test-alpha.sh=6|" "$rc|$rows"
+assert_contains "the log says the second run failed" "second run failed" "$out"
+
+# 7. The options the retry hands the runner are ones the runner takes.
+cat >"$tmp/bin/mise" <<EOF
+#!/bin/bash
+shift 3
+PLANWRIGHT_TEST_SLOT_DIR="$tmp/pool" PLANWRIGHT_TEST_DURATIONS="" exec /bin/bash "$REPO_ROOT/scripts/run-tests.sh" "\$@" "$repo/tests"
+EOF
+write_report "$tmp/report.tsv" test-alpha.sh=12
+retry
+case "$rows" in
+  test-alpha.sh=[0-9]*) echo "ok: the real runner takes the retry and times the file" ;;
+  *)
+    echo "FAIL: the real runner gave no second time: $out" >&2
+    failures=$((failures + 1))
+    ;;
+esac
+
+# 8. Usage.
+for args in "" "--base main" "--report $tmp/report.tsv" "--base -x --report $tmp/report.tsv" "--base main --report $tmp/report.tsv extra"; do
+  # shellcheck disable=SC2086
+  /bin/bash "$repo/scripts/retry-slow-tests.sh" $args >"$tmp/usage.out" 2>&1
+  assert_eq "wrong use is refused: '${args%% *}' ..." 2 "$?"
+done
+
+if [ "$failures" -ne 0 ]; then
+  echo "$failures check(s) failed" >&2
+  exit 1
+fi
+echo "all checks passed"
