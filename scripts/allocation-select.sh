@@ -20,7 +20,9 @@
 #
 # Resolution stays DETERMINISTIC table lookup plus config-file reads: no
 # network, no LLM call, no subprocess beyond the shared knob resolver chain
-# (REQ-A1.1; the D-18 no-LLM-daemon-mechanics floor it inherits).
+# (REQ-A1.1; the D-18 no-LLM-daemon-mechanics floor it inherits). Without --own
+# the answer is then handed to the core (`planwright tiers judge`), which
+# compares it or, once its switch is on, gives its own.
 #
 # THE TABLE. One row per selection key:
 #
@@ -97,9 +99,8 @@
 # axes separate means adding a step cannot widen the command enum
 # — the enum is untouched by construction, not merely by convention.
 #
-# THE SHIPPED DEFAULT IS `inherit` for every step type, so a step resolves to
-# the unit's own tier and per-step keys change runtime behavior by exactly
-# nothing until an operator configures one (D-13).
+# A STEP TYPE NO LAYER SETS IS `inherit`, so it resolves to the unit's own tier
+# (D-13). config/defaults.yml holds what ships for the ones it names.
 #
 # APPLICATION IS ONE-DIRECTIONAL, and this script does NOT perform it: it only
 # resolves the configured cell. allocation-adapt.sh owns the comparison — a

@@ -6,6 +6,10 @@ held gets one refusal naming each input that held it. Its live switch is off
 when it merges: until it goes live, `scripts/mission-control-launch.sh` decides
 with its own two holds and the core only compares.
 
+That script is the only caller. A worker an orchestrator starts through
+`scripts/orchestrate-meta-step.sh` is not judged: the script records its row
+afterwards (`adopt`), so it counts for later launches only.
+
 ## The inputs
 
 | Input | Holds when | Setting |
