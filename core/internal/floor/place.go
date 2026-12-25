@@ -75,7 +75,8 @@ type tracker struct {
 	h  *hits
 	at map[*syntax.Stmt]place
 	// moves says the script changes directory at all, and adrift that it does
-	// so where no statement shows it: in a function, or by a variable cd reads.
+	// so where no statement shows it: in a function, by a variable cd reads, or
+	// by a name it gave another meaning.
 	moves, adrift bool
 	// moving are the loops that hold a move, whose body may start where an
 	// earlier round left.
@@ -97,6 +98,8 @@ func (h *hits) places(f *syntax.File) map[*syntax.Stmt]place {
 		}
 		around = append(around, n)
 		switch n := n.(type) {
+		case *syntax.FuncDecl:
+			t.adrift = t.adrift || n.Name != nil && (dirBuiltins[n.Name.Value] || n.Name.Value == "builtin" || n.Name.Value == "command")
 		case *syntax.Assign:
 			t.adrift = t.adrift || n.Name != nil && cdReads[n.Name.Value]
 		case *syntax.CallExpr:
@@ -115,6 +118,7 @@ func (h *hits) places(f *syntax.File) map[*syntax.Stmt]place {
 		}
 		return true
 	})
+	h.wanders = t.moves
 	t.list(f.Stmts, h.place)
 	return t.at
 }
@@ -209,9 +213,11 @@ func (t *tracker) command(c syntax.Command, in place) (ok, bad place) {
 			rok, rbad := t.stmt(c.Y, lbad)
 			return lok.or(rok), rbad
 		}
-		// Each side of a pipe runs in a shell of its own.
+		// Each side of a pipe runs in a shell of its own, save that some shells
+		// run the last one themselves.
 		t.stmt(c.X, in)
-		t.stmt(c.Y, in)
+		ok, bad := t.stmt(c.Y, in)
+		return in.or(ok), in.or(bad)
 	case *syntax.Subshell:
 		t.list(c.Stmts, in)
 	case *syntax.Block:

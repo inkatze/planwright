@@ -141,12 +141,36 @@ func (h *hits) writeTarget(w word, how string) {
 	}
 }
 
-// resolved judges where a readable path lands, from the caller's facts alone.
+// resolved judges where a readable path lands, from the caller's facts alone,
+// under each directory the command may run in.
 func (h *hits) resolved(p, how string) {
-	switch {
-	case h.moved:
+	if h.moved || relative(p) && (h.place.lost || len(h.place.dirs) == 0) {
 		h.unsure(how+" writes a path the command itself may have moved", ClassSecret)
 		return
+	}
+	if !relative(p) || len(h.place.dirs) == 1 && h.place.dirs[0] == "" {
+		h.landed(p, how)
+		return
+	}
+	from := len(h.out)
+	for _, d := range h.place.dirs {
+		at := under(d, p)
+		switch hit, certain := protectedPath(at, true); {
+		case certain:
+			h.deny(ClassSecret, how+" writes a file that sets what the session may do")
+		case hit:
+			h.unsure(how+" writes a path that may set what the session may do", ClassSecret)
+		}
+		h.landed(at, how)
+	}
+	if len(h.place.dirs) > 1 && slices.ContainsFunc(h.out[from:], func(x Hit) bool { return x.Certain }) {
+		h.demote(from, how+" writes a path that may set what the session may do")
+	}
+}
+
+// landed judges where one path lands.
+func (h *hits) landed(p, how string) {
+	switch {
 	case strings.Contains(p, "..") || strings.HasPrefix(p, "/proc/") || strings.HasPrefix(p, "/dev/fd/"):
 		h.unsure(how+" writes a path that cannot be read as written", ClassSecret)
 		return

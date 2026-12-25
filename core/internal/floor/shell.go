@@ -53,7 +53,9 @@ type hits struct {
 	// place is where the command being judged runs, and vars the variables the
 	// script it is in gives one literal value.
 	place place
-	vars  variables
+	// wanders says the script the command is in changes directory.
+	wanders bool
+	vars    variables
 	// mixed are the words of the command being judged that a variable's value
 	// is only a part of.
 	mixed map[string]bool
@@ -110,8 +112,8 @@ func (h *hits) shell(src string, depth int) {
 		h.unsure("the command does not parse as shell", Kinds...)
 		return
 	}
-	from, outer := h.place, h.vars
-	defer func() { h.place, h.vars = from, outer }()
+	from, outer, wanders := h.place, h.vars, h.wanders
+	defer func() { h.place, h.vars, h.wanders = from, outer, wanders }()
 	h.vars = variablesOf(f)
 	syntax.Walk(f, func(n syntax.Node) bool {
 		switch n := n.(type) {
@@ -130,7 +132,10 @@ func (h *hits) shell(src string, depth int) {
 				if h.vars.any() {
 					w = h.within(a)
 				}
-				h.moved = h.moved || movers[progName(written.text)] || movers[progName(w.text)] ||
+				// The outermost script's own cd is followed; one in text it runs may
+				// move it where no statement of the script shows.
+				followed := depth == 0 && i == lead && w.lit && dirBuiltins[w.text]
+				h.moved = h.moved || !followed && (movers[progName(written.text)] || movers[progName(w.text)]) ||
 					strings.HasPrefix(w.text, "--chdir") || w.text == "-C"
 				if i == lead {
 					switch {
@@ -138,7 +143,7 @@ func (h *hits) shell(src string, depth int) {
 						// command -v only names what it is given.
 					case w.text == "builtin" || w.text == "command" || i > 0 && strings.HasPrefix(w.text, "-"):
 						lead++
-					case w.text == "cd" || w.text == "pushd" || w.text == "popd":
+					case dirBuiltins[w.text]:
 						h.repoMoved = h.repoMoved || len(n.Args) != i+2 || !h.home(toWord(n.Args[i+1]))
 					}
 				}
@@ -912,6 +917,9 @@ func plainParam(p *syntax.ParamExp) bool {
 		p.Repl == nil && p.Names == 0 && p.Exp == nil
 }
 
+// dirBuiltins move the shell itself.
+var dirBuiltins = wordSet(`cd pushd popd`)
+
 // movers change what a later path in the same command means.
 var movers = wordSet(`cd pushd popd chdir ln link cp mv rsync tar gtar bsdtar unzip cpio install read
 mapfile readarray source . mount HOME CDPATH OLDPWD PWD`)
@@ -1310,7 +1318,13 @@ func (h *hits) command(w []word, depth int) {
 			args = args[1:]
 		}
 		if len(args) > 1 && args[0].text != "-p" && args[0].text != "-l" {
+			// It runs wherever the script then is.
+			at := h.place
+			if h.wanders {
+				h.place = adriftPlace
+			}
 			h.shellText(args[0], depth)
+			h.place = at
 		}
 	case name == "source" || name == ".":
 		if len(args) > 0 && (!args[0].lit || fromInput(args[0].text)) {
