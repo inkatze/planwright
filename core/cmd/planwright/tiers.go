@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"slices"
 	"strings"
 	"time"
 
@@ -31,6 +32,24 @@ const (
 	resolverBroken  = 5
 )
 
+// answers says whether a side that ended on code, printing text, answered:
+// with a whole tier, or with one of the resolver's refusals. A side that did
+// not is never compared.
+func answers(code int, text string) bool {
+	switch code {
+	case exitOK:
+		for line := range strings.SplitSeq(strings.TrimSuffix(text, "\n"), "\n") {
+			if slices.Contains(strings.Split(line, "\t"), "") {
+				return false
+			}
+		}
+		return true
+	case resolverRefused, resolverBroken:
+		return true
+	}
+	return false
+}
+
 // tierCall resolves one call: what it prints, what it says beside that, its
 // exit code, and whether that is an answer.
 func tierCall(ctx context.Context, root string, args []string) (out, said string, code int, answered bool) {
@@ -42,7 +61,7 @@ func tierCall(ctx context.Context, root string, args []string) (out, said string
 	}}
 	out, err := r.Answer(ctx, args...)
 	if err == nil {
-		return out, notes.String(), exitOK, true
+		return out, notes.String(), exitOK, answers(exitOK, out)
 	}
 	fmt.Fprintf(&notes, "planwright: tiers: %v\n", err)
 	var refused *tiers.RefusedError
@@ -52,7 +71,7 @@ func tierCall(ctx context.Context, root string, args []string) (out, said string
 		return "", notes.String(), refused.Code, true
 	case errors.As(err, &exit) && exit.Exited():
 		code = exit.ExitCode()
-		return "", notes.String(), code, code == resolverRefused || code == resolverBroken
+		return "", notes.String(), code, answers(code, "")
 	}
 	return "", notes.String(), exitFailed, false
 }
@@ -78,9 +97,10 @@ func tiersCmd(ctx context.Context, args []string, clk clock.Clock, out, errw io.
 }
 
 // tiersJudge is the script's call with its own answer. While the switch is
-// off it prints `switch<TAB>off` and compares. Live, it prints
-// `switch<TAB>live` and the core's answer: an `out<TAB>` or `err<TAB>` line
-// for each line of either stream, then `exit<TAB><code>`. It fails, printing
+// off it prints `switch<TAB>off` and compares, unless the script gave no
+// answer. Live, it prints `switch<TAB>live` and the core's answer: an
+// `out<TAB>` or `err<TAB>` line for each line of either stream, then
+// `exit<TAB><code>`. It fails, printing
 // nothing and comparing nothing, where the switch cannot be read or the
 // settings' resolver gave no answer, and the script's answer stands.
 func tiersJudge(ctx context.Context, root string, args []string, clk clock.Clock, out, errw io.Writer) int {
@@ -140,6 +160,9 @@ func tiersJudge(ctx context.Context, root string, args []string, clk clock.Clock
 	// The script's text comes through a shell substitution, which drops the
 	// last newline.
 	shell := strings.TrimSuffix(*shellOut, "\n")
+	if !answers(*shellExit, shell) {
+		return exitOK
+	}
 	differs := tiers.Differs(fs.Args(), shell, strings.TrimSuffix(answer, "\n"))
 	if differs == "" && *shellExit != code {
 		differs = tiers.Slice.Fields[0]

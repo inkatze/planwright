@@ -148,6 +148,32 @@ func TestOffTheScriptsTierIsOnlyCompared(t *testing.T) {
 	}
 }
 
+// A script that died, or that ended well and named no whole tier, gave no
+// answer: off, nothing is compared, and live, the core's answer still decides.
+func TestAScriptWithNoAnswerIsNotCompared(t *testing.T) {
+	for _, tc := range []struct{ name, exit, out string }{
+		{"killed", "137", ""},
+		{"failed", "1", ""},
+		{"its shell could not run it", "2", ""},
+		{"nothing printed", "0", ""},
+		{"a column empty", "0", "opus\t\texecute-task"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			d := newTierDesk(t)
+			judge := []string{"judge", "--shell-exit", tc.exit, "--shell-out", tc.out, "--", "select", "execution"}
+			if rc, out, errw := d.run(judge...); rc != exitOK || out != "switch\toff\n" {
+				t.Errorf("off: exit %d, %q, %q", rc, out, errw)
+			}
+			if seen, differs := d.sw(live()); seen != 0 || differs != "" {
+				t.Errorf("the trial counted %d, differing on %q", seen, differs)
+			}
+			if rc, out, errw := d.run(judge...); rc != exitOK || out != "switch\tlive\nout\t"+unitTier+"\nexit\t0\n" {
+				t.Errorf("live: exit %d, %q, %q", rc, out, errw)
+			}
+		})
+	}
+}
+
 func TestLiveTheCoresTierIsTheAnswer(t *testing.T) {
 	d := newTierDesk(t)
 	d.sw(live())
@@ -176,6 +202,7 @@ func TestAResolverThatDiedIsNoAnswer(t *testing.T) {
 		{"killed", "kill -9 $$\n", "killed"},
 		{"its reader killed", "exit 137\n", "exit status 137"},
 		{"its shell could not run it", "exit 2\n", "exit status 2"},
+		{"it named no value", "exit 0\n", "no answer"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			d := newTierDesk(t)
