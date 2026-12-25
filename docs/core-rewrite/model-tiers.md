@@ -38,8 +38,9 @@ line of the form `# Measured <key>[, <key>]...: <file>`. `planwright
 defaults-check` (`mise run check:measured-defaults`) compares the defaults with
 the branch's merge base and fails a changed or removed one with no such line
 added or changed in the same branch. A file already cited for that setting
-counts again only where the branch updates it. The same rule holds the usage ladder, mission
-control's handover threshold, the idle end and the hosted-review checks. A new
+counts again only where the branch updates it. The same rule holds the usage
+ladder, mission control's handover threshold, the idle end, the hosted-review
+checks and whether sessions spend credits past the usage limit. A new
 setting has no default to change, except a new step's tier, which was
 `inherit`.
 

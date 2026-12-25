@@ -197,8 +197,8 @@ mise run check      # the full local equivalent of the CI gate
 - the measured-default rule (`check:measured-defaults`): a branch that changes
   or removes a shipped cost default in `config/defaults.yml` (a model or effort
   tier, the usage ladder, mission control's handover threshold, the idle end,
-  the hosted-review checks) names, in that file, the committed file that
-  measures it, as
+  the hosted-review checks, whether sessions spend credits past the usage
+  limit) names, in that file, the committed file that measures it, as
   [core-rewrite/model-tiers.md](core-rewrite/model-tiers.md) describes;
 - the marketplace gate: `check:marketplace-ref` (the entry for planwright in
   `.claude-plugin/marketplace.json` follows the `release` branch and pins no

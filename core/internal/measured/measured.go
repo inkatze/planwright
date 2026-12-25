@@ -26,6 +26,7 @@ type Change struct {
 var cost = []string{
 	"allocation_adaptation", "allocation_adjustment_cap", "allocation_model_", "allocation_effort_",
 	"fleet_model_", "fleet_effort_", "fleet_downshift_", "fleet_usage_", "fleet_cap_", "fleet_concurrency_",
+	"fleet_credit_continuation_spend",
 	"mission_control_usage_", "hosted_review_checks",
 	"mission_control_handover_context", "mission_control_handover_wakes", "mission_control_handover_compactions",
 	"mission_control_worker_idle", "mission_control_worker_completed_grace",

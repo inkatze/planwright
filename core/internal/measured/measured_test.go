@@ -16,6 +16,7 @@ allocation_command_drain: drain
 hosted_review_checks:
   - "bot *"
 mission_control_handover_context: 40
+fleet_credit_continuation_spend: false
 `
 
 func keys(t *testing.T, before, after string) []string {
@@ -40,6 +41,7 @@ func TestChangesFindsAChangedCostDefault(t *testing.T) {
 	}{
 		"a tier":                  {"step_polish: sonnet", "step_polish: haiku", []string{"allocation_model_step_polish sonnet>haiku"}},
 		"the handover threshold":  {"context: 40", "context: 50", []string{"mission_control_handover_context 40>50"}},
+		"spending past the limit": {"spend: false", "spend: true", []string{"fleet_credit_continuation_spend false>true"}},
 		"a list's item":           {`"bot *"`, `"bot-x *"`, []string{"hosted_review_checks \n- \"bot *\">\n- \"bot-x *\""}},
 		"a removed key":           {"allocation_adaptation: \"off\"\n", "", []string{"allocation_adaptation off>(absent)"}},
 		"a removed step key":      {"allocation_model_step_polish: sonnet\n", "", []string{"allocation_model_step_polish sonnet>inherit"}},
