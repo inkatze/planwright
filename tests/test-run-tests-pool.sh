@@ -338,7 +338,7 @@ if awk -v e="$exec_t" -v w="$wait_t" 'BEGIN { exit !(e != "" && e < w) }'; then 
 # One millisecond under the wait: the wait would break this budget, the execution time cannot.
 cap="$(awk -v w="$wait_t" 'BEGIN { c = w - 0.001; printf "%.3f", (c > 0.001 ? c : 0.001) }')"
 printf -- '---\nper_file_seconds: %s\nsuite_mean_file_seconds: 600\nshard_wall_seconds: 600\n' "$cap" >"$tmp/budget.yml"
-printf -- 'shard_target_seconds: 300\nshard_count_max: 4\nuntimed_warn_percent: 5\n' >>"$tmp/budget.yml"
+printf -- 'shard_target_seconds: 300\nshard_count_max: 4\nuntimed_warn_percent: 5\nsuite_slowdown_warn: 1.15\n' >>"$tmp/budget.yml"
 out="$(/bin/bash "$REPO_ROOT/scripts/check-test-time.sh" --mode ci --suite "$tmp/quick" \
   --report "$rep" --budget "$tmp/budget.yml" 2>&1)"
 assert_exit "check:test-time reads the execution time, not the wait" 0 $?

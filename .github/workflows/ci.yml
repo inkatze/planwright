@@ -347,6 +347,10 @@ jobs:
 
       - run: /bin/sh scripts/wire-githooks.sh
 
+      # Logged, not judged: what may later tell a slow runner from slow code.
+      - name: runner speed
+        run: /bin/sh scripts/ci-runner-speed.sh
+
       # The report goes outside the checkout: the runner's default path is a
       # dotfile, which upload-artifact skips.
       - env:

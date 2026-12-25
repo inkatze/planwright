@@ -3,8 +3,9 @@
 # only when every job result it reads is `success`, scripts/ci-core.sh runs
 # only the two core Go gates, and scripts/ci-mac-results.sh passes a main
 # run only when its macOS jobs succeeded or a newer push to main took them
-# over, and tells ci.yml's macOS jobs whether one has. POSIX sh; the `test`
-# mise task also runs it under /bin/bash.
+# over, and tells ci.yml's macOS jobs whether one has. scripts/ci-runner-speed.sh
+# logs a shard's runner and never fails it. POSIX sh; the `test` mise task also
+# runs it under /bin/bash.
 set -eu
 LC_ALL=C
 export LC_ALL
@@ -87,6 +88,50 @@ for arg in '' check:test-time check check:go-racex 'check:go check:go-race'; do
   [ ! -e "$scratch/ran" ] || fail "ci-core.sh '$arg' ran mise"
 done
 echo "ok: ci-core.sh refuses any other argument, running nothing"
+
+# ci-runner-speed.sh only logs, so whatever the runner lacks it exits 0. A stub
+# date gives the times the runner's own may not: DATE_1 before the work, DATE_2
+# after it. /bin/true is the fixed work, and macOS keeps it elsewhere.
+speed="$here/../scripts/ci-runner-speed.sh"
+mkdir "$scratch/clock"
+# shellcheck disable=SC2016 # the stub expands its variables when it runs
+printf '#!/bin/sh\nif [ -e "%s/ticked" ]; then printf "%%s\\n" "$DATE_2"; else : >"%s/ticked"; printf "%%s\\n" "$DATE_1"; fi\nexit "${DATE_RC:-0}"\n' \
+  "$scratch" "$scratch" >"$scratch/clock/date"
+chmod +x "$scratch/clock/date"
+# speed_is <what> <cpuinfo> <first line> <second line>
+speed_is() {
+  rm -f "$scratch/ticked"
+  rc=0
+  PATH="$scratch/clock:$PATH" sh "$speed" "$2" >"$scratch/out" 2>&1 || rc=$?
+  [ "$rc" = 0 ] || fail "ci-runner-speed.sh exited $rc: $1"
+  printf '%s\n' "$3" "$4" >"$scratch/want"
+  cmp -s "$scratch/want" "$scratch/out" || fail "ci-runner-speed.sh, $1, printed: $(cat "$scratch/out")"
+  printf 'ok: ci-runner-speed.sh, %s\n' "$1"
+}
+printf 'processor : 0\nmodel name : Fixture CPU\nprocessor : 1\nmodel name : Fixture CPU\n' >"$scratch/cpuinfo"
+printf 'processor : 0\n' >"$scratch/cpuinfo.none"
+untimed='fixed work: not timed'
+timed='fixed work: 500 process starts in 1234 ms'
+[ -x /bin/true ] || timed=$untimed
+export DATE_1=1700000000000000000 DATE_2=1700000001234567890
+speed_is "names the processor once and times the work" "$scratch/cpuinfo" 'model name : Fixture CPU' "$timed"
+speed_is "a machine that names no model" "$scratch/cpuinfo.none" 'model name unknown' "$timed"
+speed_is "a machine without the file" "$scratch/no-such-file" 'model name unknown' "$timed"
+DATE_2=1699999999000000000
+speed_is "a clock that steps back" "$scratch/cpuinfo" 'model name : Fixture CPU' "$untimed"
+DATE_2=''
+speed_is "a clock that fails after the work" "$scratch/cpuinfo" 'model name : Fixture CPU' "$untimed"
+DATE_1=1700000000 DATE_2=1700000001
+speed_is "a clock without nanoseconds" "$scratch/cpuinfo" 'model name : Fixture CPU' "$untimed"
+DATE_1=1700000000N DATE_2=1700000001N
+speed_is "a clock that prints a letter" "$scratch/cpuinfo" 'model name : Fixture CPU' "$untimed"
+DATE_1='' DATE_2='' DATE_RC=1
+export DATE_RC
+speed_is "a clock that fails" "$scratch/cpuinfo" 'model name : Fixture CPU' "$untimed"
+unset DATE_1 DATE_2 DATE_RC
+sh "$speed" >"$scratch/out" 2>&1 || fail "ci-runner-speed.sh failed on this machine"
+[ "$(wc -l <"$scratch/out" | tr -d ' ')" = 2 ] || fail "ci-runner-speed.sh printed on this machine: $(cat "$scratch/out")"
+echo "ok: ci-runner-speed.sh runs on this machine as it is"
 
 # ci-mac-results.sh: the check job's macOS verdict on a push to main. Every
 # job's success passes; a job a newer push to main cancelled passes too, told
@@ -249,7 +294,7 @@ early=$(awk '
   /^ *#/ { next }
   /^  [A-Za-z0-9_-]+:$/ { job = $1; checked = 0 }
   /uses: actions\/checkout@/ { checked = 1 }
-  /scripts\/ci-(check-gate|core|mac-results)\.sh/ && !checked { print job " line " NR }
+  /scripts\/ci-(check-gate|core|mac-results|runner-speed)\.sh/ && !checked { print job " line " NR }
 ' "$here/../.github/workflows/ci.yml")
 [ -z "$early" ] || fail "a CI step runs a ci script before its job's checkout: $early"
 grep -q 'scripts/ci-check-gate\.sh' "$here/../.github/workflows/ci.yml" \
