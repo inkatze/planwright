@@ -122,6 +122,20 @@ func TestWithTheEngineSwitchOffNoOutcomeChanges(t *testing.T) {
 	}
 }
 
+// REQ-H1.14: the engine decides through the floor, so an unread call it allows
+// is a difference, never one left uncounted.
+func TestAnUnreadCallTheEngineAllowsIsADifference(t *testing.T) {
+	f := liveHook(t, func(row *call.Session, c call.Call) engine.Decision {
+		return engine.Decision{Outcome: engine.Allow, Tier: engine.TierParser, Digest: engine.Digest(row, c)}
+	}, false, false)
+	if err := f.h.PreToolUse(t.Context(), bashCall(t, `"$TOOL" pr merge 12`)); err != nil {
+		t.Fatal(err)
+	}
+	if len(f.sw.observed) != 1 || f.sw.observed[0].Differs != liveswitch.FloorDisagreement || f.sw.observed[0].Unread != nil {
+		t.Errorf("the switch saw %+v, want a floor disagreement", f.sw.observed)
+	}
+}
+
 // D-25: with the engine live the hook answers the harness with the engine's
 // decision.
 func TestALiveEngineAnswersTheHarness(t *testing.T) {

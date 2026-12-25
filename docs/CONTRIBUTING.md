@@ -278,7 +278,9 @@ those jobs and shards does and the test-time budget gate passes over every
 Linux shard's timing report together. A pull-request run is Linux only: a
 pull request's required checks are `check` and the `title` check of the
 pull-request title workflow, and marking it ready or labelling it starts no
-`ci` run.
+`ci` run. A `trial-restarts` job names each live-switch slice whose trial the
+merge restarts, in the name of a second job that runs only when there is one;
+`check` waits for neither.
 
 The macOS jobs run only on a push to `main` and on no pull-request event:
 `macos-suite` (the suite in four shards under the system bash 3.2 and BSD

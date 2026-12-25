@@ -134,10 +134,11 @@ The first call asks the copy once whether it knows the script. A copy that does
 answers every call from then on. A launcher that cannot say where its core
 would be (an unsupported platform, a broken manifest, no home directory) exits
 69 for these two as for any other command. Two things stay refused: a retire in
-a fleet home where the core has already decided, since only the core's store
-holds the worker's unread items, and any call over a copy that fails its
-checks. A call of these two never waits on a download, a hook's included. Every
-other command follows the rules above.
+a fleet home where the core, with its switch on, has decided a registry call or
+taken in a worker's line, since only the core's store holds the worker's unread
+items, and any call over a copy that fails its checks. A call of these two never
+waits on a download, a hook's included. Every other command follows the rules
+above.
 
 ## Placement and the install record
 

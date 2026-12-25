@@ -57,7 +57,8 @@ var (
 		return reviewloop.Config{Cap: n, Budget: d}, err
 	}
 	loopLive = func(ctx context.Context, m *liveswitch.Mechanism) bool {
-		return m.Live(ctx, reviewloop.Slice.Name, "")
+		_, live, err := m.DecidingFor(ctx, reviewloop.Slice.Name, "", "")
+		return err == nil && live
 	}
 )
 
@@ -152,10 +153,10 @@ func (c *loopCall) fail(err error) int {
 	return exitFailed
 }
 
-// loopSwitch is the live-switch mechanism with the review-loop slice.
+// loopSwitch is the live-switch mechanism with every registered slice.
 func loopSwitch(root string, st *store.Store) (*liveswitch.Mechanism, error) {
 	return liveswitch.New(st, liveswitch.Options{
-		Slices:      []liveswitch.Slice{reviewloop.Slice},
+		Slices:      registered,
 		Window:      liveswitch.ConfigWindow(root),
 		EarlyGoLive: liveswitch.ConfigEarlyGoLive(root),
 		MustAllow:   func() (string, error) { return "", mustAllowHolds(root) },
@@ -456,7 +457,7 @@ func (c *loopCall) observe(ctx context.Context, l reviewloop.Loop, cfg reviewloo
 	if !judged {
 		return
 	}
-	if err := c.m.Observe(ctx, reviewloop.Slice.Name, liveswitch.Observation{Differs: differs}); err != nil {
+	if err := c.m.Trial(ctx, reviewloop.Slice.Name, "", liveswitch.Observation{Differs: differs}); err != nil {
 		fmt.Fprintln(c.errw, "review-loop: the loop's comparison was not recorded:", err)
 	}
 }

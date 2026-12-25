@@ -65,6 +65,7 @@ func guardRun(t *testing.T, input, dir, root, script string) (rc int, out, errw 
 // the log. With the engine live and the switch at rest, a guard's refusal is
 // logged beside the engine's decision and blocks nothing.
 func TestTheKillSwitchReturnsTheShellPath(t *testing.T) {
+	unheld(t)
 	dir := filepath.Join(t.TempDir(), "store")
 	root := settingsRoot(t)
 	worker(t, dir)
@@ -144,7 +145,7 @@ func refusesWithoutAWindow(t *testing.T, slice string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	out, err := m.Evaluate(t.Context())
+	out, err := m.Evaluate(t.Context(), slice)
 	if err != nil || len(out.Flips) != 0 {
 		t.Errorf("the core's turn: %+v, %v", out, err)
 	}
@@ -231,6 +232,7 @@ func TestAGuardsEntryIsNoEngineDecision(t *testing.T) {
 // engine does not answer for it and a guard beside it is not silenced, so a
 // changed engine whose switch is not yet rebased leaves the guards holding.
 func TestASwitchOnForAnotherEngineLeavesTheGuardHolding(t *testing.T) {
+	unheld(t)
 	dir := filepath.Join(t.TempDir(), "store")
 	root := settingsRoot(t)
 	worker(t, dir)
@@ -251,6 +253,7 @@ func TestASwitchOnForAnotherEngineLeavesTheGuardHolding(t *testing.T) {
 // guard beside a switch turned for the old classes holds, and the next hook
 // call answers nothing and turns the switch off under a new version.
 func TestAChangedPolicyIsAChangedEngine(t *testing.T) {
+	unheld(t)
 	dir := filepath.Join(t.TempDir(), "store")
 	root := settingsRoot(t)
 	worker(t, dir)
@@ -297,10 +300,10 @@ func TestAChangedPolicyIsAChangedEngine(t *testing.T) {
 // REQ-H1.11: the engine's slice is registered under its own package's digest,
 // so a change to another slice's package is not taken for a changed engine.
 func TestTheEngineIsRegistered(t *testing.T) {
-	want := liveswitch.Slice{Name: corehook.EngineSlice, GoLive: engineGoLive, Kind: liveswitch.Permission, WindowKey: liveswitch.WindowEngine, Code: engine.Code}
+	want := liveswitch.Slice{Hold: engineHold, Name: corehook.EngineSlice, GoLive: engineGoLive, Kind: liveswitch.Permission, WindowKey: liveswitch.WindowEngine, Code: engine.Code}
 	for _, s := range registered {
 		if s.Name == want.Name {
-			if s.GoLive != want.GoLive || s.Kind != want.Kind || s.WindowKey != want.WindowKey || s.Program != "" || s.Code != want.Code {
+			if s.GoLive != want.GoLive || s.Kind != want.Kind || s.WindowKey != want.WindowKey || s.Program != "" || s.Code != want.Code || s.Hold != want.Hold {
 				t.Errorf("registered %+v, want %+v", s, want)
 			}
 			return
@@ -409,6 +412,7 @@ func TestAGuardsLoggingKeepsToTheHookLimit(t *testing.T) {
 // changed engine: the engine's trial window and version stay as they were,
 // and a live switch stays on.
 func TestAnUnreadPolicyIsNoChangedEngine(t *testing.T) {
+	unheld(t)
 	for _, state := range []string{"off", "on"} {
 		dir := filepath.Join(t.TempDir(), "store")
 		root := settingsRoot(t)

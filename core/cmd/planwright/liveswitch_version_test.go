@@ -14,8 +14,6 @@ import (
 	"github.com/inkatze/planwright/core/internal/policy"
 	"github.com/inkatze/planwright/core/internal/question"
 	"github.com/inkatze/planwright/core/internal/sandbox"
-	"github.com/inkatze/planwright/core/internal/service"
-	"github.com/inkatze/planwright/core/internal/sessions"
 )
 
 // closedWindows is a store whose registered slices each recorded this
@@ -24,6 +22,7 @@ import (
 // the policy it was handed.
 func closedWindows(t *testing.T, clk *clock.Fake) (dir, root string) {
 	t.Helper()
+	unheld(t)
 	old := mustAllowCheck
 	mustAllowCheck = func(_ string, routine *policy.Policy) (string, error) { return routine.Digest, nil }
 	t.Cleanup(func() { mustAllowCheck = old })
@@ -42,35 +41,28 @@ func closedWindows(t *testing.T, clk *clock.Fake) (dir, root string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for slice, digest := range map[string]string{
-		question.Slice: rules.Digest, corehook.EngineSlice: digestOf(body), sandbox.Slice.Name: "", service.Slice.Name: "",
-	} {
+	digests := map[string]string{question.Slice: rules.Digest, corehook.EngineSlice: digestOf(body)}
+	for _, s := range registered {
 		for _, typ := range call.Types() {
-			shadowInput(t, m, slice, digest, liveswitch.Observation{SessionType: typ})
+			shadowInput(t, m, s.Name, digests[s.Name], liveswitch.Observation{SessionType: typ})
 		}
 	}
-	for _, typ := range call.Types() {
-		shadowInput(t, m, sessions.Slice.Name, "", liveswitch.Observation{SessionType: typ})
-	}
+	proven(t, dir, clk, sandbox.Slice.Name)
 	clk.Advance(time.Hour)
 	return dir, root
 }
 
 // REQ-H1.5, REQ-H1.6: the core's turn holds each registered slice to the
 // version it tested: the engine's with the routine policy the must-allow
-// check judged, the question check's with its rule block, the sandbox
-// profile's, service mode's and the session path's with none. Every one
-// recorded under that version goes on.
+// check judged, the question check's with its rule block, the others' with
+// none. Every one recorded under that version goes on.
 func TestEachRegisteredSliceGoesOnUnderTheVersionTested(t *testing.T) {
 	clk := newClock()
 	dir, root := closedWindows(t, clk)
-	rc, out, errw := liveSwitch(t.Context(), t, clk, "evaluate", "--store", dir, "--root", root)
-	if rc != exitOK {
-		t.Errorf("exit %d, stderr %q", rc, errw)
-	}
 	for _, s := range registered {
-		if !strings.Contains(out, s.Name+": turned on") {
-			t.Errorf("%s did not go on: %q", s.Name, out)
+		rc, out, errw := liveSwitch(t.Context(), t, clk, "evaluate", s.Name, "--store", dir, "--root", root)
+		if rc != exitOK || !strings.Contains(out, s.Name+": turned on") {
+			t.Errorf("%s did not go on: exit %d, %q, stderr %q", s.Name, rc, out, errw)
 		}
 	}
 }
@@ -115,10 +107,15 @@ func TestAChangedPolicyHoldsTheEngineAlone(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(filepath.Dir(dir), policy.Name), own, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	rc, out, errw := liveSwitch(t.Context(), t, clk, "evaluate", "--store", dir, "--root", root)
-	if rc != exitOK {
-		t.Errorf("exit %d, stderr %q", rc, errw)
+	var all strings.Builder
+	for _, s := range []string{corehook.EngineSlice, question.Slice, sandbox.Slice.Name} {
+		rc, said, errw := liveSwitch(t.Context(), t, clk, "evaluate", s, "--store", dir, "--root", root)
+		if rc != exitOK {
+			t.Errorf("exit %d, stderr %q", rc, errw)
+		}
+		all.WriteString(said)
 	}
+	out := all.String()
 	for _, want := range []string{
 		corehook.EngineSlice + ": no change: its shadow window closed clean, but the check recorded for it",
 		digestOf(own), question.Slice + ": turned on", sandbox.Slice.Name + ": turned on",
@@ -142,7 +139,7 @@ func TestTheMustAllowCheckNamesThePolicyItJudged(t *testing.T) {
 // Rules that are not known for a slice are an error, never an empty digest.
 func TestRulesInForceNamesWhatItCannotRead(t *testing.T) {
 	read := rulesInForce(t.TempDir())
-	for slice, judged := range map[string]string{corehook.EngineSlice: "", question.Slice: "sha256:p", "step-machine": "sha256:p"} {
+	for slice, judged := range map[string]string{corehook.EngineSlice: "", question.Slice: "sha256:p", "no-such-slice": "sha256:p"} {
 		if d, err := read(t.Context(), slice, judged); err == nil {
 			t.Errorf("%s: read the digest %q; want an error", slice, d)
 		}

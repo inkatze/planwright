@@ -20,9 +20,9 @@ func (f *fixture) reads() map[string]int {
 	return n
 }
 
-// REQ-H1.5: a turn over the slices it names judges those alone, reading only
-// their window settings and taking the write lock for no other.
-func TestEvaluateJudgesOnlyTheSlicesItNames(t *testing.T) {
+// REQ-H1.12: a turn judges the slice it names alone, reading only its window
+// setting.
+func TestEvaluateJudgesOnlyTheSliceItNames(t *testing.T) {
 	f := build(t, question, sessions)
 	n := f.reads()
 	f.see(question, "")
@@ -41,8 +41,18 @@ func TestEvaluateJudgesOnlyTheSlicesItNames(t *testing.T) {
 	if n[WindowAfterEngine] != 0 || n[WindowDefault] != 1 {
 		t.Errorf("read the window settings %v; want %s alone, once", n, WindowDefault)
 	}
-	if out := f.eval(); len(out.Flips) != 1 || out.Flips[0].Slice != sessions.Name {
-		t.Errorf("a turn naming no slice did %+v; want %s on", out, sessions.Name)
+}
+
+// REQ-H1.15: a turn names its slice, so none passes a slice's own list by: a
+// turn naming none is refused, judging, reading and writing nothing.
+func TestATurnNamingNoSliceIsRefused(t *testing.T) {
+	f := build(t, question)
+	n := f.reads()
+	f.see(question, "")
+	f.clk.Advance(3 * day)
+	out, err := f.Evaluate(context.Background(), "")
+	if !errors.Is(err, ErrNoSlice) || len(out.Flips)+len(out.Waiting) != 0 || f.live(question, "any") || len(n) != 0 {
+		t.Errorf("got %+v, %v, read %v; want ErrNoSlice with nothing judged or read", out, err, n)
 	}
 }
 
@@ -52,7 +62,7 @@ func TestEvaluateRefusesAnUnknownSlice(t *testing.T) {
 	n := f.reads()
 	f.see(question, "")
 	f.clk.Advance(3 * day)
-	out, err := f.Evaluate(context.Background(), question.Name, "no-such-slice")
+	out, err := f.Evaluate(context.Background(), "no-such-slice")
 	if !errors.Is(err, ErrUnknownSlice) || len(out.Flips) != 0 || f.live(question, "any") || len(n) != 0 {
 		t.Errorf("got %+v, %v, read %v; want ErrUnknownSlice with nothing judged or read", out, err, n)
 	}
@@ -160,39 +170,6 @@ func TestAFlipOrARaiseIsNoWait(t *testing.T) {
 	}
 }
 
-// Slices named are judged in the order named, so a caller choosing the order
-// decides which a busy store leaves unjudged.
-func TestEvaluateJudgesInTheOrderNamed(t *testing.T) {
-	for _, order := range [][]string{{sessions.Name, question.Name}, {question.Name, sessions.Name}} {
-		f := build(t, question, sessions)
-		f.see(question, "")
-		f.see(sessions, "")
-		f.clk.Advance(3 * day)
-		out, err := f.Evaluate(context.Background(), order...)
-		if err != nil {
-			t.Fatal(err)
-		}
-		var got []string
-		for _, fl := range out.Flips {
-			got = append(got, fl.Slice)
-		}
-		if !slices.Equal(got, order) {
-			t.Errorf("named %v, judged %v", order, got)
-		}
-	}
-}
-
-// A slice named twice is judged once, so it lands in one list only.
-func TestARepeatedNameIsJudgedOnce(t *testing.T) {
-	f := build(t, question)
-	f.see(question, "")
-	f.clk.Advance(3 * day)
-	out, err := f.Evaluate(context.Background(), question.Name, question.Name)
-	if err != nil || len(out.Flips) != 1 || len(out.Waiting) != 0 {
-		t.Errorf("got %+v, %v; want one flip and no wait", out, err)
-	}
-}
-
 // An unclean window still short of its length says it is unclean, never when
 // it closes: it can no longer close clean.
 func TestAnUncleanWindowStillOpenSaysSo(t *testing.T) {
@@ -202,6 +179,31 @@ func TestAnUncleanWindowStillOpenSaysSo(t *testing.T) {
 	out := f.eval()
 	if len(out.Waiting) != 1 || !strings.Contains(out.Waiting[0].Why, "unclean") || strings.Contains(out.Waiting[0].Why, "closes no earlier") {
 		t.Errorf("got %+v; want an unclean wait with no closing time", out)
+	}
+}
+
+// REQ-H1.5: a window raised for a session type it never saw also says when a
+// difference keeps it from closing clean, to the go-live task and the operator.
+func TestARaiseSaysTheWindowIsUnclean(t *testing.T) {
+	for _, differs := range []string{"", FloorDisagreement} {
+		f := build(t, engine)
+		f.see(engine, differs, sessionTypes[1])
+		f.see(engine, "", sessionTypes[2:]...)
+		f.clk.Advance(6 * day)
+		out, reports := f.eval(), f.reports()
+		if len(out.Raised) != 1 || len(reports) != 1 {
+			t.Fatalf("differing on %q: got %+v and the reports %q; want one raise, reported once", differs, out, reports)
+		}
+		for _, text := range []string{out.Raised[0].Text, reports[0]} {
+			if !strings.Contains(text, "holds no decision from "+sessionTypes[0]) {
+				t.Errorf("differing on %q: %q does not name the type missing", differs, text)
+			}
+			for _, want := range []string{"also unclean", FloorDisagreement, "only a changed check or the operator's return to its trial clears that"} {
+				if strings.Contains(text, want) != (differs != "") {
+					t.Errorf("differing on %q: %q; want %q only of an unclean window", differs, text, want)
+				}
+			}
+		}
 	}
 }
 

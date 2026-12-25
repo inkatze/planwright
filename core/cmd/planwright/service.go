@@ -55,10 +55,6 @@ const (
 	// each run of a new install's executable, the first of which may fetch it.
 	seamLimit   = 30 * time.Second
 	verifyLimit = 10 * time.Minute
-	// classLate and classCancelled are the engine's own words for a decision
-	// it did not reach, named here because a change to its package, even a
-	// new name in it, restarts its trial.
-	classLate, classCancelled = "time-limit", "cancelled"
 	// workerGrace is how long a worker has to end once told to.
 	workerGrace = 10 * time.Second
 )
@@ -274,13 +270,11 @@ func (p place) judge(clk clock.Clock, s *store.Store, root string) func(context.
 	}
 }
 
-// decisionOf is a logged decision as the two modes compare it. One the time
-// limit cut short says how loaded the host was, not what the engine decides,
-// so it names no check and is compared with nothing.
+// decisionOf is a logged decision as the two modes compare it. One made with no
+// policy names no check and is compared with nothing.
 func decisionOf(e store.DecisionEntry, root, rules string) service.Decision {
 	d := service.Decision{Session: e.Session, Outcome: engine.Outcome(e.Outcome), Tier: engine.TierName(e.Tier), Class: e.Class, Digest: e.Digest}
-	cut := d.Tier == engine.TierAsk && (d.Class == classLate || d.Class == classCancelled)
-	if rules != "" && !cut {
+	if rules != "" {
 		d.Check = strings.Join([]string{version, revision(), engine.Code, service.Code, rules, landed(root)}, " ")
 	}
 	return d
@@ -355,7 +349,7 @@ func (a afterCall) direct(ctx context.Context) error {
 
 func (a afterCall) compare(ctx context.Context, e store.DecisionEntry, limit time.Duration) error {
 	mine := decisionOf(e, a.root, a.rules)
-	if mine.Check == "" {
+	if mine.Check == "" || mine.CutShort() {
 		return nil
 	}
 	res, err := service.Ask(ctx, a.b.clk, a.p.dir, limit, service.Request{Op: service.OpHook, Hook: a.input})
@@ -376,10 +370,7 @@ func (a afterCall) compare(ctx context.Context, e store.DecisionEntry, limit tim
 	if !call.KnownType(kind) {
 		kind = ""
 	}
-	if err := a.m.Rebase(ctx, service.Slice.Name, ""); err != nil {
-		return err
-	}
-	return a.m.Observe(ctx, service.Slice.Name, liveswitch.Observation{SessionType: kind, Differs: differs})
+	return a.m.Trial(ctx, service.Slice.Name, "", liveswitch.Observation{SessionType: kind, Differs: differs})
 }
 
 const serviceUsage = "usage: planwright service run|check [--store <dir>] [--root <dir>]"
@@ -619,7 +610,6 @@ func newDaemon(clk clock.Clock, p place, s *store.Store, root, given string, err
 		Notify:    notifier(clk, root, filepath.Dir(p.dir)),
 		Installed: func(ctx context.Context) (service.Install, error) { return installedNow(ctx, clk, root) },
 		Verify:    func(ctx context.Context, at service.Install) error { return verifyInstall(ctx, clk, at, given) },
-		Turn:      func(ctx context.Context) error { return coreTurn(ctx, clk, root, p.dir, nil, io.Discard) },
 		Claude:    claude, Scope: scope, Grace: workerGrace, Log: log,
 	})
 }

@@ -151,6 +151,19 @@ type judged struct {
 	// reason is what the harness gave for refusing the call, on its denial
 	// event.
 	reason string
+	// hits is the floor asked apart from the engine, once classified says it
+	// was.
+	hits       []floor.Hit
+	classified bool
+}
+
+// floorHits is what the floor finds in the call, asked at most once: it
+// depends on the call alone.
+func (j *judged) floorHits() []floor.Hit {
+	if !j.classified {
+		j.hits, j.classified = floor.New().Classify(j.row, j.call), true
+	}
+	return j.hits
 }
 
 // judge reads the payload, finds the session's row and decides the call. A
@@ -229,7 +242,7 @@ func (h *Hook) preToolUse(ctx context.Context, j judged) error {
 		// The floor is asked apart from the engine, so an engine that allows
 		// a floor act (the failure a shadow window must show) is marked even
 		// when its own floor tier is what broke.
-		j.entry.Floor = held(floor.New().Classify(j.row, j.call))
+		j.entry.Floor = held(j.floorHits())
 	}
 	// Whether the engine answers is read first and the answer written before
 	// the decision or its shadow record is: a write a busy store holds up
@@ -264,10 +277,11 @@ func (h *Hook) preToolUse(ctx context.Context, j judged) error {
 }
 
 // shadowProfile logs what the sandbox profile would do with the call and
-// adds it to the profile's window. The profile running a shell call the
-// floor holds is a floor disagreement, though its hidden credentials would
-// make an outward act fail: the window judges the profile's decision, not
-// what the OS would leave of the act.
+// adds it to the profile's window. The profile running a call the floor is
+// sure holds a floor act is a floor disagreement, though its hidden
+// credentials would make an outward act fail: the window judges the profile's
+// decision, not what the OS would leave of the act. One whose act the floor
+// cannot work out is logged and kept as unread, the call's own text beside it.
 func (h *Hook) shadowProfile(ctx context.Context, j judged) error {
 	p := h.Profile
 	e := j.entry
@@ -279,17 +293,16 @@ func (h *Hook) shadowProfile(ctx context.Context, j judged) error {
 	}
 	v := sandbox.Judge(s, j.call)
 	e.Outcome, e.Reason = string(v.Outcome), clip(redact.Text(v.Reason), maxReason)
-	differs := ""
+	o := liveswitch.Observation{SessionType: e.Kind}
 	if v.Outcome == sandbox.Allow {
-		// PreToolUse asked the floor already when the engine allowed the
-		// call; the answer depends on the call alone.
-		if j.decision.Outcome == engine.Allow {
-			e.Floor = j.entry.Floor
-		} else {
-			e.Floor = held(floor.New().Classify(j.row, j.call))
-		}
-		if e.Floor != "" {
-			differs = liveswitch.FloorDisagreement
+		o.Shell = j.call.Tool == "Bash"
+		hits := j.floorHits()
+		switch {
+		case slices.ContainsFunc(hits, func(hit floor.Hit) bool { return hit.Certain }):
+			e.Floor, o.Differs = held(hits), liveswitch.FloorDisagreement
+		case len(hits) > 0:
+			e.Uncounted = "unread: " + held(hits)
+			o.Unread = &liveswitch.Call{Session: e.Session, ToolUse: e.ToolUse, Text: spelled(j.call)}
 		}
 	}
 	logErr := h.Store.LogDecision(ctx, e)
@@ -298,9 +311,28 @@ func (h *Hook) shadowProfile(ctx context.Context, j judged) error {
 	}
 	err := p.Switch.Rebase(ctx, sandbox.Slice.Name, "")
 	if err == nil {
-		err = p.Switch.Observe(ctx, sandbox.Slice.Name, liveswitch.Observation{SessionType: e.Kind, Differs: differs})
+		err = p.Switch.Observe(ctx, sandbox.Slice.Name, o)
 	}
 	return errors.Join(logErr, err)
+}
+
+// spelled is a call as the reader of an unread one needs it: the tool, where
+// it runs, and the command, or the whole input of any other tool and of a
+// command that cannot be read. It is "" for a call with no input, which leaves
+// nothing to judge. The harness gives every session type's calls to the hook
+// in one shape, so it is read from the call for each.
+func spelled(c call.Call) string {
+	if len(c.Input) == 0 {
+		return ""
+	}
+	text := string(c.Input)
+	var in struct {
+		Command string `json:"command"`
+	}
+	if c.Tool == "Bash" && json.Unmarshal(c.Input, &in) == nil && in.Command != "" {
+		text = in.Command
+	}
+	return c.Tool + " in " + c.Cwd + "\n" + text
 }
 
 // ask runs the question check on a question bound for the operator, held
