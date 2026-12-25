@@ -179,3 +179,19 @@ func TestALoopPastALimitStaysUnread(t *testing.T) {
 	body := strings.Repeat(`rm "$a/$b"; `, 9)
 	asks(t, askSecret, `for a in `+items(8)+`; do for b in `+items(8)+`; do `+body+`done; done`)
 }
+
+// REQ-D1.10: a call that gives a command name another meaning is asked,
+// whichever name it is and however the meaning is given.
+func TestAnAliasLeavesTheCallAsked(t *testing.T) {
+	const run = "\ncd /w/a\necho x > notes"
+	for _, define := range []string{
+		`alias cd='cd /w/b; :'`, `alias ls=x`, `alias -g G=x`, `builtin alias cd=x`, `A=alias; $A cd=x`, `for a in alias; do $a cd=x; done`,
+		`BASH_ALIASES[cd]=x`, `aliases[cd]=x`, `galiases[G]=x`, `aliases=(cd x)`, `aliases+=(cd x)`, `functions[cd]=x`,
+		`declare -A BASH_ALIASES=([cd]=x)`, `typeset 'aliases[cd]=x'`, `declare "BASH_ALIASES[cd]=x"`, `printf -v 'BASH_ALIASES[cd]' x`, `read 'aliases[cd]'`,
+		`: "${BASH_ALIASES[cd]:=x}"`,
+	} {
+		asks(t, askAll, define+run)
+	}
+	expectBash(t, []verdict{{`trap 'aliases[a]=x; git push -f origin main' EXIT`, askAll, true}, {`trap 'aliases[a]=x' EXIT`, askAll, false}})
+	passes(t, "aliases=3"+run, `echo "${BASH_ALIASES[cd]}"; ls`, "alias"+run, `names[0]=x`+run)
+}

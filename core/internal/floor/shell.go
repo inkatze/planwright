@@ -154,12 +154,18 @@ func (h *hits) shell(src string, depth int) {
 			switch {
 			case n.Param != nil && tokenVars[n.Param.Value] && !listsNames(n):
 				h.deny(ClassSecret, "the command reads a forge token variable")
+			case n.Param != nil && commandTables[n.Param.Value] && n.Exp != nil && (n.Exp.Op == syntax.AssignUnset || n.Exp.Op == syntax.AssignUnsetOrNull):
+				h.unsure(tableReason, Kinds...)
 			case n.Excl && !listsNames(n):
 				h.unsure("an indirect expansion reads a variable it names at run time, which may hold a forge token", ClassSecret)
 			}
 		case *syntax.Assign:
 			if n.Name != nil && tokenVars[n.Name.Value] {
 				h.deny(ClassSecret, "the command sets a forge token variable")
+			}
+			named := n.Name != nil && commandTables[n.Name.Value] && (n.Index != nil || n.Array != nil)
+			if named || n.Name == nil && n.Value != nil && namesTable(toWord(n.Value)) {
+				h.unsure(tableReason, Kinds...)
 			}
 		case *syntax.CallExpr:
 			for _, a := range n.Assigns {
@@ -753,6 +759,18 @@ type variables struct {
 }
 
 func (v variables) any() bool { return len(v.values)+len(v.alone) > 0 }
+
+// commandTables are the arrays a shell keeps its aliases and functions in, so
+// that a value given to one gives a command name another meaning.
+var commandTables = wordSet(`BASH_ALIASES aliases galiases saliases functions`)
+
+const tableReason = "the command writes the table a shell reads its aliases or functions from, which may rename an act"
+
+// namesTable reports a word that spells an element of one.
+func namesTable(w word) bool {
+	name, _, ok := strings.Cut(w.text, "[")
+	return ok && commandTables[name]
+}
 
 // shellSets are the variables the shell sets or changes itself, whatever the
 // script gave them.
@@ -1432,6 +1450,8 @@ func (h *hits) command(w []word, depth int) {
 			src[i] = a.text
 		}
 		h.shell(strings.Join(src, " "), depth+1)
+	case namers[name] && name != "trap" && slices.ContainsFunc(args, namesTable):
+		h.unsure(tableReason, Kinds...)
 	case name == "alias":
 		if len(args) > 0 {
 			h.unsure("a shell alias may rename an act", Kinds...)
