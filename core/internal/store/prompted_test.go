@@ -90,6 +90,8 @@ func TestOnlyASelectorsPromptOpensAsks(t *testing.T) {
 		"one unreadable":        {frame(relayedQuestion, `{"options":[]}`), "0"},
 		"the same one twice":    {frame(relayedQuestion, relayedQuestion), "0"},
 		"a masked question":     {frame(strings.Replace(relayedQuestion, "Which day?", "Is ghp_"+strings.Repeat("a1B2", 9)+" old?", 1)), "0"},
+		"masked across a line":  {frame(strings.Replace(relayedQuestion, "Which day?", `Use http://localhost:3000\n@ana agrees?`, 1)), "0"},
+		"a masked option":       {frame(strings.Replace(relayedQuestion, "Monday", "ghp_"+strings.Repeat("a1B2", 9), 1)), "0"},
 		"no frame":              {"which day?", "0"},
 		"a selector asking not": {frame(), "0"},
 	} {

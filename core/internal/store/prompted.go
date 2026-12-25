@@ -5,8 +5,6 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
-
-	"github.com/inkatze/planwright/core/internal/redact"
 )
 
 // selectorTool is the harness tool a session asks the operator through.
@@ -33,14 +31,24 @@ func (s *Store) openPromptAsks(ctx context.Context, tx *sql.Tx, it Item, body st
 	if json.Unmarshal([]byte(body), &p) != nil || p.Request.Tool != selectorTool || json.Unmarshal(p.Request.Input, &in) != nil {
 		return nil //nolint:nilerr // a body that is no selector call opens no ask
 	}
+	// The worker matches each answer to its own question, and is answered from
+	// the stored prompt, so the two must hold the same questions.
+	var kept prompted
+	var stored struct {
+		Questions []json.RawMessage `json:"questions"`
+	}
+	if json.Unmarshal([]byte(it.Body), &kept) != nil || json.Unmarshal(kept.Request.Input, &stored) != nil || len(stored.Questions) != len(in.Questions) {
+		return nil //nolint:nilerr // a prompt masking left unreadable is its owner's to answer
+	}
 	type question struct{ text, shape string }
 	read, seen := make([]question, 0, len(in.Questions)), map[string]bool{}
-	for _, raw := range in.Questions {
+	for i, raw := range in.Questions {
 		text, _, shape, err := asked(raw)
-		// The worker matches each answer to its question's text, which the
-		// stored prompt holds masked.
-		if err != nil || seen[text] || redact.Text(text) != text {
+		if err != nil || seen[text] {
 			return nil //nolint:nilerr // an unreadable question leaves the whole prompt to its owner
+		}
+		if _, _, masked, err := asked(stored.Questions[i]); err != nil || masked != shape {
+			return nil //nolint:nilerr // a masked question does too
 		}
 		seen[text] = true
 		read = append(read, question{text, shape})
