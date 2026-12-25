@@ -28,6 +28,7 @@ var (
 	number     = regexp.MustCompile(`^[1-9][0-9]{0,9}$`)
 	objectName = regexp.MustCompile(`^[0-9a-f]{40}$`)
 	refName    = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._/+-]{0,199}$`)
+	filePath   = regexp.MustCompile(`^[A-Za-z0-9._][A-Za-z0-9._-]*(/[A-Za-z0-9._][A-Za-z0-9._-]*)*$`)
 	nodeID     = regexp.MustCompile(`^[A-Za-z0-9_=-]{1,128}$`)
 	methods    = map[string]bool{"squash": true, "merge": true, "rebase": true}
 	states     = map[string]bool{"pending": true, "success": true, "failure": true, "error": true}

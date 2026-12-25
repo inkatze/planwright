@@ -47,7 +47,9 @@
 # A file the duration table has no row for is weighed at the mean by the
 # shard split and the planner, so a table missing more than
 # untimed_warn_percent of the suite warns (never fails) that it needs a
-# refresh. The table is read only for the default suite or with --durations.
+# refresh; one timing under half of a report's files cannot give its runner's
+# speed, which is exit 2. The table is read only for the default suite or with
+# --durations.
 #
 # CI hard-fails, local warns. The budgets are measured on the reference runner
 # (GitHub Actions), and a dev box differs from it in core count, contention,
@@ -57,16 +59,25 @@
 # naming the file and the fact that CI would fail, and exits 0. The mode
 # derives from GITHUB_ACTIONS and can be forced with --mode.
 #
+# Runner speed (--speeds). CI's runners differ by about 1.7x, so each report's
+# own speed (scripts/group-speeds.awk) is divided out of the mean: a slow
+# runner does not trip it, a fast one does not hide slower files. That also
+# divides out a slowdown every file shares, so the shards' average speed is
+# compared with main's recent runs, in config/test-group-speeds.tsv, and from
+# suite_slowdown_warn on it warns, in CI also in the run's summary
+# (GITHUB_STEP_SUMMARY). It never fails: slow runners look the same in one run.
+# A table it cannot read is exit 2.
+#
 # The ranked table this prints is also the baseline a budget is derived from:
 # CI mode prints every file so the job log carries the whole distribution.
 #
 # Usage:
 #   check-test-time.sh [--mode ci|local] [--suite <dir>] [--report <path>]...
-#                      [--budget <path>] [--durations <path>] [--all]
+#                      [--budget <path>] [--durations <path>] [--speeds <path>] [--all]
 #   check-test-time.sh --help | -h
 #
 # Exit codes: 0 within budget (or local mode), 1 a budget tripped in CI mode,
-# 2 usage, an unreadable budget, or a report the gate cannot trust.
+# 2 usage, an unreadable budget or table, or a report the gate cannot trust.
 #
 # Portable bash 3.2 / BSD tooling; no fish/mise/tmux/Ansible.
 set -u
@@ -107,7 +118,7 @@ measured wall-clock reaches a committed budget.
 
 Usage:
   check-test-time.sh [--mode ci|local] [--suite <dir>] [--report <path>]...
-                     [--budget <path>] [--durations <path>] [--all]
+                     [--budget <path>] [--durations <path>] [--speeds <path>] [--all]
   check-test-time.sh --help | -h
 
   --mode    ci: an overrun fails (exit 1). local: it warns loudly and exits 0.
@@ -120,8 +131,13 @@ Usage:
   --budget  the committed budgets (default: <repo>/config/test-time-budget.yml)
   --durations
             the duration table the shard split reads, checked for files it
-            has no row for (default: <repo>/config/test-durations.tsv when
-            --suite is not given; none otherwise)
+            has no row for, and what --speeds measures against, so required
+            with it (default: <repo>/config/test-durations.tsv when --suite is
+            not given; none otherwise)
+  --speeds  how fast main's recent shards ran, measured against --durations:
+            divides each report's runner speed out of the mean and judges the
+            shards' average speed (default: <repo>/config/test-group-speeds.tsv
+            when --suite is not given; none otherwise)
   --all     print every file in the ranked table, not only the slowest few
             (CI mode always prints every file so the log carries the baseline)
 
@@ -129,17 +145,24 @@ Budgets: per_file_seconds applies to every file; suite_mean_file_seconds to
 the mean of every file's time; shard_wall_seconds to the slowest report's
 wall-clock, when there are several reports or a lone shard report. Measured >=
 budget trips.
+With --speeds the mean is judged with each report's runner speed divided out,
+and a sharded run whose average speed over that of main's recent runs reaches
+suite_slowdown_warn warns, in CI also in the run's summary, and never fails: one
+run cannot tell a slowdown shared by all tests from a draw of slow runners.
 shard_target_seconds and shard_count_max are the shard planner's
 (scripts/run-tests.sh --plan-shards); the target must sit under
 shard_wall_seconds. More than untimed_warn_percent of the suite missing from
-the duration table warns, in both modes, and never fails.
+the duration table warns, in both modes, and never fails; with --speeds, a
+report with under half its files in that table cannot be measured, which is
+exit 2.
 
 Never re-runs the suite: run `mise run test` (or `mise run check`, which orders
 this after it) to refresh the report.
 
 Fail-closed, in both modes: a report that is missing, empty, or malformed, an
 entry missing for a discovered test file, an entry for a file the suite no
-longer has, or a budget file the gate cannot parse is exit 2, never a pass.
+longer has, a budget file the gate cannot parse, or, with --speeds, a missing
+or malformed speed table or a missing duration table is exit 2, never a pass.
 
 Bumping a budget: a budget is raised only as a conscious, reviewed edit to the
 budget file in the PR that needs it, with the measured baseline and the
@@ -154,10 +177,11 @@ suite=""
 reports=()
 budget=""
 durations=""
+speeds=""
 show_all=0
 while [ "$#" -gt 0 ]; do
   case "$1" in
-    --mode | --suite | --report | --budget | --durations)
+    --mode | --suite | --report | --budget | --durations | --speeds)
       [ "$#" -ge 2 ] || fail_closed "$1 needs a value (see --help)"
       case "$1" in
         --mode) mode="$2" ;;
@@ -165,6 +189,7 @@ while [ "$#" -gt 0 ]; do
         --report) reports+=("$2") ;;
         --budget) budget="$2" ;;
         --durations) durations="$2" ;;
+        --speeds) speeds="$2" ;;
       esac
       shift 2
       ;;
@@ -199,6 +224,7 @@ esac
 if [ -z "$suite" ]; then
   suite="$repo_root/tests"
   [ -n "$durations" ] || durations="$repo_root/config/test-durations.tsv"
+  [ -n "$speeds" ] || speeds="$repo_root/config/test-group-speeds.tsv"
 fi
 [ "${#reports[@]}" -gt 0 ] || reports=("$suite/.timing-report.tsv")
 [ -n "$budget" ] || budget="$repo_root/config/test-time-budget.yml"
@@ -224,6 +250,7 @@ shard_wall=""
 shard_target=""
 shard_max=""
 untimed_warn=""
+slowdown_warn=""
 is_positive_number() {
   case "$1" in
     '' | *[!0-9.]* | .* | *. | *.*.*) return 1 ;;
@@ -275,6 +302,13 @@ while IFS= read -r line || [ -n "$line" ]; do
       fi
       untimed_warn="$val"
       ;;
+    suite_slowdown_warn)
+      [ -z "$slowdown_warn" ] || fail_closed "budget file sets suite_slowdown_warn twice"
+      if ! is_positive_number "$val" || ! awk -v m="$val" 'BEGIN { exit !(m + 0 > 1) }'; then
+        fail_closed "suite_slowdown_warn is not a number over 1: $(sanitize_printable "$val" "(unprintable)")"
+      fi
+      slowdown_warn="$val"
+      ;;
     shard_wall_seconds)
       [ -z "$shard_wall" ] || fail_closed "budget file sets shard_wall_seconds twice"
       is_positive_number "$val" || fail_closed "shard_wall_seconds is not a positive number: $(sanitize_printable "$val" "(unprintable)")"
@@ -291,6 +325,7 @@ done <"$budget"
 [ -n "$shard_target" ] || fail_closed "budget file sets no shard_target_seconds: $safe_budget"
 [ -n "$shard_max" ] || fail_closed "budget file sets no shard_count_max: $safe_budget"
 [ -n "$untimed_warn" ] || fail_closed "budget file sets no untimed_warn_percent: $safe_budget"
+[ -n "$slowdown_warn" ] || fail_closed "budget file sets no suite_slowdown_warn: $safe_budget"
 awk -v t="$shard_target" -v w="$shard_wall" 'BEGIN { exit !(t + 0 < w + 0) }' \
   || fail_closed "shard_target_seconds ($shard_target) is not under shard_wall_seconds ($shard_wall): the planner would aim every shard at a failing wall-clock"
 
@@ -458,6 +493,68 @@ grep "^R$tab" "$work/parsed" | sort -t "$tab" -k3,3nr >"$work/ranked" \
   || fail_closed "could not rank the report"
 count="$(wc -l <"$work/ranked" | tr -d ' ')"
 
+# --- Runner speed ----------------------------------------------------------
+raw_mean="$mean"
+slowdown=""
+if [ -n "$speeds" ]; then
+  refresh_hint="refresh both with: mise run test:refresh-durations"
+  safe_speeds="$(sanitize_printable "$speeds" "(unprintable path)")"
+  [ -f "$speeds" ] && [ -r "$speeds" ] || fail_closed "group speed table not readable: $safe_speeds; $refresh_hint"
+  [ -f "$durations" ] && [ -r "$durations" ] \
+    || fail_closed "duration table not readable: $(sanitize_printable "$durations" "(none given)"); each group's speed is measured against it; $refresh_hint"
+  # Main's average speed, every shard of every run counting alike.
+  usual="$(awk -F'\t' '
+    /^#/ || /^$/ { next }
+    $1 == "runs" && NF == 2 && $2 ~ /^[0-9]+$/ && want == "" { want = $2 + 0; next }
+    $1 == "run" && NF >= 3 {
+      runs++
+      for (i = 3; i <= NF; i++) {
+        if ($i !~ /^[0-9]+(\.[0-9]+)?$/ || $i + 0 <= 0) { bad = NR; exit }
+        sum += $i
+        n++
+      }
+      next
+    }
+    { bad = NR; exit }
+    END {
+      if (bad) print "E\tis malformed at line " bad
+      else if (!runs) print "E\tnames no run"
+      else if (want != runs) print "E\tannounces " want + 0 " runs but lists " runs
+      else printf "%.6f\n", sum / n
+    }' <"$speeds")" || fail_closed "could not read the group speed table: $safe_speeds"
+  case "$usual" in
+    E"$tab"*) fail_closed "the group speed table ${usual#E"$tab"}: $safe_speeds; $refresh_hint" ;;
+  esac
+  case "$durations" in
+    /*) gs_durations="$durations" ;;
+    *) gs_durations="./$durations" ;;
+  esac
+  GS_DURATIONS="$gs_durations" awk -f "$self_dir/group-speeds.awk" "${operands[@]}" >"$work/groups" \
+    || fail_closed "could not measure the groups' speeds"
+  # Speeds are relative to main's average from here on, so 1 is usual.
+  verdict="$(awk -F'\t' -v usual="$usual" '
+    $2 == 0 { next }
+    $6 == "-" || $6 + 0 <= 0 || $4 * 2 < $3 {
+      printf "E\tthe duration table times too few of report %d\047s files to measure its speed (%d of %d)\n", $1, $4, $3
+      bad = 1
+      exit
+    }
+    { v = $6 / usual; list = list sprintf(" %.2f", v); speed += v; n++; files += $2; total += $5 / v }
+    END {
+      if (bad || !n) exit
+      mean = sprintf("%.3f", total / files)
+      sub(/\.?0+$/, "", mean)
+      printf "%s\t%.3f\t%s\n", (mean == "" ? 0 : mean), speed / n, list
+    }' "$work/groups")" || fail_closed "could not judge the groups' speeds"
+  case "$verdict" in
+    '') fail_closed "could not judge the groups' speeds" ;;
+    E"$tab"*) fail_closed "${verdict#E"$tab"}; $refresh_hint" ;;
+  esac
+  IFS="$tab" read -r mean slowdown speed_list <<EOF
+$verdict
+EOF
+fi
+
 # --- Verdict ---------------------------------------------------------------
 # Ranked slowest-first; overruns are always at the top, so a truncated local
 # table never hides one. The table goes through the sanitizer as a whole
@@ -475,7 +572,12 @@ awk -F'\t' -v per_file="$per_file" -v limit="$limit" '
   }
   END { if (n > limit) printf "  (%d more under budget; --all lists them)\n", n - limit }
 ' "$work/ranked" | tr -d '\000-\010\013\014\016-\037\177'
-echo "  mean file time ${mean}s over $count files (mean-per-file budget ${suite_mean}s)"
+if [ -z "$slowdown" ]; then
+  echo "  mean file time ${mean}s over $count files (mean-per-file budget ${suite_mean}s)"
+else
+  echo "  mean file time ${mean}s over $count files with each group's runner speed divided out, ${raw_mean}s as measured (mean-per-file budget ${suite_mean}s)"
+  echo "  groups ran at ${slowdown}x main's recent average time (suite_slowdown_warn $slowdown_warn); in report order:$speed_list"
+fi
 if [ "$sharded" -eq 0 ]; then
   echo "  suite wall-clock ${total}s"
 else
@@ -483,7 +585,7 @@ else
   echo "  slowest shard wall-clock ${wall}s (per-shard budget ${shard_wall}s)"
 fi
 
-# Advisory only: the table orders and splits, it never decides a verdict.
+# Advisory only: the table's part in the verdict is the runner speed above.
 if [ -n "$durations" ]; then
   safe_durations="$(sanitize_printable "$durations" "(unprintable path)")"
   if [ -f "$durations" ] && [ -r "$durations" ]; then
@@ -513,6 +615,14 @@ awk -v m="$mean" -v t="$suite_mean" 'BEGIN { exit !(m + 0 >= t + 0) }' && mean_o
 shard_over=0
 if [ "$sharded" -eq 1 ]; then
   awk -v w="$wall" -v t="$shard_wall" 'BEGIN { exit !(w + 0 >= t + 0) }' && shard_over=1
+fi
+if [ -n "$slowdown" ] && [ "$sharded" -eq 1 ] \
+  && awk -v s="$slowdown" -v w="$slowdown_warn" 'BEGIN { exit !(s + 0 >= w + 0) }'; then
+  slowdown_note="WARNING: groups ran at ${slowdown}x main's recent average time (warns from ${slowdown_warn}x, never fails): slow runners do this, and so does a slowdown shared by all tests, which repeats on every run"
+  echo "check-test-time: $slowdown_note" >&2
+  if [ "$mode" = ci ] && [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
+    printf 'check-test-time: %s\n' "$slowdown_note" >>"$GITHUB_STEP_SUMMARY"
+  fi
 fi
 
 if [ -z "$offenders" ] && [ "$mean_over" -eq 0 ] && [ "$shard_over" -eq 0 ]; then

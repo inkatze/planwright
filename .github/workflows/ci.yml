@@ -347,6 +347,10 @@ jobs:
 
       - run: /bin/sh scripts/wire-githooks.sh
 
+      # Logged, not judged: what may later tell a slow runner from slow code.
+      - name: runner speed
+        run: /bin/sh scripts/ci-runner-speed.sh
+
       # The report goes outside the checkout: the runner's default path is a
       # dotfile, which upload-artifact skips.
       - env:
@@ -406,6 +410,41 @@ jobs:
           name: core-fuzz-inputs
           path: core/**/testdata/fuzz/**
           if-no-files-found: ignore
+
+  # Name each live-switch slice whose trial merging this pull request restarts
+  # (scripts/trial-restarts.sh), and mark the pull request with them: the
+  # second job runs only when there is one, and its name holds the slices.
+  trial-restarts:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    outputs:
+      slices: ${{ steps.restarts.outputs.slices }}
+    steps:
+      # The merge and its base, which HEAD^1 names.
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10  # v6.0.3
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      # Pin rationale: see the lint job.
+      - uses: jdx/mise-action@dba19683ed58901619b14f395a24841710cb4925  # v4.1.0
+        with:
+          version: 2026.6.1
+      - id: restarts
+        run: /bin/sh scripts/trial-restarts.sh --base HEAD^1 --output "$GITHUB_OUTPUT"
+  trial-restarts-mark:
+    name: "merging restarts the trial of: ${{ needs.trial-restarts.outputs.slices }}"
+    needs: trial-restarts
+    if: needs.trial-restarts.outputs.slices != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10  # v6.0.3
+        with:
+          persist-credentials: false
+      - env:
+          SLICES: ${{ needs.trial-restarts.outputs.slices }}
+        run: /bin/sh scripts/trial-restarts.sh --say "$SLICES"
 
   core-race:
     runs-on: ubuntu-24.04

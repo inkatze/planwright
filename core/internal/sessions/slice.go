@@ -36,5 +36,6 @@ var Slice = liveswitch.Slice{
 	Kind:      liveswitch.Replaces,
 	Fields:    []string{FieldExit, FieldState},
 	WindowKey: liveswitch.WindowAfterEngine,
+	Package:   "core/internal/sessions",
 	Code:      Code,
 }

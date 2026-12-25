@@ -51,7 +51,7 @@ func TestASwitchTurnsOnOnlyForTheVersionTested(t *testing.T) {
 	f := build(t, question)
 	f.see(question, "")
 	f.clk.Advance(3 * day)
-	out, err := f.other(question).Evaluate(context.Background())
+	out, err := f.other(question).Evaluate(context.Background(), question.Name)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -76,7 +76,7 @@ func TestASecondStepTurnsOnOnlyForTheVersionTested(t *testing.T) {
 	if err := f.RecordReport(context.Background(), profile.Name); err != nil {
 		t.Fatal(err)
 	}
-	out, err := f.other(profile).Evaluate(context.Background())
+	out, err := f.other(profile).Evaluate(context.Background(), profile.Name)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -209,11 +209,12 @@ func TestAnActNeedsTheVersionItsRecordNames(t *testing.T) {
 			f.approve("a-1", act, question.Name)
 			f.rules = "sha256:b"
 			f.rebase(question, f.rules)
+			before := len(f.logged())
 			_, err := f.act(act, question, "a-1")
 			if !errors.Is(err, ErrRefused) || !strings.Contains(err.Error(), commit) || !strings.Contains(err.Error(), question.version("sha256:b")) {
 				t.Errorf("the act came back as %v; want a refusal naming both versions", err)
 			}
-			if !f.unused() || len(f.logged()) != 0 || f.live(question, "") {
+			if !f.unused() || len(f.logged()) != before || f.live(question, "") {
 				t.Error("the refused act used its record, logged a flip or moved the switch")
 			}
 		})
