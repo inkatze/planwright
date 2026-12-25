@@ -226,6 +226,9 @@ refused && ok "off: the usage hold refuses" || fail "off, usage: exit $RC: $ERR"
 observed "--reading usage=held" "off: a launch the usage hold stops hands over that hold alone"
 fleet=relative/fleet try off-no-home
 case $RC:$ERR in 4:*"launches are held until"*) ok "off: a fleet home the core cannot be asked about leaves the usage hold its own refusal" ;; *) fail "off, no fleet home: exit $RC: $ERR" ;; esac
+printf '%s\n' '#!/bin/bash' 'echo clear' 'exit 1' >"$tree/scripts/mc-usage.sh"
+fleet=relative/fleet try off-no-home-clear
+case $RC:$ERR in 2:*"fleet home is not an absolute path"*) ok "off: and with no hold the launch stops at the fleet home itself" ;; *) fail "off, no fleet home, no hold: exit $RC: $ERR" ;; esac
 printf '%s\n' '#!/bin/bash' 'exit 2' >"$tree/scripts/mc-usage.sh"
 try off-usage-asked --operator-asked
 launched && ok "off: the operator's ask passes a usage hold that cannot be read" || fail "off, asked past an unreadable usage hold: exit $RC: $ERR"
