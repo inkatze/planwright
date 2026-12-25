@@ -893,25 +893,33 @@ func TestOneDaemonServesAStore(t *testing.T) {
 	}
 }
 
-// The store's upkeep and the core's turn over its switches run on their
-// timer, and one failing keeps no other from running.
+// The store's upkeep runs on its timer, and one part failing keeps no other
+// from running.
 func TestDutiesRunOnTheirTimer(t *testing.T) {
 	r := newRig(t)
-	var turns atomic.Int32
-	r.o.Turn = func(context.Context) error { turns.Add(1); return errors.New("a slice cannot be judged") }
+	// Each round of duties reads the settings again; the one more read is the
+	// daemon's own, at its start.
+	var reads atomic.Int32
+	set := r.o.Settings
+	r.o.Settings = func(ctx context.Context) (Settings, error) {
+		reads.Add(1)
+		s, err := set(ctx)
+		s.Retention["no-such-table"] = store.Limit{MaxAge: time.Hour}
+		return s, err
+	}
 	if err := r.s.AddEvent(t.Context(), "w", "fixture", "old"); err != nil {
 		t.Fatal(err)
 	}
 	r.start()
-	if turns.Load() != 1 {
-		t.Fatalf("%d turns at the start", turns.Load())
+	if n := reads.Load() - 1; n != 1 {
+		t.Fatalf("%d rounds at the start", n)
 	}
 	r.step(time.Hour - bound)
-	if turns.Load() != 1 {
+	if reads.Load() != 2 {
 		t.Error("the duties ran before their timer")
 	}
 	r.step(2 * bound)
-	if turns.Load() != 2 {
+	if reads.Load() != 3 {
 		t.Error("the duties did not run at their timer")
 	}
 	if snaps, err := filepath.Glob(filepath.Join(r.dir, "snapshots", "*.db")); err != nil || len(snaps) == 0 {
@@ -920,7 +928,7 @@ func TestDutiesRunOnTheirTimer(t *testing.T) {
 	if n, err := r.s.Prune(t.Context(), "events", store.Limit{MaxAge: time.Hour}); err != nil || n != 0 {
 		t.Errorf("retention left %d old events: %v", n, err)
 	}
-	if st := r.d.Status(); !strings.Contains(st.Failing["live-switches"], "cannot be judged") {
+	if st := r.d.Status(); !strings.Contains(st.Failing["retention of no-such-table"], "is not pruned") {
 		t.Errorf("the failing duty is not in the status: %v", st.Failing)
 	}
 	r.mu.Lock()

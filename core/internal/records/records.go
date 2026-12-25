@@ -23,6 +23,7 @@ var Slice = liveswitch.Slice{
 	GoLive:    "13.1",
 	Kind:      liveswitch.NoPath,
 	WindowKey: liveswitch.WindowAfterEngine,
+	Package:   "core/internal/records",
 	Code:      Code,
 }
 

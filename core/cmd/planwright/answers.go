@@ -10,9 +10,6 @@ import (
 	"github.com/inkatze/planwright/core/internal/store"
 )
 
-// answersSlice is the live switch of the operator's answers and approvals.
-var answersSlice = records.Slice
-
 // readProcess is a seam a test stands in for.
 var readProcess = harness.Read
 

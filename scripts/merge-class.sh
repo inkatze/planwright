@@ -32,8 +32,8 @@
 #   sign-off         no commit in base..head carries a Planwright-Sign-Off
 #                    trailer or a legacy ` [pending-sign-off]` subject: a raw
 #                    scan, so a reverted or rejected item still refuses.
-#   core-zone        no changed path matches the core zone below, which no
-#                    layer can shrink.
+#   core-zone        no changed path matches the core zone or the trial zone
+#                    below, which no layer can shrink.
 #   excluded-paths   no changed path matches merge_class_exclude_paths.
 #   max-lines        the change's added plus deleted lines are at most
 #                    merge_class_max_lines (0 admits nothing; a binary change
@@ -82,6 +82,14 @@ fi
 # scripts its gate steps run and the core's lint config), and dependency
 # pins in.
 readonly CORE_ZONE='hooks/* githooks/* skills/* config/*-settings.json config/defaults.yml config/steps.yaml .claude/settings.json .claude/settings.local.json .claude/planwright.yml .claude-plugin/* scripts/*guard*.sh scripts/resolve-*.sh scripts/inception-secret-screen.sh scripts/config-get.sh scripts/protected-branch.sh scripts/ready-flip.sh scripts/merge-class.sh scripts/merge-admitted.sh scripts/step-record.sh scripts/step-record-shell.sh scripts/step-context.sh scripts/spec-parse.sh scripts/echo-safety.sh scripts/planwright-commit-trailers.sh scripts/lock-lib.sh scripts/ci-*.sh bin/* libexec/* core/.golangci.yml core/release.sha256 .github/* mise.toml .mise.toml .config/mise.toml .config/mise/* mise/* .mise/* mise-tasks/* lefthook.yml .lefthook.yml doctrine/human-gates.md tests/fixtures/reserved-control-spellings *package-lock.json *npm-shrinkwrap.json *pnpm-lock.yaml *.lock *go.sum'
+# What judges a live switch's trial: each package a registration names, tests
+# included, the rules a slice reads and the script that reads them, the
+# registrations, the mechanism with every package it is built on, the tables
+# the must-allow check judges by, the operator's rulings, and the script that
+# names the trials a merge restarts. A change here can end, decide or hide a
+# trial, so only the operator merges it. The core's tests hold every
+# registration and every import of it and of the mechanism to this list.
+readonly TRIAL_ZONE='core/internal/question/* core/internal/engine/* core/internal/sandbox/* core/internal/service/* core/internal/steps/* core/internal/readiness/* core/internal/reviewloop/* core/internal/recorder/* core/internal/floor/* core/internal/hook/* core/internal/call/* core/internal/credsrc/* core/internal/redact/* core/internal/liveswitch/* core/internal/slicecode/* core/internal/rulings/* core/internal/store/* core/internal/forge/* core/internal/mustallow/* core/internal/policy/* core/internal/knobs/* core/internal/clock/* core/internal/shellparse/* core/internal/verb/* core/internal/corpus/* core/internal/gitargs/* core/internal/supervisor/* core/internal/sessions/* core/internal/records/* core/internal/proc/* core/internal/push/* core/cmd/planwright/registered*.go core/cmd/planwright/liveswitch*.go core/cmd/planwright/hook.go core/cmd/planwright/verbs.go config/routine-classes.json config/live-switch-rulings doctrine/interaction-style.rules scripts/trial-restarts.sh scripts/rule-block.sh tests/fixtures/tower-deny-acts.tsv tests/fixtures/worker-guard-corpus.tsv tests/fixtures/mission-control-guard-acts.tsv'
 readonly TASK_BRANCH_RE='^planwright/[a-z0-9][a-z0-9-]*/task-[0-9]+(\.[0-9]+)?(-[0-9]+(\.[0-9]+)?)?$'
 
 say() { printf 'merge-class: %s\n' "$*"; }
@@ -314,13 +322,13 @@ zone_hit='' excl_hit='' n=0
 if [ "$PATHS_OK" = 1 ]; then
   while IFS= read -r -d '' p; do
     n=$((n + 1))
-    [ -n "$zone_hit" ] || { g=$(match_any "$p" "$CORE_ZONE") && zone_hit="$p (core glob $g)"; }
+    [ -n "$zone_hit" ] || { g=$(match_any "$p" "$CORE_ZONE $TRIAL_ZONE") && zone_hit="$p (glob $g)"; }
     [ -n "$excl_hit" ] || { g=$(match_any "$p" "$EXCLUDE") && excl_hit="$p (glob $g)"; }
   done <"$SCRATCH/paths"
   if [ -n "$zone_hit" ]; then
-    set_pred core-zone fail "a changed path is in the hard-disqualifier zone: $zone_hit"
+    set_pred core-zone fail "a changed path is in the core zone or the trial zone: $zone_hit"
   else
-    set_pred core-zone pass "none of $n changed path(s) is in the core zone"
+    set_pred core-zone pass "none of $n changed path(s) is in the core zone or the trial zone"
   fi
   if [ "$EXCLUDE_OK" != 0 ]; then
     set_pred excluded-paths fail 'merge_class_exclude_paths could not be resolved'

@@ -83,14 +83,8 @@ func build(t *testing.T, root string) *fixture {
 	}
 	t.Cleanup(func() { f.st.Close() })
 	mech := func(st *store.Store) (*liveswitch.Mechanism, error) {
-		// The slice records no version of its check yet, and none goes live
-		// without one, so the fixture gives it a digest and records it.
-		coded := Slices()
-		for i := range coded {
-			coded[i].Code = "sha256:c"
-		}
 		return liveswitch.New(st, liveswitch.Options{
-			Slices:      coded,
+			Slices:      []liveswitch.Slice{steps.Slice},
 			Window:      func(context.Context, string) (time.Duration, error) { return day, nil },
 			EarlyGoLive: func(context.Context) (string, error) { return liveswitch.EarlyByRecord, nil },
 			MustAllow:   func() (string, error) { return "", nil },
@@ -179,7 +173,7 @@ func (f *fixture) goLive() {
 		f.t.Fatal(err)
 	}
 	f.clk.Advance(day + time.Hour)
-	if out, err := f.mech.Evaluate(ctx); err != nil || len(out.Flips) != 1 {
+	if out, err := f.mech.Evaluate(ctx, steps.Slice.Name); err != nil || len(out.Flips) != 1 {
 		f.t.Fatalf("the switch did not turn on: %+v, %v", out, err)
 	}
 }
@@ -314,7 +308,7 @@ func TestTheSwitchTurnsOnOnlyAfterACleanClosedWindow(t *testing.T) {
 			}
 			f.must(StepRecord, "write", "--completion", "--run", run, "--point", "pre-ci")
 			f.clk.Advance(tc.wait)
-			out, err := f.mech.Evaluate(t.Context())
+			out, err := f.mech.Evaluate(t.Context(), steps.Slice.Name)
 			if err != nil || (len(out.Flips) == 1) != tc.on || f.mech.Live(t.Context(), steps.Slice.Name, "") != tc.on {
 				t.Errorf("the switch: %+v, %v, want on %v", out, err, tc.on)
 			}
@@ -340,7 +334,7 @@ func TestTheSwitchTurnsOnOnlyAfterACleanClosedWindow(t *testing.T) {
 		t.Errorf("a run with a supersede replays as %q, judged %v", differs, judged)
 	}
 	sup.clk.Advance(day + time.Hour)
-	if out, err := sup.mech.Evaluate(t.Context()); err != nil || len(out.Flips) != 0 || sup.mech.Live(t.Context(), steps.Slice.Name, "") {
+	if out, err := sup.mech.Evaluate(t.Context(), steps.Slice.Name); err != nil || len(out.Flips) != 0 || sup.mech.Live(t.Context(), steps.Slice.Name, "") {
 		t.Errorf("a run with a supersede turned the switch on: %+v, %v", out, err)
 	}
 	// A run whose resolve the runner did not keep is not judged at all.
@@ -348,7 +342,7 @@ func TestTheSwitchTurnsOnOnlyAfterACleanClosedWindow(t *testing.T) {
 	run := f.must(StepRecord, "new-run")
 	f.must(StepRecord, "write", "--completion", "--run", run, "--point", "pre-ci")
 	f.clk.Advance(3 * day)
-	if out, err := f.mech.Evaluate(t.Context()); err != nil || len(out.Flips) != 0 || len(out.Raised) != 0 {
+	if out, err := f.mech.Evaluate(t.Context(), steps.Slice.Name); err != nil || len(out.Flips) != 0 || len(out.Raised) != 0 {
 		t.Errorf("an unjudged run opened a window: %+v, %v", out, err)
 	}
 }

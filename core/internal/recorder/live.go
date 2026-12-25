@@ -490,7 +490,7 @@ func (c *call) observe(ctx context.Context, mech *liveswitch.Mechanism) {
 	}
 	differs, judged := replay(r, f["--run"])
 	if judged {
-		_ = mech.Observe(ctx, steps.Slice.Name, liveswitch.Observation{Differs: differs})
+		_ = mech.Trial(ctx, steps.Slice.Name, "", liveswitch.Observation{Differs: differs})
 	}
 }
 

@@ -20,12 +20,8 @@ func mechanism(t *testing.T) (*liveswitch.Mechanism, *store.Store, *clock.Fake) 
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { st.Close() })
-	// The slice records no version of its check yet, and none goes live without
-	// one, so the fixture gives it a digest and records it.
-	coded := Slice
-	coded.Code = "sha256:c"
 	m, err := liveswitch.New(st, liveswitch.Options{
-		Slices: []liveswitch.Slice{coded},
+		Slices: []liveswitch.Slice{Slice},
 		Window: func(_ context.Context, key string) (time.Duration, error) {
 			if key != liveswitch.WindowAfterEngine {
 				t.Errorf("the window read from %s", key)
@@ -56,7 +52,7 @@ func TestTheSwitchTurnsOnOnlyAfterACleanClosedWindow(t *testing.T) {
 	}
 	evaluate := func() {
 		t.Helper()
-		if _, err := m.Evaluate(ctx); err != nil {
+		if _, err := m.Evaluate(ctx, Slice.Name); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -98,7 +94,7 @@ func TestACleanClosedWindowTurnsItOn(t *testing.T) {
 		t.Fatal(err)
 	}
 	clk.Advance(25 * time.Hour)
-	if _, err := m.Evaluate(ctx); err != nil {
+	if _, err := m.Evaluate(ctx, Slice.Name); err != nil {
 		t.Fatal(err)
 	}
 	if !m.Live(ctx, Slice.Name, "planwright") {

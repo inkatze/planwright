@@ -17,6 +17,7 @@ import (
 	"github.com/inkatze/planwright/core/internal/call"
 	"github.com/inkatze/planwright/core/internal/clock"
 	"github.com/inkatze/planwright/core/internal/forge"
+	"github.com/inkatze/planwright/core/internal/question"
 	"github.com/inkatze/planwright/core/internal/records"
 	"github.com/inkatze/planwright/core/internal/store"
 	"github.com/inkatze/planwright/core/internal/verb"
@@ -29,15 +30,24 @@ func askFor(t *testing.T, clk clock.Clock, args ...string) (rc int, out, errw st
 	return rc, o.String(), e.String()
 }
 
+// recordsOn turns the records' switch on, and the question check's, which the
+// questions shown then have to pass.
+func recordsOn(t *testing.T, clk clock.Clock, dir, root string) {
+	t.Helper()
+	for _, name := range []string{question.Slice, records.Slice.Name} {
+		if rc, out, errw := liveSwitch(t.Context(), t, clk, "evaluate", name, "--store", dir, "--root", root); rc != exitOK || !strings.Contains(out, name+": turned on") {
+			t.Fatalf("%s: exit %d, %q, %q", name, rc, out, errw)
+		}
+	}
+}
+
 // liveRecords is a store whose records are live, holding a worker's row.
 func liveRecords(t *testing.T) (clk *clock.Fake, dir, root string) {
 	t.Helper()
 	personsSession(t)
 	clk = newClock()
 	dir, root = closedWindows(t, clk)
-	if rc, out, errw := liveSwitch(t.Context(), t, clk, "evaluate", "--store", dir, "--root", root); rc != exitOK || !strings.Contains(out, records.Slice.Name+": turned on") {
-		t.Fatalf("exit %d, %q, %q", rc, out, errw)
-	}
+	recordsOn(t, clk, dir, root)
 	worker(t, dir)
 	t.Setenv("CLAUDE_CODE_SESSION_ID", workerID)
 	return clk, dir, root

@@ -176,7 +176,16 @@ func TestASlowPushHoldsUpNoDelivery(t *testing.T) {
 	r.raise()
 	r.step(bound)
 	r.step(timer)
-	<-asked
+	// A turn starts no push pass while the last one still runs, so the push may
+	// come at a later turn.
+	r.until(func() bool {
+		select {
+		case <-asked:
+			return true
+		default:
+			return false
+		}
+	})
 	if _, err := r.s.Raise(t.Context(), r.routing(), "p2", store.KindPrompt, "w", "another"); err != nil {
 		t.Fatal(err)
 	}
@@ -606,10 +615,17 @@ func TestAStopRetiresWhatACutShortTurnDidNot(t *testing.T) {
 func TestSlowUpkeepHoldsUpNoDelivery(t *testing.T) {
 	r := newRig(t)
 	turning := make(chan struct{}, 8)
-	r.o.Turn = func(ctx context.Context) error {
+	// The daemon reads its settings once at its start, and its upkeep reads
+	// them again before anything else.
+	set, started := r.o.Settings, false
+	r.o.Settings = func(ctx context.Context) (Settings, error) {
+		if !started {
+			started = true
+			return set(ctx)
+		}
 		turning <- struct{}{}
 		<-ctx.Done()
-		return ctx.Err()
+		return Settings{}, ctx.Err()
 	}
 	r.unsettled = true
 	r.start()

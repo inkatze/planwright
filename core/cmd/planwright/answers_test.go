@@ -110,9 +110,7 @@ func TestALiveHookRecordsTheOperatorsAnswer(t *testing.T) {
 	personsSession(t)
 	clk := newClock()
 	dir, root := closedWindows(t, clk)
-	if rc, out, errw := liveSwitch(t.Context(), t, clk, "evaluate", "--store", dir, "--root", root); rc != exitOK || !strings.Contains(out, records.Slice.Name+": turned on") {
-		t.Fatalf("exit %d, %q, %q", rc, out, errw)
-	}
+	recordsOn(t, clk, dir, root)
 	for _, step := range [][2]string{{"pretooluse", selectorCall("PreToolUse", "")}, {"posttooluse", selectorCall("PostToolUse", dayAnswer)}} {
 		byHarness(t, root, step[0])
 		if rc, out, errw := hook(t, step[1], step[0], "--store", dir, "--root", root); rc != exitOK || refuses([]byte(out)) || strings.Contains(errw, "answer records") {

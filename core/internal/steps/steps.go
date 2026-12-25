@@ -90,6 +90,8 @@ var Slice = liveswitch.Slice{
 	Kind:      liveswitch.Replaces,
 	Fields:    []string{Verdict},
 	WindowKey: liveswitch.WindowAfterEngine,
+	Package:   "core/internal/steps",
+	Code:      Code,
 }
 
 // Verdict is the result field the machine's shadow run is judged on.

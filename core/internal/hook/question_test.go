@@ -336,7 +336,7 @@ func TestTheRealSwitchAndAChangedBlock(t *testing.T) {
 	}
 	run()
 	clk.Advance(72*time.Hour - time.Second)
-	if _, err := m.Evaluate(context.Background()); err != nil {
+	if _, err := m.Evaluate(context.Background(), question.Slice); err != nil {
 		t.Fatal(err)
 	}
 	run()
@@ -344,7 +344,7 @@ func TestTheRealSwitchAndAChangedBlock(t *testing.T) {
 		t.Fatal("a question was held before the window closed")
 	}
 	clk.Advance(time.Second)
-	if _, err := m.Evaluate(context.Background()); err != nil {
+	if _, err := m.Evaluate(context.Background(), question.Slice); err != nil {
 		t.Fatal(err)
 	}
 	run()

@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.97.0](https://github.com/inkatze/planwright/compare/v0.96.0...v0.97.0) (2026-12-24)
+
+
+### Features
+
+* **core:** sessions, events and locks in the core's store ([#1336](https://github.com/inkatze/planwright/issues/1336)) ([4ddc032](https://github.com/inkatze/planwright/commit/4ddc032ac62d94ba3759632c62889a2e453546ce))
+* **mission-control:** a prompt waiting on another host wakes its launcher ([#1344](https://github.com/inkatze/planwright/issues/1344)) ([d965406](https://github.com/inkatze/planwright/commit/d9654060b16e7fdf88c2fd9041014cdb73a7aba2))
+
+
+### Bug Fixes
+
+* **core:** log a very large refused question as a fixed note ([#1343](https://github.com/inkatze/planwright/issues/1343)) ([6ec9153](https://github.com/inkatze/planwright/commit/6ec915336c838ec6a9d140dd4f796870e4c15fbf))
+* **fleet:** a large answer reaches a worker on macOS, and a stuck one ends ([#1345](https://github.com/inkatze/planwright/issues/1345)) ([e1cc480](https://github.com/inkatze/planwright/commit/e1cc480b1f14bb1ca16fdb01fea603266162a6db))
+* **orchestrate:** the task picker stops offering finished and waiting tasks ([#1342](https://github.com/inkatze/planwright/issues/1342)) ([a78f9b7](https://github.com/inkatze/planwright/commit/a78f9b71ac05b593e45a4088f826d484fb34bacb))
+* **scripts:** parse only stdout from gh ([#1340](https://github.com/inkatze/planwright/issues/1340)) ([3e7ec53](https://github.com/inkatze/planwright/commit/3e7ec53d24b2f14c3ce282f1041121c08cd3baf0))
+
 ## [0.96.0](https://github.com/inkatze/planwright/compare/v0.95.0...v0.96.0) (2026-12-23)
 
 

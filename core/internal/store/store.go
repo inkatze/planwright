@@ -733,6 +733,9 @@ type DecisionEntry struct {
 	Call string `json:"call,omitempty"`
 	// Floor names the floor acts an allowed call holds: a floor disagreement.
 	Floor string `json:"floor,omitempty"`
+	// Uncounted says why a shadow run left the call out of its window's
+	// differences.
+	Uncounted string `json:"uncounted,omitempty"`
 }
 
 // Decisions returns the entries logged from since up to, not including,

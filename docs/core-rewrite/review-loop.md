@@ -58,7 +58,8 @@ loop that ends is then compared with where the new rule would have ended it:
   since the pass ahead of them ended (a fix the narrowed lens set would not
   have looked at).
 
-A loop with neither goes into the window as agreeing.
+A loop with neither goes into the window as agreeing. Each is recorded under
+the version of the rule that judged it.
 
 ## Where review time went, before the rule
 

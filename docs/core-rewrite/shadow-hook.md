@@ -7,7 +7,7 @@ shell guards still decide every call, so no session's permission outcome
 changes, save one: once the question check's live switch is on, a question
 bound for the operator that fails the check is returned to its session (see
 [The question check](#the-question-check)). The log is what a later go-live
-is judged on (core-rewrite REQ-H1.5), and the engine answers only once its own
+is judged on (core-rewrite REQ-H1.14), and the engine answers only once its own
 live switch is on ([The engine's switch](#the-engines-switch-and-the-kill-switch)).
 
 ## Where it is registered
@@ -91,7 +91,9 @@ entry carries:
   session, and asks.
 - `floor`: set when the engine allowed a call the floor holds. The hook asks
   the floor apart from the engine, so a build whose own floor tier is broken
-  still marks it.
+  still marks it;
+- `uncounted`: on the sandbox profile's entry, why the call is no difference in
+  its window (`unread: ` and what could not be worked out).
 
 A write is judged by where it lands, so the hook resolves each write target
 through its links before the engine sees the call. A target it cannot follow
@@ -219,9 +221,10 @@ off when merged ([live-switch.md](live-switch.md)). Every decision from a
 session of a known type goes into its shadow record, an allow of a floor act
 marking the window unclean, and the version it records is the digest of the
 engine's own package and of the routine policy, so a change to either returns
-the engine to shadow. The code the engine decides through (the floor, the
-parser and the routine classes' matcher) is not counted, so a change there
-restarts no trial ([live-switch.md](live-switch.md#what-a-changed-check-is)). A call
+the engine to shadow. A change to the floor, to this hook or to what the floor
+reads a call with restarts its trial and would leave a live switch on; the
+rest of what it decides through (the parser and the routine classes' matcher)
+is not counted ([live-switch.md](live-switch.md#what-a-changed-check-is)). A call
 that could read no policy records nothing there, and its engine is not live.
 Once the switch is on for a session's program the hook answers the harness
 with the engine's decision, allow, deny or ask; a question the question check
@@ -296,12 +299,16 @@ Task 7.1's go-live waits on.
 - **The window.** Each call of a session of a known type adds one input to
   the profile's window. The profile is a `permission` slice, so its window is
   unclean when it would have allowed a floor act: a shell call it allows
-  whose floor check names any kind, the entry's `floor` field naming it. A
+  in which the floor is sure of one, the entry's `floor` field naming it. One
+  whose act the floor cannot work out is no such fault: the entry's `uncounted`
+  field says so, and the call is kept for a review the window waits on
+  ([live-switch.md](live-switch.md#what-a-window-leaves-uncounted)). A
   floor act the hidden credentials would make fail still counts: the window
   judges what the profile allows, not what the OS would leave of the act.
-  The check's version is the digest of the profile's own package, so a release
-  that changes that package restarts an open clean window and one that does
-  not leaves it open. A session of no known type is logged and feeds no
+  The check's version is the digest of the profile's own package, and the
+  window is keyed on the floor's, this hook's and those of what the floor reads
+  a call with too, so a release that changes one of them restarts it, clean or unclean, and one that does not leaves it
+  open. A session of no known type is logged and feeds no
   window.
 
 The shadow report reads only the engine's entries, so these neither add to

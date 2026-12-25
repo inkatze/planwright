@@ -50,7 +50,9 @@ switch and hands the call over. Two things are added:
 
 - each completion the body accepted is replayed through the machine from the
   run's records and its kept resolve rows, and whether the machine agrees goes
-  into the slice's shadow window (a run it cannot read whole is not judged);
+  into the slice's shadow window under the machine's own version (a run it
+  cannot read whole is not judged). The recorder walks that comparison, so a
+  change to it restarts the trial too;
 - `step-record.sh begin --run <id> --point <point> --step <id>
   [--refire-of <point>]` keeps the
   core's clock reading and the head git holds in the store (never in a file a
@@ -92,10 +94,11 @@ The store holds every record, and the record cache under
 - the runner's `resolve` is recorded as the points' delivery once it printed
   rows that deliver every step;
 - the first live call leaves `.core-live` in the cache, and from then on a
-  store or switch the core cannot read, or a build that keeps no store,
-  fails the call in that worktree, or in any directory below it (a worktree
-  nested under a decided checkout included), rather than handing it to the
-  shell body.
+  store or switch the core cannot read, a change to the machine or to the
+  recorder that it cannot record while the switch is on, or a build that keeps
+  no store, fails the call in that worktree, or in any directory below it (a
+  worktree nested under a decided checkout included), rather than handing it to
+  the shell body.
 
 ## Where the store is
 
@@ -108,8 +111,8 @@ fails instead.
 
 ## What it does not do yet
 
-Nothing runs the switch's `Evaluate` outside a test, so the machine does not
-decide anywhere yet: Task 11.1 owns its shadow record and its go-live. The
+Nothing runs the switch's turn on its own (`planwright live-switch evaluate
+step-machine` does when asked), so the machine does not decide anywhere yet: Task 11.1 owns its shadow record and its go-live. The
 audit and render verbs, and the record format itself, stay the shell body's.
 A session launched under the sandbox profile reaches the recorder's
 `step-record` through the record broker

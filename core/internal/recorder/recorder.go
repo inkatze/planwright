@@ -55,9 +55,6 @@ const leftBehind = 100 * time.Millisecond
 // which is not a store that cannot be read.
 var ErrNoStore = errors.New("this executable is not installed where a store is kept")
 
-// Slices are the live-switch registrations the recorder reads.
-func Slices() []liveswitch.Slice { return []liveswitch.Slice{steps.Slice} }
-
 // Recorder holds what one call reads. Replace and In may be nil.
 type Recorder struct {
 	// Clock is the core's clock, which every stamp it records comes from.
@@ -147,8 +144,9 @@ func (r *Recorder) Run(ctx context.Context, script string, args []string) int {
 	if mech != nil {
 		read := r.switchState
 		if read == nil {
-			read = func(ctx context.Context, st *store.Store) (string, error) {
-				return st.SwitchState(ctx, steps.Slice.Name)
+			read = func(ctx context.Context, _ *store.Store) (string, error) {
+				state, _, err := mech.DecidingFor(ctx, steps.Slice.Name, "", "")
+				return state, err
 			}
 		}
 		state, err = read(ctx, st)

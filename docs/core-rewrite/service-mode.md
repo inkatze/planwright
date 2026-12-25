@@ -28,9 +28,9 @@ While its live switch is on:
   With no hub, none live, or the hub the item's own program or its owner, the
   push comes at the first. A push says the item's kind, session, program and how
   long it has waited, and never quotes it.
-- **Duties**, each `core_service_duty_interval`: the store's copy when due, its
-  retention limits, and the core's own turn over the live switches
-  ([the live switch](live-switch.md)).
+- **Duties**, each `core_service_duty_interval`: the store's copy when due and
+  its retention limits. The core's own turn over a live switch names one slice
+  and is not among them ([the live switch](live-switch.md)).
 - **Workers.** A worker launched through the daemon is its child, in a control
   group scope of its own where the host has them, so a process that leaves its
   parent is still ended with it. The worker starts on the installed version, and
