@@ -157,9 +157,8 @@ func TestLiveTheCoresTierIsTheAnswer(t *testing.T) {
 
 // A settings resolver that never reached an exit gives the core no answer, so
 // the script's stands.
-func TestLiveAResolverThatDiedIsNoAnswer(t *testing.T) {
+func TestAResolverThatDiedIsNoAnswer(t *testing.T) {
 	d := newTierDesk(t)
-	d.sw(live())
 	root := t.TempDir()
 	if err := os.Mkdir(filepath.Join(root, "scripts"), 0o700); err != nil {
 		t.Fatal(err)
@@ -168,8 +167,16 @@ func TestLiveAResolverThatDiedIsNoAnswer(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv("PLANWRIGHT_ROOT", root)
-	if rc, out, errw := d.run("judge", "--shell-exit", "0", "--shell-out", unitTier, "--", "select", "execution"); rc != exitFailed || out != "" || !strings.Contains(errw, "killed") {
-		t.Errorf("exit %d, %q, %q", rc, out, errw)
+	for _, what := range []string{"off", "live"} {
+		if what == "live" {
+			d.sw(live())
+		}
+		if rc, out, errw := d.run("judge", "--shell-exit", "0", "--shell-out", unitTier, "--", "select", "execution"); rc != exitFailed || out != "" || !strings.Contains(errw, "killed") {
+			t.Errorf("%s: exit %d, %q, %q", what, rc, out, errw)
+		}
+		if seen, differs := d.sw(nil); seen != 0 || differs != "" {
+			t.Errorf("%s: the trial counted %d, differing on %q", what, seen, differs)
+		}
 	}
 }
 
