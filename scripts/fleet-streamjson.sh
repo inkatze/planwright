@@ -2576,8 +2576,12 @@ supervise() {
           attempt_run 2 "$@"
           case $? in
             0) sv_why='' ;;
-            3 | 5)
+            3)
               sv_why='so was its one retry'
+              sv_logs="$sv_logs.* and $fl_name"
+              ;;
+            5)
+              sv_why='its one retry did not start either, and what that had started could not all be ended'
               sv_logs="$sv_logs.* and $fl_name"
               ;;
             4)
@@ -2601,11 +2605,11 @@ supervise() {
     # The senders of these were told their message is queued. Read under the
     # lock, so one whose frame went out has kept it by now, and marked as
     # reported, or steer_scan's own report would replace this one.
-    sv_lost=''
+    sv_lost='' sv_marked=''
     journal_lock "$sv_dir" && sv_held=1 || sv_held=0
     for sv_id in $sv_steered $(steers_kept "$sv_dir"); do
       sv_lost=', and send again what was steered to it meanwhile'
-      mark_claim "$sv_dir/steer-lost-$sv_id" || :
+      ! mark_claim "$sv_dir/steer-lost-$sv_id" || sv_marked="$sv_marked $sv_id"
     done
     [ "$sv_held" = 0 ] || journal_unlock "$sv_dir"
     sv_text="worker $sv_worker never started: its session was ended after ${init_bound}s with no init event, and $sv_why. Launch it again$sv_lost. Logs: $sv_logs.* in"
@@ -2619,7 +2623,9 @@ supervise() {
     sv_at=$sv_dir
     [ "$(sanitize_printable "$sv_at")" = "$sv_at" ] && [ "$((${#sv_text} + ${#sv_at}))" -le 510 ] \
       || sv_at="the worker's state directory"
-    attention_failure "$sv_worker" "$sv_dir" "$sv_text $sv_at" || :
+    # A report the store refused gives its marks back, for a scan to raise.
+    attention_failure "$sv_worker" "$sv_dir" "$sv_text $sv_at" \
+      || for sv_id in $sv_marked; do rm -f "$sv_dir/steer-lost-$sv_id"; done
   fi
   rm -f "$sv_init" "$sv_dir/.init.sending" "$sv_dir/.init.waiting" "$sv_dir/.init.expired" "$sv_dir/.init.queue"
   rm -f "$sv_dir/worker.pid" "$sv_dir/supervisor.pid" "$sv_dir/worker.start" "$sv_dir/supervisor.start"
@@ -2743,8 +2749,10 @@ attempt_run() {
     rm -f "$sv_dir/.init.sending"
   } 2>/dev/null &
   sv_init_writer=$!
+  sv_cut=0
   while IFS= read -r sv_line; do
     if [ "$sv_waiting" = 1 ] && ! init_watch "$sv_dir" "$sv_line"; then
+      sv_cut=1
       [ -z "$sv_line" ] || printf '%s\n' "$sv_line" >>"$sv_dir/events.jsonl"
       break
     fi
@@ -2760,7 +2768,14 @@ attempt_run() {
       sv_over=5
       # A shell reaps a child that exits while it reads, so the pid may be a
       # stranger's by now.
-      pid_reused "$sv_dir" worker.pid "$sv_pid" || stop_bounded "$sv_pid"
+      if [ "$sv_cut" = 0 ] && ! pid_live "$sv_pid"; then
+        # Its output closed and it is gone: it ended by itself as its time ran
+        # out, and left nothing holding the stream.
+        sv_over=0
+        [ "$sv_try" = 1 ] || sv_over=4
+      elif ! pid_reused "$sv_dir" worker.pid "$sv_pid"; then
+        stop_bounded "$sv_pid"
+      fi
       rm -f "$sv_dir/worker.pid" "$sv_dir/worker.start"
     fi
     [ ! -e "$sv_dir/.init.sending" ] || kill "$sv_init_writer" 2>/dev/null || :
@@ -4775,11 +4790,15 @@ cmd_steer() {
     printf '%s\n' "$me: steer interrupted, nothing written to worker $worker" >&2
     exit "$held_sig"
   fi
+  # A frame sent before the session's init event is lost if that attempt ends,
+  # so it is kept for the retry or the failure report, which read it under the
+  # same lock. Judged before the send too: an attempt that ends by itself
+  # takes the mark with it.
+  st_wait=0
+  [ ! -e "$dir/.init.waiting" ] || st_wait=1
   st_why=$(frame_send "$dir" "$st_frame" "$st_bound")
   st_sent=$?
-  # A frame sent before the session's init event is lost if that attempt is
-  # ended, so it is kept for the retry, which reads this under the same lock.
-  if [ "$st_sent" = 0 ] && { [ -e "$dir/.init.waiting" ] || [ -e "$dir/.init.expired" ]; }; then
+  if [ "$st_sent" = 0 ] && { [ "$st_wait" = 1 ] || [ -e "$dir/.init.waiting" ] || [ -e "$dir/.init.expired" ]; }; then
     steer_keep "$dir" "$st_frame" \
       || printf '%s\n' "$me: the steer was delivered, but it could not be kept for a retry: if worker $worker has to be started again, send it again" >&2
   fi
@@ -5290,6 +5309,8 @@ cmd__end_attempt() {
     case $(stop_state "$1") in Z | X) return 1 ;; esac
     return 0
   }
+  # One that ended by itself may have left children no walk from it can find.
+  stop_pid_live "$3" || exit 1
   stop_tracked=''
   # The match is a newline, which no row of the process table holds: the pid
   # file is the only seed.

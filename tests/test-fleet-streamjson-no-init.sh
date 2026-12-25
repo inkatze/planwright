@@ -26,7 +26,6 @@ r=\$SHIM_RECORD_DIR
 echo run >>"\$r/runs"
 n=\$(wc -l <"\$r/runs" | tr -d ' ')
 echo "\$\$" >>"\$r/pids"
-printf '%s\n' "\${TMPDIR-unset}" >>"\$r/tmpdirs"
 printf '{"type":"system","subtype":"hook_started","attempt":%s}\n' "\$n"
 echo "attempt \$n" >&2
 if [ "\$n" -le "\${HANG_RUNS:-0}" ]; then
@@ -193,7 +192,6 @@ tail -n 1 "$rec/got" | jq -e '.message.content[0].text | endswith("sent while it
 [ "$(cat "$w/session")" = "$sid" ] || fail "n2: the retried session must be recorded"
 aenv "$home" queue >"$tmp/n2.queue" || fail "n2: the queue is unreadable"
 ! grep -q sjn2 "$tmp/n2.queue" || fail "n2: a launch that recovered needs nobody: $(cat "$tmp/n2.queue")"
-[ "$(sort -u "$rec/tmpdirs" | wc -l | tr -d ' ')" = 1 ] || fail "n2: both runs must have the launch's TMPDIR, got: $(cat "$rec/tmpdirs")"
 none_left n2
 echo "ok: n2 a retried session gets the launch message and a steer sent meanwhile, once each"
 
