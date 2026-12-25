@@ -75,6 +75,8 @@ pass that cannot be recorded refuses the launch.
 - **The switch cannot be read, or there is no core.** The script's holds
   decide, unless the core has decided in that fleet home before
   (`mission-control/launch-check-live` marks it). Then the launch is refused.
+  A store that holds no record of the switch in such a home cannot be read
+  either; turning the switch off there gives the holds back to the script.
 - **The kill switch** ([the shadow hook](shadow-hook.md)) gives the holds back
   to the script while it is thrown.
 

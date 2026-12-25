@@ -181,8 +181,7 @@ func (c *launchCall) deciding(ctx context.Context) int {
 	mark := filepath.Join(c.fleet, launchMark)
 	if err != nil {
 		fmt.Fprintln(c.errw, "planwright: launch-check:", err)
-		_, serr := os.Lstat(mark)
-		live = !errors.Is(serr, os.ErrNotExist) && !errors.Is(serr, syscall.ENOTDIR)
+		live = marked(mark)
 	}
 	if !live {
 		fmt.Fprintln(c.out, "switch\toff")
@@ -193,6 +192,13 @@ func (c *launchCall) deciding(ctx context.Context) int {
 	}
 	fmt.Fprintln(c.out, "switch\tlive")
 	return exitOK
+}
+
+// marked says whether the check has decided here before, or that this cannot
+// be told.
+func marked(mark string) bool {
+	_, err := os.Lstat(mark)
+	return !errors.Is(err, os.ErrNotExist) && !errors.Is(err, syscall.ENOTDIR)
 }
 
 func (c *launchCall) live(ctx context.Context) (bool, error) {
@@ -207,6 +213,15 @@ func (c *launchCall) live(ctx context.Context) (bool, error) {
 	m, err := switches(c.root)(st)
 	if err != nil {
 		return false, err
+	}
+	// Read before the version is recorded, which would leave a record where
+	// there was none.
+	sw, err := st.ReadSwitch(ctx, admission.Slice.Name)
+	if err != nil {
+		return false, err
+	}
+	if sw.Version == "" && !sw.Held && marked(filepath.Join(c.fleet, launchMark)) {
+		return false, errors.New("the store holds no record of a switch that was live here")
 	}
 	// A changed check goes back to its trial before it is asked.
 	if err := m.Rebase(ctx, admission.Slice.Name, ""); err != nil {

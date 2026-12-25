@@ -487,3 +487,27 @@ func TestTheLandingReadIsOnTheForgesHost(t *testing.T) {
 		t.Errorf("asked %q, %v", b, err)
 	}
 }
+
+// Once live here, a store that holds nothing of the switch was lost or
+// replaced: the launch is not given back to holds nobody meant to decide.
+func TestALostSwitchRecordIsNotASwitchTurnedOff(t *testing.T) {
+	d := newLaunchDesk(t)
+	d.turn(store.SwitchOn)
+	d.run("deciding")
+	if err := os.RemoveAll(d.storeDir); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		if rc, out, errw := d.run("deciding"); rc != exitOK || out != "switch\tlive\n" || !strings.Contains(errw, "no record") {
+			t.Errorf("exit %d, %q, %q", rc, out, errw)
+		}
+	}
+	d.withStore(func(st *store.Store) error {
+		return st.UpdateSwitch(t.Context(), admission.Slice.Name, nil, func(store.Switch, time.Time) (*store.SwitchWrite, error) {
+			return &store.SwitchWrite{State: store.SwitchOff, Held: true}, nil
+		})
+	})
+	if rc, out, _ := d.run("deciding"); rc != exitOK || out != "switch\toff\n" {
+		t.Errorf("turned off by the operator: exit %d, %q", rc, out)
+	}
+}
