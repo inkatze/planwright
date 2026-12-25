@@ -178,11 +178,11 @@ old_ids() (
 # first that will not go whole. Each goes before its own marks, and the marks
 # only once it is gone: an event left without them would wake every target
 # again. The next event waits for them, so a prune that is killed leaves one
-# event's marks at most. One perl does it all where there is one, as a process
-# or two for each event made a prune of a few thousand take minutes.
+# event's marks at most. One perl does it all where one runs, as a process or
+# two for each event made a prune of a few thousand take minutes.
 drop_events() {
   [ -n "$1" ] || return 0
-  if command -v perl >/dev/null 2>&1; then
+  if perl -Mstrict -e 1 >/dev/null 2>&1; then
     # shellcheck disable=SC2016 # perl's variables, not the shell's
     printf '%s\n' "$1" | perl -e '
       use strict;

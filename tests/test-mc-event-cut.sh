@@ -136,6 +136,19 @@ else
   echo "skip: a killed script's perl: no perl here"
 fi
 
+# A perl that is there and cannot run is as good as none.
+mkdir "$tmp/broken"
+printf '#!/bin/sh\nexit 126\n' >"$tmp/broken/perl"
+chmod +x "$tmp/broken/perl"
+fill
+PATH="$tmp/broken:$PATH" prune_cut
+left=$(find "$store" -type f | grep -c .)
+if [ "$RC" -eq 0 ] && [ "$left" -eq 0 ]; then
+  ok "a perl that cannot run leaves the prune to the loop"
+else
+  fail "a prune beside a perl that cannot run left $left files (exit $RC): $ERR"
+fi
+
 # The events folder shut as the removal starts.
 shut=$tmp/shut
 mkdir "$shut"
