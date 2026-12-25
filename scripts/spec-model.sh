@@ -283,16 +283,25 @@ parse_design() {
 # (the orchestrate-select discipline). Dependency and citation lines are edges,
 # not fields, so they are not emitted as TASKFIELD.
 parse_tasks() {
-  awk "$spec_parse_awk_fence$spec_parse_awk_grammar$awk_clean"'
+  awk -v own="$spec" "$spec_parse_awk_fence$spec_parse_awk_grammar$awk_clean"'
     function flush_field() {
       if (cur != "" && fld != "") printf "TASKFIELD\t%s\t%s\t%s\n", cur, fld, clean(fbuf)
       fld = ""
       fbuf = ""
     }
+    function flush_deps(   n, a, i) {
+      if (depbuf == "") return
+      n = split(spec_parse_dep_ids(depbuf, own), a, " ")
+      for (i = 1; i <= n; i++) printf "TASKDEP\t%s\t%s\n", cur, a[i]
+      depbuf = ""
+    }
     function flush_task() {
+      flush_deps()
       flush_field()
       cur = ""
     }
+    depbuf != "" && spec_parse_is_continuation($0) { depbuf = depbuf " " $0; next }
+    depbuf != "" { flush_deps() }
     /^## / {
       flush_task()
       section = substr($0, 4)
@@ -322,8 +331,7 @@ parse_tasks() {
       field = spec_parse_task_field($0)
       if (field == "dependencies") {
         flush_field()
-        n = split(spec_parse_dep_ids($0), a, " ")
-        for (i = 1; i <= n; i++) printf "TASKDEP\t%s\t%s\n", cur, a[i]
+        depbuf = $0
         next
       }
       if (field == "citations") {

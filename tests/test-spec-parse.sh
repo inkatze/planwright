@@ -1821,6 +1821,8 @@ eq "one task's record reads from the map" "$(printf 'alias\tgamma')" \
   "$(spec_parse_repository_field "$repo_map_want" 3.5)"
 eq "an empty value keeps its class" "$(printf 'malformed\t')" \
   "$(spec_parse_repository_field "$repo_map_want" 8)"
+eq "ids are compared as text, so 1.10 is not 1.1" "$(printf 'alias\tbeta')" \
+  "$(spec_parse_repository_field "$(printf '1.10\talias\talpha\n1.1\talias\tbeta')" 1.1)"
 eq "a task the map does not name prints nothing" '' \
   "$(spec_parse_repository_field "$repo_map_want" 1)"
 printf '%s\n' '# T' '' '### Task 1 — a' '- **Repository:** a-b' 'x' '- **Dependencies:** none' >"$tmp/repo-col0.md"

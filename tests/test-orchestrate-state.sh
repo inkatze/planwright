@@ -539,15 +539,16 @@ cat >"$dspec/tasks.md" <<'EOF'
 ### Task 1 — completed via trailer
 - **Dependencies:** none
 ### Task 2 — real dep is 1, but the line carries stray prose
-- **Dependencies:** 1 (see issue #2)
+- **Dependencies:** 1 see issue #2
 EOF
 gitc "$drepo" add -A
 gitc "$drepo" commit -q -m "base" -m "Planwright-Task: demo/1"
 dout=$("$STATE" "$dspec") || fail "dep-grammar: engine exited non-zero"
 assert_state "$dout" 1 completed "dep-grammar: trailer completes task 1"
-# Task 2's only real dependency is 1 (completed); the '2' grepped from '#2' must
-# NOT become a phantom dependency, so task 2 is ready, not blocked.
-assert_state "$dout" 2 ready "dep-grammar: phantom prose number is not a dependency → ready"
+# The '2' in '#2' must NOT become a phantom dependency; the line cannot be read,
+# so the task is held rather than offered on the ids that could be.
+assert_state "$dout" 2 blocked "dep-grammar: an unreadable line holds its task"
+assert_evidence "$dout" 2 deps-unreadable "dep-grammar: held by the line, not by an unmet dependency"
 has_record "$dout" malformed-deps 2 \
   || fail "dep-grammar: non-conforming Dependencies line not surfaced on the stream"
 echo "ok: dependency-grammar hardening keeps real ids and surfaces malformed lines"
@@ -609,12 +610,15 @@ gitc "$grepo" commit -q -m "base" -m "Planwright-Task: demo/1"
 # Run from a directory holding a single numerically-named file: if the '*' were
 # pathname-expanded it would glob to '9' and fabricate a dependency on a
 # (non-existent, non-completed) task 9, leaving task 2 blocked with no malformed
-# record. With expansion disabled the '*' stays literal → refused → task 2 ready.
+# record. With expansion disabled the '*' stays literal → unreadable → held.
 gcwd="$tmp/depglob-cwd"
 mkdir -p "$gcwd"
 : >"$gcwd/9"
 gout=$(cd "$gcwd" && "$STATE" "$gspec") || fail "dep-glob: engine exited non-zero"
-assert_state "$gout" 2 ready "dep-glob: '*' is literal (no pathname expansion) → no phantom dep → ready"
+assert_evidence "$gout" 2 deps-unreadable "dep-glob: '*' is literal (no pathname expansion), so the line is unreadable"
+case $gout in
+  *"Task 9"*) fail "dep-glob: '*' expanded against the run directory" ;;
+esac
 has_record "$gout" malformed-deps 2 \
   || fail "dep-glob: a literal glob metacharacter was not surfaced as malformed"
 echo "ok: dependency tokenization does not pathname-expand glob metacharacters"

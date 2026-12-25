@@ -17,15 +17,17 @@
 #
 #   completed   the task branch (planwright/<spec>/task-<id>) is merge-reachable
 #               into the base ref, OR a `Planwright-Task: <spec>/<id>` trailer
-#               (D-2) is reachable from base, OR gh reports its PR MERGED, OR a
-#               PR merged into base from a branch of this repository (not a
-#               fork) carries that line at column 0 of its body (outside a
-#               fenced block; evidence `pr-body`). The trailer is the durable anchor
+#               (D-2) is reachable from base, OR gh reports its PR MERGED into
+#               base, OR a PR merged into base carries that line at column 0
+#               of its body (outside a fenced block; evidence `pr-body`). A PR
+#               from a fork is evidence of nothing, whatever its state. The
+#               trailer is the durable anchor
 #               that survives branch deletion and covers solo direct-to-base
 #               commits and squash merges (R2); the body line covers a squash
 #               whose message dropped it.
 #   in-progress the branch exists with commits beyond base (not yet merged), OR
-#               gh reports its PR OPEN, OR a FRESH runtime dispatch marker (D-3)
+#               gh reports its PR OPEN or merged into a branch other than
+#               base, OR a FRESH runtime dispatch marker (D-3)
 #               holds it across the branch-create → first-commit window, OR
 #               its origin remote-tracking ref carries commits beyond both
 #               base and base's remote counterpart (work pushed from another
@@ -35,7 +37,8 @@
 #               branch carrying no commits) no longer holds the task: a crashed
 #               pre-first-commit dispatch reverts to ready, safe to re-dispatch
 #               because dispatch writes no authoritative state (D-3).
-#   blocked     no evidence and at least one dependency is not yet completed.
+#   blocked     no evidence and at least one dependency is not yet completed,
+#               or cannot be read (evidence `deps-unreadable`).
 #
 # Output — a tagged TSV record stream on stdout (consumers switch on column 1;
 # unknown tags are ignored). The contradiction/degraded records are on this
@@ -51,10 +54,29 @@
 #   refused<TAB>Planwright-Task<TAB><val>  a malformed/hostile trailer value,
 #                                          refused and never used (REQ-F1.1).
 #   malformed-deps<TAB><id><TAB><raw>      a Dependencies line carried a token
-#                                          outside the task-id grammar; the
-#                                          conforming ids are still used, the
-#                                          non-conforming line is surfaced rather
-#                                          than digit-scraped (REQ-F1.1).
+#                                          the shared tokenizer cannot read
+#                                          (scripts/spec-parse.sh,
+#                                          spec_parse_dep_refs); surfaced
+#                                          rather than digit-scraped
+#                                          (REQ-F1.1).
+#   dep-hold<TAB><id><TAB><class><TAB><line><TAB><why>
+#                                          a not-yet-started task its
+#                                          Dependencies line (tasks.md line
+#                                          <line>) holds back: class
+#                                          unreadable, no-line, two-lines,
+#                                          no-such-task or
+#                                          other-plan-unreadable (the task is
+#                                          blocked, deps-unreadable), or
+#                                          other-plan (another plan's task is
+#                                          not completed; blocked,
+#                                          deps-unmet). <why> quotes the line
+#                                          raw: callers sanitize.
+#   closed-pr<TAB><id><TAB><number>        the task is in progress only by a
+#                                          branch whose latest PR was closed
+#                                          unmerged.
+#   merged-elsewhere<TAB><id><TAB><number> the task is in progress and its PR
+#                                          was merged into a branch other than
+#                                          base.
 #
 # Format-version 3 per-task repositories (invariant-tasks D-15; REQ-F1.4,
 # REQ-F1.5, REQ-F1.6, REQ-B1.7). On a bundle declaring version 3 whose tasks
@@ -104,8 +126,8 @@
 # Framework-script safety (REQ-F1.1): the spec id, every parsed task id, every
 # Planwright-Task trailer value, and every dependency token are validated against
 # their grammar before use; a value that fails is refused and never interpolated
-# into a ref, path, or pattern (a non-conforming dependency token is dropped and
-# the line surfaced, not digit-scraped). The runtime-marker path is
+# into a ref, path, or pattern (a dependency line with a non-conforming token
+# holds its task and is surfaced, not digit-scraped). The runtime-marker path is
 # containment-checked under its base dir.
 #
 # Environment overrides (tests, worktree callers):
@@ -116,7 +138,11 @@
 #                              unset, the read dirs orchestrate-marker-home.sh
 #                              resolves (a superset of the writer's).
 #
-# Usage: orchestrate-state.sh <spec-dir>
+# Usage: orchestrate-state.sh [--for-plan <evidence dir>] <spec-dir>
+#   --for-plan is this script's own, for the run it makes to derive another
+#   plan (far_task): the pull requests already read are taken from the
+#   directory, and no third plan is looked up. An argument, not a variable, so
+#   a caller's environment never supplies evidence.
 # Exit: 0 records emitted; 2 the spec dir / tasks.md is missing, unreadable, or
 #   holds no task records, the spec id fails its grammar, the bundle has no
 #   work repository (unless its tasks name theirs), the base ref does
@@ -141,6 +167,15 @@ unset CDPATH
 
 TAB=$(printf '\t')
 
+for_plan=""
+if [ "${1:-}" = --for-plan ]; then
+  for_plan=${2:-}
+  if [ "$#" -ne 3 ] || [ ! -d "$for_plan" ]; then
+    printf '%s\n' "orchestrate-state: --for-plan takes an evidence directory and a spec dir" >&2
+    exit 2
+  fi
+  shift 2
+fi
 spec_dir="${1:-}"
 if [ -z "$spec_dir" ]; then
   echo "usage: orchestrate-state.sh <spec-dir>" >&2
@@ -314,6 +349,13 @@ now=$(date +%s)
 
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/orchestrate-state.XXXXXX") || exit 2
 trap 'rm -rf "$scratch"' EXIT
+: >"$scratch/held-prs"
+
+# Where the pull requests read from gh are kept, and the directory another
+# plan is looked up in. A run deriving another plan for this one is handed
+# this one's evidence (far_task), so one derivation reads GitHub once.
+pr_reads=${for_plan:-$scratch}
+spec_home=$(cd "$spec_dir" && cd .. && pwd) || exit 2
 
 # load_repo <root> [<name>] — point every evidence helper below at one
 # repository: its base ref, the refs the trailer scan reads, this spec's
@@ -451,39 +493,59 @@ load_repo() {
   have_remote=0
   [ -n "$(git -C "$repo_root" remote 2>/dev/null)" ] && have_remote=1
   if [ "$have_remote" -eq 1 ] && command -v gh >/dev/null 2>&1; then
-    # --limit is mandatory: `gh pr list` returns a single default page (30), which
-    # would silently truncate PR evidence on any repo carrying more PRs than that
-    # and mis-derive a task whose PR sits beyond the page. The probe keys by head
-    # ref and over-fetching is harmless, so request a generous ceiling.
-    # The batch also carries `number` and `mergedAt` so the completion-annotation
-    # stamp (output-hygiene Task 7, D-5, REQ-E1.2) reuses this one query — no new
-    # per-task lookup. Columns: headRefName<TAB>state<TAB>number<TAB>mergedAt.
-    if gh_out=$(cd "$repo_root" && gh pr list --state all --limit 1000 \
-      --json state,headRefName,number,mergedAt \
-      --jq '.[] | [.headRefName, .state, (.number|tostring), (.mergedAt // "")] | @tsv' 2>/dev/null); then
-      gh_lines=$gh_out
-    else
-      return 3
-    fi
+    # gh stops at --limit, 30 when none is given, and says nothing about what
+    # it left out, so the limit is one no repository reaches: gh then pages to
+    # the last pull request, and a page that fails fails the call. The list
+    # carries what the completion stamp needs too (output-hygiene Task 7, D-5,
+    # REQ-E1.2). Columns: headRefName<TAB>state<TAB>number<TAB>mergedAt<TAB>
+    # baseRefName. One from a fork is left out whatever its state: anyone can
+    # open it under a task's branch name, and it says nothing about the branch
+    # here.
+    #
     # A squash can still drop the trailer (a merge that rewrites the message, a
     # branch committed without it) while the PR body keeps the declaration, so
     # merged PRs' bodies are read for the same column-0 line. The search only
-    # narrows the fetch; pr_body_values's anchored match decides. A failed
-    # search, or one that fills its page (older declarations would be cut
-    # off unseen), is the same degradation as a failed list: nothing
-    # completes on it.
-    if gh_out=$(cd "$repo_root" && gh pr list --state merged --search '"Planwright-Task" in:body' \
-      --limit 1000 --json number,state,isCrossRepository,baseRefName,body \
-      --jq '.[] | [(.number|tostring), .state, (.isCrossRepository|tostring), .baseRefName, (.body // "")] | @tsv' 2>/dev/null) \
-      && [ "$(printf '%s' "$gh_out" | awk 'END { print NR }')" -lt 1000 ]; then
-      collect_ours "$(printf '%s\n' "$gh_out" | pr_body_values "$(base_branch_name)")" body
-      body_ours=$ours
-    else
-      gh_lines=""
-      return 3
+    # narrows the fetch; pr_body_values's anchored match decides. GitHub's
+    # search ends at 1000 results, so one that fills is not trusted and every
+    # merged body is read instead. A failure of either read is the same
+    # degradation: nothing completes on it.
+    lr_ev="$pr_reads/$(printf '%s' "$repo_root" | cksum | tr ' ' '-')"
+    if [ ! -f "$lr_ev.list" ] || [ ! -f "$lr_ev.body" ]; then
+      (cd "$repo_root" && gh pr list --state all --limit 1000000 \
+        --json state,headRefName,number,mergedAt,baseRefName,isCrossRepository \
+        --jq '.[] | select(.isCrossRepository | not) | [.headRefName, .state, (.number|tostring), (.mergedAt // ""), .baseRefName] | @tsv') \
+        >"$lr_ev.list.new" 2>/dev/null &
+      lr_list=$!
+      lr_ok=1
+      merged_bodies "$lr_ev.body.new" 1000 --search '"Planwright-Task" in:body' || lr_ok=0
+      wait "$lr_list" || lr_ok=0
+      if [ "$lr_ok" -eq 1 ] && [ "$(awk 'END { print NR }' "$lr_ev.body.new")" -ge 1000 ]; then
+        merged_bodies "$lr_ev.body.new" 1000000 || lr_ok=0
+      fi
+      [ "$lr_ok" -eq 1 ] && mv "$lr_ev.list.new" "$lr_ev.list" && mv "$lr_ev.body.new" "$lr_ev.body" || return 3
     fi
+    lr_base=$(base_branch_name)
+    # Merged into another branch is work base does not have yet. A base that is
+    # HEAD, a commit or a tag names no branch to compare with, so a merge counts
+    # wherever it went.
+    lr_named=""
+    if [ "$base" != HEAD ] && [ -n "$lr_base" ]; then lr_named=1; fi
+    gh_lines=$(awk -v b="$lr_base" -v named="$lr_named" 'BEGIN { FS = OFS = "\t" } named != "" && $2 == "MERGED" && NF > 4 && ($5 "") != (b "") { $2 = "MERGED-ELSEWHERE" } { print }' "$lr_ev.list")
+    collect_ours "$(pr_body_values "$lr_base" <"$lr_ev.body")" body
+    body_ours=$ours
   fi
   return 0
+}
+
+# merged_bodies <file> <limit> [<gh argument>...] — write merged PRs' bodies, one
+# row each as pr_body_values reads them.
+merged_bodies() {
+  mb_out=$1 mb_limit=$2
+  shift 2
+  (cd "$repo_root" && gh pr list --state merged "$@" \
+    --limit "$mb_limit" --json number,state,isCrossRepository,baseRefName,body \
+    --jq '.[] | [(.number|tostring), .state, (.isCrossRepository|tostring), .baseRefName, (.body // "")] | @tsv') \
+    >"$mb_out" 2>/dev/null </dev/null
 }
 
 # collect_ours <values> [body] — set ours to the task ids of this spec among
@@ -493,73 +555,64 @@ load_repo() {
 # ours, not an error). With `body`, a value naming another spec is ignored
 # unvalidated too: PR bodies quote the line as prose (a placeholder, another
 # spec's example), and every spec's run would otherwise repeat its refusal.
-# Read from a here-doc so the loop runs in this shell.
+# One awk pass: a repository carries thousands of these lines, and a process
+# per line was most of a derivation's time.
 collect_ours() {
-  ours=" "
-  while IFS= read -r tval; do
-    [ -n "$tval" ] || continue
-    tval=$(printf '%s' "$tval" | sed 's/^[[:space:]]*//; s/[[:space:]]*$//')
-    [ -n "$tval" ] || continue
-    # Well-formed shape: <spec-id>/<task-id>, both against their grammars.
-    spec_part=${tval%%/*}
-    id_part=${tval#*/}
-    [ "${2:-}" != body ] || [ "$spec_part" = "$spec_id" ] || continue
-    well_formed=1
-    case "$tval" in
-      */*) ;;
-      *) well_formed=0 ;;
-    esac
-    case "$spec_part" in
-      '' | *[!a-z0-9-]* | [!a-z0-9]* | flight) well_formed=0 ;;
-    esac
-    case "$id_part" in
-      '' | *[!0-9.]*) well_formed=0 ;;
-    esac
-    if [ "$well_formed" -ne 1 ] || ! printf '%s' "$id_part" | grep -Eq '^[0-9]+(\.[0-9]+)?$'; then
-      printf 'refused%sPlanwright-Task%s%s\n' "$TAB" "$TAB" "$tval"
-      continue
-    fi
-    [ "$spec_part" = "$spec_id" ] || continue
-    case "$ours" in
-      *" $id_part "*) ;;
-      *) ours="$ours$id_part " ;;
-    esac
-  done <<EOF
-$1
-EOF
+  : >"$scratch/refused"
+  ours=$(printf '%s\n' "$1" | OS_SPEC=$spec_id OS_BODY=${2:-} OS_REFUSED=$scratch/refused awk '
+    {
+      gsub(/^[[:space:]]+|[[:space:]]+$/, "")
+      if ($0 == "") next
+      i = index($0, "/")
+      spec = i ? substr($0, 1, i - 1) : $0
+      id = i ? substr($0, i + 1) : ""
+      if (ENVIRON["OS_BODY"] != "" && spec != ENVIRON["OS_SPEC"]) next
+      if (spec !~ /^[a-z0-9][a-z0-9-]*$/ || spec == "flight" || id !~ /^[0-9]+(\.[0-9]+)?$/) {
+        printf "refused\tPlanwright-Task\t%s\n", $0 >ENVIRON["OS_REFUSED"]
+        next
+      }
+      if (spec == ENVIRON["OS_SPEC"] && !seen[id]++) printf "%s ", id
+    }')
+  ours=" $ours"
+  cat "$scratch/refused"
+}
+
+# base_ref — the full name of the ref base names, tried in the order git tries
+# them (gitrevisions(7)), the branch HEAD or a remote's HEAD points at in its
+# place; empty for a commit or a detached HEAD. `rev-parse --symbolic-full-name`
+# would not do: it prints nothing for a name that two refs share.
+base_ref() {
+  if [ "$base" = HEAD ]; then
+    git -C "$repo_root" symbolic-ref --quiet HEAD 2>/dev/null
+    return 0
+  fi
+  for br_ref in "$base" "refs/$base" "refs/tags/$base" "refs/heads/$base" "refs/remotes/$base" "refs/remotes/$base/HEAD"; do
+    git -C "$repo_root" show-ref --verify --quiet "$br_ref" 2>/dev/null || continue
+    git -C "$repo_root" symbolic-ref --quiet "$br_ref" 2>/dev/null || printf '%s\n' "$br_ref"
+    return 0
+  done
 }
 
 # base_branch_name — the branch name a PR targeting base carries as its
-# baseRefName: base without a refs/ or remote prefix, the checked-out branch
-# for HEAD, empty (no PR matches) for a detached HEAD. A name resolves as git
-# resolves it, a local branch before a remote-tracking ref, so a branch
-# `release/1.0` stays whole beside a remote named `release`.
+# baseRefName: the name of the local or remote-tracking branch base names, empty
+# (no PR matches) when it names none. A branch `release/1.0` stays whole beside
+# a remote named `release`.
 base_branch_name() {
-  bb=$base
+  bb=$(base_ref)
   case "$bb" in
-    HEAD) bb=$(git -C "$repo_root" symbolic-ref --quiet --short HEAD 2>/dev/null) || bb="" ;;
-    refs/heads/*) bb=${bb#refs/heads/} ;;
-    refs/remotes/*) bb=${bb#refs/remotes/} ;;
-  esac
-  case "$base" in
-    refs/remotes/*) ;;
-    *)
-      if [ -z "$bb" ] || git -C "$repo_root" show-ref --verify --quiet "refs/heads/$bb" \
-        || ! git -C "$repo_root" show-ref --verify --quiet "refs/remotes/$bb"; then
-        printf '%s' "$bb"
-        return 0
-      fi
+    refs/heads/*) printf '%s' "${bb#refs/heads/}" ;;
+    refs/remotes/*)
+      bb=${bb#refs/remotes/}
+      for bb_remote in $(git -C "$repo_root" remote 2>/dev/null); do
+        case "$bb" in
+          "$bb_remote"/*)
+            printf '%s' "${bb#"$bb_remote"/}"
+            break
+            ;;
+        esac
+      done
       ;;
   esac
-  for bb_remote in $(git -C "$repo_root" remote 2>/dev/null); do
-    case "$bb" in
-      "$bb_remote"/*)
-        bb=${bb#"$bb_remote"/}
-        break
-        ;;
-    esac
-  done
-  printf '%s' "$bb"
 }
 
 # pr_body_values <base-branch> — read `<number> <state> <cross-repository>
@@ -600,8 +653,14 @@ pr_body_values() {
 }
 
 gh_state_for() {
-  # echo the gh state (OPEN|CLOSED|MERGED) for a head ref, empty if none.
-  printf '%s\n' "$gh_lines" | awk -F"$TAB" -v b="$1" '$1==b {print $2; exit}'
+  # echo the gh state (OPEN|CLOSED|MERGED|MERGED-ELSEWHERE) for a head ref,
+  # empty if none. The rows are newest first: the newest one open or merged into
+  # base decides, else a merge elsewhere, else a closed one.
+  printf '%s\n' "$gh_lines" | awk -F"$TAB" -v b="$1" '
+    $1 != b { next }
+    $2 == "OPEN" || $2 == "MERGED" { st = $2; exit }
+    st == "" || $2 == "MERGED-ELSEWHERE" { st = $2 }
+    END { print st }'
 }
 
 gh_prinfo_for() {
@@ -622,27 +681,47 @@ gh_prinfo_for() {
 work="$scratch/work"
 : >"$work"
 
-tasks=$(awk '
-  /^### Task /{
-    if (pid != "") print pid "\t" pdeps
-    id = $3
-    if (id ~ /^[0-9]+(\.[0-9]+)?$/) { pid = id; pdeps = "" } else { pid = "" }
+# Each task: <id><TAB><line><TAB><local ids><TAB><plan/id refs><TAB><unread
+# token><TAB><raw line>, `-` for an empty field so that a read never shifts.
+# The unread token is itself (ok), (none) or (twice) when the line was read, is
+# missing or has a second one: no token holds a parenthesis beside other text.
+# The references are the shared tokenizer's (scripts/spec-parse.sh), so the
+# engine, the selector and the bundle reader agree about every edge.
+tasks=$(OS_SPEC=$spec_id awk "$spec_parse_awk_fence$spec_parse_awk_grammar"'
+  function some(s) { gsub(/^ +| +$/, "", s); return s == "" ? "-" : s }
+  function flush(  n, a, i, refs, loc, far, bad) {
+    if (pid == "") return
+    if (line == 0) { print pid "\t" at "\t-\t-\t(none)\t-"; pid = ""; return }
+    gsub(/\t/, " ", text)
+    refs = spec_parse_dep_refs(text)
+    bad = spec_parse_dep_bad()
+    if (bad == "") bad = twice ? "(twice)" : "(ok)"
+    n = split(refs, a, " ")
+    for (i = 1; i <= n; i++) {
+      a[i] = spec_parse_own_ref(a[i], ENVIRON["OS_SPEC"])
+      if (a[i] ~ /\//) far = far a[i] " "
+      else if (index(" " loc, " " a[i] " ") == 0) loc = loc a[i] " "
+    }
+    print pid "\t" line "\t" some(loc) "\t" some(far) "\t" bad "\t" some(text)
+    pid = ""
+  }
+  /^### Task /{ flush(); pid = spec_parse_task_id($0); at = NR; line = twice = 0; text = ""; open = 0; next }
+  spec_parse_ends_task($0) { flush(); next }
+  pid == "" { next }
+  spec_parse_task_field($0) == "dependencies" && line { twice = 1; open = 0; next }
+  spec_parse_task_field($0) == "dependencies" {
+    text = spec_parse_task_field_value($0)
+    line = NR
+    open = 1
     next
   }
-  pid != "" && /\*\*Dependencies:\*\*/{
-    s = $0
-    sub(/.*\*\*Dependencies:\*\*/, "", s)
-    # Emit the raw dependency text (only tab-normalized and trimmed); the shell
-    # validates each token against the task-id grammar so a non-conforming token
-    # is detected, not silently digit-scraped (REQ-F1.1). A literal tab would
-    # corrupt the id<TAB>deps split, so fold tabs to spaces first.
-    gsub(/\t/, " ", s)
-    gsub(/^ +| +$/, "", s)
-    pdeps = s
-    next
-  }
-  END { if (pid != "") print pid "\t" pdeps }
-' "$tasks_md")
+  open && spec_parse_is_continuation($0) { text = text " " $0; next }
+  { open = 0 }
+  END { spec_parse__fence_eof(); flush() }
+' "$tasks_md") || {
+  printf '%s\n' "orchestrate-state: could not read the tasks of $tasks_md (fail closed)" >&2
+  exit 2
+}
 
 if [ -z "$tasks" ]; then
   printf '%s\n' "orchestrate-state: no task records in $tasks_md" >&2
@@ -735,15 +814,20 @@ resolve_alias() {
   printf '%s\t%s\t%s\n' "$1" "$ra_key" "$ra_reason" >>"$aliases"
 }
 
-# The task list: <order><TAB><id><TAB><key><TAB><deps>, plus one note per
+# The task list: <order><TAB><id><TAB><key><TAB><deps>, each task's line,
+# foreign references and unread token in the deps file, plus one note per
 # field-bearing task in the field file: <id><TAB><class><TAB><value><TAB><reason>.
 list="$scratch/list"
 fields="$scratch/fields"
+depinfo="$scratch/deps"
 : >"$list"
+: >"$depinfo"
 : >"$fields"
 order=0
-while IFS="$TAB" read -r id deps; do
+while IFS="$TAB" read -r id d_line deps d_far d_bad d_raw; do
   [ -n "$id" ] || continue
+  [ "$deps" != - ] || deps=""
+  printf '%s\t%s\t%s\t%s\t%s\n' "$id" "$d_line" "$d_far" "$d_bad" "$d_raw" >>"$depinfo"
   order=$((order + 1))
   key=0
   if [ "$per_task" -eq 1 ]; then
@@ -777,51 +861,58 @@ done <<EOF
 $tasks
 EOF
 
-# parse_deps <raw> — set deps to the conforming ids of a Dependencies line,
-# surfacing a malformed line.
-parse_deps() {
-  # Validate dependency tokens against the task-id grammar before use (REQ-F1.1).
-  # The Dependencies grammar is `<task ids, or "none">`; a line carrying tokens
-  # outside it (stray prose, a typo) keeps only the conforming ids — so a number
-  # embedded in prose never becomes a phantom dependency — and is surfaced as a
-  # tagged record. `none` is the empty-set sentinel. Tokens split on commas and
-  # whitespace, matching the comma-separated id-list grammar.
-  raw_deps=$1
-  clean_deps=""
-  deps_malformed=0
-  # An item may carry a `Task ` prefix ("Task 1, Task 4.2"): it reads as the
-  # bare id. Only a `Task` directly before an id is dropped, so `Task foo` is
-  # still malformed.
-  for tok in $(printf '%s' "$raw_deps" | tr ',' ' ' | sed -E 's/(^|[[:space:]])Task[[:space:]]+([0-9])/\1\2/g'); do
-    # A prose dependency list commonly ends its final entry with a period
-    # ("...Task 13."). Strip a trailing run of periods so the id is still
-    # recognized: a task id (n or n.m) always ends in a digit, so this only ever
-    # removes sentence punctuation, never part of an id. Without it the last id
-    # keeps the period, fails the grammar, and is dropped — and on a
-    # SINGLE-dependency line, where that id is the only token, the line then
-    # parses to zero deps and the task resolves ready before its prerequisite.
-    while [ "${tok%.}" != "$tok" ]; do tok=${tok%.}; done
-    case "$tok" in
-      none | None | NONE) continue ;;
-    esac
-    if printf '%s' "$tok" | grep -Eq '^[0-9]+(\.[0-9]+)?$'; then
-      case " $clean_deps " in
-        *" $tok "*) ;;
-        *) clean_deps="$clean_deps$tok " ;;
-      esac
-    else
-      deps_malformed=1
+# Task ids are matched as text: awk compares two number-like fields as
+# numbers, which makes 1.1 and 1.10 one task.
+
+# note_malformed: surface task $id's Dependencies line when the shared
+# tokenizer could not read all of it.
+note_malformed() {
+  OS_ID=$id awk -F"$TAB" '($1 "") == ENVIRON["OS_ID"] "" && $4 !~ /^\((ok|none|twice)\)$/ { print "malformed-deps\t" $1 "\t" $5; exit }' "$depinfo"
+}
+
+# far_task <plan>/<id> — the state of another plan's task, in far: completed,
+# another state, or, with far_ok 0, why it cannot be told. The other plan is
+# derived whole by a second run of this engine, once, over the pull requests
+# already read, so its own version and repositories decide its state. That run
+# looks no further afield: only completion counts here, and completion rests on
+# no dependency.
+far_task() {
+  ft_plan=${1%%/*}
+  ft_id=${1#*/}
+  ft_out="$scratch/far-$ft_plan"
+  far_ok=0
+  if [ ! -f "$ft_out" ]; then
+    if [ -L "$spec_home/$ft_plan" ] || [ -L "$spec_home/$ft_plan/tasks.md" ]; then
+      far="the plan $ft_plan is a symbolic link, which could lead outside this spec root"
+      return 0
     fi
-  done
-  clean_deps=${clean_deps% }
-  if [ "$deps_malformed" -eq 1 ]; then
-    printf 'malformed-deps%s%s%s%s\n' "$TAB" "$id" "$TAB" "$raw_deps"
+    if [ ! -f "$spec_home/$ft_plan/tasks.md" ]; then
+      far="there is no plan $ft_plan beside this one"
+      return 0
+    fi
+    "$script_dir/orchestrate-state.sh" --for-plan "$pr_reads" "$spec_home/$ft_plan" >"$ft_out" 2>/dev/null </dev/null \
+      || echo unreadable >"$ft_out"
   fi
-  deps=$clean_deps
+  far=$(awk -F"$TAB" -v i="$ft_id" '
+    $1 == "unreadable" { broken = 1 }
+    $1 == "task" && ($2 "") == i "" { st = $3 }
+    ($1 == "degraded" && $2 != "repository") || ($1 == "withheld" && ($2 "") == i "" && $3 == "own") { cut = 1 }
+    END {
+      if (st == "completed") print st
+      else if (broken) print "?its state could not be derived"
+      else if (st == "") print "?that plan has no such task"
+      else if (cut) print "?its pull requests could not be read"
+      else if (st == "repository-unresolved") print "?its repository does not resolve here"
+      else print st
+    }' "$ft_out")
+  case $far in
+    \?*) far=${far#\?} ;;
+    *) far_ok=1 ;;
+  esac
 }
 
 # derive_task <order> <key> — the evidence-only verdict for task $id (set by
-# the caller, as parse_deps reads it too), read from the repository load_repo
+# the caller, as note_malformed reads it too), read from the repository load_repo
 # last pointed the helpers at.
 derive_task() {
   order=$1
@@ -868,8 +959,10 @@ derive_task() {
   gh_state=$(gh_state_for "$branch")
   pr_merged=0
   pr_open=0
+  pr_elsewhere=0
   [ "$gh_state" = MERGED ] && pr_merged=1
   [ "$gh_state" = OPEN ] && pr_open=1
+  [ "$gh_state" = MERGED-ELSEWHERE ] && pr_elsewhere=1
 
   body_done=0
   case "$body_ours" in
@@ -917,7 +1010,7 @@ EOF
   rbr_commits=0
   if [ "$br_commits" -eq 0 ] && [ "$br_merged" -eq 0 ] && [ "$trailer_done" -eq 0 ] \
     && [ "$pr_merged" -eq 0 ] && [ "$body_done" -eq 0 ] && [ "$pr_open" -eq 0 ] \
-    && [ "$marker_fresh" -eq 0 ] && remote_branch_ahead "$branch"; then
+    && [ "$pr_elsewhere" -eq 0 ] && [ "$marker_fresh" -eq 0 ] && remote_branch_ahead "$branch"; then
     rbr_commits=1
   fi
 
@@ -927,6 +1020,15 @@ EOF
   # for unresolved tasks (deps-met / deps-unmet).
   evidence=pending
   contra=0
+  # Work held in progress by a branch whose latest PR was closed unmerged, or
+  # whose PR was merged into another branch: the record naming that PR.
+  hr_tag=""
+  [ "$gh_state" = CLOSED ] && hr_tag=closed-pr
+  [ "$gh_state" = MERGED-ELSEWHERE ] && hr_tag=merged-elsewhere
+  if [ -n "$hr_tag" ]; then
+    printf '%s\t%s\t%s\n' "$id" "$hr_tag" "$(printf '%s\n' "$gh_lines" \
+      | awk -F"$TAB" -v b="$branch" -v s="$gh_state" '$1 == b && $2 == s { print $3; exit }')" >>"$scratch/held-prs"
+  fi
   if [ "$br_merged" -eq 1 ]; then
     evstate=completed
     evidence="branch-merged"
@@ -945,6 +1047,9 @@ EOF
   elif [ "$pr_open" -eq 1 ]; then
     evstate=in-progress
     evidence="pr-open"
+  elif [ "$pr_elsewhere" -eq 1 ]; then
+    evstate=in-progress
+    evidence="pr-merged-elsewhere"
   elif [ "$marker_fresh" -eq 1 ]; then
     evstate=in-progress
     evidence="marker-fresh"
@@ -1056,7 +1161,8 @@ for key in $(awk -F"$TAB" '$3 != "u" && !seen[$3]++ { print $3 }' "$list"); do
   while IFS="$TAB" read -r t_order t_id t_key t_deps; do
     [ "$t_key" = "$key" ] || continue
     id=$t_id
-    parse_deps "$t_deps"
+    deps=$t_deps
+    note_malformed
     derive_task "$t_order" "$t_key"
   done <"$list"
 done
@@ -1067,12 +1173,13 @@ while IFS="$TAB" read -r t_order t_id t_key t_deps; do
       *) continue ;;
     esac
     OS_ID=$t_id awk -F"$TAB" -v OFS="$TAB" \
-      '$1 == ENVIRON["OS_ID"] { $4 = "its checkout'"'"'s base ref does not resolve to a commit" } { print }' \
+      '($1 "") == ENVIRON["OS_ID"] "" { $4 = "its checkout'"'"'s base ref does not resolve to a commit" } { print }' \
       "$fields" >"$fields.new" && mv "$fields.new" "$fields" || exit 2
   fi
   id=$t_id
-  parse_deps "$t_deps"
-  case $(awk -F"$TAB" -v i="$t_id" '$1 == i { print $2; exit }' "$fields") in
+  deps=$t_deps
+  note_malformed
+  case $(awk -F"$TAB" -v i="$t_id" '($1 "") == i "" { print $2; exit }' "$fields") in
     duplicate) ev=alias-duplicate ;;
     malformed) ev=alias-malformed ;;
     none) ev="work-repository-unresolved" ;;
@@ -1087,6 +1194,7 @@ sort -n -k1,1 "$work" >"$scratch/sorted" || exit 2
 # dependency is not). Per task, a task whose repository failed is withheld, and
 # so is a not-yet-started task whose direct dependency's repository failed.
 completed=$(awk -F"$TAB" '$3=="completed"{print $2}' "$work" | tr '\n' ' ')
+all_ids=$(awk -F"$TAB" '{print $2}' "$work" | tr '\n' ' ')
 failed_ids=$(awk -F"$TAB" -v f="$failed" 'index(f, " " $8 " ") { print $2 }' "$work" | tr '\n' ' ')
 
 while IFS="$TAB" read -r _ id evstate evidence contra c_pr c_date key deps; do
@@ -1097,17 +1205,66 @@ while IFS="$TAB" read -r _ id evstate evidence contra c_pr c_date key deps; do
       ev=$evidence
       ;;
     *)
+      # A dependency is met only by completion that could be read: an unread
+      # token, a task that does not exist and another plan that cannot be
+      # derived each hold the task, and say so in a dep-hold record.
       met=1
+      unread=0
+      : >"$scratch/holds"
+      hold() { printf 'dep-hold%s%s%s%s%s%s%s%s\n' "$TAB" "$id" "$TAB" "$1" "$TAB" "$d_line" "$TAB" "$2" >>"$scratch/holds"; }
+      d_rec=$(OS_ID=$id awk -F"$TAB" '($1 "") == ENVIRON["OS_ID"] "" { print $2 "\t" $3 "\t" $4; exit }' "$depinfo")
+      d_line=${d_rec%%"$TAB"*}
+      d_rec=${d_rec#*"$TAB"}
+      d_far=${d_rec%%"$TAB"*}
+      d_bad=${d_rec#*"$TAB"}
+      case $d_bad in
+        '(ok)') ;;
+        '(none)')
+          unread=1
+          hold no-line "it has no dependency line"
+          ;;
+        '(twice)')
+          unread=1
+          hold two-lines "it has two dependency lines"
+          ;;
+        *)
+          unread=1
+          hold unreadable "its dependency line cannot be read at '$d_bad'"
+          ;;
+      esac
       for d in $deps; do
         case " $completed " in
+          *" $d "*) continue ;;
+        esac
+        met=0
+        case " $all_ids " in
           *" $d "*) ;;
           *)
-            met=0
-            break
+            unread=1
+            hold no-such-task "its dependency line names Task $d, which this plan does not have"
             ;;
         esac
       done
-      if [ "$met" -eq 1 ]; then
+      [ "$d_far" != - ] || d_far=""
+      for d in $d_far; do
+        if [ -n "$for_plan" ]; then
+          met=0
+          continue
+        fi
+        far_task "$d"
+        [ "$far" != completed ] || continue
+        met=0
+        if [ "$far_ok" -eq 1 ]; then
+          hold other-plan "it waits for ${d%%/*} Task ${d#*/}, which is $far"
+        else
+          unread=1
+          hold other-plan-unreadable "it waits for ${d%%/*} Task ${d#*/}, which cannot be read: $far"
+        fi
+      done
+      if [ "$unread" -eq 1 ]; then
+        st=blocked
+        ev="deps-unreadable"
+      elif [ "$met" -eq 1 ]; then
         st=ready
         ev="deps-met"
       else
@@ -1117,8 +1274,14 @@ while IFS="$TAB" read -r _ id evstate evidence contra c_pr c_date key deps; do
       ;;
   esac
   printf 'task%s%s%s%s%s%s\n' "$TAB" "$id" "$TAB" "$st" "$TAB" "$ev"
+  case "$st:$ev" in
+    blocked:*) cat "$scratch/holds" ;;
+    in-progress:branch-commits | in-progress:remote-branch-commits | in-progress:pr-merged-elsewhere)
+      awk -F"$TAB" -v i="$id" '($1 "") == i "" { print $2 "\t" i "\t" $3; exit }' "$scratch/held-prs"
+      ;;
+  esac
   if [ "$per_task" -eq 1 ]; then
-    frec=$(awk -F"$TAB" -v i="$id" '$1 == i { print $2 "\t" $3 "\t" $4; exit }' "$fields")
+    frec=$(awk -F"$TAB" -v i="$id" '($1 "") == i "" { print $2 "\t" $3 "\t" $4; exit }' "$fields")
     if [ -n "$frec" ]; then
       fclass=${frec%%"$TAB"*}
       frest=${frec#*"$TAB"}
@@ -1144,7 +1307,7 @@ while IFS="$TAB" read -r _ id evstate evidence contra c_pr c_date key deps; do
           for d in $deps; do
             case " $failed_ids " in
               *" $d "*)
-                dkey=$(awk -F"$TAB" -v i="$d" '$2 == i { print $8; exit }' "$work")
+                dkey=$(awk -F"$TAB" -v i="$d" '($2 "") == i "" { print $8; exit }' "$work")
                 printf 'withheld%s%s%sdependency%s%s\n' "$TAB" "$id" "$TAB" "$TAB" "$(label_of_key "$dkey")"
                 break
                 ;;

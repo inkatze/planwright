@@ -6,8 +6,8 @@ set -u
 unset CDPATH
 
 REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-# shellcheck source=tests/lib/poll-until.sh
-. "$REPO_ROOT/tests/lib/poll-until.sh"
+# shellcheck source=tests/lib/fixture-procs.sh
+. "$REPO_ROOT/tests/lib/fixture-procs.sh"
 HARNESS="$REPO_ROOT/scripts/review-backtest.sh"
 
 failures=0
@@ -32,7 +32,7 @@ assert_lacks() {
   esac
 }
 
-T=$(mktemp -d "${TMPDIR:-/tmp}/rbh.XXXXXX")
+T=$(fixture_scratch) || exit 1
 trap 'rm -rf "$T"' EXIT
 export HOME="$T/home" GIT_CONFIG_NOSYSTEM=1
 mkdir -p "$HOME"
@@ -277,7 +277,7 @@ assert_exit "a baseline holding error rows is refused" 2 $?
 # --- stopping the harness stops the reviewer it started ---
 cat >"$T/slow.sh" <<EOF
 #!/bin/sh
-: >"$T/slow.started"
+echo \$\$ >"$T/slow.started"
 sleep 4
 : >"$T/slow.finished"
 EOF
@@ -285,13 +285,15 @@ chmod +x "$T/slow.sh"
 rm -f "$T/slow.started" "$T/slow.finished"
 "$HARNESS" --corpus "$corpus_dir" --remote "$remote" --reviewer "$T/slow.sh" --model m-1 --seed 7 --classes claim-vs-code >/dev/null 2>&1 &
 hpid=$!
-poll_until --what 'the reviewer to start' -- test -e "$T/slow.started" || :
+poll_until --what 'the reviewer to start' -- test -s "$T/slow.started" || :
 kill -TERM "$hpid"
 hrc=0
 wait "$hpid" 2>/dev/null || hrc=$?
 assert_exit "the harness exits 143 on TERM" 143 "$hrc"
-sleep 5
-if [ -e "$T/slow.started" ] && [ ! -e "$T/slow.finished" ]; then ok "TERM to the harness ends the running reviewer"; else fail "the reviewer outlived the harness"; fi
+# Every process of the run, not the one reviewer: a row that outlived the
+# harness would start a second attempt.
+if [ -s "$T/slow.started" ] && poll_until --what 'the reviewer to be gone' -- fixture_none "$T/" \
+  && [ ! -e "$T/slow.finished" ]; then ok "TERM to the harness ends the running reviewer"; else fail "the reviewer outlived the harness"; fi
 
 # --- refusals that would otherwise let a gate pass on nothing ---
 run --reviewer-stub "$stub" --model stub-model-1 --seed 7 --classes , >/dev/null 2>&1

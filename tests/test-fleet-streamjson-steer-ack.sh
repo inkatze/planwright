@@ -233,9 +233,6 @@ grep -q "^[0-9]*${tab}[0-9]*${tab}$tmp/steer2${tab}$a2_id${tab}idle\$" "$wdir/st
   || fail "a2: the receipt row must carry the steer's uuid and that the worker was idle: $(cat "$wdir/steers")"
 poll_until --what 'the acknowledgement' -- grep -q "$tab$a2_id\$" "$wdir/steer-acks" \
   || fail "a2: the session's replay must be recorded as the steer's acknowledgement: $(cat "$wdir/steer-acks" 2>&1)"
-sleep 3
-reported "$home" sja2 && fail "a2: an acknowledged steer was reported unread: $(cat "$home/attention/state")"
-echo "ok: a2 a steer carries its own uuid, the receipt row records it, and the replay acknowledges it"
 
 # ---------------------------------------------------------------------------
 # a3: the reported shape — the turn ends and the steer was never read.
@@ -262,10 +259,19 @@ a3_marks=$(find "$wdir" -name 'steer-lost-*' | wc -l | tr -d ' ')
 # Cleared, then left for more ticks: the mark keeps it from being raised again.
 env "${env_scrub[@]}" PLANWRIGHT_FLEET_STATE_DIR="$home" /bin/sh "$here/../scripts/fleet-attention.sh" clear sja3 >/dev/null \
   || fail "a3: the attention row could not be cleared"
-sleep 3
-reported "$home" sja3 && fail "a3: an unread steer must be raised once, not on every tick"
-stop_worker "$home" sja3
-echo "ok: a3 a steer the session never read is reported once, high priority, naming the message file"
+
+# ---------------------------------------------------------------------------
+# a6: a runtime with no acknowledgement record is never judged.
+# ---------------------------------------------------------------------------
+home="$tmp/h6"
+rec="$tmp/r6"
+start_worker "$home" "$rec" sja6 SHIM_STEER_MODE=drop
+wdir="$home/streamjson/sja6"
+poll_until --what 'the launch turn result' -- test -f "$wdir/result" || fail "a6: the launch turn never ended"
+rm -f "$wdir/replay-since"
+printf 'legacy\n' >"$tmp/steer6"
+senv "$home" "$rec" -- steer sja6 --message-file "$tmp/steer6" >/dev/null || fail "a6: steer exited non-zero"
+poll_until --what 'the steer on stdin' -- lines_cmp "$rec/stdin" -ge 2 || fail "a6: the steer never reached the worker"
 
 # ---------------------------------------------------------------------------
 # a4: read as the next turn, after the result and within the grace.
@@ -282,8 +288,25 @@ poll_until --what 'the steer on stdin' -- lines_cmp "$rec/stdin" -ge 2 || fail "
 a4_id=$(sed -n 2p "$rec/stdin" | jq -r '.uuid // empty')
 poll_until --what 'the late acknowledgement' -- grep -q "$tab$a4_id\$" "$wdir/steer-acks" \
   || fail "a4: the late replay was not recorded"
-# Past the grace, so an unacknowledged steer would have been reported by now.
+# One quiet window for a2, a3, a4 and a6, each worker still ticking: past a4's
+# grace, so an unacknowledged steer would have been reported by now.
 sleep 10
+reported "$tmp/h2" sja2 && fail "a2: an acknowledged steer was reported unread: $(cat "$tmp/h2/attention/state")"
+echo "ok: a2 a steer carries its own uuid, the receipt row records it, and the replay acknowledges it"
+reported "$tmp/h3" sja3 && fail "a3: an unread steer must be raised once, not on every tick"
+stop_worker "$tmp/h3" sja3
+echo "ok: a3 a steer the session never read is reported once, high priority, naming the message file"
+home="$tmp/h6"
+wdir="$home/streamjson/sja6"
+reported "$home" sja6 && fail "a6: a steer to a runtime with no acknowledgement record was judged"
+# The control: the same steer is judged once the record is back, so the
+# silence above came from the record's absence and not from an idle tick.
+printf '1\n' >"$wdir/replay-since"
+poll_until --what 'the unread-steer report' -- reported "$home" sja6 \
+  || fail "a6: the tick never judged the steer once the record was back"
+stop_worker "$home" sja6
+echo "ok: a6 a runtime that predates the acknowledgement record is never judged"
+home="$tmp/h4"
 reported "$home" sja4 && fail "a4: a steer read as the next turn was reported unread: $(cat "$home/attention/state")"
 stop_worker "$home" sja4
 echo "ok: a4 a steer read just after the turn ended is not reported"
@@ -316,28 +339,6 @@ only_core_notice "$tmp/a5i.err" || fail "a5: a steer to an idle worker must prin
 stop_worker "$tmp/h5" sja5
 stop_worker "$tmp/h2" sja2
 echo "ok: a5 a mid-turn steer says it is queued until a tool call or the turn ends; an idle one says nothing"
-
-# ---------------------------------------------------------------------------
-# a6: a runtime with no acknowledgement record is never judged.
-# ---------------------------------------------------------------------------
-home="$tmp/h6"
-rec="$tmp/r6"
-start_worker "$home" "$rec" sja6 SHIM_STEER_MODE=drop
-wdir="$home/streamjson/sja6"
-poll_until --what 'the launch turn result' -- test -f "$wdir/result" || fail "a6: the launch turn never ended"
-rm -f "$wdir/replay-since"
-printf 'legacy\n' >"$tmp/steer6"
-senv "$home" "$rec" -- steer sja6 --message-file "$tmp/steer6" >/dev/null || fail "a6: steer exited non-zero"
-poll_until --what 'the steer on stdin' -- lines_cmp "$rec/stdin" -ge 2 || fail "a6: the steer never reached the worker"
-sleep 4
-reported "$home" sja6 && fail "a6: a steer to a runtime with no acknowledgement record was judged"
-# The control: the same steer is judged once the record is back, so the
-# silence above came from the record's absence and not from an idle tick.
-printf '1\n' >"$wdir/replay-since"
-poll_until --what 'the unread-steer report' -- reported "$home" sja6 \
-  || fail "a6: the tick never judged the steer once the record was back"
-stop_worker "$home" sja6
-echo "ok: a6 a runtime that predates the acknowledgement record is never judged"
 
 # ---------------------------------------------------------------------------
 # a7: alarm-scan reports a dead worker's unread steer.

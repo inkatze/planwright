@@ -224,6 +224,8 @@ spec_bound=$(read_bound max_parallel_units 3)
 # Walk the supervised specs: sum fleet-wide in-flight from the live derivation,
 # and collect the dispatchable candidates (a ready unit AND per-spec headroom).
 fleet_inflight=0
+sel_err=$(mktemp "${TMPDIR:-/tmp}/orchestrate-meta-select.XXXXXX") || exit 2
+trap 'rm -f "$sel_err"' EXIT
 # Each candidate is one line "<inflight>\t<index>\t<spec-dir>\t<id>"; the two
 # leading numeric keys drive the fewest-in-flight-then-FIFO ordering below.
 candidates=""
@@ -255,11 +257,13 @@ for spec_dir in "$@"; do
   fleet_inflight=$((fleet_inflight + inflight))
 
   # The per-spec ready pick, from the single-spec selector (critical-path-first,
-  # live-truth). Its stderr is suppressed here: it re-derives the same state whose
-  # evidence records we already surfaced above, so letting it through would double
-  # every degraded/contradiction diagnostic.
+  # live-truth). Of its stderr only the held lines pass (already sanitized): it
+  # re-derives the same state whose evidence records we already surfaced above,
+  # so letting the rest through would double every degraded/contradiction
+  # diagnostic.
   sel_rc=0
-  ready_id=$("$selector" "$spec_dir" 2>/dev/null) || sel_rc=$?
+  ready_id=$("$selector" "$spec_dir" 2>"$sel_err") || sel_rc=$?
+  grep '^orchestrate-select: held: ' "$sel_err" >&2
   if [ "$sel_rc" = 2 ]; then
     printf '%s\n' "orchestrate-meta-select: selection failed for $(sanitize_printable "$spec_dir" "(unprintable path)") (fail closed)" >&2
     exit 2
