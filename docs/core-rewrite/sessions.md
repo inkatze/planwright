@@ -162,7 +162,7 @@ from its worktree and the forge. Approvals come back used and expired and
 capabilities switched off, for the operator to give again, and the workers
 come back as shadow rows. A worker that cannot be rebuilt whole is named, and
 the command then exits 1 with the rest in place. Events, locks, inbox items,
-recorded runners and loops, and the live switches are not rebuilt: an event's
+questions put to the operator and their answer records, recorded runners and loops, and the live switches are not rebuilt: an event's
 source sends it again, a lock is taken again, a runner is recorded when it
 next starts, and a switch starts off.
 

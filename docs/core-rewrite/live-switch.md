@@ -210,7 +210,11 @@ review-loop`, which asks `Live` when a loop starts and calls `Observe` when a
 loop the replaced rule ran ends ([the review loop](review-loop.md));
 `planwright readiness judge`, which asks `Deciding` and calls `Observe` while
 the switch is off ([readiness](readiness.md)); the registry and lock shims,
-which call `Rebase` and `Observe` and ask `Deciding`; and the session path's
+which call `Rebase` and `Observe` and ask `Deciding`; the operator's answers
+([shadow-hook.md](shadow-hook.md#the-operators-answers)), where `planwright
+hook pretooluse` calls `Rebase` and asks `Live`, `planwright hook posttooluse`
+also calls `Observe` while the switch is off, and `planwright approval ask` asks
+`Current` and `Live`; and the session path's
 turn and `planwright sessions move`, which ask
 `Deciding` and `Current` ([sessions](sessions.md)). The step recorders, the review
 loop and readiness do not call `Rebase`, so a change to their code restarts no
