@@ -542,7 +542,7 @@ func TestTheReviewLoopWithTheSwitchOff(t *testing.T) {
 		case 0:
 			f.commit("a.go", "fix")
 		case 1:
-			// Only the comparison reads this; the next pass's lines do not show it.
+			// Kept with the pass; the next pass's lines do not show it.
 			writeFile(t, filepath.Join(f.wt, "left.md"), "uncommitted\n")
 		}
 		if rc, _ := f.loop("end", "--loop", id); rc != exitUsage {
