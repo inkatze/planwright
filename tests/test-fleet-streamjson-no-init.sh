@@ -18,34 +18,43 @@ here=$(cd "$(dirname "$0")" && pwd)
 # A session that hangs for its first HANG_RUNS runs, with a child holding its
 # streams open, after reading HANG_READ bytes of its input; a later run waits
 # for HANG_GO when that is set, writes its init event and records what it reads
-# until HANG_LINES lines are in.
+# until HANG_LINES lines are in. HANG_QUIT=1 makes a later run exit before its
+# init event, and HANG_ORPHAN=1 makes a hanging run exit and leave its child.
 cat >"$tmp/bin/hang-claude" <<EOF
 #!/bin/sh
 r=\$SHIM_RECORD_DIR
 echo run >>"\$r/runs"
 n=\$(wc -l <"\$r/runs" | tr -d ' ')
 echo "\$\$" >>"\$r/pids"
+printf '%s\n' "\${TMPDIR-unset}" >>"\$r/tmpdirs"
 printf '{"type":"system","subtype":"hook_started","attempt":%s}\n' "\$n"
 echo "attempt \$n" >&2
 if [ "\$n" -le "\${HANG_RUNS:-0}" ]; then
   [ -z "\${HANG_READ:-}" ] || dd bs=1024 count="\$HANG_READ" >"\$r/part.\$n" 2>"\$r/dd.\$n"
-  sleep 900 &
+  "$tmp/bin/sleep" 900 &
   echo "\$!" >>"\$r/pids"
   : >"\$r/hung.\$n"
+  [ -z "\${HANG_ORPHAN:-}" ] || exit 0
   wait
 fi
+[ -z "\${HANG_QUIT:-}" ] || exit 0
 [ -z "\${HANG_GO:-}" ] || while [ ! -e "\$HANG_GO" ]; do sleep 0.1; done
 head -n "\${HANG_LINES:-1}" >"\$r/got"
 printf '%s\n' '$line_init' '$line_result'
 EOF
 chmod +x "$tmp/bin/hang-claude"
+# Run by this path, so the fixture's reap finds one a failed case left.
+ln -s "$(command -v sleep)" "$tmp/bin/sleep" || fail "cannot link sleep"
 hang="PLANWRIGHT_STREAMJSON_CLI=$tmp/bin/hang-claude"
-soon='PLANWRIGHT_STREAMJSON_INIT_BOUND=3'
+soon='PLANWRIGHT_STREAMJSON_INIT_BOUND=6'
 # The launch preflight has its own cases (test-fleet-streamjson.sh) and is most
 # of what a launch costs here.
 no_preflight='PLANWRIGHT_STREAMJSON_GUARD_PREFLIGHT=off'
 never='PLANWRIGHT_STREAMJSON_INIT_BOUND=9000'
 printf 'the launch message\n' >"$tmp/prompt"
+# Run once here, so no case's limit has to cover a first run's assessment.
+mkdir -p "$tmp/r-first"
+SHIM_RECORD_DIR="$tmp/r-first" "$tmp/bin/hang-claude" <"$tmp/prompt" >"$tmp/r-first/out" 2>&1
 
 # sj_case <case> — the home, record dir and worker dir a case uses.
 sj_case() {
@@ -64,13 +73,27 @@ launch() {
 }
 
 until_there() {
-  poll_until --deadline 60 --what "$1" -- test -e "$2" || fail "$3"
+  poll_until --what "$1" -- test -e "$2" || fail "$3"
 }
 
-# expire — end the attempt as the ticker does at the limit.
-expire() {
+# expire — end the attempt as the ticker does at the limit: claim it, then wake
+# the supervisor. Opened for reading too, as the ticker does, so a supervisor
+# that has already left its read loop does not block this.
+claim() {
   mv "$w/.init.waiting" "$w/.init.expired" || fail "$1: no attempt was waiting for its init event"
-  printf '\n' >"$w/out.fifo"
+}
+wake() { printf '\n' 1<>"$w/out.fifo"; }
+expire() {
+  claim "$1"
+  wake
+}
+
+# failed_start <case> — the run's record says the launch never started.
+failed_start() {
+  case $(cat "$w/result") in
+    exit"$tab"[1-9]*"${tab}true${tab}cause=no-init") ;;
+    *) fail "$1: the result must name the cause, got: $(cat "$w/result")" ;;
+  esac
 }
 
 runs() { wc -l <"$rec/runs" | tr -d ' '; }
@@ -79,7 +102,7 @@ kept() { find "$w" -name "failed-start.*.$1" | sort; }
 # none_left <case> — no process any run of this case started is still there.
 none_left() {
   while read -r nl_p; do
-    poll_until --deadline 30 --what "process $nl_p to be gone" -- sh -c "! kill -0 $nl_p 2>/dev/null" \
+    poll_until --what "process $nl_p to be gone" -- sh -c "! kill -0 $nl_p 2>/dev/null" \
       || fail "$1: process $nl_p of an ended attempt is still running"
   done <"$rec/pids"
 }
@@ -87,7 +110,7 @@ none_left() {
 # beat <case> — wait until the supervisor's ticker has run one more beat.
 beat() {
   : >"$w/attention.dirty"
-  poll_until --deadline 60 --what 'a beat of the ticker' -- sh -c "[ ! -e '$w/attention.dirty' ]" \
+  poll_until --what 'a beat of the ticker' -- sh -c "[ ! -e '$w/attention.dirty' ]" \
     || fail "$1: the ticker never ran"
 }
 
@@ -107,13 +130,10 @@ launch n1 "$soon" HANG_RUNS=2 || fail "n1: the launch must come up: $(cat "$tmp/
 until_there 'the launch to end' "$w/result" "n1: a launch with no init event was never ended"
 [ "$(runs)" = 2 ] || fail "n1: want one retry and no more, got $(runs) runs"
 none_left n1
-poll_until --deadline 30 --what 'the supervisor to go' -- fixture_none "$home/" \
+poll_until --what 'the supervisor to go' -- fixture_none "$home/" \
   || fail "n1: left running: $(fixture_report "$home/")"
 [ ! -e "$w/supervisor.pid" ] && [ ! -e "$w/worker.pid" ] || fail "n1: a pid file outlived the failed launch"
-case $(cat "$w/result") in
-  exit"$tab"[1-9]*"${tab}true${tab}cause=no-init") ;;
-  *) fail "n1: the result must name the cause, got: $(cat "$w/result")" ;;
-esac
+failed_start n1
 case $(senv "$home" "$rec" -- status sjn1) in
   "status sjn1 ended "*cause=no-init*) ;;
   *) fail "n1: status must read ended with the cause, got: $(senv "$home" "$rec" -- status sjn1)" ;;
@@ -173,6 +193,7 @@ tail -n 1 "$rec/got" | jq -e '.message.content[0].text | endswith("sent while it
 [ "$(cat "$w/session")" = "$sid" ] || fail "n2: the retried session must be recorded"
 aenv "$home" queue >"$tmp/n2.queue" || fail "n2: the queue is unreadable"
 ! grep -q sjn2 "$tmp/n2.queue" || fail "n2: a launch that recovered needs nobody: $(cat "$tmp/n2.queue")"
+[ "$(sort -u "$rec/tmpdirs" | wc -l | tr -d ' ')" = 1 ] || fail "n2: both runs must have the launch's TMPDIR, got: $(cat "$rec/tmpdirs")"
 none_left n2
 echo "ok: n2 a retried session gets the launch message and a steer sent meanwhile, once each"
 
@@ -219,7 +240,7 @@ echo "ok: n4 a slow start inside the limit is not touched"
 #     before its first message, so it is never ended for that. It resumes
 #     n4's worker.
 # ---------------------------------------------------------------------------
-poll_until --deadline 60 --what "n4's run to be gone" -- sh -c "[ ! -e '$w/supervisor.pid' ]" \
+poll_until --what "n4's run to be gone" -- sh -c "[ ! -e '$w/supervisor.pid' ]" \
   || fail "n5: the first run never ended"
 senv "$home" "$rec" "$hang" "$no_preflight" PLANWRIGHT_STREAMJSON_INIT_BOUND=1 -- recover sjn4 >"$tmp/n5.out" 2>&1 || fail "n5: the recover must land: $(cat "$tmp/n5.out")"
 before=$(cat "$w/worker.pid")
@@ -250,10 +271,70 @@ for when in before at; do
     || fail "n6: the stop must succeed: $(cat "$tmp/n6.out")"
   grep -q "^stop sjn6$when stopped " "$tmp/n6.out" || fail "n6: the stop must report stopped: $(cat "$tmp/n6.out")"
   none_left n6
-  fixture_none "$home/" || fail "n6: left running after the stop: $(fixture_report "$home/")"
+  poll_until --what 'nothing left of the stopped launch' -- fixture_none "$home/" \
+    || fail "n6: left running after the stop: $(fixture_report "$home/")"
   [ "$when" = at ] || [ "$(runs)" = 1 ] || fail "n6: a stopped launch was retried"
 done
 echo "ok: n6 a stop during the wait is final, and no second session starts beside it"
+
+# ---------------------------------------------------------------------------
+# n7: a steer kept from the first attempt, whose retry hangs too: the failure
+#     says to send it again, and a later scan does not replace that report. A
+#     steer sent while the attempt is being replaced is refused, nothing kept.
+# ---------------------------------------------------------------------------
+sj_case n7
+launch n7 "$never" HANG_RUNS=2 || fail "n7: the launch must come up: $(cat "$tmp/n7.launch")"
+until_there 'the first attempt to hang' "$rec/hung.1" "n7: the first attempt never ran"
+senv "$home" "$rec" -- steer sjn7 --message-file "$tmp/n2.msg" >"$tmp/n7.out" 2>&1 \
+  || fail "n7: a steer during the wait must be taken: $(cat "$tmp/n7.out")"
+claim n7
+senv "$home" "$rec" -- steer sjn7 --message-file "$tmp/n2.msg" >"$tmp/n7.out" 2>&1
+[ $? -eq 4 ] || fail "n7: a steer while the attempt is replaced must exit 4, got: $(cat "$tmp/n7.out")"
+[ "$(wc -l <"$w/steers" | tr -d ' ')" = 1 ] && [ "$(wc -l <"$w/.init.queue" | tr -d ' ')" = 1 ] \
+  || fail "n7: a refused steer must leave no receipt and no copy"
+wake
+until_there 'the retry to hang' "$rec/hung.2" "n7: no retry was made"
+expire n7
+until_there 'the launch to end' "$w/result" "n7: the launch never ended"
+poll_until --what 'the supervisor to go' -- fixture_none "$home/" || fail "n7: left running: $(fixture_report "$home/")"
+failed_start n7
+aenv "$home" queue >"$tmp/n7.queue" || fail "n7: the queue is unreadable"
+grep -qF 'send again what was steered' "$tmp/n7.queue" || fail "n7: the item must say the steer is lost, got: $(cat "$tmp/n7.queue")"
+printf 'exit\t1\t1000000000\ttrue\tcause=no-init\n' >"$w/result"
+awk -F "$tab" -v OFS="$tab" '{ $1 = 999999999; print }' "$w/steers" >"$tmp/n7.steers"
+cp "$tmp/n7.steers" "$w/steers"
+echo 1 >"$w/replay-since"
+senv "$home" "$rec" -- alarm-scan >"$tmp/n7.out" 2>&1 || fail "n7: the scan must succeed: $(cat "$tmp/n7.out")"
+aenv "$home" queue >"$tmp/n7.queue" || fail "n7: the queue is unreadable"
+grep -qF 'never started' "$tmp/n7.queue" || fail "n7: a scan replaced the report, got: $(cat "$tmp/n7.queue")"
+none_left n7
+echo "ok: n7 a steer whose launch failed for good is reported as lost, and one sent mid-replacement is refused"
+
+# ---------------------------------------------------------------------------
+# n8: a retry that exits by itself before its init event is a failed launch
+#     too, with both logs kept.
+# ---------------------------------------------------------------------------
+sj_case n8
+launch n8 "$never" HANG_RUNS=1 HANG_QUIT=1 || fail "n8: the launch must come up: $(cat "$tmp/n8.launch")"
+until_there 'the first attempt to hang' "$rec/hung.1" "n8: the first attempt never ran"
+expire n8
+until_there 'the launch to end' "$w/result" "n8: the launch never ended"
+failed_start n8
+[ "$(runs)" = 2 ] && [ "$(kept events.jsonl | wc -l | tr -d ' ')" = 2 ] || fail "n8: want two runs and both logs, got: $(kept '*')"
+echo "ok: n8 a retry that exits before its init event is reported as a failed start"
+
+# ---------------------------------------------------------------------------
+# n9: a session that exits before its init event and leaves a child holding
+#     its output is out of time at the limit, and is not retried beside it.
+# ---------------------------------------------------------------------------
+sj_case n9
+launch n9 "$soon" HANG_RUNS=9 HANG_ORPHAN=1 || fail "n9: the launch must come up: $(cat "$tmp/n9.launch")"
+until_there 'the launch to end' "$w/result" "n9: a launch whose session left a child was never ended"
+failed_start n9
+[ "$(runs)" = 1 ] || fail "n9: a retry was started beside what the first attempt left"
+poll_until --what 'the supervisor to go' -- sh -c "[ ! -e '$w/supervisor.pid' ]" || fail "n9: the supervisor never ended"
+kill "$(tail -n 1 "$rec/pids")"
+echo "ok: n9 an attempt that cannot be ended whole is not retried"
 
 assert_nothing_left_running
 echo "all fleet-streamjson no-init tests passed"

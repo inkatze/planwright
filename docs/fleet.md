@@ -950,7 +950,8 @@ by the next request or the supervisor's next tick), with a scan-based
 pending-age alarm that escalates overdue items — it never auto-answers, and
 kills a worker only when it runs without planwright, its plugin not loaded
 or its hook never run (see *Bare mode and
-the hook self-check*). The supervisor runs that scan itself for its own
+the hook self-check*), or when its session never starts (*A launch whose
+session never starts*, below). The supervisor runs that scan itself for its own
 worker on a cadence (`PLANWRIGHT_STREAMJSON_ALARM_TICK`, default 60s), so a
 receipt pending past `PLANWRIGHT_STREAMJSON_PENDING_AGE` (default 900s)
 becomes a high-priority queue item plus one notify push within a tick of
@@ -1120,10 +1121,16 @@ worker's runtime directory (the newest few attempts, which no later launch
 overwrites), and starts the session once more by itself. The new session gets
 the launch message whole, followed by any `steer` sent during the wait, each
 once; an `answer` or `steer` sent while the attempt is being replaced exits 4
-with nothing written. If the retry writes no `init` event either, the launch has
-failed: `status` reads `ended` with `cause=no-init`, no process or pid file is
-left, so its place under the host-wide bound is free, and one high-priority
-queue item (and its push) names the worker and says where both logs are.
+with nothing written. If the retry writes no `init` event either, whether it
+hangs or ends by itself, or cannot be started, the launch has
+failed: `status` reads `ended` with `cause=no-init`, no pid file is left, and
+one high-priority queue item (and its push) names the worker, says where the
+logs are, and says to send again anything steered to it meanwhile. A worker
+mission control launched keeps its place under the host-wide bound until it is
+retired. An attempt that cannot be ended with everything it started is not
+retried, since what is left could run beside the new session; the launch then
+fails the same way, and the item says so. A first attempt that ends by itself
+before its `init` event is recorded as an exit, like any other, and not retried.
 `launch` returns once the supervisor is up, so this outcome is read from
 `status` or the queue, not from its exit code. During the wait and the retry the
 supervisor stays up: a second `launch` or a `recover` is refused, and a `stop`
@@ -1626,8 +1633,8 @@ input pipe no process holds open for reading is exit 4 with nothing written,
 as for `answer`.
 
 **Where the capture lives, and the secret-scan surface.** Each worker's
-event-stream capture (`events.jsonl`, plus its stderr log, session id,
-receipt journal, request envelopes, and newest rate-limit reading, which
+event-stream capture (`events.jsonl`, plus its stderr log, the logs kept from a
+failed start, session id, receipt journal, request envelopes, and newest rate-limit reading, which
 [docs/quota.md](quota.md) describes) is written under the cross-spec
 fleet home at `<fleet-home>/streamjson/<worker>/` — outside every checkout,
 so it can never be committed, force-added, or pushed. The capture holds
