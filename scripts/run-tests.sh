@@ -85,6 +85,10 @@
 # only, its header naming the shard; scripts/check-test-time.sh takes every
 # shard's report at once and requires the union to cover the suite.
 #
+# Named files: --only <name>, repeatable, runs just those files of the suite.
+# Its report holds their rows alone, so scripts/check-test-time.sh refuses it
+# as the suite's.
+#
 # Planning: --plan-shards runs nothing. It predicts the suite's time from the
 # same table (an untimed file again weighing the mean), divides it by this
 # machine's parallelism times shard_target_seconds from the budget file, and
@@ -92,7 +96,8 @@
 # capped at shard_count_max. Run it on the runner type the shards use, since
 # the parallelism is this machine's.
 #
-# Usage: run-tests.sh [--shard <i>/<N> | --plan-shards] [suite-dir]
+# Usage: run-tests.sh [--shard <i>/<N> | --only <name>... | --plan-shards]
+#          [suite-dir]
 #        (default suite: <repo-root>/tests)
 # Exit:  0 all pass · 1 any test failed or lost · 2 usage or environment
 #        error (bad suite dir, mktemp or self-path resolution failure, a
@@ -761,10 +766,11 @@ cancel_run() {
 }
 
 usage_error() {
-  echo "run-tests: $1 (usage: run-tests.sh [--shard <i>/<N> | --plan-shards] [suite-dir])" >&2
+  echo "run-tests: $1 (usage: run-tests.sh [--shard <i>/<N> | --only <name>... | --plan-shards] [suite-dir])" >&2
   exit 2
 }
 shard=""
+only=()
 plan=0
 suite_arg=""
 have_suite=0
@@ -792,6 +798,12 @@ while [ "$#" -gt 0 ]; do
         shift
         continue
         ;;
+      --only)
+        [ "$#" -ge 2 ] || usage_error "--only needs the name of a test file"
+        only+=("$2")
+        shift 2
+        continue
+        ;;
       --plan-shards)
         plan=1
         shift
@@ -806,6 +818,7 @@ while [ "$#" -gt 0 ]; do
   shift
 done
 [ "$plan" -eq 0 ] || [ -z "$shard" ] || usage_error "--plan-shards and --shard do not combine"
+[ "${#only[@]}" -eq 0 ] || [ "$plan$shard" = 0 ] || usage_error "--only does not combine with --shard or --plan-shards"
 shard_i=""
 shard_n=""
 if [ -n "$shard" ]; then
@@ -837,6 +850,24 @@ files=("$suite_dir"/*.sh)
 if [ "${#files[@]}" -eq 0 ] || [ ! -e "${files[0]}" ]; then
   echo "run-tests: no *.sh test files in $suite_dir" >&2
   exit 2
+fi
+if [ "${#only[@]}" -gt 0 ]; then
+  named=()
+  for t in "${files[@]}"; do
+    for name in "${only[@]}"; do
+      [ "${t##*/}" != "$name" ] || {
+        named+=("$t")
+        break
+      }
+    done
+  done
+  for name in "${only[@]}"; do
+    for t in ${named[@]+"${named[@]}"}; do
+      [ "${t##*/}" != "$name" ] || continue 2
+    done
+    usage_error "--only names no test file of the suite: '$(sanitize_printable "$name" "(unprintable)")'"
+  done
+  files=("${named[@]}")
 fi
 
 # Job count: explicit override wins; else the machine's core count
