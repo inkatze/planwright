@@ -19,10 +19,12 @@ store (core-rewrite REQ-G1.1, REQ-G1.2, REQ-G1.10).
   human-facing output still takes the set the doc selects for it.
 - **Stop on a pass that applies nothing.** A pass applied something when the
   head moved over it, or when it ended with uncommitted changes, an untracked
-  file that is not ignored included; a work tree git could not read then is not
+  file that is not ignored included (an edit inside a submodule is not looked
+  at); a work tree git could not read then is not
   taken as clean. The next `begin` after one that did not prints `stop
   converged`, and so does one with no file left to review, in both cases
-  only while no commit has been made since that pass ended (a commit since
+  only while that pass left a clean work tree and no commit has been made
+  since it ended (a commit since
   is gated by another pass, even one restoring a tree reviewed before).
 - **The cap and the budget.** `review_loop_round_cap` passes at most, and no
   pass begins once `review_loop_budget` has passed since the loop started, on
