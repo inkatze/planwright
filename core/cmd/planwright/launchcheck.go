@@ -520,11 +520,17 @@ func (c *launchCall) observe(ctx context.Context) int {
 }
 
 func (c *launchCall) compare(ctx context.Context) error {
+	if len(c.readings) == 0 {
+		return nil
+	}
+	if len(knobs.Overridden(c.root)) > 0 {
+		return c.record(ctx, liveswitch.Observation{Skipped: settingsNamed})
+	}
 	core, err := c.read(ctx)
 	if err != nil {
 		return err
 	}
-	if len(c.readings) == 0 || len(core) == 0 {
+	if len(core) == 0 {
 		return nil
 	}
 	field := differs(c.readings, core)
@@ -543,6 +549,14 @@ func (c *launchCall) compare(ctx context.Context) error {
 			return errors.New("the holds moved while they were read")
 		}
 	}
+	return c.record(ctx, liveswitch.Observation{Differs: field})
+}
+
+// settingsNamed is why a launch or a tier is not compared whose environment
+// names settings files: the script follows them and the core does not.
+const settingsNamed = "its environment names settings files"
+
+func (c *launchCall) record(ctx context.Context, o liveswitch.Observation) error {
 	st, err := openRecorderStore(ctx, c.clk)
 	if err != nil {
 		return err
@@ -552,8 +566,5 @@ func (c *launchCall) compare(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	if err := m.Rebase(ctx, admission.Slice.Name, ""); err != nil {
-		return err
-	}
-	return m.Observe(ctx, admission.Slice.Name, liveswitch.Observation{Differs: field})
+	return m.Trial(ctx, admission.Slice.Name, "", o)
 }

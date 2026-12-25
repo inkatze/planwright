@@ -33,6 +33,7 @@ func newTierDesk(t *testing.T) *tierDesk {
 	}
 	t.Setenv("PLANWRIGHT_ROOT", repo(t))
 	t.Setenv(storeOverride, d.storeDir)
+	noSettingsVars(t)
 	t.Chdir(d.dir)
 	return d
 }
@@ -194,5 +195,20 @@ func TestTheTiersStayOffWithoutACleanWindow(t *testing.T) {
 				t.Errorf("exit %d, %q", rc, out)
 			}
 		})
+	}
+}
+
+func TestATierWithSettingsFilesOfItsOwnIsNotCompared(t *testing.T) {
+	d := newTierDesk(t)
+	t.Setenv("PLANWRIGHT_ADOPTER_OVERLAY", t.TempDir())
+	if rc, out, errw := d.run("judge", "--shell-exit", "0", "--shell-out", "haiku\tlow\texecute-task", "--", "select", "execution"); rc != exitOK || out != "switch\toff\n" {
+		t.Errorf("exit %d, %q, %q", rc, out, errw)
+	}
+	if seen, differs := d.sw(nil); seen != 1 || differs != "" {
+		t.Errorf("saw %d, differing on %q", seen, differs)
+	}
+	if rc, out, errw := liveSwitch(t.Context(), t, d.clk, "report", tiers.Slice.Name, "--store", d.storeDir, "--root", os.Getenv("PLANWRIGHT_ROOT")); rc != exitOK ||
+		!strings.Contains(out, "uncounted (not compared, "+settingsNamed+" 1)") {
+		t.Errorf("reported: exit %d, %q, %q", rc, out, errw)
 	}
 }

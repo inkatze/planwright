@@ -135,7 +135,11 @@ func tiersJudge(ctx context.Context, root string, args []string, clk clock.Clock
 	if differs == "" && *shellExit != code {
 		differs = tiers.Slice.Fields[0]
 	}
-	if err := m.Observe(ctx, tiers.Slice.Name, liveswitch.Observation{Differs: differs}); err != nil {
+	seen := liveswitch.Observation{Differs: differs}
+	if len(knobs.Overridden(root)) > 0 {
+		seen = liveswitch.Observation{Skipped: settingsNamed}
+	}
+	if err := m.Observe(ctx, tiers.Slice.Name, seen); err != nil {
 		fmt.Fprintln(errw, "planwright: tiers: the shadow did not see this call:", err)
 	}
 	return exitOK

@@ -95,6 +95,7 @@ func newLaunchDesk(t *testing.T) *launchDesk {
 	}
 	t.Setenv("PLANWRIGHT_ROOT", d.root)
 	t.Setenv(storeOverride, d.storeDir)
+	noSettingsVars(t)
 	was := launchForgeOf
 	launchForgeOf = func() landingForge { return d.pulls }
 	t.Cleanup(func() { launchForgeOf = was })
@@ -564,5 +565,36 @@ func TestAReadingIsPrintedWithoutControlCharacters(t *testing.T) {
 	d.setting(admission.BoundKey, "ma\x1b[2Jny")
 	if _, out, errw := d.launch("holds"); !strings.Contains(errw, "could not be read") || strings.Contains(out+errw, "\x1b") {
 		t.Errorf("unreadable: %q, %q", out, errw)
+	}
+}
+
+// noSettingsVars takes this machine's own settings files out of the
+// environment.
+func noSettingsVars(t *testing.T) {
+	t.Helper()
+	for _, name := range []string{"PLANWRIGHT_LOCAL_CONFIG", "PLANWRIGHT_CONFIG_DEFAULTS", "PLANWRIGHT_ADOPTER_OVERLAY", "PLANWRIGHT_CONFIG_STRICT_OVERLAYS"} {
+		t.Setenv(name, "")
+		if err := os.Unsetenv(name); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// The core reads none of the settings files the caller's environment names, so
+// a comparison would find a difference that is no fault of either side.
+func TestALaunchWithSettingsFilesOfItsOwnIsNotCompared(t *testing.T) {
+	d := newLaunchDesk(t)
+	d.busy()
+	d.script("launch-holds.sh", `printf 'usage\tclear\t\nbound\tclear\t\n'`)
+	t.Setenv("PLANWRIGHT_LOCAL_CONFIG", filepath.Join(d.root, "mine.yml"))
+	if rc, out, errw := d.launch("observe", "--reading", "usage=clear", "--reading", "bound=clear"); rc != exitOK || out != "" || errw != "" {
+		t.Errorf("exit %d, %q, %q", rc, out, errw)
+	}
+	if seen, differs := d.shadow(); seen != 1 || differs != "" {
+		t.Errorf("saw %d, differing on %q", seen, differs)
+	}
+	if rc, out, errw := liveSwitch(t.Context(), t, d.clk, "report", admission.Slice.Name, "--store", d.storeDir, "--root", repo(t)); rc != exitOK ||
+		!strings.Contains(out, "uncounted (not compared, "+settingsNamed+" 1)") {
+		t.Errorf("reported: exit %d, %q, %q", rc, out, errw)
 	}
 }

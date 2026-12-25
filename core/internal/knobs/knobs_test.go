@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"syscall"
@@ -443,5 +444,33 @@ func TestChoiceOrGivesTheResolversWarningAndExit(t *testing.T) {
 	}
 	if _, _, err := ChoiceOr(t.Context(), root(t, "echo low"), "allocation_effort_drain", "a b", "low"); err == nil {
 		t.Error("a fallback of two words reached the resolver")
+	}
+}
+
+func TestTheSettingsFilesTheEnvironmentNamesAreListed(t *testing.T) {
+	root := t.TempDir()
+	names := []string{"PLANWRIGHT_LOCAL_CONFIG", "PLANWRIGHT_CONFIG_DEFAULTS", "PLANWRIGHT_ADOPTER_OVERLAY", "PLANWRIGHT_CONFIG_STRICT_OVERLAYS"}
+	for _, name := range names {
+		t.Setenv(name, "")
+		if err := os.Unsetenv(name); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := Overridden(root); len(got) != 0 {
+		t.Errorf("none named: %q", got)
+	}
+	for _, name := range names {
+		t.Setenv(name, "/elsewhere")
+	}
+	if got := Overridden(root); !slices.Equal(got, names) {
+		t.Errorf("listed %q, want %q", got, names)
+	}
+	for _, v := range environment(root) {
+		if own, ok := strings.CutPrefix(v, "PLANWRIGHT_ADOPTER_OVERLAY="); ok {
+			t.Setenv("PLANWRIGHT_ADOPTER_OVERLAY", own)
+		}
+	}
+	if got := Overridden(root); slices.Contains(got, "PLANWRIGHT_ADOPTER_OVERLAY") {
+		t.Errorf("the layer the core reads itself is listed: %q", got)
 	}
 }

@@ -97,9 +97,10 @@ hold it cannot read, which no reading shows.
 
 One more is not settled. The core resolves the holds' settings without the
 files the caller's environment names (`PLANWRIGHT_LOCAL_CONFIG`,
-`PLANWRIGHT_ADOPTER_OVERLAY` and their like), which the script reads. A bound
-overridden that way counts as a difference with the switch off where it changes
-the reading, and does not apply with it on.
+`PLANWRIGHT_ADOPTER_OVERLAY` and their like), which the script reads. With the
+switch off, a launch from such an environment is not compared: the trial counts
+it apart, as one whose environment names settings files. With it on, a bound
+overridden that way does not apply.
 
 The committed comparison (`core/compare/launch-check`) runs `holds` beside
 `scripts/launch-holds.sh`, which prints the script's own readings.

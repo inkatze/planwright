@@ -97,7 +97,7 @@ with the present one's state, and again when the switch turns on.
 
 ### What a window leaves uncounted
 
-Two kinds of input leave the differences. Each is logged with its reason,
+Three kinds of input leave the differences. Each is logged with its reason,
 tallied in the window under it, and shown when the window closes.
 
 - **An intended difference**, for a slice that replaces a path. The slice's
@@ -108,6 +108,9 @@ tallied in the window under it, and shown when the window closes.
   and whose act the floor cannot work out. A call holding an act the floor is
   sure of is a difference whatever else is in it, and the engine, which decides
   through the floor, counts an unread call it allows as a difference.
+- **An input that was not compared**, for a slice that says why. It is no
+  agreement: a window that holds nothing else has compared nothing, so it stays
+  open, and is raised past twice its length like one that lacks a session type.
 
 The sandbox profile's window closes only when, besides every other condition,
 the store holds a run, on the host the window opened on and for this version of

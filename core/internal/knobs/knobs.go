@@ -117,6 +117,26 @@ func environment(root string) []string {
 	return append(env, "PLANWRIGHT_ADOPTER_OVERLAY="+filepath.Join(root, "scripts", "resolve-config-knob.sh", "no-personal-layer"))
 }
 
+// Overridden lists the variables of the caller's environment that name
+// settings files, or how strictly they are read, and that this package drops:
+// planwright's scripts follow them. One naming the personal layer the core
+// reads itself changes nothing and is left out.
+func Overridden(root string) []string {
+	own := map[string]string{}
+	for _, v := range environment(root) {
+		name, value, _ := strings.Cut(v, "=")
+		own[name] = value
+	}
+	var names []string
+	for _, name := range []string{"PLANWRIGHT_LOCAL_CONFIG", "PLANWRIGHT_CONFIG_DEFAULTS", "PLANWRIGHT_ADOPTER_OVERLAY", "PLANWRIGHT_CONFIG_STRICT_OVERLAYS"} {
+		v, set := os.LookupEnv(name)
+		if o, same := own[name]; set && (!same || v != o) {
+			names = append(names, name)
+		}
+	}
+	return names
+}
+
 // Value returns override when it is given, else the setting as the resolver
 // reads it, and says which of the two it is: "flag" or "config".
 func Value(ctx context.Context, root, key, kind, override string) (value, from string, err error) {
