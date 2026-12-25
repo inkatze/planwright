@@ -66,15 +66,21 @@ OFF="switch${TAB}off
 "
 LIVE="switch${TAB}live
 "
-# try <scope> [<launch args>...] — one launch with fresh logs; sets NAME, LOG.
+# try <scope> [<launch args>...] — one worker launch with fresh logs; sets
+# NAME, LOG. try_as takes the kind and the whole scope.
 try() {
-  t_scope="spec:$1"
+  t_name=$1
   shift
+  try_as worker "spec:$t_name" "$@"
+}
+try_as() {
+  t_kind=$1 t_scope=$2
+  shift 2
   : >"$CORE_STUB/log"
   : >"$CORE_STUB/nofetch"
   mkdir -p "$tmp/rec-$t_scope"
-  NAME=$(cd "$repo" && /bin/sh "$LAUNCH" name --program alpha --kind worker --scope "$t_scope")
-  SHIM_RECORD_DIR="$tmp/rec-$t_scope" ml launch --program alpha --kind worker --scope "$t_scope" --brief "$tmp/brief.md" "$@"
+  NAME=$(cd "$repo" && /bin/sh "$LAUNCH" name --program alpha --kind "$t_kind" --scope "$t_scope")
+  SHIM_RECORD_DIR="$tmp/rec-$t_scope" ml launch --program alpha --kind "$t_kind" --scope "$t_scope" --brief "$tmp/brief.md" "$@"
   LOG=$(cat "$CORE_STUB/log")
 }
 launched() { [ "$RC" = 0 ] && [ -e "$reg/$NAME" ]; }
@@ -170,6 +176,25 @@ case $LOG in
   *) fail "off, held: $LOG" ;;
 esac
 
+# observed <readings> <label> — the one comparison asked for ends in them.
+observed() {
+  case $LOG in *"launch-check observe "*" --kind $t_kind "*"$1") ok "$2" ;; *) fail "$2: $LOG" ;; esac
+}
+set_cap many
+try off-unreadable
+refused && ok "off: a bound that cannot be read refuses" || fail "off, unreadable: exit $RC: $ERR"
+observed "--reading usage=clear --reading bound=unreadable" "off: and is handed over as unreadable"
+set_cap 1
+try_as tower spec:off-tower
+launched && ok "off: a tower passes the bound" || fail "off, tower: exit $RC: $ERR"
+observed "--reading usage=clear" "off: a tower's launch hands over the usage hold alone"
+mv "$tree/scripts/mc-usage.sh" "$tree/scripts/mc-usage.real"
+printf '%s\n' '#!/bin/bash' "printf 'held\\tweekly\\t95\\t1790000000\\n'" >"$tree/scripts/mc-usage.sh"
+try off-usage
+refused && ok "off: the usage hold refuses" || fail "off, usage: exit $RC: $ERR"
+observed "--reading usage=held" "off: a launch the usage hold stops hands over that hold alone"
+mv "$tree/scripts/mc-usage.real" "$tree/scripts/mc-usage.sh"
+
 core deciding "$LIVE"
 core admit "refused${TAB}held by usage: u; bound: b
 " 4
@@ -183,6 +208,22 @@ case $LOG in
 esac
 [ -z "$(ls "$fleet/attention/mission-control/alpha/events" 2>/dev/null)" ] \
   && ok "live: the script records no pass of its own" || fail "live: the script recorded a pass"
+
+# asked <arguments> <label> — the core was asked to admit with them.
+asked() {
+  case $LOG in *"launch-check admit "*" $1") ok "$2" ;; *) fail "$2: $LOG" ;; esac
+}
+printf '%s\n' '#!/bin/sh' \
+  "echo '{\"state\":\"OPEN\",\"isCrossRepository\":false,\"headRefName\":\"planwright/flight/fix-0123abcd\",\"headRefOid\":\"$(git -C "$repo" rev-parse HEAD)\"}'" >"$tmp/bin/gh"
+chmod +x "$tmp/bin/gh"
+try live-pr --pr 12
+asked "--pr 12 --branch planwright/flight/fix-0123abcd --dir $repo" "live: a launch onto a pull request names it and its branch"
+rm -f "$tmp/bin/gh"
+try_as worker demo:task-1
+asked "--branch planwright/demo/task-1 --dir $repo" "live: a task's launch names the task's branch"
+git -C "$repo" worktree add -q -b planwright/demo/kept "$tmp/kept" || fail "fixture: no worktree"
+try live-cwd --cwd "$tmp/kept"
+asked "--branch planwright/demo/kept --dir $tmp/kept" "live: a launch into a worktree names the branch it holds"
 
 core admit "admitted
 "
