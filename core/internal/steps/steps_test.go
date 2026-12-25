@@ -428,12 +428,22 @@ func TestAnAcceptedRecordMovesTheRun(t *testing.T) {
 	}
 }
 
-// A list a step halted ends halted, whatever its loop's last pass applied.
+// A list a step halted ends halted, whatever its loop's last pass applied; the
+// last recorded outcome says whether a change was applied.
 func TestAHaltedConvergenceAsksNoLoop(t *testing.T) {
 	r := resolved(t, Convergence, Row{Step: "polish", Kind: KindSkill, Posture: PostureHalt})
 	pass(t, r, Convergence, "polish", OutcomeHalted, 1)
 	applied := func(store.StepRecord) (bool, bool, error) { return true, true, nil }
 	if state, err := CompletePoint(r, Convergence, applied, at(3)); err != nil || state != Halted {
 		t.Errorf("got %q, %v", state, err)
+	}
+
+	r = resolved(t, Convergence, Row{Step: "polish", Kind: KindSkill, Posture: PostureHalt},
+		Row{Step: "panel", Kind: KindSkill, Posture: PostureHalt})
+	pass(t, r, Convergence, "polish", OutcomeHalted, 1)
+	pass(t, r, Convergence, "panel", OutcomeApplied, 3)
+	nothing := func(store.StepRecord) (bool, bool, error) { return false, true, nil }
+	if got, err := Refused(r, Convergence, nothing); err != nil || !slices.Equal(got, []Reason{LastPassApplied}) {
+		t.Errorf("a later step recorded as applied: refused for %q, %v", got, err)
 	}
 }

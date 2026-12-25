@@ -163,6 +163,17 @@ func TestTheMachinesIntendedDifferences(t *testing.T) {
 			f.correction(run, 2)
 			f.complete(run, "pre-ci")
 		}, "intended no-record 1"},
+		{"a last pass that applied a change beside a step with no record", func(f *fixture, run string) {
+			f.rows(run, conv, row(conv, "polish"), row(conv, "panel"))
+			f.step(run, conv, "polish", "applied")
+			f.complete(run, conv)
+		}, "intended no-record 1"},
+		{"a correction beside a last pass that applied a change", func(f *fixture, run string) {
+			f.rows(run, conv, row(conv, "polish"))
+			f.step(run, conv, "polish", "applied")
+			f.file(run, "fix-"+conv, "supersede", conv, 2)
+			f.complete(run, conv)
+		}, "intended last-pass-applied 1"},
 		{"a correction beside a difference no entry lists", func(f *fixture, run string) {
 			f.rows(run, "pre-ci", row("pre-ci", "lint"))
 			f.step(run, "pre-ci", "lint", "passed")
@@ -277,6 +288,16 @@ func TestACompletionIsJudgedOnce(t *testing.T) {
 			f.complete(run, "pre-ci")
 			f.complete(run, conv)
 		}, map[string]int64{steps.Verdict: 1, "intended last-pass-applied": 1, "": 2}},
+		{"one after its own refused step, whose loop ended on a pass that applied nothing", func(f *fixture, run string) {
+			f.rows(run, "pre-ci", row("pre-ci", "lint"))
+			f.rows(run, conv, row(conv, "polish"))
+			f.must(StepRecord, write(run, conv, "polish", "skipped", "--start", stepStart, "--end", stepEnd, "--skip-code", "missing")...)
+			f.step(run, conv, "polish", "applied")
+			f.loop(f.wt, epoch.Add(-30*time.Minute), epoch.Add(-time.Minute), true, false)
+			f.step(run, "pre-ci", "lint", "passed")
+			f.complete(run, "pre-ci")
+			f.complete(run, conv)
+		}, map[string]int64{steps.Verdict: 1, "": 3}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -444,6 +465,9 @@ func TestAnUnreadableLoopJudgesNothing(t *testing.T) {
 	}{
 		{"at convergence", conv, func(*fixture) {}, map[string]int64{}},
 		{"at another point", "pre-ci", func(*fixture) {}, map[string]int64{"": 1}},
+		{"at convergence, a step with no record beside it", conv, func(f *fixture) {
+			f.rows("000001", conv, row(conv, "polish"), row(conv, "panel"))
+		}, map[string]int64{}},
 		{"before the loop read", conv, func(f *fixture) {
 			f.loop(f.wt, epoch.Add(-30*time.Minute), epoch.Add(-time.Minute), false)
 		}, map[string]int64{"": 1}},
