@@ -476,7 +476,7 @@ func TestTheLandingReadIsOfTheProgramsOwnRepository(t *testing.T) {
 func TestTheLandingReadIsOnTheForgesHost(t *testing.T) {
 	bin := t.TempDir()
 	asked := filepath.Join(bin, "asked")
-	if err := os.WriteFile(filepath.Join(bin, "gh"), []byte("#!/bin/sh\necho \"$*\" >'"+asked+"'\necho '[]'\n"), 0o700); err != nil { //nolint:gosec // G306: a stand-in that must run
+	if err := os.WriteFile(filepath.Join(bin, "gh"), []byte("#!/bin/sh\necho \"$*\" >'"+asked+"'\necho '[]'\n"), 0o700); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
