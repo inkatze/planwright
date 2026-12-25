@@ -5,6 +5,7 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"time"
 )
 
 // frame is a worker's permission prompt for a selector over the questions.
@@ -103,6 +104,56 @@ func TestOnlyASelectorsPromptOpensAsks(t *testing.T) {
 		}
 		if got := s.one(t, "SELECT count(*) FROM asks"); got != tc.want {
 			t.Errorf("%s: %s asks, want %s", name, got, tc.want)
+		}
+	}
+}
+
+// While the records are off a worker's prompt is raised as any other: nothing
+// is kept beside it.
+func TestAPromptOpensNoAsksWhileTheRecordsAreOff(t *testing.T) {
+	for _, state := range []string{"none", SwitchOff, SwitchProgram} {
+		s := asking(t)
+		if _, err := s.db.ExecContext(t.Context(), "DELETE FROM live_switches"); err != nil {
+			t.Fatal(err)
+		}
+		if state != "none" {
+			s.records(t, state)
+		}
+		if it := s.raise(t, routing(""), "w:req-1", KindPrompt, "w", frame(relayedQuestion)); it.State != "queued" {
+			t.Errorf("%s: raised as %s", state, it.State)
+		}
+		if n := s.one(t, "SELECT count(*) FROM asks"); n != "0" {
+			t.Errorf("%s: %s asks", state, n)
+		}
+	}
+}
+
+// A request id used again after its prompt was pruned raises a prompt as any
+// other. What the first one asked is withdrawn with it and answers nothing.
+func TestAPrunedPromptsIdIsRaisedAgain(t *testing.T) {
+	for _, state := range []string{SwitchOff, SwitchOn} {
+		s, ctx := asking(t), t.Context()
+		s.records(t, state)
+		s.raise(t, routing(""), "w:req-1", KindPrompt, "w", frame(relayedQuestion))
+		s.show(t, "other", "use-2", relayedQuestion)
+		if err := s.MarkRead(ctx, "w:req-1", "desk"); err != nil {
+			t.Fatal(err)
+		}
+		fake(s).Advance(48 * time.Hour)
+		if n, err := s.Prune(ctx, "inbox_items", Limit{MaxAge: 24 * time.Hour}); err != nil || n != 1 {
+			t.Fatalf("%s: pruned %d, %v", state, n, err)
+		}
+		if it := s.raise(t, routing(""), "w:req-1", KindPrompt, "w", frame(approvalQuestion)); it.State != "queued" {
+			t.Errorf("%s: raised again as %s", state, it.State)
+		}
+		if state == SwitchOff {
+			continue
+		}
+		if got, err := s.GiveAnswers(ctx, Given{Session: "other", ToolUse: "use-2", Answers: map[string]string{"Which day?": "Friday"}}); !errors.Is(err, ErrAnswered) || got != nil {
+			t.Errorf("an answer to the pruned prompt: %+v, %v", got, err)
+		}
+		if got, err := s.Answers(ctx, "w"); err != nil || len(got) != 0 {
+			t.Errorf("the second prompt was answered: %+v, %v", got, err)
 		}
 	}
 }

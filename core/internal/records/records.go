@@ -19,7 +19,7 @@ import (
 
 // Slice is the records' live switch: off when merged.
 var Slice = liveswitch.Slice{
-	Name:      "approval-records",
+	Name:      store.RecordsSlice,
 	GoLive:    "13.1",
 	Kind:      liveswitch.NoPath,
 	WindowKey: liveswitch.WindowAfterEngine,

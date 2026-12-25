@@ -15,15 +15,25 @@ const approvalQuestion = `{"question":"Merge the widget change?","header":"Merge
 	`"options":[{"label":"Merge it","description":"It reaches users."},{"label":"Not now","description":"Nothing changes."}]}`
 
 // asking is a store with an attended session, the worker it launched and
-// another attended session.
+// another attended session, the records' switch on.
 func asking(t *testing.T) *Store {
 	t.Helper()
 	s := open(t, options(t))
+	s.records(t, SwitchOn)
 	p := people{t, s}
 	p.attended("desk", "tower")
 	p.attended("other", "tower")
 	p.worker("w", "alpha", "desk")
 	return s
+}
+
+// records sets the state of the records' live switch.
+func (s *Store) records(t *testing.T, state string) {
+	t.Helper()
+	if _, err := s.db.ExecContext(t.Context(), `INSERT INTO live_switches (slice,state,at) VALUES (?,?,0)
+		ON CONFLICT(slice) DO UPDATE SET state=excluded.state`, RecordsSlice, state); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func (s *Store) ask(t *testing.T, a Ask) {

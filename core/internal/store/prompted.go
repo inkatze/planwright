@@ -7,6 +7,10 @@ import (
 	"fmt"
 )
 
+// RecordsSlice names the live switch of the answer and approval records, which
+// goes on everywhere at once.
+const RecordsSlice = "approval-records"
+
 // selectorTool is the harness tool a session asks the operator through.
 const selectorTool = "AskUserQuestion"
 
@@ -22,8 +26,14 @@ type prompted struct {
 // openPromptAsks opens an ask for each question of a selector a worker's
 // prompt is for, so the operator's answer to them answers the prompt. A prompt
 // whose questions cannot each be told apart, or hold a credential the store
-// masks, opens none: its owner answers it as any other.
+// masks, opens none: its owner answers it as any other. So does one raised
+// while the records' switch is off, or under the id of a prompt since pruned.
 func (s *Store) openPromptAsks(ctx context.Context, tx *sql.Tx, it Item, body string) error {
+	var records, reused bool
+	if err := tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM live_switches WHERE slice=? AND state=?),
+		EXISTS (SELECT 1 FROM asks WHERE prompt=?)`, RecordsSlice, SwitchOn, it.ID).Scan(&records, &reused); err != nil || !records || reused {
+		return err
+	}
 	var p prompted
 	var in struct {
 		Questions []json.RawMessage `json:"questions"`

@@ -163,11 +163,13 @@ directly under the harness. The engine's floor denies a session's own call to
 `planwright hook` or to the entry script. An answer in a launched session or from a
 subagent writes none. The thrown kill switch stops the records.
 
-The questions a worker's permission prompt holds are stored as open when the
-prompt is raised, whatever the switch says. A prompt with a question that cannot
-be read, is there twice or holds a credential stores none, and its owner answers
-it as any other. Once the operator has answered every
-question of that prompt, their answers are what the prompt is answered with.
+Once the switch is on, the questions a worker's permission prompt holds are
+stored as open when the prompt is raised. A prompt with a question that cannot
+be read, is there twice or holds a credential stores none, nor does one raised
+while the switch is off or under the id of a prompt since pruned; its owner
+answers it as any other. A prompt pruned with a question still open withdraws
+it. Once the operator has answered every question of a prompt, their answers
+are what the prompt is answered with.
 
 Their switch, `approval-records`, is off when merged. Until it is on the hook
 writes no record: its trial counts each of the operator's answers, and one it

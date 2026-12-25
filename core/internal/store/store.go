@@ -896,6 +896,13 @@ func (s *Store) Prune(ctx context.Context, table string, l Limit) (int64, error)
 		if total == 0 {
 			return nil
 		}
+		if table == "inbox_items" {
+			// What a prompt asked is withdrawn with it.
+			if _, err := tx.ExecContext(ctx, `UPDATE asks SET state='withdrawn' WHERE state='open' AND prompt IS NOT NULL
+				AND prompt NOT IN (SELECT id FROM inbox_items)`); err != nil {
+				return err
+			}
+		}
 		_, err := tx.ExecContext(ctx, "INSERT INTO prunings (subject,rows,rule,at) VALUES (?,?,?,?)",
 			table, total, fmt.Sprintf("age %s, rows %d", l.MaxAge, l.MaxRows), now.Unix())
 		return err
