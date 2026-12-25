@@ -118,10 +118,9 @@ func environment(root string) []string {
 }
 
 // Overridden lists the variables of the caller's environment that name
-// settings files, or how strictly they are read, and that this package drops:
-// planwright's scripts follow them. One naming the personal layer the core
-// reads itself changes nothing and is left out, as is an empty one, which the
-// scripts read as unset.
+// settings files and that this package drops: planwright's scripts follow
+// them. One naming the personal layer the core reads itself changes nothing and
+// is left out, as is an empty one, which the scripts read as unset.
 func Overridden(root string) []string {
 	own := map[string]string{}
 	for _, v := range environment(root) {
@@ -129,7 +128,7 @@ func Overridden(root string) []string {
 		own[name] = value
 	}
 	var names []string
-	for _, name := range []string{"PLANWRIGHT_LOCAL_CONFIG", "PLANWRIGHT_CONFIG_DEFAULTS", "PLANWRIGHT_ADOPTER_OVERLAY", "PLANWRIGHT_CONFIG_STRICT_OVERLAYS"} {
+	for _, name := range []string{"PLANWRIGHT_LOCAL_CONFIG", "PLANWRIGHT_CONFIG_DEFAULTS", "PLANWRIGHT_ADOPTER_OVERLAY"} {
 		if v := os.Getenv(name); v != "" && v != own[name] {
 			names = append(names, name)
 		}
