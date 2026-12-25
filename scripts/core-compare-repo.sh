@@ -15,6 +15,9 @@ set -uf
 LC_ALL=C
 export LC_ALL
 unset CDPATH
+# The caller's git environment must not choose the repository made here.
+unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE GIT_OBJECT_DIRECTORY \
+  GIT_ALTERNATE_OBJECT_DIRECTORIES GIT_NAMESPACE GIT_CONFIG GIT_CONFIG_PARAMETERS GIT_CONFIG_COUNT
 
 me=core-compare-repo
 die() {
