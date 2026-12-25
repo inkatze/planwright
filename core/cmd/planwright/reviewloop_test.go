@@ -689,6 +689,9 @@ func TestTheReviewLoopComparesAPassTheSkillStopped(t *testing.T) {
 	if rc, _ := f.loop("finish", "--loop", id, "--outcome", "loop-detection"); rc != exitOK {
 		t.Fatalf("the skill's own stop: exit %d", rc)
 	}
+	if window, _ := f.report(); !strings.Contains(window, "unclean (end-head 1)") {
+		t.Errorf("the stopped loop's comparison: %q", window)
+	}
 	st, err := openRecorderStore(t.Context(), f.clk)
 	if err != nil {
 		t.Fatal(err)
