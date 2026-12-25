@@ -1,9 +1,11 @@
 package recorder
 
 import (
+	"database/sql"
 	"encoding/json"
 	"fmt"
 	"maps"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -46,6 +48,21 @@ func (f *fixture) file(run, name, kind, point string, seq int) {
 		kind, run, seq, point, run, point, stepEnd, stepStart, stepEnd)
 	path := filepath.Join(f.runDir(run), fmt.Sprintf("%03d-%s.rec", seq, name))
 	if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+		f.t.Fatal(err)
+	}
+}
+
+// withoutLoops takes the review loops' table away, so that the store answers
+// everything but a query for them.
+func (f *fixture) withoutLoops() {
+	f.t.Helper()
+	u := url.URL{Scheme: "file", Path: filepath.Join(filepath.Dir(f.wt), "core", "core.db"), RawQuery: "_pragma=busy_timeout(1000)"}
+	db, err := sql.Open("sqlite", u.String())
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	defer db.Close()
+	if _, err := db.ExecContext(f.t.Context(), "ALTER TABLE review_loops RENAME TO away"); err != nil {
 		f.t.Fatal(err)
 	}
 }
@@ -486,6 +503,38 @@ func TestAnUnreadableLoopJudgesNothing(t *testing.T) {
 			}
 			tc.loops(f)
 			f.complete(run, tc.point)
+			if got := f.tallies(); !maps.Equal(got, tc.want) {
+				t.Errorf("counted %v, want %v", got, tc.want)
+			}
+		})
+	}
+}
+
+// When the store's query for the loops fails, a completion the machine refuses
+// for a reason no entry lists still counts as a difference, and any other is
+// not judged.
+func TestAFailedLoopQueryKeepsAnUnlistedDifference(t *testing.T) {
+	t.Parallel()
+	root := repoRoot(t)
+	conv := steps.Convergence
+	for _, tc := range []struct {
+		name  string
+		steps []string
+		want  map[string]int64
+	}{
+		{"a step the resolve never returned", []string{"other", "polish"}, map[string]int64{steps.Verdict: 1}},
+		{"no other reason", []string{"polish"}, map[string]int64{}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			f := build(t, root)
+			run := f.must(StepRecord, "new-run")
+			f.rows(run, conv, row(conv, "polish"))
+			for _, id := range tc.steps {
+				f.step(run, conv, id, "passed")
+			}
+			f.withoutLoops()
+			f.complete(run, conv)
 			if got := f.tallies(); !maps.Equal(got, tc.want) {
 				t.Errorf("counted %v, want %v", got, tc.want)
 			}

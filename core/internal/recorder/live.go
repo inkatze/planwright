@@ -495,7 +495,7 @@ func (c *call) observe(ctx context.Context, mech *liveswitch.Mechanism) {
 	}
 	last, err := c.lastPass(ctx, f["--point"])
 	if err != nil {
-		return
+		last = func(store.StepRecord) (applied, known bool, _ error) { return false, false, err }
 	}
 	refused, judged := replay(r, f["--run"], f["--point"], last)
 	if !judged {
