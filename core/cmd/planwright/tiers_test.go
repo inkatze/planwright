@@ -132,6 +132,20 @@ func TestOffTheScriptsTierIsOnlyCompared(t *testing.T) {
 	if seen, differs := d.sw(nil); seen != 1 || differs != "" {
 		t.Errorf("both refuse: saw %d, differing on %q", seen, differs)
 	}
+	// Nor is a broken install both sides meet.
+	d = newTierDesk(t)
+	root := t.TempDir()
+	if err := os.Mkdir(filepath.Join(root, "scripts"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "scripts", "resolve-config-knob.sh"), []byte("exit 5\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PLANWRIGHT_ROOT", root)
+	d.run("judge", "--shell-exit", "5", "--shell-out", "", "--", "select", "execution")
+	if seen, differs := d.sw(nil); seen != 1 || differs != "" {
+		t.Errorf("both broken: saw %d, differing on %q", seen, differs)
+	}
 }
 
 func TestLiveTheCoresTierIsTheAnswer(t *testing.T) {
@@ -161,6 +175,7 @@ func TestAResolverThatDiedIsNoAnswer(t *testing.T) {
 	for _, tc := range []struct{ name, resolver, says string }{
 		{"killed", "kill -9 $$\n", "killed"},
 		{"its reader killed", "exit 137\n", "exit status 137"},
+		{"its shell could not run it", "exit 2\n", "exit status 2"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			d := newTierDesk(t)

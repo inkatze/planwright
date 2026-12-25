@@ -8,7 +8,6 @@ import (
 	"io"
 	"os"
 	"os/exec"
-	"slices"
 	"strings"
 	"time"
 
@@ -24,14 +23,17 @@ const tiersUsage = "usage: planwright tiers resolve <key> <column> | select <key
 // tiersDeadline bounds a judgement, which a launch waits on.
 var tiersDeadline = 20 * time.Second
 
-// tierExits are the exits that answer a call, the ones
-// scripts/allocation-select.sh takes from the core. The settings' resolver
-// passes on any other exit of what it runs, as when that was killed.
-var tierExits = []int{exitOK, exitUsage, 4, 5}
+// The exits by which the settings' resolver answers without a value: a broken
+// shared setting, and a broken install. Any other is of a shell that could not
+// run it, or of something it ran that died.
+const (
+	resolverRefused = 4
+	resolverBroken  = 5
+)
 
-// tierCall resolves one call: what it prints, what it says beside that, and
-// its exit code.
-func tierCall(ctx context.Context, root string, args []string) (out, said string, code int) {
+// tierCall resolves one call: what it prints, what it says beside that, its
+// exit code, and whether that is an answer.
+func tierCall(ctx context.Context, root string, args []string) (out, said string, code int, answered bool) {
 	var notes strings.Builder
 	r := &tiers.Resolver{Read: func(ctx context.Context, key, fallback string, values []string) (string, error) {
 		v, note, err := knobs.ChoiceOr(ctx, root, key, fallback, values...)
@@ -40,18 +42,19 @@ func tierCall(ctx context.Context, root string, args []string) (out, said string
 	}}
 	out, err := r.Answer(ctx, args...)
 	if err == nil {
-		return out, notes.String(), exitOK
+		return out, notes.String(), exitOK, true
 	}
 	fmt.Fprintf(&notes, "planwright: tiers: %v\n", err)
 	var refused *tiers.RefusedError
 	var exit *exec.ExitError
 	switch {
 	case errors.As(err, &refused):
-		return "", notes.String(), refused.Code
+		return "", notes.String(), refused.Code, true
 	case errors.As(err, &exit) && exit.Exited():
-		return "", notes.String(), exit.ExitCode()
+		code = exit.ExitCode()
+		return "", notes.String(), code, code == resolverRefused || code == resolverBroken
 	}
-	return "", notes.String(), exitFailed
+	return "", notes.String(), exitFailed, false
 }
 
 // tiersCmd resolves a tier, or judges scripts/allocation-select.sh's answer.
@@ -68,7 +71,7 @@ func tiersCmd(ctx context.Context, args []string, clk clock.Clock, out, errw io.
 	if args[0] == "judge" {
 		return tiersJudge(ctx, root, args[1:], clk, out, errw)
 	}
-	said, notes, code := tierCall(ctx, root, args)
+	said, notes, code, _ := tierCall(ctx, root, args)
 	fmt.Fprint(errw, notes)
 	fmt.Fprint(out, said)
 	return code
@@ -79,8 +82,7 @@ func tiersCmd(ctx context.Context, args []string, clk clock.Clock, out, errw io.
 // `switch<TAB>live` and the core's answer: an `out<TAB>` or `err<TAB>` line
 // for each line of either stream, then `exit<TAB><code>`. It fails, printing
 // nothing and comparing nothing, where the switch cannot be read or the
-// settings' resolver did not end on one of tierExits, and the script's answer
-// stands.
+// settings' resolver gave no answer, and the script's answer stands.
 func tiersJudge(ctx context.Context, root string, args []string, clk clock.Clock, out, errw io.Writer) int {
 	fs := flag.NewFlagSet("tiers judge", flag.ContinueOnError)
 	fs.SetOutput(errw)
@@ -116,11 +118,11 @@ func tiersJudge(ctx context.Context, root string, args []string, clk clock.Clock
 	if err != nil {
 		return fail(err)
 	}
-	answer, notes, code := tierCall(ctx, root, fs.Args())
+	answer, notes, code, answered := tierCall(ctx, root, fs.Args())
 	if ctx.Err() != nil {
 		return fail(context.Cause(ctx))
 	}
-	if !slices.Contains(tierExits, code) {
+	if !answered {
 		return fail(errors.New("no answer: " + strings.TrimSpace(notes)))
 	}
 	if live && !thrown {
