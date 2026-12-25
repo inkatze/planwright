@@ -70,9 +70,9 @@ func answered(t *testing.T, clk clock.Clock, dir, root, toolUse, answer string, 
 	for _, event := range [][2]string{{"PreToolUse", ""}, {"PostToolUse", `,"tool_response":` + string(answers)}} {
 		name := strings.ToLower(event[0])
 		byHarness(t, root, name)
-		call := `{"session_id":"` + deskID + `","hook_event_name":"` + event[0] + `","tool_name":"AskUserQuestion","tool_use_id":"` + toolUse + `","cwd":"/w/unit",` +
+		payload := `{"session_id":"` + deskID + `","hook_event_name":"` + event[0] + `","tool_name":"AskUserQuestion","tool_use_id":"` + toolUse + `","cwd":"/w/unit",` +
 			`"tool_input":{"questions":[` + string(asked.Question) + `]}` + event[1] + `}`
-		if rc, out, errw := hook(t, call, name, "--store", dir, "--root", root); rc != exitOK || refuses([]byte(out)) {
+		if rc, out, errw := hook(t, payload, name, "--store", dir, "--root", root); rc != exitOK || refuses([]byte(out)) {
 			t.Fatalf("%s: exit %d, %q, %q", name, rc, out, errw)
 		}
 	}
