@@ -457,3 +457,33 @@ func TestTheShadowComparesTheReadings(t *testing.T) {
 		t.Errorf("a script that cannot be read again: exit %d, %q, %q, saw %d", rc, out, errw, seen)
 	}
 }
+
+// The caller's environment names neither the repository nor the forge's host.
+func TestTheLandingReadIsOfTheProgramsOwnRepository(t *testing.T) {
+	d := newLaunchDesk(t)
+	d.pulls.open = []forge.OpenPull{openUnit()}
+	other := filepath.Join(t.TempDir(), "other")
+	if err := exec.CommandContext(t.Context(), "git", "init", "-q", other).Run(); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("GIT_DIR", filepath.Join(other, ".git"))
+	if rc, out, errw := d.launch("admit"); rc != exitHeld || !strings.Contains(out, "acme/widgets#7") {
+		t.Errorf("exit %d, %q, %q", rc, out, errw)
+	}
+}
+
+func TestTheLandingReadIsOnTheForgesHost(t *testing.T) {
+	bin := t.TempDir()
+	asked := filepath.Join(bin, "asked")
+	if err := os.WriteFile(filepath.Join(bin, "gh"), []byte("#!/bin/sh\necho \"$*\" >'"+asked+"'\necho '[]'\n"), 0o700); err != nil { //nolint:gosec // G306: a stand-in that must run
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	t.Setenv("GH_HOST", "forge.example")
+	if _, err := launchForgeOf().OpenPulls(t.Context(), "acme/widgets"); err != nil {
+		t.Fatal(err)
+	}
+	if b, err := os.ReadFile(asked); err != nil || !strings.Contains(string(b), "--hostname "+forgeHost+" ") {
+		t.Errorf("asked %q, %v", b, err)
+	}
+}

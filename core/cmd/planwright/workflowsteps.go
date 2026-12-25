@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"unicode"
@@ -219,14 +220,17 @@ var repoVars = map[string]bool{
 	"GIT_CONFIG_PARAMETERS": true, "GIT_CONFIG_COUNT": true,
 }
 
+func withoutRepoVars() []string {
+	return slices.DeleteFunc(os.Environ(), func(kv string) bool {
+		k, _, _ := strings.Cut(kv, "=")
+		return repoVars[k]
+	})
+}
+
 func git(root string, args ...string) ([]byte, error) {
 	//nolint:gosec,noctx // G204: git under the root the operator named, with this file's own arguments; a check run, never cancelled.
 	cmd := exec.Command("git", gitargs.Hardened(append([]string{"-C", root}, args...)...)...)
-	for _, kv := range os.Environ() {
-		if k, _, _ := strings.Cut(kv, "="); !repoVars[k] {
-			cmd.Env = append(cmd.Env, kv)
-		}
-	}
+	cmd.Env = withoutRepoVars()
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	b, err := cmd.Output()

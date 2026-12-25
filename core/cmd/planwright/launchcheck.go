@@ -69,7 +69,7 @@ type landingForge interface {
 
 // The seams a test stands in for.
 var (
-	launchForgeOf = func() landingForge { return forge.NewGH(gh) }
+	launchForgeOf = func() landingForge { return forge.NewGH(ghOnHost) }
 	launchKilled  = func(ctx context.Context, st *store.Store) (bool, error) { return st.KillSwitchThrown(ctx) }
 )
 
@@ -331,7 +331,9 @@ type landingReader struct {
 
 // gitIn runs git in a directory the program's configuration names.
 func gitIn(ctx context.Context, dir string, args ...string) ([]byte, error) {
-	return exec.CommandContext(ctx, "git", gitargs.Hardened(append([]string{"-C", dir}, args...)...)...).Output() //nolint:gosec // G204: this file's own words and that directory
+	cmd := exec.CommandContext(ctx, "git", gitargs.Hardened(append([]string{"-C", dir}, args...)...)...) //nolint:gosec // G204: this file's own words and that directory
+	cmd.Env = withoutRepoVars()
+	return cmd.Output()
 }
 
 // slug names the forge repository a checkout's origin is, empty when it has
