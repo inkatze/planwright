@@ -1,0 +1,56 @@
+# Model tiers
+
+The model and effort a launch starts at are resolved in the core
+(`core/internal/tiers`), per launch kind and per step. The live switch is off
+when it merges: until it goes live, `scripts/allocation-select.sh` answers and
+the core only compares.
+
+## How a tier is resolved
+
+A launch kind starts under one selection key:
+
+| Launch kind | Key |
+| --- | --- |
+| worker | `execution` |
+| orchestrator | `bookkeeping` |
+| reviewer | `execute_step` |
+| ad-hoc | `offload` |
+| tower, mission-control | `orchestrate_dispatch` |
+
+Each column of a key is its `allocation_<column>_<key>` setting. Where that is
+`unset`, a key a fleet dispatch uses falls back to its older
+`fleet_<column>_<key>` setting. The other keys ship `inherit`: the launch keeps
+the model and effort it would have had.
+
+A step has its own settings, `allocation_<column>_step_<step>`. It lowers a
+launch only where its whole tier, with a column it leaves out taken from the
+kind's, costs strictly less: a cheaper model, or the same model at less effort.
+It never raises a launch, and gives no tier to a kind that inherits.
+
+The settings and what they ship are in the
+[options reference](../options-reference.md).
+
+## The command
+
+`planwright tiers` takes the calls of `scripts/allocation-select.sh`
+(`resolve`, `select`, `list`, `step-tier`, `list-steps`), with the same output
+and exit codes, and one more: `kind <launch kind> [<step>]` prints the
+`<model><TAB><effort>` that kind starts at, lowered by the step where the rule
+above allows. What a unit's own history then does to its tier stays with
+`scripts/allocation-adapt.sh`.
+
+`tiers judge` is the script's call with its own answer.
+
+## Switched off, and live
+
+- **Switch off.** The script's answer stands, and the core records whether its
+  own differs, and on which column.
+- **Switch on.** The core's answer, its exit code included, is the script's.
+- **The core cannot answer, or there is none.** The script's answer stands.
+  A tier is a cost choice, so nothing is held for it.
+- **The kill switch** ([the shadow hook](shadow-hook.md)) gives the answer back
+  to the script while it is thrown.
+
+A call the script refuses as malformed is not compared. The committed
+comparison (`core/compare/model-tiers`) runs the core's calls beside
+`allocation-select.sh --own`, which answers without asking the core.

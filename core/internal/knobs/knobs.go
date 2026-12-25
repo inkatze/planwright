@@ -44,12 +44,18 @@ type layers struct {
 }
 
 func resolveAt(ctx context.Context, root string, at layers, key, kind string, typeArgs ...string) (string, error) {
+	v, _, err := ask(ctx, root, at, key, kind, append(typeArgs, "--no-degrade")...)
+	return v, err
+}
+
+// ask runs the resolver, giving the value and what it said beside it.
+func ask(ctx context.Context, root string, at layers, key, kind string, typeArgs ...string) (value, said string, err error) {
 	if !keyShape.MatchString(key) {
-		return "", fmt.Errorf("setting name %q is malformed", key)
+		return "", "", fmt.Errorf("setting name %q is malformed", key)
 	}
 	args := append([]string{filepath.Join(root, "scripts", "resolve-config-knob.sh"), "--key", key, "--type", kind}, typeArgs...)
 	//nolint:gosec // G204: the resolver under the root the operator named, with a key checked against keyShape and type arguments its caller checked.
-	cmd := exec.CommandContext(ctx, "/bin/sh", append(args, "--no-degrade")...)
+	cmd := exec.CommandContext(ctx, "/bin/sh", args...)
 	cmd.Env = environment(root)
 	switch {
 	case at.none:
@@ -71,9 +77,9 @@ func resolveAt(ctx context.Context, root string, at layers, key, kind string, ty
 	var out, errw bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &errw
 	if err := cmd.Run(); err != nil {
-		return "", fmt.Errorf("setting %s: %w: %s", key, err, strings.TrimSpace(errw.String()))
+		return "", "", fmt.Errorf("setting %s: %w: %s", key, err, strings.TrimSpace(errw.String()))
 	}
-	return strings.TrimSpace(out.String()), nil
+	return strings.TrimSpace(out.String()), errw.String(), nil
 }
 
 // environment pins the resolver to root and to the personal layer this
@@ -207,12 +213,31 @@ func BaseList(ctx context.Context, root, key string) ([]string, error) {
 
 // Choice reads a setting that takes one of values.
 func Choice(ctx context.Context, root, key string, values ...string) (string, error) {
-	for _, v := range values {
-		if !choiceShape.MatchString(v) {
-			return "", fmt.Errorf("setting %s: %q cannot be a value", key, v)
-		}
+	if err := choices(key, values); err != nil {
+		return "", err
 	}
 	return resolve(ctx, root, key, "enum", "--values", strings.Join(values, " "))
+}
+
+// ChoiceOr reads a setting that takes one of values the way the shell scripts
+// do: a malformed value in a personal layer degrades to what ships, a setting
+// no layer sets is fallback, and said is the resolver's warning of either. A
+// malformed value the repository tracks is still an error, which carries the
+// resolver's exit code as an *exec.ExitError.
+func ChoiceOr(ctx context.Context, root, key, fallback string, values ...string) (value, said string, err error) {
+	if err := choices(key, append([]string{fallback}, values...)); err != nil {
+		return "", "", err
+	}
+	return ask(ctx, root, layers{}, key, "enum", "--values", strings.Join(values, " "), "--fallback", fallback)
+}
+
+func choices(key string, values []string) error {
+	for _, v := range values {
+		if !choiceShape.MatchString(v) {
+			return fmt.Errorf("setting %s: %q cannot be a value", key, v)
+		}
+	}
+	return nil
 }
 
 // installedExecutable is the running executable's path, links resolved.

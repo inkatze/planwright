@@ -3,6 +3,7 @@ package knobs
 import (
 	"bytes"
 	"context"
+	"errors"
 	"io"
 	"os"
 	"os/exec"
@@ -425,5 +426,22 @@ func TestADevBuildFallsBackOnce(t *testing.T) {
 	}
 	if n := strings.Count(b.String(), "\n"); n != 1 || !strings.Contains(b.String(), "personal") {
 		t.Errorf("want one notice naming the personal layer, got %q", b.String())
+	}
+}
+
+// ChoiceOr keeps the resolver's own policy for a malformed or missing value:
+// its warning beside the value, and its exit code on a refusal.
+func TestChoiceOrGivesTheResolversWarningAndExit(t *testing.T) {
+	v, said, err := ChoiceOr(t.Context(), root(t, `echo "$*" >&2; echo low`), "allocation_effort_drain", "unset", "low", "high")
+	if err != nil || v != "low" || !strings.Contains(said, "--type enum --values low high --fallback unset") || strings.Contains(said, "--no-degrade") {
+		t.Errorf("%q, %q, %v", v, said, err)
+	}
+	_, _, err = ChoiceOr(t.Context(), root(t, "echo torn >&2; exit 4"), "allocation_effort_drain", "unset", "low")
+	var exit *exec.ExitError
+	if !errors.As(err, &exit) || exit.ExitCode() != 4 || !strings.Contains(err.Error(), "torn") {
+		t.Errorf("a refusal: %v", err)
+	}
+	if _, _, err := ChoiceOr(t.Context(), root(t, "echo low"), "allocation_effort_drain", "a b", "low"); err == nil {
+		t.Error("a fallback of two words reached the resolver")
 	}
 }

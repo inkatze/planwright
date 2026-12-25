@@ -19,6 +19,7 @@ import (
 	"github.com/inkatze/planwright/core/internal/recorder"
 	"github.com/inkatze/planwright/core/internal/sessions"
 	"github.com/inkatze/planwright/core/internal/store"
+	"github.com/inkatze/planwright/core/internal/tiers"
 )
 
 // storeOverride names a store directory for a build that is not a release:
@@ -103,7 +104,7 @@ func mustAllowHolds(root string) error {
 func switches(root string) func(*store.Store) (*liveswitch.Mechanism, error) {
 	return func(st *store.Store) (*liveswitch.Mechanism, error) {
 		return liveswitch.New(st, liveswitch.Options{
-			Slices:      append(recorder.Slices(), readiness.Slice, sessions.Slice, admission.Slice),
+			Slices:      append(recorder.Slices(), readiness.Slice, sessions.Slice, admission.Slice, tiers.Slice),
 			Window:      liveswitch.ConfigWindow(root),
 			EarlyGoLive: liveswitch.ConfigEarlyGoLive(root),
 			MustAllow:   func() (string, error) { return "", mustAllowHolds(root) },

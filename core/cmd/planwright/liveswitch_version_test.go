@@ -17,6 +17,7 @@ import (
 	"github.com/inkatze/planwright/core/internal/sandbox"
 	"github.com/inkatze/planwright/core/internal/service"
 	"github.com/inkatze/planwright/core/internal/sessions"
+	"github.com/inkatze/planwright/core/internal/tiers"
 )
 
 // closedWindows is a store whose registered slices each recorded this
@@ -54,6 +55,7 @@ func closedWindows(t *testing.T, clk *clock.Fake) (dir, root string) {
 		shadowInput(t, m, sessions.Slice.Name, "", liveswitch.Observation{SessionType: typ})
 	}
 	shadowInput(t, m, admission.Slice.Name, "", liveswitch.Observation{})
+	shadowInput(t, m, tiers.Slice.Name, "", liveswitch.Observation{})
 	clk.Advance(time.Hour)
 	return dir, root
 }
@@ -61,8 +63,8 @@ func closedWindows(t *testing.T, clk *clock.Fake) (dir, root string) {
 // REQ-H1.5, REQ-H1.6: the core's turn holds each registered slice to the
 // version it tested: the engine's with the routine policy the must-allow
 // check judged, the question check's with its rule block, the sandbox
-// profile's, service mode's, the session path's and the launch check's with
-// none. Every one
+// profile's, service mode's, the session path's, the launch check's and the
+// tiers' with none. Every one
 // recorded under that version goes on.
 func TestEachRegisteredSliceGoesOnUnderTheVersionTested(t *testing.T) {
 	clk := newClock()

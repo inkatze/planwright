@@ -31,6 +31,7 @@ import (
 	"github.com/inkatze/planwright/core/internal/sessions"
 	"github.com/inkatze/planwright/core/internal/shadow"
 	"github.com/inkatze/planwright/core/internal/store"
+	"github.com/inkatze/planwright/core/internal/tiers"
 )
 
 // stdin and executablePath are seams a test stands in for.
@@ -71,6 +72,7 @@ var registered = []liveswitch.Slice{
 	service.Slice,
 	sessions.Slice,
 	admission.Slice,
+	tiers.Slice,
 }
 
 // engineGoLive is the task that turns the engine's switch on.
@@ -277,8 +279,8 @@ func mustAllowPasses(root string, routine *policy.Policy) (string, error) {
 // rulesInForce gives the digest of the rules each registered slice's check
 // reads, as the hook rebases that slice: the engine's is the policy the
 // must-allow check judged, the question check's is read under root, and the
-// sandbox profile, service mode, the session path and the launch check have
-// none. A rule block naming a rule this build has no judge for is an error,
+// sandbox profile, service mode, the session path, the launch check and the
+// tiers have none. A rule block naming a rule this build has no judge for is an error,
 // though the hook rebases on it: the hook keeps that check in shadow.
 func rulesInForce(root string) func(ctx context.Context, slice, judged string) (string, error) {
 	return func(ctx context.Context, slice, judged string) (string, error) {
@@ -288,7 +290,7 @@ func rulesInForce(root string) func(ctx context.Context, slice, judged string) (
 				return "", errors.New("the must-allow check judged no routine policy")
 			}
 			return judged, nil
-		case sessions.Slice.Name, admission.Slice.Name:
+		case sessions.Slice.Name, admission.Slice.Name, tiers.Slice.Name:
 			return "", nil
 		case question.Slice:
 			r, err := question.Load(ctx, root)

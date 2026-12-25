@@ -1,0 +1,179 @@
+package main
+
+import (
+	"bytes"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/inkatze/planwright/core/internal/clock"
+	"github.com/inkatze/planwright/core/internal/policy"
+	"github.com/inkatze/planwright/core/internal/store"
+	"github.com/inkatze/planwright/core/internal/tiers"
+)
+
+// tierDesk is a repository with its own settings, and a store only this test
+// names; the settings resolve by this tree's own scripts.
+type tierDesk struct {
+	t             *testing.T
+	dir, storeDir string
+	clk           *clock.Fake
+}
+
+func newTierDesk(t *testing.T) *tierDesk {
+	t.Helper()
+	base := t.TempDir()
+	d := &tierDesk{t: t, dir: filepath.Join(base, "repo"), storeDir: filepath.Join(base, "core"),
+		clk: clock.NewFake(time.Date(2026, 12, 24, 12, 0, 0, 0, time.UTC))}
+	if out, err := exec.CommandContext(t.Context(), "git", "init", "-q", d.dir).CombinedOutput(); err != nil {
+		t.Fatalf("git init: %v: %s", err, out)
+	}
+	t.Setenv("PLANWRIGHT_ROOT", repo(t))
+	t.Setenv(storeOverride, d.storeDir)
+	t.Chdir(d.dir)
+	return d
+}
+
+func (d *tierDesk) setting(file, text string) {
+	d.t.Helper()
+	if err := os.MkdirAll(filepath.Join(d.dir, ".claude"), 0o700); err != nil {
+		d.t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(d.dir, ".claude", file), []byte(text), 0o600); err != nil {
+		d.t.Fatal(err)
+	}
+}
+
+func (d *tierDesk) run(args ...string) (rc int, stdout, stderr string) {
+	d.t.Helper()
+	var out, errw bytes.Buffer
+	rc = run(d.t.Context(), append([]string{"tiers"}, args...), d.clk, &out, &errw)
+	return rc, out.String(), errw.String()
+}
+
+func (d *tierDesk) sw(write *store.SwitchWrite) (seen int, differs string) {
+	d.t.Helper()
+	st, err := store.Open(d.t.Context(), store.Options{Dir: d.storeDir, BusyTimeout: time.Second, Snapshots: 1, Clock: d.clk})
+	if err != nil {
+		d.t.Fatal(err)
+	}
+	defer st.Close()
+	err = st.UpdateSwitch(d.t.Context(), tiers.Slice.Name, nil, func(sw store.Switch, _ time.Time) (*store.SwitchWrite, error) {
+		if sw.Window != nil {
+			for _, tl := range sw.Window.Tallies {
+				seen += int(tl.Seen)
+				differs += tl.Differs
+			}
+		}
+		return write, nil
+	})
+	if err != nil {
+		d.t.Fatal(err)
+	}
+	return seen, differs
+}
+
+func live() *store.SwitchWrite {
+	return &store.SwitchWrite{State: store.SwitchOn, Version: "code " + tiers.Code}
+}
+
+const unitTier = "opus\thigh\texecute-task"
+
+func TestATierIsPrintedFromTheSettingsInForce(t *testing.T) {
+	d := newTierDesk(t)
+	if rc, out, _ := d.run("select", "execution"); rc != exitOK || out != unitTier+"\n" {
+		t.Errorf("as shipped: exit %d, %q", rc, out)
+	}
+	if rc, out, _ := d.run("kind", "worker", "polish"); rc != exitOK || out != "sonnet\thigh\n" {
+		t.Errorf("a worker's polish: exit %d, %q", rc, out)
+	}
+	d.setting("planwright.local.yml", "allocation_effort_execution: extreme\n")
+	if rc, out, errw := d.run("select", "execution"); rc != exitOK || out != unitTier+"\n" || !strings.Contains(errw, "allocation_effort_execution") {
+		t.Errorf("a malformed personal value: exit %d, %q, %q", rc, out, errw)
+	}
+	d.setting("planwright.local.yml", "")
+	d.setting("planwright.yml", "allocation_effort_execution: extreme\n")
+	if rc, out, errw := d.run("select", "execution"); rc != 4 || out != "" || !strings.Contains(errw, "allocation_effort_execution") {
+		t.Errorf("a malformed tracked value: exit %d, %q, %q", rc, out, errw)
+	}
+	for _, args := range [][]string{{}, {"choose"}, {"judge"}, {"judge", "--", "kind", "worker"}, {"judge", "--shell-exit", "x", "--", "list"}} {
+		if rc, _, errw := d.run(args...); rc != exitUsage || !strings.Contains(errw, "usage") {
+			t.Errorf("%q: exit %d, %q", args, rc, errw)
+		}
+	}
+}
+
+// core-rewrite REQ-H1.5: off, the script's answer stands and is compared.
+func TestOffTheScriptsTierIsOnlyCompared(t *testing.T) {
+	for _, tc := range []struct{ name, exit, out, differs string }{
+		{"the same", "0", unitTier, ""},
+		{"another effort", "0", "opus\tlow\texecute-task", "effort"},
+		{"a refusal", "4", "", "model"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			d := newTierDesk(t)
+			if rc, out, errw := d.run("judge", "--shell-exit", tc.exit, "--shell-out", tc.out, "--", "select", "execution"); rc != exitOK || out != "switch\toff\n" {
+				t.Errorf("exit %d, %q, %q", rc, out, errw)
+			}
+			if seen, differs := d.sw(nil); seen != 1 || differs != tc.differs {
+				t.Errorf("saw %d, differing on %q", seen, differs)
+			}
+		})
+	}
+	// Both sides refusing alike is no difference.
+	d := newTierDesk(t)
+	d.setting("planwright.yml", "allocation_effort_execution: extreme\n")
+	d.run("judge", "--shell-exit", "4", "--shell-out", "", "--", "select", "execution")
+	if seen, differs := d.sw(nil); seen != 1 || differs != "" {
+		t.Errorf("both refuse: saw %d, differing on %q", seen, differs)
+	}
+}
+
+func TestLiveTheCoresTierIsTheAnswer(t *testing.T) {
+	d := newTierDesk(t)
+	d.sw(live())
+	judge := []string{"judge", "--shell-exit", "0", "--shell-out", "haiku\tlow\tdrain", "--", "select", "execution"}
+	if rc, out, _ := d.run(judge...); rc != exitOK || out != "switch\tlive\nout\t"+unitTier+"\nexit\t0\n" {
+		t.Errorf("exit %d, %q", rc, out)
+	}
+	d.setting("planwright.yml", "allocation_effort_execution: extreme\n")
+	if rc, out, _ := d.run(judge...); rc != exitOK || !strings.HasPrefix(out, "switch\tlive\nerr\t") || !strings.HasSuffix(out, "\nexit\t4\n") || strings.Contains(out, "out\t") {
+		t.Errorf("a refusal: exit %d, %q", rc, out)
+	}
+	d.sw(&store.SwitchWrite{State: store.SwitchOn, Version: "code of another build"})
+	if rc, out, _ := d.run(judge...); rc != exitOK || out != "switch\toff\n" {
+		t.Errorf("turned for another build: exit %d, %q", rc, out)
+	}
+	t.Setenv(storeOverride, "")
+	if rc, out, errw := d.run(judge...); rc != exitFailed || out != "" || errw == "" {
+		t.Errorf("no store: exit %d, %q, %q", rc, out, errw)
+	}
+}
+
+// core-rewrite REQ-H1.5: no window, and one that saw a difference, turn
+// nothing on.
+func TestTheTiersStayOffWithoutACleanWindow(t *testing.T) {
+	old := mustAllowCheck
+	mustAllowCheck = func(_ string, routine *policy.Policy) (string, error) { return routine.Digest, nil }
+	t.Cleanup(func() { mustAllowCheck = old })
+	for what, shell := range map[string]string{"no window": "", "a difference": "opus\tlow\texecute-task"} {
+		t.Run(what, func(t *testing.T) {
+			d := newTierDesk(t)
+			judge := []string{"judge", "--shell-exit", "0", "--shell-out", shell, "--", "select", "execution"}
+			if shell != "" {
+				d.run(judge...)
+			}
+			d.clk.Advance(100 * 24 * time.Hour)
+			d.sw(nil)
+			if rc, out, errw := liveSwitch(t.Context(), t, d.clk, "evaluate", "--store", d.storeDir, "--root", os.Getenv("PLANWRIGHT_ROOT")); !strings.Contains(out, tiers.Slice.Name+": no change") {
+				t.Errorf("evaluated: exit %d, %q, %q", rc, out, errw)
+			}
+			if rc, out, _ := d.run(judge...); rc != exitOK || out != "switch\toff\n" {
+				t.Errorf("exit %d, %q", rc, out)
+			}
+		})
+	}
+}

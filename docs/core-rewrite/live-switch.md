@@ -211,7 +211,8 @@ loop the replaced rule ran ends ([the review loop](review-loop.md));
 `planwright readiness judge`, which asks `Deciding` and calls `Observe` while
 the switch is off ([readiness](readiness.md)); `planwright launch-check`,
 which calls `Rebase`, `Deciding` and `Observe` ([the launch
-check](launch-check.md)); the registry and lock shims,
+check](launch-check.md)); `planwright tiers judge`, which calls the same three
+([model tiers](model-tiers.md)); the registry and lock shims,
 which call `Rebase` and `Observe` and ask `Deciding`; and the session path's
 turn and `planwright sessions move`, which ask
 `Deciding` and `Current` ([sessions](sessions.md)). The step recorders, the review

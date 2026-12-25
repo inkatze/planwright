@@ -390,7 +390,10 @@ func TestTheSwitchStaysOffWithoutACleanWindow(t *testing.T) {
 		d.clk.Advance(100 * 24 * time.Hour)
 		old := mustAllowCheck
 		mustAllowCheck = func(_ string, routine *policy.Policy) (string, error) { return routine.Digest, nil }
-		liveSwitch(t.Context(), t, d.clk, "evaluate", "--store", d.storeDir, "--root", repo(t))
+		d.shadow()
+		if rc, out, errw := liveSwitch(t.Context(), t, d.clk, "evaluate", "--store", d.storeDir, "--root", repo(t)); !strings.Contains(out, admission.Slice.Name+": no change") {
+			t.Errorf("%s: evaluated: exit %d, %q, %q", what, rc, out, errw)
+		}
 		mustAllowCheck = old
 		if rc, out, _ := d.run("deciding"); rc != exitOK || out != "switch\toff\n" {
 			t.Errorf("%s: exit %d, %q", what, rc, out)
