@@ -144,12 +144,13 @@ type land struct {
 	limitErr, reposErr error
 	pullsErr, readErr  error
 	read               []string
+	repos              []string
 }
 
 func (l *land) landing() func(context.Context, Ask) Reading {
 	return ReadLanding(LandingReads{
 		Limit: func(context.Context) (string, error) { return l.limit, l.limitErr },
-		Repos: func(context.Context, string) ([]string, error) { return []string{"example/alpha"}, l.reposErr },
+		Repos: func(context.Context, string) ([]string, error) { return l.repos, l.reposErr },
 		Open:  func(context.Context, string) ([]forge.OpenPull, error) { return l.pulls, l.pullsErr },
 		Ready: func(_ context.Context, _ string, n string) (bool, error) {
 			l.read = append(l.read, n)
@@ -164,7 +165,7 @@ func open(n, head string) forge.OpenPull {
 
 func landing() *land {
 	return &land{
-		limit: "2",
+		limit: "2", repos: []string{"example/alpha"},
 		pulls: []forge.OpenPull{open("1", "planwright/demo/task-1"), open("2", "planwright/demo/task-2"),
 			open("3", "planwright/flight/a-fix"), open("4", "release-please--main")},
 		notReady: map[string]bool{"1": true, "3": true, "4": true},
@@ -278,6 +279,18 @@ func TestASessionRowThatIsNoFileIsUnreadable(t *testing.T) {
 		a.Launched = 100
 		if r := boundAt(t, reg, "9", a); r.State != Unreadable || !strings.Contains(r.Why, "mc-beta-odd") {
 			t.Errorf("%s: %+v", what, r)
+		}
+	}
+}
+
+// A program may name one repository twice, in two spellings or by a name it
+// had before.
+func TestAPullRequestListedTwiceIsCountedOnce(t *testing.T) {
+	l := landing()
+	l.limit = "3"
+	for _, l.repos = range [][]string{{"example/alpha", "Example/Alpha"}, {"example/alpha", "example/once"}} {
+		if r := l.landing()(t.Context(), worker()); r.State != Clear {
+			t.Errorf("two not ready at a hold of 3, listed as %q: %+v", l.repos, r)
 		}
 	}
 }

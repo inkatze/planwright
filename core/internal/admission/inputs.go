@@ -217,6 +217,7 @@ type unit struct{ repo, n string }
 // openUnits lists the units' open pull requests in the program's
 // repositories, or says that the launch's own branch heads one.
 func openUnits(ctx context.Context, from LandingReads, repos []string, a Ask) (units []unit, own bool, err error) {
+	seen := map[string]bool{}
 	for _, repo := range repos {
 		pulls, err := from.Open(ctx, repo)
 		if err != nil {
@@ -229,7 +230,9 @@ func openUnits(ctx context.Context, from LandingReads, repos []string, a Ask) (u
 			if a.Branch != "" && p.Head == a.Branch && (strings.EqualFold(a.Repo, repo) || strings.EqualFold(a.Repo, p.BaseRepo)) {
 				return nil, true, nil
 			}
-			if readiness.KindOf(p.Head) != readiness.Other {
+			key := strings.ToLower(p.BaseRepo) + "#" + p.Number
+			if readiness.KindOf(p.Head) != readiness.Other && !seen[key] {
+				seen[key] = true
 				units = append(units, unit{repo, p.Number})
 			}
 		}
