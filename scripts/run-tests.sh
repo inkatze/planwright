@@ -765,6 +765,21 @@ cancel_run() {
   exit "$((128 + $1))"
 }
 
+# Display sanitizer for the caller-supplied paths, names and values a message
+# quotes. The inline fallback keeps the message safe when the shared helper
+# cannot be sourced.
+sanitize_printable() {
+  _sp=$(printf '%s' "$1" | tr -d '\000-\037\177\200-\237' 2>/dev/null) || _sp=''
+  if [ -z "$_sp" ] && [ $# -ge 2 ]; then
+    _sp=$2
+  fi
+  printf '%s' "$_sp"
+}
+if [ -r "$self_dir/echo-safety.sh" ]; then
+  # shellcheck source=scripts/echo-safety.sh
+  . "$self_dir/echo-safety.sh"
+fi
+
 usage_error() {
   echo "run-tests: $1 (usage: run-tests.sh [--shard <i>/<N> | --only <name>... | --plan-shards] [suite-dir])" >&2
   exit 2
@@ -883,20 +898,6 @@ esac
 pool_warn() {
   echo "run-tests: WARNING test pool $1; running unpooled" >&2
 }
-# Display sanitizer for the caller-supplied paths and values a pool warning
-# quotes. The inline fallback keeps the warning safe when the shared helper
-# cannot be sourced.
-sanitize_printable() {
-  _sp=$(printf '%s' "$1" | tr -d '\000-\037\177\200-\237' 2>/dev/null) || _sp=''
-  if [ -z "$_sp" ] && [ $# -ge 2 ]; then
-    _sp=$2
-  fi
-  printf '%s' "$_sp"
-}
-if [ -r "$self_dir/echo-safety.sh" ]; then
-  # shellcheck source=scripts/echo-safety.sh
-  . "$self_dir/echo-safety.sh"
-fi
 
 # Pool capacity: the same fallback and clamp as the job count, but a value
 # that needed either is a misconfiguration worth one warning. Five digits is

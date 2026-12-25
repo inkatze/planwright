@@ -74,6 +74,8 @@ assert_contains "the failing file is named" "=== FAIL: test-bad.sh ===" "$out"
 for bad in test-gone.sh ../s/test-a.sh 'test-*.sh' ''; do
   run_only --only test-a.sh --only "$bad"
   assert_eq "the name '$bad', which the suite does not have, is a usage error" 2 "$rc"
+  assert_eq "the refusal of '$bad' is one line naming it" \
+    "run-tests: --only names no test file of the suite: '${bad:-(unprintable)}'" "${out%% (usage:*}"
   assert_eq "nothing runs beside the name '$bad'" "" "$ran"
 done
 
