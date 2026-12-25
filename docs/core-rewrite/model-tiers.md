@@ -39,9 +39,9 @@ defaults-check` (`mise run check:measured-defaults`) compares the defaults with
 the branch's merge base and fails a changed or removed one with no such line
 added or changed in the same branch. A file already cited for that setting
 counts again only where the branch updates it. The same rule holds the usage
-ladder, mission control's handover threshold, how long a worker may idle or
-run, the hosted-review checks and whether sessions spend credits past the usage
-limit. The settings of each of these measures are listed in
+ladder, a tower's and mission control's handover threshold, how long a worker
+may idle or run, the hosted-review checks and whether sessions spend credits
+past the usage limit. The settings of each of these measures are listed in
 `core/internal/measured/measured.go`, where a measure without one says so; a
 change that adds a setting to one adds it to the list. A new setting has no
 default to change, except a new step's tier, which was `inherit`.

@@ -134,6 +134,7 @@ func TestChangesHoldsEveryMeasure(t *testing.T) {
 		"allocation_model_offload", "allocation_effort_step_polish", "allocation_adaptation", "allocation_adjustment_cap",
 		"fleet_model_execution", "fleet_effort_execution",
 		"mission_control_handover_context", "mission_control_handover_wakes", "mission_control_handover_compactions",
+		"context_budget_threshold",
 		"mission_control_worker_idle", "mission_control_worker_completed_grace", "mission_control_worker_lifetime",
 	} {
 		if _, ok := ships[key]; !ok {

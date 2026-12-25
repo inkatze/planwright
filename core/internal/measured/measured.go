@@ -51,6 +51,7 @@ var list = []measure{
 	}},
 	{"the handover threshold", []string{
 		"mission_control_handover_context", "mission_control_handover_wakes", "mission_control_handover_compactions",
+		"context_budget_threshold",
 	}},
 	{"the idle-wait end", []string{
 		"mission_control_worker_idle", "mission_control_worker_completed_grace", "mission_control_worker_lifetime",
