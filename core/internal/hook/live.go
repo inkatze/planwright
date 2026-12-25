@@ -100,7 +100,8 @@ func (a GuardAnswer) outcome() engine.Outcome {
 // Guard logs a shell guard's answer beside the engine's decision for the
 // same call, and gives the answer to pass on: nothing while the engine is
 // live as guardLive reads it, when the guard only logs, and the guard's own
-// otherwise. The answer goes to PassOn before anything is logged.
+// otherwise. The answer goes to PassOn before anything is logged. A refusal's
+// entry names the floor acts the call holds or may hold.
 func (h *Hook) Guard(ctx context.Context, input []byte, name string, a GuardAnswer) (GuardAnswer, error) {
 	j := h.judge(ctx, input)
 	live, liveErr := h.guardLive(ctx, j)
@@ -113,6 +114,9 @@ func (h *Hook) Guard(ctx context.Context, input []byte, name string, a GuardAnsw
 	}
 	e := j.entry
 	e.Event, e.Tier, e.Class, e.Outcome, e.Path, e.Floor = EventShellGuard, TierShellGuard, label(name), string(a.outcome()), "", ""
+	if a.outcome() == engine.Deny {
+		e.Floor = held(j.floorHits())
+	}
 	e.Reason = clip(redact.Text(string(bytes.TrimSpace(bytes.Join([][]byte{a.Stderr, a.Stdout}, []byte("\n"))))), maxReason)
 	return passed, errors.Join(liveErr, h.Store.LogDecision(ctx, e))
 }

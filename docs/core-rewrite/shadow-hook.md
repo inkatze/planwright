@@ -85,7 +85,8 @@ entry carries:
   session, and asks.
 - `floor`: set when the engine allowed a call the floor holds. The hook asks
   the floor apart from the engine, so a build whose own floor tier is broken
-  still marks it;
+  still marks it. On a guard's `shell-guard` entry it is set only when the
+  guard refused the call, and names the floor acts the call holds or may hold;
 - `uncounted`: on the sandbox profile's entry, why the call is no difference in
   its window (`unread: ` and what could not be worked out).
 

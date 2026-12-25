@@ -281,6 +281,41 @@ func TestShellGuardsLogBesideTheLiveEngine(t *testing.T) {
 	}
 }
 
+// REQ-H1.14: a guard's logged refusal names the floor acts its call holds or
+// may hold, by the call's session and tool-use id, so a shadow window can tell
+// a refusal on a floor ground from any other. An answer that refuses nothing
+// stops nothing, so it names none.
+func TestAGuardsRefusalNamesTheFloorActsItStopped(t *testing.T) {
+	refused := GuardAnswer{Exit: 2, Stderr: []byte("refused")}
+	denied := GuardAnswer{Stdout: []byte(`{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny"}}`)}
+	asked := GuardAnswer{Stdout: []byte(`{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"ask"}}`)}
+	for name, c := range map[string]struct {
+		command string
+		answer  GuardAnswer
+		want    string
+	}{
+		"a floor act refused":          {"gh pr merge 7 --squash", refused, "merge"},
+		"a floor act denied in JSON":   {"gh pr merge 7 --squash", denied, "merge"},
+		"a floor act asked about":      {"gh pr merge 7 --squash", asked, ""},
+		"a floor act passed":           {"gh pr merge 7 --squash", GuardAnswer{}, ""},
+		"a refusal on no floor ground": {"git status", refused, ""},
+		"an unread call refused":       {`"$TOOL" status`, refused, held(floor.New().Classify(nil, call.Call{Tool: "Bash", Input: json.RawMessage(`{"command":"\"$TOOL\" status"}`)}))},
+	} {
+		f := liveHook(t, floorOnly(), false, false)
+		got, err := f.h.Guard(t.Context(), bashCall(t, c.command), "a-guard", c.answer)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got.Exit != c.answer.Exit || !bytes.Equal(got.Stdout, c.answer.Stdout) || !bytes.Equal(got.Stderr, c.answer.Stderr) {
+			t.Errorf("%s: the guard's answer was changed to %+v", name, got)
+		}
+		es := logged(t, f.s)
+		if len(es) != 1 || es[0].Floor != c.want || es[0].Session != sid || es[0].ToolUse != "toolu_1" {
+			t.Errorf("%s: logged %+v, want the floor acts %q", name, es, c.want)
+		}
+	}
+}
+
 // A credential in a guard's output is redacted before the reason is cut to
 // its bound, so a token the cut straddles is never logged in part.
 func TestAGuardsTokenIsRedactedBeforeTheCut(t *testing.T) {

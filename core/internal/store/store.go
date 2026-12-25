@@ -728,7 +728,8 @@ type DecisionEntry struct {
 	// kind:name.
 	Path   string `json:"path,omitempty"`
 	Digest string `json:"digest"`
-	// Floor names the floor acts an allowed call holds: a floor disagreement.
+	// Floor names the floor acts an allowed call holds, a floor disagreement;
+	// on a shell guard's refusal, those the refused call holds or may hold.
 	Floor string `json:"floor,omitempty"`
 	// Uncounted says why a shadow run left the call out of its window's
 	// differences.
