@@ -257,6 +257,8 @@ CREATE TABLE answers (
 ) STRICT;
 CREATE INDEX answers_pending ON answers(session) WHERE delivered IS NULL;
 ALTER TABLE approvals ADD COLUMN ask TEXT;
+ALTER TABLE decisions ADD COLUMN call TEXT;
+CREATE INDEX decisions_call ON decisions(call) WHERE call IS NOT NULL;
 `}
 
 // prunable are the tables retention may trim. Work products and approval

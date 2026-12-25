@@ -842,8 +842,8 @@ func (s *Store) appendDecision(ctx context.Context, tx *sql.Tx, d DecisionEntry,
 	// stops the decision. A failed INSERT leaves the line unindexed too;
 	// trimming it back could cut a line another writer appended once SQLite
 	// had rolled this transaction back itself.
-	_, err = tx.ExecContext(context.WithoutCancel(ctx), "INSERT INTO decisions (session,outcome,tier,class,digest,log_offset,at) VALUES (?,?,?,?,?,?,?)",
-		d.Session, d.Outcome, d.Tier, d.Class, d.Digest, off, at.Unix())
+	_, err = tx.ExecContext(context.WithoutCancel(ctx), "INSERT INTO decisions (session,outcome,tier,class,digest,call,log_offset,at) VALUES (?,?,?,?,?,nullif(?,''),?,?)",
+		d.Session, d.Outcome, d.Tier, d.Class, d.Digest, d.Call, off, at.Unix())
 	return err
 }
 

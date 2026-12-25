@@ -74,7 +74,8 @@ entry carries:
   in the thread);
 - `call`: the digest of the call alone: the session's type, the tool and the
   input the engine judges, without a shell call's description and limits. Two
-  sessions of one type making the same call share it, in any directory;
+  sessions of one type making the same call share it, in any directory. The
+  index holds it too;
 - `path`: on an engine refusal outside the floor, where the act goes instead,
   as `kind:name`;
 - `session` and `tool_use`: the harness's own ids for the session and the
