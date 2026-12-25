@@ -56,8 +56,8 @@ var (
 )
 
 // Routing holds the inbox settings: the escalation hub's program ("" for
-// none), the escalation timer, and how long a delivered item waits before it
-// is delivered again.
+// none), the escalation timer, and how long a delivered item, other than an
+// answer, waits before it is delivered again.
 type Routing struct {
 	Hub       string
 	Timer     time.Duration

@@ -66,7 +66,8 @@ const (
 
 const hookUsage = "usage: planwright hook pretooluse|posttooluse|permissiondenied [--store <dir>] [--root <dir>]"
 
-// hookCmd runs one harness hook event: it decides and logs, and prints no
+// hookCmd runs one harness hook event: it decides and logs, save at
+// posttooluse, which only hands over the operator's answer, and prints no
 // decision but the live question check's return of a question or the live
 // engine's answer. A failure must refuse nothing, so it exits exitFailed,
 // usage errors included, never the 2 the harness reads as a refusal. Once an
