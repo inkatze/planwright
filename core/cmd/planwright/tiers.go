@@ -72,7 +72,8 @@ func tiersCmd(ctx context.Context, args []string, clk clock.Clock, out, errw io.
 // off it prints `switch<TAB>off` and compares. Live, it prints
 // `switch<TAB>live` and the core's answer: an `out<TAB>` or `err<TAB>` line
 // for each line of either stream, then `exit<TAB><code>`. It fails, printing
-// nothing, where the switch cannot be read, and the script's answer stands.
+// nothing, where the switch cannot be read or, live, the settings' resolver did
+// not run to an exit of its own, and the script's answer stands.
 func tiersJudge(ctx context.Context, root string, args []string, clk clock.Clock, out, errw io.Writer) int {
 	fs := flag.NewFlagSet("tiers judge", flag.ContinueOnError)
 	fs.SetOutput(errw)
@@ -113,6 +114,9 @@ func tiersJudge(ctx context.Context, root string, args []string, clk clock.Clock
 		return fail(context.Cause(ctx))
 	}
 	if live && !thrown {
+		if code == exitFailed {
+			return fail(errors.New("no answer: " + strings.TrimSpace(notes)))
+		}
 		fmt.Fprintln(out, "switch\tlive")
 		for line := range strings.Lines(notes) {
 			fmt.Fprintf(out, "err\t%s\n", strings.TrimSuffix(line, "\n"))

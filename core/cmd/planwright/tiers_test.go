@@ -154,6 +154,24 @@ func TestLiveTheCoresTierIsTheAnswer(t *testing.T) {
 	}
 }
 
+// A settings resolver that never reached an exit gives the core no answer, so
+// the script's stands.
+func TestLiveAResolverThatDiedIsNoAnswer(t *testing.T) {
+	d := newTierDesk(t)
+	d.sw(live())
+	root := t.TempDir()
+	if err := os.Mkdir(filepath.Join(root, "scripts"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "scripts", "resolve-config-knob.sh"), []byte("kill -9 $$\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PLANWRIGHT_ROOT", root)
+	if rc, out, errw := d.run("judge", "--shell-exit", "0", "--shell-out", unitTier, "--", "select", "execution"); rc != exitFailed || out != "" || !strings.Contains(errw, "killed") {
+		t.Errorf("exit %d, %q, %q", rc, out, errw)
+	}
+}
+
 // core-rewrite REQ-H1.5: no window, and one that saw a difference, turn
 // nothing on.
 func TestTheTiersStayOffWithoutACleanWindow(t *testing.T) {
