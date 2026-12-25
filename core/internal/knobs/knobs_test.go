@@ -460,6 +460,12 @@ func TestTheSettingsFilesTheEnvironmentNamesAreListed(t *testing.T) {
 		t.Errorf("none named: %q", got)
 	}
 	for _, name := range names {
+		t.Setenv(name, "")
+	}
+	if got := Overridden(root); len(got) != 0 {
+		t.Errorf("each empty, which the scripts read as unset: %q", got)
+	}
+	for _, name := range names {
 		t.Setenv(name, "/elsewhere")
 	}
 	if got := Overridden(root); !slices.Equal(got, names) {
