@@ -42,7 +42,7 @@ repo="$tmp/repo"
 mkdir -p "$repo/scripts" "$repo/config" "$repo/tests/lib" "$tmp/bin"
 cp "$REPO_ROOT/scripts/retry-slow-tests.sh" "$REPO_ROOT/scripts/echo-safety.sh" "$repo/scripts/" || exit 1
 printf -- '---\nper_file_seconds: 10  # the limit\nsuite_mean_file_seconds: 5\n' >"$repo/config/test-time-budget.yml"
-for n in alpha beta gamma old; do
+for n in alpha beta gamma old '[b]eta'; do
   printf '#!/bin/bash\nexit 0\n# %s\n' "$n" >"$repo/tests/test-$n.sh"
 done
 g() {
@@ -142,6 +142,11 @@ assert_eq "with nothing slow the change is not even read" "0||yes" "$rc|$again|$
 write_report "$tmp/report.tsv" test-alpha.sh=9 test-beta.sh=20 test-new.sh=30
 retry
 assert_eq "touched slow files, a renamed one included, are not run again" "0||yes" "$rc|$again|$(unchanged)"
+write_report "$tmp/report.tsv" 'test-[b]eta.sh=20'
+write_report "$tmp/second.tsv" 'test-[b]eta.sh=7'
+retry
+assert_eq "an untouched file whose name is a pattern for a touched one runs again" "test-[b]eta.sh=7|" "$rows"
+write_report "$tmp/report.tsv" test-alpha.sh=9 test-beta.sh=20 test-new.sh=30
 git init -q -b main "$tmp/elsewhere"
 GIT_DIR="$tmp/elsewhere/.git" retry
 assert_eq "the change is read from the script's own repository, whatever GIT_DIR names" "0||yes" "$rc|$again|$(unchanged)"
@@ -160,6 +165,16 @@ write_report "$tmp/report.tsv" test-alpha.sh=12
 retry no-such-revision
 assert_eq "an unreadable change runs nothing and leaves the report" "0||yes" "$rc|$again|$(unchanged)"
 assert_contains "the log says every file counts as touched" "every file counts as touched" "$out"
+cat >"$tmp/bin/git" <<EOF
+#!/bin/bash
+case " \$* " in *" diff "*) exit 128 ;; esac
+exec "$(command -v git)" "\$@"
+EOF
+chmod +x "$tmp/bin/git"
+retry
+rm "$tmp/bin/git"
+assert_eq "a change git cannot compare runs nothing and leaves the report" "0||yes" "$rc|$again|$(unchanged)"
+assert_contains "there too every file counts as touched" "every file counts as touched" "$out"
 second='' stub_rc=2 retry
 assert_eq "a runner that leaves no report is a retry that was not run" "0|test-alpha.sh=not-run|" "$rc|$rows"
 assert_contains "the log says so" "test-alpha.sh could not be run again" "$out"
@@ -179,6 +194,14 @@ mv "$repo/config/test-time-budget.yml" "$tmp/budget"
 retry
 assert_eq "an unreadable limit runs nothing and leaves the report" "0||yes" "$rc|$again|$(unchanged)"
 mv "$tmp/budget" "$repo/config/test-time-budget.yml"
+
+printf '#!/bin/bash\nexit 1\n' >"$tmp/bin/mv"
+chmod +x "$tmp/bin/mv"
+retry
+rm "$tmp/bin/mv"
+assert_eq "a report that cannot be replaced stays, and the script ends well" "0|yes" "$rc|$(unchanged)"
+assert_contains "the log says each file fails its limit" "the report cannot be added to" "$out"
+assert_eq "no staged copy is left" "" "$(find "$tmp" -name 'report.tsv.*')"
 
 # 6. A second run that fails its tests does not undo the first, which passed:
 #    the row says it failed.

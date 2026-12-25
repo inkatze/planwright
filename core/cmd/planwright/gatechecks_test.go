@@ -12,15 +12,25 @@ import (
 )
 
 // gateCheck matches a way to call the per-file test-time rule or the defaults
-// check: a script, a gate task, the verb or its function.
-var gateCheck = regexp.MustCompile(`\b(retry-slow-tests\.sh|check-test-time\.sh|check:test-time|check:measured-defaults|defaults-check|defaultsCheckCmd\()`)
+// check: a script, a gate task, the verb, its function or its package.
+var gateCheck = regexp.MustCompile(`\b(retry-slow-tests\.sh|check-test-time\.sh|check:test-time|check:measured-defaults|defaults-check|defaultsCheckCmd\b|internal/measured")`)
 
 // gateCheckHomes are the files that hold the two checks: the scripts, the verb
-// and its dispatch, and a script that writes a table's heading naming one.
+// and a script that writes a table's heading naming one.
 var gateCheckHomes = []string{
 	"scripts/retry-slow-tests.sh", "scripts/check-test-time.sh", "scripts/refresh-test-group-speeds.sh",
-	"core/cmd/planwright/defaultscheck.go", "core/cmd/planwright/main.go",
+	"core/cmd/planwright/defaultscheck.go",
 }
+
+// gateCheckDispatch is what names the verb in main.go, each once: its place in
+// the usage line and its case.
+var gateCheckDispatch = []string{
+	"| defaults-check |",
+	"\tcase \"defaults-check\":\n\t\treturn defaultsCheckCmd(args[1:], out, errw)\n",
+}
+
+// gateCheckTops are where a hook, a script or a verb lives.
+var gateCheckTops = []string{"hooks", "githooks", "lefthook.yml", "scripts", "core"}
 
 // gateCheckCalls lists the lines of the hooks, the scripts and the core,
 // comments and tests aside, that name either check outside its homes, and how
@@ -28,7 +38,7 @@ var gateCheckHomes = []string{
 func gateCheckCalls(t *testing.T, tree fs.FS) (calls []string, read map[string]int) {
 	t.Helper()
 	read = map[string]int{}
-	for _, top := range []string{"hooks", "scripts", "core"} {
+	for _, top := range gateCheckTops {
 		err := fs.WalkDir(tree, top, func(p string, d fs.DirEntry, err error) error {
 			if err != nil {
 				return err
@@ -44,7 +54,13 @@ func gateCheckCalls(t *testing.T, tree fs.FS) (calls []string, read map[string]i
 				return err
 			}
 			read[top]++
-			for line := range strings.SplitSeq(string(b), "\n") {
+			text := string(b)
+			if p == "core/cmd/planwright/main.go" {
+				for _, own := range gateCheckDispatch {
+					text = strings.Replace(text, own, "", 1)
+				}
+			}
+			for line := range strings.SplitSeq(text, "\n") {
 				line = strings.TrimSpace(line)
 				if !strings.HasPrefix(line, "#") && !strings.HasPrefix(line, "//") && gateCheck.MatchString(line) {
 					calls = append(calls, p+": "+line)
@@ -83,7 +99,7 @@ func TestNothingCallsTheTwoGateChecks(t *testing.T) {
 	for _, c := range calls {
 		t.Errorf("a call to a check that belongs to the gate: %s", c)
 	}
-	for _, top := range []string{"hooks", "scripts", "core"} {
+	for _, top := range gateCheckTops {
 		if read[top] == 0 {
 			t.Errorf("no file of %s was read", top)
 		}
@@ -95,20 +111,30 @@ func TestTheSearchFindsACallToAGateCheck(t *testing.T) {
 	file := func(s string) *fstest.MapFile { return &fstest.MapFile{Data: []byte(s + "\n")} }
 	calls, _ := gateCheckCalls(t, fstest.MapFS{
 		"hooks/hooks.json":                         file(`"command": "\"${CLAUDE_PLUGIN_ROOT}\"/scripts/check-test-time.sh"`),
+		"githooks/pre-push":                        file("bash scripts/check-test-time.sh"),
+		"lefthook.yml":                             file("      run: mise run check:test-time"),
 		"scripts/mission-control-launch.sh":        file(`"$core" defaults-check --root .`),
 		"scripts/offload-dispatch.sh":              file("  mise run check:measured-defaults"),
 		"scripts/launch-holds.sh":                  file("  # scripts/retry-slow-tests.sh"),
 		"scripts/measure-test-time.sh":             file("measure-test-time.sh"),
 		"scripts/check-test-time.sh":               file("check-test-time.sh --help"),
 		"core/cmd/planwright/launchcheck.go":       file("	return defaultsCheckCmd(nil, out, errw)"),
+		"core/cmd/planwright/hook.go":              file("	check := defaultsCheckCmd"),
+		"core/cmd/planwright/main.go":              file(strings.Join(gateCheckDispatch, "\n") + "	case \"hook\":\n		return defaultsCheckCmd(args[1:], out, errw)"),
+		"core/internal/admission/admission.go":     file(`	"github.com/inkatze/planwright/core/internal/measured"`),
 		"core/cmd/planwright/launchcheck_test.go":  file("defaultsCheckCmd(nil, out, errw)"),
 		"core/cmd/planwright/testdata/call.golden": file("defaults-check"),
 	})
 	want := []string{
 		`hooks/hooks.json: "command": "\"${CLAUDE_PLUGIN_ROOT}\"/scripts/check-test-time.sh"`,
+		"githooks/pre-push: bash scripts/check-test-time.sh",
+		"lefthook.yml: run: mise run check:test-time",
 		`scripts/mission-control-launch.sh: "$core" defaults-check --root .`,
 		"scripts/offload-dispatch.sh: mise run check:measured-defaults",
+		"core/cmd/planwright/hook.go: check := defaultsCheckCmd",
 		"core/cmd/planwright/launchcheck.go: return defaultsCheckCmd(nil, out, errw)",
+		"core/cmd/planwright/main.go: return defaultsCheckCmd(args[1:], out, errw)",
+		`core/internal/admission/admission.go: "github.com/inkatze/planwright/core/internal/measured"`,
 	}
 	if !slices.Equal(calls, want) {
 		t.Errorf("got %q\nwant %q", calls, want)

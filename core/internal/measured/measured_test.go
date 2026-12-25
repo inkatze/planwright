@@ -97,11 +97,21 @@ func TestChangesRefusesAnIncompleteList(t *testing.T) {
 			t.Errorf("%s: %v does not name the measure", name, err)
 		}
 	}
+	for _, name := range []string{
+		"the hosted-review rule", "the usage ladder", "the model and effort tiers", "the handover threshold", "the idle-wait end",
+	} {
+		l := slices.DeleteFunc(slices.Clone(list), func(m measure) bool { return m.name == name })
+		if len(l) != len(list)-1 {
+			t.Errorf("the list gives %s %d times", name, len(list)-len(l))
+		}
+		if _, err := changes(l, []byte(shipped), []byte(shipped)); err == nil || !strings.Contains(err.Error(), name) {
+			t.Errorf("without %s: %v", name, err)
+		}
+	}
 }
 
-// Each listed setting is one the defaults file ships, so a misspelt or
-// renamed one does not leave its measure unheld.
-func TestListNamesShippedSettings(t *testing.T) {
+func shippedDefaults(t *testing.T) map[string]string {
+	t.Helper()
 	b, err := os.ReadFile("../../../config/defaults.yml")
 	if err != nil {
 		t.Fatal(err)
@@ -110,6 +120,35 @@ func TestListNamesShippedSettings(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	return ships
+}
+
+// REQ-H1.16: a change to a shipped setting of any measure is found, one key
+// standing for each family.
+func TestChangesHoldsEveryMeasure(t *testing.T) {
+	ships := shippedDefaults(t)
+	for _, key := range []string{
+		"hosted_review_checks",
+		"fleet_usage_weekly_defer_all", "fleet_downshift_model", "fleet_concurrency_reduced", "fleet_cap_opus",
+		"fleet_credit_continuation_spend", "mission_control_usage_hold",
+		"allocation_model_offload", "allocation_effort_step_polish", "allocation_adaptation", "allocation_adjustment_cap",
+		"fleet_model_execution", "fleet_effort_execution",
+		"mission_control_handover_context", "mission_control_handover_wakes", "mission_control_handover_compactions",
+		"mission_control_worker_idle", "mission_control_worker_completed_grace",
+	} {
+		if _, ok := ships[key]; !ok {
+			t.Errorf("%s is not shipped", key)
+		}
+		if got := keys(t, key+": 1\n", key+": 2\n"); !slices.Equal(got, []string{key + " 1>2"}) {
+			t.Errorf("a changed %s: got %q", key, got)
+		}
+	}
+}
+
+// Each listed setting is one the defaults file ships, so a misspelt or
+// renamed one does not leave its measure unheld.
+func TestListNamesShippedSettings(t *testing.T) {
+	ships := shippedDefaults(t)
 	for _, m := range list {
 		for _, s := range m.settings {
 			found := s == noneYet
