@@ -36,14 +36,14 @@ func (f *fixture) complete(run, point string) {
 // body stores one.
 func (f *fixture) correction(run string, seq int) {
 	f.t.Helper()
-	f.file(run, "fix-pre-ci", "supersede", seq)
+	f.file(run, "fix-pre-ci", "supersede", "pre-ci", seq)
 }
 
-// file puts a record of a type, at pre-ci, in a run under a name of its own.
-func (f *fixture) file(run, name, kind string, seq int) {
+// file puts a record of a type and a point in a run under a name of its own.
+func (f *fixture) file(run, name, kind, point string, seq int) {
 	f.t.Helper()
-	body := fmt.Sprintf("type\t%s\nrun\t%s\nseq\t%03d\npoint\tpre-ci\nsupersedes\t%s:pre-ci:001\nstart\t2026-01-05T11:00:10Z\nend\t%s\nsource\tevent-line:1\n",
-		kind, run, seq, run, stepEnd)
+	body := fmt.Sprintf("type\t%s\nrun\t%s\nseq\t%03d\npoint\t%s\nsupersedes\t%s:%s:001\nstart\t2026-01-05T11:00:10Z\nend\t%s\nfrom-start\t%s\nfrom-end\t%s\nsource\tevent-line:1\n",
+		kind, run, seq, point, run, point, stepEnd, stepStart, stepEnd)
 	path := filepath.Join(f.runDir(run), fmt.Sprintf("%03d-%s.rec", seq, name))
 	if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
 		f.t.Fatal(err)
@@ -173,24 +173,39 @@ func TestTheMachinesIntendedDifferences(t *testing.T) {
 		{"a correction under a step record's name", func(f *fixture, run string) {
 			f.rows(run, "pre-ci", row("pre-ci", "lint"))
 			f.step(run, "pre-ci", "lint", "passed")
-			f.file(run, "step-pre-ci", "supersede", 2)
+			f.file(run, "step-pre-ci", "supersede", "pre-ci", 2)
 			f.complete(run, "pre-ci")
 		}, ""},
 		{"a correction of another point than its name's", func(f *fixture, run string) {
 			f.rows(run, "pre-ci", row("pre-ci", "lint"))
 			f.step(run, "pre-ci", "lint", "passed")
-			f.file(run, "fix-pre-pr", "supersede", 2)
+			f.file(run, "fix-pre-pr", "supersede", "pre-ci", 2)
 			f.complete(run, "pre-ci")
 		}, ""},
 		{"a full-suite record under a correction's name", func(f *fixture, run string) {
 			f.rows(run, "pre-ci", row("pre-ci", "lint"))
 			f.step(run, "pre-ci", "lint", "passed")
-			f.file(run, "fix-pre-ci", "full-suite", 2)
+			f.file(run, "fix-pre-ci", "full-suite", "pre-ci", 2)
 			f.complete(run, "pre-ci")
+		}, ""},
+		{"a completion under the name of a step record of another point, which never resolved", func(f *fixture, run string) {
+			f.rows(run, "pre-ci", row("pre-ci", "lint"))
+			f.step(run, "pre-ci", "lint", "passed")
+			f.file(run, "step-pre-ci", "completion", "pre-pr", 2)
+			f.complete(run, "pre-ci")
+		}, ""},
+		{"a step the resolve never returned, before a loop that cannot be read", func(f *fixture, run string) {
+			f.rows(run, conv, row(conv, "polish"))
+			f.step(run, conv, "other", "passed")
+			f.step(run, conv, "polish", "passed")
+			if _, err := f.st.NewReviewLoop(f.t.Context(), f.wt, "{"); err != nil {
+				f.t.Fatal(err)
+			}
+			f.complete(run, conv)
 		}, ""},
 		{"a completion under a step record's name, before a difference no entry lists", func(f *fixture, run string) {
 			f.rows(run, "pre-ci", row("pre-ci", "lint"))
-			f.file(run, "step-pre-ci", "completion", 1)
+			f.file(run, "step-pre-ci", "completion", "pre-ci", 1)
 			f.step(run, "pre-ci", "other", "passed")
 			f.complete(run, "pre-ci")
 		}, ""},
@@ -280,17 +295,20 @@ func TestACompletionIsJudgedOnce(t *testing.T) {
 	}
 }
 
-// REQ-H1.5: a completion answers as the body alone does, whether its
+// REQ-H1.12: a completion answers as the body alone does, whether its
 // comparison agrees, differs, is excused or cannot be made.
 func TestAComparedCompletionAnswersAsTheBody(t *testing.T) {
 	t.Parallel()
 	root := repoRoot(t)
 	conv := steps.Convergence
-	for _, tc := range []struct{ name, step, outcome, loop string }{
-		{"agrees", "polish", "passed", ""},
-		{"differs", "other", "passed", ""},
-		{"is excused", "polish", "applied", ""},
-		{"cannot be made", "polish", "passed", "{"},
+	for _, tc := range []struct {
+		name, step, outcome, loop string
+		want                      map[string]int64
+	}{
+		{"agrees", "polish", "passed", "", map[string]int64{"": 1}},
+		{"differs", "other", "passed", "", map[string]int64{steps.Verdict: 1}},
+		{"is excused", "polish", "applied", "", map[string]int64{"intended last-pass-applied": 1}},
+		{"cannot be made", "polish", "passed", "{", map[string]int64{}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -311,8 +329,8 @@ func TestAComparedCompletionAnswersAsTheBody(t *testing.T) {
 			if got := strings.ReplaceAll(out+errw, shim.wt, direct.wt); rc != wantRC || got != want {
 				t.Errorf("exit %d, %q; the body alone: exit %d, %q", rc, got, wantRC, want)
 			}
-			if got := len(shim.tallies()); (got == 0) != (tc.loop != "") {
-				t.Errorf("%d tallies", got)
+			if got := shim.tallies(); !maps.Equal(got, tc.want) {
+				t.Errorf("counted %v, want %v", got, tc.want)
 			}
 		})
 	}
@@ -402,6 +420,15 @@ func TestTheLoopReadRanInsideTheStep(t *testing.T) {
 	}
 }
 
+// A step record with no end asks nothing of the loops, readable or not.
+func TestARecordWithNoEndReadsNoLoop(t *testing.T) {
+	t.Parallel()
+	rec := store.StepRecord{Body: []byte("start\t" + stepStart + "\n")}
+	if applied, known, err := passIn([]string{"{"}, rec); applied || known || err != nil {
+		t.Errorf("applied %v, known %v, %v", applied, known, err)
+	}
+}
+
 // A loop the comparison cannot read, where it may be the one to read, leaves
 // that completion unjudged, as a run it cannot read does; one begun before the
 // step, or a completion of another point, asks nothing of it.
@@ -442,8 +469,8 @@ func TestAnUnreadableLoopJudgesNothing(t *testing.T) {
 	}
 }
 
-// Live, a loop that may be the one to read and cannot be read refuses the
-// completion, and stores none.
+// Live, a loop that may be the one to read and cannot be read, or gives no
+// start to place it by, refuses the completion, and stores none.
 func TestAnUnreadableLoopRefusesTheLiveCompletion(t *testing.T) {
 	t.Parallel()
 	f, run := live(t)
@@ -451,13 +478,15 @@ func TestAnUnreadableLoopRefusesTheLiveCompletion(t *testing.T) {
 	f.must(StepRecord, "begin", "--run", run, "--point", steps.Convergence, "--step", "polish")
 	f.clk.Advance(time.Minute)
 	f.must(StepRecord, write(run, steps.Convergence, "polish", "passed")...)
-	if _, err := f.st.NewReviewLoop(t.Context(), f.wt, "{"); err != nil {
-		t.Fatal(err)
+	for _, body := range []string{"{", "{}"} {
+		if _, err := f.st.NewReviewLoop(t.Context(), f.wt, body); err != nil {
+			t.Fatal(err)
+		}
+		f.refused([]string{"review loop"}, StepRecord, "write", "--completion", "--run", run, "--point", steps.Convergence)
 	}
-	f.refused([]string{"review loop"}, StepRecord, "write", "--completion", "--run", run, "--point", steps.Convergence)
-	done, err := filepath.Glob(filepath.Join(f.runDir(run), "*-done-*"))
-	if err != nil || len(done) != 0 {
-		t.Errorf("a refused completion left %v, %v", done, err)
+	sr, err := f.st.StepRun(t.Context(), f.wt, run)
+	if err != nil || len(sr.Records) != 1 {
+		t.Errorf("the store holds %+v, %v; want the step's record alone", sr, err)
 	}
 }
 

@@ -541,23 +541,27 @@ func replay(r *os.Root, run, completed string, last steps.LastPass) (refused []s
 	corrected := false
 	for _, name := range names {
 		rec, err := parseRecord(name, files[name])
-		if err != nil || !resolve(rec.Point) || !resolve(rec.RefireOf) {
+		if err != nil {
+			return nil, false
+		}
+		if !rec.correction() && rec.named() != nil {
+			refused = append(refused, steps.Unlisted)
+			continue
+		}
+		if !resolve(rec.Point) || !resolve(rec.RefireOf) {
 			return nil, false
 		}
 		if rec.correction() {
 			corrected = true
 			continue
 		}
-		if rec.named() != nil {
-			refused = append(refused, steps.Unlisted)
-			continue
-		}
 		if rec.Type == "completion" && rec.Point == completed {
 			own, err := steps.Refused(sr, rec.Point, last)
-			if err != nil {
+			refused = append(refused, own...)
+			// No loop could excuse an unlisted refusal, read or not.
+			if err != nil && !slices.Contains(refused, steps.Unlisted) {
 				return nil, false
 			}
-			refused = append(refused, own...)
 			if corrected {
 				refused = append(refused, steps.Corrected)
 			}

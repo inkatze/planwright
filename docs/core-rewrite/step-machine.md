@@ -39,10 +39,11 @@ On top of the table:
   ([the review loop](review-loop.md)): the last loop of the same work tree
   that started and ended inside the recorded times of the point's last
   recorded step, whose last pass applied a change when it moved the head. With
-  no such loop, or one with no pass, that step's recorded outcome says it. A
-  list a halting step ended reads its outcome alone. The loops are read back
-  from the newest, and one that cannot be read before the loop is found, or
-  before one begun ahead of the step, refuses the completion;
+  no such loop, or one with no pass, that step's recorded outcome says it, as
+  it does for a list a halting step ended, where no loop is read. The loops
+  are read from the newest back to the one that ran inside the step, or to the
+  first begun earlier than the step; one of those that cannot be read, or
+  gives no start, refuses the completion;
 - a re-fire records under `post-pr`, naming the point (`pre-ci` or `pre-pr`)
   that declared the step;
 - a run recorded before the machine decided is adopted whole and takes no
@@ -59,11 +60,13 @@ switch and hands the call over. Two things are added:
 - each completion the body accepted is replayed through the machine from the
   run's records and its kept resolve rows, and whether the machine agrees goes
   into the slice's shadow window under the machine's own version (a run it
-  cannot read whole, or a convergence whose loop it cannot, is not judged). A
+  cannot read whole is not judged, nor is a convergence whose loop it cannot
+  read unless the machine refuses it for an unlisted reason anyway). A
   completion is judged once, as it is written, with whatever the machine
   refused since the completion before it; a later point's comparison takes it
   as the shell did. One whose comparison was not made is never compared, nor
-  is what the machine refused ahead of it.
+  is a step the machine refused ahead of it. A correction counts with every
+  completion after it in its run.
   The recorder walks that comparison, so a change to it restarts the trial
   too. The [intended differences](#intended-differences) leave the count;
 - `step-record.sh begin --run <id> --point <point> --step <id>
@@ -93,7 +96,8 @@ The match is on every reason the machine has for refusing that one
 completion, so a completion refused for anything else as well counts as a
 difference; one refused for several of these is tallied under the first in the
 table. A correction is left out of the replay first: the run without it has to
-agree, or differ only by another entry.
+agree, or differ only by another entry. A record whose type and point are not
+the ones its file name gives, a correction among them, counts as a difference.
 
 ## While the switch is on
 

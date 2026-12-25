@@ -406,17 +406,15 @@ func CompletePoint(r *store.StepRun, name string, last LastPass, now time.Time) 
 }
 
 // Refused is every reason the machine refuses a point's completion for, none
-// when it takes it, or the error that kept its last pass from being read.
+// when it takes it. An error kept its last pass from being read; the reasons
+// beside it are every other one.
 func Refused(r *store.StepRun, name string, last LastPass) ([]Reason, error) {
 	_, _, refusals, err := completion(r, name, last)
-	if err != nil {
-		return nil, err
-	}
 	var out []Reason
 	for _, ref := range refusals {
 		out = append(out, ref.reason)
 	}
-	return out, nil
+	return out, err
 }
 
 type refusal struct {
@@ -465,9 +463,8 @@ func completion(r *store.StepRun, name string, last LastPass) (*store.StepPoint,
 	return p, to, refusals, err
 }
 
-// appliedLast reports whether the last pass at a point applied a change. A
-// list a step halted ends whatever its pass had applied by then, so only the
-// outcome is asked of it.
+// appliedLast reports whether the last pass at a point applied a change. No
+// loop is read for a list a step halted: the last recorded outcome says it.
 func appliedLast(r *store.StepRun, name string, verb Verb, last LastPass) (bool, error) {
 	rec := lastRecord(r, name, "")
 	if rec == nil {

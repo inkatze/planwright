@@ -40,6 +40,9 @@ func passIn(loops []string, rec store.StepRecord) (applied, known bool, err erro
 		if err := json.Unmarshal([]byte(body), &l); err != nil {
 			return false, false, fmt.Errorf("%w: a review loop of this work tree: %w", steps.ErrUnreadable, err)
 		}
+		if l.Started.IsZero() {
+			return false, false, fmt.Errorf("%w: a review loop of this work tree gives no start", steps.ErrUnreadable)
+		}
 		if l.Started.Before(start) {
 			return false, false, nil
 		}

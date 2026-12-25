@@ -383,13 +383,20 @@ func TestACompletionGivesEveryReasonItIsRefusedFor(t *testing.T) {
 	}
 	refused("the outcome alone", nil, NoRecord, Unlisted, LastPassApplied)
 	refused("a last pass that applied nothing", nothing, NoRecord, Unlisted)
+	unread := errors.New("unread")
+	unreadable := func(store.StepRecord) (bool, bool, error) { return false, false, unread }
+	if got, err := Refused(r, Convergence, unreadable); !errors.Is(err, unread) || !slices.Equal(got, []Reason{NoRecord, Unlisted}) {
+		t.Errorf("a last pass that cannot be read: refused for %q, %v", got, err)
+	}
 	for _, id := range []string{"lint", "panel"} {
 		Accept(r, store.StepRecord{Point: Convergence, Step: id, Outcome: OutcomePassed}, at(5))
 	}
 	refused("each step taken", nil)
-	unread := errors.New("unread")
-	if got, err := Refused(r, Convergence, func(store.StepRecord) (bool, bool, error) { return false, false, unread }); !errors.Is(err, unread) || got != nil {
-		t.Errorf("a last pass that cannot be read: refused for %q, %v", got, err)
+	if got, err := Refused(r, Convergence, unreadable); !errors.Is(err, unread) || got != nil {
+		t.Errorf("only a last pass that cannot be read: refused for %q, %v", got, err)
+	}
+	if _, err := CompletePoint(r, Convergence, unreadable, at(6)); !errors.Is(err, unread) {
+		t.Errorf("completing on a last pass that cannot be read: %v", err)
 	}
 	Accept(r, store.StepRecord{Point: Convergence}, at(6))
 	refused("a second completion", nil, Unlisted)
