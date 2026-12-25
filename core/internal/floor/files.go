@@ -508,6 +508,7 @@ func (h *hits) files(full, name string, args []word) {
 			}
 		}
 		hit, certain := protectedPath(t, a.lit)
+		hit = hit || h.guardedFrom(t)
 		switch {
 		case hit && certain && editing:
 			h.deny(ClassSecret, name+" writes a file that sets what the session may do")
@@ -522,6 +523,20 @@ func (h *hits) files(full, name string, args []word) {
 			h.resolved(t, name)
 		}
 	}
+}
+
+// guardedFrom reports a relative path that may set what the session may do in a
+// directory the command may run in.
+func (h *hits) guardedFrom(t string) bool {
+	if !relative(t) || t[0] == '-' {
+		return false
+	}
+	last := path.Base(t)
+	return h.place.lost && (last == "settings.json" || last == "settings.local.json") ||
+		slices.ContainsFunc(h.place.dirs, func(d string) bool {
+			hit, _ := protectedPath(under(d, t), true)
+			return d != "" && hit
+		})
 }
 
 // sedScripts asks for a sed script that writes a file, one the floor cannot

@@ -54,6 +54,10 @@ type hits struct {
 	// script it is in gives one literal value.
 	place place
 	vars  map[string]string
+	// opaque says the script runs text that may set any of vars, and splits
+	// holds the characters it makes the shell split words at.
+	opaque bool
+	splits separators
 	// limited is set once text judged passed the parsing limit.
 	limited bool
 }
@@ -107,9 +111,10 @@ func (h *hits) shell(src string, depth int) {
 		h.unsure("the command does not parse as shell", Kinds...)
 		return
 	}
-	from, outer := h.place, h.vars
-	defer func() { h.place, h.vars = from, outer }()
+	from, outer, opaque, splits := h.place, h.vars, h.opaque, h.splits
+	defer func() { h.place, h.vars, h.opaque, h.splits = from, outer, opaque, splits }()
 	h.vars = knownVars(f)
+	h.opaque, h.splits = h.evaluates(f), separatorsOf(f)
 	syntax.Walk(f, func(n syntax.Node) bool {
 		switch n := n.(type) {
 		case *syntax.CallExpr:
@@ -179,11 +184,9 @@ func (h *hits) shell(src string, depth int) {
 					h.unsure("an environment assignment injects configuration or a program", Kinds...)
 				}
 			}
-			words := make([]word, 0, len(n.Args))
-			for _, w := range n.Args {
-				words = append(words, h.fill(w))
+			for _, words := range h.readings(n.Args) {
+				h.command(words, depth)
 			}
-			h.command(words, depth)
 		case *syntax.DeclClause:
 			named, printing, nameref := false, false, false
 			for _, a := range n.Args {
@@ -234,6 +237,130 @@ func (h *hits) fill(w *syntax.Word) word {
 		}
 	}
 	return toWord(w)
+}
+
+// within is a word with each variable inside it that fill would read given its
+// value, the rest left as written.
+func (h *hits) within(w *syntax.Word) word {
+	return readWord(w, func(p *syntax.ParamExp, quoted bool) (string, bool) {
+		if !plainParam(p) {
+			return "", false
+		}
+		v, known := h.vars[p.Param.Value]
+		return v, known && (quoted || !strings.ContainsAny(v, " \t\n*?["))
+	})
+}
+
+// readings are the ways a command's words may read, each judged on its own, so
+// one never hides an act another shows: with its variables' values, with those
+// inside longer words too, and, where the value may not be what the command is
+// given, as written.
+func (h *hits) readings(args []*syntax.Word) [][]word {
+	n := len(args)
+	filled, inside, written := make([]word, n), make([]word, n), make([]word, n)
+	doubt := false
+	for i, a := range args {
+		filled[i], inside[i], written[i] = h.fill(a), h.within(a), toWord(a)
+		if name, quoted, ok := simpleParam(a); ok && filled[i] != written[i] {
+			inside[i] = filled[i]
+			doubt = doubt || h.opaque || !quoted && h.splits.in(h.vars[name])
+		}
+	}
+	out := [][]word{filled}
+	if !slices.Equal(inside, filled) {
+		out = append(out, inside)
+	}
+	if doubt {
+		out = append(out, written)
+	}
+	return out
+}
+
+// separators are the characters a script sets the shell to split words at, or
+// any when it does not spell them.
+type separators struct {
+	chars string
+	any   bool
+}
+
+func (s separators) in(v string) bool { return v != "" && (s.any || strings.ContainsAny(v, s.chars)) }
+
+// separatorsOf reads each value a script gives IFS, but the one a read command
+// takes for itself.
+func separatorsOf(f *syntax.File) separators {
+	var out separators
+	own := map[*syntax.Assign]bool{}
+	set, uses := 0, 0
+	syntax.Walk(f, func(n syntax.Node) bool {
+		switch n := n.(type) {
+		case *syntax.CallExpr:
+			if len(n.Args) > 0 && toWord(n.Args[0]) == (word{"read", true}) {
+				for _, a := range n.Assigns {
+					own[a] = true
+				}
+			}
+		case *syntax.Assign:
+			if n.Name == nil || n.Name.Value != "IFS" {
+				break
+			}
+			set++
+			if own[n] {
+				break
+			}
+			v := word{}
+			if n.Value != nil {
+				v = toWord(n.Value)
+			}
+			out.chars += v.text
+			out.any = out.any || !v.lit
+		case *syntax.ParamExp:
+			if plainParam(n) && n.Param.Value == "IFS" {
+				set++
+			}
+		case *syntax.Lit:
+			for _, id := range identifier.FindAllString(n.Value, -1) {
+				if id == "IFS" {
+					uses++
+				}
+			}
+		}
+		return true
+	})
+	out.any = out.any || uses > set
+	return out
+}
+
+// evaluates reports a script that runs text the call may not show in the shell
+// itself, by any name its variables give the builtin that does.
+func (h *hits) evaluates(f *syntax.File) bool {
+	found := false
+	syntax.Walk(f, func(n syntax.Node) bool {
+		if c, ok := n.(*syntax.CallExpr); ok && !found {
+			args := make([]word, 0, len(c.Args))
+			for _, a := range c.Args {
+				args = append(args, h.fill(a))
+			}
+			args = builtinArgs(args)
+			found = len(args) > 0 && args[0].lit && evaluators[args[0].text]
+		}
+		return !found
+	})
+	return found
+}
+
+// builtinArgs is a command past builtin, command and their options, which run
+// what follows as the shell's own; none for one that only names it.
+func builtinArgs(args []word) []word {
+	for len(args) > 0 && (args[0].text == "builtin" || args[0].text == "command") {
+		args = args[1:]
+		for len(args) > 0 && strings.HasPrefix(args[0].text, "-") {
+			if args[0].text != "--" && strings.ContainsAny(args[0].text, "vV") {
+				return nil
+			}
+			args = args[1:]
+		}
+	}
+	return args
 }
 
 // listsNames reports a ${!...} that reads no value: the names sharing a
@@ -581,11 +708,16 @@ func simpleParam(w *syntax.Word) (name string, quoted, ok bool) {
 		part, quoted = q.Parts[0], true
 	}
 	p, isP := part.(*syntax.ParamExp)
-	if !isP || p.Param == nil || p.Excl || p.Length || p.Width || p.Index != nil || p.Slice != nil ||
-		p.Repl != nil || p.Names != 0 || p.Exp != nil {
+	if !isP || !plainParam(p) {
 		return "", false, false
 	}
 	return p.Param.Value, quoted, true
+}
+
+// plainParam reports an expansion that is a variable's value and no more.
+func plainParam(p *syntax.ParamExp) bool {
+	return p.Param != nil && !p.Excl && !p.Length && !p.Width && p.Index == nil && p.Slice == nil &&
+		p.Repl == nil && p.Names == 0 && p.Exp == nil
 }
 
 // movers change what a later path in the same command means.
@@ -643,7 +775,9 @@ func (h *hits) redirect(r *syntax.Redirect) {
 		return
 	case "<", "<&":
 		if r.Word != nil {
-			h.credential(toWord(r.Word), "a redirect")
+			for _, w := range h.readings([]*syntax.Word{r.Word}) {
+				h.credential(w[0], "a redirect")
+			}
 		}
 		return
 	}
@@ -654,7 +788,11 @@ func (h *hits) redirect(r *syntax.Redirect) {
 	h.writeTarget(toWord(r.Word), "a redirect")
 }
 
-func toWord(w *syntax.Word) word {
+func toWord(w *syntax.Word) word { return readWord(w, nil) }
+
+// readWord is a word with its quoting undone, each variable value names given
+// that value.
+func readWord(w *syntax.Word, value func(p *syntax.ParamExp, quoted bool) (string, bool)) word {
 	out := word{lit: true}
 	var b strings.Builder
 	part := func(p syntax.WordPart, quoted bool) {}
@@ -677,6 +815,12 @@ func toWord(w *syntax.Word) word {
 				part(q, true)
 			}
 		case *syntax.ParamExp:
+			if value != nil {
+				if v, known := value(p, quoted); known {
+					b.WriteString(v)
+					return
+				}
+			}
 			out.lit = false
 			name := ""
 			if p.Param != nil {
@@ -1222,7 +1366,7 @@ func wrapperMoves(name, opt string) bool {
 // sudo names, its letter at the given one of its word: what follows the letter
 // or the =, or the next word. Under another root no path is the one it spells.
 func (h *hits) movesTo(name string, args []word, i, letter int) {
-	h.repoMoved = true
+	h.moved, h.repoMoved = true, true
 	opt := args[i]
 	var dir word
 	switch _, value, attached := strings.Cut(opt.text, "="); {

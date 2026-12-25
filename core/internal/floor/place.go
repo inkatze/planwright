@@ -126,16 +126,7 @@ func (t *tracker) verb(c *syntax.CallExpr) (string, []word) {
 	for _, a := range c.Args {
 		args = append(args, t.h.fill(a))
 	}
-	for len(args) > 0 && (args[0].text == "builtin" || args[0].text == "command") {
-		args = args[1:]
-		for len(args) > 0 && strings.HasPrefix(args[0].text, "-") {
-			if args[0].text != "--" && strings.ContainsAny(args[0].text, "vV") {
-				return "", nil // it only names what it is given
-			}
-			args = args[1:]
-		}
-	}
-	if len(args) == 0 {
+	if args = builtinArgs(args); len(args) == 0 {
 		return "", nil
 	}
 	switch args[0].text {

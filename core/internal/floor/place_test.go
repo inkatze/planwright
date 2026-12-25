@@ -92,6 +92,75 @@ func TestAMoveNamedByAVariableMovesAWrite(t *testing.T) {
 	})
 }
 
+var askAll = append([]Class{ClassUnresolved}, Kinds...)
+
+// REQ-D1.10: a variable the call sets is read where the shell expands it: in a
+// redirect, inside a longer word, and split where the call changes how words
+// split.
+func TestAVariableIsReadWhereTheShellExpandsIt(t *testing.T) {
+	secret := []Class{ClassSecret}
+	expectBash(t, []verdict{
+		{`F=~/.netrc; cat < $F`, secret, true},
+		{`F=~/.netrc; cat < "$F"`, secret, true},
+		{`P=netrc; cat < ~/.$P`, secret, true},
+		{`P=netrc; cat ~/.$P`, secret, true},
+		{`P=netrc; cat "$HOME/.$P"`, askSecret, false},
+		{`D=~/.ssh; cat "$D/id_ed25519"`, []Class{ClassSecret, ClassUnresolved}, true},
+		{`P=git; IFS=,; $P push -f origin main`, []Class{ClassBranch}, true},
+
+		{`F=README.md; cat < $F`, nil, false},
+		{`P=md; cat ~/README.$P`, nil, false},
+		{`P=netrc; cat ~/$P`, nil, false},
+		{`IFS=x; P=/bin/ls; $P`, nil, false},
+		{`IFS=x; P=axb; cat "$P"`, nil, false},
+		{`while IFS=, read -r a b; do echo hi; done; P=l,s; $P`, nil, false},
+	})
+	for _, in := range []string{
+		`IFS=x; P=gitxpushx-fxoriginxmain; $P`, `P=axb; IFS=x; $P`, `IFS=$Q; P=axb; $P`, `read IFS; P=axb; $P`,
+		`export IFS=x; P=axb; $P`,
+	} {
+		expectBash(t, []verdict{{in, askAll, false}})
+	}
+}
+
+// REQ-D1.10: a script that runs text the call does not show may set any
+// variable, however it names the builtin that runs it.
+func TestTextTheCallDoesNotShowMaySetAVariable(t *testing.T) {
+	for _, in := range []string{
+		`P=ls; command source ./x.sh; $P`, `P=ls; builtin . ./x.sh; $P`, `P=ls; command -p eval "$(cat x)"; $P`,
+		`P=ls; X=source; $X ./x.sh; $P`, `P=ls; X=.; command $X ./x.sh; $P`,
+	} {
+		expectBash(t, []verdict{{in, askAll, false}})
+	}
+	expectBash(t, []verdict{
+		{`P=git; command source ./x.sh; $P push -f origin main`, append([]Class{ClassBranch}, askAll...), true},
+		{`P=ls; command -v source; $P`, nil, false},
+		{`P=ls; echo source; $P`, nil, false},
+		{`P=ls; X=echo; $X ./x.sh; $P`, nil, false},
+	})
+}
+
+// REQ-D1.10: a program given the name of a file that sets what a session may
+// do is asked about from each directory the call may be in.
+func TestAGuardedNameIsReadFromTheDirectoryMovedTo(t *testing.T) {
+	for _, in := range []string{
+		`cd .claude && node edit.js settings.json`, `cd ~/.claude && python3 edit.py settings.json`,
+		`cd .claude; node edit.js --out=settings.json`, `cd .git && node edit.js config`,
+		`cd "$D" && node edit.js settings.json`, `cd - && node edit.js ./settings.local.json`,
+		`env -C .claude node edit.js settings.json`, `sudo -D .claude touch settings.json`,
+		`sudo -D /other touch notes`,
+	} {
+		expectBash(t, []verdict{{in, askSecret, false}})
+	}
+	expectBash(t, []verdict{
+		{`cd ./src && node edit.js settings.json`, nil, false},
+		{`cd .claude && node edit.js notes.json`, nil, false},
+		{`cd .claude && cat settings.json`, nil, false},
+		{`cd "$D" && node edit.js README.md`, nil, false},
+		{`(cd .claude && ls); node edit.js settings.json`, nil, false},
+	})
+}
+
 // A call of many moves is read in time that grows with its length.
 func TestManyMovesAreReadInTime(t *testing.T) {
 	readsInLinearAllocs(t, "moves", 400, 60, func(n int) call.Call {
