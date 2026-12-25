@@ -2879,7 +2879,8 @@ drop_tower_identity() {
 # channel to answer it on and no receipt lock to protect its journal.
 release_classes='process locks scratch attention'
 
-# The locks this rung's worker dir can hold.
+# The locks a stop releases. arrival.lock is not one: its arrival outlives the
+# worker by a few minutes at most, and a dead one's place counts as free.
 lock_classes='journal.lock recover.lock launch.lock'
 
 # The pid files a worker dir records, which seed the process match alongside

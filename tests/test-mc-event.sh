@@ -533,7 +533,7 @@ else
 fi
 
 # A pruned event takes its marks with it, however many targets the store holds,
-# and leaves the other events' marks alone. The remover is one process.
+# and leaves the other events' marks alone. The removal starts two processes at most.
 for t in t1 t2 t3 t4 t5 t6; do
   mkdir -p "$fleet/attention/mission-control/small/marks/$t"
   printf 'submitted\n' >"$fleet/attention/mission-control/small/marks/$t/e5000.0001ab"

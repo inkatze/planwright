@@ -25,7 +25,7 @@ tmp=$(mktemp -d "${TMPDIR:-/tmp}/test-mc-event-cut.XXXXXX") || exit 1
 tmp=$(cd "$tmp" && pwd -P) || exit 1
 store=""
 cleanup() {
-  [ -z "$store" ] || [ ! -d "$store/events" ] || chmod 700 "$store/events"
+  [ -z "$store" ] || [ ! -d "$store/events" ] || chmod 700 "$store/events" "$store"/marks/*
   rm -rf "$tmp"
 }
 trap cleanup EXIT
@@ -140,6 +140,35 @@ if [ "$(id -u)" -eq 0 ]; then
 else
   shuts "events in a folder that cannot be searched keep their marks" "$shut:$PATH"
   shuts "and without perl too" "$tmp/shut-rm:$noperl"
+fi
+
+# One target's marks folder that nothing can be removed from: the event's other
+# marks go all the same, whichever folder is read first, and the prune stops.
+stuck() { # stuck <label> <PATH>
+  stuck_bad=""
+  for t in t1 t2; do
+    fill
+    chmod 500 "$store/marks/$t"
+    PATH=$2 prune_cut
+    chmod 700 "$store/marks/$t"
+    names "$store/events" >"$tmp/events"
+    for other in t1 t2; do
+      names "$store/marks/$other" >"$tmp/marks"
+      stuck_n=$(comm -13 "$tmp/events" "$tmp/marks" | grep -c .)
+      stuck_want=0
+      [ "$other" != "$t" ] || stuck_want=1
+      [ "$stuck_n" -eq "$stuck_want" ] || stuck_bad="$stuck_bad; $t shut: $stuck_n marks of removed events in $other, not $stuck_want"
+    done
+    [ "$RC" -ne 0 ] && [ "$(grep -c . "$tmp/events")" -eq 39 ] \
+      || stuck_bad="$stuck_bad; $t shut: exit $RC with $(grep -c . "$tmp/events") events left"
+  done
+  if [ -z "$stuck_bad" ]; then ok "$1"; else fail "$1$stuck_bad"; fi
+}
+if [ "$(id -u)" -eq 0 ]; then
+  echo "skip: a marks folder nothing can be removed from: root removes from it all the same"
+else
+  stuck "a mark that will not go keeps none of its event's others" "$PATH"
+  stuck "nor without perl" "$noperl"
 fi
 
 if [ "$failures" -ne 0 ]; then

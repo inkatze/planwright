@@ -174,12 +174,12 @@ old_ids() (
     }'
 )
 
-# drop_events <ids>: remove the events, one id per line, stopping at the first
-# that will not go. Each goes before its own marks, and the marks only once it
-# is gone: an event left without them would wake every target again. The next
-# event waits for them, so a prune that is killed leaves one event's marks at
-# most. One perl does it all where there is one, as a process or two for each
-# event made a prune of a few thousand take minutes.
+# drop_events <ids>: remove the events, one id per line, stopping after the
+# first that will not go whole. Each goes before its own marks, and the marks
+# only once it is gone: an event left without them would wake every target
+# again. The next event waits for them, so a prune that is killed leaves one
+# event's marks at most. One perl does it all where there is one, as a process
+# or two for each event made a prune of a few thousand take minutes.
 drop_events() {
   [ -n "$1" ] || return 0
   if command -v perl >/dev/null 2>&1; then
@@ -188,16 +188,19 @@ drop_events() {
       use strict;
       my ($prog, $store) = @ARGV;
       my $absent = 2; # ENOENT, on every system
-      sub refuse { print STDERR "$prog: cannot prune $_[0]: $!\n"; exit 1 }
+      my $refused = 0;
+      sub refuse { print STDERR "$prog: cannot prune $_[0]: $!\n"; $refused = 1 }
       while (my $id = <STDIN>) {
         chomp $id;
         unlink "$store/events/$id" or $! == $absent or refuse($id);
+        exit 1 if $refused;
         opendir my $marks, "$store/marks" or next;
         for my $target (readdir $marks) {
           my $dir = "$store/marks/$target";
           next if $target =~ /^\./ or -l $dir or !-d $dir;
-          unlink "$dir/$id" or $! == $absent or refuse("the marks of $id");
+          unlink "$dir/$id" or $! == $absent or refuse("a mark of $id");
         }
+        exit 1 if $refused;
       }
     ' -- "$prog" "$store"
     return
