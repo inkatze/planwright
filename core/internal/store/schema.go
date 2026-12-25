@@ -265,6 +265,18 @@ CREATE TABLE shadow_turns (
 CREATE TABLE sandbox_proofs (
   host TEXT NOT NULL, slice TEXT NOT NULL, version TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (host, slice, version)
 ) STRICT;
+`, `
+ALTER TABLE shadow_calls ADD COLUMN stops TEXT;
+ALTER TABLE shadow_calls ADD COLUMN stopped TEXT;
+ALTER TABLE shadow_calls ADD COLUMN differs TEXT;
+CREATE INDEX shadow_calls_use ON shadow_calls(session, tool_use);
+CREATE TABLE guard_refusals (
+  session TEXT NOT NULL, tool_use TEXT NOT NULL, guard TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (session, tool_use)
+) STRICT;
+CREATE TABLE sandbox_stops (
+  host TEXT NOT NULL, slice TEXT NOT NULL, version TEXT NOT NULL, stop TEXT NOT NULL, at INTEGER NOT NULL,
+  PRIMARY KEY (host, slice, version, stop)
+) STRICT;
 `}
 
 // prunable are the tables retention may trim. Work products and approval

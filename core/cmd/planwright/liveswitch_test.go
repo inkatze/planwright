@@ -131,7 +131,7 @@ func proven(t *testing.T, dir string, clk clock.Clock, slice string) {
 	defer s.Close()
 	sw, err := s.ReadSwitch(t.Context(), slice)
 	if err == nil {
-		err = s.ProveSandbox(t.Context(), hostName(), slice, sw.Version)
+		err = s.ProveSandbox(t.Context(), hostName(), slice, sw.Version, nil)
 	}
 	if err != nil {
 		t.Fatal(err)

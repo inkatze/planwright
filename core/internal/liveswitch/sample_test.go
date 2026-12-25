@@ -37,7 +37,7 @@ func trial(t *testing.T, unread, allowed int) *fixture {
 	for i := range unread {
 		f.shell(&Call{Session: "s", ToolUse: "u", Text: fmt.Sprintf("x%d=$(y)", i)})
 	}
-	if err := f.st.ProveSandbox(t.Context(), "host", sandboxed.Name, commit); err != nil {
+	if err := f.st.ProveSandbox(t.Context(), "host", sandboxed.Name, commit, nil); err != nil {
 		t.Fatal(err)
 	}
 	f.clk.Advance(4 * day)
@@ -300,13 +300,13 @@ func TestAWindowNeedsItsHostsProof(t *testing.T) {
 		f.see(sandboxed, "", sessionTypes...)
 		f.clk.Advance(4 * day)
 		if proof[0] != "" {
-			if err := f.st.ProveSandbox(t.Context(), proof[0], sandboxed.Name, proof[1]); err != nil {
+			if err := f.st.ProveSandbox(t.Context(), proof[0], sandboxed.Name, proof[1], nil); err != nil {
 				t.Fatal(err)
 			}
 		}
 		t.Log(name)
 		f.waits(f.eval(), sandboxed, "no run on the host its window opened on")
-		if err := f.st.ProveSandbox(t.Context(), "host", sandboxed.Name, commit); err != nil {
+		if err := f.st.ProveSandbox(t.Context(), "host", sandboxed.Name, commit, nil); err != nil {
 			t.Fatal(err)
 		}
 		if out := f.eval(); len(out.Flips) != 1 {

@@ -174,7 +174,7 @@ func TestEndedWindowsAreReadUntilTheSwitchGoesOn(t *testing.T) {
 // REQ-H1.14: a sandbox proof answers for its own host, slice and version.
 func TestASandboxProofIsForItsHostAndVersion(t *testing.T) {
 	s := open(t, options(t))
-	if err := s.ProveSandbox(t.Context(), "h", sandboxed, "v1"); err != nil {
+	if err := s.ProveSandbox(t.Context(), "h", sandboxed, "v1", nil); err != nil {
 		t.Fatal(err)
 	}
 	for _, c := range []struct {
@@ -185,7 +185,7 @@ func TestASandboxProofIsForItsHostAndVersion(t *testing.T) {
 			t.Errorf("%+v: proven %v, %v", c, got, err)
 		}
 	}
-	if err := s.ProveSandbox(t.Context(), "", sandboxed, "v1"); err == nil {
+	if err := s.ProveSandbox(t.Context(), "", sandboxed, "v1", nil); err == nil {
 		t.Error("a proof naming no host was recorded")
 	}
 }

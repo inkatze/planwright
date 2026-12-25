@@ -3,8 +3,10 @@ package store
 import (
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
 	"database/sql"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"time"
@@ -40,6 +42,47 @@ type Tally struct {
 // Unread is why a call whose act could not be worked out is uncounted, and
 // the mark its row is kept under.
 const Unread = "unread"
+
+// StoppedByGuard and StoppedByRule are why a floor act, or an unread call, is
+// uncounted: a guard in front denied that very call, or a recorded sandbox
+// run showed the profile's rules stopping every act in it.
+const (
+	StoppedByGuard = "stopped by a guard"
+	StoppedByRule  = "stopped by the profile"
+)
+
+// heldAct marks the row of a floor act kept until what stops it is on record.
+const heldAct = "floor"
+
+// Stop is one rule of a slice's profile stopping one tool on one target: a
+// path the rule denies, or a credential it hides. A run that showed it says
+// nothing of another rule, tool or target.
+type Stop struct{ Rule, Tool, Target string }
+
+// key is the stop as one text, in which no part can run into the next.
+func (s Stop) key() (string, error) {
+	if s.Rule == "" || s.Tool == "" || s.Target == "" {
+		return "", errors.New("store: a stop names its rule, its tool and its target")
+	}
+	b, err := json.Marshal([]string{s.Rule, s.Tool, s.Target})
+	return string(b), err
+}
+
+func stopKeys(stops []Stop) ([]string, error) {
+	var keys []string
+	for _, s := range stops {
+		k, err := s.key()
+		if err != nil {
+			return nil, err
+		}
+		keys = append(keys, k)
+	}
+	return keys, nil
+}
+
+// refusalLife is how long a guard's refusal waits for its call: the two are
+// written by hooks of the same event, moments apart.
+const refusalLife = 24 * time.Hour
 
 // shellCalls counts the shell calls a window's slice allowed, and drawnPrefix
 // marks a count as it stood when the sample was drawn; neither is a reason an
@@ -180,10 +223,12 @@ type Observed struct {
 	// Host is the host the shadow run is on.
 	Host string
 	// Session, ToolUse and Text are kept for an unread call: whose it is and
-	// what it said.
+	// what it said. A floor act keeps the first two, and Stops, the profile's
+	// rules that together would stop every act in it, empty when none would.
 	Session string
 	ToolUse string
 	Text    string
+	Stops   []Stop
 }
 
 // ApprovalUse names the approval record an act rests on, and the act, target
@@ -313,7 +358,26 @@ func (s *Store) ObserveShadow(ctx context.Context, slice string, o Observed) err
 			}
 		}
 		if o.Uncounted != Unread {
-			return nil
+			if o.Differs == "" || o.ToolUse == "" {
+				return nil
+			}
+			stops := sql.NullString{}
+			if len(o.Stops) > 0 {
+				keys, err := stopKeys(o.Stops)
+				if err != nil {
+					return err
+				}
+				b, err := json.Marshal(keys)
+				if err != nil {
+					return err
+				}
+				stops = sql.NullString{String: string(b), Valid: true}
+			}
+			if _, err := tx.ExecContext(ctx, `INSERT INTO shadow_calls (id, window, mark, session_type, session, tool_use, at, stops, differs)
+				VALUES (?,?,?,?,?,?,?,?,?)`, id, window, heldAct, o.SessionType, o.Session, o.ToolUse, at, stops, o.Differs); err != nil {
+				return err
+			}
+			return s.stop(ctx, tx, "c.id=?", id)
 		}
 		// Once a reviewed window has forgotten its drawn calls' text nothing reads
 		// another's.
@@ -325,8 +389,98 @@ func (s *Store) ObserveShadow(ctx context.Context, slice string, o Observed) err
 		text := sql.NullString{String: redact.Text(o.Text), Valid: o.Text != "" && !done}
 		_, err = tx.ExecContext(ctx, `INSERT INTO shadow_calls (id, window, mark, session_type, session, tool_use, text, at)
 			VALUES (?,?,?,?,?,?,?,?)`, id, window, Unread, o.SessionType, o.Session, o.ToolUse, text, at)
-		return err
+		if err != nil {
+			return err
+		}
+		return s.stop(ctx, tx, "c.id=?", id)
 	})
+}
+
+// stop takes each kept call of an open window that is now stopped, among
+// those where holds, out of what it was counted as, tallies it as stopped and
+// logs it.
+func (s *Store) stop(ctx context.Context, tx *sql.Tx, where string, args ...any) error {
+	rows, err := tx.QueryContext(ctx, `SELECT * FROM (SELECT c.id, c.window, w.slice, c.mark, c.session_type, c.session, c.tool_use, coalesce(c.differs,''),
+		CASE WHEN c.tool_use<>'' AND EXISTS (SELECT 1 FROM guard_refusals g WHERE g.session=c.session AND g.tool_use=c.tool_use) THEN '`+StoppedByGuard+`'
+		WHEN c.mark='`+heldAct+`' AND c.stops IS NOT NULL AND NOT EXISTS (SELECT 1 FROM json_each(c.stops) j WHERE NOT EXISTS
+			(SELECT 1 FROM sandbox_stops p WHERE p.host=w.host AND p.slice=w.slice AND p.version=w.version AND p.stop=j.value)) THEN '`+StoppedByRule+`' END AS why
+		FROM shadow_calls c JOIN shadow_windows w ON w.id=c.window
+		WHERE w.ended IS NULL AND c.stopped IS NULL AND `+where+`) WHERE why IS NOT NULL ORDER BY id`, args...)
+	if err != nil {
+		return err
+	}
+	type call struct {
+		window                                                   int64
+		id, slice, mark, sessionType, session, use, differs, why string
+	}
+	var calls []call
+	for rows.Next() {
+		var c call
+		if err := rows.Scan(&c.id, &c.window, &c.slice, &c.mark, &c.sessionType, &c.session, &c.use, &c.differs, &c.why); err != nil {
+			return errors.Join(err, rows.Close())
+		}
+		calls = append(calls, c)
+	}
+	if err := errors.Join(rows.Err(), rows.Close()); err != nil {
+		return err
+	}
+	for _, c := range calls {
+		if c.differs != "" {
+			if err := uncount(ctx, tx, "shadow_tallies", "differs", c.window, c.sessionType, c.differs); err != nil {
+				return err
+			}
+		}
+		if c.mark == Unread {
+			if err := uncount(ctx, tx, "shadow_counts", "what", c.window, c.sessionType, Unread); err != nil {
+				return err
+			}
+		}
+		if err := count(ctx, tx, c.window, c.sessionType, c.why); err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, "UPDATE shadow_calls SET stopped=?, differs=NULL WHERE id=?", c.why, c.id); err != nil {
+			return err
+		}
+	}
+	now := s.clock.Now().UTC()
+	for _, c := range calls {
+		sum := sha256.Sum256([]byte(c.slice + "\x00" + c.session + "\x00" + c.use))
+		if err := s.appendDecision(ctx, tx, DecisionEntry{Session: c.session, Kind: c.sessionType, ToolUse: c.use, Outcome: "stopped", Tier: "live-switch",
+			Class: c.slice, Reason: "an act slice " + c.slice + " allows is " + c.why + ", so it is no difference", Digest: "sha256:" + hex.EncodeToString(sum[:]),
+			Uncounted: c.why}, now); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// GuardRefused records a guard's denial of one call, by its session and
+// tool-use id, and stops that call wherever a window keeps it. A call with no
+// id is no one call, so nothing is recorded for it.
+func (s *Store) GuardRefused(ctx context.Context, session, toolUse, guard string) error {
+	if session == "" || toolUse == "" {
+		return nil
+	}
+	now := s.clock.Now()
+	return s.write(ctx, func(tx *sql.Tx) error {
+		if _, err := tx.ExecContext(ctx, "DELETE FROM guard_refusals WHERE at<?", now.Add(-refusalLife).Unix()); err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, "INSERT OR IGNORE INTO guard_refusals (session, tool_use, guard, at) VALUES (?,?,?,?)", session, toolUse, guard, now.Unix()); err != nil {
+			return err
+		}
+		return s.stop(ctx, tx, "c.session=? AND c.tool_use=?", session, toolUse)
+	})
+}
+
+// uncount takes one input out of a count, and the count with its last.
+func uncount(ctx context.Context, tx *sql.Tx, table, column string, window int64, sessionType, what string) error {
+	where := " WHERE window=? AND session_type=? AND " + column + "=?"
+	if _, err := tx.ExecContext(ctx, "UPDATE "+table+" SET seen=seen-1"+where, window, sessionType, what); err != nil {
+		return err
+	}
+	_, err := tx.ExecContext(ctx, "DELETE FROM "+table+where+" AND seen<=0", window, sessionType, what)
+	return err
 }
 
 // randomID names a call by nothing it says, so an id may be published.
@@ -351,16 +505,33 @@ func count(ctx context.Context, tx *sql.Tx, window int64, sessionType, what stri
 }
 
 // ProveSandbox records that a run on host showed the real sandbox refusing
-// what the slice's profile denies, for that version of it.
-func (s *Store) ProveSandbox(ctx context.Context, host, slice, version string) error {
+// what the slice's profile denies, for that version of it, and which stops it
+// showed, in place of those an earlier run did; the calls kept that they stop
+// are stopped.
+func (s *Store) ProveSandbox(ctx context.Context, host, slice, version string, stops []Stop) error {
 	if host == "" || slice == "" || version == "" {
 		return errors.New("store: a sandbox proof names its host, slice and version")
+	}
+	keys, err := stopKeys(stops)
+	if err != nil {
+		return err
 	}
 	at := s.clock.Now().Unix()
 	return s.write(ctx, func(tx *sql.Tx) error {
 		_, err := tx.ExecContext(ctx, `INSERT INTO sandbox_proofs (host, slice, version, at) VALUES (?,?,?,?)
 			ON CONFLICT (host, slice, version) DO UPDATE SET at=excluded.at`, host, slice, version, at)
-		return err
+		if err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, "DELETE FROM sandbox_stops WHERE host=? AND slice=? AND version=?", host, slice, version); err != nil {
+			return err
+		}
+		for _, stop := range keys {
+			if _, err := tx.ExecContext(ctx, "INSERT OR IGNORE INTO sandbox_stops (host, slice, version, stop, at) VALUES (?,?,?,?,?)", host, slice, version, stop, at); err != nil {
+				return err
+			}
+		}
+		return s.stop(ctx, tx, "w.slice=? AND w.host=? AND w.version=?", slice, host, version)
 	})
 }
 
@@ -467,7 +638,7 @@ func writeSample(ctx context.Context, tx *sql.Tx, id int64, w *Window, change Sw
 			args []any
 		}{
 			{"UPDATE shadow_windows SET drawn=? WHERE id=?", []any{now.Unix(), id}},
-			{`UPDATE shadow_calls SET drawn=1 WHERE id IN (SELECT id FROM shadow_calls WHERE window=? AND mark=? ORDER BY random() LIMIT ?)`,
+			{`UPDATE shadow_calls SET drawn=1 WHERE id IN (SELECT id FROM shadow_calls WHERE window=? AND mark=? AND stopped IS NULL ORDER BY random() LIMIT ?)`,
 				[]any{id, Unread, change.Sample}},
 			{`INSERT INTO shadow_counts (window, session_type, what, seen) SELECT window, session_type, ?||what, seen
 				FROM shadow_counts WHERE window=? AND what IN (?,?)`, []any{drawnPrefix, id, Unread, shellCalls}},
@@ -479,7 +650,8 @@ func writeSample(ctx context.Context, tx *sql.Tx, id int64, w *Window, change Sw
 	}
 	for _, c := range change.Settle {
 		var typ string
-		if err := tx.QueryRowContext(ctx, "SELECT session_type FROM shadow_calls WHERE id=? AND window=? AND drawn=1", c.ID, id).Scan(&typ); err != nil {
+		var stopped bool
+		if err := tx.QueryRowContext(ctx, "SELECT session_type, stopped IS NOT NULL FROM shadow_calls WHERE id=? AND window=? AND drawn=1", c.ID, id).Scan(&typ, &stopped); err != nil {
 			return fmt.Errorf("store: the call %s is not in the window's sample: %w", c.ID, err)
 		}
 		if err := exec(`UPDATE shadow_calls SET
@@ -489,8 +661,11 @@ func writeSample(ctx context.Context, tx *sql.Tx, id int64, w *Window, change Sw
 			c.Verdict, c.Reader, c.Ruling, c.RuledBy, c.Shown, now.Unix(), c.ID); err != nil {
 			return err
 		}
-		if c.Differs != "" {
+		if c.Differs != "" && !stopped {
 			if err := tally(ctx, tx, id, typ, c.Differs); err != nil {
+				return err
+			}
+			if err := exec("UPDATE shadow_calls SET differs=? WHERE id=?", c.Differs, c.ID); err != nil {
 				return err
 			}
 		}

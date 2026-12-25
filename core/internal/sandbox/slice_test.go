@@ -28,7 +28,7 @@ type switchFixture struct {
 func (f *switchFixture) prove() {
 	f.t.Helper()
 	version, _ := Slice.Checks("")
-	if err := f.st.ProveSandbox(context.Background(), "host", Slice.Name, version); err != nil {
+	if err := f.st.ProveSandbox(context.Background(), "host", Slice.Name, version, nil); err != nil {
 		f.t.Fatal(err)
 	}
 }
