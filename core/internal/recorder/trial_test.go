@@ -532,7 +532,7 @@ func TestAFailedLoopQueryKeepsAnUnlistedDifference(t *testing.T) {
 		{"a list a step halted", func(f *fixture, run string) {
 			f.step(run, conv, "polish", "halted")
 		}, map[string]int64{"": 1}},
-		{"a step with no record", func(*fixture, string) {}, map[string]int64{"intended no-record": 1}},
+		{"no step recorded at all", func(*fixture, string) {}, map[string]int64{"intended no-record": 1}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
