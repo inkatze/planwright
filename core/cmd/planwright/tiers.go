@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"slices"
 	"strings"
 	"time"
 
@@ -22,6 +23,11 @@ const tiersUsage = "usage: planwright tiers resolve <key> <column> | select <key
 
 // tiersDeadline bounds a judgement, which a launch waits on.
 var tiersDeadline = 20 * time.Second
+
+// tierExits are the exits that answer a call, the ones
+// scripts/allocation-select.sh takes from the core. The settings' resolver
+// passes on any other exit of what it runs, as when that was killed.
+var tierExits = []int{exitOK, exitUsage, 4, 5}
 
 // tierCall resolves one call: what it prints, what it says beside that, and
 // its exit code.
@@ -73,7 +79,7 @@ func tiersCmd(ctx context.Context, args []string, clk clock.Clock, out, errw io.
 // `switch<TAB>live` and the core's answer: an `out<TAB>` or `err<TAB>` line
 // for each line of either stream, then `exit<TAB><code>`. It fails, printing
 // nothing and comparing nothing, where the switch cannot be read or the
-// settings' resolver did not run to an exit of its own, and the script's answer
+// settings' resolver did not end on one of tierExits, and the script's answer
 // stands.
 func tiersJudge(ctx context.Context, root string, args []string, clk clock.Clock, out, errw io.Writer) int {
 	fs := flag.NewFlagSet("tiers judge", flag.ContinueOnError)
@@ -114,7 +120,7 @@ func tiersJudge(ctx context.Context, root string, args []string, clk clock.Clock
 	if ctx.Err() != nil {
 		return fail(context.Cause(ctx))
 	}
-	if code == exitFailed {
+	if !slices.Contains(tierExits, code) {
 		return fail(errors.New("no answer: " + strings.TrimSpace(notes)))
 	}
 	if live && !thrown {

@@ -155,28 +155,35 @@ func TestLiveTheCoresTierIsTheAnswer(t *testing.T) {
 	}
 }
 
-// A settings resolver that never reached an exit gives the core no answer, so
-// the script's stands.
+// A settings resolver that died, or that ended on the exit of something it ran
+// that died, gives the core no answer, so the script's stands.
 func TestAResolverThatDiedIsNoAnswer(t *testing.T) {
-	d := newTierDesk(t)
-	root := t.TempDir()
-	if err := os.Mkdir(filepath.Join(root, "scripts"), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(root, "scripts", "resolve-config-knob.sh"), []byte("kill -9 $$\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("PLANWRIGHT_ROOT", root)
-	for _, what := range []string{"off", "live"} {
-		if what == "live" {
-			d.sw(live())
-		}
-		if rc, out, errw := d.run("judge", "--shell-exit", "0", "--shell-out", unitTier, "--", "select", "execution"); rc != exitFailed || out != "" || !strings.Contains(errw, "killed") {
-			t.Errorf("%s: exit %d, %q, %q", what, rc, out, errw)
-		}
-		if seen, differs := d.sw(nil); seen != 0 || differs != "" {
-			t.Errorf("%s: the trial counted %d, differing on %q", what, seen, differs)
-		}
+	for _, tc := range []struct{ name, resolver, says string }{
+		{"killed", "kill -9 $$\n", "killed"},
+		{"its reader killed", "exit 137\n", "exit status 137"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			d := newTierDesk(t)
+			root := t.TempDir()
+			if err := os.Mkdir(filepath.Join(root, "scripts"), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(root, "scripts", "resolve-config-knob.sh"), []byte(tc.resolver), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			t.Setenv("PLANWRIGHT_ROOT", root)
+			for _, what := range []string{"off", "live"} {
+				if what == "live" {
+					d.sw(live())
+				}
+				if rc, out, errw := d.run("judge", "--shell-exit", "0", "--shell-out", unitTier, "--", "select", "execution"); rc != exitFailed || out != "" || !strings.Contains(errw, tc.says) {
+					t.Errorf("%s: exit %d, %q, %q", what, rc, out, errw)
+				}
+				if seen, differs := d.sw(nil); seen != 0 || differs != "" {
+					t.Errorf("%s: the trial counted %d, differing on %q", what, seen, differs)
+				}
+			}
+		})
 	}
 }
 
