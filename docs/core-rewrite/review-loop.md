@@ -8,7 +8,8 @@ store (core-rewrite REQ-G1.1, REQ-G1.2, REQ-G1.10).
 
 - **Lens sets from the diff.** The first pass reviews the branch: the files
   that differ between the branch's merge base and its head. Each later pass
-  reviews only the files the pass before it changed, and any commit made
+  reviews only the files the pass before it changed, those it left
+  uncommitted included, and any commit made
   since that pass ended, which it starts from and so gates. A pass's lens
   sets come from its files: prose (`.md`, `.markdown`, `.mdx`, `.rst`,
   `.adoc`) takes the spec set, anything else the code set (`.txt` included,
@@ -17,7 +18,9 @@ store (core-rewrite REQ-G1.1, REQ-G1.2, REQ-G1.10).
   names only those two of that doc's classes; an inception bundle or
   human-facing output still takes the set the doc selects for it.
 - **Stop on a pass that applies nothing.** A pass applied something when the
-  head moved over it. The next `begin` after one that did not prints `stop
+  head moved over it, or when it ended with uncommitted changes, an untracked
+  file that is not ignored included; a work tree git could not read then is not
+  taken as clean. The next `begin` after one that did not prints `stop
   converged`, and so does one with no file left to review, in both cases
   only while no commit has been made since that pass ended (a commit since
   is gated by another pass, even one restoring a tree reviewed before).
@@ -47,18 +50,23 @@ and `start` prints it: `rule live` or `rule replaced`.
 Under `rule replaced` the loop runs as the polish skill did before the core:
 every pass reviews the branch, the loop stops after a pass the session
 reports (`end --new <count>`) as finding nothing new, ten passes at most
-whatever the cap setting says, no budget, and the core runs no gate. Each
+whatever the cap setting says, no budget, and the core runs no gate. The core
+still reads the work tree as each pass ends and keeps it with the pass, for
+the comparison alone. Each
 loop that ends is then compared with where the new rule would have ended it:
 
 - `end-head`: the head the new rule would have stopped at, under the
   current cap and budget, differs from the head the loop ended on (a fix the
   new rule would not have reached);
 - `scope`: before that stop, a pass's fixes touched a file outside those the
-  pass before it changed and those of commits made before either of the two
+  pass before it changed or left uncommitted and those of commits made before
+  either of the two
   since the pass ahead of them ended (a fix the narrowed lens set would not
   have looked at).
 
-A loop with neither goes into the window as agreeing. Each is recorded under
+A loop with neither goes into the window as agreeing. One whose stop under the
+new rule turns on a work tree that could not be read is not compared, and the
+call says so. Each is recorded under
 the version of the rule that judged it.
 
 ## Where review time went, before the rule

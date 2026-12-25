@@ -195,6 +195,16 @@ func (c *loopCall) changed(from, to string) ([]string, error) {
 	return files, nil
 }
 
+// tree reads the work tree a pass leaves. One that cannot be read never fails
+// the call: the pass keeps no reading, which no rule takes as clean.
+func (c *loopCall) tree() reviewloop.Tree {
+	left, err := reviewloop.ReadTree(func(args ...string) ([]byte, error) { return git(c.wt, args...) })
+	if err != nil {
+		fmt.Fprintln(c.errw, "review-loop: the work tree could not be read, so the pass is not taken as leaving it clean:", err)
+	}
+	return left
+}
+
 func (c *loopCall) start(ctx context.Context) error {
 	base, err := c.rev(c.flags["--base"])
 	if err != nil {
@@ -376,14 +386,15 @@ func (c *loopCall) end(ctx context.Context) int {
 	}
 	var pass int
 	var applied bool
+	left := c.tree()
 	_, err = c.update(ctx, func(l *reviewloop.Loop) error {
 		p := l.Passes[len(l.Passes)-1]
 		files, err := c.changed(p.StartHead, head)
 		if err != nil {
 			return err
 		}
-		pass, applied = len(l.Passes), p.StartHead != head
-		return reviewloop.End(l, c.clk.Now(), head, max(newFound, 0), files)
+		pass, applied = len(l.Passes), p.StartHead != head || l.Live && !left.Clean
+		return reviewloop.End(l, c.clk.Now(), head, max(newFound, 0), files, left)
 	})
 	if err != nil {
 		return c.fail(err)
@@ -426,13 +437,15 @@ func (c *loopCall) finish(ctx context.Context) error {
 	cfg, cfgErr := loopConfig(ctx, c.root)
 	l, err := c.update(ctx, func(l *reviewloop.Loop) error {
 		var files []string
+		var left reviewloop.Tree
 		if n := len(l.Passes); n > 0 && l.Passes[n-1].Ended.IsZero() {
+			left = c.tree()
 			var err error
 			if files, err = c.changed(l.Passes[n-1].StartHead, head); err != nil {
 				return err
 			}
 		}
-		return reviewloop.Finish(l, c.clk.Now(), head, c.flags["--outcome"], files)
+		return reviewloop.Finish(l, c.clk.Now(), head, c.flags["--outcome"], files, left)
 	})
 	if err != nil {
 		return err
@@ -455,6 +468,7 @@ func (c *loopCall) observe(ctx context.Context, l reviewloop.Loop, cfg reviewloo
 	}
 	differs, judged := reviewloop.Shadow(l, cfg)
 	if !judged {
+		fmt.Fprintln(c.errw, "review-loop: the loop was not compared: it holds no pass, its limits are not set, or where it would have stopped turns on a work tree that was not read")
 		return
 	}
 	if err := c.m.Trial(ctx, reviewloop.Slice.Name, "", liveswitch.Observation{Differs: differs}); err != nil {

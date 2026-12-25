@@ -227,6 +227,76 @@ func TestTheReviewLoopTakesACommitBetweenPasses(t *testing.T) {
 	}
 }
 
+// REQ-G1.1, REQ-H1.14: a pass that ends with uncommitted changes applied
+// something, an untracked file the repository's settings hide included: the
+// loop goes on over those files and converges only once a pass ends clean.
+func TestTheReviewLoopGoesOnOverUncommittedChanges(t *testing.T) {
+	f := newLoopFixture(t, true)
+	gitT(t, f.wt, "config", "status.showUntrackedFiles", "no")
+	id := f.start()
+	f.loop("begin", "--loop", id)
+	writeFile(t, filepath.Join(f.wt, "a.go"), "a fix left uncommitted\n")
+	writeFile(t, filepath.Join(f.wt, "new file.md"), "untracked\n")
+	if rc, lines := f.loop("end", "--loop", id); rc != exitOK || lines[0] != "ended 1 applied" || f.gateRuns() != 0 {
+		t.Fatalf("a pass ending with uncommitted changes: exit %d, %q, %d gate runs", rc, lines, f.gateRuns())
+	}
+	rc, lines := f.loop("begin", "--loop", id)
+	if rc != exitOK || !slices.Equal(lines, []string{"pass 2", "class code", "class spec", "file a.go", "file new file.md"}) {
+		t.Fatalf("the pass after it: exit %d, %q", rc, lines)
+	}
+	if err := os.Remove(filepath.Join(f.wt, "new file.md")); err != nil {
+		t.Fatal(err)
+	}
+	gitT(t, f.wt, "checkout", "-q", "--", "a.go")
+	if rc, lines := f.loop("end", "--loop", id); rc != exitOK || lines[0] != "ended 2 unchanged" {
+		t.Fatalf("a clean pass: exit %d, %q", rc, lines)
+	}
+	if rc, lines := f.loop("begin", "--loop", id); rc != exitOK || !slices.Equal(lines, []string{"stop converged"}) {
+		t.Fatalf("after a clean pass that applied nothing: exit %d, %q", rc, lines)
+	}
+}
+
+// REQ-H1.14: with the switch off the work tree is only kept with the pass:
+// uncommitted changes, and a tree git cannot read, leave every line and exit
+// as they were.
+func TestTheReviewLoopWithTheSwitchOffOnlyKeepsTheWorkTree(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		do   func(f *loopFixture)
+		want reviewloop.Tree
+	}{
+		{"clean", func(*loopFixture) {}, reviewloop.Tree{Clean: true}},
+		{"uncommitted", func(f *loopFixture) { writeFile(f.t, filepath.Join(f.wt, "b.go"), "x\n") }, reviewloop.Tree{Uncommitted: []string{"b.go"}}},
+		{"unread", func(f *loopFixture) { writeFile(f.t, filepath.Join(f.wt, ".git", "index"), "no index") }, reviewloop.Tree{}},
+	} {
+		f := newLoopFixture(t, false)
+		id := f.start()
+		f.loop("begin", "--loop", id)
+		tc.do(f)
+		if rc, lines := f.loop("end", "--loop", id, "--new", "0"); rc != exitOK || !slices.Equal(lines, []string{"ended 1 unchanged"}) {
+			t.Errorf("%s: the pass's end: exit %d, %q", tc.name, rc, lines)
+		}
+		if got := f.stored(id).Passes[0].Tree; got.Clean != tc.want.Clean || !slices.Equal(got.Uncommitted, tc.want.Uncommitted) {
+			t.Errorf("%s: the pass keeps %+v, want %+v", tc.name, got, tc.want)
+		}
+		if rc, lines := f.loop("begin", "--loop", id); rc != exitOK || !slices.Equal(lines, []string{"stop converged"}) {
+			t.Errorf("%s: after a pass with no new disposition: exit %d, %q", tc.name, rc, lines)
+		}
+	}
+}
+
+// A pass the skill stops keeps the work tree it leaves too.
+func TestAStoppedPassKeepsItsWorkTree(t *testing.T) {
+	f := newLoopFixture(t, false)
+	id := f.start()
+	f.loop("begin", "--loop", id)
+	writeFile(t, filepath.Join(f.wt, "b.go"), "x\n")
+	f.loop("finish", "--loop", id, "--outcome", "loop-detection")
+	if got := f.stored(id).Passes[0].Tree; got.Clean || !slices.Equal(got.Uncommitted, []string{"b.go"}) {
+		t.Errorf("the stopped pass keeps %+v", got)
+	}
+}
+
 // A gate file is a regular file holding a bounded command: anything else is
 // refused, a FIFO at once rather than waiting on a writer.
 func TestTheReviewLoopRefusesABadGateFile(t *testing.T) {

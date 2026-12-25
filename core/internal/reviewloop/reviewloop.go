@@ -70,6 +70,33 @@ type GateRun struct {
 	Ended time.Time `json:"ended"`
 }
 
+// Tree is what the core read of the work tree as a pass ended. A tree that
+// could not be read is not Clean and lists nothing.
+type Tree struct {
+	Clean bool `json:"clean,omitempty"`
+	// Uncommitted are the files whose changes no commit holds, untracked ones
+	// included.
+	Uncommitted []string `json:"uncommitted,omitempty"`
+}
+
+// ReadTree reads a work tree with git, which runs in it. It is here, in the
+// digest of the rule, because what counts as clean decides where a loop stops.
+func ReadTree(git func(args ...string) ([]byte, error)) (Tree, error) {
+	// A submodule's own files are left out, since reading them runs git in it.
+	b, err := git("--no-optional-locks", "status", "--porcelain", "-z", "--no-renames", "--untracked-files=all", "--ignore-submodules=dirty")
+	if err != nil {
+		return Tree{}, err
+	}
+	var files []string
+	for e := range strings.SplitSeq(string(b), "\x00") {
+		// Two status letters and a space come before each name.
+		if len(e) > 3 {
+			files = append(files, e[3:])
+		}
+	}
+	return Tree{Clean: len(files) == 0, Uncommitted: files}, nil
+}
+
 // Pass is one review pass.
 type Pass struct {
 	StartHead string    `json:"start_head"`
@@ -81,9 +108,10 @@ type Pass struct {
 	Classes []string `json:"classes"`
 	// New is the count of new dispositions the session reported, which the
 	// replaced rule converges on; Changed the files the pass's commits touched.
-	New     int       `json:"new"`
-	Changed []string  `json:"changed"`
-	Gates   []GateRun `json:"gates,omitempty"`
+	New     int      `json:"new"`
+	Changed []string `json:"changed"`
+	Tree
+	Gates []GateRun `json:"gates,omitempty"`
 	// Between is, on a loop the replaced rule decides, the files commits made
 	// since the pass before ended touched: the new rule would review them here.
 	Between []string `json:"between,omitempty"`
@@ -165,6 +193,12 @@ func Scope(l *Loop, head string) (from, to string) {
 	return l.Passes[len(l.Passes)-1].StartHead, head
 }
 
+// still reports whether the pass left the head where it started.
+func (p Pass) still() bool { return p.StartHead == p.EndHead }
+
+// unread reports whether the work tree the pass left could not be read.
+func (t Tree) unread() bool { return !t.Clean && len(t.Uncommitted) == 0 }
+
 func (l *Loop) open() *Pass {
 	if n := len(l.Passes); n > 0 && l.Passes[n-1].Ended.IsZero() {
 		return &l.Passes[n-1]
@@ -183,6 +217,10 @@ func Begin(l *Loop, cfg Config, now time.Time, head string, files []string) (Dec
 	}
 	if l.Live && (cfg.Cap < 1 || cfg.Budget <= 0) {
 		return Decision{}, refuse("the round cap and the wall-clock budget must both be set")
+	}
+	// What a pass left uncommitted it changed too, and no commit range shows it.
+	if n := len(l.Passes); l.Live && n > 0 {
+		files = slices.Concat(files, l.Passes[n-1].Uncommitted)
 	}
 	if outcome := stopBefore(l, cfg, now, head, files); outcome != "" {
 		l.Outcome, l.Ended = outcome, now
@@ -216,10 +254,15 @@ func stopBefore(l *Loop, cfg Config, now time.Time, head string, files []string)
 		return ""
 	}
 	// A head moved since the last pass was never gated, even when its tree
-	// matches one reviewed before, so only an unmoved head converges.
-	unmoved := n == 0 || l.Passes[n-1].EndHead == head
+	// matches one reviewed before, so only an unmoved head converges, and only
+	// over a pass that left nothing uncommitted.
+	settled, still := n == 0, false
+	if n > 0 {
+		last := l.Passes[n-1]
+		settled, still = last.EndHead == head && last.Clean, last.still()
+	}
 	switch {
-	case unmoved && (len(files) == 0 || n > 0 && l.Passes[n-1].StartHead == l.Passes[n-1].EndHead):
+	case settled && (len(files) == 0 || still):
 		return OutcomeConverged
 	case n >= cfg.Cap:
 		return OutcomeCap
@@ -261,8 +304,9 @@ func RecordGate(l *Loop, g GateRun) error {
 }
 
 // End closes the pass under way at head, once Next allows it, with the new
-// dispositions the session counted and the files the pass's commits changed.
-func End(l *Loop, now time.Time, head string, newFound int, changed []string) error {
+// dispositions the session counted, the files the pass's commits changed and
+// the work tree it leaves.
+func End(l *Loop, now time.Time, head string, newFound int, changed []string, left Tree) error {
 	a, err := Next(l, head)
 	if err != nil {
 		return err
@@ -273,20 +317,21 @@ func End(l *Loop, now time.Time, head string, newFound int, changed []string) er
 	if newFound < 0 {
 		return refuse("a count of new dispositions is never negative")
 	}
-	closePass(l.open(), now, head, newFound, changed)
+	closePass(l.open(), now, head, newFound, changed, left)
 	return nil
 }
 
-func closePass(p *Pass, now time.Time, head string, newFound int, changed []string) {
+func closePass(p *Pass, now time.Time, head string, newFound int, changed []string, left Tree) {
 	changed = slices.Clone(changed)
 	slices.Sort(changed)
-	p.EndHead, p.Ended, p.New, p.Changed = head, now, newFound, slices.Compact(changed)
+	p.EndHead, p.Ended, p.New, p.Changed, p.Tree = head, now, newFound, slices.Compact(changed), left
 }
 
 // Finish ends the loop on the skill's own stop (a safety condition), named
 // by a word that is none of the core's own outcomes; a pass under way ends
-// at head, changed being the files its commits touched.
-func Finish(l *Loop, now time.Time, head, outcome string, changed []string) error {
+// at head, changed being the files its commits touched and left the work tree
+// it leaves.
+func Finish(l *Loop, now time.Time, head, outcome string, changed []string, left Tree) error {
 	if l.Outcome != "" {
 		return refuse("the loop ended (%s)", l.Outcome)
 	}
@@ -294,7 +339,7 @@ func Finish(l *Loop, now time.Time, head, outcome string, changed []string) erro
 		return refuse("%q cannot name the skill's own stop", outcome)
 	}
 	if p := l.open(); p != nil {
-		closePass(p, now, head, p.New, changed)
+		closePass(p, now, head, p.New, changed, left)
 	}
 	l.Outcome, l.Ended = outcome, now
 	return nil
@@ -304,8 +349,9 @@ func Finish(l *Loop, now time.Time, head, outcome string, changed []string) erro
 // rule, under cfg, would have ended it: on the head it ends at, and on
 // whether each later pass's fixes lay in the files the new rule would have
 // had it review (those of the range the pass before moved, commits made
-// before it included, and those of commits made since). A loop still running, one the new rule decided, or limits not set
-// are not judged.
+// before it included, those it left uncommitted, and those of commits made
+// since). A loop still running, one the new rule decided, limits not set, or
+// a loop whose stop turns on a work tree that was not read are not judged.
 func Shadow(l Loop, cfg Config) (differs string, judged bool) {
 	if l.Live || l.Outcome == "" || len(l.Passes) == 0 || cfg.Cap < 1 || cfg.Budget <= 0 {
 		return "", false
@@ -317,7 +363,7 @@ func Shadow(l Loop, cfg Config) (differs string, judged bool) {
 			return l.Passes[0].Files
 		}
 		prev := l.Passes[i-1]
-		return slices.Concat(prev.Between, prev.Changed, l.Passes[i].Between)
+		return slices.Concat(prev.Between, prev.Changed, prev.Uncommitted, l.Passes[i].Between)
 	}
 	newStart := func(i int) string {
 		if i == 0 {
@@ -328,14 +374,21 @@ func Shadow(l Loop, cfg Config) (differs string, judged bool) {
 	stop := len(l.Passes)
 	for i, p := range l.Passes {
 		files := scope(i)
-		if i > 0 {
-			prev := l.Passes[i-1]
-			if prev.EndHead == p.StartHead && (len(files) == 0 || newStart(i-1) == prev.EndHead) {
-				stop = i
-				break
-			}
-		}
 		if i >= cfg.Cap || p.Began.Sub(l.Started) >= cfg.Budget || (i == 0 && len(files) == 0) {
+			stop = i
+			break
+		}
+		if i == 0 {
+			continue
+		}
+		prev := l.Passes[i-1]
+		if prev.EndHead != p.StartHead || len(files) > 0 && newStart(i-1) != prev.EndHead {
+			continue
+		}
+		if prev.unread() {
+			return "", false
+		}
+		if prev.Clean {
 			stop = i
 			break
 		}
