@@ -45,10 +45,12 @@ const (
 
 // launchDeadline bounds an admission, which reads the forge, and
 // shadowDeadline the shadow's comparison, which a launch waits on while the
-// check decides nothing.
+// check decides nothing. raiseDeadline bounds one event of an input that could
+// not be read, which is raised after the admission's time is up too.
 var (
 	launchDeadline = 2 * time.Minute
 	shadowDeadline = 20 * time.Second
+	raiseDeadline  = 10 * time.Second
 )
 
 // launchMark is left in the fleet home once the check has decided there: from
@@ -247,6 +249,8 @@ func (c *launchCall) check(landing func(context.Context, admission.Ask) admissio
 			return c.event(ctx, a, kind, "allowed past the "+r.Input+" hold because the operator asked ("+r.Why+")")
 		},
 		Raise: func(ctx context.Context, a admission.Ask, r admission.Reading) error {
+			ctx, cancel := judgeWithin(context.WithoutCancel(ctx), c.clk, raiseDeadline)
+			defer cancel()
 			return c.event(ctx, a, "launch-input-unreadable", r.Input+" could not be read, so the launch is held: "+r.Why)
 		},
 	}

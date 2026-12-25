@@ -511,3 +511,19 @@ func TestALostSwitchRecordIsNotASwitchTurnedOff(t *testing.T) {
 		t.Errorf("turned off by the operator: exit %d, %q", rc, out)
 	}
 }
+
+// core-rewrite REQ-A1.3.
+func TestALaunchHeldAtItsDeadlineIsRaised(t *testing.T) {
+	d := newLaunchDesk(t)
+	was := launchDeadline
+	launchDeadline = 0
+	t.Cleanup(func() { launchDeadline = was })
+	if rc, out, errw := d.launch("admit", "--operator-asked"); rc != exitHeld || !strings.Contains(out, "could not be read") {
+		t.Errorf("exit %d, %q, %q", rc, out, errw)
+	}
+	for _, input := range []string{"usage", "bound", "landing"} {
+		if want := "launch-input-unreadable " + launchName + " " + input; !strings.Contains(d.events(), want) {
+			t.Errorf("no %q in %q", want, d.events())
+		}
+	}
+}
