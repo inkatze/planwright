@@ -891,7 +891,8 @@ func (s *Store) Prune(ctx context.Context, table string, l Limit) (int64, error)
 		keep := ""
 		switch table {
 		case "decisions":
-			// A slice's go-live report shows these, however late it comes.
+			// A slice's go-live report shows those that say what they held,
+			// however late it comes; no column here tells them from the rest.
 			keep = "outcome<>'" + Excused + "' AND "
 		case "prompts":
 			keep = "state<>'pending' AND id NOT IN (SELECT prompt FROM inbox) AND "
