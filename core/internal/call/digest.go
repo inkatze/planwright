@@ -9,8 +9,8 @@ import (
 
 // Digest identifies the call itself, apart from who made it and where: the
 // session's kind, the tool and the input the engine judges. A shell tool's
-// description and limits decide nothing, so a call made again with others is
-// the same call.
+// description and limits are left out, so a call made again with others is the
+// same call, though the floor still refuses a credential in any of them.
 func Digest(kind string, c Call) string {
 	in := string(c.Input)
 	var fields map[string]any
