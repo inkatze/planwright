@@ -223,7 +223,10 @@ func (c *call) write(ctx context.Context) int {
 	switch {
 	case suite:
 	case completion:
-		if _, err := steps.CompletePoint(sr, f["--point"], now); err != nil {
+		if c.last, err = c.lastPass(ctx, f["--point"]); err != nil {
+			return c.decided(err)
+		}
+		if _, err := steps.CompletePoint(sr, f["--point"], c.last, now); err != nil {
 			return c.decided(err)
 		}
 		args = append(args, "--head", end)
@@ -256,7 +259,7 @@ func (c *call) judge(sr *store.StepRun, f map[string]string, now time.Time) (ste
 			}
 		}
 	}
-	return apply(sr, rec, false, time.Time{}, "", now)
+	return apply(sr, rec, nil, false, time.Time{}, "", now)
 }
 
 // passable is a start the retained body lets through. That body judges a
@@ -386,7 +389,7 @@ func (c *call) take(ctx context.Context, out []byte, begins bool, began time.Tim
 				if err := rec.named(); err != nil {
 					return err
 				}
-				st, err := apply(sr, rec, begins, began, head, now)
+				st, err := apply(sr, rec, c.last, begins, began, head, now)
 				if err != nil {
 					return err
 				}
@@ -478,7 +481,9 @@ func (c *call) runnerBegin(ctx context.Context) int {
 
 // observe adds a completion the retained body accepted to the slice's shadow
 // record: whether the machine, walked through the same run, agrees. A
-// failure here changes nothing the caller sees.
+// completion is observed once, as it is written, so a failure here leaves it
+// uncompared for good, with whatever step the machine refused before it, and
+// changes nothing the caller sees.
 func (c *call) observe(ctx context.Context, mech *liveswitch.Mechanism) {
 	f, ok := flags(c.rest)
 	if !ok || !runID.MatchString(f["--run"]) || c.locate(ctx) != nil {
@@ -488,10 +493,19 @@ func (c *call) observe(ctx context.Context, mech *liveswitch.Mechanism) {
 	if err != nil {
 		return
 	}
-	differs, judged := replay(r, f["--run"])
-	if judged {
-		_ = mech.Trial(ctx, steps.Slice.Name, "", liveswitch.Observation{Differs: differs})
+	last, err := c.lastPass(ctx, f["--point"])
+	if err != nil {
+		last = func(store.StepRecord) (applied, known bool, _ error) { return false, false, err }
 	}
+	refused, judged := replay(r, f["--run"], f["--point"], last)
+	if !judged {
+		return
+	}
+	o := liveswitch.Observation{}
+	if len(refused) > 0 {
+		o.Differs, o.Case = steps.Verdict, refused
+	}
+	_ = mech.Trial(ctx, steps.Slice.Name, "", o)
 }
 
 // offBegin is begin while the machine does not decide: the core's reading of

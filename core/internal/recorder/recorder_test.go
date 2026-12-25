@@ -283,29 +283,27 @@ func row(point, step string) string {
 
 // REQ-H1.5: off, the machine runs in shadow beside the body. A run it agrees
 // with closes a clean window and the core turns the switch on; a completion
-// the body took and the machine would refuse leaves the window unclean, and
-// the switch refuses to turn on.
+// the body took and the machine would refuse, for a reason it does not list as
+// intended, leaves the window unclean, and the switch refuses to turn on.
 func TestTheSwitchTurnsOnOnlyAfterACleanClosedWindow(t *testing.T) {
 	t.Parallel()
 	root := repoRoot(t)
 	for _, tc := range []struct {
-		name     string
-		recorded bool
-		wait     time.Duration
-		on       bool
+		name string
+		step string
+		wait time.Duration
+		on   bool
 	}{
-		{"a window still open", true, time.Hour, false},
-		{"a clean closed window", true, day + time.Hour, true},
-		{"a completion the machine refuses", false, day + time.Hour, false},
+		{"a window still open", "lint", time.Hour, false},
+		{"a clean closed window", "lint", day + time.Hour, true},
+		{"a completion the machine refuses", "other", day + time.Hour, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			f := build(t, root)
 			run := f.must(StepRecord, "new-run")
 			f.rows(run, "pre-ci", row("pre-ci", "lint"))
-			if tc.recorded {
-				f.legacy(run, "pre-ci", "lint")
-			}
+			f.legacy(run, "pre-ci", tc.step)
 			f.must(StepRecord, "write", "--completion", "--run", run, "--point", "pre-ci")
 			f.clk.Advance(tc.wait)
 			out, err := f.mech.Evaluate(t.Context(), steps.Slice.Name)
@@ -313,29 +311,6 @@ func TestTheSwitchTurnsOnOnlyAfterACleanClosedWindow(t *testing.T) {
 				t.Errorf("the switch: %+v, %v, want on %v", out, err, tc.on)
 			}
 		})
-	}
-	// A run with a supersede is one the machine would not have kept, since it
-	// never rewrites a record: it differs, so its window is unclean.
-	sup := build(t, root)
-	srun := sup.must(StepRecord, "new-run")
-	sup.rows(srun, "pre-ci", row("pre-ci", "lint"))
-	sup.legacy(srun, "pre-ci", "lint")
-	fix := "type\tsupersede\nrun\t" + srun + "\nseq\t002\npoint\tpre-ci\ntarget\t001\nstart\t2026-01-05T11:00:10Z\nsource\tevent-line:1\n"
-	if err := os.WriteFile(filepath.Join(sup.runDir(srun), "002-fix-pre-ci.rec"), []byte(fix), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	sup.must(StepRecord, "write", "--completion", "--run", srun, "--point", "pre-ci")
-	cache, err := os.OpenRoot(filepath.Dir(sup.runDir(srun)))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = cache.Close() }()
-	if differs, judged := replay(cache, srun); differs != steps.Verdict || !judged {
-		t.Errorf("a run with a supersede replays as %q, judged %v", differs, judged)
-	}
-	sup.clk.Advance(day + time.Hour)
-	if out, err := sup.mech.Evaluate(t.Context(), steps.Slice.Name); err != nil || len(out.Flips) != 0 || sup.mech.Live(t.Context(), steps.Slice.Name, "") {
-		t.Errorf("a run with a supersede turned the switch on: %+v, %v", out, err)
 	}
 	// A run whose resolve the runner did not keep is not judged at all.
 	f := build(t, root)

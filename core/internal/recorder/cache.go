@@ -503,13 +503,18 @@ func (c *call) found() ([]store.StepRun, error) {
 }
 
 // replay walks a run's cache through the machine in the order its records
-// were written, and reports whether the machine would have refused any of
-// them. It judges nothing it cannot read whole, and no point whose resolve
-// the runner did not keep.
-func replay(r *os.Root, run string) (differs string, judged bool) {
+// were written, up to the completion of the point just written, and gives the
+// reasons the machine refuses that completion for, none when it agrees. A
+// record refused since the completion before it counts with it; one refused
+// earlier counted with its own, and is taken here as the shell took it. A
+// correction is left out of the walk and is a reason of its own, and a record
+// its file name does not describe is left out as an unlisted one. It judges
+// nothing it cannot read whole, and no point whose resolve the runner did not
+// keep.
+func replay(r *os.Root, run, completed string, last steps.LastPass) (refused []steps.Reason, judged bool) {
 	files, names, err := recordFiles(r, run)
 	if err != nil {
-		return "", false
+		return nil, false
 	}
 	sr := &store.StepRun{Run: run, Origin: store.StepOff}
 	at := time.Unix(0, 0)
@@ -533,25 +538,61 @@ func replay(r *os.Root, run string) (differs string, judged bool) {
 		resolved[point] = true
 		return true
 	}
+	corrected := false
 	for _, name := range names {
 		rec, err := parseRecord(name, files[name])
-		if err != nil || !resolve(rec.Point) || !resolve(rec.RefireOf) {
-			return "", false
+		if err != nil {
+			return nil, false
 		}
-		if _, err := apply(sr, rec, true, tick(), "", tick()); err != nil {
-			return steps.Verdict, true
+		if !rec.correction() && rec.named() != nil {
+			refused = append(refused, steps.Unlisted)
+			continue
+		}
+		if !resolve(rec.Point) || !resolve(rec.RefireOf) {
+			return nil, false
+		}
+		if rec.correction() {
+			corrected = true
+			continue
+		}
+		if rec.Type == "completion" && rec.Point == completed {
+			own, err := steps.Refused(sr, rec.Point, last)
+			refused = append(refused, own...)
+			// No loop could excuse an unlisted refusal, read or not.
+			if err != nil && !slices.Contains(refused, steps.Unlisted) {
+				return nil, false
+			}
+			if corrected {
+				refused = append(refused, steps.Corrected)
+			}
+			return refused, true
+		}
+		if _, err := apply(sr, rec, nil, true, tick(), "", tick()); err != nil {
+			refused = append(refused, steps.Unlisted)
+			steps.Accept(sr, rec.StepRecord, tick())
+		} else {
+			sr.Records[len(sr.Records)-1].Body = rec.Body
+		}
+		if rec.Type == "completion" {
+			refused = nil
 		}
 	}
-	return "", true
+	return nil, false
+}
+
+// correction reports whether the record is a supersede, by its type, its file
+// name and the point both give.
+func (rec record) correction() bool {
+	return rec.Type == "supersede" && recordName.FindStringSubmatch(rec.Name)[2] == "fix-"+rec.Point
 }
 
 // apply moves the machine as one record file says, and returns the stamps
 // the record carries. begins says the record's pass has no begin of its own
 // yet, so it begins at began on head.
-func apply(sr *store.StepRun, rec record, begins bool, began time.Time, head string, now time.Time) (steps.Stamps, error) {
+func apply(sr *store.StepRun, rec record, last steps.LastPass, begins bool, began time.Time, head string, now time.Time) (steps.Stamps, error) {
 	switch {
 	case rec.Type == "completion":
-		_, err := steps.CompletePoint(sr, rec.Point, now)
+		_, err := steps.CompletePoint(sr, rec.Point, last, now)
 		return steps.Stamps{}, err
 	case rec.Type == "full-suite":
 		// A full-suite record moves no step: it is kept as it is.
