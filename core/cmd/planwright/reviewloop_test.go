@@ -258,8 +258,8 @@ func TestTheReviewLoopGoesOnOverUncommittedChanges(t *testing.T) {
 }
 
 // REQ-H1.14: with the switch off the work tree is only kept with the pass:
-// uncommitted changes, and a tree git cannot read, leave every line and exit
-// as they were.
+// uncommitted changes, and a tree git cannot read, leave every line on standard
+// output and every exit as they were.
 func TestTheReviewLoopWithTheSwitchOffOnlyKeepsTheWorkTree(t *testing.T) {
 	for _, tc := range []struct {
 		name string
@@ -356,17 +356,34 @@ func TestAStoppedPassReadsItsWorkTreeOutsideTheStore(t *testing.T) {
 	}
 }
 
-// A stop with no pass under way takes no reading, so it says nothing of one it
-// could not make.
-func TestAStopBetweenPassesSaysNothingOfTheWorkTree(t *testing.T) {
-	f := newLoopFixture(t, false)
-	id := f.start()
-	f.pass(id, "1")
-	writeFile(t, filepath.Join(f.wt, ".git", "index"), "no index")
-	var out, errw bytes.Buffer
-	rc := run(t.Context(), []string{"review-loop", "finish", "--loop", id, "--outcome", "loop-detection"}, f.clk, &out, &errw)
-	if rc != exitOK || out.String() != "finished loop-detection\n" || strings.Contains(errw.String(), "work tree") {
-		t.Errorf("exit %d, %q, %q", rc, out.String(), errw.String())
+// A work tree that could not be read is said once, of the pass a call ends. A
+// stop between passes ends none, so it keeps no reading and says nothing.
+func TestAnUnreadWorkTreeIsSaidOfThePassItEnds(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		under bool
+		args  []string
+		want  int
+	}{
+		{"end", true, []string{"end", "--new", "0"}, 1},
+		{"a stop with a pass under way", true, []string{"finish", "--outcome", "loop-detection"}, 1},
+		{"a stop between passes", false, []string{"finish", "--outcome", "loop-detection"}, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newLoopFixture(t, false)
+			id := f.start()
+			if tc.under {
+				f.loop("begin", "--loop", id)
+			} else {
+				f.pass(id, "1")
+			}
+			writeFile(t, filepath.Join(f.wt, ".git", "index"), "no index")
+			var out, errw bytes.Buffer
+			rc := run(t.Context(), append([]string{"review-loop", tc.args[0], "--loop", id}, tc.args[1:]...), f.clk, &out, &errw)
+			if got := strings.Count(errw.String(), "the work tree could not be read"); rc != exitOK || got != tc.want {
+				t.Errorf("exit %d, said %d times, want %d: %q", rc, got, tc.want, errw.String())
+			}
+		})
 	}
 }
 
