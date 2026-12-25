@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -294,6 +295,54 @@ func TestAStoppedPassKeepsItsWorkTree(t *testing.T) {
 	f.loop("finish", "--loop", id, "--outcome", "loop-detection")
 	if got := f.stored(id).Passes[0].Tree; got.Clean || !slices.Equal(got.Uncommitted, []string{"b.go"}) {
 		t.Errorf("the stopped pass keeps %+v", got)
+	}
+}
+
+// A stop reads the work tree before it holds the store, so another session's
+// write lands while git is still reading.
+func TestAStoppedPassReadsItsWorkTreeOutsideTheStore(t *testing.T) {
+	f := newLoopFixture(t, false)
+	id := f.start()
+	f.loop("begin", "--loop", id)
+	st, err := openRecorderStore(t.Context(), f.clk)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+
+	// A git that says when it reads the tree, then waits to be let go.
+	gitPath, err := exec.LookPath("git")
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	reading, release := filepath.Join(dir, "reading"), filepath.Join(dir, "release")
+	for _, p := range []string{reading, release} {
+		if err := syscall.Mkfifo(p, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	stub := "#!/bin/sh\ncase \" $* \" in *' status '*) echo >'" + reading + "'; read -r _ <'" + release + "' ;; esac\nexec '" + gitPath + "' \"$@\"\n"
+	//nolint:gosec // G306: a stand-in for git has to be executable.
+	if err := os.WriteFile(filepath.Join(dir, "git"), []byte(stub), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+
+	done := make(chan int, 1)
+	go func() {
+		rc, _ := f.loop("finish", "--loop", id, "--outcome", "loop-detection")
+		done <- rc
+	}()
+	if _, err := os.ReadFile(reading); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.NewReviewLoop(t.Context(), f.wt, "{}"); err != nil {
+		t.Errorf("a write while git reads the work tree: %v", err)
+	}
+	writeFile(t, release, "\n")
+	if rc := <-done; rc != exitOK {
+		t.Errorf("the stop: exit %d", rc)
 	}
 }
 

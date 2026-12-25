@@ -435,11 +435,12 @@ func (c *loopCall) finish(ctx context.Context) error {
 		return err
 	}
 	cfg, cfgErr := loopConfig(ctx, c.root)
+	// Read before the store is held, whether or not a pass is under way: on a
+	// large tree git takes longer than another session's write waits.
+	left := c.tree()
 	l, err := c.update(ctx, func(l *reviewloop.Loop) error {
 		var files []string
-		var left reviewloop.Tree
 		if n := len(l.Passes); n > 0 && l.Passes[n-1].Ended.IsZero() {
-			left = c.tree()
 			var err error
 			if files, err = c.changed(l.Passes[n-1].StartHead, head); err != nil {
 				return err
