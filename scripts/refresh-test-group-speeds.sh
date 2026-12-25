@@ -42,7 +42,8 @@ trap 'rm -f "$tmp"' EXIT
 {
   printf '%s\n' \
     "# How fast each shard of main's recent ci runs ran: one row per run, one speed" \
-    "# per shard, 1 being the times in config/test-durations.tsv and 2 twice as slow." \
+    "# per shard in file-name order (1, 10, 2 and so on), 1 being the times in" \
+    "# config/test-durations.tsv and 2 twice as slow." \
     "# check:test-time compares a run's shards with these. Generated with that table" \
     "# by mise run test:refresh-durations; regenerate both rather than hand-edit."
   printf 'runs\t%s\n' "$#"

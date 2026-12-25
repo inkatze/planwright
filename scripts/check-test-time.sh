@@ -8,7 +8,8 @@
 # check-instructions.sh does for instruction size: explicit committed budgets,
 # and a bump is a conscious edit in the PR that needs it.
 #
-# Three budgets, read from config/test-time-budget.yml: a per-file ceiling that
+# Three budgets in seconds and a limit on the shards' average speed (Runner
+# speed, below), read from config/test-time-budget.yml: a per-file ceiling that
 # applies to every test file alike, a ceiling on the mean file time over the
 # whole suite, and a per-shard ceiling on the slowest shard of a sharded run.
 # A measured time GREATER THAN OR EQUAL TO its budget trips, the same boundary
@@ -47,7 +48,9 @@
 # A file the duration table has no row for is weighed at the mean by the
 # shard split and the planner, so a table missing more than
 # untimed_warn_percent of the suite warns (never fails) that it needs a
-# refresh. The table is read only for the default suite or with --durations.
+# refresh; one timing under half of a report's files cannot give its runner's
+# speed, which is exit 2. The table is read only for the default suite or with
+# --durations.
 #
 # CI hard-fails, local warns. The budgets are measured on the reference runner
 # (GitHub Actions), and a dev box differs from it in core count, contention,
@@ -73,7 +76,7 @@
 #   check-test-time.sh --help | -h
 #
 # Exit codes: 0 within budget (or local mode), 1 a budget tripped in CI mode,
-# 2 usage, an unreadable budget, or a report the gate cannot trust.
+# 2 usage, an unreadable budget or table, or a report the gate cannot trust.
 #
 # Portable bash 3.2 / BSD tooling; no fish/mise/tmux/Ansible.
 set -u
@@ -127,8 +130,9 @@ Usage:
   --budget  the committed budgets (default: <repo>/config/test-time-budget.yml)
   --durations
             the duration table the shard split reads, checked for files it
-            has no row for (default: <repo>/config/test-durations.tsv when
-            --suite is not given; none otherwise)
+            has no row for, and what --speeds measures against, so required
+            with it (default: <repo>/config/test-durations.tsv when --suite is
+            not given; none otherwise)
   --speeds  how fast main's recent shards ran, measured against --durations:
             divides each report's runner speed out of the mean and judges the
             shards' average speed (default: <repo>/config/test-group-speeds.tsv
@@ -147,14 +151,17 @@ reach suite_slowdown_max, since it looks like a draw of slower runners.
 shard_target_seconds and shard_count_max are the shard planner's
 (scripts/run-tests.sh --plan-shards); the target must sit under
 shard_wall_seconds. More than untimed_warn_percent of the suite missing from
-the duration table warns, in both modes, and never fails.
+the duration table warns, in both modes, and never fails; with --speeds, a
+report with under half its files in that table cannot be measured, which is
+exit 2.
 
 Never re-runs the suite: run `mise run test` (or `mise run check`, which orders
 this after it) to refresh the report.
 
 Fail-closed, in both modes: a report that is missing, empty, or malformed, an
 entry missing for a discovered test file, an entry for a file the suite no
-longer has, or a budget file the gate cannot parse is exit 2, never a pass.
+longer has, a budget file the gate cannot parse, or, with --speeds, a missing
+or malformed speed table or a missing duration table is exit 2, never a pass.
 
 Bumping a budget: a budget is raised only as a conscious, reviewed edit to the
 budget file in the PR that needs it, with the measured baseline and the
@@ -577,7 +584,7 @@ else
   echo "  slowest shard wall-clock ${wall}s (per-shard budget ${shard_wall}s)"
 fi
 
-# Advisory only: the table orders and splits, it never decides a verdict.
+# Advisory only: the table's part in the verdict is the runner speed above.
 if [ -n "$durations" ]; then
   safe_durations="$(sanitize_printable "$durations" "(unprintable path)")"
   if [ -f "$durations" ] && [ -r "$durations" ]; then

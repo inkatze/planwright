@@ -453,9 +453,9 @@ its execution time and, separately, how long it waited for a test-pool ticket
 (below); the per-file and mean-per-file budgets read the execution time only,
 while a shard's wall-clock includes the waiting.
 
-CI's runners differ in speed by up to about 1.7x, so the mean is judged with
-each shard's own speed divided out: the median of its files' times over the
-ones in `config/test-durations.tsv`. A slow runner does not trip it, and a fast
+CI's slow runners take about 1.7x as long as its fast ones, so the mean is
+judged with each shard's own speed divided out: the median of its files' times
+over the ones in `config/test-durations.tsv`. A slow runner does not trip it, and a fast
 one does not hide files that got slower. A slowdown shared by most tests is
 divided out too, so the shards' average speed is also compared with main's
 recent runs in
@@ -481,8 +481,9 @@ CI log prints the full ranked table), never on a shared dev box.
 The runner starts the slowest files first, so the suite does not end with one
 long file running alone while the other jobs sit idle. Expected times come from
 [`config/test-durations.tsv`](../config/test-durations.tsv); a file with no row
-there (a new one, say) starts ahead of every timed file. The table only orders
-the queue: every file still runs exactly once, and nothing in it is a budget.
+there (a new one, say) starts ahead of every timed file. The table never decides
+which files run and holds no budget, though the timing gate measures runner speed
+against it (above).
 The order is exact on CI; on a dev box where other suites hold test-pool
 tickets it is best effort, since waiting files take tickets as they free up.
 CI splits the suite across shard jobs by this table, and plans how many shards
@@ -502,9 +503,12 @@ shard jobs all passed (`gh` must be signed in; it warns when the last sixty
 completed runs hold fewer) and gives each file the median of its
 times, since one runner can run its whole shard slow. It also rewrites
 `config/test-group-speeds.tsv`, the same runs' shard speeds against the new
-table; commit the two together.
-`scripts/refresh-test-durations.sh` also takes `check` job logs or a local
-timing report directly.
+table; commit the two together. The refresh also resets what
+`suite_slowdown_max` compares with, so do not run it to clear that limit, or
+right after a change that slowed the suite: it would record the slowdown as
+normal. `scripts/refresh-test-durations.sh` also takes `check` job logs or a
+local timing report directly, but it leaves `config/test-group-speeds.tsv`
+measured against the old table, so do not commit its output alone.
 
 ### The machine-wide test pool
 
