@@ -1,17 +1,18 @@
 ---
 # Test wall-clock budgets for `check:test-time` (scripts/check-test-time.sh).
 #
-# Three ceilings over the shell suite's measured times, in seconds, a limit on
-# the shards' average speed, and the shard planner's settings. A measure GREATER
-# THAN OR EQUAL TO its budget trips the gate.
+# Three ceilings over the shell suite's measured times, in seconds, two warning
+# figures, and the shard planner's settings. A measured time GREATER THAN OR
+# EQUAL TO its budget trips the gate.
 #
 #   per_file_seconds         one ceiling for every tests/*.sh file alike
 #   suite_mean_file_seconds  the mean file time over the whole suite; it does
 #                            not grow with the file count, so adding files is
 #                            free and only a suite slower per file trips it;
 #                            each shard's runner speed is divided out of it
-#   suite_slowdown_max       the shards' average speed over that of main's
-#                            recent shards (config/test-group-speeds.tsv)
+#   suite_slowdown_warn      warn (never fail) when the shards' average speed
+#                            over that of main's recent shards
+#                            (config/test-group-speeds.tsv) reaches this
 #   shard_wall_seconds       the slowest Linux shard's wall-clock in a sharded
 #                            run (`check` also waits on the macOS and Alpine
 #                            shards, but they feed the gate no report); a
@@ -118,16 +119,20 @@
 # 12.35s to 13.13s (11.28s to 14.35s as measured), and the limit goes back from
 # 14.0s to 13.5s.
 #
-# suite_slowdown_max sees what dividing out hides, every test slowing alike. By
-# simulation, ten shards drawn at random from those fifteen runs reach 1.15
-# about once in 200 runs; fewer shards would reach it more often. In return a
-# slowdown spread over most tests is found half the time at 15% and nine times
-# in ten only from about 24%; a smaller one is not reliably seen. A slowdown in
-# a few files is not seen until it adds about 0.4s to 1.1s to the mean, and one
-# in many files needs more, since it moves their shard's median too.
+# suite_slowdown_warn watches what dividing out hides, every test slowing alike,
+# and only warns. Of 35 runs three passed 1.15, all because of slow runners:
+# 1.175 and 1.247 on main (51668201285 and 51676659747) and 1.267 (the first
+# attempt of 51654983566, about 3% of it its own code). One run cannot tell that
+# from slower code, so a slowdown shared by all tests fails only once it takes a
+# file or a shard over its own limit. Until then it shows as this warning, run
+# after run: added to those 35 runs, one of 15% warns on 23 and one of 30% on all.
+#
+# Slowdowns of some tests still trip the mean, per-file and per-shard limits. For
+# the mean, one in a few files shows once it adds about 0.4s to 1.1s, and one in
+# many files needs more, since it moves their shard's median too.
 per_file_seconds: 120
 suite_mean_file_seconds: 13.5
-suite_slowdown_max: 1.15
+suite_slowdown_warn: 1.15
 shard_wall_seconds: 400
 shard_target_seconds: 200
 shard_count_max: 10

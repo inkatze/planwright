@@ -8,8 +8,7 @@
 # check-instructions.sh does for instruction size: explicit committed budgets,
 # and a bump is a conscious edit in the PR that needs it.
 #
-# Three budgets in seconds and a limit on the shards' average speed (Runner
-# speed, below), read from config/test-time-budget.yml: a per-file ceiling that
+# Three budgets, read from config/test-time-budget.yml: a per-file ceiling that
 # applies to every test file alike, a ceiling on the mean file time over the
 # whole suite, and a per-shard ceiling on the slowest shard of a sharded run.
 # A measured time GREATER THAN OR EQUAL TO its budget trips, the same boundary
@@ -64,8 +63,10 @@
 # own speed (scripts/group-speeds.awk) is divided out of the mean: a slow
 # runner does not trip it, a fast one does not hide slower files. That also
 # divides out a slowdown every file shares, so the shards' average speed is
-# held against main's recent runs, in config/test-group-speeds.tsv, with
-# suite_slowdown_max the limit. A table it cannot read is exit 2.
+# compared with main's recent runs, in config/test-group-speeds.tsv, and from
+# suite_slowdown_warn on it warns, in CI also in the run's summary
+# (GITHUB_STEP_SUMMARY). It never fails: slow runners look the same in one run.
+# A table it cannot read is exit 2.
 #
 # The ranked table this prints is also the baseline a budget is derived from:
 # CI mode prints every file so the job log carries the whole distribution.
@@ -145,9 +146,9 @@ the mean of every file's time; shard_wall_seconds to the slowest report's
 wall-clock, when there are several reports or a lone shard report. Measured >=
 budget trips.
 With --speeds the mean is judged with each report's runner speed divided out,
-and suite_slowdown_max applies to a sharded run's average speed over that of
-main's recent runs. Not seen: a slowdown shared by most files but too small to
-reach suite_slowdown_max, since it looks like a draw of slower runners.
+and a sharded run whose average speed over that of main's recent runs reaches
+suite_slowdown_warn warns, in CI also in the run's summary, and never fails: one
+run cannot tell a slowdown shared by all tests from a draw of slow runners.
 shard_target_seconds and shard_count_max are the shard planner's
 (scripts/run-tests.sh --plan-shards); the target must sit under
 shard_wall_seconds. More than untimed_warn_percent of the suite missing from
@@ -249,7 +250,7 @@ shard_wall=""
 shard_target=""
 shard_max=""
 untimed_warn=""
-slowdown_max=""
+slowdown_warn=""
 is_positive_number() {
   case "$1" in
     '' | *[!0-9.]* | .* | *. | *.*.*) return 1 ;;
@@ -301,12 +302,12 @@ while IFS= read -r line || [ -n "$line" ]; do
       fi
       untimed_warn="$val"
       ;;
-    suite_slowdown_max)
-      [ -z "$slowdown_max" ] || fail_closed "budget file sets suite_slowdown_max twice"
+    suite_slowdown_warn)
+      [ -z "$slowdown_warn" ] || fail_closed "budget file sets suite_slowdown_warn twice"
       if ! is_positive_number "$val" || ! awk -v m="$val" 'BEGIN { exit !(m + 0 > 1) }'; then
-        fail_closed "suite_slowdown_max is not a number over 1: $(sanitize_printable "$val" "(unprintable)")"
+        fail_closed "suite_slowdown_warn is not a number over 1: $(sanitize_printable "$val" "(unprintable)")"
       fi
-      slowdown_max="$val"
+      slowdown_warn="$val"
       ;;
     shard_wall_seconds)
       [ -z "$shard_wall" ] || fail_closed "budget file sets shard_wall_seconds twice"
@@ -324,7 +325,7 @@ done <"$budget"
 [ -n "$shard_target" ] || fail_closed "budget file sets no shard_target_seconds: $safe_budget"
 [ -n "$shard_max" ] || fail_closed "budget file sets no shard_count_max: $safe_budget"
 [ -n "$untimed_warn" ] || fail_closed "budget file sets no untimed_warn_percent: $safe_budget"
-[ -n "$slowdown_max" ] || fail_closed "budget file sets no suite_slowdown_max: $safe_budget"
+[ -n "$slowdown_warn" ] || fail_closed "budget file sets no suite_slowdown_warn: $safe_budget"
 awk -v t="$shard_target" -v w="$shard_wall" 'BEGIN { exit !(t + 0 < w + 0) }' \
   || fail_closed "shard_target_seconds ($shard_target) is not under shard_wall_seconds ($shard_wall): the planner would aim every shard at a failing wall-clock"
 
@@ -575,7 +576,7 @@ if [ -z "$slowdown" ]; then
   echo "  mean file time ${mean}s over $count files (mean-per-file budget ${suite_mean}s)"
 else
   echo "  mean file time ${mean}s over $count files with each group's runner speed divided out, ${raw_mean}s as measured (mean-per-file budget ${suite_mean}s)"
-  echo "  groups ran at ${slowdown}x main's recent average time (suite_slowdown_max $slowdown_max); in report order:$speed_list"
+  echo "  groups ran at ${slowdown}x main's recent average time (suite_slowdown_warn $slowdown_warn); in report order:$speed_list"
 fi
 if [ "$sharded" -eq 0 ]; then
   echo "  suite wall-clock ${total}s"
@@ -615,12 +616,16 @@ shard_over=0
 if [ "$sharded" -eq 1 ]; then
   awk -v w="$wall" -v t="$shard_wall" 'BEGIN { exit !(w + 0 >= t + 0) }' && shard_over=1
 fi
-slowdown_over=0
-if [ -n "$slowdown" ] && [ "$sharded" -eq 1 ]; then
-  awk -v s="$slowdown" -v m="$slowdown_max" 'BEGIN { exit !(s + 0 >= m + 0) }' && slowdown_over=1
+if [ -n "$slowdown" ] && [ "$sharded" -eq 1 ] \
+  && awk -v s="$slowdown" -v w="$slowdown_warn" 'BEGIN { exit !(s + 0 >= w + 0) }'; then
+  slowdown_note="WARNING: groups ran at ${slowdown}x main's recent average time (warns from ${slowdown_warn}x, never fails): slow runners do this, and so does a slowdown shared by all tests, which repeats on every run"
+  echo "check-test-time: $slowdown_note" >&2
+  if [ "$mode" = ci ] && [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
+    printf 'check-test-time: %s\n' "$slowdown_note" >>"$GITHUB_STEP_SUMMARY"
+  fi
 fi
 
-if [ -z "$offenders" ] && [ "$mean_over" -eq 0 ] && [ "$slowdown_over" -eq 0 ] && [ "$shard_over" -eq 0 ]; then
+if [ -z "$offenders" ] && [ "$mean_over" -eq 0 ] && [ "$shard_over" -eq 0 ]; then
   slowest="$(head -n 1 "$work/ranked" | cut -f3)"
   shard_clean=""
   [ "$sharded" -eq 0 ] || shard_clean="; slowest shard ${wall}s of per-shard budget ${shard_wall}s"
@@ -633,10 +638,6 @@ reason=""
 if [ "$mean_over" -eq 1 ]; then
   [ -z "$reason" ] || reason="$reason; "
   reason="${reason}mean file time ${mean}s at or over the mean-per-file budget of ${suite_mean}s"
-fi
-if [ "$slowdown_over" -eq 1 ]; then
-  [ -z "$reason" ] || reason="$reason; "
-  reason="${reason}groups ran at ${slowdown}x main's recent average time, at or over suite_slowdown_max $slowdown_max (most tests got slower, or the run drew unusually slow runners: re-run all jobs once, not only the failed one, which judges the same reports again; a second red points to the code)"
 fi
 if [ "$shard_over" -eq 1 ]; then
   [ -z "$reason" ] || reason="$reason; "

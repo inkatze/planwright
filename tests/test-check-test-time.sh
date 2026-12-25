@@ -58,7 +58,7 @@ trap 'rm -rf "$tmp"' EXIT
 
 # The gate runs with the ambient CI variable cleared so every case below
 # chooses its mode explicitly; the env-derived default has its own case.
-unset GITHUB_ACTIONS
+unset GITHUB_ACTIONS GITHUB_STEP_SUMMARY
 
 # A fixture suite of three discoverable test files. The gate only reads their
 # names, so the bodies are placeholders.
@@ -72,7 +72,7 @@ done
 # planner's keys are fixed, its target under the shard ceiling.
 write_budget() {
   printf -- '---\n# fixture budget\nper_file_seconds: %s\nsuite_mean_file_seconds: %s\nshard_wall_seconds: %s\n' "$2" "$3" "${4:-20}" >"$1"
-  printf -- 'shard_target_seconds: 1\nshard_count_max: 4\nuntimed_warn_percent: 5\nsuite_slowdown_max: 1.15\n' >>"$1"
+  printf -- 'shard_target_seconds: 1\nshard_count_max: 4\nuntimed_warn_percent: 5\nsuite_slowdown_warn: 1.15\n' >>"$1"
 }
 
 # write_report <path> <wall> <name>=<seconds>... — a well-formed report.
@@ -575,16 +575,21 @@ out="$(speed_run "$fast" 1 1.5)"
 assert "slower core calls fail, even on fast runners" 1 $?
 assert_contains "slower core calls trip the mean" "$out" "at or over the mean-per-file budget of 10.5s"
 
-out="$(speed_run "$mix" 1.3 1)"
-assert "every test 1.3x slower on ordinary runners fails" 1 $?
-assert_contains "the spread slowdown is named" "$out" "groups ran at 1.300x main's recent average time, at or over suite_slowdown_max 1.15"
-assert_not_contains "a spread slowdown is not blamed on particular files" "$out" "at or over the mean-per-file budget"
-# Re-running only the failed check job would judge the same reports again.
-assert_contains "the advice is to re-run every job" "$out" "re-run all jobs once, not only the failed one"
-speed_run "$mix" 1.15 1 >"$sp/out"
-assert "a spread slowdown at the limit fails" 1 $?
-speed_run "$mix" 1.14 1 >"$sp/out"
-assert "a spread slowdown under the limit passes" 0 $?
+# Every shard slower alike warns, however far, and never fails.
+printf 'an earlier step\n' >"$sp/summary"
+out="$(GITHUB_STEP_SUMMARY="$sp/summary" speed_run "$mix" 3 1)"
+assert "every test 3x slower passes" 0 $?
+assert_contains "every test 3x slower warns" "$out" "WARNING: groups ran at 3.000x main's recent average time"
+assert_contains "the run summary has the warning" "$(cat "$sp/summary")" "groups ran at 3.000x"
+assert_contains "the run summary keeps what it held" "$(cat "$sp/summary")" "an earlier step"
+out="$(speed_run "$mix" 1.15 1)"
+assert "a slowdown at the warning figure passes" 0 $?
+assert_contains "the warning starts at its figure" "$out" "WARNING: groups ran at 1.150x"
+: >"$sp/summary"
+out="$(GITHUB_STEP_SUMMARY="$sp/summary" speed_run "$mix" 1.14 1)"
+assert "a smaller slowdown passes" 0 $?
+assert_not_contains "a smaller slowdown does not warn" "$out" "WARNING: groups ran"
+assert_not_contains "a run without the warning leaves the summary alone" "$(cat "$sp/summary")" "groups ran"
 
 # An unsharded report is one machine, not a draw of runners.
 awk -F'\t' '$1 == "file"' "$sp"/r?.tsv >"$sp/rows"
@@ -630,16 +635,16 @@ assert "sub-second files do not move a group's speed" 0 $?
 assert_contains "the group keeps its speed" "$out" "groups ran at 1.000x"
 cp "$sp/durations.good" "$sp/durations.tsv"
 
-grep -v suite_slowdown_max "$sp/budget.yml" >"$sp/budget.new" && mv "$sp/budget.new" "$sp/budget.yml"
+grep -v suite_slowdown_warn "$sp/budget.yml" >"$sp/budget.new" && mv "$sp/budget.new" "$sp/budget.yml"
 out="$(speed_run "$mix" 1 1)"
-assert "a budget file without the slowdown limit fails closed" 2 $?
-assert_contains "the missing slowdown limit is named" "$out" "suite_slowdown_max"
+assert "a budget file without the slowdown figure fails closed" 2 $?
+assert_contains "the missing slowdown figure is named" "$out" "suite_slowdown_warn"
 cp "$sp/budget.yml" "$sp/budget.none"
-for limit in 1 fast '1.15\nsuite_slowdown_max: 1.15'; do
-  { cat "$sp/budget.none" && printf 'suite_slowdown_max: %b\n' "$limit"; } >"$sp/budget.yml"
+for limit in 1 fast '1.15\nsuite_slowdown_warn: 1.15'; do
+  { cat "$sp/budget.none" && printf 'suite_slowdown_warn: %b\n' "$limit"; } >"$sp/budget.yml"
   out="$(speed_run "$mix" 1 1)"
-  assert "a slowdown limit of '$limit' fails closed" 2 $?
-  assert_contains "the bad slowdown limit is named" "$out" "suite_slowdown_max"
+  assert "a slowdown figure of '$limit' fails closed" 2 $?
+  assert_contains "the bad slowdown figure is named" "$out" "suite_slowdown_warn"
 done
 
 # The committed tables, read by default for the real suite: every file at its

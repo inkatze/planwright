@@ -144,7 +144,7 @@ assert_contains "shard run states its share of the suite" "shard 1/2: 4 of 9 fil
 #    row for every discovered file; one shard's report alone does not.
 run_shard "$tmp/s" "$tmp/table.tsv" 2/2 "$tmp/r2.tsv" >/dev/null
 printf -- 'per_file_seconds: 100\nsuite_mean_file_seconds: 100\nshard_wall_seconds: 1000\n' >"$tmp/budget.yml"
-printf -- 'shard_target_seconds: 500\nshard_count_max: 4\nuntimed_warn_percent: 5\nsuite_slowdown_max: 1.15\n' >>"$tmp/budget.yml"
+printf -- 'shard_target_seconds: 500\nshard_count_max: 4\nuntimed_warn_percent: 5\nsuite_slowdown_warn: 1.15\n' >>"$tmp/budget.yml"
 /bin/bash "$CHECKER" --mode ci --suite "$tmp/s" --budget "$tmp/budget.yml" \
   --report "$tmp/r1.tsv" --report "$tmp/r2.tsv" >"$tmp/check.out" 2>&1
 assert_eq "both shard reports pass the gate together" 0 "$?"

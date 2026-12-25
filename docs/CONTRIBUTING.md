@@ -459,12 +459,10 @@ over the ones in `config/test-durations.tsv`. A slow runner does not trip it, an
 one does not hide files that got slower. A slowdown shared by most tests is
 divided out too, so the shards' average speed is also compared with main's
 recent runs in
-[`config/test-group-speeds.tsv`](../config/test-group-speeds.tsv) and fails at
-`suite_slowdown_max`. One run cannot tell a small shared slowdown from a draw of
-slow runners, so that limit finds one reliably only from about 24%; the budget
-file has the figures. If it trips, re-run all jobs once, not only the failed
-one: `check` alone would judge the same shard reports again. A second red on new
-reports points to the code.
+[`config/test-group-speeds.tsv`](../config/test-group-speeds.tsv). From
+`suite_slowdown_warn` on, the gate warns, in the log and in the run's summary, and
+never fails: slow runners look the same in one run. A warning that repeats on
+every run points to the code.
 
 On GitHub Actions, the
 reference runner the budgets are measured on, an overrun fails CI's `check`
@@ -504,7 +502,7 @@ completed runs hold fewer) and gives each file the median of its
 times, since one runner can run its whole shard slow. It also rewrites
 `config/test-group-speeds.tsv`, the same runs' shard speeds against the new
 table; commit the two together. The refresh also resets what
-`suite_slowdown_max` compares with, so do not run it to clear that limit, or
+`suite_slowdown_warn` compares with, so do not run it to clear that warning, or
 right after a change that slowed the suite: it would record the slowdown as
 normal. `scripts/refresh-test-durations.sh` also takes `check` job logs or a
 local timing report directly, but it leaves `config/test-group-speeds.tsv`
