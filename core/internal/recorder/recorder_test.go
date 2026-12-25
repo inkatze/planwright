@@ -283,8 +283,8 @@ func row(point, step string) string {
 
 // REQ-H1.5: off, the machine runs in shadow beside the body. A run it agrees
 // with closes a clean window and the core turns the switch on; a completion
-// the body took and the machine would refuse leaves the window unclean, and
-// the switch refuses to turn on.
+// the body took and the machine would refuse, for a reason it does not list as
+// intended, leaves the window unclean, and the switch refuses to turn on.
 func TestTheSwitchTurnsOnOnlyAfterACleanClosedWindow(t *testing.T) {
 	t.Parallel()
 	root := repoRoot(t)
