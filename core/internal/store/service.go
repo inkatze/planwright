@@ -156,7 +156,7 @@ func (s *Store) Due(ctx context.Context, rt Routing) (bool, error) {
 	var due bool
 	err = s.db.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM inbox_items
 		WHERE (json_type(?)='null' OR source IN (SELECT value FROM json_each(?))) AND ((state='queued' AND `+placed+`)
-		OR (state='delivered' AND delivered <= ? AND `+placed+`)
+		OR (state='delivered' AND kind<>'answer' AND delivered <= ? AND `+placed+`)
 		OR (kind IN ('prompt','result') AND state IN ('queued','delivered') AND pushed IS NULL AND at <= ? AND (raised_to IS NULL OR at <= ?))
 		OR (`+owed+`)))`,
 		string(sources), string(sources), now.Add(-rt.Redeliver).Unix(), now.Add(-rt.Timer).Unix(), now.Add(-2*rt.Timer).Unix(),

@@ -337,8 +337,8 @@ func (s *Store) answers(ctx context.Context, where, session string) ([]AnswerRec
 	return out, rows.Err()
 }
 
-// DeliverAnswer marks an answer delivered to the session that asked, and
-// returns it for that delivery.
+// DeliverAnswer marks an answer delivered to the session that asked, its inbox
+// item with it, and returns it for that delivery.
 func (s *Store) DeliverAnswer(ctx context.Context, id, to string) (AnswerRecord, error) {
 	var out AnswerRecord
 	err := s.write(ctx, func(tx *sql.Tx) error {
@@ -355,7 +355,12 @@ func (s *Store) DeliverAnswer(ctx context.Context, id, to string) (AnswerRecord,
 			return fmt.Errorf("%w: %s", ErrDelivered, id)
 		}
 		out = r
-		_, err = tx.ExecContext(ctx, "UPDATE answers SET delivered=? WHERE id=?", s.clock.Now().Unix(), id)
+		now := s.clock.Now().Unix()
+		if _, err := tx.ExecContext(ctx, "UPDATE answers SET delivered=? WHERE id=?", now, id); err != nil {
+			return err
+		}
+		_, err = tx.ExecContext(ctx, `UPDATE inbox_items SET state='delivered', attempts=attempts+1, delivered=?, delivered_to=?
+			WHERE id=? AND state='queued'`, now, to, id)
 		return err
 	})
 	if err != nil {

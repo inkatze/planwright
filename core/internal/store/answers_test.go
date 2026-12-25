@@ -104,6 +104,9 @@ func TestAnAnswerToASessionsOwnQuestionIsDeliveredByItsSelector(t *testing.T) {
 	if _, err := s.DeliverAnswer(t.Context(), got[0].ID, "desk"); !errors.Is(err, ErrDelivered) {
 		t.Errorf("delivered again: %v", err)
 	}
+	if n := s.one(t, "SELECT count(*) FROM inbox_items"); n != "0" {
+		t.Errorf("%s inbox items for an answer its own selector returned", n)
+	}
 }
 
 // REQ-E1.5, REQ-E1.10: only what the harness delivers in an attended session,
@@ -288,8 +291,50 @@ func TestAnAnswerReachesTheAskingSessionsInboxOnce(t *testing.T) {
 		t.Errorf("after the inbox delivered it: %v", err)
 	}
 	fake(s).Advance(rt.Redeliver * 3)
+	if due, err := s.Due(ctx, rt); err != nil || due {
+		t.Errorf("a pass has work with the one answer delivered: %v, %v", due, err)
+	}
 	if got := s.delivered(t, rt); got[r.ID] != "" {
 		t.Errorf("delivered again: %v", got)
+	}
+}
+
+// An answer its session took is not delivered to it again by the inbox.
+func TestATakenAnswerLeavesTheInbox(t *testing.T) {
+	s := asking(t)
+	s.ask(t, mergeAsk("ap-1"))
+	s.show(t, "desk", "use-1", approvalQuestion)
+	r := s.give(t, "Merge the widget change?", "Merge it")[0]
+	if _, err := s.DeliverAnswer(t.Context(), r.ID, "w"); err != nil {
+		t.Fatal(err)
+	}
+	if got := s.delivered(t, routing("")); got[r.ID] != "" {
+		t.Errorf("delivered again to %s", got[r.ID])
+	}
+	if it, err := s.Item(t.Context(), r.ID); err != nil || it.State != "delivered" || it.DeliveredTo != "w" {
+		t.Errorf("item %+v, %v", it, err)
+	}
+}
+
+// REQ-E1.5, REQ-E1.10: a launched worker's own selector is answered by its
+// supervisor, so neither showing it nor answering it writes anything.
+func TestAWorkersOwnSelectorIsNoRecord(t *testing.T) {
+	s := asking(t)
+	s.ask(t, mergeAsk("ap-1"))
+	yes := Given{Session: "w", ToolUse: "use-1", Answers: map[string]string{"Merge the widget change?": "Merge it"}}
+	s.show(t, "w", "use-1", approvalQuestion)
+	if n := s.one(t, "SELECT count(*) FROM asks_shown"); n != "0" {
+		t.Errorf("%s questions recorded as shown", n)
+	}
+	if err := s.exec(t.Context(), "INSERT INTO asks_shown (session,tool_use,text_sha,ask,at) VALUES ('w','use-1',?,'ap-1',1)",
+		textDigest("Merge the widget change?")); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := s.GiveAnswers(t.Context(), yes); !errors.Is(err, ErrNotGiven) || got != nil {
+		t.Errorf("records %+v, %v", got, err)
+	}
+	if n := s.one(t, "SELECT (SELECT count(*) FROM answers)||'/'||(SELECT count(*) FROM approvals)"); n != "0/0" {
+		t.Errorf("answers/approvals written: %s", n)
 	}
 }
 

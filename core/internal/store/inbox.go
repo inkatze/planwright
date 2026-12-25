@@ -378,8 +378,9 @@ func target(ctx context.Context, tx *sql.Tx, rt Routing, it *Item) (string, erro
 
 // Deliveries marks delivered, and returns, every item due at its owner now:
 // queued, or delivered and unacknowledged past the redelivery interval, save
-// an answer, which is delivered once. A message reaches neither an attended session nor the operator: it is stored
-// as undeliverable and listed when asked for.
+// an answer, which is delivered once. A message reaches neither an attended
+// session nor the operator: it is stored as undeliverable and listed when
+// asked for.
 func (s *Store) Deliveries(ctx context.Context, rt Routing) ([]Delivery, error) {
 	var out []Delivery
 	err := s.write(ctx, func(tx *sql.Tx) error {
