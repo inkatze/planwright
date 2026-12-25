@@ -79,7 +79,7 @@ func read(input []byte, event string) (*payload, error) {
 		if event == answerEvent {
 			return nil, ErrUnreadable
 		}
-		return nil, nil //nolint:nilerr,nilnil // before a call it can be any tool's
+		return nil, nil //nolint:nilnil // before a call it can be any tool's
 	}
 	if head.Tool != question.Tool || head.Agent != "" {
 		return nil, nil //nolint:nilnil // no selector is an answer, not a failure
