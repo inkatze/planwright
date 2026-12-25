@@ -186,7 +186,8 @@ func Classes(files []string) []string {
 // Scope is the range whose changed files the next pass reviews: the branch
 // for the first pass, and for every pass the replaced rule decides; under
 // the new rule, a later pass reviews only the range the previous pass moved
-// and any commit made since it ended.
+// and any commit made since it ended, to which Begin adds what that pass left
+// uncommitted.
 func Scope(l *Loop, head string) (from, to string) {
 	if !l.Live || len(l.Passes) == 0 {
 		return l.Base, head
