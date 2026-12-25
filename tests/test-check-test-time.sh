@@ -757,6 +757,12 @@ write_retried test-alpha.sh=12 test-beta.sh=1 test-gamma.sh=1 -- test-alpha.sh=4
 out="$(run_retried)"
 assert "the mean still fails beside a file that ran again" 1 $?
 write_budget "$tmp/budget.yml" 10 30
+write_report "$tmp/r1.tsv" 20 test-alpha.sh=12 test-beta.sh=2
+printf 'retry\ttest-alpha.sh\t4\n' >>"$tmp/r1.tsv"
+write_report "$tmp/r2.tsv" 8 test-gamma.sh=3
+out="$(run_multi --report "$tmp/r1.tsv" --report "$tmp/r2.tsv")"
+assert "so does the slowest shard" 1 $?
+assert_contains "the failure names the shard alone" "$out" "FAIL: slowest shard wall-clock 20s"
 
 # A retry row the gate cannot place is a report it cannot trust.
 write_retried test-alpha.sh=12 test-beta.sh=1 test-gamma.sh=1 -- test-delta.sh=4
