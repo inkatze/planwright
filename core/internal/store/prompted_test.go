@@ -81,8 +81,8 @@ func TestAPromptAnsweredAnotherWayTakesNoRecord(t *testing.T) {
 	}
 }
 
-// A prompt its owner answers after the operator answered part of it carries
-// none of the operator's words, so their answer is not delivered by it.
+// A prompt its owner answers after the operator answered part of it may not
+// carry the operator's words, so sending it leaves their answer pending.
 func TestAPromptAnsweredAnotherWayDeliversNoRecord(t *testing.T) {
 	s, ctx := asking(t), t.Context()
 	s.raise(t, routing(""), "w:req-1", KindPrompt, "w", frame(relayedQuestion, approvalQuestion))
