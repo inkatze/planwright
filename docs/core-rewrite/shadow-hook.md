@@ -164,7 +164,8 @@ person started, by a hook the harness started: the core reads the processes
 above the hook and records nothing unless they are the registered command's,
 directly under the harness. The engine's floor denies a session's own call to
 `planwright hook` or to the entry script; until the engine's switch is on, that
-denial is only logged. An answer in a launched session or from a
+denial stops no call: it is logged, and makes the sandbox profile's trial
+unclean where that profile would have run the call. An answer in a launched session or from a
 subagent writes none. The thrown kill switch stops the records.
 
 Once the switch is on, the questions a worker's permission prompt holds are

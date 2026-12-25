@@ -65,7 +65,7 @@ type payload struct {
 }
 
 // answerEvent is registered for the selector alone, so a payload there that
-// does not parse is an answer lost.
+// does not parse is taken for an answer lost.
 const answerEvent = "PostToolUse"
 
 // read gives a selector's payload, nil for any other call and for one a

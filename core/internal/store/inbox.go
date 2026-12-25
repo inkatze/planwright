@@ -531,7 +531,8 @@ func (s *Store) Answers(ctx context.Context, source string) ([]Item, error) {
 
 // AnswerSent marks an answer delivered to its asking session, and with it the
 // operator's answers it was made of. One its owner gave withdrew a question of
-// the prompt and holds none of the operator's words.
+// the prompt; whether it passes the operator's words on is not known, so
+// theirs stay pending.
 func (s *Store) AnswerSent(ctx context.Context, id string) error {
 	now := s.clock.Now().Unix()
 	return s.write(ctx, func(tx *sql.Tx) error {
