@@ -130,7 +130,8 @@
 #
 # Environment: honors every override the shared knob resolver honors
 # (PLANWRIGHT_CONFIG_DEFAULTS, PLANWRIGHT_ADOPTER_OVERLAY,
-# PLANWRIGHT_REPO_ROOT, PLANWRIGHT_LOCAL_CONFIG, CLAUDE_PLUGIN_ROOT/DATA).
+# PLANWRIGHT_REPO_ROOT, PLANWRIGHT_LOCAL_CONFIG, CLAUDE_PLUGIN_ROOT/DATA). The
+# core's answer, given once its switch is on, honors none of them.
 #
 # Exit codes: 0 value/row(s) printed; 2 usage error, unknown/hostile key or
 # column, or a column the key does not carry (fail closed, never a silent

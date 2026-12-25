@@ -38,9 +38,10 @@ line of the form `# Measured <key>[, <key>]...: <file>`. `planwright
 defaults-check` (`mise run check:measured-defaults`) compares the defaults with
 the branch's merge base and fails a changed or removed one with no such line
 added or changed in the same branch. A file cited before counts again only
-where the branch updates it. The same rule holds the usage ladder, the handover
-threshold, the idle end and the hosted-review checks. A new setting has no
-default to change, except a new step's tier, which was `inherit`.
+where the branch updates it. The same rule holds the usage ladder, mission
+control's handover threshold, the idle end and the hosted-review checks. A new
+setting has no default to change, except a new step's tier, which was
+`inherit`.
 
 The check sees that a file is cited, not that its figures support the value:
 that is for the review.
@@ -65,6 +66,11 @@ above allows. What a unit's own history then does to its tier stays with
   A tier is a cost choice, so nothing is held for it.
 - **The kill switch** ([the shadow hook](shadow-hook.md)) gives the answer back
   to the script while it is thrown.
+
+The core reads no settings file the caller's environment names
+(`PLANWRIGHT_LOCAL_CONFIG`, `PLANWRIGHT_ADOPTER_OVERLAY` and the others the
+script's header lists); the script reads them. So a tier overridden that way
+counts as a difference with the switch off, and does not apply with it on.
 
 A call the script refuses as malformed is not compared. The committed
 comparison (`core/compare/model-tiers`) runs the core's calls beside

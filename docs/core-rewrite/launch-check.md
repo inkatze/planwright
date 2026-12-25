@@ -85,5 +85,11 @@ session row it cannot read, which the shadow records as a difference when it
 happens. And it lets the operator's ask past a usage hold it cannot read, which
 no reading shows.
 
+One more is not settled. The core resolves the holds' settings without the
+files the caller's environment names (`PLANWRIGHT_LOCAL_CONFIG`,
+`PLANWRIGHT_ADOPTER_OVERLAY` and their like), which the script reads. A bound
+overridden that way counts as a difference with the switch off where it changes
+the reading, and does not apply with it on.
+
 The committed comparison (`core/compare/launch-check`) runs `holds` beside
 `scripts/launch-holds.sh`, which prints the script's own readings.
