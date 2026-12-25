@@ -129,8 +129,11 @@ func countSessions(reg string, a Ask) (map[string]count, error) {
 	counts := map[string]count{}
 	for _, e := range entries {
 		file := e.Name()
-		if !strings.HasPrefix(file, "mc-") || strings.Contains(file, ".tmp.") || file == a.Name || !e.Type().IsRegular() {
+		if !strings.HasPrefix(file, "mc-") || strings.Contains(file, ".tmp.") || file == a.Name {
 			continue
+		}
+		if !e.Type().IsRegular() {
+			return nil, fmt.Errorf("the session row %s is no plain file", file)
 		}
 		r, err := readRow(filepath.Join(reg, file))
 		if errors.Is(err, fs.ErrNotExist) {

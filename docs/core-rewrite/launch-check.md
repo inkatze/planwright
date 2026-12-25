@@ -40,10 +40,10 @@ could still reach the hold.
 
 It holds the launch, whoever asked for it, and raises a
 `launch-input-unreadable` event. It is never taken for zero or for clear. A
-session row that is torn or of another form, a setting that does not resolve, a
-usage store that does not parse, a program repository whose origin is not on
-the forge, and a pull request whose state did not arrive whole are all
-unreadable. A program repository with no origin has no pull requests.
+session row that is torn, of another form or no plain file, a setting that does
+not resolve, a usage store that does not parse, a program repository whose
+origin is not on the forge, and a pull request whose state did not arrive whole
+are all unreadable. A program repository with no origin has no pull requests.
 
 ## The operator's ask
 
@@ -88,9 +88,9 @@ reads the store's step records, so turn on
 without their records no pull request reads as ready.
 
 Two differences from the script's holds are meant. The script passes over a
-session row it cannot read, which the shadow records as a difference when it
-happens. And it lets the operator's ask past a usage hold it cannot read, which
-no reading shows.
+session row it cannot read or that is no plain file, which the shadow records
+as a difference when it happens. And it lets the operator's ask past a usage
+hold it cannot read, which no reading shows.
 
 One more is not settled. The core resolves the holds' settings without the
 files the caller's environment names (`PLANWRIGHT_LOCAL_CONFIG`,

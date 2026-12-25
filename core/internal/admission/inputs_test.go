@@ -260,3 +260,24 @@ func TestARenamedRepositorysPullsAreItsOwn(t *testing.T) {
 		}
 	}
 }
+
+// A registry entry that is no plain file may stand for a session at work.
+func TestASessionRowThatIsNoFileIsUnreadable(t *testing.T) {
+	for what, put := range map[string]func(string) error{
+		"a link": func(p string) error {
+			row(t, filepath.Dir(p), "elsewhere", "format=1", "program=beta", "kind=worker", "launched=1")
+			return os.Symlink("elsewhere", p)
+		},
+		"a directory": func(p string) error { return os.Mkdir(p, 0o700) },
+	} {
+		reg := t.TempDir()
+		if err := put(filepath.Join(reg, "mc-beta-odd")); err != nil {
+			t.Fatal(err)
+		}
+		a := worker()
+		a.Launched = 100
+		if r := boundAt(t, reg, "9", a); r.State != Unreadable || !strings.Contains(r.Why, "mc-beta-odd") {
+			t.Errorf("%s: %+v", what, r)
+		}
+	}
+}
