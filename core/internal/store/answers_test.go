@@ -252,7 +252,7 @@ func TestAnAskMissingWhatItNeedsIsRefused(t *testing.T) {
 	for name, change := range map[string]func(*Ask){
 		"no id":                   func(a *Ask) { a.ID = "" },
 		"no session":              func(a *Ask) { a.Session = "ghost" },
-		"no question":             func(a *Ask) { a.Question = json.RawMessage(`{"options":[]}`) },
+		"no question":             func(a *Ask) { a.Question = json.RawMessage(`{"options":[{"label":"Merge it"}]}`) },
 		"no act":                  func(a *Ask) { a.Approves.Act = "" },
 		"no target":               func(a *Ask) { a.Approves.Target = "" },
 		"a scope with no expiry":  func(a *Ask) { a.Approves.Scope = "run" },
