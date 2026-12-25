@@ -158,12 +158,14 @@ review with none.
 A record is written only from a question the harness showed, in a session a
 person started, by a hook the harness started: the core reads the processes
 above the hook and records nothing unless they are the registered command's,
-directly under the harness. A session's own call to `planwright hook` or to the
-entry script is refused on the floor. An answer in a launched session or from a
+directly under the harness. The engine's floor denies a session's own call to
+`planwright hook` or to the entry script. An answer in a launched session or from a
 subagent writes none. The thrown kill switch stops the records.
 
-A question a worker's permission prompt holds is stored as open when the prompt
-is raised, whatever the switch says. Once the operator has answered every
+The questions a worker's permission prompt holds are stored as open when the
+prompt is raised, whatever the switch says. A prompt with a question that cannot
+be read, is there twice or holds a credential stores none, and its owner answers
+it as any other. Once the operator has answered every
 question of that prompt, their answers are what the prompt is answered with.
 
 Their switch, `approval-records`, is off when merged. Until it is on the hook
