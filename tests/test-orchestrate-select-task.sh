@@ -20,6 +20,8 @@ STATE="$here/../scripts/orchestrate-state.sh"
 SKILL="$here/../skills/orchestrate/SKILL.md"
 TAB=$(printf '\t')
 bt='`'
+# shellcheck source=tests/lib/two-repo-fixture.sh
+. "$here/lib/two-repo-fixture.sh"
 
 failures=0
 fail() {
@@ -258,6 +260,48 @@ case $ERR in
   *) ok "another task's closed pull request is not given beside the refusal" ;;
 esac
 PATH=$real_path
+
+# --- Another plan whose evidence cannot be read -----------------------------------
+# The plans sit in a repository that reads well; the other plan's task names one
+# that fails, so the named task's own evidence is whole.
+TMPDIR="$tmp" trf_setup "$here/../scripts" || {
+  echo "FAIL: the two-repository fixture could not be built" >&2
+  exit 1
+}
+r="$TRF/holder"
+p="$r/specs/demo"
+plan "$r" demo 3 Tasks
+task "$r" demo 1 "${bt}other${bt} Task 1"
+task "$r" demo 2 none
+task "$r" demo 3 "${bt}absent${bt} Task 1"
+plan "$r" other 3 Tasks
+task "$r" other 1 none "- **Repository:** beta"
+plan "$r" old 1 "Forward plan"
+task "$r" old 1 "${bt}other${bt} Task 1"
+ask_two() {
+  RC=0
+  GOT=$(cd "$TRF/holder" && trf_env "$SEL" "$@" 2>"$tmp/err") || RC=$?
+  ERR=$(cat "$tmp/err")
+}
+trf_fail_gh beta
+ask_two --task 1 "$p"
+answers "a task waiting for a plan whose evidence cannot be read is held" "" 3
+case $ERR in
+  *"Task 1 waits for another plan whose evidence could not be read"*) ok "the hold says what it waits for" ;;
+  *) fail "nothing says Task 1 waits for a plan that could not be read: $ERR" ;;
+esac
+ask_two --task 2 "$p"
+answers "that hold is not another named task's" 2 0
+ask_two --task 3 "$p"
+answers "a task waiting for a plan that does not exist is refused, not held" "" 1
+why "a plan that does not exist" 3 "no plan absent"
+ask_two --task 1 "$r/specs/old"
+answers "version 1: the same wait is refused, since version 1 has no evidence hold" "" 1
+why "version 1: the same wait" 1 "its pull requests could not be read"
+trf_heal_gh beta
+ask_two --task 1 "$p"
+answers "once that evidence reads, the task is only waiting" "" 1
+why "the wait that is left" 1 "other Task 1, which is ready"
 
 # --- What /orchestrate is told ---------------------------------------------------
 selection=$(awk '

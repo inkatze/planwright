@@ -82,9 +82,10 @@
 # is per task (REQ-B1.7, REQ-F1.6): a task the engine withholds (its own or a
 # direct dependency's repository failed) is never selected, every other task
 # selects normally, and exit 3 means no unit was ready while withheld work
-# remained (under --task: the named task is the one withheld). v1 selection
-# keeps its documented degraded-but-proceed behavior (the record is forwarded
-# to stderr) — v1 behavior unchanged.
+# remained (under --task: the named task is the one withheld, or waits for
+# another plan whose evidence fetch failed). v1 selection keeps its documented
+# degraded-but-proceed behavior (the record is forwarded to stderr) — v1
+# behavior unchanged.
 #
 # A task whose `Repository:` field does not resolve (the engine's
 # `repository-unresolved` state) is never selected and never satisfies a
@@ -595,6 +596,16 @@ if [ "$sel_rc" -eq 1 ] && [ -n "$pending_held" ]; then
     exit 3
   fi
   printf '%s\n' "orchestrate-select: no unit is ready; withheld behind a failed repository: Task $(sanitize_printable "$(printf '%s' "$pending_held" | sed 's/ $//; s/ /, Task /g')"); dispatching nothing (REQ-B1.7)" >&2
+  exit 3
+fi
+# So is a named task that waits for another plan whose evidence fetch failed.
+# The engine gives every other plan it cannot read one class, a missing one
+# included, so its reason tells the failed fetch apart.
+if [ "$sel_rc" -eq 1 ] && [ -n "$want" ] && [ "$fv_arm" = 2 ] \
+  && printf '%s\n' "$dep_holds" | awk -F"$TAB" -v w="$want" '
+    ($2 "") == (w "") && $3 == "other-plan-unreadable" && $5 ~ /: its pull requests could not be read$/ { f = 1 }
+    END { exit !f }'; then
+  printf '%s\n' "orchestrate-select: Task $want waits for another plan whose evidence could not be read; dispatching nothing (REQ-B1.7)" >&2
   exit 3
 fi
 
