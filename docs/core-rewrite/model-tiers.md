@@ -68,11 +68,13 @@ above allows. What a unit's own history then does to its tier stays with
 - **The kill switch** ([the shadow hook](shadow-hook.md)) gives the answer back
   to the script while it is thrown.
 
-The core reads no settings file the caller's environment names
-(`PLANWRIGHT_LOCAL_CONFIG`, `PLANWRIGHT_ADOPTER_OVERLAY` and the others the
-script's header lists); the script reads them. With the switch off, a call from
-an environment that names one is not compared: the trial counts it apart, with
-that reason. With it on, a tier overridden that way does not apply.
+The core follows no variable of the caller's environment that chooses the
+settings files; the script follows those its header lists. With the switch off,
+a call from an environment that sets `PLANWRIGHT_LOCAL_CONFIG`,
+`PLANWRIGHT_CONFIG_DEFAULTS`, `PLANWRIGHT_ADOPTER_OVERLAY` or
+`PLANWRIGHT_CONFIG_STRICT_OVERLAYS` is not compared: the trial counts it apart,
+with that reason. A tier that differs through another of them counts as a
+difference. With the switch on, a tier overridden that way does not apply.
 
 A call the script refuses as malformed is not compared. The committed
 comparison (`core/compare/model-tiers`) runs the core's calls beside

@@ -54,7 +54,7 @@ var (
 
 // launchMark is left in the fleet home once the check has decided there: from
 // then on a switch whose state cannot be read is live, so the launch is
-// refused rather than given to holds nobody meant to decide.
+// judged here, or refused, rather than given to holds nobody meant to decide.
 var launchMark = filepath.Join("mission-control", "launch-check-live")
 
 var (

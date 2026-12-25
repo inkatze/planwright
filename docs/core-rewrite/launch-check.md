@@ -77,12 +77,13 @@ pass that cannot be recorded refuses the launch.
   releases the reservation on a refusal.
 - **The switch cannot be read, or there is no core.** The script's holds
   decide, unless the core has decided in that fleet home before
-  (`mission-control/launch-check-live` marks it). Then the launch is refused.
+  (`mission-control/launch-check-live` marks it). Then the core still decides:
+  `admit` judges the launch, and one it cannot judge is refused.
   A store that holds no record of the switch in such a home cannot be read
-  either; turning the switch off there gives the holds back to the script.
+  either, and `planwright live-switch off` refuses to act on such a store.
   A launch is also refused where the mark cannot be left.
 - **The kill switch** ([the shadow hook](shadow-hook.md)) gives the holds back
-  to the script while it is thrown.
+  to the script while it is thrown, also where the switch's record was lost.
 
 The shadow compares `usage` and `bound`. Landing replaces nothing, so there is
 nothing to compare it with, and while the switch is off it is not read. It
@@ -97,7 +98,8 @@ hold it cannot read, which no reading shows.
 
 One more is not settled. The core resolves the holds' settings without the
 files the caller's environment names (`PLANWRIGHT_LOCAL_CONFIG`,
-`PLANWRIGHT_ADOPTER_OVERLAY` and their like), which the script reads. With the
+`PLANWRIGHT_CONFIG_DEFAULTS`, `PLANWRIGHT_ADOPTER_OVERLAY`), or how strictly it
+reads them (`PLANWRIGHT_CONFIG_STRICT_OVERLAYS`), which the script follows. With the
 switch off, a launch from such an environment is not compared: the trial counts
 it apart, as one whose environment names settings files. With it on, a bound
 overridden that way does not apply.
