@@ -81,6 +81,12 @@ expect "live, the core's refusal refuses and says why" 4 '' 'the setting is torn
 
 core 'switch\tlive\nout\tsonnet\n'
 expect "an answer cut short is none" 0 opus - resolve execution model
+core 'switch\tlive\nexit\t0\n'
+expect "a success with no value is none" 0 opus - resolve execution model
+core 'switch\tlive\nout\tsonnet\nexit\t0\nmore\n'
+expect "an answer with more after its exit is none" 0 opus - resolve execution model
+core 'switch\tlive\nerr\tkilled\nexit\t1\n'
+expect "an exit this script never gives is none" 0 opus - resolve execution model
 core 'switch\tlive\nout\tsonnet\nexit\t0\n' 1
 expect "an answer beside a failure is none" 0 opus - resolve execution model
 core '' 69

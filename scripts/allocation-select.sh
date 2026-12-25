@@ -526,9 +526,16 @@ case $core_said in
   "switch${TAB}live
 "*"exit$TAB"[0-9]*)
     core_rc=${core_said##*"exit$TAB"}
-    [ "$core_rc" = "$rc" ] || printf '%s\n' "$core_said" | sed -n "s/^err$TAB//p" >&2
-    printf '%s\n' "$core_said" | sed -n "s/^out$TAB//p"
-    exit "$core_rc"
+    core_out=$(printf '%s\n' "$core_said" | sed -n "s/^out$TAB//p")
+    # Only a whole answer counts: an exit code of this script's own as its last
+    # line, with a value beside 0 and none beside a refusal.
+    case $core_rc:$core_out in
+      0:?* | [245]:)
+        [ "$core_rc" = "$rc" ] || printf '%s\n' "$core_said" | sed -n "s/^err$TAB//p" >&2
+        [ -z "$core_out" ] || printf '%s\n' "$core_out"
+        exit "$core_rc"
+        ;;
+    esac
     ;;
 esac
 [ -z "$said" ] || printf '%s\n' "$said"
