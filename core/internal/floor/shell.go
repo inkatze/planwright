@@ -177,10 +177,17 @@ func (h *hits) shell(src string, depth int) {
 				for _, words := range h.readings(n.Args) {
 					outer := h.mixed
 					h.mixed = words.mixed
+					if isTest(n.Args) {
+						words.words[0].lit = true
+					}
 					h.command(words.words, depth)
 					h.mixed = outer
 				}
 			})
+		case *syntax.FuncDecl:
+			if n.Name != nil && n.Name.Value == "[" {
+				h.unsure("a function takes the name of the test command", Kinds...)
+			}
 		case *syntax.DeclClause:
 			named, printing, nameref := false, false, false
 			for _, a := range n.Args {
@@ -1170,6 +1177,12 @@ func (h *hits) redirect(r *syntax.Redirect) {
 }
 
 func toWord(w *syntax.Word) word { return readWord(w, nil) }
+
+// isTest reports the test command by its other name: a lone [, which is no
+// pattern, closed by a lone ].
+func isTest(args []*syntax.Word) bool {
+	return len(args) > 1 && args[0].Lit() == "[" && args[len(args)-1].Lit() == "]"
+}
 
 // readWord is a word with its quoting undone, each variable value names given
 // that value.

@@ -256,3 +256,20 @@ func TestAReadOfPlainNamesMovesNothing(t *testing.T) {
 	)
 	holds(t, ClassSecret, `read -r a; rm .claude/settings.json`)
 }
+
+// REQ-D1.10: a lone [ closed by a lone ] is the test command, and any other
+// word that opens with one is a pattern.
+func TestABracketIsTheTestCommand(t *testing.T) {
+	passes(t,
+		`[ -f b ] && ls`, `if [ "$a" = b ]; then ls; fi`, `until [ -s "$D/r" ] || [ $n -ge 9 ]; do sleep 5; done`, `! [ -f .claude/settings.json ]`,
+		`for f in a b; do [ -f "/w/a/$f" ] || exit 1; done`, `D=/w/a; [ -d "$D" ] && rm "$D/n"`, `[ ]`,
+	)
+	asks(t, askAll,
+		`[ab] -f b ]`, `[$x -f b ]`, `[ -f b`, `[`, `[ -f b ]x`, `[ -f b "$x"`, `[ -f b [ab]`, `[[]`, `$x -f b ]`,
+		`command [ -f b ]`, `nice [ -f b ]`, `A=1; [$A -f b ]`,
+		`function [ { ls; }; [ -f b ]`, `function [ { ls; }; ls`, `eval 'function [ { ls; }'; [ -f b ]`, "alias [=ls\n[ -f b ]", "alias '[=ls'\n[ -f b ]", "BASH_ALIASES['[']=x\n[ -f b ]",
+	)
+	asks(t, askSecret, `rm [`, `echo x > [`)
+	holds(t, ClassBranch, `[ -n "$(git push -f origin main)" ]`)
+	holds(t, ClassSecret, `[ -f b ] > .claude/settings.json`, `[ -f b ] && rm .claude/settings.json`)
+}
