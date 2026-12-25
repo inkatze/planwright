@@ -511,28 +511,35 @@ func TestAnUnreadableLoopJudgesNothing(t *testing.T) {
 }
 
 // When the store's query for the loops fails, a completion the machine refuses
-// for a reason no entry lists still counts as a difference, and any other is
-// not judged.
+// for a reason no entry lists still counts as a difference, and one whose
+// verdict needs the loops is not judged.
 func TestAFailedLoopQueryKeepsAnUnlistedDifference(t *testing.T) {
 	t.Parallel()
 	root := repoRoot(t)
 	conv := steps.Convergence
 	for _, tc := range []struct {
-		name  string
-		steps []string
-		want  map[string]int64
+		name string
+		run  func(f *fixture, run string)
+		want map[string]int64
 	}{
-		{"a step the resolve never returned", []string{"other", "polish"}, map[string]int64{steps.Verdict: 1}},
-		{"no other reason", []string{"polish"}, map[string]int64{}},
+		{"a step the resolve never returned", func(f *fixture, run string) {
+			f.step(run, conv, "other", "passed")
+			f.step(run, conv, "polish", "passed")
+		}, map[string]int64{steps.Verdict: 1}},
+		{"a verdict that needs the loops", func(f *fixture, run string) {
+			f.step(run, conv, "polish", "passed")
+		}, map[string]int64{}},
+		{"a list a step halted", func(f *fixture, run string) {
+			f.step(run, conv, "polish", "halted")
+		}, map[string]int64{"": 1}},
+		{"a step with no record", func(*fixture, string) {}, map[string]int64{"intended no-record": 1}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			f := build(t, root)
 			run := f.must(StepRecord, "new-run")
 			f.rows(run, conv, row(conv, "polish"))
-			for _, id := range tc.steps {
-				f.step(run, conv, id, "passed")
-			}
+			tc.run(f, run)
 			f.withoutLoops()
 			f.complete(run, conv)
 			if got := f.tallies(); !maps.Equal(got, tc.want) {
