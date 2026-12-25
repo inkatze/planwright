@@ -1252,7 +1252,7 @@ cmd_launch() {
   esac
   if [ "$kind" != mission-control ] && [ "$core_decides" = 0 ]; then
     usage_hold "$program"
-    if [ -n "$uh_why" ] && { [ "$operator_asked" -eq 0 ] || [ "$uh_rc" -ne 0 ]; }; then
+    if [ -n "$uh_why" ] && [ "$operator_asked" -eq 0 ]; then
       launch_core_observe "$(usage_state)" '' --name "$name" --kind "$kind"
     fi
     if [ -n "$uh_why" ] && [ "$operator_asked" -eq 1 ]; then

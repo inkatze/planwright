@@ -195,6 +195,12 @@ refused && ok "off: the usage hold refuses" || fail "off, usage: exit $RC: $ERR"
 observed "--reading usage=held" "off: a launch the usage hold stops hands over that hold alone"
 fleet=relative/fleet try off-no-home
 case $RC:$ERR in 4:*"launches are held until"*) ok "off: a fleet home the core cannot be asked about leaves the usage hold its own refusal" ;; *) fail "off, no fleet home: exit $RC: $ERR" ;; esac
+printf '%s\n' '#!/bin/bash' 'exit 2' >"$tree/scripts/mc-usage.sh"
+try off-usage-asked --operator-asked
+launched && ok "off: the operator's ask passes a usage hold that cannot be read" || fail "off, asked past an unreadable usage hold: exit $RC: $ERR"
+observed "--reading usage=unreadable --reading bound=held" "off: and hands over both holds"
+[ "$(grep -c '^launch-check observe ' "$CORE_STUB/log")" = 1 ] && ok "off: one launch is compared once" || fail "off: one launch was compared more than once: $LOG"
+rm -rf "$fleet/attention/mission-control/alpha/events"
 mv "$tree/scripts/mc-usage.real" "$tree/scripts/mc-usage.sh"
 
 core deciding "$LIVE"
