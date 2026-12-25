@@ -134,7 +134,7 @@ func CallDigest(kind string, c call.Call) string {
 	dec.UseNumber()
 	if json.Valid(c.Input) && dec.Decode(&fields) == nil && fields != nil {
 		if c.Tool == "Bash" || c.Tool == "Monitor" || c.Tool == "PowerShell" {
-			for _, k := range []string{"description", "timeout", "run_in_background"} {
+			for _, k := range []string{"description", "timeout", "timeout_ms", "run_in_background"} {
 				delete(fields, k)
 			}
 		}

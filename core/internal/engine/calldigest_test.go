@@ -17,9 +17,19 @@ func TestTheCallDigestIsTheCallNotTheSession(t *testing.T) {
 	same := map[string]call.Call{
 		"another directory":   c("Bash", `{"command":"make","description":"Build"}`, "/w/two"),
 		"another description": c("Bash", `{"description":"Again", "command":"make","timeout":5}`, "/w/one"),
+		"in the background":   c("Bash", `{"command":"make","run_in_background":true}`, "/w/one"),
 	}
 	for name, v := range same {
 		if CallDigest(call.HeadlessWorker, v) != base {
+			t.Errorf("%s: the digest changed", name)
+		}
+	}
+	watch := CallDigest(call.HeadlessWorker, c("Monitor", `{"command":"make","description":"Build","timeout_ms":1000}`, "/w/one"))
+	for name, in := range map[string]string{
+		"a monitor's description": `{"command":"make","description":"Again","timeout_ms":1000}`,
+		"a monitor's limit":       `{"command":"make","description":"Build","timeout_ms":2000}`,
+	} {
+		if CallDigest(call.HeadlessWorker, c("Monitor", in, "/w/one")) != watch {
 			t.Errorf("%s: the digest changed", name)
 		}
 	}
