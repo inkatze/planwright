@@ -34,7 +34,8 @@ const (
 
 // answers says whether a side that ended on code, printing text, answered:
 // with a whole tier, or with one of the resolver's refusals. A side that did
-// not is never compared.
+// not is never compared. The core's own refusal of a call, which tierCall
+// knows by its type, is an answer too.
 func answers(code int, text string) bool {
 	switch code {
 	case exitOK:

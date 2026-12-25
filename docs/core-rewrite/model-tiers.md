@@ -78,7 +78,8 @@ differs through another of them counts as a difference. With the switch on, a
 tier overridden that way does not apply.
 
 A call the script refuses as malformed is not compared, nor one that either side
-gives no answer to: a refusal of a broken setting or install is an answer, and
-an empty column or any other failure is none. The committed comparison
-(`core/compare/model-tiers`) runs the core's calls beside
-`allocation-select.sh --own`, which answers without asking the core.
+gives no answer to: a refusal of a broken setting or install is an answer, as is
+the core's own refusal of a call it does not know, and an empty column or any
+other failure is none. The committed comparison (`core/compare/model-tiers`)
+runs the core's calls beside `allocation-select.sh --own`, which answers without
+asking the core.
