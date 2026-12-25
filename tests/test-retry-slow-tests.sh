@@ -1,10 +1,10 @@
 #!/bin/bash
-# Tests for scripts/retry-slow-tests.sh (core-rewrite REQ-G1.4): a test file
-# over the per-file limit that the change does not touch runs once more, and
-# its second time joins the report as a `retry` row. A file the change touches
-# is never retried, and whenever the change or the second run cannot be read
-# the report stays as it was, so scripts/check-test-time.sh judges the file on
-# its first time.
+# Tests for scripts/retry-slow-tests.sh (core-rewrite REQ-G1.4, REQ-G1.19): a
+# test file over the per-file limit that the change does not touch runs once
+# more, alone, and what came of it joins the report as a `retry` row: its
+# second time, `failed`, or `not-run`. A file the change touches is never run
+# again, and where the change cannot be read every file counts as touched, so
+# the report stays as it was and scripts/check-test-time.sh fails the file.
 set -u
 unset CDPATH
 unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE GIT_OBJECT_DIRECTORY \
@@ -60,16 +60,22 @@ g add -A
 g commit -q -m change
 
 # The stub logs its arguments and what it was given, and leaves the report the
-# case wants. A file named in STUB_FAIL makes the run fail as a test would.
+# case wants. The clock is a file, which a run moves on by STUB_TAKES seconds.
 cat >"$tmp/bin/mise" <<'EOF'
 #!/bin/bash
-printf '%s\n' "$@" >"$STUB_LOG.args"
+printf '%s|' "$@" >>"$STUB_LOG.args"
 printf '%s\n' "$PLANWRIGHT_TEST_FILE_DEADLINE" >"$STUB_LOG.deadline"
 echo run >>"$STUB_LOG.runs"
+echo "$(($(<"$STUB_LOG.clock") + ${STUB_TAKES:-0}))" >"$STUB_LOG.clock"
 [ -z "${STUB_SECOND:-}" ] || cp "$STUB_SECOND" "$PLANWRIGHT_TEST_TIMING_REPORT"
 exit "${STUB_RC:-0}"
 EOF
-chmod +x "$tmp/bin/mise"
+cat >"$tmp/bin/date" <<'EOF'
+#!/bin/bash
+[ "$*" = +%s ] || exit 1
+cat "$STUB_LOG.clock"
+EOF
+chmod +x "$tmp/bin/mise" "$tmp/bin/date"
 
 # write_report <path> <name>=<seconds>...
 write_report() {
@@ -87,11 +93,12 @@ write_report() {
 retry() {
   rm -f "$tmp/log".*
   cp "$tmp/report.tsv" "$tmp/before.tsv"
-  out="$(PATH="$tmp/bin:$PATH" STUB_LOG="$tmp/log" STUB_SECOND="${second-$tmp/second.tsv}" STUB_RC="${stub_rc:-0}" \
+  echo 1000 >"$tmp/log.clock"
+  out="$(PATH="$tmp/bin:$PATH" STUB_LOG="$tmp/log" STUB_SECOND="${second-$tmp/second.tsv}" STUB_RC="${stub_rc:-0}" STUB_TAKES="${takes:-0}" TMPDIR="${scratch-${TMPDIR:-/tmp}}" \
     /bin/bash "$repo/scripts/retry-slow-tests.sh" --base "${1:-main}" --report "$tmp/report.tsv" 2>&1)"
   rc=$?
   again=""
-  [ ! -f "$tmp/log.args" ] || again="$(tr '\n' '|' <"$tmp/log.args")"
+  [ ! -f "$tmp/log.args" ] || again="$(cat "$tmp/log.args")"
   rows="$(awk -F'\t' '$1 == "retry" { print $2 "=" $3 }' "$tmp/report.tsv" | tr '\n' '|')"
 }
 unchanged() {
@@ -111,14 +118,22 @@ assert_eq "the report's own rows stand" "yes" \
   "$(grep -v '^retry' "$tmp/report.tsv" | cmp -s - "$tmp/before.tsv" && echo yes || echo no)"
 assert_eq "a second run is bounded at twice the limit" 20 "$(cat "$tmp/log.deadline")"
 
-# 2. The limit itself is slow, two untouched files run together, and a second
-#    time over the limit is recorded as it is.
+# 2. The limit itself is slow, two untouched files run one after the other,
+#    each alone, and a second time over the limit is recorded as it is.
 write_report "$tmp/report.tsv" test-alpha.sh=10 test-gamma.sh=11
 write_report "$tmp/second.tsv" test-alpha.sh=3 test-gamma.sh=15.5
 retry
-assert_eq "both untouched slow files run in one go" \
-  "run|test|--|--only|test-alpha.sh|--only|test-gamma.sh|" "$again"
+assert_eq "each untouched slow file runs alone" \
+  "run|test|--|--only|test-alpha.sh|run|test|--|--only|test-gamma.sh|" "$again"
 assert_eq "both second times join the report" "test-alpha.sh=3|test-gamma.sh=15.5|" "$rows"
+write_report "$tmp/report.tsv" test-alpha.sh=10 test-gamma.sh=11
+takes=19 retry
+assert_eq "a second file begins within twice the limit" "test-alpha.sh=3|test-gamma.sh=15.5|" "$rows"
+write_report "$tmp/report.tsv" test-alpha.sh=10 test-gamma.sh=11
+takes=20 retry
+assert_eq "past twice the limit no further file begins, and its row says so" \
+  "0|test-alpha.sh=3|test-gamma.sh=not-run|" "$rc|$rows"
+assert_contains "the log names the file" "test-gamma.sh could not be run again" "$out"
 
 # 3. Nothing slow, and nothing slow but what the change touches: no run.
 write_report "$tmp/report.tsv" test-alpha.sh=9 test-beta.sh=2
@@ -139,33 +154,41 @@ write_report "$tmp/second.tsv" test-beta.sh=5
 retry change
 assert_eq "an empty change leaves the slow file untouched, so it runs again" "test-beta.sh=5|" "$rows"
 
-# 5. What cannot be read adds nothing: the file is judged on its first time.
+# 5. Where the change or the limit cannot be read nothing runs again and the
+#    report stays; a second run that gives no time is named in it.
 write_report "$tmp/report.tsv" test-alpha.sh=12
 retry no-such-revision
 assert_eq "an unreadable change runs nothing and leaves the report" "0||yes" "$rc|$again|$(unchanged)"
-assert_contains "the log says the first time decides" "judged on its first time" "$out"
+assert_contains "the log says every file counts as touched" "every file counts as touched" "$out"
 second='' stub_rc=2 retry
-assert_eq "a runner that leaves no report leaves the first one" "0|yes" "$rc|$(unchanged)"
-assert_contains "the log says so" "judged on its first time" "$out"
+assert_eq "a runner that leaves no report is a retry that was not run" "0|test-alpha.sh=not-run|" "$rc|$rows"
+assert_contains "the log says so" "test-alpha.sh could not be run again" "$out"
+write_report "$tmp/report.tsv" test-alpha.sh=12
+scratch="$tmp/none" retry
+assert_eq "without a scratch directory nothing runs, and the row says so" "0||test-alpha.sh=not-run|" "$rc|$again|$rows"
+write_report "$tmp/report.tsv" test-alpha.sh=12
 write_report "$tmp/other.tsv" test-gamma.sh=1
 second="$tmp/other.tsv" retry
-assert_eq "a second report without the file adds nothing" "0|yes" "$rc|$(unchanged)"
+assert_eq "a second report without the file is no run of it" "0|test-alpha.sh=not-run|" "$rc|$rows"
+write_report "$tmp/report.tsv" test-alpha.sh=12
 printf 'planwright-test-timing\t2\nfile\ttest-alpha.sh\tsoon\t0\n' >"$tmp/other.tsv"
 second="$tmp/other.tsv" retry
-assert_eq "a second time that is no number adds nothing" "0|yes" "$rc|$(unchanged)"
+assert_eq "nor is a second time that is no number" "0|test-alpha.sh=not-run|" "$rc|$rows"
+write_report "$tmp/report.tsv" test-alpha.sh=12
 mv "$repo/config/test-time-budget.yml" "$tmp/budget"
 retry
 assert_eq "an unreadable limit runs nothing and leaves the report" "0||yes" "$rc|$again|$(unchanged)"
 mv "$tmp/budget" "$repo/config/test-time-budget.yml"
 
 # 6. A second run that fails its tests does not undo the first, which passed:
-#    its time is recorded and the log says it failed.
+#    the row says it failed.
 write_report "$tmp/second.tsv" test-alpha.sh=6
 stub_rc=1 retry
-assert_eq "a second run that fails still gives its time" "0|test-alpha.sh=6|" "$rc|$rows"
-assert_contains "the log says the second run failed" "second run failed" "$out"
+assert_eq "a second run that fails is named in the report" "0|test-alpha.sh=failed|" "$rc|$rows"
+assert_contains "the log says the second run failed" "test-alpha.sh failed when run again" "$out"
 
 # 7. The options the retry hands the runner are ones the runner takes.
+rm "$tmp/bin/date"
 cat >"$tmp/bin/mise" <<EOF
 #!/bin/bash
 shift 3
@@ -188,14 +211,17 @@ for args in "" "--base main" "--report $tmp/report.tsv" "--base -x --report $tmp
   assert_eq "wrong use is refused: '${args%% *}' ..." 2 "$?"
 done
 
-# 9. Without its display helper the script adds nothing and fails nothing, so
-#    each slow file is judged on its first time.
+# 9. Without its display helper the script does the same.
 write_report "$tmp/report.tsv" test-alpha.sh=12
-write_report "$tmp/second.tsv" test-alpha.sh=4
 rm "$repo/scripts/echo-safety.sh"
 retry
-assert_eq "a missing helper adds no row, runs nothing and exits 0" "0||yes" "$rc|$again|$(unchanged)"
-assert_contains "the log says why" "echo-safety.sh cannot be read; each slow file is judged on its first time" "$out"
+case "$rc|$rows" in
+  '0|test-alpha.sh='[0-9]*) echo "ok: a missing display helper does not stop the retry" ;;
+  *)
+    echo "FAIL: without the display helper: exit $rc, rows '$rows': $out" >&2
+    failures=$((failures + 1))
+    ;;
+esac
 
 if [ "$failures" -ne 0 ]; then
   echo "$failures check(s) failed" >&2
