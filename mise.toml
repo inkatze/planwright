@@ -74,6 +74,12 @@ env = { CGO_ENABLED = "0", GOFLAGS = "-mod=readonly" }
 dir = "{{ config_root }}/core"
 run = "go run ./cmd/planwright workflow-steps --root .."
 
+[tasks."check:measured-defaults"]
+description = "A shipped cost default (the model and effort tiers, the usage ladder, the handover threshold, the idle end, the hosted-review rule) that this branch changes, against origin/main's merge base and uncommitted edits included, names the committed file that measures it (planwright defaults-check, core/internal/measured)"
+env = { CGO_ENABLED = "0", GOFLAGS = "-mod=readonly" }
+dir = "{{ config_root }}/core"
+run = "go run ./cmd/planwright defaults-check --root .."
+
 [tasks."check:core-pin"]
 description = "The committed core checksum pin (core/release.sha256) is well formed and names the manifest's version; on a release change (the manifest version differs from origin/main's merge base) it matches a fresh reproducible build, and otherwise it is the merge base's byte for byte (scripts/check-core-pin.sh)"
 run = "/bin/sh scripts/check-core-pin.sh"
@@ -640,6 +646,7 @@ depends = [
   "check:backend-capability-drift",
   "check:core",
   "check:workflow-steps",
+  "check:measured-defaults",
   "check:core-pin",
   "check:core-shims",
   "check:core-migrations",
