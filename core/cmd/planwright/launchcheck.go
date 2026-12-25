@@ -47,7 +47,7 @@ const (
 // check decides nothing. raiseDeadline bounds one event of an input that could
 // not be read, which is raised after the admission's time is up too.
 var (
-	launchDeadline = 2 * time.Minute
+	launchDeadline = time.Minute
 	shadowDeadline = 20 * time.Second
 	raiseDeadline  = 10 * time.Second
 )
