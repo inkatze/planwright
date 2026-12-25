@@ -1,0 +1,129 @@
+#!/bin/bash
+# Tests for scripts/mc-followups.sh over a record written before it kept the
+# schedule: lines that hold only an id are read and none is lost, an item
+# acknowledged since it was raised is due again, many of those at once are
+# one event whose items the list verb names, and a record that cannot be
+# written repeats the alert.
+#
+# Runs standalone under /bin/bash (the bash 3.2 floor):
+#   ./tests/test-mc-followups-old-record.sh
+set -u
+LC_ALL=C
+export LC_ALL
+unset CDPATH
+
+here=$(cd "$(dirname "$0")" && pwd)
+repo_root=$(cd "$here/.." && pwd)
+
+# shellcheck source=tests/lib/hermetic-env.sh
+. "$here/lib/hermetic-env.sh"
+
+failures=0
+fail() {
+  echo "FAIL: $1" >&2
+  failures=$((failures + 1))
+}
+ok() { echo "ok: $1"; }
+
+tmp=$(mktemp -d "${TMPDIR:-/tmp}/test-mc-followups-old.XXXXXX") || exit 1
+if [ -z "$tmp" ] || [ ! -d "$tmp" ]; then
+  echo "FAIL: mktemp -d produced no usable directory" >&2
+  exit 1
+fi
+trap 'chmod -R u+w "$tmp" 2>/dev/null; rm -rf "$tmp"' EXIT
+tmp=$(cd "$tmp" && pwd -P) || exit 1
+tab=$(printf '\t')
+
+# shellcheck source=tests/lib/mission-control-fixture.sh
+. "$here/lib/mission-control-fixture.sh"
+# shellcheck source=tests/lib/mc-autonomy-fixture.sh
+. "$here/lib/mc-autonomy-fixture.sh"
+# shellcheck source=tests/lib/mc-followups-fixture.sh
+. "$here/lib/mc-followups-fixture.sh"
+
+acked="${today_day}T00:00:01Z"
+mkdir -p "${record%/*}"
+
+# --- ids only --------------------------------------------------------------
+row f-1 date:2026-11-09 "never acknowledged"
+row f-2 "date:$day1" "acknowledged after it was raised" "$acked"
+row f-3 "date:$day2" "acknowledged, not due yet" "$acked"
+row f-4 "date:$day1" "acknowledged before it was raised" "$acked"
+emit_at "$real" followup-due f-4 "raised already"
+printf 'f-1\nf-2\nf-3\nf-4\nf-9999\n' >"$record"
+raise_at "$base"
+expect_out "an item acknowledged since goes off again" "raised${tab}f-2${tab}"
+expect_no_out "one not acknowledged stays quiet" "raised${tab}f-1${tab}"
+expect_no_out "one whose new date has not come stays quiet" "raised${tab}f-3${tab}"
+expect_no_out "one the store shows raised since its acknowledgement stays quiet" "raised${tab}f-4${tab}"
+for id in f-1 f-3 f-4 f-9999; do
+  if grep -qx "$id" "$record"; then ok "the line of $id is kept"; else fail "the line of $id is lost"; fi
+done
+raise_at "$base"
+expect_eq "the next pass raises nothing" ""
+raise_at $((base + 86400))
+expect_out "the later one goes off on its date" "raised${tab}f-3${tab}"
+expect_no_out "and the first is not raised twice" "raised${tab}f-2${tab}"
+
+# --- many at once: one event, every item named -----------------------------
+reset_store
+old=""
+n=1
+while [ "$n" -le 120 ]; do
+  row "f-$n" "date:$day1" "old item $n" "$acked"
+  old="$old f-$n"
+  n=$((n + 1))
+done
+row f-121 "date:$day1" "a new item"
+# shellcheck disable=SC2086 # the ids are blank-separated words
+printf '%s\n' $old >"$record"
+cp "$record" "$tmp/old-record"
+
+# all_named <label> <first column>: the listing names every old item, each
+# under that first column.
+all_named() {
+  list_at "$base"
+  an_missing=$(printf '%s\n' "$OUT" | OLD=$old BY=$2 awk -F '\t' '
+    $1 == ENVIRON["BY"] { seen[$2] = 1 }
+    END { n = split(ENVIRON["OLD"], a, " "); for (i = 1; i <= n; i++) if (!(a[i] in seen)) printf " %s", a[i] }')
+  if [ -z "$an_missing" ]; then ok "$1"; else fail "$1: not listed under $2:$an_missing"; fi
+}
+
+chmod 500 "${record%/*}"
+if hermetic_access_denied w "${record%/*}"; then
+  raise_at "$base"
+  expect_rc "an unwritable record fails the pass" 1
+  expect_due_count "the alerts are raised all the same" 2
+  all_named "every old item is listed while none is recorded" -
+  raise_at "$base"
+  expect_out "unrecorded, the new item's alert repeats" "raised${tab}f-121${tab}"
+  expect_due_count "and so does the one for the old items" 4
+  chmod 700 "${record%/*}"
+  if cmp -s "$record" "$tmp/old-record"; then ok "the record is left as it was"; else fail "a failed write changed the record"; fi
+  rm -rf "$events"
+else
+  chmod 700 "${record%/*}"
+  echo "skip: an unwritable record (the mode does not deny access here)"
+fi
+
+raise_at "$base"
+expect_rc "a pass with many old items due" 0
+expect_due_count "one event for the old items and one for the new" 2
+mc_run mc-event.sh list --program alpha
+OUT=$(printf '%s\n' "$OUT" | grep 'follow-ups are due again')
+group=${OUT%%"$tab"*}
+expect_out "the event says how many there are" "${tab}120 follow-ups are due again"
+expect_out "and how to list them" "mc-followups.sh list --program alpha"
+all_named "every old item is listed under the event that raised it" "${group:-none}"
+raise_at "$base"
+expect_eq "the next pass raises none of them again" ""
+ack f-1 "date:$day2" "handled for now"
+list_at "$base"
+expect_out "the list still names the ones not acknowledged" "${tab}f-2${tab}"
+expect_no_out "an acknowledged item leaves the list" "${tab}f-1${tab}"
+
+if [ "$failures" -gt 0 ]; then
+  echo "$failures failure(s)" >&2
+  exit 1
+fi
+echo "all mc-followups-old-record tests passed"
