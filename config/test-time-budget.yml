@@ -105,8 +105,26 @@
 # headroom, so a further slowdown past about 4% trips the gate on an average
 # run. The way back: make this check allow for runner speed and lower this to
 # 13.5s or less, then make those script calls cheaper with every check kept.
+#
+# Runner speed divided out 2026-12-24. A shard's speed depends on the runner it
+# draws: over 25 runs the shards fell into three clusters, at 0.77, 1.02 and
+# 1.31 of the usual time, whatever files they held. By that draw alone the mean
+# as measured reaches 13.5s in about a quarter of runs, so it is now judged with
+# each shard's speed divided out. The last fifteen main runs then measure
+# 12.35s to 13.13s (11.28s to 14.35s as measured), and the limit goes back from
+# 14.0s to 13.5s.
+#
+#   suite_slowdown_max  the shards' average speed over that of main's recent
+#                       shards (config/test-group-speeds.tsv)
+#
+# It sees what dividing out hides, every test slowing alike. Ten shards drawn at
+# random from those fifteen runs reach 1.15 about once in 200 runs. In return a
+# slowdown spread over most tests is found half the time at 15% and nine times
+# in ten only from about 24%; a smaller one is not reliably seen. A slowdown in
+# some files is not seen until it adds about 0.4s to 1.1s to the mean.
 per_file_seconds: 120
-suite_mean_file_seconds: 14.0
+suite_mean_file_seconds: 13.5
+suite_slowdown_max: 1.15
 shard_wall_seconds: 400
 shard_target_seconds: 200
 shard_count_max: 10

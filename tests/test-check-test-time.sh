@@ -72,7 +72,7 @@ done
 # planner's keys are fixed, its target under the shard ceiling.
 write_budget() {
   printf -- '---\n# fixture budget\nper_file_seconds: %s\nsuite_mean_file_seconds: %s\nshard_wall_seconds: %s\n' "$2" "$3" "${4:-20}" >"$1"
-  printf -- 'shard_target_seconds: 1\nshard_count_max: 4\nuntimed_warn_percent: 5\n' >>"$1"
+  printf -- 'shard_target_seconds: 1\nshard_count_max: 4\nuntimed_warn_percent: 5\nsuite_slowdown_max: 1.15\n' >>"$1"
 }
 
 # write_report <path> <wall> <name>=<seconds>... — a well-formed report.
@@ -516,6 +516,126 @@ out="$(run_check --mode ci)"
 assert_not_contains "a fixture suite reads no table unless given one" "$out" "WARNING"
 
 # ---------------------------------------------------------------------------
+# 8c. Runner speed. Each group (shard) has one speed: the median of its files'
+#     times over the duration table's. The mean is judged with that speed
+#     divided out, so a slow runner does not trip it and a fast one does not
+#     hide files that got slower; the groups' average speed is judged against
+#     main's recent groups, which is what sees every test slowing alike.
+#     The fixture: ten groups of six files, 10s each in the table, on an
+#     ordinary mix of runners.
+# ---------------------------------------------------------------------------
+sp="$tmp/speed"
+mkdir -p "$sp/suite"
+mix="0.77 1 1.3 1 0.77 1 1.3 1 0.77 1"
+: >"$sp/durations.tsv"
+for g in 0 1 2 3 4 5 6 7 8 9; do
+  for n in 1 2 3 4 5 6; do
+    printf 'exit 0\n' >"$sp/suite/test-g$g-$n.sh"
+    printf 'test-g%s-%s.sh\t10\n' "$g" "$n" >>"$sp/durations.tsv"
+  done
+done
+{
+  printf '# fixture\nruns\t3\n'
+  for r in 1 2 3; do printf 'run\t%s\t%s\n' "$r" "$(printf '%s' "$mix" | tr ' ' '\t')"; done
+} >"$sp/speeds.tsv"
+write_budget "$sp/budget.yml" 120 10.5 400
+
+# speed_run "<ten runner speeds>" <every-file factor> <files 1-2 factor>
+speed_run() {
+  sr_args=()
+  sr_g=0
+  for sr_s in $1; do
+    awk -v g="$sr_g" -v s="$sr_s" -v all="$2" -v some="$3" 'BEGIN {
+      printf "planwright-test-timing\t2\tclock=fixture\tjobs=4\tpool=4\tshard=%d/10\n", g + 1
+      for (n = 1; n <= 6; n++) printf "file\ttest-g%d-%d.sh\t%.3f\t0.000\n", g, n, 10 * s * all * (n <= 2 ? some : 1)
+      printf "suite\twall\t100\n"
+    }' >"$sp/r$sr_g.tsv"
+    sr_args+=(--report "$sp/r$sr_g.tsv")
+    sr_g=$((sr_g + 1))
+  done
+  speed_check "${sr_args[@]}"
+}
+speed_check() {
+  /bin/bash "$CHECKER" --mode ci --suite "$sp/suite" --budget "$sp/budget.yml" \
+    --durations "$sp/durations.tsv" --speeds "$sp/speeds.tsv" "$@" 2>&1
+}
+
+out="$(speed_run "$mix" 1 1)"
+assert "the same code on ordinary runners passes" 0 $?
+assert_contains "the groups' average speed is reported" "$out" "groups ran at 1.000x main's recent average time"
+
+# One runner at twice the usual time lifts the measured mean to 10.91s.
+out="$(speed_run "0.77 2 1.3 1 0.77 1 1.3 1 0.77 1" 1 1)"
+assert "one slow runner with the same code passes" 0 $?
+assert_contains "the mean as measured is still shown" "$out" "10.91s as measured"
+
+# A third of the files 1.5x slower, on fast runners: 8.983s as measured.
+fast="0.77 0.77 0.77 0.77 0.77 0.77 0.77 0.77 0.77 0.77"
+out="$(speed_run "$fast" 1 1.5)"
+assert "slower core calls fail, even on fast runners" 1 $?
+assert_contains "slower core calls trip the mean" "$out" "at or over the mean-per-file budget of 10.5s"
+
+out="$(speed_run "$mix" 1.3 1)"
+assert "every test 1.3x slower on ordinary runners fails" 1 $?
+assert_contains "the spread slowdown is named" "$out" "groups ran at 1.300x main's recent average time, at or over suite_slowdown_max 1.15"
+assert_not_contains "a spread slowdown is not blamed on particular files" "$out" "at or over the mean-per-file budget"
+speed_run "$mix" 1.15 1 >"$sp/out"
+assert "a spread slowdown at the limit fails" 1 $?
+speed_run "$mix" 1.14 1 >"$sp/out"
+assert "a spread slowdown under the limit passes" 0 $?
+
+# An unsharded report is one machine, not a draw of runners.
+awk -F'\t' '$1 == "file"' "$sp"/r?.tsv >"$sp/rows"
+{
+  printf 'planwright-test-timing\t2\tclock=fixture\tjobs=4\tpool=4\n'
+  awk -F'\t' '{ printf "file\t%s\t20\t0\n", $2 }' "$sp/rows"
+  printf 'suite\twall\t100\n'
+} >"$sp/one.tsv"
+speed_check --report "$sp/one.tsv" >"$sp/out"
+assert "an unsharded run is not judged on its machine's speed" 0 $?
+
+# The speed data missing, cut short or unreadable is red and says so.
+cp "$sp/speeds.tsv" "$sp/speeds.good"
+cp "$sp/durations.tsv" "$sp/durations.good"
+speed_bad() {
+  out="$(speed_run "$mix" 1 1)"
+  assert "$1 fails closed" 2 $?
+  assert_contains "$1 is named" "$out" "$2"
+  cp "$sp/speeds.good" "$sp/speeds.tsv"
+  cp "$sp/durations.good" "$sp/durations.tsv"
+}
+rm -f "$sp/speeds.tsv"
+speed_bad "a missing group speed table" "group speed table not readable"
+sed '$d' "$sp/speeds.good" >"$sp/speeds.tsv"
+speed_bad "a group speed table cut short" "announces 3 runs but lists 2"
+sed 's/1\.3/fast/' "$sp/speeds.good" >"$sp/speeds.tsv"
+speed_bad "a non-numeric group speed" "group speed table is malformed at line 3"
+printf '# only a comment\n' >"$sp/speeds.tsv"
+speed_bad "an empty group speed table" "names no run"
+rm -f "$sp/durations.tsv"
+speed_bad "a missing duration table" "duration table not readable"
+sed '22,$d' "$sp/durations.good" >"$sp/durations.tsv"
+speed_bad "a duration table cut short" "too few of report 5's files"
+
+grep -v suite_slowdown_max "$sp/budget.yml" >"$sp/budget.new" && mv "$sp/budget.new" "$sp/budget.yml"
+out="$(speed_run "$mix" 1 1)"
+assert "a budget file without the slowdown limit fails closed" 2 $?
+assert_contains "the missing slowdown limit is named" "$out" "suite_slowdown_max"
+
+# The committed tables, read by default for the real suite: every file at its
+# table time, on one shard.
+awk -F'\t' -v tests="$REPO_ROOT/tests" '
+  !/^#/ { t[$1] = $2 }
+  END {
+    printf "planwright-test-timing\t2\tclock=fixture\tjobs=4\tpool=4\tshard=1/1\n"
+    while (("ls " tests | getline f) > 0) if (f ~ /\.sh$/) printf "file\t%s\t%s\t0\n", f, (f in t ? t[f] : 5)
+    printf "suite\twall\t100\n"
+  }' "$REPO_ROOT/config/test-durations.tsv" >"$sp/real.tsv"
+out="$(/bin/bash "$CHECKER" --mode ci --report "$sp/real.tsv" 2>&1)"
+assert "the committed speed and duration tables are read by default" 0 $?
+assert_contains "the default run divides out the runner's speed" "$out" "as measured"
+
+# ---------------------------------------------------------------------------
 # 9. A suite that discovers zero test files, or does not exist, fails closed:
 #    a report cannot be checked against nothing.
 # ---------------------------------------------------------------------------
@@ -692,6 +812,8 @@ gate_script="$(cat "$REPO_ROOT/scripts/ci-check-gate.sh")"
   assert_contains "the check job passes each report as --report" "$check_block" 'set -- "$@" --report "$r"'
   assert_contains "the test job runs one shard of the suite" "$test_block" 'mise run test -- --shard "$SHARD/$SHARDS"'
   assert_contains "the shard count comes from the matrix" "$test_block" 'SHARDS: ${{ strategy.job-total }}'
+  assert_contains "each shard logs its processor model" "$test_block" "grep -m1 'model name' /proc/cpuinfo"
+  assert_contains "each shard logs the time of a fixed piece of work" "$test_block" 'fixed work: 500 process starts in'
   assert_contains "each shard uploads its timing report" "$test_block" 'name: timing-report-${{ matrix.shard }}'
   assert_contains "the lint job runs every gate but the suite and the core jobs' gates" "$lint_block" "mise run check:non-test"
 }
