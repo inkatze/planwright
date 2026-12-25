@@ -2404,16 +2404,23 @@ init_claim() {
 # steer_keep <dir> <frame-file> — add a sent steer to .init.queue, whole or not
 # at all: a part of one would run into the next and be sent with it.
 steer_keep() {
+  [ ! -L "$1/.init.queue" ] || rm -f -- "$1/.init.queue" || return 1
   sk_tmp=$(mktemp -- "$1/.init.XXXXXX") || return 1
-  { [ ! -s "$1/.init.queue" ] || cat -- "$1/.init.queue"; } >"$sk_tmp" \
+  { ! steers_held "$1" || cat -- "$1/.init.queue"; } >"$sk_tmp" \
     && cat -- "$2" >>"$sk_tmp" && mv -f -- "$sk_tmp" "$1/.init.queue" && return 0
   rm -f "$sk_tmp"
   return 1
 }
 
+# steers_held <dir> — .init.queue holds something and is a regular file, the
+# only kind steer_keep writes.
+steers_held() {
+  [ -f "$1/.init.queue" ] && [ ! -L "$1/.init.queue" ] && [ -s "$1/.init.queue" ]
+}
+
 # steers_kept <dir> — the ids of the steers in .init.queue.
 steers_kept() {
-  [ ! -s "$1/.init.queue" ] || sed -n 's/^{"type":"user","uuid":"\([0-9a-f-]*\)".*/\1/p' "$1/.init.queue"
+  ! steers_held "$1" || sed -n 's/^{"type":"user","uuid":"\([0-9a-f-]*\)".*/\1/p' "$1/.init.queue"
 }
 
 # file_bytes <file> — its size, 0 when there is none.
@@ -2434,11 +2441,9 @@ failed_start_logs() {
   fl_dir=$1
   fl_now=$(now_epoch) || fl_now=0
   fl_name="failed-start.$fl_now-$2"
-  (
-    umask 077
-    log_tail "$1/events.jsonl" "$3" >"$1/$fl_name.events.jsonl" \
-      && log_tail "$1/stderr.log" "$4" >"$1/$fl_name.stderr.log"
-  ) || printf '%s\n' "$me: could not keep all of the ended attempt's logs in $1" >&2
+  { log_keep "$1/events.jsonl" "$3" "$1/$fl_name.events.jsonl" \
+    && log_keep "$1/stderr.log" "$4" "$1/$fl_name.stderr.log"; } \
+    || printf '%s\n' "$me: could not keep all of the ended attempt's logs in $1" >&2
   set +f
   # Oldest first: the names sort by their epoch, then by attempt. A clock that
   # stepped back sorts this attempt's among the oldest, and it stays.
@@ -2448,6 +2453,15 @@ failed_start_logs() {
     [ "$1" = "$fl_dir/$fl_name.events.jsonl" ] || rm -f -- "$1" "${1%.events.jsonl}.stderr.log"
     shift
   done
+}
+
+# log_keep <file> <offset> <target> — keep what the file holds past that many
+# bytes as <target>, whole or not at all, in place of whatever stood there.
+log_keep() {
+  lk_tmp=$(mktemp -- "${3%/*}/.init.XXXXXX") || return 1
+  log_tail "$1" "$2" >"$lk_tmp" && rm -f -- "$3" && mv -- "$lk_tmp" "$3" && return 0
+  rm -f "$lk_tmp"
+  return 1
 }
 
 # log_tail <file> <offset> — what the file holds past that many bytes; nothing
@@ -2487,7 +2501,7 @@ attempt_retry() {
     # not-a-lock: the spool was just removed, so a mkdir that fails cannot make it.
     (umask 077 && mkdir -- "$PLANWRIGHT_RECORD_SPOOL") || return 2
   fi
-  if [ -s "$1/.init.queue" ]; then
+  if steers_held "$1"; then
     cat -- "$1/.init.queue" >>"$2" || return 2
   fi
   attempt_open "$1" "$2" || return 2
