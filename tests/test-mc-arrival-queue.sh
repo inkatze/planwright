@@ -129,7 +129,8 @@ poll_until --what "the waiter's place" -- queued cp-q-b || fail "the waiter neve
 printf 'cp-q-b\tbbbb2222-bbbb-cccc-dddd-eeee00000001\n' >>"$announced"
 ask cp-q-b 2
 arrive cp-q-b later.out
-wait "$ARRIVED"
+later=$ARRIVED
+wait "$later"
 free
 wait "$first"
 mc_run mc-event.sh list --program alpha

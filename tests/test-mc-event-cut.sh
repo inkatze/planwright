@@ -13,6 +13,8 @@ unset CDPATH
 here=$(cd "$(dirname "$0")" && pwd)
 # shellcheck disable=SC2034 # read by the sourced fixture
 repo_root=$(cd "$here/.." && pwd)
+# shellcheck source=tests/lib/hermetic-env.sh
+. "$here/lib/hermetic-env.sh"
 
 failures=0
 fail() {
@@ -135,8 +137,14 @@ shuts() { # shuts <label> <PATH>
     fail "$1: exit $RC, $(grep -c . "$tmp/events") events and $(grep -c . "$tmp/marks") marks left of 40"
   fi
 }
-if [ "$(id -u)" -eq 0 ]; then
-  echo "skip: a shut events folder: root reads it all the same"
+# Whether a mode shuts a folder to this user at all.
+modes_hold=1
+mkdir "$tmp/closed"
+chmod 000 "$tmp/closed"
+hermetic_access_denied r "$tmp/closed" || modes_hold=0
+chmod 700 "$tmp/closed"
+if [ "$modes_hold" -eq 0 ]; then
+  echo "skip: a shut events folder: this user reads it all the same"
 else
   shuts "events in a folder that cannot be searched keep their marks" "$shut:$PATH"
   shuts "and without perl too" "$tmp/shut-rm:$noperl"
@@ -149,6 +157,7 @@ stuck() { # stuck <label> <PATH>
   for t in t1 t2; do
     fill
     chmod 500 "$store/marks/$t"
+    hermetic_access_denied w "$store/marks/$t" || stuck_bad="$stuck_bad; $t could still be written to"
     PATH=$2 prune_cut
     chmod 700 "$store/marks/$t"
     names "$store/events" >"$tmp/events"
@@ -164,8 +173,8 @@ stuck() { # stuck <label> <PATH>
   done
   if [ -z "$stuck_bad" ]; then ok "$1"; else fail "$1$stuck_bad"; fi
 }
-if [ "$(id -u)" -eq 0 ]; then
-  echo "skip: a marks folder nothing can be removed from: root removes from it all the same"
+if [ "$modes_hold" -eq 0 ]; then
+  echo "skip: a marks folder nothing can be removed from: this user removes from it all the same"
 else
   stuck "a mark that will not go keeps none of its event's others" "$PATH"
   stuck "nor without perl" "$noperl"
