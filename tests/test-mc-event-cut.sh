@@ -107,31 +107,39 @@ cuts() { # cuts <label> <PATH>
 cuts "a prune killed part way leaves one event's marks at most" "$PATH"
 cuts "nor more without perl" "$noperl"
 
-# The script killed on its own, as its first event goes: the perl it started
-# finishes that event with its marks and removes no other.
+# The script killed on its own. As its first event goes, the perl it started
+# finishes that event with its marks and removes no other; while that perl
+# still loads, none goes.
 cat >"$cut/Orphan.pm" <<'PM'
 package Orphan;
+sub orphan {
+  my $script = getppid;
+  kill KILL => $script if $script > 1;
+  for (1 .. 100) { last if getppid != $script; select undef, undef, undef, 0.05 }
+}
 my $n = 0;
 *CORE::GLOBAL::unlink = sub {
-  if (++$n == 1) {
-    my $script = getppid;
-    kill KILL => $script;
-    for (1 .. 100) { last if getppid != $script; select undef, undef, undef, 0.05 }
-  }
+  orphan() if ++$n == 1 and $ENV{ORPHAN_AT} eq 'unlink';
   return CORE::unlink(@_ ? @_ : $_);
 };
+# The perl that prunes is the one given arguments.
+orphan() if @ARGV and $ENV{ORPHAN_AT} eq 'load';
 1;
 PM
-if command -v perl >/dev/null 2>&1; then
+orphans() { # orphans <label> <unlink|load> <events left>
   fill
-  PERL5OPT="-I$cut -MOrphan" prune_cut
+  PERL5OPT="-I$cut -MOrphan" ORPHAN_AT=$2 prune_cut
   left=$(names "$store/events" | grep -c .)
   marks=$({ names "$store/marks/t1" && names "$store/marks/t2"; } | grep -c .)
-  if [ "$RC" -ne 0 ] && [ "$left" -eq 39 ] && [ "$marks" -eq 78 ]; then
-    ok "a prune whose script is killed stops with the event at hand"
+  if [ "$RC" -eq 137 ] && [ "$left" -eq "$3" ] && [ "$marks" -eq $(($3 * 2)) ]; then
+    ok "$1"
   else
-    fail "a prune whose script was killed left $left events and $marks marks of 39 and 78 (exit $RC)"
+    fail "$1: $left events and $marks marks left of $3 and $(($3 * 2)) (exit $RC)"
   fi
+}
+if command -v perl >/dev/null 2>&1; then
+  orphans "a prune whose script is killed stops with the event at hand" unlink 39
+  orphans "and removes nothing when the script goes while perl loads" load 40
 else
   echo "skip: a killed script's perl: no perl here"
 fi

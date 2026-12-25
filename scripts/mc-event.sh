@@ -186,13 +186,13 @@ drop_events() {
     # shellcheck disable=SC2016 # perl's variables, not the shell's
     printf '%s\n' "$1" | perl -e '
       use strict;
-      my ($prog, $store) = @ARGV;
+      my ($prog, $store, $script) = @ARGV;
       my $absent = 2; # ENOENT, on every system
       my $refused = 0;
-      my $script = getppid;
       sub refuse { print STDERR "$prog: cannot prune $_[0]: $!\n"; $refused = 1 }
       while (my $id = <STDIN>) {
-        exit 1 if getppid != $script; # killed: go no further than it would
+        # The script was killed, maybe before this perl first ran: go no further.
+        exit 1 if getppid != $script;
         chomp $id;
         unlink "$store/events/$id" or $! == $absent or refuse($id);
         exit 1 if $refused;
@@ -204,7 +204,7 @@ drop_events() {
         }
         exit 1 if $refused;
       }
-    ' -- "$prog" "$store"
+    ' -- "$prog" "$store" "$$"
     return
   fi
   while IFS= read -r de_id; do
