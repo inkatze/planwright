@@ -185,6 +185,25 @@ func TestATrialWritesNoRecord(t *testing.T) {
 	}
 }
 
+// The hook reads a payload up to a limit, so a longer one arrives cut short.
+// At the answer event that is an answer lost; before a call it can be any tool.
+func TestAnAnswerCutShortIsUnreadable(t *testing.T) {
+	for _, live := range []bool{true, false} {
+		r, sw := recorder(t, live)
+		whole := selector(t, "PostToolUse", nil)
+		if got, err := r.Answered(t.Context(), whole[:len(whole)-1]); !errors.Is(err, ErrUnreadable) || got != nil {
+			t.Errorf("live %v: %+v, %v", live, got, err)
+		}
+		if counted := len(sw.seen) == 1 && sw.seen[0].Differs == liveswitch.MustAllowRefusal; counted == live {
+			t.Errorf("live %v: counted %v", live, sw.seen)
+		}
+		before := selector(t, "PreToolUse", nil)
+		if err := r.Shown(t.Context(), before[:len(before)-1]); err != nil {
+			t.Errorf("live %v: shown: %v", live, err)
+		}
+	}
+}
+
 func TestAFailedRebaseRecordsNothing(t *testing.T) {
 	r, sw := recorder(t, true)
 	sw.rebase = errors.New("busy")

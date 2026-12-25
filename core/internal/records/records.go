@@ -64,6 +64,10 @@ type payload struct {
 	} `json:"tool_response"`
 }
 
+// answerEvent is registered for the selector alone, so a payload there that
+// does not parse is an answer lost.
+const answerEvent = "PostToolUse"
+
 // read gives a selector's payload, nil for any other call and for one a
 // subagent made.
 func read(input []byte, event string) (*payload, error) {
@@ -71,8 +75,14 @@ func read(input []byte, event string) (*payload, error) {
 		Tool  string `json:"tool_name"`
 		Agent string `json:"agent_id"`
 	}
-	if json.Unmarshal(input, &head) != nil || head.Tool != question.Tool || head.Agent != "" {
-		return nil, nil //nolint:nilerr,nilnil // no selector is an answer, not a failure
+	if json.Unmarshal(input, &head) != nil {
+		if event == answerEvent {
+			return nil, ErrUnreadable
+		}
+		return nil, nil //nolint:nilerr,nilnil // before a call it can be any tool's
+	}
+	if head.Tool != question.Tool || head.Agent != "" {
+		return nil, nil //nolint:nilnil // no selector is an answer, not a failure
 	}
 	var p payload
 	if json.Unmarshal(input, &p) != nil || p.Event != event || p.Session == "" || p.ToolUse == "" {
@@ -140,7 +150,7 @@ func (r *Recorder) Shown(ctx context.Context, input []byte) error {
 // selector, or counts them in the trial. An answer in a launched session is
 // its supervisor's and is neither.
 func (r *Recorder) Answered(ctx context.Context, input []byte) ([]store.AnswerRecord, error) {
-	p, unread := read(input, "PostToolUse")
+	p, unread := read(input, answerEvent)
 	if unread == nil && p == nil || r.Launched {
 		return nil, nil
 	}
