@@ -137,7 +137,10 @@ func TestTheListedDifferencesHold(t *testing.T) {
 	// The late record's near miss on the budget lacks that sign alone: begun a
 	// moment later, it is excused.
 	late := Slice.Intended[1]
-	c := late.NearMiss[0].(Comparison)
+	c, ok := late.NearMiss[0].(Comparison)
+	if !ok {
+		t.Fatalf("the near miss is a %T", late.NearMiss[0])
+	}
 	c.Loop.Passes = slices.Clone(c.Loop.Passes)
 	c.Loop.Passes[0].Began = c.Loop.Passes[0].Began.Add(time.Nanosecond)
 	if !late.Excuses(c) {

@@ -323,7 +323,6 @@ func TestAStoppedPassReadsItsWorkTreeOutsideTheStore(t *testing.T) {
 		}
 	}
 	stub := "#!/bin/sh\ncase \" $* \" in *' status '*) echo >'" + reading + "'; read -r _ <'" + release + "' ;; esac\nexec '" + gitPath + "' \"$@\"\n"
-	//nolint:gosec // G306: a stand-in for git has to be executable.
 	if err := os.WriteFile(filepath.Join(dir, "git"), []byte(stub), 0o700); err != nil {
 		t.Fatal(err)
 	}
