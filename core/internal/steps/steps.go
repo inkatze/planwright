@@ -384,17 +384,21 @@ func SkipStep(r *store.StepRun, name, id string, now time.Time) error {
 
 // LastPass reads what a review step's last pass did from more than the step's
 // recorded outcome, which says only whether the whole step moved the head;
-// known is false where there is nothing more to read. A nil one knows nothing.
-type LastPass func(rec store.StepRecord) (applied, known bool)
+// known is false where there is nothing more to read, and an error leaves the
+// completion undecided. A nil one knows nothing.
+type LastPass func(rec store.StepRecord) (applied, known bool, err error)
 
 // CompletePoint ends a point and returns the state it ended in, adding the
 // completion's record to the run for the caller to give its file. Every
 // resolved step needs a record first, up to a step that halted the list; and
 // convergence waits for a last pass that applied nothing.
 func CompletePoint(r *store.StepRun, name string, last LastPass, now time.Time) (string, error) {
-	p, to, refusals := completion(r, name, last)
+	p, to, refusals, err := completion(r, name, last)
 	if len(refusals) > 0 {
 		return "", refusals[0].err
+	}
+	if err != nil {
+		return "", err
 	}
 	p.State, p.Ended = to, now
 	r.Records = append(r.Records, store.StepRecord{Point: name})
@@ -402,14 +406,17 @@ func CompletePoint(r *store.StepRun, name string, last LastPass, now time.Time) 
 }
 
 // Refused is every reason the machine refuses a point's completion for, none
-// when it takes it.
-func Refused(r *store.StepRun, name string, last LastPass) []Reason {
-	_, _, refusals := completion(r, name, last)
+// when it takes it, or the error that kept its last pass from being read.
+func Refused(r *store.StepRun, name string, last LastPass) ([]Reason, error) {
+	_, _, refusals, err := completion(r, name, last)
+	if err != nil {
+		return nil, err
+	}
 	var out []Reason
 	for _, ref := range refusals {
 		out = append(out, ref.reason)
 	}
-	return out
+	return out, nil
 }
 
 type refusal struct {
@@ -419,13 +426,13 @@ type refusal struct {
 
 // completion judges a point's completion: the state it would end in, or each
 // refusal, so one a listed difference excuses never hides another behind it.
-func completion(r *store.StepRun, name string, last LastPass) (*store.StepPoint, string, []refusal) {
+func completion(r *store.StepRun, name string, last LastPass) (*store.StepPoint, string, []refusal, error) {
 	if err := open(r); err != nil {
-		return nil, "", []refusal{{Unlisted, err}}
+		return nil, "", []refusal{{Unlisted, err}}, nil //nolint:nilerr // It is a refusal, not a failure to judge.
 	}
 	p := point(r, name)
 	if p == nil {
-		return nil, "", []refusal{{Unlisted, refuse("%s has not resolved in run %s", name, r.Run)}}
+		return nil, "", []refusal{{Unlisted, refuse("%s has not resolved in run %s", name, r.Run)}}, nil
 	}
 	var refusals []refusal
 	verb := Complete
@@ -447,27 +454,31 @@ func completion(r *store.StepRun, name string, last LastPass) (*store.StepPoint,
 	if err != nil {
 		refusals = append(refusals, refusal{Unlisted, err})
 	}
-	if name == Convergence && appliedLast(r, name, verb, last) {
+	if name != Convergence {
+		return p, to, refusals, nil
+	}
+	applied, err := appliedLast(r, name, verb, last)
+	if applied {
 		refusals = append(refusals, refusal{LastPassApplied,
 			refuse("the last pass at %s applied a change; it completes after a pass that applies nothing", name)})
 	}
-	return p, to, refusals
+	return p, to, refusals, err
 }
 
 // appliedLast reports whether the last pass at a point applied a change. A
 // list a step halted ends whatever its pass had applied by then, so only the
 // outcome is asked of it.
-func appliedLast(r *store.StepRun, name string, verb Verb, last LastPass) bool {
+func appliedLast(r *store.StepRun, name string, verb Verb, last LastPass) (bool, error) {
 	rec := lastRecord(r, name, "")
 	if rec == nil {
-		return false
+		return false, nil
 	}
 	if last != nil && verb == Complete {
-		if applied, known := last(*rec); known {
-			return applied
+		if applied, known, err := last(*rec); known || err != nil {
+			return applied, err
 		}
 	}
-	return rec.Outcome == OutcomeApplied
+	return rec.Outcome == OutcomeApplied, nil
 }
 
 // Accept moves the run as the shell did by a record the machine refused, so

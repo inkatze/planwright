@@ -507,7 +507,8 @@ func (c *call) found() ([]store.StepRun, error) {
 // reasons the machine refuses that completion for, none when it agrees. A
 // record refused since the completion before it counts with it; one refused
 // earlier counted with its own, and is taken here as the shell took it. A
-// correction is left out of the walk and is a reason of its own. It judges
+// correction is left out of the walk and is a reason of its own, and a record
+// its file name does not describe is left out as an unlisted one. It judges
 // nothing it cannot read whole, and no point whose resolve the runner did not
 // keep.
 func replay(r *os.Root, run, completed string, last steps.LastPass) (refused []steps.Reason, judged bool) {
@@ -547,14 +548,22 @@ func replay(r *os.Root, run, completed string, last steps.LastPass) (refused []s
 			corrected = true
 			continue
 		}
+		if rec.named() != nil {
+			refused = append(refused, steps.Unlisted)
+			continue
+		}
 		if rec.Type == "completion" && rec.Point == completed {
-			refused = append(refused, steps.Refused(sr, rec.Point, last)...)
+			own, err := steps.Refused(sr, rec.Point, last)
+			if err != nil {
+				return nil, false
+			}
+			refused = append(refused, own...)
 			if corrected {
 				refused = append(refused, steps.Corrected)
 			}
 			return refused, true
 		}
-		if _, err := apply(sr, rec, last, true, tick(), "", tick()); err != nil {
+		if _, err := apply(sr, rec, nil, true, tick(), "", tick()); err != nil {
 			refused = append(refused, steps.Unlisted)
 			steps.Accept(sr, rec.StepRecord, tick())
 		} else {

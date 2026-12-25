@@ -482,7 +482,8 @@ func (c *call) runnerBegin(ctx context.Context) int {
 // observe adds a completion the retained body accepted to the slice's shadow
 // record: whether the machine, walked through the same run, agrees. A
 // completion is observed once, as it is written, so a failure here leaves it
-// uncompared, and changes nothing the caller sees.
+// uncompared for good, with whatever the machine refused before it, and
+// changes nothing the caller sees.
 func (c *call) observe(ctx context.Context, mech *liveswitch.Mechanism) {
 	f, ok := flags(c.rest)
 	if !ok || !runID.MatchString(f["--run"]) || c.locate(ctx) != nil {

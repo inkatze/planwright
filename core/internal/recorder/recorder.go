@@ -115,7 +115,7 @@ type call struct {
 	// tree is the worktree directory as the call found it before any body
 	// ran.
 	tree os.FileInfo
-	// last reads a completion's last review pass; nil for any other call.
+	// last reads the last review pass of a completion the machine decides.
 	last steps.LastPass
 }
 

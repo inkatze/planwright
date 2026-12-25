@@ -368,26 +368,56 @@ func TestOnlyAReadableResolveIsADelivery(t *testing.T) {
 func TestACompletionGivesEveryReasonItIsRefusedFor(t *testing.T) {
 	r := resolved(t, Convergence, Row{Step: "lint", Kind: KindCommand, Posture: PostureHalt},
 		Row{Step: "polish", Kind: KindSkill, Posture: PostureHalt}, Row{Step: "panel", Kind: KindSkill, Posture: PostureHalt})
+	refused := func(when string, last LastPass, want ...Reason) {
+		t.Helper()
+		if got, err := Refused(r, Convergence, last); err != nil || !slices.Equal(got, want) {
+			t.Errorf("%s: refused for %q, %v; want %q", when, got, err, want)
+		}
+	}
+	nothing := func(store.StepRecord) (bool, bool, error) { return false, true, nil }
+	refused("no record at all", nil, NoRecord, NoRecord, NoRecord)
+	refused("no record at all, a last pass to read", nothing, NoRecord, NoRecord, NoRecord)
 	pass(t, r, Convergence, "polish", OutcomeApplied, 1)
 	if err := BeginStep(r, Convergence, "panel", "", at(4), head); err != nil {
 		t.Fatal(err)
 	}
-	if got, want := Refused(r, Convergence, nil), []Reason{NoRecord, Unlisted, LastPassApplied}; !slices.Equal(got, want) {
-		t.Errorf("refused for %q, want %q", got, want)
-	}
-	nothing := func(store.StepRecord) (bool, bool) { return false, true }
-	if got, want := Refused(r, Convergence, nothing), []Reason{NoRecord, Unlisted}; !slices.Equal(got, want) {
-		t.Errorf("with a last pass that applied nothing: refused for %q, want %q", got, want)
-	}
+	refused("the outcome alone", nil, NoRecord, Unlisted, LastPassApplied)
+	refused("a last pass that applied nothing", nothing, NoRecord, Unlisted)
 	for _, id := range []string{"lint", "panel"} {
 		Accept(r, store.StepRecord{Point: Convergence, Step: id, Outcome: OutcomePassed}, at(5))
 	}
-	if got := Refused(r, Convergence, nil); got != nil {
-		t.Errorf("once each step is taken: refused for %q", got)
+	refused("each step taken", nil)
+	unread := errors.New("unread")
+	if got, err := Refused(r, Convergence, func(store.StepRecord) (bool, bool, error) { return false, false, unread }); !errors.Is(err, unread) || got != nil {
+		t.Errorf("a last pass that cannot be read: refused for %q, %v", got, err)
 	}
 	Accept(r, store.StepRecord{Point: Convergence}, at(6))
-	if got, want := Refused(r, Convergence, nil), []Reason{Unlisted}; !slices.Equal(got, want) {
-		t.Errorf("a second completion: refused for %q, want %q", got, want)
+	refused("a second completion", nil, Unlisted)
+}
+
+// A step with no record before the one that halted the list is still missed,
+// and those after it are not asked for.
+func TestAHaltedListStillMissesTheStepsBeforeIt(t *testing.T) {
+	row := func(id string) Row { return Row{Step: id, Kind: KindCommand, Posture: PostureHalt} }
+	r := resolved(t, "pre-ci", row("lint"), row("vet"), row("unit"))
+	pass(t, r, "pre-ci", "vet", OutcomeFailed, 1)
+	if got, err := Refused(r, "pre-ci", nil); err != nil || !slices.Equal(got, []Reason{NoRecord}) {
+		t.Errorf("refused for %q, %v", got, err)
+	}
+}
+
+// What the shell took and the machine refused moves the run as the shell did:
+// a skipped step takes no later pass, and a point the run never resolved is
+// left alone.
+func TestAnAcceptedRecordMovesTheRun(t *testing.T) {
+	r := resolved(t, "pre-ci", Row{Step: "lint", Kind: KindCommand, Posture: PostureHalt})
+	Accept(r, store.StepRecord{Point: "pre-ci", Step: "lint", Outcome: OutcomeSkipped}, at(1))
+	if err := BeginStep(r, "pre-ci", "lint", "", at(2), head); err == nil {
+		t.Error("a pass began on a step taken as skipped")
+	}
+	Accept(r, store.StepRecord{Point: "pre-pr", Step: "lint", Outcome: OutcomePassed}, at(3))
+	if len(r.Points) != 1 || len(r.Records) != 2 {
+		t.Errorf("%d points, %d records", len(r.Points), len(r.Records))
 	}
 }
 
@@ -395,7 +425,7 @@ func TestACompletionGivesEveryReasonItIsRefusedFor(t *testing.T) {
 func TestAHaltedConvergenceAsksNoLoop(t *testing.T) {
 	r := resolved(t, Convergence, Row{Step: "polish", Kind: KindSkill, Posture: PostureHalt})
 	pass(t, r, Convergence, "polish", OutcomeHalted, 1)
-	applied := func(store.StepRecord) (bool, bool) { return true, true }
+	applied := func(store.StepRecord) (bool, bool, error) { return true, true, nil }
 	if state, err := CompletePoint(r, Convergence, applied, at(3)); err != nil || state != Halted {
 		t.Errorf("got %q, %v", state, err)
 	}
