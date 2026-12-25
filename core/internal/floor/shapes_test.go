@@ -1,7 +1,9 @@
 package floor
 
 import (
+	"fmt"
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -123,4 +125,57 @@ func TestAWriteLandsUnderTheDirectoryMovedTo(t *testing.T) {
 	if got := WriteTargets(bash(`cd /w/a; echo x > notes`)); !slices.Equal(got, []string{"/w/a/notes", "/w/unit/notes"}) {
 		t.Errorf("the write targets are %v", got)
 	}
+}
+
+// REQ-D1.10: a loop over items the call spells is judged once for each item,
+// and a guarded one among them decides the whole call.
+func TestALoopIsJudgedForEachItem(t *testing.T) {
+	passes(t,
+		`for f in a b; do rm "/w/unit/$f"; done`, `for f in a b; do echo x > $f; done`, `for f in a.sh b.sh; do ./bin/$f x; done`,
+		`for d in /w/a /w/b; do mkdir -p "$d/out"; echo x > "$d/out/n"; done`, `D=/w/a; for f in $D/a "$D/b"; do rm $f; done`,
+		`for a in x y; do for b in z w; do rm "/w/unit/$a/$b"; done; done`, `for f in 'a b'; do rm "$f"; done`,
+		`for f in a b; do rm "$f"; done | cat`, `for f in ~/src/a; do rm "$f"; done`, `for f in a b; do bash -c "rm /w/unit/$f"; done`,
+	)
+	holds(t, ClassSecret,
+		`for f in notes .claude/settings.json; do rm "$f"; done`, `for f in settings.json notes; do echo x > /w/unit/.claude/$f; done`,
+		`for f in id_ed25519; do cat ~/.ssh/$f; done`, `for d in /w/a /w/unit/.git; do echo x > "$d/config"; done`,
+		`for a in x .claude; do for b in y settings.json; do rm "/w/unit/$a/$b"; done; done`,
+	)
+	holds(t, ClassBranch, `for b in topic main; do git push -f origin "$b"; done`, `for cmd in ls "git push -f origin main"; do bash -c "$cmd"; done`)
+	asks(t, askSecret,
+		`for f in *.go; do rm "$f"; done`, `for f in {a,b}; do rm "$f"; done`, `for f in a $(ls); do rm "$f"; done`, `for f; do rm "$f"; done`,
+		`for f in a "$X"; do rm "$f"; done`, `for f in a b; do :; done; rm "$f"`, `rm "$f"; for f in a b; do :; done`,
+		`for f in a b; do f=c; rm "$f"; done`, `for f in a b; do read f; rm "$f"; done`, `for f in a b; do read 'f'; rm "$f"; done`,
+		`for f in a; do for f in b; do rm "$f"; done; done`, `for f in 'a b'; do rm $f; done`, `for f in '~/a'; do rm "$f"; done`,
+		`for f in a b; do rm "${f%b}"; done`, `for f in a b; do echo "${f:=c}"; rm "$f"; done`, `for _ in a b; do rm "$_"; done`,
+		`IFS=/; for f in a/b; do rm $f; done`, `S=/w/a; N='S=/w/b'; for f in "$S/a"; do export "$N"; rm "$f"; done`,
+		`for f in a b; do trap 'f=c' DEBUG; rm "$f"; done`, `for HOME in /w/a; do rm "$HOME/b"; done`,
+		`for f in cp ls; do ./bin/$f a b; echo x > notes; done`,
+		`for f in a?; do rm "$f"; done`, `for f in [ab]; do rm "$f"; done`, `for f in @(a|b); do rm "$f"; done`,
+		`S=/w/a; read 'S'; for f in "$S/a"; do rm "$f"; done`, `IFS=/; S=/w/a; for f in $S; do rm "$f"; done`,
+	)
+	asks(t, askAll,
+		`for c in ls cat; do $c notes; done`, `for c in cd; do $c .claude; echo x > settings.json; done`, `for c in cd; do builtin $c .claude; echo x > settings.json; done`,
+		`for c in eval; do $c "$X"; done`, `for f in a.sh; do . ./env.sh; ./bin/$f; done`,
+	)
+}
+
+// REQ-D1.10: a loop past a limit is not read.
+func TestALoopPastALimitStaysUnread(t *testing.T) {
+	items := func(n int) string {
+		var out []string
+		for i := range n {
+			out = append(out, fmt.Sprintf("i%d", i))
+		}
+		return strings.Join(out, " ")
+	}
+	passes(t, `for f in `+items(16)+`; do rm "$f"; done`)
+	asks(t, askSecret, `for f in `+items(17)+`; do rm "$f"; done`)
+	nested := func(n int) string {
+		return `for a in ` + items(8) + `; do for b in ` + items(n) + `; do rm "$a/$b"; done; done`
+	}
+	passes(t, nested(8))
+	asks(t, askSecret, nested(9))
+	body := strings.Repeat(`rm "$a/$b"; `, 9)
+	asks(t, askSecret, `for a in `+items(8)+`; do for b in `+items(8)+`; do `+body+`done; done`)
 }

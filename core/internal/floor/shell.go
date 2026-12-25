@@ -3,6 +3,7 @@ package floor
 import (
 	"bytes"
 	"errors"
+	"maps"
 	"path"
 	"regexp"
 	"slices"
@@ -56,6 +57,8 @@ type hits struct {
 	// wanders says the script the command is in changes directory.
 	wanders bool
 	vars    variables
+	// rounds counts the readings loops have added to the call.
+	rounds int
 	// mixed are the words of the command being judged that a variable's value
 	// is only a part of.
 	mixed map[string]bool
@@ -122,38 +125,7 @@ func (h *hits) shell(src string, depth int) {
 				h.moved = h.moved || (a.Name != nil && movers[a.Name.Value])
 				h.repoMoved = h.repoMoved || a.Name != nil && repoEnv[a.Name.Value]
 			}
-			remote := false
-			// lead is where the command's own name comes: after builtin, command
-			// and their options, which run cd as the shell's own.
-			lead := 0
-			for i, a := range n.Args {
-				written := toWord(a)
-				w := written
-				if h.vars.any() {
-					w = h.within(a)
-				}
-				// The outermost script's own cd is followed; one in text it runs may
-				// move it where no statement of the script shows.
-				followed := depth == 0 && i == lead && w.lit && dirBuiltins[w.text]
-				h.moved = h.moved || !followed && (movers[progName(written.text)] || movers[progName(w.text)]) ||
-					strings.HasPrefix(w.text, "--chdir") || w.text == "-C"
-				if i == lead {
-					switch {
-					case i > 0 && (w.text == "-v" || w.text == "-V"):
-						// command -v only names what it is given.
-					case w.text == "builtin" || w.text == "command" || i > 0 && strings.HasPrefix(w.text, "-"):
-						lead++
-					case dirBuiltins[w.text]:
-						h.repoMoved = h.repoMoved || len(n.Args) != i+2 || !h.home(toWord(n.Args[i+1]))
-					}
-				}
-				// A remote given another address is another repository under the
-				// same name: its configuration key, or git remote's verbs for it.
-				t := strings.ToLower(w.text)
-				h.repoMoved = h.repoMoved || remoteURL.MatchString(t) || w != written && remoteURL.MatchString(strings.ToLower(written.text)) ||
-					remote && (t == "set-url" || t == "add" || t == "rename")
-				remote = remote || t == "remote"
-			}
+			h.each(n.Args, func() { h.moves(n.Args, depth) })
 		case *syntax.DeclClause:
 			h.moved = h.moved || !plainDecl(n)
 			for _, a := range n.Args {
@@ -172,7 +144,11 @@ func (h *hits) shell(src string, depth int) {
 			}
 			h.place = at
 			for _, r := range n.Redirs {
-				h.redirect(r)
+				if r.Word == nil {
+					h.redirect(r)
+					continue
+				}
+				h.each([]*syntax.Word{r.Word}, func() { h.redirect(r) })
 			}
 		case *syntax.ParamExp:
 			switch {
@@ -191,12 +167,14 @@ func (h *hits) shell(src string, depth int) {
 					h.unsure("an environment assignment injects configuration or a program", Kinds...)
 				}
 			}
-			for _, words := range h.readings(n.Args) {
-				outer := h.mixed
-				h.mixed = words.mixed
-				h.command(words.words, depth)
-				h.mixed = outer
-			}
+			h.each(n.Args, func() {
+				for _, words := range h.readings(n.Args) {
+					outer := h.mixed
+					h.mixed = words.mixed
+					h.command(words.words, depth)
+					h.mixed = outer
+				}
+			})
 		case *syntax.DeclClause:
 			named, printing, nameref := false, false, false
 			for _, a := range n.Args {
@@ -235,6 +213,90 @@ func (h *hits) shell(src string, depth int) {
 		}
 		return true
 	})
+}
+
+// moves notes what a command changes of where a later path or repository name
+// leads.
+func (h *hits) moves(args []*syntax.Word, depth int) {
+	remote := false
+	// lead is where the command's own name comes: after builtin, command and
+	// their options, which run cd as the shell's own.
+	lead := 0
+	for i, a := range args {
+		written := toWord(a)
+		w := written
+		if h.vars.any() {
+			w = h.within(a)
+		}
+		// The outermost script's own cd is followed; one in text it runs may
+		// move it where no statement of the script shows.
+		followed := depth == 0 && i == lead && w.lit && dirBuiltins[w.text]
+		h.moved = h.moved || !followed && (movers[progName(written.text)] || movers[progName(w.text)]) ||
+			strings.HasPrefix(w.text, "--chdir") || w.text == "-C"
+		if i == lead {
+			switch {
+			case i > 0 && (w.text == "-v" || w.text == "-V"):
+				// command -v only names what it is given.
+			case w.text == "builtin" || w.text == "command" || i > 0 && strings.HasPrefix(w.text, "-"):
+				lead++
+			case dirBuiltins[w.text]:
+				h.repoMoved = h.repoMoved || len(args) != i+2 || !h.home(toWord(args[i+1]))
+			}
+		}
+		// A remote given another address is another repository under the same
+		// name: its configuration key, or git remote's verbs for it.
+		t := strings.ToLower(w.text)
+		h.repoMoved = h.repoMoved || remoteURL.MatchString(t) || w != written && remoteURL.MatchString(strings.ToLower(written.text)) ||
+			remote && (t == "set-url" || t == "add" || t == "rename")
+		remote = remote || t == "remote"
+	}
+}
+
+// The limits on reading loops: items in one, readings of one command, and
+// readings all the loops of a call may add.
+const (
+	maxItems     = 16
+	maxRounds    = 64
+	maxAllRounds = 1024
+)
+
+// each runs judge once for every item of each loop variable the words read, or
+// once with the variables unread where that passes a limit.
+func (h *hits) each(words []*syntax.Word, judge func()) {
+	if len(h.vars.loops) == 0 {
+		judge()
+		return
+	}
+	var names []string
+	rounds := 1
+	for _, w := range words {
+		for _, n := range namesIn(w) {
+			if items := h.vars.loops[n]; items != nil && !slices.Contains(names, n) {
+				names = append(names, n)
+				rounds *= len(items)
+			}
+		}
+	}
+	if len(names) == 0 || rounds > maxRounds || h.rounds+rounds > maxAllRounds {
+		judge()
+		return
+	}
+	h.rounds += rounds
+	outer := h.vars
+	defer func() { h.vars = outer }()
+	h.vars.values = maps.Clone(outer.values)
+	var step func(i int)
+	step = func(i int) {
+		if i == len(names) {
+			judge()
+			return
+		}
+		for _, v := range h.vars.loops[names[i]] {
+			h.vars.values[names[i]] = v
+			step(i + 1)
+		}
+	}
+	step(0)
 }
 
 // fill is a word that is one variable read as the value the script gives it.
@@ -680,6 +742,8 @@ type variables struct {
 	// values are those it gives one literal value, and alone the ones of them
 	// a top-level statement of nothing else assigns a text it spells.
 	values, alone map[string]string
+	// loops are those a for loop gives one spelled item after another.
+	loops map[string][]string
 	// opaque says the script runs text that may set any of them, changed
 	// names those it may set by a name given in quotes, and splits holds the
 	// characters it makes the shell split words at.
@@ -712,8 +776,11 @@ func variablesOf(f *syntax.File) variables {
 	tainted := map[string]bool{}
 	assigns, naming := false, false
 	var names []*syntax.CallExpr
+	var loops []*syntax.ForClause
 	syntax.Walk(f, func(n syntax.Node) bool {
 		switch n := n.(type) {
+		case *syntax.ForClause:
+			loops = append(loops, n)
 		case *syntax.Assign:
 			assigns = true
 		case *syntax.ParamExp:
@@ -749,7 +816,7 @@ func variablesOf(f *syntax.File) variables {
 			return out
 		}
 	}
-	if !assigns {
+	if !assigns && len(loops) == 0 {
 		return out
 	}
 	var built []*syntax.Assign
@@ -841,7 +908,63 @@ func variablesOf(f *syntax.File) variables {
 		}
 	}
 	out.splits.any = out.splits.any || naming && quoted["IFS"]
+	h.vars = out
+	out.loops = map[string][]string{}
+	for _, c := range loops {
+		name, items := h.items(c)
+		if items == nil || tainted[name] || uses[name] != 1+len(reads[name]) || setsMeaning(name) ||
+			slices.ContainsFunc(reads[name], func(p syntax.Pos) bool {
+				return p.Offset() < c.DoPos.Offset() || p.Offset() >= c.DonePos.Offset()
+			}) || slices.ContainsFunc(names, func(c *syntax.CallExpr) bool { return h.runsItem(c, name, items) }) {
+			continue
+		}
+		out.loops[name] = items
+	}
 	return out
+}
+
+// items gives a for loop's variable and the items the call spells for it, none
+// where one is not a single word known from the call alone.
+func (h *hits) items(c *syntax.ForClause) (string, []string) {
+	it, ok := c.Loop.(*syntax.WordIter)
+	if !ok || c.Select || it.Name == nil || len(it.Items) == 0 || len(it.Items) > maxItems {
+		return "", nil
+	}
+	items := make([]string, 0, len(it.Items))
+	for _, w := range it.Items {
+		v := h.within(w)
+		if !v.lit || h.doubts(w) || strings.HasPrefix(v.text, "~") && !opensHome(w, h.vars.values) {
+			return "", nil
+		}
+		items = append(items, v.text)
+	}
+	return it.Name.Value, items
+}
+
+// setsMeaning reports a variable whose value changes what the shell or a
+// program it runs does, beyond the words it is expanded in.
+func setsMeaning(name string) bool {
+	return shellSets[name] || strings.HasPrefix(name, "BASH") || movers[name] || configEnv(name) || repoEnv[name] || tokenVars[name] ||
+		name == "PATH" || name == "ENV"
+}
+
+// runsItem reports a command whose own name an item may be, so that the shell
+// may run a builtin by it: a name with a slash is always a program.
+func (h *hits) runsItem(c *syntax.CallExpr, name string, items []string) bool {
+	for _, a := range c.Args {
+		if slices.Contains(namesIn(a), name) {
+			at := *h
+			at.vars.values = maps.Clone(h.vars.values)
+			return slices.ContainsFunc(items, func(v string) bool {
+				at.vars.values[name] = v
+				return !strings.Contains(at.within(a).text, "/")
+			})
+		}
+		if t := h.within(a).text; t != "builtin" && t != "command" && !strings.HasPrefix(t, "-") {
+			return false
+		}
+	}
+	return false
 }
 
 // setsAName reports whether a builtin of namers sets the variables its words
