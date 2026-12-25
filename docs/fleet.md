@@ -1081,8 +1081,9 @@ exits 4 with nothing written, `status` ends its detail with `input=lost`, and
 say so itself; the next one finds what it left and exits the same way. A `stop`,
 then a `recover --cwd` with the worker's worktree, resumes the same session on a fresh pipe; only a start
 of a new worker process clears that state. The launch message goes through
-the same pipe in the same small writes, with no bound, since a worker on a loaded
-computer can be slow to start reading; its writer ends with the worker. An
+the same pipe in the same small writes, with no bound of its own, since a worker
+on a loaded computer can be slow to start reading; its writer ends with the
+worker, or with an attempt that never starts (below). An
 `answer` or `steer` sent while it is still going out waits for it within
 `fleet_input_write_timeout_seconds`, then exits 4 with nothing written. A signal
 to the verb's process group (^C, a terminal hangup, or
@@ -1109,6 +1110,30 @@ healthy-looking `running`. A worker records a `result` at the end of every turn
 and stays up for the next, so `awaiting-input` outranks an earlier turn's
 `completed`, and the stuck detector likewise keeps such a worker
 `waiting-on-a-human` rather than finished.
+
+**A launch whose session never starts.** A session writes its `init` event once
+it has read its first message. One given a launch message that has written none
+`PLANWRIGHT_STREAMJSON_INIT_BOUND` seconds after its start (default 600) is
+taken as hung. The supervisor ends it with everything it started, keeps what it
+wrote as `failed-start.<epoch>-<attempt>.events.jsonl` and `.stderr.log` in the
+worker's runtime directory (the newest few attempts, which no later launch
+overwrites), and starts the session once more by itself. The new session gets
+the launch message whole, followed by any `steer` sent during the wait, each
+once; an `answer` or `steer` sent while the attempt is being replaced exits 4
+with nothing written. If the retry writes no `init` event either, the launch has
+failed: `status` reads `ended` with `cause=no-init`, no process or pid file is
+left, so its place under the host-wide bound is free, and one high-priority
+queue item (and its push) names the worker and says where both logs are.
+`launch` returns once the supervisor is up, so this outcome is read from
+`status` or the queue, not from its exit code. During the wait and the retry the
+supervisor stays up: a second `launch` or a `recover` is refused, and a `stop`
+is final. The limit is set well past real starts, since ending a slow one costs
+more than waiting on a hung one: over 1286 recorded launches on one computer,
+many of them under heavy load, half took 7 seconds or less, 99 in 100 took 184
+or less, and the slowest took 241. It counts the supervisor's own one-second
+beats rather than the clock, so a computer that slept does not end a healthy
+start. A resumed session (`recover`, `relaunch`) is sent no message and writes no
+`init` event until one reaches it, so the limit does not apply to it.
 
 A worker that parks itself on the operator (`mission-control-launch.sh wait
 <name> --on operator`, then ends its turn) has no request pending, so the

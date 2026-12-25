@@ -4,9 +4,9 @@
 # second miss ends the launch as failed. Each case's banner states what it
 # checks.
 #
-# n1 and n3 let the supervisor's own ticker reach a one-second limit. n2 and n5
-# set a limit nothing reaches and expire the attempt by hand (expire), as the
-# ticker does, so what they send first cannot race the clock.
+# n1 lets the supervisor's own ticker reach a short limit. The others set one
+# nothing reaches and expire the attempt by hand where they need to (expire), as
+# the ticker does, so no session that should start races the clock.
 #
 # Runs standalone under /bin/bash (bash 3.2).
 unset CDPATH
@@ -40,7 +40,7 @@ printf '%s\n' '$line_init' '$line_result'
 EOF
 chmod +x "$tmp/bin/hang-claude"
 hang="PLANWRIGHT_STREAMJSON_CLI=$tmp/bin/hang-claude"
-soon='PLANWRIGHT_STREAMJSON_INIT_BOUND=1'
+soon='PLANWRIGHT_STREAMJSON_INIT_BOUND=3'
 # The launch preflight has its own cases (test-fleet-streamjson.sh) and is most
 # of what a launch costs here.
 no_preflight='PLANWRIGHT_STREAMJSON_GUARD_PREFLIGHT=off'
@@ -136,7 +136,7 @@ aenv "$home" queue >"$tmp/n1.queue" || fail "n1: the queue is unreadable"
 [ "$(grep -c '(sjn1, ' "$tmp/n1.queue")" = 1 ] || fail "n1: want one attention item, got: $(cat "$tmp/n1.queue")"
 for f in $(kept events.jsonl | tail -n 2); do
   f=${f%.events.jsonl}
-  grep -qF "$w" "$tmp/n1.queue" && grep -qF "${f##*/}" "$tmp/n1.queue" \
+  { grep -qF "$w" "$tmp/n1.queue" && grep -qF "${f##*/}" "$tmp/n1.queue"; } \
     || fail "n1: the item must say where ${f##*/} is, got: $(cat "$tmp/n1.queue")"
 done
 [ -z "$(find "$w" -name '.init.*')" ] || fail "n1: scratch left behind: $(find "$w" -name '.init.*')"
@@ -183,11 +183,11 @@ echo "ok: n2 a retried session gets the launch message and a steer sent meanwhil
 # ---------------------------------------------------------------------------
 sj_case n3
 head -c 100000 /dev/zero | tr '\0' p >"$tmp/n3.prompt"
-prompt="$tmp/n3.prompt" launch n3 "$soon" HANG_RUNS=1 HANG_READ=16 HANG_GO="$rec/go" \
+prompt="$tmp/n3.prompt" launch n3 "$never" HANG_RUNS=1 HANG_READ=16 \
   || fail "n3: the launch must come up: $(cat "$tmp/n3.launch")"
 until_there 'the first attempt to stop reading' "$rec/hung.1" "n3: the first attempt never ran"
-# Released at once: the retried run starts well inside its own limit.
-: >"$rec/go"
+[ -e "$w/.init.sending" ] || fail "n3: the launch message must still be going out"
+expire n3
 until_there 'the retried session to finish' "$w/result" "n3: a session that stopped reading was never ended"
 case $(cat "$w/result") in
   "result${tab}success$tab"*) ;;
@@ -215,48 +215,45 @@ until_there 'the session to finish' "$w/result" "n4: the slow session never fini
 echo "ok: n4 a slow start inside the limit is not touched"
 
 # ---------------------------------------------------------------------------
-# n5: during the wait a second launch and a recover are refused, and a stop
+# n5: a resume carries no launch message, and a session writes no init event
+#     before its first message, so it is never ended for that. It resumes
+#     n4's worker.
+# ---------------------------------------------------------------------------
+poll_until --deadline 60 --what "n4's run to be gone" -- sh -c "[ ! -e '$w/supervisor.pid' ]" \
+  || fail "n5: the first run never ended"
+senv "$home" "$rec" "$hang" "$no_preflight" PLANWRIGHT_STREAMJSON_INIT_BOUND=1 -- recover sjn4 >"$tmp/n5.out" 2>&1 || fail "n5: the recover must land: $(cat "$tmp/n5.out")"
+before=$(cat "$w/worker.pid")
+beat n5
+beat n5
+{ [ "$(cat "$w/worker.pid")" = "$before" ] && kill -0 "$before"; } || fail "n5: a resumed session waiting for a message was ended"
+senv "$home" "$rec" -- stop sjn4 --grace 2 >"$tmp/n5.out" 2>&1 || fail "n5: the stop must succeed: $(cat "$tmp/n5.out")"
+echo "ok: n5 a resumed session waiting for its first message is not ended"
+
+# ---------------------------------------------------------------------------
+# n6: during the wait a second launch and a recover are refused, and a stop
 #     ends it for good, before the limit and just as it passes.
 # ---------------------------------------------------------------------------
 for when in before at; do
-  sj_case "n5$when"
-  launch "n5$when" "$never" HANG_RUNS=9 || fail "n5: the launch must come up: $(cat "$tmp/n5$when.launch")"
-  until_there 'the first attempt to hang' "$rec/hung.1" "n5: the first attempt never ran"
+  sj_case "n6$when"
+  launch "n6$when" "$never" HANG_RUNS=9 || fail "n6: the launch must come up: $(cat "$tmp/n6$when.launch")"
+  until_there 'the first attempt to hang' "$rec/hung.1" "n6: the first attempt never ran"
   if [ "$when" = before ]; then
-    launch "n5$when" "$never" HANG_RUNS=9
-    [ $? -eq 3 ] || fail "n5: a second launch during the wait must be refused: $(cat "$tmp/n5$when.launch")"
-    senv "$home" "$rec" "$hang" "$no_preflight" -- recover "sjn5$when" >"$tmp/n5.out" 2>&1
-    [ $? -eq 3 ] || fail "n5: a recover during the wait must be refused: $(cat "$tmp/n5.out")"
-    [ -e "$w/.init.waiting" ] || fail "n5: the wait must still be on record"
+    launch "n6$when" "$never" HANG_RUNS=9
+    [ $? -eq 3 ] || fail "n6: a second launch during the wait must be refused: $(cat "$tmp/n6$when.launch")"
+    senv "$home" "$rec" "$hang" "$no_preflight" -- recover "sjn6$when" >"$tmp/n6.out" 2>&1
+    [ $? -eq 3 ] || fail "n6: a recover during the wait must be refused: $(cat "$tmp/n6.out")"
+    [ -e "$w/.init.waiting" ] || fail "n6: the wait must still be on record"
   else
-    expire n5
+    expire n6
   fi
-  senv "$home" "$rec" -- stop "sjn5$when" --grace 2 >"$tmp/n5.out" 2>&1 \
-    || fail "n5: the stop must succeed: $(cat "$tmp/n5.out")"
-  grep -q "^stop sjn5$when stopped " "$tmp/n5.out" || fail "n5: the stop must report stopped: $(cat "$tmp/n5.out")"
-  none_left n5
-  fixture_none "$home/" || fail "n5: left running after the stop: $(fixture_report "$home/")"
-  [ "$when" = at ] || [ "$(runs)" = 1 ] || fail "n5: a stopped launch was retried"
+  senv "$home" "$rec" -- stop "sjn6$when" --grace 2 >"$tmp/n6.out" 2>&1 \
+    || fail "n6: the stop must succeed: $(cat "$tmp/n6.out")"
+  grep -q "^stop sjn6$when stopped " "$tmp/n6.out" || fail "n6: the stop must report stopped: $(cat "$tmp/n6.out")"
+  none_left n6
+  fixture_none "$home/" || fail "n6: left running after the stop: $(fixture_report "$home/")"
+  [ "$when" = at ] || [ "$(runs)" = 1 ] || fail "n6: a stopped launch was retried"
 done
-echo "ok: n5 a stop during the wait is final, and no second session starts beside it"
-
-# ---------------------------------------------------------------------------
-# n6: a resume carries no launch message, and a session writes no init event
-#     before its first message, so it is never ended for that.
-# ---------------------------------------------------------------------------
-sj_case n6
-launch n6 || fail "n6: the launch must come up: $(cat "$tmp/n6.launch")"
-until_there 'the first run to finish' "$w/result" "n6: the first run never finished"
-poll_until --deadline 60 --what 'the first run to be gone' -- sh -c "[ ! -e '$w/supervisor.pid' ]" \
-  || fail "n6: the first run never ended"
-senv "$home" "$rec" "$hang" "$no_preflight" "$soon" -- recover sjn6 >"$tmp/n6.out" 2>&1 || fail "n6: the recover must land: $(cat "$tmp/n6.out")"
-before=$(cat "$w/worker.pid")
-beat n6
-beat n6
-beat n6
-[ "$(cat "$w/worker.pid")" = "$before" ] && kill -0 "$before" || fail "n6: a resumed session waiting for a message was ended"
-senv "$home" "$rec" -- stop sjn6 --grace 2 >"$tmp/n6.out" 2>&1 || fail "n6: the stop must succeed: $(cat "$tmp/n6.out")"
-echo "ok: n6 a resumed session waiting for its first message is not ended"
+echo "ok: n6 a stop during the wait is final, and no second session starts beside it"
 
 assert_nothing_left_running
 echo "all fleet-streamjson no-init tests passed"

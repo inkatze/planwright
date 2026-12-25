@@ -123,10 +123,15 @@ senv "$home" "$rec" -- stop sjw25 --grace 2 >/dev/null || fail "c25c: stop exite
 #     `recover` resume a session that is still running. The window is too
 #     narrow to hit on demand, so the mechanism is what gets pinned.
 #     The helper's own body is audited too, not just its call sites: an audit
-#     that only checked `supervise` would still pass if `write_pidfile` were
+#     that only checked the supervisor would still pass if `write_pidfile` were
 #     reverted to a bare redirect, which is exactly the defect being pinned.
-audit=$(awk '/^supervise\(\)/, /^}/' "$SJ")
-[ -n "$audit" ] || fail "c25d: the supervisor body was not found for the audit"
+audit=''
+for f in supervise attempt_run; do
+  body=$(awk -v f="$f" 'index($0, f "() {") == 1, /^}/' "$SJ")
+  [ -n "$body" ] || fail "c25d: the body of $f was not found for the audit"
+  audit="$audit$body
+"
+done
 for f in supervisor worker; do
   printf '%s\n' "$audit" | grep -qF "write_pidfile \"\$sv_dir/$f.pid\"" \
     || fail "c25d: $f.pid must be published through the atomic helper"

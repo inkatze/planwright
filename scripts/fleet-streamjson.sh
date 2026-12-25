@@ -72,7 +72,9 @@
 #                    an exit row carries the pair only when the stream showed
 #                    an API error, or as `true cause=hook-missing` or
 #                    `true cause=plugin-missing` when the supervisor stopped a
-#                    session running without planwright (hook-heartbeat below).
+#                    session running without planwright (hook-heartbeat below),
+#                    or as `true cause=no-init` when neither of a launch's two
+#                    attempts started (A START THAT HANGS below).
 #                    Newline-terminated:
 #                    the terminator is what says the writer finished, so a row
 #                    without one is a write in flight, never a completion.
@@ -130,11 +132,18 @@
 #                    was raised as unowned, while it stays pending
 #   supervisor.log   the detached supervisor's own stderr, and that of the
 #                    prompt arrivals it starts
-#   .init.* / .frame.* / .journal.* / .session.* / .pid.* / .ratelimit.*
+#   .init.?????? / .frame.* / .journal.* / .session.* / .pid.* / .ratelimit.*
 #                    mktemp-beside-target staging
 #   .init.sending    the launch message is still being written into in.fifo;
 #                    an answer or a steer waits for it. A worker launched
 #                    before this record existed has none, which reads as written
+#   .init.waiting    the session has not written its init event yet. Renamed to
+#                    .init.started when it does, or to .init.expired when its
+#                    time is up, until the attempt is retried or given up
+#   .init.queue      the steers sent while .init.waiting stood, which a retry
+#                    sends again after the launch message
+#   failed-start.<epoch>-<attempt>.events.jsonl / .stderr.log  what an attempt
+#                    that never started wrote, the newest few attempts kept
 #   input-cut        a frame was cut short in in.fifo, so nothing more is
 #                    written to this worker; cleared only where a launch,
 #                    recover or relaunch gives the next process a fresh pipe
@@ -194,14 +203,28 @@
 # that worker (exit 4, nothing written) until a `stop` and a `recover` give it
 # a fresh pipe. An answer sent while the launch message is still being written
 # waits for it within fleet_input_write_timeout_seconds, then exits 4 with
-# nothing written; the launch message itself has no bound, since a worker may
-# be slow to start, and its writer ends with the worker. A signal to the
+# nothing written; the launch message itself has no bound of its own, since a
+# worker may be slow to start, and its writer ends with the worker. A signal to the
 # verb's process group (^C, a terminal hangup, kill -- -PGID) during the send
 # ends the verb with the signal's code only once what the frame did is
 # recorded: before the frame begins, nothing is written and the request stays
 # pending; mid-frame, the frame finishes and the request reads answered. A
 # signal to the verb alone takes effect once the send settles, each part within
 # its bound. The frame may still go out.
+#
+# A START THAT HANGS. A session writes its init event once it has read its
+# first message. One given a launch message that has written none
+# PLANWRIGHT_STREAMJSON_INIT_BOUND seconds after its start (default 600) is
+# ended with everything it started, the message's writer and the tick, and
+# nothing else. What it wrote is kept as failed-start.*, and the supervisor
+# starts the session once more, itself: it stays up throughout, so a launch or
+# a recover is refused meanwhile as over any live worker, and a stop ends the
+# retry with it. The new session gets the launch message whole, then the steers
+# sent during the wait; an answer or a steer sent while the attempt is being
+# replaced is exit 4 with nothing written. A retry that writes no init event
+# either ends the launch: the run's record reads cause=no-init, no process or
+# pid file is left, and one attention item says where both logs are. A resumed
+# session is sent no message, so its init event is not waited for.
 #
 # THE CLOSE (`stop`). The release set is the runtime a worker acquires:
 # its process tree, the locks it holds, its scratch temp, and its attention
@@ -284,8 +307,10 @@
 #       --mc-token is the mission-control
 #       launcher's row token, exported into a mission-control session only;
 #       none is taken from the environment. Detached by default (prints
-#       `launched <worker> dir <dir>`); --foreground runs the supervisor
-#       loop in this process (fixtures; returns the worker's exit code). A
+#       `launched <worker> dir <dir>`, which says the supervisor is up, not
+#       that the session started: see A START THAT HANGS); --foreground runs
+#       the supervisor loop in this process (fixtures; returns the worker's
+#       exit code). A
 #       caller-supplied `--bare` (or `-b`) in the extra args is refused
 #       (exit 2): the non-bare pin is structural. So are `--bare=…`,
 #       `--safe-mode` (either spelling) and a true CLAUDE_CODE_SIMPLE or
@@ -2336,8 +2361,8 @@ init_expire() {
 # changed its init event would not have every launch ended.
 init_watch() {
   case $2 in
-    '{"type":"system",'*'"subtype":"init"'* | '{"type":"assistant",'* | '{"type":"user",'* \
-      | '{"type":"result",'* | '{"type":"control_request",'*)
+    '{"type":"system",'*'"subtype":"init"'* | '{"type":"assistant",'* | '{"type":"user",'* | \
+      '{"type":"result",'* | '{"type":"control_request",'*)
       init_claim "$1" || return 1
       sv_waiting=0
       ;;
@@ -2520,13 +2545,18 @@ supervise() {
     # The senders of these were told their message is queued.
     sv_lost=''
     [ ! -s "$sv_dir/.init.queue" ] || sv_lost=', and send again what was steered to it meanwhile'
-    sv_text="worker $sv_worker never started: its session was ended after ${init_bound}s with no init event, and $sv_why. Nothing of it is running. Launch it again$sv_lost. Logs in $sv_dir: $sv_logs.*"
+    sv_text="worker $sv_worker never started: its session was ended after ${init_bound}s with no init event, and $sv_why. Launch it again$sv_lost. Logs: $sv_logs.* in"
     # Recorded and reported before the pid files go, so no new launch can start
     # between them and have its own record overwritten.
     sv_now=$(now_epoch) || sv_now=0
     printf 'exit\t%s\t%s\ttrue\tcause=no-init\n' "$sv_ec" "$sv_now" >"$sv_dir/result"
-    printf '%s\n' "$me: $sv_text" >&2
-    attention_failure "$sv_worker" "$sv_dir" "$sv_text" || :
+    printf '%s\n' "$me: $sv_text $sv_dir" >&2
+    # The store refuses a text past 512 bytes or with a control byte, and the
+    # item matters more than the full path in it.
+    sv_at=$sv_dir
+    [ "$(sanitize_printable "$sv_at")" = "$sv_at" ] && [ "$((${#sv_text} + ${#sv_at}))" -le 510 ] \
+      || sv_at="the worker's state directory"
+    attention_failure "$sv_worker" "$sv_dir" "$sv_text $sv_at" || :
   fi
   rm -f "$sv_init" "$sv_dir/.init.sending" "$sv_dir/.init.waiting" "$sv_dir/.init.expired" "$sv_dir/.init.queue"
   rm -f "$sv_dir/worker.pid" "$sv_dir/supervisor.pid" "$sv_dir/worker.start" "$sv_dir/supervisor.start"
@@ -4364,7 +4394,7 @@ cmd_answer() {
       ;;
     6)
       journal_unlock "$dir"
-      printf '%s\n' "$me: answer not delivered to worker $worker: its launch message is still being written (not finished within fleet_input_write_timeout_seconds); nothing was written and request $short stays pending. Answer again once the worker has started" >&2
+      printf '%s\n' "$me: answer not delivered to worker $worker: its launch message is still being written (not finished within fleet_input_write_timeout_seconds) or its start is being retried; nothing was written and request $short stays pending. Answer again once the worker has started" >&2
       exit "${held_sig:-4}"
       ;;
     7)
