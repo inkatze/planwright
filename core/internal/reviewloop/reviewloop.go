@@ -409,8 +409,8 @@ func Shadow(l Loop, cfg Config) (c Comparison, judged bool) {
 			continue
 		}
 		// Live, the rule goes on over a tree it could not read. A loop with no
-		// start head was stored before trees were read: its passes are taken as
-		// clean, which hides no difference.
+		// start head began before trees were read: a pass of it with no reading is
+		// taken as clean, which hides no difference.
 		if prev.Clean || l.StartHead == "" && prev.unread() {
 			stop = i
 			break
