@@ -193,6 +193,8 @@ printf '%s\n' '#!/bin/bash' "printf 'held\\tweekly\\t95\\t1790000000\\n'" >"$tre
 try off-usage
 refused && ok "off: the usage hold refuses" || fail "off, usage: exit $RC: $ERR"
 observed "--reading usage=held" "off: a launch the usage hold stops hands over that hold alone"
+fleet=relative/fleet try off-no-home
+case $RC:$ERR in 4:*"launches are held until"*) ok "off: a fleet home the core cannot be asked about leaves the usage hold its own refusal" ;; *) fail "off, no fleet home: exit $RC: $ERR" ;; esac
 mv "$tree/scripts/mc-usage.real" "$tree/scripts/mc-usage.sh"
 
 core deciding "$LIVE"

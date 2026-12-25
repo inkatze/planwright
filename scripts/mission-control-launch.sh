@@ -438,8 +438,12 @@ session_name() {
 
 # The registry and the composed briefs are runtime state, so they live under
 # the fleet home beside the fleet registry, never in the program home.
+fleet_root() {
+  /bin/sh "$script_dir/fleet-state.sh" root 2>/dev/null </dev/null
+}
+
 fleet_home() {
-  FH=$(/bin/sh "$script_dir/fleet-state.sh" root 2>/dev/null </dev/null) || die "cannot resolve the fleet home for the launcher's registry"
+  FH=$(fleet_root) || die "cannot resolve the fleet home for the launcher's registry"
   case $FH in
     /*) ;;
     *) die "the fleet home is not an absolute path" ;;
@@ -1237,11 +1241,15 @@ cmd_launch() {
   # program through the hold. Every other launch is held by the core's launch
   # check once that decides here, after the reservation it is counted from, and
   # until then by the holds below.
+  # With no usable fleet home the core is not asked: the usage hold still
+  # speaks first, and the launch then stops at the registry it needs.
   core_decides=0
-  if [ "$kind" != mission-control ]; then
-    fleet_home
-    ! launch_core_decides || core_decides=1
-  fi
+  lc_off=0
+  FH=$(fleet_root) || FH=''
+  case $kind:$FH in
+    mission-control:*) ;;
+    *:/*) ! launch_core_decides || core_decides=1 ;;
+  esac
   if [ "$kind" != mission-control ] && [ "$core_decides" = 0 ]; then
     usage_hold "$program"
     if [ -n "$uh_why" ] && { [ "$operator_asked" -eq 0 ] || [ "$uh_rc" -ne 0 ]; }; then
