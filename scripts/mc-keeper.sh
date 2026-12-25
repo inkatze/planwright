@@ -201,7 +201,10 @@ Usage:
       pruning of what was announced, stay the watch's too. The sweep is
       held under one lock per program, here and in the watch, and both
       read one record of what was announced, so the two never race to
-      raise one request twice. A request can still be raised again after
+      raise one request twice. While that lock is held one arrival per
+      worker waits for it, for every request the worker records meanwhile;
+      a later one exits 0 at once, and what a waiter that died or gave up
+      leaves is the watch's to raise. A request can still be raised again after
       a pass that stores its event and stops or fails before recording it
       announced, or after a watch pass that cannot read the launcher list
       (docs/fleet.md names the cases). The
@@ -1428,6 +1431,32 @@ pending_arrivals() {
   return "$pa_rc"
 }
 
+# arrivals_wait: take the program's arrivals lock, asking less and less often,
+# down to once a second: a holder can keep it for minutes, and each look starts
+# processes on a host already short of them. Fails once ARRIVALS_WAIT_SECONDS
+# are spent, which with the relay's own wait (scripts/mc-wake.sh,
+# WAKE_LOCK_SECONDS) fits the bound an arrival runs under
+# (scripts/fleet-streamjson.sh, ARRIVAL_BOUND).
+ARRIVALS_WAIT_SECONDS=150
+arrivals_wait() {
+  aw_until=$((SECONDS + ARRIVALS_WAIT_SECONDS))
+  aw_nap=0.1
+  while :; do
+    pw_lock_try "$runtime/keeper-arrivals.lock"
+    case $? in
+      0) return 0 ;;
+      1) [ "$SECONDS" -lt "$aw_until" ] || return 1 ;;
+      *) return 1 ;;
+    esac
+    sleep "$aw_nap" 2>/dev/null || sleep 1
+    case $aw_nap in
+      0.1) aw_nap=0.2 ;;
+      0.2) aw_nap=0.5 ;;
+      *) aw_nap=1 ;;
+    esac
+  done
+}
+
 # PENDING_ROWS: the awk program printing a journal's pending requests, one
 # `<id><TAB><received>` line each. One asked again under its own id after it
 # was settled (its answer was lost with a killed worker) is a new prompt: the
@@ -1747,8 +1776,23 @@ case $verb in
     ar_home=$(/bin/sh "$script_dir/fleet-state.sh" root 2>/dev/null) || ar_leave "the fleet state home cannot be resolved"
     ar_journal="$ar_home/streamjson/$worker/journal"
     [ -f "$ar_journal" ] && [ ! -L "$ar_journal" ] || exit 0
-    ar_pending=$(awk -F '\t' "$PENDING_ROWS" "$ar_journal" 2>/dev/null) || ar_leave "its journal cannot be read"
-    [ -n "$ar_pending" ] || exit 0
+    # One arrival per worker waits for the arrivals lock, for all of the
+    # worker's requests, and any other ends here. The waiter gives up its place
+    # before it reads the journal, so a request recorded while the place was
+    # taken is one it reads. One left unread (the waiter died, gave up waiting
+    # or could not read the journal) is the watch's to raise, if no later
+    # arrival does. A place whose arrival died counts as free.
+    ar_place="$ar_home/streamjson/$worker/arrival.lock"
+    ar_queued() {
+      ar_ahead=$(pw_lock_owner "$ar_place")
+      [ -n "$ar_ahead" ] && pw_lock_owner_alive "$ar_ahead"
+    }
+    ! ar_queued || exit 0
+    ar_read() {
+      ar_pending=$(awk -F '\t' "$PENDING_ROWS" "$ar_journal" 2>/dev/null) || ar_leave "its journal cannot be read"
+      [ -n "$ar_pending" ] || exit 0
+    }
+    ar_read
     ar_list=$(launcher list 2>/dev/null) || ar_leave "the launcher's sessions cannot be listed"
     owner_inputs
     [ -n "$OI_OK" ] || ar_leave "the program list or the session kinds cannot be read"
@@ -1761,9 +1805,9 @@ case $verb in
     mc_valid_program "$program" && listed "$program" "$oi_programs" || exit 0
     keeper_paths
     # Every request of the worker's already announced, by an earlier arrival
-    # of its own or by the watch: nothing to raise. Checked again under the
-    # lock, so an arrival queued behind the pass that announced them stops
-    # there too.
+    # of its own or by the watch: nothing to raise. Read and checked again
+    # under the lock, so an arrival queued behind the pass that announced them
+    # stops there too, unless another request came in meanwhile.
     ar_unannounced() {
       while IFS='	' read -r ar_id _ ar_again; do
         has_key "$runtime/keeper-arrivals" "$worker	$ar_id${ar_again:+	$ar_again}" || return 0
@@ -1783,7 +1827,25 @@ EOF
     # Held here, not inside the pass's command substitution: lock-lib names
     # the owner by $$, which there is this shell's pid while the hold is
     # recorded only in the subshell, so nothing here could release it.
-    pw_lock_acquire "$runtime/keeper-arrivals.lock" || mc_fail "cannot take the arrivals lock"
+    pw_lock_try "$runtime/keeper-arrivals.lock"
+    case $? in
+      0) ;;
+      1)
+        # A refusal alone is no reason to end: the place may have been given
+        # up since, or still be a dead arrival's. One that cannot be had costs
+        # only the sharing.
+        ar_try=0
+        until pw_lock_try "$ar_place"; do
+          ! ar_queued || exit 0
+          ar_try=$((ar_try + 1))
+          [ "$ar_try" -lt 3 ] || break
+        done
+        arrivals_wait || mc_fail "cannot take the arrivals lock"
+        pw_lock_release "$ar_place" >/dev/null 2>&1
+        ;;
+      *) mc_fail "cannot take the arrivals lock" ;;
+    esac
+    ar_read
     ar_unannounced || exit 0
     rc=0
     ar_out=$(pending_arrivals_pass "$worker") || rc=1
