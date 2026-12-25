@@ -19,7 +19,7 @@ func TestAWorkersQuestionIsAnsweredByTheOperatorsRecord(t *testing.T) {
 	s, ctx := asking(t), t.Context()
 	s.raise(t, routing(""), "w:req-1", KindPrompt, "w", frame(relayedQuestion, approvalQuestion))
 	s.show(t, "desk", "use-1", relayedQuestion)
-	s.give(t, "Which day?", "Friday")
+	s.give(t, "Which day?", "Wednesday")
 	if got, err := s.Answers(ctx, "w"); err != nil || len(got) != 0 {
 		t.Fatalf("answered with a question still open: %+v, %v", got, err)
 	}
@@ -42,10 +42,13 @@ func TestAWorkersQuestionIsAnsweredByTheOperatorsRecord(t *testing.T) {
 		t.Fatal(err)
 	}
 	if a.Behavior != "allow" || len(a.Input.Questions) != 2 || len(a.Input.Answers) != 2 ||
-		a.Input.Answers["Which day?"] != "Friday" || a.Input.Answers["Merge the widget change?"] != "Not now" {
+		a.Input.Answers["Which day?"] != "Wednesday" || a.Input.Answers["Merge the widget change?"] != "Not now" {
 		t.Errorf("the prompt is answered with %s", got[0].Answer)
 	}
 	// Writing it to the worker is the records' one delivery.
+	if n := s.one(t, "SELECT count(*) FROM inbox_items WHERE kind='answer'"); n != "0" {
+		t.Errorf("%s inbox items beside the prompt's own answer", n)
+	}
 	if p, err := s.PendingAnswers(ctx, "w"); err != nil || len(p) != 2 {
 		t.Errorf("pending before it is sent: %+v, %v", p, err)
 	}
@@ -86,6 +89,7 @@ func TestOnlyASelectorsPromptOpensAsks(t *testing.T) {
 		"another tool":          {strings.Replace(frame(relayedQuestion), "AskUserQuestion", "Bash", 1), "0"},
 		"one unreadable":        {frame(relayedQuestion, `{"options":[]}`), "0"},
 		"the same one twice":    {frame(relayedQuestion, relayedQuestion), "0"},
+		"a masked question":     {frame(strings.Replace(relayedQuestion, "Which day?", "Is ghp_"+strings.Repeat("a1B2", 9)+" old?", 1)), "0"},
 		"no frame":              {"which day?", "0"},
 		"a selector asking not": {frame(), "0"},
 	} {

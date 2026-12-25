@@ -5,6 +5,8 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+
+	"github.com/inkatze/planwright/core/internal/redact"
 )
 
 // selectorTool is the harness tool a session asks the operator through.
@@ -21,8 +23,8 @@ type prompted struct {
 
 // openPromptAsks opens an ask for each question of a selector a worker's
 // prompt is for, so the operator's answer to them answers the prompt. A prompt
-// whose questions cannot each be told apart opens none: its owner answers it
-// as any other.
+// whose questions cannot each be told apart, or hold a credential the store
+// masks, opens none: its owner answers it as any other.
 func (s *Store) openPromptAsks(ctx context.Context, tx *sql.Tx, it Item, body string) error {
 	var p prompted
 	var in struct {
@@ -35,7 +37,9 @@ func (s *Store) openPromptAsks(ctx context.Context, tx *sql.Tx, it Item, body st
 	read, seen := make([]question, 0, len(in.Questions)), map[string]bool{}
 	for _, raw := range in.Questions {
 		text, _, shape, err := asked(raw)
-		if err != nil || seen[text] {
+		// The worker matches each answer to its question's text, which the
+		// stored prompt holds masked.
+		if err != nil || seen[text] || redact.Text(text) != text {
 			return nil //nolint:nilerr // an unreadable question leaves the whole prompt to its owner
 		}
 		seen[text] = true
