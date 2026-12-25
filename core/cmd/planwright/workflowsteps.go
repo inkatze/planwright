@@ -96,18 +96,12 @@ func workflowStepsCmd(args []string, out, errw io.Writer) int {
 		fmt.Fprintln(errw, "planwright: workflow-steps:", err)
 		return rc
 	}
-	// Paths are read from the repository's top, wherever under it root is.
-	top, err := git(*root, "rev-parse", "--show-toplevel")
+	top, mb, err := changeBase(*root, *base)
 	if err != nil {
 		return fail(exitUsage, err)
 	}
-	*root = string(bytes.TrimSuffix(top, []byte("\n")))
-	mb, err := git(*root, "merge-base", "--end-of-options", *base, "HEAD")
-	if err != nil {
-		return fail(exitUsage, fmt.Errorf("no merge base with %s; fetch it or pass --base: %w", *base, err))
-	}
-	mb = bytes.TrimSpace(mb)
-	listed, err := git(*root, "ls-tree", "-r", "--name-only", "-z", string(mb), "--", workflowDir, actionDir)
+	*root = top
+	listed, err := git(*root, "ls-tree", "-r", "--name-only", "-z", mb, "--", workflowDir, actionDir)
 	if err != nil {
 		return fail(exitFailed, err)
 	}
@@ -119,7 +113,7 @@ func workflowStepsCmd(args []string, out, errw io.Writer) int {
 	if err != nil {
 		return fail(exitFailed, err)
 	}
-	j := judge{root: *root, mb: string(mb), inBase: inBase, out: out}
+	j := judge{root: *root, mb: mb, inBase: inBase, out: out}
 	for _, ci := range cis {
 		if err := j.file(ci); err != nil {
 			return fail(exitFailed, err)
@@ -137,6 +131,21 @@ func workflowStepsCmd(args []string, out, errw io.Writer) int {
 		return exitFailed
 	}
 	return exitOK
+}
+
+// changeBase is the repository's top, wherever under it root is, and the
+// commit the change since base starts from.
+func changeBase(root, base string) (top, mb string, err error) {
+	b, err := git(root, "rev-parse", "--show-toplevel")
+	if err != nil {
+		return "", "", err
+	}
+	top = string(bytes.TrimSuffix(b, []byte("\n")))
+	b, err = git(top, "merge-base", "--end-of-options", base, "HEAD")
+	if err != nil {
+		return "", "", fmt.Errorf("no merge base with %s; fetch it or pass --base: %w", base, err)
+	}
+	return top, string(bytes.TrimSpace(b)), nil
 }
 
 // judge tallies the CI files a change touched and what judging them found.
