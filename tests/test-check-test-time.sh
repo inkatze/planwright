@@ -582,6 +582,10 @@ assert "every test 3x slower passes" 0 $?
 assert_contains "every test 3x slower warns" "$out" "WARNING: groups ran at 3.000x main's recent average time"
 assert_contains "the run summary has the warning" "$(cat "$sp/summary")" "groups ran at 3.000x"
 assert_contains "the run summary keeps what it held" "$(cat "$sp/summary")" "an earlier step"
+out="$(speed_run "$mix" 1.3 1.5)"
+assert "the warning does not hide slower files" 1 $?
+assert_contains "slower files beside the warning trip the mean" "$out" "at or over the mean-per-file budget of 10.5s"
+assert_contains "the warning shows beside a failure" "$out" "WARNING: groups ran at 1.300x"
 out="$(speed_run "$mix" 1.15 1)"
 assert "a slowdown at the warning figure passes" 0 $?
 assert_contains "the warning starts at its figure" "$out" "WARNING: groups ran at 1.150x"
@@ -598,8 +602,9 @@ awk -F'\t' '$1 == "file"' "$sp"/r?.tsv >"$sp/rows"
   awk -F'\t' '{ printf "file\t%s\t20\t0\n", $2 }' "$sp/rows"
   printf 'suite\twall\t100\n'
 } >"$sp/one.tsv"
-speed_check --report "$sp/one.tsv" >"$sp/out"
-assert "an unsharded run is not judged on its machine's speed" 0 $?
+out="$(speed_check --report "$sp/one.tsv")"
+assert "an unsharded run on a slow machine passes" 0 $?
+assert_not_contains "an unsharded run is not judged on its machine's speed" "$out" "WARNING: groups ran"
 
 # The speed data missing, cut short or unreadable is red and says so.
 cp "$sp/speeds.tsv" "$sp/speeds.good"
