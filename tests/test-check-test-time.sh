@@ -660,7 +660,7 @@ awk -F'\t' -v tests="$REPO_ROOT/tests" '
   !/^#/ { t[$1] = $2 }
   END {
     printf "planwright-test-timing\t2\tclock=fixture\tjobs=4\tpool=4\tshard=1/1\n"
-    while (("ls " tests | getline f) > 0) if (f ~ /\.sh$/) printf "file\t%s\t%s\t0\n", f, (f in t ? t[f] : 5)
+    while ((("ls " tests) | getline f) > 0) if (f ~ /\.sh$/) printf "file\t%s\t%s\t0\n", f, (f in t ? t[f] : 5)
     printf "suite\twall\t100\n"
   }' "$REPO_ROOT/config/test-durations.tsv" >"$sp/real.tsv"
 out="$(/bin/bash "$CHECKER" --mode ci --budget "$sp/wide.yml" --report "$sp/real.tsv" 2>&1)"
