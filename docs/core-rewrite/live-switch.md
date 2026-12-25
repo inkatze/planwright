@@ -103,7 +103,9 @@ tallied in the window under it, and shown when the window closes.
 - **An intended difference**, for a slice that replaces a path. The slice's
   registration lists each one with the requirement that asks for it, the code
   that recognises it, a case it excuses and a near miss it does not; a test
-  holds every entry to those.
+  holds every entry to those. An input may say what it held (`Detail`), which
+  is logged with it and printed by the slice's report. No retention limit
+  trims these entries.
 - **An unread call**, for the sandbox profile alone: one the profile allows
   and whose act the floor cannot work out. A call holding an act the floor is
   sure of is a difference whatever else is in it, and the engine, which decides
@@ -223,7 +225,8 @@ exports of its own code, without which `Rebase` refuses it and it never goes
 live, the packages that judge its differences from outside, the files its rules
 are read from, any intended differences, whether it leaves unread calls
 uncounted, and any hold. An input that differs carries the values its intended
-differences are matched on in `Case`; without them none is recognised. The
+differences are matched on in `Case`; without them none is recognised. What
+the report should show of it goes in `Detail`. The
 mechanism's `Rules` option gives the digest of the rules each slice's check
 reads now, as the slice passes it to `Rebase`. The slice calls `Rebase` with
 the digest of the rules it read (empty only for a slice that has none)
@@ -292,8 +295,9 @@ the hook, it migrates an older store and keeps its settings snapshot there.
   leave a switch that was already off.
 - `planwright live-switch report <slice>` prints where the slice's trial stands,
   for its slice report: the switch, the present window with what it counted,
-  the unread share by session type, the sample, and each window ended since the
-  switch was last on everywhere.
+  the unread share by session type, the sample, each window ended since the
+  switch was last on everywhere, and every excused difference logged for the
+  slice, whichever window it fell in, that says what it held.
 - `planwright live-switch sample <slice>` prints the drawn calls for the session
   that reads them, and `planwright live-switch review <slice> <id>=<verdict> ...`
   records its verdicts, every drawn call in one go. A refused review is not

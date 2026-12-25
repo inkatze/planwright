@@ -466,12 +466,13 @@ func (c *loopCall) observe(ctx context.Context, l reviewloop.Loop, cfg reviewloo
 		fmt.Fprintln(c.errw, "review-loop: the loop was not compared, its limits unread:", cfgErr)
 		return
 	}
-	differs, judged := reviewloop.Shadow(l, cfg)
+	compared, judged := reviewloop.Shadow(l, cfg)
 	if !judged {
 		fmt.Fprintln(c.errw, "review-loop: the loop was not compared: it holds no pass, its limits are not set, or where it would have stopped turns on a work tree that was not read")
 		return
 	}
-	if err := c.m.Trial(ctx, reviewloop.Slice.Name, "", liveswitch.Observation{Differs: differs}); err != nil {
+	o := liveswitch.Observation{Differs: compared.Differs, Case: compared, Detail: compared.Detail()}
+	if err := c.m.Trial(ctx, reviewloop.Slice.Name, "", o); err != nil {
 		fmt.Fprintln(c.errw, "review-loop: the loop's comparison was not recorded:", err)
 	}
 }

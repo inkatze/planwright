@@ -47,6 +47,7 @@ var Slice = liveswitch.Slice{
 	WindowKey: liveswitch.WindowAfterEngine,
 	Package:   "core/internal/reviewloop",
 	Code:      Code,
+	Intended:  intended,
 }
 
 var (
@@ -345,6 +346,26 @@ func Finish(l *Loop, now time.Time, head, outcome string, changed []string, left
 	return nil
 }
 
+// Fix is what one pass changed outside the files the new rule would have had
+// it review.
+type Fix struct {
+	Pass  int
+	Files []string
+}
+
+// Comparison is a finished loop the replaced rule ran, beside where the new
+// rule, under Config, would have ended it.
+type Comparison struct {
+	Loop   Loop
+	Config Config
+	// Differs is the field the two differ on, the head they end at before the
+	// scope, or empty where they agree.
+	Differs string
+	// Outside are the later passes' fixes, up to the new rule's stop, that lay
+	// outside what it would have had them review.
+	Outside []Fix
+}
+
 // Shadow judges a finished loop the replaced rule ran against where the new
 // rule, under cfg, would have ended it: on the head it ends at, and on
 // whether each later pass's fixes lay in the files the new rule would have
@@ -352,9 +373,10 @@ func Finish(l *Loop, now time.Time, head, outcome string, changed []string, left
 // before it included, those it left uncommitted, and those of commits made
 // since). A loop still running, one the new rule decided, limits not set, or
 // a loop whose stop turns on a work tree that was not read are not judged.
-func Shadow(l Loop, cfg Config) (differs string, judged bool) {
+func Shadow(l Loop, cfg Config) (c Comparison, judged bool) {
+	c = Comparison{Loop: l, Config: cfg}
 	if l.Live || l.Outcome == "" || len(l.Passes) == 0 || cfg.Cap < 1 || cfg.Budget <= 0 {
-		return "", false
+		return c, false
 	}
 	// The new rule starts a pass where the one before ended, so the commits
 	// made before a pass are part of the range it moved.
@@ -386,7 +408,7 @@ func Shadow(l Loop, cfg Config) (differs string, judged bool) {
 			continue
 		}
 		if prev.unread() {
-			return "", false
+			return c, false
 		}
 		if prev.Clean {
 			stop = i
@@ -397,15 +419,17 @@ func Shadow(l Loop, cfg Config) (differs string, judged bool) {
 	if stop > 0 {
 		end = l.Passes[stop-1].EndHead
 	}
-	if end != l.Passes[len(l.Passes)-1].EndHead {
-		return FieldEndHead, true
-	}
 	for i := 1; i < stop; i++ {
-		for _, f := range l.Passes[i].Changed {
-			if !slices.Contains(scope(i), f) {
-				return FieldScope, true
-			}
+		in := scope(i)
+		if files := slices.DeleteFunc(slices.Clone(l.Passes[i].Changed), func(f string) bool { return slices.Contains(in, f) }); len(files) > 0 {
+			c.Outside = append(c.Outside, Fix{Pass: i + 1, Files: files})
 		}
 	}
-	return "", true
+	switch {
+	case end != l.Passes[len(l.Passes)-1].EndHead:
+		c.Differs = FieldEndHead
+	case len(c.Outside) > 0:
+		c.Differs = FieldScope
+	}
+	return c, true
 }

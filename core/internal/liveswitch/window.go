@@ -18,13 +18,16 @@ import (
 var longDigest = regexp.MustCompile(`(sha256:[0-9a-f]{12})[0-9a-f]{52}`)
 
 // plain is s as one line with nothing in it that does not print.
-func plain(s string) string {
+func plain(s string) string { return printing(strings.Join(strings.Fields(s), " ")) }
+
+// printing is s without what does not print, its spaces kept.
+func printing(s string) string {
 	return strings.Map(func(r rune) rune {
 		if !unicode.IsPrint(r) {
 			return -1
 		}
 		return r
-	}, strings.Join(strings.Fields(s), " "))
+	}, s)
 }
 
 func short(s string) string { return longDigest.ReplaceAllString(s, "$1") }
@@ -89,8 +92,9 @@ func counts(n map[string]int64) string {
 func (s Slice) Checks(rules string) (version, judging string) { return s.version(rules), s.judging() }
 
 // Report says where the slice's switch and its trial stand: the state, the
-// present window with what it counted, its unread share and its sample, and
-// each window ended since the switch was last on everywhere. It changes nothing.
+// present window with what it counted, its unread share and its sample, each
+// window ended since the switch was last on everywhere, and every excused
+// difference logged for the slice that says what it held. It changes nothing.
 func (m *Mechanism) Report(ctx context.Context, slice string) (string, error) {
 	s, err := m.slice(slice)
 	if err != nil {
@@ -122,6 +126,15 @@ func (m *Mechanism) Report(ctx context.Context, slice string) (string, error) {
 	}
 	for _, w := range sw.Ended {
 		fmt.Fprintf(&b, "earlier window: %s\n", describe(w))
+	}
+	excused, err := m.st.ExcusedBy(ctx, s.Name)
+	if err != nil {
+		return "", err
+	}
+	for _, e := range excused {
+		if e.Detail != "" {
+			fmt.Fprintf(&b, "%s, %s: %s\n", printing(e.Uncounted), printing(e.At), printing(e.Detail))
+		}
 	}
 	return b.String(), nil
 }

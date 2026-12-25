@@ -497,6 +497,61 @@ func TestAnIntendedDifferenceIsTalliedApart(t *testing.T) {
 	}
 }
 
+// REQ-H1.14: what an excused difference held is logged and shown in the
+// slice's report, one line each with nothing in it a terminal acts on, still
+// there once the switch is on; one that says nothing is only tallied.
+func TestTheReportShowsWhatAnExcusedDifferenceHeld(t *testing.T) {
+	listed := sessions
+	listed.Intended = []Intended{{
+		Name: "late-owner", Requirement: "REQ-A1.1",
+		Excuses: func(c any) bool { return c == "late" },
+		Excused: []any{"late"}, NearMiss: []any{"later"},
+	}}
+	f := build(t, listed)
+	f.rebase(listed, "sha256:a")
+	for _, o := range []Observation{
+		{Differs: "owner", Case: "late", Detail: "pass 2: two  spaces.go"},
+		{Differs: "owner", Case: "late", Detail: "x\x1b[2J\nwindow: none open"},
+		{Differs: "owner", Case: "late"},
+		{Differs: "owner", Case: "later", Detail: "not excused"},
+	} {
+		if err := f.Observe(t.Context(), listed.Name, o); err != nil {
+			t.Fatal(err)
+		}
+	}
+	report := func() {
+		t.Helper()
+		got, err := f.Report(t.Context(), listed.Name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var lines []string
+		for l := range strings.SplitSeq(got, "\n") {
+			if strings.HasPrefix(l, "intended late-owner, ") {
+				lines = append(lines, l)
+			}
+		}
+		if len(lines) != 2 || !strings.HasSuffix(lines[0], ": pass 2: two  spaces.go") || !strings.HasSuffix(lines[1], ": x[2Jwindow: none open") {
+			t.Errorf("the report shows %q", got)
+		}
+	}
+	report()
+
+	f = build(t, listed)
+	f.rebase(listed, "sha256:a")
+	for _, d := range []string{"pass 2: two  spaces.go", "x\x1b[2J\nwindow: none open"} {
+		if err := f.Observe(t.Context(), listed.Name, Observation{Differs: "owner", Case: "late", Detail: d}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	f.clk.Advance(day)
+	f.eval()
+	if !f.live(listed, "") {
+		t.Fatal("the switch did not turn on")
+	}
+	report()
+}
+
 // REQ-H1.14: a switch the operator turned off, or one live everywhere, takes no
 // record, so an excused difference is not logged as left out of one; one live
 // for a single program still takes it.

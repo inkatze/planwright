@@ -511,8 +511,9 @@ func TestTheReviewLoopComparesAPassTheSkillStopped(t *testing.T) {
 	if rc, _ := f.loop("end", "--loop", id, "--new", "1"); rc != exitOK {
 		t.Fatalf("the first pass's end: exit %d", rc)
 	}
+	f.pass(id, "1")
 	f.loop("begin", "--loop", id)
-	f.commit("guide.md", "a fix outside what the first pass changed")
+	f.commit("a.go", "a fix after a pass that applied nothing")
 	if rc, _ := f.loop("finish", "--loop", id, "--outcome", "loop-detection"); rc != exitOK {
 		t.Fatalf("the skill's own stop: exit %d", rc)
 	}
@@ -525,6 +526,145 @@ func TestTheReviewLoopComparesAPassTheSkillStopped(t *testing.T) {
 	f.clk.Advance(48 * time.Hour)
 	if out, err := m.Evaluate(t.Context(), reviewloop.Slice.Name); err != nil || len(out.Flips) != 0 {
 		t.Fatalf("a window holding a differing comparison: %+v, %v", out, err)
+	}
+}
+
+// pass runs one pass that does the work given, found new dispositions
+// reported.
+func (f *loopFixture) pass(id, found string, work ...func()) {
+	f.t.Helper()
+	if rc, lines := f.loop("begin", "--loop", id); rc != exitOK || !strings.HasPrefix(lines[0], "pass ") {
+		f.t.Fatalf("begin: exit %d, %q", rc, lines)
+	}
+	for _, w := range work {
+		w()
+	}
+	if rc, lines := f.loop("end", "--loop", id, "--new", found); rc != exitOK {
+		f.t.Fatalf("end: exit %d, %q", rc, lines)
+	}
+}
+
+// ended ends a loop the replaced rule converged, and returns what the slice's
+// report then says, its window as the first line, and the turn a day later.
+func (f *loopFixture) ended(id string) (window string, details []string, on bool) {
+	f.t.Helper()
+	if rc, lines := f.loop("begin", "--loop", id); rc != exitOK || !slices.Equal(lines, []string{"stop converged"}) {
+		f.t.Fatalf("after a pass with no new disposition: exit %d, %q", rc, lines)
+	}
+	var out, errw bytes.Buffer
+	args := []string{"live-switch", "report", reviewloop.Slice.Name, "--store", os.Getenv(storeOverride), "--root", os.Getenv("PLANWRIGHT_ROOT")}
+	if rc := run(f.t.Context(), args, f.clk, &out, &errw); rc != exitOK {
+		f.t.Fatalf("the report: exit %d, %q", rc, errw.String())
+	}
+	for l := range strings.Lines(out.String()) {
+		switch l = strings.TrimSpace(l); {
+		case strings.HasPrefix(l, "window: "):
+			window = l
+		case strings.HasPrefix(l, "intended "):
+			details = append(details, l)
+		}
+	}
+	st, err := openRecorderStore(f.t.Context(), f.clk)
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	defer st.Close()
+	m := fixedSwitch(f.t, st)
+	f.clk.Advance(24 * time.Hour)
+	turn, err := m.Evaluate(f.t.Context(), reviewloop.Slice.Name)
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	return window, details, len(turn.Flips) == 1
+}
+
+// REQ-H1.14, REQ-G1.1: a loop that differs only in later passes' fixes outside
+// the narrowed review leaves the window clean and is shown in the report with
+// their files, an uncommitted one a pass left included in what it would have
+// looked at; one that also ends on another head spoils the window.
+func TestTheReviewLoopExcusesAFixOutsideTheNarrowedReview(t *testing.T) {
+	t.Run("differing only there", func(t *testing.T) {
+		f := newLoopFixture(t, false)
+		id := f.start()
+		f.pass(id, "1", func() { f.commit("a.go", "fix") })
+		f.pass(id, "1", func() { f.commit("a.go", "fix"); f.commit("guide.md", "fix") })
+		f.pass(id, "1", func() { f.commit("b c.go", "fix") })
+		f.pass(id, "0")
+		window, details, on := f.ended(id)
+		if !on || !strings.Contains(window, "1 input, clean, uncounted (intended scope 1)") {
+			t.Errorf("on %v, %q", on, window)
+		}
+		if len(details) != 1 || !strings.HasSuffix(details[0], `: pass 2: "guide.md"; pass 3: "b c.go"`) {
+			t.Errorf("the report shows %q", details)
+		}
+	})
+	t.Run("committed a pass later", func(t *testing.T) {
+		f := newLoopFixture(t, false)
+		id := f.start()
+		f.pass(id, "1", func() { writeFile(t, filepath.Join(f.wt, "new.go"), "left uncommitted\n") })
+		f.pass(id, "1", func() { f.commit("new.go", "committed a pass later") })
+		f.pass(id, "0")
+		if window, details, on := f.ended(id); !on || strings.Contains(window, "uncounted") || details != nil {
+			t.Errorf("a fix committed a pass later: on %v, %q, %q", on, window, details)
+		}
+	})
+	t.Run("ending on another head too", func(t *testing.T) {
+		f := newLoopFixture(t, false)
+		id := f.start()
+		f.pass(id, "1", func() { f.commit("a.go", "fix") })
+		f.pass(id, "1", func() { f.commit("guide.md", "fix") })
+		f.pass(id, "1")
+		f.pass(id, "1", func() { f.commit("a.go", "fix") })
+		f.pass(id, "0")
+		if window, details, on := f.ended(id); on || !strings.Contains(window, "unclean (end-head 1)") || details != nil {
+			t.Errorf("the same ending on another head: on %v, %q, %q", on, window, details)
+		}
+	})
+}
+
+// REQ-H1.14, REQ-G1.2: a loop recorded after its review was done leaves the
+// window clean; one missing any single sign of it spoils the window.
+func TestTheReviewLoopExcusesALateRecord(t *testing.T) {
+	type signs struct {
+		wait, took time.Duration
+		moved      bool
+		first      func(*loopFixture)
+	}
+	for _, tc := range []struct {
+		name   string
+		change func(*signs)
+		on     bool
+	}{
+		{"every sign", func(*signs) {}, true},
+		{"begun within the budget", func(s *signs) { s.wait = time.Hour - time.Second }, false},
+		{"on the head it started on", func(s *signs) { s.moved = false }, false},
+		{"a first pass a second over the limit", func(s *signs) { s.took = 6 * time.Second }, false},
+		{"a first pass that committed", func(s *signs) { s.first = func(f *loopFixture) { f.commit("a.go", "fix") } }, false},
+		{"a first pass that left an edit", func(s *signs) {
+			s.first = func(f *loopFixture) { writeFile(f.t, filepath.Join(f.wt, "a.go"), "edit\n") }
+		}, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s := signs{wait: time.Hour + time.Second, took: 5 * time.Second, moved: true, first: func(*loopFixture) {}}
+			tc.change(&s)
+			f := newLoopFixture(t, false)
+			id := f.start()
+			if s.moved {
+				f.commit("a.go", "the review's own fix")
+			}
+			f.clk.Advance(s.wait)
+			f.pass(id, "1", func() { s.first(f); f.clk.Advance(s.took) })
+			f.pass(id, "1", func() { f.commit("a.go", "a later fix") })
+			f.pass(id, "0")
+			window, _, on := f.ended(id)
+			want := "unclean (end-head 1)"
+			if tc.on {
+				want = "clean, uncounted (intended late-record 1)"
+			}
+			if on != tc.on || !strings.Contains(window, want) {
+				t.Errorf("on %v, %q; want %q", on, window, want)
+			}
+		})
 	}
 }
 

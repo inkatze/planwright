@@ -733,6 +733,16 @@ type DecisionEntry struct {
 	// Uncounted says why a shadow run left the call out of its window's
 	// differences.
 	Uncounted string `json:"uncounted,omitempty"`
+	// Detail is what an excused difference held.
+	Detail string `json:"detail,omitempty"`
+}
+
+// Excused is the outcome of a difference a slice's own list excuses.
+const Excused = "excused"
+
+// ExcusedBy returns every excused difference logged for a slice, oldest first.
+func (s *Store) ExcusedBy(ctx context.Context, slice string) ([]DecisionEntry, error) {
+	return s.logLines(ctx, "SELECT log_offset FROM decisions WHERE outcome=? AND class=? ORDER BY id", Excused, slice)
 }
 
 // Decisions returns the entries logged from since up to, not including,
@@ -744,7 +754,12 @@ func (s *Store) Decisions(ctx context.Context, since, until time.Time) ([]Decisi
 	if !since.Before(until) {
 		return nil, errors.New("store: the window is empty")
 	}
-	rows, err := s.db.QueryContext(ctx, "SELECT log_offset FROM decisions WHERE at >= ? AND at < ? ORDER BY id", since.Unix(), until.Unix())
+	return s.logLines(ctx, "SELECT log_offset FROM decisions WHERE at >= ? AND at < ? ORDER BY id", since.Unix(), until.Unix())
+}
+
+// logLines reads the entries at the log offsets a query of the index gives.
+func (s *Store) logLines(ctx context.Context, offsetsOf string, args ...any) ([]DecisionEntry, error) {
+	rows, err := s.db.QueryContext(ctx, offsetsOf, args...)
 	if err != nil {
 		return nil, busy(err)
 	}
@@ -799,7 +814,7 @@ func (s *Store) appendDecision(ctx context.Context, tx *sql.Tx, d DecisionEntry,
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	d.At, d.Reason = at.Format(time.RFC3339), redact.Text(d.Reason)
+	d.At, d.Reason, d.Detail = at.Format(time.RFC3339), redact.Text(d.Reason), redact.Text(d.Detail)
 	line, err := json.Marshal(d)
 	if err != nil {
 		return err
@@ -875,6 +890,9 @@ func (s *Store) Prune(ctx context.Context, table string, l Limit) (int64, error)
 		}
 		keep := ""
 		switch table {
+		case "decisions":
+			// A slice's go-live report shows these, however late it comes.
+			keep = "outcome<>'" + Excused + "' AND "
 		case "prompts":
 			keep = "state<>'pending' AND id NOT IN (SELECT prompt FROM inbox) AND "
 		case "inbox_items":

@@ -140,19 +140,19 @@ func TestTheShadowReadsUncommittedChangesAsApplied(t *testing.T) {
 		r.begin("h1", "a.go", "b.go")
 		return *r.l
 	}
-	if differs, judged := Shadow(loop(Tree{Uncommitted: []string{"b.go"}}), cfg); !judged || differs != "" {
-		t.Errorf("a fix committed a pass later: %q, %v", differs, judged)
+	if c, judged := Shadow(loop(Tree{Uncommitted: []string{"b.go"}}), cfg); !judged || c.Differs != "" {
+		t.Errorf("a fix committed a pass later: %q, %v", c.Differs, judged)
 	}
-	if differs, judged := Shadow(loop(Tree{Uncommitted: []string{"c.go"}}), cfg); !judged || differs != FieldScope {
-		t.Errorf("a fix outside the uncommitted files: %q, %v", differs, judged)
+	if c, judged := Shadow(loop(Tree{Uncommitted: []string{"c.go"}}), cfg); !judged || c.Differs != FieldScope {
+		t.Errorf("a fix outside the uncommitted files: %q, %v", c.Differs, judged)
 	}
-	if differs, judged := Shadow(loop(Tree{Clean: true}), cfg); !judged || differs != FieldEndHead {
-		t.Errorf("a fix after a clean pass that applied nothing: %q, %v", differs, judged)
+	if c, judged := Shadow(loop(Tree{Clean: true}), cfg); !judged || c.Differs != FieldEndHead {
+		t.Errorf("a fix after a clean pass that applied nothing: %q, %v", c.Differs, judged)
 	}
 	// With no reading of the tree, where the new rule would have stopped is
 	// not known.
-	if differs, judged := Shadow(loop(Tree{}), cfg); judged {
-		t.Errorf("a loop whose deciding tree was not read was judged: %q", differs)
+	if c, judged := Shadow(loop(Tree{}), cfg); judged {
+		t.Errorf("a loop whose deciding tree was not read was judged: %q", c.Differs)
 	}
 }
 
@@ -393,8 +393,8 @@ func TestTheShadowJudgesWhereTheNewRuleWouldHaveStopped(t *testing.T) {
 	same.begin("h2", "a.go")
 	same.end("h2", 0)
 	same.begin("h2", "a.go")
-	if differs, judged := Shadow(*same.l, cfg); !judged || differs != "" {
-		t.Errorf("a loop whose extra passes applied nothing: %q, %v", differs, judged)
+	if c, judged := Shadow(*same.l, cfg); !judged || c.Differs != "" {
+		t.Errorf("a loop whose extra passes applied nothing: %q, %v", c.Differs, judged)
 	}
 
 	lost := start(t, false)
@@ -405,8 +405,8 @@ func TestTheShadowJudgesWhereTheNewRuleWouldHaveStopped(t *testing.T) {
 	lost.begin("h1", "a.go")
 	lost.end("h1", 0)
 	lost.begin("h1", "a.go")
-	if differs, judged := Shadow(*lost.l, cfg); !judged || differs != FieldEndHead {
-		t.Errorf("a loop that applied after a pass applying nothing: %q, %v", differs, judged)
+	if c, judged := Shadow(*lost.l, cfg); !judged || c.Differs != FieldEndHead {
+		t.Errorf("a loop that applied after a pass applying nothing: %q, %v", c.Differs, judged)
 	}
 
 	wide := start(t, false)
@@ -417,8 +417,8 @@ func TestTheShadowJudgesWhereTheNewRuleWouldHaveStopped(t *testing.T) {
 	wide.begin("h2", "a.go", "b.go")
 	wide.end("h2", 0)
 	wide.begin("h2", "a.go", "b.go")
-	if differs, judged := Shadow(*wide.l, cfg); !judged || differs != FieldScope {
-		t.Errorf("a later fix outside the previous pass's files: %q, %v", differs, judged)
+	if c, judged := Shadow(*wide.l, cfg); !judged || c.Differs != FieldScope {
+		t.Errorf("a later fix outside the previous pass's files: %q, %v", c.Differs, judged)
 	}
 
 	capped := start(t, false)
@@ -430,8 +430,8 @@ func TestTheShadowJudgesWhereTheNewRuleWouldHaveStopped(t *testing.T) {
 	if err := Finish(capped.l, capped.now, "h5", "self-regression", nil, Tree{Clean: true}); err != nil {
 		t.Fatal(err)
 	}
-	if differs, judged := Shadow(*capped.l, cfg); !judged || differs != FieldEndHead {
-		t.Errorf("a loop that ran past the cap the new rule holds: %q, %v", differs, judged)
+	if c, judged := Shadow(*capped.l, cfg); !judged || c.Differs != FieldEndHead {
+		t.Errorf("a loop that ran past the cap the new rule holds: %q, %v", c.Differs, judged)
 	}
 
 	late := start(t, false)
@@ -443,8 +443,8 @@ func TestTheShadowJudgesWhereTheNewRuleWouldHaveStopped(t *testing.T) {
 	late.begin("h2", "a.go")
 	late.end("h2", 0)
 	late.begin("h2", "a.go")
-	if differs, judged := Shadow(*late.l, cfg); !judged || differs != FieldEndHead {
-		t.Errorf("a loop that applied past the budget: %q, %v", differs, judged)
+	if c, judged := Shadow(*late.l, cfg); !judged || c.Differs != FieldEndHead {
+		t.Errorf("a loop that applied past the budget: %q, %v", c.Differs, judged)
 	}
 
 	blind := start(t, false)
@@ -455,8 +455,8 @@ func TestTheShadowJudgesWhereTheNewRuleWouldHaveStopped(t *testing.T) {
 	blind.begin("h2", "a.go")
 	blind.end("h2", 0)
 	blind.begin("h2", "a.go")
-	if differs, judged := Shadow(*blind.l, cfg); !judged || differs != FieldEndHead {
-		t.Errorf("a loop that applied after a pass changing no file: %q, %v", differs, judged)
+	if c, judged := Shadow(*blind.l, cfg); !judged || c.Differs != FieldEndHead {
+		t.Errorf("a loop that applied after a pass changing no file: %q, %v", c.Differs, judged)
 	}
 
 	// A commit between passes is the next pass's under the new rule, so a
@@ -469,8 +469,8 @@ func TestTheShadowJudgesWhereTheNewRuleWouldHaveStopped(t *testing.T) {
 	between.l.Passes[1].Between = []string{"obs.md"}
 	between.end("h1", 0)
 	between.begin("h1", "a.go", "obs.md")
-	if differs, judged := Shadow(*between.l, cfg); !judged || differs != "" {
-		t.Errorf("a loop with a commit between a no-op pass and the next: %q, %v", differs, judged)
+	if c, judged := Shadow(*between.l, cfg); !judged || c.Differs != "" {
+		t.Errorf("a loop with a commit between a no-op pass and the next: %q, %v", c.Differs, judged)
 	}
 	fixed := start(t, false)
 	fixed.begin("h0", "a.go")
@@ -481,8 +481,8 @@ func TestTheShadowJudgesWhereTheNewRuleWouldHaveStopped(t *testing.T) {
 	fixed.begin("h3", "a.go", "b.go")
 	fixed.end("h3", 0)
 	fixed.begin("h3", "a.go", "b.go")
-	if differs, judged := Shadow(*fixed.l, cfg); !judged || differs != "" {
-		t.Errorf("a later fix in a commit made between passes: %q, %v", differs, judged)
+	if c, judged := Shadow(*fixed.l, cfg); !judged || c.Differs != "" {
+		t.Errorf("a later fix in a commit made between passes: %q, %v", c.Differs, judged)
 	}
 	// The new rule starts a pass where the one before ended, so a pass
 	// following a commit between passes moved the head even when it applied
@@ -498,8 +498,8 @@ func TestTheShadowJudgesWhereTheNewRuleWouldHaveStopped(t *testing.T) {
 	after.begin("h3", "a.go", "b.go")
 	after.end("h3", 0)
 	after.begin("h3", "a.go", "b.go")
-	if differs, judged := Shadow(*after.l, cfg); !judged || differs != "" {
-		t.Errorf("a fix a pass after the commit made between passes: %q, %v", differs, judged)
+	if c, judged := Shadow(*after.l, cfg); !judged || c.Differs != "" {
+		t.Errorf("a fix a pass after the commit made between passes: %q, %v", c.Differs, judged)
 	}
 
 	open := start(t, false)

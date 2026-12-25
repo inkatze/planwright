@@ -211,6 +211,9 @@ type Observation struct {
 	// Case is what a Replaces slice's intended differences are matched on, for
 	// an input that differs; nil matches none.
 	Case any
+	// Detail is what a difference held, for the log and the slice's report
+	// when one of those excuses it.
+	Detail string
 	// Shell says the input is a shell call the slice allowed.
 	Shell bool
 	// Unread is the call, when the slice allowed it and its act could not be

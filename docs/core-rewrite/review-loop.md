@@ -69,6 +69,28 @@ new rule turns on a work tree that could not be read is not compared, and the
 call says so. Each is recorded under
 the version of the rule that judged it.
 
+### Intended differences
+
+The new rule is built to differ from the skill's in two ways. A loop that
+differs in one of them is logged and tallied under its entry and leaves the
+window clean:
+
+| Entry | The loop | Asked for by |
+| --- | --- | --- |
+| `scope` | ends on the head the new rule would have ended it on, and differs on `scope` alone | REQ-G1.1 |
+| `late-record` | was recorded after its review was done, so the budget would have stopped it before its first pass | REQ-G1.2 |
+
+Each `scope` fix is one the narrowed review would have missed, so its pass and
+files are logged and `planwright live-switch report review-loop` prints them.
+A loop that also ends on another head counts as a difference.
+
+A late record is known by its first pass, which has every one of these signs:
+it began past the budget, on a head other than the one the loop started on
+(which `start` keeps with the loop), left that head where it was and the work
+tree clean, and was over within five seconds. A loop missing any of them, one
+stored with no start head included, may be a slow review and counts. A pass
+begun exactly as the budget is reached is not past it.
+
 ## Where review time went, before the rule
 
 `scripts/review-time.sh` (`mise run eval:review-time`) measures each polish
