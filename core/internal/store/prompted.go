@@ -27,7 +27,8 @@ type prompted struct {
 // prompt is for, so the operator's answer to them answers the prompt. A prompt
 // whose questions cannot each be told apart, or hold a credential the store
 // masks, opens none: its owner answers it as any other. So does one raised
-// while the records' switch is off, or under the id of a prompt since pruned.
+// while the records' switch is off, or under the id of a pruned prompt whose
+// questions were stored.
 func (s *Store) openPromptAsks(ctx context.Context, tx *sql.Tx, it Item, body string) error {
 	var records, reused bool
 	if err := tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM live_switches WHERE slice=? AND state=?),

@@ -167,10 +167,10 @@ subagent writes none. The thrown kill switch stops the records.
 Once the switch is on, the questions a worker's permission prompt holds are
 stored as open when the prompt is raised. A prompt with a question that cannot
 be read, is there twice or holds a credential stores none, nor does one raised
-while the switch is off or under the id of a prompt since pruned; its owner
-answers it as any other. A prompt pruned with a question still open withdraws
-it. Once the operator has answered every question of a prompt, their answers
-are what the prompt is answered with.
+while the switch is off or under the id of a pruned prompt whose questions were
+stored; its owner answers it as any other. A prompt pruned with a question
+still open withdraws it. Once the operator has answered every question of a
+prompt, their answers are what the prompt is answered with.
 
 Their switch, `approval-records`, is off when merged. Until it is on the hook
 writes no record: its trial counts each of the operator's answers, and one it
