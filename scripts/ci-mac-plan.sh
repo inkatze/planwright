@@ -11,8 +11,8 @@
 #
 # Usage: ci-mac-plan.sh (no arguments; reads EVENT, SWITCH, GITHUB_REPOSITORY
 #   and GITHUB_STEP_SUMMARY)
-# Exit codes: 0 printed; 2 usage; non-zero too when the summary cannot be
-#   written, with nothing printed.
+# Exit codes: 0 printed; 2 usage; non-zero too, with nothing on stdout, when
+#   an input it needs is unset or the summary cannot be written.
 set -eu
 if [ "$#" -ne 0 ]; then
   echo "usage: ci-mac-plan.sh" >&2
