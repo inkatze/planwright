@@ -203,7 +203,7 @@ printf '%s\n' "\${PLANWRIGHT_ROOT-<unset>}" >"$tmp/working.root"
 echo '{"hookSpecificOutput":{"permissionDecision":"allow"}}'
 EOF
 install "$t" "$tmp/working-home" "$tmp/working-exe"
-for ev in pretooluse permissiondenied; do
+for ev in pretooluse posttooluse permissiondenied; do
   rm -f "$tmp/working.args" "$tmp/working.stdin"
   run_w "$t" "$tmp/working-home" "$ev"
   [ "$rc" = 0 ] || fail "$ev: exit $rc: $(cat "$tmp/err")"
@@ -231,6 +231,8 @@ run_w "$t" "$tmp/returning-home" pretooluse
 [ "$rc" = 0 ] && [ "$(cat "$tmp/out")" = "$deny" ] || fail "a returned question: exit $rc, stdout '$(cat "$tmp/out")', want the refusal"
 run_w "$t" "$tmp/returning-home" permissiondenied
 [ "$rc" = 0 ] && [ ! -s "$tmp/out" ] || fail "a refusal at the denial event reached stdout: $(cat "$tmp/out")"
+run_w "$t" "$tmp/returning-home" posttooluse
+[ "$rc" = 0 ] && [ ! -s "$tmp/out" ] || fail "a refusal at the answer event reached stdout: $(cat "$tmp/out")"
 printf '%s\n' '{"hookSpecificOutput":{"permissionDecision":"allow"}}' >"$tmp/returning.extra"
 run_w "$t" "$tmp/returning-home" pretooluse
 [ "$rc" = 0 ] && [ ! -s "$tmp/out" ] || fail "a refusal followed by an allow reached stdout: $(cat "$tmp/out")"
@@ -260,8 +262,9 @@ EOF
 done
 
 # --- an event the entry does not know runs nothing and refuses nothing.
+t=$tmp/working
 rm -f "$tmp/working.args"
-for ev in '' posttooluse 'pretooluse extra'; do
+for ev in '' stop 'pretooluse extra'; do
   # shellcheck disable=SC2086 # the words of one case
   run_w "$t" "$tmp/working-home" $ev
   [ "$rc" = 0 ] || fail "event '$ev': exit $rc, want 0"

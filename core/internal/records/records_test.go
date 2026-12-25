@@ -211,6 +211,21 @@ func TestAThrownKillSwitchStopsTheRecords(t *testing.T) {
 	}
 }
 
+func TestAQuestionShownUnderAThrownKillSwitchIsNotRecorded(t *testing.T) {
+	r, _ := recorder(t, true)
+	relayed(t, r)
+	throwKillSwitch(t, r.Store)
+	if err := r.Shown(t.Context(), selector(t, "PreToolUse", nil)); err != nil {
+		t.Fatal(err)
+	}
+	if row, err := r.Store.Session(t.Context(), "desk"); err != nil || row != nil {
+		t.Errorf("the session was given a row: %+v, %v", row, err)
+	}
+	if _, err := r.Store.GiveAnswers(t.Context(), store.Given{Session: "desk", ToolUse: "use-1", Answers: map[string]string{ask: "Merge it"}}); !errors.Is(err, store.ErrNotGiven) {
+		t.Errorf("the question was recorded as shown: %v", err)
+	}
+}
+
 // throwKillSwitch throws it on an approval of its own.
 func throwKillSwitch(t *testing.T, s *store.Store) {
 	t.Helper()

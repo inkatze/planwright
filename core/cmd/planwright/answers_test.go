@@ -7,6 +7,7 @@ import (
 
 	"github.com/inkatze/planwright/core/internal/harness"
 	"github.com/inkatze/planwright/core/internal/records"
+	"github.com/inkatze/planwright/core/internal/store"
 )
 
 const deskID = "3f0e2a51-6d0c-4b7a-8a55-0d6f1c2b9e77"
@@ -120,6 +121,53 @@ func TestALiveHookRecordsTheOperatorsAnswer(t *testing.T) {
 	}
 	if n := rowsIn(t, dir, root); n != 1 {
 		t.Errorf("%d answer records, want one", n)
+	}
+}
+
+// A question the live check returns to its session is never shown to the
+// operator, so an answer to it is no record.
+func TestAReturnedQuestionIsNotRecordedAsShown(t *testing.T) {
+	_, dir, root := liveRecords(t)
+	step := func(event, input string) (int, string, string) {
+		byHarness(t, root, event)
+		return hook(t, strings.ReplaceAll(input, "Which day?", "Which day does REQ-A1.1 need?"), event, "--store", dir, "--root", root)
+	}
+	if rc, out, errw := step("pretooluse", selectorCall("PreToolUse", "")); rc != exitOK || !refuses([]byte(out)) {
+		t.Fatalf("not returned: exit %d, stdout %q, stderr %q", rc, out, errw)
+	}
+	if rc, _, errw := step("posttooluse", selectorCall("PostToolUse", dayAnswer)); rc != exitFailed || !strings.Contains(errw, store.ErrNotGiven.Error()) {
+		t.Errorf("exit %d, stderr %q", rc, errw)
+	}
+	if n := rowsIn(t, dir, root); n != 0 {
+		t.Errorf("%d answer records", n)
+	}
+}
+
+// A session holding any of the marks a launch leaves records no answer and
+// takes no row of its own.
+func TestAMarkedSessionRecordsNoAnswer(t *testing.T) {
+	_, dir, root := liveRecords(t)
+	for _, mark := range []string{"PLANWRIGHT_SESSION_BACKEND", "PLANWRIGHT_WORKER_HANDLE", "PLANWRIGHT_SESSION_HANDLE"} {
+		t.Run(mark, func(t *testing.T) {
+			t.Setenv(mark, "x")
+			for _, step := range [][2]string{{"pretooluse", selectorCall("PreToolUse", "")}, {"posttooluse", selectorCall("PostToolUse", dayAnswer)}} {
+				byHarness(t, root, step[0])
+				if rc, _, errw := hook(t, step[1], step[0], "--store", dir, "--root", root); rc != exitOK {
+					t.Errorf("%s: exit %d, stderr %q", step[0], rc, errw)
+				}
+			}
+			if n := rowsIn(t, dir, root); n != 0 {
+				t.Errorf("%d answer records", n)
+			}
+			s, err := openStore(t.Context(), fixed, root, dir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer s.Close()
+			if row, err := s.Session(t.Context(), deskID); err != nil || row != nil {
+				t.Errorf("row %+v, %v", row, err)
+			}
+		})
 	}
 }
 

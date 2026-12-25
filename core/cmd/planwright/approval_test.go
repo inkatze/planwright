@@ -4,12 +4,14 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/inkatze/planwright/core/internal/act"
 	"github.com/inkatze/planwright/core/internal/call"
@@ -155,6 +157,33 @@ func TestAnApprovedActReachesTheForge(t *testing.T) {
 			}
 		}
 	}
+}
+
+// REQ-E1.5: the record holds the commit and the scope the question named.
+func TestAnApprovalHoldsTheCommitAndScopeAsked(t *testing.T) {
+	clk, dir, root := liveRecords(t)
+	flip := []string{"--act", store.ActReadyFlip, "--target", "acme/widgets#7", "--commit", "c1"}
+	once := answered(t, clk, dir, root, "toolu_once", "Mark it ready", flip...)
+	scoped := answered(t, clk, dir, root, "toolu_scoped", "Mark it ready", append(flip, "--scope", "this run", "--for", "1h")...)
+	s, err := openStore(t.Context(), clk, root, dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	use := func(record, commit string, passes bool, when string) {
+		t.Helper()
+		err := s.UseApproval(t.Context(), store.ApprovalUse{ID: record, Act: store.ActReadyFlip, Target: "acme/widgets#7", Commit: commit})
+		if passes != (err == nil) || !passes && !errors.Is(err, store.ErrNoApproval) {
+			t.Errorf("%s: %v", when, err)
+		}
+	}
+	use(once, "c2", false, "another commit")
+	use(once, "c1", true, "the commit asked")
+	use(once, "c1", false, "a second use")
+	use(scoped, "c1", true, "in scope")
+	use(scoped, "c1", true, "in scope again")
+	clk.Advance(time.Hour)
+	use(scoped, "c1", false, "past the scope's end")
 }
 
 func TestAnApprovalIsNotAskedInTheTrial(t *testing.T) {

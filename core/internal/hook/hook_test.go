@@ -3,6 +3,7 @@ package hook
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"maps"
 	"os"
@@ -99,8 +100,7 @@ var profiles = map[string]profile{
 }
 
 // REQ-E1.16: two sessions of one kind making one call log one call digest,
-// and sessions of two kinds do not, on the decision and on the harness's
-// refusal alike.
+// and sessions of two kinds do not.
 func TestTheSameCallLogsTheSameCallDigest(t *testing.T) {
 	s := open(t)
 	one := func(id, kind, cwd string) {
@@ -115,6 +115,20 @@ func TestTheSameCallLogsTheSameCallDigest(t *testing.T) {
 	one("s-3", call.TmuxSession, "/w/one")
 	es := logged(t, s)
 	if len(es) != 3 || es[0].Call == "" || es[0].Call != es[1].Call || es[0].Call == es[2].Call || es[0].Digest == es[0].Call {
+		t.Errorf("logged %+v", es)
+	}
+}
+
+func TestAHarnessRefusalLogsItsCallDigest(t *testing.T) {
+	s := open(t)
+	h := &Hook{Store: s, Decide: verbs("pr-write", "planwright verb pr-write"), Verbs: []string{"pr-write"}, Getenv: env(profiles[call.HeadlessWorker].env)}
+	in := payload(t, map[string]any{"session_id": "s-1", "tool_name": "Bash", "tool_use_id": "toolu_1", "cwd": "/w/one",
+		"tool_input": map[string]any{"command": "planwright verb pr-write"}})
+	if err := errors.Join(h.PreToolUse(t.Context(), in), h.PermissionDenied(t.Context(), in)); err != nil {
+		t.Fatal(err)
+	}
+	es := logged(t, s)
+	if len(es) != 2 || es[1].Event != EventPermissionDenied || es[1].Call == "" || es[1].Call != es[0].Call {
 		t.Errorf("logged %+v", es)
 	}
 }
