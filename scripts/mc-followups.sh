@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # mc-followups.sh — the runner pass's due check: every open follow-up in the
 # program's ledger whose date has come, or whose event the attention store
-# has seen, is raised as one `followup-due` event, so a due promise, deferral
-# or open question wakes a turn that starts it instead of waiting to be
-# remembered.
+# has seen, is raised as a `followup-due` event (items of an old record can
+# share one), so a due promise, deferral or open question wakes a turn that
+# starts it instead of waiting to be remembered. `list` names what was raised.
 #
 # `mc-followups.sh --help` prints the contract: verbs, outputs, exit codes.
 set -u
@@ -55,11 +55,12 @@ Usage:
       ledger yet raises nothing.
 
       A line of that file holding only an id is from a version that never
-      raised an item twice. Its item is due again when it was acknowledged
-      since, unless the store still holds a later followup-due event for
-      it. Two or more such items due in one pass are raised as one event,
-      its subject followups-due-again and its text their count and the list
-      command below.
+      raised an item twice. Its item is due again when it was acknowledged,
+      unless the store holds a followup-due event for it from after that,
+      which is then recorded. One such item due in a pass has `due again: `
+      ahead of its text; two or more are raised as one event, its subject
+      followups-due-again and its text their count and the list command
+      below.
   mc-followups.sh list --program <p> [--now <epoch>]
       the open items that went off and were not acknowledged since, and
       those due but not recorded as raised, one line each:
@@ -199,7 +200,7 @@ items=$(
 ) || mc_fail "cannot tell which follow-ups are due"
 [ -n "$items" ] || exit 0
 if [ "$verb" = list ]; then
-  printf '%s\n' "$items"
+  printf '%s\n' "$items" | mc_clean_text
   exit 0
 fi
 
@@ -248,7 +249,7 @@ again=$(printf '%s\n' "$items" | grep "^again$tab")
 again_n=$(printf '%s\n' "$again" | grep -c .)
 if [ "$again_n" -ge 2 ]; then
   raise_items followups-due-again \
-    "$again_n follow-ups are due again, acknowledged since they were last raised. List them: mc-followups.sh list --program $program (first column: this event, or - where it could not be recorded)" \
+    "$again_n follow-ups are due again, each acknowledged with no later alert known. List them: mc-followups.sh list --program $program (first column: this event; - means no event is recorded for the item, as when this one could not be)" \
     "$again"
   items=$(printf '%s\n' "$items" | grep "^new$tab")
 fi

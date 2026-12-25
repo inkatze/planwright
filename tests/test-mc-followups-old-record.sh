@@ -109,6 +109,35 @@ else
   echo "skip: one old item and an unwritable record (the mode does not deny access here)"
 fi
 
+# --- two at once, after an event that could not be raised ------------------
+reset_store
+row f-1 "date:$day1" "by date" "$acked"
+row f-2 event:merge-ready "$(printf 'by\302\233 event')" "$acked"
+row f-3 event:ci-green "its event is older than the acknowledgement" "$acked"
+emit_at $((raised_at - 120)) ci-green pr-1
+emit_at "$raised_at" merge-ready pr-1
+printf 'f-1\nf-2\nf-3\n' >"$record"
+chmod 500 "$events"
+if hermetic_access_denied w "$events"; then
+  raise_at "$base"
+  expect_rc "an event that cannot be written fails the pass" 1
+  expect_eq "and nothing is printed as raised" ""
+  expect_eq_file "and nothing is recorded" "$record" "$(printf 'f-1\nf-2\nf-3')"
+else
+  echo "skip: an event that cannot be written (the mode does not deny access here)"
+fi
+chmod 700 "$events"
+raise_at "$base"
+group=${OUT##*"$tab"}
+expect_eq "two old items share one event" "$(printf 'raised\tf-1\t%s\nraised\tf-2\t%s' "$group" "$group")"
+expect_due_count "and only one is raised" 1
+mc_run mc-event.sh list --program alpha
+expect_out "it counts two" "${tab}followups-due-again${tab}2 follow-ups are due again"
+list_at "$base"
+expect_eq "the list names both, control characters dropped" "$(printf '%s\tmission-control\t%s\t%s\t-\t%s\n' \
+  "$group${tab}f-1" "date:$day1" "$acked" "by date" \
+  "$group${tab}f-2" event:merge-ready "$acked" "by event")"
+
 # --- many at once: one event, every item named -----------------------------
 reset_store
 old=""

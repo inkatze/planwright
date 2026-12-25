@@ -46,6 +46,10 @@ ack() { # ack <id> <trigger> <next>
 
 emit_at() { mc_run mc-event.sh emit --program alpha --now "$@"; } # emit_at <epoch> <kind> <subject> [<text>]
 
+expect_eq_file() { # expect_eq_file <label> <file> <want>
+  if [ "$(cat "$2")" = "$3" ]; then ok "$1"; else fail "$1: the file differs"; fi
+}
+
 # due_count: how many followup-due events the store holds.
 due_count() {
   mc_run mc-event.sh list --program alpha

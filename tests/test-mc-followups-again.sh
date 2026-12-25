@@ -74,6 +74,20 @@ expect_out "event: it goes off again when the event comes again" "raised${tab}f-
 raise_at "$base"
 expect_eq "event: and only once for that acknowledgement" ""
 
+# An event counts from the second of the acknowledgement on, and only one of
+# the item's own class.
+reset_store
+ack_at=$((real - real % 86400 + 1))
+row f-1 event:merge-ready "at the boundary" "${today_day}T00:00:01Z"
+emit_at $((ack_at - 1)) merge-ready pr-1
+emit_at "$base" ci-green pr-1
+raise_at "$base"
+expect_eq "event: one a second older, and a later one of another class, do not set it off" ""
+expect_rc "event: and the quiet pass succeeds" 0
+emit_at "$ack_at" merge-ready pr-2
+raise_at "$base"
+expect_out "event: one in the second of the acknowledgement does" "raised${tab}f-1${tab}"
+
 # The store lists its oldest 500 events by default; the one that matters is
 # the newest.
 reset_store
