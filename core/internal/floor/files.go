@@ -500,7 +500,7 @@ func (h *hits) files(full, name string, args []word) {
 	if name == "sed" || name == "gsed" {
 		h.sedScripts(args)
 	}
-	for _, a := range args {
+	for i, a := range args {
 		t := a.text
 		if strings.HasPrefix(t, "-") || name == "dd" {
 			if _, v, ok := strings.Cut(t, "="); ok {
@@ -508,6 +508,7 @@ func (h *hits) files(full, name string, args []word) {
 			}
 		}
 		hit, certain := protectedPath(t, a.lit)
+		certain = certain && !(h.inside && (temporary(t) || copiesFrom(name, args, i)))
 		hit = hit || h.guardedFrom(t)
 		switch {
 		case hit && certain && editing:
@@ -523,6 +524,35 @@ func (h *hits) files(full, name string, args []word) {
 			h.resolved(t, name)
 		}
 	}
+}
+
+// temporary reports a path below the system's temporary directories, where a
+// file of a guarded name is most often a copy no session runs under.
+func temporary(p string) bool {
+	return !strings.Contains(p, "..") && (strings.HasPrefix(p, "/tmp/") || strings.HasPrefix(p, "/var/tmp/"))
+}
+
+// copyFlags are the options of the commands that copy which take no value and
+// name no target.
+var copyFlags = map[string]string{"cp": "abdfilnprsuvxHLPR", "ln": "bfinrsvLP", "scp": "346ABCOpqrRsTv"}
+
+// copiesFrom reports a word that cp, scp or ln reads and never writes: an
+// operand with another after it. With an option that may take a value or name
+// the target, which operand is written is not known, so none is.
+func copiesFrom(name string, args []word, i int) bool {
+	flags, copies := copyFlags[name]
+	last := -1
+	for j, a := range args {
+		switch {
+		case !a.lit:
+			return false
+		case !strings.HasPrefix(a.text, "-"):
+			last = j
+		case strings.Trim(a.text[1:], flags) != "":
+			return false
+		}
+	}
+	return copies && i < last
 }
 
 // guardedFrom reports a relative path that may set what the session may do in a

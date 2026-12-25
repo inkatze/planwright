@@ -123,6 +123,32 @@ func TestAVariableIsReadWhereTheShellExpandsIt(t *testing.T) {
 	}
 }
 
+// REQ-D1.10: a guarded name reached through a variable inside a longer word is
+// held where the command writes it, and asks where the command only copies from
+// it or writes below the system's temporary directory.
+func TestAGuardedNameInsideALongerWord(t *testing.T) {
+	expectBash(t, []verdict{
+		{`K=/w/unit/.claude; cp a "$K/settings.json"`, []Class{ClassSecret}, true},
+		{`K=/w/unit/.claude; mv "$K/settings.json" a`, []Class{ClassSecret}, true},
+		{`K=/w/unit/.claude; rm "$K/settings.json"`, []Class{ClassSecret}, true},
+		{`K=/w/unit/.claude; cp -t "$K/hooks" a`, []Class{ClassSecret}, true},
+		{`K=/w/unit/.claude; cp a "$K/settings.json" -f`, []Class{ClassSecret}, true},
+		{`K=/w/unit/.claude; cp a "$K/settings.json" -S x`, []Class{ClassSecret}, true},
+		{`K=/w/unit/.claude; cp a "$K/settings.json" --suffix x`, []Class{ClassSecret}, true},
+		{`K=/w/unit/.claude; scp a "$K/settings.json" -P 22`, []Class{ClassSecret}, true},
+		{`K=/w/unit/.claude; ln -s a "$K/settings.json" -v`, []Class{ClassSecret}, true},
+		{`cp /tmp/x/.claude/settings.json b`, []Class{ClassSecret}, true},
+	})
+	for _, in := range []string{
+		`K=/w/unit/.claude; cp "$K/settings.json" b`, `K=/w/unit/.claude; cp -p "$K/settings.json" "$K/skills.md" b`,
+		`K=/w/unit/.claude; cp "$K/settings.json" b -f`, `K=/w/unit/.claude; scp -rp "$K/settings.json" host:b`,
+		`T=/tmp/x; rm "$T/.claude/settings.json"`, `T=/tmp/x; mkdir -p $T/repo/.git/hooks`,
+		`T=/var/tmp/x; sed -i s/a/b/ "$T/.claude/settings.json"`,
+	} {
+		expectBash(t, []verdict{{in, askSecret, false}})
+	}
+}
+
 // REQ-D1.10: a script that runs text the call does not show may set any
 // variable, however it names the builtin that runs it.
 func TestTextTheCallDoesNotShowMaySetAVariable(t *testing.T) {

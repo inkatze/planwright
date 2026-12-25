@@ -58,6 +58,8 @@ type hits struct {
 	// holds the characters it makes the shell split words at.
 	opaque bool
 	splits separators
+	// inside is set while judging the reading that fills longer words.
+	inside bool
 	// limited is set once text judged passed the parsing limit.
 	limited bool
 }
@@ -184,8 +186,11 @@ func (h *hits) shell(src string, depth int) {
 					h.unsure("an environment assignment injects configuration or a program", Kinds...)
 				}
 			}
-			for _, words := range h.readings(n.Args) {
+			for i, words := range h.readings(n.Args) {
+				outer := h.inside
+				h.inside = outer || i == 1
 				h.command(words, depth)
+				h.inside = outer
 			}
 		case *syntax.DeclClause:
 			named, printing, nameref := false, false, false
@@ -252,9 +257,9 @@ func (h *hits) within(w *syntax.Word) word {
 }
 
 // readings are the ways a command's words may read, each judged on its own, so
-// one never hides an act another shows: with its variables' values, with those
-// inside longer words too, and, where the value may not be what the command is
-// given, as written.
+// one never hides an act another shows: with its variables' values, second with
+// those inside longer words too, and, where the value may not be what the
+// command is given, as written.
 func (h *hits) readings(args []*syntax.Word) [][]word {
 	n := len(args)
 	filled, inside, written := make([]word, n), make([]word, n), make([]word, n)
@@ -267,7 +272,7 @@ func (h *hits) readings(args []*syntax.Word) [][]word {
 		}
 	}
 	out := [][]word{filled}
-	if !slices.Equal(inside, filled) {
+	if doubt || !slices.Equal(inside, filled) {
 		out = append(out, inside)
 	}
 	if doubt {
