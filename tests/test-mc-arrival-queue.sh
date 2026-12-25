@@ -51,6 +51,14 @@ arrive() { # arrive <worker> <out>: an arrival in the background, its pid in ARR
   ARRIVED=$!
   started="$started $ARRIVED"
 }
+finish() { # finish <pid>: wait for an arrival, whose number may be another process's from then on
+  wait "$1"
+  fn_rc=$?
+  fn_left=""
+  for fn_p in $started; do [ "$fn_p" = "$1" ] || fn_left="$fn_left $fn_p"; done
+  started=$fn_left
+  return "$fn_rc"
+}
 queued() { [ -L "$fleet/streamjson/$1/arrival.lock" ]; }
 running() { # running <pid>...: how many of them still run
   rn=0
@@ -102,14 +110,14 @@ else
   fail "$(running $first $later) arrivals wait for one worker"
 fi
 later_failed=""
-for p in $later; do wait "$p" || later_failed=1; done
+for p in $later; do finish "$p" || later_failed=1; done
 if [ -z "$later_failed" ] && ! grep -q . "$tmp"/later.*; then
   ok "the others exit 0 and say nothing"
 else
   fail "a later arrival failed or spoke: $(cat "$tmp"/later.*)"
 fi
 free
-wait "$first"
+finish "$first"
 raised_once "the waiter announces every request, each once" cp-q-a 1 2 3 4 5
 if queued cp-q-a || [ -L "$lock" ]; then
   fail "the waiter left a lock behind"
@@ -130,9 +138,9 @@ printf 'cp-q-b\tbbbb2222-bbbb-cccc-dddd-eeee00000001\n' >>"$announced"
 ask cp-q-b 2
 arrive cp-q-b later.out
 later=$ARRIVED
-wait "$later"
+finish "$later"
 free
-wait "$first"
+finish "$first"
 mc_run mc-event.sh list --program alpha
 case $OUT in
   *"cp-q-b bbbb2222-bbbb-cccc-dddd-eeee00000002"*) ok "a request left to a waiter whose own was announced meanwhile is raised" ;;
@@ -162,7 +170,7 @@ first=$ARRIVED
 poll_until --what "the waiter's place" -- queued cp-q-h || fail "the waiter never queued"
 : >"$tmp/reads"
 free
-wait "$first"
+finish "$first"
 if grep -q free "$tmp/reads" && ! grep -q taken "$tmp/reads"; then
   ok "the waiter reads the journal only once its place is given up"
 else
@@ -179,7 +187,7 @@ arrive cp-q-c first.out
 first=$ARRIVED
 poll_until --what "the waiter's place" -- queued cp-q-c || fail "the waiter never queued"
 kill -KILL "$first"
-wait "$first" 2>/dev/null
+finish "$first" 2>/dev/null
 if queued cp-q-c; then ok "a killed waiter leaves its place behind"; else fail "the place went with its killed waiter"; fi
 ask cp-q-c 2
 arrive cp-q-c second.out
@@ -193,7 +201,7 @@ else
   fail "the next arrival did not queue: $(cat "$tmp/second.out")"
 fi
 free
-wait "$second"
+finish "$second"
 raised_once "and raises both requests, each once" cp-q-c 1 2
 
 # ---------------------------------------------------------------------------
@@ -218,7 +226,7 @@ started="$started $hasty"
 poll_until --what "the waiter's place" -- queued cp-q-g || fail "the waiter never queued: $(cat "$tmp/hasty.out")"
 # Asked while the place is taken: its arrival would only end, so none is run.
 ask cp-q-g 2
-wait "$hasty"
+finish "$hasty"
 hasty_rc=$?
 if [ "$hasty_rc" -eq 1 ] && grep -q "cannot take the arrivals lock" "$tmp/hasty.out"; then
   ok "a waiter that never gets the lock says so and fails"
@@ -247,8 +255,8 @@ e=$ARRIVED
 both() { queued cp-q-d && queued cp-q-e; }
 if poll_until --what "both workers' places" -- both; then ok "two workers' arrivals queue side by side"; else fail "one worker's arrival did not queue"; fi
 free
-wait "$d"
-wait "$e"
+finish "$d"
+finish "$e"
 raised_once "one worker's request is raised" cp-q-d 1
 raised_once "and the other's" cp-q-e 1
 
@@ -264,7 +272,7 @@ poll_until --what "the waiter's place" -- queued cp-q-f || fail "the waiter neve
 "$real_sleep" 4
 naps=$(grep -c . "$tmp/sleeps")
 free
-wait "$f"
+finish "$f"
 if [ "$naps" -ge 1 ] && [ "$naps" -le 10 ]; then
   ok "four seconds of waiting start no more than ten sleeps"
 else
