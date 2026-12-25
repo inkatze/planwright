@@ -132,6 +132,12 @@ func TestOffTheScriptsTierIsOnlyCompared(t *testing.T) {
 	if seen, differs := d.sw(nil); seen != 1 || differs != "" {
 		t.Errorf("both refuse: saw %d, differing on %q", seen, differs)
 	}
+	// A key only the script knows is one: the core's refusal is an answer.
+	d = newTierDesk(t)
+	d.run("judge", "--shell-exit", "0", "--shell-out", unitTier, "--", "select", "new_key")
+	if seen, differs := d.sw(nil); seen != 1 || differs != "model" {
+		t.Errorf("only the core refuses: saw %d, differing on %q", seen, differs)
+	}
 	// Nor is a broken install both sides meet.
 	d = newTierDesk(t)
 	root := t.TempDir()
