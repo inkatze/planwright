@@ -3,7 +3,9 @@
 # it shadows the shell guards: it hands the hook payload to
 # `planwright hook <event>`, which decides the call and logs the decision,
 # and answers the harness nothing, so no session's permission outcome changes,
-# save a question the live question check returns to its session.
+# save a question the live question check returns to its session. At
+# posttooluse it hands over the operator's answer to a selector instead: that
+# event decides no call and logs no decision.
 #
 # Usage: core-shadow-hook.sh pretooluse|posttooluse|permissiondenied < <hook payload>
 # Output: on stdout, only a one-line PreToolUse refusal the executable prints
