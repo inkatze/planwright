@@ -162,7 +162,7 @@ func (d *launchDesk) shadow() (seen int, differs string) {
 }
 
 func openUnit() forge.OpenPull {
-	return forge.OpenPull{Number: "7", Open: true, Head: branch12, HeadRepo: "acme/widgets"}
+	return forge.OpenPull{Number: "7", Open: true, Head: branch12, HeadRepo: "acme/widgets", BaseRepo: "acme/widgets"}
 }
 
 func (d *launchDesk) busy() {

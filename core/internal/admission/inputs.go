@@ -220,10 +220,10 @@ func openUnits(ctx context.Context, from LandingReads, repos []string, a Ask) (u
 			return nil, false, fmt.Errorf("the open pull requests of %s: %w", repo, err)
 		}
 		for _, p := range pulls {
-			if !strings.EqualFold(p.HeadRepo, repo) {
+			if !strings.EqualFold(p.HeadRepo, p.BaseRepo) {
 				continue
 			}
-			if a.Branch != "" && p.Head == a.Branch && strings.EqualFold(a.Repo, repo) {
+			if a.Branch != "" && p.Head == a.Branch && (strings.EqualFold(a.Repo, repo) || strings.EqualFold(a.Repo, p.BaseRepo)) {
 				return nil, true, nil
 			}
 			if readiness.KindOf(p.Head) != readiness.Other {

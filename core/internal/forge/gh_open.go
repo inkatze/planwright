@@ -13,6 +13,9 @@ type OpenPull struct {
 	// HeadRepo is the repository the head branch is in, owner/name, and
 	// empty when that is gone.
 	HeadRepo string
+	// BaseRepo is the repository it is opened in, by the name it has now: a
+	// renamed one is still listed under its old name.
+	BaseRepo string
 }
 
 // OpenPulls lists a repository's open pull requests, every page of them.
@@ -37,7 +40,10 @@ func (g *GH) OpenPulls(ctx context.Context, repo string) ([]OpenPull, error) {
 			if !p.Open {
 				return fmt.Errorf("forge: the list of open pull requests holds #%s, which is not open", p.Number)
 			}
-			o := OpenPull{Pull: p}
+			if j.Base.Repo == nil || j.Base.Repo.FullName == "" {
+				return fmt.Errorf("forge: #%s names no repository it is opened in", p.Number)
+			}
+			o := OpenPull{Pull: p, BaseRepo: j.Base.Repo.FullName}
 			if j.Head.Repo != nil {
 				o.HeadRepo = j.Head.Repo.FullName
 			}

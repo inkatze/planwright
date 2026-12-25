@@ -159,7 +159,7 @@ func (l *land) landing() func(context.Context, Ask) Reading {
 }
 
 func open(n, head string) forge.OpenPull {
-	return forge.OpenPull{Number: n, Head: head, Open: true, HeadRepo: "example/alpha"}
+	return forge.OpenPull{Number: n, Head: head, Open: true, HeadRepo: "example/alpha", BaseRepo: "example/alpha"}
 }
 
 func landing() *land {
@@ -238,6 +238,25 @@ func TestALandingInputThatCannotBeReadIsUnreadable(t *testing.T) {
 		spoil(l)
 		if r := l.landing()(t.Context(), worker()); r.State != Unreadable || !strings.Contains(r.Why, "gone") {
 			t.Errorf("%s: %+v", what, r)
+		}
+	}
+}
+
+// A repository renamed on the forge answers to its old name with its new one,
+// so its own branches are told from a fork's by what the answer says of both.
+func TestARenamedRepositorysPullsAreItsOwn(t *testing.T) {
+	l := landing()
+	for i := range l.pulls {
+		l.pulls[i].HeadRepo, l.pulls[i].BaseRepo = "example/renamed", "example/renamed"
+	}
+	if r := l.landing()(t.Context(), worker()); r.State != Held {
+		t.Errorf("two not ready at a hold of 2: %+v", r)
+	}
+	a := worker()
+	a.Branch = "planwright/demo/task-1"
+	for _, a.Repo = range []string{"example/alpha", "Example/Renamed"} {
+		if r := l.landing()(t.Context(), a); r.State != Clear {
+			t.Errorf("onto its own pull request in %s: %+v", a.Repo, r)
 		}
 	}
 }
