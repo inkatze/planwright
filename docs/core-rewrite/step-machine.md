@@ -34,7 +34,13 @@ On top of the table:
   skip counts) and no pass is under way, except that a step ending `halted` or
   `failed` under `on-failure: halt` ends the point `halted` with the steps
   after it unrecorded;
-- `convergence` completes only after a last pass that applied nothing;
+- `convergence` completes only after a last pass that applied nothing. What
+  that pass did is read from the review loop's own record
+  ([the review loop](review-loop.md)): the last loop of the same work tree
+  that started and ended inside the step's recorded times, whose last pass
+  applied a change when it moved the head. With no such loop, or one with no
+  pass, the step's recorded outcome says it. A list a halting step ended
+  reads its outcome alone;
 - a re-fire records under `post-pr`, naming the point (`pre-ci` or `pre-pr`)
   that declared the step;
 - a run recorded before the machine decided is adopted whole and takes no
@@ -50,9 +56,12 @@ switch and hands the call over. Two things are added:
 
 - each completion the body accepted is replayed through the machine from the
   run's records and its kept resolve rows, and whether the machine agrees goes
-  into the slice's shadow window under the machine's own version (a run it
-  cannot read whole is not judged). The recorder walks that comparison, so a
-  change to it restarts the trial too;
+  into the slice's shadow window under the machine's own version (a run or a
+  review loop it cannot read whole is not judged). A completion is judged
+  once, as it is written, with whatever the machine refused since the
+  completion before it; a later point's comparison takes it as the shell did.
+  The recorder walks that comparison, so a change to it restarts the trial
+  too. The [intended differences](#intended-differences) leave the count;
 - `step-record.sh begin --run <id> --point <point> --step <id>
   [--refire-of <point>]` keeps the
   core's clock reading and the head git holds in the store (never in a file a
@@ -64,6 +73,22 @@ switch and hands the call over. Two things are added:
   a write naming them is the body's to judge, as before. A stamp-free write
   is refused when its run directory is a link, and a record its body printed
   into another run is set aside.
+
+### Intended differences
+
+The machine is built to refuse three completions the shell body accepts. Each
+is logged and tallied under its entry and leaves the window clean:
+
+| Entry | The machine refuses because | Asked for by |
+| --- | --- | --- |
+| `no-record` | a resolved step has no record | REQ-C1.4 |
+| `last-pass-applied` | the last review pass applied a change | REQ-C1.4 |
+| `correction` | the run holds a correction (`supersede`) record, which the machine never takes | REQ-C1.2 |
+
+The match is on every reason the machine has for refusing that one
+completion, so a completion refused for anything else as well counts as a
+difference. A correction is left out of the replay first: the run without it
+has to agree, or differ only by another entry.
 
 ## While the switch is on
 
