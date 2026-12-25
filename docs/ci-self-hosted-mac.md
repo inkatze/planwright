@@ -139,8 +139,9 @@ longest of four. At most five of the repository's hosted macOS jobs were seen
 running at once, so the shards run in two rounds, about 35 minutes in all, and
 the smoke job takes the first Mac the second round frees. Six shards would
 also need two rounds, the second for one shard and the smoke job alone, and
-take about 53 minutes. Five would need one round of about 35 minutes, with
-each shard that much nearer its timeout.
+take about 53 minutes. Five would need one round of about 35 minutes, the smoke
+job following the first shard to end, with each shard that much nearer its
+timeout.
 
 The self-hosted path runs four shards, so the runners that are free each take a
 shard and no single job has to fit the whole suite inside its timeout (one
@@ -157,9 +158,9 @@ comes to roughly 10 to 20 minutes for the suite, plus about 2 minutes of setup
 and the smoke job's minute after it.
 That is about 13 to 23 minutes for the macOS side, against 24 minutes for
 that run with no queueing and 69 minutes for a run that queued for hosted
-Macs. The suite has grown since (the longest of four hosted shards now takes the
-43 minutes above), so these figures are low. This is an estimate; the first
-self-hosted runs measure it.
+Macs. This is an estimate, and a low one, because the suite has grown since
+(the longest of four hosted shards would now take the 43 minutes above); the
+first self-hosted runs measure it.
 
 More runner instances on the Mac do not add compute. Every instance runs as
 `gharunner`, and the suite's parallel ticket pool is per user, so the
