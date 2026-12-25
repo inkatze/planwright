@@ -925,15 +925,16 @@ alpine_smoke_block="$(job_block alpine-smoke)"
 }
 
 # mac_plan <name> <event> <switch> <runner> <shards>: what the plan script
-# hands $GITHUB_OUTPUT.
+# hands $GITHUB_OUTPUT, exiting 0.
 mac_plan() {
+  rc=0
   got="$(EVENT="$2" SWITCH="$3" GITHUB_REPOSITORY=acme/widgets GITHUB_STEP_SUMMARY="$tmp/mac-summary" \
-    /bin/sh "$REPO_ROOT/scripts/ci-mac-plan.sh" 2>"$tmp/mac-err")"
-  if [ "$got" = "runner=$4
+    /bin/sh "$REPO_ROOT/scripts/ci-mac-plan.sh" 2>"$tmp/mac-err")" || rc=$?
+  if [ "$rc" -eq 0 ] && [ "$got" = "runner=$4
 shards=$5" ]; then
     echo "ok: $1"
   else
-    echo "FAIL: $1 (got '$got'): $(cat "$tmp/mac-err")" >&2
+    echo "FAIL: $1 (exit $rc, got '$got'): $(cat "$tmp/mac-err")" >&2
     failures=$((failures + 1))
   fi
 }
@@ -944,6 +945,25 @@ assert_contains "the run summary names the runner and its shards" "$(cat "$tmp/m
 mac_plan "an unknown runner choice stays on hosted macOS" push offload hosted "$ten"
 mac_plan "only a push reaches the self-hosted runner" pull_request self-hosted hosted "$ten"
 mac_plan "the self-hosted runner takes four shards" push self-hosted self-hosted '[1, 2, 3, 4]'
+
+# mac_plan_fails <name> <summary file> [<arg>]: a plan that cannot be made
+# fails its step and hands on no output.
+mac_plan_fails() {
+  name=$1
+  summary=$2
+  shift 2
+  rc=0
+  got="$(EVENT=push SWITCH='' GITHUB_REPOSITORY=acme/widgets GITHUB_STEP_SUMMARY="$summary" \
+    /bin/sh "$REPO_ROOT/scripts/ci-mac-plan.sh" "$@" 2>"$tmp/mac-err")" || rc=$?
+  if [ "$rc" -ne 0 ] && [ -z "$got" ]; then
+    echo "ok: $name"
+  else
+    echo "FAIL: $name (exit $rc, got '$got'): $(cat "$tmp/mac-err")" >&2
+    failures=$((failures + 1))
+  fi
+}
+mac_plan_fails "a run summary that cannot be written fails the macOS plan" "$tmp/no-such-dir/summary"
+mac_plan_fails "an argument fails the macOS plan" "$tmp/mac-summary" extra
 
 # scripts/refresh-test-durations-ci.sh picks the Linux shard jobs by the
 # `test (shard ` name prefix, so the platform shards are named by their job id.
