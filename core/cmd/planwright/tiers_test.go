@@ -187,7 +187,7 @@ func TestTheTiersStayOffWithoutACleanWindow(t *testing.T) {
 			}
 			d.clk.Advance(100 * 24 * time.Hour)
 			d.sw(nil)
-			if rc, out, errw := liveSwitch(t.Context(), t, d.clk, "evaluate", "--store", d.storeDir, "--root", os.Getenv("PLANWRIGHT_ROOT")); !strings.Contains(out, tiers.Slice.Name+": no change") {
+			if rc, out, errw := liveSwitch(t.Context(), t, d.clk, "evaluate", tiers.Slice.Name, "--store", d.storeDir, "--root", os.Getenv("PLANWRIGHT_ROOT")); !strings.Contains(out, tiers.Slice.Name+": no change") {
 				t.Errorf("evaluated: exit %d, %q, %q", rc, out, errw)
 			}
 			if rc, out, _ := d.run(judge...); rc != exitOK || out != "switch\toff\n" {

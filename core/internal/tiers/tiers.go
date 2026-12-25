@@ -38,6 +38,7 @@ var Slice = liveswitch.Slice{
 	Kind:      liveswitch.Replaces,
 	Fields:    []string{model, effort, command},
 	WindowKey: liveswitch.WindowAfterEngine,
+	Package:   "core/internal/tiers",
 	Code:      Code,
 }
 

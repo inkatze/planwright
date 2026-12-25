@@ -40,6 +40,7 @@ var Slice = liveswitch.Slice{
 	Kind:      liveswitch.Replaces,
 	Fields:    []string{Usage, Bound},
 	WindowKey: liveswitch.WindowAfterEngine,
+	Package:   "core/internal/admission",
 	Code:      Code,
 }
 
