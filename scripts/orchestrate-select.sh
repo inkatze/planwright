@@ -43,6 +43,7 @@
 # pull request closed unmerged or by one merged into another branch, are said
 # when nothing is ready. Each is one stderr line starting
 # `orchestrate-select: held: ` and naming the plan's tasks.md and the line.
+# With --task, a line about another task is left out.
 #
 # Usage:
 #   orchestrate-select.sh <spec-dir>
@@ -381,7 +382,7 @@ if [ "$mode" = select ]; then
   fi
   dep_holds=$(printf '%s\n' "$state_out" | awk -F"$TAB" -v p="$quiet" '$1 == "dep-hold" && !index(p, " " $2 " ")')
   held="$held$(printf '%s\n' "$state_out" | awk -F"$TAB" '$1 == "dep-hold" { print $2 }' | tr '\n' ' ')"
-  printf '%s\n' "$dep_holds" | awk -F"$TAB" '$1 != "" && $3 != "other-plan"' \
+  printf '%s\n' "$dep_holds" | awk -F"$TAB" -v w="$want" '$1 != "" && $3 != "other-plan" && (w == "" || ($2 "") == (w ""))' \
     | while IFS="$TAB" read -r _ h_id _ h_line h_why; do
       say_held "$h_line" "Task $h_id: $h_why"
     done

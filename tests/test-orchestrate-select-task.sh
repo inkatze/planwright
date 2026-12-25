@@ -136,6 +136,10 @@ case $ERR in
   *"Task 8: "*) fail "another task's wait is given beside the refusal: $ERR" ;;
   *) ok "another task's wait is not given beside the refusal" ;;
 esac
+case $ERR in
+  *"Task 7: "*) fail "another task's unreadable line is given beside the refusal: $ERR" ;;
+  *) ok "another task's unreadable line is not given beside the refusal" ;;
+esac
 ask --task 4 "$p"
 answers "a landed task is refused" "" 1
 why "a landed task" 4 "completed"
