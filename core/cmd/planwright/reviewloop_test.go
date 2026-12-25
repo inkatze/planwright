@@ -346,6 +346,82 @@ func TestAStoppedPassReadsItsWorkTreeOutsideTheStore(t *testing.T) {
 	}
 }
 
+// What a pass left is every file with a change no commit holds, by its own
+// name: not an ignored file, nor what lies inside a submodule. Reading it
+// leaves the index as it was.
+func TestTheWorkTreeAPassLeaves(t *testing.T) {
+	f := newLoopFixture(t, false)
+	c := &loopCall{wt: f.wt, errw: t.Output()}
+	left := func(name string, want ...string) {
+		t.Helper()
+		got := c.tree()
+		slices.Sort(got.Uncommitted)
+		if got.Clean != (len(want) == 0) || !slices.Equal(got.Uncommitted, want) {
+			t.Errorf("%s: %+v, want %q", name, got, want)
+		}
+	}
+	f.commit(".gitignore", "out/")
+	write(t, f.wt, "out/built.go", "x\n")
+	left("an ignored file")
+
+	write(t, f.wt, "sub/x.md", "x\n")
+	left("an untracked file in a new folder", "sub/x.md")
+	if err := os.RemoveAll(filepath.Join(f.wt, "sub")); err != nil {
+		t.Fatal(err)
+	}
+
+	gitT(t, f.wt, "mv", "a.go", "moved.go")
+	left("a rename", "a.go", "moved.go")
+	gitT(t, f.wt, "reset", "-q", "--hard")
+
+	old := time.Date(2020, 1, 1, 0, 0, 0, 0, time.UTC)
+	if err := os.Chtimes(filepath.Join(f.wt, "a.go"), old, old); err != nil {
+		t.Fatal(err)
+	}
+	index := filepath.Join(f.wt, ".git", "index")
+	before, err := os.ReadFile(index)
+	if err != nil {
+		t.Fatal(err)
+	}
+	left("a file only touched")
+	if after, err := os.ReadFile(index); err != nil || !bytes.Equal(before, after) {
+		t.Errorf("the reading rewrote the index (%v)", err)
+	}
+
+	dep := filepath.Join(f.wt, "dep")
+	gitT(t, f.wt, "init", "-q", "-b", "main", dep)
+	write(t, dep, "x.go", "one\n")
+	gitT(t, dep, "add", "x.go")
+	gitT(t, dep, "commit", "-q", "-m", "one")
+	gitT(t, f.wt, "add", "dep")
+	gitT(t, f.wt, "commit", "-q", "-m", "a submodule")
+	write(t, dep, "x.go", "two\n")
+	left("an edit inside a submodule")
+	gitT(t, dep, "commit", "-q", "-a", "-m", "two")
+	left("a submodule on another commit", "dep")
+}
+
+// What a gate leaves in the work tree is part of what its pass left, and a
+// live pass whose tree git cannot read is not reported as unchanged.
+func TestALivePassReadsItsWorkTreeAfterItsGate(t *testing.T) {
+	f := newLoopFixture(t, true)
+	writeFile(t, f.gate, "echo x > gen.go\n")
+	id := f.start()
+	f.loop("begin", "--loop", id)
+	f.commit("a.go", "fix")
+	if rc, lines := f.loop("end", "--loop", id); rc != exitOK || lines[0] != "ended 1 applied" {
+		t.Fatalf("the gated pass: exit %d, %q", rc, lines)
+	}
+	if got := f.stored(id).Passes[0].Uncommitted; !slices.Equal(got, []string{"gen.go"}) {
+		t.Errorf("the pass keeps %q", got)
+	}
+	f.loop("begin", "--loop", id)
+	writeFile(t, filepath.Join(f.wt, ".git", "index"), "no index")
+	if rc, lines := f.loop("end", "--loop", id); rc != exitOK || lines[0] != "ended 2 applied" {
+		t.Errorf("a pass whose tree is unread: exit %d, %q", rc, lines)
+	}
+}
+
 // A gate file is a regular file holding a bounded command: anything else is
 // refused, a FIFO at once rather than waiting on a writer.
 func TestTheReviewLoopRefusesABadGateFile(t *testing.T) {
@@ -435,8 +511,12 @@ func TestTheReviewLoopWithTheSwitchOff(t *testing.T) {
 		if rc != exitOK || !slices.Equal(lines, want) {
 			t.Fatalf("pass %d: exit %d, %q", pass+1, rc, lines)
 		}
-		if pass == 0 {
+		switch pass {
+		case 0:
 			f.commit("a.go", "fix")
+		case 1:
+			// Only the comparison reads this; the next pass's lines do not show it.
+			writeFile(t, filepath.Join(f.wt, "left.md"), "uncommitted\n")
 		}
 		if rc, _ := f.loop("end", "--loop", id); rc != exitUsage {
 			t.Errorf("an end with no count of new dispositions: exit %d", rc)
@@ -550,7 +630,7 @@ func fixedSwitch(t *testing.T, st *store.Store) *liveswitch.Mechanism {
 }
 
 // REQ-H1.5: a loop the replaced rule ran that the skill stops mid-pass is
-// compared on that pass's fixes too, and a comparison that differs keeps the
+// compared on the head that pass left, and a comparison that differs keeps the
 // switch off once the window has run its length.
 func TestTheReviewLoopComparesAPassTheSkillStopped(t *testing.T) {
 	f := newLoopFixture(t, false)
@@ -575,6 +655,19 @@ func TestTheReviewLoopComparesAPassTheSkillStopped(t *testing.T) {
 	f.clk.Advance(48 * time.Hour)
 	if out, err := m.Evaluate(t.Context(), reviewloop.Slice.Name); err != nil || len(out.Flips) != 0 {
 		t.Fatalf("a window holding a differing comparison: %+v, %v", out, err)
+	}
+}
+
+// The files the stopped pass's own commits touched are compared too.
+func TestTheReviewLoopComparesTheFilesOfAStoppedPass(t *testing.T) {
+	f := newLoopFixture(t, false)
+	id := f.start()
+	f.pass(id, "1", func() { f.commit("a.go", "fix") })
+	f.loop("begin", "--loop", id)
+	f.commit("guide.md", "a fix outside what the first pass changed")
+	f.loop("finish", "--loop", id, "--outcome", "loop-detection")
+	if window, details := f.report(); !strings.Contains(window, "clean, uncounted (intended scope 1)") || len(details) != 1 || !strings.HasSuffix(details[0], `: pass 2: "guide.md"`) {
+		t.Errorf("the stopped pass's own fix: %q, %q", window, details)
 	}
 }
 
@@ -613,13 +706,10 @@ func (f *loopFixture) pass(id, found string, work ...func()) {
 	}
 }
 
-// ended ends a loop the replaced rule converged, and returns what the slice's
-// report then says, its window as the first line, and the turn a day later.
-func (f *loopFixture) ended(id string) (window string, details []string, on bool) {
+// report is what the slice's report says of its window and of each excused
+// difference.
+func (f *loopFixture) report() (window string, details []string) {
 	f.t.Helper()
-	if rc, lines := f.loop("begin", "--loop", id); rc != exitOK || !slices.Equal(lines, []string{"stop converged"}) {
-		f.t.Fatalf("after a pass with no new disposition: exit %d, %q", rc, lines)
-	}
 	var out, errw bytes.Buffer
 	args := []string{"live-switch", "report", reviewloop.Slice.Name, "--store", os.Getenv(storeOverride), "--root", os.Getenv("PLANWRIGHT_ROOT")}
 	if rc := run(f.t.Context(), args, f.clk, &out, &errw); rc != exitOK {
@@ -633,6 +723,17 @@ func (f *loopFixture) ended(id string) (window string, details []string, on bool
 			details = append(details, l)
 		}
 	}
+	return window, details
+}
+
+// ended ends a loop the replaced rule converged, and returns what the slice's
+// report then says, and whether the turn a day later turns the switch on.
+func (f *loopFixture) ended(id string) (window string, details []string, on bool) {
+	f.t.Helper()
+	if rc, lines := f.loop("begin", "--loop", id); rc != exitOK || !slices.Equal(lines, []string{"stop converged"}) {
+		f.t.Fatalf("after a pass with no new disposition: exit %d, %q", rc, lines)
+	}
+	window, details = f.report()
 	st, err := openRecorderStore(f.t.Context(), f.clk)
 	if err != nil {
 		f.t.Fatal(err)

@@ -33,7 +33,7 @@ func TestAFixOutsideTheNarrowedReviewIsExcused(t *testing.T) {
 		r.begin("h1", "a.go", "b.go", "c.go")
 		r.end("h2", 1, "a.go", "b.go")
 		r.begin("h2", "a.go", "b.go", "c.go")
-		r.end("h3", 1, "c.go", "odd\n name.go")
+		r.end("h3", 1, "a.go", "c.go", "odd\n name.go")
 		r.begin("h3", "a.go", "b.go", "c.go")
 		if more {
 			r.end("h3", 1) // applies nothing: the new rule stops here
@@ -91,8 +91,10 @@ func TestAReviewRecordedLateIsExcused(t *testing.T) {
 		r.begin("h9", "a.go")
 		return *r.l
 	}
-	if names, c := excusedBy(t, loop(func(*late) {})); !slices.Equal(names, []string{"late-record"}) || c.Differs != FieldEndHead {
-		t.Errorf("every sign there: excused by %q, differs on %q", names, c.Differs)
+	for _, took := range []time.Duration{base.took, 0} {
+		if names, c := excusedBy(t, loop(func(c *late) { c.took = took })); !slices.Equal(names, []string{"late-record"}) || c.Differs != FieldEndHead {
+			t.Errorf("every sign there, over in %v: excused by %q, differs on %q", took, names, c.Differs)
+		}
 	}
 	for name, change := range map[string]func(*late){
 		"begun a second before the budget": func(c *late) { c.waited = cfg.Budget - time.Second },
@@ -120,12 +122,21 @@ func TestTheListedDifferencesHold(t *testing.T) {
 	if len(Slice.Intended) != 2 {
 		t.Fatalf("%d differences are listed, want two", len(Slice.Intended))
 	}
+	asks := map[string]string{"scope": "REQ-G1.1", "late-record": "REQ-G1.2"}
 	for _, d := range Slice.Intended {
+		if d.Requirement != asks[d.Name] {
+			t.Errorf("%s names %s", d.Name, d.Requirement)
+		}
 		if err := d.Check(func(r string) bool { return strings.HasPrefix(r, "REQ-G1.") }); err != nil {
 			t.Error(err)
 		}
 		if d.Excuses(nil) || d.Excuses("scope") {
 			t.Errorf("%s excuses what is no comparison", d.Name)
 		}
+	}
+	// The late record's near miss on the budget lacks that sign alone.
+	first := Slice.Intended[1].NearMiss[0].(Comparison).Loop.Passes[0]
+	if took := first.Ended.Sub(first.Began); took < 0 || took > lateWithin {
+		t.Errorf("the near miss begun as the budget is reached took %v too", took)
 	}
 }

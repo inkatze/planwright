@@ -536,6 +536,12 @@ func TestTheReportShowsWhatAnExcusedDifferenceHeld(t *testing.T) {
 		}
 	}
 	report()
+	// A changed check ends the window that held them.
+	f.rebase(listed, "sha256:b")
+	if err := f.Observe(t.Context(), listed.Name, Observation{}); err != nil {
+		t.Fatal(err)
+	}
+	report()
 
 	f = build(t, listed)
 	f.rebase(listed, "sha256:a")

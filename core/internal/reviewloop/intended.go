@@ -30,7 +30,11 @@ var intended = []liveswitch.Intended{
 		Excuses: matching(func(c Comparison) bool { return c.Differs == FieldEndHead && c.recordedLate() }),
 		Excused: []any{lateCase(func(*Loop) {})},
 		NearMiss: []any{
-			lateCase(func(l *Loop) { l.Passes[0].Began = l.Started.Add(caseConfig.Budget) }),
+			lateCase(func(l *Loop) {
+				first := &l.Passes[0]
+				first.Began = l.Started.Add(caseConfig.Budget)
+				first.Ended = first.Began.Add(time.Second)
+			}),
 			lateCase(func(l *Loop) { l.StartHead = l.Passes[0].StartHead }),
 			lateCase(func(l *Loop) { l.StartHead = "" }),
 			lateCase(func(l *Loop) { l.Passes[0].EndHead = "h2" }),
