@@ -157,3 +157,26 @@ func TestAPrunedPromptsIdIsRaisedAgain(t *testing.T) {
 		}
 	}
 }
+
+// Pruning a prompt withdraws its own questions only: one still waiting for the
+// operator keeps its question, and its answer.
+func TestPruningAPromptLeavesAnothersQuestionsOpen(t *testing.T) {
+	s, ctx := asking(t), t.Context()
+	s.raise(t, routing(""), "w:req-1", KindPrompt, "w", frame(relayedQuestion))
+	s.raise(t, routing(""), "w:req-2", KindPrompt, "w", frame(approvalQuestion))
+	if err := s.MarkRead(ctx, "w:req-1", "desk"); err != nil {
+		t.Fatal(err)
+	}
+	fake(s).Advance(48 * time.Hour)
+	if n, err := s.Prune(ctx, "inbox_items", Limit{MaxAge: 24 * time.Hour}); err != nil || n != 1 {
+		t.Fatalf("pruned %d, %v", n, err)
+	}
+	if got := s.one(t, "SELECT group_concat(prompt||' '||state, ', ' ORDER BY prompt) FROM asks"); got != "w:req-1 withdrawn, w:req-2 open" {
+		t.Errorf("the prompts' questions: %s", got)
+	}
+	s.show(t, "desk", "use-1", approvalQuestion)
+	s.give(t, "Merge the widget change?", "Not now")
+	if got, err := s.Answers(ctx, "w"); err != nil || len(got) != 1 || got[0].ID != "w:req-2" {
+		t.Errorf("answers to send: %+v, %v", got, err)
+	}
+}
