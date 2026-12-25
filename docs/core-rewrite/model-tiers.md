@@ -30,6 +30,21 @@ It never raises a launch, and gives no tier to a kind that inherits.
 The settings and what they ship are in the
 [options reference](../options-reference.md).
 
+## Changing what ships
+
+A shipped tier changes only with a measurement: a committed file holding the
+measured cost and what was still caught, named in `config/defaults.yml` on a
+line of the form `# Measured <key>[, <key>]...: <file>`. `planwright
+defaults-check` (`mise run check:measured-defaults`) compares the defaults with
+the branch's merge base and fails a changed or removed one with no such line
+added or changed in the same branch. A file cited before counts again only
+where the branch updates it. The same rule holds the usage ladder, the handover
+threshold, the idle end and the hosted-review checks. A new setting has no
+default to change, except a new step's tier, which was `inherit`.
+
+The check sees that a file is cited, not that its figures support the value:
+that is for the review.
+
 ## The command
 
 `planwright tiers` takes the calls of `scripts/allocation-select.sh`

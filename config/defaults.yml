@@ -11,6 +11,13 @@
 # cell carries the unset mark (its form is in that reference's format
 # constraints), and the same check fails on a row for an absent key without
 # that mark.
+#
+# A setting that decides what a session costs (the model and effort tiers, the
+# usage ladder, the handover threshold, the idle end, the hosted-review rule)
+# changes its shipped value only with the measured cost and what was still
+# caught, in a committed file named beside it:
+#   # Measured <key>[, <key>]...: <file>
+# `mise run check:measured-defaults` holds it.
 
 # Auto-commit toggles for completed state transitions (D-41). Commit only,
 # never push: the push is a composition contract and sign-off and merge

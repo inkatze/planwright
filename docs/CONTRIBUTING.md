@@ -194,6 +194,11 @@ mise run check      # the full local equivalent of the CI gate
     described in [core-rewrite/delivery.md](core-rewrite/delivery.md);
   - `check:core-migrations`: the store's migration list,
     `core/internal/store/migrations.sum`, only appends to the merge base's;
+- the measured-default rule (`check:measured-defaults`): a branch that changes
+  or removes a shipped cost default in `config/defaults.yml` (a model or effort
+  tier, the usage ladder, the handover threshold, the idle end, the
+  hosted-review checks) names, in that file, the committed file that measures
+  it, as [core-rewrite/model-tiers.md](core-rewrite/model-tiers.md) describes;
 - the marketplace gate: `check:marketplace-ref` (the entry for planwright in
   `.claude-plugin/marketplace.json` follows the `release` branch and pins no
   commit, so a marketplace install delivers published releases only, and the
