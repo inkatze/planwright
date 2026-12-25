@@ -257,6 +257,11 @@ func TestAnUnreadableInputHoldsTheLaunchAndIsRaised(t *testing.T) {
 				t.Fatal(err)
 			}
 		}},
+		"a repository that lost its git directory": {"landing", func(d *launchDesk) {
+			if err := os.RemoveAll(filepath.Join(d.repo, ".git")); err != nil {
+				t.Fatal(err)
+			}
+		}},
 	} {
 		for _, asked := range []string{"--operator-asked=false", "--operator-asked"} {
 			d := newLaunchDesk(t)

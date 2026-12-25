@@ -329,14 +329,22 @@ type landingReader struct {
 	cfg map[string]readiness.Config
 }
 
+// gitIn runs git in a directory the program's configuration names.
+func gitIn(ctx context.Context, dir string, args ...string) ([]byte, error) {
+	return exec.CommandContext(ctx, "git", gitargs.Hardened(append([]string{"-C", dir}, args...)...)...).Output() //nolint:gosec // G204: this file's own words and that directory
+}
+
 // slug names the forge repository a checkout's origin is, empty when it has
 // no origin.
 func (l *landingReader) slug(ctx context.Context, dir string) (string, error) {
-	out, err := exec.CommandContext(ctx, "git", gitargs.Hardened("-C", dir, "config", "--get", "remote.origin.url")...).Output() //nolint:gosec // G204: constant words and a directory the program's configuration names
+	// Outside a repository git reads the caller's own settings and exits 1 for
+	// an origin they do not name, as it does for a repository without one.
+	if _, err := gitIn(ctx, dir, "rev-parse", "--git-dir"); err != nil {
+		return "", fmt.Errorf("%s is no repository git can read: %w", dir, err)
+	}
+	out, err := gitIn(ctx, dir, "config", "--get", "remote.origin.url")
 	var exit *exec.ExitError
 	if errors.As(err, &exit) && exit.ExitCode() == 1 {
-		// git exits 1 for a setting that is not there, and 128 for a
-		// directory that is no repository.
 		return "", nil
 	}
 	if err != nil {
