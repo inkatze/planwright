@@ -47,9 +47,9 @@ func TestTheDifferingInputIsNamed(t *testing.T) {
 	}
 }
 
-// REQ-H1.14, REQ-G1.16: a bound the core could not read for a session row the
-// script passed over is excused, whatever is wrong with the row; one it could
-// not read for any other reason is not.
+// REQ-H1.14, REQ-G1.16: a bound the core could not read for a session row is
+// excused, whatever is wrong with the row; one it could not read for any other
+// reason is not.
 func TestABoundUnreadableForASessionRowIsExcused(t *testing.T) {
 	a := worker()
 	a.Launched = 100

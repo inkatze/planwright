@@ -41,8 +41,8 @@ func (c Comparison) Detail() string {
 // intended are the check's intended differences, matched on a Comparison.
 var intended = []liveswitch.Intended{
 	{
-		// The script counts the sessions without the row, so its bound may let
-		// through a launch the host has no room for.
+		// The core holds a launch where it cannot count every session, and one
+		// row it cannot read is enough.
 		Name: "session-row", Requirement: "REQ-G1.16",
 		Excuses: matching(func(c Comparison) bool {
 			return c.Differs == Bound && c.Core.State == Unreadable && c.Core.Row != "" &&

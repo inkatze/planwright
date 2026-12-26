@@ -232,7 +232,7 @@ fleet=relative/fleet try off-no-home-clear
 case $RC:$ERR in 2:*"fleet home is not an absolute path"*) ok "off: and with no hold the launch stops at the fleet home itself" ;; *) fail "off, no fleet home, no hold: exit $RC: $ERR" ;; esac
 printf '%s\n' '#!/bin/bash' 'exit 2' >"$tree/scripts/mc-usage.sh"
 try off-usage-asked --operator-asked
-launched && ok "off: the operator's ask passes a usage hold that cannot be read" || fail "off, asked past an unreadable usage hold: exit $RC: $ERR"
+launched && ok "off: the launch script's own holds decide an operator-asked launch" || fail "off, asked past an unreadable usage hold: exit $RC: $ERR"
 observed "--reading usage=unreadable --reading bound=held" "off: and hands over both holds"
 [ "$(grep -c '^launch-check observe ' "$CORE_STUB/log")" = 1 ] && ok "off: one launch is compared once" || fail "off: one launch was compared more than once: $LOG"
 rm -rf "$fleet/attention/mission-control/alpha/events"
