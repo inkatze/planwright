@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/inkatze/planwright/core/internal/admission"
+	"github.com/inkatze/planwright/core/internal/call"
 	"github.com/inkatze/planwright/core/internal/clock"
 	"github.com/inkatze/planwright/core/internal/forge"
 	"github.com/inkatze/planwright/core/internal/liveswitch"
@@ -39,6 +40,16 @@ type launchForge struct {
 	pullFixture
 	open []forge.OpenPull
 	fail bool
+	// short is why a pull request's state is not whole, if it is not.
+	short string
+}
+
+func (f *launchForge) State(ctx context.Context, repo, n string) (forge.State, error) {
+	st, err := f.pullFixture.State(ctx, repo, n)
+	if f.short != "" {
+		st.Whole, st.Why = false, f.short
+	}
+	return st, err
 }
 
 func (f *launchForge) OpenPulls(context.Context, string) ([]forge.OpenPull, error) {
@@ -356,6 +367,37 @@ func TestARepositoryWithNoRemoteHoldsNothing(t *testing.T) {
 	}
 	if rc, out, errw := d.launch("admit"); rc != exitOK {
 		t.Errorf("exit %d, %q, %q", rc, out, errw)
+	}
+}
+
+// REQ-C1.6: the landing hold asks the one readiness computation, over a state
+// the forge gave whole.
+func TestTheLandingHoldCountsNoReadyPullRequest(t *testing.T) {
+	d := newLaunchDesk(t)
+	d.pulls.open = []forge.OpenPull{openUnit()}
+	d.withStore(func(st *store.Store) error {
+		if err := st.PutSession(t.Context(), call.Session{ID: "w", Type: call.HeadlessWorker, Program: "alpha", Worktree: d.repo, Repo: "acme/widgets", Branch: branch12}); err != nil {
+			return err
+		}
+		if err := st.OpenStepRun(t.Context(), store.StepUnit{Worktree: d.repo, Branch: branch12, Kind: "task"}, "000001", store.StepLive); err != nil {
+			return err
+		}
+		return st.UpdateStepRun(t.Context(), d.repo, "000001", func(r *store.StepRun) error {
+			r.Records = []store.StepRecord{{Seq: 1, Name: "001-done-convergence.rec", Point: "convergence",
+				Body: []byte("type\tcompletion\npoint\tconvergence\nhead\t" + readyHead + "\n")}}
+			return nil
+		})
+	})
+	if rc, out, errw := d.launch("admit"); rc != exitOK || out != "admitted\n" {
+		t.Errorf("a ready pull request: exit %d, %q, %q", rc, out, errw)
+	}
+	d.pulls.red = true
+	if rc, out, _ := d.launch("admit"); rc != exitHeld || !strings.Contains(out, "landing hold of 1") {
+		t.Errorf("one with a failing check: exit %d, %q", rc, out)
+	}
+	d.pulls.red, d.pulls.short = false, "its checks go on past the page"
+	if rc, out, _ := d.launch("admit"); rc != exitHeld || !strings.Contains(out, "landing could not be read") || !strings.Contains(out, d.pulls.short) {
+		t.Errorf("one whose state is not whole: exit %d, %q", rc, out)
 	}
 }
 

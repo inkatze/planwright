@@ -58,7 +58,10 @@ func TestABoundUnreadableForASessionRowIsExcused(t *testing.T) {
 		return Compare(map[string]State{Usage: Clear, Bound: script}, []Reading{{Input: Usage, State: Clear}, r})
 	}
 	written := func(fields ...string) func(string) error {
-		return func(reg string) error { row(t, reg, "mc-beta-torn", fields...); return nil }
+		return func(reg string) error {
+			row(t, reg, "mc-beta-torn", fields...)
+			return nil
+		}
 	}
 	const huge = "99999999999999999999"
 	for what, tc := range map[string]struct {
@@ -66,9 +69,9 @@ func TestABoundUnreadableForASessionRowIsExcused(t *testing.T) {
 		// counts says that the row still names a session at work before a.
 		counts bool
 	}{
-		"an empty row": {written(), false},
-		"a link":       {func(reg string) error { return os.Symlink("elsewhere", filepath.Join(reg, "mc-beta-torn")) }, false},
-		"a directory":  {func(reg string) error { return os.Mkdir(filepath.Join(reg, "mc-beta-torn"), 0o700) }, false},
+		"an empty row":              {written(), false},
+		"a link":                    {func(reg string) error { return os.Symlink("elsewhere", filepath.Join(reg, "mc-beta-torn")) }, false},
+		"a directory":               {func(reg string) error { return os.Mkdir(filepath.Join(reg, "mc-beta-torn"), 0o700) }, false},
 		"another form":              {written("format=2", "program=beta", "kind=worker", "launched=1", "seq=1"), false},
 		"no program":                {written("format=1", "kind=worker", "launched=1", "seq=1"), false},
 		"no kind":                   {written("format=1", "program=beta", "launched=1", "seq=1"), true},
