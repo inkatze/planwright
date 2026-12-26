@@ -517,6 +517,9 @@ func (c *launchCall) compare(ctx context.Context) error {
 	if len(knobs.Overridden(c.root)) > 0 {
 		return c.record(ctx, liveswitch.Observation{Skipped: settingsNamed})
 	}
+	if knobs.OtherRepository(ctx, c.root) {
+		return c.leaveOut(ctx, repositoryNamed, nil)
+	}
 	core, err := c.read(ctx)
 	if err != nil {
 		return c.leaveOut(ctx, noReading, err)
@@ -566,11 +569,13 @@ func afterwards(ctx context.Context, clk clock.Clock) (context.Context, context.
 const (
 	// The script follows such files and the core does not.
 	settingsNamed = "its environment names settings files"
-	noReading     = "one side gave no reading"
-	holdsMoved    = "its holds moved while they were read"
-	timeUp        = "its time was up"
-	scriptSilent  = "the script gave no answer"
-	coreSilent    = "the core gave no answer"
+	// The script reads that repository's settings and the core its own.
+	repositoryNamed = "its environment names another repository"
+	noReading       = "one side gave no reading"
+	holdsMoved      = "its holds moved while they were read"
+	timeUp          = "its time was up"
+	scriptSilent    = "the script gave no answer"
+	coreSilent      = "the core gave no answer"
 )
 
 func (c *launchCall) record(ctx context.Context, o liveswitch.Observation) error {

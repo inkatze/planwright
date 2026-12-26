@@ -482,3 +482,39 @@ func TestTheSettingsFilesTheEnvironmentNamesAreListed(t *testing.T) {
 		t.Errorf("the layer the core reads itself is listed: %q", got)
 	}
 }
+
+// The core reads the settings of the repository it runs in, so a caller that
+// names another one is answered from other settings by the scripts.
+func TestAnotherRepositoryIsTold(t *testing.T) {
+	here, other, link := t.TempDir(), t.TempDir(), filepath.Join(t.TempDir(), "link")
+	if err := os.Symlink(here, link); err != nil {
+		t.Fatal(err)
+	}
+	install := t.TempDir()
+	resolver := filepath.Join(install, "scripts", "resolve-root.sh")
+	if err := os.Mkdir(filepath.Dir(resolver), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	says := func(text string) {
+		t.Helper()
+		if err := os.WriteFile(resolver, []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	says(`[ "$*" = "repo --primary" ] && [ -z "$PLANWRIGHT_REPO_ROOT" ] || exit 3; echo "` + here + `"`)
+	for named, want := range map[string]bool{"": false, here: false, link: false, other: true, "none": true, "relative": true, filepath.Join(other, "gone"): true} {
+		t.Setenv("PLANWRIGHT_REPO_ROOT", named)
+		if got := OtherRepository(t.Context(), install); got != want {
+			t.Errorf("%q: %v", named, got)
+		}
+	}
+	t.Setenv("PLANWRIGHT_REPO_ROOT", here)
+	says("exit 3")
+	if !OtherRepository(t.Context(), install) {
+		t.Error("a caller in no repository names none of its own")
+	}
+	t.Setenv("PLANWRIGHT_REPO_ROOT", "")
+	if OtherRepository(t.Context(), install) {
+		t.Error("nothing is named, and the resolver was asked")
+	}
+}

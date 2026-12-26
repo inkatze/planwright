@@ -181,8 +181,14 @@ func tiersJudge(ctx context.Context, root string, args []string, clk clock.Clock
 		differs = tiers.Slice.Fields[0]
 	}
 	seen := liveswitch.Observation{Differs: differs}
-	if len(knobs.Overridden(root)) > 0 {
+	switch {
+	case len(knobs.Overridden(root)) > 0:
 		seen = liveswitch.Observation{Skipped: settingsNamed}
+	case knobs.OtherRepository(ctx, root):
+		seen = liveswitch.Observation{Skipped: repositoryNamed}
+	}
+	if ctx.Err() != nil {
+		seen = liveswitch.Observation{Skipped: timeUp}
 	}
 	observe(seen)
 	return exitOK

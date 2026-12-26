@@ -66,20 +66,24 @@ func ask(ctx context.Context, root string, at layers, key, kind string, typeArgs
 		cmd.Dir = at.repo
 		cmd.Env = append(cmd.Env, "PLANWRIGHT_REPO_ROOT="+at.repo, "PLANWRIGHT_REPO_ROOT_CHECKED="+at.repo, "PLANWRIGHT_LOCAL_CONFIG=")
 	}
-	// The resolver runs in its own process group, which a cancel kills whole,
-	// so nothing it started outlives a cancelled lookup, and a terminal's Ctrl-C
-	// reaches only this process, which decides what an interrupt means. A
-	// child that left the group can still hold the output pipes open, and Run
-	// would wait on it without the bound.
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
-	cmd.WaitDelay = time.Second
+	alone(cmd)
 	var out, errw bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &errw
 	if err := cmd.Run(); err != nil {
 		return "", "", fmt.Errorf("setting %s: %w: %s", key, err, strings.TrimSpace(errw.String()))
 	}
 	return strings.TrimSpace(out.String()), errw.String(), nil
+}
+
+// alone runs a resolver in its own process group, which a cancel kills whole,
+// so nothing it started outlives a cancelled lookup, and a terminal's Ctrl-C
+// reaches only this process, which decides what an interrupt means. A child
+// that left the group can still hold the output pipes open, and Run would wait
+// on it without the bound.
+func alone(cmd *exec.Cmd) {
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
+	cmd.WaitDelay = time.Second
 }
 
 // environment pins the resolver to root and to the personal layer this
@@ -134,6 +138,31 @@ func Overridden(root string) []string {
 		}
 	}
 	return names
+}
+
+// OtherRepository says whether the caller's environment names a repository
+// other than the one this package reads settings from, the primary tree of the
+// working directory's: planwright's scripts read the one named. A name that
+// cannot be shown to be the same repository is of another.
+func OtherRepository(ctx context.Context, root string) bool {
+	named := os.Getenv("PLANWRIGHT_REPO_ROOT")
+	if named == "" {
+		return false
+	}
+	//nolint:gosec // G204: the resolver under the root the operator named, with fixed arguments.
+	cmd := exec.CommandContext(ctx, "/bin/sh", filepath.Join(root, "scripts", "resolve-root.sh"), "repo", "--primary")
+	cmd.Env = environment(root)
+	alone(cmd)
+	out, err := cmd.Output()
+	if err != nil || !filepath.IsAbs(named) {
+		return true
+	}
+	own, err := os.Stat(strings.TrimSuffix(string(out), "\n"))
+	if err != nil {
+		return true
+	}
+	other, err := os.Stat(named) //nolint:gosec // G703: only which directory it is, is read.
+	return err != nil || !os.SameFile(own, other)
 }
 
 // Value returns override when it is given, else the setting as the resolver

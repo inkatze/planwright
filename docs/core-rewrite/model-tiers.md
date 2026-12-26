@@ -75,9 +75,14 @@ settings files; the script follows those its header lists. With the switch off,
 a call from an environment that names a file or directory in
 `PLANWRIGHT_LOCAL_CONFIG`, `PLANWRIGHT_CONFIG_DEFAULTS` or
 `PLANWRIGHT_ADOPTER_OVERLAY` is not compared, unless it is the personal layer
-the core reads itself: the trial counts it apart, with that reason. A tier that
-differs through another of them counts as a difference. With the switch on, a
-tier overridden that way does not apply.
+the core reads itself: the trial counts it apart, with that reason. So it does
+a call that names another repository in `PLANWRIGHT_REPO_ROOT`, as a flight's
+dispatch may: the script answers from that repository's settings, the core from
+those of the one it runs in. A name of the core's own repository changes
+nothing. A tier that differs through any other variable counts as a difference.
+
+Settle both before the switch goes on: a tier set in a file so named would not
+apply, and a call for another repository would get the calling one's tier.
 
 A call the script refuses as malformed is not compared, nor one that either side
 gives no answer to: a refusal of a broken setting or install is an answer, as is

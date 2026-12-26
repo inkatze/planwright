@@ -212,6 +212,7 @@ func leftOut(t *testing.T, storeDir string, clk clock.Clock, slice string) strin
 	}
 	defer st.Close()
 	var said []string
+	var unchanged *store.SwitchWrite
 	err = st.UpdateSwitch(t.Context(), slice, nil, func(sw store.Switch, _ time.Time) (*store.SwitchWrite, error) {
 		if sw.Window != nil {
 			for _, tl := range sw.Window.Tallies {
@@ -220,7 +221,7 @@ func leftOut(t *testing.T, storeDir string, clk clock.Clock, slice string) strin
 				}
 			}
 		}
-		return nil, nil
+		return unchanged, nil
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -689,11 +690,12 @@ func TestAReadingIsPrintedWithoutControlCharacters(t *testing.T) {
 	}
 }
 
-// noSettingsVars takes this machine's own settings files out of the
-// environment.
+// noSettingsVars takes this machine's own settings files, and a repository to
+// read them from, out of the environment.
 func noSettingsVars(t *testing.T) {
 	t.Helper()
-	for _, name := range []string{"PLANWRIGHT_LOCAL_CONFIG", "PLANWRIGHT_CONFIG_DEFAULTS", "PLANWRIGHT_ADOPTER_OVERLAY", "PLANWRIGHT_CONFIG_STRICT_OVERLAYS"} {
+	for _, name := range []string{"PLANWRIGHT_LOCAL_CONFIG", "PLANWRIGHT_CONFIG_DEFAULTS", "PLANWRIGHT_ADOPTER_OVERLAY", "PLANWRIGHT_CONFIG_STRICT_OVERLAYS",
+		"PLANWRIGHT_REPO_ROOT", "PLANWRIGHT_REPO_ROOT_CHECKED"} {
 		t.Setenv(name, "")
 		if err := os.Unsetenv(name); err != nil {
 			t.Fatal(err)
@@ -717,5 +719,20 @@ func TestALaunchWithSettingsFilesOfItsOwnIsNotCompared(t *testing.T) {
 	if rc, out, errw := liveSwitch(t.Context(), t, d.clk, "report", admission.Slice.Name, "--store", d.storeDir, "--root", repo(t)); rc != exitOK ||
 		!strings.Contains(out, "uncounted (not compared, "+settingsNamed+" 1)") {
 		t.Errorf("reported: exit %d, %q, %q", rc, out, errw)
+	}
+}
+
+func TestALaunchFromAnotherRepositoryIsNotCompared(t *testing.T) {
+	d := newLaunchDesk(t)
+	d.busy()
+	d.script("launch-holds.sh", `printf 'usage\tclear\t\nbound\tclear\t\n'`)
+	d.script("resolve-root.sh", `echo "`+d.repo+`"`)
+	t.Setenv("PLANWRIGHT_REPO_ROOT", d.root)
+	if rc, out, errw := d.launch("observe", "--reading", "usage=clear", "--reading", "bound=clear"); rc != exitOK || out != "" || errw != "" {
+		t.Errorf("exit %d, %q, %q", rc, out, errw)
+	}
+	seen, differs := d.shadow()
+	if got := leftOut(t, d.storeDir, d.clk, admission.Slice.Name); seen != 1 || differs != "" || got != "not compared, "+repositoryNamed+": 1" {
+		t.Errorf("saw %d, differing on %q, left out %q", seen, differs, got)
 	}
 }

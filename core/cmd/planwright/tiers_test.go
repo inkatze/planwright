@@ -315,3 +315,29 @@ func TestATierWithSettingsFilesOfItsOwnIsNotCompared(t *testing.T) {
 		t.Errorf("reported: exit %d, %q, %q", rc, out, errw)
 	}
 }
+
+// A dispatch names the repository it is for. The core answers for the one it
+// runs in, so only a call that names that one is compared.
+func TestATierForAnotherRepositoryIsNotCompared(t *testing.T) {
+	d := newTierDesk(t)
+	other := filepath.Join(t.TempDir(), "other")
+	if out, err := exec.CommandContext(t.Context(), "git", "init", "-q", other).CombinedOutput(); err != nil {
+		t.Fatalf("git init: %v: %s", err, out)
+	}
+	judge := []string{"judge", "--shell-exit", "0", "--shell-out", "haiku\tlow\texecute-task", "--", "select", "execution"}
+	t.Setenv("PLANWRIGHT_REPO_ROOT", other)
+	if rc, out, errw := d.run(judge...); rc != exitOK || out != "switch\toff\n" {
+		t.Errorf("exit %d, %q, %q", rc, out, errw)
+	}
+	if seen, differs := d.sw(nil); seen != 1 || differs != "" {
+		t.Errorf("another repository: saw %d, differing on %q", seen, differs)
+	}
+	if got := leftOut(t, d.storeDir, d.clk, tiers.Slice.Name); got != "not compared, "+repositoryNamed+": 1" {
+		t.Errorf("another repository: left out %q", got)
+	}
+	t.Setenv("PLANWRIGHT_REPO_ROOT", d.dir)
+	d.run(judge...)
+	if seen, differs := d.sw(nil); seen != 2 || differs != "model" {
+		t.Errorf("its own repository: saw %d, differing on %q", seen, differs)
+	}
+}

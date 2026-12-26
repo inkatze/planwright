@@ -116,8 +116,9 @@ files the caller's environment names (`PLANWRIGHT_LOCAL_CONFIG`,
 `PLANWRIGHT_CONFIG_DEFAULTS`, `PLANWRIGHT_ADOPTER_OVERLAY`), which the script
 reads. With the switch off, a launch from such an environment is not compared,
 unless the one it names is the personal layer the core reads itself: the trial
-counts it apart, as one whose environment names settings files. With it on, a
-bound overridden that way does not apply.
+counts it apart, as one whose environment names settings files. So it does one
+that names another repository in `PLANWRIGHT_REPO_ROOT`. With it on, a bound
+set in such a file or repository does not apply.
 
 The trial counts a launch apart, with the reason, where it could not be
 compared: the holds moved while both sides were read, one side gave no reading
