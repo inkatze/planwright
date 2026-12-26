@@ -331,7 +331,9 @@ jobs:
       matrix:
         shard: ${{ fromJSON(needs.plan.outputs.shards) }}
     steps:
-      # Full history, for the tests that check fixture provenance.
+      # Full history, for the tests that check fixture provenance and for the
+      # retry of slow files, which reads the pull request's diff against its
+      # merge base.
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10  # v6.0.3
         with:
           fetch-depth: 0
