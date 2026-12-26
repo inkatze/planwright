@@ -63,6 +63,7 @@ func host(t *testing.T, h sandbox.Host, starts bool) {
 // setSwitch puts the profile's switch at state in the launch's store.
 func setSwitch(t *testing.T, l launchSetup, state string) {
 	t.Helper()
+	freshStore(t, l.store, fixed, 1)
 	s, err := store.Open(t.Context(), store.Options{Dir: l.store, BusyTimeout: time.Second, Snapshots: 1, Clock: fixed})
 	if err != nil {
 		t.Fatal(err)

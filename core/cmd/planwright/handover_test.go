@@ -23,6 +23,7 @@ import (
 
 // A handover is taken once, by the process and the exec it was left for.
 func TestAHandoverIsForOneExecAlone(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	at := filepath.Join(dir, handoverName)
 	gone := func(when string) {
@@ -224,7 +225,7 @@ func TestAWorkerHandedToNoDaemonIsEnded(t *testing.T) {
 	} {
 		h := newService(t)
 		if c.again {
-			h.meanwhile(func() { h.allow(t) })
+			h.meanwhile(t, func() { h.allow(t) })
 		}
 		h.open(t, func(s *store.Store) {
 			if err := s.LaunchSession(t.Context(), store.Session{ID: "w1", Type: call.HeadlessWorker, Program: "alpha"}, store.Launch{}); err != nil {
@@ -289,6 +290,7 @@ func TestAWorkerHandedToNoDaemonIsEnded(t *testing.T) {
 // REQ-F1.4: an install is asked whether it could serve the store before the
 // daemon gives itself up to it.
 func TestAnInstallSaysWhetherItCanServe(t *testing.T) {
+	t.Parallel()
 	h := newService(t)
 	if rc, out, errw := h.run(t, "service", "check"); rc != exitOK || out != "fits\n" {
 		t.Errorf("exit %d, %q, %q", rc, out, errw)

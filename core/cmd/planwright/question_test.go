@@ -46,7 +46,9 @@ const twoAsks = `{"session_id":"0ad12689-b3de-45f7-9020-92a59831d172","hook_even
 // REQ-E1.11: as merged, with its switch off, the executable logs the
 // question check's verdict and prints nothing, so no question is held.
 func TestTheQuestionCheckIsDarkWhenMerged(t *testing.T) {
+	t.Parallel()
 	dir := filepath.Join(t.TempDir(), "store")
+	freshStore(t, dir, fixed, 1)
 	rc, out, errw := hook(t, twoAsks, "pretooluse", "--store", dir, "--root", questionRoot(t))
 	if rc != exitOK || out != "" || errw != "" {
 		t.Fatalf("exit %d, stdout %q, stderr %q; want a silent success", rc, out, errw)
@@ -61,6 +63,7 @@ func TestTheQuestionCheckIsDarkWhenMerged(t *testing.T) {
 // REQ-E1.11: once the core turned the switch on, the executable returns a
 // failing question to its session on stdout.
 func TestALiveQuestionCheckAnswersTheHarness(t *testing.T) {
+	t.Parallel()
 	root := questionRoot(t)
 	dir := liveStore(t, root)
 	rc, out, errw := hook(t, twoAsks, "pretooluse", "--store", dir, "--root", root)
@@ -74,6 +77,7 @@ func TestALiveQuestionCheckAnswersTheHarness(t *testing.T) {
 func liveStore(t *testing.T, root string) string {
 	t.Helper()
 	dir := filepath.Join(t.TempDir(), "store")
+	freshStore(t, dir, fixed, 1)
 	if rc, _, errw := hook(t, twoAsks, "pretooluse", "--store", dir, "--root", root); rc != exitOK {
 		t.Fatalf("exit %d: %s", rc, errw)
 	}
@@ -94,6 +98,7 @@ func liveStore(t *testing.T, root string) string {
 // whatever failed beside it, so the entry passes the return on: here a live
 // check whose rule block is gone returns every question.
 func TestAWrittenReturnExitsCleanly(t *testing.T) {
+	t.Parallel()
 	root := questionRoot(t)
 	dir := liveStore(t, root)
 	if err := os.Remove(filepath.Join(root, question.RulesFile)); err != nil {
@@ -126,11 +131,10 @@ func (s *slowInput) Read(p []byte) (int, error) {
 func hookAfter(t *testing.T, spent time.Duration, input string, args ...string) (rc int, out, errw string) {
 	t.Helper()
 	clk := clock.NewFake(fixed.Now())
-	old := stdin
-	stdin = &slowInput{clk: clk, spent: spent, r: strings.NewReader(input)}
-	defer func() { stdin = old }()
 	var o, e bytes.Buffer
-	rc = run(t.Context(), append([]string{"hook"}, args...), clk, &o, &e)
+	feed(&slowInput{clk: clk, spent: spent, r: strings.NewReader(input)}, func() {
+		rc = run(t.Context(), append([]string{"hook"}, args...), clk, &o, &e)
+	})
 	return rc, o.String(), e.String()
 }
 
@@ -138,6 +142,7 @@ func hookAfter(t *testing.T, spent time.Duration, input string, args ...string) 
 // open: a call that spent the limit before then leaves the question check no
 // time to read its rules, and the live check returns the question.
 func TestTheHookLimitRunsFromTheCallsStart(t *testing.T) {
+	t.Parallel()
 	root := questionRoot(t)
 	dir := liveStore(t, root)
 	// questionRoot's resolver answers every duration, the hook's limit
@@ -166,7 +171,10 @@ func (c *waitsClock) After(d time.Duration) <-chan time.Time {
 // The rules read is bounded by what is left of the hook's limit, not by a
 // fresh one.
 func TestTheRulesReadTakesWhatIsLeft(t *testing.T) {
-	s, err := store.Open(t.Context(), store.Options{Dir: filepath.Join(t.TempDir(), "store"), BusyTimeout: time.Second, Snapshots: 1, Clock: fixed})
+	t.Parallel()
+	dir := filepath.Join(t.TempDir(), "store")
+	freshStore(t, dir, fixed, 1)
+	s, err := store.Open(t.Context(), store.Options{Dir: dir, BusyTimeout: time.Second, Snapshots: 1, Clock: fixed})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -189,7 +197,10 @@ func TestTheRulesReadTakesWhatIsLeft(t *testing.T) {
 // The rules read stops short of the limit by the write reserve, so the
 // call's log writes keep their time after it.
 func TestTheRulesReadLeavesTheWriteReserve(t *testing.T) {
-	s, err := store.Open(t.Context(), store.Options{Dir: filepath.Join(t.TempDir(), "store"), BusyTimeout: time.Second, Snapshots: 1, Clock: fixed})
+	t.Parallel()
+	dir := filepath.Join(t.TempDir(), "store")
+	freshStore(t, dir, fixed, 1)
+	s, err := store.Open(t.Context(), store.Options{Dir: dir, BusyTimeout: time.Second, Snapshots: 1, Clock: fixed})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -212,6 +223,7 @@ func TestTheRulesReadLeavesTheWriteReserve(t *testing.T) {
 // timeout, but never more than half the limit, so the rules read keeps time
 // under a short limit.
 func TestTheWriteReserve(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct{ busy, limit, want time.Duration }{
 		{5 * time.Second, 10 * time.Second, 5 * time.Second},
 		{2 * time.Second, 10 * time.Second, 2 * time.Second},
@@ -226,6 +238,7 @@ func TestTheWriteReserve(t *testing.T) {
 // A call that has spent all but the write reserve leaves the rules read no
 // time: the live check returns the question, and both log writes still land.
 func TestTheHookKeepsItsWriteReserve(t *testing.T) {
+	t.Parallel()
 	root := questionRoot(t)
 	dir := liveStore(t, root)
 	before := len(logLines(t, dir))
@@ -244,6 +257,7 @@ func TestTheHookKeepsItsWriteReserve(t *testing.T) {
 // call's start: one that has spent both before its store is open writes
 // nothing and fails.
 func TestTheWholeCallEndsAtItsBound(t *testing.T) {
+	t.Parallel()
 	root := questionRoot(t)
 	dir := liveStore(t, root)
 	rc, out, _ := hookAfter(t, 5*time.Second+callMargin, twoAsks, "pretooluse", "--store", dir, "--root", root)
@@ -257,6 +271,7 @@ func TestTheWholeCallEndsAtItsBound(t *testing.T) {
 // answer is dropped, so the call must end inside that grace. The question
 // check's rules read takes only what the engine left of the limit.
 func TestOneDeadlineForTheHookCall(t *testing.T) {
+	t.Parallel()
 	b, err := os.ReadFile(filepath.Join(repo(t), "libexec", "planwright"))
 	if err != nil {
 		t.Fatal(err)
@@ -281,7 +296,10 @@ func TestOneDeadlineForTheHookCall(t *testing.T) {
 // The question check's rules read takes only what the engine left of the
 // hook's limit.
 func TestASpentBudgetRefusesTheRulesRead(t *testing.T) {
-	s, err := store.Open(t.Context(), store.Options{Dir: filepath.Join(t.TempDir(), "store"), BusyTimeout: time.Second, Snapshots: 1, Clock: fixed})
+	t.Parallel()
+	dir := filepath.Join(t.TempDir(), "store")
+	freshStore(t, dir, fixed, 1)
+	s, err := store.Open(t.Context(), store.Options{Dir: dir, BusyTimeout: time.Second, Snapshots: 1, Clock: fixed})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -299,6 +317,7 @@ func TestASpentBudgetRefusesTheRulesRead(t *testing.T) {
 // replaces no path, judged on the default window, going live under its own
 // task.
 func TestTheQuestionCheckIsRegistered(t *testing.T) {
+	t.Parallel()
 	want := liveswitch.Slice{Name: question.Slice, GoLive: question.GoLive, Kind: liveswitch.NoPath, Code: question.Code}
 	for _, s := range registered {
 		if s.Name == want.Name {
