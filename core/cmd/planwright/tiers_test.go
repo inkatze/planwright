@@ -216,6 +216,24 @@ func TestLiveTheCoresTierIsTheAnswer(t *testing.T) {
 	}
 }
 
+func TestAThrownKillSwitchGivesTheTierBack(t *testing.T) {
+	d := newTierDesk(t)
+	shipped := os.Getenv("PLANWRIGHT_ROOT")
+	d.resolvedBy(unitResolver)
+	d.sw(live())
+	judge := []string{"judge", "--shell-exit", "0", "--shell-out", "haiku\tlow\texecute-task", "--", "select", "execution"}
+	if rc, out, errw := d.run(judge...); rc != exitOK || out != "switch\tlive\nout\t"+unitTier+"\nexit\t0\n" {
+		t.Errorf("live: exit %d, %q, %q", rc, out, errw)
+	}
+	approve(t, d.storeDir, "rec-1", store.ActKillSwitch)
+	if rc, out, errw := killSwitch(t, "throw", "--store", d.storeDir, "--root", shipped, "--approval", "rec-1", "--commit", "c0ffee"); rc != exitOK {
+		t.Fatalf("throwing it: exit %d, %q, %q", rc, out, errw)
+	}
+	if rc, out, errw := d.run(judge...); rc != exitOK || out != "switch\toff\n" {
+		t.Errorf("thrown: exit %d, %q, %q", rc, out, errw)
+	}
+}
+
 // A settings resolver that died, or that ended on the exit of something it ran
 // that died, gives the core no answer, so the script's stands.
 func TestAResolverThatDiedIsNoAnswer(t *testing.T) {
