@@ -88,6 +88,7 @@ func gateCheckCalls(t *testing.T, tree fs.FS) (calls []string, read map[string]i
 // REQ-H1.16: the per-file test-time rule and the defaults check have no live
 // switch, unlike the task's launch check and model tiers.
 func TestTheTwoGateChecksHaveNoSwitch(t *testing.T) {
+	t.Parallel()
 	var names []string
 	for _, s := range registered {
 		if s.GoLive == "15.1" {
@@ -105,6 +106,7 @@ func TestTheTwoGateChecksHaveNoSwitch(t *testing.T) {
 
 // REQ-H1.16: no hook, core verb or launch script calls either check by itself.
 func TestNothingCallsTheTwoGateChecks(t *testing.T) {
+	t.Parallel()
 	calls, read := gateCheckCalls(t, os.DirFS(repo(t)))
 	for _, c := range calls {
 		t.Errorf("a call to a check that belongs to the gate: %s", c)
@@ -118,6 +120,7 @@ func TestNothingCallsTheTwoGateChecks(t *testing.T) {
 
 // The search finds a call in each place, and no comment, test or home.
 func TestTheSearchFindsACallToAGateCheck(t *testing.T) {
+	t.Parallel()
 	file := func(s string) *fstest.MapFile { return &fstest.MapFile{Data: []byte(s + "\n")} }
 	calls, _ := gateCheckCalls(t, fstest.MapFS{
 		"hooks/hooks.json":                         file(`"command": "\"${CLAUDE_PLUGIN_ROOT}\"/scripts/check-test-time.sh"`),

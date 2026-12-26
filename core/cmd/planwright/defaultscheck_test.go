@@ -39,6 +39,7 @@ func defaultsCheck(t *testing.T, dir, base string) (rc int, out, errw string) {
 // REQ-G1.6: a shipped default changed with no measurement cited in the change
 // fails, committed or not; one citing a committed file passes.
 func TestDefaultsCheckHoldsAnUncitedChange(t *testing.T) {
+	t.Parallel()
 	const old = "# Measured " + tierKey + ": docs/old.md"
 	for name, c := range map[string]struct {
 		comment string
@@ -87,6 +88,7 @@ func TestDefaultsCheckHoldsAnUncitedChange(t *testing.T) {
 // A change to no cost default passes; a repository that ships no defaults
 // has none to judge.
 func TestDefaultsCheckPassesOtherChanges(t *testing.T) {
+	t.Parallel()
 	dir, base := defaultsRepo(t)
 	write(t, dir, defaultsFile, "# No citation.\n"+tierKey+": sonnet\ncommit_on_draft: false\n")
 	if rc, out, errw := defaultsCheck(t, dir, base); rc != exitOK || !strings.Contains(out, "changed\t0") {
@@ -109,6 +111,7 @@ func TestDefaultsCheckPassesOtherChanges(t *testing.T) {
 // Defaults the check cannot read fail it, as does a base that does not
 // resolve.
 func TestDefaultsCheckFailsClosed(t *testing.T) {
+	t.Parallel()
 	dir, base := defaultsRepo(t)
 	file := filepath.Join(dir, filepath.FromSlash(defaultsFile))
 	write(t, dir, defaultsFile, tierKey+": sonnet\n"+tierKey+": haiku\n")

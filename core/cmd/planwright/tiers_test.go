@@ -29,7 +29,7 @@ func newTierDesk(t *testing.T) *tierDesk {
 	base := t.TempDir()
 	d := &tierDesk{t: t, dir: filepath.Join(base, "repo"), storeDir: filepath.Join(base, "core"),
 		clk: clock.NewFake(deskDay)}
-	putStore(t, d.storeDir)
+	freshStore(t, d.storeDir, d.clk, 1)
 	if out, err := exec.CommandContext(t.Context(), "git", "init", "-q", d.dir).CombinedOutput(); err != nil {
 		t.Fatalf("git init: %v: %s", err, out)
 	}

@@ -9,7 +9,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 
@@ -87,47 +86,13 @@ func (d *launchDesk) session(name string, fields ...string) {
 // deskDay is when a desk's clock starts.
 var deskDay = time.Date(2026, 12, 24, 12, 0, 0, 0, time.UTC)
 
-// migrated is the file of a store no test has written to. Migrating one takes
-// seconds under the race detector, so a desk starts from a copy.
-var migrated = sync.OnceValues(func() ([]byte, error) {
-	dir, err := os.MkdirTemp("", "planwright-store-")
-	if err != nil {
-		return nil, err
-	}
-	defer func() { _ = os.RemoveAll(dir) }()
-	st, err := store.Open(context.Background(), store.Options{Dir: dir, BusyTimeout: time.Second, Snapshots: 1, Clock: clock.NewFake(deskDay)})
-	if err != nil {
-		return nil, err
-	}
-	if err := st.Close(); err != nil {
-		return nil, err
-	}
-	return os.ReadFile(filepath.Join(dir, storeFile))
-})
-
-const storeFile = "core.db"
-
-func putStore(t *testing.T, dir string) {
-	t.Helper()
-	b, err := migrated()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(dir, storeFile), b, 0o600); err != nil {
-		t.Fatal(err)
-	}
-}
-
 func newLaunchDesk(t *testing.T) *launchDesk {
 	t.Helper()
 	base := t.TempDir()
 	d := &launchDesk{t: t, root: filepath.Join(base, "root"), fleet: filepath.Join(base, "fleet"), repo: filepath.Join(base, "alpha"),
 		said: filepath.Join(base, "events"), storeDir: filepath.Join(base, "core"),
 		clk: clock.NewFake(deskDay), pulls: &launchForge{}}
-	putStore(t, d.storeDir)
+	freshStore(t, d.storeDir, d.clk, 1)
 	for _, args := range [][]string{{"init", "-q", d.repo}, {"-C", d.repo, "remote", "add", "origin", "git@github.com:acme/widgets.git"}} {
 		if out, err := exec.CommandContext(t.Context(), "git", args...).CombinedOutput(); err != nil {
 			t.Fatalf("git %q: %v: %s", args, err, out)
@@ -420,6 +385,7 @@ func TestTheLandingHoldFollowsTheParallelUnits(t *testing.T) {
 }
 
 func TestTheLandingHoldShipsAsTheParallelUnits(t *testing.T) {
+	t.Parallel()
 	b, err := os.ReadFile(filepath.Join(repo(t), "config", "defaults.yml"))
 	if err != nil {
 		t.Fatal(err)
