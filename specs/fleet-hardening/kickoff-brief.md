@@ -1051,6 +1051,96 @@ one declined with rationale, two deferred to PR #862)
 Anchor: `23aaa0dc031a320ba7820d588e93f40e3b52f128` — computed as
 `scripts/spec-anchor.sh specs/fleet-hardening`
 
+### 2026-12-26 — Amendment 3, draft (proposed meaning-class, post-merge supersede): the guards leave the printed launch line unapproved
+
+Anchor re-review: pending
+
+Amendment 3 because this log holds two amendments before it, of 2026-07-20 and 2026-11-08; its
+branch is `planwright/fleet-hardening/amendment-3`.
+
+**Trigger.** The line `fleet-dispatch-env.sh --emit-launch` prints names a command for a planwright
+script to run, and the command guards leave such a call unapproved.
+
+**Delta.** REQ-B1.6 supersedes REQ-B1.2, and D-21 supersedes D-5's auto-approved launch shape; D-5's
+pin stands. The goal and scope lines, the out-of-scope line on `worker-command-guard.sh`, the
+sources entry on `worker-permission-ergonomics`, REQ-C1.1 with its test-spec entry, REQ-C1.2, D-8
+and Task 5 carry annotations. The test-spec gains a REQ-B1.6 entry and marks REQ-B1.2's superseded.
+Sources gains entries for `custom-steps` and `mission-control`. The 2026-07-19 changelog entry's bare
+D-21 is qualified as `bootstrap` D-21. Sections 2 to 4 above stand as the record of D-5 and REQ-B1.2
+at their time.
+
+**The operator's answers (2026-12-26, relayed through mission control).** Both are answers about the
+content and no sign-off; the text above is not signed.
+
+1. Asked about this wording: "When a session wants to run the printed command that starts a new
+   worker, it asks first instead of just starting it; workers started the normal way are not
+   affected." Answered: "Yes (Recommended)".
+2. The lens review below found that this does not hold for a mission control session, whose profile
+   runs in auto mode. Asked what the plan should say, the operator picked "Say it as it is": worker
+   and tower sessions ask first, and in mission control Claude Code's own safety check decides. No
+   new work; Task 5 stays completed.
+
+**Lens review, round one** (delta-scoped, spec lens set plus a named security lens, since the text
+governs which commands run without asking; four read-only helpers in parallel, each holding a group
+of lenses). A finding several lenses reported is listed once per lens here and once in the
+dispositions.
+
+| Lens | Findings | Notes |
+| --- | --- | --- |
+| Contract correctness and internal consistency | 4 | the prompt claim against REQ-C1.2 and the auto-mode profile; REQ-C1.1 and D-8 still listing every script; the declared step's owner; one handed on |
+| Ambiguity and interpretation forks | 1 | "a worker's line" read as a line run by a worker or one that starts a worker |
+| Citation and coverage integrity | 4 | the declared step's owner; D-21's reason against D-20; REQ-B1.6 not next to REQ-B1.2; the trust condition missing from the test-spec entry |
+| Dead verification paths | 2 | the declared step's owner; no owner named for mission control's list |
+| Decision-domain gaps | none | permissions is the domain touched, and it is the operator's decision here |
+| Testability | 2 | the two conditions on the approval missing from the test-spec entry, one of them handed on; whether Task 5 stays completed |
+| Cross-file consistency | 2 | the prompt claim; REQ-C1.1 and D-8 |
+| Documentation and glossary drift | 1 | handed on |
+| Security (named) | 2 | the prompt claim as an overclaim; one handed on |
+| Rendered-content safety | n/a | the bundle is not rendered into an executing or markup context; data hygiene checked, nothing found |
+
+Dispositions:
+
+- Applied by the operator's decision: the prompt claim. REQ-B1.6 and D-21 now say what decides under
+  each profile, and the headings and annotations say that the guards leave the line unapproved.
+- Applied by the operator's decision: Task 5 stays completed, and its annotation says so.
+- Applied: the exception is stated as the worker command guard's; the test-spec entry names
+  `custom-steps` REQ-G1.3 and `mission-control` REQ-G1.5 as owners and gains the edited-wrapper case;
+  D-21's reason against an exact-path rule is corrected; REQ-B1.6 moved next to REQ-B1.2; REQ-C1.1,
+  its test-spec entry and D-8 annotated.
+- No change to this text: three findings, handed to mission control.
+
+**Lens review, round two** (the corrected text, the same lenses, two fresh read-only helpers). It
+found only wording, so it ended the review.
+
+| Lens | Findings | Notes |
+| --- | --- | --- |
+| Contract correctness and internal consistency | 4 | REQ-C1.2 and D-8 still sending an unmatched tower command to the classifier; the exception worded as the only one for a bare launch; a headless session has nobody to ask; the changelog saying "sessions" for "profile" |
+| Ambiguity and interpretation forks | 1 | "an operator declared" read as covering the check command too |
+| Citation and coverage integrity | 2 | the same phrase against REQ-A1.18's "the repository declares"; two cited plans with no Sources entry |
+| Dead verification paths | none | every fixture the entry names exists, and every owner it names holds its part |
+| Decision-domain gaps | none | permissions, decided by the operator |
+| Testability | none | the entries compared with the tests they describe |
+| Cross-file consistency | 1 | REQ-C1.2 and D-8 |
+| Documentation and glossary drift | none | the remaining "auto-approved" text is superseded, annotated or history |
+| Security (named) | 2 | an allow rule the operator adds can approve the line, which the text did not say; the exception's wording |
+| Rendered-content safety | n/a | as in round one |
+
+Dispositions: all applied. REQ-B1.6 names the operator's own allow rule (D-21 too) and the headless
+case; the exception is worded as the worker guard's alone and says "declared" for both kinds;
+REQ-C1.2 and D-8 annotated; the changelog says "profile"; the two Sources entries added.
+
+*Post-lens stale-reference sweep.* Searched the four spec files and this brief for REQ-B1.2, D-5,
+"auto-approve" and "permission prompt". What remains is the superseded records and their pointers,
+annotated text, history, and the statements about what each profile's mode does.
+
+Altitude check: not applicable (the delta fires no altitude trigger). Ship-gate check: this entry
+names no out-of-band fix. Enforcement check: REQ-B1.6 is not flagged.
+
+**Open for the walk.**
+
+- The operator's classification of the change and approval of REQ-B1.6 and D-21.
+- `Last reviewed:` on the four spec files, the sign-off record and its anchor.
+
 ## 10. Execution research log
 
 <!-- Research-rigor recordings appended during execution (findings, tradeoffs,
