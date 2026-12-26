@@ -78,7 +78,13 @@ func TestABoundUnreadableForASessionRowIsExcused(t *testing.T) {
 		"no kind, launched later":   {written("format=1", "program=beta", "launched=1", "seq=9"), false},
 		"a sequence out of size":    {written("format=1", "program=beta", "kind=worker", "launched=1", "seq="+huge), false},
 		"a launch time out of size": {written("format=1", "program=beta", "kind=worker", "launched="+huge, "seq=1"), true},
-		"only a time, out of size":  {written("format=1", "program=beta", "kind=worker", "launched="+huge), false},
+		"no kind, waiting":          {written("format=1", "program=beta", "launched=1", "seq=1", "waiting=x"), false},
+		"two rows, the first named": {func(reg string) error {
+			row(t, reg, "mc-beta-torn", "format=2")
+			row(t, reg, "mc-beta-torn-too", "format=1", "program=beta", "launched=1", "seq=1")
+			return nil
+		}, true},
+		"only a time, out of size": {written("format=1", "program=beta", "kind=worker", "launched="+huge), false},
 	} {
 		reg := t.TempDir()
 		if err := tc.put(reg); err != nil {
