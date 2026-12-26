@@ -16,11 +16,12 @@ type Comparison struct {
 }
 
 // Compare compares the readings the script took. It has no landing hold, so
-// that one differs where the core's refuses the launch.
+// that one differs where the core's refuses the launch. An input that a session
+// row left unreadable to the core differs whatever the script read.
 func Compare(script map[string]State, core []Reading) Comparison {
 	for _, r := range core {
 		s, read := script[r.Input]
-		if read && s != r.State || !read && r.Input == Landing && r.refuses() {
+		if read && (s != r.State || r.Row != "") || !read && r.Input == Landing && r.refuses() {
 			return Comparison{Differs: r.Input, Script: s, Core: r}
 		}
 	}

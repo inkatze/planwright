@@ -99,7 +99,7 @@ func TestABoundUnreadableForASessionRowIsExcused(t *testing.T) {
 		}
 		for limit, agrees := range map[string]State{"2": Held, "3": three, "4": Clear} {
 			r := boundAt(t, reg, limit, a)
-			for _, script := range []State{Clear, Held, Off} {
+			for _, script := range []State{Clear, Held, Off, Unreadable} {
 				want := ""
 				if script == agrees {
 					want = "session-row"
