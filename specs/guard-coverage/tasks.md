@@ -1,7 +1,7 @@
 # Guard Coverage — Tasks
 
 **Status:** Ready
-**Last reviewed:** 2026-12-03
+**Last reviewed:** 2026-12-26
 **Format-version:** 2
 **Execution:** derived — see the status render
 
@@ -226,6 +226,11 @@ preference, roots are all dispatchable immediately.
   aggregate ordered after `test` via `depends`, reading the report
   (never re-running the suite), hard-failing in CI and warning locally
   when a measured time is `>=` a budget; fixture tests.
+  *(Amended at amendment 2 2026-12-24: the gate this task delivered is now
+  REQ-E1.5's, with a mean per file and a per-shard budget in place of the suite
+  total and runner speed divided out of the mean; pull request 1355 carried the
+  last change, and core-rewrite Task 15 builds the rule for a slow file a pull
+  request does not change, so no task is added.)*
 - **Done when:** A fixture timing report at-or-over the per-file or
   total budget fails the check and an under-budget report passes; a
   report missing an entry for a discovered file, or an empty/malformed
@@ -239,7 +244,7 @@ preference, roots are all dispatchable immediately.
   in its own PR (the D-8 discipline), since Task 11 runs last and sees
   the true total.
 - **Dependencies:** 1, 2, 3, 4, 5, 6, 9, 10
-- **Citations:** D-8 · REQ-E1.1, REQ-H1.3
+- **Citations:** D-8, D-18 · REQ-E1.1, REQ-E1.5, REQ-H1.3
 - **Estimated effort:** 1 day
 
 ### Task 8 — Performance-lens doctrine amendment
@@ -248,7 +253,9 @@ preference, roots are all dispatchable immediately.
   Performance lens explicitly names test/CI ergonomics (suite
   wall-clock, CI latency) a lens target for reviewers, with the
   whole-system framing (not diff-scoped only) and noting the mechanical
-  catch is REQ-E1.1's gate; the amendment cited back to this bundle.
+  catch is REQ-E1.5's gate; the amendment cited back to this bundle.
+  *(Amended at amendment 2 2026-12-24: names REQ-E1.5, which supersedes
+  REQ-E1.1.)*
 - **Done when:** The lens text names the target; `mise run check`
   passes; the change is recorded in this bundle's Changelog as the
   REQ-E1.3 delivery.
@@ -357,6 +364,9 @@ preference, roots are all dispatchable immediately.
   not; a file at or over the budget prints only the existing failure, once;
   a budget file missing `warn_percent`, or holding 0, 100, a negative or a
   non-number, exits 2; the real tree passes `mise run check`.
+  *(Amended at amendment 2 2026-12-24: from core-rewrite Task 15 on, a file at
+  or over the budget that the pull request does not change prints REQ-E1.5's
+  report instead of the failure, also without a warning line.)*
 - **Dependencies:** none
 - **Citations:** D-14 · REQ-E1.4
 - **Estimated effort:** half day

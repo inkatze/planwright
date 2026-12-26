@@ -1,7 +1,7 @@
 # Guard Coverage — Requirements
 
 **Status:** Ready
-**Last reviewed:** 2026-12-03
+**Last reviewed:** 2026-12-26
 **Format-version:** 2
 **Execution:** derived — see the status render
 
@@ -62,6 +62,9 @@ freshness to a dependency-update bot. Its altitude is recorded in D-15
   test/CI ergonomics an explicit Performance-lens target.
 - An early-warning band on the gate's per-file budget (REQ-E1.4): a
   non-failing warning when a file nears its ceiling, ahead of the trip.
+- The gate's mean time per file judged with runner speed divided out, and a
+  non-failing warning when a whole run is slower than main's recent ones
+  (REQ-E1.5).
 - Drift tethers: `doctrine/README.md` index completeness, the
   backend-capability-contract prose table vs the shipped `caps_for()`
   registry, and `docs/fleet.md`'s knobs-table defaults vs
@@ -101,6 +104,8 @@ freshness to a dependency-update bot. Its altitude is recorded in D-15
 - A warn band on the mean-file and per-shard budgets, a warning that fails
   anything, and splitting or slimming any particular file the warning
   later names (REQ-E1.4 warns on the per-file budget only, D-14).
+  *(Amended at amendment 2 2026-12-24: REQ-E1.5's warning is no such band; it
+  compares a run's speed with main's, not a time with its budget.)*
 - Applying the new guards to adopter repos (the catalog describes; the
   builder applies).
 - Reopening the bootstrap, prompt-hygiene, or output-hygiene bundles
@@ -250,6 +255,60 @@ freshness to a dependency-update bot. Its altitude is recorded in D-15
   Budgets are measured and enforced in the same scheduling context, with
   headroom covering runner noise only.
   *(Cites: D-8, obs:cf6a2bd2, kickoff lens pass (2026-07-17).)*
+  **Superseded-by: REQ-E1.5** (2026-12-24): the suite total is replaced by a
+  mean per file, judged with runner speed divided out, and a per-shard budget;
+  a slowdown shared by all tests only warns; and from core-rewrite Task 15 on,
+  a slow file that a pull request does not change does not fail that pull
+  request.
+- **REQ-E1.5** (supersedes REQ-E1.1) A `check:test-time` gate SHALL enforce
+  committed time budgets over the test suite, from the persisted sub-second
+  timing reports the runner emits during the single suite run (the gate never
+  re-invokes the suite): one on each test file, one on the mean time per file
+  and, in a sharded run, one on the slowest shard's wall-clock. A budget is
+  exceeded when the time judged is greater than or equal to the committed
+  value. In CI (the reference runner the budgets are measured on) exceeding
+  any of them fails the gate, and with it the `check` status, save as the second
+  point below says; locally the gate warns loudly without failing.
+  - *Files and shards* SHALL be judged on the time as measured. A file's time
+    leaves out its wait for a ticket of the test pool; a shard's includes it.
+  - *A slow file the pull request does not change:* from the merge of
+    core-rewrite Task 15 on, a file at or over its budget that a pull request
+    does not change SHALL be run once more, that one file only, and named in
+    the log with both times, and SHALL NOT fail that pull request for being
+    over that budget. core-rewrite REQ-G1.19 says where this holds: on pull
+    requests only, so on every other CI run, main's among them, a file at or
+    over its budget still fails, whoever changed it; the budgets on the mean
+    and on the slowest shard fail a pull request whatever files it changes; a
+    second run that fails or cannot be made is named in the log and fails
+    nothing; and where a pull request's diff cannot be read, every file counts
+    as changed.
+  - *The mean* SHALL be judged with each report's runner speed divided out,
+    and printed as measured beside it. A report's speed is the median, over
+    its files, of the measured time over the file's usual time, files that
+    usually take under a second left out, taken relative to the average speed
+    of main's recent runs; a higher figure is a slower runner.
+  - *A slowdown shared by all tests* looks the same as slow runners in a
+    single run, so it is divided out as well and does not fail the mean. When
+    the average of a sharded run's report speeds (one planned shard included) is
+    at or over a committed figure, 1 being main's recent average, the gate SHALL
+    warn, in the log and, in CI, on the run's page, and SHALL never fail for it.
+    The warning SHALL speak of the run's shards as a whole and give the run's
+    own figure, so it is not read as REQ-E1.4's warning about one file.
+  - *The tables this rests on*, each file's usual time and the speeds of main's
+    recent runs, SHALL be committed. In either mode the gate SHALL exit 2,
+    never pass, when either is missing; when the speed table lists no run, a
+    different number of runs than it announces, or a speed that is not a
+    positive number; or when, of a report's files that do not usually take
+    under a second, fewer than half have a usual time or none can be timed. It
+    SHALL also exit 2 when the committed figure for the warning is missing, set
+    twice, or not a number over 1.
+
+  Budgets are measured and enforced in the same scheduling context, with
+  headroom covering noise only: when a budget is set, a few percent on the mean
+  and 30 to 50% over the measured baseline on files and shards. D-18 lists what
+  the gate cannot see.
+  *(Cites: D-18, D-8, core-rewrite REQ-G1.4, core-rewrite REQ-G1.19, the
+  runner-speed fix (Sources).)*
 - **REQ-E1.2** The three straggler test files (`test-check-instructions.sh`,
   `test-orchestrate-select.sh`, `test-obs-consume.sh`) SHALL be split or
   slimmed to fit the per-file split target (distinct from Task 7's
@@ -258,22 +317,27 @@ freshness to a dependency-update bot. Its altitude is recorded in D-15
 - **REQ-E1.3** The Discovery-Rigor Performance lens SHALL name test/CI
   ergonomics (suite wall-clock, CI latency) an explicit lens target, so
   reviewers apply the whole-system framing rather than a diff-scoped
-  one; the mechanical catch itself is delivered by REQ-E1.1's gate.
+  one; the mechanical catch itself is delivered by REQ-E1.5's gate.
   *(Cites: D-1, obs:cf6a2bd2, kickoff lens pass (2026-07-17).)*
+  *(Amended at amendment 2 2026-12-24: names REQ-E1.5, which supersedes
+  REQ-E1.1.)*
 - **REQ-E1.4** `check:test-time` SHALL warn, in both CI and local modes
   and without changing its exit status, for every test file whose measured
   execution time is at or over a committed warn fraction of the per-file
   budget and still under that budget, naming the file, its time and the
   budget, so a file creeping toward the ceiling is seen before it trips
   it. The warn threshold is the per-file budget times the fraction; the
-  boundary is at-or-over, the convention REQ-E1.1 uses. A file at or over
-  the budget itself is reported by REQ-E1.1's verdict alone, not twice.
+  boundary is at-or-over, the convention REQ-E1.5 uses. A file at or over
+  the budget itself is reported by REQ-E1.5's verdict alone, not twice.
   The fraction SHALL live in the committed budget file beside the budgets
   it derives from, be required there (a missing, non-numeric or
   out-of-range value, outside the open interval from 0 to 100 percent, is
   the gate's fail-closed exit 2, as every other budget key is), and be
   documented in the file's header with its default value.
-  *(Cites: D-14, the release-process seed (Sources), REQ-E1.1 (extends).)*
+  *(Cites: D-14, the release-process seed (Sources), REQ-E1.5 (extends).)*
+  *(Amended at amendment 2 2026-12-24: names REQ-E1.5, which supersedes
+  REQ-E1.1; a file run once more under REQ-E1.5 is reported by that report
+  alone, whatever its second time.)*
 
 ## REQ-F — Drift tethers
 
@@ -462,8 +526,44 @@ freshness to a dependency-update bot. Its altitude is recorded in D-15
   stored status stays Ready (Active is derived) and `Last reviewed:`
   moves on the four files at sign-off.
 
+- 2026-12-24: Amendment 2, runner speed in the test-time gate (meaning-class;
+  its walk and sign-off are recorded in `kickoff-brief.md`'s amendment log).
+  REQ-E1.5 supersedes REQ-E1.1, and design D-18 supersedes D-8 in part:
+  - The mean time per file is judged with runner speed divided out, and a
+    slowdown shared by all tests only warns.
+  - The signed 30 to 50% headroom no longer applies to the mean, which gets a
+    few percent.
+  - The mean now rests on two generated tables, so a refresh of them can start
+    failing builds, or stop the warning, without an edit to a budget.
+  - The gate has new ways to stop with exit 2, on a developer's machine too: a
+    missing or bad table, a missing or bad figure for the warning, or too few
+    files with a usual time.
+  - No limit on the whole suite's time remains; growth by adding files shows
+    only once CI cannot add another shard.
+  - From core-rewrite Task 15 on, a slow file that a pull request does not
+    change is run once more and reported, and does not fail that pull request.
+    On every other CI run, main's among them, it still fails.
+  - Two budgets the gate already had become requirements: the mean per file in
+    place of the suite total (2026-11-01), and the per-shard one. D-14 and the
+    scope already named both; REQ-E1.1 and D-8 were never updated.
+
+  Task 7's note and citation, two scope lines, and a note on the slow-file
+  rule in REQ-E1.4, its test entry and Task 12 follow. REQ-E1.5's test entry
+  replaces REQ-E1.1's. Expression-only: REQ-E1.3, REQ-E1.4, Task 8 and three
+  test entries name the successor.
+
 ## Sources
 
+- **The runner-speed fix (2026-12-24).** Pull request 1355, "divide runner
+  speed out of the average test-time check", merged as commit `fa8e2fdcd`, with
+  the measurements in its description. Two runs of main (51668201285 and
+  51676659747) failed on the suite's average time alone, at 14.957 s and
+  15.937 s; with runner speed divided out they average 12.756 s and 12.792 s.
+  The operator's answer (hub picklist, 2026-12-24): "Fix first, plan after
+  (Recommended)". It sets the order of the two changes. A second answer the
+  same day has REQ-E1.5 state the rule of core-rewrite REQ-G1.4 now
+  (`kickoff-brief.md`, amendment 2, has its words). Neither approves this
+  bundle's text.
 - **The stack-adoption seed (2026-12-03).** The core executable under
   `core/` (core-rewrite) landed on 2026-12-02 in Go with only `gofmt` and
   `go vet` wired. core-rewrite's cross-cutting concerns, for its Go
