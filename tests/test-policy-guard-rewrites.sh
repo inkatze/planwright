@@ -904,7 +904,7 @@ fi
 echo "# static properties"
 # The one line that compares a launch's command word with a client's name, and
 # runs none; it stands in the guard exactly once.
-LAUNCH_WORD='  [ "$k" -lt "$n" ] && [ "${SW[$k]}" = claude ]'
+LAUNCH_WORD='  mc_one_word "$k" && [[ ${SW[$k]} =~ ^(/(.*/)?)?claude$ ]]'
 names_client() { # <file> — 0 when its code names a client on any other line
   [ "$(grep -cxF -- "$LAUNCH_WORD" "$1")" = 1 ] || return 0
   grep -Eq '(^|[^[:alnum:]_-])(claude|anthropic|curl|wget)([^[:alnum:]_-]|$)' \

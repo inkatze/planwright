@@ -241,12 +241,14 @@ worker-command-guard    its own functions
 START='(^[[:space:]]*|[;&|({!][[:space:]]*|then |else |do |if |(^|[^_-])exec |[$][(])'
 RUNS="$START"'"[$]@"'
 RUNS="$RUNS|$START"'"[$][A-Za-z_]+" "[$][@1-9]"'
-RUNS="$RUNS|$START"'([.]|source) "?[$][1-9@]|^[[:space:]]*"[$][{][a-z_]+\[@\][}]"'
+RUNS="$RUNS|$START"'([.]|source) "?[$][1-9@]|^[[:space:]]*"[$][{][A-Za-z_]+\[@\][}]"'
 RUNS="$RUNS|(ba)?sh -c '[.] "'"[$]'
 RUNS=$RUNS'|:-[$][a-z_]*root/scripts/|MISE_TRUSTED_CONFIG_PATHS='
-RUNS=$RUNS'|(^|[^a-z.-])(ba)?sh -c "?[$]|(^|[^A-Za-z_])eval "?[$][0-9@*]|(^|[^_-])exec "?[$][A-Za-z_{]'
-RUNS=$RUNS'|(^|[^a-z.-])(ba)?sh "[$][1-9@]"|(^|[^A-Za-z_-])(while|until|time|env|command|xargs|nohup) "[$]@"'
-RUNS=$RUNS'|(^|[^a-z-])docker run |cd "[$][a-z_]+" && .*mise '
+RUNS=$RUNS'|(^|[^a-z.-])(ba|da|z|k)?sh -[a-z]*c "?[$]|(^|[^A-Za-z_])eval "?[$]|(^|[^_-])exec "?[$][A-Za-z_{]'
+RUNS=$RUNS'|(^|[^a-z.-])(ba|da|z|k)?sh "[$][1-9@]"|(^|[^A-Za-z_-])(while|until|time|env|command|xargs|nohup) "[$]@"'
+RUNS=$RUNS'|(^|[^A-Za-z_-])(timeout|setsid|nice|ionice|stdbuf) ([^;|&"]* )?"[$]@"'
+RUNS="$RUNS|$START"'"[$]1"$|(^|[^a-z-])mise (-C|--cd) '
+RUNS=$RUNS'|(^|[^a-z-])(docker|podman) run |cd "[$][a-z_]+" && .*mise '
 runs_arguments() {
   grep -v '^[[:space:]]*#' "$1" | grep -vE '^[[:space:]]*[A-Za-z_]+=\(' | grep -Eq "$RUNS"
 }
@@ -296,6 +298,32 @@ exec "$tool" run
 /bin/bash "$1"
 time "$@"
 docker run --rm "$image"
+podman run --rm "$image"
+source "$1"
+then "$@"
+else "$@"
+do "$@"
+if "$@"; then
+out=$("$@")
+{ "$@"; }
+while "$@"; do
+until "$@"; do
+env "$@"
+command "$@"
+xargs "$@"
+nohup "$@"
+timeout 5 "$@"
+setsid "$@"
+nice -n 10 "$@"
+ionice -c 3 "$@"
+stdbuf -oL "$@"
+"$1"
+"${ARGS[@]}"
+eval "$text"
+bash -ec "$1"
+sh "$@"
+zsh "$1"
+mise -C "$dir" tasks
 (cd "$dir" && mise tasks)
 EOF
 if [ -n "$HANDED" ] && [ "$(grep '^HANDED_SCRIPTS=' "$WORKER")" = "$(grep '^HANDED_SCRIPTS=' "$TOWER")" ]; then

@@ -716,14 +716,16 @@ deny_unanalyzable() {
 # Results: W[] words, WL[] literal flags, WU[] unquoted flags (no quote or
 # escape anywhere in the word), WA[] flags for a word whose first `=` comes
 # before any quote or escape, WR[] flags for a word after a redirect in its
-# segment, SEG_S[]/SEG_E[] word ranges, SEG_TERM[] terminators, SEG_DOC[]
-# here-document bodies, SEG_RD[] flags for a segment with a redirect, and
-# SEG_RT[] the raw text of the targets those redirects skip.
+# segment, WS[] flags for a word with an unquoted expansion, glob or brace,
+# which the shell can make several words of, SEG_S[]/SEG_E[] word ranges,
+# SEG_TERM[] terminators, SEG_DOC[] here-document bodies, SEG_RD[] flags for a
+# segment with a redirect, and SEG_RT[] the raw text of the targets those
+# redirects skip.
 
 HEREDOC_SUBST=0
 tokenize() {
   local s=$1
-  local n=${#s} i=0 c nc ch cur='' have=0 lit=1 uqonly=1 digits_only=1 fold_doc='' redir=0
+  local n=${#s} i=0 c nc ch cur='' have=0 lit=1 uqonly=1 digits_only=1 split=0 fold_doc='' redir=0
   local eq_seen=0 eq_uq=0
   local pending_delims=() pending_tabs=() pending_seg=() pending_quoted=()
   W=()
@@ -731,6 +733,7 @@ tokenize() {
   WU=()
   WA=()
   WR=()
+  WS=()
   SEG_S=()
   SEG_E=()
   SEG_TERM=()
@@ -753,6 +756,7 @@ tokenize() {
       WU[${#WU[@]}]=$uqonly
       WA[${#WA[@]}]=$eq_uq
       WR[${#WR[@]}]=$redir
+      WS[${#WS[@]}]=$split
     fi
     cur=''
     have=0
@@ -761,6 +765,7 @@ tokenize() {
     lit=1
     uqonly=1
     digits_only=1
+    split=0
     return 0
   }
   flush_seg() {
@@ -904,6 +909,7 @@ tokenize() {
             fold_doc="$fold_doc$HS_BODY$NL"
             have=1
             lit=0
+            split=1
             digits_only=0
             i=$((i + HS_LEN))
             continue
@@ -912,6 +918,7 @@ tokenize() {
         cur="$cur$c"
         have=1
         lit=0
+        split=1
         digits_only=0
         i=$((i + 1))
         ;;
@@ -1062,6 +1069,7 @@ tokenize() {
           *)
             cur="$cur$c"
             lit=0
+            split=1
             i=$((i + 1))
             ;;
         esac
@@ -1072,6 +1080,7 @@ tokenize() {
         cur="$cur$c"
         have=1
         lit=0
+        split=1
         digits_only=0
         i=$((i + 1))
         ;;
@@ -1789,12 +1798,14 @@ draft_base_ok() {
 DENY_NOW=''
 PENDING=()
 
-# segment_words <seg> — set SW[] / SWL[] to the segment's words after the
-# simple-command prefix (assignments, `command`, `exec`, reserved words).
+# segment_words <seg> — set SW[], SWL[] and SWS[] to the segment's words and
+# their literal and splitting flags, after the simple-command prefix
+# (assignments, `command`, `exec`, reserved words).
 segment_words() {
   local k=${SEG_S[$1]} e=${SEG_E[$1]} w
   SW=()
   SWL=()
+  SWS=()
   SW_WRAPPED=0
   SW_GITENV=0
   SW_ASSIGN=0
@@ -1845,6 +1856,7 @@ segment_words() {
   while [ "$k" -lt "$e" ]; do
     SW[${#SW[@]}]=${W[$k]}
     SWL[${#SWL[@]}]=${WL[$k]}
+    SWS[${#SWS[@]}]=${WS[$k]}
     k=$((k + 1))
   done
 }
@@ -7153,9 +7165,17 @@ mc_installed_script() {
   [[ $1 =~ ^$MC_ROOT_RE'scripts/'[A-Za-z0-9._-]+\.sh$ ]]
 }
 
+# mc_one_word <index> — 0 when the shell hands on that word of SW as exactly
+# one word.
+mc_one_word() {
+  [ "${SWS[$1]:-1}" = 0 ] || return 1
+  case ${SW[$1]} in *'$'*[@\(=]*) return 1 ;; esac
+}
+
 # mc_launch_line <index> — 0 when the words of SW from <index> are
-# fleet-dispatch-env.sh, its own options and claude: what follows is claude's
-# to read, a prompt or a profile, and no command.
+# fleet-dispatch-env.sh, its own options and claude, by name or by absolute
+# path: what follows is claude's to read, a prompt or a profile, and no
+# command. An option's value must be one word (mc_one_word).
 mc_launch_line() {
   local k=$(($1 + 1)) n=${#SW[@]}
   [ "$1" -lt "$n" ] || return 1
@@ -7163,12 +7183,36 @@ mc_launch_line() {
   while [ "$k" -lt "$n" ]; do
     case ${SW[$k]} in
       --check | --emit-launch) k=$((k + 1)) ;;
-      --launch-token | --root | --fleet-home | --spec-root | --session-record | --tmpdir | --inbound) k=$((k + 2)) ;;
-      --identity) k=$((k + 3)) ;;
+      --launch-token | --root | --fleet-home | --spec-root | --session-record | --tmpdir | --inbound)
+        mc_one_word $((k + 1)) || return 1
+        k=$((k + 2))
+        ;;
+      --identity)
+        mc_one_word $((k + 1)) && mc_one_word $((k + 2)) || return 1
+        k=$((k + 3))
+        ;;
       *) break ;;
     esac
   done
-  [ "$k" -lt "$n" ] && [ "${SW[$k]}" = claude ]
+  mc_one_word "$k" && [[ ${SW[$k]} =~ ^(/(.*/)?)?claude$ ]]
+}
+
+# mc_shell_runs_own <index> — 0 when the file a shell runs or sources, the
+# first word of SW from <index> on that is no option of the shell's or an
+# option's value, is one of planwright's scripts that run what they are given,
+# a claude launch aside.
+mc_shell_runs_own() {
+  local k=$1
+  while [ "$k" -lt "${#SW[@]}" ]; do
+    case ${SW[$k]} in
+      --rcfile | --init-file | -[oO] | +[oO] | -[!-]*[oO] | +*[oO]) k=$((k + 2)) ;;
+      -* | +*) k=$((k + 1)) ;;
+      *) break ;;
+    esac
+  done
+  [ "$k" -lt "${#SW[@]}" ] || return 1
+  lc "${SW[$k]//[\"\'\\]/}"
+  [[ ${LC##*/} =~ ^$RE_MC_OWN_NAMES$ ]] && ! mc_launch_line "$k"
 }
 
 # mc_literal_var <name> — 0, with the value in MC_VAR_VAL, when the command
@@ -9457,6 +9501,7 @@ XEOF_RUN
         do | then | else | elif | if | while | until | '!')
           SW=("${SW[@]:1}")
           SWL=("${SWL[@]:1}")
+          SWS=("${SWS[@]:1}")
           [ "${#SW[@]}" -gt 0 ] || continue
           ;;
       esac
@@ -9587,11 +9632,10 @@ XEOF_RUN
         if [ "${LC##*/}" = eval ]; then
           rmode=lead
         elif [[ ${LC##*/} =~ $RE_MC_OPAQUE_RUNNER ]]; then
+          mc_launch_line "$vi" || rmode=word
+        elif [[ ${LC##*/} =~ ^((ba|z|da|k|mk|fi)?sh|source|\.)$ ]] && mc_shell_runs_own $((vi + 1)); then
+          # A shell given one of planwright's own by path runs or sources it.
           rmode=word
-        elif [ $((vi + 1)) -lt "${#SW[@]}" ] && [[ ${LC##*/} =~ ^(ba|z|da|k|mk)?sh$ ]] && ! mc_launch_line $((vi + 1)); then
-          # A shell given one of planwright's own by path runs it.
-          lc "${SW[$((vi + 1))]//[\"\'\\]/}"
-          [[ ${LC##*/} =~ ^$RE_MC_OWN_NAMES$ ]] && rmode=word
         fi
         if [ -n "$rmode" ]; then
           c=''
