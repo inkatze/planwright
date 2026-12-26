@@ -818,9 +818,16 @@ park_only() {
   [ "$(strip_section "$SCRATCH/pa")" = "$(strip_section "$SCRATCH/pb")" ]
 }
 
+# Why review-converged failed, where the core is told more than that it did:
+# unread (the step records could not be read, so there is no result to
+# compare) or, for a flight, moved@<reviewed head>..<head> (nothing is wrong
+# but the commits between).
+REVIEW_WHY=''
 pred_review() {
   local rec rh bad run c lim n=0
+  REVIEW_WHY=''
   if ! /bin/sh "$SCRIPTS/step-record.sh" --worktree "$WT" list >"$SCRATCH/records" 2>/dev/null; then
+    REVIEW_WHY=unread
     set_pred review-converged fail 'the step records could not be read'
     return
   fi
@@ -877,6 +884,7 @@ pred_review() {
       return
       ;;
     *)
+      REVIEW_WHY=unread
       set_pred review-converged fail 'the step records could not be read'
       return
       ;;
@@ -888,6 +896,7 @@ pred_review() {
   fi
   for c in $(git rev-list "$rh..$HEAD_SHA" 2>/dev/null); do
     if [ "$FLIGHT" = 1 ]; then
+      REVIEW_WHY=moved@$rh..$HEAD_SHA
       set_pred review-converged fail "the head has commits since the reviewed head ${rh:0:12}"
       return
     fi
@@ -1137,6 +1146,37 @@ pred_result() {
   done
 }
 
+# ci_field <CI_VERDICT>: the rollup as the core's ci field, empty for one that
+# was not read. A missing PR-Agent run is the shell's own rule, not the core's.
+ci_field() {
+  case $1 in
+    green | unreviewed) printf 'pass' ;;
+    failing | pending | none) printf 'fail' ;;
+  esac
+}
+
+# ask_core <cadence> <ci> [--reread]: the core's answer, an empty result not
+# sent. Never barred from fetching, whatever the caller inherited: the
+# launcher fetches only with no verified core on the host, the one case the
+# store, and a live switch in it, cannot otherwise be read.
+ask_core() {
+  local args=()
+  [ -z "$1" ] || args+=(--field "cadence=$1")
+  [ -z "$2" ] || args+=(--field "ci=$2")
+  [ -z "${3:-}" ] || args+=("$3")
+  unset PLANWRIGHT_CORE_NO_FETCH
+  "$SCRIPTS/../libexec/planwright" readiness judge --repo "$REPO_SLUG" --pr "$PR" ${args[@]+"${args[@]}"} 2>"$SCRATCH/core.err" </dev/null
+}
+
+# reread_ci: the rollup read once more, as the ci field, or `moved` when the
+# pull request is on another head by now. It runs in a subshell of its caller,
+# so no predicate of the evaluation changes.
+reread_ci() {
+  CI_VERDICT='' HEAD_MOVED=0 ATTEMPTS=1 POLL=0
+  pred_ci
+  if [ "$HEAD_MOVED" = 1 ]; then printf 'moved'; else ci_field "$CI_VERDICT"; fi
+}
+
 # pred_core — the core's readiness computation, asked with the shell's own
 # results on the fields both judge. While it has never decided in this
 # checkout (no mark under the git directory) nothing it answers short of a
@@ -1144,7 +1184,7 @@ pred_result() {
 # that cannot run is a failure.
 CORE_DEFECTS=''
 pred_core() {
-  local common mark=0 out rc args=() ci='' first verdict cond why
+  local common mark=0 out rc cadence ci='' first verdict cond why fresh
   common=$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || common=''
   # Any entry is the mark, a dangling link included, as the core reads it,
   # and a mark directory that cannot be searched may hold one.
@@ -1152,26 +1192,23 @@ pred_core() {
     || { [ -d "$common/planwright-core" ] && [ ! -x "$common/planwright-core" ]; }; }; then
     mark=1
   fi
-  case $(pred_result review-converged) in pass | fail) args+=(--field "cadence=$(pred_result review-converged)") ;; esac
-  case $CI_VERDICT in
-    # A missing PR-Agent run is the shell's own rule, not the core's.
-    green | unreviewed) ci=pass ;;
-    failing | pending | none) ci=fail ;;
-  esac
-  [ "$(pred_result ci-rollup)" = skip ] || [ -z "$ci" ] || args+=(--field "ci=$ci")
+  cadence=$(pred_result review-converged)
+  case $REVIEW_WHY in unread) cadence='' ;; moved@*) cadence=$REVIEW_WHY ;; esac
+  [ "$(pred_result ci-rollup)" = skip ] || ci=$(ci_field "$CI_VERDICT")
   out='' rc=1
   if [ -n "$REPO_SLUG" ] && [ -x "$SCRIPTS/../libexec/planwright" ]; then
-    # Never barred from fetching, whatever the caller inherited: the launcher
-    # fetches only with no verified core on the host, the one case the
-    # store, and a live switch in it, cannot otherwise be read.
-    out=$(
-      unset PLANWRIGHT_CORE_NO_FETCH
-      "$SCRIPTS/../libexec/planwright" readiness judge --repo "$REPO_SLUG" --pr "$PR" ${args[@]+"${args[@]}"} 2>"$SCRATCH/core.err" </dev/null
-    )
+    out=$(ask_core "$cadence" "$ci" ${ci:+--reread})
     rc=$?
   fi
   first=${out%%$'\n'*}
   if [ "$rc" = 0 ] && [ "$first" = "switch"$'\t'"off" ]; then
+    # A check that finished between the two reads is no difference, so the
+    # core compares a second reading, and none once the head has moved. The
+    # switch was read as off, so whatever this call answers decides nothing.
+    if [ "$out" = "$first"$'\n'"again"$'\t'"ci" ]; then
+      fresh=$(reread_ci 2>/dev/null)
+      [ "$fresh" = moved ] || (ask_core "$cadence" "${fresh:-$ci}") >/dev/null
+    fi
     return
   fi
   if [ "$rc" != 0 ] || [ "$first" != "switch"$'\t'"live" ]; then

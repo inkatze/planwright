@@ -36,6 +36,9 @@ var (
 	objectName     = regexp.MustCompile(`^([0-9a-f]{40}|[0-9a-f]{64})$`)
 )
 
+// CommitID reports whether s is a commit's full id.
+func CommitID(s string) bool { return objectName.MatchString(s) }
+
 // KindOf reads a unit's kind from its branch.
 func KindOf(branch string) Kind {
 	switch {
@@ -62,6 +65,7 @@ var Slice = liveswitch.Slice{
 	WindowKey: liveswitch.WindowAfterEngine,
 	Package:   "core/internal/readiness",
 	Code:      Code,
+	Intended:  intended,
 }
 
 // The statuses planwright posts on the head it flips; they describe the
@@ -95,6 +99,10 @@ type Input struct {
 	Runs      []store.StepRun
 	Approvals []Approval
 	Config    Config
+	// Parks says of a commit that touches only ledgers, by its id, whether it
+	// changed them in their Awaiting-input section alone; one that is absent
+	// was not read.
+	Parks map[string]bool
 }
 
 // Condition is one condition of the verdict.
@@ -118,6 +126,10 @@ type Verdict struct {
 	Head       string
 	Conditions []Condition
 	Defects    []Defect
+	// Reviewed is the reviewed head of a cadence that passed, and Parked
+	// counts the commits after it when each of them is a park.
+	Reviewed string
+	Parked   int
 }
 
 // Compute judges one pull request.
@@ -125,11 +137,13 @@ func Compute(in Input) Verdict {
 	st := in.State
 	v := Verdict{Kind: in.Kind, Head: st.HeadSHA}
 	head := headCommit(st)
+	cadence, reviewed, parked := cadenceCondition(in)
+	v.Reviewed, v.Parked = reviewed, parked
 	v.Conditions = []Condition{
 		forgeCondition(st, head),
 		openCondition(st),
 		ciCondition(st, head, in.Config),
-		cadenceCondition(st, in.Runs),
+		cadence,
 	}
 	if c, ok := operatorCondition(st, in.Approvals, in.Config); ok {
 		v.Conditions = append(v.Conditions, c)
@@ -353,9 +367,9 @@ func ciCondition(st forge.State, head int, cfg Config) Condition {
 	return c
 }
 
-// bookkeeping is a path a unit's ledger keeps: a spec bundle's tasks.md,
-// which the ready-flip helper parks in. A commit touching nothing else
-// changes no code.
+// bookkeeping is a unit's ledger: a spec bundle's tasks.md, which the
+// ready-flip helper parks in. A commit touching nothing else changes no code,
+// but it leaves a review standing only when it is a park (Input.Parks).
 func bookkeeping(p string) bool { return strings.HasSuffix(p, "/tasks.md") }
 
 // changesCode reports whether a commit changes code, and false with ok false
@@ -396,7 +410,10 @@ func readRecord(r store.StepRecord) (record, bool) {
 
 func reviewPoint(p string) bool { return p == "convergence" || p == "post-pr" }
 
-func cadenceCondition(st forge.State, runs []store.StepRun) Condition {
+// cadenceCondition judges the newest converged run, and gives
+// Verdict.Reviewed and Verdict.Parked.
+func cadenceCondition(in Input) (Condition, string, int) {
+	st, runs := in.State, in.Runs
 	c := Condition{Name: "cadence"}
 	pos := map[string]int{}
 	for i, cm := range st.Commits {
@@ -433,13 +450,13 @@ func cadenceCondition(st forge.State, runs []store.StepRun) Condition {
 	switch {
 	case chosen == nil && unreadable != "":
 		c.Detail = unreadable
-		return c
+		return c, "", 0
 	case chosen == nil:
 		c.Detail = "no convergence record in the store names a head of this pull request"
-		return c
+		return c, "", 0
 	case chosenUnreadable != "":
 		c.Detail = chosenUnreadable
-		return c
+		return c, "", 0
 	}
 	head, seq := "", -1
 	for _, r := range recs {
@@ -448,7 +465,7 @@ func cadenceCondition(st forge.State, runs []store.StepRun) Condition {
 		}
 		if r.Type == "step" && (r.Outcome == "halted" || r.Outcome == "failed") {
 			c.Detail = fmt.Sprintf("run %s: the %s step %s %s", chosen.Run, r.Point, r.Step, r.Outcome)
-			return c
+			return c, "", 0
 		}
 		if r.Type == "completion" && r.Seq > seq {
 			head, seq = r.Head, r.Seq
@@ -457,23 +474,39 @@ func cadenceCondition(st forge.State, runs []store.StepRun) Condition {
 	at, ok := pos[head]
 	if !ok {
 		c.Detail = fmt.Sprintf("the reviewed head of run %s is not in the pull request", chosen.Run)
-		return c
+		return c, "", 0
 	}
 	since := st.Commits[at+1:]
+	parked := 0
 	for _, cm := range since {
 		code, read := changesCode(cm)
 		switch {
 		case !read:
 			c.Detail = fmt.Sprintf("the files of commit %s, since the reviewed head %s, could not be read", short(cm.SHA), short(head))
-			return c
+			return c, "", 0
 		case code:
 			c.Detail = fmt.Sprintf("commit %s, since the reviewed head %s, changes code", short(cm.SHA), short(head))
-			return c
+			return c, "", 0
+		case len(cm.Paths) == 0:
+			continue
 		}
+		park, read := in.Parks[cm.SHA]
+		switch {
+		case !read:
+			c.Detail = fmt.Sprintf("the tasks.md that commit %s, since the reviewed head %s, changes could not be read", short(cm.SHA), short(head))
+			return c, "", 0
+		case !park:
+			c.Detail = fmt.Sprintf("commit %s, since the reviewed head %s, changes tasks.md outside its Awaiting-input section", short(cm.SHA), short(head))
+			return c, "", 0
+		}
+		parked++
+	}
+	if parked != len(since) {
+		parked = 0
 	}
 	c.Pass = true
 	c.Detail = fmt.Sprintf("run %s converged on %s; %d bookkeeping commit(s) since", chosen.Run, short(head), len(since))
-	return c
+	return c, head, parked
 }
 
 // pathMatch matches a whole path against a glob whose `*` spans `/` and `?`

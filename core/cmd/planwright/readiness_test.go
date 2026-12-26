@@ -21,15 +21,17 @@ import (
 const (
 	readyHead = "c000000000000000000000000000000000000000"
 	branch12  = "planwright/core-rewrite/task-12"
+	parkHead  = "d000000000000000000000000000000000000000"
+	flight12  = "planwright/flight/fix-x"
 )
 
 // pullFixture is the forge: red fails its check, slow answers only once the
 // deadline has passed, closing cue when its read begins, and killed, with
 // slow, fails as a killed child would, with an error that does not wrap the
-// deadline.
+// deadline. A parked one is a flight's, with a park after readyHead.
 type pullFixture struct {
-	red, slow, killed bool
-	cue               chan struct{}
+	red, slow, killed, parked bool
+	cue                       chan struct{}
 }
 
 func (p *pullFixture) State(ctx context.Context, _, _ string) (forge.State, error) {
@@ -47,16 +49,28 @@ func (p *pullFixture) State(ctx context.Context, _, _ string) (forge.State, erro
 	if p.red {
 		state = "FAILURE"
 	}
-	return forge.State{
+	st := forge.State{
 		Number: "7", Open: true, Draft: true, Head: branch12, HeadSHA: readyHead,
 		HeadRepo: "acme/widgets",
 		Paths:    []string{"core/x.go"},
 		Commits:  []forge.CommitState{{SHA: readyHead, Checks: []forge.CheckRun{{Name: "test", Workflow: "ci", State: state}}}},
 		Whole:    true,
-	}, nil
+	}
+	if p.parked {
+		st.Head, st.HeadSHA = flight12, parkHead
+		st.Commits = append(st.Commits, forge.CommitState{SHA: parkHead, Checks: st.Commits[0].Checks})
+	}
+	return st, nil
 }
 
-func (*pullFixture) CommitPaths(context.Context, string, string) ([]string, error) { return nil, nil }
+func (*pullFixture) CommitPaths(context.Context, string, string) ([]string, error) {
+	return []string{"specs/demo/tasks.md"}, nil
+}
+
+// File is a ledger each commit holds with another Awaiting-input section.
+func (*pullFixture) File(_ context.Context, _, _, ref string) ([]byte, error) {
+	return []byte("## Awaiting input\n" + ref + "\n"), nil
+}
 
 func (*pullFixture) DefaultBranch(context.Context, string) (string, error) { return "main", nil }
 
@@ -128,6 +142,12 @@ func TestTheReadinessCallsAreChecked(t *testing.T) {
 		{"verdict", "--repo", "acme/widgets", "--pr", "7", "--field", "ci=pass"},
 		{"judge", "--repo", "acme/widgets", "--pr", "7", "--field", "verdict=pass"},
 		{"judge", "--repo", "acme/widgets", "--pr", "7", "--field", "ci=green"},
+		{"judge", "--repo", "acme/widgets", "--pr", "7", "--field", "ci=moved@" + readyHead + ".." + parkHead},
+		{"judge", "--repo", "acme/widgets", "--pr", "7", "--field", "cadence=moved"},
+		{"judge", "--repo", "acme/widgets", "--pr", "7", "--field", "cadence=moved@" + readyHead + "..main"},
+		{"judge", "--repo", "acme/widgets", "--pr", "7", "--field", "cadence=moved@" + readyHead},
+		{"judge", "--repo", "acme/widgets", "--pr", "7", "--field", "cadence=fail", "--field", "cadence=moved@" + readyHead + ".." + parkHead},
+		{"verdict", "--repo", "acme/widgets", "--pr", "7", "--reread"},
 		{"judge", "--repo", "acme/widgets", "--pr", "7", "--field", "ci=pass", "--field", "ci=fail"},
 	} {
 		if rc, _, errw := readinessRun(t, clk, args...); rc != exitUsage || !strings.Contains(errw, "usage") {
@@ -194,6 +214,71 @@ func TestOffAJudgementOnlyFeedsTheShadow(t *testing.T) {
 	t.Setenv(storeOverride, "")
 	if rc, out, _ := readinessRun(t, clk, "judge", "--repo", "acme/widgets", "--pr", "7", "--field", "ci=pass"); rc != exitOK || out != "switch\toff\n" {
 		t.Errorf("no store: exit %d, %q", rc, out)
+	}
+}
+
+// core-rewrite REQ-H1.14: a caller that offers to read its checks again is
+// told to when they differ, and only its second call is counted.
+func TestTheChecksAreReadAgainOnceBeforeADifferenceCounts(t *testing.T) {
+	_, storeDir, _, clk := readinessFixture(t)
+	judge := func(args ...string) string {
+		t.Helper()
+		rc, out, errw := readinessRun(t, clk, append([]string{"judge", "--repo", "acme/widgets", "--pr", "7"}, args...)...)
+		if rc != exitOK || errw != "" {
+			t.Errorf("%q: exit %d, %q", args, rc, errw)
+		}
+		return out
+	}
+	if out := judge("--reread", "--field", "ci=fail"); out != "switch\toff\nagain\tci\n" {
+		t.Errorf("a first difference: %q", out)
+	}
+	if seen, _ := shadowSeen(t, storeDir, clk); seen != 0 {
+		t.Errorf("the first reading was counted: %d", seen)
+	}
+	if out := judge("--field", "ci=pass"); out != "switch\toff\n" {
+		t.Errorf("a second reading that agrees: %q", out)
+	}
+	if out := judge("--reread", "--field", "cadence=fail"); out != "switch\toff\n" {
+		t.Errorf("a difference on cadence: %q", out)
+	}
+	if out := judge("--field", "ci=fail"); out != "switch\toff\n" {
+		t.Errorf("a second reading that differs: %q", out)
+	}
+	if seen, differs := shadowSeen(t, storeDir, clk); seen != 3 || len(differs) != 2 {
+		t.Errorf("the shadow window saw %d, differing on %q", seen, differs)
+	}
+	switchOn(t, storeDir, clk)
+	if out := judge("--reread", "--field", "ci=fail"); !strings.HasPrefix(out, "switch\tlive\nverdict\tready\t") || strings.Contains(out, "again") {
+		t.Errorf("live: %q", out)
+	}
+}
+
+// core-rewrite REQ-H1.14, REQ-C1.6: a flight parked after its review, which
+// the shell fails for that commit alone, is no difference; one the shell fails
+// for another reason is.
+func TestAParkedFlightIsNoDifference(t *testing.T) {
+	dir, storeDir, pull, clk := readinessFixture(t)
+	pull.parked = true
+	st, err := store.Open(t.Context(), store.Options{Dir: storeDir, BusyTimeout: time.Second, Snapshots: 1, Clock: clk})
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = errors.Join(
+		st.PutSession(t.Context(), call.Session{ID: "w", Type: call.HeadlessWorker, Program: "planwright", Worktree: dir, Repo: "acme/widgets", Branch: flight12}),
+		st.OpenStepRun(t.Context(), store.StepUnit{Worktree: dir, Branch: flight12, Kind: "flight"}, "000002", store.StepLive),
+		st.Close())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, c := range []struct {
+		field   string
+		differs int
+	}{{"cadence=moved@" + readyHead + ".." + parkHead, 0}, {"cadence=fail", 1}} {
+		rc, out, errw := readinessRun(t, clk, "judge", "--repo", "acme/widgets", "--pr", "7", "--field", c.field)
+		seen, differs := shadowSeen(t, storeDir, clk)
+		if rc != exitOK || out != "switch\toff\n" || seen != i+1 || len(differs) != c.differs {
+			t.Errorf("%s: exit %d, %q, %q; the window saw %d, differing on %q", c.field, rc, out, errw, seen, differs)
+		}
 	}
 }
 

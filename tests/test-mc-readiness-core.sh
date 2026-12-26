@@ -44,7 +44,10 @@ case ${1-} in
     printf '%s\n' "$*" >>"$CORE_STUB/log"
     printf '%s\n' "${PLANWRIGHT_CORE_NO_FETCH-unset}" >>"$CORE_STUB/nofetch"
     pwd -P >>"$CORE_STUB/cwd"
-    [ ! -f "$CORE_STUB/answer" ] || sed "s/@HEAD@/$(cat "$CORE_STUB/head")/g" "$CORE_STUB/answer"
+    answer=$CORE_STUB/answer
+    case " $* " in *' --reread '*) [ ! -f "$CORE_STUB/reread" ] || answer=$CORE_STUB/reread ;; esac
+    [ ! -f "$answer" ] || sed "s/@HEAD@/$(cat "$CORE_STUB/head")/g" "$answer"
+    [ ! -f "$CORE_STUB/then" ] || mv "$CORE_STUB/then" "$(cat "$CORE_STUB/then-at")"
     rc=0
     [ ! -f "$CORE_STUB/rc" ] || rc=$(cat "$CORE_STUB/rc")
     exit "$rc"
@@ -66,7 +69,7 @@ printf '%s\n' "$head" >"$CORE_STUB/head"
 # core [<answer lines>...]: the stub's next answer, @HEAD@ standing for the
 # pull request's head; CORE_RC sets its exit.
 core() {
-  rm -f "$CORE_STUB/answer" "$CORE_STUB/log" "$CORE_STUB/nofetch" "$CORE_STUB/cwd"
+  rm -f "$CORE_STUB/answer" "$CORE_STUB/reread" "$CORE_STUB/log" "$CORE_STUB/nofetch" "$CORE_STUB/cwd"
   [ "$#" = 0 ] || printf '%s\n' "$@" >"$CORE_STUB/answer"
   printf '%s\n' "${CORE_RC:-0}" >"$CORE_STUB/rc"
 }
@@ -90,7 +93,7 @@ PLANWRIGHT_CORE_NO_FETCH=1 check_pr --worktree "$repo"
 expect_rc "and exits as the walk does" "$base_rc"
 expect_no_out "no core line" "${tab}core${tab}"
 case $(cat "$CORE_STUB/log" 2>/dev/null) in
-  "readiness judge --repo acme/web --pr 7 --field cadence=pass --field ci=fail" | "readiness judge --repo acme/web --pr 7 --field ci=fail")
+  "readiness judge --repo acme/web --pr 7 --field cadence=pass --field ci=fail --reread" | "readiness judge --repo acme/web --pr 7 --field ci=fail --reread")
     ok "the core is asked about the pull request with the walk's results"
     ;;
   *) fail "the core was asked: $(cat "$CORE_STUB/log" 2>/dev/null)" ;;
@@ -103,20 +106,20 @@ echo "# the cadence field follows the walk's own cadence lines"
 core "switch${tab}off"
 check_pr --worktree "$repo"
 check "a converged cadence is cadence=pass" \
-  [ "$(cat "$CORE_STUB/log")" = "readiness judge --repo acme/web --pr 7 --field cadence=pass --field ci=fail" ]
+  [ "$(cat "$CORE_STUB/log")" = "readiness judge --repo acme/web --pr 7 --field cadence=pass --field ci=fail --reread" ]
 mv "$repo/.claude/steps/000001/002-done-convergence.rec" "$tmp/kept-completion.rec"
 core "switch${tab}off"
 check_pr --worktree "$repo"
 mv "$tmp/kept-completion.rec" "$repo/.claude/steps/000001/002-done-convergence.rec"
 expect_out "the walk's own cadence failed" "fail${tab}cadence${tab}convergence: no completion record"
 check "a failed cadence is cadence=fail" \
-  [ "$(cat "$CORE_STUB/log")" = "readiness judge --repo acme/web --pr 7 --field cadence=fail --field ci=fail" ]
+  [ "$(cat "$CORE_STUB/log")" = "readiness judge --repo acme/web --pr 7 --field cadence=fail --field ci=fail --reread" ]
 git init -q "$tmp/unrelated"
 core "switch${tab}off"
 check_pr --worktree "$tmp/unrelated"
 expect_out "the walk could not audit the cadence" "fail${tab}cadence${tab}not audited: "
 check "a cadence not audited sends none" \
-  [ "$(cat "$CORE_STUB/log")" = "readiness judge --repo acme/web --pr 7 --field ci=fail" ]
+  [ "$(cat "$CORE_STUB/log")" = "readiness judge --repo acme/web --pr 7 --field ci=fail --reread" ]
 chmod 000 "$repo/.claude/steps"
 if [ ! -r "$repo/.claude/steps" ]; then
   core "switch${tab}off"
@@ -132,28 +135,91 @@ cp "$tree/scripts/step-run.sh" "$tmp/step-run.kept"
 cat >"$tree/scripts/step-run.sh" <<'STUB'
 h=
 while [ "$#" -gt 0 ]; do [ "$1" = --head ] && h=$2; shift; done
-sed "s/@HEAD@/$h/" "$(dirname "$0")/../stub/audit"
-exit 1
+says=$(dirname "$0")/../stub/audit
+[ ! -f "$says-$h" ] || says=$says-$h
+sed "s/@HEAD@/$h/" "$says"
+! grep -q '^gap' "$says"
 STUB
+cp "$tree/scripts/step-run.sh" "$tmp/step-run.stub"
 audit_says() { printf '%s\n' "$@" >"$CORE_STUB/audit"; }
 audit_says "gap${tab}convergence${tab}unaudited${tab}polish" "audit${tab}gaps${tab}@HEAD@"
 core "switch${tab}off"
 check_pr --worktree "$repo"
 expect_out "a record failing the truth check is not audited" "fail${tab}cadence${tab}not audited: convergence: "
 check "a cadence only not audited sends none" \
-  [ "$(cat "$CORE_STUB/log")" = "readiness judge --repo acme/web --pr 7 --field ci=fail" ]
+  [ "$(cat "$CORE_STUB/log")" = "readiness judge --repo acme/web --pr 7 --field ci=fail --reread" ]
 audit_says "gap${tab}convergence${tab}unaudited${tab}polish" "gap${tab}pre-pr${tab}missing${tab}pr-open" "audit${tab}gaps${tab}@HEAD@"
 core "switch${tab}off"
 check_pr --worktree "$repo"
 check "a real gap beside a cadence not audited is cadence=fail" \
-  [ "$(cat "$CORE_STUB/log")" = "readiness judge --repo acme/web --pr 7 --field cadence=fail --field ci=fail" ]
+  [ "$(cat "$CORE_STUB/log")" = "readiness judge --repo acme/web --pr 7 --field cadence=fail --field ci=fail --reread" ]
 audit_says "audit${tab}complete${tab}$H"
 core "switch${tab}off"
 check_pr --worktree "$repo"
 expect_out "an audit at another head" "fail${tab}cadence${tab}the configured cadence was not audited at "
 check "a cadence not audited at the head is cadence=fail" \
-  [ "$(cat "$CORE_STUB/log")" = "readiness judge --repo acme/web --pr 7 --field cadence=fail --field ci=fail" ]
+  [ "$(cat "$CORE_STUB/log")" = "readiness judge --repo acme/web --pr 7 --field cadence=fail --field ci=fail --reread" ]
+audit_says "covered${tab}convergence" "gap${tab}post-pr${tab}stale${tab}$H" "audit${tab}gaps${tab}@HEAD@"
+printf '%s\n' "audit${tab}complete${tab}$H" >"$CORE_STUB/audit-$H"
+core "switch${tab}off"
+check_pr --worktree "$repo"
+expect_out "a commit past the last completed point" "fail${tab}cadence${tab}post-pr: completed only at "
+check "a cadence failed for that alone is cadence=moved, from the head it completed at" \
+  [ "$(cat "$CORE_STUB/log")" = "readiness judge --repo acme/web --pr 7 --field cadence=moved@$H..$head --field ci=fail --reread" ]
+printf '%s\n' "gap${tab}post-pr${tab}mismatch${tab}head:polish" "audit${tab}gaps${tab}$H" >"$CORE_STUB/audit-$H"
+core "switch${tab}off"
+check_pr --worktree "$repo"
+check "a gap the audit finds at that head too makes it cadence=fail" \
+  [ "$(cat "$CORE_STUB/log")" = "readiness judge --repo acme/web --pr 7 --field cadence=fail --field ci=fail --reread" ]
+printf '%s\n' "audit${tab}complete${tab}$H" >"$CORE_STUB/audit-$H"
+for more in "gap${tab}pre-pr${tab}missing${tab}pr-open" "gap${tab}convergence${tab}unaudited${tab}polish" "gap${tab}convergence${tab}stale${tab}$H"; do
+  audit_says "gap${tab}post-pr${tab}stale${tab}$H" "$more" "audit${tab}gaps${tab}@HEAD@"
+  core "switch${tab}off"
+  check_pr --worktree "$repo"
+  check "beside $(printf '%s' "$more" | cut -f 2,3) it is cadence=fail" \
+    [ "$(cat "$CORE_STUB/log")" = "readiness judge --repo acme/web --pr 7 --field cadence=fail --field ci=fail --reread" ]
+done
 cp "$tmp/step-run.kept" "$tree/scripts/step-run.sh"
+
+echo "# a difference on ci is read again, once, before it counts (REQ-H1.14)"
+again() { printf '%s\n' "switch${tab}off" "again${tab}ci" >"$CORE_STUB/reread"; }
+cp "$tmp/pr.json" "$tmp/pr.json.kept"
+# The checks turn green once the core has been asked the first time.
+jq '.statusCheckRollup = [{"__typename": "CheckRun", "name": "build", "workflowName": "ci", "status": "COMPLETED", "conclusion": "SUCCESS"}]' \
+  "$tmp/pr.json.kept" >"$CORE_STUB/then"
+printf '%s\n' "$tmp/pr.json" >"$CORE_STUB/then-at"
+core "switch${tab}off"
+again
+check_pr --worktree "$repo"
+check "the core heard the first result, then the fresh one with no third reading offered" [ "$(cat "$CORE_STUB/log")" = \
+  "readiness judge --repo acme/web --pr 7 --field cadence=pass --field ci=fail --reread
+readiness judge --repo acme/web --pr 7 --field cadence=pass --field ci=pass" ]
+check "the check prints what it read first" [ "$OUT" = "$off_out" ]
+# A head that moved before the second reading is judged as that reading's own.
+audit_says "gap${tab}post-pr${tab}stale${tab}$H" "audit${tab}gaps${tab}@HEAD@"
+cp "$tmp/step-run.stub" "$tree/scripts/step-run.sh"
+cp "$tmp/pr.json.kept" "$tmp/pr.json"
+jq --arg h "$prev" '.headRefOid = $h' "$tmp/pr.json.kept" >"$CORE_STUB/then"
+core "switch${tab}off"
+again
+check_pr --worktree "$repo"
+cp "$tmp/step-run.kept" "$tree/scripts/step-run.sh"
+check "a head that moved in between is judged as itself" [ "$(tail -n 1 "$CORE_STUB/log")" = \
+  "readiness judge --repo acme/web --pr 7 --field cadence=moved@$H..$prev --field ci=fail" ]
+expect_rc "and exits by it" "$base_rc"
+cp "$tmp/pr.json.kept" "$tmp/pr.json"
+printf 'not json\n' >"$CORE_STUB/then"
+core "switch${tab}off"
+again
+check_pr --worktree "$repo"
+cp "$tmp/pr.json.kept" "$tmp/pr.json"
+check "a second reading that fails leaves the first result to count" [ "$(tail -n 1 "$CORE_STUB/log")" = \
+  "readiness judge --repo acme/web --pr 7 --field cadence=pass --field ci=fail" ]
+check "and the check prints what it read first" [ "$OUT" = "$off_out" ]
+core "switch${tab}live" "verdict${tab}not-ready${tab}flight${tab}@HEAD@" "cond${tab}ci${tab}fail${tab}red"
+again
+check_pr --worktree "$repo"
+expect_no_out "a switch turned on between the two calls decides from the next check on" "fail${tab}core"
 
 echo "# the switch live: a not-ready verdict refuses, defects are listed"
 core "switch${tab}live" "verdict${tab}not-ready${tab}flight${tab}@HEAD@" \

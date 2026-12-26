@@ -1340,6 +1340,53 @@ collect() {
   } | mc_clean_text | mc_write "$5" || mc_fail "cannot write $(sanitize_printable "$5")"
 }
 
+# core_fields <walk> <evidence>: set cr_fields to the walk's results on the
+# fields the core judges too, as its --field arguments. The bot review is the
+# walk's own rule, so it is no check failure here; a spec-only head, a review
+# still due and a cadence the walk could not audit have no cadence result to
+# compare. Any other cadence failure is one, a real gap beside a cadence not
+# audited included. It is `moved@<reviewed head>..<head>` when the one gap is
+# a point that completed only at that reviewed head and the audit there finds
+# none: it does not check the records of a point it calls stale. Step records
+# that cannot be read never reach here: the check refuses them first.
+core_fields() {
+  cr_t=$(printf '\t')
+  cr_at=$(awk -F '\t' 'NR == 1 { print $2; exit }' "$(operand "$1")")
+  cr_ci=pass
+  ! grep -q "^fail${cr_t}check${cr_t}" "$1" || cr_ci=fail
+  cr_cadence=pass
+  if grep -q "^fail${cr_t}cadence${cr_t}" "$1"; then
+    cr_cadence=fail
+    grep -v "^fail${cr_t}cadence${cr_t}not audited: " "$1" | grep -q "^fail${cr_t}cadence${cr_t}" || cr_cadence=''
+    cr_from=$(awk -F '\t' -v h="$cr_at" '
+      $1 == "cadence" && $2 == "audited" && $3 == h { audited = 1 }
+      $1 == "cadence" && ($2 == "gap" || $2 == "unaudited") { gaps++ }
+      $1 == "cadence" && $2 == "gap" && $4 == "stale" { from = $5 }
+      END { if (audited && gaps == 1) print from }' "$(operand "$2")")
+    if mc_valid_sha "$cr_from" && cr_wt=$(cd -P -- "$worktree" && pwd -P) \
+      && (cd -- "$cr_wt" && mc_untrusted_git_env "$cr_wt" && unset PLANWRIGHT_REPO_ROOT PLANWRIGHT_REPO_ROOT_CHECKED \
+        && /bin/bash "$script_dir/step-run.sh" --worktree "$cr_wt" audit --through post-pr --head "$cr_from") >"$1.from" 2>/dev/null \
+      && ! grep -q "^gap${cr_t}" "$1.from"; then
+      cr_cadence=moved@$cr_from..$cr_at
+    fi
+  fi
+  if grep -q "^request-review${cr_t}" "$1" || grep -qx "scope${cr_t}spec-only${cr_t}$cr_at" "$2"; then
+    cr_cadence=''
+  fi
+  cr_fields=()
+  [ -z "$cr_cadence" ] || cr_fields+=(--field "cadence=$cr_cadence")
+  cr_fields+=(--field "ci=$cr_ci")
+}
+
+# ask_core [--reread]: the core's answer to cr_fields, from the worktree.
+# Never barred from fetching, whatever the caller inherited: the launcher
+# fetches only with no verified core on the host, the one case the store, and
+# a live switch in it, cannot otherwise be read.
+ask_core() {
+  unset PLANWRIGHT_CORE_NO_FETCH
+  cd "$worktree" && "$cr_launcher" readiness judge --repo "$slug" --pr "$pr" "${cr_fields[@]}" "$@" 2>/dev/null </dev/null
+}
+
 # core_readiness <walk> <evidence>: the core's readiness computation, asked
 # from the worktree with the walk's results on the fields both judge; prints
 # fail<TAB>core<TAB><why> when the pull request is not ready by it, and a
@@ -1367,34 +1414,22 @@ core_readiness() {
     [ "$cr_mark" = 0 ] || printf 'fail\tcore\t%s\n' "$cr_why"
     return 0
   fi
-  # The bot review is this walk's own rule, so it is no check failure here; a
-  # spec-only head, a review still due and a cadence the walk could not audit
-  # have no cadence result to compare. Any other cadence failure is one, a
-  # real gap beside a cadence not audited included. Step records that cannot
-  # be read never reach here: the check refuses them first.
-  cr_t=$(printf '\t')
-  cr_ci=pass
-  ! grep -q "^fail${cr_t}check${cr_t}" "$1" || cr_ci=fail
-  cr_cadence=pass
-  if grep -q "^fail${cr_t}cadence${cr_t}" "$1"; then
-    cr_cadence=fail
-    grep -v "^fail${cr_t}cadence${cr_t}not audited: " "$1" | grep -q "^fail${cr_t}cadence${cr_t}" || cr_cadence=''
-  fi
-  if grep -q "^request-review${cr_t}" "$1" || grep -qx "scope${cr_t}spec-only${cr_t}$cr_head" "$2"; then
-    cr_cadence=''
-  fi
-  if [ -n "$cr_cadence" ]; then
-    set -- --field "cadence=$cr_cadence" --field "ci=$cr_ci"
-  else
-    set -- --field "ci=$cr_ci"
-  fi
+  core_fields "$1" "$2"
   cr_rc=0
-  # Never barred from fetching, whatever the caller inherited: the launcher
-  # fetches only with no verified core on the host, the one case the store,
-  # and a live switch in it, cannot otherwise be read.
-  cr_out=$(unset PLANWRIGHT_CORE_NO_FETCH && cd "$worktree" && "$cr_launcher" readiness judge --repo "$slug" --pr "$pr" "$@" 2>/dev/null </dev/null) || cr_rc=$?
+  cr_out=$(ask_core --reread) || cr_rc=$?
   cr_first=$(printf '%s\n' "$cr_out" | sed -n 1p)
-  if [ "$cr_rc" = 0 ] && [ "$cr_first" = "switch$(printf '\t')off" ]; then
+  if [ "$cr_rc" = 0 ] && [ "$cr_first" = "switch${cr_t}off" ]; then
+    # A check that finished between the two reads is no difference, so the core
+    # compares a second reading, or the first when that one fails. The switch
+    # was read as off, so whatever this call answers decides nothing.
+    if [ "$(printf '%s\n' "$cr_out" | sed -n 2p)" = "again${cr_t}ci" ]; then
+      if (collect "$program" "$slug" "$pr" "$worktree" "$2.again") >/dev/null 2>&1; then
+        cr_wk=0
+        walk "$2.again" "$work/conditions" >"$1.again" 2>/dev/null || cr_wk=$?
+        [ "$cr_wk" = 1 ] || core_fields "$1.again" "$2.again"
+      fi
+      (ask_core) >/dev/null || :
+    fi
     return 0
   fi
   if [ "$cr_rc" != 0 ] || [ "$cr_first" != "switch$(printf '\t')live" ]; then

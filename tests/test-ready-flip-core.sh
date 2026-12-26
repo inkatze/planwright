@@ -43,7 +43,11 @@ case ${1-} in
     printf '%s\n' "$*" >>"$CORE_STUB/log"
     printf '%s\n' "${PLANWRIGHT_CORE_NO_FETCH-unset}" >>"$CORE_STUB/nofetch"
     pwd -P >>"$CORE_STUB/cwd"
-    [ ! -f "$CORE_STUB/answer" ] || sed "s/@HEAD@/$(git rev-parse HEAD)/g" "$CORE_STUB/answer"
+    # move-head names the file that puts the pull request on another head.
+    [ ! -f "$CORE_STUB/move-head" ] || echo 0123456789012345678901234567890123456789 >"$(cat "$CORE_STUB/move-head")"
+    answer=$CORE_STUB/answer
+    case " $* " in *' --reread '*) [ ! -f "$CORE_STUB/reread" ] || answer=$CORE_STUB/reread ;; esac
+    [ ! -f "$answer" ] || sed "s/@HEAD@/$(git rev-parse HEAD)/g" "$answer"
     rc=0
     [ ! -f "$CORE_STUB/rc" ] || rc=$(cat "$CORE_STUB/rc")
     exit "$rc"
@@ -62,7 +66,7 @@ trap 'rm -rf "$SANDBOX" "$TREE"' EXIT
 # core <answer lines...> — the stub's next answer, @HEAD@ standing for HEAD;
 # no lines answers nothing. CORE_RC sets its exit.
 core() {
-  rm -f "$CORE_STUB/answer" "$CORE_STUB/log" "$CORE_STUB/nofetch" "$CORE_STUB/cwd"
+  rm -f "$CORE_STUB/answer" "$CORE_STUB/reread" "$CORE_STUB/log" "$CORE_STUB/nofetch" "$CORE_STUB/cwd"
   [ "$#" = 0 ] || printf '%s\n' "$@" >"$CORE_STUB/answer"
   printf '%s\n' "${CORE_RC:-0}" >"$CORE_STUB/rc"
 }
@@ -83,7 +87,7 @@ check "a passing unit still flips (exit 0)" [ "$CODE" = 0 ]
 check "the flip call ran" [ "$(calls 'pr ready')" = 1 ]
 check "the core was asked once" [ "$(core_calls)" = 1 ]
 check "it was asked about this PR, with the shell's two results" \
-  [ "$(core_args)" = 'readiness judge --repo acme/widgets --pr 42 --field cadence=pass --field ci=pass' ]
+  [ "$(core_args)" = 'readiness judge --repo acme/widgets --pr 42 --field cadence=pass --field ci=pass --reread' ]
 check "the core may be fetched, whatever the caller inherited" [ "$(cat "$CORE_STUB/nofetch")" = unset ]
 check "it ran from the unit checkout" [ "$(cat "$CORE_STUB/cwd")" = "$(cd "$F/wt" && pwd -P)" ]
 check "the record carries no core row" not grep -q 'core-readiness' "$GHS/comment.1"
@@ -136,7 +140,7 @@ check "an unreviewed commit is not ready (exit 4)" [ "$CODE" = 4 ]
 check "the core heard cadence=fail" grep -q -- '--field cadence=fail' "$CORE_STUB/log"
 check "and no ci result, since the rollup was not read" not grep -q -- '--field ci=' "$CORE_STUB/log"
 
-echo "# step records that cannot be read send cadence=fail"
+echo "# step records that cannot be read send no cadence result"
 fixture
 set_policy unit-owner
 chmod 000 "$F/wt/.claude/steps"
@@ -145,10 +149,72 @@ if [ ! -r "$F/wt/.claude/steps" ]; then
   run_helper evaluate --spec specs/demo --task 1
   chmod 700 "$F/wt/.claude/steps"
   check "unreadable step records: not ready (exit 4)" [ "$CODE" = 4 ]
-  check "the core heard cadence=fail" grep -q -- '--field cadence=fail' "$CORE_STUB/log"
+  check "the core is asked all the same" [ "$(core_calls)" = 1 ]
+  check "and heard no cadence result" not grep -q -- '--field cadence=' "$CORE_STUB/log"
 else
   chmod 700 "$F/wt/.claude/steps"
 fi
+fixture
+set_policy unit-owner
+mv "$TREE/scripts/step-record.sh" "$TREE/step-record.kept"
+printf '#!/bin/sh\ncase " $* " in *" lookup "*) exit 1 ;; esac\nexec /bin/sh "%s" "$@"\n' "$STEP_RECORD" >"$TREE/scripts/step-record.sh"
+core "switch${TAB}off"
+run_helper evaluate --spec specs/demo --task 1
+mv "$TREE/step-record.kept" "$TREE/scripts/step-record.sh"
+check "a limited lookup that fails: not ready (exit 4)" [ "$CODE" = 4 ]
+check "and the core heard no cadence result" not grep -q -- '--field cadence=' "$CORE_STUB/log"
+
+echo "# a difference on ci is read again, once, before it counts (REQ-H1.14)"
+again() { printf '%s\n' "switch${TAB}off" "again${TAB}ci" >"$CORE_STUB/reread"; }
+fixture
+set_policy unit-owner
+echo pending >"$GHS/ci"
+echo 4 >"$GHS/ci_green_from"
+core "switch${TAB}off"
+again
+run_helper evaluate --spec specs/demo --task 1
+check "a check that finished after the wait: still not ready (exit 4)" [ "$CODE" = 4 ]
+check "the rollup was read once more" [ "$(rollups)" = 4 ]
+check "the core heard the first result, then the fresh one with no third reading offered" [ "$(core_args)" = \
+  "readiness judge --repo acme/widgets --pr 42 --field cadence=pass --field ci=fail --reread
+readiness judge --repo acme/widgets --pr 42 --field cadence=pass --field ci=pass" ]
+evaluated=$OUT
+fixture
+set_policy unit-owner
+echo pending >"$GHS/ci"
+echo 4 >"$GHS/ci_green_from"
+core "switch${TAB}off"
+run_helper evaluate --spec specs/demo --task 1
+check "the evaluation reads as it does with no second reading" [ "$OUT" = "$evaluated" ]
+fixture
+set_policy unit-owner
+# The ready-guard reads the rollup too, between the two readings. The checks
+# are red by the second, so a result read there could not be the first one's.
+echo 3 >"$GHS/rollup_fail_at"
+echo 3 >"$GHS/ci_green_from"
+echo failing >"$GHS/ci_then"
+core "switch${TAB}off"
+again
+run_helper evaluate --spec specs/demo --task 1
+check "a second reading that fails: the evaluation stands (exit 0)" [ "$CODE" = 0 ]
+check "the second reading was made" [ "$(rollups)" = 3 ]
+check "and the first result is the one that counts" [ "$(tail -n 1 "$CORE_STUB/log")" = 'readiness judge --repo acme/widgets --pr 42 --field cadence=pass --field ci=pass' ]
+fixture
+set_policy unit-owner
+echo failing >"$GHS/ci"
+core "switch${TAB}off"
+printf '%s\n' "switch${TAB}off" "again${TAB}ci" >"$CORE_STUB/reread"
+printf '%s\n' "$F/gh/head_override" >"$CORE_STUB/move-head"
+run_helper evaluate --spec specs/demo --task 1
+rm -f "$CORE_STUB/move-head"
+check "a head that moved before the second reading: not ready (exit 4)" [ "$CODE" = 4 ]
+check "and it is another input, so no second result is sent" [ "$(core_calls)" = 1 ]
+fixture
+set_policy unit-owner
+core "switch${TAB}live" "verdict${TAB}not-ready${TAB}spec-task${TAB}@HEAD@" "cond${TAB}ci${TAB}fail${TAB}red"
+again
+run_helper flip --spec specs/demo --task 1
+check "a switch turned on between the two calls decides from the next evaluation on (exit 0)" [ "$CODE" = 0 ]
 
 echo "# the switch live and the core not ready: parked"
 fixture
@@ -291,6 +357,16 @@ core "switch${TAB}off"
 run_helper flip --flight
 check "not flipped (exit 4)" [ "$CODE" = 4 ]
 check "no flip call" [ "$(calls 'pr ready')" = 0 ]
+check "the core heard cadence=moved from the reviewed head, the commit being the one reason" \
+  grep -q -- "--field cadence=moved@$(gitf rev-parse HEAD~1)\.\.$(gitf rev-parse HEAD)\$" "$CORE_STUB/log"
+
+echo "# a flight that fails its review for another reason too is cadence=fail"
+/bin/sh "$STEP_RECORD" --worktree "$F/wt" write --run 000001 --point post-pr --step cubic \
+  --kind skill --target bot-review --hosting in-session --backend in-session --head "$(gitf rev-parse HEAD)" \
+  --start 2026-11-01T10:03:17Z --end 2026-11-01T10:09:41Z --outcome limited >/dev/null
+core "switch${TAB}off"
+run_helper evaluate --flight
+check "not ready (exit 4)" [ "$CODE" = 4 ]
 check "the core heard cadence=fail" grep -q -- '--field cadence=fail' "$CORE_STUB/log"
 
 echo "# a skipped ledger in a hand-in serves a flight only"
