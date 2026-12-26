@@ -474,17 +474,6 @@ func (c *launchCall) holds(ctx context.Context) int {
 	return rc
 }
 
-// differs names the first compared hold the two readings disagree on, of
-// those the launch script read.
-func differs(shell launchReadings, core []admission.Reading) string {
-	for _, r := range core {
-		if s, ok := shell[r.Input]; ok && s != r.State {
-			return r.Input
-		}
-	}
-	return ""
-}
-
 // scriptHolds reads the launch script's own holds again.
 func (c *launchCall) scriptHolds(ctx context.Context) (launchReadings, error) {
 	out, code, err := c.script(ctx, "launch-holds.sh", "--program", c.ask.Program, "--fleet", c.fleet, "--name", c.ask.Name,
@@ -533,8 +522,8 @@ func (c *launchCall) compare(ctx context.Context) error {
 	if len(core) == 0 {
 		return nil
 	}
-	field := differs(c.readings, core)
-	if field != "" {
+	found := admission.Compare(c.readings, core)
+	if field := found.Differs; field != "" {
 		shell, err := c.scriptHolds(ctx)
 		if err != nil {
 			return err
@@ -543,13 +532,12 @@ func (c *launchCall) compare(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
-		if now := differs(shell, again); now == "" {
-			field = ""
-		} else if now != field || shell[field] != c.readings[field] {
+		found = admission.Compare(shell, again)
+		if found.Differs != "" && (found.Differs != field || shell[field] != c.readings[field]) {
 			return errors.New("the holds moved while they were read")
 		}
 	}
-	return c.record(ctx, liveswitch.Observation{Differs: field})
+	return c.record(ctx, liveswitch.Observation{Differs: found.Differs, Case: found, Detail: found.Detail()})
 }
 
 // settingsNamed is why a launch or a tier is not compared whose environment

@@ -113,6 +113,15 @@ func (r sessionRow) before(a Ask) bool {
 	return r.launched <= a.Launched
 }
 
+// rowError is a session row that could not be read.
+type rowError struct {
+	row string
+	err error
+}
+
+func (e *rowError) Error() string { return fmt.Sprintf("the session row %s: %v", e.row, e.err) }
+func (e *rowError) Unwrap() error { return e.err }
+
 type count struct{ working, waiting int }
 
 // countSessions counts each program's sessions registered before the launch,
@@ -133,14 +142,14 @@ func countSessions(reg string, a Ask) (map[string]count, error) {
 			continue
 		}
 		if !e.Type().IsRegular() {
-			return nil, fmt.Errorf("the session row %s is no plain file", file)
+			return nil, &rowError{file, errors.New("it is no plain file")}
 		}
 		r, err := readRow(filepath.Join(reg, file))
 		if errors.Is(err, fs.ErrNotExist) {
 			continue
 		}
 		if err != nil {
-			return nil, fmt.Errorf("the session row %s: %w", file, err)
+			return nil, &rowError{file, err}
 		}
 		if r.kind == "mission-control" || !r.before(a) {
 			continue
@@ -173,7 +182,11 @@ func ReadBound(reg string, limit func(context.Context) (string, error)) func(con
 		}
 		counts, err := countSessions(reg, a)
 		if err != nil {
-			return unreadable("the sessions on this host cannot be counted: %v", err)
+			r := unreadable("the sessions on this host cannot be counted: %v", err)
+			if bad, ok := errors.AsType[*rowError](err); ok {
+				r.Row = bad.row
+			}
+			return r
 		}
 		working, waiting := 0, 0
 		var who []string

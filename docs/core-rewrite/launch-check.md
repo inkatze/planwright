@@ -91,10 +91,25 @@ reads the store's step records, so turn on
 [the step machine](step-machine.md) and [readiness](readiness.md) first:
 without their records no pull request reads as ready.
 
-Two differences from the script's holds are meant. The script passes over a
-session row it cannot read or that is no plain file, which the shadow records
-as a difference when it happens. And it lets the operator's ask past a usage
-hold it cannot read, which no reading shows.
+The check is built to differ from the script's holds in two ways that a
+comparison can show. A launch that differs in one of them alone is logged and
+tallied under its entry and leaves the window clean:
+
+| Entry | The launch | Asked for by |
+| --- | --- | --- |
+| `session-row` | has a bound the core cannot read because of one session row, which the script passes over or counts by the fields it has | REQ-G1.16 |
+| `landing-hold` | is refused by the landing hold, which the script does not have | REQ-G1.16 |
+
+`planwright live-switch report launch-check` prints the row. A bound the core
+cannot read for any other reason, such as a registry it cannot list or a
+malformed limit, counts as a difference.
+
+`landing-hold` matches nothing yet: the trial does not read landing, so no
+launch can differ on it until something reads it there. A clean window
+therefore says nothing about how often the landing hold would refuse.
+
+A third difference is meant and no reading shows it: the script lets the
+operator's ask past a usage hold it cannot read, and the core does not.
 
 One more is not settled. The core resolves the holds' settings without the
 files the caller's environment names (`PLANWRIGHT_LOCAL_CONFIG`,

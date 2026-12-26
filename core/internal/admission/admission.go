@@ -39,6 +39,7 @@ var Slice = liveswitch.Slice{
 	GoLive:    "15.1",
 	Kind:      liveswitch.Replaces,
 	Fields:    []string{Usage, Bound},
+	Intended:  intended,
 	WindowKey: liveswitch.WindowAfterEngine,
 	Package:   "core/internal/admission",
 	Code:      Code,
@@ -60,6 +61,9 @@ type Reading struct {
 	Input string
 	State State
 	Why   string
+	// Row is the session row that could not be read, where the input is
+	// unreadable for one.
+	Row string
 }
 
 // Ask is the launch asked for.

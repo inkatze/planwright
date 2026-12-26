@@ -498,6 +498,38 @@ func TestTheShadowComparesTheReadings(t *testing.T) {
 	}
 }
 
+// REQ-H1.14: a session row only the core stops at leaves the trial's window
+// clean, named in its report; a registry that cannot be listed does not.
+func TestTheShadowExcusesASessionRowItCannotRead(t *testing.T) {
+	d := newLaunchDesk(t)
+	d.session("mc-beta-torn", "format\t2")
+	d.script("launch-holds.sh", `printf 'usage\tclear\t\nbound\tclear\t\n'`)
+	if rc, out, errw := d.launch("observe", "--reading", "usage=clear", "--reading", "bound=clear"); rc != exitOK || out != "" || errw != "" {
+		t.Errorf("exit %d, %q, %q", rc, out, errw)
+	}
+	if seen, differs := d.shadow(); seen != 1 || differs != "" {
+		t.Errorf("saw %d, differing on %q", seen, differs)
+	}
+	rc, out, errw := liveSwitch(t.Context(), t, d.clk, "report", admission.Slice.Name, "--store", d.storeDir, "--root", repo(t))
+	if rc != exitOK || !strings.Contains(out, "uncounted (intended session-row 1)") || !strings.Contains(out, "mc-beta-torn") {
+		t.Errorf("reported: exit %d, %q, %q", rc, out, errw)
+	}
+
+	d = newLaunchDesk(t)
+	registry := filepath.Join(d.fleet, "mission-control", "sessions")
+	if err := os.RemoveAll(registry); err != nil {
+		t.Fatal(err)
+	}
+	d.write(registry, "")
+	d.script("launch-holds.sh", `printf 'usage\tclear\t\nbound\tclear\t\n'`)
+	if rc, out, errw := d.launch("observe", "--reading", "usage=clear", "--reading", "bound=clear"); rc != exitOK || out != "" || errw != "" {
+		t.Errorf("no registry: exit %d, %q, %q", rc, out, errw)
+	}
+	if seen, differs := d.shadow(); seen != 1 || differs != "bound" {
+		t.Errorf("no registry: saw %d, differing on %q", seen, differs)
+	}
+}
+
 // The caller's environment names neither the repository nor the forge's host.
 func TestTheLandingReadIsOfTheProgramsOwnRepository(t *testing.T) {
 	d := newLaunchDesk(t)
