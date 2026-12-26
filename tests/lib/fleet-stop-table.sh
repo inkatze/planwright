@@ -725,9 +725,11 @@ c20() {
   case_dirs 20
   mkdir -p "$tmp/clockbin"
   c20_date=$(command -v date) || fail "c20: no date to delegate to"
+  # With this test killed outright, nothing moves the clock any more, so the
+  # close goes by the host's and still ends.
   cat >"$tmp/clockbin/date" <<CLOCK
 #!/bin/sh
-[ "\$*" = +%s ] || exec $c20_date "\$@"
+[ "\$*" = +%s ] && kill -0 $$ 2>/dev/null || exec $c20_date "\$@"
 now=\$(cat "\$C20_CLOCK")
 printf '%s\n' "\$now" >>"\$C20_CLOCK.read"
 printf '%s\n' "\$now"
