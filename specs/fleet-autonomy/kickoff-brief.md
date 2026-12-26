@@ -845,12 +845,13 @@ Class: expression-only
 Anchor: `54e44b3de7ab2ecb48c6756b2cce9eb062737b07` — computed as
 `scripts/spec-anchor.sh specs/fleet-autonomy`
 
-### Amendment 1 — restart of a frozen session (drafted 2026-12-25, not signed)
+### Amendment 1 — restart of a frozen session (drafted 2026-12-25, signed off 2026-12-26)
 
 Anchor re-review: pending
 
-An unsigned draft, meaning-class by its content (new requirements and
-decisions, two requirements superseded). It is the first amendment of this
+The draft parked the anchor until the sign-off; the record closing this entry
+ends the park. It is meaning-class by its content (new requirements and
+decisions, two requirements superseded), and the first amendment of this
 bundle under a number; the earlier entries of this log carry none.
 
 **Direction already given.** On 2026-12-24 the operator chose, among options,
@@ -928,12 +929,34 @@ text and the code. The findings numbered here are the ones that stood.
 - **Enforcement (`scripts/enforcement-lens.sh`):** no flag on a requirement of
   this amendment.
 
-**Checks on the corrected text.** on this branch
-`scripts/spec-validate.sh specs/fleet-autonomy` gives no error and one
-warning: this entry, the open draft.
+**Checks on the corrected text.** Before the sign-off,
+`scripts/spec-validate.sh specs/fleet-autonomy` gave no error and one warning:
+this entry, then the open draft.
 
-**Still to be signed:** the whole text of this amendment, the corrections above
-included. The sign-off writes its record into this entry or a later one: the
-operator's words, the class, the reference to the lens pass above, the
-`Last reviewed:` dates of the spec files and the new anchor. Until then no task
-of this amendment may be dispatched.
+**Sign-off** (2026-12-26, the operator's own words from the hub's picklist,
+relayed by mission control). Asked: "Do you sign the plan 'Restarting a frozen
+session', as the page describes it, with your four answers of 25 December in
+it?" Answer: "Yes, I sign". The question named commit
+`a9c2bc988f9ceb823007f276317c39367f921061`.
+
+It said what a yes means: planwright may build this, "within the limits on the
+page"; building can start once the operator has merged the plan; once
+installed it "only writes down what it would have done"; and the yes "does not
+turn on any restart, and nothing turns itself on later". It also named the
+corrections that change a requirement (findings 2, 3 and 5 above), each in
+plain words. It did not list the declined findings (8 to 12); those
+dispositions are the review's, with the reasons given above.
+
+The sign-off covers this amendment and nothing else. Recording it moved
+`Last reviewed:` to 2026-12-26 on the four spec files, each touched by this
+amendment, and changed no other text in them. The class follows the rule that
+additions count as meaning-class; the question did not ask for it.
+
+Not checked: nothing was built or run against this text, since the amendment
+changes no program.
+
+Class: meaning
+Lens-pass: recorded above (this entry), delta-scoped, every finding
+dispositioned 2026-12-25.
+Anchor: `94f7542661f0398d059118cf89b31fac58d34508` — computed as
+`scripts/spec-anchor.sh specs/fleet-autonomy`
