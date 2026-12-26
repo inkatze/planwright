@@ -119,5 +119,10 @@ unless the one it names is the personal layer the core reads itself: the trial
 counts it apart, as one whose environment names settings files. With it on, a
 bound overridden that way does not apply.
 
+The trial counts a launch apart, with the reason, where it could not be
+compared: the holds moved while both sides were read, one side gave no reading
+when asked again, or the comparison's time was up. Only where the store cannot
+be written is nothing kept.
+
 The committed comparison (`core/compare/launch-check`) runs `holds` beside
 `scripts/launch-holds.sh`, which prints the script's own readings.

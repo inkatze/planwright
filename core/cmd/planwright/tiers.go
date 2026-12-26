@@ -35,7 +35,7 @@ const (
 
 // answers says whether a side that ended on code, printing text, answered:
 // with a whole tier, or with one of the resolver's refusals. A side that did
-// not is never compared. The core's own refusal of a call, which tierCall
+// not is never compared, only counted apart. The core's own refusal of a call, which tierCall
 // knows by its type, is an answer too.
 func answers(code int, text string) bool {
 	switch code {
@@ -99,12 +99,13 @@ func tiersCmd(ctx context.Context, args []string, clk clock.Clock, out, errw io.
 }
 
 // tiersJudge is the script's call with its own answer. While the switch is
-// off it prints `switch<TAB>off` and compares, unless the script gave no
-// answer. Live, it prints `switch<TAB>live` and the core's answer: an
+// off it prints `switch<TAB>off` and compares; a call one side gave no answer
+// to is counted apart instead. Live, it prints `switch<TAB>live` and the core's answer: an
 // `out<TAB>` or `err<TAB>` line for each line of either stream, then
 // `exit<TAB><code>`. It fails, printing
-// nothing and comparing nothing, where the switch cannot be read or the
-// settings' resolver gave no answer, and the script's answer stands.
+// nothing and comparing nothing, where the switch cannot be read, the
+// settings' resolver gave no answer or the time was up, and the script's answer
+// stands.
 func tiersJudge(ctx context.Context, root string, args []string, clk clock.Clock, out, errw io.Writer) int {
 	fs := flag.NewFlagSet("tiers judge", flag.ContinueOnError)
 	fs.SetOutput(errw)
@@ -141,10 +142,19 @@ func tiersJudge(ctx context.Context, root string, args []string, clk clock.Clock
 		return fail(err)
 	}
 	answer, notes, code, answered := tierCall(ctx, root, fs.Args())
+	observe := func(o liveswitch.Observation) {
+		ctx, cancel := afterwards(ctx, clk)
+		defer cancel()
+		if err := m.Observe(ctx, tiers.Slice.Name, o); err != nil {
+			fmt.Fprintln(errw, "planwright: tiers: the shadow did not see this call:", err)
+		}
+	}
 	if ctx.Err() != nil {
+		observe(liveswitch.Observation{Skipped: timeUp})
 		return fail(context.Cause(ctx))
 	}
 	if !answered {
+		observe(liveswitch.Observation{Skipped: coreSilent})
 		return fail(errors.New("no answer: " + cmp.Or(strings.TrimSpace(notes), "a column is empty")))
 	}
 	if live && !thrown {
@@ -163,6 +173,7 @@ func tiersJudge(ctx context.Context, root string, args []string, clk clock.Clock
 	// last newline.
 	shell := strings.TrimSuffix(*shellOut, "\n")
 	if !answers(*shellExit, shell) {
+		observe(liveswitch.Observation{Skipped: scriptSilent})
 		return exitOK
 	}
 	differs := tiers.Differs(fs.Args(), shell, strings.TrimSuffix(answer, "\n"))
@@ -173,8 +184,6 @@ func tiersJudge(ctx context.Context, root string, args []string, clk clock.Clock
 	if len(knobs.Overridden(root)) > 0 {
 		seen = liveswitch.Observation{Skipped: settingsNamed}
 	}
-	if err := m.Observe(ctx, tiers.Slice.Name, seen); err != nil {
-		fmt.Fprintln(errw, "planwright: tiers: the shadow did not see this call:", err)
-	}
+	observe(seen)
 	return exitOK
 }

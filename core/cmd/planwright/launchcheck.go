@@ -44,8 +44,9 @@ const (
 
 // launchDeadline bounds an admission, which reads the forge, and
 // shadowDeadline the shadow's comparison, which a launch waits on while the
-// check decides nothing. raiseDeadline bounds one event of an input that could
-// not be read, which is raised after the admission's time is up too.
+// check decides nothing. raiseDeadline bounds what is still told once either is
+// up: one event of an input that could not be read, or one input of a trial
+// that was not compared.
 var (
 	launchDeadline = time.Minute
 	shadowDeadline = 20 * time.Second
@@ -500,7 +501,8 @@ func (c *launchCall) scriptHolds(ctx context.Context) (launchReadings, error) {
 // observe adds one launch to the shadow. The core reads after the script did,
 // so a session or a usage window that moved between the two would read as a
 // difference: one is counted only where both sides, read again, say what they
-// said before. Whatever fails here, the launch goes on.
+// said before, and one that could not be compared is counted apart with the
+// reason. Whatever fails here, the launch goes on.
 func (c *launchCall) observe(ctx context.Context) int {
 	if err := c.compare(ctx); err != nil {
 		fmt.Fprintln(c.errw, "planwright: launch-check: the shadow did not see this launch:", err)
@@ -517,7 +519,7 @@ func (c *launchCall) compare(ctx context.Context) error {
 	}
 	core, err := c.read(ctx)
 	if err != nil {
-		return err
+		return c.leaveOut(ctx, noReading, err)
 	}
 	if len(core) == 0 {
 		return nil
@@ -526,23 +528,50 @@ func (c *launchCall) compare(ctx context.Context) error {
 	if field := found.Differs; field != "" {
 		shell, err := c.scriptHolds(ctx)
 		if err != nil {
-			return err
+			return c.leaveOut(ctx, noReading, err)
 		}
 		again, err := c.read(ctx)
 		if err != nil {
-			return err
+			return c.leaveOut(ctx, noReading, err)
 		}
 		found = admission.Compare(shell, again)
 		if found.Differs != "" && (found.Differs != field || shell[field] != c.readings[field]) {
-			return errors.New("the holds moved while they were read")
+			return c.leaveOut(ctx, holdsMoved, nil)
 		}
+	}
+	if ctx.Err() != nil {
+		return c.leaveOut(ctx, timeUp, nil)
 	}
 	return c.record(ctx, liveswitch.Observation{Differs: found.Differs, Case: found, Detail: found.Detail()})
 }
 
-// settingsNamed is why a launch or a tier is not compared whose environment
-// names settings files: the script follows them and the core does not.
-const settingsNamed = "its environment names settings files"
+// leaveOut counts a launch that could not be compared apart, with why, and
+// gives back the error behind it. A comparison whose time is up made none.
+func (c *launchCall) leaveOut(ctx context.Context, why string, err error) error {
+	if ctx.Err() != nil {
+		why = timeUp
+	}
+	ctx, cancel := afterwards(ctx, c.clk)
+	defer cancel()
+	return errors.Join(err, c.record(ctx, liveswitch.Observation{Skipped: why}))
+}
+
+// afterwards is the time to record a comparison that may have used up its own.
+func afterwards(ctx context.Context, clk clock.Clock) (context.Context, context.CancelFunc) {
+	return judgeWithin(context.WithoutCancel(ctx), clk, raiseDeadline)
+}
+
+// Why the trial left a launch or a tier uncompared. It prints them as they
+// stand, after "not compared".
+const (
+	// The script follows such files and the core does not.
+	settingsNamed = "its environment names settings files"
+	noReading     = "one side gave no reading"
+	holdsMoved    = "its holds moved while they were read"
+	timeUp        = "its time was up"
+	scriptSilent  = "the script gave no answer"
+	coreSilent    = "the core gave no answer"
+)
 
 func (c *launchCall) record(ctx context.Context, o liveswitch.Observation) error {
 	st, err := openRecorderStore(ctx, c.clk)

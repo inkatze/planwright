@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -199,6 +200,32 @@ func (d *launchDesk) shadow() (seen int, differs string) {
 		})
 	})
 	return seen, strings.Join(said, "")
+}
+
+// leftOut is what a slice's open window left uncounted, each reason with its
+// count.
+func leftOut(t *testing.T, storeDir string, clk clock.Clock, slice string) string {
+	t.Helper()
+	st, err := store.Open(t.Context(), store.Options{Dir: storeDir, BusyTimeout: time.Second, Snapshots: 1, Clock: clk})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	var said []string
+	err = st.UpdateSwitch(t.Context(), slice, nil, func(sw store.Switch, _ time.Time) (*store.SwitchWrite, error) {
+		if sw.Window != nil {
+			for _, tl := range sw.Window.Tallies {
+				if tl.Uncounted != "" {
+					said = append(said, fmt.Sprintf("%s: %d", tl.Uncounted, tl.Seen))
+				}
+			}
+		}
+		return nil, nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return strings.Join(said, ", ")
 }
 
 func openUnit() forge.OpenPull {
@@ -489,12 +516,35 @@ func TestTheShadowComparesTheReadings(t *testing.T) {
 	if seen, differs := observed(d, "usage=clear", "bound=clear"); seen != 1 || differs != "" {
 		t.Errorf("a passing difference: saw %d, differing on %q", seen, differs)
 	}
-	d = newLaunchDesk(t)
-	d.busy()
-	d.script("launch-holds.sh", "exit 2")
-	rc, out, errw := d.launch("observe", "--reading", "bound=clear")
-	if seen, _ := d.shadow(); rc != exitOK || out != "" || errw == "" || seen != 0 {
-		t.Errorf("a script that cannot be read again: exit %d, %q, %q, saw %d", rc, out, errw, seen)
+}
+
+// REQ-H1.14: a launch that could not be compared is tallied apart with the
+// reason, and is no agreement.
+func TestALaunchThatCouldNotBeComparedIsCountedApart(t *testing.T) {
+	was := shadowDeadline
+	t.Cleanup(func() { shadowDeadline = was })
+	for what, tc := range map[string]struct {
+		again    string
+		deadline time.Duration
+		why      string
+	}{
+		"a script that cannot be read again": {"exit 2", was, noReading},
+		"holds that moved":                   {`printf 'usage\tclear\t\nbound\toff\t\n'`, was, holdsMoved},
+		"another hold that differs now":      {`printf 'usage\theld\tx\nbound\tclear\t\n'; exit 4`, was, holdsMoved},
+		"a comparison that took too long":    {`printf 'usage\tclear\t\nbound\tclear\t\n'`, 0, timeUp},
+	} {
+		d := newLaunchDesk(t)
+		d.busy()
+		d.script("launch-holds.sh", tc.again)
+		shadowDeadline = tc.deadline
+		if rc, out, _ := d.launch("observe", "--reading", "usage=clear", "--reading", "bound=clear"); rc != exitOK || out != "" {
+			t.Errorf("%s: exit %d, %q", what, rc, out)
+		}
+		shadowDeadline = was
+		seen, differs := d.shadow()
+		if got := leftOut(t, d.storeDir, d.clk, admission.Slice.Name); seen != 1 || differs != "" || got != "not compared, "+tc.why+": 1" {
+			t.Errorf("%s: saw %d, differing on %q, left out %q", what, seen, differs, got)
+		}
 	}
 }
 

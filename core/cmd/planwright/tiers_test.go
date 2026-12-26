@@ -6,6 +6,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -164,7 +165,7 @@ func TestOffTheScriptsTierIsOnlyCompared(t *testing.T) {
 }
 
 // A script that died, or that ended well and named no whole tier, gave no
-// answer: off, nothing is compared, and live, the core's answer still decides.
+// answer: off, it is counted apart, and live, the core's answer still decides.
 func TestAScriptWithNoAnswerIsNotCompared(t *testing.T) {
 	for _, tc := range []struct{ name, exit, out string }{
 		{"killed", "137", ""},
@@ -181,8 +182,11 @@ func TestAScriptWithNoAnswerIsNotCompared(t *testing.T) {
 			if rc, out, errw := d.run(judge...); rc != exitOK || out != "switch\toff\n" {
 				t.Errorf("off: exit %d, %q, %q", rc, out, errw)
 			}
-			if seen, differs := d.sw(live()); seen != 0 || differs != "" {
-				t.Errorf("the trial counted %d, differing on %q", seen, differs)
+			if got := leftOut(t, d.storeDir, d.clk, tiers.Slice.Name); got != "not compared, "+scriptSilent+": 1" {
+				t.Errorf("the trial left out %q", got)
+			}
+			if seen, differs := d.sw(live()); seen != 1 || differs != "" {
+				t.Errorf("the trial saw %d, differing on %q", seen, differs)
 			}
 			if rc, out, errw := d.run(judge...); rc != exitOK || out != "switch\tlive\nout\t"+unitTier+"\nexit\t0\n" {
 				t.Errorf("live: exit %d, %q, %q", rc, out, errw)
@@ -231,11 +235,42 @@ func TestAResolverThatDiedIsNoAnswer(t *testing.T) {
 				if rc, out, errw := d.run("judge", "--shell-exit", "0", "--shell-out", unitTier, "--", "select", "execution"); rc != exitFailed || out != "" || !strings.Contains(errw, tc.says) {
 					t.Errorf("%s: exit %d, %q, %q", what, rc, out, errw)
 				}
-				if seen, differs := d.sw(nil); seen != 0 || differs != "" {
-					t.Errorf("%s: the trial counted %d, differing on %q", what, seen, differs)
+				if got := leftOut(t, d.storeDir, d.clk, tiers.Slice.Name); got != "not compared, "+coreSilent+": 1" {
+					t.Errorf("%s: the trial left out %q", what, got)
+				}
+				if seen, differs := d.sw(nil); seen != 1 || differs != "" {
+					t.Errorf("%s: the trial saw %d, differing on %q", what, seen, differs)
 				}
 			}
 		})
+	}
+}
+
+// A resolver still running at the judgement's deadline is ended, and the call
+// counted apart.
+func TestATierThatTookTooLongIsCountedApart(t *testing.T) {
+	d := newTierDesk(t)
+	begun := filepath.Join(t.TempDir(), "begun")
+	if err := syscall.Mkfifo(begun, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	// It says that it runs, then waits on a pipe nobody writes to.
+	d.resolvedBy("echo x >'" + begun + "'\nread -r never <'" + begun + "'\n")
+	told := make(chan error, 1)
+	go func() {
+		_, err := os.ReadFile(begun)
+		d.clk.Advance(tiersDeadline)
+		told <- err
+	}()
+	rc, out, errw := d.run("judge", "--shell-exit", "0", "--shell-out", unitTier, "--", "select", "execution")
+	if err := <-told; err != nil {
+		t.Fatal(err)
+	}
+	if rc != exitFailed || out != "" || errw == "" {
+		t.Errorf("exit %d, %q, %q", rc, out, errw)
+	}
+	if got := leftOut(t, d.storeDir, d.clk, tiers.Slice.Name); got != "not compared, "+timeUp+": 1" {
+		t.Errorf("the trial left out %q", got)
 	}
 }
 

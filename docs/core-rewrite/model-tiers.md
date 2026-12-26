@@ -82,7 +82,9 @@ tier overridden that way does not apply.
 A call the script refuses as malformed is not compared, nor one that either side
 gives no answer to: a refusal of a broken setting or install is an answer, as is
 the core's own refusal of a call it does not know, and an empty column or any
-other failure is none. The core's tier is meant to be the script's own, so the
+other failure is none. The trial counts a call with no answer apart and says
+which side gave none, and so it does one whose time was up. A malformed call
+never reaches it. The core's tier is meant to be the script's own, so the
 slice lists no intended difference and every one counts. The committed
 comparison (`core/compare/model-tiers`) runs the core's calls beside
 `allocation-select.sh --own`, which answers without asking the core.
