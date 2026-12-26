@@ -1,13 +1,17 @@
 # Model tiers
 
-The model and effort a launch starts at are resolved in the core
-(`core/internal/tiers`), per launch kind and per step. The live switch is off
-when it merges: until it goes live, `scripts/allocation-select.sh` answers and
-the core only compares.
+The core (`core/internal/tiers`) resolves a selection key, or a step, to a model
+and an effort. The live switch is off when it merges: until it goes live,
+`scripts/allocation-select.sh` answers and the core only compares. Live, the
+core gives that script's answers and no more: the scripts still choose the key a
+launch kind starts under, and `scripts/allocation-adapt.sh` still lowers a
+launch by its step.
 
 ## How a tier is resolved
 
-A launch kind starts under one selection key:
+The core can also resolve a launch kind, with or without a step (`planwright
+tiers kind`). Nothing calls that yet. It takes a launch kind to start under one
+selection key:
 
 | Launch kind | Key |
 | --- | --- |
@@ -55,7 +59,7 @@ that is for the review.
 (`resolve`, `select`, `list`, `step-tier`, `list-steps`), with the same output
 and exit codes, and one more: `kind <launch kind> [<step>]` prints the
 `<model><TAB><effort>` that kind starts at, lowered by the step where the rule
-above allows. What a unit's own history then does to its tier stays with
+above allows. No script calls it. What a unit's own history then does to its tier stays with
 `scripts/allocation-adapt.sh`.
 
 `tiers judge` is the script's call with its own answer.

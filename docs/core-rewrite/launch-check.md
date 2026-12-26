@@ -109,9 +109,6 @@ counts as a difference.
 launch can differ on it until something reads it there. A clean window
 therefore says nothing about how often the landing hold would refuse.
 
-The operator's ask takes a launch past a hold and never past a reading the core
-could not make. No reading shows that, so the trial does not compare it.
-
 One more is not settled. The core resolves the holds' settings without the
 files the caller's environment names (`PLANWRIGHT_LOCAL_CONFIG`,
 `PLANWRIGHT_CONFIG_DEFAULTS`, `PLANWRIGHT_ADOPTER_OVERLAY`), which the script
