@@ -807,6 +807,8 @@ hears of the restart.
 relaunch` (stop, then resume by session id). This mechanism calls it from the session keeper's watch
 pass (`scripts/mc-keeper.sh`), which already re-reads its verdict at the moment of acting. The
 caller has to be outside the session, because `stop` refuses to run from inside the tree it ends.
+The resumed session has to outlive that pass: the loop behind it ends its whole process group when it
+is stopped, as at an update, so the session is resumed outside that group.
 Three things are added to that path, not beside it:
 
 - An **as-launched** form that keeps the permission profile, the permission policy, the sandbox,

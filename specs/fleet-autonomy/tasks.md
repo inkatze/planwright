@@ -322,7 +322,7 @@ decision) needs Task 19, because a change to the checks starts the period again.
   ends, one with a receipt that the file lacks is, and no unread report follows for any of them or for the
   reminder; no instruction is sent before the resumed session has read the fixed message, and a
   `steer`, launch, `recover` or `relaunch` from another caller is refused from the start of the
-  restart to its last message; another
+  restart until the fixed message is read and the last instruction sent; another
   session id in its first event is reported and holds the instructions back; an unread message from
   another session is seen and refuses the restart, or, where the harness gives no way to see one, the task stops and
   raises it to the operator; a fixture that alters an uncommitted file, the index, the head or the
@@ -363,8 +363,8 @@ decision) needs Task 19, because a change to the checks starts the period again.
   setting is `off`, do count toward its raise; the
   pause switch stops the check and voids its spans; no model is called; tests and CI pass.
 - **Dependencies:** 1, 2, 16, 17
-- **Citations:** D-34, D-35, D-37, D-39, D-41 · REQ-A1.10, REQ-A1.11, REQ-H1.1, REQ-H1.2, REQ-H1.5,
-  REQ-H1.6, REQ-H1.9, REQ-F1.3, REQ-F1.4, REQ-G1.2, REQ-G1.5
+- **Citations:** D-34, D-35, D-37, D-39, D-41 · REQ-A1.10, REQ-A1.11, REQ-H1.1, REQ-H1.2, REQ-H1.4,
+  REQ-H1.5, REQ-H1.6, REQ-H1.9, REQ-F1.3, REQ-F1.4, REQ-G1.2, REQ-G1.5
 - **Estimated effort:** 3 days
 
 ### Task 19 — The reminder and the restart
@@ -380,7 +380,7 @@ decision) needs Task 19, because a change to the checks starts the period again.
   point up to the stop is left running; two passes at once make one restart; a session that ends
   just before the stop is left ended with one audit line; a failed resume, a pass killed between stop
   and resume or between resume and fixed message, and a restarted stand-in that never reads that
-  message each give one notice with the unsent instructions and no retry, and the command it names
+  message each give one notice, naming the unsent instructions, and no retry, and the command it names
   finishes the restart as launched, each instruction arriving once, also when that command was itself
   cut off once, and never ends a stand-in that has read the message by then; with a profile changed
   after the stop it ends nothing and names the difference and the command that gives the restart up;
@@ -406,10 +406,11 @@ decision) needs Task 19, because a change to the checks starts the period again.
   turn that only answers the fixed message does not; the owner is told of each restart, and the
   operator in place of an owner that is gone; an
   unreadable count prevents a restart; the pause switch set before the reminder or before the stop
-  prevents each, and set after the stop lets the resume finish; every act has its audit lines; no
-  model is called; tests and CI pass.
+  prevents each, and set after the stop lets the resume finish; a restarted stand-in
+  still runs after the watch loop that restarted it was stopped, on Linux and macOS; every act has its
+  audit lines; no model is called; tests and CI pass.
 - **Dependencies:** 1, 17, 18
-- **Citations:** D-36, D-38, D-40 · REQ-H1.1, REQ-H1.3, REQ-H1.8, REQ-H1.10, REQ-H1.11, REQ-F1.3,
+- **Citations:** D-36, D-38, D-40 · REQ-H1.1, REQ-H1.3, REQ-H1.7, REQ-H1.8, REQ-H1.10, REQ-H1.11, REQ-F1.3,
   REQ-F1.4, REQ-G1.2, REQ-G1.3
 - **Estimated effort:** 3 days
 

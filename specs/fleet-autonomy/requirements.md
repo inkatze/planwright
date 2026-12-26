@@ -501,7 +501,7 @@ D-41).
   the set of processes changed or a value could not be read; the tick process that the session's
   supervisor runs beside it, read over the same span, shows no processor time either (the host
   slept, was paused, or the reading failed); two checks lie further apart than twice the check
-  interval, or the clock stepped; the automatic layer was paused in between; or a process of the
+  interval then in force, or the clock stepped; the automatic layer was paused in between; or a process of the
   session is stopped, traced, or in an uninterruptible wait. When another stream-json session on the
   host fell silent within the same two spans, none of them SHALL be reminded or restarted, and the
   operator SHALL be told once. Each of them stays excluded until it shows processor time or a person
@@ -537,7 +537,9 @@ D-41).
   every copy of it a restart sent SHALL count as one: the id of a copy SHALL be recorded before the
   copy is sent, and a copy sent to the session now running SHALL NOT be sent again while that session
   runs. A copy that is recorded but not known to be sent SHALL count as sent, and the operator SHALL
-  be told of it once, with its text; from then on no restart SHALL send it or its original. Once the
+  be told of it once; from then on no restart SHALL send it or its original. No notice and no audit
+  line under `REQ-H` SHALL hold the text of an instruction: each names it by its id and the place its
+  text is kept, and only a command a person runs prints it. Once the
   session has ended, and before the resume, the
   mechanism SHALL read again from the conversation file which instructions are unread, because the
   session can read one up to its end; one the file then leaves open counts as a difference below.
@@ -564,7 +566,8 @@ D-41).
   configuration folder's path and of the address and provider the model is reached at, never their
   values, and when one of them differs in that program the session SHALL NOT be restarted and the
   operator SHALL be told. From the moment the
-  restart takes its lock until its last message is sent, or until it leaves the session alone or is
+  restart takes its lock until the session has read the fixed message below and the last instruction
+  is sent, or until it leaves the session alone or is
   given up (REQ-H1.11), a `steer`, launch, `recover` or `relaunch` from anyone else SHALL be refused
   with nothing written, so the sender of a message still holds it. Right before the stop the restart SHALL settle the first receipts of the
   unread instructions and of the reminder, so that none is reported as unread later, a restart that
@@ -587,7 +590,7 @@ D-41).
   of REQ-H1.1 to REQ-H1.6 or the way it is read changes, and for no other change to the same files.
   A wrong record or a new version of the checks SHALL start the period again. Time in which the
   setting is off, the automatic layer is paused, or no check runs (two checks further apart than
-  twice the check interval) SHALL NOT count toward the 7 days, and does not start the period again. A
+  twice the check interval then in force) SHALL NOT count toward the 7 days, and does not start the period again. A
   period still open after twice its length SHALL be raised to the operator; for this the days on
   which no check ran count, those with the setting off do not. A record of the period that cannot be read SHALL count as an open period. Only the
   operator SHALL turn the real
@@ -608,13 +611,14 @@ D-41).
   restart in a row the mechanism SHALL tell the operator at once, and SHALL NOT remind that session or
   restart it a third time until the session finishes a turn, which withdraws the notice, or a person
   clears the count. A restarted session that has not read the fixed message within one span's length
-  of its sending SHALL NOT be restarted; the operator SHALL be told once, with the instructions still unsent and the
+  of its sending SHALL NOT be restarted; the operator SHALL be told once, naming the instructions still unsent and the
   two commands of REQ-H1.11. A count that cannot be read SHALL be taken as two. The count SHALL be kept
   apart from the crash count of REQ-A1.4, and a worker REQ-A1.4 disabled SHALL NOT be restarted.
   *(Cites: D-40, D-3.)*
 - **REQ-H1.11** Reminders and restarts SHALL serialize under the existing lock primitive (REQ-G1.3),
   so a second watcher does nothing. A session found ended at the moment of acting SHALL be left as
-  it is. After a pass that died or a stop that failed, the same or the next pass SHALL first continue
+  it is, with the receipts the restart had settled for unread instructions taken back. After a pass that died before the
+  fixed message was known to be sent, or a stop that failed, the same or the next pass SHALL first continue
   every process the stop left suspended, whether or not another one has ended. When none of the
   processes recorded before the stop (REQ-H1.7) has ended, it SHALL read them again one check later
   and, when all still run, leave the session as it was: take back every receipt it settled and open
@@ -622,7 +626,7 @@ D-41).
   session left as it was SHALL NOT be restarted in that turn when the stop had begun, and the operator
   SHALL be told once; when the stop had not begun, a later check SHALL judge it again on the evidence
   gathered before, which the open restart does not discard. A restart whose stop ended any process and that then failed, or whose pass died before the fixed message was known to be sent,
-  is half-way. It SHALL NOT be retried; the operator SHALL be told once, with the instructions still
+  is half-way. It SHALL NOT be retried; the operator SHALL be told once, naming the instructions still
   unsent, one command that finishes the restart from where it stands, and one that gives it up. A
   restart is half-way too when the session has not read the fixed message in time (REQ-H1.10), or
   when an instruction cannot be sent after that message was read, because the session ended, its

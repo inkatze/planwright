@@ -389,7 +389,8 @@ difference. The session id is read from the first event after the fixed message.
 a receipt but missing from the conversation file is sent again; one the file shows as read, without a
 receipt, is not, nor is one the session reads between the last check and its end. A copy recorded
 but not known to be sent is not sent again, nor is its original at a second restart, and the operator
-gets its text once. Each record that cannot be taken, a
+is told of it once; no notice or audit line holds an instruction's text, only its id and the place the
+text is kept. Each record that cannot be taken, a
 file that lacks the launch message, and one that leaves it open whether it holds an instruction
 refuse before the stop.
 
@@ -407,7 +408,8 @@ the fixed message comes first, then, once it was read, the unread instructions, 
 in order, without the reminder and with their overrides, and no unread report follows, not even when
 the pass dies after the fixed message; a `steer`, launch, `recover` or `relaunch` from another caller
 during the stop, the resume, the wait for that message or a half-way state is refused with nothing
-written; a pending prompt is untouched; no commit,
+written; the restarted stand-in still runs after the watch loop that restarted it was stopped; a
+pending prompt is untouched; no commit,
 branch, worktree or forge call is made. `[design-level]`: no other script stops and resumes a live
 session.
 
@@ -437,9 +439,10 @@ restarted.
 
 ### REQ-H1.11 — Races, half-way failure, pause and audit [test]
 
-Two passes at once make one restart. A session that ends before the stop stays ended. A stop that
+Two passes at once make one restart. A session that ends before the stop stays ended, and
+its unread instructions are reported as unread. A stop that
 ends only part of the session, a failed resume, a pass killed between stop and resume and one killed
-between resume and fixed message each give one notice with the unsent instructions and no retry; the
+between resume and fixed message each give one notice, naming the unsent instructions, and no retry; the
 command it names finishes the restart from each of these states, as launched, and so it does for a
 session that never read the fixed message, and after the command itself was cut off. A session that
 read the message between the notice and the command is not ended. In none of them does the rung
