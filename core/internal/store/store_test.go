@@ -412,6 +412,20 @@ func TestDecisionLogIsAFileTheStoreIndexes(t *testing.T) {
 	}
 }
 
+// REQ-E1.16: the index finds a decision by the digest of its call, and holds
+// none for an entry about no call.
+func TestTheDecisionIndexHoldsTheCallDigest(t *testing.T) {
+	s := open(t, options(t))
+	for _, call := range []string{"call:sha256:1", ""} {
+		if err := s.LogDecision(t.Context(), DecisionEntry{Session: "x", Outcome: "deny", Tier: "floor", Digest: "sha256:1", Call: call}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if n := s.one(t, "SELECT count(*)||'/'||count(call) FROM decisions WHERE call='call:sha256:1' OR call IS NULL"); n != "2/1" {
+		t.Errorf("entries/with a call digest: %s, want 2/1", n)
+	}
+}
+
 // REQ-B1.9: pruning past a configured age or size writes its own record.
 func TestPruningRecordsItself(t *testing.T) {
 	o := options(t)

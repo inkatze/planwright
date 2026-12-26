@@ -17,7 +17,8 @@ While its live switch is on:
 
 - **Delivery.** It delivers each prompt, answer and report to its owner's inbox
   within `core_delivery_bound`, and again each `core_redelivery_interval` until
-  the owner acknowledges it. An item for a session the daemon itself runs is
+  the owner acknowledges it, save the operator's own answer to a question, which
+  is delivered once ([the operator's answers](shadow-hook.md#the-operators-answers)). An item for a session the daemon itself runs is
   also written to that session, each time as a message that opens a turn; one a
   session raised itself is not. An item the operator owns is pushed to them.
 - **Escalation.** A prompt or a result its owner neither reads nor answers for
@@ -142,6 +143,7 @@ kept.
 
 No launch goes through the daemon: `Launch` is a call inside
 `core/internal/service`, with no operation on the socket. No command reads,
-acknowledges or answers an inbox item, so on a live host each is delivered again
-until one does. Nothing writes approval records yet, so no host can be enabled
-until that lands.
+acknowledges or answers an inbox item, so on a live host each but an operator's
+answer is delivered again until one does. Approval records are written only
+while the `approval-records` switch is on, which it is not yet, so no host can
+be enabled until then.

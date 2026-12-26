@@ -1411,9 +1411,9 @@ core_collection_interval: 15m
 core_collection_raise_after: 16
 core_collection_idle: 1d
 # Service mode (docs/core-rewrite/service-mode.md): how long an owner may wait
-# for a prompt, answer or report the core delivers; how long one stays
-# unacknowledged before it is delivered again; how often the daemon runs the
-# store's upkeep; and how often it looks for a new
+# for a prompt, answer or report the core delivers; how long one, other than
+# an operator's answer, stays unacknowledged before it is delivered again; how
+# often the daemon runs the store's upkeep; and how often it looks for a new
 # install. These, the store's limits above but core_snapshot_keep and the two
 # mission_control_escalation settings rule the whole host, so the core reads
 # them from this file and the adopter overlay alone.

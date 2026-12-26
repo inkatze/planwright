@@ -80,7 +80,7 @@ func run(ctx context.Context, args []string, clk clock.Clock, out, errw io.Write
 
 func dispatch(ctx context.Context, args []string, clk clock.Clock, out, errw io.Writer) int {
 	if len(args) == 0 {
-		fmt.Fprintln(errw, "usage: planwright --version | replay | fixtures | must-allow | workflow-steps | step-record | step-run | fleet-state | orchestrate-lock | sessions | hook | shadow | live-switch | verb | verbs-live | pre-push-check | kickoff-publish | doctor | review-loop | readiness | sandbox | record-broker | kill-switch | guard | host | service")
+		fmt.Fprintln(errw, "usage: planwright --version | replay | fixtures | must-allow | workflow-steps | step-record | step-run | fleet-state | orchestrate-lock | sessions | hook | shadow | live-switch | verb | verbs-live | pre-push-check | kickoff-publish | doctor | review-loop | readiness | sandbox | record-broker | kill-switch | approval | guard | host | service")
 		return exitUsage
 	}
 	switch args[0] {
@@ -113,6 +113,8 @@ func dispatch(ctx context.Context, args []string, clk clock.Clock, out, errw io.
 		return kickoffPublishCmd(ctx, args[1:], out, errw)
 	case "kill-switch":
 		return killSwitchCmd(ctx, args[1:], clk, out, errw)
+	case "approval":
+		return approvalCmd(ctx, args[1:], clk, out, errw)
 	case "host":
 		return hostCmd(ctx, args[1:], clk, out, errw)
 	case "service":

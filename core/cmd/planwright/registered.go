@@ -13,6 +13,7 @@ import (
 	"github.com/inkatze/planwright/core/internal/question"
 	"github.com/inkatze/planwright/core/internal/readiness"
 	"github.com/inkatze/planwright/core/internal/recorder"
+	"github.com/inkatze/planwright/core/internal/records"
 	"github.com/inkatze/planwright/core/internal/redact"
 	"github.com/inkatze/planwright/core/internal/reviewloop"
 	"github.com/inkatze/planwright/core/internal/sandbox"
@@ -39,6 +40,7 @@ var registered = []liveswitch.Slice{
 	readiness.Slice,
 	reviewloop.Slice,
 	sessions.Slice,
+	records.Slice,
 }
 
 // floorJudges are the packages that judge a floor disagreement: the floor, the

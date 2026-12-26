@@ -332,8 +332,13 @@ slice's `Live`; the step recorders ([the step machine](step-machine.md));
 `planwright sandbox profile`, the launch path that asks the profile's `Live`
 ([sandbox.md](sandbox.md)); `planwright review-loop` ([the review
 loop](review-loop.md)); `planwright readiness judge`
-([readiness](readiness.md)); and the registry and lock calls, the session
-path's turn and `planwright sessions move` ([sessions](sessions.md)). The
+([readiness](readiness.md)); the registry and lock calls, the session
+path's turn and `planwright sessions move` ([sessions](sessions.md)); and the
+operator's answers ([shadow-hook.md](shadow-hook.md#the-operators-answers)),
+where `planwright hook pretooluse` calls `Rebase` and asks `Live`, `planwright
+hook posttooluse` also calls `Observe` while the switch is off, `planwright
+approval ask` asks `Current` and `Live`, and raising a worker's prompt reads
+the switch's state from the store. The
 sandbox launch path does not call `Rebase`, but the hook's shadow run records a
 changed profile, so a launch before that run's next input still finds the
 switch as it was.

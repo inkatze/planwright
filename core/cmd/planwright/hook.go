@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"cmp"
 	"context"
 	"errors"
@@ -26,6 +27,7 @@ import (
 	"github.com/inkatze/planwright/core/internal/policy"
 	"github.com/inkatze/planwright/core/internal/question"
 	"github.com/inkatze/planwright/core/internal/readiness"
+	"github.com/inkatze/planwright/core/internal/records"
 	"github.com/inkatze/planwright/core/internal/reviewloop"
 	"github.com/inkatze/planwright/core/internal/sandbox"
 	"github.com/inkatze/planwright/core/internal/service"
@@ -62,9 +64,10 @@ const (
 	callMargin = time.Second
 )
 
-const hookUsage = "usage: planwright hook pretooluse|permissiondenied [--store <dir>] [--root <dir>]"
+const hookUsage = "usage: planwright hook pretooluse|posttooluse|permissiondenied [--store <dir>] [--root <dir>]"
 
-// hookCmd runs one harness hook event: it decides and logs, and prints no
+// hookCmd runs one harness hook event: it decides and logs, save at
+// posttooluse, which only hands over the operator's answer, and prints no
 // decision but the live question check's return of a question or the live
 // engine's answer. A failure must refuse nothing, so it exits exitFailed,
 // usage errors included, never the 2 the harness reads as a refusal. Once an
@@ -116,7 +119,7 @@ func runHook(ctx context.Context, args []string, clk clock.Clock, out, errw io.W
 		return errors.New(hookUsage)
 	}
 	event := args[0]
-	if event != "pretooluse" && event != "permissiondenied" {
+	if event != "pretooluse" && event != "posttooluse" && event != "permissiondenied" {
 		return fmt.Errorf("unknown event %s; %s", strconv.Quote(event), hookUsage)
 	}
 	flags := flag.NewFlagSet("hook", flag.ContinueOnError)
@@ -146,6 +149,9 @@ func runHook(ctx context.Context, args []string, clk clock.Clock, out, errw io.W
 	if err != nil {
 		return err
 	}
+	if event == "posttooluse" {
+		return errors.Join(recordAnswers(ctx, s, *root, input), s.Close())
+	}
 	// A policy that does not load leaves the last one kept in force, and its
 	// error is the hook's.
 	routine, loadErr := policy.Load(ctx, floor.New(), s, *root, policy.File(*root, filepath.Dir(p.dir)))
@@ -158,13 +164,24 @@ func runHook(ctx context.Context, args []string, clk clock.Clock, out, errw io.W
 		h.Questions = questions(b, *root, m)
 		h.Live = engineLive(s, m, routine)
 		h.Profile = &corehook.Profile{Switch: m, Layout: profileLayout(p.dir, os.UserHomeDir)}
-		h.Out = out
-		h.After = afterCall{b: b, p: p, root: *root, s: s, m: m, rules: routine.Digest, input: input, note: func(err error) {
+		var said bytes.Buffer
+		h.Out = io.MultiWriter(out, &said)
+		inbox := afterCall{b: b, p: p, root: *root, s: s, m: m, rules: routine.Digest, input: input, note: func(err error) {
 			if err != nil {
 				fmt.Fprintln(errw, "planwright: hook: service mode, which changes no answer:", oneLine(err.Error()))
 			}
-		}}.run
+		}}
+		kind := ""
+		h.After = func(ctx context.Context, e store.DecisionEntry) {
+			kind = e.Kind
+			inbox.run(ctx, e)
+		}
 		err = h.PreToolUse(ctx, input)
+		if !refuses(said.Bytes()) {
+			if unkept := recordShown(ctx, s, m, *root, kind, input); unkept != nil {
+				fmt.Fprintln(errw, "planwright: hook: the answer records, which change no answer:", oneLine(unkept.Error()))
+			}
+		}
 		if after := afterAnswer(ctx, s, *root, p.dir); after != nil {
 			fmt.Fprintln(errw, "planwright: hook: the core's turn, which changes no answer:", oneLine(after.Error()))
 		}
@@ -286,7 +303,7 @@ func rulesInForce(root string) func(ctx context.Context, slice, judged string) (
 				return "", err
 			}
 			return r.Digest, nil
-		case sandbox.Slice.Name, service.Slice.Name, stepmachine.Slice.Name, readiness.Slice.Name, reviewloop.Slice.Name, sessions.Slice.Name:
+		case sandbox.Slice.Name, service.Slice.Name, stepmachine.Slice.Name, readiness.Slice.Name, reviewloop.Slice.Name, sessions.Slice.Name, records.Slice.Name:
 			return "", nil
 		}
 		return "", fmt.Errorf("no rules are known for slice %s", slice)
@@ -474,15 +491,15 @@ func shadowCmd(ctx context.Context, args []string, clk clock.Clock, out, errw io
 	}
 	// With no events home every decision is unrecorded: the report still
 	// names an allowed floor act, which needs no record to be wrong.
-	records := map[string]shadow.Record{}
+	logged := map[string]shadow.Record{}
 	if *events != "" {
-		if records, err = shadow.ReadRecords(*events); err != nil {
+		if logged, err = shadow.ReadRecords(*events); err != nil {
 			return fail(err)
 		}
 	}
 	fmt.Fprintf(out, "code\t%s\t%s\n", version, revision())
 	fmt.Fprint(out, rows)
-	r := shadow.Run(entries, records)
+	r := shadow.Run(entries, logged)
 	r.Print(out)
 	if why := r.Failure(); why != "" {
 		return fail(errors.New(why))

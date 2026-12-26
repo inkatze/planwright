@@ -191,6 +191,10 @@ func Digest(text string) string {
 	return "sha256:" + hex.EncodeToString(sum[:])
 }
 
+// ReviewDigest names a review's exact text: its body and its comments file,
+// "" for none, together.
+func ReviewDigest(body, comments string) string { return Digest(body + "\x00" + comments) }
+
 // approved spends the record the call names for the act, whose target names
 // the row's repository as the row spells it; a call naming none,
 // or one that does not match, is refused with the record as its path.
@@ -320,7 +324,7 @@ func (r *Runner) review(ctx context.Context, a verb.Args) (*verb.Refusal, error)
 			return unreadable(a.Verb, err), nil
 		}
 		if !p.Automated {
-			if refusal := r.approved(ctx, a, Approval{Act: verb.PRReview, Target: r.Row.Repo + "#" + n, Text: Digest(body + "\x00" + string(comments))}); refusal != nil {
+			if refusal := r.approved(ctx, a, Approval{Act: verb.PRReview, Target: r.Row.Repo + "#" + n, Text: ReviewDigest(body, string(comments))}); refusal != nil {
 				return refusal, nil
 			}
 		}
