@@ -419,6 +419,16 @@ func TestTheLandingHoldFollowsTheParallelUnits(t *testing.T) {
 	}
 }
 
+func TestTheLandingHoldShipsAsTheParallelUnits(t *testing.T) {
+	b, err := os.ReadFile(filepath.Join(repo(t), "config", "defaults.yml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "\n" + admission.LandingKey + ": " + admission.ParallelKey + "\n"; !strings.Contains(string(b), want) {
+		t.Errorf("config/defaults.yml does not state %q", strings.TrimSpace(want))
+	}
+}
+
 func TestTheReadingsArePrinted(t *testing.T) {
 	d := newLaunchDesk(t)
 	d.pulls.fail = true
