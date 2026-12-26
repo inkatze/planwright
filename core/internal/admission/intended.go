@@ -27,11 +27,17 @@ func Compare(script map[string]State, core []Reading) Comparison {
 	return Comparison{}
 }
 
-// Same says whether two readings of an input say the same, its reason's words
-// aside.
+// Same says whether two readings of an input say the same, one that a session
+// row left unreadable by the rest of the rows.
 func (r Reading) Same(o Reading) bool {
-	r.Why, o.Why = "", ""
-	return r == o
+	return r.Input == o.Input && r.byTheRest() == o.byTheRest()
+}
+
+func (r Reading) byTheRest() State {
+	if r.Row != "" {
+		return r.Rest
+	}
+	return r.State
 }
 
 func (r Reading) refuses() bool { return r.State != Off && r.State != Clear }

@@ -606,24 +606,46 @@ func TestALaunchThatCouldNotBeComparedIsCountedApart(t *testing.T) {
 	}
 }
 
-// A core reading that is another one the second time has moved, whichever way.
+// REQ-H1.14: a difference that lasts counts, whichever row cannot be read when.
+// What the core reads by the rest of the rows is what moves.
 func TestALaunchWhoseCoreReadingMovedIsNotCompared(t *testing.T) {
-	const clears = `printf 'usage\tclear\t\nbound\tclear\t\n'`
-	for what, begin := range map[string]func(*launchDesk) string{
-		"a row that could not be read, then a held bound": func(d *launchDesk) string {
-			d.session("mc-beta-torn", "format\t2")
-			return `rm "$SESSIONS/mc-beta-torn"; `
-		},
-		"a held bound, then a row that cannot be read": func(*launchDesk) string { return `echo x >"$SESSIONS/mc-beta-torn"; ` },
+	const (
+		torn  = `echo x >"$SESSIONS/mc-beta-torn"; `
+		first = `echo x >"$SESSIONS/mc-aaa"; `
+		goes  = `rm "$SESSIONS/mc-beta-torn"; `
+		fewer = `rm "$SESSIONS/mc-alpha-a"; `
+	)
+	for what, tc := range map[string]struct {
+		torn    bool
+		between string
+		moved   bool
+	}{
+		"the row that could not be read goes":     {true, goes, false},
+		"a row that cannot be read comes":         {false, torn, false},
+		"another such row sorts first":            {true, first, false},
+		"a session ends beside such a row":        {true, fewer, true},
+		"a session ends and such a row comes":     {false, torn + fewer, true},
+		"the rest holds as before, the row stays": {true, "", false},
 	} {
 		d := newLaunchDesk(t)
 		d.busy()
-		d.script("launch-holds.sh", `SESSIONS='`+filepath.Join(d.fleet, "mission-control", "sessions")+`'; `+begin(d)+clears)
+		if tc.torn {
+			d.session("mc-beta-torn", "format\t2")
+		}
+		d.script("launch-holds.sh", `SESSIONS='`+filepath.Join(d.fleet, "mission-control", "sessions")+`'; `+tc.between+
+			`printf 'usage\tclear\t\nbound\tclear\t\n'`)
 		if rc, out, errw := d.launch("observe", "--reading", "usage=clear", "--reading", "bound=clear"); rc != exitOK || out != "" || errw != "" {
 			t.Errorf("%s: exit %d, %q, %q", what, rc, out, errw)
 		}
-		if got := leftOut(t, d.storeDir, d.clk, admission.Slice.Name); got != "not compared, "+holdsMoved+": 1" {
-			t.Errorf("%s: left out %q", what, got)
+		differs, left := "bound", ""
+		if tc.moved {
+			differs, left = "", "not compared, "+holdsMoved+": 1"
+		}
+		if _, got := d.shadow(); got != differs {
+			t.Errorf("%s: differs on %q, want %q", what, got, differs)
+		}
+		if got := leftOut(t, d.storeDir, d.clk, admission.Slice.Name); got != left {
+			t.Errorf("%s: left out %q, want %q", what, got, left)
 		}
 	}
 }
