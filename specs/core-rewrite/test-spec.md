@@ -1,7 +1,7 @@
 # Core rewrite — Test Spec
 
 **Status:** Ready
-**Last reviewed:** 2026-12-24
+**Last reviewed:** 2026-12-25
 **Format-version:** 2
 **Execution:** derived — see the status render
 
@@ -223,6 +223,34 @@ before the delivery, is refused.
 A completion with a resolved step missing its record is refused, and a
 skipped step with its skip recorded counts as recorded; a convergence
 completion after a pass that applied a change is refused.
+
+### REQ-C1.14 — What the last review pass is [test]
+
+At a fixture convergence point, a review whose last pass applied a change keeps
+the completion refused after each of these is recorded behind it: a skipped
+skill step, a skipped prompt step, a limited one, one that failed with posture
+`continue`, and a command step that left the head as it was. A second review
+step whose last pass applied nothing lets it complete. Behind a review whose
+last pass applied nothing, a command step that moved the head has the completion
+refused, and so does a failed step with posture `continue` that moved it. A loop
+whose last pass applied nothing, with a commit made after that pass and before
+the step ended, has it refused, and one further pass that applies nothing lets
+it complete, or a second one where the first one's record starts before that
+commit; the same step with no such commit completes at once, and so does
+one with a commit made after the step ended. A loop record of the step that
+cannot be read has the completion refused. A point with command steps only
+completes once each has a record, an unreadable loop record in the work tree
+notwithstanding. A review skipped on a resume decides as the record it stands
+on: one whose last pass applied a change has the completion refused until a
+further pass of it, begun in the resumed run, applies nothing, and one whose last
+pass applied nothing lets it complete. A step halted under posture
+`continue` stands in for no review. Of two reviews that both failed with posture
+`continue`, the first alone having moved the head, the completion is refused. A point whose one review applied a change and
+then failed with posture `continue` has its completion refused; the same review
+failed with its head unmoved does not hold it. With no loop recorded, or one
+holding no pass, a review recorded as applied has the completion refused and one
+recorded as passed does not. A review that ends failed under posture `halt`
+after a pass that applied a change ends its point halted.
 
 ### REQ-C1.5 — Records only through the verbs [test + manual]
 
@@ -703,6 +731,17 @@ fix round between, reports the defect.
 An untouched file over budget is retried once and reported; a touched file
 over budget fails.
 
+### REQ-G1.19 — Where the changed-files rule holds [test]
+
+With one fixture report holding a file over the limit: a pull request that did not
+change the file passes, the file run once more alone and named in the output; a
+pull request that changed it fails; a run of the default branch fails, whatever its
+last commit changed. A pull request that changed no test file fails on a mean per
+file, and on a slowest shard, at its limit. A pull request whose diff cannot be
+read fails on the file over the limit. A retry that cannot be run is named in the
+output, and the pull request passes; so does one whose retry fails. A local run warns and passes. No case starts
+the suite.
+
 ### REQ-G1.16 — One launch admission check that reads the purpose (supersedes REQ-G1.11's entry) [test]
 
 An unreadable or refused usage, load, session or readiness read holds launches
@@ -800,8 +839,9 @@ each a line saying so, and hold no ready flip that was not held before.
 
 ### REQ-G1.6 — Tiers resolved per launch kind and step [test]
 
-Resolver fixtures cover each launch kind and step kind; a default change
-without a cited measurement fails the defaults check.
+Resolver fixtures cover each launch kind and step kind; a change to
+a cost measure's default (REQ-H1.16) without a cited measurement fails the
+defaults check.
 
 ### REQ-G1.7 — Idle end and measured handover threshold [test]
 
@@ -843,7 +883,24 @@ setting is off (test). A window open at twice its length raises an
 Awaiting-input entry (test). Each go-live task's record cites its shadow
 window (its configured length, by REQ-H1.12's defaults; for Tasks 7 and 8 at
 least one decision from every session type) and its clean close under
-REQ-H1.14 (manual).
+REQ-H1.14 (manual). The two checks that carry no switch have their own entry,
+REQ-H1.16.
+
+### REQ-H1.16 — Two CI checks apply once merged [test]
+
+With every live switch off, a fixture pull request that changed a test file over
+its budget fails and one that did not is not failed by it (REQ-G1.4's entry),
+and a changed cost default with no cited measurement fails the defaults check
+(REQ-G1.6's entry). The live-switch registrations name the launch admission
+check and the model tiers and neither of the two checks, and a search of the
+hooks, the core's verbs and the launch scripts finds no call to either by
+itself. The defaults check passes a change that cites its measurement, one that
+only rewords a comment beside a listed default, and one to a default outside its
+committed list of settings. It fails a second change to a listed default that
+leaves its earlier citation and the file it names as they were, and one that
+names a file not committed. It fails where what changed cannot be read, and on a
+list that leaves out a cost measure D-17 names or gives one neither a setting nor
+the words that it has none.
 
 ### REQ-H1.13 — A window restarts on its check, not on a release, and the old one stays in view (supersedes REQ-H1.11's entry) [test]
 
@@ -920,6 +977,32 @@ late record is excused, and one missing any single sign, or stored with no
 start head, is not (Task 14.2). *No-path slice:* only a refusal of a
 must-allow case spoils it (Task 1.9). The real-sandbox run is recorded on a
 sandbox-capable host (manual, Task 7.2).
+
+### REQ-H1.17 — What the step machine's trial counts [test]
+
+*Not compared:* in a fixture run the machine refuses a step by no listed entry,
+and the trial's write to the store fails at the next completion. The run's
+completion after that is a difference, the one passed over is tallied as
+uncounted with the reason "not compared", and a third completion agrees. The
+same run with every completion compared counts the refusal once. A completion
+the machine itself refuses and the trial never compares is tallied as uncounted,
+and the run's next completion agrees. *Excused or not:* each of these refusals
+is logged as intended and leaves the window clean: a loop inside the step's
+times whose last pass applied a change; one whose last pass applied nothing,
+with the step's end head past that pass's; and a command step whose two heads
+differ, behind a clean review or behind one recorded as applied with no loop. A
+lone failed review whose two heads differ is excused too. A review recorded as applied with no loop
+recorded, or one holding no pass, and nothing behind it, spoils the window, and
+so does each of the three beside a refusal no entry lists. *Loop records:* a one-pass loop recorded
+as self-review records it is read by the step machine and adds nothing to the
+review loop's window; a fixture copy of the `polish` or the `self-review` skill
+that leaves out a verb that starts the loop, begins or ends a pass, or ends the
+loop fails the check. A loop started as one pass refuses a second, and a
+self-review run as a pass of `polish` records none. A completion whose loop
+record cannot be read is tallied as uncounted by the run's next compared
+completion, and is a difference where the
+machine also refuses it, or a step whose refusal counts with it, for a reason no
+entry lists.
 
 ### REQ-H1.15 — The core's turn, slice by slice, the engine held [test + manual]
 
