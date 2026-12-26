@@ -497,11 +497,15 @@ func TestTheSwitchStaysOffWithoutACleanWindow(t *testing.T) {
 func TestAThrownKillSwitchGivesTheHoldsBack(t *testing.T) {
 	d := newLaunchDesk(t)
 	d.turn(store.SwitchOn)
-	was := launchKilled
-	launchKilled = func(context.Context, *store.Store) (bool, error) { return true, nil }
-	t.Cleanup(func() { launchKilled = was })
-	if rc, out, _ := d.run("deciding"); rc != exitOK || out != "switch\toff\n" {
-		t.Errorf("exit %d, %q", rc, out)
+	if rc, out, errw := d.run("deciding"); rc != exitOK || out != "switch\tlive\n" {
+		t.Errorf("live: exit %d, %q, %q", rc, out, errw)
+	}
+	approve(t, d.storeDir, "rec-1", store.ActKillSwitch)
+	if rc, out, errw := killSwitch(t, "throw", "--store", d.storeDir, "--root", repo(t), "--approval", "rec-1", "--commit", "c0ffee"); rc != exitOK {
+		t.Fatalf("throwing it: exit %d, %q, %q", rc, out, errw)
+	}
+	if rc, out, errw := d.run("deciding"); rc != exitOK || out != "switch\toff\n" {
+		t.Errorf("thrown: exit %d, %q, %q", rc, out, errw)
 	}
 }
 
