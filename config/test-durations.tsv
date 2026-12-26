@@ -19,7 +19,6 @@ test-resolve-steps.sh	76.473
 test-mc-usage.sh	71.402
 test-spec-validate.sh	69.580
 test-policy-guard.sh	69.144
-test-fleet-streamjson.sh	69.032
 test-worker-command-guard-shapes.sh	66.245
 test-inception-secret-screen-archives.sh	66.173
 test-fleet-streamjson-readerless.sh	64.555
@@ -134,6 +133,7 @@ test-core-launcher.sh	22.257
 test-ready-flip-review.sh	22.213
 test-core-compare.sh	22.182
 test-allocation-feedback.sh	21.995
+test-fleet-streamjson.sh	21.833
 test-fleet-stop-hl.sh	21.743
 test-check-duties.sh	21.712
 test-mission-control-launch-retire.sh	21.583
@@ -166,6 +166,7 @@ test-inception-fanout.sh	17.756
 test-mc-readiness-legacy-done.sh	17.545
 test-full-suite-run.sh	17.436
 test-worker-command-guard-loaders.sh	17.378
+test-fleet-streamjson-alarm.sh	17.282
 test-tower-queue-lease.sh	17.154
 test-fleet-adversarial-concurrency.sh	16.815
 test-poll-until.sh	16.795
@@ -179,6 +180,7 @@ test-tower-floor-branch-move.sh	15.797
 test-fleet-cleanup-process.sh	15.413
 test-ready-flip.sh	15.377
 test-worker-command-guard-widened.sh	15.305
+test-fleet-streamjson-launcher-row.sh	15.300
 smoke-worker-dispatch.sh	15.059
 test-policy-guard-spec-branch-push.sh	14.955
 test-mc-readiness-walk.sh	14.938
@@ -208,6 +210,8 @@ test-inception-gate-writes.sh	12.885
 test-mc-reclaim.sh	12.841
 test-mc-snapshot.sh	12.813
 test-fleet-dispatch-reconcile.sh	12.741
+test-fleet-streamjson-recover.sh	12.447
+test-fleet-streamjson-answer.sh	12.311
 test-inception-secret-screen-leadin.sh	12.301
 test-orchestrate-select-deps.sh	12.243
 test-mc-main-red.sh	12.075
