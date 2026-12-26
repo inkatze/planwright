@@ -44,9 +44,9 @@ const (
 
 // launchDeadline bounds an admission, which reads the forge, and
 // shadowDeadline the shadow's comparison, which a launch waits on while the
-// check decides nothing. raiseDeadline bounds what is told after either, in a
-// time of its own: one event of an input that could not be read, or the record
-// of one launch or tier of a trial.
+// check decides nothing. raiseDeadline bounds what is told once a judgement or a
+// comparison is over, a tier's too: one event of an input that could not be
+// read, or the record of one launch or tier of a trial.
 var (
 	launchDeadline = time.Minute
 	shadowDeadline = 20 * time.Second
