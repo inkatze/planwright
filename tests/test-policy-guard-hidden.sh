@@ -96,6 +96,39 @@ for w in 'scripts/full-suite-run.sh --' scripts/fleet-dispatch-env.sh 'scripts/d
   expect defer "[worker] a syntax check of ${w%% *} stays deferred"
 done
 
+echo "# the same scripts before a write, in the mission-control tier"
+FIXHOME="$SANDBOX/fixhome"
+INSTALLED="$FIXHOME/.claude/plugins/cache/planwright/planwright/0.98.0"
+mkdir -p "$FIXHOME/.claude"
+mc() { HOME=$FIXHOME pg mission-control "$1"; }
+for w in 'full-suite-run.sh --run 123456 --' 'fleet-dispatch-env.sh --identity h s:1' \
+  'detached-run.sh start --dir /srv/x --' 'bounded-run.sh -k 10 5' 'compute-route.sh --task check --'; do
+  for c in 'tee README.md' 'perl -pi -e 1 README.md'; do
+    mc "scripts/$w $c"
+    expect deny "[mission-control] $w $c is refused"
+    mc "bash scripts/$w $c"
+    expect deny "[mission-control] bash $w $c is refused"
+  done
+  mc "scripts/$w sed -n p README.md"
+  expect deny "[mission-control] $w sed is refused, a read included"
+  mc "scripts/$w mise run check"
+  expect defer "[mission-control] $w with a routine command stays deferred"
+  mc "$INSTALLED/scripts/$w tee $FIXHOME/.claude/settings.json"
+  expect deny "[mission-control] the installed $w refuses a settings write"
+  mc "$INSTALLED/scripts/$w cat $FIXHOME/.claude/settings.json"
+  expect deny "[mission-control] the installed $w refuses a settings file"
+done
+for c in "--emit-launch claude --settings $INSTALLED/config/worker-settings.json --model opus" \
+  "claude --settings $INSTALLED/config/worker-settings.json --worktree task-5 '/execute-task demo 5'" \
+  "--inbound accept claude -p --name t --settings $INSTALLED/config/tower-settings.json --output-format json '/orchestrate --watch'" \
+  "--emit-launch --root $INSTALLED claude --worktree a -- 'Read /srv/x/brief.md and follow it exactly.'" \
+  "--root $INSTALLED claude 'install the hooks, then view the log'"; do
+  for tier in worker tower mission-control; do
+    HOME=$FIXHOME pg "$tier" "$INSTALLED/scripts/fleet-dispatch-env.sh $c"
+    expect defer "[$tier] a claude launch through the installed wrapper stays deferred: ${c//"$INSTALLED"\//}"
+  done
+done
+
 echo "# routine commands stay deferred"
 ROUTINE=(
   "git commit -m \"\$(cat <<'EOF'${NL_}feat: guard git push --force spellings and gh api merges${NL_}${NL_}git rebase origin/main is denied.${NL_}EOF${NL_})\" && git push origin HEAD"

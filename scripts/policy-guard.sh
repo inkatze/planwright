@@ -7066,7 +7066,9 @@ RE_MC_INPLACE_NAMES='(^|[^[:alnum:]_.-]|'$RE_MC_SPLIT_S')((perl|ruby)[0-9.]*|awk
 # guard does not read (mc_unwrap reads RE_MC_WRAPPER's); the shells, the
 # interpreters, find, xargs and eval are read their own ways. Every name here
 # enters the runner check, RE_MC_RUNNER listing it or not.
-RE_MC_OPAQUE_NAMES='ionice|gtimeout|chronic|watch|flock|unbuffer|caffeinate|strace|ltrace|chroot|unshare|systemd-run|fakeroot|parallel|script|ssh|tmux|screen|taskset|chrt|su|runuser|setpriv|nsenter|bwrap|sg|entr|rlwrap|pkexec|at|batch|numactl|prlimit|setarch|linux32|linux64|faketime|xvfb-run|dbus-run-session|firejail|cpulimit|cgexec|choom|runcon|sshpass'
+# RE_MC_OWN_NAMES holds planwright's own (mc_launch_line reads one of them).
+RE_MC_OWN_NAMES='(full-suite-run|fleet-dispatch-env|detached-run|bounded-run|compute-route)[.]sh'
+RE_MC_OPAQUE_NAMES='ionice|gtimeout|chronic|watch|flock|unbuffer|caffeinate|strace|ltrace|chroot|unshare|systemd-run|fakeroot|parallel|script|ssh|tmux|screen|taskset|chrt|su|runuser|setpriv|nsenter|bwrap|sg|entr|rlwrap|pkexec|at|batch|numactl|prlimit|setarch|linux32|linux64|faketime|xvfb-run|dbus-run-session|firejail|cpulimit|cgexec|choom|runcon|sshpass|'$RE_MC_OWN_NAMES
 RE_MC_OPAQUE_RUNNER='^('$RE_MC_OPAQUE_NAMES')$'
 # An opaque runner opening a statement, past its words: the tool after it may
 # be any of them.
@@ -7149,6 +7151,24 @@ mc_installed_root_re() {
 mc_installed_script() {
   mc_installed_root_re || return 1
   [[ $1 =~ ^$MC_ROOT_RE'scripts/'[A-Za-z0-9._-]+\.sh$ ]]
+}
+
+# mc_launch_line <index> — 0 when the words of SW from <index> are
+# fleet-dispatch-env.sh, its own options and claude: what follows is claude's
+# to read, a prompt or a profile, and no command.
+mc_launch_line() {
+  local k=$(($1 + 1)) n=${#SW[@]}
+  [ "$1" -lt "$n" ] || return 1
+  case ${SW[$1]##*/} in fleet-dispatch-env.sh) ;; *) return 1 ;; esac
+  while [ "$k" -lt "$n" ]; do
+    case ${SW[$k]} in
+      --check | --emit-launch) k=$((k + 1)) ;;
+      --launch-token | --root | --fleet-home | --spec-root | --session-record | --tmpdir | --inbound) k=$((k + 2)) ;;
+      --identity) k=$((k + 3)) ;;
+      *) break ;;
+    esac
+  done
+  [ "$k" -lt "$n" ] && [ "${SW[$k]}" = claude ]
 }
 
 # mc_literal_var <name> — 0, with the value in MC_VAR_VAL, when the command
@@ -9445,9 +9465,12 @@ XEOF_RUN
         SW[0]=$MC_RW
       fi
       # One of planwright's own scripts at the installed root reads what it is
-      # handed, apart from the two that write configuration.
+      # handed, apart from the two that write configuration and those that run
+      # it (a claude launch aside).
       if mc_installed_script "${SW[0]}"; then
         case ${SW[0]##*/} in install.sh | mc-config.sh) emit_deny "$MC_SETTINGS_DENY" ;; esac
+        lc "${SW[0]##*/}"
+        [[ $LC =~ ^$RE_MC_OWN_NAMES$ ]] && ! mc_launch_line 0 && emit_deny "$MC_SETTINGS_DENY"
         continue
       fi
       case ${SW[0]} in
@@ -9478,7 +9501,7 @@ XEOF_RUN
     # that command operands the guard never sees, so it refuses too.
     lc "${SW[0]//[\"\'\\]/}"
     runner=${LC##*/}
-    if [ "$vi" -gt 0 ] || [[ $runner =~ $RE_MC_RUNNER ]] || [[ $runner =~ $RE_MC_OPAQUE_RUNNER ]]; then
+    if [ "$vi" -gt 0 ] || [[ $runner =~ $RE_MC_RUNNER ]] || { [[ $runner =~ $RE_MC_OPAQUE_RUNNER ]] && ! mc_launch_line 0; }; then
       k=0
       c=''
       ci=''
@@ -9565,6 +9588,10 @@ XEOF_RUN
           rmode=lead
         elif [[ ${LC##*/} =~ $RE_MC_OPAQUE_RUNNER ]]; then
           rmode=word
+        elif [ $((vi + 1)) -lt "${#SW[@]}" ] && [[ ${LC##*/} =~ ^(ba|z|da|k|mk)?sh$ ]] && ! mc_launch_line $((vi + 1)); then
+          # A shell given one of planwright's own by path runs it.
+          lc "${SW[$((vi + 1))]//[\"\'\\]/}"
+          [[ ${LC##*/} =~ ^$RE_MC_OWN_NAMES$ ]] && rmode=word
         fi
         if [ -n "$rmode" ]; then
           c=''

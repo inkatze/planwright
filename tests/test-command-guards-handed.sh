@@ -82,6 +82,8 @@ allow fleet-streamjson.sh status a
 defer orchestrate-meta-step.sh dispatch a 1 --backend b --prompt-file c -- --agents d
 allow orchestrate-meta-step.sh dispatch a 1 --backend b --prompt-file c -- --model opus
 allow orchestrate-meta-step.sh dispatch a 1 --backend b --prompt-file c
+defer pr-agent-review.sh --image a --pr 1
+allow pr-agent-review.sh --help
 defer fleet-remote.sh --host a compute --worktree /b --check
 defer fleet-remote.sh --host a compute --test tests/test-a.sh
 allow fleet-remote.sh --host a compute --task check
@@ -98,6 +100,8 @@ defer check-panel-mod.sh --root a
 allow check-panel-mod.sh
 defer substrate-attribute.sh --class-map --repo-root a
 allow substrate-attribute.sh --partition a --as-of 2026-01-01
+defer substrate-partition.sh --repo-root a
+allow substrate-partition.sh
 defer trial-restarts.sh --base a
 allow trial-restarts.sh --say a
 defer step-run.sh command a
@@ -196,14 +200,17 @@ echo "### a script with a line that runs its arguments is accounted for"
 # These run a word list the script builds itself, a fixed program, or a call
 # the guards judge by another rule.
 NOT_HANDED='
+allocation-feedback     its sibling script
 anchor-sweep            its sibling script
 check-backend-capability-drift  a file it reads and does not run
 check-steps             its sibling script
 control-plane-baseline  a git command the script builds
 core-fetch              the installed core, on a fixed argument
+fleet-cleanup           its sibling script
 fleet-dispatch-worktree a tmux command the script builds
 fleet-presence          its sibling script
 fleet-state             the installed core, on one verb of its own
+fleet-stuck-detector    its sibling script
 fleet-sweep             its sibling scripts
 fleet-tower-launch      a launch the script builds
 flight-sweep            a gh command the script builds
@@ -225,14 +232,21 @@ resolve-steps           its sibling scripts
 spec-store-worktree     a git command the script builds
 step-record             the installed core, which writes and reads records
 tower-force-push        a git command the script builds
+tower-loop-comms        its sibling script
+tower-loop-log          its sibling script
+tower-reply-hook        its sibling script
+venture-task            its sibling script
 worker-command-guard    its own functions
 '
 START='(^[[:space:]]*|[;&|({!][[:space:]]*|then |else |do |if |(^|[^_-])exec |[$][(])'
 RUNS="$START"'"[$]@"'
-RUNS="$RUNS|$START"'"[$][a-z_]+" "[$][@1-9]"'
+RUNS="$RUNS|$START"'"[$][A-Za-z_]+" "[$][@1-9]"'
+RUNS="$RUNS|$START"'([.]|source) "?[$][1-9@]|^[[:space:]]*"[$][{][a-z_]+\[@\][}]"'
 RUNS="$RUNS|(ba)?sh -c '[.] "'"[$]'
 RUNS=$RUNS'|:-[$][a-z_]*root/scripts/|MISE_TRUSTED_CONFIG_PATHS='
 RUNS=$RUNS'|(^|[^a-z.-])(ba)?sh -c "?[$]|(^|[^A-Za-z_])eval "?[$][0-9@*]|(^|[^_-])exec "?[$][A-Za-z_{]'
+RUNS=$RUNS'|(^|[^a-z.-])(ba)?sh "[$][1-9@]"|(^|[^A-Za-z_-])(while|until|time|env|command|xargs|nohup) "[$]@"'
+RUNS=$RUNS'|(^|[^a-z-])docker run |cd "[$][a-z_]+" && .*mise '
 runs_arguments() {
   grep -v '^[[:space:]]*#' "$1" | grep -vE '^[[:space:]]*[A-Za-z_]+=\(' | grep -Eq "$RUNS"
 }
@@ -273,6 +287,16 @@ exec "$@"
 bash -c '. "$1"' _ "$lib"
 tool=${TOOL:-$root/scripts/a.sh}
 MISE_TRUSTED_CONFIG_PATHS=$root mise tasks
+"$TOOL" "$@"
+. "$1"
+"${args[@]}"
+sh -c "$1"
+eval "$1"
+exec "$tool" run
+/bin/bash "$1"
+time "$@"
+docker run --rm "$image"
+(cd "$dir" && mise tasks)
 EOF
 if [ -n "$HANDED" ] && [ "$(grep '^HANDED_SCRIPTS=' "$WORKER")" = "$(grep '^HANDED_SCRIPTS=' "$TOWER")" ]; then
   pass "both guards name the same scripts"

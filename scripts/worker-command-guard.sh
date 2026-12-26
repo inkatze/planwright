@@ -4868,7 +4868,7 @@ mdlint_configs_ok() {
 # handed_call passes the forms that name none and those a guard judges by rules
 # of its own; a script added here with no arm there asks for every call but a
 # bare or --help one.
-HANDED_SCRIPTS='base-merge-test behavioral-eval bounded-run check-bash32 check-core-pin check-diff-scoped check-entry-points check-guard-wiring check-hook-contracts check-panel-mod check-test-hermeticity compute-route core-compare core-compare-calls core-install-smoke deliver detached-run fleet-attention-watch fleet-dispatch-env fleet-dispatch-headless fleet-remote fleet-streamjson fleet-usage-mirror full-suite-run install-smoke mc-eval-cadence mc-kb measure-test-time orchestrate-meta-step prompt-eval review-backtest review-backtest-refresh review-loop review-reverify run-tests smoke-worker-dispatch step-run step-run-shell substrate-attribute substrate-bakeoff tmux-launch-stub-tmux tmux-launch-stub-worker tmux-stub trial-restarts'
+HANDED_SCRIPTS='base-merge-test behavioral-eval bounded-run check-bash32 check-core-pin check-diff-scoped check-entry-points check-guard-wiring check-hook-contracts check-panel-mod check-test-hermeticity compute-route core-compare core-compare-calls core-install-smoke deliver detached-run fleet-attention-watch fleet-dispatch-env fleet-dispatch-headless fleet-remote fleet-streamjson fleet-usage-mirror full-suite-run install-smoke mc-eval-cadence mc-kb measure-test-time orchestrate-meta-step pr-agent-review prompt-eval review-backtest review-backtest-refresh review-loop review-reverify run-tests smoke-worker-dispatch step-run step-run-shell substrate-attribute substrate-bakeoff substrate-partition tmux-launch-stub-tmux tmux-launch-stub-worker tmux-stub trial-restarts'
 
 # handed_script <path>: 0 when <path> is one of HANDED_SCRIPTS, its name left
 # in HANDED: by name under any casing a case-insensitive filesystem runs, or as
@@ -4954,7 +4954,7 @@ handed_call() {
     base-merge-test:* | check-bash32:* | check-core-pin:* | check-diff-scoped:* | check-entry-points:* | \
       check-guard-wiring:* | check-hook-contracts:* | fleet-attention-watch:* | \
       fleet-remote:* | mc-eval-cadence:* | mc-kb:* | review-backtest:* | review-backtest-refresh:* | \
-      review-loop:start | smoke-worker-dispatch:* | substrate-attribute:*)
+      review-loop:start | smoke-worker-dispatch:* | substrate-attribute:* | substrate-partition:*)
       for ((j = i + 1; j < cwn; j++)); do
         case $HANDED:${cw[j]} in
           check-bash32:--bash* | check-diff-scoped:--runner* | check-hook-contracts:--hooks*) return 0 ;;
@@ -4967,7 +4967,7 @@ handed_call() {
           # compute runs the named worktree's commit, or its test file.
           fleet-remote:compute) extra=1 ;;
           fleet-remote:--worktree* | fleet-remote:--test*) [ "$extra" = 0 ] || return 0 ;;
-          mc-eval-cadence:--fixture* | substrate-attribute:--repo-root*) return 0 ;;
+          mc-eval-cadence:--fixture* | substrate-attribute:--repo-root* | substrate-partition:--repo-root*) return 0 ;;
           mc-kb:cmd:*) return 0 ;;
           review-backtest:--reviewer | review-backtest:--reviewer=*) return 0 ;;
           review-backtest-refresh:--annotate-cmd* | review-loop:--gate-file*) return 0 ;;
