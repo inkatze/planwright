@@ -226,6 +226,16 @@ fixture
 set_policy unit-owner
 runs_pr_agent
 echo green >"$GHS/ci"
+echo 20 >"$GHS/comments_stall"
+started=$SECONDS
+RF_GH_TIMEOUT=1 run_helper evaluate --spec specs/demo --task 1
+check "a stalled comment read is cut at the per-read bound and named as unread" \
+  grep -q "ci-rollup	fail	no PR-Agent run has finished on .*the pull request's comments could not be read" <<<"$OUT"
+check "and that stall does not hold the evaluation past the bound either" [ $((SECONDS - started)) -lt 15 ]
+fixture
+set_policy unit-owner
+runs_pr_agent
+echo green >"$GHS/ci"
 printf '[%s]\n' "$(cubic_review 1111111111111111111111111111111111111111 '**0 issues found across 2 files.**')" >"$GHS/reviews"
 run_helper flip --spec specs/demo --task 1
 check "a cubic review of an older head only leaves the head owing PR-Agent's run (exit 4)" [ "$CODE" = 4 ]

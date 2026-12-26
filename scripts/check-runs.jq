@@ -182,3 +182,15 @@ def latest_check_runs: drop_superseded_cancels | map(select(base_state_check | n
   | group_by(if .value.context == null and (.value.workflowName // "") == "" then ["solo", .key] else (.value | check_context) end)
   | map(latest_review_kept)
   | sort_by(.key) | map(.value);
+
+# A pull request in gh pr view's shape in, the rows scripts/bot-review.sh
+# judges from it out: the opt-out, then `check<TAB><name><TAB><state>` per
+# latest run, a commit status told apart by a fourth field, `status`, since
+# it is no run.
+def bot_review_rows:
+  def clean: tostring | gsub("[\t\r\n]"; " ");
+  (if pr_agent_optout then "optout\tpr-agent" else empty end),
+  ((.statusCheckRollup // []) | latest_check_runs[]
+    | "check\t" + ((.name // .context // "-") | clean) + "\t"
+      + (if (.conclusion // "") != "" then .conclusion else (.state // "PENDING") end | clean)
+      + (if .context != null then "\tstatus" else "" end));

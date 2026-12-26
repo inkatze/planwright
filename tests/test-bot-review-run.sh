@@ -1,0 +1,112 @@
+#!/bin/bash
+# Suite for the run evidence of scripts/bot-review.sh: a PR-Agent run whose
+# check is not on the head. Every case asks scripts/mc-readiness.sh and
+# scripts/ready-flip.sh about the same pull request and wants one answer.
+#
+# Runs standalone under /bin/bash (the bash 3.2 floor):
+#   ./tests/test-bot-review-run.sh
+set -u
+LC_ALL=C
+export LC_ALL
+unset CDPATH
+unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR GIT_OBJECT_DIRECTORY GIT_CONFIG_PARAMETERS GIT_CONFIG_COUNT
+
+here=$(cd "$(dirname "$0")" && pwd)
+repo_root=$(cd "$here/.." && pwd)
+
+failures=0
+fail() {
+  echo "FAIL: $1" >&2
+  failures=$((failures + 1))
+}
+ok() { echo "ok: $1"; }
+
+# shellcheck source=tests/lib/bot-review-fixture.sh
+. "$here/lib/bot-review-fixture.sh"
+
+# The workflow runs no second review of a head its marker names with success.
+NEW_HEAD="push a new head, as a further run skips this one, then add the bot-review label"
+advised() { # advised <label> <step>: both answers of the last ask name the step
+  case $R_OUT in *"$2"*) ok "$1: the readiness check names the step" ;; *) fail "$1: the readiness check lacks '$2': $R_OUT" ;; esac
+  case $F_OUT in *"$2"*) ok "$1: the flip names the step" ;; *) fail "$1: the flip lacks '$2': $F_OUT" ;; esac
+}
+
+comment_run
+both "a run started by a comment, its review posted, no check on the head" yes
+forge_reset
+both "no review at all" no "no PR-Agent run"
+
+comment_run
+comments "$(review "$BOT" "$POSTED")" "$(marker alice 4475.1 "$head" success)"
+both "a person's comment in the marker's shape" no "was last written by alice, not the PR-Agent workflow"
+comment_run
+comments "$(review "$BOT" "$POSTED")" "$(marker "$BOT" 4475.1 "$head" success "$BOT")"
+both "a marker the workflow edited in place" yes
+comment_run
+comments "$(review "$BOT" "$POSTED")" "$(marker "$BOT" 4475.1 "$head" success alice)"
+both "the workflow's marker, edited by a person" no "was last written by alice, not the PR-Agent workflow"
+advised "the workflow's marker, edited by a person" "$NEW_HEAD"
+comment_run
+comments "$(review "$BOT" "$POSTED")" "$(marker alice 4475.1 "$head" success "$BOT")"
+both "a person's marker, edited by the workflow" no "was last written by alice, not the PR-Agent workflow"
+comment_run
+comments "$(review alice "$POSTED" "$BOT")" "$(marker "$BOT" 4475.1 "$head" success)"
+both "a person's review, edited by the workflow" no "run 4475.1 posted no review"
+comment_run
+comments "$(comment "$BOT" "$POSTED" '<!-- pr-agent:review:full -->
+')" "$(marker "$BOT" 4475.1 "$head" success)"
+both "a review holding no text" no "run 4475.1 posted no review"
+comment_run
+comments "$(review "$BOT" "$POSTED" alice)" "$(marker "$BOT" 4475.1 "$head" success)"
+both "the workflow's review, edited by a person" no "run 4475.1 posted no review"
+comment_run
+comments "$(review alice "$POSTED")" "$(marker "$BOT" 4475.1 "$head" success)"
+both "a person's comment in the review's shape" no "run 4475.1 posted no review"
+comment_run
+comments "$(review "$BOT" "$POSTED")" "$(marker "$BOT" 4475.1 "$OLD" success)"
+both "a review of an older head" no "names 111111111111, not the head"
+comment_run
+comments "$(review "$BOT" "$POSTED")" "$(marker "$BOT" 4475.1 "${head:0:12}" success)"
+both "a marker naming only part of the head" no "not the head"
+comment_run
+comments "$(marker "$BOT" 4475.1 "$head" success)"
+both "a run that posted no review" no "run 4475.1 posted no review"
+advised "a run that posted no review" "$NEW_HEAD"
+comment_run
+comments "$(review "$BOT" 2026-12-24T09:59:59Z)" "$(marker "$BOT" 4475.1 "$head" success)"
+both "another run's review, posted while this one was queued" no "run 4475.1 posted no review"
+comment_run
+comments "$(review "$BOT" 2026-12-24T10:09:01Z)" "$(marker "$BOT" 4475.1 "$head" success)"
+both "another run's review, posted after this one's marker" no "run 4475.1 posted no review"
+comment_run
+comments "$(review "$BOT" "$POSTED")" "$(marker "$BOT" 4475.1 "$head" failure)"
+both "a run that failed" no "reports failure"
+comment_run
+attempt 4475 1 PR-Agent in_progress ''
+both "a run still going" no "attempt 4475.1 is IN_PROGRESS"
+advised "a run still going" "ask again once run 4475.1 has finished and can be read"
+comment_run
+attempt 4475 1 PR-Agent completed skipped
+both "a skipped attempt" no "attempt 4475.1 is SKIPPED"
+comment_run
+attempt 4475 1 ci completed success
+both "another workflow's run" no "belongs to ci, not PR-Agent"
+comment_run
+rm -rf "$forge/attempt-4475"
+both "an attempt that cannot be read" no "attempt 4475.1 was not read"
+advised "an attempt that cannot be read" "ask again once run 4475.1 has finished and can be read"
+comment_run
+printf 'not json\n' >"$forge/attempt-4475/attempts/1.json"
+both "an attempt record that does not parse" no "attempt 4475.1 was not read"
+comment_run
+rm -f "$forge/comments.json"
+both "comments that cannot be read" no "the pull request's comments could not be read"
+comment_run
+checks "$BUILD" "$(agent_check COMPLETED FAILURE)"
+both "a good comment run beside a red PR-Agent check" no
+
+if [ "$failures" -ne 0 ]; then
+  echo "$failures failure(s)" >&2
+  exit 1
+fi
+echo "all bot-review run tests passed"

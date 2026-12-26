@@ -1,8 +1,8 @@
 # cubic-review.jq — which of cubic's pull request reviews count as a review of
 # the commit they name, for the readers that let one stand in for a
 # PR-Agent run: scripts/pr-agent-reviewed.sh (the ready flip skips a head cubic
-# reviewed), scripts/mc-readiness.sh (the walk asks no PR-Agent run of one)
-# and scripts/ready-flip.sh (the configured flip waits for none on one).
+# reviewed) and scripts/bot-review.sh (the readiness walk and the configured
+# flip ask no PR-Agent run of one).
 # Each prepends this file to its own program, so they never disagree.
 #
 # PR-Agent is the backup to cubic: it counts only when cubic refused for quota

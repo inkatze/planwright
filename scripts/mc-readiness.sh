@@ -79,32 +79,24 @@ THE EVIDENCE file (collect writes it; a fixture may stand in) opens with
                                       condition, but named by a ready or
                                       request-review walk as the check
                                       the operator bypasses at merge
-  require<TAB>pr-agent                the repository runs PR-Agent, the bot
+  require<TAB>pr-agent[<TAB>label|request|-]
+                                      the repository runs PR-Agent, the bot
                                       review: once per head, on the draft
                                       when a review is requested or the
                                       bot-review label is added, and the
-                                      ready flip waits for it unless cubic
-                                      reviewed the head (a cubicreview row)
+                                      ready flip waits for it; the last field
+                                      is what its workflow says starts it
   state<TAB>draft|ready               whether the pull request is a draft
   flip<TAB><time>                     when the pull request was last marked
                                       ready (its ready_for_review event)
   born<TAB><name><TAB><time>          when the workflow run of a check was
                                       created, which a queued check cannot
                                       say itself
-  botmark<TAB><login><TAB><run>.<attempt><TAB><head><TAB><status><TAB><time>
-                                      one per PR-Agent run marker comment
-                                      (`<!-- pr-agent-run: ... -->`) on the
-                                      pull request: its author, the
-                                      run attempt, the head it reviewed,
-                                      its status and when it was last edited
-  botattempt<TAB><run>.<attempt><TAB><workflow><TAB><started><TAB><conclusion>
-                                      the run attempt behind a marker the
-                                      workflow (github-actions[bot]) posted
-                                      at the head
-  cubicreview<TAB><commit>            one per review of cubic's that
-                                      scripts/cubic-review.jq counts, a
-                                      quota or limit refusal never one,
-                                      with the commit it reviewed
+  botmark<TAB>..., botattempt<TAB>..., botreview<TAB>...,
+  cubicreview<TAB><commit>, botunread<TAB>...
+                                      the bot-review evidence beside the
+                                      checks, as scripts/bot-review.sh read
+                                      prints and defines it
   thread<TAB><id><TAB>open|resolved   one per review thread
   finding<TAB><reviewer><TAB><id><TAB>answered|unanswered
                                       an automated reviewer's thread
@@ -161,10 +153,11 @@ THE WALK refuses, each failure one line:
     out of the evidence, so a pull request whose only check is that one
     has none), or any check outside SUCCESS, NEUTRAL and
     SKIPPED, whatever the rollup says;
-  - where PR-Agent is required, a pull request with no PR-Agent run at its
-    head. The review runs on the draft, fired by a review request or the
-    bot-review label once the other checks are green, and the flip waits for
-    it, so a ready pull request can merge at once: a draft with none is told
+  - where PR-Agent is required, a pull request whose head no bot reviewed, as
+    scripts/bot-review.sh judge says (its --help states what counts), the
+    same answer scripts/ready-flip.sh goes by. The review runs on the draft,
+    fired by a review request or the bot-review label once the other checks
+    are green, and the flip waits for it, so a ready pull request can merge at once: a draft with none is told
     to request it (request-review, below), a ready one with none is refused.
     A spec-only draft (below) is not asked: its flip fires the review, as the
     kickoff flip does, and once ready it needs that run like any other. The
@@ -173,15 +166,10 @@ THE WALK refuses, each failure one line:
     flip. A code change on a finding is a new head and needs one more run. A
     skipped run is the opt-out only where the workflow's own job condition
     skips it: the skip-pr-agent label, a dependabot author or a head from
-    another repository (an optout row); any other skip counts as no run. A
-    re-run after a fix round reviews the head while its check stays on the
-    commit the run first fired at, so a run marker stands in for the check:
-    the latest one github-actions[bot] posted for a run attempt, naming the
-    full head with status success, whose attempt is a PR-Agent one, has a
-    start time read and finished green. Any other marker is named and not
-    counted. A head cubic reviewed (a cubicreview row naming the full head)
-    needs no PR-Agent run, draft or ready: PR-Agent is the backup for a head
-    cubic refused for quota or limit, or left unreviewed;
+    another repository (an optout row); any other skip counts as no run.
+    A head cubic reviewed needs no PR-Agent run, draft or ready: PR-Agent is
+    the backup for a head cubic refused for quota or limit, or left
+    unreviewed;
   - a pending check on a ready pull request, told by its run's creation time:
     created at or after the flip, it is the flip's own run and only has to
     finish; created before the flip and still running at it, the flip came
@@ -223,7 +211,7 @@ Usage:
       gap is its due bot review and the post-pr point that waits on it,
       request-review<TAB><head> then pending<TAB>bot-review<TAB><detail>,
       pending<TAB>post-pr<TAB><detail> per such gap (and any bypass lines):
-      request a review on the draft (scripts/request-reviewer.sh), wait for
+      start the review on the draft as the bot-review detail says, wait for
       the run it fires, answer its findings and record post-pr against it,
       then walk again; the flip follows a ready walk. request-review exits 4
       like not-ready, so a caller that only checks for exit 0 never reads it
@@ -424,30 +412,23 @@ END {
 }' "$1"
 }
 
-# The awk both verdicts share. A check named PR-Agent is the bot review: it
-# runs on the draft, on a review request or the bot-review label, and the flip
-# waits for it, so it is judged like any check. On a ready pull request a
-# pending run is told apart by when it was created: one created before the
-# flip that was still running at it means the flip came too early; one created
+# The awk both verdicts share. A check named PR-Agent is judged like any
+# check here; whether the head is reviewed is scripts/bot-review.sh's to say.
+# On a ready pull request a pending run is told apart by when it was created:
+# one created before the flip that was still running at it means the flip came too early; one created
 # at or after the flip is the flip's own and only has to finish. Without a
 # state, a flip time or a run's creation time, a pending check reads as
 # plainly pending.
 CHECK_FUNCS='
 function pass_check(s) { return s == "SUCCESS" || s == "NEUTRAL" || s == "SKIPPED" }
 function pending_check(s) { return s == "PENDING" || s == "IN_PROGRESS" || s == "QUEUED" || s == "EXPECTED" || s == "WAITING" || s == "REQUESTED" }
-function bot_check(n) { return n ~ /^PR-Agent( |$)/ }
 # stage(pending_only): from the collected check rows, count the checks that
-# count (nc), note a PR-Agent one (botseen; a skip only with the opt-out row,
-# else botskip) and queue each failing one, or each pending one when
+# count (nc) and queue each failing one, or each pending one when
 # pending_only, in ck[]. It runs once, at the END, so row order in the evidence
 # never matters.
 function stage(pending_only,    i) {
   for (i = 1; i <= nraw; i++) {
     nc++
-    if (bot_check(rn[i])) {
-      if (rs[i] == "SKIPPED" && !botoptout) botskip = 1
-      else botseen = 1
-    }
     if (pending_only ? pending_check(rs[i]) : !pass_check(rs[i])) ck[++nck] = rn[i] "\t" rs[i]
   }
 }
@@ -466,7 +447,6 @@ $1 == "state" { state = $2 }
 $1 == "flip" { flip = $2 }
 $1 == "born" { born[$2] = $3 }
 $1 == "check" { rn[++nraw] = $2; rs[nraw] = $3 }
-$1 == "optout" && $2 == "pr-agent" { botoptout = 1 }
 '
 
 # unfinished_awk <evidence>: the finished-checks verdict. Only a check still
@@ -491,7 +471,15 @@ END {
 # walk <evidence> <conditions>: the verdict; returns 4 when not ready, 1
 # when the walk itself fails.
 walk() {
-  walk_awk "$@"
+  wk_bot=$(/bin/bash "$script_dir/bot-review.sh" judge --evidence "$1")
+  case $? in
+    0 | 4) ;;
+    *)
+      printf '%s\n' "$prog: the bot-review evidence could not be judged" >&2
+      return 1
+      ;;
+  esac
+  BOT=$wk_bot walk_awk "$@"
   wk_rc=$?
   case $wk_rc in
     0 | 4) return "$wk_rc" ;;
@@ -502,35 +490,13 @@ walk() {
 walk_awk() {
   awk -F '\t' "$CHECK_FUNCS"'
 function fail(what, detail) { fails[++nf] = "fail\t" what "\t" detail }
-# bot_marker(): 1 when a run marker the PR-Agent workflow posted proves one of
-# its run attempts reviewed the head and finished green, before the flip or
-# after it. A re-run keeps the check on the commit the run first fired at, so
-# only the marker names the head. Only the latest marker of each author and
-# attempt counts; each refused one is named in mwhy.
-function bot_marker(    i, m, a, k, at, latest, order, n, r) {
-  for (i = 1; i <= nmk; i++) {
-    split(mk[i], m, "\t")
-    k = m[1] "\t" m[2]
-    if (!(k in at)) order[++n] = k
-    if (!(k in at) || m[5] >= at[k]) { at[k] = m[5]; latest[k] = mk[i] }
-  }
-  for (i = 1; i <= n; i++) {
-    split(latest[order[i]], m, "\t")
-    r = ""
-    if (m[1] != "github-actions[bot]") r = "marker " m[2] " was posted by " m[1] ", not the PR-Agent workflow"
-    else if (m[3] != head) r = "marker " m[2] " names " (m[3] == "" ? "no commit" : substr(m[3], 1, 12)) ", not the head"
-    else if (m[4] != "success") r = "marker " m[2] " reports " m[4]
-    else if (!(m[2] in att)) r = "attempt " m[2] " was not read"
-    else {
-      split(att[m[2]], a, "\t")
-      if (!bot_check(a[1])) r = "attempt " m[2] " belongs to " a[1] ", not PR-Agent"
-      else if (a[2] == "") r = "attempt " m[2] " has no start time read"
-      else if (!pass_check(a[3])) r = "attempt " m[2] " is " a[3]
-      else return 1
-    }
-    mwhy = mwhy "; run " r
-  }
-  return 0
+BEGIN {
+  # The judge: its verdict line, then what starts a review when one is due.
+  split(ENVIRON["BOT"], said, "\n")
+  split(said[1], verdict, "\t")
+  split(said[2], step, "\t")
+  mwhy = verdict[2] == "" ? "" : "; " verdict[2]
+  advice = step[2]
 }
 FILENAME == ARGV[1] {
   if ($1 == "ready" && ($2 == "steps" || $2 == "evidence" || $2 == "body")) need[$2, ++nn[$2]] = $3
@@ -540,9 +506,6 @@ FILENAME == ARGV[1] {
 FNR == 1 { if ($0 != "# format: 1") { badfmt = 1; exit } ; next }
 $1 == "head" { head = $2 }
 $1 == "require" && $2 == "pr-agent" { needbot = 1 }
-$1 == "botmark" { mk[++nmk] = $2 "\t" $3 "\t" $4 "\t" $5 "\t" $6 }
-$1 == "botattempt" { att[$2] = $3 "\t" $4 "\t" $5 }
-$1 == "cubicreview" { cubic[$2] = 1 }
 $1 == "bypass" { byp[++nb] = $2 "\t" $3 }
 $1 == "thread" && $3 != "resolved" { fail("thread", $2 " is open") }
 $1 == "finding" && $4 != "answered" { fail("finding", $2 " " $3 " is unanswered") }
@@ -591,15 +554,12 @@ END {
   # before the flip counts; one still running at the flip is a too-early flip,
   # which describe() names. A spec-only draft is held for its sign-off alone:
   # its flip fires the review, as the kickoff flip does, and once ready it
-  # needs that run. A head cubic reviewed needs no PR-Agent run: PR-Agent is
-  # the backup for a head cubic refused or left unreviewed.
+  # needs that run. An unsettled run is no missing one: its check refuses.
   # No apostrophe here: this is a shell string.
   speconly = (speconly_head == head)
-  marked = needbot ? bot_marker() : 0
-  nobotrun = needbot && !botseen && !marked && !(head in cubic)
-  if (nobotrun && botskip) mwhy = mwhy "; its PR-Agent check was skipped with no opt-out (neither the skip-pr-agent label, a dependabot author nor a head from another repository)"
+  nobotrun = needbot && verdict[1] != "reviewed" && verdict[1] != "unsettled"
   reviewdue = nobotrun && state == "draft" && !speconly
-  if (nobotrun && state != "draft") fail("bot-review", "no PR-Agent run at " substr(head, 1, 12) "; request a review (scripts/request-reviewer.sh) and wait for its run" mwhy)
+  if (nobotrun && state != "draft") fail("bot-review", "no PR-Agent run at " substr(head, 1, 12) "; " advice " and wait for its run" mwhy)
   if (!speconly) {
     for (i = 1; i <= ncad; i++) {
       # Until the draft review runs, a post-pr gap that may wait on it is
@@ -633,7 +593,7 @@ END {
   }
   if (reviewdue) {
     print "request-review\t" head
-    print "pending\tbot-review\tno PR-Agent run at " substr(head, 1, 12) "; request a review (scripts/request-reviewer.sh) on the draft, then wait for the run it fires" mwhy
+    print "pending\tbot-review\tno PR-Agent run at " substr(head, 1, 12) "; " advice " on the draft, then wait for the run it fires" mwhy
     for (i = 1; i <= np; i++) print "pending\tpost-pr\t" pend[i] "; pending the bot review (PR-Agent) a review request fires, which a post-pr step may wait on"
     for (i = 1; i <= nb; i++) print "bypass\t" byp[i]
     exit 4
@@ -1114,7 +1074,7 @@ collect() {
     def clean: tostring | gsub("[\t\r\n]"; " ");
     "head\t" + .headRefOid,
     "state\t" + (if .isDraft == true then "draft" else "ready" end),
-    (if pr_agent_optout then "optout\tpr-agent" else empty end),
+    bot_review_rows,
     "branch\t" + ((.headRefName // "") | clean),
     "base\t" + ((.baseRefName // "") | clean),
     "total\tfiles\t" + (.changedFiles | if type == "number" then tostring else "-" end),
@@ -1125,9 +1085,6 @@ collect() {
     ((.statusCheckRollup // []) | bypassed_check_runs[]
       | "bypass\t" + ((.name // "-") | clean) + "\t" + ((.conclusion // "") | if . == "" then "UNKNOWN" else . end | clean)),
     (.files[]? | "path\t" + (.path | clean) + "\t" + ((.changeType // "-") | clean)),
-    ((.statusCheckRollup // []) | latest_check_runs[]
-      | "check\t" + ((.name // .context // "-") | clean) + "\t"
-      + (if (.conclusion // "") != "" then .conclusion else (.state // "PENDING") end | clean)),
     ((.statusCheckRollup // []) | latest_check_runs[]
       | (check_run_id // empty) as $run_id
       | "runref\t" + ((.name // .context // "-") | clean) + "\t" + $run_id),
@@ -1219,44 +1176,10 @@ collect() {
       FILENAME == ARGV[1] { if ($1 == "runat" && $3 != "") at[$2] = $3; next }
       $1 == "runref" && ($3 in at) { print "born\t" $2 "\t" at[$3] }' "$cl_tmp/runs" "$cl_tmp/pr" >"$cl_tmp/born" || : >"$cl_tmp/born"
   fi
-  # A PR-Agent re-run keeps its check on the commit the run first fired at,
-  # though it reviews the current head; the run marker comment the workflow
-  # posts names the head it reviewed. Every marker is collected with its
-  # author, for the walk to judge, and the attempt behind each of the
-  # workflow's markers at the head is read for its start and conclusion.
-  # Advisory like the run read: a failed read leaves no row, which the walk
-  # never counts as a review. A draft is read too: its review runs before the
-  # flip. The marker line is the one .github/workflows/pr-agent.yml writes;
-  # change the two together.
-  # shellcheck disable=SC2016 # a jq program
-  if gh api --paginate "repos/$2/issues/$3/comments?per_page=100" --jq '
-    def clean: tostring | gsub("[\t\r\n]"; " ");
-    .[] | ((.body // "") | split("\n")[0]
-      | capture("^<!-- pr-agent-run: id=(?<id>[0-9]+\\.[0-9]+) head=(?<head>[0-9a-f]*) status=(?<status>[a-z_]+) -->$")?) as $m
-    | "botmark\t" + ((.user.login // "-") | clean) + "\t" + $m.id + "\t" + $m.head + "\t" + $m.status + "\t" + ((.updated_at // "") | clean)' \
-    >"$cl_tmp/marks" 2>"$cl_tmp/err"; then
-    while IFS= read -r cl_att; do
-      [ -n "$cl_att" ] || continue
-      cl_row=$(gh api "repos/$2/actions/runs/${cl_att%.*}/attempts/${cl_att#*.}" --jq '
-        def clean: tostring | gsub("[\t\r\n]"; " ");
-        ((.name // "-") | clean) + "\t" + ((.run_started_at // "") | clean) + "\t"
-        + (if (.conclusion // "") != "" then .conclusion else (.status // "pending") end | ascii_upcase | clean)' 2>"$cl_tmp/err") \
-        && printf 'botattempt\t%s\t%s\n' "$cl_att" "$cl_row" >>"$cl_tmp/marks"
-    done <<EOF
-$(awk -F '\t' -v H="$cl_head" '$1 == "botmark" && $2 == "github-actions[bot]" && $4 == H && $3 ~ /^[0-9]+\.[0-9]+$/ && !seen[$3]++ { print $3 }' "$cl_tmp/marks")
-EOF
-  else
-    # A failed read, whose partial output must not stand.
-    : >"$cl_tmp/marks"
-  fi
-  # cubic's reviews, which spare a head it reviewed the PR-Agent run. Advisory
-  # like the marker read: a failed read leaves no row, so the walk asks for
-  # the PR-Agent run as before.
-  if cl_cubic=$(cat -- "$script_dir/cubic-review.jq") \
-    && gh api --paginate "repos/$2/pulls/$3/reviews?per_page=100" --jq "$cl_cubic"' cubic_reviewed_commits | "cubicreview\t" + .' \
-      >"$cl_tmp/cubic" 2>"$cl_tmp/err"; then
-    cat "$cl_tmp/cubic" >>"$cl_tmp/marks"
-  fi
+  # The bot-review evidence beside the checks. A draft is read too: its review
+  # runs before the flip.
+  /bin/bash "$script_dir/bot-review.sh" read --repo "$2" --pr "$3" --head "$cl_head" >"$cl_tmp/marks" 2>"$cl_tmp/err" \
+    || mc_fail "the bot-review evidence read failed: $(sanitize_printable "$(head -c 300 "$cl_tmp/err")")"
   : >"$cl_tmp/steps"
   cl_wt=$4
   # The step readers below run from inside the worktree, so a relative one
@@ -1380,8 +1303,10 @@ EOF
   # before the flip, and on a ready pull request.
   # find, not grep -r --include (busybox grep has no --include) and not a
   # glob (this script runs with globbing off).
-  if [ -n "$(find "$cl_ci/.github/workflows" -name '*.yml' -exec grep -lE '^[^#]*pragent/pr-agent' {} + 2>/dev/null)" ]; then
-    printf 'require\tpr-agent\n' >>"$cl_tmp/require"
+  find "$cl_ci/.github/workflows" -name '*.yml' -exec grep -qE '^[^#]*pragent/pr-agent' {} \; -exec cat {} \; >"$cl_tmp/agent-workflows" 2>/dev/null
+  if [ -s "$cl_tmp/agent-workflows" ]; then
+    cl_starts=$(/bin/bash "$script_dir/bot-review.sh" starts <"$cl_tmp/agent-workflows") || cl_starts='-'
+    printf 'require\tpr-agent\t%s\n' "$cl_starts" >>"$cl_tmp/require"
   fi
   printf '{"tool_name":"Bash","tool_input":{"command":"gh pr ready %s --repo %s"}}' "$3" "$2" >"$cl_tmp/payload"
   if cl_verdict=$(cd "$cl_first" && /bin/bash "$script_dir/ready-guard.sh" <"$cl_tmp/payload" 2>/dev/null); then

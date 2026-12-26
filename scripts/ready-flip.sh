@@ -103,15 +103,12 @@
 #                     planwright/pre-spec-ready-flip statuses excluded; a host
 #                     read that fails is retried within the same bound. Where
 #                     the head's workflows run the PR-Agent image, that green
-#                     includes a finished PR-Agent run on the head: the review
-#                     runs on the draft, on a review request or the
-#                     bot-review label, and the flip waits for it
-#                     (docs/CONTRIBUTING.md, *The bot review*), unless cubic
-#                     reviewed the head (scripts/cubic-review.jq; a review
-#                     list that cannot be read never counts).
-#                     A skipped run counts only with its opt-out (the
-#                     skip-pr-agent label, a dependabot author or a head
-#                     from another repository); any other skip ran no review
+#                     includes a bot review of the head, as
+#                     scripts/bot-review.sh judges it for this helper and
+#                     scripts/mc-readiness.sh alike: the review runs on the
+#                     draft, on a review request or the bot-review label, and
+#                     the flip waits for it (docs/CONTRIBUTING.md, *The bot
+#                     review*). A failed evidence read is no review
 #   ready-guard       scripts/ready-guard.sh defers `gh pr ready <n>`: the
 #                     shipped currency and mergeability floor, called directly
 #                     because the flip runs below any hook
@@ -199,11 +196,12 @@ CHECK_RUNS_JQ=$(cat -- "$SCRIPTS/check-runs.jq" 2>/dev/null) || {
   exit 2
 }
 readonly CHECK_RUNS_JQ
-CUBIC_REVIEW_JQ=$(cat -- "$SCRIPTS/cubic-review.jq" 2>/dev/null) || {
-  printf '%s\n' "ready-flip.sh: cubic-review.jq is missing or unreadable (broken install)" >&2
-  exit 2
-}
-readonly CUBIC_REVIEW_JQ
+for part in bot-review.sh cubic-review.jq; do
+  [ -f "$SCRIPTS/$part" ] && [ -r "$SCRIPTS/$part" ] || {
+    printf '%s\n' "ready-flip.sh: $part is missing or unreadable (broken install)" >&2
+    exit 2
+  }
+done
 BASE_STATE_CHECKS=$(/bin/sh "$SCRIPTS/base-state-checks.sh" 2>/dev/null) || BASE_STATE_CHECKS='[]'
 readonly BASE_STATE_CHECKS=${BASE_STATE_CHECKS:-[]}
 
@@ -904,7 +902,8 @@ pred_review() {
 
 # Judges the latest run of each check context (scripts/check-runs.jq, which
 # pred_ci prepends), over a list rollup_whole has found whole. Takes
-# --argjson ex, base_state and bot (whether a finished PR-Agent run is owed).
+# --argjson ex and base_state. Whether a bot reviewed the head is
+# bot_reviewed's, never this program's.
 # shellcheck disable=SC2016
 ROLLUP_JQ='
   if ((.statusCheckRollup // []) | type) != "array" then empty else
@@ -918,14 +917,9 @@ ROLLUP_JQ='
          elif (.conclusion == "NEUTRAL" or .conclusion == "SKIPPED") then "neutral" else "failing" end)
       end ] as $v
   | ([(.statusCheckRollup // []) | bypassed_check_runs[] | (.name // "-" | tostring)] | join(", ")) as $bypass
-  | pr_agent_optout as $optout
-  | any((.statusCheckRollup // []) | latest_check_runs[];
-      .__typename == "CheckRun" and ((.name // "") | test("^PR-Agent( |$)")) and .status == "COMPLETED"
-      and (.conclusion != "SKIPPED" or $optout)) as $reviewed
   | if any($v[]; . == "failing") then "failing"
     elif any($v[]; startswith("pending")) then
       "pending " + ([$v[] | select(startswith("pending ")) | ltrimstr("pending ")] | join(", "))
-    elif $bot and ($reviewed | not) then "unreviewed"
     elif any($v[]; . == "green") then "green \([$v[] | select(. == "green")] | length)|\($bypass)"
     else "none" end end'
 
@@ -940,13 +934,25 @@ gh_read_secs() {
   printf '%s' "$secs"
 }
 
-# cubic_reviewed_head: whether cubic reviewed the pinned head, which spares it
-# the PR-Agent run (scripts/cubic-review.jq). A failed or timed-out read
-# answers no.
-cubic_reviewed_head() {
-  local commits
-  commits=$(/bin/sh "$SCRIPTS/bounded-run.sh" -k 2 "$(gh_read_secs)" gh api --paginate "repos/{owner}/{repo}/pulls/$PR/reviews?per_page=100" --jq "$CUBIC_REVIEW_JQ cubic_reviewed_commits" 2>/dev/null </dev/null) || return 1
-  printf '%s\n' "$commits" | grep -qx -- "$HEAD_SHA"
+# bot_reviewed <pr view json> <starts>: whether scripts/bot-review.sh finds a
+# bot review of the pinned head, asked over the checks first, so a review they
+# show costs no further read. When not, BOT_WHY and BOT_ADVICE say why and
+# what starts one. Only its exit 0 is a review.
+BOT_WHY='' BOT_ADVICE=''
+bot_reviewed() {
+  local said rows="$SCRATCH/bot-review"
+  BOT_WHY='' BOT_ADVICE='request a review (scripts/request-reviewer.sh)'
+  { printf 'head\t%s\nrequire\tpr-agent\t%s\n' "$HEAD_SHA" "$2" \
+    && printf '%s' "$1" | jq -r --argjson base_state "$BASE_STATE_CHECKS" "$CHECK_RUNS_JQ
+bot_review_rows" 2>/dev/null; } >"$rows" || return 1
+  /bin/bash "$SCRIPTS/bot-review.sh" judge --evidence "$rows" >/dev/null 2>&1 && return 0
+  /bin/bash "$SCRIPTS/bot-review.sh" read --repo '{owner}/{repo}' --pr "$PR" --head "$HEAD_SHA" \
+    --read-seconds "$(gh_read_secs)" >>"$rows" 2>/dev/null || return 1
+  said=$(/bin/bash "$SCRIPTS/bot-review.sh" judge --evidence "$rows" 2>/dev/null) && return 0
+  BOT_WHY=$(sanitize_printable "$(printf '%s\n' "$said" | awk -F '\t' '$1 == "unreviewed" { print $2; exit }')" '')
+  said=$(printf '%s\n' "$said" | awk -F '\t' '$1 == "advice" { print $2; exit }')
+  [ -z "$said" ] || BOT_ADVICE=$said
+  return 1
 }
 
 # rollup_whole <pr view json> — whether its check list is the head's whole
@@ -974,11 +980,16 @@ HEAD_MOVED=0
 # The last rollup verdict's first word, for the core's shadow comparison.
 CI_VERDICT=''
 pred_ci() {
-  local i=0 raw oid verdict bypass greens last='the check rollup could not be read' deadline=$((SECONDS + WAIT_SECS)) bot=false
+  local i=0 raw oid verdict bypass greens last='the check rollup could not be read' deadline=$((SECONDS + WAIT_SECS)) bot=false file starts=-
   # The pinned head's own workflows decide, as the readiness check's do. Only
   # a clean no-match (exit 1) drops the wait: an unreadable tree keeps it.
   git grep -qE '^[^#]*pragent/pr-agent' "$HEAD_SHA" -- '.github/workflows/*.yml' 2>/dev/null
-  [ "$?" = 1 ] || bot=true
+  if [ "$?" != 1 ]; then
+    bot=true
+    starts=$(git grep -lE '^[^#]*pragent/pr-agent' "$HEAD_SHA" -- '.github/workflows/*.yml' 2>/dev/null \
+      | while IFS= read -r file; do git show "$file" 2>/dev/null; done \
+      | /bin/bash "$SCRIPTS/bot-review.sh" starts 2>/dev/null) || starts=-
+  fi
   # The read count bounds the wait, and so does the clock: every nap here ends
   # by the deadline, so only a head re-read, which naps on its own, can
   # overrun it, by that re-read's pauses.
@@ -1009,13 +1020,11 @@ pred_ci() {
       elif ! rollup_whole "$raw"; then
         verdict=truncated
       else
-        verdict=$(printf '%s' "$raw" | jq -r --argjson ex "$EXCLUDED_CONTEXTS" --argjson base_state "$BASE_STATE_CHECKS" --argjson bot "$bot" "$CHECK_RUNS_JQ
+        verdict=$(printf '%s' "$raw" | jq -r --argjson ex "$EXCLUDED_CONTEXTS" --argjson base_state "$BASE_STATE_CHECKS" "$CHECK_RUNS_JQ
 $ROLLUP_JQ" 2>/dev/null) || verdict=''
-        if [ "$verdict" = unreviewed ] && cubic_reviewed_head; then
-          bot=false
-          verdict=$(printf '%s' "$raw" | jq -r --argjson ex "$EXCLUDED_CONTEXTS" --argjson base_state "$BASE_STATE_CHECKS" --argjson bot "$bot" "$CHECK_RUNS_JQ
-$ROLLUP_JQ" 2>/dev/null) || verdict=''
-        fi
+        case $verdict in
+          green\ * | none) [ "$bot" = false ] || bot_reviewed "$raw" "$starts" || verdict=unreviewed ;;
+        esac
       fi
       CI_VERDICT=${verdict%% *}
       case $verdict in
@@ -1037,7 +1046,7 @@ $ROLLUP_JQ" 2>/dev/null) || verdict=''
         moved) ;;
         pending\ *) last="checks still pending: ${verdict#pending }" ;;
         # Waited on like a pending check: a request already made shows up.
-        unreviewed) last="no PR-Agent run has finished on ${HEAD_SHA:0:12}; request a review (scripts/request-reviewer.sh) on the draft and flip once its run finishes" ;;
+        unreviewed) last="no PR-Agent run has finished on ${HEAD_SHA:0:12}${BOT_WHY:+ ($BOT_WHY)}; $BOT_ADVICE on the draft and flip once its run finishes" ;;
         none) last='no check has reported a success' ;;
         *) last='the check rollup could not be read' ;;
       esac
