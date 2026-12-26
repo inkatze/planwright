@@ -2008,3 +2008,34 @@ REQ, D-ID, or `Done when:` condition changes meaning.
 Class: expression-only
 Anchor: `e12059fc38a9bd26c2286929c62f775c9d2e7a56` — computed as
 `scripts/spec-anchor.sh specs/fleet-messaging`
+
+### Amendment 2 (draft 2026-12-26, proposed expression-only) — what the tower command-guard sees of a seam's launch
+
+Anchor re-review: pending
+
+**Trigger.** The command guards read the session options of some launch calls
+before they approve them, so D-19 states its own ground: what the tower
+guard sees of a seam's launch, when it approves the call, and when the call
+can go to the permission prompt.
+
+**Delta.** D-19's guard sentences; what the guard sees, in the same words,
+in Tasks 3 and 4 and the REQ-F1.1 test-spec entry. D-19's decision,
+REQ-B1.1's and Task 4's wholesale approval of the tower launchers, and every
+`Done when:` condition stand. Section 8 above and the changelog's earlier
+entries stay as the record of their time.
+
+**The operator's answer (2026-12-26, relayed through mission control).** The
+note goes with fleet-hardening's launch-line sentence, in the same walk, in
+this wording: "A tower still starts workers and its own replacement the
+normal way without asking; the plan now also says that a launch with other
+extra options can ask first." That is an answer on the wording and no
+sign-off; the text above is not signed.
+
+**Open for the walk.**
+
+- The operator's classification of the change and approval of D-19's
+  wording. A meaning-class ruling mints a D-ID that supersedes D-19 in place
+  of the edit.
+- For a meaning-class ruling, the delta-scoped lens review and its
+  dispositions.
+- `Last reviewed:` on the spec files, the sign-off record and its anchor.

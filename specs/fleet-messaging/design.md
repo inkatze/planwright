@@ -961,15 +961,18 @@ unverified, and Task 4's live check is its verification. No guard is
 re-scoped for the script seams: each seam builds its own launch line after
 validating any
 caller-supplied extras, so `fleet-dispatch-worktree.sh`'s launch-argument
-pin never sees the profile flag, and the tower command-guard
-auto-approves planwright's own scripts wholesale, so it never sees the
-launch either. The meta-tower's subordinate and the continue-as-new
+pin never sees the profile flag, and the tower command-guard sees only
+the call to the seam's script, never the launch line. Outside mission
+control's profile, which approves only the script calls it lists, it
+approves a plainly written call whose session options only pick the model
+or the effort, and a call with other session options can go to the
+permission prompt. The meta-tower's subordinate and the continue-as-new
 handover are prose launches today, and the tower command-guard defers any
 `--settings` it sees in a Bash string, so both move behind
 `scripts/fleet-tower-launch.sh` (Task 4, the same shape as
 `fleet-dispatch-worktree.sh`): it passes the tower profile with
 `--settings`, exports `PLANWRIGHT_MESSAGING_INBOUND=accept`, and is
-approved wholesale like every other planwright script.
+approved wholesale.
 The seam exports `PLANWRIGHT_MESSAGING_INBOUND=accept`
 beside the profile it passes, the layer the probe reads for a `--settings`
 launch (D-17). The profiles' own guard hooks stay dead under `--settings`
@@ -992,6 +995,8 @@ as unnecessary for the script seams, with the two prose launches moved
 behind `fleet-tower-launch.sh`; the exported inbound layer; the handover
 launch; both profile headers and `check:hook-contracts`; the migration
 named as Task 4's.)*
+*(Amended at amendment 2026-12-26: what the tower command-guard sees and
+approves of a seam's launch stated; the decision stands.)*
 
 **Alternatives considered:**
 - The `.claude/settings.local.json` + env-gate pattern (the D-18 shape).
