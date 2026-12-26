@@ -18,6 +18,13 @@ usage gate) depends on Task 1's daemon/audit infrastructure and Task 7's throttl
 recovery) depends on Task 1 and Task 7 (it reacts to the wall prompt, not the proactive read, so it
 is independent of Task 9 and can run in parallel with it).
 
+Tasks 16 to 20 are the 2026-12-25 frozen-session restart extension, in addition to those eleven; IDs
+12 to 15 are left free for the usage-signal amendment. Task 16 (the processor-time reader) and Task
+17 (a relaunch that keeps the session as launched) are independent of each other. Task 18 (the check
+that only logs) needs both, because it judges by the launch record Task 17 extends; Task 19 (the
+reminder and the restart) needs Tasks 17 and 18; Task 20 (the log-only period and the operator's
+decision) needs Task 19, because a change to the checks starts the period again.
+
 ## Tasks
 
 ### Task 1 — Shared floors & daemon infrastructure
@@ -261,6 +268,164 @@ is independent of Task 9 and can run in parallel with it).
 - **Citations:** D-27 · REQ-E1.11, REQ-E1.7, REQ-F1.3, REQ-F1.4, REQ-G1.2, REQ-G1.5
 - **Estimated effort:** 1 day
 
+### Task 16 — Processor-time reader
+
+- **Deliverables:** A read-only script that takes a session's process and start time, finds every
+  process descended from it, and prints each one's id, start, state and processor time in the
+  system's finest unit; a comparison of two such readings that answers `none`, `some` or `unknown`;
+  the control reading of the tick process beside the session; a measurement of healthy waiting and
+  idle sessions on Linux and macOS, and of the longest model request and foreground command the
+  installed Claude Code allows, written into `docs/fleet.md`.
+- **Done when:** on Linux and macOS, a fixture process blocked on a read answers `none`, one that
+  wakes once a second answers `some`, and one whose child works while it waits answers `some`; a
+  changed process set, a reused process id, an unreadable value, a stopped, traced or
+  uninterruptible process, and a control that shows no time each answer `unknown`; no exit code or
+  word of the script equals the death predicate's `dead`, asserted by a test; the measurement shows
+  the least rise of a healthy session over 15 minutes to be at least ten times the unit on both
+  systems, or the task stops and raises it to the operator; the shipped span is longer than both
+  measured limits; tests and CI pass.
+- **Dependencies:** 1
+- **Citations:** D-34, D-35 · REQ-A1.11, REQ-H1.4, REQ-H1.5
+- **Estimated effort:** 2 days
+
+### Task 17 — Relaunch that keeps the session as launched
+
+- **Deliverables:** The launch record extended by the digests of the profile and of the session
+  record's permission policy, the sandbox in force, the model and effort in force, every other launch
+  argument, the owner, the place in the event stream where each launch and resume began, and the
+  digests of the parts of the other Claude settings files that decide what a session may do, of
+  planwright's scripts that judge a permission and the hook registry that wires them, of the project's
+  tool-server file, of the hooks, with the scripts they run, the tool servers, and the tool approvals
+  in skills and commands that other enabled plugins bring, of the Claude
+  configuration folder's path and of the model's address and provider, and the versions of Claude Code and planwright; an
+  as-launched form of `scripts/fleet-streamjson.sh relaunch` that resumes under them, registered
+  again under the recorded owner, or refuses before the stop; each steer's text and override kept in
+  the session's state directory until the conversation file holds it, the way that file holds a
+  message sent in the middle of a turn taken from a real session; the record taken before the stop
+  and the checks after the resume (REQ-H1.7); the fixed message and, once it was read, the unread
+  instructions sent again in order, the first receipts settled; a way to see an unread message from
+  another channel, such as another session's.
+- **Done when:** a fixture session relaunched in the as-launched form reports the same session id,
+  profile, permission policy, sandbox, opt-ins, model, effort, further launch arguments and owner,
+  and the plain form behaves as before; a profile or a permission policy whose content changed, a
+  sandbox switched on or off since, a permission rule added to the user's or the project's Claude
+  settings, a default mode, hook, plugin, tool server or sandbox setting changed there, a changed
+  project tool-server file, another enabled plugin whose hooks, hook scripts, tool servers
+  or tool approvals changed, a changed
+  planwright script that judges a permission or hook registry, another Claude configuration folder, another model address, a launch without the
+  extended record, and a conversation file that lacks the launch message or
+  leaves it open whether it holds an instruction are refused with the session still running, and no
+  record holds the folder's path or the address in clear; two
+  unread instructions, one with several lines, arrive once each, whole and in order, after the fixed
+  message, one first sent under an override included, one already read is not sent again, nor is one
+  the conversation file shows as read without a receipt, nor one the session reads right before it
+  ends, one with a receipt that the file lacks is, and no unread report follows for any of them or for the
+  reminder; no instruction is sent before the resumed session has read the fixed message, and a
+  `steer`, launch, `recover` or `relaunch` from another caller is refused from the start of the
+  restart to its last message; another
+  session id in its first event is reported and holds the instructions back; an unread message from
+  another session is seen and refuses the restart, or, where the harness gives no way to see one, the task stops and
+  raises it to the operator; a fixture that alters an uncommitted file, the index, the head or the
+  start of the conversation file between stop and resume yields a report naming it and the held
+  messages, no repair and no message until they are released, while a refresh of the index that
+  changes no entry yields none; a record that cannot be written refuses before the stop; no message
+  sent in this form opens work the session was not doing, checked against `scripts/retask-guard.sh`;
+  a pending permission prompt is neither answered nor closed by any path; tests and CI pass.
+- **Dependencies:** 1
+- **Citations:** D-38 · REQ-H1.7, REQ-H1.8
+- **Estimated effort:** 3 days
+
+### Task 18 — Frozen-session check, logging only
+
+- **Deliverables:** The check in the session keeper's watch pass: coverage, the turn state, the
+  waits, with a record of the processes there when the session finished starting and of those seen
+  below it since, and a read-only way to see a session's open questions and answers in the core's
+  store, the two spans, the rule for a second silent session and the command that clears its
+  exclusion; the setting `fleet_frozen_restart` (`off`, `log`, `on`; shipped `log`) and the span and
+  period lengths, each configurable upward only; the would-act records and the follow-up of each; the
+  period's own record, with the least rise and the Claude Code versions read, kept up after the
+  period closed, and a command that shows it; the version of the checks; the documentation in `docs/fleet.md` and
+  `docs/options-reference.md`, and the pointer in `doctrine/fleet-coordination-floor.md`.
+- **Done when:** with `log`, a frozen stand-in worker yields one "would remind" and one "would
+  restart" record with its readings, and an assertion shows that no message was sent and no process
+  signalled; one fixture for each wait in REQ-H1.6, each excluded session in REQ-H1.2 and each void
+  case in REQ-H1.5 yields no such record; a state made unreadable yields none; two frozen stand-ins,
+  frozen together or some minutes apart, yield one notice and no act; a stand-in that wakes after
+  its record makes it wrong and starts the period again, and so does a new version of the checks,
+  while a change elsewhere in the same files does not; a test fails when the code of the checks
+  changed and nobody decided on its version; a period with too few sessions read, or without the
+  test session, does not close; `on` from a repository's layer is refused, and `on` set before the
+  period closed, or before the checks changed, stays `log` after the closing too and says so; with a
+  new Claude Code version an `on` goes back to `log` until it is set again, with one notice that
+  names the limits of REQ-H1.4 to check, and the
+  closed period stays closed; time with the setting `off`, the layer paused or no check running does
+  not count toward the period and does not start it again, while days without a check, unless the
+  setting is `off`, do count toward its raise; the
+  pause switch stops the check and voids its spans; no model is called; tests and CI pass.
+- **Dependencies:** 1, 2, 16, 17
+- **Citations:** D-34, D-35, D-37, D-39, D-41 · REQ-A1.10, REQ-A1.11, REQ-H1.1, REQ-H1.2, REQ-H1.5,
+  REQ-H1.6, REQ-H1.9, REQ-F1.3, REQ-F1.4, REQ-G1.2, REQ-G1.5
+- **Estimated effort:** 3 days
+
+### Task 19 — The reminder and the restart
+
+- **Deliverables:** The fixed reminder and its receipt check; the restart through Task 17's form,
+  under the existing lock with every condition read again; the count of restarts in a row, the notice
+  and the command that clears the count; the handling of a second watcher, a session that ended, a
+  failure after the stop and a pass that died half-way; the command that finishes such a restart, the
+  one that gives it up and the one that releases held messages; the audit lines.
+- **Done when:** with `on` and a closed fixture period, a frozen stand-in is reminded once and
+  restarted once, with its conversation, files, owner and unread instructions kept; a stand-in that
+  reads the reminder, uses any processor time, shows an event, or comes to wait for an answer at any
+  point up to the stop is left running; two passes at once make one restart; a session that ends
+  just before the stop is left ended with one audit line; a failed resume, a pass killed between stop
+  and resume or between resume and fixed message, and a restarted stand-in that never reads that
+  message each give one notice with the unsent instructions and no retry, and the command it names
+  finishes the restart as launched, each instruction arriving once, also when that command was itself
+  cut off once, and never ends a stand-in that has read the message by then; with a profile changed
+  after the stop it ends nothing and names the difference and the command that gives the restart up;
+  a stand-in that ends, loses its input channel or fills it between the fixed message and the last
+  instruction gives the same notice, finishing resumes it, with the fixed message anew, once it has
+  ended, and on one that still runs ends nothing and sends the rest or, where it cannot, says why and
+  names giving up; no pass sends the rest between the notice and the finishing, passes do after it,
+  and a stand-in that is half-way again after a finishing, one that failed or was cut off before its
+  fixed message included, gives a new notice and can be finished again, while finishing changes
+  nothing on a restart that is not half-way; a stand-in that a partial stop left working is not ended
+  by finishing, its supervisor ended or not, and one it left suspended is continued, by giving up too;
+  giving up names apart what a running stand-in may still read; giving up works in
+  each of these states and while messages are held back, prints the unsent instructions, opens
+  `steer`, and no later pass or restart sends one of them; finishing, giving up and releasing change
+  nothing on a restart already finished or given up, and refuse a call from inside a session or a
+  pass; a pass killed before any process ended, with its receipts already settled or its processes
+  suspended or neither, leaves the session running, `steer` open and the receipts put back, with one
+  notice when the stop had begun and a later restart when it had not, and a stop that ended nothing
+  does the same as one that had begun, while one whose
+  process ends right after it is continued is told as half-way; a copy recorded but
+  not known to be sent is named to the operator and not sent again; two restarts with no
+  finished turn give one notice and no third restart, a finished turn sets the count back, and a
+  turn that only answers the fixed message does not; the owner is told of each restart, and the
+  operator in place of an owner that is gone; an
+  unreadable count prevents a restart; the pause switch set before the reminder or before the stop
+  prevents each, and set after the stop lets the resume finish; every act has its audit lines; no
+  model is called; tests and CI pass.
+- **Dependencies:** 1, 17, 18
+- **Citations:** D-36, D-38, D-40 · REQ-H1.1, REQ-H1.3, REQ-H1.8, REQ-H1.10, REQ-H1.11, REQ-F1.3,
+  REQ-F1.4, REQ-G1.2, REQ-G1.3
+- **Estimated effort:** 3 days
+
+### Task 20 — The log-only period and the operator's decision
+
+- **Deliverables:** The period run on the operator's host with the released checks of Task 19 and
+  the setting at `log`; the deliberately frozen test session; one report to the operator with the
+  counts (sessions read, would-remind, would-restart, wrong, undecided), the least processor-time
+  rise seen and the Claude Code versions it was seen on; the operator's decision, recorded.
+- **Done when:** the period's record shows it closed under REQ-H1.9, or shows why it did not; the
+  report was delivered; the operator turned the restart on, or chose to leave it logging or off, and
+  that choice is recorded with its date; nothing but the operator changed the setting.
+- **Dependencies:** 19
+- **Citations:** D-39 · REQ-H1.9
+- **Estimated effort:** half day of work, spread over at least 7 days
+
 ## Awaiting input
 
 (none yet)
@@ -290,6 +455,19 @@ is independent of Task 9 and can run in parallel with it).
   schedule for the operator is not built speculatively. Confidence: medium.
   **Gate:** a concrete adopter need for automated schedule registration is observed in the
   drain loop. Citations: D-4 · REQ-A1.5.
+- **Finding a session whose program ticks while its request is lost.** Such a session uses a little
+  processor time, so `REQ-H` does not find it; a threshold above zero would, and goes beyond what the
+  operator chose. Confidence: medium.
+  **Gate:** the log-only period or later use shows such sessions, with readings that separate them
+  from healthy waiting ones, and the operator asks for it. Citations: D-35 · REQ-H1.4.
+- **Finding a frozen session in planwright's sandbox.** The record broker that runs inside such a
+  session keeps ticking, so the reading never shows zero there; the operator accepted this for now
+  (2026-12-25). Confidence: medium.
+  **Gate:** the sandbox is turned on for covered sessions and the operator asks for it. Citations:
+  D-35 · REQ-H1.4.
+- **The frozen-session restart for mission controls.** Confidence: medium.
+  **Gate:** the restart has run for the covered sessions without a wrong one, and the operator asks
+  for it. Citations: D-37 · REQ-H1.2.
 
 ## Out of scope
 

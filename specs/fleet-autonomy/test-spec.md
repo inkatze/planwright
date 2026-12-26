@@ -30,10 +30,16 @@ Unit tests feed synthetic heartbeat/progress sequences and assert the classifier
 one of `working`/`idle`/`hung`/`awaiting-human`/`flailing` per sequence, including the boundary
 between `hung` (heartbeat stopped) and `flailing` (heartbeat continues, no forward progress).
 
-### REQ-A1.3 — Flailing escalates, never auto-resolved [test]
+### REQ-A1.3 — Flailing escalates, never auto-resolved [test] (superseded by REQ-A1.10)
 
 A fixture sequence classified `flailing` asserts exactly one decision-queue entry is created and
 asserts no restart or nudge call is issued by the classifier.
+
+### REQ-A1.10 — Flailing escalates; only the frozen evidence restarts a live session [test]
+
+Reuses the REQ-A1.3 fixture and adds: a worker classified `flailing` that then freezes, with its
+"this task may be stuck" item open, is neither reminded nor restarted. A check of the callers asserts
+that the frozen-session mechanism is the only automatic caller of `relaunch`.
 
 ### REQ-A1.4 — Crash-loop backoff and disable threshold [test]
 
@@ -58,11 +64,17 @@ command and asserts no auto-resume or auto-discard of the marker occurs. `[manua
 (killed terminal) followed by a real Claude Code startup confirms the human actually sees the
 message as intended.
 
-### REQ-A1.7 — Positive-evidence-of-death as the shared predicate [test]
+### REQ-A1.7 — Positive-evidence-of-death as the shared predicate [test] (superseded by REQ-A1.11)
 
 A fixture reproducing the `2026-06-12` dead-tmux-socket/truncated-process-listing scenario asserts
 the shared predicate refuses to report death from ambiguous or lost-observability signal alone,
 and a second fixture with a clean, positive death signal asserts it correctly reports death.
+
+### REQ-A1.11 — One exception to positive evidence of death [test]
+
+Reuses the REQ-A1.7 fixtures and adds: the death predicate asked about a frozen stand-in answers
+`alive`; the cleanup, retire and worktree-removal paths given a frozen stand-in leave it alone; and a
+restart whose resume cannot work is refused before the stop, so no kill stands without its resume.
 
 ### REQ-A1.8 — Reconcile-from-ground-truth backstop for missed pushes [test]
 
@@ -259,7 +271,8 @@ rendered line actually appears correctly at the bottom of a real Claude Code ter
 ### REQ-F1.3 — Operator kill-switch [test]
 
 A fixture sets the kill-switch knob and asserts every daemon mechanism this bundle introduces
-(Tasks 2–7, plus the proactive gate / degrade ladder / credit-continuation of Tasks 9, 10, 11)
+(Tasks 2–7, plus the proactive gate / degrade ladder / credit-continuation of Tasks 9, 10, 11, and
+the frozen-session check, reminder and restart of Tasks 18 and 19)
 short-circuits without acting — the ladder reverting to the `normal` policy; a fixture with the knob
 unset asserts normal operation.
 
@@ -282,7 +295,8 @@ reproducing and closing the `2026-07-10` incident this requirement was mined fro
 ### REQ-G1.2 — No-LLM-daemon-mechanics invariant [test + design-level]
 
 `[test]`: for each daemon mechanism this bundle introduces (Tasks 2–7, plus the proactive
-gate/ladder and credit-continuation of Tasks 9, 10, 11), a fixture stubs the Anthropic client and
+gate/ladder and credit-continuation of Tasks 9, 10, 11, and the frozen-session mechanism of Tasks 16
+to 19), a fixture stubs the Anthropic client and
 asserts zero invocations during the mechanism's execution. `[design-level]`: verified by the
 existence of the doctrine statement (Task 1).
 
@@ -303,6 +317,167 @@ A parametrized test over every config knob this bundle introduces asserts each r
 `config-get.sh` with the same four-layer precedence and by-layer malformed-value policy
 `review_sequence` already has, and asserts `check-options-reference.sh` passes for each.
 
+## REQ-H — Restart of a frozen session
+
+The stand-in session used below is a small program that speaks the stream-json frames, ticks like a
+real session while healthy, and stops using processor time on command.
+
+### REQ-H1.1 — All of the evidence, or nothing [test]
+
+A frozen stand-in that meets every condition is restarted. One fixture per condition breaks that
+condition alone and asserts no restart and discarded evidence. A further set breaks each condition
+between the deciding check and the stop, and asserts that the reading under the lock catches it. A
+stand-in that shows processor time after the reminder and then falls silent again in the same turn
+is left running; one whose second span was void because the host slept is judged by a new span under
+the same reminder. An idle stand-in whose stream ends in the harness's own events is not in a turn,
+nor is one resumed after a freeze that has read nothing yet.
+The classifier still returns one of its five states for the frozen stand-in.
+
+### REQ-H1.2 — Covered sessions [test]
+
+A table-driven fixture gives one frozen stand-in per row of D-37's table and asserts that only the
+covered rows are ever reminded or restarted. A missing owner, start time, session id, directory or
+launch setting, and an unreadable kind, each leave the session alone.
+
+### REQ-H1.3 — The reminder and its receipt [test]
+
+Asserts the exact fixed text, one sending per turn, no sending before the first span is complete,
+and "unread" from the receipt of that message's id only: a receipt for another message does not
+count as reading it, and another unread message does not replace it. With an input pipe too full for
+the reminder nothing is written, the pipe stays usable, and the owner is told. A pass killed between
+recording the reminder and sending it leaves the session alone for that turn, and the owner is told. A healthy stand-in
+that reads the reminder with a question open asks the question again.
+
+### REQ-H1.4 — Processor time [test + manual]
+
+`[test]`: on Linux and macOS, a blocked process reads `none`; one that wakes once a second, one with
+a working child, and one that started and collected a short child read `some`; a rise at a check in
+the middle of the span voids it; a span set shorter than the floor is refused. `[manual]`: the Task
+16 measurement on real sessions: waiting for a long answer, running a slow test, waiting for the
+network, idle overnight.
+
+### REQ-H1.5 — Void spans and a second silent session [test]
+
+One fixture per void case (changed set, reused id, unreadable value, silent control, late check,
+clock step, pause in between, stopped, traced and uninterruptible process) asserts `unknown` and no
+act. The control is read from the tick process: a frozen stand-in whose supervisor is silent with it
+still gives a valid span. Two stand-ins, frozen together or minutes apart, give one notice and no
+reminder or restart, and both stay excluded; a third that freezes later, after the notice, is judged
+by itself, and so is one beside a session that was silent long before or one that cannot be read.
+
+### REQ-H1.6 — Never while waiting [test]
+
+One fixture per wait, each on a stand-in that is otherwise frozen: a permission prompt, a question,
+a request of a kind the script does not know, a spooled request, a question open in the core's store,
+an answer sent and not yet taken in, one that store holds undelivered and one it delivered and does
+not show as read, both also with an event of the session since, each recorded wait, a turn ended with
+and without a question, an open decision-queue item, a
+usage limit, an engaged throttle, a launch, a handover and a retire in progress, a foreground
+command, a background command, a process that was not there at the start, one that a check saw and
+whose parent has exited, an open subagent call, an open tool-server call, an unread message from
+another session, messages held back after a restart, and a restart that is still open. Each asserts
+no reminder and no restart, and so does each state made unreadable. With no core store on the host, a
+frozen stand-in is still found.
+
+### REQ-H1.7 — What is kept [test]
+
+Before and after a restart the fixture compares the session id, the conversation file's beginning,
+the head, the index, staged, unstaged and untracked files, the launch record and its owner. Each
+difference injected between stop and resume is reported by name, changes nothing and holds back the
+messages until the named command releases them; a refreshed index with the same entries is no
+difference. The session id is read from the first event after the fixed message. An instruction with
+a receipt but missing from the conversation file is sent again; one the file shows as read, without a
+receipt, is not, nor is one the session reads between the last check and its end. A copy recorded
+but not known to be sent is not sent again, nor is its original at a second restart, and the operator
+gets its text once. Each record that cannot be taken, a
+file that lacks the launch message, and one that leaves it open whether it holds an instruction
+refuse before the stop.
+
+### REQ-H1.8 — One restart path, as launched [test + design-level]
+
+`[test]`: profile, permission policy, sandbox, opt-ins, model, effort, further launch arguments and
+the registered owner are the same after the restart, and a profile or policy with changed content, a
+changed sandbox, a permission rule, default mode, hook, sandbox setting, plugin or tool server
+changed in another Claude settings file or in the project's tool-server file, a hook, hook script,
+tool server or tool approval changed in another enabled plugin, a changed planwright script that judges a permission or hook registry,
+another Claude configuration folder or model address in the resuming program, or a launch argument
+that was not recorded leaves the session running with a notice; the launch record holds no such
+address or path in clear;
+the fixed message comes first, then, once it was read, the unread instructions, whole, once each and
+in order, without the reminder and with their overrides, and no unread report follows, not even when
+the pass dies after the fixed message; a `steer`, launch, `recover` or `relaunch` from another caller
+during the stop, the resume, the wait for that message or a half-way state is refused with nothing
+written; a pending prompt is untouched; no commit,
+branch, worktree or forge call is made. `[design-level]`: no other script stops and resumes a live
+session.
+
+### REQ-H1.9 — Logging only, the period, and who turns it on [test + manual]
+
+`[test]`: the shipped default is `log`, which sends nothing and signals nothing; a record is
+followed until it is wrong or undecided, and one with no end yet is shown as open; the period closes
+only with its days, its sessions and its
+test session, starts again on a wrong record or a changed check, and is raised at twice its length;
+time with the setting `off`, the layer paused or no check running adds no day and starts nothing
+again, and days without a check, unless the setting is `off`, still count toward the raise; an unreadable record is an open period;
+`on` is refused from a repository's layer, and one set before the period closed or before the checks
+changed stays `log` until it is set again, as does one read when a new Claude Code version is first
+seen, with one notice naming the limits to check and the period still closed; every turn of the setting is recorded and reported.
+`[manual]`: the real period of Task 20.
+
+### REQ-H1.10 — Two in a row [test]
+
+Two restarts with no finished turn give one notice at the second and no third reminder or restart,
+whether the session froze again or a resume failed; a restarted stand-in that never reads the fixed
+message gives one notice naming the unsent instructions, and no restart; a finished turn sets the
+count to zero and withdraws the notice; a turn that ended on an error, or that only answered the
+fixed message, does not; each restart is reported to the owner, or to the operator when the owner is
+no longer live; a cleared count allows a restart; an
+unreadable count prevents one; the crash count is unchanged, and a worker disabled by it is not
+restarted.
+
+### REQ-H1.11 — Races, half-way failure, pause and audit [test]
+
+Two passes at once make one restart. A session that ends before the stop stays ended. A stop that
+ends only part of the session, a failed resume, a pass killed between stop and resume and one killed
+between resume and fixed message each give one notice with the unsent instructions and no retry; the
+command it names finishes the restart from each of these states, as launched, and so it does for a
+session that never read the fixed message, and after the command itself was cut off. A session that
+read the message between the notice and the command is not ended. In none of them does the rung
+report an instruction as
+unread. With a profile changed after the stop the command ends nothing and names the difference and
+the second command. That one is run in each of these states and while messages are held back: it
+ends nothing, opens `steer` again, prints the unsent instructions, names apart one that a running
+stand-in was sent and has not been seen to read, a settled receipt included; a later restart that
+finds that one unread names it in its report, and no later pass or restart sends any of them. A stand-in that ends, loses its input
+channel or fills it between the fixed message and the last instruction gives the same notice, and
+finishing resumes it, with the fixed message anew, once it has ended, and an instruction the
+conversation file holds from before is not sent again; on one that still runs it ends nothing and
+sends the rest or, where it cannot, says why and names giving up. No pass sends the rest between the
+notice and the finishing; after a finishing cut off behind the fixed message the next pass does. A
+finishing killed during its stop or before its fixed message, one whose stop fails, and a stand-in that never reads the
+message of a finishing, each give a new notice, once, and finishing works again after it. One that a
+partial stop left suspended is continued, and giving up right after a finishing killed during its
+stop leaves none suspended. What a stand-in changed itself after the fixed message is no difference
+when finishing resumes it, nor when a first finishing was cut off before its fixed message and a
+second one resumes it. With a pass killed before its stop and the supervisor ended by itself after
+that, finishing restarts the frozen stand-in. A stand-in that a partial stop left
+working, with an event since the record before the stop or, its supervisor ended, a new entry in the conversation file, is not ended by finishing, which names giving
+up. Finishing, giving up and releasing, run a second time or
+after the restart was finished or given up and the session resumed by hand, change nothing, and a
+second finishing does not end the session the first one has just resumed; two of
+them at once make one act. Each command a person runs refuses a call from inside
+a session and from a pass. A pass killed before any process ended, before or after it settled the
+receipts or while the stop had the processes suspended, leaves the session running, `steer` open and
+the receipts put back, also with the layer paused since; when the stop had begun, as with a stop
+that ended nothing, there is one notice and no second try in that turn; when it had not begun, a
+later check restarts the session. One whose process ends right after it is continued, or by
+itself before the next pass reads it, is told as half-way, while the end of one of the tick's short-lived helpers changes nothing. A pass killed after the
+fixed message, or between two instructions, leaves the rest to the next pass, and each arrives once; so does one that is still
+unread at a second restart. The pause switch set before the
+reminder and before the stop prevents each; set after the stop, the resume, the checks and the
+messages finish, and a half-way restart is told, with the setting turned to `off` as well. Each act,
+refusal, finishing and giving up has its audit line, and a first line that cannot be written prevents the restart.
+
 ## Changelog
 
 - 2026-07-14 — Initial draft.
@@ -319,3 +494,6 @@ A parametrized test over every config knob this bundle introduces asserts each r
   reservation exemption, and kill-switch revert; added a REQ-E1.11 entry (credit-continuation
   decline-by-default). Extended the REQ-F1.3 (kill-switch) and REQ-G1.2 (no-LLM) enumerations from
   "Tasks 2–7" to include Tasks 9, 10, 11.
+- 2026-12-25 — Frozen-session restart extension: added entries for REQ-A1.10, REQ-A1.11 and REQ-H1.1
+  to REQ-H1.11; marked the REQ-A1.3 and REQ-A1.7 entries superseded (their fixtures are reused);
+  extended the REQ-F1.3 and REQ-G1.2 enumerations with the new tasks.

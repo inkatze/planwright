@@ -844,3 +844,45 @@ the change this entry re-anchors against.
 Class: expression-only
 Anchor: `54e44b3de7ab2ecb48c6756b2cce9eb062737b07` — computed as
 `scripts/spec-anchor.sh specs/fleet-autonomy`
+
+### Amendment 1 — restart of a frozen session (drafted 2026-12-25, not signed)
+
+Anchor re-review: pending
+
+An unsigned draft, meaning-class by its content (new requirements and
+decisions, two requirements superseded). It is the first amendment of this
+bundle under a number; the earlier entries of this log carry none.
+
+**Direction already given.** On 2026-12-24 the operator chose, among options,
+that planwright may restart a frozen session, with limits: "Yes, with limits
+(Recommended)". The limits are quoted in the Goal of `requirements.md`. That
+settles the direction, not this text.
+
+**What the draft adds.** A session can stay alive and stop: it uses no
+processor time, reads nothing and waits for nobody. The new group `REQ-H`
+lets planwright restart such a session with its conversation, its unsaved
+files and its unread instructions, and never while it waits. REQ-A1.10
+supersedes REQ-A1.3 and REQ-A1.11 supersedes REQ-A1.7, because the two older
+rules excluded such a restart. D-34 to D-41 hold the decisions, D-34
+superseding D-2 and D-5 in part, and D-41 the altitude call. Tasks 16 to 20
+build it, and the test entries follow. It ships only writing down what it
+would have done; turning the restart on is a later decision of the
+operator's. The numbers left free belong to the usage-signal draft on
+`planwright/fleet-autonomy/spec`, which is not part of this amendment.
+
+**The operator's answers of 2026-12-25**, chosen from the page that describes
+the draft. They settle the open choices and are not a sign-off:
+
+- **A new Claude Code version:** the restart goes back to only writing down,
+  and the operator is told, until they turn it on again (D-39, REQ-H1.9).
+- **Counting the seven days:** time in which the setting is off, planwright is
+  paused or nothing watches does not count (D-39, REQ-H1.9).
+- **Sessions in the sandbox:** they are never found frozen; accepted for now
+  (D-35, and the deferred entry in `tasks.md`).
+- **Another settings folder or model address:** no restart, and the operator is
+  told (D-38, REQ-H1.8).
+
+**Still to be signed:** the whole text of this amendment. The sign-off writes
+its record into this entry or a later one: the class, the delta-scoped lens
+pass, the operator's words, the `Last reviewed:` dates of the spec files and
+the new anchor. Until then no task of this amendment may be dispatched.

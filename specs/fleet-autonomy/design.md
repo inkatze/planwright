@@ -64,6 +64,10 @@ automatic nudge or restart.
 cognition), and conflating them would either restart-loop a stuck worker pointlessly or delay
 escalating a genuinely dead one.
 
+**Superseded-by: D-34** (2026-12-25), in part: the five states and the rule for `flailing` stand.
+D-34 adds a finding beside them, a frozen session, and one fixed reminder that goes only to a
+session that used no processor time.
+
 ### D-3: Escalating crash-loop backoff with a disable threshold (N)
 
 **Decision:** A worker that crashes and is relaunched repeatedly backs off on an escalating
@@ -146,6 +150,9 @@ inventing a parallel staleness check per mechanism.
 
 **Chosen because:** one predicate, reused everywhere destructive action is possible, is both
 safer (the lesson is only learned once) and cheaper (no parallel implementation to drift).
+
+**Superseded-by: D-34** (2026-12-25), in part: the predicate stays the only evidence for every kill,
+cleanup and restart except the restart of a frozen session, which has its own evidence.
 
 ### D-6: Deterministic-script-only cleanup, self-targeting-guarded (N)
 
@@ -658,6 +665,326 @@ the `/usage` signal is account-global — yields one fleet-coherent rung rather 
 per-tower clocks. The advisory lock (REQ-G1.3) already serializes daemon actions, so transition
 writes inherit its ordering with no new concurrency machinery.
 
+### D-34: A frozen session is its own finding, neither dead nor flailing (N, supersedes D-2 and D-5 in part)
+
+**Decision:** A session is **frozen** when it is alive, in the middle of a turn, has used no
+processor time over two spans, has left the mechanism's reminder unread through the second, and
+waits for nobody (REQ-H1.1). This finding authorizes one act, the restart that keeps the session
+(REQ-H1.8). It is not a sixth worker state, and the death predicate never reports it: a separate
+reader answers "used none / used some / cannot tell", in its own words and with exit codes no caller
+of `scripts/fleet-death-evidence.sh` can take for "dead". "In the middle of a turn" means the event
+stream shows a user, assistant or tool event after both the last turn end and the latest start or
+resume, and no turn result stands; the events the harness writes on its own after a turn has ended
+do not count. Each launch and resume records the length of the stream at that moment, because a
+resumed session writes its own start event only once a message reaches it, and until then the
+stream still ends in the frozen turn. The fixed message of a restart opens a new turn once the
+session has read it, so a session that freezes again can get its own reminder and its second restart; one that freezes before
+reading it is reported to a person and not restarted. An idle session that never read a message is
+not covered either; a person hears of it as today.
+
+**Alternatives considered:**
+- Treat a frozen session as dead and let the existing predicate say so. Rejected because: every
+  cleanup, retire and worktree removal trusts that word, and a frozen session still holds a
+  conversation and unsaved files.
+- Restart a `flailing` or a `hung` session. Rejected because: `flailing` is a session that works
+  without progress, where a restart repeats the loop (D-2), and `hung` rests on the age of a
+  heartbeat, which is a timeout and not evidence (D-5).
+- Keep both rules as they were and leave every frozen session to a person. Rejected because: the
+  operator chose the restart, with limits (Sources).
+
+**Chosen because:** D-5's lesson is that lost sight of a process must never pass for its death. This
+evidence is the opposite of lost sight: the process is found, its counters are read twice, and they
+did not move, while the reading itself is shown to work (D-35).
+
+### D-35: No processor time means exactly zero, proved by a reading that works (N)
+
+**Decision:** The mechanism compares, process by process, the user and system time of the session
+and everything descended from it, at the finest unit the system gives: clock ticks from
+`/proc/<pid>/stat` on Linux (own and waited-for children; `ps` there shows whole seconds only) and
+hundredths of a second from `ps` on macOS (own time; a short-lived child shows only through the time
+its parent spent starting it). Any rise voids the span. Each span lasts at least 15 minutes. The
+tick process that the session's supervisor runs beside it is the control: it wakes every second
+whether or not the session is silent, so if it shows no time either, the host slept, was paused, or
+the reading failed. The supervisor itself cannot serve, because it waits for the session's output
+and is silent when the session is. Only the tick's own time is read, not the short-lived helpers it
+starts.
+
+What can look alike, and how each is told apart:
+
+| Case | What the reading shows | Told apart by |
+| --- | --- | --- |
+| A long model answer, or a slow or retried network request | A small steady rise: the program's own timers run (Sources) | The rise voids the span; the span outlasts the longest request |
+| A slow test or build that works | Its own time rises | The rise |
+| A command that waits silently (a remote build, a sleep) | The command shows none, the session's program a small rise | The rise, and a running command counts as waiting (REQ-H1.6) |
+| A permission prompt, a question, a parked session, a wait for CI | A small rise | The rise, and the wait itself (REQ-H1.6) |
+| A host that slept, was paused or suspended | None anywhere | The control, and the distance between checks |
+| A session a person suspended or runs under a debugger | None | The process state |
+| A session blocked on a disk or a network drive | None | The process state when the wait is uninterruptible; otherwise not possible |
+| A host so loaded that the session gets no turn | None | The control and the rule for a second silent session; not fully possible |
+| A subagent or a tool server at work | A rise when it works in the session's own processes, a small one when it works elsewhere | The rise, and an open call counts as waiting (REQ-H1.6) |
+| A session that would have woken by itself later | None | Not possible. The log-only period counts how often it happens |
+
+Four limits follow. A session whose program still ticks while its request is lost is not found,
+because it uses some processor time. A session in planwright's sandbox is not found either: its
+record broker runs as the session's child and looks for work several times a second. The sandbox is
+off as shipped; the operator accepted this for now (2026-12-25, Sources), and a later change can fix
+it (`tasks.md`, Deferred). A command that was detached from the session between two checks is not seen, since
+its parent is gone; a restart does not end such a command. And the least rise measured on macOS,
+about 0.04 seconds a minute, gives 0.6 seconds over a span, sixty times the unit; a later Claude Code that idles more
+quietly would shrink that distance, so Task 16 measures it on both systems, the log-only period
+watches it, and a new Claude Code version puts the restart back to logging only (D-39).
+
+**Alternatives considered:**
+- A small threshold above zero, to catch a program that ticks while its request is lost. Rejected
+  because: it is wider than the operator's words, and the measured rise of a healthy waiting session
+  overlaps it.
+- Checks one or two minutes apart. Rejected because: a healthy session's rise would be only a few
+  units of the clock, and one request may take longer than that.
+- The time since the last event. Rejected because: that is a timeout, which D-5 rules out and which
+  a long answer or a slow test exceeds.
+- Processor time of the session's process alone. Rejected because: a child that works would not be
+  seen.
+
+**Chosen because:** zero is the operator's word, it needs no tuning, and every known healthy case
+moves the counter.
+
+### D-36: The reminder is the mechanism's own fixed text, and only its receipt counts (N)
+
+**Decision:** The session keeper sends one fixed reminder by `steer`, after the first span. The rung
+gives each message an id and the session returns it when it reads the message; the reminder is
+unread while that receipt is missing. The text asks for nothing new and says that an open question
+is to be asked again, so a healthy session that reads it loses nothing. A session that is silent
+does not empty its input pipe, and a message cut off in a full pipe closes that channel until the
+session is resumed, so the reminder goes out only when it is sure to fit. A reading taken before the
+sending opens the second span, so a session that wakes to read the reminder shows a rise and is left
+alone for the rest of that turn. If the host slept in between, the span is measured again under the
+same unread reminder, since a second one is never sent in the same turn. The daemon action types
+stay cleanup, restart and throttle: the reminder is the restart's first step.
+
+**Alternatives considered:**
+- Count any unread message, such as an instruction from mission control. Rejected because: a message
+  sent in the middle of a turn is normally read only when the running step ends, and nobody chose
+  its moment or its text as a test.
+- Let mission control write the reminder. Rejected because: that is a model in a daemon decision
+  (D-18), and a mission control that is away would stop the mechanism.
+- Send the reminder first and measure afterwards. Rejected because: healthy sessions would then get
+  automatic messages, the chatter D-2 rules out.
+
+**Chosen because:** the first span keeps the reminder away from every session that shows life, and
+one known message with a receipt makes "unread" a fact instead of a guess.
+
+### D-37: Which sessions are covered (N)
+
+**Decision:** Covered are the sessions planwright launched on the stream-json rung on this host to
+do bounded work: workers, reviewers, ad-hoc sessions, and plan-step sessions. Every other session is
+left to a person or to its own mechanism (REQ-H1.2).
+
+| Session | Covered | Why |
+| --- | --- | --- |
+| Worker, reviewer, ad-hoc | yes | Launched and recorded by planwright, one bounded job, an owner to tell |
+| Plan-step session | yes, when its record names its owner | The same rung and record; the unit that waits for it keeps the same handle |
+| Mission control | no | It has its own handover, holds the program's name, and speaks with the operator |
+| The hub | no | It serves every program; a wrong restart reaches all of them |
+| Tower, orchestrator | no | D-4 governs their recovery; an attended one is never resumed for the operator (REQ-A1.6) |
+| Kickoff relay | no | It waits for the operator by design |
+| A session a person started or attends, or on `tmux` | no | It gives no read receipt, and a person may be typing in it |
+| A session on another host | no | Its processes cannot be read |
+| A session the core's supervisor started | no | core-rewrite REQ-F1.5 governs it until that bundle says otherwise |
+
+**Alternatives considered:**
+- Cover mission controls too. Rejected for this change because: the operator's words do not name
+  them, and a mission control that stops is already visible to its operator. It can be added by its
+  own amendment once the log-only period has shown the reading to be sound.
+- Cover `tmux` sessions by watching the pane. Rejected because: a pane gives no receipt, so "unread"
+  would be inferred.
+
+**Chosen because:** these are the sessions where a receipt exists, nobody is typing, and an owner
+hears of the restart.
+
+### D-38: One restart path, which keeps the session as it was launched (N)
+
+**Decision:** The existing part that restarts a live session is `scripts/fleet-streamjson.sh
+relaunch` (stop, then resume by session id). This mechanism calls it from the session keeper's watch
+pass (`scripts/mc-keeper.sh`), which already re-reads its verdict at the moment of acting. The
+caller has to be outside the session, because `stop` refuses to run from inside the tree it ends.
+Three things are added to that path, not beside it:
+
+- An **as-launched** form that keeps the permission profile, the permission policy, the sandbox,
+  opt-ins, model, effort, other launch arguments and owner. Without it `relaunch` moves the worker
+  onto the settings installed now, its purpose when a person calls it, writes the policy in its
+  session record again from today's config, decides the sandbox again, carries over no other launch
+  argument, and registers the session again under its caller. The launch therefore records all of
+  these, the profile and the policy by a digest of their content; a session launched before that
+  record existed is not covered. If they can no longer be given unchanged, the session stays running
+  and the operator is told. The same holds for the parts of the user's and the project's own Claude
+  settings that decide what a session may do, which a resume reads again, for the project's
+  tool-server file, for the hooks, with the scripts they run, the tool servers, and the tool
+  approvals in skills and commands that other enabled plugins bring, since a resume loads the version installed now, and for planwright's own scripts that approve or refuse a command and
+  the hook registry that wires them: a rule added in any of these since the launch would widen what
+  the session may do. A session launched before an update
+  that touches those is therefore not
+  restarted. The resumed session takes its environment from the
+  program that resumes it, the session keeper or a person's shell, not from the first launch. Most of
+  that is harmless, but another Claude configuration folder holds other settings and no such
+  conversation, and another model address sends the conversation elsewhere, so a difference in one
+  of these means no restart, and the operator is told: their choice of 2026-12-25 (Sources). Both
+  are recorded as digests, because an address can hold a credential.
+  Apart from that, the installed Claude Code and planwright may be newer than those that started the
+  session; that is recorded, not prevented. An approval a person gave for the length of the session is not carried over, so the session may ask
+  again.
+- The **text of each instruction kept until the conversation file holds it**, with the override it
+  was sent under, so the unread ones can be sent again in order. A receipt is not enough to drop the
+  text, since a session can freeze between the receipt and the saving; and where the file shows a
+  message as read, a missing receipt does not send it again. Each sending draws a new id, so a copy
+  is recorded with its original before it goes out; if a pass dies between the two, nobody can tell
+  whether it went, so it is not sent again and a person is told. The session can wake and read a
+  message in the moment before the stop, so which ones are unread is read once more when it has
+  ended. The first receipts are settled right before the
+  stop, or the rung would report them as unread and someone would send them twice. For the same
+  reason a `steer` from anyone else is refused while a restart runs, and so are a launch, `recover`
+  and `relaunch`, which would bring the session back under today's settings. A message that
+  came by another channel, such as one from another session, is not kept here; an unread one counts
+  as waiting, and Task 17 finds out how it is seen. The operator's answer to a question kept in the
+  core's store is one too: the core delivers it once, so a restart could not bring it back.
+- The **checks before and after** (REQ-H1.7), and the fixed message after them, needed because a
+  resumed session waits for its first message. It also names its session id only then, so the id is
+  checked on its first event, and the unread instructions follow once it is right.
+
+What is lost is the answer the model was writing when the session froze. Everything already recorded
+in the conversation stays. A session with a command still running is not restarted at all: the
+restart would cut the command off half-way, which the operator's words do not mention. The same
+holds for a session with a subagent or a tool server at work. A command that had ended, but whose
+outcome the session never read, is named in the fixed message as something to check before
+repeating.
+
+A failure after the stop leaves a stopped session with its conversation, files and record whole. It
+is reported once and never retried automatically. A stop that ends only part of the session, a pass
+that dies half-way, and a restarted session that never reads the fixed message are reported the same
+way. Each report names one command that finishes the restart from where it stands. The rung's own
+`recover` cannot serve for it: it refuses a session that runs, resumes under today's settings and
+sends nothing. The session may have read the fixed message by the time a person acts, so the command
+looks first and never ends a session that has. A second command gives the restart up in any of these
+states, not only when the settings changed after the stop and the session cannot come back as
+launched: a person must always have a way out that sends nothing twice. Both refuse a caller that is
+itself a session or an automatic pass, because the retry they make is the one the mechanism may not
+make, and both do nothing on a restart that is already finished or given up, so an old notice does
+no harm. A session that ends, or stops taking input, after the fixed message and before its last
+instruction is half-way too. Once a person was told, no pass sends the rest, or it could arrive while
+the person acts on the notice. Finishing opens the restart again, so the passes go on and a new
+failure is told anew. It resumes a session that has ended, and each resume sends the fixed message
+anew, because the new process has read nothing yet. To a running session that read the message it
+only sends the rest, and where that is not possible it says why and names giving up. One that a
+partial stop left working, without having read the message, is neither ended nor sent anything, since
+it may still hold the first copies: finishing says why and names giving up. The conversation file
+shows that it works even when the supervisor that writes the event stream has ended. A finishing that
+fails or is cut off before its fixed message leaves the restart half-way again, and never as it was,
+because the instructions are not in the resumed process. After giving up, a session that still runs may yet read an instruction it
+was sent before, so those are named apart and nobody sends them twice unaware.
+
+The stop suspends the whole tree before it ends it, so whatever a stop left suspended is continued
+first, in every case, by the next pass or by the command a person runs before it. If no process ended, nothing is half-way: the receipts are put back and the
+session is left as it was. An end signal can still be waiting in a suspended process, so the session
+is read once more before that is said. A process that has ended by then makes the restart half-way,
+also when it ended by itself, because the receipts are settled and somebody has to be told.
+
+**Alternatives considered:**
+- A restart of its own, or a kill followed by a fresh launch. Rejected because: a second path would
+  drift from the first, and a fresh session loses the conversation.
+- Restart a session with a running command and tell it the command was cut off. Rejected because: a
+  half-finished deployment or history edit is worse than a session that waits for a person.
+- Resume without a message. Rejected because: the session would sit idle with its work unfinished.
+- Restore files that changed during the restart. Rejected because: writing to the worktree is the
+  one thing sure to destroy what the check protects.
+
+**Chosen because:** the path exists, is single-initiator, refuses before the stop when a resume
+could not work, and keeps the conversation and the worktree; only the promise "as it was launched"
+is new.
+
+### D-39: Logging only first, closed by a clean period, turned on by the operator (N)
+
+**Decision:** A setting, `fleet_frozen_restart`, takes `off`, `log` or `on`, and ships as `log`. In
+`log` nothing is sent and nothing is stopped: the mechanism records "would remind", and after the
+second span "would restart, reminder not sent". That is a stricter trial than the real thing, since
+the reminder could only have taken cases away. Each record is followed to its end, and one that
+turns out wrong starts the period again (REQ-H1.9). The period is per host, at least 7 days. The
+test session is a stand-in program that stops using processor time on purpose, because a suspended
+one is excluded by its process state. When the period closes, the operator gets one item with the
+counts, the undecided ones among them, and turns the restart on or does not. `on` is honored only
+from the machine-local layer and only when it was set after the current period closed, so neither
+the end of a period nor a change to the checks ever turns the restart on by itself. A file does not
+say when it was changed by whom, so the checks decide it: an `on` they already read at the check
+that closes the period is early. The operator then sets `log`, lets one check read it, and sets
+`on` again; the notice about the early `on` says so.
+
+A new version of the installed Claude Code puts the restart back to logging only in the same way: an
+`on` the checks read when they first see that version is early. The operator chose this on 2026-12-25
+(Sources). The notice names the limits to check
+for that version, the longest model request and the longest foreground command, because a span has to
+outlast both. The closed period stands, because
+Claude Code updates itself often and a new period each time would never close; the operator judges by
+the least rise and the versions shown in the record. The 7 days count only the time in which the checks
+ran, so a week in which the setting was off, the layer paused or the session keeper stopped proves
+nothing; that too is the operator's choice of 2026-12-25. The raise of a period that stays open does
+count the days without a check, unless the setting is `off`, or a keeper that seldom runs would never be noticed.
+
+This follows the core's live-switch rules where they fit: record beside real use first, start again
+when a check changes, a period that saw nothing never closes, raise one that stays open, report
+every turn. Two points differ. The core turns its own switches on after comparing with an existing
+guard; here there is nothing to compare with, so a person decides. And the period is 7 days instead
+of the core's 1 to 3, because a frozen session is rare.
+
+**Alternatives considered:**
+- Turn the restart on automatically after a clean period. Rejected because: clean means only that
+  nothing wrong was seen in a week, and the act stops a live session.
+- Send the reminder during the period too. Rejected because: the operator chose a log-only period,
+  and a message to a session is an act.
+- Make it a slice of the core's live switch. Rejected because: those slices are checks inside the
+  core, and this mechanism is not part of the core.
+- Leave the restart on across a new Claude Code version, or start the period again with each one.
+  Rejected because: the first trusts a measurement of another program, and the second never ends.
+- Go back to logging only when the least rise measured under the new version is lower than before.
+  Rejected because: the restart stays on while that is being measured, so a healthy session could be
+  restarted in that time. Its gain is real: new versions come every few days, and with the chosen rule
+  the restart is off after each one until the operator turns it on again.
+
+**Chosen because:** the only proof that healthy sessions are left alone is a record of healthy
+sessions being left alone, on the operator's own machine.
+
+### D-40: Two restarts in a row, then a person (N)
+
+**Decision:** The count is kept per session and goes back to zero when the session finishes a turn.
+The second restart in a row still happens, tells the operator at once, and is the last until a turn
+is finished or a person clears the count (REQ-H1.10). If the session then finishes a turn, the
+notice is withdrawn. A turn that only answers the mechanism's own message, with no tool use, is not
+a finished turn, so a polite reply cannot keep the restarts going unseen. The owner hears of every
+restart, the first one included. Other sessions are not affected.
+
+**Alternatives considered:**
+- Tell the operator only when the session freezes a third time. Rejected because: the operator asked
+  to hear after two, and a third freeze needs another half hour to prove.
+- Reuse the crash count of REQ-A1.4. Rejected because: that count allows more attempts and waits
+  between them; a frozen session is not a crashed one, and mixing them would blur both limits.
+
+**Chosen because:** it is the operator's own limit, counted by the one event that proves the session
+works again.
+
+### D-41: The frozen-session restart is configurable mechanism, not new doctrine (altitude, N)
+
+**Decision:** The change turns something the operator does by hand into software, so the altitude
+question is answered here: it stays one mechanism in this bundle, with its values in settings. The
+doctrine statement that destructive actions need deterministic evidence is kept and applied; only
+its pointer to the death predicate gains the one exception (Task 18).
+
+**Alternatives considered:**
+- A doctrine rule on when any live session may be restarted. Rejected because: there is one such
+  mechanism, on one rung, and it has not run yet.
+- An amendment to core-rewrite or mission-control instead. Rejected because: both rules that exclude
+  the restart, the pause switch, the audit trail and the lock rule are this bundle's.
+
+**Chosen because:** per `proportionality`, one mechanism with an operator setting needs no rule
+above it. Recorded as the trigger-scoped altitude D-ID (`autopilot-reflex` REQ-H1.1) and cited from
+the Goal's frozen-session paragraph.
+
 ## Changelog
 
 - 2026-07-14 — Initial draft.
@@ -682,6 +1009,13 @@ writes inherit its ordering with no new concurrency machinery.
   defaults to decline-and-wait, never auto-spend) and D-28 (ladder state derived from the shared
   audit trail, not stored — fleet-coherent, survives the memoryless relaunch, transitions under the
   advisory lock and edge-triggered). Fixed D-26's unqualified `REQ-H` refs to `autopilot-reflex`.
+
+- 2026-12-25 — Frozen-session restart extension (meaning-class delta, drafted for the operator's
+  signature). Added D-34 (a frozen session is its own finding), D-35 (exact zero, the control
+  reading, the look-alike table), D-36 (the fixed reminder and its receipt), D-37 (coverage), D-38
+  (one restart path, as launched), D-39 (the log-only period and who turns it on), D-40 (two in a
+  row) and D-41 (altitude record). Marked D-2 and D-5 `Superseded-by D-34` in part, bodies unchanged.
+  D-29 to D-33 are left free for the usage-signal amendment on this bundle's other open branch.
 
 ## Sources
 
