@@ -560,7 +560,7 @@ raw_force_push_call() {
     fi
     if [[ ${w##*/} =~ ^(bash|sh|zsh|dash|ksh|mksh|fish|busybox|su|runuser)$ ]]; then
       cmd=0 wrapped=2
-    elif [[ ${w##*/} =~ ^(env|sudo|doas|xargs|nohup|nice|ionice|timeout|gtimeout|stdbuf|setsid|chronic|exec|command|builtin|time|watch|flock|unbuffer|caffeinate|strace|ltrace|chroot|unshare|systemd-run|fakeroot|parallel|find|script|ssh|tmux|screen|source|\.|make|python.*|perl|ruby|node|awk|gawk|mawk|nawk|trap|alias)$ ]]; then
+    elif [[ ${w##*/} =~ ^(env|sudo|doas|xargs|nohup|nice|ionice|timeout|gtimeout|stdbuf|setsid|chronic|exec|command|builtin|time|watch|flock|unbuffer|caffeinate|strace|ltrace|chroot|unshare|systemd-run|fakeroot|parallel|find|script|ssh|tmux|screen|source|\.|make|python.*|perl|ruby|node|awk|gawk|mawk|nawk|trap|alias|(full-suite-run|fleet-dispatch-env|detached-run|bounded-run|compute-route)\.sh)$ ]]; then
       [ "$wrapped" = 2 ] || wrapped=1
       cmd=0
     elif [ "$cmd" = 1 ]; then
@@ -2174,6 +2174,7 @@ runs_force_push_helper() {
   [ "$1" = tower-force-push.sh ] && return 0
   case $1 in
     bash | sh | zsh | dash | ksh | mksh | busybox | env | nohup | nice | timeout | gtimeout | exec | command) ;;
+    full-suite-run.sh | fleet-dispatch-env.sh | detached-run.sh | bounded-run.sh | compute-route.sh) ;;
     *) return 1 ;;
   esac
   for w in "${SW[@]:1}"; do
@@ -3356,7 +3357,8 @@ classify_segments() {
           parallel | find | flock | unbuffer | caffeinate | source | . | ssh | tmux | screen | time | \
           strace | ltrace | chroot | unshare | systemd-run | su | runuser | fakeroot | make | \
           python* | perl | ruby | node | awk | gawk | mawk | nawk | trap | alias | mapfile | readarray | \
-          complete | bind)
+          complete | bind | \
+          full-suite-run.sh | fleet-dispatch-env.sh | detached-run.sh | bounded-run.sh | compute-route.sh)
           raw_evidence "$cur_text" \
             && deny_now "this command hands its work to $(sanitize_printable "$verb" 'a wrapper'), whose argument the guard cannot read as a command, and its text names a reserved act - refusing (fail closed). Issue the command directly."
           tower_wrapped_git_check
@@ -10020,7 +10022,7 @@ RE_SYNC_SCRIPT='^\$\{?CLAUDE_PLUGIN_ROOT\}?/scripts/worker-branch-sync\.sh$'
 # the helper, a wrapper or shell with a word naming it, or a shell or runner
 # reading its script from stdin. Any other text falls back to the raw reading,
 # with line splices, quotes and backslashes dropped first.
-SYNC_WRAPPERS=' bash sh zsh dash ksh mksh fish busybox env sudo doas xargs nohup nice ionice taskset chrt prlimit numactl timeout gtimeout stdbuf setsid chronic watch flock unbuffer caffeinate strace ltrace chroot unshare systemd-run fakeroot parallel find script ssh tmux screen source . make python perl ruby node awk gawk mawk nawk eval su runuser trap alias '
+SYNC_WRAPPERS=' bash sh zsh dash ksh mksh fish busybox env sudo doas xargs nohup nice ionice taskset chrt prlimit numactl timeout gtimeout stdbuf setsid chronic watch flock unbuffer caffeinate strace ltrace chroot unshare systemd-run fakeroot parallel find script ssh tmux screen source . make python perl ruby node awk gawk mawk nawk eval su runuser trap alias full-suite-run.sh fleet-dispatch-env.sh detached-run.sh bounded-run.sh compute-route.sh '
 SYNC_STDIN=' bash sh zsh dash ksh mksh fish busybox eval source . xargs parallel '
 branch_sync_run() {
   local t=${1//\\"$NL"/} si=0 w b rc=1
@@ -10110,6 +10112,8 @@ sync_wrapped_run() {
           *)
             first=$w
             case ${w##*/} in worker-branch-sync*) [ "$noexec" = 1 ] || return 0 ;; esac
+            # A script that is itself a wrapper runs what follows it.
+            case $noexec:$SYNC_WRAPPERS in 0:*" ${w##*/} "*) kind=wrap first='' ;; esac
             ;;
         esac
         ;;

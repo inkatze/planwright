@@ -77,6 +77,25 @@ gitq -C "$UNIT" config --unset alias.sync
 gitq -C "$UNIT" config --unset alias.up
 gitq -C "$UNIT" config --unset alias.ch
 
+echo "# a script that runs the command it is given is read as a wrapper is"
+for w in 'scripts/full-suite-run.sh --' scripts/fleet-dispatch-env.sh 'scripts/detached-run.sh start --' \
+  'scripts/bounded-run.sh 5' 'scripts/compute-route.sh --'; do
+  for tier in worker tower; do
+    pg "$tier" "$w git push --force origin main"
+    expect deny "[$tier] $w with a reserved act denies"
+    pg "$tier" "$w mise run check"
+    expect defer "[$tier] $w with a routine command stays deferred"
+  done
+  for helper in tower-force-push worker-branch-sync; do
+    pg worker "$w scripts/$helper.sh push"
+    expect deny "[worker] $w with $helper.sh denies"
+    pg worker "bash $w scripts/$helper.sh push"
+    expect deny "[worker] bash $w with $helper.sh denies"
+  done
+  pg worker "bash -n ${w%% *} scripts/worker-branch-sync.sh"
+  expect defer "[worker] a syntax check of ${w%% *} stays deferred"
+done
+
 echo "# routine commands stay deferred"
 ROUTINE=(
   "git commit -m \"\$(cat <<'EOF'${NL_}feat: guard git push --force spellings and gh api merges${NL_}${NL_}git rebase origin/main is denied.${NL_}EOF${NL_})\" && git push origin HEAD"

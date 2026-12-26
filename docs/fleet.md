@@ -2070,12 +2070,14 @@ wrapper: the tmux window starts it, with or without `--profile`, and the
 — an official disable switch applied at launch beats a per-capture heuristic
 every time.
 
-The pin rides an **auto-approved launch shape** (D-5): the emitted verb is the
-repo-contained `scripts/fleet-dispatch-env.sh` path the `worker-command-guard`
-literal-path resolution auto-approves, so the pinned launch never floods the
-worker and never falls back to the bare launch that once dropped the pin. The
-allow rules that front it follow one discipline worth knowing when you add or
-edit them: see the
+The emitted line names a command to run, so both command guards leave it to the
+permission prompt; outside mission control's profile they approve the wrapper's
+own `--print`, `--check` and `--emit-launch` calls. A call that gives another
+script in the guards' `HANDED_SCRIPTS` a command to run, such as
+`scripts/full-suite-run.sh` or `scripts/detached-run.sh start`, is left to the
+prompt too, unless a guard has rules of its own for that script; a repository
+whose workers run one fixed line declares it in `worker_check_commands`. An
+allow rule you add follows one discipline: see the
 [glob discipline](overlays.md#path-scoped-allow-rules-name-exact-paths).
 
 A **backspace-probe** disambiguation check — send a backspace to the pane and

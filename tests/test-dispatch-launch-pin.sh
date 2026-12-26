@@ -7,22 +7,18 @@
 # deterministically constructs the pin-carrying wrapped launch command, so the
 # pin is a structural property of dispatch (the wrapper prefix is emitted by the
 # primitive), never a SKILL-prose instruction the model must remember to apply.
-# The emitted shape is one the worker-command-guard auto-approves (its verb is a
-# repo-contained scripts/*.sh, trusted by REQ-A1.10 of worker-permission-
-# ergonomics), so the pin-carrying launch never floods the worker with
-# permission prompts and never falls back to the 2026-07-19 BARE launch that
-# dropped the pin (D-5).
+# The emitted line names a command to run, so the worker-command-guard leaves
+# it to the permission prompt.
 #
 # Coverage (mapped to the task Done-when):
 #   c1 (REQ-B1.1): the emitted launch, when run, sets the ghost-text var on the
 #      LAUNCHED process — the pin is applied by the primitive's construction,
 #      asserted without any SKILL-prose step in the path.
-#   c2 (REQ-B1.2): the emitted (wrapped) launch command is auto-approved by the
-#      worker-command-guard decision path (no permission prompt/flood),
-#      whichever checkout the session record names, and no longer is once its
-#      wrapper is edited.
-#   c3 (REQ-B1.2 regression): the 2026-07-19 bare-launch shape is NOT the
-#      auto-approved path (the guard defers it) — the wrapped shape replaces it.
+#   c2: the worker-command-guard leaves the emitted (wrapped) launch command to
+#      the permission prompt, whichever checkout the session record names, and
+#      approves the wrapper's own --print.
+#   c3 (REQ-B1.2 regression): the guard leaves the 2026-07-19 bare-launch shape
+#      to the permission prompt too.
 #   c4 (REQ-E1.3): no model/API call in the launch-construction decision path.
 #   c5 (usage): --emit-launch with no launch argv is a usage error (exit 2).
 #   c6 (REQ-B1.1): the emitted launch is boundary-safe — a spaced wrapper path
@@ -225,11 +221,13 @@ EOF
   rm -rf "$tmp"
 }
 
-# --- c2: the wrapped launch shape is auto-approved by the guard (REQ-B1.2) -----
+# --- c2: the wrapped launch goes to the permission prompt ----------------------
 # The same launch is judged under a record naming the checkout it lies in, one
-# naming another checkout, and one naming the checkout running this suite: the
-# approval belongs to the wrapped shape, not to the session asking. The two
-# edited-wrapper cases are the control that these approvals are not vacuous.
+# naming another checkout, and one naming the checkout running this suite. The
+# --print call is the control: the wrapper is trusted there, so what the prompt
+# is for is the command the launch names. The two edited-wrapper cases show that
+# the --print approval rests on the wrapper being the one its trusted commit
+# holds.
 c2() {
   local emitted which
   emitted=$("$FIX/launch/scripts/fleet-dispatch-env.sh" --emit-launch \
@@ -240,48 +238,53 @@ c2() {
   for which in launch other suite; do
     run_guard "$emitted" "$FIX/launch" "$FIX/$which.record"
     guard_invariants_ok "c2 ($which record)" || continue
-    if is_allow; then
-      pass "c2: emitted wrapped launch is auto-approved by worker-command-guard under the $which record (REQ-B1.2)"
+    if is_defer; then
+      pass "c2: the emitted wrapped launch goes to the prompt under the $which record"
     else
-      fail "c2: emitted wrapped launch was NOT auto-approved under the $which record (no flood-free path); guard emitted: '${GOUT:-<defer>}'"
+      fail "c2: the emitted wrapped launch did not go to the prompt under the $which record: '$GOUT'"
+    fi
+    run_guard "$FIX/launch/scripts/fleet-dispatch-env.sh --print" "$FIX/launch" "$FIX/$which.record"
+    guard_invariants_ok "c2 ($which record, --print)" || continue
+    if is_allow; then
+      pass "c2: the wrapper's --print is approved under the $which record"
+    else
+      fail "c2: the wrapper's --print was not approved under the $which record"
     fi
   done
-  # A checkout outside the recorded worktree is held to its HEAD, so an
-  # uncommitted edit there is what the guard must refuse.
+  # A checkout outside the recorded worktree is held to its HEAD.
   printf '\n# an edit no commit holds\n' >>"$FIX/launch/scripts/fleet-dispatch-env.sh"
-  run_guard "$emitted" "$FIX/launch" "$FIX/other.record"
+  run_guard "$FIX/launch/scripts/fleet-dispatch-env.sh --print" "$FIX/launch" "$FIX/other.record"
   if guard_invariants_ok "c2 (uncommitted edit)"; then
     if is_defer; then
-      pass "c2: a wrapper edited but not committed is not auto-approved (REQ-B1.2)"
+      pass "c2: a wrapper edited but not committed goes to the prompt"
     else
-      fail "c2: a wrapper edited but not committed was auto-approved: '$GOUT'"
+      fail "c2: a wrapper edited but not committed did not go to the prompt: '$GOUT'"
     fi
   fi
-  # The recorded worktree is held to its base, so committing the edit on the
-  # worker's own branch does not make it trusted.
+  # The recorded worktree is held to its base.
   fixture_commit "$FIX/launch" scripts || {
     fail "c2: cannot commit the wrapper edit"
     return
   }
-  run_guard "$emitted" "$FIX/launch" "$FIX/launch.record"
+  run_guard "$FIX/launch/scripts/fleet-dispatch-env.sh --print" "$FIX/launch" "$FIX/launch.record"
   guard_invariants_ok "c2 (committed edit)" || return
   if is_defer; then
-    pass "c2: a wrapper the recorded base does not hold is not auto-approved (REQ-B1.2)"
+    pass "c2: a wrapper the recorded base does not hold goes to the prompt"
   else
-    fail "c2: a wrapper edited on the worker's own branch was auto-approved: '$GOUT'"
+    fail "c2: a wrapper the recorded base does not hold did not go to the prompt: '$GOUT'"
   fi
 }
 
-# --- c3: the 2026-07-19 bare-launch shape is NOT the auto-approved path --------
+# --- c3: the 2026-07-19 bare-launch shape goes to the permission prompt --------
 # The bare launch (no wrapper, `--permission-mode auto`) is the fallback that
-# dropped the pin. Its verb is `claude` — not an enumerated safe shape — so the
-# guard defers it: it is not the path taken; the wrapped shape (c2) is.
+# dropped the pin. Its verb is `claude`, not an enumerated safe shape, so the
+# guard defers it.
 c3() {
   run_guard "claude --worktree task-5 --tmux=classic --model opus --permission-mode auto" \
     "$FIX/other" "$FIX/other.record"
   guard_invariants_ok "c3" || return
   if is_defer; then
-    pass "c3: the 2026-07-19 bare-launch shape is not auto-approved — replaced by the wrapped shape (REQ-B1.2)"
+    pass "c3: the 2026-07-19 bare-launch shape goes to the prompt (REQ-B1.2)"
   else
     fail "c3: the bare-launch shape was unexpectedly auto-approved: '$GOUT'"
   fi

@@ -230,8 +230,8 @@ worktree when clean, after a one-line confirm (**attended only**; unattended
 creates fresh), printing the re-open command.
 
 **Dispatch-time environment hardening**: `scripts/fleet-dispatch-env.sh --emit-launch <argv>`
-emits the `worker-command-guard`-auto-approved launch whose prefix applies
-`CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION=false` at exec (D-5, REQ-B1.1, REQ-B1.2).
+emits the permission-prompted launch line whose prefix applies
+`CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION=false` at exec (D-5, REQ-B1.1).
 Pin the umask, pre-trust the worktree's config paths, and verify the
 SSH-agent indirection before signed commits.
 
