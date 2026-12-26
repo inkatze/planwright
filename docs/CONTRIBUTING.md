@@ -283,10 +283,11 @@ merge restarts, in the name of a second job that runs only when there is one;
 `check` waits for neither.
 
 The macOS jobs run only on a push to `main` and on no pull-request event:
-`macos-suite` (the suite in four shards under the system bash 3.2 and BSD
-userland) and `macos-smoke`, on GitHub's hosted runners or, once the
-`PLANWRIGHT_MAC_RUNNER` repository variable enables it, on the offload Mac's
-self-hosted runners ([`ci-self-hosted-mac.md`](ci-self-hosted-mac.md)). Each
+`macos-suite` (the suite in shards under the system bash 3.2 and BSD
+userland, ten on hosted Macs and four on the offload Mac) and `macos-smoke`,
+on GitHub's hosted runners or, once the `PLANWRIGHT_MAC_RUNNER` repository
+variable enables it, on the offload Mac's self-hosted runners
+([`ci-self-hosted-mac.md`](ci-self-hosted-mac.md)). Each
 push runs in a `ci` run of its own that no later push cancels or replaces, and
 `check` joins the macOS jobs there, so a macOS failure fails that run. The
 macOS jobs alone give way to a newer push, which cancels an older one's or, if

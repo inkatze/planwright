@@ -44,8 +44,8 @@ only a newer push takes over, and `check` joining the macOS results on a push.
 
 ## How a run picks its runner
 
-The `plan` job's `mac` step decides, and prints its reason in the run
-summary:
+The `plan` job's `mac` step (`scripts/ci-mac-plan.sh`) decides, and prints
+its reason in the run summary:
 
 - **Self-hosted** only when `PLANWRIGHT_MAC_RUNNER` is `self-hosted` **and**
   the event is a push (the workflow's only push trigger is `main`).
@@ -130,21 +130,37 @@ when run by hand with `GITHUB_EVENT_NAME=pull_request`.
 
 ## The shard count
 
-The self-hosted path runs the same four shards (`[1, 2, 3, 4]`) as the hosted
-path, so the runners that are free each take a shard and no single job has to
-fit the whole suite inside its timeout (one shard holding the whole suite
-needed about 90 minutes). `scripts/run-tests.sh` runs as many test files at
-once as the machine has cores, so runners sharing one machine split its cores
-between their shards; each shard's job timeout leaves room for that.
+`scripts/ci-mac-plan.sh` prints the count for each path.
 
-Estimate, from the last green `ci` run before this change (no queueing): the
-four hosted shards took 18, 24, 9 and 22 minutes on 3-core hosted Macs, about
-200 core-minutes of suite. On the offload Mac (16 cores, `hw.ncpu`, which
-counts efficiency cores too) that comes to roughly 10 to 20 minutes for the
-suite, plus about 2 minutes of setup and the smoke job's minute after it.
+The hosted path runs ten shards. From the per-file macOS times of four `main`
+runs of 2026-12-24 and 2026-12-25, the longest of ten takes about 19 minutes
+on a usual hosted Mac, 1 minute of setup included, against about 43 for the
+longest of four. At most five of the repository's hosted macOS jobs were seen
+running at once, so the shards run in two rounds, about 35 minutes in all, and
+the smoke job takes the first Mac the second round frees. Six shards would
+also need two rounds, the second for one shard and the smoke job alone, and
+take about 53 minutes. Five would need one round of about 35 minutes, the smoke
+job following the first shard to end, with each shard that much nearer its
+timeout.
+
+The self-hosted path runs four shards, so the runners that are free each take a
+shard and no single job has to fit the whole suite inside its timeout (one
+shard holding the whole suite needed about 90 minutes). `scripts/run-tests.sh`
+runs as many test files at once as the machine has cores, so runners sharing
+one machine split its cores between their shards; each shard's job timeout
+leaves room for that.
+
+Estimate, from the last green `ci` run before the self-hosted path was added
+(no queueing): the four hosted shards of that time took 18, 24, 9 and 22
+minutes on 3-core hosted Macs, about 200 core-minutes of suite. On the
+offload Mac (16 cores, `hw.ncpu`, which counts efficiency cores too) that
+comes to roughly 10 to 20 minutes for the suite, plus about 2 minutes of setup
+and the smoke job's minute after it.
 That is about 13 to 23 minutes for the macOS side, against 24 minutes for
 that run with no queueing and 69 minutes for a run that queued for hosted
-Macs. This is an estimate; the first self-hosted runs measure it.
+Macs. This is an estimate, and a low one, because the suite has grown since
+(the longest of four hosted shards would now take the 43 minutes above); the
+first self-hosted runs measure it.
 
 More runner instances on the Mac do not add compute. Every instance runs as
 `gharunner`, and the suite's parallel ticket pool is per user, so the
