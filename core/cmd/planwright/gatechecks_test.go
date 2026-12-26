@@ -11,9 +11,14 @@ import (
 	"testing/fstest"
 )
 
-// gateCheck matches a way to call the per-file test-time rule or the defaults
-// check: a script, a gate task, the verb, its function or its package.
-var gateCheck = regexp.MustCompile(`\b(retry-slow-tests\.sh|check-test-time\.sh|check:test-time|check:measured-defaults|defaults-check|defaultsCheckCmd\b|internal/measured")`)
+// gateCheckNames are the ways to call the per-file test-time rule or the
+// defaults check: a script, a gate task, the verb, its function or its package.
+var gateCheckNames = []string{
+	"retry-slow-tests.sh", "check-test-time.sh", "check:test-time",
+	"check:measured-defaults", "defaults-check", "defaultsCheckCmd", `internal/measured"`,
+}
+
+var gateCheck = regexp.MustCompile(`\b(` + strings.ReplaceAll(regexp.QuoteMeta(strings.Join(gateCheckNames, "\n")), "\n", "|") + `)`)
 
 // gateCheckHomes are the files that hold the two checks: the scripts, the verb
 // and a script that writes a table's heading naming one.
@@ -59,6 +64,11 @@ func gateCheckCalls(t *testing.T, tree fs.FS) (calls []string, read map[string]i
 				for _, own := range gateCheckDispatch {
 					text = strings.Replace(text, own, "", 1)
 				}
+			}
+			// The expression is slow over every line of the tree under the race
+			// detector, and few files hold a name at all.
+			if !slices.ContainsFunc(gateCheckNames, func(name string) bool { return strings.Contains(text, name) }) {
+				return nil
 			}
 			for line := range strings.SplitSeq(text, "\n") {
 				line = strings.TrimSpace(line)

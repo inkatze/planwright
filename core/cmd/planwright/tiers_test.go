@@ -27,7 +27,8 @@ func newTierDesk(t *testing.T) *tierDesk {
 	t.Helper()
 	base := t.TempDir()
 	d := &tierDesk{t: t, dir: filepath.Join(base, "repo"), storeDir: filepath.Join(base, "core"),
-		clk: clock.NewFake(time.Date(2026, 12, 24, 12, 0, 0, 0, time.UTC))}
+		clk: clock.NewFake(deskDay)}
+	putStore(t, d.storeDir)
 	if out, err := exec.CommandContext(t.Context(), "git", "init", "-q", d.dir).CombinedOutput(); err != nil {
 		t.Fatalf("git init: %v: %s", err, out)
 	}
@@ -37,6 +38,23 @@ func newTierDesk(t *testing.T) *tierDesk {
 	t.Chdir(d.dir)
 	return d
 }
+
+// resolvedBy gives the desk an install whose settings resolver is text.
+func (d *tierDesk) resolvedBy(text string) {
+	d.t.Helper()
+	scripts := filepath.Join(d.t.TempDir(), "scripts")
+	if err := os.Mkdir(scripts, 0o700); err != nil {
+		d.t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(scripts, "resolve-config-knob.sh"), []byte(text), 0o600); err != nil {
+		d.t.Fatal(err)
+	}
+	d.t.Setenv("PLANWRIGHT_ROOT", filepath.Dir(scripts))
+}
+
+// unitResolver answers as the shipped settings do for unitTier's columns, in
+// one short shell.
+const unitResolver = "case \"$*\" in *allocation_model_*) echo opus ;; *allocation_effort_*) echo high ;; *allocation_command_*) echo execute-task ;; *) exit 5 ;; esac\n"
 
 func (d *tierDesk) setting(file, text string) {
 	d.t.Helper()
@@ -118,6 +136,9 @@ func TestOffTheScriptsTierIsOnlyCompared(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			d := newTierDesk(t)
+			if tc.name != "the same" {
+				d.resolvedBy(unitResolver)
+			}
 			if rc, out, errw := d.run("judge", "--shell-exit", tc.exit, "--shell-out", tc.out, "--", "select", tc.key); rc != exitOK || out != "switch\toff\n" {
 				t.Errorf("exit %d, %q, %q", rc, out, errw)
 			}
@@ -135,14 +156,7 @@ func TestOffTheScriptsTierIsOnlyCompared(t *testing.T) {
 	}
 	// Nor is a broken install both sides meet.
 	d = newTierDesk(t)
-	root := t.TempDir()
-	if err := os.Mkdir(filepath.Join(root, "scripts"), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(root, "scripts", "resolve-config-knob.sh"), []byte("exit 5\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("PLANWRIGHT_ROOT", root)
+	d.resolvedBy("exit 5\n")
 	d.run("judge", "--shell-exit", "5", "--shell-out", "", "--", "select", "execution")
 	if seen, differs := d.sw(nil); seen != 1 || differs != "" {
 		t.Errorf("both broken: saw %d, differing on %q", seen, differs)
@@ -162,6 +176,7 @@ func TestAScriptWithNoAnswerIsNotCompared(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			d := newTierDesk(t)
+			d.resolvedBy(unitResolver)
 			judge := []string{"judge", "--shell-exit", tc.exit, "--shell-out", tc.out, "--", "select", "execution"}
 			if rc, out, errw := d.run(judge...); rc != exitOK || out != "switch\toff\n" {
 				t.Errorf("off: exit %d, %q, %q", rc, out, errw)
@@ -208,14 +223,7 @@ func TestAResolverThatDiedIsNoAnswer(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			d := newTierDesk(t)
-			root := t.TempDir()
-			if err := os.Mkdir(filepath.Join(root, "scripts"), 0o700); err != nil {
-				t.Fatal(err)
-			}
-			if err := os.WriteFile(filepath.Join(root, "scripts", "resolve-config-knob.sh"), []byte(tc.resolver), 0o600); err != nil {
-				t.Fatal(err)
-			}
-			t.Setenv("PLANWRIGHT_ROOT", root)
+			d.resolvedBy(tc.resolver)
 			for _, what := range []string{"off", "live"} {
 				if what == "live" {
 					d.sw(live())
@@ -240,13 +248,15 @@ func TestTheTiersStayOffWithoutACleanWindow(t *testing.T) {
 	for what, shell := range map[string]string{"no window": "", "a difference": "opus\tlow\texecute-task"} {
 		t.Run(what, func(t *testing.T) {
 			d := newTierDesk(t)
+			shipped := os.Getenv("PLANWRIGHT_ROOT")
+			d.resolvedBy(unitResolver)
 			judge := []string{"judge", "--shell-exit", "0", "--shell-out", shell, "--", "select", "execution"}
 			if shell != "" {
 				d.run(judge...)
 			}
 			d.clk.Advance(100 * 24 * time.Hour)
 			d.sw(nil)
-			if rc, out, errw := liveSwitch(t.Context(), t, d.clk, "evaluate", tiers.Slice.Name, "--store", d.storeDir, "--root", os.Getenv("PLANWRIGHT_ROOT")); !strings.Contains(out, tiers.Slice.Name+": no change") {
+			if rc, out, errw := liveSwitch(t.Context(), t, d.clk, "evaluate", tiers.Slice.Name, "--store", d.storeDir, "--root", shipped); !strings.Contains(out, tiers.Slice.Name+": no change") {
 				t.Errorf("evaluated: exit %d, %q, %q", rc, out, errw)
 			}
 			if rc, out, _ := d.run(judge...); rc != exitOK || out != "switch\toff\n" {
