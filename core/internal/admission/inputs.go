@@ -1,6 +1,7 @@
 package admission
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -72,7 +73,8 @@ func digits(s string) bool {
 }
 
 // readRow reads one registry row. A field that is no number reads as none,
-// as in a row written before the field was.
+// as in a row written before the field was. Of a row it cannot read whole it
+// gives what it could, naming a program only where the row names a session.
 func readRow(path string) (sessionRow, error) {
 	b, err := os.ReadFile(path) //nolint:gosec // G304: a file the registry's own listing named.
 	if err != nil {
@@ -90,17 +92,17 @@ func readRow(path string) (sessionRow, error) {
 	}
 	r := sessionRow{program: fields["program"], kind: fields["kind"], waiting: fields["waiting"] != ""}
 	if r.program == "" || r.kind == "" {
-		return sessionRow{}, errors.New("it names no program or no kind")
+		err = errors.New("it names no program or no kind")
 	}
 	for key, into := range map[string]*int64{"launched": &r.launched, "seq": &r.seq} {
 		if !digits(fields[key]) {
 			continue
 		}
-		if *into, err = strconv.ParseInt(fields[key], 10, 64); err != nil {
-			return sessionRow{}, err
-		}
+		// One out of size reads as the largest there is, after every launch.
+		n, bad := strconv.ParseInt(fields[key], 10, 64)
+		*into, err = n, cmp.Or(err, bad)
 	}
-	return r, nil
+	return r, err
 }
 
 // before says whether a row reserved its place before the launch: by the
@@ -125,8 +127,9 @@ func (e *rowError) Unwrap() error { return e.err }
 type count struct{ working, waiting int }
 
 // countSessions counts each program's sessions registered before the launch,
-// a mission control never. A row that cannot be read fails the count; one
-// removed while it runs is a session that ended.
+// a mission control never. A row that cannot be read fails the count, which
+// then holds what the other rows and that one name; one removed while it runs
+// is a session that ended.
 func countSessions(reg string, a Ask) (map[string]count, error) {
 	entries, err := os.ReadDir(reg)
 	if errors.Is(err, fs.ErrNotExist) {
@@ -136,22 +139,24 @@ func countSessions(reg string, a Ask) (map[string]count, error) {
 		return nil, err
 	}
 	counts := map[string]count{}
+	var bad error
 	for _, e := range entries {
 		file := e.Name()
 		if !strings.HasPrefix(file, "mc-") || strings.Contains(file, ".tmp.") || file == a.Name {
 			continue
 		}
 		if !e.Type().IsRegular() {
-			return nil, &rowError{file, errors.New("it is no plain file")}
+			bad = cmp.Or(bad, error(&rowError{file, errors.New("it is no plain file")}))
+			continue
 		}
 		r, err := readRow(filepath.Join(reg, file))
 		if errors.Is(err, fs.ErrNotExist) {
 			continue
 		}
 		if err != nil {
-			return nil, &rowError{file, err}
+			bad = cmp.Or(bad, error(&rowError{file, err}))
 		}
-		if r.kind == "mission-control" || !r.before(a) {
+		if r.program == "" || r.kind == "mission-control" || !r.before(a) {
 			continue
 		}
 		c := counts[r.program]
@@ -162,7 +167,7 @@ func countSessions(reg string, a Ask) (map[string]count, error) {
 		}
 		counts[r.program] = c
 	}
-	return counts, nil
+	return counts, bad
 }
 
 // ReadBound reads the host-wide bound over the session registry at reg. The
@@ -184,27 +189,31 @@ func ReadBound(reg string, limit func(context.Context) (string, error)) func(con
 		if err != nil {
 			r := unreadable("the sessions on this host cannot be counted: %v", err)
 			if bad, ok := errors.AsType[*rowError](err); ok {
-				r.Row = bad.row
+				r.Row, r.Rest = bad.row, boundOver(counts, most).State
 			}
 			return r
 		}
-		working, waiting := 0, 0
-		var who []string
-		for program, c := range counts {
-			working += c.working
-			waiting += c.waiting
-			if c.working > 0 {
-				who = append(who, fmt.Sprintf("%s %d", program, c.working))
-			}
-		}
-		if working < most {
-			return Reading{State: Clear}
-		}
-		slices.Sort(who)
-		return Reading{State: Held, Why: fmt.Sprintf(
-			"this host already runs %d working sessions across programs (%s), at the host-wide bound of %d (%s); %d waiting sessions are not counted",
-			working, strings.Join(who, ", "), most, BoundKey, waiting)}
+		return boundOver(counts, most)
 	}
+}
+
+func boundOver(counts map[string]count, most int) Reading {
+	working, waiting := 0, 0
+	var who []string
+	for program, c := range counts {
+		working += c.working
+		waiting += c.waiting
+		if c.working > 0 {
+			who = append(who, fmt.Sprintf("%s %d", program, c.working))
+		}
+	}
+	if working < most {
+		return Reading{State: Clear}
+	}
+	slices.Sort(who)
+	return Reading{State: Held, Why: fmt.Sprintf(
+		"this host already runs %d working sessions across programs (%s), at the host-wide bound of %d (%s); %d waiting sessions are not counted",
+		working, strings.Join(who, ", "), most, BoundKey, waiting)}
 }
 
 // LandingKey is the setting of the landing hold: a positive number, off, or

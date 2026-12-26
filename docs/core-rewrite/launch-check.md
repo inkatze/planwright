@@ -97,12 +97,13 @@ tallied under its entry and leaves the window clean:
 
 | Entry | The launch | Asked for by |
 | --- | --- | --- |
-| `session-row` | is held for a bound the core cannot read because of one session row | REQ-G1.16 |
+| `session-row` | is held for a bound the core cannot read because of a session row, while the two sides agree by the rest of the registry | REQ-G1.16 |
 | `landing-hold` | is refused by the landing hold, which is new with this check | REQ-G1.16 |
 
-`planwright live-switch report launch-check` prints the row. A bound the core
-cannot read for any other reason, such as a registry it cannot list or a
-malformed limit, counts as a difference.
+`planwright live-switch report launch-check` prints the row. Where the two sides
+disagree by the rest too, or the core cannot read the bound for any other
+reason, such as a registry it cannot list or a malformed limit, the launch
+counts as a difference.
 
 `landing-hold` matches nothing yet: the trial does not read landing, so no
 launch can differ on it until something reads it there. A clean window

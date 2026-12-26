@@ -48,35 +48,61 @@ func TestTheDifferingInputIsNamed(t *testing.T) {
 }
 
 // REQ-H1.14, REQ-G1.16: a bound the core could not read for a session row is
-// excused, whatever is wrong with the row; one it could not read for any other
-// reason is not.
+// excused where the two sides agree on every other row. One they disagree on
+// besides, and one not read for any other reason, are not.
 func TestABoundUnreadableForASessionRowIsExcused(t *testing.T) {
 	a := worker()
-	a.Launched = 100
+	a.Launched, a.Seq = 100, 5
 	compared := func(script State, r Reading) Comparison {
 		r.Input = Bound
 		return Compare(map[string]State{Usage: Clear, Bound: script}, []Reading{{Input: Usage, State: Clear}, r})
 	}
-	for what, put := range map[string]func(reg string) error{
-		"an empty row": func(reg string) error { return os.WriteFile(filepath.Join(reg, "mc-beta-torn"), nil, 0o600) },
-		"a link":       func(reg string) error { return os.Symlink("elsewhere", filepath.Join(reg, "mc-beta-torn")) },
-		"a directory":  func(reg string) error { return os.Mkdir(filepath.Join(reg, "mc-beta-torn"), 0o700) },
+	written := func(fields ...string) func(string) error {
+		return func(reg string) error { row(t, reg, "mc-beta-torn", fields...); return nil }
+	}
+	const huge = "99999999999999999999"
+	for what, tc := range map[string]struct {
+		put func(reg string) error
+		// counts says that the row still names a session at work before a.
+		counts bool
+	}{
+		"an empty row": {written(), false},
+		"a link":       {func(reg string) error { return os.Symlink("elsewhere", filepath.Join(reg, "mc-beta-torn")) }, false},
+		"a directory":  {func(reg string) error { return os.Mkdir(filepath.Join(reg, "mc-beta-torn"), 0o700) }, false},
+		"another form":              {written("format=2", "program=beta", "kind=worker", "launched=1", "seq=1"), false},
+		"no program":                {written("format=1", "kind=worker", "launched=1", "seq=1"), false},
+		"no kind":                   {written("format=1", "program=beta", "launched=1", "seq=1"), true},
+		"no kind, launched later":   {written("format=1", "program=beta", "launched=1", "seq=9"), false},
+		"a sequence out of size":    {written("format=1", "program=beta", "kind=worker", "launched=1", "seq="+huge), false},
+		"a launch time out of size": {written("format=1", "program=beta", "kind=worker", "launched="+huge, "seq=1"), true},
+		"only a time, out of size":  {written("format=1", "program=beta", "kind=worker", "launched="+huge), false},
 	} {
 		reg := t.TempDir()
-		if err := put(reg); err != nil {
+		if err := tc.put(reg); err != nil {
 			t.Fatal(err)
 		}
-		r := boundAt(t, reg, "9", a)
-		for _, script := range []State{Clear, Held} {
-			c := compared(script, r)
-			if got := excusing(c); got != "session-row" || !strings.Contains(c.Detail(), `"mc-beta-torn"`) {
-				t.Errorf("%s, the script %s: excused by %q, detail %q", what, script, got, c.Detail())
+		row(t, reg, "mc-beta-a", "format=1", "program=beta", "kind=worker", "launched=1", "seq=1")
+		row(t, reg, "mc-beta-z", "format=1", "program=beta", "kind=worker", "launched=1", "seq=2")
+		// With a limit of three the row itself decides, where it still counts.
+		three := Clear
+		if tc.counts {
+			three = Held
+		}
+		for limit, agrees := range map[string]State{"2": Held, "3": three, "4": Clear} {
+			r := boundAt(t, reg, limit, a)
+			for _, script := range []State{Clear, Held, Off} {
+				want := ""
+				if script == agrees {
+					want = "session-row"
+				}
+				c := compared(script, r)
+				if got := excusing(c); got != want || !strings.Contains(c.Detail(), `"mc-beta-torn"`) {
+					t.Errorf("%s, limit %s, the script %s: excused by %q, want %q, detail %q", what, limit, script, got, want, c.Detail())
+				}
 			}
 		}
-		if got := excusing(compared(Off, r)); got != "" {
-			t.Errorf("%s, a bound the script reads as off: excused by %q", what, got)
-		}
 		// The usage readings differ too, and nothing asks for that.
+		r := boundAt(t, reg, "4", a)
 		r.Input = Bound
 		c := Compare(map[string]State{Usage: Clear, Bound: Clear}, []Reading{{Input: Usage, State: Held}, r})
 		if got := excusing(c); c.Differs != Usage || got != "" || c.Detail() != "" {
@@ -96,7 +122,7 @@ func TestABoundUnreadableForASessionRowIsExcused(t *testing.T) {
 			t.Errorf("%s: excused by %q", what, got)
 		}
 	}
-	usage := Compare(map[string]State{Usage: Clear}, []Reading{{Input: Usage, State: Unreadable, Row: "mc-beta-torn"}})
+	usage := Compare(map[string]State{Usage: Clear}, []Reading{{Input: Usage, State: Unreadable, Row: "mc-beta-torn", Rest: Clear}})
 	if got := excusing(usage); got != "" {
 		t.Errorf("another input: excused by %q", got)
 	}

@@ -528,17 +528,23 @@ func (c *launchCall) compare(ctx context.Context) error {
 		return nil
 	}
 	found := admission.Compare(c.readings, core)
-	if field := found.Differs; field != "" {
+	if first := found.Core; found.Differs != "" {
+		field := found.Differs
 		shell, err := c.scriptHolds(ctx)
 		if err != nil {
 			return c.leaveOut(ctx, noReading, err)
+		}
+		for input := range c.readings {
+			if _, read := shell[input]; !read {
+				return c.leaveOut(ctx, noReading, nil)
+			}
 		}
 		again, err := c.read(ctx)
 		if err != nil {
 			return c.leaveOut(ctx, noReading, err)
 		}
 		found = admission.Compare(shell, again)
-		if found.Differs != "" && (found.Differs != field || shell[field] != c.readings[field]) {
+		if found.Differs != "" && (found.Differs != field || shell[field] != c.readings[field] || !first.Same(found.Core)) {
 			return c.leaveOut(ctx, holdsMoved, nil)
 		}
 	}
@@ -554,8 +560,6 @@ func (c *launchCall) leaveOut(ctx context.Context, why string, err error) error 
 	if ctx.Err() != nil {
 		why = timeUp
 	}
-	ctx, cancel := afterwards(ctx, c.clk)
-	defer cancel()
 	return errors.Join(err, c.record(ctx, liveswitch.Observation{Skipped: why}))
 }
 
@@ -578,7 +582,10 @@ const (
 	coreSilent      = "the core gave no answer"
 )
 
+// record has a time of its own, so a launch compared at the last moment counts.
 func (c *launchCall) record(ctx context.Context, o liveswitch.Observation) error {
+	ctx, cancel := afterwards(ctx, c.clk)
+	defer cancel()
 	st, err := openRecorderStore(ctx, c.clk)
 	if err != nil {
 		return err

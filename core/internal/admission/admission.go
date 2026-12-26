@@ -62,8 +62,10 @@ type Reading struct {
 	State State
 	Why   string
 	// Row is the session row that could not be read, where the input is
-	// unreadable for one.
-	Row string
+	// unreadable for one, and Rest what the input reads by the rest: every
+	// other row, and what that one still tells.
+	Row  string
+	Rest State
 }
 
 // Ask is the launch asked for.

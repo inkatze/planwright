@@ -27,6 +27,13 @@ func Compare(script map[string]State, core []Reading) Comparison {
 	return Comparison{}
 }
 
+// Same says whether two readings of an input say the same, its reason's words
+// aside.
+func (r Reading) Same(o Reading) bool {
+	r.Why, o.Why = "", ""
+	return r == o
+}
+
 func (r Reading) refuses() bool { return r.State != Off && r.State != Clear }
 
 // Detail names the session row that could not be read, quoted, for a
@@ -45,13 +52,12 @@ var intended = []liveswitch.Intended{
 		// row it cannot read is enough.
 		Name: "session-row", Requirement: "REQ-G1.16",
 		Excuses: matching(func(c Comparison) bool {
-			return c.Differs == Bound && c.Core.State == Unreadable && c.Core.Row != "" &&
-				(c.Script == Clear || c.Script == Held)
+			return c.Differs == Bound && c.Core.State == Unreadable && c.Core.Row != "" && c.Script == c.Core.Rest
 		}),
-		Excused: []any{rowCase(Clear, "mc-beta-torn"), rowCase(Held, "mc-beta-torn")},
-		// The same readings with no row to blame, and a bound only the script
-		// reads as off.
-		NearMiss: []any{rowCase(Clear, ""), rowCase(Off, "mc-beta-torn")},
+		Excused: []any{rowCase(Clear, Clear, "mc-beta-torn"), rowCase(Held, Held, "mc-beta-torn")},
+		// A bound the two sides read apart by the rest as well, and one with no
+		// row to blame.
+		NearMiss: []any{rowCase(Held, Clear, "mc-beta-torn"), rowCase(Clear, Held, "mc-beta-torn"), rowCase(Clear, "", "")},
 	},
 	{
 		// The trial does not read the landing hold, so this matches nothing
@@ -74,10 +80,10 @@ func matching(excuses func(Comparison) bool) func(any) bool {
 }
 
 // rowCase is a launch whose bound the core could not read, for the session
-// row given, if any.
-func rowCase(script State, row string) Comparison {
+// row given, if any, and what it reads by the rest.
+func rowCase(script, rest State, row string) Comparison {
 	return Compare(map[string]State{Usage: Clear, Bound: script},
-		[]Reading{{Input: Usage, State: Clear}, {Input: Bound, State: Unreadable, Row: row}})
+		[]Reading{{Input: Usage, State: Clear}, {Input: Bound, State: Unreadable, Row: row, Rest: rest}})
 }
 
 // landingCase is a launch the landing hold refuses, its bound clear to the

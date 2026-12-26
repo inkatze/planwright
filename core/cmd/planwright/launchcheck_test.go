@@ -16,6 +16,7 @@ import (
 	"github.com/inkatze/planwright/core/internal/admission"
 	"github.com/inkatze/planwright/core/internal/clock"
 	"github.com/inkatze/planwright/core/internal/forge"
+	"github.com/inkatze/planwright/core/internal/liveswitch"
 	"github.com/inkatze/planwright/core/internal/policy"
 	"github.com/inkatze/planwright/core/internal/store"
 )
@@ -530,6 +531,8 @@ func TestALaunchThatCouldNotBeComparedIsCountedApart(t *testing.T) {
 		why         string
 	}{
 		"a script that cannot be read again": {"clear", "exit 2", was, noReading},
+		"a script that prints nothing":       {"clear", "exit 0", was, noReading},
+		"a script that prints one hold":      {"clear", `printf 'usage\tclear\t\n'`, was, noReading},
 		"holds that moved":                   {"clear", `printf 'usage\tclear\t\nbound\toff\t\n'`, was, holdsMoved},
 		"another hold that differs now":      {"clear", `printf 'usage\theld\tx\nbound\tclear\t\n'; exit 4`, was, holdsMoved},
 		"a comparison that took too long":    {"clear", `printf 'usage\tclear\t\nbound\tclear\t\n'`, 0, timeUp},
@@ -551,8 +554,45 @@ func TestALaunchThatCouldNotBeComparedIsCountedApart(t *testing.T) {
 	}
 }
 
-// REQ-H1.14: a session row only the core stops at leaves the trial's window
-// clean, named in its report; a registry that cannot be listed does not.
+// A core reading that is another one the second time has moved, whichever way.
+func TestALaunchWhoseCoreReadingMovedIsNotCompared(t *testing.T) {
+	const clears = `printf 'usage\tclear\t\nbound\tclear\t\n'`
+	for what, begin := range map[string]func(*launchDesk) string{
+		"a row that could not be read, then a held bound": func(d *launchDesk) string {
+			d.session("mc-beta-torn", "format\t2")
+			return `rm "$SESSIONS/mc-beta-torn"; `
+		},
+		"a held bound, then a row that cannot be read": func(*launchDesk) string { return `echo x >"$SESSIONS/mc-beta-torn"; ` },
+	} {
+		d := newLaunchDesk(t)
+		d.busy()
+		d.script("launch-holds.sh", `SESSIONS='`+filepath.Join(d.fleet, "mission-control", "sessions")+`'; `+begin(d)+clears)
+		if rc, out, errw := d.launch("observe", "--reading", "usage=clear", "--reading", "bound=clear"); rc != exitOK || out != "" || errw != "" {
+			t.Errorf("%s: exit %d, %q, %q", what, rc, out, errw)
+		}
+		if got := leftOut(t, d.storeDir, d.clk, admission.Slice.Name); got != "not compared, "+holdsMoved+": 1" {
+			t.Errorf("%s: left out %q", what, got)
+		}
+	}
+}
+
+// A comparison that was made is recorded in a time of its own.
+func TestALaunchComparedAtTheLastMomentIsRecorded(t *testing.T) {
+	d := newLaunchDesk(t)
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	c := &launchCall{root: d.root, clk: d.clk}
+	if err := c.record(ctx, liveswitch.Observation{Differs: admission.Bound}); err != nil {
+		t.Error(err)
+	}
+	if seen, differs := d.shadow(); seen != 1 || differs != "bound" {
+		t.Errorf("saw %d, differing on %q", seen, differs)
+	}
+}
+
+// REQ-H1.14: a launch whose bound the core cannot read for one session row is
+// tallied under its entry, the row named in the report; a registry that cannot
+// be listed counts as a difference.
 func TestTheShadowExcusesASessionRowItCannotRead(t *testing.T) {
 	d := newLaunchDesk(t)
 	d.session("mc-beta-torn", "format\t2")
