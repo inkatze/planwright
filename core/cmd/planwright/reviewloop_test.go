@@ -3,9 +3,12 @@ package main
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"syscall"
 	"testing"
@@ -114,6 +117,42 @@ func (f *loopFixture) start() string {
 	return strings.TrimPrefix(lines[0], "loop ")
 }
 
+// stored is the loop the store holds under id.
+func (f *loopFixture) stored(id string) reviewloop.Loop {
+	f.t.Helper()
+	st, err := openRecorderStore(f.t.Context(), f.clk)
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	defer st.Close()
+	n, err := strconv.ParseInt(id, 10, 64)
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	var l reviewloop.Loop
+	if err := st.UpdateReviewLoop(f.t.Context(), n, f.wt, func(body string) (string, error) {
+		return body, json.Unmarshal([]byte(body), &l)
+	}); err != nil {
+		f.t.Fatal(err)
+	}
+	return l
+}
+
+// REQ-H1.14: the head the core reads at a loop's start is kept with the loop,
+// whichever rule decides it, and a later commit does not move it.
+func TestTheReviewLoopKeepsTheHeadItStartedOn(t *testing.T) {
+	for _, live := range []bool{false, true} {
+		f := newLoopFixture(t, live)
+		head := strings.TrimSpace(gitT(t, f.wt, "rev-parse", "HEAD"))
+		id := f.start()
+		f.commit("a.go", "after the start")
+		f.loop("begin", "--loop", id)
+		if got := f.stored(id).StartHead; got != head || got == "" {
+			t.Errorf("live %v: the loop keeps the start head %q, want %q", live, got, head)
+		}
+	}
+}
+
 // REQ-G1.10, REQ-G1.1: in a pass that applies three fixes the gates run
 // once, after the third; a gate that fails there runs again after its fix,
 // before the pass ends; the next pass reviews only what this one changed, and
@@ -186,6 +225,243 @@ func TestTheReviewLoopTakesACommitBetweenPasses(t *testing.T) {
 	}
 	if rc, lines := f.loop("end", "--loop", id); rc != exitOK || lines[0] != "ended 2 applied" || f.gateRuns() != 1 {
 		t.Fatalf("ending over the commit between passes: exit %d, %q, %d gate runs", rc, lines, f.gateRuns())
+	}
+}
+
+// REQ-G1.1, REQ-H1.14: a pass that ends with uncommitted changes applied
+// something, an untracked file the repository's settings hide included: the
+// loop goes on over those files and converges only once a pass ends clean.
+func TestTheReviewLoopGoesOnOverUncommittedChanges(t *testing.T) {
+	f := newLoopFixture(t, true)
+	gitT(t, f.wt, "config", "status.showUntrackedFiles", "no")
+	id := f.start()
+	f.loop("begin", "--loop", id)
+	writeFile(t, filepath.Join(f.wt, "a.go"), "a fix left uncommitted\n")
+	writeFile(t, filepath.Join(f.wt, "new file.md"), "untracked\n")
+	if rc, lines := f.loop("end", "--loop", id); rc != exitOK || lines[0] != "ended 1 applied" || f.gateRuns() != 0 {
+		t.Fatalf("a pass ending with uncommitted changes: exit %d, %q, %d gate runs", rc, lines, f.gateRuns())
+	}
+	rc, lines := f.loop("begin", "--loop", id)
+	if rc != exitOK || !slices.Equal(lines, []string{"pass 2", "class code", "class spec", "file a.go", "file new file.md"}) {
+		t.Fatalf("the pass after it: exit %d, %q", rc, lines)
+	}
+	if err := os.Remove(filepath.Join(f.wt, "new file.md")); err != nil {
+		t.Fatal(err)
+	}
+	gitT(t, f.wt, "checkout", "-q", "--", "a.go")
+	if rc, lines := f.loop("end", "--loop", id); rc != exitOK || lines[0] != "ended 2 unchanged" {
+		t.Fatalf("a clean pass: exit %d, %q", rc, lines)
+	}
+	if rc, lines := f.loop("begin", "--loop", id); rc != exitOK || !slices.Equal(lines, []string{"stop converged"}) {
+		t.Fatalf("after a clean pass that applied nothing: exit %d, %q", rc, lines)
+	}
+}
+
+// REQ-H1.14: with the switch off the work tree is only kept with the pass:
+// uncommitted changes, and a tree git cannot read, leave every line on standard
+// output and every exit as they were.
+func TestTheReviewLoopWithTheSwitchOffOnlyKeepsTheWorkTree(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		do   func(f *loopFixture)
+		want reviewloop.Tree
+	}{
+		{"clean", func(*loopFixture) {}, reviewloop.Tree{Clean: true}},
+		{"uncommitted", func(f *loopFixture) { writeFile(f.t, filepath.Join(f.wt, "b.go"), "x\n") }, reviewloop.Tree{Uncommitted: []string{"b.go"}}},
+		{"unread", func(f *loopFixture) { writeFile(f.t, filepath.Join(f.wt, ".git", "index"), "no index") }, reviewloop.Tree{}},
+	} {
+		f := newLoopFixture(t, false)
+		id := f.start()
+		f.loop("begin", "--loop", id)
+		tc.do(f)
+		if rc, lines := f.loop("end", "--loop", id, "--new", "0"); rc != exitOK || !slices.Equal(lines, []string{"ended 1 unchanged"}) {
+			t.Errorf("%s: the pass's end: exit %d, %q", tc.name, rc, lines)
+		}
+		if got := f.stored(id).Passes[0].Tree; got.Clean != tc.want.Clean || !slices.Equal(got.Uncommitted, tc.want.Uncommitted) {
+			t.Errorf("%s: the pass keeps %+v, want %+v", tc.name, got, tc.want)
+		}
+		if rc, lines := f.loop("begin", "--loop", id); rc != exitOK || !slices.Equal(lines, []string{"stop converged"}) {
+			t.Errorf("%s: after a pass with no new disposition: exit %d, %q", tc.name, rc, lines)
+		}
+	}
+}
+
+// A pass the skill stops keeps the work tree it leaves too.
+func TestAStoppedPassKeepsItsWorkTree(t *testing.T) {
+	f := newLoopFixture(t, false)
+	id := f.start()
+	f.loop("begin", "--loop", id)
+	writeFile(t, filepath.Join(f.wt, "b.go"), "x\n")
+	f.loop("finish", "--loop", id, "--outcome", "loop-detection")
+	if got := f.stored(id).Passes[0].Tree; got.Clean || !slices.Equal(got.Uncommitted, []string{"b.go"}) {
+		t.Errorf("the stopped pass keeps %+v", got)
+	}
+}
+
+// A stop reads the work tree before it holds the store, so another session's
+// write lands while git is still reading.
+func TestAStoppedPassReadsItsWorkTreeOutsideTheStore(t *testing.T) {
+	f := newLoopFixture(t, false)
+	id := f.start()
+	f.loop("begin", "--loop", id)
+	st, err := openRecorderStore(t.Context(), f.clk)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+
+	// A git that says when it reads the tree, then waits to be let go.
+	gitPath, err := exec.LookPath("git")
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	reading, release := filepath.Join(dir, "reading"), filepath.Join(dir, "release")
+	for _, p := range []string{reading, release} {
+		if err := syscall.Mkfifo(p, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	stub := "#!/bin/sh\ncase \" $* \" in *' status '*) echo >'" + reading + "'; read -r _ <'" + release + "' ;; esac\nexec '" + gitPath + "' \"$@\"\n"
+	if err := os.WriteFile(filepath.Join(dir, "git"), []byte(stub), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+
+	done := make(chan int, 1)
+	go func() {
+		rc, _ := f.loop("finish", "--loop", id, "--outcome", "loop-detection")
+		done <- rc
+	}()
+	began := make(chan error, 1)
+	go func() {
+		_, err := os.ReadFile(reading)
+		began <- err
+	}()
+	select {
+	case err := <-began:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case rc := <-done:
+		t.Fatalf("the stop read no work tree: exit %d", rc)
+	}
+	if _, err := st.NewReviewLoop(t.Context(), f.wt, "{}"); err != nil {
+		t.Errorf("a write while git reads the work tree: %v", err)
+	}
+	writeFile(t, release, "\n")
+	if rc := <-done; rc != exitOK {
+		t.Errorf("the stop: exit %d", rc)
+	}
+}
+
+// A work tree that could not be read is said once, of the pass a call ends. A
+// stop between passes ends none, so it keeps no reading and says nothing.
+func TestAnUnreadWorkTreeIsSaidOfThePassItEnds(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		under bool
+		args  []string
+		want  int
+	}{
+		{"end", true, []string{"end", "--new", "0"}, 1},
+		{"a stop with a pass under way", true, []string{"finish", "--outcome", "loop-detection"}, 1},
+		{"a stop between passes", false, []string{"finish", "--outcome", "loop-detection"}, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newLoopFixture(t, false)
+			id := f.start()
+			if tc.under {
+				f.loop("begin", "--loop", id)
+			} else {
+				f.pass(id, "1")
+			}
+			writeFile(t, filepath.Join(f.wt, ".git", "index"), "no index")
+			var out, errw bytes.Buffer
+			rc := run(t.Context(), append([]string{"review-loop", tc.args[0], "--loop", id}, tc.args[1:]...), f.clk, &out, &errw)
+			if got := strings.Count(errw.String(), "the work tree could not be read"); rc != exitOK || got != tc.want {
+				t.Errorf("exit %d, said %d times, want %d: %q", rc, got, tc.want, errw.String())
+			}
+		})
+	}
+}
+
+// What a pass left is every file with a change no commit holds, by its own
+// name: not an ignored file, nor what lies inside a submodule. Reading it
+// leaves the index as it was.
+func TestTheWorkTreeAPassLeaves(t *testing.T) {
+	f := newLoopFixture(t, false)
+	c := &loopCall{wt: f.wt}
+	left := func(name string, want ...string) {
+		t.Helper()
+		got, err := c.tree()
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		slices.Sort(got.Uncommitted)
+		if got.Clean != (len(want) == 0) || !slices.Equal(got.Uncommitted, want) {
+			t.Errorf("%s: %+v, want %q", name, got, want)
+		}
+	}
+	f.commit(".gitignore", "out/")
+	write(t, f.wt, "out/built.go", "x\n")
+	left("an ignored file")
+
+	write(t, f.wt, "sub/x.md", "x\n")
+	left("an untracked file in a new folder", "sub/x.md")
+	if err := os.RemoveAll(filepath.Join(f.wt, "sub")); err != nil {
+		t.Fatal(err)
+	}
+
+	gitT(t, f.wt, "mv", "a.go", "moved.go")
+	left("a rename", "a.go", "moved.go")
+	gitT(t, f.wt, "reset", "-q", "--hard")
+
+	old := time.Date(2020, 1, 1, 0, 0, 0, 0, time.UTC)
+	if err := os.Chtimes(filepath.Join(f.wt, "a.go"), old, old); err != nil {
+		t.Fatal(err)
+	}
+	index := filepath.Join(f.wt, ".git", "index")
+	before, err := os.ReadFile(index)
+	if err != nil {
+		t.Fatal(err)
+	}
+	left("a file only touched")
+	if after, err := os.ReadFile(index); err != nil || !bytes.Equal(before, after) {
+		t.Errorf("the reading rewrote the index (%v)", err)
+	}
+
+	dep := filepath.Join(f.wt, "dep")
+	gitT(t, f.wt, "init", "-q", "-b", "main", dep)
+	write(t, dep, "x.go", "one\n")
+	gitT(t, dep, "add", "x.go")
+	gitT(t, dep, "commit", "-q", "-m", "one")
+	gitT(t, f.wt, "add", "dep")
+	gitT(t, f.wt, "commit", "-q", "-m", "a submodule")
+	write(t, dep, "x.go", "two\n")
+	left("an edit inside a submodule")
+	gitT(t, dep, "commit", "-q", "-a", "-m", "two")
+	left("a submodule on another commit", "dep")
+}
+
+// What a gate leaves in the work tree is part of what its pass left, and a
+// live pass whose tree git cannot read is not reported as unchanged.
+func TestALivePassReadsItsWorkTreeAfterItsGate(t *testing.T) {
+	f := newLoopFixture(t, true)
+	writeFile(t, f.gate, "echo x > gen.go\n")
+	id := f.start()
+	f.loop("begin", "--loop", id)
+	f.commit("a.go", "fix")
+	if rc, lines := f.loop("end", "--loop", id); rc != exitOK || lines[0] != "ended 1 applied" {
+		t.Fatalf("the gated pass: exit %d, %q", rc, lines)
+	}
+	if got := f.stored(id).Passes[0].Uncommitted; !slices.Equal(got, []string{"gen.go"}) {
+		t.Errorf("the pass keeps %q", got)
+	}
+	f.loop("begin", "--loop", id)
+	writeFile(t, filepath.Join(f.wt, ".git", "index"), "no index")
+	if rc, lines := f.loop("end", "--loop", id); rc != exitOK || lines[0] != "ended 2 applied" {
+		t.Errorf("a pass whose tree is unread: exit %d, %q", rc, lines)
 	}
 }
 
@@ -278,8 +554,12 @@ func TestTheReviewLoopWithTheSwitchOff(t *testing.T) {
 		if rc != exitOK || !slices.Equal(lines, want) {
 			t.Fatalf("pass %d: exit %d, %q", pass+1, rc, lines)
 		}
-		if pass == 0 {
+		switch pass {
+		case 0:
 			f.commit("a.go", "fix")
+		case 1:
+			// Kept with the pass; the next pass's lines do not show it.
+			writeFile(t, filepath.Join(f.wt, "left.md"), "uncommitted\n")
 		}
 		if rc, _ := f.loop("end", "--loop", id); rc != exitUsage {
 			t.Errorf("an end with no count of new dispositions: exit %d", rc)
@@ -393,7 +673,7 @@ func fixedSwitch(t *testing.T, st *store.Store) *liveswitch.Mechanism {
 }
 
 // REQ-H1.5: a loop the replaced rule ran that the skill stops mid-pass is
-// compared on that pass's fixes too, and a comparison that differs keeps the
+// compared on the head that pass left, and a comparison that differs keeps the
 // switch off once the window has run its length.
 func TestTheReviewLoopComparesAPassTheSkillStopped(t *testing.T) {
 	f := newLoopFixture(t, false)
@@ -403,10 +683,14 @@ func TestTheReviewLoopComparesAPassTheSkillStopped(t *testing.T) {
 	if rc, _ := f.loop("end", "--loop", id, "--new", "1"); rc != exitOK {
 		t.Fatalf("the first pass's end: exit %d", rc)
 	}
+	f.pass(id, "1")
 	f.loop("begin", "--loop", id)
-	f.commit("guide.md", "a fix outside what the first pass changed")
+	f.commit("a.go", "a fix after a pass that applied nothing")
 	if rc, _ := f.loop("finish", "--loop", id, "--outcome", "loop-detection"); rc != exitOK {
 		t.Fatalf("the skill's own stop: exit %d", rc)
+	}
+	if window, _ := f.report(); !strings.Contains(window, "unclean (end-head 1)") {
+		t.Errorf("the stopped loop's comparison: %q", window)
 	}
 	st, err := openRecorderStore(t.Context(), f.clk)
 	if err != nil {
@@ -417,6 +701,186 @@ func TestTheReviewLoopComparesAPassTheSkillStopped(t *testing.T) {
 	f.clk.Advance(48 * time.Hour)
 	if out, err := m.Evaluate(t.Context(), reviewloop.Slice.Name); err != nil || len(out.Flips) != 0 {
 		t.Fatalf("a window holding a differing comparison: %+v, %v", out, err)
+	}
+}
+
+// The files the stopped pass's own commits touched are compared too.
+func TestTheReviewLoopComparesTheFilesOfAStoppedPass(t *testing.T) {
+	f := newLoopFixture(t, false)
+	id := f.start()
+	f.pass(id, "1", func() { f.commit("a.go", "fix") })
+	f.loop("begin", "--loop", id)
+	f.commit("guide.md", "a fix outside what the first pass changed")
+	f.loop("finish", "--loop", id, "--outcome", "loop-detection")
+	if window, details := f.report(); !strings.Contains(window, "clean, uncounted (intended scope 1)") || len(details) != 1 || !strings.HasSuffix(details[0], `: pass 2: "guide.md"`) {
+		t.Errorf("the stopped pass's own fix: %q, %q", window, details)
+	}
+}
+
+// REQ-H1.14: a pass whose work tree git could not read is not one that applied
+// nothing, so the loop is compared as going on past it, never left out.
+func TestTheReviewLoopComparesAnUnreadWorkTree(t *testing.T) {
+	f := newLoopFixture(t, false)
+	id := f.start()
+	index := filepath.Join(f.wt, ".git", "index")
+	kept, err := os.ReadFile(index)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.pass(id, "1", func() { writeFile(t, index, "no index") })
+	writeFile(t, index, string(kept))
+	f.pass(id, "1", func() { f.commit("a.go", "a fix a pass later") })
+	f.pass(id, "0")
+	window, details, _ := f.ended(id)
+	if !strings.Contains(window, "1 input, clean, uncounted (intended scope 1)") || len(details) != 1 || !strings.HasSuffix(details[0], `: pass 2: "a.go"`) {
+		t.Errorf("%q, %q", window, details)
+	}
+}
+
+// pass runs one pass that does the work given, found new dispositions
+// reported.
+func (f *loopFixture) pass(id, found string, work ...func()) {
+	f.t.Helper()
+	if rc, lines := f.loop("begin", "--loop", id); rc != exitOK || !strings.HasPrefix(lines[0], "pass ") {
+		f.t.Fatalf("begin: exit %d, %q", rc, lines)
+	}
+	for _, w := range work {
+		w()
+	}
+	if rc, lines := f.loop("end", "--loop", id, "--new", found); rc != exitOK {
+		f.t.Fatalf("end: exit %d, %q", rc, lines)
+	}
+}
+
+// report is what the slice's report says of its window and of each excused
+// difference.
+func (f *loopFixture) report() (window string, details []string) {
+	f.t.Helper()
+	var out, errw bytes.Buffer
+	args := []string{"live-switch", "report", reviewloop.Slice.Name, "--store", os.Getenv(storeOverride), "--root", os.Getenv("PLANWRIGHT_ROOT")}
+	if rc := run(f.t.Context(), args, f.clk, &out, &errw); rc != exitOK {
+		f.t.Fatalf("the report: exit %d, %q", rc, errw.String())
+	}
+	for l := range strings.Lines(out.String()) {
+		switch l = strings.TrimSpace(l); {
+		case strings.HasPrefix(l, "window: "):
+			window = l
+		case strings.HasPrefix(l, "intended "):
+			details = append(details, l)
+		}
+	}
+	return window, details
+}
+
+// ended ends a loop the replaced rule converged, and returns what the slice's
+// report then says, and whether the turn a day later turns the switch on.
+func (f *loopFixture) ended(id string) (window string, details []string, on bool) {
+	f.t.Helper()
+	if rc, lines := f.loop("begin", "--loop", id); rc != exitOK || !slices.Equal(lines, []string{"stop converged"}) {
+		f.t.Fatalf("after a pass with no new disposition: exit %d, %q", rc, lines)
+	}
+	window, details = f.report()
+	st, err := openRecorderStore(f.t.Context(), f.clk)
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	defer st.Close()
+	m := fixedSwitch(f.t, st)
+	f.clk.Advance(24 * time.Hour)
+	turn, err := m.Evaluate(f.t.Context(), reviewloop.Slice.Name)
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	return window, details, len(turn.Flips) == 1
+}
+
+// REQ-H1.14, REQ-G1.1: a loop that differs only in later passes' fixes outside
+// the narrowed review leaves the window clean and is shown in the report with
+// their files, an uncommitted one a pass left included in what it would have
+// looked at; one that also ends on another head spoils the window.
+func TestTheReviewLoopExcusesAFixOutsideTheNarrowedReview(t *testing.T) {
+	t.Run("differing only there", func(t *testing.T) {
+		f := newLoopFixture(t, false)
+		id := f.start()
+		f.pass(id, "1", func() { f.commit("a.go", "fix") })
+		f.pass(id, "1", func() { f.commit("a.go", "fix"); f.commit("guide.md", "fix") })
+		f.pass(id, "1", func() { f.commit("b c.go", "fix") })
+		f.pass(id, "0")
+		window, details, on := f.ended(id)
+		if !on || !strings.Contains(window, "1 input, clean, uncounted (intended scope 1)") {
+			t.Errorf("on %v, %q", on, window)
+		}
+		if len(details) != 1 || !strings.HasSuffix(details[0], `: pass 2: "guide.md"; pass 3: "b c.go"`) {
+			t.Errorf("the report shows %q", details)
+		}
+	})
+	t.Run("committed a pass later", func(t *testing.T) {
+		f := newLoopFixture(t, false)
+		id := f.start()
+		f.pass(id, "1", func() { writeFile(t, filepath.Join(f.wt, "new.go"), "left uncommitted\n") })
+		f.pass(id, "1", func() { f.commit("new.go", "committed a pass later") })
+		f.pass(id, "0")
+		if window, details, on := f.ended(id); !on || strings.Contains(window, "uncounted") || details != nil {
+			t.Errorf("a fix committed a pass later: on %v, %q, %q", on, window, details)
+		}
+	})
+	t.Run("ending on another head too", func(t *testing.T) {
+		f := newLoopFixture(t, false)
+		id := f.start()
+		f.pass(id, "1", func() { f.commit("a.go", "fix") })
+		f.pass(id, "1", func() { f.commit("guide.md", "fix") })
+		f.pass(id, "1")
+		f.pass(id, "1", func() { f.commit("a.go", "fix") })
+		f.pass(id, "0")
+		if window, details, on := f.ended(id); on || !strings.Contains(window, "unclean (end-head 1)") || details != nil {
+			t.Errorf("the same ending on another head: on %v, %q, %q", on, window, details)
+		}
+	})
+}
+
+// REQ-H1.14, REQ-G1.2: a loop recorded after its review was done leaves the
+// window clean; one missing any single sign of it spoils the window.
+func TestTheReviewLoopExcusesALateRecord(t *testing.T) {
+	type signs struct {
+		wait, took time.Duration
+		moved      bool
+		first      func(*loopFixture)
+	}
+	for _, tc := range []struct {
+		name   string
+		change func(*signs)
+		on     bool
+	}{
+		{"every sign", func(*signs) {}, true},
+		{"begun within the budget", func(s *signs) { s.wait = time.Hour - time.Second }, false},
+		{"on the head it started on", func(s *signs) { s.moved = false }, false},
+		{"a first pass a second over the limit", func(s *signs) { s.took = 6 * time.Second }, false},
+		{"a first pass that committed", func(s *signs) { s.first = func(f *loopFixture) { f.commit("a.go", "fix") } }, false},
+		{"a first pass that left an edit", func(s *signs) {
+			s.first = func(f *loopFixture) { writeFile(f.t, filepath.Join(f.wt, "a.go"), "edit\n") }
+		}, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s := signs{wait: time.Hour + time.Second, took: 5 * time.Second, moved: true, first: func(*loopFixture) {}}
+			tc.change(&s)
+			f := newLoopFixture(t, false)
+			id := f.start()
+			if s.moved {
+				f.commit("a.go", "the review's own fix")
+			}
+			f.clk.Advance(s.wait)
+			f.pass(id, "1", func() { s.first(f); f.clk.Advance(s.took) })
+			f.pass(id, "1", func() { f.commit("a.go", "a later fix") })
+			f.pass(id, "0")
+			window, _, on := f.ended(id)
+			want := "unclean (end-head 1)"
+			if tc.on {
+				want = "clean, uncounted (intended late-record 1)"
+			}
+			if on != tc.on || !strings.Contains(window, want) {
+				t.Errorf("on %v, %q; want %q", on, window, want)
+			}
+		})
 	}
 }
 
