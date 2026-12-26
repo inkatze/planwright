@@ -1,5 +1,24 @@
 # Changelog
 
+## [0.98.0](https://github.com/inkatze/planwright/compare/v0.97.0...v0.98.0) (2026-12-26)
+
+
+### Features
+
+* **core:** a switch's trial restarts when its check changes and sets unread calls apart ([#1339](https://github.com/inkatze/planwright/issues/1339)) ([21fd2bb](https://github.com/inkatze/planwright/commit/21fd2bbdff640d8301406694938682b4ec60ffb2))
+* **core:** the review loop's trial sets its intended differences apart ([#1365](https://github.com/inkatze/planwright/issues/1365)) ([a62fc99](https://github.com/inkatze/planwright/commit/a62fc99cf898fc6349d7c8973faffdadb0a03fe2))
+* **core:** the step machine's trial counts each completion once ([#1362](https://github.com/inkatze/planwright/issues/1362)) ([f27fbf7](https://github.com/inkatze/planwright/commit/f27fbf75ac5829f990c461f5195d144a69f39c32))
+
+
+### Bug Fixes
+
+* **ci:** divide runner speed out of the average test-time check ([#1355](https://github.com/inkatze/planwright/issues/1355)) ([fa8e2fd](https://github.com/inkatze/planwright/commit/fa8e2fdcd0610a57d94adae3a482db276aa8b758))
+* **fleet:** end and retry a worker launch that hangs before its session starts ([#1358](https://github.com/inkatze/planwright/issues/1358)) ([6015e52](https://github.com/inkatze/planwright/commit/6015e52d6edee63cbe47f60c3b933e15ca8f370c))
+* **mission-control:** a rescheduled follow-up goes off again ([#1360](https://github.com/inkatze/planwright/issues/1360)) ([40402ac](https://github.com/inkatze/planwright/commit/40402aca8a413ab89d09f740e9bf54ee34c2fecd))
+* **mission-control:** prompt arrivals no longer pile up ([#1356](https://github.com/inkatze/planwright/issues/1356)) ([390218b](https://github.com/inkatze/planwright/commit/390218b042da6e5539059dcf80652997e35ee507))
+* **offload:** only offer rungs a free-form request can be sent to ([#1331](https://github.com/inkatze/planwright/issues/1331)) ([5bf4858](https://github.com/inkatze/planwright/commit/5bf4858b374460417b928819a0fa979365284a03))
+* **orchestrate:** a step runs the task its launch brief names ([#1361](https://github.com/inkatze/planwright/issues/1361)) ([bd4b95a](https://github.com/inkatze/planwright/commit/bd4b95a0d0fe7f073a4ddce911af086ca2219e38))
+
 ## [0.97.0](https://github.com/inkatze/planwright/compare/v0.96.0...v0.97.0) (2026-12-24)
 
 
