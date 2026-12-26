@@ -525,20 +525,22 @@ func TestALaunchThatCouldNotBeComparedIsCountedApart(t *testing.T) {
 	was := shadowDeadline
 	t.Cleanup(func() { shadowDeadline = was })
 	for what, tc := range map[string]struct {
-		again    string
-		deadline time.Duration
-		why      string
+		said, again string
+		deadline    time.Duration
+		why         string
 	}{
-		"a script that cannot be read again": {"exit 2", was, noReading},
-		"holds that moved":                   {`printf 'usage\tclear\t\nbound\toff\t\n'`, was, holdsMoved},
-		"another hold that differs now":      {`printf 'usage\theld\tx\nbound\tclear\t\n'; exit 4`, was, holdsMoved},
-		"a comparison that took too long":    {`printf 'usage\tclear\t\nbound\tclear\t\n'`, 0, timeUp},
+		"a script that cannot be read again": {"clear", "exit 2", was, noReading},
+		"holds that moved":                   {"clear", `printf 'usage\tclear\t\nbound\toff\t\n'`, was, holdsMoved},
+		"another hold that differs now":      {"clear", `printf 'usage\theld\tx\nbound\tclear\t\n'; exit 4`, was, holdsMoved},
+		"a comparison that took too long":    {"clear", `printf 'usage\tclear\t\nbound\tclear\t\n'`, 0, timeUp},
+		// The core reads nothing in no time, which the script's reading matches.
+		"an agreement out of time": {"unreadable", "exit 2", 0, timeUp},
 	} {
 		d := newLaunchDesk(t)
 		d.busy()
 		d.script("launch-holds.sh", tc.again)
 		shadowDeadline = tc.deadline
-		if rc, out, _ := d.launch("observe", "--reading", "usage=clear", "--reading", "bound=clear"); rc != exitOK || out != "" {
+		if rc, out, _ := d.launch("observe", "--reading", "usage="+tc.said, "--reading", "bound="+tc.said); rc != exitOK || out != "" {
 			t.Errorf("%s: exit %d, %q", what, rc, out)
 		}
 		shadowDeadline = was

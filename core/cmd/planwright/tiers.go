@@ -104,8 +104,8 @@ func tiersCmd(ctx context.Context, args []string, clk clock.Clock, out, errw io.
 // `out<TAB>` or `err<TAB>` line for each line of either stream, then
 // `exit<TAB><code>`. It fails, printing
 // nothing and comparing nothing, where the switch cannot be read, the
-// settings' resolver gave no answer or the time was up, and the script's answer
-// stands.
+// settings' resolver gave no answer or the time was up before it did, and the
+// script's answer stands.
 func tiersJudge(ctx context.Context, root string, args []string, clk clock.Clock, out, errw io.Writer) int {
 	fs := flag.NewFlagSet("tiers judge", flag.ContinueOnError)
 	fs.SetOutput(errw)

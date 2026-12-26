@@ -249,28 +249,48 @@ func TestAResolverThatDiedIsNoAnswer(t *testing.T) {
 // A resolver still running at the judgement's deadline is ended, and the call
 // counted apart.
 func TestATierThatTookTooLongIsCountedApart(t *testing.T) {
-	d := newTierDesk(t)
-	begun := filepath.Join(t.TempDir(), "begun")
-	if err := syscall.Mkfifo(begun, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	// It says that it runs, then waits on a pipe nobody writes to.
-	d.resolvedBy("echo x >'" + begun + "'\nread -r never <'" + begun + "'\n")
-	told := make(chan error, 1)
-	go func() {
-		_, err := os.ReadFile(begun)
-		d.clk.Advance(tiersDeadline)
-		told <- err
-	}()
-	rc, out, errw := d.run("judge", "--shell-exit", "0", "--shell-out", unitTier, "--", "select", "execution")
-	if err := <-told; err != nil {
-		t.Fatal(err)
-	}
-	if rc != exitFailed || out != "" || errw == "" {
-		t.Errorf("exit %d, %q, %q", rc, out, errw)
-	}
-	if got := leftOut(t, d.storeDir, d.clk, tiers.Slice.Name); got != "not compared, "+timeUp+": 1" {
-		t.Errorf("the trial left out %q", got)
+	for _, tc := range []struct {
+		name, slow string
+		rc         int
+		out        string
+	}{
+		{"the settings", "resolve-config-knob.sh", exitFailed, ""},
+		{"the repository", "resolve-root.sh", exitOK, "switch\toff\n"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			d := newTierDesk(t)
+			begun := filepath.Join(t.TempDir(), "begun")
+			if err := syscall.Mkfifo(begun, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			d.resolvedBy(unitResolver)
+			// It says that it runs, then waits on a pipe nobody writes to.
+			waits := "echo x >'" + begun + "'\nread -r never <'" + begun + "'\n"
+			if err := os.WriteFile(filepath.Join(os.Getenv("PLANWRIGHT_ROOT"), "scripts", tc.slow), []byte(waits), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			t.Setenv("PLANWRIGHT_REPO_ROOT", d.dir)
+			told := make(chan error, 1)
+			go func() {
+				_, err := os.ReadFile(begun)
+				d.clk.Advance(tiersDeadline)
+				told <- err
+			}()
+			rc, out, errw := d.run("judge", "--shell-exit", "0", "--shell-out", unitTier, "--", "select", "execution")
+			if rc != tc.rc || out != tc.out || (errw == "") != (tc.rc == exitOK) {
+				t.Errorf("exit %d, %q, %q", rc, out, errw)
+			}
+			if got := leftOut(t, d.storeDir, d.clk, tiers.Slice.Name); got != "not compared, "+timeUp+": 1" {
+				t.Errorf("the trial left out %q", got)
+			}
+			// A resolver that never ran would leave this waiting for good.
+			if t.Failed() {
+				return
+			}
+			if err := <-told; err != nil {
+				t.Fatal(err)
+			}
+		})
 	}
 }
 
