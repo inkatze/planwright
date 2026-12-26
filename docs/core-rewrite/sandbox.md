@@ -205,7 +205,8 @@ is not brokered, so its own read of the store fails inside the sandbox once
 the step machine is live. The `review-loop` verbs are not brokered either:
 each opens the store in the core data home, which the profile does not let a
 session write, so a sandboxed session's `/polish` fails at its first
-`scripts/review-loop.sh` call. The profile does not go live, in a trial or in
+`scripts/review-loop.sh` call. `planwright approval ask` writes the store too, so
+a sandboxed session cannot open a question for the operator's approval. The profile does not go live, in a trial or in
 Task 7.1, until those verbs are brokered. Whether the core's executable runs
 from a data home the sandbox makes read-only is shown by that run, not by
 fixtures.

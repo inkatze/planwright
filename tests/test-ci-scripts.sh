@@ -294,7 +294,7 @@ early=$(awk '
   /^ *#/ { next }
   /^  [A-Za-z0-9_-]+:$/ { job = $1; checked = 0 }
   /uses: actions\/checkout@/ { checked = 1 }
-  /scripts\/ci-(check-gate|core|mac-results|runner-speed)\.sh/ && !checked { print job " line " NR }
+  /scripts\/ci-(check-gate|core|mac-plan|mac-results|runner-speed)\.sh/ && !checked { print job " line " NR }
 ' "$here/../.github/workflows/ci.yml")
 [ -z "$early" ] || fail "a CI step runs a ci script before its job's checkout: $early"
 grep -q 'scripts/ci-check-gate\.sh' "$here/../.github/workflows/ci.yml" \

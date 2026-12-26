@@ -277,39 +277,16 @@ jobs:
           shards=$(/bin/bash scripts/run-tests.sh --plan-shards)
           echo "shards=$shards" >>"$GITHUB_OUTPUT"
 
-      # Where the macOS jobs run (docs/ci-self-hosted-mac.md). They run on a
-      # push to main only (each one's `if:` starts from that event), so the
-      # code is always this repository's own, and the offload Mac's
-      # self-hosted runner takes them once the repository variable switches
-      # it on; otherwise GitHub's hosted macOS does, the reason in the run
-      # summary. The runner's job-started hook is what refuses a fork's
-      # edited copy of this workflow naming the runner's labels. Both paths
-      # run four shards, so no one job has to fit the whole suite inside its
-      # timeout. The outputs are set on a pull request too, where no job
-      # reads them, so the skipped macOS jobs' matrix always has a value.
+      # Where the macOS jobs run and in how many shards
+      # (docs/ci-self-hosted-mac.md). They run on a push to main only (each
+      # one's `if:` starts from that event), so the code is always this
+      # repository's own. The runner's job-started hook is what refuses a
+      # fork's edited copy of this workflow naming the runner's labels.
       - id: mac
         env:
           EVENT: ${{ github.event_name }}
           SWITCH: ${{ vars.PLANWRIGHT_MAC_RUNNER }}
-        run: |
-          runner=hosted
-          if [ "$SWITCH" != self-hosted ]; then
-            reason="the PLANWRIGHT_MAC_RUNNER variable is not set to self-hosted"
-          elif [ "$EVENT" = push ]; then
-            runner=self-hosted
-            reason="a push to $GITHUB_REPOSITORY"
-          else
-            reason="a $EVENT stays on hosted macOS"
-          fi
-          shards='[1, 2, 3, 4]'
-          if [ "$EVENT" = push ]; then
-            msg="macOS jobs: $runner runner, $shards shards ($reason)"
-          else
-            msg="macOS jobs: not run on a $EVENT; they run once per push to main"
-          fi
-          echo "$msg"
-          echo "$msg" >>"$GITHUB_STEP_SUMMARY"
-          { echo "runner=$runner"; echo "shards=$shards"; } >>"$GITHUB_OUTPUT"
+        run: /bin/sh scripts/ci-mac-plan.sh >>"$GITHUB_OUTPUT"
 
       # macos-suite's turn; see the concurrency comment at the top.
       - id: turn
@@ -694,8 +671,8 @@ jobs:
   # instead of skipping green.
   macos-suite:
     name: macos-suite (shard ${{ matrix.shard }}/${{ strategy.job-total }})
-    # The runner is the plan job's `mac` step's choice (the offload Mac's
-    # runners carry the label offload-mac-ci); both kinds run four shards.
+    # The runner and the shard count are the plan job's `mac` step's choice
+    # (the offload Mac's runners carry the label offload-mac-ci).
     # check:workflow-posture accepts exactly this runs-on shape as a
     # macOS job; keep it identical in macos-smoke. The `if:` is the one it
     # requires of a macOS job: a push to main, no pull-request event, and not

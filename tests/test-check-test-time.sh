@@ -940,9 +940,9 @@ gate_script="$(cat "$REPO_ROOT/scripts/ci-check-gate.sh")"
 # 14. The macOS and Alpine suites run sharded like the test job, and `check`
 #     joins them: a failed, cancelled, or skipped Alpine shard fails it on
 #     every run, and a macOS shard or the macOS install smoke on a push to
-#     main, the only event macOS runs on. macOS takes the count the plan
-#     job's choice (four shards on either runner kind); Alpine takes the
-#     planned list.
+#     main, the only event macOS runs on. macOS takes the runner and the
+#     shard list scripts/ci-mac-plan.sh prints; Alpine takes the planned
+#     list.
 # ---------------------------------------------------------------------------
 macos_block="$(job_block macos-suite)"
 smoke_block="$(job_block macos-smoke)"
@@ -976,13 +976,11 @@ alpine_smoke_block="$(job_block alpine-smoke)"
     'shard: ${{ fromJSON(needs.plan.outputs.mac_shards) }}'
   assert_contains "the plan job hands on the macOS runner and its shards" "$plan_block" \
     'mac_shards: ${{ steps.mac.outputs.shards }}'
-  assert_contains "both runner kinds take the same four shards" "$plan_block" \
-    "shards='[1, 2, 3, 4]'"
-  assert_contains "only a push reaches the self-hosted runner" "$plan_block" \
-    'elif [ "$EVENT" = push ]; then'
+  assert_contains "the plan job runs the macOS plan script" "$plan_block" \
+    'run: /bin/sh scripts/ci-mac-plan.sh >>"$GITHUB_OUTPUT"'
+  assert_contains "the macOS plan reads the event" "$plan_block" 'EVENT: ${{ github.event_name }}'
+  assert_contains "the macOS plan reads the repository variable" "$plan_block" 'SWITCH: ${{ vars.PLANWRIGHT_MAC_RUNNER }}'
   assert_not_contains "no pull request is routed to the self-hosted runner" "$plan_block" 'pull_request'
-  assert_contains "the self-hosted runner is opt-in by repository variable" "$plan_block" \
-    'if [ "$SWITCH" != self-hosted ]; then'
   mac_ro="$(printf '%s\n' "$macos_block" | grep '^    runs-on: ')"
   assert_contains "the macOS suite falls back to GitHub's hosted macOS" "$mac_ro" "|| 'macos-latest' }}"
   assert_contains "the macOS smoke runs where the suite does" "$(printf '%s\n' "$smoke_block" | grep '^    runs-on: ')" "$mac_ro"
@@ -1012,6 +1010,47 @@ alpine_smoke_block="$(job_block alpine-smoke)"
   assert_contains "the Alpine smoke asserts sed is busybox" "$alpine_smoke_block" \
     'test "$(readlink -f "$(command -v sed)")" = /bin/busybox'
 }
+
+# mac_plan <name> <event> <switch> <runner> <shards>: what the plan script
+# hands $GITHUB_OUTPUT, exiting 0.
+mac_plan() {
+  rc=0
+  got="$(EVENT="$2" SWITCH="$3" GITHUB_REPOSITORY=acme/widgets GITHUB_STEP_SUMMARY="$tmp/mac-summary" \
+    /bin/sh "$REPO_ROOT/scripts/ci-mac-plan.sh" 2>"$tmp/mac-err")" || rc=$?
+  if [ "$rc" -eq 0 ] && [ "$got" = "runner=$4
+shards=$5" ]; then
+    echo "ok: $1"
+  else
+    echo "FAIL: $1 (exit $rc, got '$got'): $(cat "$tmp/mac-err")" >&2
+    failures=$((failures + 1))
+  fi
+}
+ten='[1, 2, 3, 4, 5, 6, 7, 8, 9, 10]'
+mac_plan "a push runs ten shards on hosted macOS" push '' hosted "$ten"
+assert_contains "the run summary names the runner and its shards" "$(cat "$tmp/mac-summary")" \
+  "macOS jobs: hosted runner, $ten shards"
+mac_plan "an unknown runner choice stays on hosted macOS" push offload hosted "$ten"
+mac_plan "only a push reaches the self-hosted runner" pull_request self-hosted hosted "$ten"
+mac_plan "the self-hosted runner takes four shards" push self-hosted self-hosted '[1, 2, 3, 4]'
+
+# mac_plan_fails <name> <summary file> [<arg>]: a plan that cannot be made
+# fails its step and hands on no output.
+mac_plan_fails() {
+  name=$1
+  summary=$2
+  shift 2
+  rc=0
+  got="$(EVENT=push SWITCH='' GITHUB_REPOSITORY=acme/widgets GITHUB_STEP_SUMMARY="$summary" \
+    /bin/sh "$REPO_ROOT/scripts/ci-mac-plan.sh" "$@" 2>"$tmp/mac-err")" || rc=$?
+  if [ "$rc" -ne 0 ] && [ -z "$got" ]; then
+    echo "ok: $name"
+  else
+    echo "FAIL: $name (exit $rc, got '$got'): $(cat "$tmp/mac-err")" >&2
+    failures=$((failures + 1))
+  fi
+}
+mac_plan_fails "a run summary that cannot be written fails the macOS plan" "$tmp/no-such-dir/summary"
+mac_plan_fails "an argument fails the macOS plan" "$tmp/mac-summary" extra
 
 # scripts/refresh-test-durations-ci.sh picks the Linux shard jobs by the
 # `test (shard ` name prefix, so the platform shards are named by their job id.

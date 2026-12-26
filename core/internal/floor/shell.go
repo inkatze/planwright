@@ -1511,6 +1511,16 @@ func (h *hits) script(name string, args []word) {
 		if !h.mergeTurnedOn() {
 			h.deny(ClassMerge, "the merge helper merges only under merge_policy policy-class with automatic merges not halted, which this session does not run under")
 		}
+	case "core-shadow-hook.sh":
+		h.deny(ClassSecret, "the core's hook entry is the harness's to run")
+	case "planwright":
+		switch {
+		case len(args) == 0:
+		case !args[0].lit:
+			h.unsure("planwright runs a command that is an expansion", ClassSecret)
+		case args[0].text == "hook":
+			h.deny(ClassSecret, "the core's hook command is the harness's to run")
+		}
 	case "mc-config.sh":
 		for _, a := range args {
 			if a.text == "set" || a.text == "unset" || !a.lit {

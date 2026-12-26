@@ -96,7 +96,7 @@ func TestAHookVerbNeverExitsAsARefusal(t *testing.T) {
 	broken := t.TempDir()
 	for name, args := range map[string][]string{
 		"no event":                {},
-		"an unknown event":        {"posttooluse", "--store", store, "--root", root},
+		"an unknown event":        {"stop", "--store", store, "--root", root},
 		"an unknown flag":         {"pretooluse", "--loud"},
 		"a stray argument":        {"pretooluse", "--store", store, "--root", root, "extra"},
 		"no root":                 {"pretooluse", "--store", store, "--root", ""},
