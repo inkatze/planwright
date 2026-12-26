@@ -717,6 +717,36 @@ func TestDecisionPruningAndOffsets(t *testing.T) {
 	}
 }
 
+// REQ-H1.14: a difference a slice's list excused is read back by slice, its
+// detail masked as its reason is, and no retention limit trims it, since a
+// go-live may come long after it.
+func TestAnExcusedDifferenceIsKept(t *testing.T) {
+	s := open(t, options(t))
+	ctx := t.Context()
+	fake(s).Set(epoch.Add(-48 * time.Hour))
+	token := "ghp_" + strings.Repeat("a1B2", 9)
+	for _, d := range []DecisionEntry{
+		{Outcome: Excused, Tier: "live-switch", Class: "loop", Detail: "pass 2: b.go " + token, Digest: "sha256:1"},
+		{Outcome: Excused, Tier: "live-switch", Class: "steps", Digest: "sha256:2"},
+		{Outcome: "ask", Tier: "ask", Class: "loop", Digest: "sha256:3"},
+	} {
+		if err := s.LogDecision(ctx, d); err != nil {
+			t.Fatal(err)
+		}
+	}
+	fake(s).Set(epoch)
+	if err := s.LogDecision(ctx, DecisionEntry{Outcome: "ask", Tier: "ask", Digest: "sha256:4"}); err != nil {
+		t.Fatal(err)
+	}
+	if n, err := s.Prune(ctx, "decisions", Limit{MaxAge: time.Hour, MaxRows: 1}); err != nil || n != 1 {
+		t.Fatalf("pruned %d, %v; want the old answer alone", n, err)
+	}
+	got, err := s.ExcusedBy(ctx, "loop")
+	if err != nil || len(got) != 1 || !strings.HasPrefix(got[0].Detail, "pass 2: b.go ") || strings.Contains(got[0].Detail, token) {
+		t.Errorf("read back %+v, %v; want the loop's one, its token masked", got, err)
+	}
+}
+
 // A .git the store cannot look at may be a repository: refused, not read as
 // absent.
 func TestAnUnreadableGitEntryRefuses(t *testing.T) {

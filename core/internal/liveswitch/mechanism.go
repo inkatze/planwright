@@ -267,8 +267,8 @@ func notCompared(s Slice, o Observation) store.DecisionEntry {
 func excused(s Slice, d Intended, o Observation) store.DecisionEntry {
 	reason := fmt.Sprintf("an input that differed on %s is left out of slice %s's differences: %s asks for it", o.Differs, s.Name, d.Requirement)
 	sum := sha256.Sum256([]byte(s.Name + "\x00" + d.Name + "\x00" + o.Differs))
-	return store.DecisionEntry{Kind: o.SessionType, Outcome: "excused", Tier: Tier, Class: s.Name, Reason: reason,
-		Digest: "sha256:" + hex.EncodeToString(sum[:]), Uncounted: intended + d.Name}
+	return store.DecisionEntry{Kind: o.SessionType, Outcome: store.Excused, Tier: Tier, Class: s.Name, Reason: reason,
+		Digest: "sha256:" + hex.EncodeToString(sum[:]), Uncounted: intended + d.Name, Detail: o.Detail}
 }
 
 // version names the slice's check as its shadow record judges it.

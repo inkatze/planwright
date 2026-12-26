@@ -1,7 +1,7 @@
 # Core rewrite — Requirements
 
 **Status:** Ready
-**Last reviewed:** 2026-12-24
+**Last reviewed:** 2026-12-25
 **Format-version:** 2
 **Execution:** derived — see the status render
 
@@ -360,6 +360,30 @@ guard mechanism while keeping its outcomes (D-16).
   its skip as its outcome, and a convergence completion SHALL be refused while
   the last review pass applied a change.
   *(Cites: D-11, D-18; obs:77e09e51, obs:a724c17f.)*
+- **REQ-C1.14** The last review pass REQ-C1.4 names SHALL be read this way:
+  - *Which step.* A review step is a skill- or prompt-kind step of the
+    convergence point recorded as passed or applied, and the last one recorded
+    decides. A step recorded as skipped, limited, halted or failed, and a command
+    step, SHALL NOT stand in for it, save that a step skipped on a resume is read
+    as the record it stands on and may take a further pass in the resumed run. Any step recorded behind it that moved the head
+    counts as a pass that applied a change. With no review step recorded, a
+    skill or prompt step that moved the head counts as such a pass too; where none
+    did, the point has no last review pass, and REQ-C1.4's rule on records alone
+    holds it.
+  - *No loop record.* Where the deciding step has no loop record, or one holding
+    no pass, its recorded outcome says whether its last pass applied a change. A
+    loop record that cannot be read, and that may be the deciding step's, SHALL
+    refuse the completion.
+  - *A commit after the pass.* A commit made after that step's last pass ended,
+    inside the same step, SHALL count as a change the pass applied, so the point
+    completes only after a further pass that applies nothing. A pass whose own
+    record takes that commit in is one that applied a change. This rule reads the
+    commits of a step; one made between two steps, or between the last step and
+    the completion, is outside it.
+  - *A halted list.* None of this reaches a list a halting step ended: its point
+    ends halted.
+
+  *(Cites: D-55, D-11, D-18; REQ-C1.4.)*
 - **REQ-C1.5** A record SHALL be written only through the core's verbs; the
   store and the record files SHALL be write-denied to agents at the OS level
   where the sandbox runs and at the file-tool and parser-tier level
@@ -1166,6 +1190,18 @@ guard mechanism while keeping its outcomes (D-16).
   file its diff against the merge base touches; an untouched file over budget SHALL be
   retried once and then reported, not failed.
   *(Cites: D-19; hub follow-up f-53 (Sources).)*
+- **REQ-G1.19** REQ-G1.4 SHALL govern the per-file test-time limit on a pull
+  request's run, and nothing else. On every other CI run of the gate, the
+  default branch's among them, a file at or over the limit SHALL fail the run,
+  whoever changed it, as guard-coverage REQ-E1.1 has it. The limits on the mean
+  time per file and on the slowest shard SHALL fail a pull request whatever
+  files it touches. The one retry REQ-G1.4 gives an untouched file SHALL run
+  that file alone, never the suite again; a retry that cannot be run, or
+  that fails, is named in the report and fails nothing. Where a pull request's diff against the merge
+  base cannot be read, every file SHALL count as touched. A local run still only
+  warns, whatever it finds over a limit.
+  *(Cites: D-54, D-19; REQ-G1.4; guard-coverage REQ-E1.1, REQ-H1.3, D-8
+  (Sources).)*
 - **REQ-G1.5** The usage ladder (quota-handling's) SHALL live in the core and
   fail closed: an
   unreadable or refused usage or load read SHALL hold launches and raise an
@@ -1425,6 +1461,26 @@ guard mechanism while keeping its outcomes (D-16).
   or replace; while it is off, no slice goes live before its window closes.
   One live-switch mechanism (Task 1.5) serves every slice.
   *(Cites: D-49, D-25, D-14.)*
+  *(Amended at amendment 10 2026-12-25: two checks of Task 15 that
+  judge a change only in the project's gate carry no live switch and apply once
+  merged, REQ-H1.16.)*
+- **REQ-H1.16** REQ-H1.12 holds, save that two checks of Task 15 SHALL merge with
+  no live switch, shadow window or go-live step, and SHALL apply from the merge:
+  the per-file test-time rule (REQ-G1.4, REQ-G1.19), and the defaults check
+  (REQ-G1.6), which fails a change to a shipped default of a cost measure D-17
+  lists that cites no measurement. The citation is a line in the defaults file
+  naming the committed file that measures the setting, that line or that file new
+  or changed in the same change, and the check SHALL fail
+  where it cannot read what changed. Each SHALL decide only its own result in the
+  project's gate, and no hook, core verb or launch SHALL call it by itself. A run
+  of the project's whole gate, by a session or a review pass, is no such call. The
+  way back from either is a revert of its change. REQ-H1.12 holds for every other
+  mechanism, that task's launch admission check and model tiers included.
+  Neither check is a slice (REQ-G1.9), so REQ-H1.14's rule for a slice that
+  replaces no path, REQ-H1.6's must-allow gate and the slice report do not reach
+  them. In their place the task's tests SHALL show each check passing the changes
+  it must let through, as well as failing the ones it must stop.
+  *(Cites: D-53, D-25, D-17; REQ-G1.4, REQ-G1.6, REQ-G1.9, REQ-G1.19.)*
 - **REQ-H1.14** A shadow window is clean when it closes holding no difference,
   and unclean from the first one it holds. An input this requirement leaves
   uncounted SHALL be logged with the reason, tallied in the window apart from
@@ -1492,6 +1548,31 @@ guard mechanism while keeping its outcomes (D-16).
     have refused a call the must-allow set holds.
 
   *(Cites: D-49, D-25; REQ-D1.10, REQ-H1.6.)*
+- **REQ-H1.17** In the step machine's trial, beside what REQ-H1.14 asks:
+  - *A completion the trial never compared* SHALL NOT clear a refusal the machine
+    made earlier in that run. The refusal counts with the next completion of the
+    run that is compared. The completion passed over is itself one uncounted input
+    (REQ-H1.14), logged and tallied by then at the latest, its reason "not
+    compared" where no other was kept; a refusal of that completion is part of it
+    and is not carried on. Where the run has no later completion that is compared,
+    this asks nothing.
+  - *A refusal for a last pass that applied a change* (REQ-C1.4, REQ-C1.14) SHALL
+    be excused as an intended difference only where the records show the change:
+    the deciding review's own loop record for a change its last pass applied, that
+    record and the step's end head for a commit after the pass, and the two heads
+    of any other step REQ-C1.14 counts as such a pass. Where the deciding review
+    has no loop record, or one holding no pass, its recorded outcome says a
+    change was applied and no step behind it moved the head, the refusal is a
+    difference. A completion whose loop
+    record cannot be read is not compared, save where the machine also refuses it,
+    or a step whose refusal counts with it, for a reason no entry lists.
+  - *The loop records it reads.* The shipped `polish` and `self-review` skills
+    SHALL each keep a loop record where they run as a step; a self-review that is
+    itself a pass of `polish` keeps none. The loop of a review that makes one pass
+    by design SHALL be started as such, refuse a second pass, and be no input of
+    the review loop's own trial.
+
+  *(Cites: D-55, D-49; REQ-C1.4, REQ-C1.14, REQ-H1.14.)*
 - **REQ-H1.11** The version of a slice's check its shadow record judges SHALL
   be the digest of the slice's own code together with, for a slice that reads
   rules, the digest of those rules, and never the executable's build. A
@@ -1768,6 +1849,20 @@ guard mechanism while keeping its outcomes (D-16).
   ready flip, and work outside the plans is listed); design D-52. New Tasks
   15.2 and 15.3 build them, and Task 15.1 waits on Tasks 15.3 and 12.1.
   Expression-only: Task 15's citation names the successor.
+- 2026-12-25: Amendment 10 (its sign-off record is in `kickoff-brief.md`'s
+  amendment log; signing it lifts D-45's freeze for this amendment only). New
+  REQ-H1.16, an exception to REQ-H1.12 (noted there and in its test entry), and
+  design D-53, which supersedes D-25
+  in part: Task 15's per-file test-time rule and its defaults check judge a
+  change only in the project's gate, so they apply once merged, with no live
+  switch, and a revert is the way back. New REQ-G1.19 (where the per-file
+  test-time rule holds beside guard-coverage's; design D-54); new REQ-C1.14
+  (what the last review pass is) and REQ-H1.17 (what the step machine's trial
+  counts), design D-55, which supersedes D-49 in part. New Task 11.3 builds the
+  last two, and Task 11.1 waits on it. Tasks 15 and 15.1 and the tasks
+  introduction follow, Task 15 listing its two slices' intended differences;
+  Tasks 11.1 and 15.1 gain the parked entries REQ-H1.15 asks for; and REQ-G1.6's
+  test entry names the cost measures' defaults.
 
 ## Sources
 
@@ -1825,7 +1920,8 @@ guard mechanism while keeping its outcomes (D-16).
   REQ-D, REQ-I, REQ-J and Task 1's baseline); universal-binary (REQ-B1.1, the
   landed Tasks 1 to 8, Task 10's delivery design, and the unsigned verdict
   draft); worker-permission-ergonomics; execution-backends D-5; human-gates
-  REQ-A1.1; guard-coverage's fixture corpus; harness-rebaseline's permission
+  REQ-A1.1; guard-coverage's fixture corpus and its REQ-E1.1,
+  REQ-H1.3 and D-8; harness-rebaseline's permission
   trial; review-effectiveness; model-allocation; fleet-autonomy;
   quota-handling; mission-control.
 - **The operator's amendment 1 direction** (hub rule r-135, 2026-12-01,

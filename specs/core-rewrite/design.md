@@ -1,7 +1,7 @@
 # Core rewrite — Design
 
 **Status:** Ready
-**Last reviewed:** 2026-12-24
+**Last reviewed:** 2026-12-25
 **Format-version:** 2
 **Execution:** derived — see the status render
 
@@ -599,6 +599,9 @@ waits for Task 13"; "The core, on its checks"; "Compare results
 code home for the rule that once lived in a Done-when.
 
 **Superseded-by: D-49** (2026-12-22) — scoped to when a window is clean.
+
+**Superseded-by: D-53** (2026-12-24), in part: scoped to two checks of Task 15
+that judge a change only in the project's gate, which merge with no live switch.
 
 ### D-26: A must-allow set gates every go-live (N, the operator's answer at amendment 1)
 
@@ -1790,6 +1793,10 @@ from hiding a real one.
 **Chosen because:** every mark stays in the log, only what a named condition
 covers leaves the count, and normal work can close a window.
 
+**Superseded-by: D-55** (2026-12-25), in part: scoped to when the step machine's
+refusal for a last pass that applied a change is excused, and to a completion
+whose loop record cannot be read.
+
 ### D-50: A changed check ends an unclean window too, and the old result stays in view (N, amendment 8; supersedes D-48 in part)
 
 **Decision:** Until now only the operator could restart an unclean trial, on
@@ -1986,6 +1993,187 @@ neither the launch check's window nor readiness's (REQ-H1.13).
 fact the core holds or a claim the work itself makes. Where the walk put a
 choice to the operator, this text holds their answer; `kickoff-brief.md`,
 amendment 9, names the choices that were the drafter's.
+
+### D-53: Two CI checks apply when they merge (N, amendment 10; supersedes D-25 in part)
+
+**Decision:** Two of Task 15's mechanisms carry no live switch and apply from
+the merge: the per-file test-time rule (REQ-G1.4, D-19) and the defaults check
+(REQ-G1.6, D-17). The way back from either is a revert. Two facts set them
+apart from what a live switch is for:
+
+- They judge a change in the project's gate and nowhere else. No hook, core verb
+  or launch calls them by itself, so no session's permission, launch or record
+  turns on them; a session, or a review pass that runs the whole gate, meets them
+  as one result in it, like any other check there.
+- A live switch and its shadow window are kept in the store on the operator's
+  machine, which a CI run does not have.
+
+*Which of Task 15's rules replace no path.* The defaults check replaces none; it
+is new, and covers the shipped defaults of the cost measures D-17 lists. Its
+committed list names each of those measures with its settings, or says that it has
+none yet; a setting added later joins the list in the change that adds it. The
+test-time rule narrows one that exists (D-54). The landing hold replaces none
+either, but it is one input of the launch admission check and starts with that
+check's switch. The two checks decide nothing a session does, so they are no
+slices, as Task 13.3 is none (REQ-G1.9): no window, no must-allow run and no
+slice report is due for them. A test for each change they must let through
+stands in for the trial. For example, a pull request that only rewords a comment
+beside such a default passes the defaults check, and one that raises the default
+and names, in the defaults file, the committed file that measures it passes too.
+A citation that was there before counts again only where the change updates its
+file.
+
+Task 15's launch admission check and model tiers act on running sessions, so
+they keep their switches, their windows and their go-live task. A later call to
+either check from a hook, a verb or a launch is not covered here.
+
+*Cost and what it removes* (D-45). Cost: neither check has a trial before it
+counts, so a fault in one can fail pull requests, or let a slow file or an
+unmeasured default through, until it is reverted. The defaults check judges the
+settings on its list, and sees that a measurement is cited, not that its figures
+support the value: that is for the review. Removes: two switches, two
+windows and their part of Task 15.1.
+
+**Alternatives considered:**
+- A switch on each, off when merged, as D-25 has it. Rejected because: a CI run
+  would need a way to read a switch kept on the operator's machine, built for
+  two checks that a revert undoes.
+- An exception for every check that runs only in CI. Rejected because: the
+  operator was asked about these two, and an open rule would let a later check
+  be called CI-only to skip its trial.
+
+**Chosen because:** the operator, asked whether the two checks should apply as
+soon as Task 15 merges, answered "Yes, when it merges (Recommended)" (hub
+picklist, 2026-12-24).
+
+### D-54: The changed-files rule holds on pull requests, guard-coverage's everywhere else (N, amendment 10; says where D-19 holds)
+
+**Decision:** Two signed plans rule on a test file that takes too long.
+guard-coverage REQ-E1.1 and D-8 (2026-07-17) fail any file at or over the limit.
+REQ-G1.4 and D-19 (2026-11-28) fail a pull request only for a file it changed,
+and retry and report the rest. Read together (REQ-G1.19):
+
+| Where the gate runs | A slow file the change touched | A slow file it did not touch | The mean per file and the slowest shard |
+| --- | --- | --- | --- |
+| A pull request | fails | retried once, reported | fails |
+| The default branch, or any other CI run | fails | fails | fails |
+
+The retry runs one file and never the suite, so guard-coverage's rule that the
+gate does not run the suite again stands. guard-coverage's own text takes a
+pointer to REQ-G1.19 in an amendment of its own. Where a pull request's diff cannot
+be read, nothing shows which files it touched, so every file counts as touched.
+
+*Example.* A pull request edits a help text. On a slow runner a test file it never
+touched takes 125 seconds against a limit of 120. The file is run once more and
+named in the log, and the pull request passes. If the file is really slow, the
+default branch's next run fails on it.
+
+*Cost and what it removes* (D-45). Cost, the known limit: on a pull request a
+slow file it did not change is only reported, so the default branch can fail on
+it after the merge. A pull request that slows a test file without editing it, by
+changing the script the file tests, is one way there. The job that makes the retry
+needs the history back to the merge base, and what a test file needs to run. A
+slow runner can fail the default branch as well. Removes: pull requests failed
+by the per-file limit for a file they did not touch, where the diff can be read.
+
+**Alternatives considered:**
+- The changed-files rule everywhere, so that a slow file nobody edited is only
+  ever reported. Rejected because: a file can then grow past the limit for good,
+  the growth guard-coverage's gate exists to stop.
+- guard-coverage's rule everywhere, as if REQ-G1.4 had not been signed. Rejected
+  because: D-19 was signed later to stop pull requests failing for a file they
+  did not touch, each costing a CI round.
+- Count a test file as touched when the script it tests changed. Rejected
+  because: it needs a kept map from scripts to test files, one more thing to go
+  stale.
+
+**Chosen because:** REQ-G1.4 speaks of a pull request and of nothing else, so
+this keeps it as written, and narrows guard-coverage's rule there alone.
+
+### D-55: What the last review pass is, and what the step machine's trial counts (N, amendment 10; extends D-11, supersedes D-49 in part)
+
+**Decision:** REQ-C1.4 has a convergence wait for a last review pass that applied
+nothing. Two points say what that pass is (REQ-C1.14), and two what the trial
+makes of a refusal (REQ-H1.17).
+
+1. *A commit after the last pass, inside the same step, counts as a change.* The
+   review loop's new rule takes a commit made since a pass ended into a further
+   pass too. *Example:* the third pass finds nothing, and the session then commits
+   a note before the step ends. One more pass reads the note, and then the point
+   completes. Where the review loop's new rule is live and the loop still open,
+   that pass's record takes the note in, so one more follows it. A commit made after the step ended is outside this rule.
+2. *Only a review that ran to its end decides.* *Example:* the first reviewer's
+   last pass fixes a line. A second reviewer is not installed and is recorded as
+   skipped. The skip reviewed nothing, so the first reviewer's pass still decides,
+   and the point waits for one more. A reviewer stopped by a usage limit, and a
+   lint command that passes, change nothing here either where they leave the head
+   as it was. A formatter run behind
+   the review that commits a change does: the point waits for a review of it. So
+   does a reviewer that fixed something and then failed, with no other review
+   recorded. A review that keeps no loop record is judged by its recorded outcome.
+   A review skipped on a resume, since the run before it recorded that review,
+   counts as that record, and can take the further pass that record asks for. A list a halting step ended ends halted, whatever its
+   reviews did.
+3. *A completion the trial never compared clears nothing before it.* *Example:* a
+   run records a step the machine refuses, then completes a point while the store
+   is busy, so nothing is compared. The refusal counts with the run's next
+   completion that is compared. The one passed over is tallied as uncounted, and a
+   refusal of its own stays with it. A completion whose loop record cannot be
+   read is passed over in the same way, unless the machine also refuses, there or
+   at a step that counts with it, for a reason no entry lists.
+4. *A refusal is excused only on what the records show.* A step's outcome says
+   whether the whole step moved the head, not which pass did. *Example:* two
+   reviews are both recorded as "applied". One fixed a line in its first pass and
+   found nothing in its second, the other fixed a line in its last. Only the
+   loop's record tells them apart, and by REQ-H1.14 an input an entry cannot tell
+   from its near miss is a difference. So the shipped `polish` and `self-review`
+   skills each keep a loop record, a review that makes a single pass keeping a loop
+   of one. Such a loop is no input of the review loop's own trial, since that rule
+   never decides where it stops.
+
+*Cost and what it removes* (D-45). Cost:
+
+- one more pass, or two, where a session commits after its last one, and one
+  where the last pass of the review that decides applied a change. That pass reads the whole branch, unless the
+  review loop's new rule is live and the same loop is still running;
+- a commit made between two steps, or after the last one, asks for no further
+  pass, so a point can complete with it unread by its reviews;
+- a point where no review ran to its end, and none moved the head, waits only
+  for its records, so it can complete with no finished review;
+- a loop record that cannot be read, and may be the deciding review's, has the
+  completion refused once the machine decides; its trial only tallies it, save
+  where the machine also refuses for a reason no entry lists;
+- a record of which completions were compared, and a loop record in one more
+  skill;
+- a trial that is unclean once the review that decides, a project's own reviewer
+  included, has no loop record and is recorded as applied, with no step behind it
+  that moved the head.
+
+Removes: the step's outcome as a ground for excusing a refusal.
+
+**Alternatives considered:**
+- Accept a commit after the last pass, or only one that touches nothing but
+  observation records. Rejected because: the first completes a point on a commit
+  of the review's own step that no pass read, and the second adds a list of paths
+  to keep for one saved pass.
+- Let every recorded step count as a review step, or only one a review loop ran
+  in. Rejected because: under the first a skipped step can complete the point, and
+  under the second a prompt step that reviews never counts.
+- Mark review steps in the step catalog. Rejected because: a missing mark would
+  silently leave a review out, and the kind is already recorded. The price is that
+  a skill or prompt step that reviews nothing counts as a review.
+- Let an uncompared completion clear what came before it. Rejected because: the
+  refusal would then be counted with no completion of the run.
+- Keep a window open while any completion is uncompared. Rejected because: a
+  single busy store would hold the trial for good.
+- Excuse a refusal on the step's outcome alone, or leave it uncounted and only
+  shown. Rejected because: the first cannot tell the two reviews of the example
+  apart, and the second lets the trial close with the question open.
+
+**Chosen because:** in most cases the reading picked asks for one more review, or
+counts one more input, which a later pass or a longer trial can put right. Where
+it does not, as for a commit outside a step or a step that reviews nothing, the
+rule stays one the step records decide.
 
 ## Cross-cutting concerns
 

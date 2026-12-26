@@ -8,7 +8,8 @@ store (core-rewrite REQ-G1.1, REQ-G1.2, REQ-G1.10).
 
 - **Lens sets from the diff.** The first pass reviews the branch: the files
   that differ between the branch's merge base and its head. Each later pass
-  reviews only the files the pass before it changed, and any commit made
+  reviews only the files the pass before it changed, those it left
+  uncommitted included, and any commit made
   since that pass ended, which it starts from and so gates. A pass's lens
   sets come from its files: prose (`.md`, `.markdown`, `.mdx`, `.rst`,
   `.adoc`) takes the spec set, anything else the code set (`.txt` included,
@@ -17,9 +18,13 @@ store (core-rewrite REQ-G1.1, REQ-G1.2, REQ-G1.10).
   names only those two of that doc's classes; an inception bundle or
   human-facing output still takes the set the doc selects for it.
 - **Stop on a pass that applies nothing.** A pass applied something when the
-  head moved over it. The next `begin` after one that did not prints `stop
+  head moved over it, or when it ended with uncommitted changes, an untracked
+  file that is not ignored included (an edit inside a submodule is not looked
+  at); a work tree git could not read then is not
+  taken as clean. The next `begin` after one that did not prints `stop
   converged`, and so does one with no file left to review, in both cases
-  only while no commit has been made since that pass ended (a commit since
+  only while that pass left a clean work tree and no commit has been made
+  since it ended (a commit since
   is gated by another pass, even one restoring a tree reviewed before).
 - **The cap and the budget.** `review_loop_round_cap` passes at most, and no
   pass begins once `review_loop_budget` has passed since the loop started, on
@@ -47,19 +52,47 @@ and `start` prints it: `rule live` or `rule replaced`.
 Under `rule replaced` the loop runs as the polish skill did before the core:
 every pass reviews the branch, the loop stops after a pass the session
 reports (`end --new <count>`) as finding nothing new, ten passes at most
-whatever the cap setting says, no budget, and the core runs no gate. Each
+whatever the cap setting says, no budget, and the core runs no gate. The core
+still reads the work tree as each pass ends and keeps it with the pass, for
+the comparison alone. Each
 loop that ends is then compared with where the new rule would have ended it:
 
 - `end-head`: the head the new rule would have stopped at, under the
   current cap and budget, differs from the head the loop ended on (a fix the
   new rule would not have reached);
 - `scope`: before that stop, a pass's fixes touched a file outside those the
-  pass before it changed and those of commits made before either of the two
+  pass before it changed or left uncommitted and those of commits made before
+  either of the two
   since the pass ahead of them ended (a fix the narrowed lens set would not
   have looked at).
 
-A loop with neither goes into the window as agreeing. Each is recorded under
-the version of the rule that judged it.
+A loop with neither goes into the window as agreeing. A work tree that could
+not be read as a pass ended is not clean here either: live, the new rule would
+have gone on, so the comparison does. In a loop started before the core read
+work trees, a pass with no reading is taken as leaving its tree clean. Each
+comparison is recorded under the version of the rule that judged it.
+
+### Intended differences
+
+The new rule is built to differ from the skill's in two ways. A loop that
+differs in one of them is logged and tallied under its entry and leaves the
+window clean:
+
+| Entry | The loop | Asked for by |
+| --- | --- | --- |
+| `scope` | ends on the head the new rule would have ended it on, and differs on `scope` alone | REQ-G1.1 |
+| `late-record` | was recorded after its review was done, so the budget would have stopped it before its first pass | REQ-G1.2 |
+
+Each `scope` fix is one the narrowed review would have missed, so its pass and
+files are logged and `planwright live-switch report review-loop` prints them.
+A loop that also ends on another head counts as a difference.
+
+A late record is known by its first pass, which has every one of these signs:
+it began past the budget, on a head other than the one the loop started on
+(which `start` keeps with the loop), left that head where it was and the work
+tree clean, and was over within five seconds. A loop missing any of them, one
+stored with no start head included, may be a slow review and counts. A pass
+begun exactly as the budget is reached is not past it.
 
 ## Where review time went, before the rule
 
