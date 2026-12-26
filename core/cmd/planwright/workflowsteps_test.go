@@ -23,11 +23,20 @@ func workflowFile(steps ...string) string {
 func change(t *testing.T) (dir, base string) {
 	t.Helper()
 	dir = t.TempDir()
-	gitT(t, dir, "init", "-q")
+	newRepo(t, dir)
 	write(t, dir, ".github/workflows/ci.yml", workflowFile(logicStep))
 	gitT(t, dir, "add", ".")
 	gitT(t, dir, "commit", "-q", "--no-verify", "-m", "base")
 	return dir, strings.TrimSpace(gitT(t, dir, "rev-parse", "HEAD"))
+}
+
+// newRepo makes a git repository at dir. Its own config keeps git's automatic
+// maintenance off, which can outlive the command that started it and change the
+// directory while a test copies or removes it.
+func newRepo(t *testing.T, dir string, args ...string) {
+	t.Helper()
+	gitT(t, filepath.Dir(dir), append(append([]string{"init", "-q"}, args...), dir)...)
+	gitT(t, dir, "config", "maintenance.auto", "false")
 }
 
 func gitT(t *testing.T, dir string, args ...string) string {
@@ -181,7 +190,7 @@ func TestWorkflowStepsSymlinks(t *testing.T) {
 func TestWorkflowStepsSaysWhatItCouldNotRead(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
-	gitT(t, dir, "init", "-q")
+	newRepo(t, dir)
 	write(t, dir, ".github/workflows/ci.yml", "\t"+workflowFile(logicStep))
 	gitT(t, dir, "add", ".")
 	gitT(t, dir, "commit", "-q", "--no-verify", "-m", "base")
@@ -242,7 +251,7 @@ func TestWorkflowStepsIgnoresAnInheritedGitDir(t *testing.T) {
 	dir, base := change(t)
 	write(t, dir, ".github/workflows/ci.yml", workflowFile(strings.Replace(logicStep, "old", "renamed", 1)))
 	other := t.TempDir()
-	gitT(t, other, "init", "-q")
+	newRepo(t, other)
 	write(t, other, "other", "")
 	gitT(t, other, "add", ".")
 	gitT(t, other, "commit", "-q", "--no-verify", "-m", "other")

@@ -49,7 +49,7 @@ func newLoopFixture(t *testing.T, live bool) *loopFixture {
 	}
 	copied(t, "review-loop-wt", f.wt, func(at string) {
 		first := &loopFixture{t: t, wt: at}
-		gitT(t, filepath.Dir(at), "init", "-q", "-b", "main", at)
+		newRepo(t, at, "-b", "main")
 		first.commit("base.go", "base")
 		gitT(t, at, "checkout", "-q", "-b", "task")
 		first.commit("a.go", "one")
@@ -438,7 +438,7 @@ func TestTheWorkTreeAPassLeaves(t *testing.T) {
 	}
 
 	dep := filepath.Join(f.wt, "dep")
-	gitT(t, f.wt, "init", "-q", "-b", "main", dep)
+	newRepo(t, dep, "-b", "main")
 	write(t, dep, "x.go", "one\n")
 	gitT(t, dep, "add", "x.go")
 	gitT(t, dep, "commit", "-q", "-m", "one")

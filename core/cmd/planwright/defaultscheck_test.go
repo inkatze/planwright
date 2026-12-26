@@ -16,7 +16,7 @@ const tierKey = "allocation_model_step_polish"
 func defaultsRepo(t *testing.T) (dir, base string) {
 	t.Helper()
 	dir = t.TempDir()
-	gitT(t, dir, "init", "-q")
+	newRepo(t, dir)
 	defaults(t, dir, "# Measured "+tierKey+": docs/old.md", "sonnet")
 	write(t, dir, "docs/old.md", "figures\n")
 	gitT(t, dir, "add", ".")

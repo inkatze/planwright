@@ -32,8 +32,8 @@ func pair(t *testing.T, branch string) (dir, origin string) {
 	t.Helper()
 	base := t.TempDir()
 	dir, origin = filepath.Join(base, "work"), filepath.Join(base, "origin.git")
-	gitT(t, base, "init", "-q", "--bare", origin)
-	gitT(t, base, "init", "-q", dir)
+	newRepo(t, origin, "--bare")
+	newRepo(t, dir)
 	if err := os.WriteFile(filepath.Join(dir, "f"), []byte("f\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -326,7 +326,7 @@ func TestTheKickoffPublishPushesToAURLWithASpace(t *testing.T) {
 	home := forgeWorld(t)
 	dir, _ := pair(t, "planwright/demo/spec")
 	spaced := filepath.Join(t.TempDir(), "my origin.git")
-	gitT(t, dir, "init", "-q", "--bare", spaced)
+	newRepo(t, spaced, "--bare")
 	onForge(t, home, dir, spaced, forgeURL)
 	if rc, errs := kickoff(t, dir, "", "demo"); rc != exitOK {
 		t.Fatalf("exited %d: %s", rc, errs)
@@ -485,7 +485,7 @@ func TestTheKickoffPublishRefusesSeveralPushURLs(t *testing.T) {
 	dir, origin := pair(t, "planwright/demo/spec")
 	onForge(t, home, dir, origin, forgeURL)
 	second := filepath.Join(t.TempDir(), "second.git")
-	gitT(t, dir, "init", "-q", "--bare", second)
+	newRepo(t, second, "--bare")
 	extra := "[remote \"origin\"]\n\tpushurl = " + origin + "\n\tpushurl = " + second + "\n"
 	f, err := os.OpenFile(filepath.Join(home, ".gitconfig"), os.O_APPEND|os.O_WRONLY, 0o600)
 	if err != nil {
