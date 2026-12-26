@@ -575,6 +575,40 @@ trailer so the status render counts the task complete.
 - **Citations:** D-39 · REQ-F1.12, REQ-G1.7, REQ-H1.3
 - **Estimated effort:** 1 day
 
+### Task 24 — Let a repository name its full suite command
+
+- **Deliverables:** the `full_suite_command` knob (its `config/defaults.yml`
+  entry, empty, and its `docs/options-reference.md` row); one plugin script
+  that finds the primary checkout itself, reads the knob strictly from the
+  layers REQ-A1.20 allows and prints only a usable value, called by the
+  launcher and by the skill; in `scripts/worker-session-record.sh`, the one
+  declaration REQ-A1.20 names, placed after the declared check commands and
+  the detected stack's, and dropped first, alone, when either of the record's
+  bounds would be passed; its warning alone carried to the standard error of
+  every launcher that writes a session record, the headless one, whose
+  detached runner writes the record, included; `skills/execute-task/SKILL.md`
+  calling that script where it settles the full-CI command (it derives one
+  only when the script prints none) and starting the knob's own words when the
+  script prints them and the saved command file otherwise, within the skill's
+  instruction budget; the `docs/fleet.md` paragraph on check commands, and
+  every other passage that says where a worker's check commands come from (the
+  profile's `_about` text, the permission-matcher model, the existing options
+  rows, the `config/defaults.yml` comments, the script headers);
+  `full_suite_command: mise run check` in this repository's
+  `.claude/planwright.yml`, written by the operator or a session outside the
+  worker profile, which denies that edit; tests.
+- **Done when:** the REQ-A1.20 test-spec entry's fixtures pass, each suite
+  line the guard approves first shown deferring with the knob empty; the
+  options-reference row and the fleet guide both state that the option is a
+  new permission where the suite command goes to the prompt without it, and
+  what the `deny` block is matched against; this repository's
+  `.claude/planwright.yml` names `mise run check`; the knob,
+  options-reference, parity and instruction-budget checks pass; the suite and
+  lints pass.
+- **Dependencies:** 20
+- **Citations:** D-41, D-36 · REQ-A1.20, REQ-A1.18, REQ-A1.19, REQ-G1.7
+- **Estimated effort:** 1 day
+
 ## Awaiting input
 
 (none yet)

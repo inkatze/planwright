@@ -418,6 +418,38 @@ mechanism with one doctrine clarification of what "unattended" means (D-9).
   trusted-checkout residual of REQ-F1.7.
   *(Cites: D-36; custom-steps REQ-G1.3 (Sources); REQ-A1.5; the W79
   observation (Sources).)*
+  *(Read with REQ-A1.20 (2026-12-26): the launcher adds one declaration of
+  its own when the knob `full_suite_command` is set.)*
+- **REQ-A1.20** A repository MAY name its full suite command in the knob
+  `full_suite_command`, which is empty, and so off, by default. The value, as
+  the config reader returns it, is one plain command: only words a REQ-A1.18
+  declaration holds as literals, with no placeholder, quote, variable, leading
+  assignment or second command, and few enough that the whole declaration
+  stays within the guard's word limit. When it is set, the launcher SHALL add
+  one declaration to the worker's session record: the installed detached
+  starter and suite runner by the literal paths the worker calls them by,
+  `<int>` as the run id, and the knob's words. `/execute-task` SHALL start the
+  full suite with exactly that line, its own run id in place of `<int>`; where
+  the record holds no such declaration, as when the knob changed after the
+  launch, that line goes to the prompt. Both SHALL read the knob at the
+  primary checkout and only from the repository's own layers among those
+  REQ-A1.18 allows (repo-tracked and machine-local), the launcher once at
+  launch, so an edit inside the worker's own worktree has no effect. A value
+  set only in the adopter layer, which spans every repository, is unusable. A
+  value that cannot be read or used, an installed path a declaration cannot
+  hold, and a declaration that does not fit the session record SHALL each add
+  no declaration, SHALL NOT be repaired, and SHALL be named in a warning the
+  launch shows. With an empty or unusable value `/execute-task` SHALL start
+  the command it derives, as it does without the option. The guard SHALL judge
+  the line as any other declaration, the `deny` block first. Where a
+  repository's suite command goes to the prompt without the knob, setting it
+  is a new permission: the repository's workers then run that command without
+  a prompt, on code they have just changed too, except where the guard's rules
+  for declared lines keep it at the prompt. The option's documentation SHALL
+  say so, and that the `deny` block is matched against the started line and
+  not against the named command inside it, so that whoever sets it gives that
+  permission knowingly.
+  *(Cites: D-41, D-36; brief Amendment 11 (2026-12-26).)*
 
 ## REQ-B — Implementation, robustness, and security
 
@@ -1256,6 +1288,11 @@ mechanism with one doctrine clarification of what "unattended" means (D-9).
   mechanism and its outcomes are kept; the engine becomes the one evaluator
   of the policy once it goes live (REQ-F1.13 supersedes REQ-F1.2;
   D-40). No task block changes.
+- 2026-12-26 — Amendment 11 (`/spec-kickoff`; the brief's entry of that name
+  holds the class and the record): the option `full_suite_command`, off
+  by default, from which the launcher writes the declaration that lets a
+  repository's workers start its one named suite command (REQ-A1.20; D-41).
+  Task 24.
 
 ## Sources
 
