@@ -568,23 +568,42 @@ new_tree "$t" 1.2.3
 new_release "$tmp/r7" 1.2.3
 set_key "$t" core_fetch_time_bound 2s
 : >"$tmp/r7/attest-hang"
-start=$(date +%s)
+# The fetch, which alone reads the time bound, is held at that read until the
+# hook has returned. The hook has nothing left to do by then, however slow the
+# host, so a hold that runs out (after about 5s) means the hook waits for it.
+mv "$t/scripts/resolve-config-knob.sh" "$t/scripts/resolve-config-knob-real.sh"
+cat >"$t/scripts/resolve-config-knob.sh" <<EOF
+#!/bin/sh
+case " \$* " in
+  *" core_fetch_time_bound "*)
+    n=0
+    while [ ! -e "$tmp/r7/hook-returned" ]; do
+      [ "\$n" -lt 25 ] || { : >"$tmp/r7/hold-ran-out"; break; }
+      sleep 0.2
+      n=\$((n + 1))
+    done
+    ;;
+esac
+exec "$t/scripts/resolve-config-knob-real.sh" "\$@"
+EOF
+chmod +x "$t/scripts/resolve-config-knob.sh"
 run_l "$t" "$tmp/h7" "$tmp/r7" --core-fetch --session-start
-took=$(($(date +%s) - start))
-[ "$rc" = 0 ] && [ "$took" -lt 2 ] || fail "bounded pre-download: the hook took ${took}s ($rc)"
+: >"$tmp/r7/hook-returned"
+[ ! -e "$tmp/r7/hold-ran-out" ] || fail "bounded pre-download: the hook waited for the fetch"
+[ "$rc" = 0 ] || fail "bounded pre-download: the hook exited $rc"
 [ ! -s "$tmp/out" ] && [ ! -s "$tmp/err" ] || fail "a failing pre-download printed: $(cat "$tmp/out") $(cat "$tmp/err")"
-wait_for 10 test -e "$tmp/r7/attest.log" || fail "bounded pre-download: it never started"
+# The launcher writes why it stopped once the work directory is gone. A slow
+# host may spend the bound before the verifier runs, so its log is not read.
+wait_for 27 grep -qsF 'time bound (core_fetch_time_bound, 2s)' "$tmp/h7/.session-fetch.log" \
+  || fail "bounded pre-download: no end at its time bound: $(cat "$tmp/h7/.session-fetch.log")"
 fetching() {
   for d in "$tmp/h7"/.fetch.??????; do
     [ -e "$d" ] && return 0
   done
   return 1
 }
-wait_for 12 eval '! fetching' || fail "bounded pre-download: still running past its time bound"
-[ "$(attempts "$tmp/r7")" = 1 ] || fail "bounded pre-download: a retry began past the time bound"
-# The work directory goes before the launcher writes why, so wait for the line.
-wait_for 5 grep -q 'time bound' "$tmp/h7/.session-fetch.log" \
-  || fail "bounded pre-download: its log does not say why it stopped: $(cat "$tmp/h7/.session-fetch.log")"
+! fetching || fail "bounded pre-download: it left its work behind"
+! grep -q 'attempt 2 of' "$tmp/h7/.session-fetch.log" || fail "bounded pre-download: a retry began past the time bound"
 # ...and the failure surfaces at first use: a verb refuses saying why, a
 # safety-listed hook blocks, and one off the list skips.
 rm "$tmp/r7/attest-hang"
