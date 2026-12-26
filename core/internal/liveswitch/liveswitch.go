@@ -219,6 +219,11 @@ type Observation struct {
 	// Unread is the call, when the slice allowed it and its act could not be
 	// worked out.
 	Unread *Call
+	// Skipped is why the slice did not compare the input: it is counted apart
+	// under those words and never as an agreement. They are printed and logged
+	// as they stand, so they are a constant of the slice's code, never text built
+	// from an input.
+	Skipped string
 }
 
 // Call is a tool call as an unread one is kept.

@@ -3,6 +3,7 @@ package main
 import (
 	"os"
 
+	"github.com/inkatze/planwright/core/internal/admission"
 	"github.com/inkatze/planwright/core/internal/call"
 	"github.com/inkatze/planwright/core/internal/credsrc"
 	"github.com/inkatze/planwright/core/internal/engine"
@@ -20,6 +21,7 @@ import (
 	"github.com/inkatze/planwright/core/internal/service"
 	"github.com/inkatze/planwright/core/internal/sessions"
 	stepmachine "github.com/inkatze/planwright/core/internal/steps"
+	"github.com/inkatze/planwright/core/internal/tiers"
 )
 
 // registered are the slices whose live switches the mechanism holds, one list
@@ -40,6 +42,8 @@ var registered = []liveswitch.Slice{
 	readiness.Slice,
 	reviewloop.Slice,
 	sessions.Slice,
+	admission.Slice,
+	tiers.Slice,
 	records.Slice,
 }
 

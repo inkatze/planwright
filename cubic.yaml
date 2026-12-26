@@ -18,6 +18,7 @@ reviews:
       # Generated output.
       - tests/prompt-evals/results/*.json
       - config/test-durations.tsv
+      - config/test-group-speeds.tsv
       - docs/substrate/bakeoff-*/**/report.tsv
       - docs/substrate/bakeoff-*/**/view.md
       - CHANGELOG.md

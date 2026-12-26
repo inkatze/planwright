@@ -245,6 +245,7 @@ func TestTheCallsAreShownAtATerminalAlone(t *testing.T) {
 // A process with no controlling terminal is refused one, and told what the
 // system said.
 func TestNoTerminalSaysWhy(t *testing.T) {
+	t.Parallel()
 	const alone = "PLANWRIGHT_CMD_FIXTURE_NO_TERMINAL"
 	if os.Getenv(alone) != "" {
 		_, err := operatorTerminal()
@@ -272,6 +273,7 @@ func TestNoTerminalSaysWhy(t *testing.T) {
 // REQ-H1.14: the rulings are read from the repository the release names, on
 // its own forge, whatever the environment says.
 func TestTheRulingsAreReadFromTheReleasesRepository(t *testing.T) {
+	t.Parallel()
 	b, err := os.ReadFile(filepath.Join(repo(t), ".claude-plugin", "plugin.json"))
 	if err != nil {
 		t.Fatal(err)
@@ -290,6 +292,7 @@ func TestTheRulingsAreReadFromTheReleasesRepository(t *testing.T) {
 
 // The rulings file the repository ships reads.
 func TestTheRulingsFileReads(t *testing.T) {
+	t.Parallel()
 	b, err := os.ReadFile(filepath.Join(repo(t), filepath.FromSlash(rulings.File)))
 	if err != nil {
 		t.Fatal(err)

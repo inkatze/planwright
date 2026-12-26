@@ -75,6 +75,7 @@ while IFS= read -r said; do :; done
 	p.env = []string{"HOME=" + base, "PATH=" + bin + string(os.PathListSeparator) + os.Getenv("PATH"), "TMPDIR=" + base,
 		"FIXTURE_ANSWER=" + filepath.Join(base, "answer")}
 	p.record(t, "1.0.0")
+	freshStore(t, p.store, fixed, 1)
 	s := p.open(t)
 	if err := s.LaunchSession(t.Context(), store.Session{ID: "mc", Type: call.MissionControl, Program: "alpha"}, store.Launch{}); err != nil {
 		t.Fatal(err)
@@ -152,7 +153,7 @@ func stamped(t *testing.T, v string) string {
 	}
 	bin := filepath.Join(builds.dir, "planwright-"+v)
 	cmd := exec.CommandContext(t.Context(), "go", "build", "-ldflags", "-X main.version="+v, "-o", bin, ".")
-	cmd.Env = append(os.Environ(), "CGO_ENABLED=0")
+	cmd.Env = builds.env
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("build %s: %v\n%s", v, err, out)
 	}

@@ -70,6 +70,7 @@ func TestEachRegisteredSliceGoesOnUnderTheVersionTested(t *testing.T) {
 // The hook records the engine under the version a turn tests: its own code
 // with the routine policy in force.
 func TestTheHookRecordsTheEngineVersionATurnTests(t *testing.T) {
+	t.Parallel()
 	dir := filepath.Join(t.TempDir(), "store")
 	root := settingsRoot(t)
 	worker(t, dir)
@@ -129,6 +130,7 @@ func TestAChangedPolicyHoldsTheEngineAlone(t *testing.T) {
 // The must-allow check gives the digest of the policy it judged, passing or
 // not.
 func TestTheMustAllowCheckNamesThePolicyItJudged(t *testing.T) {
+	t.Parallel()
 	for _, root := range []string{"", repo(t)} {
 		if judged, _ := mustAllowPasses(root, &policy.Policy{Version: 1, Digest: "sha256:p"}); judged != "sha256:p" {
 			t.Errorf("root %q: judged %q, want the digest of the policy given", root, judged)
@@ -138,6 +140,7 @@ func TestTheMustAllowCheckNamesThePolicyItJudged(t *testing.T) {
 
 // Rules that are not known for a slice are an error, never an empty digest.
 func TestRulesInForceNamesWhatItCannotRead(t *testing.T) {
+	t.Parallel()
 	read := rulesInForce(t.TempDir())
 	for slice, judged := range map[string]string{corehook.EngineSlice: "", question.Slice: "sha256:p", "no-such-slice": "sha256:p"} {
 		if d, err := read(t.Context(), slice, judged); err == nil {
@@ -149,6 +152,7 @@ func TestRulesInForceNamesWhatItCannotRead(t *testing.T) {
 // A rule block naming a rule this build has no judge for is no version a turn
 // tested: the hook keeps that check in shadow, so no turn takes it live.
 func TestRulesThisBuildCannotJudgeAreNoneTested(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	if err := os.Mkdir(filepath.Join(root, "scripts"), 0o755); err != nil {
 		t.Fatal(err)

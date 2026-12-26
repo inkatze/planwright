@@ -51,11 +51,10 @@ func killSwitch(t *testing.T, args ...string) (rc int, out, errw string) {
 
 func guardRun(t *testing.T, input, dir, root, script string) (rc int, out, errw string) {
 	t.Helper()
-	old := stdin
-	stdin = strings.NewReader(input)
-	defer func() { stdin = old }()
 	var o, e bytes.Buffer
-	rc = run(t.Context(), []string{"guard", "ready-guard", "--store", dir, "--root", root, "--", "/bin/sh", script}, fixed, &o, &e)
+	feed(strings.NewReader(input), func() {
+		rc = run(t.Context(), []string{"guard", "ready-guard", "--store", dir, "--root", root, "--", "/bin/sh", script}, fixed, &o, &e)
+	})
 	return rc, o.String(), e.String()
 }
 
@@ -126,6 +125,7 @@ func TestTheKillSwitchReturnsTheShellPath(t *testing.T) {
 // with no clean closed window, on the core's own turn or on an operator's early
 // go-live the settings do not allow.
 func TestASwitchRefusesToTurnOnWithoutACleanWindow(t *testing.T) {
+	t.Parallel()
 	for _, slice := range []string{"engine", sessions.Slice.Name} {
 		t.Run(slice, func(t *testing.T) { refusesWithoutAWindow(t, slice) })
 	}
@@ -161,6 +161,7 @@ func refusesWithoutAWindow(t *testing.T, slice string) {
 // Reading or moving the kill switch of a store that is not there fails, and
 // makes no store.
 func TestTheKillSwitchNeedsAStore(t *testing.T) {
+	t.Parallel()
 	for _, act := range [][]string{{"status"}, {"throw", "--approval", "rec-1", "--commit", "c0ffee"}} {
 		dir := filepath.Join(t.TempDir(), "store")
 		rc, out, errw := killSwitch(t, append(act, "--store", dir, "--root", settingsRoot(t))...)
@@ -205,6 +206,7 @@ func TestAPolicyLoadErrorIsNeverDropped(t *testing.T) {
 // A shell guard's entry is logged at an event of its own: the shadow report
 // counts the engine's decisions, never the guard's answer beside one.
 func TestAGuardsEntryIsNoEngineDecision(t *testing.T) {
+	t.Parallel()
 	dir := filepath.Join(t.TempDir(), "store")
 	root := settingsRoot(t)
 	worker(t, dir)
@@ -300,6 +302,7 @@ func TestAChangedPolicyIsAChangedEngine(t *testing.T) {
 // REQ-H1.11: the engine's slice is registered under its own package's digest,
 // so a change to another slice's package is not taken for a changed engine.
 func TestTheEngineIsRegistered(t *testing.T) {
+	t.Parallel()
 	want := liveswitch.Slice{Hold: engineHold, Name: corehook.EngineSlice, GoLive: engineGoLive, Kind: liveswitch.Permission, WindowKey: liveswitch.WindowEngine, Code: engine.Code}
 	for _, s := range registered {
 		if s.Name == want.Name {
@@ -314,11 +317,10 @@ func TestTheEngineIsRegistered(t *testing.T) {
 
 func guardWith(t *testing.T, in io.Reader, clk clock.Clock, errw io.Writer, dir, root, script string) (rc int, out string) {
 	t.Helper()
-	old := stdin
-	stdin = in
-	defer func() { stdin = old }()
 	var o bytes.Buffer
-	rc = run(t.Context(), []string{"guard", "a-guard", "--store", dir, "--root", root, "--", "/bin/sh", script}, clk, &o, errw)
+	feed(in, func() {
+		rc = run(t.Context(), []string{"guard", "a-guard", "--store", dir, "--root", root, "--", "/bin/sh", script}, clk, &o, errw)
+	})
 	return rc, o.String()
 }
 
@@ -333,6 +335,7 @@ func guardScript(t *testing.T, body string) string {
 
 // A guard reads the whole payload, however far past the hook's own bound.
 func TestAGuardReadsAPayloadPastTheHookBound(t *testing.T) {
+	t.Parallel()
 	dir := filepath.Join(t.TempDir(), "store")
 	root := settingsRoot(t)
 	worker(t, dir)
@@ -347,6 +350,7 @@ func TestAGuardReadsAPayloadPastTheHookBound(t *testing.T) {
 // A payload that cannot be read whole still reaches the guard, which
 // answers; the read error is reported beside its answer.
 func TestAGuardRunsOnAReadError(t *testing.T) {
+	t.Parallel()
 	dir := filepath.Join(t.TempDir(), "store")
 	root := settingsRoot(t)
 	worker(t, dir)
@@ -376,6 +380,7 @@ func (w *answerWatch) Write(p []byte) (int, error) {
 
 // The guard's answer is passed on before it is logged.
 func TestAGuardAnswersBeforeItLogs(t *testing.T) {
+	t.Parallel()
 	dir := filepath.Join(t.TempDir(), "store")
 	root := settingsRoot(t)
 	worker(t, dir)
@@ -392,6 +397,7 @@ func TestAGuardAnswersBeforeItLogs(t *testing.T) {
 // Logging a guard's answer keeps to the hook's time limit from the call's
 // start: a call that spent it answers with the guard's own and logs nothing.
 func TestAGuardsLoggingKeepsToTheHookLimit(t *testing.T) {
+	t.Parallel()
 	dir := filepath.Join(t.TempDir(), "store")
 	root := settingsRoot(t)
 	worker(t, dir)

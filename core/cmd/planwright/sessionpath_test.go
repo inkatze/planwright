@@ -79,6 +79,7 @@ func newHost(t *testing.T) *fleetHost {
 
 func (h *fleetHost) open() *store.Store {
 	h.t.Helper()
+	freshStore(h.t, h.dir, h.clock, storeSnapshots)
 	s, _, err := openSessions(h.t.Context(), h.clock, h.dir)
 	h.must(err)
 	h.t.Cleanup(func() { h.must(s.Close()) })
@@ -139,10 +140,10 @@ func (h *fleetHost) turns() *int {
 // said.
 func (h *fleetHost) call() (out, errw string) {
 	h.t.Helper()
-	old := stdin
-	stdin = strings.NewReader(payload("Read", `{"file_path":"/w/unit/a"}`))
-	defer func() { stdin = old }()
-	rc, out, errw := h.run(h.clock, "hook", "pretooluse")
+	var rc int
+	feed(strings.NewReader(payload("Read", `{"file_path":"/w/unit/a"}`)), func() {
+		rc, out, errw = h.run(h.clock, "hook", "pretooluse")
+	})
 	if rc != exitOK {
 		h.t.Fatalf("the hook exited %d: %s", rc, errw)
 	}

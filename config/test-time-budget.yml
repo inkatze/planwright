@@ -5,7 +5,11 @@
 # figures, and the shard planner's settings. A measured time GREATER THAN OR
 # EQUAL TO its budget trips the gate.
 #
-#   per_file_seconds         one ceiling for every tests/*.sh file alike
+#   per_file_seconds         one ceiling for every tests/*.sh file alike; on a
+#                            pull request, a file at or over it that the change
+#                            does not touch is run once more
+#                            (scripts/retry-slow-tests.sh) and reported, not
+#                            failed
 #   suite_mean_file_seconds  the mean file time over the whole suite; it does
 #                            not grow with the file count, so adding files is
 #                            free and only a suite slower per file trips it;

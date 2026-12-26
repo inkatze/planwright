@@ -38,6 +38,7 @@ func newBroker(t *testing.T) brokerSetup {
 	if err := os.MkdirAll(b.spool, 0o700); err != nil {
 		t.Fatal(err)
 	}
+	freshStore(t, filepath.Join(base, "core"), fixed, storeSnapshots)
 	t.Setenv("PLANWRIGHT_ROOT", repo(t))
 	t.Setenv(storeOverride, filepath.Join(base, "core"))
 	t.Chdir(b.wt)
@@ -161,13 +162,28 @@ func TestAStepRecordCallWithNoBrokerFails(t *testing.T) {
 	}
 }
 
-// A signal the broker's launcher left ignored stays ignored.
+// A signal the broker's launcher left ignored stays ignored. Go cannot take an
+// Ignore back, and every child inherits it, so the test ignores the signal in a
+// process of its own.
 func TestTheBrokerKeepsAnIgnoredSignalIgnored(t *testing.T) {
-	signal.Ignore(syscall.SIGHUP)
-	t.Cleanup(func() { signal.Reset(syscall.SIGHUP) })
-	got := notIgnored(os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
-	if slices.Contains(got, os.Signal(syscall.SIGHUP)) || !slices.Contains(got, os.Signal(syscall.SIGTERM)) {
-		t.Errorf("the broker would handle %v", got)
+	t.Parallel()
+	const alone = "PLANWRIGHT_CMD_FIXTURE_IGNORED_SIGNAL"
+	if os.Getenv(alone) != "" {
+		signal.Ignore(syscall.SIGHUP)
+		got := notIgnored(os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
+		if slices.Contains(got, os.Signal(syscall.SIGHUP)) || !slices.Contains(got, os.Signal(syscall.SIGTERM)) {
+			t.Errorf("the broker would handle %v", got)
+		}
+		return
+	}
+	self, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := exec.CommandContext(t.Context(), self, "-test.v", "-test.run=^"+t.Name()+"$")
+	c.Env = append(os.Environ(), alone+"=1")
+	if out, err := c.CombinedOutput(); err != nil || !strings.Contains(string(out), "--- PASS: "+t.Name()) {
+		t.Errorf("%v: %s", err, out)
 	}
 }
 
