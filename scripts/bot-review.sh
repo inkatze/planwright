@@ -16,12 +16,13 @@ ready checks (scripts/mc-readiness.sh, scripts/ready-flip.sh).
 
 Usage:
   bot-review.sh read --repo <owner/name> --pr <n> --head <sha>
-                     [--read-seconds <n>]
+                     [--read-seconds <n>] [--only cubic]
       print the evidence rows the forge holds beside the check rollup. Each
       read ends after --read-seconds (default 0, no bound); one that fails
       prints botunread in place of its rows, never part of them, except an
       attempt's, which prints no row. --repo also takes gh's own
-      {owner}/{repo}, the checkout's repository.
+      {owner}/{repo}, the checkout's repository. --only cubic reads cubic's
+      reviews alone, and no comment or run.
         botmark<TAB><login><TAB><run>.<attempt><TAB><head><TAB><status><TAB><time><TAB><author>
             one per run marker comment (`<!-- pr-agent-run: ... -->`, the
             line .github/workflows/pr-agent.yml writes; change them together)
@@ -73,7 +74,7 @@ HELP
 }
 
 usage() {
-  printf '%s\n' 'usage: bot-review.sh read --repo <owner/name> --pr <n> --head <sha> [--read-seconds <n>] | judge --evidence <file> | starts; bot-review.sh --help for each verb' >&2
+  printf '%s\n' 'usage: bot-review.sh read --repo <owner/name> --pr <n> --head <sha> [--read-seconds <n>] [--only cubic] | judge --evidence <file> | starts; bot-review.sh --help for each verb' >&2
   exit 2
 }
 
@@ -124,7 +125,9 @@ read_evidence() {
     printf '%s\n' 'bot-review: cubic-review.jq is missing or unreadable (broken install)' >&2
     exit 2
   }
-  if rows=$(forge graphql --paginate "$field" owner="${repo%%/*}" "$field" name="${repo#*/}" -F number="$pr" \
+  if [ "$only" = cubic ]; then
+    :
+  elif rows=$(forge graphql --paginate "$field" owner="${repo%%/*}" "$field" name="${repo#*/}" -F number="$pr" \
     -f query="$COMMENT_QUERY" --jq "\"$WORKFLOW_BOT\" as \$bot | $COMMENT_ROWS"); then
     [ -z "$rows" ] || printf '%s\n' "$rows"
     while IFS= read -r at; do
@@ -261,7 +264,7 @@ case ${1:-} in
   *) usage ;;
 esac
 shift
-repo='' pr='' head='' secs=0 evidence=''
+repo='' pr='' head='' secs=0 only='' evidence=''
 while [ "$#" -gt 0 ]; do
   [ "$#" -ge 2 ] || usage
   case $verb:$1 in
@@ -269,6 +272,7 @@ while [ "$#" -gt 0 ]; do
     read:--pr) pr=$2 ;;
     read:--head) head=$2 ;;
     read:--read-seconds) secs=$2 ;;
+    read:--only) [ "$2" = cubic ] && only=$2 || usage ;;
     judge:--evidence) evidence=$2 ;;
     *) usage ;;
   esac

@@ -945,7 +945,9 @@ gh_read_secs() {
 
 # bot_reviewed <pr view json> <starts>: whether scripts/bot-review.sh finds a
 # bot review of the pinned head, asked over the checks first, so a review they
-# show costs no further read. When not, BOT_WHY and BOT_ADVICE say why and
+# show costs no further read, then with cubic's reviews. Runs started by a
+# comment are never read here: their check is on no head of the pull request,
+# and a flip waits for one that is. When not, BOT_WHY and BOT_ADVICE say why and
 # what starts one. Only an exit 0 whose first line says reviewed is a review,
 # as a broken install can exit 0 with nothing said.
 BOT_WHY='' BOT_ADVICE=''
@@ -959,7 +961,7 @@ bot_review_rows" 2>/dev/null; } >"$rows" || return 1
     return 0
   fi
   /bin/bash "$SCRIPTS/bot-review.sh" read --repo '{owner}/{repo}' --pr "$PR" --head "$HEAD_SHA" \
-    --read-seconds "$(gh_read_secs)" >>"$rows" 2>/dev/null || return 1
+    --only cubic --read-seconds "$(gh_read_secs)" >>"$rows" 2>/dev/null || return 1
   if said=$(/bin/bash "$SCRIPTS/bot-review.sh" judge --evidence "$rows" 2>/dev/null) && [[ $said == reviewed$'\t'* ]]; then
     return 0
   fi
@@ -1061,7 +1063,7 @@ $ROLLUP_JQ" 2>/dev/null) || verdict=''
         moved) ;;
         pending\ *) last="checks still pending: ${verdict#pending }" ;;
         # Waited on like a pending check: a request already made shows up.
-        unreviewed) last="no PR-Agent run has finished on ${HEAD_SHA:0:12}${BOT_WHY:+ ($BOT_WHY)}; $BOT_ADVICE on the draft and flip once its run finishes" ;;
+        unreviewed) last="no PR-Agent run has finished on ${HEAD_SHA:0:12}${BOT_WHY:+ ($BOT_WHY)}; one started by a comment leaves no check there, so it does not count; $BOT_ADVICE on the draft and flip once its run finishes" ;;
         none) last='no check has reported a success' ;;
         *) last='the check rollup could not be read' ;;
       esac

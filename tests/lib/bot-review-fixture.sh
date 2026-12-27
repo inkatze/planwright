@@ -2,7 +2,8 @@
 # shellcheck disable=SC2034,SC2329 # read and called by the sourcing test
 # Shared fixture for the bot-review tests: one fixture forge that answers
 # scripts/mc-readiness.sh and scripts/ready-flip.sh alike, and both(), which
-# holds the two to the same verdict on the same pull request. The sourcing test
+# holds the two to the same verdict on the same pull request (walk_only() for a
+# run started by a comment, which only the first takes). The sourcing test
 # sets here and repo_root, and defines failures, fail and ok, before sourcing.
 
 : "${here:?set here before sourcing}" "${repo_root:?set repo_root before sourcing}"
@@ -192,6 +193,24 @@ ask() {
     *"pred${tab}ci-rollup${tab}pass"*) F=yes ;;
     *"pred${tab}ci-rollup${tab}fail"*) F=no ;;
   esac
+}
+# walk_only <label> <yes|no> [<reason>]: what the readiness check answers to a
+# run whose check is not on the head, and why. The flip takes no such run, and
+# names the step that puts a check there.
+walk_only() {
+  ask "$repo_root/scripts"
+  if [ "$R" = "$2" ] && [ "$F" = no ]; then
+    ok "$1: the readiness check answers $2, and the flip no"
+  else
+    fail "$1: want $2 and no, the readiness check answers $R and the flip $F"
+    printf '%s\n' "----- mc-readiness -----" "$R_OUT" "----- ready-flip -----" "$F_OUT" "------------------" >&2
+  fi
+  case $F_OUT in
+    *"one started by a comment leaves no check there, so it does not count; add the bot-review label"*) ok "$1: the flip names what it waits for" ;;
+    *) fail "$1: the flip lacks what it waits for: $F_OUT" ;;
+  esac
+  [ -n "${3:-}" ] || return 0
+  case $R_OUT in *"$3"*) ok "$1: the readiness check says why" ;; *) fail "$1: the readiness check lacks '$3': $R_OUT" ;; esac
 }
 # both <label> <yes|no> [<reason both name>]
 both() {

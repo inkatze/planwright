@@ -40,7 +40,7 @@ if grep -qE "$EVIDENCE_READ" "$tmp/calls.flip"; then fail "a finished check cost
 forge_reset
 : >"$tmp/calls"
 ask_flip "$repo_root/scripts" >"$tmp/f.out" 2>&1
-if [ "$(grep -cE "$EVIDENCE_READ" "$tmp/calls")" = 2 ]; then ok "a head with none costs it both"; else fail "a head with no check logged: $(cat "$tmp/calls")"; fi
+if [ "$(grep -cE "$EVIDENCE_READ|actions/runs" "$tmp/calls")" = 1 ] && grep -q 'pulls/7/reviews' "$tmp/calls"; then ok "a head with none costs it the review read alone"; else fail "a head with no check logged: $(cat "$tmp/calls")"; fi
 forge_reset
 checks "$BUILD" "$(agent_check COMPLETED NEUTRAL)"
 both "a PR-Agent check that finished neutral" yes
@@ -98,7 +98,7 @@ follow() { # follow <label> <want>
     printf '%s\n' "$R_OUT" "$F_OUT" >&2
   fi
 }
-judge_says 'reviewed\tmarker' 0
+judge_says 'reviewed\tcubic' 0
 forge_reset
 follow "both take the shared judge's yes over a forge holding no review" yes
 judge_says 'unreviewed\tfixture reason' 4
@@ -189,6 +189,8 @@ helper read --repo acme/web --pr 7 --head "${head:0:12}"
 expect_rc "a short head is a usage error" 2
 helper read --repo 'acme/web/../x' --pr 7 --head "$head"
 expect_rc "a malformed repository is a usage error" 2
+helper read --repo acme/web --pr 7 --head "$head" --only comments
+expect_rc "an evidence kind it cannot read alone is a usage error" 2
 helper judge --evidence "$tmp/absent"
 expect_rc "an unreadable evidence file is no verdict" 1
 printf 'check\tPR-Agent\tSUCCESS\n' >"$tmp/nohead"
