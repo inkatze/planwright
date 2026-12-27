@@ -2667,6 +2667,98 @@ receipts are the rung's to settle, which its `stop` does and so does the first
 run ended (no pid file left beside a complete result record) with no launch,
 recover or relaunch of it in flight.
 
+## Processor time of a session: `fleet-processor-time.sh`
+
+A session can be alive and yet do nothing at all.
+`scripts/fleet-processor-time.sh` shows it: it reads the processor time of a
+session's process and of every process below it, and compares two such
+readings.
+
+```sh
+scripts/fleet-processor-time.sh read <pid> <start> <tick-pid> <tick-start> > first
+scripts/fleet-processor-time.sh read <pid> <start> <tick-pid> <tick-start> > second   # a span and ten seconds later
+scripts/fleet-processor-time.sh compare first second
+```
+
+`<pid>` stands in `worker.pid` in the session's state directory. `<tick-pid>` is
+the child of the session's supervisor whose command line holds
+`fleet-streamjson.sh _tick <worker>`; `scripts/fleet-death-evidence.sh start
+<pid>` prints a `<start>`.
+
+| Answer | Meaning |
+| --- | --- |
+| `some` | A process used processor time between the readings, however far apart they are. |
+| `none` | The same processes show exactly the same time, for the whole span. |
+| `unknown` | Nothing can be concluded, even beside a rise; the reason stands beside the word. |
+
+**It only reads.** It stops, signals and messages nothing, and nothing in
+planwright acts on its answer. `none` does not mean that a session is dead or
+that it may be cleaned up: only `scripts/fleet-death-evidence.sh` answers that,
+and it calls such a session alive. No call of the reader exits 0, so a script
+that takes exit 0 as leave to act gets none here, not even from a reading that
+was printed. `--help` opens with the exit codes.
+
+**The control.** The tick process that a stream-json session's supervisor runs
+beside it wakes every second, whatever the session does. Each reading holds its
+time too. When it shows none either, the host stood still or the reading
+failed, and the answer is `unknown`.
+
+**A stopped session.** A process that is stopped, traced, in an uninterruptible
+wait or, on Linux, in a frozen control group makes the answer `unknown`.
+
+**What it cannot see.** The host may have slept between the two readings; a
+caller sees that by how far apart its checks are. A process that came and went
+between two readings shows only in the time its parent spent on starting it: on
+macOS always, on Linux when that parent did not wait for it. A process that was
+detached from the session is no longer below it and is not read. A session in
+planwright's sandbox never answers `none`, because its record broker runs below
+it and wakes several times a second. A control group that is still being frozen,
+because another process in it cannot be halted yet, does not show as frozen. A
+thread or child that has ended keeps the name of its control group; while that
+group is frozen, the answer is `unknown`, though the rest of the session runs. A
+session that keeps starting very short threads may need another reading, since a
+thread that ends while it is read makes that reading `unknown`.
+
+### Why a span is 900 seconds
+
+A span has to outlast one model request and one foreground command; any other
+wait shows by the small rise measured below. Claude Code's documentation
+([environment variables](https://code.claude.com/docs/en/env-vars),
+[network configuration](https://code.claude.com/docs/en/network-config), read
+2026-12-26) gives these limits, with no setting changed:
+
+| Wait | Longest |
+| --- | --- |
+| A model request, silent | 10 minutes for each attempt until the answer begins; a started answer that falls silent is closed after 3 to 5 minutes, one that brings only keep-alive signals after about 12.5 minutes at most |
+| A model request, in total | open: the documentation says that a started streaming answer has no such limit, and names no other |
+| A foreground command | 10 minutes |
+
+`API_TIMEOUT_MS`, `CLAUDE_STREAM_FIRST_BYTE_TIMEOUT_MS`,
+`CLAUDE_STREAM_IDLE_TIMEOUT_MS`, `CLAUDE_BYTE_STREAM_IDLE_TIMEOUT_MS`,
+`BASH_MAX_TIMEOUT_MS` and `BASH_DEFAULT_TIMEOUT_MS` raise them. Where one is
+raised to 900 seconds or more, pass a longer span with `--span`; a shorter one
+is refused. Where a limit is turned off (`API_TIMEOUT_MS=0`, or a stream
+watchdog set to `0`), no span is known to outlast the wait.
+
+### What healthy sessions use
+
+Measured on 2026-12-26 over spans of about 18 minutes, or as the row says, on
+some fifty sessions on Linux and three on macOS, most of them Claude Code
+2.1.358. The unit is a hundredth of a second on both systems, and the bar was a
+rise of ten units over 15 minutes.
+
+| State | Linux, least rise | macOS, least rise |
+| --- | --- | --- |
+| Turn ended, idle, many of them for hours | 258 in 1067 s | 101 in 1081 s |
+| Waiting on a permission prompt or a question | 257 in 1067 s | not measured |
+| Waiting on a silent foreground command | 420 in 549 s, inside one command, which ends at 10 minutes | not measured |
+| Receiving a long answer, running a slow test, waiting for the network | not measured | not measured |
+
+The least of all, scaled to 900 seconds, is about 217 units on Linux and 84 on
+macOS. Whether a session that receives a long answer uses time in every span is
+not measured. A later version of Claude Code may idle with less, so measure
+again before anything acts on `none`.
+
 ## Resource governance: models, throttling, and the auto-mode line
 
 Three deterministic mechanisms govern what a dispatched unit costs and what it
