@@ -17,6 +17,7 @@ import (
 
 	"github.com/inkatze/planwright/core/internal/call"
 	"github.com/inkatze/planwright/core/internal/clock"
+	"github.com/inkatze/planwright/core/internal/prepared"
 	"github.com/inkatze/planwright/core/internal/store"
 )
 
@@ -57,6 +58,14 @@ type fixture struct {
 func build(t *testing.T, registered ...Slice) *fixture {
 	t.Helper()
 	f := &fixture{t: t, clk: clock.NewFake(epoch), dir: filepath.Join(t.TempDir(), "core"), early: EarlyByRecord, rules: "sha256:a"}
+	// Migrating an empty store costs a test more than all else it does.
+	prepared.Dir(t, "store", f.dir, func(at string) error {
+		s, err := store.Open(context.Background(), store.Options{Dir: at, BusyTimeout: time.Second, Snapshots: 1, Clock: clock.NewFake(epoch)})
+		if err != nil {
+			return err
+		}
+		return s.Close()
+	})
 	st, err := store.Open(context.Background(), store.Options{Dir: f.dir, BusyTimeout: 100 * time.Millisecond, Snapshots: 1, Clock: f.clk})
 	if err != nil {
 		t.Fatal(err)
