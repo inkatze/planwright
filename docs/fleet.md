@@ -2676,11 +2676,12 @@ readings.
 
 ```sh
 scripts/fleet-processor-time.sh read <pid> <start> <tick-pid> <tick-start> > first
-scripts/fleet-processor-time.sh read <pid> <start> <tick-pid> <tick-start> > second   # a span later
+scripts/fleet-processor-time.sh read <pid> <start> <tick-pid> <tick-start> > second   # a span and ten seconds later
 scripts/fleet-processor-time.sh compare first second
 ```
 
-`<tick-pid>` is the child of the session's supervisor whose command line holds
+`<pid>` stands in `worker.pid` in the session's state directory. `<tick-pid>` is
+the child of the session's supervisor whose command line holds
 `fleet-streamjson.sh _tick <worker>`; `scripts/fleet-death-evidence.sh start
 <pid>` prints a `<start>`.
 
@@ -2720,7 +2721,7 @@ wait shows by the small rise measured below. Claude Code's documentation
 
 | Wait | Longest |
 | --- | --- |
-| A model request, silent | 10 minutes for each attempt until the answer begins; a started answer that falls silent is closed after 3 to 5 minutes |
+| A model request, silent | 10 minutes for each attempt until the answer begins; a started answer that falls silent is closed after 3 to 5 minutes, one that brings only keep-alive signals after about 12.5 minutes at most |
 | A model request, in total | open: the documentation says that a started streaming answer has no such limit, and names no other |
 | A foreground command | 10 minutes |
 
