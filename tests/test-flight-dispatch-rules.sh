@@ -129,6 +129,19 @@ found=$(grep -rl zebra "$c" "$GH_STUB_LOG" 2>/dev/null)
 [ -z "$found" ] || fail "the reason's words are in $found"
 case $OUT in *zebra*) fail "the reason's words are in the report" ;; esac
 
+# A signed plan's task is no flight's.
+export PLANWRIGHT_DISPATCH_FETCH_TTL=0
+if ! rules_plan "$c/primary" demo || ! git -C "$c/primary" push -q "$c/origin.git" HEAD:refs/heads/main; then
+  fail "fixture: the plan was not laid"
+fi
+kept=$(cat "$c/ask.txt")
+printf '/execute-task demo 1\n' >"$c/ask.txt"
+placed print --reason why
+[ "$RC" = 6 ] || fail "a flight that would start a signed task: exit $RC, want 6: $ERR"
+case $ERR in *"held by signed task: demo task 1 is unfinished and was not dispatched for planwright/flight/"*) ;; *) fail "a flight for a signed task says: $ERR" ;; esac
+[ "$(flight_branches):$(briefs)" = 1:1 ] || fail "a flight for a signed task was placed"
+printf '%s\n' "$kept" >"$c/ask.txt"
+
 # One the count could not let through before the lock is judged once it does.
 lockhome="$c/primary/.git/planwright-flight"
 PLANWRIGHT_FLEET_STATE_DIR=$lockhome "$STATE" lock || fail "fixture: could not take the flight lock"

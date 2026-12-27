@@ -60,7 +60,7 @@ offload() {
   o_backend=$1
   shift
   : >"$TMUX_LOG"
-  OUT=$(cd "$tmp/work" && env PATH="$tmp/bin:$PATH" PLANWRIGHT_FLEET_STATE_DIR="$fleet" \
+  OUT=$(cd "${o_from:-$tmp/work}" && env PATH="$tmp/bin:$PATH" PLANWRIGHT_FLEET_STATE_DIR="$fleet" \
     PLANWRIGHT_CONFIG_DEFAULTS="$tmp/defaults.yml" PLANWRIGHT_ADOPTER_OVERLAY="$tmp/adopter" \
     PLANWRIGHT_REPO_ROOT=none PLANWRIGHT_LOCAL_CONFIG='' CLAUDE_DIR="$tmp/claude" \
     /bin/sh "$repo_root/scripts/offload-dispatch.sh" dispatch "$o_backend" "$tmp/petition.txt" "$@" 2>"$tmp/err")
@@ -105,6 +105,7 @@ for kind in tower mission-control; do
   opened && ok "a $kind is not asked" || fail "$kind: exit $RC: $ERR"
 done
 (
+  failures=0
   export PLANWRIGHT_CORE_HOME="$tmp/no-core" PLANWRIGHT_CORE_FIXTURE_RELEASE="$tmp/no-release"
   offload tmux
   [ "$RC" = 7 ] || fail "with no core a dispatch went on: exit $RC: $ERR"
@@ -114,6 +115,24 @@ done
 ) && ok "a mission control, which the launcher asks nothing of, needs no core here either" || fail "a mission control with no core"
 offload tmux --profile worker --name mc-alpha-worker-1
 opened && ok "a relaunch takes the recorded one" || fail "a relaunch: exit $RC: $ERR"
+
+# A signed plan's task starts through /orchestrate alone.
+git -c init.defaultBranch=main init -q "$tmp/plans"
+rules_plan "$tmp/plans" demo || fail "fixture: the plan was not laid"
+o_from="$tmp/plans"
+W5='held by signed task: demo task 1 is unfinished and was not dispatched for main; start it with /orchestrate demo'
+offload tmux --reason why --scope demo:task-1
+[ "$RC" = 7 ] && [ ! -s "$TMUX_LOG" ] && ok "a dispatch that would start a signed task is refused" || fail "a signed task: exit $RC: $ERR"
+case $ERR in *"$W5"*) ok "naming the step that starts it" ;; *) fail "a signed task: $ERR" ;; esac
+kept=$(cat "$tmp/petition.txt")
+printf '/planwright:execute-task demo 1\n' >"$tmp/petition.txt"
+offload print --reason why
+[ "$RC" = 7 ] && [ -z "$OUT" ] && ok "as is one whose petition opens with it" || fail "a petition's opening line: exit $RC: $ERR"
+o_from=''
+offload print --reason why
+[ "$RC" = 7 ] && case $ERR in *"signed task could not be read: demo task 1: "*) true ;; *) false ;; esac \
+  && ok "and from no repository it cannot be read" || fail "from no repository: exit $RC: $ERR"
+printf '%s\n' "$kept" >"$tmp/petition.txt"
 
 # A session's own step takes what the session is for.
 printf '%s\n' "format${TAB}1" "name${TAB}mc-alpha-worker-2" "state${TAB}launched" "program${TAB}alpha" "kind${TAB}worker" "goal${TAB}-" \

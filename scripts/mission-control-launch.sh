@@ -85,6 +85,7 @@ usage:
       [--goal <goal>] [--reason <words>]
   mission-control-launch.sh name --program <p> --kind <kind> --scope <s>
   mission-control-launch.sh adopt <name> --scope <s> [--plan]
+      [--goal <goal>] [--reason <words>]
   mission-control-launch.sh retire <name>|<worker> [--force-parked]
   mission-control-launch.sh reparent <name> --program <dest>
       (--authority <decisions-log id> | --undo)
@@ -136,6 +137,10 @@ on the session's row and in the decision log before the session starts.
 --reason-held, which scripts/fleet-remote.sh passes beside --from-remote, names
 the launch that holds the words on the host they were given on; --queued, which
 the usage hold's queue passes, names the entry a launch is replayed from.
+Under the same switch a task of a signed spec starts only through /orchestrate:
+a launch whose --scope, or the /execute-task line that opens its brief, names an
+unfinished one that was not dispatched for its branch is refused, whatever it
+gives, unless it goes onto an open pull request.
 
 A stream-json mission-control launch also records the session as a wake
 target (scripts/mc-wake.sh target add) and retire removes it, so the
@@ -1452,10 +1457,14 @@ cmd_launch() {
     or_verb=$1
     set -- launcher "$FH" "$name" --program "$program" --kind "$kind" --scope "$scope"
     [ -z "$or_pr" ] || set -- "$@" --pr "$or_pr"
-    [ -z "$lp_branch" ] || set -- "$@" --branch "$lp_branch" --dir "$lp_dir"
+    [ -z "$lp_branch" ] || set -- "$@" --branch "$lp_branch"
+    [ -z "$lp_dir" ] || set -- "$@" --dir "$lp_dir"
     case $or_verb in
-      watch) launch_rules_watch "$@" ;;
-      judge) launch_rules_judge "$@" ;;
+      watch) launch_rules_watch "$brief" "$@" ;;
+      judge)
+        [ -z "$brief" ] || set -- "$@" --brief "$brief"
+        launch_rules_judge "$@"
+        ;;
     esac
   }
 
@@ -1468,8 +1477,10 @@ cmd_launch() {
   if [ "$core_decides" = 1 ]; then
     launch_place
     set -- --name "$name" --kind "$kind" --launched "$launched" --seq "$rsv_seq" --scope "$scope"
+    [ -z "$brief" ] || set -- "$@" --brief "$brief"
     [ -z "$pr" ] || set -- "$@" --pr "$pr"
-    [ -z "$lp_branch" ] || set -- "$@" --branch "$lp_branch" --dir "$lp_dir"
+    [ -z "$lp_branch" ] || set -- "$@" --branch "$lp_branch"
+    [ -z "$lp_dir" ] || set -- "$@" --dir "$lp_dir"
     [ "$operator_asked" = 0 ] || set -- "$@" --operator-asked
     [ -z "$LP_GOAL" ] || set -- "$@" --goal "$LP_GOAL"
     [ -z "$LP_REASON" ] || set -- "$@" --reason "$LP_REASON"
@@ -1753,6 +1764,11 @@ cmd_adopt() {
         ad_plan=1
         shift
         ;;
+      --goal | --reason)
+        [ "$#" -ge 2 ] || usage
+        launch_purpose_arg "$1" "$2" || die "$lr_why"
+        shift 2
+        ;;
       *) usage ;;
     esac
   done
@@ -1810,6 +1826,8 @@ cmd_adopt() {
   esac
   backend=stream-json handle=$name tmux_server=- tier=- composed=- task='' placed_primary='' PLACED_MARKER=''
   profile=$(/bin/sh "$script_dir/fleet-launch-profile.sh" worker </dev/null 2>/dev/null) || profile=-
+  # What the dispatch was recorded for, which the row holds as a launch's does.
+  lr_goal=$LP_GOAL lr_reason=$LP_REASON
   launched=$(date +%s)
   token=$(new_token)
   # A launched row is written over a reservation only, as a launch writes it.

@@ -95,15 +95,25 @@ launch_rules_judge() {
   return 1
 }
 
-# launch_rules_watch <launch_rules_judge's arguments>: once a launch the rules
-# were off for is made, have the core's trial see it and record what it is for.
-# Nothing waits on it: it runs on its own.
+# launch_rules_watch <brief or empty> <launch_rules_judge's arguments>: once a
+# launch the rules were off for is made, have the core's trial see it and record
+# what it is for. Nothing waits on it: it runs on its own, over a copy of the
+# opening of the brief, which its caller may remove.
 launch_rules_watch() {
   [ "$lr_off" = 1 ] || return 0
   lr_off=''
+  lr_brief=$1
+  shift
+  if [ -n "$lr_brief" ] && lr_copy=$(mktemp "${TMPDIR:-/tmp}/launch-brief.XXXXXX"); then
+    head -c 65537 <"$lr_brief" >"$lr_copy" 2>/dev/null || :
+    set -- "$@" --brief "$lr_copy"
+  else
+    lr_copy=''
+  fi
   (
     trap '' HUP
     launch_rules_ask watch "$@"
+    [ -z "$lr_copy" ] || rm -f "$lr_copy"
   ) >/dev/null 2>&1 </dev/null &
 }
 

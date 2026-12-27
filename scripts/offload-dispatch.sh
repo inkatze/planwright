@@ -49,7 +49,9 @@
 #       --reason why it moves none. Once the core's launch rules are switched
 #       on (docs/core-rewrite/launch-rules.md) a dispatch under the worker
 #       profile, or under none, gives one or takes that of its work or of the
-#       session dispatching it, and is refused with neither (exit 7).
+#       session dispatching it, and is refused with neither (exit 7). Under
+#       the same switch a task of a signed spec, named by --scope or by the
+#       petition's opening /execute-task line, starts only through /orchestrate.
 #
 #       Options, for a caller that launches a session kind rather than a
 #       petition (scripts/mission-control-launch.sh):
@@ -484,14 +486,18 @@ cmd_launch_backend() {
 
 # on_rules judge|watch: ask the core's launch rules about this dispatch.
 on_rules() {
-  [ "$1" = judge ] || [ "$lr_off" = 1 ] || return 0
-  set -- "$1" offload "$or_home" "$or_name" --kind "$D_PROFILE" --scope "$D_SCOPE"
-  [ -z "$or_branch" ] || set -- "$@" --branch "$or_branch" --dir "$(pwd -P)"
-  or_verb=$1
-  shift
-  case $or_verb in
-    watch) launch_rules_watch "$@" ;;
-    judge) launch_rules_judge "$@" ;;
+  case $1 in
+    judge)
+      set -- offload "$or_home" "$or_name" --kind "$D_PROFILE" --scope "$D_SCOPE" --brief "$promptfile" --dir "$(pwd -P)"
+      [ -z "$or_branch" ] || set -- "$@" --branch "$or_branch"
+      launch_rules_judge "$@"
+      ;;
+    watch)
+      [ "$lr_off" = 1 ] || return 0
+      set -- "$promptfile" offload "$or_home" "$or_name" --kind "$D_PROFILE" --scope "$D_SCOPE" --dir "$(pwd -P)"
+      [ -z "$or_branch" ] || set -- "$@" --branch "$or_branch"
+      launch_rules_watch "$@"
+      ;;
   esac
 }
 

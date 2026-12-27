@@ -102,7 +102,9 @@
 #       on (docs/core-rewrite/launch-rules.md) and a goals list is set, a
 #       flight gives one, or takes that of the session dispatching it, and is
 #       refused with neither (exit 6). It is kept in the decision log, never
-#       in the brief, the worktree or the pull request.
+#       in the brief, the worktree or the pull request. Under the same switch
+#       an ask that opens with an /execute-task line naming a signed spec's
+#       unfinished task is refused: /orchestrate starts it.
 #
 # A live flight is a registered, non-prunable flight worktree, known by its
 # `.claude/worktrees/flight-<id>` path or its `planwright/flight/*` branch (so a
@@ -1463,7 +1465,7 @@ cmd_dispatch() {
   # judge_flight: set _judged to 0 when the core's rules let it go, else 1.
   _judged=''
   judge_flight() {
-    set -- --kind worker --branch "$branch" --dir "$repo_root"
+    set -- --kind worker --branch "$branch" --dir "$repo_root" --brief "$ask_file"
     [ "$dry" -eq 0 ] || set -- "$@" --dry-run
     _judged=0
     launch_rules_judge flight "$fleet_home" "$brief_handle" "$@" || _judged=1
@@ -1682,7 +1684,7 @@ cmd_dispatch() {
   fi
   print_root_pair "$root_dir" "$_wr"
   [ "$dry" -eq 1 ] || [ "$outcome" = failed-at-startup ] \
-    || launch_rules_watch flight "$fleet_home" "$brief_handle" \
+    || launch_rules_watch "$ask_file" flight "$fleet_home" "$brief_handle" \
       --kind worker --branch "$branch" --dir "$repo_root"
   if [ "$outcome" = failed-at-startup ]; then
     # The flight stays registered, so the crash policy owns it; dispatching

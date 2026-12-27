@@ -228,6 +228,22 @@ try worker spec:unrecorded --goal fast-ci
 refused && ok "a launch whose purpose cannot be recorded is refused" || fail "unrecorded: exit $RC: $ERR"
 export PLANWRIGHT_CORE_STORE=$was
 
+# A signed plan's task starts through /orchestrate alone, whatever is given.
+rules_plan "$repo" demo || fail "fixture: the plan was not laid"
+W5='held by signed task: demo task 1 is unfinished and was not dispatched for '
+try worker demo:task-1 --reason why --operator-asked
+refused && ok "a launch that would start a signed task is refused" || fail "a signed task: exit $RC: $ERR"
+case $ERR in *"${W5}planwright/demo/task-1; start it with /orchestrate demo, its launch brief naming task 1"*) ok "naming the step that starts it" ;; *) fail "a signed task: $ERR" ;; esac
+kept=$(cat "$tmp/brief.md")
+printf '\n/planwright:execute-task specs/demo 1\n' >"$tmp/brief.md"
+try worker spec:line --reason why
+refused && ok "one whose brief opens with the task is" || fail "a brief's opening line: exit $RC: $ERR"
+case $ERR in *"${W5}planwright/flight/"*) ok "for the branch it would start on" ;; *) fail "a brief's opening line: $ERR" ;; esac
+printf '%s\n\n/execute-task demo 1\n' "$kept" >"$tmp/brief.md"
+try worker spec:quoted --reason why
+launched && ok "one that only quotes the line is not" || fail "a quoted line: exit $RC: $ERR"
+printf '%s\n' "$kept" >"$tmp/brief.md"
+
 # Both of the core's switches on: one message names every input that holds.
 bound() {
   b_kept=$(grep -v '^fleet_host_max_live_workers:' "$tracked")
@@ -244,6 +260,8 @@ bound off
 try worker spec:admitted --goal fast-ci
 launched && ok "and one that names a goal is admitted" || fail "both live, a goal: exit $RC: $ERR"
 row_has goal fast-ci "with the goal on its row"
+try worker demo:task-1 --reason why
+refused && case $ERR in *"$W5"*) true ;; *) false ;; esac && ok "and a signed task is refused there too" || fail "both live, a signed task: exit $RC: $ERR"
 
 if [ "$failures" -gt 0 ]; then
   echo "FAIL: $failures check(s) failed" >&2

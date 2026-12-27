@@ -16,7 +16,9 @@
 #      (scripts/dispatch-fetch.sh), then the brief's most recent anchor entry
 #      as committed at the ref the fetch resolved, compared against the
 #      fetch's recomputed anchor;
-#   3. write the dispatch record: scripts/fleet-dispatch-worktree.sh creates
+#   3. write the dispatch record: the core's
+#      (scripts/orchestrate-dispatch-record.sh, nothing until its launch rules
+#      are switched on), then scripts/fleet-dispatch-worktree.sh creates
 #      the task branch (the first durable act) and its worktree in the task's
 #      work repository, then stamps the runtime marker in the bundle's home;
 #   4. release the lock;
@@ -63,6 +65,9 @@
 #     --repo-root  the primary checkout the step runs from (default:
 #                  resolve-root.sh repo --primary).
 #     Everything after `--` reaches the rung's launch (the resolved tier).
+#   orchestrate-meta-step.sh gate <spec-dir> <id> [--repo-root <dir>]
+#     The freshness gate alone, step 2: no lock is taken and nothing is
+#     created or launched. The core's dispatch verb asks it.
 #
 # Report: `meta-step<TAB><key><TAB><value>` lines (lock, record, gate, anchor,
 # ref, work, branch, worktree, backend, owner on the stream-json rung (the
@@ -72,19 +77,21 @@
 #
 # Exit codes:
 #   0  dispatched: the record written and the worker launched
-#   1  a clean no-op: the per-spec lock is held by another tower, or the unit
-#      is already in flight
+#   1  a clean no-op: the per-spec lock is held by another tower, the unit
+#      is already in flight, or the core's dispatch verb finds it not ready
 #   2  usage, a refused input or rung, or a lock or fetch refusal; nothing
 #      created
 #   4  the unit parked (route to `## Awaiting input`): its task has no work
-#      repository to dispatch into, the freshness gate stopped it, or its
-#      Repository: field differs from the gated ref's; nothing
+#      repository to dispatch into, the freshness gate stopped it, its
+#      Repository: field differs from the gated ref's, or the core's dispatch
+#      verb could not check it; nothing
 #      created, and a lock the gate held released
-#   5  the dispatch record could not be written; lock released, and a marker
-#      the primitive stamped is cleared
+#   5  the dispatch record could not be written, here or in the core; lock
+#      released, and a marker the primitive stamped is cleared
 #   6  the worker launch failed after the record. The marker is cleared so the
-#      unit derives Ready again, unless the rung may hold a worker for the
-#      unit (see launch_failed), which keeps it. The placed worktree is left
+#      unit derives Ready again, and the core's record ended, unless the rung
+#      may hold a worker for the
+#      unit (see launch_failed), which keeps both. The placed worktree is left
 #      for the next dispatch's reconcile.
 #   129, 130, 141, 143  ended by a signal; the lock is released, and a marker
 #      with no launch behind it is cleared
@@ -131,11 +138,12 @@ relay() {
 }
 
 usage() {
-  die "usage: orchestrate-meta-step.sh dispatch <spec-dir> <id> --backend <stream-json-persistent|headless-oneshot> --prompt-file <file> [--repo-root <dir>] [-- <extra launch args>...]"
+  die "usage: orchestrate-meta-step.sh dispatch <spec-dir> <id> --backend <stream-json-persistent|headless-oneshot> --prompt-file <file> [--repo-root <dir>] [-- <extra launch args>...] | gate <spec-dir> <id> [--repo-root <dir>]"
 }
 
 [ "$#" -ge 1 ] || usage
-[ "$1" = dispatch ] || usage
+act=$1
+case $act in dispatch | gate) ;; *) usage ;; esac
 shift
 
 spec_dir=
@@ -175,12 +183,17 @@ while [ "$#" -gt 0 ]; do
       ;;
   esac
 done
-[ -n "$spec_dir" ] && [ -n "$task_id" ] && [ -n "$backend" ] && [ -n "$prompt_file" ] || usage
+[ -n "$spec_dir" ] && [ -n "$task_id" ] || usage
+if [ "$act" = gate ]; then
+  [ -z "$backend$prompt_file" ] && [ "$#" -eq 0 ] || usage
+else
+  [ -n "$backend" ] && [ -n "$prompt_file" ] || usage
+fi
 
 # --- input screening (before any side effect) ---------------------------
 
-case $backend in
-  stream-json-persistent | headless-oneshot) ;;
+case $act:$backend in
+  gate:* | dispatch:stream-json-persistent | dispatch:headless-oneshot) ;;
   *) die "rung '$(spec_parse_printable "$backend")' is not carried by the meta step (stream-json-persistent, headless-oneshot)" ;;
 esac
 
@@ -291,12 +304,30 @@ esac
 wtmp=$(mktemp -d "${TMPDIR:-/tmp}/orchestrate-meta-step.XXXXXX") || exit 2
 lock_held=0
 record_written=0
+core_recorded=0
+core_asked=0
 launch_started=0
 
 clear_marker() {
   "$script_dir/orchestrate-marker.sh" clear "$spec_dir" "$task_id" >/dev/null 2>"$wtmp/marker.err" </dev/null && return 0
   relay "$wtmp/marker.err"
   printf '%s\n' "$me: the dispatch marker could not be cleared; the unit reads in flight until it ages out" >&2
+}
+# core_record record|end: the core's own record of the dispatch, which a launch
+# outside this step is held to; its answer in core.out.
+core_record() {
+  /bin/sh "$script_dir/orchestrate-dispatch-record.sh" "$1" "$spec_dir" "$task_id" --repo-root "$repo_root" \
+    >"$wtmp/core.out" 2>"$wtmp/core.err" </dev/null
+}
+end_core_record() {
+  # A signal can land once the core has answered and before that is read here.
+  [ "$core_asked" -eq 0 ] || [ "$(head -n 1 "$wtmp/core.out" 2>/dev/null)" != recorded ] || core_recorded=1
+  core_asked=0
+  [ "$core_recorded" -eq 1 ] || return 0
+  core_recorded=0
+  core_record end && return 0
+  relay "$wtmp/core.err"
+  printf '%s\n' "$me: the core's record of this dispatch could not be ended; the unit's next dispatch replaces it" >&2
 }
 release_lock() {
   if [ "$lock_held" -eq 1 ]; then
@@ -316,6 +347,7 @@ on_exit() {
       || grep -q "^dispatch${TAB}worktree${TAB}" "$wtmp/record.out" 2>/dev/null; then
       clear_marker
     fi
+    end_core_record
   fi
   release_lock
   rm -rf "$wtmp"
@@ -329,11 +361,13 @@ trap 'exit 143' TERM
 # The launch reads only this copy, so the file the caller named cannot be
 # swapped between the screen and the launch.
 prompt=$wtmp/prompt
-cp -- "$prompt_file" "$prompt" 2>/dev/null || die "prompt file missing or unreadable"
-[ -s "$prompt" ] || die "prompt file is empty"
-first_line=$(awk 'NF { print; exit }' "$prompt")
-printf '%s\n' "$first_line" | grep -Eq '^/(planwright:)?execute-task( |$)' \
-  || die "the prompt's first line does not invoke /execute-task; the meta step launches workers only"
+if [ "$act" = dispatch ]; then
+  cp -- "$prompt_file" "$prompt" 2>/dev/null || die "prompt file missing or unreadable"
+  [ -s "$prompt" ] || die "prompt file is empty"
+  first_line=$(awk 'NF { print; exit }' "$prompt")
+  printf '%s\n' "$first_line" | grep -Eq '^/(planwright:)?execute-task( |$)' \
+    || die "the prompt's first line does not invoke /execute-task; the meta step launches workers only"
+fi
 
 say() { printf 'meta-step\t%s\t%s\n' "$1" "$2"; }
 
@@ -354,18 +388,20 @@ field() {
 
 # --- 1. the per-spec lock -----------------------------------------------
 
-lock_rc=0
-"$script_dir/orchestrate-lock.sh" acquire "$spec_dir" --owner-pid "$$" >/dev/null 2>"$wtmp/lock.err" </dev/null || lock_rc=$?
-relay "$wtmp/lock.err"
-case $lock_rc in
-  0) lock_held=1 ;;
-  1)
-    say lock busy
-    exit 1
-    ;;
-  *) die "the per-spec lock refused this spec directory (exit $lock_rc)" ;;
-esac
-say lock held
+if [ "$act" = dispatch ]; then
+  lock_rc=0
+  "$script_dir/orchestrate-lock.sh" acquire "$spec_dir" --owner-pid "$$" >/dev/null 2>"$wtmp/lock.err" </dev/null || lock_rc=$?
+  relay "$wtmp/lock.err"
+  case $lock_rc in
+    0) lock_held=1 ;;
+    1)
+      say lock busy
+      exit 1
+      ;;
+    *) die "the per-spec lock refused this spec directory (exit $lock_rc)" ;;
+  esac
+  say lock held
+fi
 
 # --- 2. the execution freshness gate ------------------------------------
 
@@ -472,8 +508,31 @@ say gate match
 say anchor "$fetched_anchor"
 say ref "$ref_label"
 say work "$work_root"
+[ "$act" = dispatch ] || exit 0
 
 # --- 3. the dispatch record ---------------------------------------------
+
+core_rc=0
+core_asked=1
+core_record record || core_rc=$?
+core_why=$(sed -n '1s/^refused	//p' "$wtmp/core.out" | cut -c1-500)
+case $core_rc in
+  0) [ "$(head -n 1 "$wtmp/core.out")" != recorded ] || core_recorded=1 ;;
+  1)
+    say record not-ready
+    printf '%s\n' "$me: $core_why" >&2
+    exit 1
+    ;;
+  4) park record "${core_why:-the core could not check the unit}" "clear what stopped it, then dispatch the unit again" ;;
+  *)
+    relay "$wtmp/core.err"
+    halt record "${core_why:-the core could not record the dispatch (exit $core_rc)}"
+    exit 5
+    ;;
+esac
+core_asked=0
+unit_goal=$(sed -n 's/^goal	//p' "$wtmp/core.out" | head -n 1)
+unit_reason=$(sed -n 's/^reason	//p' "$wtmp/core.out" | head -n 1)
 
 record_rc=0
 "$script_dir/fleet-dispatch-worktree.sh" dispatch "$spec_name" "$task_id" \
@@ -483,6 +542,8 @@ relay "$wtmp/record.err"
 case $record_rc in
   0) record_written=1 ;;
   3)
+    # The worker in flight was dispatched under this same record.
+    core_recorded=0
     say record in-flight
     exit 1
     ;;
@@ -515,6 +576,7 @@ launch_failed() {
     halt launch "$2 (the rung may hold a worker for the unit; its marker is kept)"
   else
     clear_marker
+    end_core_record
     halt launch "$2"
   fi
   exit 6
@@ -578,7 +640,10 @@ case $backend in
     [ "$launch_rc" -eq 0 ] || launch_failed "$launch_rc" "fleet-streamjson exit $launch_rc"
     if [ -n "$owner" ]; then
       record_rc=0
-      launcher_adopt || record_rc=$?
+      set --
+      [ -z "$unit_goal" ] || set -- "$@" --goal "$unit_goal"
+      [ -z "$unit_reason" ] || set -- "$@" --reason "$unit_reason"
+      launcher_adopt "$@" || record_rc=$?
       if [ "$record_rc" -ne 0 ]; then
         relay "$wtmp/adopt.err"
         printf '%s\n' "$me: $handle was launched and registered to $owner, but the launcher recorded no row for it (adopt exit $record_rc): its prompts still route there, and mission control retires it by name but cannot wait or unwait it" >&2
