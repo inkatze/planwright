@@ -677,3 +677,139 @@ line)".
 Class: expression-only
 Anchor: `4fd4d776e5ce3253355ddfbe173bd8e02f4b499f` — computed as
 `scripts/spec-anchor.sh specs/guard-coverage`
+
+### 2026-12-26 — amendment 2, runner speed in the test-time gate
+
+Drafted 2026-12-24, walked 2026-12-25 and signed 2026-12-26. The operator's
+answer stands under each choice below.
+
+**Why.** Pull request 1355, merged 2026-12-24, judges the suite's average test
+time with runner speed divided out and only warns about a slowdown shared by all
+tests. The signed text judges the time as measured.
+
+**Scope of the draft.** As the Changelog entry of 2026-12-24 in
+`requirements.md` lists it.
+
+**The operator's answers so far (2026-12-24).** Directions, not signatures:
+
+- On which comes first (hub picklist): "Fix first, plan after (Recommended)".
+- On when this plan states the rule for a slow file that a pull request does not
+  change (hub picklist): "Now, one sentence (Recommended)", described as "Saves
+  you a second signature. It is slightly ahead of what the check does today."
+  REQ-E1.5 has the sentence; D-18 and the test entry agree with it.
+- On whether that rule applies as soon as core-rewrite Task 15 merges: "Yes,
+  when it merges (Recommended)". core-rewrite's own text now says so too
+  (its REQ-H1.16, signed in its amendment 10): the rule has no switch and applies
+  from the merge.
+
+**To say before signing.** Items 5 to 8 were added by the lens pass:
+
+1. The average per file and the limit per group (shard) are recorded as
+   requirements for the first time, and the limit on the whole suite's time goes
+   away: a suite that grows by adding files fails only once CI cannot add
+   another shard. CI is at that point already: it runs ten Linux shards, the most
+   allowed, so added files now lengthen the shards toward their 400 s limit.
+2. A slowdown shared by all tests only warns.
+3. The average has only a few percent of room: the last fifteen runs of main
+   measured 12.35 to 13.13 s against 13.5 s.
+4. A slow machine can still fail a build through the limits per file and per
+   group. The slowest file usually takes 96.9 s of its 120 s, about 24% of room
+   and not the 30 to 50% a budget gets when it is set. 32 of the 150 shard
+   speeds in the committed table are high enough to push it over; that is a
+   calculation for that one file. The limit has failed builds before:
+   core-rewrite D-19 records one on a slow machine, and pull request 1351 two at
+   124 s and 130 s, whose cause is not established.
+5. The gate can now stop outright (exit 2) on a developer's machine too, when a
+   table is missing or bad.
+6. A pull request in which more than half of a shard's files are new or renamed
+   stops the same way, with no documented way out.
+7. Refreshing the two tables moves what the average's limit means without an
+   edit to a budget.
+8. Once core-rewrite Task 15 merges, a slowdown caused by a change elsewhere can
+   pass its pull request and then fail main, where a file over its limit always
+   fails, whoever changed it. Main's macOS and Alpine runs are not judged.
+
+**Open choices, for the walk:**
+
+1. Whether a slowdown shared by all tests only warns, as drafted, or fails.
+   Answered 2026-12-25 (hub picklist): "Warn (Recommended)". The text stays as
+   drafted.
+2. Whether 13.5 s leaves the average enough room.
+   Answered 2026-12-25 (hub picklist): "Keep 13.5 (Recommended)".
+3. Whether to sign with item 4 above as it is, or to change the check first.
+   Answered 2026-12-25 (hub picklist): "Accept for now (Recommended)", with the
+   fact that CI already runs the most shards allowed in the question.
+4. The figures (13.5 s and 1.15) stay in the budget file. The requirement names
+   neither, and D-18 gives both as the values when drafted (D-1's split).
+   Answered 2026-12-25 (hub picklist): "In the settings (Recommended)".
+5. No task is added. The work was 1355's, and is merged; a new task would show
+   as ready to start with nothing left in it. Answered by the signature
+   2026-12-26, whose text named it as part of what is signed.
+
+**Left open by both plans.** For a slow file that is run once more: which of its
+two times counts in the average and in the shard's time. core-rewrite does not
+ask for both times in the log; REQ-E1.5 adds that.
+
+**Lens pass, round 1** (2026-12-25, delta-scoped, spec lens set, four read-only
+reviewers; every finding checked against the source before it was applied):
+
+| Lens | Outcome |
+| --- | --- |
+| Contract correctness, consistency | Applied: the headroom figures are the margin when a budget is set; the `check` status restored; REQ-E1.4's note covers a file run twice |
+| Ambiguity | Applied: speed divided by main's average once, not twice; the exception starts at Task 15's merge and covers the per-file budget only; the warning gives the run's own figure |
+| Citation and coverage | Applied: what REQ-E1.5 adds to core-rewrite REQ-G1.4 is named; the warning figure's exit 2 stated; the date the suite total went |
+| Dead verification paths, testability | Applied: the test entry names the cases no test covers yet |
+| Decision-domain gaps | Applied as told, not decided: refreshing the tables, and new or renamed files (items 6 and 7 above) |
+| Cross-file consistency | Applied: D-14's outdated 77% noted. References outside the bundle listed below |
+| Documentation and glossary drift | Applied: the log's "group" is a shard; "step summary" |
+| Honesty of the trade-off | Applied: item 4 corrected (such failures were seen), items 5 to 8 added, the lost limit on the whole suite stated |
+| Rendered-content safety, data hygiene | none: public numbers and repository paths only |
+
+**Round 2** (2026-12-25, two reviewers, on the corrected text; the last round):
+four findings, all applied. CI already runs the most shards allowed, which item
+1 and D-18 now say; REQ-E1.4's note is an exception and not only a rename, which
+the Changelog now says; the test entry's list of missing cases was corrected;
+one outdated line in this entry went.
+
+Declined in round 1, with the reason:
+
+- Name the start of the slow-file rule in REQ-E1.5 only: each place is read on
+  its own, and all of them say the same.
+- Leave the median, the one-second cutoff and the "fewer than half" threshold
+  out of REQ-E1.5: they decide when the gate stops, so they stay signed.
+- Cut D-18's second rejected alternative: the format asks for the reason there.
+- Rename REQ-E1.1 in the 2026-11-13 Sources entry: it is a dated record.
+
+**Checks.** Altitude: not triggered by this delta. Ship-gate: nothing here ships
+out of band except core-rewrite Task 15, a task of its own. Enforcement: the
+flagged requirements are REQ-C1.1, REQ-E1.3 and REQ-I1.2, flagged before this
+amendment and not changed in meaning by it; REQ-E1.5 is not flagged.
+
+**After round 2.** core-rewrite's amendment 10 merged while this draft waited for
+its signature. REQ-E1.5, its test entry, D-18, the Changelog and this entry were
+corrected to agree with it (REQ-G1.19, REQ-H1.16 and D-54 there). The two rounds
+were used up, so the drafting session alone checked these lines, against main.
+
+**References outside the bundle that still name REQ-E1.1,** for a later change:
+core-rewrite REQ-G1.19 and D-54, `doctrine/discovery-rigor.md`, the `check:test-time` description in `mise.toml`,
+and comments in `tests/test-check-test-time.sh` and `tests/test-run-tests.sh`.
+
+**Read against.** Main at `fa8e2fdcd` (1355). It replaced 1353, which the first
+draft was read against; the check is the same, and one line of its test differs. Read again against main
+at `aeba2cae3`: the check, its budgets and its tables are unchanged there, and
+main's macOS suite, now in ten shards on hosted Macs, still gives it no report.
+
+**Operator sign-off (hub picklist, relayed through mission control,
+2026-12-26):** "Sign, with all nine points (Recommended)". The nine points put
+the list to say before signing, the answers above and choice 5 in plain words,
+and named the class as a change of meaning. The signed draft's fingerprint was
+`25401c3aed25778aa651f21bb7fa568a4926cdb1`; only `Last reviewed:` on the four
+files moved it since.
+
+**Cites the changelog line:** the 2026-12-24 `## Changelog` entries in
+`requirements.md` and `design.md`.
+
+Class: meaning
+Lens-pass: rounds 1 and 2 above, every finding dispositioned
+Anchor: `7963f9cf6aa64f1a9e3f7ecb6f988f987bf90c32` — computed as
+`scripts/spec-anchor.sh specs/guard-coverage`
