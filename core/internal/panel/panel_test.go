@@ -924,6 +924,18 @@ func TestTheCommandFailsWithoutPrintingARow(t *testing.T) {
 	}
 }
 
+func TestARunIsStillShownOnceTheStepMachinesTrialIsRecordedAnew(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	f.worker("one", "alpha:1")
+	f.at("one", "convergence", step("polish", "begun"))
+	f.clk.Set(epoch.Add(time.Hour))
+	f.must(f.UpdateSwitch(f.t.Context(), steps.Slice.Name, nil, func(sw store.Switch, _ time.Time) (*store.SwitchWrite, error) {
+		return &store.SwitchWrite{State: sw.State, Version: sw.Version, Judging: "another trial"}, nil
+	}))
+	equal(t, f.lines(unjoined{}), "unit|A task of the alpha spec: reviewing the work, at the step polish|")
+}
+
 func TestARunOpenedBeforeTheStepMachineWasTurnedOnIsNotShown(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)

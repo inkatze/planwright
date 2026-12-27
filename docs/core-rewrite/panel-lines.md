@@ -47,8 +47,8 @@ cannot be told from words.
   the step machine does not decide, what it is doing is unknown. Every open
   session of the unit or scope shares its line, which says the step of the
   newest that has one and has not ended. A session's steps are those of a run
-  opened since it was last registered and since the step machine's switch was
-  last written; it has none once its worktree's newest run is of another branch.
+  opened since it was last registered and since the step machine was
+  turned on; it has none once its worktree's newest run is of another branch.
   Where that newest session's run was opened while another session was in its
   worktree that is not one of the unit's open ones now, what the unit is doing
   is unknown. A worker whose process has ended is said to have ended, never to

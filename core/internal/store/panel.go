@@ -53,7 +53,7 @@ type PanelHeld struct {
 }
 
 // PanelSwitch is a slice's switch that is on: the version of the check it was
-// turned on for, and when it was last written, so on at least since then.
+// turned on for, and since when it has been on for that version.
 type PanelSwitch struct {
 	Version string
 	At      time.Time

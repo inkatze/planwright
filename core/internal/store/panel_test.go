@@ -9,10 +9,12 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"testing"
 	"time"
 
 	"github.com/inkatze/planwright/core/internal/call"
+	"github.com/inkatze/planwright/core/internal/clock"
 )
 
 const panelBusy = time.Second
@@ -431,6 +433,41 @@ func TestThePanelReadsWhichSwitchesAreOn(t *testing.T) {
 		}
 		if got := readPanel(t, o).Live; len(got) != want {
 			t.Errorf("with the kill switch at %d the switches on read %v", thrown, got)
+		}
+	}
+}
+
+func TestASwitchKeepsItsTimeUntilItsStateOrCheckChanges(t *testing.T) {
+	t.Parallel()
+	o := options(t)
+	clk := clock.NewFake(time.Unix(1000, 0))
+	o.Clock = clk
+	s := open(t, o)
+	for i, c := range []struct {
+		name  string
+		write SwitchWrite
+		moves bool
+	}{
+		{"turned on with no check recorded", SwitchWrite{State: SwitchOn}, true},
+		{"its first check", SwitchWrite{State: SwitchOn, Version: "v1"}, true},
+		{"another trial", SwitchWrite{State: SwitchOn, Version: "v1", Judging: "a trial"}, false},
+		{"no check named", SwitchWrite{State: SwitchOn}, false},
+		{"another check", SwitchWrite{State: SwitchOn, Version: "v2"}, true},
+		{"turned off", SwitchWrite{State: SwitchOff}, true},
+		{"turned on again", SwitchWrite{State: SwitchOn}, true},
+	} {
+		before := s.one(t, "SELECT coalesce(max(at),0) FROM live_switches")
+		now := time.Unix(int64(2000+i), 0)
+		clk.Set(now)
+		if err := s.UpdateSwitch(t.Context(), "a", nil, func(Switch, time.Time) (*SwitchWrite, error) { return &c.write, nil }); err != nil {
+			t.Fatal(err)
+		}
+		want := before
+		if c.moves {
+			want = strconv.FormatInt(now.Unix(), 10)
+		}
+		if got := s.one(t, "SELECT at FROM live_switches"); got != want {
+			t.Errorf("%s: the switch's time is %s, want %s", c.name, got, want)
 		}
 	}
 }

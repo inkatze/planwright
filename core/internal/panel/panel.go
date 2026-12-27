@@ -127,8 +127,8 @@ func (l *Lines) Read(ctx context.Context, program string) ([]Line, error) {
 	})
 	r.Workers = slices.DeleteFunc(r.Workers, func(w store.PanelWorker) bool { return w.Completed && !goesOn(l.Host, w) })
 	// While the step machine does not decide, a run it opened stands still, and
-	// one from before its switch was last written may have stood still since:
-	// where such a run is now is not known.
+	// one from before its switch was turned on may have stood still since: where
+	// such a run is now is not known.
 	on := decides(r, steps.Slice.Name, steps.Code)
 	for i, w := range r.Workers {
 		if !on || w.Opened.Before(r.Live[steps.Slice.Name].At) {
