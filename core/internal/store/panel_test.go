@@ -720,18 +720,14 @@ func TestThePanelReadsASessionThatHasShownManyQuestions(t *testing.T) {
 	s := open(t, o)
 	people{t, s}.attended("desk", call.TmuxSession)
 	s.show(t, "desk", "use-first", selector("The first?"))
-	if err := s.exec(t.Context(), `WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i<4000)
+	// So many that a read which looks the last one up for each row does not end
+	// within the test run's own time limit.
+	if err := s.exec(t.Context(), `WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i<100000)
 		INSERT INTO asks_shown (session,tool_use,text_sha,ask,at) SELECT 'desk', 'past-'||i, 'sha', (SELECT id FROM asks), 0 FROM n`); err != nil {
 		t.Fatal(err)
 	}
 	s.show(t, "desk", "use-last", selector("The second?"), selector("The third?"))
-	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
-	defer cancel()
-	r, err := ReadPanel(ctx, o.Dir, panelBusy, "alpha")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got := questionsOf(r); !slices.Equal(got, []string{"desk: The second?", "desk: The third?"}) {
+	if got := questionsOf(readPanel(t, o)); !slices.Equal(got, []string{"desk: The second?", "desk: The third?"}) {
 		t.Errorf("the open questions are %q", got)
 	}
 }
