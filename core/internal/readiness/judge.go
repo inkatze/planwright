@@ -1,6 +1,7 @@
 package readiness
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -175,8 +176,9 @@ func outsideAwaiting(ledger []byte) string {
 
 // fillParks reads, for each commit after from that touches only ledgers,
 // whether it is a park: each ledger as the commit before it and the commit
-// itself hold it, the same outside its Awaiting-input section. One that cannot
-// be read stays out of Parks. A merge commit's files are never read, so the
+// itself hold it, changed, and only in its Awaiting-input section. A ledger
+// whose text is the same had something else changed, as its file mode, and that
+// is no park. One that cannot be read stays out of Parks. A merge commit's files are never read, so the
 // commits judged here follow each other.
 func fillParks(ctx context.Context, f Reader, repo string, in *Input, from int) {
 	if from < 0 {
@@ -204,7 +206,7 @@ func fillParks(ctx context.Context, f Reader, repo string, in *Input, from int) 
 			if err != nil {
 				return false, err
 			}
-			if was == nil || now == nil || outsideAwaiting(was) != outsideAwaiting(now) {
+			if was == nil || now == nil || bytes.Equal(was, now) || outsideAwaiting(was) != outsideAwaiting(now) {
 				return false, nil
 			}
 		}

@@ -40,8 +40,9 @@ an input. The conditions, in order:
   a `convergence` completion on a head in the pull request has no halted or
   failed step at `convergence` or `post-pr`. Every commit after the head of
   its last completion at either point changes no file or is a park: it
-  touches only the unit's own `tasks.md`, and leaves it as it was outside the
-  `## Awaiting input` section, as `ready-flip.sh` reads one. The unit's own is
+  touches only the unit's own `tasks.md`, and changes its text, only in the
+  `## Awaiting input` section as `ready-flip.sh` reads one: a commit that
+  changes nothing but the file's mode is no park. The unit's own is
   `<spec root>/<spec>/tasks.md`: a spec task's is its own spec's, and any other
   unit's is one spec's, the same in every such commit. The file is read
   from the forge before and after the commit; one that is not there, or cannot

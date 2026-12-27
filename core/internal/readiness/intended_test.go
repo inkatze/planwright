@@ -51,17 +51,19 @@ func TestOnlyAParkLeavesAReviewStanding(t *testing.T) {
 	}{
 		"a park":                  {[][]byte{was, ledger("one", "- a question")}, nil, true, "1 bookkeeping"},
 		"a park and its unpark":   {[][]byte{was, ledger("one", "- a question"), was}, nil, true, "2 bookkeeping"},
-		"another section changed": {[][]byte{was, ledger("two", "(none yet)")}, nil, false, "outside its Awaiting-input section"},
+		"another section changed": {[][]byte{was, ledger("two", "(none yet)")}, nil, false, "something other than its tasks.md's Awaiting-input section"},
 		"a park with another section changed": {[][]byte{was, ledger("two", "- a question")}, nil, false,
-			"outside its Awaiting-input section"},
+			"something other than its tasks.md's Awaiting-input section"},
 		"a change taken back by a later commit": {[][]byte{was, ledger("two", "(none yet)"), was}, nil, false,
-			"outside its Awaiting-input section"},
+			"something other than its tasks.md's Awaiting-input section"},
 		"a section after it changed": {[][]byte{was, append(ledger("one", "(none yet)"), "\nmore\n"...)}, nil, false,
-			"outside its Awaiting-input section"},
+			"something other than its tasks.md's Awaiting-input section"},
 		"the heading taken away": {[][]byte{was, []byte(strings.ReplaceAll(string(was), "## Awaiting input\n", ""))}, nil, false,
-			"outside its Awaiting-input section"},
-		"a ledger the commit adds":    {[][]byte{nil, was}, nil, false, "outside its Awaiting-input section"},
-		"a ledger the commit deletes": {[][]byte{was, nil}, nil, false, "outside its Awaiting-input section"},
+			"something other than its tasks.md's Awaiting-input section"},
+		"a ledger the commit adds":    {[][]byte{nil, was}, nil, false, "something other than its tasks.md's Awaiting-input section"},
+		"a ledger the commit deletes": {[][]byte{was, nil}, nil, false, "something other than its tasks.md's Awaiting-input section"},
+		"a ledger whose text stays, as when only its mode changes": {[][]byte{was, was}, nil, false,
+			"something other than its tasks.md's Awaiting-input section"},
 		"a ledger that cannot be read": {[][]byte{was, was}, func(f *forgeFixture) {
 			delete(f.files, headC+":"+demoLedger)
 		}, false, "could not be read"},
@@ -131,7 +133,7 @@ func TestAParkedFlightThatDiffersOnCIIsADifference(t *testing.T) {
 // where the shell passes one it is a difference no entry excuses.
 func TestAParkIsInTheUnitsOwnLedger(t *testing.T) {
 	const task, flight, launch = "planwright/demo/task-1", "planwright/flight/fix-x", "planwright/flight/mc-planwright-worker-1"
-	was, now := ledger("one", "(none yet)"), ledger("one", "- a question")
+	was := ledger("one", "(none yet)")
 	for name, c := range map[string]struct {
 		root     string
 		commits  [][]string
@@ -163,7 +165,10 @@ func TestAParkIsInTheUnitsOwnLedger(t *testing.T) {
 				f.state.Commits = append(f.state.Commits, forge.CommitState{SHA: sha, Checks: green("lint", "test")})
 				f.state.HeadSHA, f.paths[sha] = sha, paths
 				for _, p := range paths {
-					f.files[before+":"+p], f.files[sha+":"+p] = was, now
+					if f.files[before+":"+p] == nil {
+						f.files[before+":"+p] = was
+					}
+					f.files[sha+":"+p] = ledger("one", "- question "+sha[:1])
 				}
 				before = sha
 			}

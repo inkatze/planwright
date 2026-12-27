@@ -364,7 +364,7 @@ func TestTheCadenceIsReadFromTheStoresRecords(t *testing.T) {
 			in.Runs = []store.StepRun{converged("000001", headB)}
 			in.State.Commits[2].Paths = []string{"specs/core-rewrite/tasks.md"}
 			in.Parks = map[string]bool{headC: false}
-		}, false, "outside its Awaiting-input section"},
+		}, false, "something other than its tasks.md's Awaiting-input section"},
 		"a ledger since that was not read": {func(in *Input) {
 			in.Runs = []store.StepRun{converged("000001", headB)}
 			in.State.Commits[2].Paths = []string{"specs/core-rewrite/tasks.md"}

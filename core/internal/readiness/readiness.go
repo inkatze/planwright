@@ -105,7 +105,7 @@ type Input struct {
 	Approvals []Approval
 	Config    Config
 	// Parks says of a commit that touches only ledgers, by its id, whether it
-	// changed them in their Awaiting-input section alone; one that is absent
+	// changed the text of their Awaiting-input section alone; one that is absent
 	// was not read.
 	Parks map[string]bool
 }
@@ -526,7 +526,7 @@ func cadenceCondition(in Input) (Condition, string, int) {
 			c.Detail = fmt.Sprintf("the tasks.md that commit %s, since the reviewed head %s, changes could not be read", short(cm.SHA), short(head))
 			return c, "", 0
 		case !park:
-			c.Detail = fmt.Sprintf("commit %s, since the reviewed head %s, changes tasks.md outside its Awaiting-input section", short(cm.SHA), short(head))
+			c.Detail = fmt.Sprintf("commit %s, since the reviewed head %s, changes something other than its tasks.md's Awaiting-input section", short(cm.SHA), short(head))
 			return c, "", 0
 		}
 		parked++
