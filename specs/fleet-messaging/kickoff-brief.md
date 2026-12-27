@@ -2009,7 +2009,7 @@ Class: expression-only
 Anchor: `e12059fc38a9bd26c2286929c62f775c9d2e7a56` — computed as
 `scripts/spec-anchor.sh specs/fleet-messaging`
 
-### Amendment 2 (draft 2026-12-26, proposed expression-only) — what the tower command-guard sees of a seam's launch
+### Amendment 2 (drafted and signed off 2026-12-26, expression-only) — what the tower command-guard sees of a seam's launch
 
 Anchor re-review: pending
 
@@ -2031,11 +2031,24 @@ normal way without asking; the plan now also says that a launch with other
 extra options can ask first." That is an answer on the wording and no
 sign-off; the text above is not signed.
 
-**Open for the walk.**
+**Sign-off** (2026-12-26, the operator's own pick, relayed through mission
+control). Answer: "Sign it", for commit
+`ecf83b3449698136fdc15451bbb63af2f2a247de`. It came after the answer on the
+wording above, and signs the text of that commit and nothing else.
 
-- The operator's classification of the change and approval of D-19's
-  wording. A meaning-class ruling mints a D-ID that supersedes D-19 in place
-  of the edit.
-- For a meaning-class ruling, the delta-scoped lens review and its
-  dispositions.
-- `Last reviewed:` on the spec files, the sign-off record and its anchor.
+The class is the one the question prepared for the operator stated: a change
+of wording only, with no decision, requirement or task changed. An
+expression-only change needs no lens review; the diff was read once in full
+and nothing in it was changed.
+
+Recording the sign-off moved `Last reviewed:` to 2026-12-26 on the four spec
+files, each touched by this amendment, and changed no other text in them. The
+question did not mention the dates; the signed commit's entry listed them as
+part of the sign-off.
+
+**Cites the changelog line:** the 2026-12-26 `## Changelog` entry in
+`specs/fleet-messaging/requirements.md` ("Amendment 2").
+
+Class: expression-only
+Anchor: `098f14d2d14c7a33ebb3da91acd80cbddb1a76b0` — computed as
+`scripts/spec-anchor.sh specs/fleet-messaging`
