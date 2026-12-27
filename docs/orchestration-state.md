@@ -116,8 +116,9 @@ change.
 
 - It holds no place under `max_parallel_units` or `fleet_max_parallel_units`,
   and it is not picked. A `dep-hold` record of class `parked` carries the
-  entry's text. The selector and the status render show it, unless the
-  `tasks.md` they read already parks the task with an entry of its own.
+  entry's text. The status render shows it unless the `tasks.md` it reads already
+  parks the task. The selector shows it unless that file itself keeps the task
+  from being picked, on version 1 by a block outside `## Forward plan`.
 - Any other change on the branch keeps the task in progress: another file,
   another task's entry, or anything else in the same `tasks.md`. So does a
   branch that cannot be read or has no single merge base.
@@ -146,7 +147,7 @@ while `gh` still reports the PR open is **flagged** as a contradiction on the
 derivation's output stream rather than silently resolved, so the corruption guard
 (and a human) can see it.
 
-The four derived states map to sections like this (see the hook contract in
+The derived states map to sections like this (see the hook contract in
 [conventions.md](conventions.md#the-tasks-pr-sync-hook-contract-req-k12-req-b11)
 for the full table):
 
@@ -154,9 +155,7 @@ for the full table):
 | --- | --- |
 | `completed` | `## Completed` |
 | `in-progress` | `## In progress` |
-| `ready` / `blocked` | `## Forward plan` |
-
-A `parked` block, the fifth state, sits in `## Forward plan` too.
+| `ready` / `blocked` / `parked` | `## Forward plan` |
 
 The human-owned sections (`## Awaiting input`, `## Deferred`, `## Out of scope`)
 are sticky: the derivation never relocates their blocks.

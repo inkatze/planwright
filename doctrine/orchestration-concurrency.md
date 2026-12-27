@@ -60,7 +60,8 @@ Branch names are built only from grammar-validated spec and task ids
 The marker covers the branch-create → first-commit window: a zero-commit
 branch is not yet In-progress evidence (REQ-C1.1), so the marker holds the
 task In progress until its branch carries a commit, after which branch evidence
-supersedes it — and a stale orphan marker (marker without a surviving branch)
+supersedes it, except on a branch that only parks its task, where a fresh
+marker still holds — and a stale orphan marker (marker without a surviving branch)
 reverts the task to Ready. A bundle writes one marker per component task id,
 never a single `<id>-<id>` marker. The writer (`orchestrate-marker.sh`)
 grammar-validates each id and containment-checks the marker path before the

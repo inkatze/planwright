@@ -50,6 +50,9 @@
 # validated against the task-id grammar before any use; a violating id is
 # rejected with a sanitized warning (REQ-C1.9).
 #
+# A task whose own branch only parks it (the engine's `parked` state) renders
+# `parked` with a note giving the reason. It counts as pending, not as progress.
+#
 # Failure modes (REQ-B1.5, REQ-C1.8 — fail closed, distinct exits):
 #   exit 0   rendered (including the stored-state-only and no-tasks reports)
 #   exit 2   fail-closed input error: usage, missing/unreadable spec files, a
@@ -484,8 +487,8 @@ printf '%s\n' "$engine_out" | while IFS="$TAB" read -r tag id msg line why; do
         "$(sanitize_printable "$id")" "'$(sanitize_printable "$msg" '(unprintable)')'"
       ;;
     dep-hold)
-      # An unreadable line has its malformed-deps note already, and a parked
-      # task waits for nothing.
+      # An unreadable line has its malformed-deps note already, and a task
+      # this tasks.md parks shows its bullet above.
       [ "$msg" = unreadable ] || [ -n "$(parked_class_of "$id")" ] || printf 'note: task %s is held at tasks.md:%s: %s\n' \
         "$(sanitize_printable "$id")" "$(sanitize_printable "$line")" "$(sanitize_printable "$why" '(unprintable)')"
       ;;
