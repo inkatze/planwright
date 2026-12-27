@@ -16,8 +16,7 @@ argument-hint: "[<spec>] [--fleet] [--meta [<spec>...]] [--watch] [--bookkeeping
 
 The orchestration layer of the planwright pipeline (REQ-F1.1–REQ-F1.10): a
 **stateless step machine** (D-7) advancing a Ready or Active spec one unit per
-step (read `tasks.md`, select, record the dispatch, dispatch `/execute-task`,
-exit). The step is the unit of crash-safety (D-8); progress state is a
+step. The step is the unit of crash-safety (D-8); progress state is a
 **derived projection** (D-1), so the tower is **disposable** (D-38).
 
 ## Doctrine
@@ -90,9 +89,9 @@ per **Halt → Awaiting input**; simultaneous ones batch into the step report
    `test-spec.md`.
 3. **Resolve the doctrine docs** (above).
 4. **Verify the spec is Ready or Active** (REQ-C1.1, D-33). Read the
-   `**Status:**` line in `requirements.md`. `Ready` and `Active` are
-   dispatchable; refuse Draft, Done, Retired, and Superseded. For **Draft**, halt and prompt
-   `/spec-kickoff`; for Done or terminal, say it has nothing to orchestrate.
+   `**Status:**` line in `requirements.md`; refuse Draft, Done, Retired, and
+   Superseded. For **Draft**, halt and prompt `/spec-kickoff`; for Done or terminal,
+   say it has nothing to orchestrate.
 5. **Run the validator** (REQ-K1.7). `scripts/spec-validate.sh <root>/<spec>`. On
    a dispatch step a missing or non-executable validator **fails closed** and
    halts (REQ-A2.1 outranks degradation); a Ready or Active bundle's findings halt
@@ -166,15 +165,13 @@ say so in the step report: a judgment overlay, never silent.
 next consecutive ready task(s) **only** when together they form one coherent,
 revertable, single-purpose deliverable (same module/concern, shared
 dependencies); combined size is a bloat guardrail, not the primary signal.
-Non-cohesive ready tasks ship as separate units/PRs; a bundle takes one
-`planwright/<spec>/task-<id>-<id>` branch (D-36). Bundling, ceremony, and reconcile
+Non-cohesive ready tasks ship as separate units/PRs. Bundling, ceremony, and reconcile
 caution scale per `proportionality` (run-start); scoping is declared, never silent.
 
 ## The dispatch record (the locked window) — REQ-A1.1, REQ-F1.9, D-1, D-10
 
 The dispatch record is the **task branch** plus the **timestamped runtime marker**
-— **never** a `tasks.md` write (D-1, REQ-A1.1): `main` carries no dispatch commit
-and worker bases stay pristine (REQ-A1.2). The per-spec advisory lock serializes
+— **never** a `tasks.md` write (D-1, REQ-A1.1, REQ-A1.2). The per-spec advisory lock serializes
 only this window (`orchestration-concurrency`, read here). **The unit's repository**
 (D-25): `scripts/resolve-work-repo.sh <root>/<spec> --task <id>` prints the
 `<work-repo>` receiving the worktree, branch, worker, and PR, whichever
@@ -208,13 +205,18 @@ tmux each task id is its own unit (no bundle). Ordered steps:
      record, REQ-F1.10). A **pre-change entry** (`spec-format` *Pre-change
      anchors*) mismatches over unedited content (remedy: its one-time
      classify-then-self-re-anchor). Halts go to Awaiting input.
+   - **Record it with the core** (core-rewrite REQ-G1.17), `print` and
+     in-session too:
+     `scripts/orchestrate-dispatch-record.sh record <root>/<spec> <id> [<id>...]`.
+     Exit 0 → proceed; 1 → not ready now, a clean no-op; 4 → park with its
+     reason; other → halt, creating nothing. After a failed launch that
+     left no worker, run it with `end`.
 3. **Create the task branch as the first durable act** (REQ-A1.1, D-3), via the
    worktree step below, cut from `main`, named `planwright/<spec>/task-<id>` (a
    bundle: one `task-<id>-<id>` branch, D-36) from grammar-validated ids only.
-   Branch-first is fail-safe (`orchestration-concurrency`).
 4. **Write the timestamped runtime dispatch marker** (D-3, REQ-A1.1):
-   `scripts/orchestrate-marker.sh write <root>/<spec> <id> [<id>...]`, one marker
-   per task id (semantics: `orchestration-concurrency`).
+   `scripts/orchestrate-marker.sh write <root>/<spec> <id> [<id>...]`
+   (semantics: `orchestration-concurrency`).
 5. **Release the lock** before dispatching: `scripts/orchestrate-lock.sh release
    <root>/<spec>`.
 
@@ -275,8 +277,7 @@ REQ-B1.1–B1.5). Never silently pick one. Resolve in order:
   rung (degrade capability, never safety), else **escalates**.
 
 Concurrency is capped by `max_parallel_units` (via config-get): if that many
-units already derive **In progress** for this spec (the live derivation sees
-just-written markers), do not dispatch another; report the cap and exit.
+units already derive **In progress** for this spec, do not dispatch another; report the cap and exit.
 Read `inter-orchestrator-coordination` (D-7) when relaying to or cleaning up
 after a worker.
 
@@ -442,8 +443,7 @@ dispatched arm); attended, present it and wait.
 
 ## Stop conditions (mandatory human handoff)
 
-Each is defined at its point of use; this is the enumeration, not a second
-definition.
+Enumerated here; each is defined at its point of use.
 
 | Condition | Where |
 | --- | --- |

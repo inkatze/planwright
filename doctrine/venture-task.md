@@ -92,14 +92,14 @@ reference to `spikes/` from the seed paths it is given.
 3. **Deliver.** `venture-task.sh deliver <venture> T-<n>` checks the findings
    document against the task, sets the task to `delivered`, and commits the
    findings (with the spike directory, which a spike must have) as one
-   PR-less commit. It changes no register entry.
+   PR-less commit, changing no register entry.
 4. **Accept or reject.** Present the findings and the proposed register
    updates to the operator, then wait. Only on an explicit yes, run
    `venture-task.sh accept --by <name> <venture> T-<n>`: it applies the
    updates, sets the task to `accepted`, appends the acceptance record to the
-   findings document, and commits all of it as one change, or changes
-   nothing. The findings must be exactly as delivered (committed), so what is
-   accepted is what was presented, and a decided one-way-door decision is
+   findings document, and commits all of it as one change, or nothing. The
+   findings must be exactly as delivered (committed), so what is accepted is
+   what was presented, and a decided one-way-door decision is
    accepted only by one of its `Deciders:`. On a no, `venture-task.sh reject --by <name> --reason <text>
    [--drop] <venture> T-<n>` records the rejection and returns the task to
    `running` (or `dropped`) with the registers untouched.
@@ -111,9 +111,9 @@ without accepting `T-<n>`, and a commit that adds findings for a task it
 leaves `planned` are each a finding.
 
 On a remote-backed venture the operator may ask for pull-request review
-instead: deliver on a branch and open the pull request; once the review
+instead: deliver on a branch, open the pull request; once the review
 approves, the operator's accept commit lands on that branch, and the merge
-brings findings and register updates in together.
+brings both in together.
 
 ## Dispatch
 
@@ -121,7 +121,8 @@ A venture task has no orchestration of its own. Inline, for a light
 venture, the session runs the steps above itself. Dispatched, `venture-task.sh brief <venture> T-<n>`
 prints the petition (an `/execute-task` invocation naming the task and the
 venture's absolute path), which goes through the backend seam like any
-other: `offload-dispatch.sh` on the tmux and print rungs, the harness's agent
+other: `offload-dispatch.sh` on the tmux and print rungs (`--goal`, or
+the task as `--reason`), the harness's agent
 tool and `offload-dispatch.sh report` on the subagent rung. A dispatched
 worker stops after step 3 (for `demand-signal` and `alignment`, after
 preparing the materials): acceptance and rejection happen in the operator's

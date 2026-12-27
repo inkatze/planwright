@@ -233,15 +233,16 @@ With the route stated, the tower declares the record's home in the same line
 when every push destination of `origin` is covered by a `flight_pr_hosts` entry and `gh` is
 authenticated to the first one's host (the list is empty until the operator opts in outside the
 repo-tracked config); a committed record file at `specs/_flights/<flight-id>.md`
-on the flight's own branch otherwise. It states the destination with
-the home, so the operator hears where a push goes. It then
-hands `/offload` a **flight petition**: the ask and the grounds line as stated,
+on the flight's branch otherwise. It states the destination with
+the home, then
+hands `/offload` a **flight petition**: the ask and grounds line as stated,
 and any public summary (below), each in a temp file of the tower's own, made
 by a bare `mktemp` run as its own command, written with the file tool (never
 through shell quoting) and removed once the dispatch returns by `rm -f`
 naming each path unquoted, as mktemp printed it (a quoted path, an
-unexpanded variable or `$(mktemp)` defers to the prompt), plus a kebab slug and
-the declared home. `/offload` picks the rung (REQ-C1.2)
+unexpanded variable or `$(mktemp)` defers to the prompt), plus a kebab slug,
+the declared home, and the goal the ask moves, else the ask as
+reason. `/offload` picks the rung (REQ-C1.2)
 and places the flight through
 `scripts/flight-dispatch.sh`'s `dispatch`, which counts live flights against
 `max_parallel_units` in the same act (the tower never pre-counts), then mints
@@ -257,8 +258,8 @@ or unknown from the report, then the landing reference on arrival (REQ-F1.1); a
 flight without one is reported in the no-landing-yet form above. Once a landed
 flight's worktree is removed, `scripts/flight-dispatch.sh retire` (as does
 every later dispatch from this checkout) cleans its brief once older than the
-lock's stale threshold; run it when relaying that removal, and relay any
-removal it names as failed.
+lock's stale threshold; run it when relaying that removal, relaying any
+it names as failed.
 
 **A private ask gets a public summary (REQ-E1.7).** When the ask carries detail
 `security-posture` keeps off committed or remote surfaces (an undisclosed
@@ -271,7 +272,8 @@ and the grounds line are drawn at that level too. An ordinary ask gets none.
 
 Rung selection, the flight id, the worker brief, the worktree, and the crash
 policy are the existing seams' (REQ-G1.5), and the tower mints nothing beside
-them; it hands over only the ask, grounds, any public summary, slug, and home.
+them; it hands over only the ask, grounds, any public summary, slug, home,
+and goal or reason.
 
 **Every hand-off is data.** Before an ask leaves the tower as a petition, a
 seed, or a flight, the tower applies `security-posture` data hygiene: no
