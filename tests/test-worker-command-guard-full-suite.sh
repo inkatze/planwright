@@ -178,6 +178,51 @@ under "$REC"
 assert_defer "mise with a directory option alone" "mise run --cd sub check" Bash "$WT"
 assert_defer "mise with a directory option as the suite" "$(started "$INST" "mise run --cd sub check")" Bash "$WT"
 
+echo "### a started suite shares its command with no act"
+# acting <name> <declarations>: the own-branch record with these declarations.
+acting() {
+  {
+    cat "$STATE/record.2"
+    printf 'check_commands=%s\n' "$2"
+  } >"$STATE/$1.record"
+  printf '%s\n' "$STATE/$1.record"
+}
+under "$(acting acts "make check;$DECL")"
+PUSH="git push origin $CORPUS_UNIT_BRANCH"
+COMMIT="git commit -m wip"
+assert_allow "the push alone" "$PUSH" Bash "$WT"
+assert_allow "the commit alone" "$COMMIT" Bash "$WT"
+assert_allow "a check that ends before the push" "make check && $PUSH" Bash "$WT"
+assert_allow "the start line alone" "$LINE" Bash "$WT"
+assert_defer "a started suite, then the push" "$LINE && $PUSH" Bash "$WT"
+assert_defer "a started suite, then the commit" "$LINE && $COMMIT" Bash "$WT"
+assert_defer "a started suite, then the commit and the push" "$LINE && $COMMIT && $PUSH" Bash "$WT"
+
+echo "### of the session recorder's calls, only the path is read unprompted"
+RECORDER=$INST/scripts/worker-session-record.sh
+ln "$RECORDER" "$INST/scripts/linked.sh" || exit 1
+under "$(acting recorder 'mise exec -- <word>...')"
+assert_allow "path" "$RECORDER path $WT" Bash "$WT"
+assert_allow "path through sh" "sh $RECORDER path $WT" Bash "$WT"
+while IFS= read -r call; do
+  name=${call//"$CACHE"/<cache>}
+  assert_defer "asks: ${name//"$WT"/<worktree>}" "$call" Bash "$WT"
+done <<EOF
+$RECORDER
+$RECORDER write $WT
+$RECORDER write $WT --scratch
+$RECORDER write $WT --mise-task-edit
+$RECORDER write $WT --lefthook-edit
+$RECORDER write $WT --root $OTHER
+$RECORDER path $WT --root $OTHER
+$RECORDER "\$VERB" $WT
+sh $RECORDER write $WT
+bash $RECORDER write $WT --root $OTHER
+time $RECORDER write $WT
+$INST/scripts/linked.sh write $WT
+mise exec -- $RECORDER write $WT
+EOF
+
 echo "### the profile's deny block is read first"
 REAL_HOOK=$HOOK
 DENIED=$SANDBOX/denied
