@@ -52,9 +52,7 @@ size=$(wc -c <"$conv" | tr -d ' ')
 sj SHIM_DEAF=1 PLANWRIGHT_RESTART_READ_SECONDS=200 -- relaunch "$w" --as-launched --grace 2 >"$tmp/out" 2>"$tmp/err" &
 bg=$!
 poll_until --what 'the wait for the fixed message' -- test -e "$wdir/restart.d/message-sent"
-rc=0
-sj -- steer "$w" --message-file "$tmp/steer" >"$tmp/out2" 2>"$tmp/err2" || rc=$?
-{ [ "$rc" = 3 ] && grep -q 'under way' "$tmp/err2"; } || fail "f2: a steer during the restart exits $rc: $(cat "$tmp/err2")"
+verbs_refused f2 'under way|in flight'
 kill "$(readlink "$wdir/relaunch.lock" | cut -d- -f1)"
 wait "$bg" && fail "f2: a restart that was cut off reports success"
 [ "$(cut -d' ' -f1 "$wdir/restart")" = halfway ] || fail "f2: the restart stands at $(cat "$wdir/restart")"
@@ -69,9 +67,7 @@ sj SHIM_DEAF=1 PLANWRIGHT_RESTART_READ_SECONDS=1 -- relaunch "$w" --as-launched 
 ! grep -q zebra "$tmp/err" "$wdir/restart.d/report" || fail "f3: the report holds the instruction's text"
 [ "$(wc -c <"$conv" | tr -d ' ')" = "$size" ] && [ ! -s "$wdir/kept/copies" ] || fail "f3: an instruction was sent"
 no_unread_report f3
-rc=0
-sj -- recover "$w" --cwd "$wt" >"$tmp/out" 2>"$tmp/err" || rc=$?
-{ [ "$rc" = 3 ] && grep -q "removing $wdir/restart" "$tmp/err"; } || fail "f3: a recover exits $rc: $(cat "$tmp/err")"
+verbs_refused f3 "stopped half-way .*removing $wdir/restart"
 rm "$wdir/restart"
 sj -- relaunch "$w" --grace 2 >"$tmp/out" 2>"$tmp/err" || fail "f3: the way out does not work: $(cat "$tmp/err")"
 echo "ok: f3 a session that never reads the message is sent nothing else (REQ-H1.7, REQ-H1.8)"

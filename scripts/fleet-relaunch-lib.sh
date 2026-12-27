@@ -172,19 +172,25 @@ relaunch_held() {
 # relaunch while a restart of the worker is not over, unless it is the
 # restart's own (PLANWRIGHT_RESTART_TOKEN). The caller asks under the lock its
 # verb takes, which the restart looks at after it recorded itself: one of the
-# two always sees the other. A restart cut off before it touched anything is
-# none.
+# two always sees the other. A relaunch comes with the election in its own
+# hands, so what stands there is cut off. A restart cut off before it touched
+# anything is none, and the relaunch clears it away: the recover it ends in
+# would take it for one under way.
 restart_gate() {
   restart_state "$1"
   [ -n "$re_state" ] || return 0
   [ -z "$re_token" ] || [ "${PLANWRIGHT_RESTART_TOKEN:-}" != "$re_token" ] || return 0
   if [ "$re_state" = unreadable ]; then
     rg_why="the record of a restart of it cannot be read ($1/restart)"
-  elif relaunch_held "$1"; then
+  elif [ "$3" != relaunch ] && relaunch_held "$1"; then
     rg_why='a restart of it is under way; try again once it is over'
   else
     case $re_state in
-      checking) return 0 ;;
+      checking)
+        [ "$3" = relaunch ] || return 0
+        rm -f -- "$1/restart" && return 0
+        rg_why="the record of a restart that was cut off cannot be removed ($1/restart)"
+        ;;
       held)
         rg_why="its messages are held after a restart until a person releases them: fleet-streamjson.sh release $2"
         worker_alive "$1" || rg_why="its messages were held after a restart and its session has ended since, so they cannot be released; removing $1/restart gives the restart up ($1/restart.d/report names them)"
@@ -294,8 +300,9 @@ restart_ready() {
   esac
   ry_since=$(cat "$dir/kept/since" 2>/dev/null) || ry_since=''
   case $ry_since in '' | *[!0-9]*) restart_refuse 'the instructions sent to it were not kept' ;; esac
-  # Every steer since the launch is kept, or was seen in the conversation.
-  if [ -f "$dir/steers" ]; then
+  # Every steer since the launch is kept, or was seen in the conversation. With
+  # none since, the here-document would still hold one empty line.
+  if [ -f "$dir/steers" ] && [ "$(tail -n "+$((ry_since + 1))" "$dir/steers" | wc -c | tr -d ' ')" != 0 ]; then
     while IFS="$TAB" read -r _ _ _ ry_id _; do
       [ -f "$dir/kept/$ry_id.frame" ] || grep -qxF -- "$ry_id" "$dir/steers-read" 2>/dev/null \
         || cut -f3 "$dir/kept/copies" 2>/dev/null | grep -qxF -- "$ry_id" \

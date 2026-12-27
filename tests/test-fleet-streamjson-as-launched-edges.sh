@@ -10,6 +10,11 @@
 #       down: the session is not stopped.
 #   h4 (REQ-H1.8): while the session is being stopped, nobody else steers,
 #       launches, recovers or relaunches it.
+#   h6 (REQ-H1.8): nobody else reaches the session either while the restart is
+#       still checking; one killed there touched nothing and stands in nobody's
+#       way.
+#   h7 (REQ-H1.7): a handle used again: what the session before was sent is not
+#       asked of this one.
 #   h5 (REQ-H1.7, REQ-H1.8): a resume that fails leaves the restart half-way,
 #       says so and names the instructions, and the way out works.
 unset CDPATH
@@ -51,6 +56,12 @@ done
 cat >"$tree/scripts/fleet-restart-check.sh" <<STUB
 #!/bin/sh
 if [ "\$1" = take ] && [ -e "$tmp/say/no-take" ]; then printf 'x: no room\n' >&2; exit 3; fi
+if [ "\$1" = take ] && [ -e "$tmp/say/hold-take" ]; then
+  : >"$tmp/say/taking"
+  while [ -e "$tmp/say/hold-take" ]; do sleep 0.1; done
+  : >"$tmp/say/taken"
+  exit 3
+fi
 exec /bin/sh "$tree/scripts/fleet-restart-check-real.sh" "\$@"
 STUB
 cat >"$tree/scripts/fleet-launch-record.sh" <<STUB
@@ -114,18 +125,35 @@ running h3 'cannot be recorded (no room)'
 rm "$tmp/say/no-take"
 printf 'ok: h3 without the record before the stop nothing is stopped (REQ-H1.7)\n'
 
+: >"$tmp/say/hold-take"
+sj -- relaunch "$w" --as-launched --grace 2 >"$tmp/out" 2>"$tmp/err" &
+bg=$!
+poll_until --what 'the checks before the stop' -- test -e "$tmp/say/taking"
+verbs_refused h6 'under way|in flight'
+kill -KILL "$(readlink "$wdir/relaunch.lock" | cut -d- -f1)"
+wait "$bg" 2>/dev/null && fail "h6: a killed restart reports success"
+rm "$tmp/say/hold-take"
+poll_until --what 'the end of what the killed restart had begun' -- test -e "$tmp/say/taken"
+[ "$(cut -d' ' -f1 "$wdir/restart")" = checking ] || fail "h6: setup: the killed restart stands at $(cat "$wdir/restart")"
+alive "$pid" || fail "h6: the killed restart ended the session"
+cp "$wdir/restart" "$tmp/left-behind"
+steer 'after the killed restart' || fail "h6: a steer after it is refused: $(cat "$tmp/err")"
+poll_until --what 'the steer after the killed restart' -- conv_holds 'after the killed restart'
+for how in '' --as-launched; do
+  cp "$tmp/left-behind" "$wdir/restart"
+  # shellcheck disable=SC2086 # no word at all for the plain form
+  sj -- relaunch "$w" $how --grace 2 >"$tmp/out" 2>"$tmp/err" || fail "h6: a relaunch $how after it fails: $(cat "$tmp/err")"
+  [ ! -e "$wdir/restart" ] || fail "h6: after a relaunch $how the killed restart is still open"
+done
+pid=$(pid_of worker.pid)
+printf 'ok: h6 a restart is alone while it checks, and one killed there is none (REQ-H1.8)\n'
+
 steer 'a zebra crossing' || fail "setup: $(cat "$tmp/err")"
 : >"$tmp/say/hold"
 sj -- relaunch "$w" --as-launched --grace 2 >"$tmp/out" 2>"$tmp/err" &
 bg=$!
 poll_until --what 'the stop' -- test -e "$tmp/say/stopping"
-for verb in "steer $w --message-file $tmp/steer" "recover $w --cwd $wt" "relaunch $w" \
-  "launch $w fleet-autonomy:task-17 --prompt-file $tmp/prompt --cwd $wt"; do
-  rc=0
-  # shellcheck disable=SC2086 # one word per argument
-  sj -- $verb >"$tmp/out2" 2>"$tmp/err2" || rc=$?
-  { [ "$rc" = 3 ] && grep -qE 'under way|in flight' "$tmp/err2"; } || fail "h4: ${verb%% *} during the stop exits $rc: $(cat "$tmp/err2")"
-done
+verbs_refused h4 'under way|in flight'
 rm "$tmp/say/hold"
 wait "$bg" && fail "h4: a stop that ended nothing reports success"
 running h4 'the stop ended nothing'
@@ -133,6 +161,11 @@ printf 'ok: h4 nobody else reaches a session that is being stopped (REQ-H1.8)\n'
 
 sj -- stop "$w" --grace 2 >"$tmp/out" 2>&1 || fail "h5: setup: the stop failed"
 launch SHIM_FREEZE_AT=1 SHIM_BUSY=1 || fail "h5: setup: the launch failed: $(cat "$tmp/err")"
+[ -s "$wdir/steers" ] || fail "h7: setup: the session before was sent nothing"
+sj SHIM_FREEZE_AT=1 SHIM_BUSY=1 -- relaunch "$w" --as-launched --grace 2 >"$tmp/out" 2>"$tmp/err" \
+  || fail "h7: a session sent nothing yet is not brought back: $(cat "$tmp/err")"
+grep -q 'sent-again=0$' "$tmp/out" || fail "h7: it says $(cat "$tmp/out")"
+printf 'ok: h7 an earlier session'"'"'s instructions are not asked of this one (REQ-H1.7)\n'
 steer 'a second zebra' || fail "h5: setup: $(cat "$tmp/err")"
 short=$(printf '%s' "$steer_id" | cut -c1-8)
 : >"$tmp/say/no-write"

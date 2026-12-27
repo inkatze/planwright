@@ -189,6 +189,9 @@ g commit -q --allow-empty -m start || fail "l8: setup: cannot commit"
 g worktree add -q "$tmp/linked" || fail "l8: setup: cannot add a worktree"
 tools=$(printf -- '---\nname: x\nallowed-tools: Bash\n---')
 wt="$first_wt/sub"
+hook "$(jq -cn --arg w "$first_wt" '{command:("\"$CLAUDE_PLUGIN_ROOT\"/scripts/made-up-guard.sh \u0027" + $w + "\u0027")}')"
+counts 'settings hook scripts' "$root/scripts/made-up-guard.sh" 'exit 1'
+settings_back
 counts 'project skills and commands' "$first_wt/.claude/skills/x/SKILL.md" "$tools"
 wt="$tmp/linked"
 counts 'project skills and commands' "$first_wt/.claude/commands/x.md" "$tools"

@@ -738,12 +738,14 @@ while IFS= read -r w; do
       esac
       ;;
     [AB]:/*)
-      # The launch folder itself is no file to hash: planwright's own guards
-      # are given it. What is not there may be a path with more to it.
+      # The launch folder and the top of its repository are no files to hash:
+      # planwright's own guards are given one of them. What is not there may be
+      # a path with more to it.
       if [ -f "$w" ]; then
         printf '%s\n' "$w" >>"$work/hook-files"
-      elif [ "$(cd -P -- "$w" 2>/dev/null && pwd -P)" != "$cwd" ]; then
-        hooks_open=1
+      else
+        d=$(cd -P -- "$w" 2>/dev/null && pwd -P) || d=''
+        case $d in '') hooks_open=1 ;; "$cwd" | "$top") ;; *) hooks_open=1 ;; esac
       fi
       ;;
     A:*/*) hooks_open=1 ;;

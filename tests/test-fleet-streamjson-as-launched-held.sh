@@ -64,19 +64,7 @@ PLANWRIGHT_FLEET_STATE_DIR="$home" /bin/sh "$here/../scripts/fleet-attention.sh"
 grep -q "release $w" "$tmp/queue" || fail "e1: the operator's queue does not name the command: $(cat "$tmp/queue")"
 echo "ok: e1 each difference is reported by name, with nothing repaired or sent (REQ-H1.7)"
 
-n=$(starts)
-rows=$(wc -l <"$wdir/steers")
-printf 'from somebody else\n' >"$tmp/steer"
-for verb in "steer $w --message-file $tmp/steer" "launch $w fleet-autonomy:task-17 --prompt-file $tmp/prompt --cwd $wt" \
-  "recover $w --cwd $wt" "relaunch $w" "relaunch $w --as-launched"; do
-  rc=0
-  # shellcheck disable=SC2086 # the verb and its arguments
-  sj -- $verb >"$tmp/out" 2>"$tmp/err" || rc=$?
-  [ "$rc" = 3 ] || fail "e2: ${verb%% *} exits $rc, want 3: $(cat "$tmp/err")"
-  grep -q 'nothing written' "$tmp/err" || fail "e2: the refused ${verb%% *} says $(cat "$tmp/err")"
-done
-[ "$(starts)" = "$n" ] && [ "$(wc -l <"$wdir/steers")" = "$rows" ] && [ "$(wc -c <"$conv" | tr -d ' ')" = "$size" ] \
-  || fail "e2: a refused verb wrote something"
+verbs_refused e2 "nothing written: its messages are held .* release $w"
 echo "ok: e2 nobody else reaches the session while its messages are held (REQ-H1.8)"
 
 rc=0

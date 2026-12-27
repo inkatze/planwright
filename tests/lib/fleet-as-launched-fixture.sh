@@ -175,6 +175,26 @@ no_unread_report() {
   done
 }
 
+# verbs_refused <case> <pattern>: each verb that reaches the session exits 3
+# with a match of the pattern, and starts, records and sends nothing.
+verbs_left() {
+  starts
+  cat "$wdir/worker.pid" "$wdir/restart" "$wdir/steers" 2>/dev/null
+  wc -c <"$conv"
+}
+verbs_refused() {
+  vr_was=$(verbs_left)
+  printf 'from somebody else\n' >"$tmp/other-steer"
+  for vr_v in "steer $w --message-file $tmp/other-steer" "recover $w --cwd $wt" "relaunch $w" "relaunch $w --as-launched" \
+    "launch $w fleet-autonomy:task-17 --prompt-file $tmp/prompt --cwd $wt"; do
+    vr_rc=0
+    # shellcheck disable=SC2086 # one word per argument
+    sj -- $vr_v >"$tmp/out2" 2>"$tmp/err2" || vr_rc=$?
+    { [ "$vr_rc" = 3 ] && grep -qE -- "$2" "$tmp/err2"; } || fail "$1: a refused $vr_v exits $vr_rc: $(cat "$tmp/err2")"
+    [ "$(verbs_left)" = "$vr_was" ] || fail "$1: a refused $vr_v started, recorded or sent something"
+  done
+}
+
 conv_holds() { grep -qF -- "$1" "$conv" 2>/dev/null; }
 pid_of() { cat "$wdir/$1" 2>/dev/null; }
 alive() { [ -n "$1" ] && kill -0 "$1" 2>/dev/null; }
