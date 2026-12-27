@@ -35,9 +35,15 @@ TAB=$(printf '\t')
 
 # The repository's own files alone answer, never a checkout or a config file
 # the environment names.
-unset PLANWRIGHT_REPO_ROOT PLANWRIGHT_LOCAL_CONFIG
-primary=$(/bin/sh "$script_dir/resolve-root.sh" repo --primary 2>/dev/null </dev/null) \
-  || refuse "cannot be read: no primary checkout resolves from here"
+unset PLANWRIGHT_REPO_ROOT PLANWRIGHT_LOCAL_CONFIG GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR
+# The primary checkout as scripts/worker-session-record.sh finds it; they
+# change together.
+common=$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null </dev/null) || common=''
+case $common in
+  /*/.git) primary=$(cd -P -- "${common%/.git}" 2>/dev/null && pwd -P) || primary='' ;;
+  *) primary='' ;;
+esac
+[ -n "$primary" ] || refuse "cannot be read: no primary checkout resolves from here"
 
 rc=0
 layers=$(cd -- "$primary" && PLANWRIGHT_REPO_ROOT=$primary PLANWRIGHT_CONFIG_STRICT_OVERLAYS=1 \
