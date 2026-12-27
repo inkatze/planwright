@@ -1722,6 +1722,10 @@ to, so the same content installed at another path is no difference. Any other
 path counts whole. What Claude Code marks at a plugin's root while a session
 uses it (`.in_use`, `.orphaned_at`) does not count.
 
+Working this out is given `PLANWRIGHT_LAUNCH_RECORD_SECONDS` (default 120).
+Past that a launch is refused, as for any record that cannot be written, and so
+is a restart.
+
 The list is wide on purpose: a wider one only refuses more. A session whose
 worktree changed to another task branch since its launch has another permission
 policy, so it is refused too, and so is one launched before an update that

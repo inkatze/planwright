@@ -1,0 +1,60 @@
+#!/bin/bash
+# Tests for scripts/fleet-launch-record.sh: how the record is kept and
+# compared, whatever is in it.
+#
+#   g1  of two parts of one name each counts
+#   g2  neither verb runs past its time limit
+#
+# Hermetic: every settings folder, plugin and repository is case-local.
+# Runs standalone under /bin/bash (bash 3.2).
+# shellcheck disable=SC2119 # write takes launch arguments where a case has any
+set -u
+LC_ALL=C
+export LC_ALL
+unset CDPATH
+
+here=$(cd "$(dirname "$0")" && pwd)
+LR="$here/../scripts/fleet-launch-record.sh"
+# shellcheck source=tests/lib/hermetic-env.sh
+. "$here/lib/hermetic-env.sh"
+
+fail() {
+  printf 'FAIL: %s\n' "$1" >&2
+  exit 1
+}
+
+# shellcheck source=tests/lib/fleet-launch-record-fixture.sh
+. "$here/lib/fleet-launch-record-fixture.sh"
+
+cp -R "$other" "$tmp/second"
+printf 'exit 7\n' >"$tmp/second/hooks/h.sh"
+cp "$cfg/plugins/installed_plugins.json" "$tmp/installed"
+jq -c --arg p "$tmp/second" '.plugins["other@m"] += [{scope:"project",installPath:$p}]' "$tmp/installed" >"$cfg/plugins/installed_plugins.json"
+write || fail "g1: the record could not be written"
+out=$(lr check) || fail "g1: two installs of one plugin must equal themselves, got: $out"
+differs 'plugin other@m' "$other/hooks/h.sh" 'exit 1'
+differs 'plugin other@m' "$tmp/second/hooks/h.sh" 'exit 1'
+cp "$tmp/installed" "$cfg/plugins/installed_plugins.json"
+printf 'ok: g1 of two parts of one name each counts\n'
+
+# A git that never answers: only the limit ends it, so the limit is what is
+# measured here, and it is this case's own second.
+write || fail "g2: the record could not be written"
+cp "$state/launch-record" "$tmp/whole"
+mkdir "$tmp/slow"
+printf '#!/bin/sh\nexec sleep 600\n' >"$tmp/slow/git"
+chmod +x "$tmp/slow/git"
+path=$PATH
+PATH="$tmp/slow:$PATH"
+EXTRA_ENV=(PLANWRIGHT_LAUNCH_RECORD_SECONDS=1)
+write 2>"$tmp/err"
+[ $? = 3 ] || fail "g2: a record past its limit must be exit 3"
+grep -q 'within 1s' "$tmp/err" || fail "g2: the limit must be named: $(cat "$tmp/err")"
+cmp -s "$tmp/whole" "$state/launch-record" || fail "g2: a record past its limit replaced the one before it"
+lr check >"$tmp/out" 2>/dev/null
+[ $? = 2 ] || fail "g2: a comparison past its limit must be exit 2: $(cat "$tmp/out")"
+PATH=$path
+EXTRA_ENV=(PLANWRIGHT_LAUNCH_RECORD_SECONDS=soon)
+if write 2>/dev/null; then fail "g2: a limit that is no number was taken"; fi
+EXTRA_ENV=(CASE=1)
+printf 'ok: g2 neither verb runs past its limit\n'

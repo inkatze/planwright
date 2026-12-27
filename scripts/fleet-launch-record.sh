@@ -6,7 +6,9 @@
 #
 # A part that cannot be read is recorded as such and never compares equal.
 # Exit: 0 written, or no difference; 1 `check` found differences; 2 usage, or
-# no usable record or key; 3 the record could not be written.
+# no usable record or key; 3 the record could not be written. Neither verb runs
+# longer than PLANWRIGHT_LAUNCH_RECORD_SECONDS (default 120): past it `write`
+# is 3 and `check` 2.
 set -uf
 LC_ALL=C
 export LC_ALL
@@ -63,7 +65,19 @@ fi
 verb=$1
 state=$2
 shift 2
-case $verb in write | check | field | args) ;; *) usage ;; esac
+case $verb in
+  write | check)
+    limit=${PLANWRIGHT_LAUNCH_RECORD_SECONDS:-120}
+    case $limit in '' | 0* | *[!0-9]*) die 'PLANWRIGHT_LAUNCH_RECORD_SECONDS must be a whole number of seconds' ;; esac
+    rc=0
+    /bin/sh "$script_dir/bounded-run.sh" -k 2 "$limit" /bin/sh "$script_dir/$me" "_$verb" "$state" "$@" </dev/null || rc=$?
+    [ "$rc" != 124 ] || die "the launch record was not worked out within ${limit}s" "$([ "$verb" = write ] && echo 3 || echo 2)"
+    exit "$rc"
+    ;;
+  _write | _check) verb=${verb#_} ;;
+  field | args) ;;
+  *) usage ;;
+esac
 record=$state/launch-record
 
 # record_ok: the record is a regular file of this format, written to its end.
@@ -894,16 +908,14 @@ set -f
 parts_digest || die 'the launch record could not be worked out' "$([ "$verb" = write ] && echo 3 || echo 2)"
 
 if [ "$verb" = check ]; then
-  awk -F '\t' '
-    $1 != "part" { next }
-    FILENAME == ARGV[1] { was[$2] = $3; next }
-    { now[$2] = $3 }
-    END {
-      for (p in was) if (!(p in now) || was[p] != now[p] || was[p] == "unread") bad[p] = 1
-      for (p in now) if (!(p in was)) bad[p] = 1
-      for (p in bad) print p
-    }' "$record" "$parts" | sort >"$work/differences"
-  cat "$work/differences"
+  # Whole lines, sorted: two parts can have one name, as two installs of a
+  # plugin do, and each has to find its like.
+  { awk -F '\t' '$1 == "part"' "$record" >"$work/recorded" && sort "$work/recorded" >"$work/was" \
+    && sort "$parts" >"$work/now" && comm -3 "$work/was" "$work/now" >"$work/single" \
+    && awk -F '\t' '$3 == "unread"' "$work/was" "$work/now" >>"$work/single" \
+    && sed "s/^$TAB//" "$work/single" >"$work/lines" && cut -f 2 "$work/lines" >"$work/names-only" \
+    && sort -u "$work/names-only" >"$work/differences" && cat "$work/differences"; } \
+    || die 'the launch record could not be compared'
   [ ! -s "$work/differences" ] || exit 1
   exit 0
 fi
