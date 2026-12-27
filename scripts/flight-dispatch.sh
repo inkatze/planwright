@@ -587,8 +587,9 @@ sh_quote() {
   printf "'%s'" "$(printf '%s' "$1" | sed "s/'/'\\\\''/g")"
 }
 
-# sh_word <word>: bare when the shell reads it as itself, else quoted. For a
-# command word: the worker's command guard approves only a bare one.
+# sh_word <word>: bare when the shell reads it as itself, else quoted. For the
+# paths in the commands the brief prints. The worker's command guard approves
+# only a bare command word.
 sh_word() {
   case $1 in
     '' | *[!A-Za-z0-9_./:@%,+-]*) sh_quote "$1" ;;

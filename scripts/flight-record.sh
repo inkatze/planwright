@@ -14,6 +14,7 @@
 #   <!-- planwright:flight-record id=<flight-id> home=<pr|file> -->
 #   ## Summary / ## Verification / a short fact list      (the human lead)
 #   <details> ... </details>                              (the full contract)
+#   <!-- markdownlint-disable-file -->                    (file home, lint off)
 #   <!-- markdownlint-configure-file ... -->              (file home only)
 #   <!-- planwright:flight-record-end -->
 #
@@ -30,8 +31,8 @@
 # lands where a repository limits code-block lines, unless that repository
 # turns inline lint configuration off. markdownlint obeys a directive inside a
 # fence too, so a file-home record whose ask, public summary, or grounds quote
-# one that turns a rule on or sets its options turns the lint off for itself.
-# Worker-authored inputs
+# an enable or a configure-file directive turns the lint off for itself, above
+# the quotes and again below each. Worker-authored inputs
 # are stripped the same way and normalized for the markdown lint (trailing
 # whitespace, blank-line runs, edge blank lines), and refused, never
 # otherwise rewritten, when they carry a
@@ -195,7 +196,7 @@ GROUNDS_MAX=1024
 # The line length the file home's record sets for its own markdown lint: over
 # INPUT_MAX, so no line it can quote reaches it.
 LINT_LINE_MAX=1000000
-# For a record quoting a markdownlint directive that turns a rule on: the
+# For a record quoting a markdownlint enable or configure-file directive: the
 # setting that turns every rule off from its line down, and the options of the
 # rules that read a code block's lines or the blank line after it, since a
 # quoted directive also reaches the lines between it and that setting.
@@ -829,8 +830,9 @@ render_to() {
       printf '| not fired | | | | | | | | | | not fired: the file home opens no PR, and the point fires only once a draft PR exists | | |\n'
     fi
     printf '\n</details>\n\n'
-    # Not a disable comment around each quote: markdownlint obeys directives
-    # inside a fence, so a quoted enable would undo it. Rule names ignore case
+    # The line limit is a setting, not a disable comment around each quote:
+    # markdownlint obeys directives inside a fence, so a quoted enable would
+    # undo a disable above it. Rule names ignore case
     # and the key added last wins, but a key already set keeps its place: hence
     # below every input, and in a casing no config or quote is likely to use,
     # or a `line-length` set after `MD013` would override it. The last file-wide
