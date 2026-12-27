@@ -248,23 +248,26 @@ func (p *panelRead) readWorkers(ctx context.Context) error {
 	return nil
 }
 
-// panelRun reads the newest run opened in the worker's worktree since its
-// session was last registered. A worktree can serve one session or branch after
-// another, so an earlier run, or one of another branch, is not the worker's;
-// an adopted run names no branch.
+// panelRun reads the newest run opened in the worker's worktree. A worktree can
+// serve one session or branch after another, so a run opened before the session
+// was last registered is not the worker's, and one of another branch says that
+// the worktree has moved on; an adopted run names no branch.
 func panelRun(ctx context.Context, tx *sql.Tx, w *PanelWorker) error {
 	if w.Worktree == "" {
 		return nil
 	}
-	var run int64
-	err := tx.QueryRowContext(ctx, `SELECT r.id FROM step_runs r LEFT JOIN step_units u ON u.id=r.unit
-		WHERE r.worktree=?1 AND (?2='' OR u.branch IS NULL OR u.branch=?2) AND r.opened>=?3 ORDER BY r.opened DESC, r.id DESC LIMIT 1`,
-		w.Worktree, w.Branch, max(w.Created.UnixNano(), w.Registered.UnixNano())).Scan(&run)
+	var run, opened int64
+	var branch string
+	err := tx.QueryRowContext(ctx, `SELECT r.id, r.opened, coalesce(u.branch,'') FROM step_runs r LEFT JOIN step_units u ON u.id=r.unit
+		WHERE r.worktree=? ORDER BY r.opened DESC, r.id DESC LIMIT 1`, w.Worktree).Scan(&run, &opened, &branch)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil
 	}
 	if err != nil {
 		return err
+	}
+	if opened < max(w.Created.UnixNano(), w.Registered.UnixNano()) || (w.Branch != "" && branch != "" && branch != w.Branch) {
+		return nil
 	}
 	if w.Points, err = readStepPoints(ctx, tx, run); err != nil {
 		return err

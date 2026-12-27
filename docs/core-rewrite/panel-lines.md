@@ -45,7 +45,8 @@ cannot be told from words.
   one-off change" or "a piece of work". Without a record of its steps, or
   while the step machine does not decide, what it is doing is unknown. Every
   open session of the unit or scope shares its line, and only steps recorded
-  since a session was last registered are its own. A worker whose process has ended is said
+  since a session was last registered are its own, and none once its
+  worktree's newest run is of another branch. A worker whose process has ended is said
   to have ended, never to be at its last step. A point is said to have
   stopped once a step that stops it has failed or halted. A session is the program's when
   its row, or the nearest of its owners that names a program, names this one;

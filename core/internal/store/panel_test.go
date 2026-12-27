@@ -128,8 +128,7 @@ func TestThePanelReadsAWorkersNewestRun(t *testing.T) {
 	launched(t, s, Session{ID: "none", Type: call.HeadlessWorker, Program: "alpha"}, Launch{})
 	openRun(t, s, "/w", "b", "r1", "pre-implementation")
 	openRun(t, s, "/w", "b", "r2", "convergence")
-	openRun(t, s, "/w", "elsewhere", "r3", "post-pr")
-	openRun(t, s, "/w2", "b", "r4", "pre-pr")
+	openRun(t, s, "/w2", "b", "r3", "pre-pr")
 	workers := readPanel(t, o).Workers
 	if len(workers) != 2 {
 		t.Fatalf("the workers read are %+v", workers)
@@ -145,6 +144,10 @@ func TestThePanelReadsAWorkersNewestRun(t *testing.T) {
 				t.Errorf("a worker with no worktree has the points %+v", w.Points)
 			}
 		}
+	}
+	openRun(t, s, "/w", "elsewhere", "r4", "post-pr")
+	if w := readPanel(t, o).Workers[0]; w.ID != "a" || w.Points != nil {
+		t.Errorf("once its worktree is on another branch the worker reads %+v", w)
 	}
 }
 
