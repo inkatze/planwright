@@ -816,9 +816,9 @@ ref_parked() {
 # branch_parked <branch> <id>: print the entry's text, and succeed, when every
 # copy of the branch, local and origin's, can be read and each with commits
 # beyond base reads as parked. Work may also sit in a copy that is not here: a
-# pull request must be open to park at all, and with one, or while pull requests
-# cannot be read, origin's copy must be here. A git call that fails parks
-# nothing, and neither does a branch with commits under another remote.
+# pull request, when there is one, must be open, and with one, or while pull
+# requests cannot be read, origin's copy must be here. A git call that fails
+# parks nothing, and neither does a branch with commits under another remote.
 branch_parked() (
   # A variable from a hook or an outer git command can move the repository or
   # the root its paths are read from. What it named above must be the same one.
