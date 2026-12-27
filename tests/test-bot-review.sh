@@ -31,6 +31,14 @@ ok() { echo "ok: $1"; }
 forge_reset
 checks "$BUILD" "$(agent_check COMPLETED SUCCESS)"
 both "a finished PR-Agent check on the head" yes
+: >"$tmp/calls"
+ask_flip "$repo_root/scripts" >"$tmp/f.out" 2>&1
+mv "$tmp/calls" "$tmp/calls.flip"
+if grep -q '^pr view' "$tmp/calls.flip"; then ok "the flip's reads are logged"; else fail "the flip's reads were not logged"; fi
+if grep -q 'comments(first: 100\|pulls/7/reviews' "$tmp/calls.flip"; then fail "a finished check cost the flip a comment or review read"; else ok "a finished check costs the flip no comment or review read"; fi
+forge_reset
+checks "$BUILD" "$(agent_check COMPLETED NEUTRAL)"
+both "a PR-Agent check that finished neutral" yes
 forge_reset
 checks "$BUILD" "$(agent_check IN_PROGRESS '')"
 both "a PR-Agent check still running" no
@@ -53,6 +61,9 @@ reviews "$(cubic "$CB" "$head" "**cubic reached this workspace's review limit.**
 both "cubic's refusal" no
 reviews "$(cubic alice "$head" '**0 issues found across 2 files.**')"
 both "a person's review in cubic's shape" no
+reviews "$(cubic "$CB" "$head" '**0 issues found across 2 files.**')"
+: >"$forge/reviews.json.partial"
+both "cubic's review of the head in a read that then fails" no "the pull request's reviews could not be read"
 rm -f "$forge/reviews.json"
 both "reviews that cannot be read" no "the pull request's reviews could not be read"
 
@@ -120,6 +131,19 @@ case $R_OUT$F_OUT in
   *request-reviewer.sh*) fail "the advice sends a label-started review to the reviewer request" ;;
   *) ok "neither sends it to the reviewer request" ;;
 esac
+LABEL_STEP="add the bot-review label (gh pr edit --add-label bot-review"
+gitr config color.ui always
+both "the same workflow, with git told to colour every answer" no "$LABEL_STEP"
+gitr config --unset color.ui
+kept_wf=$wf
+gitr rm -q --cached .github/workflows/pr-agent.yml
+rm -f "$wf"
+wf="$repo/.github/workflows/pr-agént.yml"
+workflow 'ready_for_review, review_requested, labeled' "$LABEL_FILTER"
+forge_reset
+both "the same workflow, under a name git quotes" no "$LABEL_STEP"
+rm -f "$wf"
+wf=$kept_wf
 workflow 'ready_for_review, review_requested' ''
 forge_reset
 both "a workflow only a review request starts" no "request a review (scripts/request-reviewer.sh)"
@@ -169,6 +193,10 @@ printf 'head\t%s\ncheck\tPR-Agent\tSUCCESS\n' "$head" >"$tmp/a=b"
 (cd "$tmp" && /bin/bash "$repo_root/scripts/bot-review.sh" judge --evidence a=b) >"$tmp/eq.out" 2>&1
 RC=$? OUT=$(cat "$tmp/eq.out") ERR=''
 expect_rc "an evidence path holding an equals sign is read as a path" 0
+printf 'head\t%s\ncheck\tPR-Agent\tIN_PROGRESS\n' "$head" >"$tmp/going"
+helper judge --evidence "$tmp/going"
+expect_rc "a check still running is no review" 4
+if [ "$(printf '%s\n' "$OUT" | head -n 1)" = "unsettled${tab}PR-Agent is IN_PROGRESS" ]; then ok "and is named unsettled"; else fail "a check still running reads: $OUT"; fi
 # Commit ids that read as equal numbers are still different commits.
 other_commit() { # other_commit <head> <marked commit>
   {

@@ -30,6 +30,9 @@ advised() { # advised <label> <step>: both answers of the last ask name the step
   case $R_OUT in *"$2"*) ok "$1: the readiness check names the step" ;; *) fail "$1: the readiness check lacks '$2': $R_OUT" ;; esac
   case $F_OUT in *"$2"*) ok "$1: the flip names the step" ;; *) fail "$1: the flip lacks '$2': $F_OUT" ;; esac
 }
+unadvised() { # unadvised <label>: neither answer of the last ask asks for a new head, as a further run reviews this one
+  case $R_OUT$F_OUT in *"push a new head"*) fail "$1: a new head is asked for: $R_OUT $F_OUT" ;; *) ok "$1: no new head is asked for" ;; esac
+}
 
 comment_run
 both "a run started by a comment, its review posted, no check on the head" yes
@@ -75,6 +78,14 @@ both "a person's comment in the review's shape" no "run 4475.1 posted no review"
 comment_run
 comments "$(review "$BOT" "$POSTED")" "$(marker "$BOT" 4475.1 "$OLD" success)"
 both "a review of an older head" no "names 111111111111, not the head"
+unadvised "a review of an older head"
+comment_run
+jq -c --arg h "$head" '.data.repository.pullRequest.comments.nodes = [{author: {login: "alice", __typename: "User"}, editor: null,
+  createdAt: "2026-12-24T10:09:00Z", lastEditedAt: null,
+  body: ("<!-- pr-agent-run: id=" + ("1" * 200000) + ".1 head=" + $h + " status=success -->")}]' "$forge/comments.json" >"$tmp/long.json"
+mv "$tmp/long.json" "$forge/comments.json"
+both "a marker's line with an id no run has" no "no PR-Agent run"
+case $R_OUT$F_OUT in *11111111111111111111*) fail "the overlong id reached an answer" ;; *) ok "and neither names it" ;; esac
 comment_run
 comments "$(review "$BOT" "$POSTED")" "$(marker "$BOT" 4475.1 "${head:0:12}" success)"
 both "a marker naming only part of the head" no "not the head"
@@ -91,6 +102,10 @@ both "another run's review, posted after this one's marker" no "run 4475.1 poste
 comment_run
 comments "$(review "$BOT" "$POSTED")" "$(marker "$BOT" 4475.1 "$head" failure)"
 both "a run that failed" no "reports failure"
+unadvised "a run that failed"
+comment_run
+attempt 4475 1 PR-Agent completed neutral
+both "a run that finished neutral" yes
 comment_run
 attempt 4475 1 PR-Agent in_progress ''
 both "a run still going" no "attempt 4475.1 is IN_PROGRESS"
@@ -144,8 +159,14 @@ rm -rf "$forge/attempt-4475"
 both "an attempt that cannot be read" no "attempt 4475.1 was not read"
 advised "an attempt that cannot be read" "ask again once run 4475.1 has finished and can be read"
 comment_run
+: >"$forge/attempt-4475/attempts/1.json.partial"
+both "an attempt in a read that then fails" no "attempt 4475.1 was not read"
+comment_run
 printf 'not json\n' >"$forge/attempt-4475/attempts/1.json"
 both "an attempt record that does not parse" no "attempt 4475.1 was not read"
+comment_run
+: >"$forge/comments.json.partial"
+both "a good run's comments in a read that then fails" no "the pull request's comments could not be read"
 comment_run
 rm -f "$forge/comments.json"
 both "comments that cannot be read" no "the pull request's comments could not be read"

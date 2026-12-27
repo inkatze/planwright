@@ -78,7 +78,8 @@ readonly WORKFLOW_BOT='github-actions[bot]'
 script_dir=$(cd "$(dirname "$0")" && pwd) || exit 2
 
 # GraphQL gives a comment's last editor beside its author, and the judge goes
-# by both.
+# by both. Anyone can write a marker's line, so its ids are held to the length
+# of a real one: the judge's answer names them, and has to stay short.
 # shellcheck disable=SC2016 # a GraphQL query
 COMMENT_QUERY='
   query($owner: String!, $name: String!, $number: Int!, $endCursor: String) {
@@ -94,7 +95,7 @@ COMMENT_ROWS='
   | (if .lastEditedAt != null and $author == $bot then (.editor | login | clean) else $author end) as $who
   | ((.lastEditedAt // .createdAt // "") | clean) as $at | ((.body // "") | tostring) as $body
   | (($body | split("\n")[0]
-      | capture("^<!-- pr-agent-run: id=(?<id>[0-9]+\\.[0-9]+) head=(?<head>[0-9a-f]*) status=(?<status>[a-z_]+) -->$")?) as $m
+      | capture("^<!-- pr-agent-run: id=(?<id>[0-9]{1,20}\\.[0-9]{1,6}) head=(?<head>[0-9a-f]*) status=(?<status>[a-z_]+) -->$")?) as $m
       | "botmark\t" + $who + "\t" + $m.id + "\t" + $m.head + "\t" + $m.status + "\t" + $at + "\t" + $author),
     (if ($body | contains("<!-- pr-agent:review:")) and ($body | gsub("<!--[^>]*-->"; "") | test("[^\\s]"))
      then "botreview\t" + $who + "\t" + $at else empty end)'

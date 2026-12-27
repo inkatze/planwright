@@ -25,7 +25,7 @@ workflow() {
     [ -z "$2" ] || printf '    if: %s\n' "$2"
     printf '    env:\n      PR_AGENT_IMAGE: pragent/pr-agent@sha256:0\n'
   } >"$wf"
-  gitr add .github/workflows/pr-agent.yml
+  gitr add .github/workflows
   gitr commit -q -m 'ci: the bot review'
   head=$(gitr rev-parse HEAD)
   run=$(/bin/bash "$repo_root/scripts/step-record.sh" --worktree "$repo" new-run)

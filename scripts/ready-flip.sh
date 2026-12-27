@@ -1000,7 +1000,8 @@ pred_ci() {
   git grep -qE '^[^#]*pragent/pr-agent' "$HEAD_SHA" -- '.github/workflows/*.yml' 2>/dev/null
   if [ "$?" != 1 ]; then
     bot=true
-    starts=$(git grep -lE '^[^#]*pragent/pr-agent' "$HEAD_SHA" -- '.github/workflows/*.yml' 2>/dev/null \
+    # Plain names, whatever the user's git settings, so each reads back.
+    starts=$(git -c core.quotePath=false grep --no-color -lE '^[^#]*pragent/pr-agent' "$HEAD_SHA" -- '.github/workflows/*.yml' 2>/dev/null \
       | while IFS= read -r file; do git show "$file" 2>/dev/null; done \
       | /bin/bash "$SCRIPTS/bot-review.sh" starts 2>/dev/null) || starts=-
   fi
