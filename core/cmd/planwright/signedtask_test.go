@@ -166,6 +166,13 @@ func TestATaskAnotherHostDispatchedStartsHere(t *testing.T) {
 	d.starts(started, d.task("--name", "a-review", "--kind", "reviewer")...)
 }
 
+func TestADryRunRecordsNoDispatchOfAnotherHost(t *testing.T) {
+	d := newTaskDesk(t)
+	d.script("mission-control-launch.sh", vouched)
+	d.starts(started, d.task("--dispatched", word, "--dry-run")...)
+	d.refuses(notByLaunch, d.task()...)
+}
+
 func TestAnotherHostsWordIsForTheTaskOfItsLaunchAlone(t *testing.T) {
 	d := newTaskDesk(t)
 	d.script("mission-control-launch.sh", vouched)
