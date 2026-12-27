@@ -77,8 +77,10 @@
 #                                          other-plan (another plan's task is
 #                                          not completed; blocked,
 #                                          deps-unmet). Class parked is a
-#                                          parked task, <why> its entry's text.
-#                                          <why> quotes the line raw: callers
+#                                          parked task: <why> says so and ends
+#                                          with its entry's text, <line> is its
+#                                          Dependencies line, not the entry's.
+#                                          <why> quotes the text raw: callers
 #                                          sanitize.
 #   closed-pr<TAB><id><TAB><number>        the task is in progress only by a
 #                                          branch whose latest PR was closed
