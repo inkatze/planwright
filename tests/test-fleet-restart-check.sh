@@ -14,6 +14,9 @@
 #       difference`
 #   k7  a name that starts with a dash is recorded like any other
 #   k8  a folder that is there already is refused and left as it is
+#   k9  a program the worktree's own git configuration names never runs, and a
+#       file under its filter still counts
+#   k10 a folder inside a repository git cannot read is no plain folder
 #
 # Hermetic; runs standalone under /bin/bash (bash 3.2).
 set -u
@@ -139,6 +142,27 @@ rc=$?
 printf 'changed\n' >"$wt/tracked"
 printf 'ok: k6 a comparison with no room is no clean one\n'
 
+planted="$tmp/planted"
+printf '#!/bin/sh\n: >"%s"\ncat\n' "$tmp/ran" >"$planted"
+chmod +x "$planted"
+printf 'other filter=planted\ntracked filter=planted\n' >"$wt/.gitattributes"
+g config core.fsmonitor "$planted"
+g config filter.planted.clean "$planted"
+g config filter.planted.process "$planted"
+g config filter.planted.required true
+rm -f "$tmp/ran"
+printf 'z\n' >"$wt/other"
+take || fail "k9: the record could not be taken"
+out=$(compare) || fail "k9: nothing changed, yet: $out"
+printf 'y\n' >"$wt/other"
+out=$(compare)
+[ "$out" = 'the file other' ] || fail "k9: a changed file under a filter must be named, got: $out"
+[ ! -e "$tmp/ran" ] || fail "k9: a program the worktree names was run"
+for c in core.fsmonitor filter.planted.clean filter.planted.process filter.planted.required; do g config --unset "$c"; done
+rm "$wt/.gitattributes"
+printf 'two\n' >"$wt/other"
+printf 'ok: k9 no program of the worktree runs and its files still count\n'
+
 ln -s target "$wt/-n"
 git -c init.defaultBranch=main init -q "$wt/-x" || fail "k7: cannot create the inner repository"
 printf 'inner\n' >"$wt/-x/file"
@@ -195,4 +219,10 @@ wt="$tmp/plain"
 mkdir "$wt"
 take || fail "k5: a folder that is no worktree must be recorded as one"
 out=$(compare) || fail "k5: an unchanged plain folder must be no difference: $out"
+mkdir "$tmp/broken" "$tmp/broken/sub"
+printf 'gitdir: /no/such/folder\n' >"$tmp/broken/.git"
+wt="$tmp/broken/sub"
+take 2>/dev/null
+[ $? = 3 ] || fail "k10: a folder inside a repository that cannot be read must be exit 3"
+printf 'ok: k10 a folder of a repository git cannot read is refused\n'
 printf 'ok: k5 a cut record is refused, a plain folder recorded\n'

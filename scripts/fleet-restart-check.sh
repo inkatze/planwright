@@ -51,10 +51,12 @@ else
   die 'no sha256sum or shasum on this host' 3
 fi
 
-# The worktree is named by its argument alone, and no read may refresh its
-# index: a restart writes nothing there.
-unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR GIT_OBJECT_DIRECTORY \
-  GIT_ALTERNATE_OBJECT_DIRECTORIES GIT_NAMESPACE GIT_CONFIG_PARAMETERS GIT_CONFIG_COUNT
+# The session may have written its worktree's git configuration, so no program
+# that names is run (untrusted-git-lib.sh). A file under a filter then reads as
+# changed and is recorded like any other. No read may refresh the index either:
+# a restart writes nothing there.
+# shellcheck source=scripts/untrusted-git-lib.sh
+. "$script_dir/untrusted-git-lib.sh"
 gitw() { GIT_OPTIONAL_LOCKS=0 git -C "$wt" "$@"; }
 
 # work_files <out>: `<kind> <digest> <name>` per changed or untracked file,
@@ -109,8 +111,14 @@ work_files() {
 
 # tree_state <dir>: head, branch, index and files of the worktree into <dir>.
 tree_state() {
-  if ! gitw rev-parse --is-inside-work-tree >/dev/null 2>&1; then
-    [ ! -e "$wt/.git" ] || return 1
+  if ! pw_untrusted_git_env "$wt" || ! gitw rev-parse --is-inside-work-tree >/dev/null 2>&1; then
+    # A plain folder only where nothing above it is a repository either.
+    ts_d=$(cd -P -- "$wt" && pwd -P) || return 1
+    while :; do
+      [ ! -e "${ts_d%/}/.git" ] && [ ! -L "${ts_d%/}/.git" ] || return 1
+      case $ts_d in / | '') break ;; esac
+      ts_d=${ts_d%/*}
+    done
     printf 'no git worktree\n' >"$1/head"
     : >"$1/branch" && : >"$1/index" && : >"$1/files"
     return
