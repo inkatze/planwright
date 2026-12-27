@@ -546,11 +546,12 @@ func TestThePanelReadsNoStoreOthersCanReach(t *testing.T) {
 	}
 }
 
-func TestAnItemThatNamesNoProgramIsItsOwnersPrograms(t *testing.T) {
+func TestAnItemThatNamesNoProgramIsItsOwnerSessionsProgram(t *testing.T) {
 	t.Parallel()
 	ctx, o := t.Context(), options(t)
 	s := open(t, o)
 	launched(t, s, Session{ID: "lead-beta", Type: call.HeadlessWorker, Program: "beta"}, Launch{})
+	launched(t, s, Session{ID: "operator", Type: call.HeadlessWorker, Program: "beta"}, Launch{})
 	launched(t, s, Session{ID: "lead", Type: call.HeadlessWorker, Program: "alpha"}, Launch{})
 	for id, owner := range map[string]string{
 		"role beta": RoleOwner("beta"), "session beta": SessionOwner("lead-beta"),
@@ -567,10 +568,10 @@ func TestAnItemThatNamesNoProgramIsItsOwnersPrograms(t *testing.T) {
 		t.Fatal(err)
 	}
 	r := readPanel(t, o)
-	if got, want := itemsOf(r.Waiting), []string{"operator failure", "role alpha failure", "session alpha failure", "stray failure"}; !slices.Equal(got, want) {
+	if got, want := itemsOf(r.Waiting), []string{"operator failure", "role alpha failure", "role beta failure", "session alpha failure", "stray failure"}; !slices.Equal(got, want) {
 		t.Errorf("the operator's items are %q, want %q", got, want)
 	}
-	if got, want := itemsOf(r.Ready), []string{"operator readiness", "role alpha readiness", "session alpha readiness", "stray readiness"}; !slices.Equal(got, want) {
+	if got, want := itemsOf(r.Ready), []string{"operator readiness", "role alpha readiness", "role beta readiness", "session alpha readiness", "stray readiness"}; !slices.Equal(got, want) {
 		t.Errorf("the ready items are %q, want %q", got, want)
 	}
 }

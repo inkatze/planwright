@@ -221,14 +221,15 @@ func (p *panelRead) programOf(id string) string {
 	return ""
 }
 
-// itemProgram is the program an item names, itself, by its source or by its
-// owner; "" when none does.
+// itemProgram is the program an item names, itself, by its source or by the
+// session that owns it; "" when none does. The role that owns it names none: an
+// item that finds no owner goes to the escalation hub's.
 func (p *panelRead) itemProgram(it Item) string {
 	named := cmp.Or(it.Program, p.programOf(it.Source))
-	if role, ok := strings.CutPrefix(it.Owner, rolePrefix); ok {
-		return cmp.Or(named, role)
+	if owner, ok := strings.CutPrefix(it.Owner, sessionPrefix); ok {
+		return cmp.Or(named, p.programOf(owner))
 	}
-	return cmp.Or(named, p.programOf(strings.TrimPrefix(it.Owner, sessionPrefix)))
+	return named
 }
 
 func (p *panelRead) shows(program string) bool { return program == "" || program == p.program }

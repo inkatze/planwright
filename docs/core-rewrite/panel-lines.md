@@ -63,10 +63,10 @@ cannot be told from words.
   answered; a permission prompt waits until it is answered or its session ends.
   An item whose owner is no live session, a session whose process has ended, or
   a role none holds, is the operator's here. An item is of the program it names,
-  else of its sender's, else of its owner's, and of every program when none is
-  known. A question a session put to the operator stays when that session has
-  ended; one only on a session's screen goes with that session, and one of a
-  permission prompt goes with the prompt unless a session shows it. A
+  else of its sender's, else of the session's that owns it, and of every program
+  when none is known. A question a session put to the operator stays when that
+  session has ended; one only on a session's screen goes with that session, and
+  one of a permission prompt goes with the prompt unless a session shows it. A
   question's line starts with "A question for you".
 - **A ready pull request** is one whose newest `readiness` inbox item is open
   and names the commit found ready. One that names no commit is not known to be
