@@ -36,7 +36,8 @@ LABEL_FILTER="contains(' ready_for_review: review_requested: labeled:bot-review 
 workflow 'ready_for_review, review_requested, labeled' "$LABEL_FILTER"
 
 # The forge: JSON files under $forge, each answer run through the caller's
-# --jq when it gives one. A missing file is a failed read.
+# --jq when it gives one. A missing file is a failed read, and one with a
+# .partial beside it fails after it answered. Each call is logged to $tmp/calls.
 forge="$tmp/forge"
 mkdir -p "$forge" "$tmp/bin"
 cat >"$tmp/bin/gh" <<EOF
@@ -46,7 +47,13 @@ for a in "\$@"; do
   [ "\$prev" != --jq ] || jqp=\$a
   prev=\$a
 done
-answer() { [ -f "$forge/\$1" ] && exec jq -r "\$jqp" "$forge/\$1"; echo 'HTTP 502' >&2; exit 1; }
+printf '%s\n' "\$*" >>"$tmp/calls"
+answer() {
+  [ ! -f "$forge/\$1.partial" ] || { jq -r "\$jqp" "$forge/\$1"; exit 1; }
+  [ -f "$forge/\$1" ] && exec jq -r "\$jqp" "$forge/\$1"
+  echo 'HTTP 502' >&2
+  exit 1
+}
 case "\$1 \$2" in
   'pr view') answer pr.json ;;
   'api graphql') case "\$*" in
@@ -59,11 +66,11 @@ for a in "\$@"; do
   case \$a in
     */pulls/7/reviews*) answer reviews.json ;;
     */actions/runs/*/attempts/*/jobs*) a=\${a##*/runs/} && answer "attempt-\${a%/jobs*}.json" ;;
-    # The REST comment list and the attempt's own record hold the same pull
-    # request.
     */actions/runs/*/attempts/*)
-      jq -c '.jobs[0] | {name: .workflow_name, run_started_at: .created_at, status, conclusion}' "$forge/attempt-\${a##*/runs/}.json" | jq -r "\$jqp"
+      run=\$(jq -ce .run "$forge/attempt-\${a##*/runs/}.json") || exit 1
+      printf '%s\n' "\$run" | jq -r "\$jqp"
       exit ;;
+    # The REST comment list holds the same pull request.
     */issues/7/comments*)
       jq -c '[.data.repository.pullRequest.comments.nodes[] | {user: {login: (.author.login + (if .author.__typename == "Bot" then "[bot]" else "" end))},
         updated_at: (.lastEditedAt // .createdAt), body}]' "$forge/comments.json" | jq -r "\$jqp"
@@ -101,12 +108,20 @@ cubic() { # cubic <login> <commit> <summary>
   jq -nc --arg l "$1" --arg c "$2" --arg s "$3" '{user: {login: $l}, commit_id: $c,
     body: ("<!-- cubic:review-summary:start -->\n" + $s + "\n<!-- cubic:review-summary:end -->")}'
 }
-attempt() { # attempt <run> <attempt> <workflow> <status> <conclusion>
+attempt() { # attempt <run> <attempt> <workflow> <status> <conclusion> [<event>]: its one job ends as it does
   mkdir -p "$forge/attempt-$1/attempts"
   # Triggered at 09:50 and held until its job started at 10:00.
-  jq -nc --arg n "$3" --arg s "$4" --arg c "$5" '{total_count: 1, jobs: [{name: $n, workflow_name: $n,
-    created_at: "2026-12-24T09:50:00Z", started_at: "2026-12-24T10:00:00Z", status: $s,
-    conclusion: (if $c == "" then null else $c end)}]}' >"$forge/attempt-$1/attempts/$2.json"
+  jq -nc --arg n "$3" --arg s "$4" --arg c "$5" --arg e "${6:-issue_comment}" '
+    {status: $s, conclusion: (if $c == "" then null else $c end)} as $end
+    | {run: ({name: $n, event: $e, run_started_at: "2026-12-24T09:50:00Z"} + $end),
+       jobs: [{name: $n, workflow_name: $n, started_at: "2026-12-24T10:00:00Z"} + $end]}' >"$forge/attempt-$1/attempts/$2.json"
+}
+jobs() { # jobs [<name>=<conclusion>...]: the jobs of attempt 4475.1, each started at 10:00; an empty conclusion still runs
+  printf '%s\n' "$@" | jq -Rsc 'split("\n") | map(select(. != "") | split("=") | {name: .[0], workflow_name: "PR-Agent",
+    started_at: "2026-12-24T10:00:00Z", status: (if .[1] == "" then "in_progress" else "completed" end),
+    conclusion: (if .[1] == "" then null else .[1] end)})' >"$tmp/jobs.json"
+  jq -c --slurpfile j "$tmp/jobs.json" '.jobs = $j[0]' "$forge/attempt-4475/attempts/1.json" >"$tmp/jobs.new" \
+    && mv "$tmp/jobs.new" "$forge/attempt-4475/attempts/1.json"
 }
 BOT='github-actions[bot]'
 CB='cubic-dev-ai[bot]'
@@ -127,6 +142,7 @@ reviews() { printf '%s\n' "$@" | jq -sc . >"$forge/reviews.json"; }
 # forge_reset: a green draft whose head no bot reviewed.
 forge_reset() {
   rm -rf "$forge"/attempt-*
+  rm -f "$forge"/*.partial
   comments
   printf '[]\n' >"$forge/reviews.json"
   checks "$BUILD"

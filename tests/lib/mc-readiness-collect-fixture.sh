@@ -83,8 +83,9 @@ cat >"$tmp/comments.json" <<EOF
  {"author": {"__typename": "Bot", "login": "github-actions"}, "createdAt": "2026-11-18T01:04:00Z",
   "body": "<!-- pr-agent-run: id=x.1 head=$head status=success -->"}]}}}}}
 EOF
-attempt_jobs() { # attempt_jobs <started> <status> <conclusion as json>
-  printf '{"jobs": [{"name": "PR-Agent", "workflow_name": "PR-Agent", "started_at": "%s", "status": "%s", "conclusion": %s}]}\n' "$1" "$2" "$3"
+attempt_jobs() { # attempt_jobs <job started> <status> <conclusion as json>: an attempt's own record with its jobs in it
+  printf '{"name": "PR-Agent", "event": "issue_comment", "run_started_at": "2026-11-18T00:45:00Z", "status": "%s", "conclusion": %s,
+    "jobs": [{"name": "PR-Agent", "started_at": "%s", "status": "completed", "conclusion": "success"}]}\n' "$2" "$3" "$1"
 }
 attempt_jobs 2026-11-18T00:50:00Z completed '"success"' >"$tmp/attempt-4475-3.json"
 attempt_jobs 2026-11-18T00:55:00Z in_progress null >"$tmp/attempt-4476-1.json"
@@ -126,7 +127,7 @@ case "\$1 \$2" in
   esac
   exec jq -r "\$jqp" "$tmp/threads.json" ;;
   "api repos/acme/web/actions/runs?"*) exec jq -r "\$jqp" "$tmp/runs.json" ;;
-  "api repos/acme/web/actions/runs/"*/attempts/*/jobs*)
+  "api repos/acme/web/actions/runs/"*/attempts/*)
     a=\${2#repos/acme/web/actions/runs/}
     a=\${a%/jobs*}
     f="$tmp/attempt-\${a%%/*}-\${a##*/}.json"

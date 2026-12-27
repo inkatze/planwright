@@ -25,8 +25,8 @@ Usage:
             one per run marker comment (`<!-- pr-agent-run: ... -->`, the
             line .github/workflows/pr-agent.yml writes; change them together)
         botattempt<TAB><run>.<attempt><TAB><workflow><TAB><started><TAB><conclusion>
-            the job of the attempt behind a marker github-actions[bot] wrote
-            for the head: when it began to run and how it ended
+            the attempt behind a marker github-actions[bot] wrote for the
+            head: when its job began to run, and how the whole attempt ended
         botreview<TAB><login><TAB><time>
             one per comment in the shape of a PR-Agent review that holds text
             A comment's <login> is its author, or its last editor when it is
@@ -96,16 +96,19 @@ COMMENT_ROWS='
       | "botmark\t" + $who + "\t" + $m.id + "\t" + $m.head + "\t" + $m.status + "\t" + $at + "\t" + $author),
     (if ($body | contains("<!-- pr-agent:review:")) and ($body | gsub("<!--[^>]*-->"; "") | test("[^\\s]"))
      then "botreview\t" + $who + "\t" + $at else empty end)'
-# The job and not the attempt: a run held behind another is triggered long before
-# its job starts, and the other posts its review in between.
+# The start is the job's: a run held behind another is triggered long before its
+# job starts, and the other posts its review in between. The end is the
+# attempt's own, as one job can finish green beside another that did not.
+ATTEMPT_START='
+  ((.jobs | map(select((.name // "") | test("^PR-Agent( |$)"))) + .)[0] // error("no job"))
+  | (.started_at // "") | tostring | gsub("[\t\r\n]"; " ")'
 ATTEMPT_ROW='
   def clean: tostring | gsub("[\t\r\n]"; " ");
-  ((.jobs | map(select((.name // "") | test("^PR-Agent( |$)"))) + .)[0] // error("no job"))
-  | ((.workflow_name // "-") | clean) + "\t" + ((.started_at // "") | clean) + "\t"
+  ((.name // "-") | clean) + "\t" + $started + "\t"
   + (if (.conclusion // "") != "" then .conclusion else (.status // "pending") end | ascii_upcase | clean)'
 
 read_evidence() {
-  local rule rows at row field=-f
+  local rule rows at run start row field=-f
   # Only gh's own placeholders need its typed flag, which would turn an
   # all-digit name into a number.
   [ "$repo" != '{owner}/{repo}' ] || field=-F
@@ -118,7 +121,11 @@ read_evidence() {
     [ -z "$rows" ] || printf '%s\n' "$rows"
     while IFS= read -r at; do
       [ -n "$at" ] || continue
-      row=$(forge "repos/$repo/actions/runs/${at%.*}/attempts/${at#*.}/jobs?per_page=100" --jq "$ATTEMPT_ROW") \
+      run="repos/$repo/actions/runs/${at%.*}/attempts/${at#*.}"
+      start=$(forge "$run/jobs?per_page=100" --jq "$ATTEMPT_START") || continue
+      # Spliced into the program as text, so it takes a time's characters only.
+      case $start in *[!0-9TZ:.+-]*) continue ;; esac
+      row=$(forge "$run" --jq "\"$start\" as \$started | $ATTEMPT_ROW") && [ -n "$row" ] \
         && printf 'botattempt\t%s\t%s\n' "$at" "$row"
     done <<EOF
 $(printf '%s\n' "$rows" | awk -F '\t' -v h="$head" -v bot="$WORKFLOW_BOT" '$1 == "botmark" && $2 == bot && $4 "" == h "" && !seen[$3]++ { print $3 }')

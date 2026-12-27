@@ -88,6 +88,33 @@ advised "a run still going" "ask again once run 4475.1 has finished and can be r
 comment_run
 attempt 4475 1 PR-Agent completed skipped
 both "a skipped attempt" no "attempt 4475.1 is SKIPPED"
+# An attempt of several jobs ends as the whole attempt did.
+comment_run
+jobs PR-Agent=success notify=success
+both "a run whose jobs all finished green" yes
+comment_run
+attempt 4475 1 PR-Agent completed failure
+jobs PR-Agent=success notify=failure
+both "a run whose other job failed" no "attempt 4475.1 is FAILURE"
+comment_run
+attempt 4475 1 PR-Agent completed cancelled
+jobs PR-Agent=success notify=cancelled
+both "a run whose other job was cancelled" no "attempt 4475.1 is CANCELLED"
+comment_run
+attempt 4475 1 PR-Agent in_progress ''
+jobs PR-Agent=success notify=
+both "a run whose other job still runs" no "attempt 4475.1 is IN_PROGRESS"
+comment_run
+attempt 4475 1 PR-Agent completed failure
+jobs 'PR-Agent (a)=success' 'PR-Agent (b)=failure'
+both "a matrix with a red leg" no "attempt 4475.1 is FAILURE"
+comment_run
+attempt 4475 1 PR-Agent completed failure
+jobs gate=success review=failure
+both "a run with no job of that name, its first one green" no "attempt 4475.1 is FAILURE"
+comment_run
+jobs
+both "a run with no jobs" no "attempt 4475.1 was not read"
 comment_run
 attempt 4475 1 ci completed success
 both "another workflow's run" no "belongs to ci, not PR-Agent"
