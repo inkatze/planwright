@@ -26,8 +26,9 @@ type PanelWorker struct {
 	Launched bool
 	// Points are nil when the store holds no point of the worker's own.
 	Points []StepPoint
-	// Records are that run's.
+	// Records are that run's, and Opened is when it was opened.
 	Records []StepRecord
+	Opened  time.Time
 	// Others are the other sessions of the worktree that were there when that
 	// run was opened: the store does not say which of them opened it.
 	Others []string
@@ -50,6 +51,13 @@ type PanelHeld struct {
 	Questions []PanelQuestion
 }
 
+// PanelSwitch is a slice's switch that is on: the version of the check it was
+// turned on for, and when it was last written, so on at least since then.
+type PanelSwitch struct {
+	Version string
+	At      time.Time
+}
+
 // PanelRecords are the records of one program the mission-control panel's
 // lines are written from, all read at one moment. A record no program is known
 // for is every program's: no other panel would show it.
@@ -69,9 +77,9 @@ type PanelRecords struct {
 	Ready []Item
 	// Names are the ids and names of the sessions on record.
 	Names []string
-	// Live are the slices whose switch is on everywhere, by the version of
-	// the check it was turned on for; none while the kill switch is thrown.
-	Live map[string]string
+	// Live are the switches that are on everywhere, by slice; none while the
+	// kill switch is thrown.
+	Live map[string]PanelSwitch
 	// Shadowed says a worker's row is kept by a session path that did not
 	// decide, so nothing else about the worker is on record.
 	Shadowed bool
@@ -228,13 +236,22 @@ func (p *panelRead) holder(it Item) string {
 }
 
 func (p *panelRead) readLive(ctx context.Context) error {
-	pairs, err := textPairs(ctx, p.tx, `SELECT slice, coalesce(version,'') FROM live_switches
+	p.out.Live = map[string]PanelSwitch{}
+	rows, err := p.tx.QueryContext(ctx, `SELECT slice, coalesce(version,''), at FROM live_switches
 		WHERE state=? AND NOT EXISTS (SELECT 1 FROM kill_switch WHERE thrown<>0)`, SwitchOn)
-	p.out.Live = map[string]string{}
-	for _, s := range pairs {
-		p.out.Live[s[0]] = s[1]
+	if err != nil {
+		return err
 	}
-	return err
+	defer rows.Close()
+	for rows.Next() {
+		var slice, version string
+		var at int64
+		if err := rows.Scan(&slice, &version, &at); err != nil {
+			return err
+		}
+		p.out.Live[slice] = PanelSwitch{Version: version, At: time.Unix(at, 0)}
+	}
+	return rows.Err()
 }
 
 func (p *panelRead) readWorkers(ctx context.Context) error {
@@ -290,6 +307,7 @@ func panelRun(ctx context.Context, tx *sql.Tx, w *PanelWorker) error {
 	if opened < max(w.Created.UnixNano(), w.Registered.UnixNano()) || (w.Branch != "" && branch != "" && branch != w.Branch) {
 		return nil
 	}
+	w.Opened = time.Unix(0, opened)
 	if w.Points, err = readStepPoints(ctx, tx, run); err != nil {
 		return err
 	}

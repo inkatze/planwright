@@ -419,10 +419,10 @@ func TestThePanelReadsWhichSwitchesAreOn(t *testing.T) {
 	o := options(t)
 	s := open(t, o)
 	if err := s.exec(t.Context(), `INSERT INTO live_switches (slice,state,version,at) VALUES
-		('a','on','v1',0), ('b','off','v2',0), ('c','program','v3',0)`); err != nil {
+		('a','on','v1',7), ('b','off','v2',0), ('c','program','v3',0)`); err != nil {
 		t.Fatal(err)
 	}
-	if got := readPanel(t, o).Live; len(got) != 1 || got["a"] != "v1" {
+	if got := readPanel(t, o).Live; len(got) != 1 || got["a"] != (PanelSwitch{Version: "v1", At: time.Unix(7, 0)}) {
 		t.Errorf("the switches on everywhere read %v", got)
 	}
 	for thrown, want := range map[int]int{1: 0, 0: 1} {

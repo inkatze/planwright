@@ -120,9 +120,11 @@ func (l *Lines) Read(ctx context.Context, program string) ([]Line, error) {
 	}
 	unknown := func(of Kind, text string) { add(Line{Kind: Unknown, Of: of, Text: text}) }
 
-	// While the step machine does not decide, a run it opened stands still.
-	if !decides(r, steps.Slice.Name, steps.Code) {
-		for i := range r.Workers {
+	// While the step machine does not decide, a run it opened stands still, and
+	// what the run came to meanwhile is not on record once it decides again.
+	on := decides(r, steps.Slice.Name, steps.Code)
+	for i, w := range r.Workers {
+		if !on || w.Opened.Before(r.Live[steps.Slice.Name].At) {
 			r.Workers[i].Points = nil
 		}
 	}
@@ -166,8 +168,8 @@ func (l *Lines) Read(ctx context.Context, program string) ([]Line, error) {
 // decides reports whether a slice's switch is on for the code this executable
 // holds: one turned on for other code goes off at its next use.
 func decides(r *store.PanelRecords, slice, code string) bool {
-	version, on := r.Live[slice]
-	return on && code != "" && version == "code "+code
+	s, on := r.Live[slice]
+	return on && code != "" && s.Version == "code "+code
 }
 
 // goesOn reports whether a worker marked done may still be at a step.

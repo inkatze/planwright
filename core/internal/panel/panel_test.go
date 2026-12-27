@@ -923,3 +923,23 @@ func TestTheCommandFailsWithoutPrintingARow(t *testing.T) {
 		})
 	}
 }
+
+func TestARunOpenedBeforeTheStepMachineWasTurnedOnIsNotShown(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	f.worker("one", "alpha:1")
+	f.at("one", "convergence", step("polish", "begun"))
+	start := "unit|A task of the alpha spec: "
+	equal(t, f.lines(unjoined{}), start+"reviewing the work, at the step polish|")
+	f.clk.Set(epoch.Add(time.Hour))
+	f.turn(steps.Slice.Name, "", store.SwitchOff)
+	f.turn(steps.Slice.Name, "code "+steps.Code, store.SwitchOn)
+	equal(t, f.lines(unjoined{}), start+"what it is doing is unknown|")
+	f.clk.Set(epoch.Add(2 * time.Hour))
+	f.must(f.OpenStepRun(t.Context(), store.StepUnit{Worktree: "/work/one", Branch: "planwright/flight/one", Kind: "flight"}, "later", store.StepLive))
+	f.must(f.UpdateStepRun(t.Context(), "/work/one", "later", func(r *store.StepRun) error {
+		r.Points = []store.StepPoint{{Point: "pre-pr", State: "resolved", Resolved: f.clk.Now()}}
+		return nil
+	}))
+	equal(t, f.lines(unjoined{}), start+"getting the pull request ready|")
+}
