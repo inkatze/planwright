@@ -107,6 +107,27 @@ pre-first-commit window), and finally the task branch's **`origin`
 remote-tracking ref carrying commits** beyond the base and its remote
 counterpart (work pushed from another checkout or machine).
 
+One kind of branch with commits is not work in flight. When everything a task
+branch changes against its merge base with the base is that task's own entry
+under `## Awaiting input` in its own spec's `tasks.md`, new or reworded, the task
+derives `parked` (evidence `awaiting-input`). The entry is the bullet
+`- **Task <id>**`; a version 1 task block moved under that heading is another
+change.
+
+- It holds no place under `max_parallel_units` or `fleet_max_parallel_units`,
+  and it is not picked. A `dep-hold` record of class `parked` carries the
+  entry's text. The selector and the status render show it, unless the
+  `tasks.md` they read already parks the task with an entry of its own.
+- Any other change on the branch keeps the task in progress: another file,
+  another task's entry, or anything else in the same `tasks.md`. So does a
+  branch that cannot be read or has no single merge base.
+- Where both a local branch and its `origin` copy carry commits, both must read
+  this way, as of the last fetch. An open PR does not change the answer.
+  Completion evidence and a fresh dispatch marker outrank it.
+- It ends as a held branch always did: work committed to the branch makes the
+  task in progress, and once the branch is gone the task derives from its
+  dependencies again.
+
 The remote-tracking arm reads only refs the dispatch fetch already mapped, and
 that fetch passes no `--prune`. Unless `fetch.prune` is set, a remote task branch
 deleted on `origin` keeps holding its task until the stale ref goes. Prune with
@@ -134,6 +155,8 @@ for the full table):
 | `completed` | `## Completed` |
 | `in-progress` | `## In progress` |
 | `ready` / `blocked` | `## Forward plan` |
+
+A `parked` block, the fifth state, sits in `## Forward plan` too.
 
 The human-owned sections (`## Awaiting input`, `## Deferred`, `## Out of scope`)
 are sticky: the derivation never relocates their blocks.

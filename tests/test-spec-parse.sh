@@ -1220,6 +1220,39 @@ grep -q '^refbad	' "$tmp/pe.out" \
   || fail "a hostile token was not classified as a rejected reference: $(cat "$tmp/pe.out")"
 echo "ok: the lib emits raw bytes and classifies a hostile token as rejected (REQ-B1.6c)"
 
+# 7j. A task's own Awaiting input entry as the only change between two files.
+entry_file() { printf '# T\n\n## Tasks\n\n### Task 1 — a\n\n## Awaiting input\n\n%b\n\n## Deferred\n\n(none yet)\n' "$1"; }
+entry_change() {
+  entry_file "$1" >"$tmp/entry-old.md"
+  entry_file "$2" >"$tmp/entry-new.md"
+  spec_parse_entry_change "$tmp/entry-old.md" "$tmp/entry-new.md" "${3:-1}" 2>/dev/null
+}
+got=$(entry_change '(none yet)' '- **Task 1** — why\n  and\tmore') || fail "a new entry is not seen as the only change"
+[ "$got" = "why and more" ] || fail "a new entry's text reads '$got'"
+got=$(entry_change '- **Task 2** x' '- **Task 1**\n\n- **Task 2** x') || fail "an entry above another is not the only change"
+[ "$got" = "no reason given" ] || fail "an entry without text reads '$got'"
+got=$(entry_change '(none yet)\r' '- **Task 1** crlf\r') || fail "an entry with a CRLF ending is not seen"
+[ "$got" = crlf ] || fail "a CRLF entry's text reads '$got'"
+rows=0
+while IFS='|' read -r old new why; do
+  rows=$((rows + 1))
+  if got=$(entry_change "$old" "$new"); then fail "$why reads as only the task's entry: '$got'"; fi
+done <<'EOF'
+- **Task 1** x|- **Task 1** x|no change
+- **Task 1** x|(none yet)|an entry taken away
+(none yet)|- **Task 1** x\nloose text|text outside a bullet
+(none yet)|- **Task 1** x\n- **Task 1** y|a second entry
+(none yet)|- **Task 1.1** x|another task's entry
+(none yet)|- **Task 1** x\n\n```\nexample\n```|a fenced example beside it
+(none yet)|- **Task 1** x\n\n```|a fence left open
+- **Task 1** x\n```\nexample\n```\n  one|- **Task 1** x\n```\nexample\n```\n  two|a line below a fenced example
+EOF
+[ "$rows" -eq 8 ] || fail "$rows of 8 entry rows ran"
+{ entry_file '- **Task 1** x' && printf '\000\n'; } >"$tmp/entry-nul.md"
+if spec_parse_entry_change "$tmp/entry-old.md" "$tmp/entry-nul.md" 1 >/dev/null 2>&1; then fail "a NUL-bearing file is accepted"; fi
+if spec_parse_entry_change "$tmp/entry-old.md" "$tmp/no-such-file.md" 1 >/dev/null 2>&1; then fail "a missing file is accepted"; fi
+echo "ok: only a new or reworded entry of the task itself reads as the one change"
+
 # ---------------------------------------------------------------------------
 # Property 8: the canonical extraction is fence-aware (format-grammar Task 6;
 # REQ-C1.2 · D-5, and doctrine/spec-format.md *Fenced illustration*). A fenced

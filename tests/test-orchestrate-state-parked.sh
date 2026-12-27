@@ -1,0 +1,344 @@
+#!/bin/bash
+# Tests for the parked state of scripts/orchestrate-state.sh: a task branch
+# whose only change is its own task's Awaiting input entry holds no place and
+# is not picked, and any other branch with commits reads as in progress.
+#
+# One fixture repository, one branch per case, so one derivation answers most
+# of them. Runs standalone under /bin/bash (the bash 3.2 floor).
+set -eu
+LC_ALL=C
+export LC_ALL
+unset CDPATH
+
+here=$(cd "$(dirname "$0")" && pwd)
+# shellcheck source=tests/lib/hermetic-env.sh
+. "$here/lib/hermetic-env.sh"
+S="$here/../scripts"
+STATE="$S/orchestrate-state.sh"
+TAB=$(printf '\t')
+
+fail() {
+  echo "FAIL: $1" >&2
+  exit 1
+}
+
+[ -x "$STATE" ] || fail "scripts/orchestrate-state.sh missing or not executable"
+
+gitc() {
+  repo_arg="$1"
+  shift
+  git -C "$repo_arg" -c user.name=test -c user.email=test@example.invalid \
+    -c commit.gpgsign=false -c init.defaultBranch=main "$@"
+}
+
+# assert_task <output> <id> <state> <evidence> <case>
+assert_task() {
+  got=$(printf '%s\n' "$1" | awk -F"$TAB" -v i="$2" '$1 == "task" && ($2 "") == (i "") { print $3 ":" $4; exit }')
+  [ "$got" = "$3:$4" ] || fail "$5: task $2 derived '$got', expected '$3:$4'"
+}
+
+# why_of <output> <id>: what the parked task's dep-hold record says.
+why_of() {
+  printf '%s\n' "$1" | awk -F"$TAB" -v i="$2" '$1 == "dep-hold" && ($2 "") == (i "") && $3 == "parked" { print $5; exit }'
+}
+
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+repo="$tmp/repo"
+spec="$repo/specs/demo"
+tasks="$spec/tasks.md"
+
+# new_repo <dir> <task id>...: a version 2 bundle with these tasks on main.
+# Task 3's entry is on main already.
+new_repo() {
+  nr_dir=$1
+  shift
+  mkdir -p "$nr_dir/specs/demo"
+  gitc "$nr_dir" init -q
+  {
+    printf '# Demo — Tasks\n\n**Status:** Ready\n**Format-version:** 2\n'
+    printf '**Execution:** derived — see the status render\n\n## Tasks\n'
+    for nr_id in "$@"; do
+      printf '\n### Task %s — a task\n\n- **Dependencies:** none\n- **Estimated effort:** half day\n' "$nr_id"
+    done
+    printf '\n## Awaiting input\n\n%s\n\n## Deferred\n\n(none yet)\n\n## Out of scope\n\n(none yet)\n' "$MAIN_ENTRIES"
+  } >"$nr_dir/specs/demo/tasks.md"
+  echo code >"$nr_dir/code.txt"
+  gitc "$nr_dir" add -A
+  gitc "$nr_dir" commit -q -m "base: spec bundle"
+}
+
+# edit <awk program>: rewrite the bundle's tasks.md through awk.
+edit() {
+  awk "$1" "$tasks" >"$tmp/edited"
+  cat "$tmp/edited" >"$tasks"
+}
+
+# add_entry <text>: put a bullet at the end of the Awaiting input section, in
+# place of its `(none yet)` line when it has one.
+add_entry() {
+  TEXT=$1 awk '
+    /^## / { if (on) print ENVIRON["TEXT"] "\n"; on = ($0 == "## Awaiting input") }
+    on && $0 == "(none yet)" { getline; next }
+    { print }' "$tasks" >"$tmp/edited"
+  cat "$tmp/edited" >"$tasks"
+}
+
+on_branch() { gitc "$repo" checkout -q -b "planwright/demo/task-$1" main; }
+save() {
+  gitc "$repo" add -A
+  gitc "$repo" commit -q -m "$1"
+}
+
+# ---------------------------------------------------------------------------
+# 1. The limit counts units at work: a parked one leaves its place free.
+# ---------------------------------------------------------------------------
+MAIN_ENTRIES='(none yet)'
+new_repo "$repo" 1 2
+on_branch 1
+add_entry '- **Task 1** — which shape should the record take?'
+save "park task 1"
+gitc "$repo" checkout -q main
+mkdir -p "$repo/.claude"
+echo .claude/ >>"$repo/.git/info/exclude"
+printf 'max_parallel_units: 1\nfleet_max_parallel_units: 1\n' >"$repo/.claude/planwright.local.yml"
+
+out=$("$STATE" "$spec")
+assert_task "$out" 1 parked awaiting-input "a branch with only its own entry"
+[ "$(why_of "$out" 1)" = "it is parked under Awaiting input on its branch: which shape should the record take?" ] \
+  || fail "the parked record does not give the reason: $(why_of "$out" 1)"
+got=$("$S/orchestrate-meta-select.sh" "$spec" 2>"$tmp/err") || fail "a parked task holds the only place: $(cat "$tmp/err")"
+[ "$got" = "$spec${TAB}2" ] || fail "with one place and task 1 parked, '$got' was picked instead of task 2"
+echo "ok: a parked task leaves its place to the next ready one"
+
+got=$("$S/orchestrate-select.sh" "$spec" 2>"$tmp/err") || fail "nothing was picked beside a parked task"
+[ "$got" = 2 ] || fail "'$got' was picked instead of task 2"
+grep -q 'Task 1: it is parked under Awaiting input on its branch: which shape' "$tmp/err" \
+  || fail "the selector does not say why task 1 waits: $(cat "$tmp/err")"
+rc=0
+got=$("$S/orchestrate-select.sh" --task 1 "$spec" 2>"$tmp/err") || rc=$?
+[ "$rc:$got" = 1: ] || fail "the parked task was offered by name (exit $rc, '$got')"
+grep -q 'Task 1 is not ready: it is parked under Awaiting input on its branch' "$tmp/err" \
+  || fail "the named parked task is refused without its reason: $(cat "$tmp/err")"
+gitc "$repo" checkout -q -b planwright/demo/task-2 main
+echo more >>"$repo/code.txt"
+save "task 2 work"
+gitc "$repo" checkout -q main
+rc=0
+got=$("$S/orchestrate-select.sh" "$spec" 2>/dev/null) || rc=$?
+[ "$rc:$got" = 1: ] || fail "with nothing else ready the parked task was picked (exit $rc, '$got')"
+rc=0
+"$S/orchestrate-meta-select.sh" "$spec" >"$tmp/meta" 2>"$tmp/err" || rc=$?
+[ "$rc" -eq 1 ] || fail "with the place taken: exit $rc, expected 1"
+grep -q 'fleet at bound (1/1 in progress)' "$tmp/err" || fail "a branch with work does not hold its place: $(cat "$tmp/err")"
+echo "ok: a parked task is never picked, and the selector says why"
+
+gitc "$repo" branch -q -D planwright/demo/task-1
+assert_task "$("$STATE" "$spec")" 1 ready deps-met "a parked task whose branch was deleted"
+echo "ok: a parked task is ready again once its branch is gone"
+
+# ---------------------------------------------------------------------------
+# 2. Which branches read as parked, and which do not.
+# ---------------------------------------------------------------------------
+repo="$tmp/cases"
+spec="$repo/specs/demo"
+tasks="$spec/tasks.md"
+MAIN_ENTRIES='- **Task 3** — an older question
+- **Task 90** — a question of another task
+  over two lines'
+new_repo "$repo" 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 1.1 90
+
+on_branch 1
+add_entry '- **Task 1** — first line
+  second line'
+save "park, two lines, beside another entry"
+on_branch 2
+add_entry '- **Task 2** — early wording'
+save "park"
+edit '{ sub(/early wording/, "final wording"); print }'
+save "reword"
+on_branch 3
+edit '{ sub(/an older question/, "a newer question"); print }'
+save "change the entry main has"
+on_branch 4
+add_entry '- **Task 4** — question'
+echo more >>"$repo/code.txt"
+save "entry and another file"
+on_branch 5
+add_entry '- **Task 90** — question'
+save "another task's entry"
+on_branch 6
+add_entry '- **Task 6** — question'
+edit '{ sub(/over two lines/, "over two changed lines"); print }'
+save "own entry and a change to another's"
+on_branch 7
+add_entry '- **Task 7** — question'
+edit '/^### Task 7 / { on = 1 } on && /half day/ { sub(/half day/, "2 days"); on = 0 } { print }'
+save "entry and a change to the task's own block"
+on_branch 8
+add_entry '- **Task 8** — question'
+chmod +x "$tasks"
+save "entry and a mode change"
+on_branch 9
+edit '/^## Deferred/ { print; print ""; print "- **Task 9** — later"; getline; getline; next } { print }'
+save "an entry under Deferred"
+on_branch 10
+# shellcheck disable=SC2016 # literal Markdown backticks
+add_entry '```
+- **Task 10** — an example
+```'
+save "a fenced example"
+on_branch 11
+gitc "$repo" commit -q --allow-empty -m "no change at all"
+on_branch 12
+add_entry '- **Task 12** — one'
+add_entry '- **Task 12** — two'
+save "two entries of one task"
+on_branch 13
+add_entry '- **Task 1.1** — question'
+save "the entry of a task whose id starts alike"
+on_branch 1.1
+add_entry '- **Task 1.1** — dotted'
+save "park a dotted id"
+on_branch 14
+add_entry '- **Task 14** — question'
+edit '{ print } /^\*\*Status:\*\*/ { print "**Last reviewed:** 2026-12-25" }'
+save "entry and a header line"
+on_branch 15
+gitc "$repo" mv specs/demo/tasks.md specs/demo/moved.md
+save "the bundle's file renamed"
+gitc "$repo" checkout -q --orphan planwright/demo/task-16 main
+add_entry '- **Task 16** — question'
+save "no history shared with main"
+on_branch 17
+add_entry '- **Task 17** — question'
+save "entry"
+on_branch 18
+add_entry '- **Task 18** — question'
+save "entry of a task that main completes"
+on_branch 19
+add_entry '- **Task 19** — question'
+save "entry of a task dispatched just now"
+on_branch 20
+add_entry '- **Task 20** — question'
+save "entry"
+on_branch 21
+edit '{ print } /over two lines/ { print "" }'
+save "a blank line"
+gitc "$repo" checkout -q main
+gitc "$repo" commit -q --allow-empty -m "task 18" -m "Planwright-Task: demo/18"
+echo .orchestrate/ >>"$repo/.git/info/exclude"
+mkdir -p "$spec/.orchestrate/markers"
+date +%s >"$spec/.orchestrate/markers/19"
+lost=$(gitc "$repo" rev-parse planwright/demo/task-17:specs/demo/tasks.md)
+rm -f "$repo/.git/objects/$(printf '%s' "$lost" | cut -c1-2)/$(printf '%s' "$lost" | cut -c3-)"
+if gitc "$repo" cat-file -e "$lost" 2>/dev/null; then fail "fixture: the lost object is still there"; fi
+
+out=$("$STATE" "$spec")
+assert_task "$out" 1 parked awaiting-input "an entry of two lines beside another"
+[ "$(why_of "$out" 1)" = "it is parked under Awaiting input on its branch: first line second line" ] \
+  || fail "a reason over two lines is cut: $(why_of "$out" 1)"
+assert_task "$out" 2 parked awaiting-input "an entry over two commits"
+[ "$(why_of "$out" 2)" = "it is parked under Awaiting input on its branch: final wording" ] \
+  || fail "the reason is not the branch's last: $(why_of "$out" 2)"
+assert_task "$out" 3 parked awaiting-input "a change to the entry main has"
+assert_task "$out" 1.1 parked awaiting-input "a dotted id"
+assert_task "$out" 20 parked awaiting-input "a plain entry"
+echo "ok: a branch with only its own entry, new or changed, reads as parked with its reason"
+
+for case_line in "4:another file" "5:another task's entry" "6:a change to another's entry" \
+  "7:a change to the task's block" "8:a mode change" "9:an entry under Deferred" "10:a fenced example" \
+  "11:no change" "12:two entries" "13:a task whose id starts alike" "14:a header line" \
+  "15:the file renamed" "16:no merge base" "17:a branch that cannot be read" "21:only a blank line"; do
+  assert_task "$out" "${case_line%%:*}" in-progress branch-commits "${case_line#*:}"
+  [ -z "$(why_of "$out" "${case_line%%:*}")" ] || fail "${case_line#*:}: a parked record beside in progress"
+done
+echo "ok: any other branch with commits, and one that cannot be read, reads as in progress"
+
+assert_task "$out" 18 completed trailer "completion evidence beside an entry"
+assert_task "$out" 19 in-progress branch-commits "a fresh marker beside an entry"
+echo "ok: completion and a fresh dispatch marker outrank the entry"
+
+# From a linked worktree the bundle's path in the tree is the same.
+gitc "$repo" worktree add -q "$tmp/linked" -b other main
+assert_task "$("$STATE" "$tmp/linked/specs/demo")" 1 parked awaiting-input "from a linked worktree"
+echo "ok: a linked worktree reads the same state"
+
+# A spec root whose name git quotes by default reads the same.
+gitc "$repo" checkout -q -b accented planwright/demo/task-20
+gitc "$repo" mv specs "sp$(printf '\303\251')cs"
+gitc "$repo" commit -q -m "the spec root renamed"
+gitc "$repo" checkout -q -b planwright/demo/task-90
+tasks="$repo/sp$(printf '\303\251')cs/demo/tasks.md"
+edit '{ sub(/a question of another task/, "a reworded question"); print }'
+save "reword"
+gitc "$repo" checkout -q accented
+assert_task "$(PLANWRIGHT_BASE_REF=accented "$STATE" "${tasks%/tasks.md}")" 90 parked awaiting-input "a spec root outside ASCII"
+echo "ok: a spec root outside ASCII reads the same state"
+
+# ---------------------------------------------------------------------------
+# 3. Remote branches, a base behind its remote, and pull requests.
+# ---------------------------------------------------------------------------
+repo="$tmp/remote"
+spec="$repo/specs/demo"
+tasks="$spec/tasks.md"
+MAIN_ENTRIES='(none yet)'
+new_repo "$repo" 1 2 3 4 5
+gitc "$repo" remote add origin https://example.invalid/demo.git
+track() { gitc "$repo" update-ref "refs/remotes/origin/$1" "$2"; }
+
+on_branch 1
+add_entry '- **Task 1** — pushed from elsewhere'
+save "park"
+track planwright/demo/task-1 HEAD
+gitc "$repo" checkout -q main
+gitc "$repo" branch -q -D planwright/demo/task-1
+
+on_branch 2
+add_entry '- **Task 2** — question'
+save "park"
+echo more >>"$repo/code.txt"
+save "work"
+track planwright/demo/task-2 HEAD
+gitc "$repo" checkout -q main
+gitc "$repo" branch -q -f planwright/demo/task-2 planwright/demo/task-2~1
+
+on_branch 3
+echo upstream >>"$repo/code.txt"
+save "main moves on the remote"
+track main HEAD
+add_entry '- **Task 3** — question'
+save "park"
+gitc "$repo" checkout -q main
+
+on_branch 4
+add_entry '- **Task 4** — question'
+save "park"
+track planwright/demo/task-4 HEAD
+gitc "$repo" checkout -q main
+
+on_branch 5
+add_entry '- **Task 5** — question'
+save "park"
+track planwright/demo/task-5 HEAD
+gitc "$repo" checkout -q main
+gitc "$repo" branch -q -D planwright/demo/task-5
+
+mkdir -p "$tmp/bin"
+cat >"$tmp/bin/gh" <<EOF
+#!/bin/sh
+case " \$* " in *" --state merged "*) exit 0 ;; esac
+printf '%s\n' 'planwright/demo/task-4${TAB}OPEN${TAB}8${TAB}${TAB}main' 'planwright/demo/task-5${TAB}OPEN${TAB}9${TAB}${TAB}main'
+EOF
+chmod +x "$tmp/bin/gh"
+out=$(PATH="$tmp/bin:$PATH" "$STATE" "$spec")
+assert_task "$out" 1 parked awaiting-input "a parked branch only origin has"
+[ "$(why_of "$out" 1)" = "it is parked under Awaiting input on its branch: pushed from elsewhere" ] \
+  || fail "a parked branch only origin has gives no reason"
+assert_task "$out" 2 in-progress branch-commits "work on origin's copy of a parked branch"
+assert_task "$out" 3 parked awaiting-input "a local base behind its remote"
+assert_task "$out" 4 parked awaiting-input "an open pull request with only the entry"
+assert_task "$out" 5 parked awaiting-input "the same with the branch only on origin"
+echo "ok: origin's copy of the branch counts, and a base behind its remote does not"
+
+echo "PASS: test-orchestrate-state-parked.sh"

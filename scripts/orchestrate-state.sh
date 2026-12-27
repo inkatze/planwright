@@ -10,8 +10,8 @@
 # structural-corruption guards (T7) all read through, so the derivation lives in
 # exactly one place.
 #
-# For each task defined in <spec-dir>/tasks.md it derives one of four states
-# (a fifth, repository-unresolved, on a version 3 bundle; see below)
+# For each task defined in <spec-dir>/tasks.md it derives one of five states
+# (a sixth, repository-unresolved, on a version 3 bundle; see below)
 # from the authoritative evidence set, applying the REQ-C1.2 precedence (git
 # ground truth wins):
 #
@@ -32,6 +32,13 @@
 #               its origin remote-tracking ref carries commits beyond both
 #               base and base's remote counterpart (work pushed from another
 #               checkout).
+#   parked      a branch that would read as in progress, whose only change
+#               against its merge base with base is its own task's entry under
+#               `## Awaiting input` in this bundle's tasks.md (evidence
+#               `awaiting-input`; branch_parked). It holds no place, and a
+#               dep-hold record keeps it from being picked. Completion and a
+#               fresh marker outrank it; a branch that cannot be read, or has
+#               no single merge base, is in progress.
 #   ready       no in-progress/completed evidence and every dependency is
 #               completed. A STALE marker (older than the staleness threshold,
 #               branch carrying no commits) no longer holds the task: a crashed
@@ -69,8 +76,10 @@
 #                                          blocked, deps-unreadable), or
 #                                          other-plan (another plan's task is
 #                                          not completed; blocked,
-#                                          deps-unmet). <why> quotes the line
-#                                          raw: callers sanitize.
+#                                          deps-unmet). Class parked is a
+#                                          parked task, <why> its entry's text.
+#                                          <why> quotes the line raw: callers
+#                                          sanitize.
 #   closed-pr<TAB><id><TAB><number>        the task is in progress only by a
 #                                          branch whose latest PR was closed
 #                                          unmerged.
@@ -350,12 +359,21 @@ now=$(date +%s)
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/orchestrate-state.XXXXXX") || exit 2
 trap 'rm -rf "$scratch"' EXIT
 : >"$scratch/held-prs"
+: >"$scratch/parked"
 
 # Where the pull requests read from gh are kept, and the directory another
 # plan is looked up in. A run deriving another plan for this one is handed
 # this one's evidence (far_task), so one derivation reads GitHub once.
 pr_reads=${for_plan:-$scratch}
 spec_home=$(cd "$spec_dir" && cd .. && pwd) || exit 2
+
+# git_common <dir>: the canonical git directory a checkout shares with its
+# worktrees.
+git_common() { (cd -- "$1" 2>/dev/null && cd "$(git rev-parse --git-common-dir 2>/dev/null)" 2>/dev/null && pwd -P); }
+# Where the bundle's tasks.md sits in the trees of its own repository, and that
+# repository: a task branch of any other one cannot carry an entry.
+bundle_common=$(git_common "$spec_dir") || bundle_common=""
+bundle_path=$(git -C "$spec_dir" rev-parse --show-prefix 2>/dev/null)tasks.md
 
 # load_repo <root> [<name>] — point every evidence helper below at one
 # repository: its base ref, the refs the trailer scan reads, this spec's
@@ -674,8 +692,8 @@ gh_prinfo_for() {
 # is NOT consulted — state is derived, not read (D-1). The work file lines are
 #   <order><TAB><id><TAB><evstate><TAB><evidence><TAB><contra><TAB><pr><TAB><date><TAB><key><TAB><deps>
 # where order is the task's place in the file, evstate is completed |
-# in-progress | unresolved | repository-unresolved, contra is 0|1, pr and date
-# are the completion stamp (`-` when absent), key is the task's repository
+# in-progress | parked | unresolved | repository-unresolved, contra is 0|1, pr
+# and date are the completion stamp (`-` when absent), key is the task's repository
 # index in the repos file (`u` when it does not resolve), and deps is a
 # space-separated id list (kept last so embedded spaces are harmless).
 work="$scratch/work"
@@ -746,6 +764,43 @@ remote_branch_ahead() {
   rb_count=$(git -C "$repo_root" rev-list --count "refs/remotes/origin/$1" --not $scan_refs 2>/dev/null) || return 0
   case "$rb_count" in '' | *[!0-9]*) return 0 ;; esac
   [ "$rb_count" -gt 0 ]
+}
+
+# ref_parked <ref> <id>: print the entry's text when the task's own Awaiting
+# input entry is the ref's only change against its merge base. The merge base
+# is taken against scan_refs together, so a local base behind its remote does
+# not count the remote's commits as the branch's.
+ref_parked() {
+  [ -n "$bundle_common" ] && [ "$(git_common "$repo_root")" = "$bundle_common" ] || return 1
+  rp_tip=$(git -C "$repo_root" rev-parse --verify --quiet "$1^{commit}" 2>/dev/null) || return 1
+  # shellcheck disable=SC2086
+  rp_base=$(git -C "$repo_root" merge-base --all "$rp_tip" $scan_refs 2>/dev/null) || return 1
+  # Two merge bases are two lines, which no commit id holds.
+  case $rp_base in '' | *[!0-9a-f]*) return 1 ;; esac
+  rp_diff=$(git -C "$repo_root" -c core.quotePath=false diff-tree -r --no-renames --ignore-submodules=none "$rp_base" "$rp_tip" 2>/dev/null) || return 1
+  case $rp_diff in
+    *"
+"*) return 1 ;;
+    ":100644 100644 "*" M$TAB$bundle_path") ;;
+    *) return 1 ;;
+  esac
+  git -C "$repo_root" cat-file blob "$rp_base:$bundle_path" >"$scratch/entry-old" 2>/dev/null \
+    && git -C "$repo_root" cat-file blob "$rp_tip:$bundle_path" >"$scratch/entry-new" 2>/dev/null \
+    && spec_parse_entry_change "$scratch/entry-old" "$scratch/entry-new" "$2" 2>/dev/null
+}
+
+# branch_parked <branch> <id>: set parked_why, and succeed, when each copy of
+# the branch with commits beyond base, local and origin's, reads as parked.
+branch_parked() {
+  parked_why=""
+  if [ "$br_commits" -eq 1 ]; then
+    parked_why=$(ref_parked "refs/heads/$1" "$2") || return 1
+  fi
+  if remote_branch_ahead "$1"; then
+    bp_why=$(ref_parked "refs/remotes/origin/$1" "$2") || return 1
+    parked_why=${parked_why:-$bp_why}
+  fi
+  [ -n "$parked_why" ]
 }
 
 # Membership test: is commit $1 on base's first-parent mainline? Used by the
@@ -970,8 +1025,9 @@ derive_task() {
   esac
 
   # Fresh runtime marker: only consulted as in-progress evidence, and only
-  # meaningful while the branch carries no commits (branch evidence supersedes
-  # it). A stale or malformed marker holds nothing — the task reverts to ready.
+  # meaningful while the branch carries no commits, or only a parked entry;
+  # other branch evidence supersedes it. A stale or malformed marker holds
+  # nothing: the task reverts to ready.
   marker_fresh=0
   while IFS= read -r marker_dir; do
     [ -n "$marker_dir" ] || continue
@@ -1041,6 +1097,11 @@ EOF
   elif [ "$body_done" -eq 1 ]; then
     evstate=completed
     evidence="pr-body"
+  elif [ "$marker_fresh" -eq 0 ] && [ "$br_commits$rbr_commits$pr_open$pr_elsewhere" != 0000 ] \
+    && branch_parked "$branch" "$id"; then
+    evstate=parked
+    evidence="awaiting-input"
+    printf '%s\t%s\n' "$id" "$parked_why" >>"$scratch/parked"
   elif [ "$br_commits" -eq 1 ]; then
     evstate=in-progress
     evidence="branch-commits"
@@ -1200,7 +1261,7 @@ failed_ids=$(awk -F"$TAB" -v f="$failed" 'index(f, " " $8 " ") { print $2 }' "$w
 while IFS="$TAB" read -r _ id evstate evidence contra c_pr c_date key deps; do
   [ -n "$id" ] || continue
   case "$evstate" in
-    completed | in-progress | repository-unresolved)
+    completed | in-progress | parked | repository-unresolved)
       st=$evstate
       ev=$evidence
       ;;
@@ -1276,6 +1337,11 @@ while IFS="$TAB" read -r _ id evstate evidence contra c_pr c_date key deps; do
   printf 'task%s%s%s%s%s%s\n' "$TAB" "$id" "$TAB" "$st" "$TAB" "$ev"
   case "$st:$ev" in
     blocked:*) cat "$scratch/holds" ;;
+    parked:*)
+      printf 'dep-hold%s%s%sparked%s%s%sit is parked under Awaiting input on its branch: %s\n' "$TAB" "$id" "$TAB" "$TAB" \
+        "$(OS_ID=$id awk -F"$TAB" '($1 "") == ENVIRON["OS_ID"] "" { print $2; exit }' "$depinfo")" "$TAB" \
+        "$(OS_ID=$id awk -F"$TAB" '($1 "") == ENVIRON["OS_ID"] "" { print $2; exit }' "$scratch/parked")"
+      ;;
     in-progress:branch-commits | in-progress:remote-branch-commits | in-progress:pr-merged-elsewhere)
       awk -F"$TAB" -v i="$id" '($1 "") == i "" { print $2 "\t" i "\t" $3; exit }' "$scratch/held-prs"
       ;;

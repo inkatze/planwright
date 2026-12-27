@@ -16,6 +16,9 @@
 #   spec_parse_parked_map       the parked-map/reference-bullet parse in the
 #                               single v2 posture (Task 2; REQ-B1.4,
 #                               REQ-C1.1, REQ-C1.3)
+#   spec_parse_entry_change     whether a task's own Awaiting input entry is
+#                               all that tells two versions of a `tasks.md`
+#                               apart, and its text
 #   spec_parse_header_status_line
 #                               the header-block `**Status:**` line locator the
 #                               content anchor's exclusion is computed from
@@ -800,6 +803,69 @@ spec_parse_parked_map() {
   spec_parse__readable "$1" || return 1
   spec_parse__nul_screen "$1" || return 1
   LC_ALL=C awk "$spec_parse_awk_fence$spec_parse__parked_awk" <"$1"
+}
+
+# --- A task's own Awaiting input entry ----------------------------------------
+#
+# The entry is the reference bullet naming the task under `## Awaiting input`,
+# with the indented lines below it, up to a fence. The first two rules stand
+# before the fence lexer, which skips fenced lines: a changed example is a
+# change too.
+# mode=rest prints the file without the entry, and without that section's blank
+# lines and `(none yet)`, which come and go with entries. mode=entry prints the
+# entry's text on one line, and nothing for a task with none or with two.
+# shellcheck disable=SC2016 # awk source, not a shell expansion
+spec_parse__entry_awk='
+  { kept[NR] = $0 }
+  /^```/ { mine = 0 }
+'"$spec_parse_awk_fence"'
+  { sub(/\r$/, "") }
+  /^## / { sec = substr($0, 4); sub(/[ \t]+$/, "", sec); mine = 0; next }
+  sec != "Awaiting input" { next }
+  /^[ \t]*$/ || $0 == "(none yet)" { delete kept[NR]; next }
+  index($0, "- **Task " id "**") == 1 {
+    mine = 1
+    n++
+    text = substr($0, length("- **Task " id "**") + 1)
+    delete kept[NR]
+    next
+  }
+  mine && /^[ \t]/ { text = text " " $0; delete kept[NR]; next }
+  { mine = 0 }
+  END {
+    spec_parse__fence_eof()
+    if (mode == "rest") {
+      for (i = 1; i <= NR; i++) if (i in kept) print kept[i]
+    } else if (n == 1) {
+      gsub(/[ \t]+/, " ", text)
+      sub(/^ ?(—|–|-|:)? ?/, "", text)
+      print (text == "" ? "no reason given" : text)
+    }
+  }
+'
+
+# spec_parse_entry_change <old> <new> <task-id>: print the text of the task's
+# Awaiting input entry in <new> when adding or rewording that entry is all that
+# tells <new> from <old>. Exit status:
+#   0  the entry's text on stdout
+#   1  the files differ in anything else, or in nothing, or one of them could
+#      not be read or is malformed
+#   2  usage: wrong argument count
+spec_parse_entry_change() {
+  if [ "$#" -ne 3 ]; then
+    printf '%s\n' "spec-parse: usage: spec_parse_entry_change <old> <new> <task-id>" >&2
+    return 2
+  fi
+  for spec_parse__file in "$1" "$2"; do
+    spec_parse__readable "$spec_parse__file" && spec_parse__nul_screen "$spec_parse__file" || return 1
+  done
+  spec_parse__old=$(LC_ALL=C awk -v mode=rest -v id="$3" "$spec_parse__entry_awk" <"$1") || return 1
+  spec_parse__new=$(LC_ALL=C awk -v mode=rest -v id="$3" "$spec_parse__entry_awk" <"$2") || return 1
+  [ "$spec_parse__old" = "$spec_parse__new" ] || return 1
+  spec_parse__old=$(LC_ALL=C awk -v mode=entry -v id="$3" "$spec_parse__entry_awk" <"$1") || return 1
+  spec_parse__new=$(LC_ALL=C awk -v mode=entry -v id="$3" "$spec_parse__entry_awk" <"$2") || return 1
+  [ -n "$spec_parse__new" ] && [ "$spec_parse__old" != "$spec_parse__new" ] || return 1
+  printf '%s\n' "$spec_parse__new"
 }
 
 # --- The brief's most recent anchor entry -------------------------------------
