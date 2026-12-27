@@ -126,9 +126,9 @@ change.
   has no single merge base, or a copy that cannot be read or is a symbolic ref,
   never reads as parked.
 - Where both a local branch and its `origin` copy carry commits, both must read
-  this way, as of the last fetch. With an open PR, or when the `gh` query failed,
-  the `origin` copy must be here: work may have been pushed that this checkout
-  has not seen. Without `gh` installed nothing can show an open PR, so a branch
+  this way, as of the last fetch, and the local entry's text is shown. With an
+  open PR, or when the `gh` query failed, the `origin` copy must be here: work
+  may have been pushed that this checkout has not seen. Without `gh` installed nothing can show an open PR, so a branch
   that only this checkout has still parks. A copy with commits under another
   remote parks nothing. A task whose PR was closed, or merged into another
   branch, stays in progress. Completion evidence and a fresh dispatch marker
