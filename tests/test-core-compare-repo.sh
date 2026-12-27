@@ -43,7 +43,7 @@ cmp -s "$tmp/other/.git/config" "$tmp/config.before"
 check "and the repository the environment names keeps its configuration"
 
 # An option as the side is a usage error and starts nothing.
-mkdir "$tmp/bare" || exit 1
+mkdir -p "$tmp/bare" || exit 1
 for opt in --help -h; do
   cp "$tmp/root/scripts/side.sh" "$tmp/root/$opt" || exit 1
   rc=0
