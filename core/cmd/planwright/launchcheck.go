@@ -22,6 +22,7 @@ import (
 	"github.com/inkatze/planwright/core/internal/forge"
 	"github.com/inkatze/planwright/core/internal/gitargs"
 	"github.com/inkatze/planwright/core/internal/knobs"
+	"github.com/inkatze/planwright/core/internal/launchrules"
 	"github.com/inkatze/planwright/core/internal/liveswitch"
 	"github.com/inkatze/planwright/core/internal/push"
 	"github.com/inkatze/planwright/core/internal/readiness"
@@ -32,7 +33,8 @@ import (
 const (
 	launchCheckUsage = "usage: planwright launch-check deciding --program <p> --fleet <dir>" +
 		" | launch-check holds|admit|observe --program <p> --fleet <dir> --name <session> --kind <kind> [--launched <epoch>] [--seq <n>]" +
-		" [admit: --pr <n> | --branch <b> --dir <dir>] [admit: --operator-asked] [observe: --reading usage|bound=off|clear|held|unreadable]..."
+		" [admit: --pr <n> | --branch <b> --dir <dir>] [admit: --operator-asked]" +
+		" [admit: --scope <s> --goal <goal> --reason <words> --reason-held <launch> --queued <id>] [observe: --reading usage|bound=off|clear|held|unreadable]..."
 
 	// exitHeld is a launch refused, or a reading that holds, as the launch
 	// script's own refusal exits.
@@ -118,6 +120,7 @@ func launchCheckCmd(ctx context.Context, args []string, clk clock.Clock, out, er
 	}
 	mode := args[0]
 	c := &launchCall{root: os.Getenv("PLANWRIGHT_ROOT"), clk: clk, out: out, errw: errw, readings: launchReadings{}}
+	rules := &rulesCall{launchCall: c, by: "launcher"}
 	fs := flag.NewFlagSet("launch-check "+mode, flag.ContinueOnError)
 	fs.SetOutput(errw)
 	fs.StringVar(&c.ask.Program, "program", "", "the launching program")
@@ -134,6 +137,7 @@ func launchCheckCmd(ctx context.Context, args []string, clk clock.Clock, out, er
 		fs.StringVar(&c.ask.Branch, "branch", "", "the branch it starts on")
 		fs.StringVar(&c.dir, "dir", "", "a checkout of the repository that branch is in")
 		fs.BoolVar(&c.ask.OperatorAsked, "operator-asked", false, "the operator asked for this launch")
+		rules.flags(fs)
 	case "observe":
 		fs.Var(c.readings, "reading", "what the launch script's own hold said, input=state")
 	}
@@ -150,6 +154,11 @@ func launchCheckCmd(ctx context.Context, args []string, clk clock.Clock, out, er
 	}
 	if c.ask.Pull != "" && !verb.WellFormed(verb.Pull, c.ask.Pull) {
 		return misused()
+	}
+	if err := rules.misgiven(); err != nil {
+		rc := misused()
+		fmt.Fprintln(errw, "planwright: launch-check:", err)
+		return rc
 	}
 	if c.root == "" {
 		return c.fail(errNoRoot)
@@ -168,7 +177,7 @@ func launchCheckCmd(ctx context.Context, args []string, clk clock.Clock, out, er
 	case "observe":
 		return c.observe(ctx)
 	}
-	return c.admit(ctx)
+	return rules.admit(ctx)
 }
 
 func (c *launchCall) fail(err error) int {
@@ -179,8 +188,8 @@ func (c *launchCall) fail(err error) int {
 // deciding prints whose holds decide this program's launches. The kill switch
 // gives them back to the script.
 func (c *launchCall) deciding(ctx context.Context) int {
-	live, err := c.live(ctx)
 	mark := filepath.Join(c.fleet, launchMark)
+	live, err := c.switchedOn(ctx, admission.Slice.Name, mark)
 	if err != nil {
 		fmt.Fprintln(c.errw, "planwright: launch-check:", err)
 		live = marked(mark)
@@ -203,7 +212,9 @@ func marked(mark string) bool {
 	return !errors.Is(err, os.ErrNotExist) && !errors.Is(err, syscall.ENOTDIR)
 }
 
-func (c *launchCall) live(ctx context.Context) (bool, error) {
+// switchedOn says whether a slice's switch is on for this launch, mark being
+// what the slice leaves in the fleet home once it decides there.
+func (c *launchCall) switchedOn(ctx context.Context, slice, mark string) (bool, error) {
 	st, err := openRecorderStore(ctx, c.clk)
 	if err != nil {
 		return false, err
@@ -218,18 +229,18 @@ func (c *launchCall) live(ctx context.Context) (bool, error) {
 	}
 	// Read before the version is recorded, which would leave a record where
 	// there was none.
-	sw, err := st.ReadSwitch(ctx, admission.Slice.Name)
+	sw, err := st.ReadSwitch(ctx, slice)
 	if err != nil {
 		return false, err
 	}
-	if sw.Version == "" && !sw.Held && marked(filepath.Join(c.fleet, launchMark)) {
+	if sw.Version == "" && !sw.Held && marked(mark) {
 		return false, errors.New("the store holds no record of a switch that was live here")
 	}
 	// A changed check goes back to its trial before it is asked.
-	if err := m.Rebase(ctx, admission.Slice.Name, ""); err != nil {
+	if err := m.Rebase(ctx, slice, ""); err != nil {
 		return false, err
 	}
-	_, live, err := m.Deciding(ctx, admission.Slice.Name, c.ask.Program)
+	_, live, err := m.Deciding(ctx, slice, c.ask.Program)
 	return live, err
 }
 
@@ -303,12 +314,19 @@ func (c *launchCall) event(ctx context.Context, a admission.Ask, kind, text stri
 }
 
 // admit judges the launch: `admitted`, or `refused<TAB><message>`. It judges
-// none where the live mark cannot be left.
-func (c *launchCall) admit(ctx context.Context) int {
+// none where the live mark cannot be left. The launch rules are judged with it:
+// a launch they hold is refused in the one message, without the operator's pass
+// of the other holds being recorded, since it does not start.
+func (r *rulesCall) admit(ctx context.Context) int {
+	c := r.launchCall
 	if err := leaveMark(filepath.Join(c.fleet, launchMark)); err != nil {
 		fmt.Fprintf(c.out, "refused\t%s\n", admission.Printable(fmt.Sprintf(
 			"refusing to launch %s: the launch check's live mark could not be left: %v", c.ask.Name, err)))
 		return exitHeld
+	}
+	ruled, err := r.inForce(ctx)
+	if err != nil {
+		return r.refused(err.Error())
 	}
 	st, serr := openRecorderStore(ctx, c.clk)
 	if serr == nil {
@@ -320,14 +338,32 @@ func (c *launchCall) admit(ctx context.Context) int {
 		// count, which holds it where the hold is reached.
 		c.ask.Repo, _ = l.slug(ctx, c.dir)
 	}
-	v, err := c.check(admission.ReadLanding(admission.LandingReads{
+	check := c.check(admission.ReadLanding(admission.LandingReads{
 		Limit: c.landingLimit, Repos: l.repos, Open: l.f.OpenPulls, Ready: l.ready,
-	})).Admit(ctx, c.ask)
+	}))
+	var j launchrules.Judgement
+	if ruled {
+		if j = r.read(ctx, st, serr); len(j.Holds) > 0 {
+			return r.refusedWith(ctx, check, j)
+		}
+	}
+	v, err := check.Admit(ctx, c.ask)
 	if err != nil {
 		fmt.Fprintln(c.errw, "planwright: launch-check:", err)
 	}
 	if v.Admitted() {
+		if !ruled {
+			// Told, so that the script has the launch watched once it is made.
+			fmt.Fprintln(c.out, "admitted\nrules\toff")
+			r.tell(r.given)
+			return exitOK
+		}
+		r.settle(ctx, st, serr, &j)
+		if len(j.Holds) > 0 {
+			return r.refused(heldBy(j.Holds, nil))
+		}
 		fmt.Fprintln(c.out, "admitted")
+		r.tell(j.Purpose)
 		return exitOK
 	}
 	msg := v.Message(c.ask.Name)
@@ -336,6 +372,31 @@ func (c *launchCall) admit(ctx context.Context) int {
 	}
 	fmt.Fprintf(c.out, "refused\t%s\n", msg)
 	return exitHeld
+}
+
+// refusedWith refuses a launch the rules hold, naming the check's own inputs
+// that hold it too. The operator's ask would have passed those, so an asked
+// launch is not told of them.
+func (r *rulesCall) refusedWith(ctx context.Context, check *admission.Check, j launchrules.Judgement) int {
+	readings, err := check.Read(ctx, r.ask)
+	var beside []admission.Reading
+	for _, h := range readings {
+		switch h.State {
+		case admission.Unreadable:
+			err = errors.Join(err, check.Raise(ctx, r.ask, h))
+			beside = append(beside, h)
+		case admission.Held:
+			if !r.ask.OperatorAsked {
+				beside = append(beside, h)
+			}
+		case admission.Off, admission.Clear:
+		}
+	}
+	if err != nil {
+		fmt.Fprintln(r.errw, "planwright: launch-check:", err)
+	}
+	r.raise(ctx, j)
+	return r.refused(heldBy(j.Holds, beside))
 }
 
 // landingReader reads a program's pull requests and their readiness.

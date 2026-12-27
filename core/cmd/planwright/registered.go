@@ -9,6 +9,7 @@ import (
 	"github.com/inkatze/planwright/core/internal/engine"
 	"github.com/inkatze/planwright/core/internal/floor"
 	corehook "github.com/inkatze/planwright/core/internal/hook"
+	"github.com/inkatze/planwright/core/internal/launchrules"
 	"github.com/inkatze/planwright/core/internal/liveswitch"
 	"github.com/inkatze/planwright/core/internal/policy"
 	"github.com/inkatze/planwright/core/internal/question"
@@ -45,6 +46,7 @@ var registered = []liveswitch.Slice{
 	admission.Slice,
 	tiers.Slice,
 	records.Slice,
+	launchrules.Slice,
 }
 
 // floorJudges are the packages that judge a floor disagreement: the floor, the

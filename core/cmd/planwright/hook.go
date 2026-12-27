@@ -23,6 +23,7 @@ import (
 	"github.com/inkatze/planwright/core/internal/floor"
 	corehook "github.com/inkatze/planwright/core/internal/hook"
 	"github.com/inkatze/planwright/core/internal/knobs"
+	"github.com/inkatze/planwright/core/internal/launchrules"
 	"github.com/inkatze/planwright/core/internal/liveswitch"
 	"github.com/inkatze/planwright/core/internal/mustallow"
 	"github.com/inkatze/planwright/core/internal/policy"
@@ -285,9 +286,10 @@ func mustAllowPasses(root string, routine *policy.Policy) (string, error) {
 // rulesInForce gives the digest of the rules each registered slice's check
 // reads, as the hook rebases that slice: the engine's is the policy the
 // must-allow check judged, the question check's is read under root, and the
-// others read none. A rule block naming a rule this build has no judge
-// for is an error, though the hook rebases on it: the hook keeps that check in
-// shadow.
+// others read none. The launch rules' own launches that must be let through are
+// judged here too, since the must-allow set holds tool calls alone. A rule
+// block naming a rule this build has no judge for is an error, though the hook
+// rebases on it: the hook keeps that check in shadow.
 func rulesInForce(root string) func(ctx context.Context, slice, judged string) (string, error) {
 	return func(ctx context.Context, slice, judged string) (string, error) {
 		switch slice {
@@ -307,6 +309,8 @@ func rulesInForce(root string) func(ctx context.Context, slice, judged string) (
 			return r.Digest, nil
 		case sandbox.Slice.Name, service.Slice.Name, stepmachine.Slice.Name, readiness.Slice.Name, reviewloop.Slice.Name, sessions.Slice.Name, admission.Slice.Name, tiers.Slice.Name, records.Slice.Name:
 			return "", nil
+		case launchrules.Slice.Name:
+			return "", launchrules.CheckMustAllow(launchCases)
 		}
 		return "", fmt.Errorf("no rules are known for slice %s", slice)
 	}

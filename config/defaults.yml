@@ -133,6 +133,12 @@ fleet_host_max_live_workers: 6
 # operator-asked launch passes it, with a landing-bypass event recorded first.
 launch_landing_hold: fleet_max_parallel_units
 
+# `launch_goals_file` ships with no value, so it is absent here. It names the
+# operator's list of goals, one of which a launch says it moves once the core's
+# launch rules are switched on (docs/core-rewrite/launch-rules.md): an absolute
+# or `~/` path, read from the operator's own settings layer alone. Unset, a
+# launch is asked for no goal.
+
 # How /execute-task sequences a unit's steps (D-5, REQ-C1.3). `per-step` runs
 # implementation and each step the convergence point runs in its own fresh
 # /resume-seeded session, so context stays bounded and each review's perspective

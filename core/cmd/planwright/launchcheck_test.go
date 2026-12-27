@@ -16,6 +16,7 @@ import (
 	"github.com/inkatze/planwright/core/internal/call"
 	"github.com/inkatze/planwright/core/internal/clock"
 	"github.com/inkatze/planwright/core/internal/forge"
+	"github.com/inkatze/planwright/core/internal/launchrules"
 	"github.com/inkatze/planwright/core/internal/liveswitch"
 	"github.com/inkatze/planwright/core/internal/policy"
 	"github.com/inkatze/planwright/core/internal/store"
@@ -86,7 +87,22 @@ func (d *launchDesk) session(name string, fields ...string) {
 // deskDay is when a desk's clock starts.
 var deskDay = time.Date(2026, 12, 24, 12, 0, 0, 0, time.UTC)
 
+// newLaunchDesk lays a desk and points this process at it.
 func newLaunchDesk(t *testing.T) *launchDesk {
+	t.Helper()
+	d := layLaunchDesk(t)
+	t.Setenv("PLANWRIGHT_ROOT", d.root)
+	t.Setenv(storeOverride, d.storeDir)
+	t.Setenv("PLANWRIGHT_SESSION_HANDLE", "")
+	t.Setenv("PLANWRIGHT_WORKER_HANDLE", "")
+	noSettingsVars(t)
+	was := launchForgeOf
+	launchForgeOf = func() landingForge { return d.pulls }
+	t.Cleanup(func() { launchForgeOf = was })
+	return d
+}
+
+func layLaunchDesk(t *testing.T) *launchDesk {
 	t.Helper()
 	base := t.TempDir()
 	d := &launchDesk{t: t, root: filepath.Join(base, "root"), fleet: filepath.Join(base, "fleet"), repo: filepath.Join(base, "alpha"),
@@ -110,12 +126,7 @@ func newLaunchDesk(t *testing.T) *launchDesk {
 	if err := os.MkdirAll(filepath.Join(d.fleet, "mission-control", "sessions"), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("PLANWRIGHT_ROOT", d.root)
-	t.Setenv(storeOverride, d.storeDir)
-	noSettingsVars(t)
-	was := launchForgeOf
-	launchForgeOf = func() landingForge { return d.pulls }
-	t.Cleanup(func() { launchForgeOf = was })
+	d.script("config-get.sh", `[ "$1" = --layers ] || exit 2; f="`+d.root+`/settings/$2"; [ -e "$f" ] || exit 3; printf 'adopter\t%s\n' "$(cat "$f")"`)
 	return d
 }
 
@@ -155,18 +166,28 @@ func (d *launchDesk) withStore(do func(*store.Store) error) {
 
 func (d *launchDesk) turn(state string) {
 	d.t.Helper()
+	d.turnSlice(admission.Slice, state)
+}
+
+func (d *launchDesk) turnSlice(s liveswitch.Slice, state string) {
+	d.t.Helper()
 	d.withStore(func(st *store.Store) error {
-		return st.UpdateSwitch(d.t.Context(), admission.Slice.Name, nil, func(store.Switch, time.Time) (*store.SwitchWrite, error) {
-			return &store.SwitchWrite{State: state, Version: "code " + admission.Code}, nil
+		return st.UpdateSwitch(d.t.Context(), s.Name, nil, func(store.Switch, time.Time) (*store.SwitchWrite, error) {
+			return &store.SwitchWrite{State: state, Version: "code " + s.Code}, nil
 		})
 	})
 }
 
 func (d *launchDesk) shadow() (seen int, differs string) {
 	d.t.Helper()
+	return d.shadowOf(admission.Slice.Name)
+}
+
+func (d *launchDesk) shadowOf(slice string) (seen int, differs string) {
+	d.t.Helper()
 	var said []string
 	d.withStore(func(st *store.Store) error {
-		return st.UpdateSwitch(d.t.Context(), admission.Slice.Name, nil, func(sw store.Switch, _ time.Time) (*store.SwitchWrite, error) {
+		return st.UpdateSwitch(d.t.Context(), slice, nil, func(sw store.Switch, _ time.Time) (*store.SwitchWrite, error) {
 			if sw.Window != nil {
 				for _, tl := range sw.Window.Tallies {
 					seen += int(tl.Seen)
@@ -226,6 +247,9 @@ func TestALaunchCheckCallIsChecked(t *testing.T) {
 		{"launch-check", "admit", "--program", "alpha", "--fleet", d.fleet, "--kind", "worker", "--name", "x y"},
 		{"launch-check", "admit", "--program", "alpha", "--fleet", d.fleet, "--kind", "helper", "--name", launchName},
 		{"launch-check", "admit", "--program", "alpha", "--fleet", d.fleet, "--kind", "worker", "--name", launchName, "--pr", "07"},
+		{"launch-check", "admit", "--program", "alpha", "--fleet", d.fleet, "--kind", "worker", "--name", launchName, "--goal", "Fast CI"},
+		{"launch-check", "admit", "--program", "alpha", "--fleet", d.fleet, "--kind", "worker", "--name", launchName, "--reason", "a\nb"},
+		{"launch-check", "admit", "--program", "alpha", "--fleet", d.fleet, "--kind", "worker", "--name", launchName, "--queued", "../x"},
 		{"launch-check", "observe", "--program", "alpha", "--fleet", d.fleet, "--kind", "worker", "--name", launchName, "--reading", "landing=held"},
 		{"launch-check", "observe", "--program", "alpha", "--fleet", d.fleet, "--kind", "worker", "--name", launchName, "--reading", "usage=fine"},
 	} {
@@ -258,9 +282,49 @@ func TestALaunchHeldTwiceIsRefusedOnce(t *testing.T) {
 	}
 	d.setting(admission.BoundKey, "off")
 	for _, onto := range [][]string{{"--pr", "7"}, {"--branch", branch12, "--dir", d.repo}} {
-		if rc, out, errw := d.launch("admit", onto...); rc != exitOK || out != "admitted\n" {
+		if rc, out, errw := d.launch("admit", onto...); rc != exitOK || out != "admitted\nrules\toff\n" {
 			t.Errorf("onto the pull request by %q: exit %d, %q, %q", onto, rc, out, errw)
 		}
+	}
+}
+
+// core-rewrite REQ-G1.16: the rules' holds stand in the check's one message,
+// and the operator's ask passes none of theirs.
+func TestALaunchHeldByTheRulesTooIsRefusedOnce(t *testing.T) {
+	d := newLaunchDesk(t)
+	d.busy()
+	d.pulls.open = []forge.OpenPull{openUnit()}
+	list := filepath.Join(d.root, "goals")
+	d.write(list, "fast-ci acme/widgets:demo\ncore-live\n")
+	d.setting(goalsKey, list)
+	d.turnSlice(launchrules.Slice, store.SwitchOn)
+	const w1 = "purpose: it names no goal and states no reason; goals on the list: fast-ci, core-live"
+	rc, out, errw := d.launch("admit")
+	if rc != exitHeld || strings.Count(out, "\n") != 1 || !strings.HasPrefix(out, "refused\trefusing to launch "+launchName+", held by bound: ") {
+		t.Fatalf("exit %d, %q, %q", rc, out, errw)
+	}
+	for _, want := range []string{"host-wide bound of 2", "landing hold of 1", w1} {
+		if !strings.Contains(out, want) {
+			t.Errorf("no %q in %q", want, out)
+		}
+	}
+	if rc, out, _ := d.launch("admit", "--operator-asked"); rc != exitHeld || !strings.Contains(out, w1) ||
+		strings.Contains(out, "host-wide bound") || strings.Contains(out, "--operator-asked") {
+		t.Errorf("asked: exit %d, %q", rc, out)
+	}
+	if d.events() != "" {
+		t.Errorf("events for a launch that did not start: %s", d.events())
+	}
+	d.script("mc-usage.sh", "exit 1")
+	if rc, out, _ := d.launch("admit"); rc != exitHeld || !strings.Contains(out, "usage could not be read") || !strings.Contains(out, w1) {
+		t.Errorf("with the usage hold unread: exit %d, %q", rc, out)
+	}
+	if got := d.events(); strings.Count(got, "\n") != 1 || !strings.Contains(got, "launch-input-unreadable "+launchName+" usage") {
+		t.Errorf("raised %q", got)
+	}
+	d.script("mc-usage.sh", "echo clear; exit 1")
+	if rc, out, errw := d.launch("admit", "--operator-asked", "--reason", "a repair"); rc != exitOK || out != "admitted\nreason\ta repair\n" {
+		t.Errorf("with a reason: exit %d, %q, %q", rc, out, errw)
 	}
 }
 
@@ -270,7 +334,7 @@ func TestAnOperatorAskedLaunchIsRecordedFirst(t *testing.T) {
 	d.pulls.open = []forge.OpenPull{openUnit()}
 	d.script("mc-usage.sh", `printf 'held\tweekly\t95\t1790000000\n'`)
 	rc, out, errw := d.launch("admit", "--operator-asked")
-	if rc != exitOK || out != "admitted\n" {
+	if rc != exitOK || out != "admitted\nrules\toff\n" {
 		t.Fatalf("exit %d, %q, %q", rc, out, errw)
 	}
 	for i, line := range strings.Split(strings.TrimSpace(d.events()), "\n") {
@@ -353,7 +417,7 @@ func TestTheLandingHoldCountsNoReadyPullRequest(t *testing.T) {
 			return nil
 		})
 	})
-	if rc, out, errw := d.launch("admit"); rc != exitOK || out != "admitted\n" {
+	if rc, out, errw := d.launch("admit"); rc != exitOK || out != "admitted\nrules\toff\n" {
 		t.Errorf("a ready pull request: exit %d, %q, %q", rc, out, errw)
 	}
 	d.pulls.red = true

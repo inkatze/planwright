@@ -336,7 +336,8 @@ slice's `Live`; the step recorders ([the step machine](step-machine.md));
 ([sandbox.md](sandbox.md)); `planwright review-loop` ([the review
 loop](review-loop.md)); `planwright readiness judge`
 ([readiness](readiness.md)); `planwright launch-check` ([the launch
-check](launch-check.md)); `planwright tiers judge` ([model
+check](launch-check.md)); `planwright launch-rules` ([the launch
+rules](launch-rules.md)); `planwright tiers judge` ([model
 tiers](model-tiers.md)); the registry and lock calls, the session
 path's turn and `planwright sessions move` ([sessions](sessions.md)); and the
 operator's answers ([shadow-hook.md](shadow-hook.md#the-operators-answers)),
