@@ -27,11 +27,14 @@ fail() {
 
 [ -x "$STATE" ] || fail "scripts/orchestrate-state.sh missing or not executable"
 
+# No automatic maintenance: packing would bring back the objects that some cases
+# take away.
 gitc() {
   repo_arg="$1"
   shift
   git -C "$repo_arg" -c user.name=test -c user.email=test@example.invalid \
-    -c commit.gpgsign=false -c init.defaultBranch=main "$@"
+    -c commit.gpgsign=false -c init.defaultBranch=main \
+    -c gc.auto=0 -c maintenance.auto=false "$@"
 }
 
 # assert_task <output> <id> <state> <evidence> <case>
@@ -652,6 +655,7 @@ worked=$(gitc "$repo" commit-tree -p planwright/demo/task-15 -m "work" "planwrig
 lost_tip() {
   lt_id=$(gitc "$repo" rev-parse --verify "$1")
   rm -f "$repo/.git/objects/$(printf '%s' "$lt_id" | cut -c1-2)/$(printf '%s' "$lt_id" | cut -c3-)"
+  if gitc "$repo" cat-file -e "$lt_id" 2>/dev/null; then fail "fixture: the lost commit of $1 is still there"; fi
 }
 track planwright/demo/task-7 refs/heads/planwright/demo/task-7
 gitc "$repo" update-ref refs/heads/planwright/demo/task-7 refs/heads/planwright/demo/task-7~1
