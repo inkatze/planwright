@@ -862,8 +862,9 @@ h21() {
   [ -e "$STATE/21/recorded" ] && [ ! -e "$STATE/21/exit" ] \
     || fail "h21: the launch did not return on the session record's marker"
   rm -f "$rec/hold"
-  [ "$(grep -c full_suite_command "$tmp/h21.err")" = 1 ] && grep -q 'not one plain command' "$tmp/h21.err" \
-    || fail "h21: the launch did not name the unusable value once: $(cat "$tmp/h21.err")"
+  if [ "$(grep -c full_suite_command "$tmp/h21.err")" != 1 ] || ! grep -q 'not one plain command' "$tmp/h21.err"; then
+    fail "h21: the launch did not name the unusable value once: $(cat "$tmp/h21.err")"
+  fi
   poll_until --what 'the exit record' -- test -e "$STATE/21/exit" || {
     fail "h21: worker never completed (no exit file)"
     return
@@ -941,8 +942,9 @@ EOF
     fail "h23: launch exited non-zero: $(cat "$tmp/h23.err")"
     return
   }
-  [ ! -e "$STATE/23/recorded" ] && ! grep -q full_suite_command "$tmp/h23.err" \
-    || fail "h23: with the option empty the launch waited for the session record: $(cat "$tmp/h23.err")"
+  if [ -e "$STATE/23/recorded" ] || grep -q full_suite_command "$tmp/h23.err"; then
+    fail "h23: with the option empty the launch waited for the session record: $(cat "$tmp/h23.err")"
+  fi
   rm -f "$tmp/hold-h23"
   poll_until --what 'the exit record' -- test -e "$STATE/23/exit" || {
     fail "h23: worker never completed (no exit file)"
