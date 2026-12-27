@@ -52,7 +52,8 @@
 #
 # A task whose own branch only parks it (the engine's `parked` state) renders
 # `parked` with a note giving the reason, and counts as pending, not as progress.
-# A parking this tasks.md states itself, or withheld evidence, renders instead.
+# A parking this tasks.md states itself renders instead of both; withheld
+# evidence replaces the row alone, and the note stays.
 #
 # Failure modes (REQ-B1.5, REQ-C1.8 — fail closed, distinct exits):
 #   exit 0   rendered (including the stored-state-only and no-tasks reports)

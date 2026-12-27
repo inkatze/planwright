@@ -39,7 +39,7 @@
 # is not completed, or while the line cannot be read, names a task that does
 # not exist, is missing, or is one of two (the engine's `dep-hold` records).
 # Such an entry and what cannot be read are said on every run but one that a
-# failed evidence fetch stops (exit 3, below), unless this tasks.md itself
+# bundle-wide failed fetch stops (exit 3, below), unless this tasks.md itself
 # keeps the task from being picked, and so is a task heading with no readable
 # id; a wait on another plan, and a task held in progress by
 # the branch of a pull request closed unmerged or by one merged into another

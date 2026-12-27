@@ -119,8 +119,8 @@ change.
   entry's text, cut when it is long. The status render shows it unless the
   `tasks.md` it reads already parks the task. The selector shows it unless that
   file itself keeps the task from being picked, on version 1 by a block outside
-  `## Forward plan`. Neither shows it on a run that a failed evidence fetch stops
-  (exit 3).
+  `## Forward plan`. Neither shows it on a run that a bundle-wide failed fetch
+  stops (exit 3).
 - Any other change on the branch keeps the task in progress: another file,
   another task's entry, or anything else in the same `tasks.md`. A branch that
   has no single merge base, or a copy that cannot be read or is a symbolic ref,
