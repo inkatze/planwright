@@ -14,6 +14,8 @@ here=$(cd "$(dirname "$0")" && pwd)
 # shellcheck source=tests/lib/hermetic-env.sh
 . "$here/lib/hermetic-env.sh"
 export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
+# The fixtures write loose refs and SHA-1 ids by hand.
+export GIT_DEFAULT_REF_FORMAT=files GIT_DEFAULT_HASH=sha1
 S="$here/../scripts"
 STATE="$S/orchestrate-state.sh"
 TAB=$(printf '\t')
