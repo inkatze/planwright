@@ -1,0 +1,328 @@
+package store
+
+import (
+	"cmp"
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"net/url"
+	"path/filepath"
+	"slices"
+	"time"
+)
+
+// ErrOlderStore is a store not yet migrated to this executable's schema.
+var ErrOlderStore = errors.New("the store is older than this executable")
+
+// PanelWorker is an open worker session and the points of its newest step run.
+type PanelWorker struct {
+	Worker
+	// Unplaced is a worker no program is known for.
+	Unplaced bool
+	// Launched is a worker the core launched. Only such a worker's prompts
+	// are in the store.
+	Launched bool
+	// Points are nil when the store holds no point of the worker's own.
+	Points []StepPoint
+}
+
+// PanelQuestion is one open question put to the operator, and the session
+// that asked it. Ended is a session that has ended since: the question can
+// still be answered.
+type PanelQuestion struct {
+	Session, Text string
+	Ended         bool
+}
+
+// PanelRecords are the records of one program the mission-control panel's
+// lines are written from, all read at one moment. A record no program is known
+// for is every program's: no other panel would show it.
+type PanelRecords struct {
+	Workers   []PanelWorker
+	Questions []PanelQuestion
+	// Waiting are the open items the operator owns or was pushed, and those
+	// whose owner no live session is, less the prompts whose questions are
+	// among Questions.
+	Waiting []Item
+	// Ready are the readiness items not closed, each naming its pull request
+	// and commit in Refers and holding its title in Body. One the operator
+	// only read is not closed.
+	Ready []Item
+	// Names are the ids and names of the sessions on record.
+	Names []string
+	// Live are the slices whose switch is on everywhere, by the version of
+	// the check it was turned on for; none while the kill switch is thrown.
+	Live map[string]string
+	// Shadowed says a worker's row is kept by a session path that did not
+	// decide, so nothing else about the worker is on record.
+	Shadowed bool
+}
+
+// ReadPanel reads a program's panel records from the store at dir. It changes
+// no record, and neither makes nor migrates a store.
+func ReadPanel(ctx context.Context, dir string, wait time.Duration, program string) (r *PanelRecords, err error) {
+	db, err := openPanel(ctx, dir, wait)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { err = errors.Join(err, db.Close()) }()
+	tx, err := db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	if err != nil {
+		return nil, busy(err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	p := &panelRead{tx: tx, program: program, sessions: map[string]panelSession{}}
+	for _, read := range []func(context.Context) error{p.readSessions, p.readLive, p.readWorkers, p.readItems, p.readQuestions} {
+		if err := read(ctx); err != nil {
+			return nil, busy(err)
+		}
+	}
+	return &p.out, nil
+}
+
+func openPanel(ctx context.Context, dir string, wait time.Duration) (*sql.DB, error) {
+	file := filepath.Join(dir, dbName)
+	if err := Admits(dir); err != nil {
+		return nil, err
+	}
+	if err := Present(dir); err != nil {
+		return nil, err
+	}
+	for _, p := range []string{dir, file} {
+		if err := userOnly(p); err != nil {
+			return nil, err
+		}
+	}
+	// Not mode=ro: a reader of a WAL store nobody has open must be able to
+	// make its shared-memory file.
+	q := url.Values{"mode": {"rw"}, "_pragma": {fmt.Sprintf("busy_timeout(%d)", wait.Milliseconds()), "query_only(1)"}}
+	db, err := sql.Open(driverName, (&url.URL{Scheme: "file", Path: file, RawQuery: q.Encode()}).String())
+	if err != nil {
+		return nil, err
+	}
+	if err := panelSchema(ctx, db); err != nil {
+		return nil, errors.Join(fmt.Errorf("store %s: %w", file, busy(err)), db.Close())
+	}
+	return db, nil
+}
+
+func panelSchema(ctx context.Context, db *sql.DB) error {
+	have, recorded, err := (&Store{db: db}).applied(ctx)
+	switch {
+	case err != nil:
+		return err
+	case have > len(migrations):
+		return ErrNewerStore
+	case have < len(migrations):
+		return ErrOlderStore
+	case len(recorded) != have:
+		return ErrMigrationDiffers
+	}
+	for i, d := range recorded {
+		if d != digest(migrations[i]) {
+			return ErrMigrationDiffers
+		}
+	}
+	return nil
+}
+
+type panelSession struct {
+	program, owner, holds string
+	live, retired         bool
+}
+
+type panelRead struct {
+	tx       *sql.Tx
+	program  string
+	sessions map[string]panelSession
+	out      PanelRecords
+}
+
+func (p *panelRead) readSessions(ctx context.Context) error {
+	rows, err := p.tx.QueryContext(ctx, `SELECT id, coalesce(nullif(program,''), owner_role, ''), coalesce(owner,''),
+		coalesce(holds,''), coalesce(name,''), state FROM sessions ORDER BY id`)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id, name, state string
+		var s panelSession
+		if err := rows.Scan(&id, &s.program, &s.owner, &s.holds, &name, &state); err != nil {
+			return err
+		}
+		s.live, s.retired = state == LiveState, state == RetiredState
+		p.sessions[id] = s
+		p.out.Names = append(p.out.Names, id)
+		if name != "" {
+			p.out.Names = append(p.out.Names, name)
+		}
+	}
+	return rows.Err()
+}
+
+// programOf is the program a session's row names, itself, by the role that
+// owns it or by the nearest of its owners that names one; "" when none does.
+func (p *panelRead) programOf(id string) string {
+	for seen := map[string]bool{}; !seen[id]; {
+		seen[id] = true
+		s, ok := p.sessions[id]
+		if !ok || s.program != "" {
+			return s.program
+		}
+		id = s.owner
+	}
+	return ""
+}
+
+func (p *panelRead) shows(program string) bool { return program == "" || program == p.program }
+
+// held reports whether an item's owner is there to act on it: the operator
+// aside, the live session it names, or the one holding the role it names. No
+// session answers a prompt of its own.
+func (p *panelRead) held(it Item) bool {
+	for id, s := range p.sessions {
+		if !s.live || (it.Kind == KindPrompt && it.Source == id) {
+			continue
+		}
+		if it.Owner == SessionOwner(id) || (s.holds != "" && it.Owner == RoleOwner(s.holds)) {
+			return true
+		}
+	}
+	return false
+}
+
+func (p *panelRead) readLive(ctx context.Context) error {
+	pairs, err := textPairs(ctx, p.tx, `SELECT slice, coalesce(version,'') FROM live_switches
+		WHERE state=? AND NOT EXISTS (SELECT 1 FROM kill_switch WHERE thrown<>0)`, SwitchOn)
+	p.out.Live = map[string]string{}
+	for _, s := range pairs {
+		p.out.Live[s[0]] = s[1]
+	}
+	return err
+}
+
+func (p *panelRead) readWorkers(ctx context.Context) error {
+	shadows, err := texts(ctx, p.tx, "SELECT id FROM sessions WHERE state=?", ShadowState)
+	if err != nil {
+		return err
+	}
+	p.out.Shadowed = slices.ContainsFunc(shadows, func(id string) bool { return p.shows(p.programOf(id)) })
+	ids, err := texts(ctx, p.tx, `SELECT id FROM sessions WHERE state=? AND attended=0 AND completed IS NULL
+		AND type IN ('headless-worker','tmux-session') ORDER BY created, id`, LiveState)
+	if err != nil {
+		return err
+	}
+	for _, id := range ids {
+		program := p.programOf(id)
+		if !p.shows(program) {
+			continue
+		}
+		w, err := workerOf(ctx, p.tx, id)
+		if err != nil {
+			return err
+		}
+		out := PanelWorker{Worker: *w, Unplaced: program == ""}
+		if err := p.tx.QueryRowContext(ctx, "SELECT launcher IS NOT NULL FROM sessions WHERE id=?", id).Scan(&out.Launched); err != nil {
+			return err
+		}
+		if out.Points, err = panelPoints(ctx, p.tx, w); err != nil {
+			return err
+		}
+		p.out.Workers = append(p.out.Workers, out)
+	}
+	return nil
+}
+
+// panelPoints reads the newest run opened in the worker's worktree since its
+// session was created. A worktree can serve one session or branch after
+// another, so an earlier run, or one of another branch, is not the worker's;
+// an adopted run names no branch.
+func panelPoints(ctx context.Context, tx *sql.Tx, w *Worker) ([]StepPoint, error) {
+	if w.Worktree == "" {
+		return nil, nil
+	}
+	var run int64
+	err := tx.QueryRowContext(ctx, `SELECT r.id FROM step_runs r LEFT JOIN step_units u ON u.id=r.unit
+		WHERE r.worktree=?1 AND (?2='' OR u.branch IS NULL OR u.branch=?2) AND r.opened>=?3 ORDER BY r.opened DESC, r.id DESC LIMIT 1`,
+		w.Worktree, w.Branch, w.Created.UnixNano()).Scan(&run)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return readStepPoints(ctx, tx, run)
+}
+
+func (p *panelRead) readItems(ctx context.Context) error {
+	// A prompt read and not answered still holds its worker.
+	waiting, err := items(ctx, p.tx, `(state IN ('queued','delivered') AND kind IN ('prompt','question','result','failure'))
+		OR (state='read' AND kind='prompt')`)
+	if err != nil {
+		return err
+	}
+	pushed, err := texts(ctx, p.tx, "SELECT id FROM inbox_items WHERE pushed IS NOT NULL")
+	if err != nil {
+		return err
+	}
+	for _, it := range waiting {
+		ended := it.Kind == KindPrompt && p.sessions[it.Source].retired
+		mine := it.Owner == Operator || slices.Contains(pushed, it.ID) || !p.held(it)
+		if mine && !ended && p.shows(cmp.Or(it.Program, p.programOf(it.Source))) {
+			p.out.Waiting = append(p.out.Waiting, it)
+		}
+	}
+	ready, err := items(ctx, p.tx, "state IN ('queued','delivered','read') AND kind='readiness'")
+	for _, it := range ready {
+		if p.shows(cmp.Or(it.Program, p.programOf(it.Source))) {
+			p.out.Ready = append(p.out.Ready, it)
+		}
+	}
+	return err
+}
+
+// readQuestions reads the open asks that wait on the operator: one a session
+// put, one on a live session's screen, and one of a prompt that is the
+// operator's to answer. A session shows one selector at a time, so only
+// its last is on its screen.
+func (p *panelRead) readQuestions(ctx context.Context) error {
+	shown, err := textPairs(ctx, p.tx, `SELECT w.ask, w.session FROM asks_shown w WHERE w.tool_use=
+		(SELECT l.tool_use FROM asks_shown l WHERE l.session=w.session ORDER BY l.rowid DESC LIMIT 1)`)
+	if err != nil {
+		return err
+	}
+	onScreen := map[string]bool{}
+	for _, s := range shown {
+		onScreen[s[0]] = onScreen[s[0]] || !p.sessions[s[1]].retired
+	}
+	rows, err := p.tx.QueryContext(ctx, `SELECT id, session, question, origin, coalesce(prompt,'') FROM asks
+		WHERE state='open' ORDER BY at, coalesce(prompt,id), position, id`)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	asked := map[string]bool{}
+	for rows.Next() {
+		var id, origin, prompt string
+		var q PanelQuestion
+		if err := rows.Scan(&id, &q.Session, &q.Text, &origin, &prompt); err != nil {
+			return err
+		}
+		waits := onScreen[id]
+		switch origin {
+		case originAsked:
+			waits = true
+			q.Ended = p.sessions[q.Session].retired
+		case originPrompt:
+			waits = waits || slices.ContainsFunc(p.out.Waiting, func(it Item) bool { return it.ID == prompt })
+		}
+		if waits && p.shows(p.programOf(q.Session)) {
+			p.out.Questions = append(p.out.Questions, q)
+			asked[prompt] = prompt != ""
+		}
+	}
+	p.out.Waiting = slices.DeleteFunc(p.out.Waiting, func(it Item) bool { return asked[it.ID] })
+	return rows.Err()
+}

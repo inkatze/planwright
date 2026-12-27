@@ -21,7 +21,9 @@ import (
 	"github.com/inkatze/planwright/core/internal/gate"
 	"github.com/inkatze/planwright/core/internal/knobs"
 	"github.com/inkatze/planwright/core/internal/mustallow"
+	"github.com/inkatze/planwright/core/internal/panel"
 	"github.com/inkatze/planwright/core/internal/policy"
+	"github.com/inkatze/planwright/core/internal/proc"
 	"github.com/inkatze/planwright/core/internal/recorder"
 	"github.com/inkatze/planwright/core/internal/replay"
 	"github.com/inkatze/planwright/core/internal/sessions"
@@ -80,7 +82,7 @@ func run(ctx context.Context, args []string, clk clock.Clock, out, errw io.Write
 
 func dispatch(ctx context.Context, args []string, clk clock.Clock, out, errw io.Writer) int {
 	if len(args) == 0 {
-		fmt.Fprintln(errw, "usage: planwright --version | replay | fixtures | must-allow | workflow-steps | step-record | step-run | fleet-state | orchestrate-lock | sessions | hook | shadow | live-switch | verb | verbs-live | pre-push-check | kickoff-publish | doctor | review-loop | readiness | sandbox | record-broker | kill-switch | approval | guard | host | service")
+		fmt.Fprintln(errw, "usage: planwright --version | replay | fixtures | must-allow | workflow-steps | step-record | step-run | fleet-state | orchestrate-lock | sessions | hook | shadow | live-switch | verb | verbs-live | pre-push-check | kickoff-publish | doctor | review-loop | readiness | sandbox | record-broker | kill-switch | approval | guard | host | service | panel")
 		return exitUsage
 	}
 	switch args[0] {
@@ -131,6 +133,8 @@ func dispatch(ctx context.Context, args []string, clk clock.Clock, out, errw io.
 		return sandboxCmd(ctx, args[1:], clk, out, errw)
 	case "record-broker":
 		return recordBrokerCmd(ctx, args[1:], clk, errw)
+	case "panel":
+		return (&panel.Command{Clock: clk, Zone: time.Local, Host: proc.System{}, Unjoined: panel.None{}, StoreDir: storeDir, Out: out, Err: errw}).Run(ctx, args[1:])
 	}
 	fmt.Fprintf(errw, "planwright: unknown command %q\n", args[0])
 	return exitUsage

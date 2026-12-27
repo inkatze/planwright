@@ -2,6 +2,7 @@ import type { PanelDigest, PanelFlight, PanelHealth, PanelView } from '../../typ
 
 const PROGRAM = /^[a-z](?:[a-z0-9]|-(?=[a-z0-9])){0,63}$/
 const HANDLE = /^[A-Za-z0-9._=@:-]{1,128}$/
+const PR_REF = /^[A-Za-z0-9._-]+\/[A-Za-z0-9._-]+#[0-9]+$/
 
 export const isProgram = (s: string): boolean => PROGRAM.test(s)
 export const isHandle = (s: string): boolean => HANDLE.test(s) && !s.startsWith('-') && s !== '.' && s !== '..'
@@ -171,6 +172,21 @@ export function parseDigest(text: string): PanelDigest | null {
         break
       case 'health':
         if (f[1] && f[4]) health.push({ check: f[1], count: int(f[2]), worst: f[3] ?? '-', text: f.slice(4).join(' ') })
+        break
+      case 'core':
+        d.core = f[1] === 'ok' ? { lines: [], unread: null } : { lines: null, unread: f[2] || 'no reason given' }
+        break
+      case 'core-line':
+        if (d.core) {
+          const isUnknown = f[1] === 'unknown'
+          const [kind, text, ref] = f.slice(isUnknown ? 2 : 1)
+          if ((kind === 'unit' || kind === 'waiting' || kind === 'ready') && text) {
+            d.core.lines?.push({ kind, isUnknown, text, ref: ref && PR_REF.test(ref) ? ref : null })
+          } else {
+            // It could be one that waits on the operator.
+            d.core = { lines: null, unread: 'a line came in a form this panel does not know' }
+          }
+        }
         break
       case 'line':
         d.line = f.slice(1).join(' ')

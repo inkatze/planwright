@@ -1,0 +1,321 @@
+import { expect, test } from 'claude-code/testing'
+import type { Engine } from 'claude-code/testing'
+
+import { parseDigest } from './digest'
+import { BAND, bandOf, boot, digestText, PANE, REVIEWS, world } from './fixture'
+import { mascotState } from './panel'
+
+// The panel where the core writes its status lines (core-rewrite REQ-C1.9).
+
+const READ = ' · read 25 Dec 14:05'
+const QUESTION = `core-line\twaiting\tA question for you: May the docs move?${READ}`
+const READY = `core-line\tready\tReady to merge: Add the widget (#7 in acme/widgets)${READ}\tacme/widgets#7`
+const UNIT = `core-line\tunit\tShow the panel's lines: reviewing the work, at the step self review${READ}`
+const LINES = ['core\tok', QUESTION, READY, UNIT, `core-line\tunit\tA one-off change: what it is doing is unknown${READ}`]
+const UNKNOWN = {
+  waiting: `core-line\tunknown\twaiting\tNot every question is on record${READ}`,
+  ready: `core-line\tunknown\tready\tWhat is ready to merge is not on record${READ}`,
+  unit: `core-line\tunknown\tunit\tNot every session is on record${READ}`,
+}
+const DOUBTED = `Whether this is ready to merge is not known, the last look at the pull requests does not show it: Add the widget (#7 in acme/widgets)${READ}`
+const SHELL = /^(flight|finished|waiting|merge-ready|merge-command|queued|approvals|health)\t.*\n/gm
+
+const core = (...rows: string[]) => digestText({ extra: rows }).replace(SHELL, '')
+const mine = (n: number, title: string, o: { state?: string; ci?: string; threads?: number; reviewed?: string } = {}) =>
+  `review-mine\tacme/widgets\t${n}\t${o.state ?? 'ready'}\t${o.ci ?? 'green'}\t${o.threads ?? 0}\t${o.reviewed ?? 'yes'}\t-\t${title}`
+const reviews = (...rows: string[]) => ['reviews\tok\t120', `review-count\tmine\t${rows.length}`, 'review-count\twaiting\t0', ...rows]
+const GREEN = reviews(mine(7, 'Add the widget'))
+
+type Ui = { findAll: (q: { type: string }) => Promise<{ text?: string }[]> }
+const textsOf = async (ui: Ui) => (await ui.findAll({ type: 'Text' })).map(t => t.text ?? '').filter(t => t.trim() !== '')
+// The rows drawn under a card's title, up to the next card.
+const under = (texts: string[], title: string, next: string) => texts.slice(texts.indexOf(title) + 1, texts.indexOf(next))
+
+const WIDE = { ...PANE, props: { ...PANE.props, bodyColumns: 160 } } as const
+const NOTHING = /^Nothing (waits|in flight|needs|is in)|Nothing needs you|Nothing is in progress|Waiting on you none/
+
+async function pane($: Engine): Promise<string[]> {
+  const ui = await $.ui.mount({ ...WIDE, surface: 'terminal' })
+  const texts = await textsOf(ui)
+  await ui.unmount()
+  return texts
+}
+async function band($: Engine): Promise<string> {
+  const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
+  const text = await bandOf(ui)
+  await ui.unmount()
+  return text
+}
+
+test("the pane shows the core's line for each unit, waiting item and ready pull request, on every surface", async ($, on) => {
+  const w = world(on, { digest: core(...LINES, ...GREEN) })
+  await boot($, w)
+  for (const surface of ['terminal', 'desktop', 'vscode', 'mobile'] as const) {
+    const ui = await $.ui.mount({ ...WIDE, surface })
+    const texts = await textsOf(ui)
+    expect(under(texts, 'Waiting on you', 'In flight')).toEqual([
+      `A question for you: May the docs move?${READ}`,
+      `Ready to merge: Add the widget (#7 in acme/widgets)${READ}`,
+    ])
+    expect(under(texts, 'In flight', 'Pull requests')).toEqual([
+      `Show the panel's lines: reviewing the work, at the step self review${READ}`,
+      `A one-off change: what it is doing is unknown${READ}`,
+    ])
+    await ui.unmount()
+  }
+})
+
+test("with the core's lines the pane has no session handle, scope, count or health line", async ($, on) => {
+  const w = world(on, {
+    // The shell's own records beside the core's lines are not drawn.
+    digest: digestText({
+      extra: [
+        ...LINES,
+        ...GREEN,
+        'merge-ready\t1\tall',
+        'merge-command\tacme/widgets\t7\tgh pr merge 7',
+        'queued\tw-one\tShell question?',
+        'health\tinbox\t3\t2h\t3 inbox items are old',
+      ],
+      finished: 4,
+    }).replace('relaunch w-one\trelaunch', 'relaunch w-one\t'),
+  })
+  await boot($, w)
+  const texts = await pane($)
+  expect(texts.filter(t => /w-one|w-two|alpha:|flight:|task-3|gh pr merge|Shell question|Health|inbox/.test(t))).toEqual([])
+  expect(texts.filter(t => /\([0-9?+]+\)|\b[0-9]+ (of|other|finished|question|session|waiting|ready|more)|Sessions running|Checks per hour|resets/.test(t))).toEqual([])
+  expect(await band($)).toMatch(/^\? something waits on you · a pull request is ready to merge · 5-hour 31%/)
+})
+
+test("the cards, their order and their colours are the same with the core's lines", async ($, on) => {
+  const w = world(on, { digest: digestText({ extra: REVIEWS }) })
+  await boot($, w)
+  const cards = async () => {
+    const ui = await $.ui.mount({ ...WIDE, surface: 'terminal' })
+    const bold = (await ui.findAll({ type: 'Text' })).filter(t => t.props.bold === true)
+    const got = bold.map(t => [(t.text ?? '').replace(/ \([0-9]+\)/, ''), t.props.backgroundColor, t.props.color])
+    await ui.unmount()
+    return got
+  }
+  const before = await cards()
+  w.set({ digest: core(...LINES, ...REVIEWS) })
+  await w.clock.advance(10_000)
+  expect(await cards()).toEqual(before)
+})
+
+test('with no lines from the core nothing waits and nothing is in flight', async ($, on) => {
+  const w = world(on, { digest: core('core\tok') })
+  await boot($, w)
+  const texts = await pane($)
+  expect(texts).toContain('Nothing is in progress. Nothing needs you right now.')
+  expect(texts).toContain('Nothing waits on you.')
+  expect(texts).toContain('Nothing in flight.')
+  expect(texts).toContain('Waiting on you none · OK')
+  expect(await band($)).toMatch(/^all clear/)
+})
+
+test('one waiting item or ready pull request alone is said to need the operator', async ($, on) => {
+  const w = world(on, { digest: core('core\tok', QUESTION) })
+  await boot($, w)
+  const asked = await pane($)
+  expect(asked).toContain('Nothing is in progress. Something waits for your answer.')
+  expect(asked).toContain('Waiting on you listed below · ACT')
+  expect(await band($)).toMatch(/^\? something waits on you/)
+  w.set({ digest: core('core\tok', READY) })
+  await w.clock.advance(10_000)
+  const ready = await pane($)
+  expect(ready).toContain('Nothing is in progress. A pull request is ready for you to merge.')
+  expect(ready).toContain('Waiting on you listed below · ACT')
+  expect(await band($)).toMatch(/^a pull request is ready to merge/)
+})
+
+test('what the records do not tell is never said to be nothing', async ($, on) => {
+  const w = world(on, { digest: core('core\tok', UNKNOWN.waiting, UNKNOWN.ready, UNKNOWN.unit, ...reviews()) })
+  await boot($, w)
+  const texts = await pane($)
+  expect(texts.filter(t => NOTHING.test(t))).toEqual([])
+  expect(texts).toContain('Whether work is in progress is not fully known. Whether anything needs you is not known.')
+  expect(texts).toContain('Waiting on you unknown · UNKNOWN')
+  expect(under(texts, 'Waiting on you', 'In flight')).toEqual([`Not every question is on record${READ}`, `What is ready to merge is not on record${READ}`])
+  expect(under(texts, 'In flight', 'Pull requests')).toEqual([`Not every session is on record${READ}`])
+  expect(await band($)).toMatch(/^\? waiting unknown/)
+  for (const kind of ['waiting', 'ready'] as const) {
+    w.set({ digest: core('core\tok', UNKNOWN[kind], ...reviews(mine(8, 'Fix the gadget', { ci: 'red' }))) })
+    await w.clock.advance(10_000)
+    const one = await pane($)
+    expect(one).toContain('Nothing is in progress. Whether anything needs you is not known.')
+    expect(one).toContain('Waiting on you unknown · UNKNOWN')
+    expect(under(one, 'Pull requests', 'Waiting on my review')).toEqual(['Unknown whether any needs you.'])
+    expect(await band($)).toMatch(/^\? waiting unknown/)
+  }
+  w.set({ digest: core('core\tok', UNKNOWN.unit) })
+  await w.clock.advance(10_000)
+  expect(await pane($)).toContain('Whether work is in progress is not fully known. Nothing needs you right now.')
+  expect(await band($)).toMatch(/^\? work in progress unknown/)
+  w.set({ digest: core(...LINES, UNKNOWN.waiting) })
+  await w.clock.advance(10_000)
+  expect(await pane($)).toContain(
+    'Open work is listed below. Something waits for your answer, and a pull request is ready for you to merge. Whether anything else needs you is not known.',
+  )
+  // One known to be ready does not hide that a question may wait.
+  w.set({ digest: core('core\tok', READY, UNKNOWN.waiting) })
+  await w.clock.advance(10_000)
+  expect(await band($)).toMatch(/^\? waiting unknown · a pull request is ready to merge/)
+})
+
+test('a pull request that needs the operator is never said to be nothing', async ($, on) => {
+  const w = world(on, { digest: core('core\tok', ...reviews(mine(8, 'Fix the gadget'))) })
+  await boot($, w)
+  const asked = reviews().map(r => r.replace('waiting\t0', 'waiting\t1')).concat('review-waiting\tacme/widgets\t12\tready\tdave\t5400\tRework the docs')
+  for (const digest of [core('core\tok', ...reviews(mine(8, 'Fix the gadget'))), core('core\tok', ...asked)]) {
+    w.set({ digest })
+    await w.clock.advance(10_000)
+    const texts = await pane($)
+    expect(texts).toContain('Nothing is in progress. A pull request listed below needs you.')
+    expect(texts).toContain('Waiting on you listed below · ACT')
+    expect(under(texts, 'Waiting on you', 'In flight')).toEqual(['A pull request listed below needs you.'])
+    expect(await band($)).toMatch(/^a pull request needs you/)
+  }
+  for (const rows of [reviews().map(r => r.replace('mine\t0', 'mine\t9')), ['reviews\tunavailable\tgh is not installed']]) {
+    w.set({ digest: core('core\tok', ...rows) })
+    await w.clock.advance(10_000)
+    const texts = await pane($)
+    expect(texts).toContain('Nothing is in progress. Whether anything needs you is not known.')
+    expect(texts).toContain('Waiting on you unknown · UNKNOWN')
+    expect(under(texts, 'Waiting on you', 'In flight')).toEqual(['Unknown whether a pull request needs you.'])
+    expect(await band($)).toMatch(/^\? pull requests unknown/)
+  }
+})
+
+test('a ready pull request the reviews snapshot contradicts is not said to be ready', async ($, on) => {
+  const w = world(on, { digest: core('core\tok', READY, ...GREEN) })
+  await boot($, w)
+  expect(await pane($)).toContain(`Ready to merge: Add the widget (#7 in acme/widgets)${READ}`)
+  for (const [name, rows] of Object.entries({
+    draft: reviews(mine(7, 'Add the widget', { state: 'draft' })),
+    red: reviews(mine(7, 'Add the widget', { ci: 'red' })),
+    running: reviews(mine(7, 'Add the widget', { ci: 'running' })),
+    'no check yet': reviews(mine(7, 'Add the widget', { ci: 'none' })),
+    'a head nobody reviewed': reviews(mine(7, 'Add the widget', { reviewed: 'no' })),
+    'an open thread': reviews(mine(7, 'Add the widget', { threads: 1 })),
+    'no longer open': reviews(mine(8, 'Fix the gadget')),
+  })) {
+    w.set({ digest: core('core\tok', READY, ...rows) })
+    await w.clock.advance(10_000)
+    const texts = await pane($)
+    expect([name, under(texts, 'Waiting on you', 'In flight')]).toEqual([name, [DOUBTED]])
+    expect([name, texts.filter(t => /ready for you to merge|^Ready to merge/.test(t))]).toEqual([name, []])
+    expect([name, (await band($)).startsWith('? waiting unknown')]).toEqual([name, true])
+  }
+  // A list cut short, or none, proves nothing about what it leaves out.
+  for (const rows of [reviews(mine(8, 'Fix the gadget')).map(r => r.replace('mine\t1', 'mine\t9')), ['reviews\tunavailable\tgh is not installed'], []]) {
+    w.set({ digest: core('core\tok', READY, ...rows) })
+    await w.clock.advance(10_000)
+    expect(await pane($)).toContain(`Ready to merge: Add the widget (#7 in acme/widgets)${READ}`)
+  }
+})
+
+test("a core that cannot be read is said as unknown with why, never as nothing", async ($, on) => {
+  const w = world(on, { digest: core("core\tunread\tplanwright's core program is older than this panel") })
+  await boot($, w)
+  const texts = await pane($)
+  expect(texts).toContain("What is going on is unknown: planwright's core program is older than this panel.")
+  expect(texts).toContain('Waiting on you unknown · UNKNOWN')
+  expect(under(texts, 'Waiting on you', 'In flight')).toEqual(['Unknown whether anything waits on you.'])
+  expect(texts).toContain('Unknown what is in progress.')
+  expect(texts.filter(t => NOTHING.test(t))).toEqual([])
+  expect(await band($)).toMatch(/^\? waiting unknown/)
+})
+
+test('lines already read stay, with their own time, while a later read fails', async ($, on) => {
+  const w = world(on, { digest: core(...LINES) })
+  await boot($, w)
+  const failures = {
+    "planwright's own records cannot be read": { digest: core("core\tunread\tplanwright's own records cannot be read"), digestExit: 0 },
+    'the latest reading failed': { digest: '', digestExit: 1 },
+  }
+  for (const [why, failure] of Object.entries(failures)) {
+    w.set(failure)
+    for (let i = 0; i < 2; i++) {
+      await w.clock.advance(10_000)
+      const texts = await pane($)
+      expect(texts).toContain(`What is going on is unknown: ${why}. The lines below are from the last read.`)
+      expect(texts).toContain('Waiting on you unknown · UNKNOWN')
+      expect(texts).toContain(`A question for you: May the docs move?${READ}`)
+      expect(texts).toContain('Unknown whether anything else waits on you.')
+      expect(texts).toContain(`A one-off change: what it is doing is unknown${READ}`)
+      const strip = await band($)
+      expect(strip).toMatch(/^\? waiting unknown/)
+      expect(strip).not.toMatch(/something waits|ready to merge/)
+    }
+  }
+  w.set({ digest: core('core\tok'), digestExit: 0 })
+  await w.clock.advance(10_000)
+  expect(await pane($)).toContain('Nothing waits on you.')
+  w.set({ digest: '', digestExit: 1 })
+  await w.clock.advance(10_000)
+  expect((await pane($)).filter(t => NOTHING.test(t))).toEqual([])
+})
+
+test('a pull request the core names ready is not listed again', async ($, on) => {
+  const both = reviews(mine(7, 'Add the widget'), mine(8, 'Fix the gadget'))
+  const w = world(on, { digest: core(...LINES, ...both) })
+  await boot($, w)
+  expect(under(await pane($), 'Pull requests', 'Waiting on my review')).toEqual(['Needs you', '#8 Fix the gadget · waiting for your sign-off'])
+  // Whether #8 is ready is the core's to say, so unread it is not judged.
+  w.set({ digest: core("core\tunread\tplanwright's own records cannot be read", ...both) })
+  await w.clock.advance(10_000)
+  expect(under(await pane($), 'Pull requests', 'Waiting on my review')).toEqual(['Unknown whether any needs you.'])
+})
+
+test('with no listed pull request needing the operator, a list cut short is unknown', async ($, on) => {
+  const digest = core('core\tok', QUESTION, UNIT, ...REVIEWS)
+  const w = world(on, { digest })
+  await boot($, w)
+  expect(under(await pane($), 'Pull requests', 'Waiting on my review')).toEqual(['Unknown whether any needs you.'])
+  w.set({ digest: digest.replace('review-count\tmine\t9', 'review-count\tmine\t2') })
+  await w.clock.advance(10_000)
+  expect(under(await pane($), 'Pull requests', 'Waiting on my review')).toEqual(['No other of yours needs you.'])
+})
+
+test("a handover due is said without its count beside the core's lines", async ($, on) => {
+  const w = world(on, { digest: digestText({ holder: 'registry', extra: LINES }).replace(SHELL, ''), contextPercent: 80 })
+  await boot($, w)
+  expect((await pane($)).filter(t => /^Handover due/.test(t))).toEqual(['Handover due'])
+})
+
+test("the mascot follows the core's lines", () => {
+  const at = (...rows: string[]) =>
+    mascotState({
+      program: 'alpha', target: 'alpha', digest: parseDigest(core(...rows)), contextPercent: null, rateLimits: [], compactions: 0,
+      wakes: 0, ticks: 0, lastTickAt: null, handover: null, isFallback: false, fault: null, frame: 0,
+    })
+  expect(at(...LINES)).toBe('circling')
+  expect(at('core\tok', UNIT)).toBe('cruising')
+  expect(at('core\tok')).toBe('taxiing')
+  expect(at('core\tunread\twhy')).toBe('bumpy')
+  for (const row of Object.values(UNKNOWN)) expect(at('core\tok', row)).toBe('bumpy')
+})
+
+test('the mascot says that work is open, not that a session works', async ($, on) => {
+  const w = world(on, { digest: core('core\tok', UNIT) })
+  await boot($, w)
+  const ui = await $.ui.mount({ ...WIDE, surface: 'desktop' })
+  expect(await textsOf(ui)).toContain('Prop pal: flying, work is open')
+  await ui.unmount()
+})
+
+test('a line in a form the panel does not know makes the lines unread', () => {
+  const unread = { lines: null, unread: 'a line came in a form this panel does not know' }
+  for (const row of ['core-line\tlater\tx', 'core-line\tunit\t', 'core-line\tunknown\tlater\tx', 'core-line\tunknown\twaiting']) {
+    expect(parseDigest(core('core\tok', UNIT, row, QUESTION))?.core).toEqual(unread)
+  }
+  expect(parseDigest(core('core-line\tunit\tEarly', 'core\tok', 'core-line\tready\tr\tnot a ref', 'core-line\tunknown\tready\ts'))?.core).toEqual({
+    lines: [
+      { kind: 'ready', isUnknown: false, text: 'r', ref: null },
+      { kind: 'ready', isUnknown: true, text: 's', ref: null },
+    ],
+    unread: null,
+  })
+  expect(parseDigest(digestText())?.core).toBeUndefined()
+})
