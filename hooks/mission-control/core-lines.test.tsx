@@ -366,6 +366,24 @@ test('a long line goes on indented, so none of its rows reads as another line', 
   }
 })
 
+test("a ready pull request waiting on the operator's review is ready unless it is a draft", async ($, on) => {
+  const asked = (state: string) =>
+    reviews().map(r => r.replace('waiting\t0', 'waiting\t1')).concat(`review-waiting\tacme/widgets\t7\t${state}\tdave\t5400\tAdd the widget`)
+  const w = world(on, { digest: core('core\tok', READY, ...asked('ready')) })
+  await boot($, w)
+  expect(under(await pane($), 'Waiting on you', 'In flight')).toEqual([`Ready to merge: Add the widget (#7 in acme/widgets)${READ}`])
+  w.set({ digest: core('core\tok', READY, ...asked('draft')) })
+  await w.clock.advance(10_000)
+  expect(under(await pane($), 'Waiting on you', 'In flight')).toEqual([DOUBTED])
+})
+
+test('decisions that name only a session are said to be there', async ($, on) => {
+  const decided = digestText({ extra: LINES }).replace(/^(decision\t[^\t]*\t[^\t]*)\t.*$/gm, '$1\t')
+  const w = world(on, { digest: decided })
+  await boot($, w)
+  expect(under(await pane($), 'Recent decisions', 'Limits and upkeep')).toEqual(['None that can be shown.'])
+})
+
 test("a handover due is said without its count beside the core's lines", async ($, on) => {
   const w = world(on, { digest: digestText({ holder: 'registry', extra: LINES }).replace(SHELL, ''), contextPercent: 80 })
   await boot($, w)
