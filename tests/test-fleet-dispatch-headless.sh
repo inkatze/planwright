@@ -772,7 +772,7 @@ launch_h19() {
     HOME="$tmp/home-h19" GIT_CEILING_DIRECTORIES="$tmp" GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 \
     PLANWRIGHT_FLEET_STATE_DIR="$PLANWRIGHT_FLEET_STATE_DIR" PLANWRIGHT_WORKER_SPEC_ROOT=/stale PLANWRIGHT_WORKER_SESSION_RECORD=/stale PLANWRIGHT_HEADLESS_CLAUDE="$FAKE" \
     PLANWRIGHT_HEADLESS_STATE_DIR="$STATE" PLANWRIGHT_FLEET_SCRATCH_BASE="$tmp/sb-h19" \
-    /bin/sh "$FDH" launch "$SPEC" "$1" --worktree "$2" >/dev/null
+    /bin/sh "$FDH" launch "$SPEC" "$1" --worktree "$2" >"${H19_OUT:-/dev/null}"
 }
 h19() {
   local rec wt store
@@ -842,7 +842,7 @@ h19() {
 # stderr, though the record is written by the detached runner; a usable one is
 # declared and says nothing.
 h21() {
-  local rec wt
+  local rec wt TAB_H21=$'\t'
   rec="$tmp/rec-h21"
   STATE="$tmp/state-h21"
   wt="$tmp/wt-h21"
@@ -870,6 +870,20 @@ h21() {
     return
   }
   [ -f "$(cat "$rec/record")" ] || fail "h21: with an unusable value the worker got no session record"
+  # A stderr whose one reader is gone: the launch still prints its handle.
+  mkfifo "$tmp/h21.pipe"
+  exec 8<>"$tmp/h21.pipe"
+  exec 7>"$tmp/h21.pipe"
+  exec 8<&-
+  printf 'p' | H19_OUT="$tmp/h21.out" launch_h19 24 "$wt" 2>&7 \
+    || fail "h21: with a warning nobody reads the launch exited non-zero"
+  exec 7>&-
+  grep -q "^headless${TAB_H21}state-dir${TAB_H21}" "$tmp/h21.out" \
+    || fail "h21: with a warning nobody reads the launch lost its output: $(cat "$tmp/h21.out")"
+  poll_until --what 'the exit record' -- test -e "$STATE/24/exit" || {
+    fail "h21: the worker of the launch nobody reads never completed (no exit file)"
+    return
+  }
   ! grep -q 'full-suite-run' "$(cat "$rec/record")" || fail "h21: an unusable value reached the record"
   make_fake "$rec"
   printf 'full_suite_command: make check\n' >"$wt/.claude/planwright.local.yml"

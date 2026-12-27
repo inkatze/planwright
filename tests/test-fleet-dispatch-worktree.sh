@@ -1614,7 +1614,7 @@ EOF
   chmod +x "$tmp/bin/claude" "$tmp/bin/tmux"
   for _case in 'make <int>|1' 'make check|0'; do
     printf 'full_suite_command: %s\n' "${_case%|*}" >"$tmp/primary/.claude/planwright.local.yml"
-    rm -f "$tmp/ns.log" "$tmp/rec"
+    rm -rf "$tmp/ns.log" "$tmp/rec" "$tmp/fleet/session-records"
     _err=$(PATH="$tmp/bin:$PATH" HOME="$tmp/home" CLAUDE_DIR="$tmp/home/.claude" PLANWRIGHT_FLEET_SCRATCH_BASE="$tmp/base" \
       "$PRIM" dispatch --flight demo-0123abcd --launch-only --repo-root "$tmp/primary" </dev/null 2>&1 >/dev/null)
     [ -s "$tmp/ns.log" ] || fail "c37: fixture: the launch never reached tmux: $_err"
@@ -1625,7 +1625,7 @@ EOF
     [ "$(grep -c '^check_commands=.*/scripts/full-suite-run.sh --run <int> -- make check$' "$tmp/rec")" = "$_want" ] \
       || fail "c37: with '${_case%|*}' the record should declare the suite command $_want time(s)"
   done
-  rm -f "$tmp/ns.log" "$tmp/rec"
+  rm -rf "$tmp/ns.log" "$tmp/rec" "$tmp/fleet/session-records"
   PATH="$tmp/bin:$PATH" HOME="$tmp/home" CLAUDE_DIR="$tmp/home/.claude" PLANWRIGHT_FLEET_SCRATCH_BASE="$tmp/base" \
     "$PRIM" dispatch --flight demo-0123abcd --launch-only --repo-root "$tmp/primary" </dev/null >/dev/null 2>&-
   [ -s "$tmp/ns.log" ] || fail "c37: fixture: the launch with stderr closed never reached tmux"

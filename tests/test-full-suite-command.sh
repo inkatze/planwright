@@ -281,6 +281,53 @@ read_in "$WT"
 quiet "a malformed layer that does not name the option is not named for it"
 layer machine-local ''
 
+layer adopter 'full_suite_command: make everywhere'
+layer machine-local 'not flat'
+read_in "$WT"
+warned "an adopter value beside a malformed layer is named"
+layer machine-local ''
+layer adopter 'full_suite_command: make everywhere
+not flat'
+read_in "$WT"
+warned "an adopter value in a malformed layer is named"
+layer adopter ''
+layer repo-tracked 'my_full_suite_command_note: x
+not flat'
+read_in "$WT"
+quiet "a malformed layer whose key only contains the option's name is not named for it"
+layer repo-tracked '# full_suite_command: make check
+not flat'
+read_in "$WT"
+quiet "nor is one that names it in a comment"
+layer repo-tracked ''
+
+echo "### a spelling of the option the config reader does not read"
+bom=$(printf '\357\273\277')
+while IFS= read -r spelled; do
+  layer repo-tracked "$spelled"
+  read_in "$WT"
+  warned "is named: ${spelled#"$bom"}"
+done <<EOF
+"full_suite_command": make check
+'full_suite_command': make check
+{full_suite_command: make check}
+{worker_stack_checks: false, "full_suite_command": make check}
+${bom}full_suite_command: make check
+EOF
+layer repo-tracked 'full_suite_command: make check'
+layer machine-local '"full_suite_command":'
+read_in "$WT"
+warned "is named where it was to turn the option off"
+layer machine-local ''
+layer adopter '"full_suite_command": make everywhere'
+read_in "$WT"
+[ "$RC" = 0 ] && [ "$OUT" = "make check" ] && [ -z "$ERR" ]
+verdict $? "a repository's value stands beside an adopter's odd spelling" "rc=$RC out=$OUT err=$ERR"
+layer repo-tracked ''
+read_in "$WT"
+warned "is named in the adopter layer where no repository layer sets the option"
+layer adopter ''
+
 echo "### the primary checkout is the recorder's"
 mkdir -p "$T/elsewhere/.claude"
 printf 'gitdir: %s\n' "$MAIN/.git" >"$T/elsewhere/.git"
@@ -311,6 +358,35 @@ layer adopter 'full_suite_command: make everywhere'
 read_in "$T/bare-wt"
 warned "an adopter value there is named"
 layer adopter ''
+
+echo "### a repository whose git directory is not in its checkout"
+commit_in() { git -C "$1" -c user.name=t -c user.email=t@example.invalid -c commit.gpgsign=false commit -q --allow-empty -m init; }
+git init -q --separate-git-dir "$T/apart-git" "$T/apart"
+commit_in "$T/apart"
+git -C "$T/apart" worktree add -q -b planwright/demo/task-3 "$T/apart-wt"
+mkdir "$T/apart/.claude"
+printf 'full_suite_command: make apart\n' >"$T/apart/.claude/planwright.yml"
+read_in "$T/apart-wt"
+warned "a separate git directory, from a linked worktree"
+read_in "$T/apart"
+warned "a separate git directory, from the checkout"
+git init -q "$T/lib"
+commit_in "$T/lib"
+git -C "$MAIN" -c protocol.file.allow=always submodule --quiet add "$T/lib" lib
+git -C "$MAIN/lib" worktree add -q -b planwright/demo/task-4 "$T/lib-wt"
+read_in "$T/lib-wt"
+quiet "a submodule's linked worktree, the option never set"
+mkdir "$MAIN/lib/.claude"
+printf 'full_suite_command: make lib\n' >"$MAIN/lib/.claude/planwright.yml"
+read_in "$T/lib-wt"
+warned "a submodule's linked worktree, the option set in the submodule"
+mkdir -p "$T/other/.claude"
+printf 'full_suite_command: make other\n' >"$T/other/.claude/planwright.yml"
+git init -q --separate-git-dir "$T/other/.git" "$T/placed"
+mkdir "$T/placed/.claude"
+printf 'full_suite_command: make placed\n' >"$T/placed/.claude/planwright.yml"
+read_in "$T/placed"
+warned "a git directory placed in another folder, whose value is not read"
 
 echo "### the record's bounds"
 suite_len=$(line_for "$REPO_ROOT" "make check" | wc -c)
@@ -360,12 +436,15 @@ verdict $? "with --quiet descriptor 3 carries the one warning alone" "fd3=$(cat 
 [ -s "$T/o" ] && grep -q full_suite_command "$T/e"
 verdict $? "with --quiet and no descriptor 3 it is on stderr" "$(cat "$T/e")"
 layer machine-local ''
-# A pipe whose one reader is gone before the recorder starts.
+layer repo-tracked "worker_check_commands: $OWN
+full_suite_command: make check"
+# A pipe whose one reader is gone before the recorder starts. The recorder
+# itself writes this warning, so the pipe's signal would end it, not a child.
 mkfifo "$T/pipe"
 exec 8<>"$T/pipe"
 exec 7>"$T/pipe"
 exec 8<&-
-OUT=$(/bin/sh "$WRITER" write "$WT" --quiet 3>&7 2>"$T/e")
+OUT=$(PLANWRIGHT_ROOT=$T/bare /bin/sh "$WRITER" write "$WT" --quiet 3>&7 2>"$T/e")
 RC=$?
 exec 7>&-
 [ "$RC" = 0 ] && [ -f "$OUT" ] && grep -q "^worktree_root=$WT\$" "$OUT"
