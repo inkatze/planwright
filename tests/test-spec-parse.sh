@@ -1260,8 +1260,9 @@ got=$(entry_change '(none yet)' "- **Task 1** —$words x") || fail "an entry of
 [ "$got" = "${words# } ..." ] || fail "an entry of 501 bytes reads '$got'"
 got=$(entry_change '(none yet)' "- **Task 1** — x${words# }") || fail "an entry of 500 bytes is not read"
 [ "$got" = "x${words# }" ] || fail "an entry of 500 bytes reads '$got'"
-got=$(entry_change '(none yet)' "- **Task 1** — $(printf '%s' "$words" | tr ' ' x)y") || fail "an entry of one long word is not read"
-[ "$got" = "$(printf '%s' "$words" | tr ' ' x) ..." ] || fail "an entry of one long word reads '$got'"
+word=$(awk 'BEGIN { for (i = 1; i <= 100; i++) printf "xfour" }')
+got=$(entry_change '(none yet)' "- **Task 1** — ${word}y") || fail "an entry of one long word is not read"
+[ "$got" = "$word ..." ] || fail "an entry of one long word reads '$got'"
 # Every line of both files ends in CR LF.
 entry_file '(none yet)' | awk '{ printf "%s\r\n", $0 }' >"$tmp/entry-old.md"
 entry_file '- **Task 1** — why\n  and more' | awk '{ printf "%s\r\n", $0 }' >"$tmp/entry-new.md"
