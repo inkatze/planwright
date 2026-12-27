@@ -683,6 +683,24 @@ func TestAClosedReadinessRecordIsReadWhateverItsProgram(t *testing.T) {
 	}
 }
 
+func TestAPromptOfASessionNamedAsTheCoreIsOfItsOwnProgram(t *testing.T) {
+	t.Parallel()
+	ctx, o := t.Context(), options(t)
+	s := open(t, o)
+	launched(t, s, Session{ID: "lead-beta", Type: call.HeadlessWorker, Program: "beta"}, Launch{})
+	if err := errors.Join(s.Mirror(ctx, nil, Mirrored{ID: CoreSource, Owner: "lead-beta", Live: true}), s.Retire(ctx, "lead-beta")); err != nil {
+		t.Fatal(err)
+	}
+	for id, kind := range map[string]Kind{"p": KindPrompt, "r": KindResult} {
+		if _, err := s.Raise(ctx, Routing{}, id, kind, CoreSource, "{}"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := itemsOf(readPanel(t, o).Waiting); len(got) != 0 {
+		t.Errorf("another program's items are read: %q", got)
+	}
+}
+
 func TestARecordOfTheCoresOwnIsNotOfASessionNamedAsItsSource(t *testing.T) {
 	t.Parallel()
 	ctx, o := t.Context(), options(t)

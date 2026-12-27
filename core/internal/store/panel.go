@@ -226,10 +226,10 @@ func (p *panelRead) programOf(id string) string {
 // itemProgram is the program an item names, itself, by its source or by the
 // session that owns it; "" when none does. The role that owns it names none: an
 // item that finds no owner goes to the escalation hub's. Nor does the core as
-// the source: a session can have that id.
+// the source: a session can have that id, but it raises only prompts and results.
 func (p *panelRead) itemProgram(it Item) string {
 	named := it.Program
-	if it.Source != CoreSource {
+	if it.Source != CoreSource || it.Kind == KindPrompt || it.Kind == KindResult {
 		named = cmp.Or(named, p.programOf(it.Source))
 	}
 	if owner, ok := strings.CutPrefix(it.Owner, sessionPrefix); ok {
