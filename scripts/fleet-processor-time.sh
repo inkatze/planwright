@@ -266,7 +266,7 @@ mark_threads() {
     cat "$@" 2>/dev/null
     printf '%s\n' "$mt_rows"
   } | ROOT=$mt_root GROUPS_AT=$mt_groups awk -F '\t' -v OFS='\t' '
-    function frozen(pid,   file, line, got, group, ice) {
+    function frozen(pid, state,   file, line, got, group, ice) {
       file = ENVIRON["ROOT"] "/" pid "/cgroup"
       while ((got = (getline line < file)) > 0) if (sub(/^0::/, "", line)) group = line
       close(file)
@@ -275,7 +275,7 @@ mark_threads() {
       file = ENVIRON["GROUPS_AT"] group "/cgroup.events"
       while ((got = (getline line < file)) > 0) if (line ~ /^frozen [01]$/) ice = line
       close(file)
-      if (ice == "" && group !~ / \(deleted\)$/) bad = 1
+      if (ice == "" && (state != "Z" || group !~ / \(deleted\)$/)) bad = 1
       return ice == "frozen 1"
     }
     $1 == "State:" { rank = index("RDTt", substr($2, 1, 1)); threads++ }
@@ -290,7 +290,7 @@ mark_threads() {
     $1 == "process" {
       if (!seen[$2]) exit bad = 1
       rank = index("RDTt", $4)
-      if (rank < 3 && frozen($2)) rank = 3
+      if (rank < 3 && frozen($2, $4)) rank = 3
       if (rank > worst[$2] + 0) worst[$2] = rank
       if (worst[$2]) $4 = substr("RDTt", worst[$2], 1)
     }

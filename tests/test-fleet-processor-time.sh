@@ -462,7 +462,12 @@ fread
 unknown unreadable 't8 a control group that cannot be read'
 group 41 '/user/gone (deleted)'
 fread
-child S 'an uncollected child whose group was removed'
+unknown unreadable 't8 a living process whose control group is named like a removed one'
+stat 41 node Z 40 20 0 13
+group 41 '/user/gone (deleted)'
+fread
+child Z 'an uncollected child whose group was removed'
+stat 41 node S 40 20 0 13
 group 41 /
 fread
 child S 'a process in the root group, which cannot be frozen'
