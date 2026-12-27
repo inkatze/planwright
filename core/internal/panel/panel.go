@@ -443,6 +443,9 @@ func (say speaker) waiting(it store.Item, units []*unit) []string {
 	case store.KindQuestion:
 		return []string{say.question(it.Body, from(it.Source, units))}
 	case store.KindFailure:
+		if title := from(it.Source, units); title != "" {
+			return []string{"Something failed and needs a look: " + title}
+		}
 		return []string{"Something failed and needs a look"}
 	case store.KindResult:
 		if supervisor.CutShort(it.Body) {

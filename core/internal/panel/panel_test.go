@@ -375,6 +375,9 @@ func TestEveryItemWaitingOnTheOperatorHasALine(t *testing.T) {
 	f.raise("edit", store.KindPrompt, "one", `{"request":{"tool_name":"Edit","input":{}}}`)
 	f.raise("other", store.KindPrompt, "one", `{"request":{"tool_name":"WebFetch","input":{}}}`)
 	f.raise("odd", store.KindPrompt, "one", `not json`)
+	f.clk.Advance(time.Second)
+	_, err := f.Record(t.Context(), "broke", store.KindFailure, store.Operator, "one", "alpha", "died in /private/x", "")
+	f.must(err)
 	f.raise("done", store.KindResult, "one", "raw text")
 	f.raise("died", store.KindResult, "one", "the worker's process ended (exit status 3) before its turn ended, with no result")
 	f.raise("refused", store.KindResult, "one", "the turn ended with an error (error_during_execution): refused")
@@ -390,6 +393,7 @@ func TestEveryItemWaitingOnTheOperatorHasALine(t *testing.T) {
 		"waiting|Your yes is needed, for Add the widget to change a file|",
 		"waiting|Your yes is needed, for Add the widget to go on|",
 		"waiting|Your yes is needed, for Add the widget to go on|",
+		"waiting|Something failed and needs a look: Add the widget|",
 		"waiting|A report for you to read, from Add the widget|",
 		"waiting|Something stopped before it was done, and needs a look: Add the widget|",
 		"waiting|Something stopped before it was done, and needs a look: Add the widget|")
