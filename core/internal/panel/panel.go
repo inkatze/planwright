@@ -194,7 +194,10 @@ type unit struct {
 	records     []store.StepRecord
 	// unplaced is a unit none of whose sessions read here has a known program.
 	unplaced bool
-	// state is the unit's, and at that of the session the points are from.
+	// others are the sessions that could have opened the points' run beside the
+	// one they are read by.
+	others []string
+	// state is the unit's, and at that of the sessions the points can be from.
 	state, at proc.State
 	sessions  []string
 }
@@ -215,8 +218,10 @@ func (say speaker) units(host proc.Reader, workers []store.PanelWorker, titles m
 	var out []*unit
 	key := unitKeys(workers)
 	byKey := map[string]*unit{}
+	states := map[string]proc.State{}
 	for _, w := range workers {
 		state := running(host, w.Worker)
+		states[w.ID] = state
 		u := byKey[key(w)]
 		if u == nil {
 			u = &unit{state: state, unplaced: true}
@@ -238,10 +243,17 @@ func (say speaker) units(host proc.Reader, workers []store.PanelWorker, titles m
 			u.state = state
 		}
 		if w.Points != nil {
-			u.points, u.records, u.at = w.Points, w.Records, state
+			u.points, u.records, u.others, u.at = w.Points, w.Records, w.Others, state
 		}
 	}
 	for _, u := range out {
+		for _, id := range u.others {
+			if !slices.Contains(u.sessions, id) {
+				u.points = nil
+			} else if states[id] != proc.Alive {
+				u.at = proc.Unclear
+			}
+		}
 		if u.title == "" {
 			u.title = u.name
 		}

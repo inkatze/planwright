@@ -331,6 +331,68 @@ func TestARunFromBeforeARegistrationIsNotTheSessionsOwn(t *testing.T) {
 	equal(t, []string{last()}, "unit|A task of the alpha spec: what it is doing is unknown|")
 }
 
+func TestARunTwoSessionsCouldHaveOpenedIsAsSureAsBoth(t *testing.T) {
+	t.Parallel()
+	in := func(f *fixture, id, scope string) {
+		f.register(store.Session{ID: id, Program: "alpha", Branch: "planwright/flight/one", Worktree: "/work/one"}, scope)
+	}
+	const (
+		first   = "unit|A task of the alpha spec: "
+		second  = "unit|A task of the beta spec: "
+		at      = "reviewing the work, at the step polish"
+		unknown = "what it is doing is unknown|"
+	)
+	for name, c := range map[string]struct {
+		do   func(*fixture)
+		want []string
+	}{
+		"of two units": {func(f *fixture) {
+			in(f, "one", "alpha:1")
+			in(f, "two", "beta:1")
+			f.at("one", "convergence", step("polish", "begun"))
+		},
+			[]string{first + unknown, second + unknown}},
+		"the other came later": {func(f *fixture) {
+			in(f, "one", "alpha:1")
+			f.at("one", "convergence", step("polish", "begun"))
+			in(f, "two", "beta:1")
+		},
+			[]string{first + at + "|", second + unknown}},
+		"the other had ended": {func(f *fixture) {
+			in(f, "two", "beta:1")
+			in(f, "one", "alpha:1")
+			f.must(f.Retire(t.Context(), "two"))
+			f.at("one", "convergence", step("polish", "begun"))
+		}, []string{first + at + "|"}},
+		"the other ended since": {func(f *fixture) {
+			in(f, "one", "alpha:1")
+			in(f, "two", "beta:1")
+			f.at("one", "convergence", step("polish", "begun"))
+			f.clk.Advance(time.Minute)
+			f.must(f.Retire(t.Context(), "two"))
+		}, []string{first + unknown}},
+		"of one unit": {func(f *fixture) {
+			in(f, "one", "alpha:1")
+			in(f, "two", "alpha:1")
+			f.at("one", "convergence", step("polish", "begun"))
+		},
+			[]string{first + at + "|"}},
+		"of one unit, one ended": {func(f *fixture) {
+			in(f, "one", "alpha:1")
+			in(f, "two", "alpha:1")
+			f.at("one", "convergence", step("polish", "begun"))
+			f.dies("one")
+		}, []string{first + at + "; whether it still runs is unknown|"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			f := newFixture(t)
+			c.do(f)
+			equal(t, f.lines(unjoined{}), c.want...)
+		})
+	}
+}
+
 func TestAStepIsShownOnlyWhileTheStepMachineDecides(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)

@@ -27,6 +27,9 @@ type PanelWorker struct {
 	Points []StepPoint
 	// Records are that run's.
 	Records []StepRecord
+	// Others are the other sessions of the worktree that were there when that
+	// run was opened: the store does not say which of them opened it.
+	Others []string
 }
 
 // PanelQuestion is one open question put to the operator, and the session
@@ -272,7 +275,12 @@ func panelRun(ctx context.Context, tx *sql.Tx, w *PanelWorker) error {
 	if w.Points, err = readStepPoints(ctx, tx, run); err != nil {
 		return err
 	}
-	w.Records, err = readStepRecords(ctx, tx, run)
+	if w.Records, err = readStepRecords(ctx, tx, run); err != nil {
+		return err
+	}
+	// The rows' times are whole seconds.
+	w.Others, err = texts(ctx, tx, `SELECT id FROM sessions WHERE worktree=? AND id<>? AND created<=?
+		AND (state<>? OR updated>=?) ORDER BY id`, w.Worktree, w.ID, time.Unix(0, opened).Unix(), RetiredState, time.Unix(0, opened).Unix())
 	return err
 }
 
