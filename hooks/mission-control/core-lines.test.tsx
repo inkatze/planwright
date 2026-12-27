@@ -183,7 +183,7 @@ test('a pull request that needs the operator is never said to be nothing', async
   for (const [name, rows, ...none] of [
     ['mine cut short', reviews().map(r => r.replace('mine\t0', 'mine\t9')), NO_REVIEW],
     ['mine not counted', reviews().filter(r => !r.startsWith('review-count\tmine')), NO_REVIEW],
-    ['waiting not counted', reviews().filter(r => !r.startsWith('review-count\twaiting')), 'No open pull requests.'],
+    ['waiting not counted', reviews().filter(r => !r.startsWith('review-count\twaiting')), 'None of yours is open.'],
     ['old', reviews().map(r => r.replace('ok\t120', 'ok\t600'))],
     ['of no known age', reviews().map(r => r.replace('ok\t120', 'ok\t-'))],
     ['unavailable', ['reviews\tunavailable\tgh is not installed']],
@@ -192,7 +192,7 @@ test('a pull request that needs the operator is never said to be nothing', async
     w.set({ digest: core('core\tok', ...rows) })
     await w.clock.advance(10_000)
     const texts = await pane($)
-    seen.push([name, ...texts.filter(t => NOTHING.test(t) || /^No open|^Nothing waiting/.test(t)).filter(t => !/^Nothing in flight|^Nothing is in progress\. Whether/.test(t))])
+    seen.push([name, ...texts.filter(t => NOTHING.test(t) || /^None of yours|^Nothing waiting/.test(t)).filter(t => !/^Nothing in flight|^Nothing is in progress\. Whether/.test(t))])
     wanted.push([name, ...none])
     expect(texts).toContain('Nothing is in progress. Whether anything needs you is not known.')
     expect(texts).toContain('Waiting on you unknown · UNKNOWN')
@@ -440,7 +440,7 @@ test('while readiness is not on record no pull request is said to wait for a sig
 })
 
 test('while the reading fails its last look at the pull requests says none of nothing', async ($, on) => {
-  const NONE = /^(No open|None of yours|Nothing waiting on your review)/
+  const NONE = /^(None of yours|Nothing waiting on your review)/
   const w = world(on, { digest: core('core\tok', ...reviews()) })
   await boot($, w)
   expect((await pane($)).filter(t => NONE.test(t)).length).toBe(2)
@@ -456,4 +456,11 @@ test('a pull request is said to be listed only where one is', async ($, on) => {
   expect(under(texts, 'Waiting on my review', 'Recent decisions')).toEqual(['Some wait, none listed.'])
   expect(under(texts, 'Waiting on you', 'In flight')).toEqual(['A pull request needs you.'])
   expect(texts).toContain('Nothing is in progress. A pull request needs you.')
+})
+
+test("with no open pull request of the operator's, the pull requests card speaks only of theirs", async ($, on) => {
+  const asked = reviews().map(r => r.replace('waiting\t0', 'waiting\t1')).concat('review-waiting\tacme/widgets\t7\tready\tdave\t5400\tAdd the widget')
+  const w = world(on, { digest: core('core\tok', READY, ...asked) })
+  await boot($, w)
+  expect(under(await pane($), 'Pull requests', 'Waiting on my review')).toEqual(['None of yours is open.'])
 })

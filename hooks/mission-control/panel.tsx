@@ -432,7 +432,7 @@ function corePullRequests(t: Table, core: PanelCore, r: PanelReviews, width: num
   // An old list, or one cut short, proves nothing about what it leaves out.
   const isWhole = isFresh(r) && r.mineTotal === r.mine.length
   const isKnown = isWhole && !coreLacks(core, 'waiting', 'ready')
-  const none = isWhole && total === 0 ? 'No open pull requests.' : isKnown ? 'No other of yours needs you.' : 'Unknown whether any needs you.'
+  const none = isWhole && total === 0 ? 'None of yours is open.' : isKnown ? 'No other of yours needs you.' : 'Unknown whether any needs you.'
   return Card(
     t,
     width,
