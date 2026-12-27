@@ -104,7 +104,7 @@ test("the cards, their order and their colours are the same with the core's line
 })
 
 test('with no lines from the core nothing waits and nothing is in flight', async ($, on) => {
-  const w = world(on, { digest: core('core\tok') })
+  const w = world(on, { digest: core('core\tok', ...reviews()) })
   await boot($, w)
   const texts = await pane($)
   expect(texts).toContain('Nothing is in progress. Nothing needs you right now.')
@@ -115,13 +115,13 @@ test('with no lines from the core nothing waits and nothing is in flight', async
 })
 
 test('one waiting item or ready pull request alone is said to need the operator', async ($, on) => {
-  const w = world(on, { digest: core('core\tok', QUESTION) })
+  const w = world(on, { digest: core('core\tok', QUESTION, ...reviews()) })
   await boot($, w)
   const asked = await pane($)
   expect(asked).toContain('Nothing is in progress. Something waits for your answer.')
   expect(asked).toContain('Waiting on you listed below · ACT')
   expect(await band($)).toMatch(/^\? something waits on you/)
-  w.set({ digest: core('core\tok', READY) })
+  w.set({ digest: core('core\tok', READY, ...GREEN) })
   await w.clock.advance(10_000)
   const ready = await pane($)
   expect(ready).toContain('Nothing is in progress. A pull request is ready for you to merge.')
@@ -148,7 +148,7 @@ test('what the records do not tell is never said to be nothing', async ($, on) =
     expect(under(one, 'Pull requests', 'Waiting on my review')).toEqual(['Unknown whether any needs you.'])
     expect(await band($)).toMatch(/^\? waiting unknown/)
   }
-  w.set({ digest: core('core\tok', UNKNOWN.unit) })
+  w.set({ digest: core('core\tok', UNKNOWN.unit, ...reviews()) })
   await w.clock.advance(10_000)
   expect(await pane($)).toContain('Whether work is in progress is not fully known. Nothing needs you right now.')
   expect(await band($)).toMatch(/^\? work in progress unknown/)
@@ -176,15 +176,30 @@ test('a pull request that needs the operator is never said to be nothing', async
     expect(under(texts, 'Waiting on you', 'In flight')).toEqual(['A pull request listed below needs you.'])
     expect(await band($)).toMatch(/^a pull request needs you/)
   }
-  for (const rows of [reviews().map(r => r.replace('mine\t0', 'mine\t9')), ['reviews\tunavailable\tgh is not installed']]) {
+  const NO_REVIEW = 'Nothing waiting on your review.'
+  const seen: string[][] = []
+  const wanted: string[][] = []
+  // Each with what it still shows there is none of.
+  for (const [name, rows, ...none] of [
+    ['mine cut short', reviews().map(r => r.replace('mine\t0', 'mine\t9')), NO_REVIEW],
+    ['mine not counted', reviews().filter(r => !r.startsWith('review-count\tmine')), NO_REVIEW],
+    ['waiting not counted', reviews().filter(r => !r.startsWith('review-count\twaiting')), 'No open pull requests.'],
+    ['old', reviews().map(r => r.replace('ok\t120', 'ok\t600'))],
+    ['of no known age', reviews().map(r => r.replace('ok\t120', 'ok\t-'))],
+    ['unavailable', ['reviews\tunavailable\tgh is not installed']],
+    ['missing', []],
+  ] as [string, string[], ...string[]][]) {
     w.set({ digest: core('core\tok', ...rows) })
     await w.clock.advance(10_000)
     const texts = await pane($)
+    seen.push([name, ...texts.filter(t => NOTHING.test(t) || /^No open|^Nothing waiting/.test(t)).filter(t => !/^Nothing in flight|^Nothing is in progress\. Whether/.test(t))])
+    wanted.push([name, ...none])
     expect(texts).toContain('Nothing is in progress. Whether anything needs you is not known.')
     expect(texts).toContain('Waiting on you unknown · UNKNOWN')
     expect(under(texts, 'Waiting on you', 'In flight')).toEqual(['Unknown whether a pull request needs you.'])
     expect(await band($)).toMatch(/^\? pull requests unknown/)
   }
+  expect(seen).toEqual(wanted)
 })
 
 test('a ready pull request the reviews snapshot contradicts is not said to be ready', async ($, on) => {
@@ -279,7 +294,7 @@ test('lines already read stay, with their own time, while a later read fails', a
       expect(strip).not.toMatch(/something waits|ready to merge/)
     }
   }
-  w.set({ digest: core('core\tok'), digestExit: 0 })
+  w.set({ digest: core('core\tok', ...reviews()), digestExit: 0 })
   await w.clock.advance(10_000)
   expect(await pane($)).toContain('Nothing waits on you.')
   w.set({ digest: '', digestExit: 1 })

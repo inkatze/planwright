@@ -1,4 +1,4 @@
-import type { PanelCore, PanelCoreLine, PanelDigest } from '../../types'
+import type { PanelCore, PanelCoreLine, PanelDigest, PanelReviews } from '../../types'
 
 // What the panel says where the core writes its status lines
 // (docs/core-rewrite/panel-lines.md): the core's lines as they came, and
@@ -48,9 +48,14 @@ export function coreOf(d: PanelDigest | null | undefined): PanelCore | undefined
   }
 }
 
+// The age a snapshot is old at.
+export const STALE_READ_S = 600
+export const isFresh = (r: PanelReviews): boolean => r.age !== null && r.age < STALE_READ_S
+
 // What the reviews snapshot says of the pull requests the core has no line
-// for: one needs the operator, none does, or it cannot tell.
-export type Pulls = 'needed' | 'none' | 'unknown'
+// for: whether one it lists needs the operator, and whether it would show any
+// other that does. Only a fresh one that lists all it counted would.
+export type Pulls = { isNeeded: boolean; isKnown: boolean }
 
 export function coreSummary(c: PanelCore, pulls: Pulls): string {
   if (c.unread !== null) {
@@ -59,24 +64,20 @@ export function coreSummary(c: PanelCore, pulls: Pulls): string {
   const asks = [
     ...(coreHas(c, 'waiting') ? ['something waits for your answer'] : []),
     ...(coreHas(c, 'ready') ? ['a pull request is ready for you to merge'] : []),
-    ...(pulls === 'needed' ? ['a pull request listed below needs you'] : []),
+    ...(pulls.isNeeded ? ['a pull request listed below needs you'] : []),
   ].join(', and ')
   const work = coreHas(c, 'unit') ? 'Open work is listed below.' : coreLacks(c, 'unit') ? 'Whether work is in progress is not fully known.' : 'Nothing is in progress.'
   const said = asks === '' ? '' : ` ${asks[0]!.toUpperCase()}${asks.slice(1)}.`
-  if (coreLacks(c, 'waiting', 'ready') || pulls === 'unknown') return `${work}${said} Whether anything ${asks === '' ? '' : 'else '}needs you is not known.`
+  if (coreLacks(c, 'waiting', 'ready') || !pulls.isKnown) return `${work}${said} Whether anything ${asks === '' ? '' : 'else '}needs you is not known.`
   return `${work}${said || ' Nothing needs you right now.'}`
-}
-
-const NO_LINE: Record<Pulls, string> = {
-  needed: 'A pull request listed below needs you.',
-  none: 'Nothing waits on you.',
-  unknown: 'Unknown whether a pull request needs you.',
 }
 
 export function coreWaitingRows(c: PanelCore, pulls: Pulls): string[] {
   const rows = rowsOf(c, 'waiting', 'ready').map(l => l.text)
   if (c.unread !== null) return [...rows, `Unknown whether anything ${rows.length > 0 ? 'else ' : ''}waits on you.`]
-  return rows.length > 0 ? rows : [NO_LINE[pulls]]
+  if (rows.length > 0) return rows
+  if (pulls.isNeeded) return ['A pull request listed below needs you.']
+  return [pulls.isKnown ? 'Nothing waits on you.' : 'Unknown whether a pull request needs you.']
 }
 
 export function coreUnitRows(c: PanelCore): string[] {

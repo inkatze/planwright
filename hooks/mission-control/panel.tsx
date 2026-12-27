@@ -1,7 +1,7 @@
 import type { Elements, RenderSurface } from 'claude-code'
 
 import type { PanelCore, PanelDigest, PanelMergeCommand, PanelReviews, PanelView } from '../../types'
-import { coreHas, coreLacks, coreOf, coreSummary, coreUnitRows, coreWaitingRows, isReadyInCore } from './core-lines'
+import { coreHas, coreLacks, coreOf, coreSummary, coreUnitRows, coreWaitingRows, isFresh, isReadyInCore, STALE_READ_S } from './core-lines'
 import type { Pulls } from './core-lines'
 import { age, flightRows } from './digest'
 import { restFrame, spriteCells } from './panel-art'
@@ -14,7 +14,6 @@ type PictureTable = Elements['terminal']
 const hasPictures = (t: Table, surface: RenderSurface): t is PictureTable => surface === 'terminal' && 'Raster' in t
 
 const REVIEWS_SHOWN = 5
-const STALE_READ_S = 600
 const DECISIONS_SHOWN = 3
 
 // A count from a store the digest could not read is unknown, never zero.
@@ -115,9 +114,9 @@ export function readouts(view: PanelView): Readout[] {
   const core = coreOf(d)
   if (core) {
     const pulls = pullsOf(core, d?.reviews)
-    const isAsked = core.unread === null && (coreHas(core, 'waiting') || coreHas(core, 'ready') || pulls === 'needed')
+    const isAsked = core.unread === null && (coreHas(core, 'waiting') || coreHas(core, 'ready') || pulls.isNeeded)
     if (isAsked) out.push(line('Waiting on you listed below', 'ACT'))
-    else out.push(coreLacks(core, 'waiting', 'ready') || pulls === 'unknown' ? line('Waiting on you unknown', 'UNKNOWN') : line('Waiting on you none', 'OK'))
+    else out.push(coreLacks(core, 'waiting', 'ready') || !pulls.isKnown ? line('Waiting on you unknown', 'UNKNOWN') : line('Waiting on you none', 'OK'))
   } else if (!d || d.waiting === null) out.push(line('Waiting on you unknown', 'UNKNOWN'))
   else {
     // The Waiting on you card lists the pull requests to merge too, so the
@@ -219,8 +218,8 @@ export function stripParts(view: PanelView): Part[] {
     if (has('waiting')) parts.push({ text: '? something waits on you', tone: 'ask' })
     else if (coreLacks(core, 'waiting') || (coreLacks(core, 'ready') && !has('ready'))) parts.push({ text: '? waiting unknown', tone: 'alert' })
     if (has('ready')) parts.push({ text: 'a pull request is ready to merge', tone: 'merge' })
-    else if (core.unread === null && pulls === 'needed') parts.push({ text: 'a pull request needs you', tone: 'merge' })
-    if (parts.length === 0 && pulls === 'unknown') parts.push({ text: '? pull requests unknown', tone: 'alert' })
+    else if (core.unread === null && pulls.isNeeded) parts.push({ text: 'a pull request needs you', tone: 'merge' })
+    if (parts.length === 0 && !pulls.isKnown) parts.push({ text: '? pull requests unknown', tone: 'alert' })
     if (parts.length === 0 && coreLacks(core, 'unit')) parts.push({ text: '? work in progress unknown', tone: 'alert' })
   } else {
     if (d.waiting === null) parts.push({ text: '? waiting unknown', tone: 'alert' })
@@ -412,18 +411,20 @@ const coreNeedsYou = (core: PanelCore, r: PanelReviews): PrRow[] =>
   prRows(r, [], core.unread === null).filter((x, i) => x.group === 'needs-you' && !isReadyInCore(core, r.mine[i]!.repo, r.mine[i]!.number))
 
 function pullsOf(core: PanelCore, r: PanelReviews | null | undefined): Pulls {
-  if (!r) return 'none'
-  if (!r.isAvailable) return 'unknown'
-  if (coreNeedsYou(core, r).length > 0 || Math.max(r.waitingTotal ?? 0, r.waiting.length) > 0) return 'needed'
-  return r.mine.length < (r.mineTotal ?? 0) ? 'unknown' : 'none'
+  if (!r?.isAvailable) return { isNeeded: false, isKnown: false }
+  return {
+    isNeeded: coreNeedsYou(core, r).length > 0 || Math.max(r.waitingTotal ?? 0, r.waiting.length) > 0,
+    isKnown: isFresh(r) && r.mineTotal === r.mine.length && r.waitingTotal !== null,
+  }
 }
 
 function corePullRequests(t: Table, core: PanelCore, r: PanelReviews, width: number) {
   const rows = coreNeedsYou(core, r)
   const total = Math.max(r.mineTotal ?? 0, r.mine.length)
-  // A list cut short proves nothing about what it leaves out.
-  const isKnown = !coreLacks(core, 'waiting', 'ready') && r.mine.length === total
-  const none = total === 0 ? 'No open pull requests.' : isKnown ? 'No other of yours needs you.' : 'Unknown whether any needs you.'
+  // An old list, or one cut short, proves nothing about what it leaves out.
+  const isWhole = isFresh(r) && r.mineTotal === r.mine.length
+  const isKnown = isWhole && !coreLacks(core, 'waiting', 'ready')
+  const none = isWhole && total === 0 ? 'No open pull requests.' : isKnown ? 'No other of yours needs you.' : 'Unknown whether any needs you.'
   return Card(
     t,
     width,
@@ -517,7 +518,7 @@ function reviewRequests(t: Table, r: PanelReviews, width: number, isCounted: boo
     width,
     `Waiting on my review${isCounted ? ` (${total})` : ''}`,
     total > shown.length ? [...shown, isCounted ? `+${total - shown.length} more` : 'and more'] : shown,
-    'Nothing waiting on your review.',
+    isCounted || (isFresh(r) && r.waitingTotal !== null) ? 'Nothing waiting on your review.' : 'Unknown whether any waits on your review.',
   )
 }
 

@@ -97,7 +97,8 @@ there, has no green check or no review of its head, or has open threads is
 shown as not known to be ready; so is one waiting on the operator's review
 that is a draft, and one that is in neither list when both are whole. Where a
 pull request needs the operator for something else, the panel says so and never
-that nothing waits.
+that nothing waits. Where that look is missing, is old or left some out, it says
+that whether one needs the operator is not known.
 
 The text and line forms do not make that comparison. The text form lists at
 most five lines of each part and five of what is unknown of it. The line form
