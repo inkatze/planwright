@@ -140,6 +140,19 @@ printf 'once more\n' >"$wt/tracked"
 rc=$?
 [ "$rc" = 3 ] || fail "k6: with no room for the comparison it must be exit 3, got $rc"
 printf 'changed\n' >"$wt/tracked"
+take || fail "k6: setup: the record could not be taken"
+mkdir "$tmp/failing"
+# The first digest asked for is the conversation's, and it is the one that fails.
+for h in sha256sum shasum; do
+  real=$(command -v "$h") || continue
+  printf '#!/bin/sh\nif [ -e "%s" ]; then rm "%s"; exit 1; fi\nexec "%s" "$@"\n' "$tmp/once" "$tmp/once" "$real" >"$tmp/failing/$h"
+  chmod +x "$tmp/failing/$h"
+done
+: >"$tmp/once"
+PATH="$tmp/failing:$PATH" compare >/dev/null 2>&1
+rc=$?
+[ ! -e "$tmp/once" ] || fail "k6: setup: no digest was asked for"
+[ "$rc" = 3 ] || fail "k6: a digest that fails must be exit 3, got $rc"
 printf 'ok: k6 a comparison with no room is no clean one\n'
 
 planted="$tmp/planted"

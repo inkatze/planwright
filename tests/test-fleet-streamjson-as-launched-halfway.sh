@@ -45,6 +45,14 @@ SJ=$real
 { alive "$pid" && [ ! -e "$wdir/restart" ]; } || fail "f1: the refused restart ended the session or is still open"
 [ "$(cat "$wdir/steers-settled" 2>/dev/null)" = answered-for ] || fail "f1: a refused restart forgot what an earlier one answered for"
 rm "$wdir/steers-settled"
+# Which instructions are unread cannot be told: awk fails over their list.
+mkdir "$tmp/no-awk"
+printf '#!/bin/sh\ncase "$*" in *copies=*) exit 2 ;; esac\nexec "%s" "$@"\n' "$(command -v awk)" >"$tmp/no-awk/awk"
+chmod +x "$tmp/no-awk/awk"
+rc=0
+sj PATH="$tmp/no-awk:$PATH" -- relaunch "$w" --as-launched --grace 1 >"$tmp/out" 2>"$tmp/err" || rc=$?
+{ [ "$rc" = 2 ] && grep -q 'left running' "$tmp/err"; } || fail "f1: with no list of the unread it exits $rc: $(cat "$tmp/err")"
+{ alive "$pid" && [ ! -e "$wdir/restart" ]; } || fail "f1: without that list the session was stopped"
 echo "ok: f1 a stop that ended nothing leaves everything as it was (REQ-H1.7, REQ-H1.8)"
 
 size=$(wc -c <"$conv" | tr -d ' ')

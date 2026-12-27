@@ -54,12 +54,13 @@ USAGE
 encode_args() {
   for ea_a in "$@"; do
     # Every blank goes: BSD od pads its last line with them.
-    printf '%s\n' "$(printf '%s' "$ea_a" | od -An -v -to1 | tr -d ' \n' | sed 's/[0-7][0-7][0-7]/\\0&/g')"
+    ea_o=$(printf '%s' "$ea_a" | od -An -v -to1 | tr -d ' \n' | sed 's/[0-7][0-7][0-7]/\\0&/g')
+    [ "${#ea_o}" = $((${#ea_a} * 5)) ] && printf '%s\n' "$ea_o" || return 1
   done
 }
 if [ "${1:-}" = encode ]; then
   shift
-  encode_args "$@"
+  encode_args "$@" || exit 3
   exit 0
 fi
 [ $# -ge 2 ] || usage
@@ -97,7 +98,7 @@ case $verb in
   args)
     [ $# -eq 0 ] || usage
     record_ok || die 'no usable launch record'
-    awk -F '\t' '$1 == "arg" { print $2 }' "$record"
+    awk -F '\t' '$1 == "arg" { print $2 }' "$record" || exit 2
     exit 0
     ;;
 esac
@@ -199,6 +200,8 @@ else
   encode_args "$@" >"$work/args" || die 'cannot keep the launch arguments' 3
 fi
 
+# Set where something this script writes in its scratch folder was not written.
+lost=0
 # slot: name the next part's own content file in $slot. Called, as part is, in
 # this shell only, never in a pipeline's: the number would be lost.
 slot_n=100000
@@ -208,10 +211,33 @@ slot() {
 }
 # part <name> [<file>]: the part's content is <file>, else the current slot.
 part() {
-  printf '%s\t%s\n' "${2:-$slot}" "$1" >>"$work/names"
+  printf '%s\t%s\n' "${2:-$slot}" "$1" >>"$work/names" || lost=1
 }
 part_unread() {
-  printf 'part\t%s\tunread\n' "$1" >>"$parts"
+  printf 'part\t%s\tunread\n' "$1" >>"$parts" || lost=1
+}
+
+# absent <path>: there is nothing at it, which can be told only where the
+# nearest folder above it that is there can be entered. A link that leads to
+# nothing is judged by what it names.
+absent() {
+  ab_p=$1 ab_n=0
+  [ ! -e "$ab_p" ] || return 1
+  while [ "$ab_n" -lt 200 ]; do
+    ab_n=$((ab_n + 1))
+    if [ -L "$ab_p" ]; then
+      ab_t=$(readlink "$ab_p") && [ -n "$ab_t" ] || return 1
+      case $ab_t in /*) ab_p=$ab_t ;; *) ab_p=${ab_p%/*}/$ab_t ;; esac
+      continue
+    fi
+    case $ab_p in */*) ab_p=${ab_p%/*} ;; *) ab_p=. ;; esac
+    ab_p=${ab_p:-/}
+    if [ -e "$ab_p" ]; then
+      [ ! -d "$ab_p" ] || [ -x "$ab_p" ]
+      return
+    fi
+  done
+  return 1
 }
 
 # plain <file>: it holds no control character but the NUL that ends each name.
@@ -229,7 +255,10 @@ list_new() {
   : >"$work/found" || li_ok=0
 }
 list_add() {
-  [ -d "$1" ] || return 0
+  if [ ! -d "$1" ]; then
+    [ -e "$1" ] || absent "$1" || li_ok=0
+    return
+  fi
   { find -L "$@" -print0 >>"$work/found" 2>"$work/find-err" && [ ! -s "$work/find-err" ]; } || li_ok=0
 }
 list_end() {
@@ -242,9 +271,10 @@ list_end() {
 # in one pass, then each hash behind the key in a second; the key is read and
 # written by this shell alone, never an argument other processes could read.
 parts_digest() {
+  [ "$lost" = 0 ] || return 1
   pd_n=100000
   while IFS="$TAB" read -r pd_f _; do
-    printf '%s\0' "$pd_f"
+    printf '%s\0' "$pd_f" || return 1
   done <"$work/names" >"$work/list"
   xargs -0 sh -c "$sha_all" sh <"$work/list" >"$work/inner" || return 1
   while read -r pd_h pd_f; do
@@ -265,18 +295,16 @@ part_files() {
   pf_ok=1
   slot
   if [ -n "${4:-}" ]; then cat -- "$4"; fi >"$slot" || pf_ok=0
-  : >"$work/present"
-  : >"$work/labels"
+  : >"$work/present" && : >"$work/labels" || pf_ok=0
   while IFS= read -r pf_f; do
     [ -n "$pf_f" ] || continue
     pf_l=$pf_f
     [ -z "${3:-}" ] || case $pf_f in "$3"/*) pf_l=./${pf_f#"$3"/} ;; esac
-    if [ ! -e "$pf_f" ]; then
-      printf 'absent %s\n' "$pf_l" >>"$slot"
+    if absent "$pf_f"; then
+      printf 'absent %s\n' "$pf_l" >>"$slot" || pf_ok=0
     elif [ -f "$pf_f" ] && [ -r "$pf_f" ]; then
-      printf '%s\0' "$pf_f" >>"$work/present"
       [ ! -x "$pf_f" ] || pf_l="$pf_l (can be run)"
-      printf '%s\n' "$pf_l" >>"$work/labels"
+      printf '%s\0' "$pf_f" >>"$work/present" && printf '%s\n' "$pf_l" >>"$work/labels" || pf_ok=0
     else
       pf_ok=0
     fi
@@ -397,7 +425,7 @@ part_approvals() {
 if [ -f "$settings" ] && [ -r "$settings" ]; then part profile "$settings"; else part_unread profile; fi
 if [ "$policy" = - ]; then
   slot
-  : >"$slot"
+  : >"$slot" || lost=1
   part 'permission policy'
 elif [ -f "$policy" ] && [ -r "$policy" ]; then
   part 'permission policy' "$policy"
@@ -405,7 +433,7 @@ else
   part_unread 'permission policy'
 fi
 slot
-printf '%s\n' "$sandbox" >"$slot"
+printf '%s\n' "$sandbox" >"$slot" || lost=1
 if [ -z "$sandbox_settings" ] || cat -- "$sandbox_settings" >>"$slot"; then part sandbox; else part_unread sandbox; fi
 
 # --- where the session's own files and model are ----------------------------
@@ -413,7 +441,7 @@ if [ -z "$sandbox_settings" ] || cat -- "$sandbox_settings" >>"$slot"; then part
 claude_dir=${CLAUDE_CONFIG_DIR:-${HOME:-}/.claude}
 claude_real=$(cd -P -- "$claude_dir" 2>/dev/null && pwd -P) || claude_real=$claude_dir
 slot
-printf '%s\n' "$claude_real" >"$slot"
+printf '%s\n' "$claude_real" >"$slot" || lost=1
 part 'Claude configuration folder'
 
 # env_part <name> <pattern>: each exported variable whose whole name matches,
@@ -467,8 +495,7 @@ BASH.*|__BASH_FUNC.*|ENV|SHELLOPTS|POSIXLY_CORRECT|ZDOTDIR|PYTHON.*|PERL.*|RUBY.
 # its option: `file`, `json` (a file, or JSON itself), `dir`, `plugin`, `text`,
 # or `unknown`.
 af_open=0 af_n=0
-: >"$work/arg-files"
-: >"$work/added"
+: >"$work/arg-files" && : >"$work/added" || lost=1
 arg_path() {
   ap_v=$2
   case $1:$ap_v in
@@ -491,12 +518,14 @@ arg_path() {
       ;;
     dir | plugin)
       af_n=$((af_n + 1))
-      if [ ! -d "$ap_v" ] && { [ "$1" = dir ] || [ ! -e "$ap_v" ]; }; then
+      if [ ! -e "$ap_v" ] && ! absent "$ap_v"; then
+        part_unread "folder a launch argument names $af_n"
+      elif [ ! -d "$ap_v" ] && { [ "$1" = dir ] || [ ! -e "$ap_v" ]; }; then
         slot
-        printf 'absent\n' >"$slot"
+        printf 'absent\n' >"$slot" || lost=1
         part "folder a launch argument names $af_n"
       elif [ "$1" = dir ]; then
-        printf '%s\n' "$ap_v" >>"$work/added"
+        printf '%s\n' "$ap_v" >>"$work/added" || lost=1
         # A skill folder with a plugin manifest may load as a plugin.
         list_new
         list_add "$ap_v/.claude/skills" -name plugin.json -path '*/.claude-plugin/*'
@@ -504,14 +533,14 @@ arg_path() {
         part_approvals "folder a launch argument names $af_n" '' \
           "$ap_v/.claude/skills" "$ap_v/.claude/commands" "$ap_v/.claude/agents"
       elif [ ! -d "$ap_v" ]; then
-        printf '%s\n' "$ap_v" >>"$work/arg-files"
+        printf '%s\n' "$ap_v" >>"$work/arg-files" || lost=1
       elif tree "$ap_v" plugin; then
         part "folder a launch argument names $af_n"
       else
         part_unread "folder a launch argument names $af_n"
       fi
       ;;
-    *) printf '%s\n' "$ap_v" >>"$work/arg-files" ;;
+    *) printf '%s\n' "$ap_v" >>"$work/arg-files" || lost=1 ;;
   esac
 }
 # option_kind <option>: its values' kind in $kind, with $many set where it
@@ -571,7 +600,19 @@ fi
 
 # --- the Claude settings files ----------------------------------------------
 
-main_root=$(GIT_OPTIONAL_LOCKS=0 git -C "$cwd" rev-parse --path-format=absolute --git-common-dir --show-toplevel 2>/dev/null) || main_root=''
+main_root=$(GIT_OPTIONAL_LOCKS=0 git -C "$cwd" rev-parse --path-format=absolute --git-common-dir --show-toplevel 2>/dev/null) || {
+  main_root=''
+  # Outside of a repository there is no `.git` above the folder either.
+  d=$cwd
+  while :; do
+    absent "${d%/}/.git" || {
+      part_unread 'repository of the launch folder'
+      break
+    }
+    [ -n "${d%/}" ] || break
+    d=${d%/*}
+  done
+}
 top=${main_root#*"$NL"}
 main_root=${main_root%%"$NL"*}
 # Each of these goes into the lists of names below.
@@ -589,9 +630,8 @@ have_jq=0
 # Every key not named here counts, one this list does not know included.
 # shellcheck disable=SC2016 # a key that starts with a dollar sign
 display_keys='["$schema","theme","tui","editorMode","statusLine","attribution","includeCoAuthoredBy","agentPushNotifEnabled","inputNeededNotifEnabled","preferredNotifChannel","skipWorkflowUsageWarning","feedbackDrafts","spinnerTipsEnabled","spinnerVerbs"]'
-: >"$work/commands"
-: >"$work/enabled"
 hooks_open=0
+: >"$work/commands" && : >"$work/enabled" || lost=1
 # one_object <file>: it holds one JSON object and nothing after it.
 one_object() {
   jq -e -s 'length == 1 and (.[0] | type) == "object"' "$1" >/dev/null 2>&1
@@ -628,7 +668,10 @@ by_group() {
 # settings_names <file>...: the same two lists out of files compared elsewhere.
 settings_names() {
   for sn_f in "$@"; do
-    [ -e "$sn_f" ] || continue
+    [ -e "$sn_f" ] || {
+      absent "$sn_f" || hooks_open=1
+      continue
+    }
     sn_from=$sn_f
     case $sn_f in
       *.plist)
@@ -653,19 +696,22 @@ settings_part() {
   sp_to=''
   for sp_g in permissions hooks sandbox plugins other; do
     slot
-    : >"$slot"
+    : >"$slot" || lost=1
     sp_to="$sp_to$sp_g=$slot_n "
   done
   sp_bad=0
   for sp_f in "$@"; do
-    [ -e "$sp_f" ] || continue
+    [ -e "$sp_f" ] || {
+      absent "$sp_f" || sp_bad=1
+      continue
+    }
     if [ ! -f "$sp_f" ] || [ ! -r "$sp_f" ]; then
       sp_bad=1
       continue
     fi
     # An unparsable file, or any file without jq, counts byte for byte.
     if [ "$have_jq" = 0 ] || ! one_object "$sp_f"; then
-      cat -- "$sp_f" >>"$slot"
+      cat -- "$sp_f" >>"$slot" || sp_bad=1
       hooks_open=1
       continue
     fi
@@ -705,15 +751,15 @@ set -- /etc/claude-code '/Library/Application Support/ClaudeCode' ${PLANWRIGHT_M
 list_new
 for d in "$@"; do list_add "$d/managed-settings.d" -name '*.json'; done
 list_end "$work/managed-more" || li_ok=0
+user=$(id -un) || li_ok=0
 {
   printf '%s\n' "$claude_dir/remote-settings.json" \
     '/Library/Managed Preferences/com.anthropic.claudecode.plist' \
-    "/Library/Managed Preferences/$(id -un)/com.anthropic.claudecode.plist"
-  for d in "$@"; do
-    printf '%s\n' "$d/managed-settings.json" "$d/managed-mcp.json"
-  done
-  cat "$work/managed-more"
-} >"$work/managed"
+    "/Library/Managed Preferences/$user/com.anthropic.claudecode.plist" \
+    && for d in "$@"; do
+      printf '%s\n' "$d/managed-settings.json" "$d/managed-mcp.json" || li_ok=0
+    done && cat "$work/managed-more"
+} >"$work/managed" || li_ok=0
 if [ "$li_ok" = 0 ]; then
   part_unread 'managed settings'
 else
@@ -822,8 +868,7 @@ real_dir() {
   done
   d=$(cd -P -- "${rd_f%/*}/" 2>/dev/null && pwd -P) || d=''
 }
-: >"$work/hook-files"
-: >"$work/hook-text"
+: >"$work/hook-files" && : >"$work/hook-text" && sort -u "$work/words" >"$work/words-once" || hooks_open=1
 while IFS= read -r w; do
   [ -n "$w" ] || continue
   k=${w%% *}
@@ -841,8 +886,8 @@ while IFS= read -r w; do
         /*)
           real_dir "$w"
           case $d/ in
-            /bin/* | /usr/bin/* | /sbin/* | /usr/sbin/*) printf 'interpreter %s\n' "$w" >>"$work/hook-text" ;;
-            *) printf '%s\n' "$w" >>"$work/hook-files" ;;
+            /bin/* | /usr/bin/* | /sbin/* | /usr/sbin/*) printf 'interpreter %s\n' "$w" >>"$work/hook-text" || lost=1 ;;
+            *) printf '%s\n' "$w" >>"$work/hook-files" || lost=1 ;;
           esac
           ;;
         *) hooks_open=1 ;;
@@ -853,7 +898,7 @@ while IFS= read -r w; do
       # planwright's own guards are given one of them. What is not there may be
       # a path with more to it.
       if [ -f "$w" ]; then
-        printf '%s\n' "$w" >>"$work/hook-files"
+        printf '%s\n' "$w" >>"$work/hook-files" || lost=1
       else
         d=$(cd -P -- "$w" 2>/dev/null && pwd -P) || d=''
         case $d in '') hooks_open=1 ;; "$cwd" | "$top") ;; *) hooks_open=1 ;; esac
@@ -869,18 +914,16 @@ while IFS= read -r w; do
       elif [ "$k" = T ] || [ -e "$w" ]; then
         hooks_open=1
       fi
-      printf '%s\n' "$w" >>"$work/hook-files"
+      printf '%s\n' "$w" >>"$work/hook-files" || lost=1
       ;;
   esac
-done <<EOF
-$(sort -u "$work/words")
-EOF
+done <"$work/words-once"
 # bash expands what BASH_ENV holds before it takes it for a path.
 for v in "${CLAUDE_ENV_FILE:-}" "${CLAUDE_CODE_SHELL:-}" "${BASH_ENV:-}"; do
   case $v in
     '') ;;
     *[\$\`]* | *[[:cntrl:]]*) hooks_open=1 ;;
-    /*) printf '%s\n' "$v" >>"$work/hook-files" ;;
+    /*) printf '%s\n' "$v" >>"$work/hook-files" || lost=1 ;;
     *) hooks_open=1 ;;
   esac
 done
@@ -904,19 +947,20 @@ fi
 # --- tool servers -----------------------------------------------------------
 
 d=$cwd
+: >"$work/mcp" || lost=1
 while :; do
-  printf '%s\n' "${d%/}/.mcp.json"
+  printf '%s\n' "${d%/}/.mcp.json" >>"$work/mcp" || lost=1
   [ -n "$d" ] || break
   d=${d%/*}
-done >"$work/mcp"
+done
 part_files 'project tool servers' "$work/mcp"
 user_file=${HOME:-}/.claude.json
 [ -z "${CLAUDE_CONFIG_DIR:-}" ] || user_file=$CLAUDE_CONFIG_DIR/.claude.json
 # Claude Code adds an entry for a folder it starts in: one that sets nothing is
 # the same as none.
 slot
-if [ ! -e "$user_file" ]; then
-  : >"$slot"
+if absent "$user_file"; then
+  : >"$slot" || lost=1
   part 'user tool servers'
 elif [ "$have_jq" = 1 ] && jq -S -c --arg a "$cwd" --arg b "$main_root" '
     def p: {mcpServers, enabledMcpServers, disabledMcpServers, enabledMcpjsonServers, disabledMcpjsonServers,
@@ -987,18 +1031,22 @@ part_agents 'project agents' "$@"
 
 # plugin_part <name> <dir>: a plugin that runs anything counts whole.
 plugin_part() {
-  if [ ! -d "$2" ]; then
+  if absent "$2"; then
     slot
-    printf 'absent\n' >"$slot"
+    printf 'absent\n' >"$slot" || lost=1
     part "$1"
+    return
+  fi
+  if [ ! -d "$2" ] || [ ! -r "$2" ] || [ ! -x "$2" ]; then
+    part_unread "$1"
     return
   fi
   pp_whole=0
   for pp_p in hooks .mcp.json .lsp.json settings.json bin monitors SKILL.md; do
-    [ ! -e "$2/$pp_p" ] || pp_whole=1
+    absent "$2/$pp_p" || pp_whole=1
   done
   pp_m=$2/.claude-plugin/plugin.json
-  if [ -e "$pp_m" ]; then
+  if ! absent "$pp_m"; then
     # Every key but those that only describe it can name what it runs.
     jq -e -s 'if length == 1 and (.[0] | type) == "object" then .[0] | keys
       - ["$schema", "name", "displayName", "version", "description", "author", "homepage", "repository", "license", "keywords"] != []
@@ -1022,14 +1070,14 @@ plugin_part() {
 root_real=$(cd -P -- "$root" 2>/dev/null && pwd -P) || root_real=$root
 plugins=${CLAUDE_CODE_PLUGIN_CACHE_DIR:-$claude_dir/plugins}
 installed=$plugins/installed_plugins.json
-if [ -e "$installed" ]; then
+if ! absent "$installed"; then
   if [ "$have_jq" = 1 ] && jq -r '.plugins | to_entries[] | .key as $k | .value[]? | [$k, .installPath // ""]
     | if any(.[]; test("[[:cntrl:]]")) then error("no name on one line") else join("\t") end' \
-    "$installed" >"$work/installed" 2>/dev/null; then
+    "$installed" >"$work/installed" 2>/dev/null \
+    && sort -u "$work/installed" >"$work/plugins" && enabled=$(cat "$work/enabled"); then
     # Off only where a settings file says so and none says on, since which
     # file wins is the harness's to decide.
-    enabled=$NL$(cat "$work/enabled")$NL
-    sort -u "$work/installed" >"$work/plugins"
+    enabled=$NL$enabled$NL
     while IFS="$TAB" read -r name path; do
       case $enabled in
         *"$NL$name${TAB}true$NL"*) ;;
@@ -1057,9 +1105,9 @@ part_approvals 'planwright skills and commands' "$root" "$root/skills" "$root/co
 # Its manifest counts without what every release changes.
 slot
 if {
-  [ ! -e "$root/.mcp.json" ] || cat -- "$root/.mcp.json"
-  [ ! -e "$root/.claude-plugin/plugin.json" ] \
-    || { [ "$have_jq" = 1 ] && jq -S -c 'del(.version, .description, .keywords)' "$root/.claude-plugin/plugin.json"; }
+  { absent "$root/.mcp.json" || cat -- "$root/.mcp.json"; } \
+    && { absent "$root/.claude-plugin/plugin.json" \
+      || { [ "$have_jq" = 1 ] && jq -S -c 'del(.version, .description, .keywords)' "$root/.claude-plugin/plugin.json"; }; }
 } >"$slot" 2>/dev/null; then
   part 'planwright tool servers'
 else
@@ -1072,12 +1120,25 @@ else
 fi
 # Every script a permission hook starts, and every script one of those names
 # outside a comment: more than run, never fewer.
-set +f
-cat "$root"/hooks/hooks.json "$root"/config/*-settings.json 2>/dev/null >"$work/registry"
-if [ "$have_jq" = 1 ] && jq -r '(.hooks.PreToolUse[]?, .hooks.PermissionRequest[]?) | .hooks[]?.command // empty' \
-  "$work/registry" 2>/dev/null | grep -o 'scripts/[A-Za-z0-9._-]*\.sh' | sort -u >"$work/seeds" && [ -s "$work/seeds" ]; then
-  awk -v root="$root/scripts/" '
-    FILENAME == ARGV[1] { sub(/^scripts\//, ""); todo[++n] = $0; seen[$0] = 1; next }
+judges() {
+  [ "$have_jq" = 1 ] || return 1
+  list_new
+  list_add "$root/config" -maxdepth 1 -name '*-settings.json'
+  list_end "$work/configs" && printf '%s\n' "$root/hooks/hooks.json" >>"$work/configs" || return 1
+  : >"$work/started" || return 1
+  while IFS= read -r ju_f; do
+    ! absent "$ju_f" || continue
+    one_object "$ju_f" && jq -r '(.hooks.PreToolUse[]?, .hooks.PermissionRequest[]?) | .hooks[]?.command // empty' \
+      "$ju_f" >>"$work/started" 2>/dev/null || return 1
+  done <"$work/configs"
+  grep -o 'scripts/[A-Za-z0-9._-]*\.sh' "$work/started" >"$work/seeds" || return 1
+  list_new
+  list_add "$root/scripts" -maxdepth 1 -name '*.sh'
+  list_end "$work/scripts" || return 1
+  set --
+  while IFS= read -r ju_f; do set -- "$@" "$ju_f"; done <"$work/scripts"
+  JU_ROOT=$root/scripts/ awk '
+    FILENAME == ARGV[1] { sub(/^scripts\//, ""); if (!($0 in seen)) todo[++n] = $0; seen[$0] = 1; next }
     FNR == 1 { f = FILENAME; sub(/^.*\//, "", f); have[f] = 1 }
     /^[ \t]*#/ { next }
     index($0, ".sh") { s = $0
@@ -1086,17 +1147,18 @@ if [ "$have_jq" = 1 ] && jq -r '(.hooks.PreToolUse[]?, .hooks.PermissionRequest[
       } }
     END {
       for (i = 1; i <= n; i++) {
-        print root todo[i]
+        print ENVIRON["JU_ROOT"] todo[i]
         m = split(names[todo[i]], w, " ")
         for (j = 1; j <= m; j++) if ((w[j] in have) && !(w[j] in seen)) { seen[w[j]] = 1; todo[++n] = w[j] }
       }
-    }' "$work/seeds" "$root"/scripts/*.sh | sort >"$work/judges"
-  printf '%s\n' "$root/libexec/planwright" "$root/core/release.sha256" >>"$work/judges"
+    }' "$work/seeds" "$@" >"$work/found-judges" 2>/dev/null && sort "$work/found-judges" >"$work/judges" \
+    && printf '%s\n' "$root/libexec/planwright" "$root/core/release.sha256" >>"$work/judges"
+}
+if judges; then
   part_files 'planwright permission scripts' "$work/judges" "$root"
 else
   part_unread 'planwright permission scripts'
 fi
-set -f
 
 # --- the verbs --------------------------------------------------------------
 
@@ -1123,15 +1185,9 @@ if [ -e "$record" ] || [ -L "$record" ]; then
 fi
 tmp=$(mktemp "$state/.launch-record.XXXXXX") || die 'cannot write the launch record' 3
 {
-  printf 'format\t%s\n' "$FORMAT"
-  printf 'field\tsandbox\t%s\n' "$sandbox"
-  printf 'field\towner\t%s\n' "$owner"
-  printf 'field\tmodel\t%s\n' "$model"
-  printf 'field\teffort\t%s\n' "$effort"
-  printf 'field\tplanwright\t%s\n' "$planwright"
-  sed 's/^/arg	/' "$work/args"
-  sort "$parts"
-  printf 'end\n'
+  printf 'format\t%s\n' "$FORMAT" \
+    && printf 'field\t%s\t%s\n' sandbox "$sandbox" owner "$owner" model "$model" effort "$effort" planwright "$planwright" \
+    && sed 's/^/arg	/' "$work/args" && sort "$parts" && printf 'end\n'
 } >"$tmp" || die 'cannot write the launch record' 3
 { [ "$(tail -n 1 "$tmp")" = end ] && mv -f -- "$tmp" "$record"; } \
   || die 'cannot write the launch record' 3

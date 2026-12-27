@@ -48,9 +48,16 @@ valid_from() {
 readable() {
   [ -f "$1" ] && [ ! -L "$1" ] && [ -r "$1" ]
 }
-# whole <file>: it ends with its last record, not in the middle of one.
+# whole <file>: it ends with its last record, not in the middle of one. The
+# full stop keeps the line end, and is missing where nothing could be read.
 whole() {
-  [ ! -s "$1" ] || [ -z "$(tail -c 1 "$1" | tr -d '\n')" ]
+  [ -s "$1" ] || return 0
+  case $(tail -c 1 "$1" && printf .) in
+    '
+.') ;;
+    *.) return 1 ;;
+    *) die 'the end of the conversation file cannot be read' 3 ;;
+  esac
 }
 
 command -v jq >/dev/null 2>&1 || die 'jq is needed to read a conversation' 3
@@ -107,8 +114,9 @@ scratch() {
 # texts are counted, never guessed apart, but for one read by itself: its id
 # says so, and no record of several speaks for it.
 judge() {
+  : >"$work/kept" || die 'the kept instructions cannot be judged' 3
+  [ ! -e "$2" ] || { [ -r "$2" ] && [ -x "$2" ]; } || die 'the kept instructions cannot be read' 3
   set +f
-  : >"$work/kept"
   for jg_f in "$2"/*.frame; do
     [ -e "$jg_f" ] || continue
     readable "$jg_f" || die 'a kept instruction cannot be read' 3
@@ -157,7 +165,8 @@ case $verb in
     { [ $# -eq 1 ] && valid_id "$1"; } || usage
     base=${CLAUDE_CONFIG_DIR:-${HOME:-}/.claude}/projects
     [ -d "$base" ] || die 'no conversation folder' 3
-    found=$(find -H "$base" -mindepth 2 -maxdepth 2 -type f -name "$1.jsonl" -print 2>/dev/null)
+    found=$(find -H "$base" -mindepth 2 -maxdepth 2 -type f -name "$1.jsonl" -print 2>/dev/null) \
+      || die 'the conversation folders cannot be read' 3
     case $found in
       '') die 'the session has no conversation file' 3 ;;
       *'
@@ -171,16 +180,23 @@ case $verb in
     readable "$1" || die 'the conversation file cannot be read' 3
     scratch
     # The cheap look first: a conversation is long and most looks find nothing.
-    grep -F -- "\"$2\"" "$1" >"$work/lines" || exit 1
+    grep -F -- "\"$2\"" "$1" >"$work/lines" || {
+      [ $? = 1 ] || die 'the conversation file cannot be read' 3
+      exit 1
+    }
     records "$work/lines" "$work/records" || die 'the conversation file cannot be read' 3
-    awk -F '\t' -v id="$2" '$2 == id { found = 1 } END { exit !found }' "$work/records" || exit 1
+    awk -F '\t' -v id="$2" '$2 == id { found = 1 } END { exit !found }' "$work/records" || {
+      [ $? = 1 ] || die 'the conversation file cannot be read' 3
+      exit 1
+    }
     ;;
   read)
     [ $# -eq 2 ] || usage
     readable "$1" || die 'the conversation file cannot be read' 3
     scratch
     judge "$1" "$2" >"$work/judged" || die 'the kept instructions cannot be judged' 3
-    if whole "$1"; then cat "$work/judged"; else sed 's/^unread /open /' "$work/judged"; fi
+    if whole "$1"; then cat "$work/judged"; else sed 's/^unread /open /' "$work/judged"; fi \
+      || die 'the kept instructions cannot be judged' 3
     ;;
   waiting)
     { [ $# -eq 5 ] && valid_from "$2" && valid_from "$5"; } || usage
@@ -193,7 +209,7 @@ case $verb in
       exit 0
     }
     judge "$1" "$3" >"$work/judged" || die 'the kept instructions cannot be judged' 3
-    sed -n 's/^open /open instruction /p' "$work/judged"
+    sed -n 's/^open /open instruction /p' "$work/judged" || die 'the kept instructions cannot be judged' 3
 
     # A message held back for approval is in the event stream alone, as
     # `peer_message_hold` events, the latest one of a hold_id speaking. Only
@@ -201,7 +217,8 @@ case $verb in
     #
     # A last line still being written cannot be read, which leaves the answer
     # open.
-    tail -c "+$(($5 + 1))" "$4" | grep -F -e '"peer_message_hold"' -e '"command_lifecycle"' >"$work/events" \
+    tail -c "+$(($5 + 1))" "$4" >"$work/since" || die 'the event stream cannot be read' 3
+    grep -F -e '"peer_message_hold"' -e '"command_lifecycle"' "$work/since" >"$work/events" \
       || [ $? = 1 ] || die 'the event stream cannot be read' 3
     jq -R -r 'fromjson
       | if .type == "system" and .subtype == "peer_message_hold" then "hold\t\(.hold_id // "-")\t\(.state // "-")"
@@ -215,7 +232,7 @@ case $verb in
       END {
         for (h in s) if (s[h] != "released") n++
         if (n) print "held " n
-      }' "$work/states"
+      }' "$work/states" || die 'the event stream cannot be read' 3
     # A message not read yet is a `queue-operation` `enqueue` with no text and
     # no id; a `dequeue` or `remove` follows when it is read, whoever sent it.
     # One left by a session that ended stays for good and is not delivered
@@ -223,8 +240,10 @@ case $verb in
     # instructions in the queue are told by `command_lifecycle`; a count they
     # do not explain is another sender's. A frame still in the input pipe is
     # in neither file: it is unread.
-    tail -c "+$(($2 + 1))" "$1" | grep -F '"queue-operation"' | jq -R -r 'fromjson
-      | select(.type == "queue-operation") | .operation // "-"' >"$work/queue" 2>/dev/null || {
+    tail -c "+$(($2 + 1))" "$1" >"$work/since" || die 'the conversation file cannot be read' 3
+    grep -F '"queue-operation"' "$work/since" >"$work/queue-lines" || [ $? = 1 ] || die 'the conversation file cannot be read' 3
+    jq -R -r 'fromjson | select(.type == "queue-operation") | .operation // "-"' \
+      "$work/queue-lines" >"$work/queue" 2>/dev/null || {
       printf 'open the message queue cannot be read\n'
       exit 0
     }
@@ -239,7 +258,7 @@ case $verb in
         if (odd) print "open the message queue holds an operation this version does not know"
         else if (p > q + 0) print "other " p - q
         else if (p < q + 0) print "open a message left the queue and is not in the conversation file"
-      }' "$work/judged" "$work/states" "$work/queue"
+      }' "$work/judged" "$work/states" "$work/queue" || die 'the message queue cannot be read' 3
     ;;
   *) usage ;;
 esac

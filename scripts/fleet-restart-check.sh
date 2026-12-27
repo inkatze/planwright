@@ -64,8 +64,7 @@ gitw() { GIT_OPTIONAL_LOCKS=0 git -C "$wt" "$@"; }
 # whole (a repository inside this one, a submodule) counts by every file in it.
 work_files() {
   gitw ls-files -z -m -o -d --exclude-standard >"$1.z" || return 1
-  : >"$1.regular"
-  : >"$1.rows"
+  : >"$1.regular" && : >"$1.rows" || return 1
   [ -s "$1.z" ] || {
     : >"$1"
     return 0
@@ -80,22 +79,21 @@ work_files() {
         # A name that starts with a dash is no option.
         p=./$p
         if [ -L "$p" ]; then
-          l=$(readlink "$p") || exit 1
-          printf "link %s %s\n" "$(printf "%s" "$l" | cksum | tr " " "-")" "$n" >>"$out.rows"
+          l=$(readlink "$p") && d=$(printf "%s" "$l" | cksum) && [ -n "$d" ] || exit 1
+          printf "link %s %s\n" "${d%% *}-${d#* }" "$n" >>"$out.rows" || exit 1
         elif [ -f "$p" ]; then
           [ -r "$p" ] || exit 1
           x=file; [ ! -x "$p" ] || x=program
-          printf "%s\n" "$x $n" >>"$out.names"
-          printf "%s\0" "$p" >>"$out.regular"
+          printf "%s\n" "$x $n" >>"$out.names" && printf "%s\0" "$p" >>"$out.regular" || exit 1
         elif [ -d "$p" ]; then
           find "$p" -name .git -prune -o -type f -print0 >"$out.sub" || exit 1
-          d=$(xargs -0 cksum <"$out.sub" 2>"$out.err" | sort | cksum | tr " " "-") || exit 1
-          [ ! -s "$out.err" ] || exit 1
-          printf "folder %s %s\n" "$d" "$n" >>"$out.rows"
+          xargs -0 cksum <"$out.sub" >"$out.sums" 2>"$out.err" && [ ! -s "$out.err" ] \
+            && sort "$out.sums" >"$out.sorted" && d=$(cksum <"$out.sorted") || exit 1
+          printf "folder %s %s\n" "${d%% *}-${d#* }" "$n" >>"$out.rows" || exit 1
         elif [ ! -e "$p" ]; then
-          printf "gone - %s\n" "$n" >>"$out.rows"
+          printf "gone - %s\n" "$n" >>"$out.rows" || exit 1
         else
-          printf "special - %s\n" "$n" >>"$out.rows"
+          printf "special - %s\n" "$n" >>"$out.rows" || exit 1
         fi
       done' sh "$1" <"$1.z" || exit 1
   ) || return 1
@@ -123,15 +121,26 @@ tree_state() {
     : >"$1/branch" && : >"$1/index" && : >"$1/files"
     return
   fi
-  # An unborn branch has no head, which is a state like any other.
-  gitw rev-parse --verify --quiet HEAD >"$1/head" || printf 'none\n' >"$1/head" || return 1
-  gitw symbolic-ref --quiet HEAD >"$1/branch" || printf 'detached\n' >"$1/branch" || return 1
+  # An unborn branch has no head, which is a state like any other. Git says so
+  # with 1, and with anything else that it could not look.
+  gitw rev-parse --verify --quiet HEAD >"$1/head" || { [ $? = 1 ] && printf 'none\n' >"$1/head"; } || return 1
+  gitw symbolic-ref --quiet HEAD >"$1/branch" || { [ $? = 1 ] && printf 'detached\n' >"$1/branch"; } || return 1
   { gitw ls-files -z --stage && gitw ls-files -z -v; } >"$1/index.z" || return 1
   sha <"$1/index.z" >"$1/index" || return 1
   work_files "$1/files"
 }
 
-wc_c() { wc -c <"$1" | tr -d ' '; }
+wc_c() {
+  wc_n=$(wc -c <"$1") && [ -n "$wc_n" ] && printf '%s\n' "$((wc_n))"
+}
+
+# start_digest <file> <bytes> <dir>: the digest of the file's first bytes. The
+# mark in <dir> says that they were read to their end.
+start_digest() {
+  rm -f -- "$3/start-read"
+  sd_d=$({ head -c "$2" "$1" && : >"$3/start-read"; } | sha) && [ -e "$3/start-read" ] && [ -n "${sd_d%% *}" ] \
+    && printf '%s\n' "${sd_d%% *}"
+}
 
 # differs <name>: one line of what compare prints. A difference that cannot be
 # written down must not read as none.
@@ -165,8 +174,8 @@ case ${1:-} in
     [ -f "$conversation" ] && [ ! -L "$conversation" ] && [ -r "$conversation" ] || die 'the conversation file cannot be read' 3
     size=$(wc_c "$conversation") || die 'the conversation file cannot be read' 3
     # Read to that length, so a line written meanwhile changes neither.
-    digest=$(head -c "$size" "$conversation" | sha) || die 'the conversation file cannot be read' 3
-    printf '%s\t%s\n' "$size" "${digest%% *}" >"$out/conversation" || die 'the record cannot be written' 3
+    digest=$(start_digest "$conversation" "$size" "$out") || die 'the conversation file cannot be read' 3
+    printf '%s\t%s\n' "$size" "$digest" >"$out/conversation" || die 'the record cannot be written' 3
     tree_state "$out" || die 'the worktree cannot be recorded' 3
     printf 'complete\n' >"$out/complete" || die 'the record cannot be written' 3
     ;;
@@ -180,9 +189,15 @@ case ${1:-} in
     trap 'exit 143' TERM HUP
     : >"$now/differences" || die 'the comparison cannot be written' 3
     IFS='	' read -r size digest <"$was/conversation" || die 'the record cannot be read' 3
-    if [ ! -f "$conversation" ] || [ ! -r "$conversation" ] || [ "$(wc_c "$conversation")" -lt "$size" ] \
-      || { got=$(head -c "$size" "$conversation" | sha) && [ "${got%% *}" != "$digest" ]; }; then
+    case $size:$digest in *[!0-9]*:* | :* | *:) die 'the record cannot be read' 3 ;; esac
+    if [ ! -f "$conversation" ] || [ ! -r "$conversation" ]; then
       differs 'the start of the conversation file'
+    else
+      got=$(wc_c "$conversation") || die 'the conversation file cannot be read' 3
+      if [ "$got" -ge "$size" ]; then
+        got=$(start_digest "$conversation" "$size" "$now") || die 'the conversation file cannot be read' 3
+      fi
+      [ "$got" = "$digest" ] || differs 'the start of the conversation file'
     fi
     if tree_state "$now"; then
       for f in head branch index; do

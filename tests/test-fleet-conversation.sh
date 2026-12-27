@@ -17,6 +17,7 @@
 #   v9  a tool result or a message quoting an id is no reading of it
 #   v11 a text read before the instruction was sent, or in a record of one
 #       message, is no reading of it, and neither is one whose place is unknown
+#   v12 a file whose end cannot be read is an error, never `nothing waits`
 #   v10 the session's one conversation file is found, behind a linked folder
 #       too, a second one refused
 #
@@ -291,3 +292,14 @@ CLAUDE_CONFIG_DIR="$tmp/cfg" cv file 99 >/dev/null 2>&1
 CLAUDE_CONFIG_DIR="$tmp/cfg" cv file '../x' >/dev/null 2>&1
 [ $? = 2 ] || fail "v10: an id with a path must be refused"
 printf 'ok: v10 the one conversation file of a session is found\n'
+
+case_id=v12
+reset
+turn a 'read'
+queue enqueue
+mkdir "$tmp/no-tail"
+printf '#!/bin/sh\nexit 1\n' >"$tmp/no-tail/tail"
+chmod +x "$tmp/no-tail/tail"
+PATH="$tmp/no-tail:$PATH" cv waiting "$conv" 0 "$kept" "$events" 0 >"$tmp/said" 2>/dev/null
+[ $? = 3 ] || fail "v12: a file whose end cannot be read must be exit 3, it says: $(cat "$tmp/said")"
+printf 'ok: v12 a file whose end cannot be read is an error\n'

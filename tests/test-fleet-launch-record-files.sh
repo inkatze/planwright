@@ -8,6 +8,7 @@
 #   l16 a link counts only where every step of it stays in its plugin
 #   l19 a key of a settings file names no file that is written
 #   l20 a name with a control character leaves its part open
+#   l21 what cannot be listed or read leaves its part open
 #
 # Hermetic but for the host's own managed settings, which the script always
 # reads: every other settings folder, plugin and repository is case-local.
@@ -172,3 +173,41 @@ EXTRA_ENV=(CLAUDE_CODE_PLUGIN_DIRS="$tmp/a${nl}b")
 unclear 'a plugin folder with a line end in its name' 'plugin folders'
 EXTRA_ENV=(CASE=1)
 printf 'ok: l20 a name with a control character leaves its part open\n'
+
+at=l21
+ln -s nowhere "$root/scripts/zz.sh"
+unclear 'a script that cannot be opened' 'planwright permission scripts'
+rm "$root/scripts/zz.sh"
+printf 'not json\n' >"$root/config/mission-control-settings.json"
+unclear 'a profile that is no JSON' 'planwright permission scripts'
+rm "$root/config/mission-control-settings.json"
+mkdir "$tmp/no-sort"
+printf '#!/bin/sh\ncase " $* " in *" -u "*) exit 1 ;; esac\nexec "%s" "$@"\n' "$(command -v sort)" >"$tmp/no-sort/sort"
+chmod +x "$tmp/no-sort/sort"
+path=$PATH
+PATH="$tmp/no-sort:$PATH"
+if write 2>/dev/null; then
+  open_parts | grep -qx 'settings hook scripts' || fail "l21: a list that cannot be sorted must leave its part open, got: $(open_parts)"
+fi
+PATH=$path
+# closed <file or folder> <part> [<launch arg>...]: not to be read, it leaves
+# the part open.
+closed() {
+  cl_f=$1 cl_part=$2
+  shift 2
+  chmod 000 "$cl_f"
+  if hermetic_access_denied r "$cl_f"; then
+    unclear "${cl_f##*/}, which cannot be read," "$cl_part" ${1+"$@"}
+  else
+    printf 'skip: l21 %s: the running user reads it anyway\n' "$cl_part"
+  fi
+  chmod 700 "$cl_f"
+}
+printf '{}\n' >"$root/.mcp.json"
+closed "$root/.mcp.json" 'planwright tool servers'
+rm "$root/.mcp.json"
+closed "$quiet" 'plugin quiet@m'
+mkdir "$tmp/shut"
+closed "$tmp/shut" 'files the launch arguments name' --mcp-config "$tmp/shut/servers.json"
+closed "$tmp/shut" 'folder a launch argument names 1' --plugin-dir "$tmp/shut/plugin"
+printf 'ok: l21 what cannot be listed or read leaves its part open\n'

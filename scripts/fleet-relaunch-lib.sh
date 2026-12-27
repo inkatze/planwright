@@ -302,17 +302,17 @@ restart_ready() {
   esac
   ry_since=$(cat "$dir/kept/since" 2>/dev/null) || ry_since=''
   case $ry_since in '' | *[!0-9]*) restart_refuse 'the instructions sent to it were not kept' ;; esac
-  # Every steer since the launch is kept, or was seen in the conversation. With
-  # none since, the here-document would still hold one empty line.
-  if [ -f "$dir/steers" ] && [ "$(tail -n "+$((ry_since + 1))" "$dir/steers" | wc -c | tr -d ' ')" != 0 ]; then
-    while IFS="$TAB" read -r _ _ _ ry_id _; do
+  # Every steer since the launch is kept, or was seen in the conversation. A
+  # last row that was cut off counts like any other.
+  if [ -e "$dir/steers" ]; then
+    tail -n "+$((ry_since + 1))" "$dir/steers" >"$rd/steers-since" \
+      || restart_refuse 'the instructions sent to it cannot be read'
+    while IFS="$TAB" read -r _ _ _ ry_id _ || [ -n "$ry_id" ]; do
       [ -f "$dir/kept/$ry_id.frame" ] || grep -qxF -- "$ry_id" "$dir/steers-read" 2>/dev/null \
         || cut -f3 "$dir/kept/copies" 2>/dev/null | grep -qxF -- "$ry_id" \
         || { valid_reqid "$ry_id" && /bin/sh "$CONVERSATION" holds "$conv" "$ry_id" </dev/null; } \
         || restart_refuse "instruction $(printf '%s' "$ry_id" | cut -c1-8) was not kept, and its conversation file does not show it as read"
-    done <<STEERS
-$(tail -n "+$((ry_since + 1))" "$dir/steers")
-STEERS
+    done <"$rd/steers-since"
   fi
   pending_prompts "$dir"
   [ "$sa_pend" = 0 ] || restart_refuse "a prompt of it waits for an answer (fleet-streamjson.sh pending $worker)"
@@ -439,6 +439,7 @@ restart_unsettle() {
 # restart_untouched — every process recorded before the stop still runs, looked
 # at twice: a signal can still be on its way to one.
 restart_untouched() {
+  [ -s "$rd/before/processes" ] || return 1
   for ru_try in 1 2; do
     [ "$ru_try" = 1 ] || sleep 1
     while IFS="$TAB" read -r ru_p ru_s; do
@@ -453,6 +454,9 @@ restart_untouched() {
 restart_unread() {
   : >"$rd/unread" && : >"$rd/unsure" || return 1
   [ -f "$dir/steers" ] || return 0
+  for ru_f in "$dir/kept/copies" "$dir/steers-read"; do
+    [ ! -e "$ru_f" ] || [ -r "$ru_f" ] || return 1
+  done
   awk -F '\t' -v copies="$dir/kept/copies" -v seen="$dir/steers-read" '
     BEGIN {
       while ((getline l < copies) > 0) { split(l, c, "\t"); first[c[1]] = c[2]; was[c[1]] = c[3]; state[c[1]] = c[4] }
@@ -469,8 +473,8 @@ restart_unread() {
         kind = ((i in state) && (state[i] == "recorded" || state[i] == "told")) ? "unsure" : "unread"
         print at[k] + 0 "\t" kind "\t" i "\t" state[i]
       }
-    }' "$rd/judged" "$dir/steers" 2>/dev/null | sort -n >"$rd/order" || return 1
-  awk -F '\t' '$2 == "unread" { print $3 }' "$rd/order" >"$rd/unread"
+    }' "$rd/judged" "$dir/steers" >"$rd/unsorted" 2>/dev/null && sort -n "$rd/unsorted" >"$rd/order" || return 1
+  awk -F '\t' '$2 == "unread" { print $3 }' "$rd/order" >"$rd/unread" || return 1
   awk -F '\t' '$2 == "unsure" && $4 != "told" { print $3 }' "$rd/order" >"$rd/unsure"
 }
 
@@ -532,7 +536,7 @@ restart_say() {
 # itself otherwise, its first event being where a resumed one says who it is.
 restart_heard() {
   hd_id=$(cat "$rd/message") || return 1
-  hd_from=$(awk -F '\t' '$1 == "run" { l = $4 } END { print l + 0 }' "$dir/runs")
+  hd_from=$(awk -F '\t' '$1 == "run" { l = $4 } END { print l + 0 }' "$dir/runs") || return 1
   hd_left=$((restart_read_bound * 2))
   while :; do
     hd_init=$(tail -c "+$((hd_from + 1))" "$dir/events.jsonl" 2>/dev/null | grep '^{"type":"system","subtype":"init",' | head -n 1)
@@ -553,14 +557,18 @@ restart_heard() {
 # first sent under, the id it replaces, and recorded, sent, failed or told.
 restart_resend() {
   rs_n=0
-  [ -r "$rd/unread" ] || return 1
+  # The list itself gets shorter on the way.
+  cp -- "$rd/unread" "$rd/to-send" || return 1
   while read -r rs_id <&4; do
     [ -n "$rs_id" ] || continue
-    rs_first=$(awk -F '\t' -v i="$rs_id" '$1 == i { f = $2 } END { print f }' "$dir/kept/copies" 2>/dev/null)
+    rs_first=''
+    [ ! -e "$dir/kept/copies" ] \
+      || rs_first=$(awk -F '\t' -v i="$rs_id" '$1 == i { f = $2 } END { print f }' "$dir/kept/copies" 2>/dev/null) || return 1
     [ -n "$rs_first" ] || rs_first=$rs_id
     rs_new=$(uuid_v4) && sed "1s/\"uuid\":\"$rs_id\"/\"uuid\":\"$rs_new\"/" "$dir/kept/$rs_id.frame" >"$rd/copy.frame" \
       && grep -q "^{\"type\":\"user\",\"uuid\":\"$rs_new\"" "$rd/copy.frame" || return 1
-    rs_why=$(cat "$dir/kept/$rs_id.override" 2>/dev/null) || rs_why=''
+    rs_why=''
+    [ ! -e "$dir/kept/$rs_id.override" ] || rs_why=$(cat "$dir/kept/$rs_id.override" 2>/dev/null) || return 1
     rs_row="$rs_new$TAB$rs_first$TAB$rs_id$TAB"
     printf '%srecorded\n' "$rs_row" >>"$dir/kept/copies" \
       && steer_store "$dir" "$rs_new" "$rd/copy.frame" "$(steer_from "$dir")" "$rs_why" || return 1
@@ -586,9 +594,7 @@ restart_resend() {
     rs_n=$((rs_n + 1))
     # What is left is what a report names.
     sed 1d "$rd/unread" >"$rd/unread.left" && mv -f -- "$rd/unread.left" "$rd/unread" || return 1
-  done 4<<UNREAD
-$(cat "$rd/unread")
-UNREAD
+  done 4<"$rd/to-send"
 }
 
 # restart_tell_unsure — once per copy nobody can tell about.
@@ -660,7 +666,7 @@ relaunch_as_launched() {
   # The session can read a message up to its end.
   al_open=''
   if /bin/sh "$CONVERSATION" read "$conv" "$dir/kept" >"$rd/judged" </dev/null && restart_unread; then
-    al_open=$(sed -n 's/^open //p' "$rd/judged" | cut -c1-8 | awk '{ s = s (NR > 1 ? " " : "") $0 } END { print s }')
+    al_open=$(awk '$1 == "open" { s = s (n++ ? " " : "") substr($2, 1, 8) } END { print s }' "$rd/judged") || al_open='all of them'
   else
     al_open='all of them'
   fi
@@ -685,12 +691,13 @@ relaunch_as_launched() {
   [ "$al_rc" -le 1 ] || al_diff='what was recorded before the stop, which cannot be compared'
   al_rc=0
   diff "$rd/launch-record" "$dir/launch-record" >"$rd/launch-diff" || al_rc=$?
-  if [ "$al_rc" -le 1 ]; then
-    al_parts=$(awk -F '\t' '/^[<>] (part|arg|field)/ && $2 != "planwright" { sub(/^[<>] /, "", $1); print "the launch record: " ($1 == "arg" ? "arguments" : $2) }' "$rd/launch-diff" | sort -u)
-  else
-    al_parts='the launch record, which cannot be compared'
-  fi
-  al_all=$(printf '%s\n%s\n' "$al_diff" "$al_parts" | awk 'NF { s = s (n++ ? ", " : "") $0 } END { print s }')
+  { [ "$al_rc" -le 1 ] \
+    && awk -F '\t' '/^[<>] (part|arg|field)/ && $2 != "planwright" {
+        sub(/^[<>] /, "", $1); print "the launch record: " ($1 == "arg" ? "arguments" : $2)
+      }' "$rd/launch-diff" >"$rd/launch-parts" && al_parts=$(sort -u "$rd/launch-parts"); } \
+    || al_parts='the launch record, which cannot be compared'
+  al_all=$(printf '%s\n%s\n' "$al_diff" "$al_parts" | awk 'NF { s = s (n++ ? ", " : "") $0 } END { print s }') \
+    || al_all='something, which cannot be told'
   [ -z "$al_open" ] || al_all="${al_all:+$al_all, }whether it read instruction $al_open"
   if [ -n "$al_all" ]; then
     restart_report held "after the resume this differs: $(sanitize_printable "$al_all" unknown)"
