@@ -398,7 +398,7 @@ tree() {
             ..) d=${d%/*} ;;
             *)
               if [ -L "$d/$c" ]; then
-                t=$(readlink "$d/$c")
+                t=$(readlink "$d/$c") || printf "not read\n" >&2
                 case $t in
                   "$top" | "$top"/*) d=$top t=${t#"$top"} ;;
                   /*) d="" ;;
@@ -926,7 +926,10 @@ real_dir() {
   rd_n=0
   while [ -L "$rd_f" ] && [ "$rd_n" -lt 40 ]; do
     rd_n=$((rd_n + 1))
-    d=$(readlink "$rd_f")
+    d=$(readlink "$rd_f") || {
+      d=''
+      return
+    }
     case $d in /*) rd_f=$d ;; *) rd_f=${rd_f%/*}/$d ;; esac
   done
   d=$(cd -P -- "${rd_f%/*}/" 2>/dev/null && pwd -P) || d=''
