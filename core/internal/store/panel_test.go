@@ -671,6 +671,19 @@ func TestAClosedReadinessRecordIsReadWhateverItsProgram(t *testing.T) {
 	}
 }
 
+func TestARecordOfTheCoresOwnIsNotOfASessionNamedAsItsSource(t *testing.T) {
+	t.Parallel()
+	ctx, o := t.Context(), options(t)
+	s := open(t, o)
+	launched(t, s, Session{ID: CoreSource, Type: call.HeadlessWorker, Program: "beta"}, Launch{})
+	if _, err := s.Record(ctx, "of the core", KindFailure, Operator, CoreSource, "", "x", ""); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := itemsOf(readPanel(t, o).Waiting), []string{"of the core"}; !slices.Equal(got, want) {
+		t.Errorf("the operator's items are %q, want %q", got, want)
+	}
+}
+
 func TestThePanelReadsASessionThatHasShownManyQuestions(t *testing.T) {
 	t.Parallel()
 	o := options(t)
