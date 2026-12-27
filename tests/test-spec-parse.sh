@@ -1246,6 +1246,16 @@ case $got in *' worded ...') ;; *) fail "a long entry is cut inside a word: '$go
 entry_change "- **Task 1** x$long" "- **Task 1** x$long\\n  more" >"$tmp/long.out" || fail "a change past the cut is not seen"
 got=$(entry_change '(none yet)' '- **Task 1** —\n  - first\n   - second') || fail "an entry that starts on its second line is not seen"
 [ "$got" = "- first - second" ] || fail "an entry that starts on its second line reads '$got'"
+# A version 1 block under the section: what ends a line of it is not nothing.
+block='### Task 3 — c\n\n- **Dependencies:** 1,\n  2'
+got=$(entry_change "$block" "$block\\n\\n- **Task 1** — why") || fail "an entry below a task's block is not the only change"
+[ "$got" = why ] || fail "an entry below a task's block reads '$got'"
+got=$(entry_change "$block" "- **Task 1** — why\\n\\n$block") || fail "an entry above a task's block is not the only change"
+for between in '\n' '(none yet)\n' '- **Task 1** — why\n\n'; do
+  if got=$(entry_change "$block" "### Task 3 — c\\n\\n- **Dependencies:** 1,\\n$between  2\\n\\n- **Task 1** — why"); then
+    fail "'$between' inside a task's block goes unseen: '$got'"
+  fi
+done
 rows=0
 while IFS='|' read -r old new why; do
   rows=$((rows + 1))
