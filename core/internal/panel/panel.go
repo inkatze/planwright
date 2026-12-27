@@ -125,6 +125,8 @@ func (l *Lines) Read(ctx context.Context, program string) ([]Line, error) {
 	unasked := slices.ContainsFunc(r.Workers, func(w store.PanelWorker) bool {
 		return !w.Launched && (!w.Completed || running(l.Host, w.Worker) != proc.Exited)
 	})
+	// Told before it too: its worktree and scope are still of its unit.
+	key := unitKeys(r.Workers)
 	r.Workers = slices.DeleteFunc(r.Workers, func(w store.PanelWorker) bool { return w.Completed && !goesOn(l.Host, w) })
 	// While the step machine does not decide, a run it opened stands still, and
 	// one from before it last began to decide may have stood still since: where
@@ -136,7 +138,7 @@ func (l *Lines) Read(ctx context.Context, program string) ([]Line, error) {
 		}
 	}
 	say := speaker{names: handles(r.Names)}
-	units := say.units(l.Host, r.Workers, titles)
+	units := say.units(l.Host, key, r.Workers, titles)
 	unsure := takeOver(l.Host, r)
 	for _, q := range r.Questions {
 		add(Line{Kind: Waiting, Text: say.question(q.Text, asker(q, units))})
@@ -234,9 +236,8 @@ type speaker struct {
 // recorded for, and those that name neither in a worktree of theirs. The
 // unit's title is its newest session's that has one, and its step that of the
 // newest session that has not ended and has one.
-func (say speaker) units(host proc.Reader, workers []store.PanelWorker, titles map[string]string) []*unit {
+func (say speaker) units(host proc.Reader, key func(store.PanelWorker) string, workers []store.PanelWorker, titles map[string]string) []*unit {
 	var out []*unit
-	key := unitKeys(workers)
 	byKey := map[string]*unit{}
 	states := map[string]proc.State{}
 	for _, w := range workers {

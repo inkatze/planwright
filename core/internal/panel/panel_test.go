@@ -195,6 +195,10 @@ func equal(t *testing.T, got []string, want ...string) {
 	}
 }
 
+func grouped(h host, workers []store.PanelWorker, titles map[string]string) []*unit {
+	return speaker{}.units(h, unitKeys(workers), workers, titles)
+}
+
 func TestOneLinePerOpenUnitSaysItsTitleAndStep(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
@@ -435,7 +439,7 @@ func TestAStepIsAsSureAsTheSessionItIsFrom(t *testing.T) {
 	t.Parallel()
 	points := []store.StepPoint{{Point: "convergence", State: "resolved"}}
 	alive := []store.Process{{PID: 7, Start: "now", Kind: store.ProcessSession, State: store.ProcessRunning}}
-	u := speaker{}.units(host{7: "now"}, []store.PanelWorker{
+	u := grouped(host{7: "now"}, []store.PanelWorker{
 		{ID: "a", Unit: "alpha:1", Points: points},
 		{ID: "b", Unit: "alpha:1", Processes: alive},
 	}, nil)
@@ -670,7 +674,7 @@ func TestTheSessionsOfOneUnitShareItsLine(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			var got []string
-			for _, u := range (speaker{}).units(host{}, c.workers, nil) {
+			for _, u := range grouped(host{}, c.workers, nil) {
 				point := ""
 				if len(u.points) > 0 {
 					point = u.points[0].Point
@@ -681,11 +685,11 @@ func TestTheSessionsOfOneUnitShareItsLine(t *testing.T) {
 		})
 	}
 	titles := map[string]string{"first": "An earlier title", "second": "Add the widget"}
-	u := speaker{}.units(host{}, []store.PanelWorker{w("first", "", "alpha:1", "", "", nil), w("second", "", "alpha:1", "", "", nil), w("third", "", "alpha:1", "", "", nil)}, titles)
+	u := grouped(host{}, []store.PanelWorker{w("first", "", "alpha:1", "", "", nil), w("second", "", "alpha:1", "", "", nil), w("third", "", "alpha:1", "", "", nil)}, titles)
 	if len(u) != 1 || u[0].title != "Add the widget" {
 		t.Errorf("a unit retitled by its second session reads %+v", u)
 	}
-	u = speaker{}.units(host{}, []store.PanelWorker{w("a", "", "", "", "/w", nil), w("b", "", "alpha:1", "", "/w", nil)}, nil)
+	u = grouped(host{}, []store.PanelWorker{w("a", "", "", "", "/w", nil), w("b", "", "alpha:1", "", "/w", nil)}, nil)
 	if len(u) != 1 || u[0].title != "A task of the alpha spec" {
 		t.Errorf("a unit named by its second session reads %+v", u)
 	}
@@ -988,7 +992,7 @@ func TestASessionInAWorktreeOfTwoUnitsIsOfNeither(t *testing.T) {
 	w := func(id, unit, worktree string) store.PanelWorker {
 		return store.PanelWorker{ID: id, Unit: unit, Worktree: worktree}
 	}
-	units := speaker{}.units(host{}, []store.PanelWorker{w("a", "alpha:1", "/w"), w("b", "beta:1", "/w"), w("again", "beta:1", "/w"), w("c", "", "/w"), w("d", "", "/x"), w("e", "beta:1", "/x")}, nil)
+	units := grouped(host{}, []store.PanelWorker{w("a", "alpha:1", "/w"), w("b", "beta:1", "/w"), w("again", "beta:1", "/w"), w("c", "", "/w"), w("d", "", "/x"), w("e", "beta:1", "/x")}, nil)
 	for id, want := range map[string]string{"a": "A task of the alpha spec", "b": "A task of the beta spec", "c": unnamed, "d": "A task of the beta spec"} {
 		if got := from(id, units); got != want {
 			t.Errorf("the session %s works on %q, want %q", id, got, want)
@@ -1043,7 +1047,7 @@ func TestAUnitIsMarkedDoneOnlyWhenAllItsSessionsAre(t *testing.T) {
 	t.Parallel()
 	points := []store.StepPoint{{Point: "convergence", State: "resolved"}}
 	for _, first := range []bool{true, false} {
-		u := speaker{}.units(host{}, []store.PanelWorker{
+		u := grouped(host{}, []store.PanelWorker{
 			{ID: "a", Unit: "alpha:1", Completed: first, Points: points},
 			{ID: "b", Unit: "alpha:1", Completed: !first, Points: points},
 		}, nil)
@@ -1085,11 +1089,31 @@ func TestASessionInAScopeOfTwoUnitsIsOfNeither(t *testing.T) {
 	again := store.PanelWorker{ID: "again", Unit: "alpha:1", Scope: "both"}
 	c := store.PanelWorker{ID: "c", Scope: "both"}
 	for _, workers := range [][]store.PanelWorker{{a, b, c}, {b, a, c}, {a, b, again, c}} {
-		if got := from("c", speaker{}.units(host{}, workers, nil)); got != unnamed {
+		if got := from("c", grouped(host{}, workers, nil)); got != unnamed {
 			t.Errorf("a session of a scope two units share works on %q, want %q", got, unnamed)
 		}
 	}
-	if got, want := from("c", speaker{}.units(host{}, []store.PanelWorker{a, again, c}, nil)), "A task of the alpha spec"; got != want {
+	if got, want := from("c", grouped(host{}, []store.PanelWorker{a, again, c}, nil)), "A task of the alpha spec"; got != want {
 		t.Errorf("a session of one unit's scope works on %q, want %q", got, want)
+	}
+}
+
+func TestAWorktreeOfTwoUnitsStaysSharedOnceOneIsMarkedDone(t *testing.T) {
+	t.Parallel()
+	for _, shared := range []store.Session{{Worktree: "/w"}, {}} {
+		f := newFixture(t)
+		scope := ""
+		if shared.Worktree == "" {
+			scope = "both"
+		}
+		for id, unit := range map[string]string{"a": "alpha:1", "b": "beta:1", "c": ""} {
+			f.register(store.Session{ID: id, Program: "alpha", Unit: unit, Worktree: shared.Worktree}, scope)
+		}
+		f.must(f.Complete(t.Context(), "a"))
+		got := f.lines(unjoined{})
+		slices.Sort(got)
+		equal(t, got,
+			"unit|A piece of work: what it is doing is unknown|",
+			"unit|A task of the beta spec: what it is doing is unknown|")
 	}
 }
