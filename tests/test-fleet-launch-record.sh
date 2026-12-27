@@ -14,7 +14,8 @@
 #   l6  a record that cannot be written fails, leaving no part of one
 #   l7  a missing, cut or unknown record is no record; a lost key is no match
 #
-# Hermetic: every settings folder, plugin and repository is case-local.
+# Hermetic but for the host's own managed settings, which the script always
+# reads: every other settings folder, plugin and repository is case-local.
 # Runs standalone under /bin/bash (bash 3.2).
 set -u
 LC_ALL=C
@@ -131,8 +132,12 @@ key="$tmp/fleet/launch-record.key"
 [ -f "$key" ] || fail "l4: no key was made"
 [ "$(find "$key" -perm 600 -print)" = "$key" ] || fail "l4: the key must be owner-only"
 [ "$(find "$state/launch-record" -perm 600 -print)" = "$state/launch-record" ] || fail "l4: the record must be owner-only"
-plain=$(printf '%s' "$tmp/other-cfg" | { sha256sum 2>/dev/null || shasum -a 256; } | cut -c1-64)
-! grep -qF "$plain" "$state/launch-record" || fail "l4: the folder's digest is not keyed"
+digest() { { sha256sum 2>/dev/null || shasum -a 256; } | cut -c1-64; }
+# What the record would hold with the key left out, and the digest before that.
+inner=$(printf '%s\n' "$tmp/other-cfg" | digest)
+for plain in "$inner" "$(printf '%s' "$inner" | digest)"; do
+  ! grep -qF "$plain" "$state/launch-record" || fail "l4: the folder's digest is not keyed"
+done
 folder=$(grep '^part.Claude configuration folder' "$state/launch-record")
 mv "$key" "$tmp/key-aside"
 write || fail "l4: a second key could not be made"

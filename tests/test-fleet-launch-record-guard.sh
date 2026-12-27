@@ -8,7 +8,8 @@
 #   g4  the scratch lies in the fleet home, and nothing of it stays
 #   g5  the record replaces a launch record only
 #
-# Hermetic: every settings folder, plugin and repository is case-local.
+# Hermetic but for the host's own managed settings, which the script always
+# reads: every other settings folder, plugin and repository is case-local.
 # Runs standalone under /bin/bash (bash 3.2).
 # shellcheck disable=SC2119 # write takes launch arguments where a case has any
 set -u

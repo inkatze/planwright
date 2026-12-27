@@ -39,7 +39,7 @@ poll_until --what 'the frozen session' -- test -e "$rec/frozen"
 steer 'two
 lines' || fail "setup: $(cat "$tmp/err")"
 steer '/planwright:polish now' --retask 'made up for this test' || fail "setup: $(cat "$tmp/err")"
-grep -q "$receipt" "$wdir/steer-acks" || fail "setup: the receipt is not there"
+poll_until --what 'the receipt' -- grep -q "$receipt" "$wdir/steer-acks"
 argv=$(tail -n 1 "$rec/argv")
 case $argv in *"--settings $wdir/worker-settings.json"*) ;; *) fail "setup: the opt-in's own profile is not in use: $argv" ;; esac
 opt_in=$(cat "$wdir"/planwright-opt-in.*) || fail "setup: the opt-in is not recorded"

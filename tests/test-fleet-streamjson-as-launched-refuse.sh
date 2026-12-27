@@ -5,7 +5,7 @@
 #
 #   b1 (REQ-H1.8): something it was launched with changed; each is named, and
 #       no path, address or digest is printed. Every part the launch record
-#       compares has its own case in tests/test-fleet-launch-record.sh.
+#       compares has its own case in the tests/test-fleet-launch-record*.sh.
 #   b2 (REQ-H1.8): a launch without the record, without an owner's row, or
 #       recorded under another owner than the registry's.
 #   b3 (REQ-H1.7): a conversation file that lacks the launch message, leaves an
@@ -42,6 +42,7 @@ refused() {
   grep -qF -- "$rf_needle" "$tmp/err" || fail "$rf_what: the refusal does not say '$rf_needle': $(cat "$tmp/err")"
   grep -q 'left running' "$tmp/err" || fail "$rf_what: the refusal does not say the session still runs: $(cat "$tmp/err")"
   ! grep -qE "$secret|[0-9a-f]{40}" "$tmp/err" || fail "$rf_what: the refusal prints a value or a digest: $(cat "$tmp/err")"
+  case $rf_what in b1:*) ! grep -qF -- "$tmp/" "$tmp/err" || fail "$rf_what: the refusal prints a path: $(cat "$tmp/err")" ;; esac
   alive "$pid" && [ "$(starts)" = "$n" ] || fail "$rf_what: the session was stopped"
   { [ ! -e "$wdir/restart" ] && [ ! -e "$wdir/steers-settled" ] && cmp -s "$wdir/steer-acks" "$tmp/acks"; } \
     || fail "$rf_what: the refusal left something behind"
