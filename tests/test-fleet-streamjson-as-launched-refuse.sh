@@ -110,6 +110,9 @@ cp "$tmp/conv" "$conv"
 cp "$wdir/events.jsonl" "$tmp/events"
 printf '{"type":"system","subtype":"peer_message_hold","hold_id":"h1","state":"held","message_uuid":"m1"}\n' >>"$wdir/events.jsonl"
 refused 'b4: a message held back' 3 'holds 1 message(s) back'
+printf '{"type":"queue-operation","operation":"enqueue","timestamp":"t","sessionId":"%s"}\n' "$sid" >>"$conv"
+refused 'b4: one held back and one of another sender' 3 'holds 1 message(s) back'
+cp "$tmp/conv" "$conv"
 mv "$wdir/events.jsonl" "$tmp/events.held"
 refused 'b4: no event stream' 3 'cannot be told'
 cp "$tmp/events" "$wdir/events.jsonl"

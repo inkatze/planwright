@@ -292,11 +292,13 @@ restart_ready() {
     || restart_refuse 'the instructions it has read cannot be told'
   ry_out=$(/bin/sh "$CONVERSATION" waiting "$conv" "$ry_conv" "$dir/kept" "$dir/events.jsonl" "$ry_events" </dev/null) \
     || restart_refuse 'the messages it has not read cannot be told'
+  # Both kinds can wait at once, a line each.
+  ry_out=${ry_out%%"$NL"*}
   case $ry_out in
     '') ;;
     other*) restart_refuse "it has not read ${ry_out#other } message(s) from another sender, which a restart would lose" ;;
     held*) restart_refuse "it holds ${ry_out#held } message(s) back for approval, which a restart would lose" ;;
-    *) restart_refuse "it is not certain what it has read: $(printf '%s\n' "$ry_out" | head -n 1 | sed 's/^open //')" ;;
+    *) restart_refuse "it is not certain what it has read: ${ry_out#open }" ;;
   esac
   ry_since=$(cat "$dir/kept/since" 2>/dev/null) || ry_since=''
   case $ry_since in '' | *[!0-9]*) restart_refuse 'the instructions sent to it were not kept' ;; esac
