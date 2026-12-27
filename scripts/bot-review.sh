@@ -153,12 +153,13 @@ function posted(from, to,    i) {
   return 0
 }
 # run_of_head(): 1 when a marker proves a finished run reviewed the head. Only
-# the latest marker of each author and attempt counts, and each refused one is
-# named, so a refusal says what was seen.
+# the latest marker of each author and attempt counts, whoever edited it, so an
+# edited one never leaves an older one to speak. Each refused one is named, so a
+# refusal says what was seen.
 function run_of_head(    i, n, k, m, a, at, latest, order, r) {
   for (i = 1; i <= nmark; i++) {
     split(mark[i], m, "\t")
-    k = m[1] "\t" m[2]
+    k = m[6] "\t" m[2]
     if (!(k in at)) order[++n] = k
     if (!(k in at) || m[5] >= at[k]) { at[k] = m[5]; latest[k] = mark[i] }
   }
@@ -191,7 +192,7 @@ $1 == "head" { head = $2 }
 $1 == "optout" && $2 == "pr-agent" { optout = 1 }
 $1 == "require" && $2 == "pr-agent" { starts = $3 }
 $1 == "check" && $4 != "status" && pr_agent($2) { name[++ncheck] = $2; state[ncheck] = $3 }
-$1 == "botmark" { mark[++nmark] = $2 "\t" $3 "\t" $4 "\t" $5 "\t" $6 "\t" $7 }
+$1 == "botmark" { mark[++nmark] = $2 "\t" $3 "\t" $4 "\t" $5 "\t" $6 "\t" ($7 == "" ? $2 : $7) }
 $1 == "botattempt" { attempt[$2] = $3 "\t" $4 "\t" $5 }
 $1 == "botreview" && $2 == bot && $3 != "" { rev[++nrev] = $3 }
 $1 == "cubicreview" { cubic[$2] = 1 }

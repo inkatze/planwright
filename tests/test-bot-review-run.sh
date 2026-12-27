@@ -49,6 +49,16 @@ advised "the workflow's marker, edited by a person" "$NEW_HEAD"
 comment_run
 comments "$(review "$BOT" "$POSTED")" "$(marker alice 4475.1 "$head" success "$BOT")"
 both "a person's marker, edited by the workflow" no "was last written by alice, not the PR-Agent workflow"
+# The latest marker of an attempt speaks for it, whoever wrote it last.
+for later in "$head failure" "$head success" "$OLD success"; do
+  comment_run
+  # shellcheck disable=SC2086 # two words
+  comments "$(review "$BOT" "$POSTED")" "$(marker "$BOT" 4475.1 "$head" success)" "$(later_marker $later alice)"
+  both "a good marker with a later one of ${later#* } on ${later%% *}, edited by a person" no "was last written by alice, not the PR-Agent workflow"
+done
+comment_run
+comments "$(review "$BOT" "$POSTED")" "$(marker "$BOT" 4475.1 "$head" success)" "$(later_marker "$head" failure "$BOT")"
+both "a good marker with a later failed one" no "reports failure"
 comment_run
 comments "$(review alice "$POSTED" "$BOT")" "$(marker "$BOT" 4475.1 "$head" success)"
 both "a person's review, edited by the workflow" no "run 4475.1 posted no review"

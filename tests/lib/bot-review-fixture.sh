@@ -99,6 +99,9 @@ marker() { # marker <login> <run>.<attempt> <head> <status> [<last editor>]
   comment "$1" 2026-12-24T10:09:00Z "<!-- pr-agent-run: id=$2 head=$3 status=$4 -->
 PR-Agent run reviewed it." "${5:-}"
 }
+later_marker() { # later_marker <head> <status> <last editor>: the workflow's second marker of attempt 4475.1, edited last
+  marker "$BOT" 4475.1 "$1" "$2" "$3" | jq -c '.lastEditedAt = "2026-12-24T10:20:00Z"'
+}
 review() { # review <login> <time> [<last editor>]: a review comment PR-Agent posts
   comment "$1" "$2" '## PR Reviewer Guide
 <!-- pr-agent:review:full -->
