@@ -1598,7 +1598,10 @@ if [ -n "$ML" ] && (cd "$lr" && "$ML" --version) >/dev/null 2>&1; then
   grep -q "Linting: $((quoted_n + 1)) file" "$tmp/ml.out" || fail "the lint must read every quoting record: $(cat "$tmp/ml.out")"
 fi
 # The lint stays on for a record that quotes no such directive.
-printf 'Keep the <!-- markdownlint-disable MD001 --> line.\nDocument the markdownlint-enable comment.\n' >"$in/quoted.txt"
+{
+  printf 'Keep the <!-- markdownlint-disable MD001 --> line.\nDocument the markdownlint-enable comment.\n'
+  printf '<!-- see markdownlint-enable in the docs -->\n<!-- a note\nabout the markdownlint-configure-file comment -->\n'
+} >"$in/quoted.txt"
 run_render file --ask-file "$in/quoted.txt"
 [ "$RC" -eq 0 ] || fail "render of an ask naming the linter exited $RC: $ERR"
 printf '%s\n' "$OUT" | grep -q '^<!-- markdownlint-disable' \
