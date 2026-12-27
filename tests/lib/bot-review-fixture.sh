@@ -38,6 +38,7 @@ workflow 'ready_for_review, review_requested, labeled' "$LABEL_FILTER"
 # The forge: JSON files under $forge, each answer run through the caller's
 # --jq when it gives one. A missing file is a failed read, and one with a
 # .partial beside it fails after it answered. Each call is logged to $tmp/calls.
+# A comment's last edit is answered only to a query that asks for it.
 forge="$tmp/forge"
 mkdir -p "$forge" "$tmp/bin"
 cat >"$tmp/bin/gh" <<EOF
@@ -56,7 +57,10 @@ answer() {
 }
 case "\$1 \$2" in
   'pr view') answer pr.json ;;
-  'api graphql') case "\$*" in
+  'api graphql')
+    case "\$*" in *' editor { __typename login } '*) ;; *) jqp="del(.data.repository.pullRequest.comments.nodes[]?.editor) | (\$jqp)" ;; esac
+    case "\$*" in *' lastEditedAt '*) ;; *) jqp="del(.data.repository.pullRequest.comments.nodes[]?.lastEditedAt) | (\$jqp)" ;; esac
+    case "\$*" in
     *' -F owner={owner} -F name={repo} -F number=7 '*'comments(first: 100'*) answer comments.json ;;
     *' -f owner=acme -f name=web -F number=7 '*'comments(first: 100'*) answer comments.json ;;
     *'comments(first: 100'*) exit 1 ;;
@@ -119,9 +123,9 @@ attempt() { # attempt <run> <attempt> <workflow> <status> <conclusion> [<event>]
     | {run: ({name: $n, event: $e, run_started_at: "2026-12-24T09:50:00Z"} + $end),
        jobs: [{name: $n, workflow_name: $n, started_at: "2026-12-24T10:00:00Z"} + $end]}' >"$forge/attempt-$1/attempts/$2.json"
 }
-jobs() { # jobs [<name>=<conclusion>...]: the jobs of attempt 4475.1, each started at 10:00; an empty conclusion still runs
+jobs() { # jobs [<name>=<conclusion>[=<started>]...]: the jobs of attempt 4475.1, each started at 10:00 unless it says; an empty conclusion still runs
   printf '%s\n' "$@" | jq -Rsc 'split("\n") | map(select(. != "") | split("=") | {name: .[0], workflow_name: "PR-Agent",
-    started_at: "2026-12-24T10:00:00Z", status: (if .[1] == "" then "in_progress" else "completed" end),
+    started_at: (.[2] // "2026-12-24T10:00:00Z"), status: (if .[1] == "" then "in_progress" else "completed" end),
     conclusion: (if .[1] == "" then null else .[1] end)})' >"$tmp/jobs.json"
   jq -c --slurpfile j "$tmp/jobs.json" '.jobs = $j[0]' "$forge/attempt-4475/attempts/1.json" >"$tmp/jobs.new" \
     && mv "$tmp/jobs.new" "$forge/attempt-4475/attempts/1.json"

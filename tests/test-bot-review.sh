@@ -35,7 +35,12 @@ both "a finished PR-Agent check on the head" yes
 ask_flip "$repo_root/scripts" >"$tmp/f.out" 2>&1
 mv "$tmp/calls" "$tmp/calls.flip"
 if grep -q '^pr view' "$tmp/calls.flip"; then ok "the flip's reads are logged"; else fail "the flip's reads were not logged"; fi
-if grep -q 'comments(first: 100\|pulls/7/reviews' "$tmp/calls.flip"; then fail "a finished check cost the flip a comment or review read"; else ok "a finished check costs the flip no comment or review read"; fi
+EVIDENCE_READ='comments[(]first: 100|pulls/7/reviews'
+if grep -qE "$EVIDENCE_READ" "$tmp/calls.flip"; then fail "a finished check cost the flip a comment or review read"; else ok "a finished check costs the flip no comment or review read"; fi
+forge_reset
+: >"$tmp/calls"
+ask_flip "$repo_root/scripts" >"$tmp/f.out" 2>&1
+if [ "$(grep -cE "$EVIDENCE_READ" "$tmp/calls")" = 2 ]; then ok "a head with none costs it both"; else fail "a head with no check logged: $(cat "$tmp/calls")"; fi
 forge_reset
 checks "$BUILD" "$(agent_check COMPLETED NEUTRAL)"
 both "a PR-Agent check that finished neutral" yes

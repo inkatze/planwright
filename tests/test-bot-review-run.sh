@@ -33,6 +33,9 @@ advised() { # advised <label> <step>: both answers of the last ask name the step
 unadvised() { # unadvised <label>: neither answer of the last ask asks for a new head, as a further run reviews this one
   case $R_OUT$F_OUT in *"push a new head"*) fail "$1: a new head is asked for: $R_OUT $F_OUT" ;; *) ok "$1: no new head is asked for" ;; esac
 }
+unawaited() { # unawaited <label>: neither answer of the last ask waits for a run, as this one has ended
+  case $R_OUT$F_OUT in *"ask again once run"*) fail "$1: a wait is advised: $R_OUT $F_OUT" ;; *) ok "$1: no wait is advised" ;; esac
+}
 
 comment_run
 both "a run started by a comment, its review posted, no check on the head" yes
@@ -101,6 +104,7 @@ comment_run
 comments "$(marker "$BOT" 4475.1 "$head" success)"
 both "a run that posted no review" no "run 4475.1 posted no review"
 advised "a run that posted no review" "$NEW_HEAD"
+unawaited "a run that posted no review"
 comment_run
 comments "$(review "$BOT" 2026-12-24T09:59:59Z)" "$(marker "$BOT" 4475.1 "$head" success)"
 both "another run's review, posted while this one was queued" no "run 4475.1 posted no review"
@@ -119,6 +123,10 @@ attempt 4475 1 PR-Agent in_progress ''
 both "a run still going" no "attempt 4475.1 is IN_PROGRESS"
 advised "a run still going" "ask again once run 4475.1 has finished and can be read"
 comment_run
+attempt 4475 1 PR-Agent queued ''
+both "a run still queued" no "attempt 4475.1 is QUEUED"
+advised "a run still queued" "ask again once run 4475.1 has finished and can be read"
+comment_run
 attempt 4475 1 PR-Agent completed skipped
 both "a skipped attempt" no "attempt 4475.1 is SKIPPED"
 # Only a comment's run speaks for a head its check is not on.
@@ -128,6 +136,7 @@ for event in pull_request pull_request_target workflow_dispatch; do
   both "a run started by $event, re-run after the head moved" no "attempt 4475.1 was started by $event, not by a comment"
 done
 advised "such a run" "$NEW_HEAD"
+unawaited "such a run"
 comment_run
 attempt 4475 1 PR-Agent completed success pull_request
 checks "$BUILD" "$(agent_check COMPLETED SUCCESS)"
@@ -156,6 +165,14 @@ comment_run
 attempt 4475 1 PR-Agent completed failure
 jobs gate=success review=failure
 both "a run with no job of that name, its first one green" no "attempt 4475.1 is FAILURE"
+# The review job's start opens the span its review is looked for in.
+comment_run
+jobs gate=success PR-Agent=success=2026-12-24T10:08:30Z
+both "another run's review, posted while only this run's first job ran" no "run 4475.1 posted no review"
+comment_run
+# shellcheck disable=SC2016 # a jq program's own text
+jobs 'PR-Agent=success=2026-12-24T10:00:00Z" as $x | "2026-12-24T10:00:00Z'
+both "a job start that is no time" no "attempt 4475.1 was not read"
 comment_run
 jobs
 both "a run with no jobs" no "attempt 4475.1 was not read"

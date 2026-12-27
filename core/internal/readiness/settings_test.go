@@ -178,6 +178,7 @@ func TestTheSpecRootIsTheRepositorysOwn(t *testing.T) {
 		"spec_root: ~/specs":     "",
 		"spec_root: ../specs":    "",
 		"spec_root: specs/../..": "",
+		"spec_root: sp\x01ecs":   "",
 	} {
 		cfg, err := Settings(t.Context(), root, row, held([]byte("hosted_review_checks: PR-Agent\n"+value+"\n")))
 		if err != nil || cfg.SpecRoot != want {

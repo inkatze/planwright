@@ -216,6 +216,19 @@ cp "$tmp/pr.json.kept" "$tmp/pr.json"
 check "a second reading that fails leaves the first result to count" [ "$(tail -n 1 "$CORE_STUB/log")" = \
   "readiness judge --repo acme/web --pr 7 --field cadence=pass --field ci=fail" ]
 check "and the check prints what it read first" [ "$OUT" = "$off_out" ]
+cp "$tree/scripts/bot-review.sh" "$tmp/bot-review.kept"
+# shellcheck disable=SC2016 # the stand-in's own text
+printf '#!/bin/bash\n[ "$1" != judge ] || exit 1\nexec /bin/bash "%s" "$@"\n' "$real_root/scripts/bot-review.sh" >"$CORE_STUB/then"
+printf '%s\n' "$tree/scripts/bot-review.sh" >"$CORE_STUB/then-at"
+core "switch${tab}off"
+again
+check_pr --worktree "$repo"
+# shellcheck disable=SC2016 # the stand-in's own text
+check "the second reading's evidence was collected and not judged" [ "$(sed -n 2p "$tree/scripts/bot-review.sh")" = '[ "$1" != judge ] || exit 1' ]
+cp "$tmp/bot-review.kept" "$tree/scripts/bot-review.sh"
+check "a second reading that cannot be judged leaves the first result to count too" [ "$(cat "$CORE_STUB/log")" = \
+  "readiness judge --repo acme/web --pr 7 --field cadence=pass --field ci=fail --reread
+readiness judge --repo acme/web --pr 7 --field cadence=pass --field ci=fail" ]
 core "switch${tab}live" "verdict${tab}not-ready${tab}flight${tab}@HEAD@" "cond${tab}ci${tab}fail${tab}red"
 again
 check_pr --worktree "$repo"

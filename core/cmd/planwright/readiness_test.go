@@ -145,6 +145,7 @@ func TestTheReadinessCallsAreChecked(t *testing.T) {
 		{"judge", "--repo", "acme/widgets", "--pr", "7", "--field", "ci=moved@" + readyHead + ".." + parkHead},
 		{"judge", "--repo", "acme/widgets", "--pr", "7", "--field", "cadence=moved"},
 		{"judge", "--repo", "acme/widgets", "--pr", "7", "--field", "cadence=moved@" + readyHead + "..main"},
+		{"judge", "--repo", "acme/widgets", "--pr", "7", "--field", "cadence=moved@main.." + parkHead},
 		{"judge", "--repo", "acme/widgets", "--pr", "7", "--field", "cadence=moved@" + readyHead},
 		{"judge", "--repo", "acme/widgets", "--pr", "7", "--field", "cadence=fail", "--field", "cadence=moved@" + readyHead + ".." + parkHead},
 		{"verdict", "--repo", "acme/widgets", "--pr", "7", "--reread"},

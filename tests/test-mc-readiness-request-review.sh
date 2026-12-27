@@ -152,6 +152,7 @@ walk_rows "draft, PR-Agent run pending" $DRAFT "$POST_PR_GAP" "check,PR-Agent,PE
 expect_rc "a draft whose PR-Agent run is still going is not flip-ready" 4
 case $(first_line) in "not-ready${tab}$H") ok "a running draft review opens not-ready" ;; *) fail "a running draft review opens '$(first_line)'" ;; esac
 expect_out "the running run is named" "fail${tab}check${tab}PR-Agent is PENDING"
+expect_out "the post-pr gap waits on no request" "fail${tab}cadence${tab}post-pr: no completion record"
 lacks "and no request token: one was made" "request-review${tab}"
 # shellcheck disable=SC2086
 walk_rows "draft, PR-Agent run in progress, nothing else owing" $DRAFT "check,PR-Agent,IN_PROGRESS"
@@ -254,6 +255,7 @@ expect_out "named a too-early flip" "fail${tab}flip${tab}PR-Agent was still runn
 walk_rows "ready, hand flip, run still running" $READY "check,PR-Agent,IN_PROGRESS" "born,PR-Agent,2026-11-18T00:42:23Z"
 expect_rc "a run a hand flip fired, still running, is not merge-ready" 4
 expect_out "named as the flip's own run" "fail${tab}check${tab}PR-Agent is IN_PROGRESS (run created 2026-11-18T00:42:23Z, after the flip"
+lacks "and as no missing review" "fail${tab}bot-review${tab}"
 # shellcheck disable=SC2086
 walk_rows "ready, no run yet" $READY
 expect_rc "a ready pull request with no PR-Agent run yet is not merge-ready" 4
