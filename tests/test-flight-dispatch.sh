@@ -333,8 +333,8 @@ park_sites() {
   for _k in $5; do
     printf '%s\n' "$_sites" | grep -Fq "(\`$_k\`)" || fail "REQ-E1.9: no park site names the kind '$_k'"
   done
-  _partial="flight-record.sh partial --flight-id $2 --kind <kind> --reason-file '$3/record/park-reason.md' --findings-file '$3/record/park-findings.md' --declined-file '$3/record/park-declined.md' --partial-path '$3/partial-<run>.md'"
-  _pushl="flight-lifecycle.sh push awaiting-decision $2 --handle $4 --reason '<kind>'"
+  _partial="flight-record.sh partial --flight-id $2 --kind <kind> --reason-file $3/record/park-reason.md --findings-file $3/record/park-findings.md --declined-file $3/record/park-declined.md --partial-path $3/partial-<run>.md"
+  _pushl="flight-lifecycle.sh push awaiting-decision $2 --handle $4 --reason <kind>"
   printf '%s\n' "$1" | grep -Fq -- "$_partial" || fail "REQ-E1.9: the park procedure must render the partial record into the brief directory"
   [ "$(printf '%s\n' "$1" | grep -c 'push awaiting-decision')" -eq 1 ] \
     || fail "REQ-E1.9: the brief must push a park from the one park procedure only"
@@ -430,7 +430,7 @@ printf '%s\n' "$b" | grep -q "gh pr create --draft --repo github.com/acme/widget
 # The brief prints the script path quoted only when a character in it needs it.
 q=''
 case $ROOT in *[!A-Za-z0-9_./:@%,+-]*) q="'" ;; esac
-printf '%s\n' "$b" | grep -Fxq "\`$q$ROOT/scripts/flight-dispatch.sh$q home --repo-root '$c/primary'\`." \
+printf '%s\n' "$b" | grep -Fxq "\`$q$ROOT/scripts/flight-dispatch.sh$q home --repo-root $c/primary\`." \
   || fail "the brief must re-check the home before the push"
 printf '%s\n' "$b" | grep -Fq "origin \`github.com/acme/widgets\`" \
   || fail "the brief must name the destination the re-check must report"
@@ -444,18 +444,18 @@ for item in "quoted ask, sanitized per security-posture" "routing decision" "len
 done
 printf '%s\n' "$b" | grep -Fq "flight-record.sh render --home pr --flight-id $fid" \
   || fail "a pr-home brief must render the record through flight-record.sh"
-printf '%s\n' "$b" | grep -Fq -- "--ask-file '$(dirname "$brief")/ask.txt'" \
+printf '%s\n' "$b" | grep -Fq -- "--ask-file $(dirname "$brief")/ask.txt" \
   || fail "the brief must render the ask from the copy dispatch left beside the brief"
-printf '%s\n' "$b" | grep -Fq -- "--body-file '$(dirname "$brief")/record/body.md'" \
+printf '%s\n' "$b" | grep -Fq -- "--body-file $(dirname "$brief")/record/body.md" \
   || fail "a pr-home brief must open the PR with the rendered body"
-printf '%s\n' "$b" | grep -Fq "body.md' && git push -u origin" \
+printf '%s\n' "$b" | grep -Fq "body.md && git push -u origin" \
   || fail "a pr-home brief must push only after a clean render"
 printf '%s\n' "$b" | grep -q 'never hard-wrapped' || fail "the brief must say the lead prose is never hard-wrapped"
 # shellcheck disable=SC2016 # a literal Markdown code span
 printf '%s\n' "$b" | grep -q '`####` heading of its own' || fail "the brief must name the audit heading level"
-printf '%s\n' "$b" | grep -Fq -- "--scoping-file '$(dirname "$brief")/record/scoping.md'" \
+printf '%s\n' "$b" | grep -Fq -- "--scoping-file $(dirname "$brief")/record/scoping.md" \
   || fail "the brief must show the optional scoping flag with its path"
-printf '%s\n' "$b" | grep -Fq -- "--revert-file '$(dirname "$brief")/record/revert.md'" \
+printf '%s\n' "$b" | grep -Fq -- "--revert-file $(dirname "$brief")/record/revert.md" \
   || fail "the brief must show the optional revert flag with its path"
 printf '%s\n' "$b" | grep -Fq "git push -u origin planwright/flight/$fid && gh pr create --draft" \
   || fail "a pr-home brief must open the PR only after the push"
@@ -518,11 +518,11 @@ printf '%s\n' "$b" | grep -q "specs/_flights/$fid.md" || fail "file-home brief m
 printf '%s\n' "$b" | grep -qi "do not push" || fail "file-home brief must not push"
 printf '%s\n' "$b" | grep -Fq "flight-record.sh land --flight-id $fid" \
   || fail "a file-home brief must land the record through flight-record.sh"
-printf '%s\n' "$b" | grep "flight-record.sh land " | grep -Fq -- "--record-path 'specs/_flights/$fid.md'" \
+printf '%s\n' "$b" | grep "flight-record.sh land " | grep -Fq -- "--record-path specs/_flights/$fid.md" \
   || fail "a file-home brief must pass the record path it computed to flight-record.sh"
 printf '%s\n' "$b" | grep -q 'render --home pr' && fail "a file-home brief must not render a PR body"
 park_sites "$b" "$fid" "$(dirname "$(field "$OUT" brief)")" "print-flight-$fid" "hard-pause point renderer landing question"
-printf '%s\n' "$b" | grep -Fq "flight-lifecycle.sh push completion $fid --handle print-flight-$fid --landing 'record:specs/_flights/$fid.md'" \
+printf '%s\n' "$b" | grep -Fq "flight-lifecycle.sh push completion $fid --handle print-flight-$fid --landing record:specs/_flights/$fid.md" \
   || fail "a file-home brief must push the completion with the record path"
 # The land line the brief prints lands the record when run as written.
 rd="$(dirname "$(field "$OUT" brief)")/record"
@@ -604,7 +604,7 @@ case $fb in
 esac
 case $fb in *"never copy this brief or the ask file into the worktree"*) ;; *) fail "the brief must keep the ask out of the worktree" ;; esac
 case $fb in *"the public summary in place of the ask"*) ;; *) fail "the brief's record contract must name the summary in place of the ask" ;; esac
-printf '%s\n' "$b" | grep "flight-record.sh land " | grep -Fq -- "--public-summary-file '$bdir/public-summary.txt'" \
+printf '%s\n' "$b" | grep "flight-record.sh land " | grep -Fq -- "--public-summary-file $bdir/public-summary.txt" \
   || fail "the brief's land line must hand the renderer the public summary"
 rd="$bdir/record"
 printf 'Hardened the handler.\n' >"$rd/summary.md"
