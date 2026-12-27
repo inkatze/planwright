@@ -596,3 +596,18 @@ func TestThePanelReadsASessionThatHasShownManyQuestions(t *testing.T) {
 		t.Errorf("the open questions are %q", got)
 	}
 }
+
+func TestThePanelReadsNoStoreThroughALinkHoweverItIsWritten(t *testing.T) {
+	t.Parallel()
+	o := options(t)
+	open(t, o)
+	link := filepath.Join(t.TempDir(), "link")
+	if err := os.Symlink(o.Dir, link); err != nil {
+		t.Fatal(err)
+	}
+	for _, dir := range []string{link, link + "/"} {
+		if _, err := ReadPanel(t.Context(), dir, panelBusy, "alpha"); !errors.Is(err, ErrPermissions) {
+			t.Errorf("the store at %q reads as %v", dir, err)
+		}
+	}
+}

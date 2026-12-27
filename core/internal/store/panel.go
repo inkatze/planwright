@@ -114,6 +114,8 @@ func readRecords(ctx context.Context, db *sql.DB, program string) (*PanelRecords
 }
 
 func openPanel(ctx context.Context, dir string, wait time.Duration) (*sql.DB, error) {
+	// A slash after a link's name would have the link followed, not seen.
+	dir = filepath.Clean(dir)
 	file := filepath.Join(dir, dbName)
 	if err := Admits(dir); err != nil {
 		return nil, err
