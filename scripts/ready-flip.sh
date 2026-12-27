@@ -946,7 +946,8 @@ gh_read_secs() {
 # bot_reviewed <pr view json> <starts>: whether scripts/bot-review.sh finds a
 # bot review of the pinned head, asked over the checks first, so a review they
 # show costs no further read. When not, BOT_WHY and BOT_ADVICE say why and
-# what starts one. Only its exit 0 is a review.
+# what starts one. Only an exit 0 whose first line says reviewed is a review,
+# as a broken install can exit 0 with nothing said.
 BOT_WHY='' BOT_ADVICE=''
 bot_reviewed() {
   local said rows="$SCRATCH/bot-review"
@@ -954,10 +955,14 @@ bot_reviewed() {
   { printf 'head\t%s\nrequire\tpr-agent\t%s\n' "$HEAD_SHA" "$2" \
     && printf '%s' "$1" | jq -r --argjson base_state "$BASE_STATE_CHECKS" "$CHECK_RUNS_JQ
 bot_review_rows" 2>/dev/null; } >"$rows" || return 1
-  /bin/bash "$SCRIPTS/bot-review.sh" judge --evidence "$rows" >/dev/null 2>&1 && return 0
+  if said=$(/bin/bash "$SCRIPTS/bot-review.sh" judge --evidence "$rows" 2>/dev/null) && [[ $said == reviewed$'\t'* ]]; then
+    return 0
+  fi
   /bin/bash "$SCRIPTS/bot-review.sh" read --repo '{owner}/{repo}' --pr "$PR" --head "$HEAD_SHA" \
     --read-seconds "$(gh_read_secs)" >>"$rows" 2>/dev/null || return 1
-  said=$(/bin/bash "$SCRIPTS/bot-review.sh" judge --evidence "$rows" 2>/dev/null) && return 0
+  if said=$(/bin/bash "$SCRIPTS/bot-review.sh" judge --evidence "$rows" 2>/dev/null) && [[ $said == reviewed$'\t'* ]]; then
+    return 0
+  fi
   BOT_WHY=$(sanitize_printable "$(printf '%s\n' "$said" | awk -F '\t' '$1 == "unreviewed" { print $2; exit }')" '')
   said=$(printf '%s\n' "$said" | awk -F '\t' '$1 == "advice" { print $2; exit }')
   [ -z "$said" ] || BOT_ADVICE=$said

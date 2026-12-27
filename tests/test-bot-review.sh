@@ -96,6 +96,17 @@ follow "and over cubic's review" no
 judge_says '' 2
 ask "$twin/scripts"
 if [ "$R" != yes ] && [ "$F" != yes ]; then ok "a judge that cannot run is no review"; else fail "a judge that cannot run read as a review: $R, $F"; fi
+forge_reset
+for broken in empty cut; do
+  if [ "$broken" = empty ]; then
+    : >"$twin/scripts/bot-review.sh"
+  else
+    # shellcheck disable=SC2016 # the line's own text
+    sed '/^case \$verb in/,$d' "$repo_root/scripts/bot-review.sh" >"$twin/scripts/bot-review.sh"
+    if grep -q '^judge()' "$twin/scripts/bot-review.sh"; then ok "the cut copy keeps its functions"; else fail "the cut copy holds no judge"; fi
+  fi
+  follow "a judge that exits 0 with nothing said ($broken) is no review" no
+done
 rm -f "$twin/scripts/bot-review.sh"
 ask "$twin/scripts"
 if [ "$R" != yes ] && [ "$F" != yes ]; then ok "nor is a missing one"; else fail "a missing judge read as a review: $R, $F"; fi
