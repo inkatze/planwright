@@ -1272,4 +1272,13 @@ has_record "$bout" completion 1 || fail "completion-git: no completion record fo
 [ "$(completion_field "$bout" 1 4)" = "$bexpect" ] || fail "completion-git: branch-tip merge date not surfaced"
 echo "ok: a git-only completion surfaces a branch-tip date with no invented PR number (REQ-E1.2)"
 
+# 8c. a tag of the branch's name, on main's tip and with another date: the
+#     branch's own tip still says that it was merged, and when.
+GIT_COMMITTER_DATE='2020-01-02T00:00:00Z' gitc "$brepo" commit -q --allow-empty -m "main moves on"
+gitc "$brepo" update-ref refs/tags/planwright/demo/task-1 main
+bout=$("$STATE" "$bspec") || fail "completion-tag: engine non-zero"
+assert_state "$bout" 1 completed "completion-tag: the merged branch no longer derives completed"
+[ "$(completion_field "$bout" 1 4)" = "$bexpect" ] || fail "completion-tag: the date is not the branch tip's"
+echo "ok: a tag of the branch's name changes neither a completion nor its date"
+
 echo "PASS: test-orchestrate-state.sh"

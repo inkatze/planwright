@@ -1195,7 +1195,7 @@ EOF
       # would make git read the branch name as a path and find nothing). Safe
       # unquoted-of-options: the name is grammar-validated (planwright/<spec>/
       # task-<id>) so it can neither begin with `-` nor carry a metacharacter.
-      c_bd=$(git -C "$repo_root" log -1 --format=%cs "$c_branch" 2>/dev/null) || c_bd=""
+      c_bd=$(git -C "$repo_root" log -1 --format=%cs "refs/heads/$c_branch" 2>/dev/null) || c_bd=""
       if printf '%s\n' "$c_bd" | grep -Eq '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'; then
         c_date=$c_bd
       fi
