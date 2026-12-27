@@ -164,7 +164,7 @@ tasks="$spec/tasks.md"
 MAIN_ENTRIES='- **Task 3** — an older question
 - **Task 90** — a question of another task
   over two lines'
-new_repo "$repo" 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 1.1 90
+new_repo "$repo" 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 1.1 90
 
 on_branch 1
 add_entry '- **Task 1** — first line
@@ -243,6 +243,12 @@ save "entry"
 on_branch 21
 edit '{ print } /over two lines/ { print "" }'
 save "a blank line"
+on_branch 22
+add_entry "- **Task 22** — $(printf 'ring\007 and \033[31mred\177')"
+save "control bytes in the entry"
+on_branch 23
+add_entry "- **Task 23** — $(printf '\007\033')"
+save "nothing else in it"
 gitc "$repo" checkout -q main
 gitc "$repo" commit -q --allow-empty -m "task 18" -m "Planwright-Task: demo/18"
 echo .orchestrate/ >>"$repo/.git/info/exclude"
@@ -262,6 +268,11 @@ assert_task "$out" 2 parked awaiting-input "an entry over two commits"
 assert_task "$out" 3 parked awaiting-input "a change to the entry main has"
 assert_task "$out" 1.1 parked awaiting-input "a dotted id"
 assert_task "$out" 20 parked awaiting-input "a plain entry"
+[ "$(why_of "$out" 22)" = "it is parked under Awaiting input on its branch: ring and [31mred" ] \
+  || fail "a reason with control bytes reads '$(why_of "$out" 22)'"
+assert_task "$out" 23 parked awaiting-input "an entry of control bytes alone"
+[ "$(why_of "$out" 23)" = "it is parked under Awaiting input on its branch: (unprintable)" ] \
+  || fail "a reason of control bytes alone reads '$(why_of "$out" 23)'"
 echo "ok: a branch with only its own entry, new or changed, reads as parked with its reason"
 
 for case_line in "4:another file" "5:another task's entry" "6:a change to another's entry" \

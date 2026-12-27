@@ -83,9 +83,10 @@
 #                                          deps-unmet). Class parked is a
 #                                          parked task: <line> is `-`, and
 #                                          <why> says so and ends with its
-#                                          entry's text, cut when long.
-#                                          <why> quotes the text raw: callers
-#                                          sanitize.
+#                                          entry's text, cut when long and
+#                                          without control bytes. In the other
+#                                          classes <why> quotes the text raw:
+#                                          callers sanitize.
 #   closed-pr<TAB><id><TAB><number>        the task is in progress only by a
 #                                          branch whose latest PR was closed
 #                                          unmerged.
@@ -1182,7 +1183,7 @@ EOF
     && parked_why=$(branch_parked "$branch" "$id"); then
     evstate=parked
     evidence="awaiting-input"
-    printf '%s\t%s\n' "$id" "$parked_why" >>"$scratch/parked"
+    printf '%s\t%s\n' "$id" "$(spec_parse_printable "$parked_why" '(unprintable)')" >>"$scratch/parked"
   elif [ "$br_commits" -eq 1 ]; then
     evstate=in-progress
     evidence="branch-commits"
