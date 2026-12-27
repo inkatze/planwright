@@ -432,7 +432,8 @@
 #       to inherit passing nothing; no other launch-time extra arg is
 #       carried over, and a tier that does not resolve is refused (exit 3). Single-initiator on <dir>/relaunch.lock, which no stop
 #       breaks. Refused before the stop, with the worker left running: bare
-#       or safe mode asked for in the environment (exit 2); a
+#       or safe mode asked for in the environment, or a next start that could
+#       not be recorded (exit 2); a
 #       relaunch already in flight, a worker that is not running (that is
 #       `recover`'s case), a lock of the release set held by a live process
 #       other than the worker's own, or no recorded launch directory (exit
@@ -444,13 +445,14 @@
 #   fleet-streamjson.sh relaunch <worker> --as-launched [--grace <secs>]
 #       Bring a live session back once what launch-record compares is the same
 #       as at its launch, with every instruction it had not read, or leave it
-#       running (exit 3; 2 when the restart cannot be recorded or a time limit
-#       is no number; or the code of a check the plain form shares). After
+#       running (exit 3; 2 when the restart or its next start cannot be
+#       recorded, or --grace or PLANWRIGHT_RESTART_READ_SECONDS is no number;
+#       or the code of a check the plain form shares). After
 #       the resume it sends one fixed message and, once the conversation file
 #       holds it, the unread steers again, whole and in order. Exit 5 after the
 #       stop: something differs and every message is held for `release`, or the
-#       restart stands half-way; 6 a partial stop, or one that ended nothing,
-#       which stderr tells apart. While a restart is open, a
+#       restart stands half-way; 6 a partial stop. A stop that ended nothing
+#       gives its own code, 6 among them, which stderr tells apart. While a restart is open, a
 #       steer, launch, recover or relaunch of anyone else is exit 3 with nothing
 #       written. docs/fleet.md, "Bringing a session back as it was launched",
 #       says what is compared and what each end means. Prints `relaunched

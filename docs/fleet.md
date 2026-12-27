@@ -1685,24 +1685,32 @@ registry names, so a session launched by a caller that gave its tower's session
 id or process id, and no `PLANWRIGHT_TOWER_ID`, is refused. It compares:
 
 - the settings profile and the permission policy of the session record, by
-  content, and whether the session runs in the sandbox;
+  content, whether the session runs in the sandbox, and the settings that gives
+  the sandbox;
 - the permissions, hooks, sandbox, plugins and other keys of the user's, the
   project's and the local Claude settings, except the keys that only change the
-  display, and the managed settings files whole;
+  display, each with the file it comes from, and the managed settings files
+  whole;
 - the scripts that the hooks in those files and in the profile name, the files
   given to them as arguments, and the interpreters: one in the system's own
-  folders by its path, any other by content;
-- the tool servers of the user and of the project's `.mcp.json` files, and
-  whether the launch folder, the main checkout or a folder above either is
-  trusted;
+  folders by its path, and by the place a link outside of them leads to, any
+  other by content;
+- the `.mcp.json` files from the launch folder up, and out of the user's
+  `.claude.json` the tool servers, what its entries for the launch folder and
+  the main checkout say about tool servers and allowed tools, and whether either
+  folder or one above it is trusted. A file or an entry that sets nothing equals
+  none;
 - what the launch arguments after `--` name: a tool server, agents or prompt
-  file, a plugin, the skills and the settings of an added folder;
-- every plugin a settings file does not switch off: the whole of one that
-  brings hooks, tool servers, programs or a skill file at its root, or whose
-  manifest does more than describe it, else the frontmatter of its skills,
-  commands and agents. The planwright in use counts by its hook registry, the
-  scripts that judge a permission, its tool servers and that frontmatter, any
-  other installed planwright as every plugin does;
+  file, a plugin, and of an added folder the settings and the frontmatter of
+  its skills, commands and agents;
+- every plugin a settings file does not switch off, the synced ones and those
+  `CLAUDE_CODE_PLUGIN_DIRS` names among them: the whole of one that has `hooks`,
+  `.mcp.json`, `.lsp.json`, `settings.json`, `bin`, `monitors` or a `SKILL.md`
+  at its root, or whose manifest does more than describe it, else the
+  frontmatter of its skills, commands and agents. The planwright in use counts
+  by its hook registry, the scripts that judge a permission, its tool servers,
+  its manifest without the version, the description and the keywords, and that
+  frontmatter, any other installed planwright as every plugin does;
 - the frontmatter of the user's, the project's and the managed skills and
   commands, the user's and the project's agents whole, and a skill folder of the
   user or the project with a plugin manifest whole. The project's are looked for
@@ -1710,38 +1718,57 @@ id or process id, and no `PLANWRIGHT_TOWER_ID`, is refused. It compares:
   checkout;
 - the Claude configuration folder, the variables that decide the model's
   address, provider and names, those of Claude Code and planwright that change
-  what a session may do, and those the shells, Python, Perl, Ruby, Node and the
-  loader read, exported functions included. The files that `CLAUDE_ENV_FILE`,
-  `CLAUDE_CODE_SHELL` and `BASH_ENV` name count by content.
+  what a session may do, and of the shells, Python, Perl, Ruby, Node and the
+  loader `ENV`, `SHELLOPTS`, `POSIXLY_CORRECT`, `ZDOTDIR` and every name that
+  starts with `BASH`, `PYTHON`, `PERL`, `RUBY`, `GEM_`, `NODE_`, `LD_` or
+  `DYLD_`, exported functions of bash included. The files that
+  `CLAUDE_ENV_FILE`, `CLAUDE_CODE_SHELL` and `BASH_ENV` name count by content.
 
-A change to anything that is not on this list is not noticed.
+A change to anything that is not on this list is not noticed. `PATH` is not
+compared.
 
-A file counts by its content and by whether it can be run. What cannot be read,
-or does not say clearly what it names, counts as a difference, so the restart is
-refused. That holds for:
+A file that counts by its content counts by whether it can be run too, but for
+the settings profile, the permission policy, the sandbox's settings, the user's,
+the project's and the local settings, `.claude.json`, planwright's manifest and
+`.mcp.json`, and a file that counts by its frontmatter. That starts at the line
+that opens it.
 
-- a settings file or a plugin manifest that is not one JSON object;
-- a link in a plugin that leaves the plugin on its way, or leads into what is
-  left out of it (below);
+What cannot be read, or does not say clearly what it names, counts as a
+difference, so the restart is refused. That holds for:
+
+- the name of a file, a folder or a plugin, a link's target, a hook command, or
+  a path in a variable or an argument, with a control character in it, such as a
+  line end or a tab;
+- a settings file, or the manifest of an installed, synced or named plugin, that
+  is not one JSON object;
+- a link in a folder that counts whole that leaves the folder on its way, or
+  leads into what is left out of it (below);
 - an added folder with a skill folder that is a plugin, `--plugin-url` and
   `--settings` after `--`, and an option this list does not know with a path
   after it;
 - `CLAUDE_CODE_SHELL_PREFIX` or `CLAUDE_CODE_PROCESS_WRAPPER` set, one of the
   three variables above that holds no plain whole path, and `NODE_OPTIONS` with
-  an option that can name a file;
+  anything but options without a value and a number for an option whose name
+  says `max`, `size`, `limit` or `timeout`. An option that loads a module
+  refuses in every form;
+- a settings file, the profile and the managed ones included, whose `env` sets
+  one of those five variables or `NODE_OPTIONS`;
 - a hook command in any but a plain form.
 
-Plain is a script by its whole path, or `sh`, `bash`, `dash`, `zsh`, `node`,
-`ruby`, `perl` or `python`, with or without a version, with one and no option
-before it, each with plain arguments; quotes; `$HOME`, `$CLAUDE_PROJECT_DIR` and
+Plain is a script by its whole path outside of the system's own folders, or
+`sh`, `bash`, `dash`, `zsh`, `node`, `ruby`, `perl` or `python` (which may carry
+a version, as in `python3`) with a script by its whole path and no option before
+it, each with plain arguments; quotes; `$HOME`, `$CLAUDE_PROJECT_DIR` and
 `$CLAUDE_PLUGIN_ROOT`; several of those joined by `;`, `|`, `||` or `&&`, or
-held together by `{ ...; }`; and `echo`, `true`, `exit` and `>&2`, as long as
-nothing reads what they print. A path that does not start at the root moves with
-the session's folder, so it is not plain, and neither is an argument that names
-a program, a folder other than the launch folder and the top of its repository,
-or a path that is not there, or a program with arguments that is no script. The
-words planwright's own guards are given are plain. A hook that needs more can
-put it in a script of its own.
+held together by `{ ...; }`, unless another command reads what the group prints;
+and `echo`, `true`, `exit` and `>&2`, unless another command reads what they
+print. A path that does not start at the root moves with the session's folder,
+so it is not plain, and neither is an argument that names a program found
+through `PATH`, a file in the launch folder, a folder other than the launch
+folder and the top of its repository, or a path that is not there, or a program
+with arguments that is no script. The words given to a guard in the script
+folder of the planwright in use are plain. A hook that needs more can put it in
+a script of its own.
 
 A plugin whose hooks write into its own folder, as Python does with
 `__pycache__`, differs once they have run for the first time.
@@ -1749,7 +1776,8 @@ A plugin whose hooks write into its own folder, as Python does with
 A file of planwright or of a plugin counts by its path from the root it belongs
 to, so the same content installed at another path is no difference. Any other
 path counts whole. Left out of a plugin are a `.git` in it and what Claude Code
-marks at its root while a session uses it (`.in_use`, `.orphaned_at`).
+marks at its root while a session uses it (`.in_use`, `.orphaned_at`). A path
+in a variable that does not start at the root is taken from the launch folder.
 
 Working this out is given `PLANWRIGHT_LAUNCH_RECORD_SECONDS` (default 120).
 Past that a launch is refused, as for any record that cannot be written, and so
@@ -1762,14 +1790,16 @@ touched any of the above. The versions of Claude Code and planwright are
 recorded at each start (`runs`) and do not refuse.
 
 Each of these is kept as a digest under a private key made on that machine, so
-the record shows no settings, no folder and no address, and no notice prints a
-digest. The owner, the model, the effort and the arguments given after `--` are
-kept as they were given, a path among them included, because the resume needs
-them back. The state directory is readable by its owner only. The key is
-`launch-record.key` in the fleet home, made by the first launch that needs it;
-without it no session launched before can be brought back this way. A managed
-settings folder in another place than Claude Code's own is named by
-`PLANWRIGHT_MANAGED_SETTINGS_DIR`, which adds that folder to the comparison.
+the record shows no settings and no address, and no notice prints a digest. The
+name of a part is in clear, in the record and in a refusal, and can hold the
+name of a plugin, a skill or a folder. The owner, the model, the effort and the
+arguments given after `--` are kept as they were given, a path among them
+included, because the resume needs them back. The state directory is readable by
+its owner only. The key is `launch-record.key` in the fleet home, made by the
+first launch that needs it; without it no session launched before can be brought
+back this way. A managed settings folder in another place than Claude Code's own
+is named by `PLANWRIGHT_MANAGED_SETTINGS_DIR`, which adds that folder to the
+comparison.
 
 **What it checks before the stop.** The conversation file has to hold the
 launch message and has to show, for each steer, whether the session read it. A
@@ -1797,9 +1827,10 @@ sent with. A steer is kept under `kept/` until the conversation file holds it;
 a receipt alone does not count.
 
 **When it does not get to its end.** Each of these is said on stderr and as an
-item in the decision queue, naming instructions by their id and never by their
-text. A relaunch killed outright says nothing: the next verb that is refused
-does.
+item in the decision queue, but for a stop that ended nothing, which is said on
+stderr only, and an earlier restart that was cut off, which is an item only.
+Instructions are named by their id and never by their text. A relaunch killed
+outright says nothing: the next verb that is refused does.
 
 - Something differs after the resume (exit `5`): nothing is repaired, and every
   message is held. When the session names itself by another id, the fixed
@@ -1820,8 +1851,11 @@ does.
 - An earlier restart was cut off while it sent an instruction: nobody can tell
   whether that one went, so it is never sent again, and you are told once.
 
-A restart that cannot be recorded, or a time limit that is no whole number, is
-refused with exit `2` while the session runs on.
+While the session runs on, a restart is refused with exit `2` when it, or the
+start that would follow it, cannot be recorded, and when `--grace` or
+`PLANWRIGHT_RESTART_READ_SECONDS` is no whole number. Anything else that is
+compared or taken before the stop gives exit `3`, a wrong value of the other two
+limits included, which take six digits at most.
 
 From its start until its last instruction is sent, and while it is held or
 half-way, a `steer`, `launch`, `recover` or `relaunch` from anyone else is

@@ -185,8 +185,9 @@ fi
 # Every digest is keyed, with a random owner-only key the first write makes: an
 # address can hold a credential and a path a name, and a plain digest of either
 # could be guessed offline. Only the digests hide what they stand for: the
-# owner, the model, the effort and the arguments after `--` are kept as given,
-# a path among them included, in the session's own owner-only state directory.
+# owner, the model, the effort, the arguments after `--`, a path among them
+# included, and the names of the parts, which can hold a plugin's, a skill's or
+# a folder's, are kept as given in the session's own owner-only state directory.
 home=$(/bin/sh "$script_dir/fleet-state.sh" root </dev/null) || die 'cannot resolve the fleet home' 3
 from "$here" "$home" && home=$path
 # What a variable says without a whole path is taken from where the session
@@ -520,7 +521,8 @@ CLAUDE_CODE_SUBAGENT_MODEL|CLAUDE_CODE_EFFORT_LEVEL"
 # CLAUDE_JOB_DIR is left out, since it names the caller's own job and so differs
 # at every restart, and planwright's root and repository variables, since the
 # launch sets or drops those itself. Of the shells, the interpreters and the
-# loader every name of theirs counts, an exported function included.
+# loader these names count, exported functions included; PATH does not, which
+# docs/fleet.md says.
 env_part 'permission environment' "CLAUDE_CODE_RESTRICTED|CLAUDE_CODE_SAFE_MODE|CLAUDE_CODE_SIMPLE|\
 ENABLE_CLAUDEAI_MCP_SERVERS|CLAUDE_CODE_SHELL|CLAUDE_CODE_SHELL_PREFIX|CLAUDE_ENV_FILE|\
 CLAUDE_CODE_PROCESS_WRAPPER|CLAUDE_CODE_SUBPROCESS_ENV_SCRUB|CLAUDE_CODE_SCRIPT_CAPS|\

@@ -216,7 +216,7 @@ case $verb in
     # `released` is known to end a hold; any other state counts as held.
     #
     # A last line still being written cannot be read, which leaves the answer
-    # open.
+    # open once it holds the name of its event; before that it is passed over.
     tail -c "+$(($5 + 1))" "$4" >"$work/since" || die 'the event stream cannot be read' 3
     grep -F -e '"peer_message_hold"' -e '"command_lifecycle"' "$work/since" >"$work/events" \
       || [ $? = 1 ] || die 'the event stream cannot be read' 3
