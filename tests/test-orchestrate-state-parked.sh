@@ -721,4 +721,35 @@ every_task "a git that reads its input"
 [ ! -s "$tmp/git-read" ] || fail "git was given the task list: $(cat "$tmp/git-read")"
 echo "ok: no program that git starts takes a task from the list"
 
+# A git call that fails is no answer, and leaves the task in progress.
+repo="$tmp/failing"
+spec="$repo/specs/demo"
+tasks="$spec/tasks.md"
+new_repo "$repo" 1 2
+on_branch 1
+add_entry '- **Task 1** — question'
+save "park"
+echo more >>"$repo/code.txt"
+save "work"
+track planwright/demo/task-1 HEAD
+gitc "$repo" checkout -q main
+gitc "$repo" branch -q -f planwright/demo/task-1 planwright/demo/task-1~1
+on_branch 2
+add_entry '- **Task 2** — question'
+save "park"
+gitc "$repo" checkout -q main
+mkdir "$tmp/failing-git"
+printf '#!/bin/sh\ncase "$* " in *"$FAILING "*) exit 128 ;; esac\nexec "%s" "$@"\n' "$(command -v git)" >"$tmp/failing-git/git"
+chmod +x "$tmp/failing-git/git"
+# without_call <the end of a git call's arguments>: derive while it fails.
+without_call() { PATH="$tmp/failing-git:$PATH" FAILING=$1 "$STATE" "$spec"; }
+out=$(without_call "no such call")
+assert_task "$out" 1 in-progress branch-commits "work on origin's copy"
+assert_task "$out" 2 parked awaiting-input "an entry alone"
+out=$(without_call "show-ref --verify --quiet refs/remotes/origin/planwright/demo/task-1")
+assert_task "$out" 1 in-progress branch-commits "work on origin's copy when git cannot look for it"
+out=$(without_call "$repo remote")
+assert_task "$out" 2 in-progress branch-commits "an entry alone when git cannot name the remotes"
+echo "ok: a git call that fails parks nothing"
+
 echo "PASS: test-orchestrate-state-parked.sh"

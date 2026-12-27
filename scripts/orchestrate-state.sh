@@ -526,7 +526,9 @@ load_repo() {
   # (remote present, gh on PATH, query errors) is a degradation.
   gh_lines=""
   have_remote=0
-  [ -n "$(git -C "$repo_root" remote 2>/dev/null)" ] && have_remote=1
+  remotes_unread=0
+  lr_remotes=$(git -C "$repo_root" remote 2>/dev/null) || remotes_unread=1
+  [ -n "$lr_remotes" ] && have_remote=1
   if [ "$have_remote" -eq 1 ] && command -v gh >/dev/null 2>&1; then
     # gh stops at --limit, 30 when none is given, and says nothing about what
     # it left out, so the limit is one no repository reaches: gh then pages to
@@ -810,7 +812,7 @@ ref_parked() {
 # the branch, local and origin's, can be read and each with commits beyond base
 # reads as parked. Work may also sit in a copy that is not here: a pull request
 # must be open to park at all, and with one, or while pull requests cannot be
-# read, origin's copy must be here.
+# read, origin's copy must be here. A git call that fails parks nothing.
 branch_parked() {
   parked_why=""
   # Asking for the type reads each tip, so a lost commit or a broken ref is an
@@ -824,19 +826,24 @@ branch_parked() {
   bp_refs=$(git -C "$repo_root" for-each-ref --format='%(objecttype) %(refname)' \
     "refs/heads/$1" "refs/remotes/origin/$1" 2>&1) || return 1
   case $bp_refs in
-    "commit refs/heads/$1") [ -z "$gh_state" ] && [ "$pr_unread" -eq 0 ] || return 1 ;;
+    "commit refs/heads/$1") [ -z "$gh_state" ] && [ "$pr_unread$remotes_unread" = 00 ] || return 1 ;;
     "commit refs/remotes/origin/$1" | "commit refs/heads/$1
 commit refs/remotes/origin/$1") ;;
     *) return 1 ;;
   esac
   case $gh_state in '' | OPEN) ;; *) return 1 ;; esac
-  if [ "$br_commits" -eq 1 ]; then
-    parked_why=$(ref_parked "refs/heads/$1" "$2") || return 1
-  fi
-  if remote_branch_ahead "$1"; then
-    bp_why=$(ref_parked "refs/remotes/origin/$1" "$2") || return 1
+  for bp_ref in $bp_refs; do
+    case $bp_ref in
+      commit) continue ;;
+      refs/heads/*) bp_base=$base_rev ;;
+      *) bp_base=$scan_refs ;;
+    esac
+    # shellcheck disable=SC2086 # a list of refs
+    bp_count=$(git -C "$repo_root" rev-list --count "$bp_ref" --not $bp_base 2>/dev/null) || return 1
+    case $bp_count in 0) continue ;; '' | *[!0-9]*) return 1 ;; esac
+    bp_why=$(ref_parked "$bp_ref" "$2") || return 1
     parked_why=${parked_why:-$bp_why}
-  fi
+  done
   [ -n "$parked_why" ]
 }
 
