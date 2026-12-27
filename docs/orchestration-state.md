@@ -116,10 +116,11 @@ change.
 
 - It holds no place under `max_parallel_units` or `fleet_max_parallel_units`,
   and it is not picked. A `dep-hold` record of class `parked` carries the
-  entry's text. The status render shows it unless the `tasks.md` it reads already
-  parks the task. The selector shows it unless that file itself keeps the task
-  from being picked, on version 1 by a block outside `## Forward plan`. Neither
-  shows it on a run that a failed evidence fetch stops (exit 3).
+  entry's text, cut when it is long. The status render shows it unless the
+  `tasks.md` it reads already parks the task. The selector shows it unless that
+  file itself keeps the task from being picked, on version 1 by a block outside
+  `## Forward plan`. Neither shows it on a run that a failed evidence fetch stops
+  (exit 3).
 - Any other change on the branch keeps the task in progress: another file,
   another task's entry, or anything else in the same `tasks.md`. So does a
   branch that has no single merge base, or a copy that cannot be read.

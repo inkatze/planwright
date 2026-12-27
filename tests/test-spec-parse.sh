@@ -1233,6 +1233,16 @@ got=$(entry_change '- **Task 2** x' '- **Task 1**\n\n- **Task 2** x') || fail "a
 [ "$got" = "no reason given" ] || fail "an entry without text reads '$got'"
 got=$(entry_change '(none yet)\r' '- **Task 1** crlf\r') || fail "an entry with a CRLF ending is not seen"
 [ "$got" = crlf ] || fail "a CRLF entry's text reads '$got'"
+# A long entry is read in one pass and cut where it is shown; a change past the
+# cut is still a change. The limit is processor time, which load does not use up.
+long=$(awk 'BEGIN { for (i = 1; i <= 20000; i++) printf "\\n  line %d of a long entry", i }')
+# shellcheck disable=SC3045 # bash and dash both have ulimit -t
+got=$(ulimit -t 10 && entry_change '(none yet)' "- **Task 1** — why$long") || fail "a long entry is not read"
+case $got in 'why line 1 of a long entry line 2 '*' ...') ;; *) fail "a long entry's text reads '$got'" ;; esac
+[ "${#got}" -le 504 ] || fail "a long entry is shown whole (${#got} bytes)"
+entry_change "- **Task 1** x$long" "- **Task 1** x$long\\n  more" >"$tmp/long.out" || fail "a change past the cut is not seen"
+got=$(entry_change '(none yet)' '- **Task 1** —\n  - first\n   - second') || fail "an entry that starts on its second line is not seen"
+[ "$got" = "- first - second" ] || fail "an entry that starts on its second line reads '$got'"
 rows=0
 while IFS='|' read -r old new why; do
   rows=$((rows + 1))

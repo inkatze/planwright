@@ -816,6 +816,13 @@ spec_parse_parked_map() {
 # entry's text on one line, and nothing for a task with none or with two.
 # shellcheck disable=SC2016 # awk source, not a shell expansion
 spec_parse__entry_awk='
+  # word_of: a line of the entry with its blanks collapsed, the first without its dash.
+  function word_of(s) {
+    gsub(/[ \t]+/, " ", s)
+    gsub(/^ | $/, "", s)
+    if (s != "" && !dashed++) sub(/^(—|–|-|:) ?/, "", s)
+    if (s != "") word[++words] = s
+  }
   { kept[NR] = $0 }
   /^```/ { mine = 0 }
 '"$spec_parse_awk_fence"'
@@ -826,27 +833,28 @@ spec_parse__entry_awk='
   index($0, "- **Task " id "**") == 1 {
     mine = 1
     n++
-    text = substr($0, length("- **Task " id "**") + 1)
+    if (mode == "entry") word_of(substr($0, length("- **Task " id "**") + 1))
     delete kept[NR]
     next
   }
-  mine && /^[ \t]/ { text = text " " $0; delete kept[NR]; next }
+  mine && /^[ \t]/ { if (mode == "entry") word_of($0); delete kept[NR]; next }
   { mine = 0 }
   END {
     spec_parse__fence_eof()
     if (mode == "rest") {
       for (i = 1; i <= NR; i++) if (i in kept) print kept[i]
     } else if (n == 1) {
-      gsub(/[ \t]+/, " ", text)
-      sub(/^ ?(—|–|-|:)? ?/, "", text)
-      print (text == "" ? "no reason given" : text)
+      if (!words) printf "no reason given"
+      for (i = 1; i <= words; i++) printf "%s%s", (i > 1 ? " " : ""), word[i]
+      print ""
     }
   }
 '
 
 # spec_parse_entry_change <old> <new> <task-id>: print the text of the task's
 # Awaiting input entry in <new> when adding or rewording that entry is all that
-# tells <new> from <old>. Exit status:
+# tells <new> from <old>, cut at a space and ended with ` ...` past 500 bytes.
+# Exit status:
 #   0  the entry's text on stdout
 #   1  the files differ in anything else, or in nothing, or one of them could
 #      not be read or is malformed
@@ -865,7 +873,9 @@ spec_parse_entry_change() {
   spec_parse__old=$(LC_ALL=C awk -v mode=entry -v id="$3" "$spec_parse__entry_awk" <"$1") || return 1
   spec_parse__new=$(LC_ALL=C awk -v mode=entry -v id="$3" "$spec_parse__entry_awk" <"$2") || return 1
   [ -n "$spec_parse__new" ] && [ "$spec_parse__old" != "$spec_parse__new" ] || return 1
-  printf '%s\n' "$spec_parse__new"
+  printf '%s\n' "$spec_parse__new" | LC_ALL=C awk '
+    length($0) > 500 { $0 = substr($0, 1, 500); sub(/ [^ ]*$/, ""); $0 = $0 " ..." }
+    { print }'
 }
 
 # --- The brief's most recent anchor entry -------------------------------------
