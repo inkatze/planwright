@@ -492,3 +492,16 @@ test('a long review request and a long decision go on indented too', async ($, o
     expect(rows.filter(r => !head.test(r) && !/^ {2}\S/.test(r))).toEqual([])
   }
 })
+
+test('a look at the pull requests kept from a failed reading is not drawn as a fresh one', async ($, on) => {
+  const w = world(on, { digest: core('core\tok', ...reviews().map(r => r.replace('ok\t120', 'ok\t900'))) })
+  await boot($, w)
+  const title = async () => (await pane($)).filter(t => t.startsWith('Pull requests'))
+  expect(await title()).toEqual(['Pull requests · read 15m ago'])
+  w.set({ digest: '', digestExit: 1 })
+  await w.clock.advance(10_000)
+  expect(await title()).toEqual(['Pull requests · of no known age'])
+  w.set({ digest: core('core\tok', ...reviews()), digestExit: 0 })
+  await w.clock.advance(10_000)
+  expect(await title()).toEqual(['Pull requests'])
+})

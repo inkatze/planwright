@@ -56,8 +56,8 @@ export function coreOf(d: PanelDigest | null | undefined): PanelCore | undefined
 export const STALE_READ_S = 600
 export const isFresh = (r: PanelReviews): boolean => r.age !== null && r.age < STALE_READ_S
 
-// What the reviews snapshot says of the pull requests the core has no line
-// for: whether one it lists needs the operator, and whether it would show any
+// What the reviews snapshot says beside the core's lines: whether a pull
+// request it lists or counts needs the operator, and whether it would show any
 // other that does. Only a fresh one that lists all it counted would.
 export type Pulls = { isNeeded: boolean; isKnown: boolean }
 

@@ -436,7 +436,7 @@ function corePullRequests(t: Table, core: PanelCore, r: PanelReviews, width: num
   return Card(
     t,
     width,
-    `Pull requests${staleNote(r)}`,
+    `Pull requests${r.age === null ? ' · of no known age' : staleNote(r)}`,
     rows.length === 0
       ? [{ text: none, dimColor: true }]
       : [
