@@ -44,8 +44,8 @@
 # id; a wait on another plan, and a task held in progress by
 # the branch of a pull request closed unmerged or by one merged into another
 # branch, are said when nothing is ready. Each is one stderr line starting
-# `orchestrate-select: held: ` and naming the plan's tasks.md and the line.
-# With --task, a line about another task is left out.
+# `orchestrate-select: held: ` and naming the plan's tasks.md, with the line
+# in it when one is known. With --task, a line about another task is left out.
 #
 # Usage:
 #   orchestrate-select.sh <spec-dir>

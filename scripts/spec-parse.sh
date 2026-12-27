@@ -853,8 +853,8 @@ spec_parse__entry_awk='
 
 # spec_parse_entry_change <old> <new> <task-id>: print the text of the task's
 # Awaiting input entry in <new> when adding or rewording that entry is all that
-# tells <new> from <old>, cut at a space and ended with ` ...` past 500 bytes.
-# Exit status:
+# tells <new> from <old>. Past 500 bytes it is cut at the last space, or at the
+# 500th byte when there is none, and ended with ` ...`. Exit status:
 #   0  the entry's text on stdout
 #   1  the files differ in anything else, or in nothing, or one of them could
 #      not be read or is malformed
