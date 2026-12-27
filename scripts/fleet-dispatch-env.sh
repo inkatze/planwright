@@ -155,13 +155,10 @@
 #                                           applying the pin: the pin is a
 #                                           structural property of dispatch, not a
 #                                           SKILL-prose step the model must
-#                                           remember, and the emitted verb is the
-#                                           repo-contained scripts/*.sh the
-#                                           worker-command-guard auto-approves
-#                                           (REQ-A1.10), so the launch never
-#                                           floods and never falls back to the
-#                                           2026-07-19 bare launch that dropped
-#                                           the pin.
+#                                           remember. The command guards leave
+#                                           the emitted line, which names a
+#                                           command to run, to the permission
+#                                           prompt.
 #
 # Every exec'ing form also drops an inherited PLANWRIGHT_COPY_CHECKED,
 # PLANWRIGHT_MC_PROGRAM, PLANWRIGHT_MC_TARGET, PLANWRIGHT_MC_DUTY and
@@ -181,8 +178,7 @@
 # holding a space or a shell metacharacter is single-quote-wrapped, so it
 # survives re-splitting and adds no injection surface — the
 # same argument-boundary safety the exec path gets from `exec "$@"`. Any other
-# token is left bare, since the command guards approve only a bare command word
-# (a checkout path that needs quoting therefore prompts); only a newline, which
+# token is left bare, so the line reads as it was written; only a newline, which
 # cannot sit in a single-line launch, is refused (exit 2).
 #
 # Exit: execs <cmd> (adopting its exit status); a failed exec follows the
@@ -637,13 +633,10 @@ fi
 if [ "$1" = "--emit-launch" ]; then
   shift
   [ "$#" -ge 1 ] || usage
-  # Resolve this wrapper's own absolute path. The emitted launch verb must be the
-  # repo-contained scripts/*.sh path the worker-command-guard trusts (REQ-A1.10
-  # of worker-permission-ergonomics), so the constructed launch is auto-approved
-  # without a permission flood (D-5, REQ-B1.2).
+  # Resolve this wrapper's own absolute path, so the emitted line runs this
+  # script from any directory; the command guards leave it to the prompt.
   # A value that is still a bare name after resolution means `command -v` found
-  # nothing; the guard then resolves it against the launch cwd — the honest
-  # fallback, not a fabrication.
+  # nothing; the line then names the script as it was called.
   self=$(resolve_self)
   # Construct the launch line: the wrapper prefix (which applies the pin when the
   # line is exec'd) followed by the caller-supplied launch argv. The prefix is
@@ -651,8 +644,7 @@ if [ "$1" = "--emit-launch" ]; then
   # step the model must remember (REQ-B1.1). A token the shell would read as
   # anything but itself is single-quote-wrapped, preserving the
   # argument-boundary safety the exec path gets from `exec "$@"`; the rest stay
-  # bare, the command word above all, so the line is plain to the command guards
-  # and stays auto-approved (D-5, REQ-B1.2).
+  # bare, so whoever answers the prompt reads the line as it runs.
   #
   # An embedded single quote is emitted as `'"'"'` (close quote, a double-quoted
   # quote, reopen quote). A newline is the one thing that cannot sit in a
