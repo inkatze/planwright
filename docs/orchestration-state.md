@@ -409,8 +409,9 @@ rule lives in [`doctrine/spec-format.md`](../doctrine/spec-format.md).
 The thresholds this model relies on, with safe defaults, are in the
 [options reference](options-reference.md):
 
-- `stale_marker_threshold`: when a runtime marker whose branch has no commits is
-  treated as stale, reverting the task to Ready.
+- `stale_marker_threshold`: when a runtime marker is treated as stale. A task
+  whose branch has no commits then reverts to Ready, and one whose branch only
+  parks it derives `parked`.
 
 Every option in `config/defaults.yml` has a row there;
 `scripts/check-options-reference.sh` fails CI on an undocumented option.
