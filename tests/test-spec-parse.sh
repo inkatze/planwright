@@ -1274,14 +1274,17 @@ spec_parse_entry_change "$tmp/entry-old.md" "$tmp/entry-new.md" 2>"$tmp/usage.er
 grep -q 'usage: spec_parse_entry_change' "$tmp/usage.err" || fail "a missing task id prints no usage"
 # A version 1 block under the section: what ends a line of it is not nothing.
 block='### Task 3 — c\n\n- **Dependencies:** 1,\n  2'
-got=$(entry_change "$block" "$block\\n\\n- **Task 1** — why") || fail "an entry below a task's block is not the only change"
-[ "$got" = why ] || fail "an entry below a task's block reads '$got'"
 got=$(entry_change "$block" "- **Task 1** — why\\n\\n$block") || fail "an entry above a task's block is not the only change"
-for between in '\n' '(none yet)\n' '- **Task 1** — why\n\n'; do
-  if got=$(entry_change "$block" "### Task 3 — c\\n\\n- **Dependencies:** 1,\\n$between  2\\n\\n- **Task 1** — why"); then
+[ "$got" = why ] || fail "an entry above a task's block reads '$got'"
+for between in '\n' '(none yet)\n'; do
+  if got=$(entry_change "$block" "- **Task 1** — why\\n\\n### Task 3 — c\\n\\n- **Dependencies:** 1,\\n$between  2"); then
     fail "'$between' inside a task's block goes unseen: '$got'"
   fi
 done
+# An entry in or below the block may end a field of it, so it is a change.
+if got=$(entry_change "$block" "$block\\n\\n- **Task 1** — why"); then fail "an entry below a task's block goes unseen: '$got'"; fi
+field='### Task 3 — c\n\n- **Dependencies:** 1,\n'
+if got=$(entry_change "${field}2" "$field- **Task 1** — why\\n2"); then fail "an entry inside a task's field goes unseen: '$got'"; fi
 rows=0
 while IFS='|' read -r old new why; do
   rows=$((rows + 1))

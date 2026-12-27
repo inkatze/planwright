@@ -812,8 +812,8 @@ spec_parse_parked_map() {
 # before the fence lexer, which skips fenced lines: a changed example is a
 # change too.
 # mode=rest prints the file without the entry, and without that section's blank
-# lines and `(none yet)`, which come and go with entries. In a version 1 task
-# block there they end a field, so they stay, a run of blank lines as one.
+# lines and `(none yet)`, which come and go with entries. In or below a version 1
+# task block there any of them, an entry too, can end a field, so all stay.
 # mode=entry prints the entry's text on one line, and nothing for a task with
 # none or with two.
 # shellcheck disable=SC2016 # awk source, not a shell expansion
@@ -832,8 +832,8 @@ spec_parse__entry_awk='
   /^## / { sec = substr($0, 4); sub(/[ \t]+$/, "", sec); mine = block = 0; next }
   sec != "Awaiting input" { next }
   /^### / { block = 1 }
-  block && /^[ \t]*$/ { gap[NR]; next }
-  !block && (/^[ \t]*$/ || $0 == "(none yet)") { delete kept[NR]; next }
+  block { next }
+  /^[ \t]*$/ || $0 == "(none yet)" { delete kept[NR]; next }
   index($0, "- **Task " id "**") == 1 {
     mine = 1
     n++
@@ -846,11 +846,7 @@ spec_parse__entry_awk='
   END {
     spec_parse__fence_eof()
     if (mode == "rest") {
-      for (i = 1; i <= NR; i++) {
-        if (!(i in kept) || (blank && (i in gap))) continue
-        print kept[i]
-        blank = (i in gap)
-      }
+      for (i = 1; i <= NR; i++) if (i in kept) print kept[i]
     } else if (n == 1) {
       if (!words) printf "no reason given"
       for (i = 1; i <= words; i++) printf "%s%s", (i > 1 ? " " : ""), word[i]

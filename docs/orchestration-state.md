@@ -112,7 +112,7 @@ branch changes against its merge base with the base is that task's own entry
 under `## Awaiting input` in its own spec's `tasks.md`, new or reworded, the task
 derives `parked` (evidence `awaiting-input`). The entry is the bullet
 `- **Task <id>**`; a version 1 task block moved under that heading is another
-change.
+change, and so is an entry in or below such a block.
 
 - It holds no place under `max_parallel_units` or `fleet_max_parallel_units`,
   and it is not picked. A `dep-hold` record of class `parked` carries the
@@ -128,11 +128,11 @@ change.
 - Where both a local branch and its `origin` copy carry commits, both must read
   this way, as of the last fetch, and the local entry's text is shown. With an
   open PR, or when the `gh` query failed, the `origin` copy must be here: work
-  may have been pushed that this checkout has not seen. Without `gh` installed nothing can show an open PR, so a branch
-  that only this checkout has still parks. A copy with commits under another
-  remote parks nothing. A task whose PR was closed, or merged into another
-  branch, stays in progress. Completion evidence and a fresh dispatch marker
-  outrank it.
+  may have been pushed that this checkout has not seen. Without `gh` installed
+  nothing can show an open PR, so a branch that only this checkout has still
+  parks. A copy with commits under another remote parks nothing. A task whose PR
+  was closed, or merged into another branch, stays in progress. Completion
+  evidence and a fresh dispatch marker outrank it.
 - The branch is measured against the base and against the base's copy of the same
   name on a remote: its upstream, or `origin/<base>` when it has none. A base
   that is the task's own branch parks nothing, and neither does `HEAD`, the base
