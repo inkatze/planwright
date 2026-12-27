@@ -89,7 +89,7 @@ the remote tip.
 
 **PR state first.** For each `## In progress` entry, a PR in any state for
 the unit's branch takes precedence: **merged → move to Completed** (with the
-merged annotation); **open → leave In progress**. Only when no PR resolves
+merged annotation); **open → leave as derived**. Only when no PR resolves
 the unit is orphaning considered.
 
 **Orphan only when all three hold** (else leave the entry alone):

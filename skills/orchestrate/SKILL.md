@@ -382,8 +382,8 @@ write (D-7). The sweep:
 2. **Rebuild** from `tasks.md`, `gh`, and the process/window list; for each
    in-flight unit (v1: its `## In progress` entry; v2: the derivation's in-progress
    set), **reconcile PR state first**: merged →
-   move to Completed (v1 only; v2 completion is derived); open → leave In
-   progress. Only when no PR resolves it do you consider orphaning.
+   move to Completed (v1 only; v2 completion is derived); open → leave as
+   derived. Only when no PR resolves it do you consider orphaning.
 3. **Orphan only on the three-part predicate** `orchestration-concurrency`
    states (grace threshold, observable liveness, positive evidence of death),
    print-backend units exempt behind a human confirm.
