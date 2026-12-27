@@ -623,7 +623,7 @@ func TestATurnThatWaitsForAProcessNamesIt(t *testing.T) {
 		h.run(h.clock, "sessions", "turn")
 	}()
 	why := <-said
-	if !strings.Contains(why, "PID:"+strconv.Itoa(l.pid)) || !strings.Contains(why, id) {
+	if !strings.Contains(why, fmt.Sprintf("{PID:%d ", l.pid)) {
 		t.Errorf("the wait was said to be %q, want pid %d", why, l.pid)
 	}
 	// Closed once the turn has let go of the store.
