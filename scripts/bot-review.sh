@@ -106,6 +106,7 @@ COMMENT_ROWS='
 ATTEMPT_START='
   ((.jobs | map(select((.name // "") | test("^PR-Agent( |$)"))) + .)[0] // error("no job"))
   | (.started_at // "") | tostring | gsub("[\t\r\n]"; " ")'
+# shellcheck disable=SC2016 # a jq program
 ATTEMPT_ROW='
   def clean: tostring | gsub("[\t\r\n]"; " ");
   ((.name // "-") | clean) + "\t" + $started + "\t"
