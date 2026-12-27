@@ -374,7 +374,7 @@ spec_home=$(cd "$spec_dir" && cd .. && pwd) || exit 2
 
 # git_common <dir>: the canonical git directory a checkout shares with its
 # worktrees.
-git_common() { (cd -- "$1" 2>/dev/null && cd "$(git rev-parse --git-common-dir 2>/dev/null)" 2>/dev/null && pwd -P); }
+git_common() { (cd -- "$1" 2>/dev/null && gc_dir=$(git rev-parse --git-common-dir 2>/dev/null) && cd -- "$gc_dir" 2>/dev/null && pwd -P); }
 # Where the bundle's tasks.md sits in the trees of its own repository, and that
 # repository: a task branch of any other one cannot carry an entry.
 bundle_common=$(git_common "$spec_dir") || bundle_common=""

@@ -91,6 +91,14 @@ save() {
   gitc "$repo" commit -q -m "$1"
 }
 
+# The helper that compares two checkouts' repositories, under the engine's shell.
+mkdir "$tmp/plain"
+helper=$(grep '^git_common() ' "$STATE") || fail "the engine has no git_common"
+if got=$(GIT_CEILING_DIRECTORIES=$tmp /bin/sh -c "$helper; git_common \"\$1\"" sh "$tmp/plain"); then
+  fail "a directory outside any repository has the git directory '$got'"
+fi
+echo "ok: a directory outside any repository names no git directory"
+
 # ---------------------------------------------------------------------------
 # 1. The limit counts units at work: a parked one leaves its place free.
 # ---------------------------------------------------------------------------
@@ -106,6 +114,13 @@ printf 'max_parallel_units: 1\nfleet_max_parallel_units: 1\n' >"$repo/.claude/pl
 
 out=$("$STATE" "$spec")
 assert_task "$out" 1 parked awaiting-input "a branch with only its own entry"
+[ "$(printf '%s\n' "$out" | awk -F"$TAB" '$1 == "dep-hold" { print $4 }')" = - ] || fail "the parked record names a line of tasks.md"
+# The render reads the stored status from a file no other case needs.
+printf '# Demo\n\n**Status:** Ready\n**Format-version:** 2\n' >"$spec/requirements.md"
+"$S/spec-status.sh" "$spec" >"$tmp/render" 2>"$tmp/err" || fail "the render failed: $(cat "$tmp/err")"
+rm -f "$spec/requirements.md"
+grep -q '^note: task 1 is held: it is parked under Awaiting input on its branch: which shape' "$tmp/render" \
+  || fail "the render does not name the parked task without a line: $(cat "$tmp/render")"
 [ "$(why_of "$out" 1)" = "it is parked under Awaiting input on its branch: which shape should the record take?" ] \
   || fail "the parked record does not give the reason: $(why_of "$out" 1)"
 got=$("$S/orchestrate-meta-select.sh" "$spec" 2>"$tmp/err") || fail "a parked task holds the only place: $(cat "$tmp/err")"
@@ -114,13 +129,6 @@ echo "ok: a parked task leaves its place to the next ready one"
 
 got=$("$S/orchestrate-select.sh" "$spec" 2>"$tmp/err") || fail "nothing was picked beside a parked task"
 [ "$got" = 2 ] || fail "'$got' was picked instead of task 2"
-[ "$(printf '%s\n' "$out" | awk -F"$TAB" '$1 == "dep-hold" { print $4 }')" = - ] || fail "the parked record names a line of tasks.md"
-# The render reads the stored status from a file no other case needs.
-printf '# Demo\n\n**Status:** Ready\n**Format-version:** 2\n' >"$spec/requirements.md"
-"$S/spec-status.sh" "$spec" >"$tmp/render" 2>"$tmp/err" || fail "the render failed: $(cat "$tmp/err")"
-rm -f "$spec/requirements.md"
-grep -q '^note: task 1 is held: it is parked under Awaiting input on its branch: which shape' "$tmp/render" \
-  || fail "the render does not name the parked task without a line: $(cat "$tmp/render")"
 grep -q 'tasks.md: Task 1: it is parked under Awaiting input on its branch: which shape' "$tmp/err" \
   || fail "the selector does not say why task 1 waits: $(cat "$tmp/err")"
 rc=0
@@ -345,6 +353,16 @@ add_entry '- **Task 7** — question'
 save "park"
 gitc "$repo" checkout -q main
 
+# A tag of the branch's name, which git takes first when only the name is given.
+on_branch 8
+add_entry '- **Task 8** — question'
+save "park"
+track planwright/demo/task-8 HEAD
+echo more >>"$repo/code.txt"
+save "work not pushed"
+gitc "$repo" checkout -q main
+gitc "$repo" update-ref refs/tags/planwright/demo/task-8 main
+
 mkdir -p "$tmp/bin"
 cat >"$tmp/bin/gh" <<EOF
 #!/bin/sh
@@ -360,18 +378,9 @@ assert_task "$out" 2 in-progress branch-commits "work on origin's copy of a park
 assert_task "$out" 3 parked awaiting-input "a local base behind its remote"
 assert_task "$out" 4 parked awaiting-input "an open pull request with only the entry"
 assert_task "$out" 5 parked awaiting-input "the same with the branch only on origin"
-# A tag of the branch's name, which git takes first when only the name is given.
-on_branch 8
-add_entry '- **Task 8** — question'
-save "park"
-track planwright/demo/task-8 HEAD
-echo more >>"$repo/code.txt"
-save "work not pushed"
-gitc "$repo" checkout -q main
-gitc "$repo" update-ref refs/tags/planwright/demo/task-8 main
-
 assert_task "$out" 6 in-progress branch-commits "local work beyond a pushed entry"
 assert_task "$out" 7 completed pr-merged "a merged pull request beside an entry"
+assert_task "$out" 8 in-progress branch-commits "local work under a tag of the branch's name"
 echo "ok: each copy of the branch counts, and a base behind its remote does not"
 
 # ---------------------------------------------------------------------------
@@ -387,7 +396,6 @@ gitc "$repo" init -q
   for id in 1 2 3 4; do
     printf '\n### Task %s — a task\n\n- **Dependencies:** none\n- **Estimated effort:** half day\n' "$id"
   done
-assert_task "$out" 8 in-progress branch-commits "local work under a tag of the branch's name"
   printf '\n## Awaiting input\n\n(none yet)\n\n## Deferred\n\n(none yet)\n'
 } >"$tasks"
 echo code >"$repo/code.txt"
@@ -477,7 +485,6 @@ gitc "$TRF/holder" commit -q -m "bundle"
 assert_task "$(trf_env "$STATE" "$TRF_ROOT/demo")" 1 in-progress branch-commits "a repository other than the bundle's"
 echo "ok: a branch of another repository is never read as parked"
 
-echo "PASS: test-orchestrate-state-parked.sh"
 # ---------------------------------------------------------------------------
 # 6. Work may sit in a copy of the branch that is not here, or not readable.
 # ---------------------------------------------------------------------------
@@ -548,3 +555,4 @@ assert_task "$out" 9 in-progress branch-commits "a local copy alone while pull r
 assert_task "$out" 10 parked awaiting-input "origin's copy here while pull requests cannot be read"
 echo "ok: while pull requests cannot be read, only a branch with origin's copy here parks"
 
+echo "PASS: test-orchestrate-state-parked.sh"
