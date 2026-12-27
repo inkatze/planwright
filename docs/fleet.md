@@ -1717,9 +1717,9 @@ quotes;
 `$HOME`, `$CLAUDE_PROJECT_DIR` and `$CLAUDE_PLUGIN_ROOT`; several of those joined
 by `;`, `|`, `||` or `&&`; and `echo`, `exit` and `>&2`. A path that does not
 start at the root moves with the session's folder, so it is not plain, and
-neither is an argument that names a folder other than the launch folder, or a
-program with arguments that is no script. A hook that needs more can put it in
-a script of its own.
+neither is an argument that names a program, a folder other than the launch
+folder or a path that is not there, or a program with arguments that is no
+script. A hook that needs more can put it in a script of its own.
 
 A plugin whose hooks write into its own folder, as Python does with
 `__pycache__`, differs once they have run for the first time.

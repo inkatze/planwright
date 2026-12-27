@@ -287,9 +287,15 @@ tree() {
           t=$(readlink "$f")
           case $t in /*) f=$t ;; *) f=${f%/*}/$t ;; esac
         done
-        [ -d "$l" ] || l=$(dirname -- "$f")
+        n=''
+        [ -d "$l" ] || { l=$(dirname -- "$f"); n=${f##*/}/; }
         d=$(cd -P -- "$l" && pwd -P) || continue
-        case $d/ in "$top"/*) ;; *) printf "outside\n" >&2 ;; esac
+        d=$d/$n
+        # What the walk leaves out is as unseen as what lies outside.
+        case $d in
+          "$top"/*) case ${d#"$top"} in */.git/* | /.in_use/* | /.orphaned_at/*) printf "left out\n" >&2 ;; esac ;;
+          *) printf "outside\n" >&2 ;;
+        esac
       done' sh {} + | sort
     find "$@" -o -type f -exec sh -c "$sha_all" sh {} + | sort -k 2
   ) >"$slot" 2>"$work/tree-err" && [ ! -s "$work/tree-err" ]
@@ -428,6 +434,8 @@ arg_path() {
         part "folder a launch argument names $af_n"
       elif [ "$1" = dir ]; then
         printf '%s\n' "$ap_v" >>"$work/added"
+        # A skill folder with a plugin manifest may load as a plugin.
+        [ -z "$(find -L "$ap_v/.claude/skills" -name plugin.json -path '*/.claude-plugin/*' -print 2>/dev/null)" ] || af_open=1
         part_approvals "folder a launch argument names $af_n" '' \
           "$ap_v/.claude/skills" "$ap_v/.claude/commands" "$ap_v/.claude/agents"
       elif [ ! -d "$ap_v" ]; then
@@ -636,11 +644,14 @@ settings_names "$settings"
 HK_HOME=${HOME:-} HK_PROJECT=$cwd HK_ROOT=$root awk '
   function put(v) { cur = cur v; has = 1 }
   function flush() { if (has) w[++n] = cur; cur = ""; has = 0 }
-  function run(   i, k, a, b, own) {
+  function run(piped,   i, k, a, b, own) {
     flush()
     i = 1
     while (shell && i <= n && (w[i] == "{" || w[i] == "}")) i++
-    if (i <= n && !(shell && w[i] ~ /^(echo|exit|true)$/)) {
+    if (i <= n && shell && w[i] ~ /^(echo|exit|true)$/) {
+      if (piped) print "?"
+    }
+    else if (i <= n) {
       b = w[i]; sub(/^.*\//, "", b)
       if (b ~ /^(sh|bash|dash|zsh|python[0-9.]*|node|ruby|perl)$/ && (b == w[i] || w[i] ~ /^\//)) {
         print "I " w[i++]
@@ -649,8 +660,8 @@ HK_HOME=${HOME:-} HK_PROJECT=$cwd HK_ROOT=$root awk '
       # Any other program of the system may run what its arguments name.
       else if (w[i] !~ /^\// || w[i] ~ /^\/(usr\/)?s?bin\//) print "?"
       else print (i < n ? "D " : "S ") w[i]
-      # The scripts of planwright take words there, not files.
-      own = (index(w[i], ENVIRON["HK_ROOT"] "/") == 1)
+      # The guards of planwright take words there, not files or programs.
+      own = (index(w[i], ENVIRON["HK_ROOT"] "/scripts/") == 1 && w[i] ~ /-guard\.sh$/)
       for (i++; i <= n; i++) {
         a = w[i]; k = index(a, "=")
         if (k && !own) print "B " a
@@ -683,7 +694,7 @@ HK_HOME=${HOME:-} HK_PROJECT=$cwd HK_ROOT=$root awk '
       else if (c == SQ || c == "\"") { in_q = c; has = 1 }
       else if (c == " ") flush()
       else if (c == ";") run()
-      else if (c == "|") { if (substr(s, i + 1, 1) == "|") i++; run() }
+      else if (c == "|") { if (substr(s, i + 1, 1) == "|") { i++; run() } else run(1) }
       else if (substr(s, i, 2) == "&&") { i++; run() }
       else if (substr(s, i, 3) == ">&2" && !has && substr(s, i + 3) ~ /^ *([;|]|&&|$)/) i += 2
       else if (c ~ PLAIN || ((c == "{" || c == "}") && !has && substr(s, i + 1, 1) ~ /^[ ;]?$/)) put(c)
@@ -717,18 +728,26 @@ while IFS= read -r w; do
       hooks_open=1
       continue
       ;;
-    I:*) printf 'interpreter %s\n' "$(command -v -- "$w")" >>"$work/hook-text" ;;
+    I:*)
+      # One of the system counts by its path: its content follows the updates
+      # of the host.
+      w=$(command -v -- "$w") || hooks_open=1
+      case $w in
+        /bin/* | /usr/bin/* | /sbin/* | /usr/sbin/*) printf 'interpreter %s\n' "$w" >>"$work/hook-text" ;;
+        *) printf '%s\n' "$w" >>"$work/hook-files" ;;
+      esac
+      ;;
     [AB]:/*)
       # The launch folder itself is no file to hash: planwright's own guards
-      # are given it.
-      if [ -f "$w" ] || [ ! -e "$w" ]; then
+      # are given it. What is not there may be a path with more to it.
+      if [ -f "$w" ]; then
         printf '%s\n' "$w" >>"$work/hook-files"
       elif [ "$(cd -P -- "$w" 2>/dev/null && pwd -P)" != "$cwd" ]; then
         hooks_open=1
       fi
       ;;
     A:*/*) hooks_open=1 ;;
-    [AB]:*) [ ! -e "$cwd/$w" ] || hooks_open=1 ;;
+    [AB]:*) if [ -e "$cwd/$w" ] || command -v -- "$w" >/dev/null 2>&1; then hooks_open=1; fi ;;
     *)
       # An interpreter can look for a missing script under another name, and a
       # program that is no script can be one that runs its arguments.
