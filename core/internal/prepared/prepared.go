@@ -45,7 +45,7 @@ func Dir(tb testing.TB, name, dir string, fill func(at string) error) {
 		}
 		if err == nil {
 			// The umask does not reach a mode set this way.
-			err = os.Chmod(p, e.mode.Perm())
+			err = os.Chmod(p, e.mode)
 		}
 		if err != nil {
 			tb.Fatal(err)
