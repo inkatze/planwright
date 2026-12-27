@@ -30,7 +30,10 @@ if [ "${1:-}" = --fleet ]; then
   fleet=1
   shift
 fi
-[ $# -ge 1 ] || die "usage: $me.sh [--fleet] <side> [<arg>...]"
+# An option is never the side: it is a usage error.
+case ${1:-} in
+  '' | -*) die "usage: $me.sh [--fleet] <side> [<arg>...]" ;;
+esac
 side="$root/$1"
 shift
 [ -f "$side" ] && [ -x "$side" ] || die "the side is not an executable file under the root"
