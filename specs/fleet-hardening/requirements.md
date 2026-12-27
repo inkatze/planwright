@@ -1,7 +1,7 @@
 # Fleet Hardening — Requirements
 
 **Status:** Ready
-**Last reviewed:** 2026-11-08
+**Last reviewed:** 2026-12-26
 **Format-version:** 2
 **Execution:** derived — see the status render
 
@@ -21,7 +21,7 @@ seven hours.
 
 This spec hardens those signals by replacing the remaining heuristic / screen-scraping / timing /
 polling / stochastic mechanisms with deterministic, event-driven ones: native Claude Code hooks
-for attention, a structured channel for decisions, an allow-rule-matchable code-level launch shape
+for attention, a structured channel for decisions, a code-level launch shape
 for ghost-text prevention, a deterministic dispatch primitive for D-36 branch naming, a tested
 allow layer fronting the tower's own permission classifier, and fetch/event triggers so dispatch
 bases and merge detection are never stale. It closes the specific gaps the shipped attention surface
@@ -30,6 +30,8 @@ the 7-hour fork-park invisible — and extends the same deterministic-over-heuri
 dispatch, tower self-permission, and freshness. The deliverable is mechanism-primary with one
 carried doctrine statement; that altitude call is recorded as **D-1** (autopilot-reflex altitude
 gate) and cited here from the Goal.
+*(Amended at amendment 2026-12-26: the command guards leave the printed launch line unapproved,
+REQ-B1.6.)*
 
 Two floors carry throughout, unchanged: no mechanism this bundle introduces invokes an LLM to make
 a routine control-plane decision (`fleet-autonomy` D-18), and nothing here re-opens auto-merge or
@@ -83,9 +85,9 @@ mechanism under D-1, enforcing an existing rule rather than stating a new one (D
   counting; the answer is delivered through the existing attributed buffer-paste / structured-marker
   path, never by `send-keys` menu navigation.
 - Ghost-text prevention (`CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION=false`) applied by the dispatch
-  primitive's own launch construction (a code path, not skill prose the model must remember), through
-  a launch shape the worker's permission layer auto-approves so applying the pin never forces a
-  bare-launch fallback that drops it.
+  primitive's own launch construction (a code path, not skill prose the model must remember); the
+  command guards leave the printed launch line that carries it unapproved.
+  *(Amended at amendment 2026-12-26: the auto-approved launch shape is superseded, REQ-B1.6.)*
 - Exact-path allow-rule discipline: path-scoped Bash allow rules name one exact script path, never
   `Bash(<dir>/*)` (a traversal, since `*` matches `/` and `..`) and never the word-boundary
   `Bash(<dir>/:*)` form that never matches `<dir>/<file>`, plus mechanical checks that flag both.
@@ -135,7 +137,8 @@ mechanism under D-1, enforcing an existing rule rather than stating a new one (D
   extended, never redefined.
 - The `worker-command-guard.sh` mechanism and worker literal-path script resolution themselves
   (`worker-permission-ergonomics`, Done, #236/#237) — consumed as the built mechanism this bundle
-  reuses for the tower and depends on for the ghost-text auto-approve.
+  reuses for the tower.
+  *(Amended at amendment 2026-12-26: the ghost-text pin no longer depends on it, REQ-B1.6.)*
 - Content-anchor hash freshness — whether the executed bundle is the one the human signed off
   (`anchor-integrity`, Ready, owns it). This bundle's freshness work is git-ref currency (local
   `main` vs `origin/main`), a distinct axis; the two do not overlap.
@@ -226,6 +229,21 @@ mechanism under D-1, enforcing an existing rule rather than stating a new one (D
   flood that falls back to a bare launch dropping it.
   *(Cites: obs:1d6a2b76 · obs:2a19f510 ·)*
   `worker-permission-ergonomics` (#236/#237).
+  **Superseded-by: REQ-B1.6** (2026-12-26) — the line names a command to run, so the guards
+  leave it unapproved; the scripts that launch workers run the wrapper themselves.
+- **REQ-B1.6** (supersedes REQ-B1.2) The launch line `fleet-dispatch-env.sh --emit-launch` prints,
+  which carries the ghost-text pin and names the command to run, SHALL be left to Claude Code's
+  permission flow: neither the worker nor the tower command guard SHALL approve it, and the worker
+  command guard SHALL NOT approve a bare launch without the pin either. Under the worker and tower
+  profiles that flow is a permission prompt, unless an allow rule the operator added matches the
+  line, so the session asks first; a headless session, which has nobody to ask, has the line
+  refused. Under mission control's profile, which runs in auto mode, it is Claude Code's own safety
+  check, which may approve the line without asking. The worker command guard makes one exception,
+  for either line: it approves a line that matches a declared check command or a declared command
+  step. A wrapper call that starts with `--print`, `--check` or `--emit-launch`, which runs nothing,
+  SHALL stay approved when the guard trusts the wrapper and can read the call's words, except under
+  mission control's profile, which approves only the script calls it lists.
+  *(Cites: D-21 · obs:1d6a2b76.)*
 - **REQ-B1.3** Any shipped or documented path-scoped Bash allow rule SHALL use the `Bash(<dir>/*)`
   form, never the word-boundary `Bash(<dir>/:*)` form (which never matches `<dir>/<file>` because
   `:*` requires a following space or end-of-string), and a mechanical check SHALL flag any
@@ -259,6 +277,8 @@ mechanism under D-1, enforcing an existing rule rather than stating a new one (D
   *(Cites: obs:8eacaa65 · `fleet-autonomy` D-19.)*
   *(Amended at extension kickoff 2026-10-04: the `claude --worktree` launch in this set is an
   operator's hand-launch; the tmux rung's worker launch is D-10's detached session.)*
+  *(Amended at amendment 2026-12-26: a wrapper call that names a command to run is not in this set,
+  REQ-B1.6.)*
 - **REQ-C1.2** The tower safe set SHALL be a distinct, tower-oriented allow set — not a verbatim
   reuse of the worker safe set — and the tower guard SHALL be allow-only (never emitting deny or
   ask). Because the guard has no default-deny, deny-block coverage is the security floor: anything
@@ -288,6 +308,8 @@ mechanism under D-1, enforcing an existing rule rather than stating a new one (D
   block denies ready-marking for task PRs / by the tower, and the flip is permitted only via the
   kickoff skill path for the spec PR.
   *(Cites: obs:8eacaa65 · `fleet-autonomy` D-18 · `kickoff-lifecycle` (the sanctioned ready-flip).)*
+  *(Amended at amendment 2026-12-26: what is neither allowed nor denied falls to the classifier in
+  auto mode; under the tower profile's own mode it reaches a permission prompt, REQ-B1.6.)*
 - **REQ-C1.3** The tower guard SHALL be deterministic and covered by an adversarial test suite
   asserting zero false-allows over the tower safe set, that every dangerous / guardrail operation —
   including the flag-appended escalation shapes and the MCP / direct-`main` surfaces of REQ-C1.2 —
@@ -492,6 +514,15 @@ mechanism under D-1, enforcing an existing rule rather than stating a new one (D
 
 ## Changelog
 
+- 2026-12-26 — Amendment 3 (`/spec-kickoff`, post-merge supersede; the brief's entry of that name
+  holds the class and the record): REQ-B1.6 supersedes REQ-B1.2, and D-21 supersedes the approval
+  half of D-5, whose pin stands. The command guards leave the printed launch line unapproved: a
+  worker or tower session asks first, and under mission control's profile Claude Code's own safety
+  check decides. A trusted wrapper's calls that start with `--print`, `--check` or `--emit-launch`
+  stay approved outside mission control's profile. The goal, scope, out-of-scope and sources lines,
+  REQ-C1.1, REQ-C1.2, D-8, Task 5 and the REQ-C1.1 test-spec entry carry annotations, the REQ-B1.6
+  test-spec entry replaces REQ-B1.2's, and Sources names two more plans. In the same edit the
+  2026-07-19 entry's bare D-21 reads `bootstrap` D-21, since this amendment mints a local one.
 - 2026-11-08 — Amendment (`/spec-kickoff`, meaning-class, post-merge supersede): REQ-B1.5
   supersedes REQ-B1.3 and D-20 supersedes D-6. Path-scoped allow rules name exact script paths;
   `Bash(<dir>/*)` is no longer the recommended form, since `*` matches `/` and `..` and the rule
@@ -559,7 +590,7 @@ mechanism under D-1, enforcing an existing rule rather than stating a new one (D
 - 2026-07-19 — Bundle drafted (`/spec-draft`). Fold-detection against `fleet-autonomy` (Done)
   resolved to a new bundle citing it, rather than reopening the released bundle, because several
   findings are new external interfaces (structured decision channel, native branch dispatch,
-  fetch-before-gate) outside its self-maintenance-daemon domain (D-21 spin-new triggers).
+  fetch-before-gate) outside its self-maintenance-daemon domain (`bootstrap` D-21 spin-new triggers).
 
 ## Sources
 
@@ -619,6 +650,7 @@ mechanism under D-1, enforcing an existing rule rather than stating a new one (D
 - **`worker-permission-ergonomics`** (Done, v0.23.0, #236/#237) — the deterministic
   `worker-command-guard.sh` PreToolUse hook and literal-path plugin-script resolution; reused as the
   pattern for the tower guard (REQ-C1.x) and depended on for the ghost-text auto-approve (REQ-B1.2).
+  *(Amended at amendment 2026-12-26: the ghost-text pin no longer depends on it, REQ-B1.6.)*
 - **`orchestration-fleet`** (Done) — the backend capability contract, the attention/notification
   capability (D-9), and the buffer-paste relay contract that forbids `send-keys` impersonation.
 - **`orchestration-concurrency`** (Done) — the derived-projection state model, the per-spec advisory
@@ -636,6 +668,10 @@ mechanism under D-1, enforcing an existing rule rather than stating a new one (D
   solution; referenced by D-9's observation-propagation half (REQ-D1.3) as the sibling whose
   conflict class the tower-observation carry must not re-open. Does **not** own a tower→`main` carry
   path (that is net-new here).
+- **`custom-steps`** (amendment, 2026-12-26) — owns the worker guard's approval of a declared command
+  step (REQ-G1.3), one half of REQ-B1.6's exception.
+- **`mission-control`** (amendment, 2026-12-26) — owns the one list of script calls its profile
+  approves (REQ-G1.5), which REQ-B1.6 defers to.
 - **Routing supersession (drafting-session decision, 2026-07-19).** The tower command-guard
   (REQ-C1.x) was directed on 2026-07-18 (obs:8eacaa65) to land as an amendment to
   `worker-permission-ergonomics`. The 2026-07-19 hardening seed instead scopes it into this bundle as
