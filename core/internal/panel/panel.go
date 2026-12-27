@@ -309,20 +309,22 @@ func unitKeys(workers []store.PanelWorker) func(store.PanelWorker) string {
 		}
 		return "session " + w.ID
 	}
+	// A scope or a worktree two units share tells neither.
+	tells := func(units map[string]string, by, unit string) {
+		if had, seen := units[by]; seen && had != unit {
+			unit = ""
+		}
+		units[by] = unit
+	}
 	for _, w := range workers {
 		if w.Unit != "" && w.Scope != "" {
-			scopes[of(w, w.Scope)] = of(w, w.Unit)
+			tells(scopes, of(w, w.Scope), of(w, w.Unit))
 		}
 	}
 	for _, w := range workers {
-		if w.Unit+w.Scope == "" || w.Worktree == "" {
-			continue
+		if w.Unit+w.Scope != "" && w.Worktree != "" {
+			tells(worktrees, w.Worktree, key(w))
 		}
-		k := key(w)
-		if had, seen := worktrees[w.Worktree]; seen && had != k {
-			k = "" // two units share it, so it tells neither
-		}
-		worktrees[w.Worktree] = k
 	}
 	return key
 }

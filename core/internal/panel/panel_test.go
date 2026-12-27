@@ -1065,3 +1065,19 @@ func TestAStepsNameIsMaskedAsItIsShown(t *testing.T) {
 		t.Errorf("got %q, want %q", got, want)
 	}
 }
+
+func TestASessionInAScopeOfTwoUnitsIsOfNeither(t *testing.T) {
+	t.Parallel()
+	a := store.PanelWorker{ID: "a", Unit: "alpha:1", Scope: "both"}
+	b := store.PanelWorker{ID: "b", Unit: "beta:1", Scope: "both"}
+	again := store.PanelWorker{ID: "again", Unit: "alpha:1", Scope: "both"}
+	c := store.PanelWorker{ID: "c", Scope: "both"}
+	for _, workers := range [][]store.PanelWorker{{a, b, c}, {b, a, c}, {a, b, again, c}} {
+		if got := from("c", speaker{}.units(host{}, workers, nil)); got != unnamed {
+			t.Errorf("a session of a scope two units share works on %q, want %q", got, unnamed)
+		}
+	}
+	if got, want := from("c", speaker{}.units(host{}, []store.PanelWorker{a, again, c}, nil)), "A task of the alpha spec"; got != want {
+		t.Errorf("a session of one unit's scope works on %q, want %q", got, want)
+	}
+}
