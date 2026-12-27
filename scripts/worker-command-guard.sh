@@ -191,6 +191,8 @@ OU_SEG=0
 ARM_ACT=0
 # 1 once bound_call_ok passed a base-merge-test.sh call (main reads it).
 BM_TEST=0
+# 1 once a declared line that starts a detached run matched (main reads it).
+RUN_STARTED=0
 # 1 while the segment being verified is an own-unit partner: git add or
 # commit through the own-branch arm, or a gate task (fin reads it).
 OU_PARTNER=0
@@ -8406,6 +8408,9 @@ verify_simple() {
   # is read only after a match, so a command no declaration names never pays
   # for the root lookup.
   ! names_step_script || return 1
+  for ((i = 0; i < swn; i++)); do
+    ! ci_has "${sw[i]##*/}" detached-run.sh || RUN_STARTED=1
+  done
   [ "$partner" = 1 ] || {
     ARM_ACT=1
     return 0
@@ -10006,6 +10011,7 @@ main() {
   ARM_ACT=0
   SCANNED=0
   BM_TEST=0
+  RUN_STARTED=0
 
   analyze_command "$cmd" 0 || return 0
   [ "$COMMITTED_USED" = 0 ] || [ "$OB_TOUCH" = 0 ] || return 0
@@ -10016,6 +10022,12 @@ main() {
   [ "$BM_TEST" = 0 ] || {
     [ "$ARM_ACT" = 0 ] && [ "$RUN_SEEN" = 0 ] && [ "$OB_TOUCH" = 0 ] && [ "$AUDIT_OB" = 0 ] \
       && [ "$AUDIT_SC" = 0 ] && [ "$AUDIT_OU" = 0 ] && [ "$AUDIT_BM" = 0 ]
+  } || return 0
+  # A started run is still going when the start returns, so nothing in its
+  # command waits for its result: no act on the worktree, its branch or its
+  # pull request shares the command.
+  [ "$RUN_STARTED" = 0 ] || {
+    [ "$AUDIT_OB" = 0 ] && [ "$AUDIT_OU" = 0 ] && [ "$AUDIT_BM" = 0 ]
   } || return 0
   # An own-unit act shares its command only with a cd into the worktree,
   # read-only segments, a step-context export, an installed step script or
