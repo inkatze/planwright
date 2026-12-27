@@ -837,7 +837,11 @@ What still runs code a worker wrote without a prompt:
   `worker_stack_checks` adds by default) are check commands too, held to every rule
   above; with no file named in their words, they run whatever manifest, build
   script, install hook and test file the worker wrote.
-  `worker_stack_checks: false` puts them all behind a prompt. An adopter or
+  `worker_stack_checks: false` puts them all behind a prompt. The one suite
+  command a repository names in `full_suite_command` is a check command too:
+  the launcher declares the line that starts it, the installed starter and
+  suite runner with the named words, and the `deny` block is matched against
+  that line, not against the command inside it. An adopter or
   machine-local overlay entry superseding a catalog entry drops that entry's
   commands, as does a repo-tracked one without its own `worker_checks`; a
   repo-tracked one with its own replaces that entry's list. A stack spread
