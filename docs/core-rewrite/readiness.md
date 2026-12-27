@@ -134,6 +134,12 @@ on another one. A call that offers no second reading is recorded at once. The
 second reading is for the trial alone: the caller's own answer stays the one
 it gave first, and once the switch is live there is none.
 
+A core released before the offer and the range refuses a call carrying either
+as a usage error (exit 2), before it reads its switch. On that exit status the
+caller asks once more, without the offer and with a moved cadence as
+`cadence=fail`, and judges the answer as it would a first one, a live verdict
+included. No other failure is asked again.
+
 While the switch is off, `judge` records whether the core agreed with the
 shell on each field it was given, prints `switch<TAB>off` and changes
 nothing. The callers never bar the launcher from fetching the core, whatever
