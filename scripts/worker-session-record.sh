@@ -300,13 +300,17 @@ if [ "$have_id" = 1 ]; then
 fi
 
 # Descriptor 3 carries the full_suite_command warning; without --quiet, or
-# from a caller that opened none, it is stderr.
+# from a caller that opened none, it is stderr. Neither a closed descriptor
+# nor a pipe with no reader may cost the worker its record.
 if [ "$quiet" = 0 ] || ! (: >&3) 2>/dev/null; then
-  exec 3>&2
+  if (: 3>&2); then exec 3>&2; else exec 3>/dev/null; fi
 fi
 
 suite_warn() {
-  printf '%s: full_suite_command: %s; no suite command is declared for the worker\n' "$me" "$1" >&3
+  (
+    trap '' PIPE
+    printf '%s: full_suite_command: %s; no suite command is declared for the worker\n' "$me" "$1" >&3
+  ) 2>/dev/null || :
 }
 
 # The worktree is named by its argument alone: an inherited repository
@@ -473,7 +477,7 @@ worker_root() {
 # starts it with. It goes last, so it never displaces another declaration.
 own_checks=$check_commands
 suite_decl=''
-suite=$(cd -- "$wt" && /bin/sh "$script_dir/full-suite-command.sh" 2>&3 </dev/null) || suite=''
+suite=$(trap '' PIPE && cd -- "$wt" && /bin/sh "$script_dir/full-suite-command.sh" 2>&3 </dev/null) || suite=''
 if [ -n "$suite" ]; then
   root=$(worker_root) || root=''
   case $root in
