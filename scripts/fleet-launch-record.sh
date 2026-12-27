@@ -307,8 +307,10 @@ list_add() {
   { find -L "$@" -print0 >>"$work/found" 2>"$work/find-err" && [ ! -s "$work/find-err" ]; } || li_ok=0
 }
 list_end() {
-  : >"$1"
-  [ "$li_ok" = 1 ] && plain "$work/found" \
+  : >"$1" || return 1
+  [ "$li_ok" = 1 ] || return 1
+  [ -s "$work/found" ] || return 0
+  plain "$work/found" \
     && tr '\000' '\n' <"$work/found" >"$work/lines" && sort -u "$work/lines" >"$1"
 }
 
