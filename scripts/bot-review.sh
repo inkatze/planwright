@@ -46,7 +46,9 @@ Usage:
         unsettled<TAB><name> is <state>   exit 4: a PR-Agent check of the head
                                           has not finished, or failed
         unreviewed<TAB><why>              exit 4: <why> names each piece of
-                                          evidence refused, empty for none
+                                          evidence refused, empty for none;
+                                          markers the workflow did not write
+                                          are counted past the first 20
       and, unless reviewed, `advice<TAB><step>`: what starts the review here.
   bot-review.sh starts
       read the text of the head's PR-Agent workflows on stdin and print what
@@ -161,8 +163,9 @@ function posted(from, to,    i) {
 # run_of_head(): 1 when a marker proves a finished run reviewed the head. Only
 # the latest marker of each author and attempt counts, whoever edited it, so an
 # edited one never leaves an older one to speak. Each refused one is named, so a
-# refusal says what was seen.
-function run_of_head(    i, n, k, m, a, at, latest, order, r) {
+# refusal says what was seen, but of those the workflow did not write, which
+# anyone can add to, only the first 20: the answer has to stay short.
+function run_of_head(    i, n, k, m, a, at, latest, order, r, others) {
   for (i = 1; i <= nmark; i++) {
     split(mark[i], m, "\t")
     k = m[6] "\t" m[2]
@@ -185,7 +188,7 @@ function run_of_head(    i, n, k, m, a, at, latest, order, r) {
       else if (!posted(a[2], m[5])) r = m[2] " posted no review"
       else return 1
     }
-    because("run " r)
+    if (m[6] == bot || ++others <= 20) because("run " r)
     # The workflow reviews no head its own marker names with success
     # (scripts/pr-agent-reviewed.sh).
     if ((m[1] == bot || m[6] == bot) && m[3] "" == head "" && m[4] == "success") {
@@ -193,6 +196,7 @@ function run_of_head(    i, n, k, m, a, at, latest, order, r) {
       if (m[1] == bot && (!(m[2] in attempt) || a[3] ~ /^(IN_PROGRESS|QUEUED|PENDING|WAITING|REQUESTED)$/)) again = m[2]
     }
   }
+  if (others > 20) because((others - 20) " more run markers by others")
   return 0
 }
 $1 == "head" { head = $2 }

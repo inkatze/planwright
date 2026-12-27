@@ -87,6 +87,14 @@ mv "$tmp/long.json" "$forge/comments.json"
 both "a marker's line with an id no run has" no "no PR-Agent run"
 case $R_OUT$F_OUT in *11111111111111111111*) fail "the overlong id reached an answer" ;; *) ok "and neither names it" ;; esac
 comment_run
+jq -c --arg h "$head" '.data.repository.pullRequest.comments.nodes |= [range(3000) as $n | {author: {login: "alice", __typename: "User"}, editor: null,
+  createdAt: "2026-12-24T10:09:00Z", lastEditedAt: null, body: "<!-- pr-agent-run: id=\($n + 1).1 head=\($h) status=success -->"}]
+  + map(select(.body | startswith("<!-- pr-agent-run") | not)) + [.[] | select(.body | startswith("<!-- pr-agent-run")) | .body |= sub("success"; "failure")]' \
+  "$forge/comments.json" >"$tmp/many.json"
+mv "$tmp/many.json" "$forge/comments.json"
+both "more markers than an answer can name" no "2980 more run markers by others"
+advised "more markers than an answer can name" "run marker 4475.1 reports failure"
+comment_run
 comments "$(review "$BOT" "$POSTED")" "$(marker "$BOT" 4475.1 "${head:0:12}" success)"
 both "a marker naming only part of the head" no "not the head"
 comment_run
