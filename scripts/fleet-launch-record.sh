@@ -66,7 +66,8 @@ usage() {
 # encode_args <arg>...: octal escapes, so any byte but NUL stays on one line.
 encode_args() {
   for ea_a in "$@"; do
-    printf '%s\n' "$(printf '%s' "$ea_a" | od -An -v -to1 | tr -d '\n' | sed 's/ *\([0-7][0-7][0-7]\)/\\0\1/g')"
+    # Every blank goes: BSD od pads its last line with them.
+    printf '%s\n' "$(printf '%s' "$ea_a" | od -An -v -to1 | tr -d ' \n' | sed 's/[0-7][0-7][0-7]/\\0&/g')"
   done
 }
 if [ "${1:-}" = encode ]; then

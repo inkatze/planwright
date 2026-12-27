@@ -17,6 +17,8 @@
 here=$(cd "$(dirname "$0")" && pwd)
 # shellcheck source=tests/lib/fleet-as-launched-fixture.sh
 . "$here/lib/fleet-as-launched-fixture.sh"
+# shellcheck source=tests/lib/core-shims.sh
+. "$here/lib/core-shims.sh"
 
 launch SHIM_FREEZE_AT=1 SHIM_BUSY=1 || fail "setup: the launch failed: $(cat "$tmp/err")"
 steer 'waits' || fail "setup: $(cat "$tmp/err")"
@@ -55,6 +57,21 @@ rm -rf "$wt/.mcp.json" "$wt/.claude"
 refused 'b1: another model address' 3 'model address or provider' ANTHROPIC_BASE_URL="https://$secret@example.invalid"
 cp -R "$claude" "$tmp/claude2"
 refused 'b1: another configuration folder' 3 'Claude configuration folder' CLAUDE_CONFIG_DIR="$tmp/claude2"
+# Another planwright: a profile that allows more, a changed script that judges
+# a permission, and a sandbox that now applies.
+root=$(cd "$here/.." && pwd -P)
+mkdir -p "$tmp/tree" && cp -R "$root/scripts" "$root/config" "$root/hooks" "$root/libexec" "$root/core" "$root/.claude-plugin" "$tmp/tree/"
+stage_shell_bodies "$tmp/tree/scripts"
+jq '.permissions.allow += ["Bash(rm:*)"]' "$root/config/worker-settings.json" >"$tmp/tree/config/worker-settings.json"
+printf '\n# changed\n' >>"$tmp/tree/scripts/worker-command-guard.sh"
+printf '#!/bin/sh\nprintf "settings\\t%%s\\n" "%s"\n' "$tmp/tree/config/worker-settings.json" >"$tmp/tree/scripts/sandbox-launch.sh"
+real=$SJ
+SJ=$tmp/tree/scripts/fleet-streamjson.sh
+refused 'b1: another planwright' 3 'has changed: '
+SJ=$real
+for part in profile 'planwright permission scripts' sandbox; do
+  grep -qF "$part" "$tmp/err" || fail "b1: the refusal does not name the $part: $(cat "$tmp/err")"
+done
 echo "ok: b1 what changed since the launch is named, with no value and no digest (REQ-H1.8)"
 
 mv "$wdir/launch-record" "$tmp/aside"
