@@ -129,6 +129,24 @@ case $R_OUT$F_OUT in
 esac
 
 # ---------------------------------------------------------------------------
+# The workflow asks for the review; its text only words the advice, so a text
+# that cannot be copied leaves the review required.
+# ---------------------------------------------------------------------------
+mkdir "$tmp/nocat"
+cat >"$tmp/nocat/cat" <<EOF
+#!/bin/sh
+case "\$*" in *workflows/*.yml*) echo 'cat: write error' >&2; exit 1 ;; esac
+exec $(command -v cat) "\$@"
+EOF
+chmod +x "$tmp/nocat/cat"
+forge_reset
+kept_path=$PATH
+PATH="$tmp/nocat:$PATH"
+both "a workflow whose text cannot be copied" no "no PR-Agent run"
+PATH=$kept_path
+if grep -q "^require${tab}pr-agent${tab}-$" "$tmp/ev"; then ok "the requirement stands, with no advice of its own"; else fail "the requirement row: $(grep '^require' "$tmp/ev")"; fi
+
+# ---------------------------------------------------------------------------
 # The helper's own contract.
 # ---------------------------------------------------------------------------
 helper() {

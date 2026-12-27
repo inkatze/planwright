@@ -1303,10 +1303,12 @@ collect() {
   # before the flip, and on a ready pull request.
   # find, not grep -r --include (busybox grep has no --include) and not a
   # glob (this script runs with globbing off).
-  find "$cl_ci/.github/workflows" -name '*.yml' -exec grep -qE '^[^#]*pragent/pr-agent' {} \; -exec cat {} \; >"$cl_tmp/agent-workflows" 2>/dev/null
-  if [ -s "$cl_tmp/agent-workflows" ]; then
-    cl_starts=$(/bin/bash "$script_dir/bot-review.sh" starts <"$cl_tmp/agent-workflows") || cl_starts='-'
-    printf 'require\tpr-agent\t%s\n' "$cl_starts" >>"$cl_tmp/require"
+  # The match alone decides; their text only words the advice.
+  cl_agents=$(find "$cl_ci/.github/workflows" -name '*.yml' -exec grep -lE '^[^#]*pragent/pr-agent' {} + 2>/dev/null)
+  if [ -n "$cl_agents" ]; then
+    cl_starts=$(printf '%s\n' "$cl_agents" | while IFS= read -r cl_wf; do cat -- "$cl_wf"; done 2>/dev/null \
+      | /bin/bash "$script_dir/bot-review.sh" starts) || cl_starts='-'
+    printf 'require\tpr-agent\t%s\n' "${cl_starts:--}" >>"$cl_tmp/require" || mc_fail "the bot-review requirement cannot be written"
   fi
   printf '{"tool_name":"Bash","tool_input":{"command":"gh pr ready %s --repo %s"}}' "$3" "$2" >"$cl_tmp/payload"
   if cl_verdict=$(cd "$cl_first" && /bin/bash "$script_dir/ready-guard.sh" <"$cl_tmp/payload" 2>/dev/null); then
