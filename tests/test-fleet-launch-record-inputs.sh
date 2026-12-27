@@ -8,6 +8,7 @@
 #   l12 the interpreter a hook names is the one the launch folder finds, and
 #       counts by content outside the folders of the system
 #   l23 an interpreter behind a link counts by where the link leads
+#   l24 what is no whole path is taken from the launch folder, whoever asks
 #
 # Hermetic but for the host's own managed settings, which the script always
 # reads: every other settings folder, plugin and repository is case-local.
@@ -135,3 +136,18 @@ out=$(lr check)
 { [ $? = 1 ] && [ "$out" = 'settings hook scripts' ]; } || fail "l23: a link to another program of the system must be named, got: $out"
 settings_back
 printf 'ok: l23 an interpreter behind a link counts by where the link leads\n'
+
+at=l24
+mkdir -p "$wt/plug/hooks" "$tmp/elsewhere/plug/hooks"
+printf '{}\n' >"$wt/plug/hooks/hooks.json"
+printf '{"hooks":{}}\n' >"$tmp/elsewhere/plug/hooks/hooks.json"
+EXTRA_ENV=(CLAUDE_CODE_PLUGIN_DIRS=plug)
+(cd "$wt" && write) || fail "l24: the record could not be written"
+cd "$tmp/elsewhere" || fail "l24: setup"
+out=$(lr check) || fail "l24: a check from another folder must be equal, got: $out"
+printf '{"hooks":{}}\n' >"$wt/plug/hooks/hooks.json"
+out=$(lr check)
+{ [ $? = 1 ] && [ "$out" = 'plugin in plug' ]; } || fail "l24: a change in the launch folder must be named, got: $out"
+cd "$tmp" || fail "l24: setup"
+EXTRA_ENV=(CASE=1)
+printf 'ok: l24 what is no whole path is taken from the launch folder\n'

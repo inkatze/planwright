@@ -134,6 +134,17 @@ case $sandbox in on | off) ;; *) usage ;; esac
 for v in "$owner" "$model" "$effort" "$planwright"; do
   case $v in *[[:cntrl:]]*) usage ;; esac
 done
+# from <folder> <path>: the path, in $path, whole.
+from() {
+  case $2 in /*) path=$2 ;; *) path=$1/$2 ;; esac
+}
+here=$(pwd -P) || die 'the current directory is gone'
+from "$here" "$settings" && settings=$path
+from "$here" "$root" && root=$path
+from "$here" "$state" && state=$path && record=$state/launch-record
+[ "$policy" = - ] || { from "$here" "$policy" && policy=$path; }
+[ -z "$args_file" ] || { from "$here" "$args_file" && args_file=$path; }
+[ -z "$sandbox_settings" ] || { from "$here" "$sandbox_settings" && sandbox_settings=$path; }
 cwd=$(cd -P -- "$cwd" 2>/dev/null && pwd -P) || die 'the launch directory is gone'
 
 if command -v sha256sum >/dev/null 2>&1; then
@@ -154,6 +165,10 @@ fi
 # owner, the model, the effort and the arguments after `--` are kept as given,
 # a path among them included, in the session's own owner-only state directory.
 home=$(/bin/sh "$script_dir/fleet-state.sh" root </dev/null) || die 'cannot resolve the fleet home' 3
+from "$here" "$home" && home=$path
+# What a variable says without a whole path is taken from where the session
+# starts, whoever asks.
+cd -- "$cwd" || die 'the launch directory is gone'
 key=$home/launch-record.key
 if [ ! -e "$key" ] && [ ! -L "$key" ]; then
   [ "$verb" = write ] || die 'the key the record was made with is gone'
@@ -438,7 +453,7 @@ if [ -z "$sandbox_settings" ] || cat -- "$sandbox_settings" >>"$slot"; then part
 
 # --- where the session's own files and model are ----------------------------
 
-claude_dir=${CLAUDE_CONFIG_DIR:-${HOME:-}/.claude}
+from "$cwd" "${CLAUDE_CONFIG_DIR:-${HOME:-}/.claude}" && claude_dir=$path
 claude_real=$(cd -P -- "$claude_dir" 2>/dev/null && pwd -P) || claude_real=$claude_dir
 slot
 printf '%s\n' "$claude_real" >"$slot" || lost=1
@@ -961,7 +976,7 @@ while :; do
 done
 part_files 'project tool servers' "$work/mcp"
 user_file=${HOME:-}/.claude.json
-[ -z "${CLAUDE_CONFIG_DIR:-}" ] || user_file=$CLAUDE_CONFIG_DIR/.claude.json
+[ -z "${CLAUDE_CONFIG_DIR:-}" ] || user_file=$claude_dir/.claude.json
 # Claude Code adds an entry for a folder it starts in: one that sets nothing is
 # the same as none.
 slot
@@ -1074,7 +1089,7 @@ plugin_part() {
 }
 
 root_real=$(cd -P -- "$root" 2>/dev/null && pwd -P) || root_real=$root
-plugins=${CLAUDE_CODE_PLUGIN_CACHE_DIR:-$claude_dir/plugins}
+from "$cwd" "${CLAUDE_CODE_PLUGIN_CACHE_DIR:-$claude_dir/plugins}" && plugins=$path
 installed=$plugins/installed_plugins.json
 if ! absent "$installed"; then
   if [ "$have_jq" = 1 ] && jq -r '.plugins | to_entries[] | .key as $k | .value[]? | [$k, .installPath // ""]
@@ -1101,8 +1116,10 @@ list_new
 list_add "$plugins/synced" -mindepth 1 -maxdepth 1 -type d
 printf '%s' "${CLAUDE_CODE_PLUGIN_DIRS:-}" | tr ':' '\000' >>"$work/found" || li_ok=0
 list_end "$work/more-plugins" || part_unread 'plugin folders'
-while IFS= read -r path; do
-  [ -z "$path" ] || plugin_part "plugin in ${path##*/}" "$path"
+while IFS= read -r name; do
+  [ -n "$name" ] || continue
+  from "$cwd" "$name"
+  plugin_part "plugin in ${path##*/}" "$path"
 done <"$work/more-plugins"
 
 # --- the planwright in use ---------------------------------------------------
