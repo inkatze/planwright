@@ -475,10 +475,25 @@ set_policy unit-owner
 runs_pr_agent
 echo green >"$GHS/ci"
 printf '[%s]\n' "$(cubic_review @HEAD@ '**0 issues found across 2 files.**')" >"$GHS/reviews"
-echo 2 3 >"$GHS/head_lag_at"
+echo 2 3 4 5 6 7 >"$GHS/head_lag_at"
 run_polled 0 1 evaluate --spec specs/demo --task 1
-check "one that lags on that read too: not ready (exit 4)" [ "$CODE" = 4 ]
+check "one that lags on every read then: not ready (exit 4)" [ "$CODE" = 4 ]
 check "and the evaluation says the head did not settle" grep -q 'the PR head did not settle on the pinned head' <<<"$OUT"
+# after_review <reads that fail>: one attempt on a head cubic reviewed.
+after_review() {
+  fixture
+  set_policy unit-owner
+  runs_pr_agent
+  echo green >"$GHS/ci"
+  printf '[%s]\n' "$(cubic_review @HEAD@ '**0 issues found across 2 files.**')" >"$GHS/reviews"
+  echo "$1" >"$GHS/rollup_fail_at"
+  run_polled 0 1 flip --spec specs/demo --task 1
+}
+after_review 2
+check "a read that fails once after the review is made again, then flips" [ "$CODE" = 0 ]
+after_review '2 3 4'
+check "one that keeps failing parks (exit 4)" [ "$CODE" = 4 ]
+check "and no flip is made on the checks read before the review" [ "$(calls 'pr ready')" = 0 ]
 
 echo "# the ready-guard is the currency floor"
 fixture

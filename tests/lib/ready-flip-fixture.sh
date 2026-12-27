@@ -62,7 +62,7 @@ case "$1 $2" in
         n=$((n + 1))
         echo "$n" >"$GHS/rollup_n"
         if { [ -f "$GHS/rollup_fail_until" ] && [ "$n" -le "$(cat "$GHS/rollup_fail_until")" ]; } \
-          || { [ -f "$GHS/rollup_fail_at" ] && [ "$n" = "$(cat "$GHS/rollup_fail_at")" ]; }; then
+          || case " $(cat "$GHS/rollup_fail_at" 2>/dev/null) " in *" $n "*) true ;; *) false ;; esac then
           echo 'HTTP 502: Bad Gateway' >&2
           exit 1
         fi

@@ -1035,6 +1035,28 @@ settle_head() {
   oid=$(view_head "$raw") || oid=''
 }
 
+# verdict_after_review: pred_ci's verdict from a read made after the review's,
+# as a check can turn red while that one is read. A read that settles nothing
+# is made again a few times, so one failure does not refuse the head, and the
+# checks read before the review never stand in for it. 1 as settle_head's.
+verdict_after_review() {
+  local i=0
+  while [ "$i" -lt "$LOOKUP_ATTEMPTS" ]; do
+    [ "$i" = 0 ] || nap
+    i=$((i + 1))
+    raw=$(read_view) || raw=''
+    oid=$(view_head "$raw") || oid=''
+    [ -z "$oid" ] || [ "$oid" = "$HEAD_SHA" ] || settle_head || return
+    if [ "$oid" = "$HEAD_SHA" ]; then
+      verdict=$(rollup_verdict "$raw") || verdict=''
+    else
+      verdict=${oid:+moved}
+    fi
+    case $verdict in '' | moved | truncated) ;; *) break ;; esac
+  done
+  return 0
+}
+
 pred_ci() {
   local i=0 raw oid verdict bypass greens last='the check rollup could not be read' deadline=$((SECONDS + WAIT_SECS)) bot=false file starts=-
   # The pinned head's own workflows decide, as the readiness check's do. Only
@@ -1048,8 +1070,8 @@ pred_ci() {
       | /bin/bash "$SCRIPTS/bot-review.sh" starts 2>/dev/null) || starts=-
   fi
   # The read count bounds the wait, and so does the clock: every nap here ends
-  # by the deadline. A head re-read, which naps on its own, can overrun it by
-  # its pauses, and a read of the bot-review evidence by that read's own bound.
+  # by the deadline. A re-read that naps on its own can overrun it by its
+  # pauses, and a read of the bot-review evidence by that read's own bound.
   while :; do
     i=$((i + 1))
     raw=$(read_view) || raw=''
@@ -1066,17 +1088,7 @@ pred_ci() {
             if ! bot_reviewed "$raw" "$starts"; then
               verdict=unreviewed
             elif [ "$BOT_READ" = 1 ]; then
-              # A check can turn red while the review is read, so the checks
-              # that pass the head are the ones read after it. Another head
-              # here is settled as one on the first read is.
-              raw=$(read_view) || raw=''
-              oid=$(view_head "$raw") || oid=''
-              [ -z "$oid" ] || [ "$oid" = "$HEAD_SHA" ] || settle_head || return
-              if [ "$oid" = "$HEAD_SHA" ]; then
-                verdict=$(rollup_verdict "$raw") || verdict=''
-              else
-                verdict=${oid:+moved}
-              fi
+              verdict_after_review || return
             fi
             ;;
         esac
