@@ -25,8 +25,9 @@ var made = struct {
 
 // Dir makes dir, which must not exist, a copy of the directory fill makes at
 // the path it is given. fill runs once per test binary for each name, so the
-// name must tell apart everything fill's result depends on. A database fill
-// leaves open is refused: part of it may be in its write-ahead log.
+// name must tell apart everything fill's result depends on, and it must not
+// call Dir itself. A write-ahead log fill leaves behind is refused: its database
+// is still open, or was not closed cleanly.
 func Dir(tb testing.TB, name, dir string, fill func(at string) error) {
 	tb.Helper()
 	tree, err := treeOf(name, filepath.Join(tb.TempDir(), "prepared"), fill)

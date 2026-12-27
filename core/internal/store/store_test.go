@@ -46,8 +46,9 @@ func fake(s *Store) *clock.Fake {
 	return f
 }
 
-// openFresh opens the store at o.Dir, made there by Open itself. A test about
-// opening, migrations, snapshots or two openers at once uses it, never open.
+// openFresh opens o.Dir as it stands, putting no copy there first. A test about
+// how Open makes or migrates a store, about snapshots or about two openers at
+// once uses it, never open.
 func openFresh(t *testing.T, o Options) *Store {
 	t.Helper()
 	s, err := Open(context.Background(), o)
