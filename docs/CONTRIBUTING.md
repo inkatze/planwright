@@ -341,12 +341,14 @@ the `request-review <head>` verdict, telling the caller how to start it, never
 to flip (a spec-only draft excepted: its flip fires the review, as the
 kickoff flip does); a draft whose run is still going or red is not-ready;
 and a run still going at the flip means the flip came too early. The
-configured flip (`scripts/ready-flip.sh`) waits for the same review. Both
+configured flip (`scripts/ready-flip.sh`) waits for the review too. Both
 ask `scripts/bot-review.sh`, which counts a finished PR-Agent check on the
-head, a run started by a comment that reviewed the head and finished green
-(its check sits on another commit, so the marker it posts names the head; it
-counts only on a head with no PR-Agent check of its own, unless opted out),
-or cubic's review of the head, and otherwise names what starts one. The
+head or cubic's review of it, and otherwise names what starts one. They
+differ in one case. A run started by a comment leaves its check on another
+commit and only its marker names the head: the readiness check counts it when
+it reviewed the head and finished green, on a head with no PR-Agent check of
+its own (unless opted out), and the flip does not. There, request a review or
+add the `bot-review` label, and flip once that run's check is on the head. The
 flip's own `ready_for_review` event still fires the workflow, which skips a
 head its run marker already records as reviewed, or one cubic already
 reviewed (`scripts/pr-agent-reviewed.sh`), so a pull request flipped with no
@@ -377,9 +379,9 @@ draft and marking it ready again fires the run instead (the re-draft is the
 operator's: the policy guard keeps it from agents). A pull request is
 flip-ready or merge-ready only with a PR-Agent run on its final head that
 passed (or was skipped by the `skip-pr-agent` label, a dependabot author or a
-head from another repository), with a comment-started run that reviewed that
-head and counts as above, or with cubic's review of it, and its findings
-answered. The gates read the
+head from another repository), or with cubic's review of it, and its findings
+answered; the readiness check alone also takes a comment-started run, as
+above. The gates read the
 opt-out from the pull request as it stands, so a skip for any other reason
 counts as no run, and so does a label-skipped run once the label is removed:
 start a review again, as the readiness check says. An opted-out draft needs one event that fires the

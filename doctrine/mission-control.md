@@ -238,7 +238,8 @@ history, or a step unrecorded) is pending that review, and with nothing else
 held the walk says `request-review <head>` (exit 4): start it as its
 `bot-review` line says, never flip. The walk is `ready` only with the
 head so reviewed, the review's findings answered and `post-pr`
-complete. A
+complete. A run started by a comment counts for the walk, not the flip, which
+waits for a check on the head: start one by label or request. A
 spec-only pull request (every changed path a Markdown file added, modified or
 deleted under the spec root, the head holding that root) is held for
 each touched bundle's kickoff sign-off instead of the cadence and the gate
