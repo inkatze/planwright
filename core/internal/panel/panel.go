@@ -513,7 +513,7 @@ func (say speaker) ready(items []store.Item) []Line {
 			title = "a pull request"
 		}
 		m := pullRef.FindStringSubmatch(it.Refers)
-		if m == nil || redact.Text(m[1]) != m[1] {
+		if len(m) == 0 || redact.Text(m[1]) != m[1] {
 			out = append(out, Line{Kind: Unknown, Of: Ready, Text: "Whether this is ready to merge is not known, its record names no pull request: " + title})
 			continue
 		}
@@ -581,14 +581,15 @@ const blank = "\u2800\u3164\u115f\u1160\uffa0"
 func (say speaker) plain(s string, most int) string {
 	marks := 0
 	s = strings.Map(func(r rune) rune {
+		marks++
 		if !unicode.IsMark(r) {
 			marks = 0
-		} else if marks++; marks > marksMax || unicode.In(r, unicode.Variation_Selector, unicode.Other_Default_Ignorable_Code_Point) {
-			return -1
 		}
 		switch {
 		case unicode.IsSpace(r) || strings.ContainsRune(blank, r):
 			return ' '
+		case marks > marksMax || unicode.In(r, unicode.Variation_Selector, unicode.Other_Default_Ignorable_Code_Point):
+			return -1
 		case r == utf8.RuneError || !unicode.IsPrint(r):
 			return -1
 		}
