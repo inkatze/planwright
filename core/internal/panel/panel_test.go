@@ -288,6 +288,32 @@ func TestAnEndedWorkerIsNotAtItsLastStep(t *testing.T) {
 	equal(t, f.lines(unjoined{}), ended)
 }
 
+func TestAPointAStepOfWhichStoppedItIsNotSaidToGoOn(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	f.worker("one", "alpha:1")
+	f.at("one", "convergence", step("polish", "ended"), step("more", "resolved"))
+	ends := func(outcome, posture string) {
+		t.Helper()
+		f.must(f.UpdateStepRun(t.Context(), "/work/one", "run", func(r *store.StepRun) error {
+			r.Points[0].Steps[0].Posture = posture
+			n := len(r.Records) + 1
+			r.Records = append(r.Records, store.StepRecord{Seq: n, Name: fmt.Sprint(n), Point: "convergence", Step: "polish", Outcome: outcome, Body: []byte("x")})
+			return nil
+		}))
+	}
+	start := "unit|A task of the alpha spec: "
+	for _, c := range []struct{ outcome, posture, want string }{
+		{steps.OutcomeFailed, steps.PostureHalt, "stopped while reviewing the work, at the step polish|"},
+		{steps.OutcomeFailed, "continue", "reviewing the work, next the step more|"},
+		{steps.OutcomeHalted, steps.PostureHalt, "stopped while reviewing the work, at the step polish|"},
+		{steps.OutcomePassed, steps.PostureHalt, "reviewing the work, next the step more|"},
+	} {
+		ends(c.outcome, c.posture)
+		equal(t, f.lines(unjoined{}), start+c.want)
+	}
+}
+
 func TestAStepIsShownOnlyWhileTheStepMachineDecides(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)

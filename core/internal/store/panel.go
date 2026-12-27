@@ -25,6 +25,8 @@ type PanelWorker struct {
 	Launched bool
 	// Points are nil when the store holds no point of the worker's own.
 	Points []StepPoint
+	// Records are that run's.
+	Records []StepRecord
 }
 
 // PanelQuestion is one open question put to the operator, and the session
@@ -238,7 +240,7 @@ func (p *panelRead) readWorkers(ctx context.Context) error {
 		if err := p.tx.QueryRowContext(ctx, "SELECT launcher IS NOT NULL FROM sessions WHERE id=?", id).Scan(&out.Launched); err != nil {
 			return err
 		}
-		if out.Points, err = panelPoints(ctx, p.tx, w); err != nil {
+		if err := panelRun(ctx, p.tx, &out); err != nil {
 			return err
 		}
 		p.out.Workers = append(p.out.Workers, out)
@@ -246,25 +248,29 @@ func (p *panelRead) readWorkers(ctx context.Context) error {
 	return nil
 }
 
-// panelPoints reads the newest run opened in the worker's worktree since its
+// panelRun reads the newest run opened in the worker's worktree since its
 // session was created. A worktree can serve one session or branch after
 // another, so an earlier run, or one of another branch, is not the worker's;
 // an adopted run names no branch.
-func panelPoints(ctx context.Context, tx *sql.Tx, w *Worker) ([]StepPoint, error) {
+func panelRun(ctx context.Context, tx *sql.Tx, w *PanelWorker) error {
 	if w.Worktree == "" {
-		return nil, nil
+		return nil
 	}
 	var run int64
 	err := tx.QueryRowContext(ctx, `SELECT r.id FROM step_runs r LEFT JOIN step_units u ON u.id=r.unit
 		WHERE r.worktree=?1 AND (?2='' OR u.branch IS NULL OR u.branch=?2) AND r.opened>=?3 ORDER BY r.opened DESC, r.id DESC LIMIT 1`,
 		w.Worktree, w.Branch, w.Created.UnixNano()).Scan(&run)
 	if errors.Is(err, sql.ErrNoRows) {
-		return nil, nil
+		return nil
 	}
 	if err != nil {
-		return nil, err
+		return err
 	}
-	return readStepPoints(ctx, tx, run)
+	if w.Points, err = readStepPoints(ctx, tx, run); err != nil {
+		return err
+	}
+	w.Records, err = readStepRecords(ctx, tx, run)
+	return err
 }
 
 func (p *panelRead) readItems(ctx context.Context) error {

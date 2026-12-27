@@ -191,6 +191,7 @@ type unit struct {
 	// name stands in for a title none of the sessions has.
 	title, name string
 	points      []store.StepPoint
+	records     []store.StepRecord
 	// unplaced is a unit none of whose sessions read here has a known program.
 	unplaced bool
 	// state is the unit's, and at that of the session the points are from.
@@ -237,7 +238,7 @@ func (say speaker) units(host proc.Reader, workers []store.PanelWorker, titles m
 			u.state = state
 		}
 		if w.Points != nil {
-			u.points, u.at = w.Points, state
+			u.points, u.records, u.at = w.Points, w.Records, state
 		}
 	}
 	for _, u := range out {
@@ -367,13 +368,13 @@ func (u *unit) doing() string {
 	case len(u.points) == 0:
 		return doingUnknown
 	case u.at != proc.Alive:
-		return standing(u.points) + "; whether it still runs is unknown"
+		return standing(u.points, u.records) + "; whether it still runs is unknown"
 	}
-	return standing(u.points)
+	return standing(u.points, u.records)
 }
 
 // standing says where a run stands, from its newest point.
-func standing(points []store.StepPoint) string {
+func standing(points []store.StepPoint, records []store.StepRecord) string {
 	p := newest(points)
 	words := "working"
 	if i := wordsAt(p.Point); i >= 0 {
@@ -389,6 +390,9 @@ func standing(points []store.StepPoint) string {
 	}
 	if s := inState(p.Steps, "begun"); s != "" {
 		return words + ", at the step " + s
+	}
+	if s := stopper(p, records); s != "" {
+		return "stopped while " + words + ", at the step " + s
 	}
 	if s := inState(p.Steps, "resolved"); s != "" {
 		return words + ", next the step " + s
@@ -424,7 +428,25 @@ func newest(points []store.StepPoint) store.StepPoint {
 }
 
 func inState(run []store.StepState, state string) string {
-	i := slices.IndexFunc(run, func(s store.StepState) bool { return s.State == state })
+	return stepWhere(run, func(s store.StepState) bool { return s.State == state })
+}
+
+// stopper is the step whose end stops its point, "" for none: no later step of
+// the point runs, though the point is not closed yet.
+func stopper(p store.StepPoint, records []store.StepRecord) string {
+	return stepWhere(p.Steps, func(s store.StepState) bool {
+		outcome := ""
+		for _, r := range records {
+			if r.Point == p.Point && r.Step == s.Step {
+				outcome = r.Outcome
+			}
+		}
+		return s.State == "ended" && s.Posture == steps.PostureHalt && (outcome == steps.OutcomeHalted || outcome == steps.OutcomeFailed)
+	})
+}
+
+func stepWhere(run []store.StepState, is func(store.StepState) bool) string {
+	i := slices.IndexFunc(run, is)
 	if i < 0 {
 		return ""
 	}
