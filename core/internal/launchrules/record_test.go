@@ -119,3 +119,77 @@ func TestNothingIsRecordedOfNoPurposeOrNoLaunch(t *testing.T) {
 		t.Errorf("%+v stands", got)
 	}
 }
+
+func onRecord(t *testing.T, st *store.Store, d Dispatch) bool {
+	t.Helper()
+	on, err := OnRecord(t.Context(), st, d)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return on
+}
+
+func dispatchOf(id, branch string) Dispatch {
+	return Dispatch{Repo: "Acme/Widgets", Task: Task{"demo", id}, Branch: branch}
+}
+
+func TestADispatchStandsForItsTaskAndBranchAlone(t *testing.T) {
+	st, dir := newStore(t)
+	three := dispatchOf("3", unitBranch)
+	if err := RecordDispatch(t.Context(), st, three); err != nil {
+		t.Fatal(err)
+	}
+	same := three
+	same.Repo, same.Program = "acme/widgets", "beta"
+	if !onRecord(t, st, three) || !onRecord(t, st, same) {
+		t.Error("it is not on record")
+	}
+	for what, d := range map[string]Dispatch{
+		"another repository": {Repo: "acme/tools", Task: three.Task, Branch: unitBranch},
+		"another plan":       {Repo: three.Repo, Task: Task{"other", "3"}, Branch: unitBranch},
+		"another task":       dispatchOf("4", unitBranch),
+		"another branch":     dispatchOf("3", "planwright/flight/fix-0123abcd"),
+	} {
+		if onRecord(t, st, d) {
+			t.Errorf("%s is on record", what)
+		}
+		if err := EndDispatch(t.Context(), st, d); err != nil {
+			t.Errorf("ending %s: %v", what, err)
+		}
+	}
+	if !onRecord(t, st, three) {
+		t.Error("another's ending ended it")
+	}
+	bundle := []Dispatch{dispatchOf("5", "planwright/demo/task-5-6"), dispatchOf("6", "planwright/demo/task-5-6")}
+	if err := RecordDispatch(t.Context(), st, bundle...); err != nil || !onRecord(t, st, bundle[0]) || !onRecord(t, st, bundle[1]) {
+		t.Errorf("a bundle: %v", err)
+	}
+	if err := EndDispatch(t.Context(), st, bundle...); err != nil || onRecord(t, st, bundle[0]) || onRecord(t, st, bundle[1]) {
+		t.Errorf("a bundle that ended: %v", err)
+	}
+	if err := RecordDispatch(t.Context(), st, bundle[0]); err != nil {
+		t.Fatal(err)
+	}
+	rebuilt, _ := newStore(t)
+	if err := rebuilt.Restore(t.Context(), dir); err != nil {
+		t.Fatal(err)
+	}
+	if !onRecord(t, rebuilt, three) || !onRecord(t, rebuilt, bundle[0]) || onRecord(t, rebuilt, bundle[1]) {
+		t.Error("a rebuilt store holds other dispatches")
+	}
+}
+
+func TestADispatchOfNoTaskIsNotRecorded(t *testing.T) {
+	st, _ := newStore(t)
+	for _, d := range []Dispatch{
+		{}, {Repo: "acme/widgets", Task: Task{"demo", "3"}}, {Task: Task{"demo", "3"}, Branch: unitBranch},
+		{Repo: "acme/widgets", Task: Task{"../demo", "3"}, Branch: unitBranch}, dispatchOf("3;", unitBranch), dispatchOf("3-4", unitBranch),
+	} {
+		if RecordDispatch(t.Context(), st, dispatchOf("7", unitBranch), d) == nil {
+			t.Errorf("%+v was recorded", d)
+		}
+	}
+	if onRecord(t, st, dispatchOf("7", unitBranch)) {
+		t.Error("half of a bundle was recorded")
+	}
+}

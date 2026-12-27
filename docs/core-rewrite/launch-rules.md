@@ -85,3 +85,65 @@ A reason's words stay on the host where they were given. A launch sent to
 another host with `scripts/fleet-remote.sh` carries its goal, or only the name of
 the launch that holds the reason, which is written down here first, whether or
 not the rules are on. What the brief itself says is the caller's.
+
+## Signed tasks
+
+An unfinished task of a signed spec, one Ready or Active, starts only through
+`/orchestrate`. Any other launch that would start one is refused with the step
+that does, whether or not a goals list is set. Neither a reason nor
+`--operator-asked` takes it past this.
+
+A launch would start a task when it is asked what it is for (above) and names
+the task in either place:
+
+- its scope, in the form `<spec>:task-<id>`, or `<spec>:task-<id>-<id>` for two
+  on an offload, the launcher taking one task only;
+- an `/execute-task` line that opens its brief, a flight's ask or an offload's
+  petition. A line quoted further down starts nothing. A line that names no
+  spec takes that of the launch's branch, and is unreadable where that names
+  none, as is a command whose line does not end within 64 KiB.
+
+It passes when the task's dispatch is on record for the launch's branch, when
+the spec is not signed or the task is finished, or when that branch heads an open
+pull request of the repository, which must be the one `--pr` names if it names
+one. A pull request from a fork does not count.
+
+Status and state are read from the default branch by
+`scripts/launch-task-read.sh`: as `/orchestrate` fetched it, or as last fetched
+where the remote does not answer. A repository with no remote is read at its own
+default branch. A task is finished when `scripts/orchestrate-state.sh` derives
+it completed. What cannot be read counts as signed and unfinished, holds the
+launch and raises `launch-input-unreadable`.
+
+### The dispatch record
+
+`/orchestrate` records each unit on every backend, before it creates anything,
+with `scripts/orchestrate-dispatch-record.sh record`. The core runs the checks
+of a dispatch by their own scripts first, each task being the selector's
+(`scripts/orchestrate-select.sh --task`) and the plan passing the freshness gate
+(`scripts/orchestrate-meta-step.sh gate`), and writes nothing where one fails.
+The record is in the decision log, for the repository, task and branch, and
+with it what the unit is for: the goal its spec is listed under, else the spec
+itself. The same script's `end` ends it after a launch that failed and left no
+worker. A branch, a marker or a session's name never stands for a record.
+
+When the switch turns on, each task then in flight is recorded once: an
+unfinished task of a signed spec that `scripts/orchestrate-state.sh` derives in
+progress, or that a branch with work of its own names, as a bundle's does. It is
+looked for in the repositories of every configured program and session here and
+the one the turn is taken from. The records are written before the switch turns
+on, and ended where it then does not. A task whose one branch cannot be told, a
+program's repository that git cannot read, and a plan only the default branch
+holds while a branch of its tasks has work, each keep the switch off, and the
+turn names it. A turn over a switch already on records nothing. The tasks are
+read once more after the switch is on; one that cannot be recorded then leaves it
+on, and the turn says so and exits 1. A task worked on only under a branch that
+does not name it is not seen.
+
+A record stays on the host it was written on. A launch sent to another host for
+a signed task is refused there.
+
+Where the rules have never decided in a fleet home, the record's script answers
+`off` and checks nothing. Where they were switched off after, it still runs the
+checks and records what passes, so that switching on again finds it; a check
+that fails then stops nothing and answers `off`.

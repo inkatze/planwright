@@ -6,6 +6,10 @@ held gets one refusal naming each input that held it. Its live switch is off
 when it merges: until it goes live, `scripts/mission-control-launch.sh` decides
 with its own two holds and the core only compares.
 
+What the launch is for, and whether it would start a signed task outside
+`/orchestrate`, is the [launch rules](launch-rules.md)' to judge, under a switch
+of their own. A launch both refuse gets one message once both are on.
+
 That script is the only caller. A worker an orchestrator starts through
 `scripts/orchestrate-meta-step.sh` is not judged: the script records its row
 afterwards (`adopt`), so it counts for later launches only.
@@ -52,7 +56,8 @@ are all unreadable. A program repository with no origin has no pull requests.
 
 `--operator-asked` takes a launch past every hold that was read. Each pass is
 recorded first (`usage-bypass`, `host-cap-bypass`, `landing-bypass`), and a
-pass that cannot be recorded refuses the launch.
+pass that cannot be recorded refuses the launch. It takes no launch past the
+[launch rules](launch-rules.md).
 
 ## The command
 
@@ -60,7 +65,12 @@ pass that cannot be recorded refuses the launch.
 `--fleet` (the fleet home) on every call:
 
 - `deciding` prints `switch<TAB>off` or `switch<TAB>live`: whose holds decide.
-- `admit` prints `admitted`, or `refused<TAB><message>` and exits 4.
+- `admit` prints `admitted`, or `refused<TAB><message>` and exits 4. It judges
+  by the launch rules too where they are on. Below `admitted` stand
+  `rules<TAB>off` where they are not, and the launch's purpose, as `goal`,
+  `reason` or `reason-held` and its value. A core older than the rules refuses
+  their arguments as usage; the script then asks it again without them, unless
+  the rules ever decided in that fleet home.
 - `holds` prints a line for `usage` and `bound`, `<input><TAB><state><TAB><why>`,
   and exits 4 when either holds. The state is `off`, `clear`, `held` or
   `unreadable`.

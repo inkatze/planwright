@@ -33,8 +33,8 @@ import (
 const (
 	launchCheckUsage = "usage: planwright launch-check deciding --program <p> --fleet <dir>" +
 		" | launch-check holds|admit|observe --program <p> --fleet <dir> --name <session> --kind <kind> [--launched <epoch>] [--seq <n>]" +
-		" [admit: --pr <n> | --branch <b> --dir <dir>] [admit: --operator-asked]" +
-		" [admit: --scope <s> --goal <goal> --reason <words> --reason-held <launch> --queued <id>] [observe: --reading usage|bound=off|clear|held|unreadable]..."
+		" [admit: --pr <n> | --dir <dir> [--branch <b>]] [admit: --operator-asked]" +
+		" [admit: --scope <s> --goal <goal> --reason <words> --reason-held <launch> --queued <id> --brief <file>] [observe: --reading usage|bound=off|clear|held|unreadable]..."
 
 	// exitHeld is a launch refused, or a reading that holds, as the launch
 	// script's own refusal exits.
@@ -286,6 +286,12 @@ func (c *launchCall) landingLimit(ctx context.Context) (string, error) {
 // settings the launch script reads too, and gives what it printed and its
 // exit code. The error is a script that did not run to an exit.
 func (c *launchCall) script(ctx context.Context, name string, args ...string) (string, int, error) {
+	out, code, _, err := c.scriptTold(ctx, name, args...)
+	return out, code, err
+}
+
+// scriptTold is script, with the last line it wrote on stderr when it failed.
+func (c *launchCall) scriptTold(ctx context.Context, name string, args ...string) (stdout string, code int, why string, err error) {
 	cmd := exec.CommandContext(ctx, "/bin/bash", append([]string{filepath.Join(c.root, "scripts", name)}, args...)...) //nolint:gosec // G204: a script of the install this executable serves, its arguments checked by the caller
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
@@ -293,12 +299,13 @@ func (c *launchCall) script(ctx context.Context, name string, args ...string) (s
 	out, err := cmd.Output()
 	var exit *exec.ExitError
 	if errors.As(err, &exit) && exit.Exited() {
-		return string(out), exit.ExitCode(), nil
+		said := strings.Split(strings.TrimSpace(string(exit.Stderr)), "\n")
+		return string(out), exit.ExitCode(), said[len(said)-1], nil
 	}
 	if err != nil {
-		return "", -1, fmt.Errorf("%s: %w", name, err)
+		return "", -1, "", fmt.Errorf("%s: %w", name, err)
 	}
-	return string(out), 0, nil
+	return string(out), 0, "", nil
 }
 
 func (c *launchCall) event(ctx context.Context, a admission.Ask, kind, text string) error {

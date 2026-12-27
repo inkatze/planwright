@@ -26,8 +26,8 @@ import (
 
 const (
 	launchRulesUsage = "usage: planwright launch-rules judge|watch --by launcher|flight|offload|queue --fleet <dir> --name <launch> [--program <p>] [--kind <kind>] [--scope <s>]" +
-		" [--branch <b> --dir <dir>] [--pr <n>] [--goal <goal>] [--reason <words>] [--reason-held <launch>] [--queued <id>] [--dry-run]" +
-		" | launch-rules hold --name <launch> --reason <words> [--goal <goal>] [--program <p>] | launch-rules goals"
+		" [--dir <dir> [--branch <b>]] [--pr <n>] [--brief <file>] [--goal <goal>] [--reason <words>] [--reason-held <launch>] [--queued <id>] [--dry-run]" +
+		" | launch-rules hold --name <launch> --reason <words> [--goal <goal>] [--program <p>] | launch-rules goals | launch-rules dispatch record|end ..."
 
 	// goalsKey is the setting that names the goals list.
 	goalsKey = "launch_goals_file"
@@ -58,7 +58,10 @@ type rulesCall struct {
 	scope  string
 	given  launchrules.Purpose
 	queued string
-	dry    bool
+	// brief is the file whose opening line may start a task: the brief, or the
+	// caller's ask.
+	brief string
+	dry   bool
 	// launched says the launcher judged this launch already and hands it on.
 	launched bool
 	// started says the launch is made, and is only watched.
@@ -74,6 +77,7 @@ func (r *rulesCall) flags(fs *flag.FlagSet) {
 	fs.StringVar(&r.given.Reason, "reason", "", "why it moves none")
 	fs.StringVar(&r.given.HeldBy, "reason-held", "", "the launch that holds its reason on another host")
 	fs.StringVar(&r.queued, "queued", "", "the queue entry it is replayed from")
+	fs.StringVar(&r.brief, "brief", "", "the file its brief or the caller's ask is in")
 }
 
 // misgiven says that one of those arguments has no form a record can hold, and
@@ -106,7 +110,7 @@ func stated(p launchrules.Purpose) launchrules.Purpose {
 // of a reason here before the launch goes to another host without them, printing
 // `none` for a reason without words. goals
 // says whether the operator's list can be read: `none`, `read` or
-// `unreadable<TAB><why>`.
+// `unreadable<TAB><why>`. dispatch is /orchestrate's verb.
 func launchRulesCmd(ctx context.Context, args []string, clk clock.Clock, out, errw io.Writer) int {
 	misused := func(why string) int {
 		fmt.Fprintln(errw, launchRulesUsage)
@@ -115,6 +119,9 @@ func launchRulesCmd(ctx context.Context, args []string, clk clock.Clock, out, er
 			fmt.Fprintln(errw, "planwright: launch-rules:", why)
 		}
 		return exitUsage
+	}
+	if len(args) > 0 && args[0] == "dispatch" {
+		return dispatchCmd(ctx, args[1:], clk, out, errw)
 	}
 	if len(args) == 0 || !slices.Contains([]string{"judge", "watch", "hold", "goals"}, args[0]) {
 		return misused("")
@@ -396,7 +403,7 @@ func (r *rulesCall) read(ctx context.Context, st *store.Store, serr error) launc
 		a.Queued = true
 	}
 	a.Given = r.given
-	return launchrules.Judge(ctx, a, launchrules.Reads{
+	j := launchrules.Judge(ctx, a, launchrules.Reads{
 		List: r.listing,
 		Taken: func(ctx context.Context) (launchrules.Purpose, error) {
 			if serr != nil {
@@ -412,6 +419,8 @@ func (r *rulesCall) read(ctx context.Context, st *store.Store, serr error) launc
 			return r.starters(ctx, st)
 		},
 	})
+	r.judgeTask(ctx, &j, st, serr)
+	return j
 }
 
 // raise raises an event for each input that could not be read. A launch of no

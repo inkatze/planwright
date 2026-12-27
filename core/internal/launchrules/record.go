@@ -106,3 +106,72 @@ func RecordedPurpose(ctx context.Context, st *store.Store, l Launch) (Purpose, e
 	}
 	return Purpose{}, nil
 }
+
+// The outcomes of a dispatch record.
+const (
+	dispatched = "dispatched"
+	ended      = "ended"
+)
+
+// Dispatch is a task's start through /orchestrate, on the branch it was
+// started for.
+type Dispatch struct {
+	Program, Repo string
+	Task
+	Branch string
+}
+
+func (d Dispatch) entry(outcome string) (store.DecisionEntry, error) {
+	if d.Repo == "" || d.Branch == "" || !ValidTask(d.Task) {
+		return store.DecisionEntry{}, errors.New("a dispatch record needs a repository, a plan's task and a branch")
+	}
+	return store.DecisionEntry{Session: d.Spec + ":task-" + d.ID, Program: d.Program, Outcome: outcome, Tier: tier,
+		Class: store.LaunchDispatch, Reason: outcome + " for " + d.Branch, Digest: digest("dispatch", strings.ToLower(d.Repo), d.Spec, d.ID, d.Branch)}, nil
+}
+
+// RecordDispatch writes that tasks were dispatched, every one or none.
+func RecordDispatch(ctx context.Context, st *store.Store, ds ...Dispatch) error {
+	records := make([]store.DecisionEntry, 0, len(ds))
+	for _, d := range ds {
+		e, err := d.entry(dispatched)
+		if err != nil {
+			return err
+		}
+		records = append(records, e)
+	}
+	return st.LogLaunch(ctx, records...)
+}
+
+// EndDispatch ends the records of tasks whose launch failed. One with none is
+// left alone.
+func EndDispatch(ctx context.Context, st *store.Store, ds ...Dispatch) error {
+	var records []store.DecisionEntry
+	for _, d := range ds {
+		on, err := OnRecord(ctx, st, d)
+		if err != nil {
+			return err
+		}
+		if !on {
+			continue
+		}
+		e, err := d.entry(ended)
+		if err != nil {
+			return err
+		}
+		records = append(records, e)
+	}
+	return st.LogLaunch(ctx, records...)
+}
+
+// OnRecord says whether a task's dispatch for a branch stands.
+func OnRecord(ctx context.Context, st *store.Store, d Dispatch) (bool, error) {
+	e, err := d.entry(dispatched)
+	if err != nil {
+		return false, err
+	}
+	was, err := st.LatestLaunch(ctx, store.LaunchDispatch, e.Digest)
+	if err != nil || was == nil {
+		return false, err
+	}
+	return was.Outcome == dispatched, nil
+}

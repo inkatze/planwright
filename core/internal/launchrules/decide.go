@@ -19,3 +19,6 @@ func purposeVerdict(f Facts) verdict {
 	}
 	return held
 }
+
+// taskVerdict judges the task a launch would start.
+func taskVerdict(Facts) verdict { return passes }

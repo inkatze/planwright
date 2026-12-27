@@ -282,7 +282,9 @@ the hook, it migrates an older store and keeps its settings snapshot there.
   `raised for Task <t>'s Awaiting input: ...`, `no change: <why>`), or
   `not judged this turn` when the window's setting or the opened store could not
   be read or its switch could not be written, the error on stderr saying why. A
-  store that cannot be opened prints only the error. A turn naming no slice is refused. A window already raised
+  store that cannot be opened prints only the error, as does a turn over the
+  launch rules whose window's setting or tasks in flight could not be read. A
+  turn naming no slice is refused. A window already raised
   is said again at every turn while it stays open; the `operator-report` event
   is the durable copy, and the session running the go-live task records the
   entry.
@@ -295,7 +297,10 @@ the hook, it migrates an older store and keeps its settings snapshot there.
   no check yet cannot be acted on. An act that ran prints one line for the
   slice: `turned on everywhere: ...`, `turned on for program <p> only: ...`,
   or `now off: ...`, since a switch back off or a return to the trial can
-  leave a switch that was already off.
+  leave a switch that was already off. Turning on the launch rules, here or by a
+  turn, first records the tasks in flight ([launch
+  rules](launch-rules.md#the-dispatch-record)), and is refused where one cannot
+  be told.
 - `planwright live-switch report <slice>` prints where the slice's trial stands,
   for its slice report: the switch, the present window with what it counted,
   the unread share by session type, the sample, each window ended since the

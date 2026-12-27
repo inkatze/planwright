@@ -414,9 +414,10 @@ func (d *rulesDesk) watches(more ...string) (stderr string) {
 func TestASwitchThatIsOffHoldsNothing(t *testing.T) {
 	d := newRulesDesk(t)
 	d.turnSlice(launchrules.Slice, store.SwitchOff)
-	// An answer of off reads only the switch, not the list.
+	// An answer of off reads only the switch: neither the list, nor a brief, nor
+	// the forge.
 	d.script("config-get.sh", `[ "$2" != `+goalsKey+` ] || { echo read >"`+d.root+`/asked"; exit 6; }; exit 3`)
-	d.starts("off\n", "--scope", "demo:task-3")
+	d.starts("off\n", "--scope", "demo:task-3", "--brief", filepath.Join(d.root, "gone"))
 	d.starts("off\ngoal\tspeed\n", "--goal", "speed", "--name", "other")
 	d.starts("off\n", "--reason", " ")
 	d.starts("off\n", "--by", "queue")

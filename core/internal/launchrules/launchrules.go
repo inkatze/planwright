@@ -1,6 +1,7 @@
 // Package launchrules holds what a launch is refused for beside the launch
-// check's own inputs: that it does not say what it is for. It judges what its
-// caller read, and keeps what it judged on in the decision log.
+// check's own inputs: that it does not say what it is for, and that it would
+// start a signed plan's task beside /orchestrate. It judges what its caller
+// read, and keeps what it judged on in the decision log.
 //
 // It replaces no path. While its live switch is off a launch is only watched.
 package launchrules
@@ -52,6 +53,7 @@ type Facts struct {
 	Asked   bool
 	Purpose PurposeFact
 	List    ListState
+	Task    TaskFact
 }
 
 type verdict int
@@ -97,4 +99,4 @@ func Holds(cases []Case, f Facts) bool {
 	return slices.ContainsFunc(cases, func(c Case) bool { return c.Facts == f })
 }
 
-func (f Facts) refused() bool { return purposeVerdict(f) != passes }
+func (f Facts) refused() bool { return purposeVerdict(f) != passes || taskVerdict(f) != passes }

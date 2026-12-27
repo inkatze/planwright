@@ -202,4 +202,8 @@ var MustAllow = []Case{
 	{"no list and nothing given", Facts{Asked: true, Purpose: Without, List: NoList}},
 	{"no list and a goal", Facts{Asked: true, Purpose: OffList, List: NoList}},
 	{"no list and a starter that cannot be read", Facts{Asked: true, Purpose: TakenUnreadable, List: NoList}},
+	{"a finished task, or one of a plan that is not signed", Facts{Asked: true, Purpose: Stated, List: ListUnread, Task: NotHeld}},
+	{"a dispatched task", Facts{Asked: true, Purpose: Taken, List: ListUnread, Task: Dispatched}},
+	{"a dispatched task with no list", Facts{Asked: true, Purpose: Without, List: NoList, Task: Dispatched}},
+	{"a task whose pull request is open", Facts{Asked: true, Purpose: Stated, List: ListUnread, Task: OpenPull}},
 }
