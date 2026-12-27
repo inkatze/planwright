@@ -193,6 +193,9 @@ ARM_ACT=0
 BM_TEST=0
 # 1 once a declared line that starts a detached run matched (main reads it).
 RUN_STARTED=0
+# 1 once a planwright or repository script other than a detached run's status
+# passed (main reads it beside RUN_STARTED).
+SCRIPT_RAN=0
 # 1 while the segment being verified is an own-unit partner: git add or
 # commit through the own-branch arm, or a gate task (fin reads it).
 OU_PARTNER=0
@@ -8408,9 +8411,17 @@ verify_simple() {
   # is read only after a match, so a command no declaration names never pays
   # for the root lookup.
   ! names_step_script || return 1
+  local starts=0
   for ((i = 0; i < swn; i++)); do
-    ! ci_has "${sw[i]##*/}" detached-run.sh || RUN_STARTED=1
+    ! ci_has "${sw[i]##*/}" detached-run.sh || starts=1
   done
+  if [ "$starts" = 1 ]; then
+    RUN_STARTED=1
+  else
+    for ((i = 0; i < swn; i++)); do
+      ! is_trusted_script "${sw[i]}" "$HOOK_CWD" || SCRIPT_RAN=1
+    done
+  fi
   [ "$partner" = 1 ] || {
     ARM_ACT=1
     return 0
@@ -9312,6 +9323,10 @@ ou_script_kind() {
   if bound_script_kind "$1" && [ "$BOUND_KIND" = test ]; then
     return 0
   fi
+  case $1 in
+    */detached-run.sh) ;; # handed_call passed its status read alone
+    *) SCRIPT_RAN=1 ;;
+  esac
   if is_repo_script "$1" "$HOOK_CWD"; then
     OU_PARTNER=1
     RUN_SEEN=1
@@ -10012,6 +10027,7 @@ main() {
   SCANNED=0
   BM_TEST=0
   RUN_STARTED=0
+  SCRIPT_RAN=0
 
   analyze_command "$cmd" 0 || return 0
   [ "$COMMITTED_USED" = 0 ] || [ "$OB_TOUCH" = 0 ] || return 0
@@ -10025,9 +10041,9 @@ main() {
   } || return 0
   # A started run is still going when the start returns, so nothing in its
   # command waits for its result: no act on the worktree, its branch or its
-  # pull request shares the command.
+  # pull request shares the command, nor any script that may make one.
   [ "$RUN_STARTED" = 0 ] || {
-    [ "$AUDIT_OB" = 0 ] && [ "$AUDIT_OU" = 0 ] && [ "$AUDIT_BM" = 0 ]
+    [ "$SCRIPT_RAN" = 0 ] && [ "$AUDIT_OB" = 0 ] && [ "$AUDIT_OU" = 0 ] && [ "$AUDIT_BM" = 0 ]
   } || return 0
   # An own-unit act shares its command only with a cd into the worktree,
   # read-only segments, a step-context export, an installed step script or
