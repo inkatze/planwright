@@ -991,3 +991,52 @@ func TestAStepsNameIsMaskedAsItWasWritten(t *testing.T) {
 		t.Errorf("got %q, want %q", got, want)
 	}
 }
+
+func TestOnlyAStepsOwnLastEndStopsItsPoint(t *testing.T) {
+	t.Parallel()
+	report := func(point, step, outcome string) store.StepRecord {
+		return store.StepRecord{Point: point, Step: step, Outcome: outcome}
+	}
+	for name, c := range map[string]struct {
+		state   string
+		reports []store.StepRecord
+		want    string
+	}{
+		"failed":                 {"ended", []store.StepRecord{report("convergence", "polish", steps.OutcomeFailed)}, "polish"},
+		"failed, begun again":    {"begun", []store.StepRecord{report("convergence", "polish", steps.OutcomeFailed)}, ""},
+		"another point's":        {"ended", []store.StepRecord{report("convergence", "polish", steps.OutcomePassed), report("pre-pr", "polish", steps.OutcomeFailed)}, ""},
+		"another step's":         {"ended", []store.StepRecord{report("convergence", "polish", steps.OutcomePassed), report("convergence", "more", steps.OutcomeFailed)}, ""},
+		"failed, then it passed": {"ended", []store.StepRecord{report("convergence", "polish", steps.OutcomeFailed), report("convergence", "polish", steps.OutcomePassed)}, ""},
+	} {
+		if got := stopper(store.StepPoint{Point: "convergence", Steps: []store.StepState{step("polish", c.state)}}, c.reports); got != c.want {
+			t.Errorf("%s: the point is stopped by %q, want %q", name, got, c.want)
+		}
+	}
+}
+
+func TestAWorkerMarkedDoneWhoseStepStoppedItHasNoLine(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	f.worker("one", "alpha:1")
+	f.at("one", "convergence", step("polish", "ended"))
+	f.must(f.UpdateStepRun(t.Context(), "/work/one", "run", func(r *store.StepRun) error {
+		r.Records = []store.StepRecord{{Seq: 1, Name: "1", Point: "convergence", Step: "polish", Outcome: steps.OutcomeFailed, Body: []byte("x")}}
+		return nil
+	}))
+	f.must(f.Complete(t.Context(), "one"))
+	equal(t, f.lines(unjoined{}))
+}
+
+func TestAUnitIsMarkedDoneOnlyWhenAllItsSessionsAre(t *testing.T) {
+	t.Parallel()
+	points := []store.StepPoint{{Point: "convergence", State: "resolved"}}
+	for _, first := range []bool{true, false} {
+		u := speaker{}.units(host{}, []store.PanelWorker{
+			{ID: "a", Unit: "alpha:1", Completed: first, Points: points},
+			{ID: "b", Unit: "alpha:1", Completed: !first, Points: points},
+		}, nil)
+		if len(u) != 1 || strings.Contains(u[0].doing(), "marked as done") {
+			t.Errorf("a unit with one session not marked done reads %+v", u)
+		}
+	}
+}

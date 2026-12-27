@@ -464,3 +464,31 @@ test("with no open pull request of the operator's, the pull requests card speaks
   await boot($, w)
   expect(under(await pane($), 'Pull requests', 'Waiting on my review')).toEqual(['None of yours is open.'])
 })
+
+test('a review list cut short says so, and proves nothing about what it leaves out', async ($, on) => {
+  const asked = reviews().map(r => r.replace('waiting\t0', 'waiting\t3')).concat('review-waiting\tacme/widgets\t12\tready\tdave\t5400\tRework the docs')
+  const w = world(on, { digest: core('core\tok', READY, ...asked) })
+  await boot($, w)
+  const texts = await pane($)
+  expect(under(texts, 'Waiting on you', 'In flight')).toEqual([`Ready to merge: Add the widget (#7 in acme/widgets)${READ}`])
+  expect(under(texts, 'Waiting on my review', 'Recent decisions')).toEqual(['#12 Rework the docs · from dave · 90m', 'and more'])
+})
+
+test('a long review request and a long decision go on indented too', async ($, on) => {
+  const long = 'Move the docs to the new site before the release is out, and say so in the notes'
+  const asked = reviews().map(r => r.replace('waiting\t0', 'waiting\t1')).concat(`review-waiting\tacme/widgets\t12\tready\tdave\t5400\t${long}`)
+  const digest = digestText({ extra: ['core\tok', ...asked] }).replace(SHELL, '').replace(/^(decision\t[^\t]*\t[^\t]*\t).*$/gm, `$1${long}`)
+  const w = world(on, { digest })
+  await boot($, w)
+  const ui = await $.ui.mount({ ...PANE, props: { ...PANE.props, bodyColumns: 40 }, surface: 'terminal' })
+  const texts = await textsOf(ui)
+  await ui.unmount()
+  for (const [title, next, head] of [
+    ['Waiting on my review', 'Recent decisions', /^#12 /],
+    ['Recent decisions', 'Limits and upkeep', /^[0-9]{4}-/],
+  ] as const) {
+    const rows = under(texts, title, next)
+    expect(rows.filter(r => /^ {2}\S/.test(r)).length).toBeGreaterThan(1)
+    expect(rows.filter(r => !head.test(r) && !/^ {2}\S/.test(r))).toEqual([])
+  }
+})

@@ -86,7 +86,7 @@ func TestThePanelReadsTheProgramsOwnOpenWorkers(t *testing.T) {
 		if want := w.ID == "finished"; w.Completed != want {
 			t.Errorf("%s: marked done reads as %v", w.ID, w.Completed)
 		}
-		if want := w.ID == "a" || w.ID == "finished"; w.Launched && !want {
+		if want := w.ID == "a" || w.ID == "finished"; w.Launched != want {
 			t.Errorf("%s: launched by the core reads as %v", w.ID, w.Launched)
 		}
 	}
@@ -609,5 +609,33 @@ func TestThePanelReadsNoStoreThroughALinkHoweverItIsWritten(t *testing.T) {
 		if _, err := ReadPanel(t.Context(), dir, panelBusy, "alpha"); !errors.Is(err, ErrPermissions) {
 			t.Errorf("the store at %q reads as %v", dir, err)
 		}
+	}
+}
+
+func TestAPromptWhoseQuestionsAreAllOnAScreenIsNotReadAsHeldToo(t *testing.T) {
+	t.Parallel()
+	o := options(t)
+	s := open(t, o)
+	s.records(t, SwitchOn)
+	p := people{t, s}
+	p.attended("desk", call.TmuxSession)
+	p.mc("mc", "alpha")
+	p.worker("w", "alpha", "mc")
+	s.raise(t, Routing{Timer: time.Minute}, "p", KindPrompt, "w", `{"request":{"tool_name":"AskUserQuestion","input":{"questions":[`+selector("One?")+","+selector("Two?")+`]}}}`)
+	s.show(t, "desk", "use-1", selector("One?"), selector("Two?"))
+	r := readPanel(t, o)
+	if got := questionsOf(r); !slices.Equal(got, []string{"w: One?", "w: Two?"}) || len(r.Held)+len(r.Waiting) > 0 {
+		t.Errorf("the questions read %q beside the held %+v and the items %+v", got, r.Held, r.Waiting)
+	}
+}
+
+func TestAWorkerWithNoBranchOnRecordKeepsItsRun(t *testing.T) {
+	t.Parallel()
+	o := options(t)
+	s := open(t, o)
+	launched(t, s, Session{ID: "a", Type: call.HeadlessWorker, Program: "alpha", Worktree: "/w"}, Launch{})
+	openRun(t, s, "/w", "b", "r1", "convergence")
+	if w := readPanel(t, o).Workers; len(w) != 1 || len(w[0].Points) != 1 {
+		t.Errorf("the worker reads %+v", w)
 	}
 }
