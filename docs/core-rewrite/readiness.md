@@ -91,9 +91,10 @@ head is in another repository (a fork's, which can share the branch's
 name): a row is judged only for its own pull request.
 
 `spec_root`, which says where a unit's `tasks.md` is, is read from the same
-layers and never from the row. Unset, it is `specs`. An absolute or home path,
-one that leaves the repository, or one that cannot be read names no
-`tasks.md`, and then no commit after the review is a park.
+layers and never from the row. Unset, it is `specs`; a malformed adopter layer
+counts as setting none. An absolute or home path, one that leaves the
+repository, or a repository layer that cannot be read or holds a malformed one
+names no `tasks.md`, and then no commit after the review is a park.
 
 ## Callers
 

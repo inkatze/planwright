@@ -159,7 +159,7 @@ THE WALK refuses, each failure one line:
     same answer scripts/ready-flip.sh goes by. The review runs on the draft,
     fired by a review request or the bot-review label once the other checks
     are green, and the flip waits for it, so a ready pull request can merge at once: a draft with none is told
-    to request it (request-review, below), a ready one with none is refused.
+    how to start it (request-review, below), a ready one with none is refused.
     A spec-only draft (below) is not asked: its flip fires the review, as the
     kickoff flip does, and once ready it needs that run like any other. The
     run, like any check, must be green, and its findings answered; one still

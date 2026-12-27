@@ -57,8 +57,8 @@ Usage:
 
 A HEAD IS REVIEWED by any one of
   - a check run named PR-Agent on it that finished SUCCESS or NEUTRAL, or
-    SKIPPED with the opt-out row. The check decides alone, with no comment
-    read for it. A commit status of that name is no run;
+    SKIPPED with the opt-out row. The check decides alone, whatever the
+    comments say. A commit status of that name is no run;
   - a run a comment started (event issue_comment), whose check sits on another
     commit, on a head with no PR-Agent check of its own unless the opt-out
     row is there: the latest marker github-actions[bot] wrote for the attempt
