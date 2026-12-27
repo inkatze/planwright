@@ -51,6 +51,8 @@ type still struct {
 	fail func()
 }
 
+// step is no shorter than the sessions package's poll: a longer poll would hang
+// a test here instead of failing it.
 const step = 100 * time.Millisecond
 
 func (s still) After(d time.Duration) <-chan time.Time {
@@ -210,9 +212,9 @@ func (h *fleetHost) pushes() []string {
 }
 
 // exited registers a worker whose process was the test's own and has exited,
-// and gives its handle. A collection ends every process of this user that
-// carries the handle, so it is one no other process has, those of another
-// package's tests included.
+// and gives its handle. A collection ends processes of this user by the handle
+// they carry, whoever started them, so it is one no other process has, those of
+// another package's tests included.
 func (h *fleetHost) exited() string {
 	h.t.Helper()
 	id := "w-" + rand.Text()
