@@ -983,3 +983,11 @@ func TestASessionInAWorktreeOfTwoUnitsIsOfNeither(t *testing.T) {
 		}
 	}
 }
+
+func TestAStepsNameIsMaskedAsItWasWritten(t *testing.T) {
+	t.Parallel()
+	u := &unit{state: proc.Alive, at: proc.Alive, points: []store.StepPoint{{Point: "convergence", State: "resolved", Steps: []store.StepState{step("sk-abcdefghijklmnopqrstuvwx", "begun")}}}}
+	if got, want := u.doing(), "reviewing the work, at the step [redacted:token]"; got != want {
+		t.Errorf("got %q, want %q", got, want)
+	}
+}
