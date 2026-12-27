@@ -95,7 +95,7 @@ READY_SPEC="state,ready flip,$FLIP_T require,pr-agent"
 POST_PR_GAP="cadence,gap,post-pr,incomplete,-"
 
 BOT_DUE="pending${tab}bot-review${tab}no PR-Agent run at 111111111111; request a review (scripts/request-reviewer.sh) on the draft, then wait for the run it fires"
-POST_PR_WAITS="; pending the bot review (PR-Agent) a review request fires, which a post-pr step may wait on"
+POST_PR_WAITS="; pending the bot review (PR-Agent), which a post-pr step may wait on"
 GREEN_RUN="check,PR-Agent,SUCCESS"
 
 # ---------------------------------------------------------------------------
@@ -370,7 +370,7 @@ marker_refused "attempt of another workflow" "run attempt 4475.3 belongs to ci, 
 walk_rows "ready, a refused marker beside a good one" $READY "botmark,alice,9.1,$H,success,2026-11-18T01:10:00Z" "$MARK" "$ATT"
 expect_rc "one good marker is enough" 0
 walk_rows "ready, no flip time, comment run's marker" "state,ready" "require,pr-agent" "$MARK" "$ATT"
-expect_rc "a pull request opened ready has no flip to date the re-run against" 0
+expect_rc "a pull request opened ready has no flip to date the run against" 0
 # shellcheck disable=SC2086
 walk_rows "draft, comment run's marker" $DRAFT "$MARK" "$ATT"
 expect_eq "a draft's marker naming its head is its bot review" "ready${tab}$H"

@@ -59,8 +59,9 @@ THE EVIDENCE file (collect writes it; a fixture may stand in) opens with
                                       COPIED path carries the path it came
                                       from when the forge's file list
                                       named one
-  check<TAB><name><TAB><state>        one per individual check context,
-                                      its latest run only (a re-run
+  check<TAB><name><TAB><state>[<TAB>status]
+                                      one per individual check context, a
+                                      commit status marked so; its latest run only (a re-run
                                       supersedes the runs before it), but
                                       not a check ready_base_state_checks
                                       names (it describes the base), nor a
@@ -594,7 +595,7 @@ END {
   if (reviewdue) {
     print "request-review\t" head
     print "pending\tbot-review\tno PR-Agent run at " substr(head, 1, 12) "; " advice " on the draft, then wait for the run it fires" mwhy
-    for (i = 1; i <= np; i++) print "pending\tpost-pr\t" pend[i] "; pending the bot review (PR-Agent) a review request fires, which a post-pr step may wait on"
+    for (i = 1; i <= np; i++) print "pending\tpost-pr\t" pend[i] "; pending the bot review (PR-Agent), which a post-pr step may wait on"
     for (i = 1; i <= nb; i++) print "bypass\t" byp[i]
     exit 4
   }

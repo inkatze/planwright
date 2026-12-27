@@ -19,8 +19,9 @@ Usage:
                      [--read-seconds <n>]
       print the evidence rows the forge holds beside the check rollup. Each
       read ends after --read-seconds (default 0, no bound); one that fails
-      prints botunread in place of its rows, never part of them. --repo also
-      takes gh's own {owner}/{repo}, the checkout's repository.
+      prints botunread in place of its rows, never part of them, except an
+      attempt's, which prints no row. --repo also takes gh's own
+      {owner}/{repo}, the checkout's repository.
         botmark<TAB><login><TAB><run>.<attempt><TAB><head><TAB><status><TAB><time><TAB><author>
             one per run marker comment (`<!-- pr-agent-run: ... -->`, the
             line .github/workflows/pr-agent.yml writes; change them together)

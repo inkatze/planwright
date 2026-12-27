@@ -183,13 +183,13 @@ hasnt "a person's marker never leads to an attempt read" "botattempt${tab}9.1"
 if grep -q 'actions/runs/9/attempts' "$tmp/gh.calls"; then fail "a person's marker led to an attempt read"; else ok "and no such read is made"; fi
 hasnt "a marker at another head leads to no attempt read" "botattempt${tab}5.1"
 if grep -q 'pulls/7/files' "$tmp/gh.calls"; then fail "a pull request with no rename had its REST file list read"; else ok "the REST file list is read only for a rename or copy"; fi
-# The collector parses the marker line the PR-Agent workflow writes, which the
-# fixture comments above copy; a change to the workflow's line must reach both.
+# scripts/bot-review.sh parses the marker line the PR-Agent workflow writes, which
+# the fixture comments above copy; a change to the workflow's line must reach both.
 # shellcheck disable=SC2016 # the workflow's literal shell text
 if grep -qF 'marker="<!-- pr-agent-run: id=$GITHUB_RUN_ID.$GITHUB_RUN_ATTEMPT head=$HEAD_SHA status=$STATUS -->"' "$repo_root/.github/workflows/pr-agent.yml"; then
-  ok "the PR-Agent workflow writes the marker line the collector parses"
+  ok "the PR-Agent workflow writes the marker line scripts/bot-review.sh parses"
 else
-  fail "the PR-Agent workflow's marker line changed: update collect's marker read and this fixture"
+  fail "the PR-Agent workflow's marker line changed: update scripts/bot-review.sh and this fixture"
 fi
 if grep -q 'pr ready' "$tmp/gh.calls" 2>/dev/null; then fail "a flip was attempted"; else ok "nothing flips a pull request"; fi
 mkdir -p "$repo/.github/workflows"

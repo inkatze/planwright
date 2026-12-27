@@ -1006,8 +1006,8 @@ pred_ci() {
       | /bin/bash "$SCRIPTS/bot-review.sh" starts 2>/dev/null) || starts=-
   fi
   # The read count bounds the wait, and so does the clock: every nap here ends
-  # by the deadline, so only a head re-read, which naps on its own, can
-  # overrun it, by that re-read's pauses.
+  # by the deadline. A head re-read, which naps on its own, can overrun it by
+  # its pauses, and a read of the bot-review evidence by that read's own bound.
   while :; do
     i=$((i + 1))
     raw=$(gh pr view "$PR" --json headRefOid,statusCheckRollup,labels,author,isCrossRepository,url 2>/dev/null) || raw=''
