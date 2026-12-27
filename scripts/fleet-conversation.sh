@@ -1,42 +1,7 @@
 #!/bin/sh
 # fleet-conversation.sh — what a stream-json session has read, from the
 # conversation file Claude Code keeps, for a restart that must send an unread
-# instruction again and a read one never.
-#
-# Usage:
-#   fleet-conversation.sh file <session-id>
-#   fleet-conversation.sh read <conversation> <kept-dir>
-#   fleet-conversation.sh waiting <conversation> <from-byte> <kept-dir>
-#       <events> <from-byte>
-#   fleet-conversation.sh holds <conversation> <message-id>
-#
-# `file` prints the session's conversation file. `read` prints one line per
-# kept instruction (<kept-dir>/<id>.frame, the user frame as it was sent, and
-# <id>.from, how many bytes the conversation file held just before):
-# `read <id>`, `unread <id>` or `open <id>`. `waiting` prints one line per
-# reason the session cannot be restarted: `other <n>` (messages of another
-# sender not read yet), `held <n>` (messages the session holds back) or
-# `open <why>`. `holds` succeeds when the session read that message.
-#
-# HOW A MESSAGE IS HELD THERE (measured on Claude Code 2.1.358):
-#   - read in its own turn: a `user` record whose uuid is the frame's;
-#   - read in the middle of a turn: an attachment `queued_command` whose
-#     source_uuid is the frame's;
-#   - several read together at a turn's end: ONE `user` record under the last
-#     one's uuid, with each message as a text block of its own. The others are
-#     found by their text, only in such a record and only past the place the
-#     instruction was sent at: the same words may have been read before. Equal
-#     texts are counted, never guessed apart;
-#   - not read yet: a `queue-operation` `enqueue` with no text and no id. A
-#     `dequeue` or `remove` follows when it is read, whoever sent it. One left
-#     by a session that ended stays for good and is not delivered again, so
-#     the queue is counted from where the latest run began;
-#   - held back for approval: nothing here. The event stream says so, in
-#     `peer_message_hold` events, the latest one of a hold_id speaking. Only
-#     `released` is known to end a hold; any other state counts as held.
-# A frame still in the input pipe is in neither file: it is unread. Which of
-# the kept instructions are in the queue is read from the event stream's
-# `command_lifecycle`; a queue count they do not explain is another sender's.
+# instruction again and a read one never. The verbs are in usage() below.
 #
 # A replay receipt is not evidence here: the session writes it a moment before
 # the file, and can stop between the two.
@@ -54,7 +19,23 @@ die() {
   exit "${2:-2}"
 }
 usage() {
-  die 'usage: file <session-id> | read <conversation> <kept-dir> | waiting <conversation> <from> <kept-dir> <events> <from> | holds <conversation> <message-id>'
+  cat >&2 <<'USAGE'
+usage:
+  fleet-conversation.sh file <session-id>
+      print the session's conversation file
+  fleet-conversation.sh read <conversation> <kept-dir>
+      one line per kept instruction: `read <id>`, `unread <id>` or `open <id>`.
+      <kept-dir>/<id>.frame is the user frame as it was sent, <id>.from how
+      many bytes the conversation file held just before
+  fleet-conversation.sh waiting <conversation> <from-byte> <kept-dir>
+      <events> <from-byte>
+      one line per reason the session cannot be restarted: `other <n>`
+      (messages of another sender not read yet), `held <n>` (messages the
+      session holds back) or `open <why>`
+  fleet-conversation.sh holds <conversation> <message-id>
+      succeed when the session read that message
+USAGE
+  exit 2
 }
 valid_id() {
   case $1 in '' | -* | *[!A-Za-z0-9-]*) return 1 ;; esac
@@ -76,9 +57,14 @@ command -v jq >/dev/null 2>&1 || die 'jq is needed to read a conversation' 3
 verb=${1:-}
 [ $# -eq 0 ] || shift
 
+# Measured on Claude Code 2.1.358: a message read in its own turn is a `user`
+# record whose uuid is the frame's; one read in the middle of a turn is an
+# attachment `queued_command` whose source_uuid is the frame's.
+#
 # The records that show a message as read: `<place> <id> <blocks> <text-as-json>`
 # lines, one per text block, a record with no text giving one with a null. A
 # line that does not parse gives `<place> ! 0 null`.
+# shellcheck disable=SC2016 # jq's variables, not the shell's
 read_records='
   index("\t") as $i | .[:$i] as $at | .[$i + 1:]
   | (try fromjson catch null)
@@ -113,6 +99,12 @@ scratch() {
 }
 
 # judge <conversation> <kept-dir>: the lines `read` prints.
+#
+# Messages read together at a turn's end are ONE `user` record under the last
+# one's uuid, each a text block of its own (measured on 2.1.358). The others
+# are found by their text, only in such a record and only past the place the
+# instruction was sent at: the same words may have been read before. Equal
+# texts are counted, never guessed apart.
 judge() {
   set +f
   : >"$work/kept"
@@ -161,7 +153,7 @@ judge() {
 
 case $verb in
   file)
-    [ $# -eq 1 ] && valid_id "$1" || usage
+    { [ $# -eq 1 ] && valid_id "$1"; } || usage
     base=${CLAUDE_CONFIG_DIR:-${HOME:-}/.claude}/projects
     [ -d "$base" ] || die 'no conversation folder' 3
     found=$(find "$base" -mindepth 2 -maxdepth 2 -type f -name "$1.jsonl" -print 2>/dev/null)
@@ -174,7 +166,7 @@ case $verb in
     printf '%s\n' "$found"
     ;;
   holds)
-    [ $# -eq 2 ] && valid_id "$2" || usage
+    { [ $# -eq 2 ] && valid_id "$2"; } || usage
     readable "$1" || die 'the conversation file cannot be read' 3
     scratch
     # The cheap look first: a conversation is long and most looks find nothing.
@@ -188,7 +180,7 @@ case $verb in
     if whole "$1"; then judge "$1" "$2"; else judge "$1" "$2" | sed 's/^unread /open /'; fi
     ;;
   waiting)
-    [ $# -eq 5 ] && valid_from "$2" && valid_from "$5" || usage
+    { [ $# -eq 5 ] && valid_from "$2" && valid_from "$5"; } || usage
     readable "$1" || die 'the conversation file cannot be read' 3
     readable "$4" || die 'the event stream cannot be read' 3
     [ "$(wc -c <"$1")" -ge "$2" ] && [ "$(wc -c <"$4")" -ge "$5" ] || die 'a file is shorter than it was when the session started' 3
@@ -200,6 +192,10 @@ case $verb in
     judge "$1" "$3" >"$work/judged"
     sed -n 's/^open /open instruction /p' "$work/judged"
 
+    # A message held back for approval is in the event stream alone, as
+    # `peer_message_hold` events, the latest one of a hold_id speaking. Only
+    # `released` is known to end a hold; any other state counts as held.
+    #
     # A last line still being written is left for the next look at the stream.
     tail -c "+$(($5 + 1))" "$4" | grep -F -e '"peer_message_hold"' -e '"command_lifecycle"' >"$work/events" || :
     jq -R -r 'fromjson
@@ -215,6 +211,13 @@ case $verb in
         for (h in s) if (s[h] != "released") n++
         if (n) print "held " n
       }' "$work/states"
+    # A message not read yet is a `queue-operation` `enqueue` with no text and
+    # no id; a `dequeue` or `remove` follows when it is read, whoever sent it.
+    # One left by a session that ended stays for good and is not delivered
+    # again, so the count starts where the latest run began. The kept
+    # instructions in the queue are told by `command_lifecycle`; a count they
+    # do not explain is another sender's. A frame still in the input pipe is
+    # in neither file: it is unread.
     tail -c "+$(($2 + 1))" "$1" | grep -F '"queue-operation"' | jq -R -r 'fromjson
       | select(.type == "queue-operation") | .operation // "-"' >"$work/queue" 2>/dev/null || {
       printf 'open the message queue cannot be read\n'

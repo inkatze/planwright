@@ -1,23 +1,7 @@
 #!/bin/sh
 # fleet-restart-check.sh — what a restart must leave as it was: recorded
-# before the session is stopped, compared after it was resumed.
-#
-# Usage:
-#   fleet-restart-check.sh take <out-dir> <worktree> <conversation> [<pid>...]
-#   fleet-restart-check.sh compare <out-dir> <worktree> <conversation>
-#
-# `take` records into <out-dir>, made fresh: the start of each process named
-# (`processes`), the length and digest of the conversation file, the
-# worktree's head and branch, the entries of its index, and a digest of every
-# changed or untracked file git does not ignore. It is done within
-# PLANWRIGHT_RESTART_RECORD_SECONDS (default 60) or it is not done: a restart
-# whose record is not complete never begins. A directory that is no git
-# worktree has no head, index or files, and is recorded as that.
-#
-# `compare` prints the name of each difference, one per line: `the head`,
-# `the branch`, `the index`, `the start of the conversation file`, or
-# `the file <path>`. A conversation that only grew, and an index git refreshed
-# without changing an entry, are no difference. Nothing is repaired.
+# before the session is stopped, compared after it was resumed. Nothing is
+# repaired. The verbs are in usage() below.
 #
 # Exit: 0 recorded, or no difference; 1 differences; 2 usage; 3 it could not
 # be recorded or compared, the time limit included.
@@ -36,7 +20,23 @@ die() {
   exit "${2:-2}"
 }
 usage() {
-  die 'usage: take <out-dir> <worktree> <conversation> [<pid>...] | compare <out-dir> <worktree> <conversation>'
+  cat >&2 <<'USAGE'
+usage:
+  fleet-restart-check.sh take <out-dir> <worktree> <conversation> [<pid>...]
+      record into <out-dir>, made fresh: the start of each process named, the
+      length and digest of the conversation file, the worktree's head and
+      branch, the entries of its index, and a digest of every changed or
+      untracked file git does not ignore. Done within
+      PLANWRIGHT_RESTART_RECORD_SECONDS (default 60) or not done. A directory
+      that is no git worktree has no head, index or files, and is recorded as
+      that
+  fleet-restart-check.sh compare <out-dir> <worktree> <conversation>
+      print the name of each difference, one per line: `the head`, `the
+      branch`, `the index`, `the start of the conversation file`, or `the file
+      <path>`. A conversation that only grew, and an index git refreshed
+      without changing an entry, are no difference
+USAGE
+  exit 2
 }
 
 if command -v sha256sum >/dev/null 2>&1; then

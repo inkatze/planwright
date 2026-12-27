@@ -6,10 +6,6 @@
 # Usage: sandbox-launch.sh --kind worker|mission-control --worktree <dir>
 #          --scratch <dir> --settings <file> --state <dir> [--probe yes]
 #
-# --probe answers for a session that still runs: the same decision and the
-# same settings file, under a --state of the caller's own, with the session's
-# spool left alone.
-#
 # The core renders the profile for the session's worktree and scratch,
 # admits the launch or refuses it, logs which, and writes the launch's
 # settings with the profile merged in under the state directory. The spool
@@ -33,10 +29,13 @@ script_dir=$(cd -- "$(dirname -- "$0")" && pwd -P) || exit 2
 root=${script_dir%/*}
 
 usage() {
-  printf '%s\n' "usage: $me --kind worker|mission-control --worktree <dir> --scratch <dir> --settings <file> --state <dir>" >&2
+  printf '%s\n' "usage: $me --kind worker|mission-control --worktree <dir> --scratch <dir> --settings <file> --state <dir> [--probe yes]" >&2
   exit 2
 }
 
+# --probe answers for a session that still runs: the same decision and the
+# same settings file, under a --state of the caller's own, with the session's
+# spool left alone.
 kind='' worktree='' scratch='' settings='' state='' probe=''
 while [ $# -gt 0 ]; do
   [ $# -ge 2 ] || usage

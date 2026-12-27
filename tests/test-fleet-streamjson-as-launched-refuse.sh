@@ -14,6 +14,7 @@
 #   b5 (REQ-H1.7): a record before the stop that cannot be made in time.
 #   b6 (REQ-H1.8): a pending prompt, which stays as it is.
 #   b7 (REQ-H1.8): the plain form does not ask any of this.
+unset CDPATH
 here=$(cd "$(dirname "$0")" && pwd)
 # shellcheck source=tests/lib/fleet-as-launched-fixture.sh
 . "$here/lib/fleet-as-launched-fixture.sh"
@@ -39,7 +40,7 @@ refused() {
   grep -q 'left running' "$tmp/err" || fail "$rf_what: the refusal does not say the session still runs: $(cat "$tmp/err")"
   ! grep -qE "$secret|[0-9a-f]{40}" "$tmp/err" || fail "$rf_what: the refusal prints a value or a digest: $(cat "$tmp/err")"
   alive "$pid" && [ "$(starts)" = "$n" ] || fail "$rf_what: the session was stopped"
-  [ ! -e "$wdir/restart" ] && [ ! -e "$wdir/steers-settled" ] && cmp -s "$wdir/steer-acks" "$tmp/acks" \
+  { [ ! -e "$wdir/restart" ] && [ ! -e "$wdir/steers-settled" ] && cmp -s "$wdir/steer-acks" "$tmp/acks"; } \
     || fail "$rf_what: the refusal left something behind"
 }
 
@@ -91,7 +92,8 @@ refused 'b3: a half record' 3 'not certain what it has read'
 rm "$conv"
 refused 'b3: no conversation file' 3 'conversation file cannot be read'
 cp "$tmp/conv" "$conv"
-mkdir "$tmp/kept" && mv "$wdir/kept/$steer_id".* "$tmp/kept/"
+mkdir "$tmp/kept"
+mv "$wdir/kept/$steer_id".* "$tmp/kept/"
 refused 'b3: a steer that was not kept' 3 "instruction $(printf '%s' "$steer_id" | cut -c1-8) was not kept"
 mv "$tmp/kept/$steer_id".* "$wdir/kept/"
 echo "ok: b3 a conversation file that cannot answer is refused (REQ-H1.7)"

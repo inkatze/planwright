@@ -46,6 +46,7 @@ mkdir -p "$cfg/plugins/cache/m/other/1/hooks" "$cfg/plugins/cache/m/other/1/skil
   "$root/scripts" "$root/hooks" "$root/config" "$state"
 git -c init.defaultBranch=main init -q "$wt" || fail "cannot create the repository"
 
+# shellcheck disable=SC2016 # expanded by the hook that runs it
 printf '{"permissions":{"allow":["Bash(ls:*)"],"defaultMode":"default"},"theme":"dark","hooks":{"PreToolUse":[{"hooks":[{"type":"command","command":"$HOME/.claude/scripts/gate.sh"}]}]},"enabledPlugins":{"other@m":true,"quiet@m":true,"off@m":false}}\n' >"$cfg/settings.json"
 printf '#!/bin/sh\nexit 0\n' >"$cfg/scripts/gate.sh"
 printf '{"permissions":{"deny":["Read(x)"]}}\n' >"$wt/.claude/settings.json"
@@ -53,6 +54,7 @@ printf '{"mcpServers":{"a":{"command":"a"}},"numStartups":3,"projects":{"%s":{"m
 printf '{"mcpServers":{"p":{"command":"p"}}}\n' >"$wt/.mcp.json"
 other="$cfg/plugins/cache/m/other/1"
 quiet="$cfg/plugins/cache/m/quiet/1"
+# shellcheck disable=SC2016 # expanded by the hook that runs it
 printf '{"hooks":{"PreToolUse":[{"hooks":[{"type":"command","command":"${CLAUDE_PLUGIN_ROOT}/hooks/h.sh"}]}]}}\n' >"$other/hooks/hooks.json"
 printf '#!/bin/sh\nexit 0\n' >"$other/hooks/h.sh"
 printf -- '---\nname: s\nallowed-tools: Read\n---\nbody\n' >"$other/skills/s/SKILL.md"
@@ -60,6 +62,7 @@ printf -- '---\nname: q\nallowed-tools: Read\n---\nbody\n' >"$quiet/skills/q/SKI
 printf -- '---\nname: mine\nallowed-tools: Read\n---\nbody\n' >"$cfg/skills/mine/SKILL.md"
 printf '{"version":2,"plugins":{"other@m":[{"scope":"user","installPath":"%s"}],"quiet@m":[{"scope":"user","installPath":"%s"}]}}\n' \
   "$other" "$quiet" >"$cfg/plugins/installed_plugins.json"
+# shellcheck disable=SC2016 # expanded by the hook that runs it
 printf '{"hooks":{"PreToolUse":[{"hooks":[{"type":"command","command":"\\"${CLAUDE_PLUGIN_ROOT}\\"/scripts/judge.sh"}]}]}}\n' >"$root/hooks/hooks.json"
 # shellcheck disable=SC2016 # expanded by the fixture script, were it run
 printf '#!/bin/sh\n. "$d/judge-lib.sh"\n' >"$root/scripts/judge.sh"

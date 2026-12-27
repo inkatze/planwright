@@ -11,6 +11,7 @@
 #       terminal; a person's sends each message once, in order, and a second
 #       one sends nothing.
 #   e4 (REQ-H1.7): another session id in the first event holds them back too.
+unset CDPATH
 here=$(cd "$(dirname "$0")" && pwd)
 # shellcheck source=tests/lib/fleet-as-launched-fixture.sh
 . "$here/lib/fleet-as-launched-fixture.sh"
@@ -107,6 +108,6 @@ steer 'kept back' || fail "e4: $(cat "$tmp/err")"
 rc=0
 sj SHIM_SID=22222222-2222-3333-4444-555555555555 -- relaunch "$w" --as-launched --grace 2 >"$tmp/out" 2>"$tmp/err" || rc=$?
 [ "$rc" = 5 ] || fail "e4: exit $rc, want 5: $(cat "$tmp/err")"
-grep -q 'another id' "$tmp/err" && grep -q "$(printf '%s' "$steer_id" | cut -c1-8)" "$tmp/err" || fail "e4: the report says $(cat "$tmp/err")"
+{ grep -q 'another id' "$tmp/err" && grep -q "$(printf '%s' "$steer_id" | cut -c1-8)" "$tmp/err"; } || fail "e4: the report says $(cat "$tmp/err")"
 ! grep -q 'kept back' "$claude/projects/work/22222222-2222-3333-4444-555555555555.jsonl" || fail "e4: an instruction went to the other session"
 echo "ok: e4 another session id holds the instructions back (REQ-H1.7)"

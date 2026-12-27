@@ -40,7 +40,7 @@ printf 'ignored\n' >"$wt/.gitignore"
 printf 'one\n' >"$wt/tracked"
 printf 'two\n' >"$wt/other"
 printf 'three\n' >"$wt/staged"
-g add -A && g commit -qm start || fail "cannot commit"
+{ g add -A && g commit -qm start; } || fail "cannot commit"
 printf 'changed\n' >"$wt/tracked"
 printf 'new\n' >"$wt/new file"
 printf 'x\n' >"$wt/ignored"
@@ -128,10 +128,7 @@ refused() { # <what> <args of take>...
   [ "$rf_rc" = 3 ] || fail "k4: $rf_what must be exit 3, got $rf_rc"
   [ ! -e "$tmp/rec/complete" ] || fail "k4: $rf_what left a record that reads complete"
 }
-sleep 0 &
-gone=$!
-wait "$gone"
-refused 'a process that is gone' "$gone"
+refused 'a process that is gone' 999999999
 mv "$conv" "$tmp/conv-aside"
 refused 'no conversation file'
 mv "$tmp/conv-aside" "$conv"

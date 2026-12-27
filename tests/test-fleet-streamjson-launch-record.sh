@@ -10,6 +10,7 @@
 #   w4 (REQ-H1.7): a steer that was not delivered is not kept.
 #   w5 (REQ-H1.8): a resume adds its own start and versions; a fresh launch
 #       keeps nothing of the session before it.
+unset CDPATH
 here=$(cd "$(dirname "$0")" && pwd)
 # shellcheck source=tests/lib/fleet-as-launched-fixture.sh
 . "$here/lib/fleet-as-launched-fixture.sh"
@@ -33,7 +34,7 @@ echo "ok: w1 a launch records what it was given, the versions, its start and its
 # w3: idle, so each is read at once; the second under an override.
 steer 'read me' || fail "w3: the steer failed: $(cat "$tmp/err")"
 first=$steer_id
-[ -f "$wdir/kept/$first.frame" ] && grep -q 'read me' "$wdir/kept/$first.frame" || fail "w3: the steer was not kept"
+{ [ -f "$wdir/kept/$first.frame" ] && grep -q 'read me' "$wdir/kept/$first.frame"; } || fail "w3: the steer was not kept"
 case $(cat "$wdir/kept/$first.from") in '' | *[!0-9]*) fail "w3: no place was kept with the steer" ;; esac
 [ ! -e "$wdir/kept/$first.override" ] || fail "w3: a plain steer was kept with an override"
 steer '/planwright:polish now' --retask 'made up for this test' || fail "w3: the overridden steer failed: $(cat "$tmp/err")"

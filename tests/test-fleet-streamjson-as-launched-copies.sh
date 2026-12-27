@@ -5,6 +5,7 @@
 #   d1 (REQ-H1.7): a copy recorded but not known to be sent is not sent again,
 #       nor is its original, by any later restart; the operator is told of it
 #       once, by its id and never with its text.
+unset CDPATH
 here=$(cd "$(dirname "$0")" && pwd)
 # shellcheck source=tests/lib/fleet-as-launched-fixture.sh
 . "$here/lib/fleet-as-launched-fixture.sh"

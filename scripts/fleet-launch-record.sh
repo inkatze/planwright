@@ -1,43 +1,8 @@
 #!/bin/sh
 # fleet-launch-record.sh — what a stream-json session was launched with, kept
 # so that `fleet-streamjson.sh relaunch --as-launched` can prove a resume
-# brings the session back under the same permissions, or refuse.
-#
-# Usage:
-#   fleet-launch-record.sh write <state-dir> <facts> [--owner <token>]
-#       [--model <m>] [--effort <e>] [--planwright <version>]
-#       [--args-file <file> | -- <arg>...]
-#   fleet-launch-record.sh encode [<arg>...]
-#   fleet-launch-record.sh check <state-dir> <facts>
-#   fleet-launch-record.sh field <state-dir> <name> | args <state-dir>
-#   <facts>: --cwd <dir> --settings <file> --policy <file|-> --root <dir>
-#            --sandbox on|off [--sandbox-settings <file>]
-#
-# `write` replaces <state-dir>/launch-record whole. `check` works the same
-# facts out again and prints the name of each part that differs, one per
-# line: a name says where to look and never holds a value or a digest.
-# `field` prints a recorded value; `args` prints the arguments after `--`, one
-# per line, for `printf %b`; `encode` prints arguments in that form, for a
-# caller that has to write the record once they are no longer at hand.
-#
-# WHAT IS COMPARED: the settings profile and the permission policy, by
-# content; the sandbox; the user, project, local and managed Claude settings,
-# except the keys below that only change the display; the scripts their hooks
-# name; the tool servers of ~/.claude.json and of each .mcp.json from the
-# launch directory up; every other enabled plugin (whole when it brings hooks,
-# tool servers or programs, else the approvals in its skills and commands);
-# the approvals in the user's and the project's skills and commands;
-# planwright's hook registry and the scripts it and the profiles wire to judge
-# a permission, with every script those name; the Claude configuration folder;
-# the variables that decide the model's address, provider and aliases.
-# docs/fleet.md lists them for the operator.
-#
-# Every digest is keyed with <fleet home>/launch-record.key, random and
-# owner-only, made by the first write: an address can hold a credential and a
-# path a name, and a plain digest of either could be guessed offline. Only the
-# digests hide what they stand for: the owner, the model, the effort and the
-# arguments after `--` are kept as given, a path among them included (`args`
-# reads them back), in the session's own state directory, owner-only.
+# brings the session back under the same permissions, or refuse. The verbs are
+# in usage() below; docs/fleet.md lists what is compared.
 #
 # A part that cannot be read is recorded as such and never compares equal.
 # Exit: 0 written, or no difference; 1 `check` found differences; 2 usage, or
@@ -60,7 +25,26 @@ die() {
   exit "${2:-2}"
 }
 usage() {
-  die 'usage: write|check <state-dir> --cwd <dir> --settings <file> --policy <file|-> --root <dir> --sandbox on|off [...] | field <state-dir> <name> | args <state-dir>'
+  cat >&2 <<'USAGE'
+usage:
+  fleet-launch-record.sh write <state-dir> <facts> [--owner <token>]
+      [--model <m>] [--effort <e>] [--planwright <version>]
+      [--args-file <file> | -- <arg>...]
+      replace <state-dir>/launch-record whole
+  fleet-launch-record.sh check <state-dir> <facts>
+      work the same facts out again and print the name of each part that
+      differs, one per line: never a value or a digest
+  fleet-launch-record.sh field <state-dir> <name>
+      print a recorded value
+  fleet-launch-record.sh args <state-dir>
+      print the arguments after `--`, one per line, for `printf %b`
+  fleet-launch-record.sh encode [<arg>...]
+      print arguments in that form, for a caller that has to write the record
+      once they are no longer at hand
+  <facts>: --cwd <dir> --settings <file> --policy <file|-> --root <dir>
+           --sandbox on|off [--sandbox-settings <file>]
+USAGE
+  exit 2
 }
 
 # encode_args <arg>...: octal escapes, so any byte but NUL stays on one line.
@@ -148,6 +132,11 @@ else
   die 'no sha256sum or shasum on this host' 3
 fi
 
+# Every digest is keyed, with a random owner-only key the first write makes: an
+# address can hold a credential and a path a name, and a plain digest of either
+# could be guessed offline. Only the digests hide what they stand for: the
+# owner, the model, the effort and the arguments after `--` are kept as given,
+# a path among them included, in the session's own owner-only state directory.
 home=$(/bin/sh "$script_dir/fleet-state.sh" root </dev/null) || die 'cannot resolve the fleet home' 3
 key=$home/launch-record.key
 if [ ! -e "$key" ] && [ ! -L "$key" ]; then
@@ -173,7 +162,7 @@ trap 'rm -rf -- "$work"; [ -z "$tmp" ] || rm -f -- "$tmp"' EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM HUP
 parts=$work/parts
-: >"$parts" && mkdir -- "$work/in" "$work/out" || die 'no scratch directory' 3 # not-a-lock: a fresh private folder
+{ : >"$parts" && mkdir -- "$work/in" "$work/out"; } || die 'no scratch directory' 3 # not-a-lock: a fresh private folder
 
 # slot: name the next part's own content file in $slot. Called, as part is, in
 # this shell only, never in a pipeline's: the number would be lost.
@@ -252,6 +241,7 @@ approvals() {
   [ -s "$work/md" ] || return 0
   # Past the frontmatter a file is only skipped, and one awk cannot open ends
   # the read, which fails the part.
+  # shellcheck disable=SC2016 # awk's fields, not the shell's
   xargs -0 awk '
     function out() { if (hit) printf "%s\n%s", f, body; hit = 0; body = ""; on = 0 }
     FNR == 1 { out(); f = FILENAME; on = ($0 ~ /^---[ \t\r]*$/); next }
@@ -331,6 +321,7 @@ have_jq=0
 
 # Keys that change what the operator sees and nothing the session may do.
 # Every key not named here counts, one this list does not know included.
+# shellcheck disable=SC2016 # a key that starts with a dollar sign
 display_keys='["$schema","theme","tui","editorMode","statusLine","attribution","includeCoAuthoredBy","agentPushNotifEnabled","inputNeededNotifEnabled","preferredNotifChannel","skipWorkflowUsageWarning","feedbackDrafts","spinnerTipsEnabled","spinnerVerbs"]'
 : >"$work/commands"
 : >"$work/enabled"
@@ -404,7 +395,7 @@ part_files 'managed settings' "$work/managed"
 # way a shell would for a plain path; a command line's other words name none.
 sed -e 's/["'"'"']//g' -e "s|\${HOME}|${HOME:-}|g" -e "s|\$HOME|${HOME:-}|g" \
   -e "s|\${CLAUDE_PROJECT_DIR}|$cwd|g" -e "s|\$CLAUDE_PROJECT_DIR|$cwd|g" "$work/commands" 2>/dev/null \
-  | tr ' ;&|()<>' '\n\n\n\n\n\n\n\n' \
+  | tr ' ;&|()<>' '[\n*]' \
   | sed "s|^~/|${HOME:-}/|" | sort -u | while IFS= read -r w; do
   case $w in
     /*) ;;
@@ -564,6 +555,7 @@ tmp=$(mktemp "$state/.launch-record.XXXXXX") || die 'cannot write the launch rec
   if [ -n "$args_file" ]; then cat -- "$args_file"; else encode_args "$@"; fi | sed 's/^/arg	/'
   sort "$parts"
   printf 'end\n'
-} >"$tmp" && record_new=$(tail -n 1 "$tmp") && [ "$record_new" = end ] && mv -f -- "$tmp" "$record" \
+} >"$tmp" || die 'cannot write the launch record' 3
+{ [ "$(tail -n 1 "$tmp")" = end ] && mv -f -- "$tmp" "$record"; } \
   || die 'cannot write the launch record' 3
 tmp=''

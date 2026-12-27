@@ -13,6 +13,7 @@
 #       restart sends a copy still unread once more and nothing else.
 #   a3 (REQ-H1.8): the fixed message is no new unit of work by
 #       scripts/retask-guard.sh.
+unset CDPATH
 here=$(cd "$(dirname "$0")" && pwd)
 # shellcheck source=tests/lib/fleet-as-launched-fixture.sh
 . "$here/lib/fleet-as-launched-fixture.sh"

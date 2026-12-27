@@ -69,11 +69,13 @@ midturn() { # <id> <text>
   jq -cn --arg id "$1" --arg t "$2" '{type:"attachment",uuid:"other",attachment:{type:"queued_command",prompt:[{type:"text",text:$t}],source_uuid:$id,commandMode:"prompt"}}' >>"$conv"
 }
 reads() { # <expected lines, sorted>
-  rd_out=$(cv read "$conv" "$kept" | sort | tr '\n' ',') || fail "$case_id: read failed"
+  cv read "$conv" "$kept" >"$tmp/said" || fail "$case_id: read failed"
+  rd_out=$(sort "$tmp/said" | tr '\n' ',')
   [ "$rd_out" = "$1" ] || fail "$case_id: expected '$1', got '$rd_out'"
 }
 waits() { # <expected lines, sorted> [<from in the conversation>]
-  wt_out=$(cv waiting "$conv" "${2:-0}" "$kept" "$events" 0 | sort | tr '\n' ',') || fail "$case_id: waiting failed"
+  cv waiting "$conv" "${2:-0}" "$kept" "$events" 0 >"$tmp/said" || fail "$case_id: waiting failed"
+  wt_out=$(sort "$tmp/said" | tr '\n' ',')
   [ "$wt_out" = "$1" ] || fail "$case_id: expected '$1', got '$wt_out'"
 }
 
@@ -87,7 +89,7 @@ keep c 'third'
 turn a "one${nl}two \"quoted\" \\ and é"
 midturn b 'second'
 reads 'read a,read b,unread c,'
-cv holds "$conv" a && cv holds "$conv" b || fail "v1: a read message must be held"
+{ cv holds "$conv" a && cv holds "$conv" b; } || fail "v1: a read message must be held"
 cv holds "$conv" c
 [ $? = 1 ] || fail "v1: an unread message must be exit 1"
 printf 'ok: v1 read in its own turn, read mid-turn, and unread\n'
