@@ -169,7 +169,7 @@ type unit struct {
 	// name stands in for a title none of the sessions has.
 	title, name string
 	points      []store.StepPoint
-	// unplaced is a unit none of whose sessions has a known program.
+	// unplaced is a unit none of whose sessions read here has a known program.
 	unplaced bool
 	// state is the unit's, and at that of the session the points are from.
 	state, at proc.State

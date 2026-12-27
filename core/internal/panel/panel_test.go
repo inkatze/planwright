@@ -258,6 +258,9 @@ func TestAWorkerOfNoKnownProgramIsShown(t *testing.T) {
 	f.register(store.Session{ID: "w"}, "flight:docs")
 	equal(t, f.lines(unjoined{}), "unit|A one-off change (its program is unknown): what it is doing is unknown|")
 	equal(t, f.lines(unjoined{titles: map[string]string{"w": "Move the docs"}}), "unit|Move the docs (its program is unknown): what it is doing is unknown|")
+	f.register(store.Session{ID: "placed", Program: "alpha"}, "flight:docs")
+	f.register(store.Session{ID: "late"}, "flight:docs")
+	equal(t, f.lines(unjoined{}), "unit|A one-off change: what it is doing is unknown|")
 }
 
 func TestAnEndedWorkerIsNotAtItsLastStep(t *testing.T) {

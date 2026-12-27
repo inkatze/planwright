@@ -48,7 +48,8 @@ cannot be told from words.
   since a session began are its own. A worker whose process has ended is said
   to have ended, never to be at its last step. A session is the program's when
   its row, or the nearest of its owners that names a program, names this one;
-  one whose program is unknown is on every program's panel, and says so.
+  one whose program is unknown is on every program's panel, and its unit's
+  line says so when no session of it there has a known one.
 - **A waiting item** is an open question, one line each, or a prompt,
   question, result or failure in the operator's inbox, or pushed to them, not
   yet read or answered; a permission prompt waits until it is answered or its
