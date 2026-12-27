@@ -1299,9 +1299,9 @@ session record: one the repository declares (`worker_check_commands` in
 `mise exec -- mix test <path>...;mise exec -- mix test;mise exec -- mix deps.get`,
 or a detected stack's routine command, which `worker_stack_checks` adds by
 default, or the full suite the repository names in `full_suite_command`.
-Either way the worker runs its own code through the runner: a
+In each case the worker runs its own code through the runner: a
 repository that wants those runs to prompt sets `worker_stack_checks` to
-`false` and declares none.
+`false`, declares none and leaves `full_suite_command` empty.
 
 Every rule reads a command with its routine wrappers taken off: leading
 locale and test-partition assignments in any order (`LANG`, `LC_ALL`,
@@ -3303,11 +3303,13 @@ permission wherever the suite command goes to the prompt without it: the
 repository's workers then run that command without a prompt, on code they have
 just changed too.** **The worker profile's `deny` block is matched against the
 started line, not against the command named inside it**, so name a suite and
-nothing else. Everything said of a declared check command holds for this one.
-The value is read at the primary checkout and never from the adopter overlay,
-which spans every repository. One that cannot be used declares nothing, and
-the launch says why on its standard error; `/execute-task` then starts the
-command it derives, as with the option empty.
+nothing else. Everything said of a declared check command holds for this one,
+except that `/execute-task` reads the option afresh: after a change, a worker
+already running is prompted for the new line until it is relaunched. The value
+is read at the primary checkout and never from the adopter overlay, which spans
+every repository. One that cannot be used declares nothing, and the launch says
+why on its standard error; `/execute-task` then starts the command it derives,
+as with the option empty.
 
 The launcher's `retire <name>` closes what it launched from its registry row.
 A worker an orchestrator or tower mission control launched dispatches on the

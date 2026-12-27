@@ -1111,7 +1111,7 @@ worker_check_commands:
 # config/guard-catalog.yaml's worker_checks names for each stack the builder
 # detects in the primary checkout's tracked files, added after
 # worker_check_commands' declarations in the worker's session record at launch
-# and held to the same rules. false keeps only the declared ones.
+# and held to the same rules. false adds none of them.
 worker_stack_checks: true
 
 # The repository's one full suite command, as plain words (for example
@@ -1119,8 +1119,8 @@ worker_stack_checks: true
 # starts it with, so a dispatched worker starts it without a prompt; where the
 # command prompts without this option, setting it is a new permission. Set it
 # in the repository's own .claude/planwright.yml or
-# .claude/planwright.local.yml: a value in the adopter layer is refused. Empty
-# is off, and /execute-task starts the command it derives.
+# .claude/planwright.local.yml: a value set only in the adopter layer is
+# refused. Empty is off, and /execute-task starts the command it derives.
 # docs/options-reference.md has the rules.
 full_suite_command:
 

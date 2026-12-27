@@ -7,8 +7,9 @@
 # repository, from the repo-tracked and machine-local layers alone (the adopter
 # layer spans every repository); a malformed layer is never skipped. It is one
 # plain command a check command declaration can hold, or it is refused as it
-# stands. Exit: 0 printed, or none named; 1 an unusable or unreadable value,
-# the reason on stderr; 2 usage, or a broken install.
+# stands. Exit: 0 printed, or none named; 1 a value that is unusable or cannot
+# be read (a missing helper script included), the reason on stderr; 2 usage, or
+# this script's own directory does not resolve.
 set -uf
 LC_ALL=C
 export LC_ALL

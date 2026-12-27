@@ -118,12 +118,12 @@ protocol's dispatched arm); attended, present and wait.
    `scripts/orchestrate-state.sh` (version 3: from the repository its block
    names, by default the work repository); else halt naming it, a
    `repository-unresolved` one by alias.
-9. **Settle the full-CI command** (D-19): what `scripts/full-suite-command.sh`
-   prints; if nothing, the most comprehensive guard the repo ships, checking in
-   order: a `mise.toml` aggregate task; a `package.json` `ci`/`test` script; a
-   `Makefile` `ci`/`test` target; a `lefthook.yml` `pre-commit` stack; a language
-   toolchain's check. Prefer the aggregate over a bare test run. If none can be
-   derived, ask.
+9. **Settle the full-CI command** (D-19): `scripts/full-suite-command.sh`'s
+   stdout; if empty, whatever its exit, the most comprehensive guard the repo
+   ships, checking in order: a `mise.toml` aggregate task; a `package.json`
+   `ci`/`test` script; a `Makefile` `ci`/`test` target; a `lefthook.yml`
+   `pre-commit` stack; a language toolchain's check. Prefer the aggregate over a
+   bare test run. If none, ask.
 10. **Resolve `dispatch_isolation`** (D-5, REQ-C1.3). Run
     `scripts/resolve-dispatch-isolation.sh` to read the knob through the
     four-layer overlay; it prints `per-step` (the assigned-decision default) or
