@@ -268,11 +268,11 @@ mark_threads() {
     cat "$@" 2>/dev/null
     printf '%s\n' "$mt_rows"
   } | ROOT=$mt_root GROUPS_AT=$mt_groups awk -F '\t' -v OFS='\t' '
-    function frozen(pid, thread, state,   file, line, got, lines, group, ice) {
+    function frozen(pid, thread, state,   file, line, got, group, ice) {
       file = ENVIRON["ROOT"] "/" pid "/task/" thread "/cgroup"
-      while ((got = (getline line < file)) > 0) { lines++; if (sub(/^0::/, "", line)) group = line }
+      while ((got = (getline line < file)) > 0) if (sub(/^0::/, "", line)) group = line
       close(file)
-      if (got < 0 || !lines) bad = 1
+      if (got < 0 || (group == "" && ENVIRON["GROUPS_AT"] != "")) bad = 1
       if (bad || group == "" || group == "/") return 0
       file = ENVIRON["GROUPS_AT"] group "/cgroup.events"
       while ((got = (getline line < file)) > 0) if (line ~ /^frozen [01]$/) ice = line

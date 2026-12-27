@@ -487,6 +487,9 @@ printf '4:freezer:/other\n' >"$fake/40/task/40/cgroup"
 printf '4:freezer:/other\n' >"$fake/39/task/39/cgroup"
 fread
 child S 'a process on a host without control groups of version 2'
+for p in 39 40 41; do : >"$fake/$p/task/$p/cgroup"; done
+fread
+child S 'a process on a host without any control groups'
 # The first thread has ended and names the group it had; another one lives on.
 for named in '/user/gone (deleted)' /user/session; do
   for lives in frozen session; do
@@ -509,7 +512,7 @@ for named in '/user/gone (deleted)' /user/session; do
   done
 done
 # A thread that ends while it is read: its status is gone, then its group, then
-# what its group holds.
+# the name of its group.
 procs
 thread 41 43 S 0
 rm "$fake/41/task/43/status"
