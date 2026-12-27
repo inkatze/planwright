@@ -6,6 +6,7 @@
 package panel
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -605,9 +606,9 @@ func (say speaker) ready(items []store.Item) []Line {
 	at := map[string]int{}
 	for _, it := range items {
 		closed := it.State == "answered"
-		title := say.plain(it.Body, titleMax)
-		if title == "" {
-			title = "a pull request"
+		title := "a pull request"
+		if !closed {
+			title = cmp.Or(say.plain(it.Body, titleMax), title)
 		}
 		m := pullRef.FindStringSubmatch(it.Refers)
 		lacks := ""
