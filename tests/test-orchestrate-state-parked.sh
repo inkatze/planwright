@@ -614,7 +614,7 @@ repo="$tmp/tags"
 spec="$repo/specs/demo"
 tasks="$spec/tasks.md"
 MAIN_ENTRIES='(none yet)'
-new_repo "$repo" 1 2 3 4
+new_repo "$repo" 1 2 3 4 5 6
 gitc "$repo" remote add origin https://example.invalid/demo.git
 
 on_branch 1
@@ -624,6 +624,16 @@ work=$(gitc "$repo" rev-parse HEAD)
 add_entry '- **Task 1** — question'
 save "park"
 track planwright/demo/task-1 HEAD
+gitc "$repo" checkout -q main
+# Task 5's branch is merged and kept, and task 6's sits without a commit of its
+# own where main was before.
+gitc "$repo" commit -q --allow-empty -m "main moves on"
+gitc "$repo" branch planwright/demo/task-6 main
+on_branch 5
+gitc "$repo" commit -q --allow-empty -m "task 5 work"
+merged=$(gitc "$repo" rev-parse HEAD)
+gitc "$repo" checkout -q main
+gitc "$repo" update-ref refs/heads/main "$(gitc "$repo" commit-tree -p main -p "$merged" -m "join task 5" 'main^{tree}')"
 gitc "$repo" checkout -q -b ahead main
 gitc "$repo" commit -q --allow-empty -m "task 3" -m "Planwright-Task: demo/3"
 track main HEAD
@@ -642,10 +652,14 @@ base_tag() {
   assert_task "$out" 2 in-progress pr-merged-elsewhere "a merge into another branch, $1"
   assert_task "$out" 3 completed trailer "a completion only origin's base has, $1"
   assert_task "$out" 4 ready deps-met "a completion only another remote branch has, $1"
+  assert_task "$out" 5 completed branch-merged "a merged branch that was kept, $1"
+  assert_task "$out" 6 ready deps-met "a branch without a commit of its own, $1"
 }
 base_tag "no tag"
 gitc "$repo" update-ref refs/tags/main "$work"
 base_tag "a tag named like the local base"
+gitc "$repo" update-ref refs/tags/main "$merged"
+base_tag "the same on a merged branch's tip"
 gitc "$repo" update-ref -d refs/tags/main
 gitc "$repo" update-ref refs/tags/origin/main "$work"
 base_tag "a tag named like origin's base"
