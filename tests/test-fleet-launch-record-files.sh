@@ -9,6 +9,7 @@
 #   l19 a key of a settings file names no file that is written
 #   l20 a name with a control character leaves its part open
 #   l21 what cannot be listed or read leaves its part open
+#   l22 a file counts with its place and with the line that opens its frontmatter
 #
 # Hermetic but for the host's own managed settings, which the script always
 # reads: every other settings folder, plugin and repository is case-local.
@@ -211,3 +212,15 @@ mkdir "$tmp/shut"
 closed "$tmp/shut" 'files the launch arguments name' --mcp-config "$tmp/shut/servers.json"
 closed "$tmp/shut" 'folder a launch argument names 1' --plugin-dir "$tmp/shut/plugin"
 printf 'ok: l21 what cannot be listed or read leaves its part open\n'
+
+at=l22
+mkdir -p "$tmp/more/.claude"
+printf '{"permissions":{"allow":["Bash"]}}\n' >"$tmp/more/.claude/settings.json"
+write --add-dir "$tmp/more" || fail "l22: the record could not be written"
+mv "$tmp/more/.claude/settings.json" "$tmp/more/.claude/settings.local.json"
+out=$(lr check)
+{ [ $? = 1 ] && [ "$out" = 'settings of an added folder 1: permissions' ]; } || fail "l22: the same settings in the other file must be named, got: $out"
+rm -r "$tmp/more"
+printf -- '---x\nname: mine\nallowed-tools: Bash\n---\n' >"$cfg/skills/mine/SKILL.md"
+counts 'user skills and commands' "$cfg/skills/mine/SKILL.md" "$(printf -- '---\nname: mine\nallowed-tools: Bash\n---')"
+printf 'ok: l22 a file counts with its place and its first line\n'

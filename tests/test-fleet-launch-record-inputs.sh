@@ -7,6 +7,7 @@
 #   l11 the files the variables name are compared, or leave the part open
 #   l12 the interpreter a hook names is the one the launch folder finds, and
 #       counts by content outside the folders of the system
+#   l23 an interpreter behind a link counts by where the link leads
 #
 # Hermetic but for the host's own managed settings, which the script always
 # reads: every other settings folder, plugin and repository is case-local.
@@ -118,3 +119,16 @@ for c in "{ echo $P/h.py; } | $G" "{ true; echo $P/h.py; } | $G" "\$HOME/.claude
   unclear "the hook command $c" 'settings hook scripts'
 done
 printf 'ok: l12 the interpreter of a hook is the one the launch folder finds\n'
+
+at=l23
+mkdir -p "$tmp/links"
+ln -s /bin/sh "$tmp/links/sh"
+hook "$(jq -cn --arg c "$tmp/links/sh $G" '{command:$c}')"
+write || fail "l23: the record could not be written"
+[ -z "$(open_parts)" ] || fail "l23: setup: open already: $(open_parts)"
+rm "$tmp/links/sh"
+ln -s /bin/bash "$tmp/links/sh"
+out=$(lr check)
+{ [ $? = 1 ] && [ "$out" = 'settings hook scripts' ]; } || fail "l23: a link to another program of the system must be named, got: $out"
+settings_back
+printf 'ok: l23 an interpreter behind a link counts by where the link leads\n'

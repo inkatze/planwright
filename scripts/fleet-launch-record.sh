@@ -404,7 +404,7 @@ approvals() {
     FNR == 1 {
       on = ($0 ~ /^(\357\273\277)?---/); f = FILENAME
       if (length(b) > 1 && index(f, b) == 1) f = "./" substr(f, length(b) + 1)
-      if (on) print f
+      if (on) print f "\n " $0
       next
     }
     !on { nextfile }
@@ -699,8 +699,9 @@ settings_part() {
     : >"$slot" || lost=1
     sp_to="$sp_to$sp_g=$slot_n "
   done
-  sp_bad=0
+  sp_bad=0 sp_i=0
   for sp_f in "$@"; do
+    sp_i=$((sp_i + 1))
     [ -e "$sp_f" ] || {
       absent "$sp_f" || sp_bad=1
       continue
@@ -711,14 +712,15 @@ settings_part() {
     fi
     # An unparsable file, or any file without jq, counts byte for byte.
     if [ "$have_jq" = 0 ] || ! one_object "$sp_f"; then
-      cat -- "$sp_f" >>"$slot" || sp_bad=1
+      { printf 'file %s\n' "$sp_i" && cat -- "$sp_f"; } >>"$slot" || sp_bad=1
       hooks_open=1
       continue
     fi
-    # One line per group: its name, a tab, its canonical content.
-    jq -r --argjson d "$display_keys" '
+    # One line per group: its name, a tab, the file's place among them, since
+    # which of two files says something can matter, and its canonical content.
+    jq -r --arg at "$sp_i" --argjson d "$display_keys" '
       def group($n; $keys): with_entries(select(.key as $k | $keys | index($k))) | select(. != {})
-        | "\($n)\t\(tojson)";
+        | "\($n)\t\($at) \(tojson)";
       ["hooks", "disableAllHooks"] as $h | ["enabledPlugins", "extraKnownMarketplaces"] as $p
       | walk(if type == "object" then to_entries | sort_by(.key) | from_entries else . end)
       | group("permissions"; ["permissions"]), group("hooks"; $h), group("sandbox"; ["sandbox"]), group("plugins"; $p),
@@ -880,13 +882,17 @@ while IFS= read -r w; do
       ;;
     I:*)
       # One of the system counts by its path: its content follows the updates
-      # of the host. It is one of the system by where its file lies at last.
+      # of the host. It is one of the system by where its file lies at last, and
+      # that place counts too where its own path is outside of the system.
       w=$(cd -- "$cwd" && command -v -- "$w") || w=''
       case $w in
         /*)
           real_dir "$w"
           case $d/ in
-            /bin/* | /usr/bin/* | /sbin/* | /usr/sbin/*) printf 'interpreter %s\n' "$w" >>"$work/hook-text" || lost=1 ;;
+            /bin/* | /usr/bin/* | /sbin/* | /usr/sbin/*)
+              case ${w%/*} in /bin | /usr/bin | /sbin | /usr/sbin) ;; *) w="$w -> $d/${rd_f##*/}" ;; esac
+              printf 'interpreter %s\n' "$w" >>"$work/hook-text" || lost=1
+              ;;
             *) printf '%s\n' "$w" >>"$work/hook-files" || lost=1 ;;
           esac
           ;;
