@@ -493,6 +493,20 @@ test('a long review request and a long decision go on indented too', async ($, o
   }
 })
 
+test('a list of reviews from an old look, or one kept from a failed reading, says so', async ($, on) => {
+  const asked = reviews().map(r => r.replace('waiting\t0', 'waiting\t1')).concat('review-waiting\tacme/widgets\t12\tready\tdave\t5400\tRework the docs')
+  const w = world(on, { digest: core('core\tok', ...asked) })
+  await boot($, w)
+  const title = async () => (await pane($)).filter(t => t.startsWith('Waiting on my review'))
+  expect(await title()).toEqual(['Waiting on my review'])
+  w.set({ digest: core('core\tok', ...asked.map(r => r.replace('ok\t120', 'ok\t900'))) })
+  await w.clock.advance(10_000)
+  expect(await title()).toEqual(['Waiting on my review · read 15m ago'])
+  w.set({ digest: '', digestExit: 1 })
+  await w.clock.advance(10_000)
+  expect(await title()).toEqual(['Waiting on my review · of no known age'])
+})
+
 test('a look at the pull requests kept from a failed reading is not drawn as a fresh one', async ($, on) => {
   const w = world(on, { digest: core('core\tok', ...reviews().map(r => r.replace('ok\t120', 'ok\t900'))) })
   await boot($, w)

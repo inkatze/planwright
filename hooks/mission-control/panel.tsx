@@ -413,6 +413,9 @@ export function prRows(reviews: PanelReviews, commands: PanelMergeCommand[], isJ
 // A stale snapshot shows its age; a fresh one needs no caption.
 const staleNote = (r: PanelReviews): string => (r.age !== null && r.age >= STALE_READ_S ? ` · read ${age(r.age)} ago` : '')
 
+// Beside the core's lines a look of no known age says so too.
+const lookNote = (r: PanelReviews): string => (r.age === null ? ' · of no known age' : staleNote(r))
+
 // The core's lines name the pull requests ready to merge, so these are only
 // those that wait on the operator for something else.
 const coreNeedsYou = (core: PanelCore, r: PanelReviews): PrRow[] =>
@@ -436,7 +439,7 @@ function corePullRequests(t: Table, core: PanelCore, r: PanelReviews, width: num
   return Card(
     t,
     width,
-    `Pull requests${r.age === null ? ' · of no known age' : staleNote(r)}`,
+    `Pull requests${lookNote(r)}`,
     rows.length === 0
       ? [{ text: none, dimColor: true }]
       : [
@@ -530,7 +533,7 @@ function reviewRequests(t: Table, r: PanelReviews, width: number, isCounted: boo
   return Section(
     t,
     width,
-    `Waiting on my review${isCounted ? ` (${total})` : ''}`,
+    `Waiting on my review${isCounted ? ` (${total})` : lookNote(r)}`,
     total > shown.length ? [...shown, isCounted ? `+${total - shown.length} more` : shown.length > 0 ? 'and more' : 'Some wait, none listed.'] : shown,
     isCounted || (isFresh(r) && r.waitingTotal !== null) ? 'Nothing waiting on your review.' : 'Unknown whether any waits on your review.',
     !isCounted,
