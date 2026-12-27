@@ -38,10 +38,11 @@
 #               `awaiting-input`; branch_parked). It holds no place, and a
 #               dep-hold record keeps it from being picked. Completion and a
 #               fresh marker outrank it. A branch with a copy that cannot be
-#               read or is a symbolic ref, with no single merge base, or whose
-#               pull request is closed or merged into another branch never
-#               reads as parked; with an open one, or when the gh query
-#               failed, its origin ref must be here too.
+#               read or is a symbolic ref, with no single merge base, with
+#               commits under a remote other than origin, or whose pull
+#               request is closed or merged into another branch never reads as
+#               parked, and none does while base is HEAD; with an open one, or
+#               when the gh query failed, its origin ref must be here too.
 #   ready       no in-progress/completed evidence and every dependency is
 #               completed. A STALE marker (older than the staleness threshold,
 #               branch carrying no commits) no longer holds the task: a crashed
@@ -818,7 +819,8 @@ ref_parked() {
 # the branch, local and origin's, can be read and each with commits beyond base
 # reads as parked. Work may also sit in a copy that is not here: a pull request
 # must be open to park at all, and with one, or while pull requests cannot be
-# read, origin's copy must be here. A git call that fails parks nothing.
+# read, origin's copy must be here. A git call that fails parks nothing, and
+# neither does a branch with commits under another remote.
 branch_parked() {
   parked_why=""
   # Asking for the type reads each tip, so a lost commit or a broken ref is an
@@ -852,7 +854,17 @@ commit refs/remotes/origin/$1") ;;
     bp_why=$(ref_parked "$bp_ref" "$2") || return 1
     parked_why=${parked_why:-$bp_why}
   done
-  [ -n "$parked_why" ]
+  [ -n "$parked_why" ] || return 1
+  # Any other remote's copy with commits is work this checkout does not follow.
+  # A ref git warns about ends its warning's line with the name, and counts too.
+  bp_refs=$(git -C "$repo_root" for-each-ref --format='%(refname)' refs/remotes 2>&1) || return 1
+  bp_refs=$(printf '%s\n' "$bp_refs" | awk -v s="/$1" -v o="refs/remotes/origin/$1" \
+    '$NF != o && substr($NF, length($NF) - length(s) + 1) == s { print $NF }')
+  for bp_ref in $bp_refs; do
+    # shellcheck disable=SC2086 # a list of refs
+    bp_count=$(git -C "$repo_root" rev-list --count "$bp_ref" --not $park_refs 2>/dev/null) || return 1
+    [ "$bp_count" = 0 ] || return 1
+  done
 }
 
 # Membership test: is commit $1 on base's first-parent mainline? Used by the

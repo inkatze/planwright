@@ -129,9 +129,10 @@ change.
   this way, as of the last fetch. With an open PR, or when the `gh` query failed,
   the `origin` copy must be here: work may have been pushed that this checkout
   has not seen. Without `gh` installed nothing can show an open PR, so a branch
-  that only this checkout has still parks. A task whose PR was closed, or merged
-  into another branch, stays in progress. Completion evidence and a fresh dispatch
-  marker outrank it.
+  that only this checkout has still parks. A copy with commits under another
+  remote parks nothing. A task whose PR was closed, or merged into another
+  branch, stays in progress. Completion evidence and a fresh dispatch marker
+  outrank it.
 - The branch is measured against the base and, when the base tracks the branch of
   its own name, that copy too. A base that is the task's own branch parks
   nothing, and neither does `HEAD`, the base where there is no `main`.

@@ -834,4 +834,29 @@ gitc "$repo" checkout -q trunk
 assert_task "$(PLANWRIGHT_BASE_REF=trunk "$STATE" "$spec")" 1 parked awaiting-input "a base named by hand"
 echo "ok: HEAD standing in for main parks nothing"
 
+# Work on the branch under another remote's name counts as well.
+repo="$tmp/remotes"
+spec="$repo/specs/demo"
+tasks="$spec/tasks.md"
+new_repo "$repo" 1 2 3 4
+for id in 1 2 3 4; do
+  on_branch "$id"
+  add_entry "- **Task $id** — question"
+  save "park"
+  [ "$id" = 3 ] || track "planwright/demo/task-$id" HEAD
+done
+gitc "$repo" checkout -q main
+fork_work=$(gitc "$repo" commit-tree -p planwright/demo/task-1 -m work 'main^{tree}')
+gitc "$repo" update-ref refs/remotes/fork/planwright/demo/task-1 "$fork_work"
+gitc "$repo" update-ref refs/remotes/fork/planwright/demo/task-2 main
+gitc "$repo" update-ref refs/remotes/team/fork/planwright/demo/task-3 "$fork_work"
+mkdir -p "$repo/.git/refs/remotes/fork/planwright/demo"
+echo unreadable >"$repo/.git/refs/remotes/fork/planwright/demo/task-4"
+out=$("$STATE" "$spec")
+assert_task "$out" 1 in-progress branch-commits "work under another remote"
+assert_task "$out" 2 parked awaiting-input "another remote's copy without commits"
+assert_task "$out" 3 in-progress branch-commits "work under a remote with a longer name"
+assert_task "$out" 4 in-progress branch-commits "another remote's copy that git cannot read"
+echo "ok: a copy with commits under another remote parks nothing"
+
 echo "PASS: test-orchestrate-state-parked.sh"
