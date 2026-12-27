@@ -46,15 +46,17 @@ cannot be told from words.
   one-off change" or "a piece of work". Without a record of its steps, or while
   the step machine does not decide, what it is doing is unknown. Every open
   session of the unit or scope shares its line, which says the step of the
-  newest that has one and has not ended. A session's steps are those of a run opened
-  since it was last registered and since the step machine's switch was last
-  written. It has none once its worktree's newest run is of another branch, or
-  was opened while another session was in that worktree that is not one of the
-  unit's open ones now. A worker whose process has ended is said to have ended,
-  never to be at its last step. A point is said to have stopped once a step
-  that stops it has failed or halted. A session marked as done has no line
-  unless it is not known to have ended and its worktree's newest run is at a
-  point that is neither closed nor stopped. A session is the program's
+  newest that has one and has not ended. A session's steps are those of a run
+  opened since it was last registered and since the step machine's switch was
+  last written; it has none once its worktree's newest run is of another branch.
+  Where that newest session's run was opened while another session was in its
+  worktree that is not one of the unit's open ones now, what the unit is doing
+  is unknown. A worker whose process has ended is said to have ended, never to
+  be at its last step. A point is said to have stopped once a step that stops
+  it has failed or halted. A session marked as done has no line unless it is
+  not known to have ended and the newest run in its worktree, of its branch and
+  opened since it was last registered, is at a point that is neither closed nor
+  stopped. A session is the program's
   when its row, or the nearest of its owners that names a program, names this
   one; one whose program is unknown is on every program's panel, and its unit's
   line says so when no session of it there has a known one.
@@ -106,7 +108,8 @@ that is a draft, one that is in neither list when both are whole, and a line
 that names no pull request. Where a pull request needs the operator for
 something else, the panel says so and never that nothing waits. Where that look
 is missing, is old or left some out, it says that whether one needs the
-operator is not known. A long list of units is cut, and says so; an unknown
+operator is not known; so it does of the operator's own beside an unknown line
+of what is ready. A long list of units is cut, and says so; an unknown
 line never is. A line that takes more than one row goes on indented.
 
 The text and line forms do not make that comparison. The text form lists at
