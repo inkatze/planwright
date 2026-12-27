@@ -211,7 +211,7 @@ add_entry '- **Task 12** — one'
 add_entry '- **Task 12** — two'
 save "two entries of one task"
 on_branch 13
-add_entry '- **Task 1.1** — question'
+add_entry '- **Task 13.1** — question'
 save "the entry of a task whose id starts alike"
 on_branch 1.1
 add_entry '- **Task 1.1** — dotted'
@@ -275,6 +275,11 @@ assert_task "$out" 18 completed trailer "completion evidence beside an entry"
 assert_task "$out" 19 in-progress branch-commits "a fresh marker beside an entry"
 echo "ok: completion and a fresh dispatch marker outrank the entry"
 
+out=$(PLANWRIGHT_BASE_REF=$(gitc "$repo" rev-parse main) "$STATE" "$spec")
+assert_task "$out" 20 parked awaiting-input "a base given as a commit"
+assert_task "$out" 4 in-progress branch-commits "an entry and another file, a base given as a commit"
+echo "ok: a base given as a commit reads the same state"
+
 # From a linked worktree the bundle's path in the tree is the same.
 gitc "$repo" worktree add -q "$tmp/linked" -b other main
 assert_task "$("$STATE" "$tmp/linked/specs/demo")" 1 parked awaiting-input "from a linked worktree"
@@ -299,7 +304,7 @@ repo="$tmp/remote"
 spec="$repo/specs/demo"
 tasks="$spec/tasks.md"
 MAIN_ENTRIES='(none yet)'
-new_repo "$repo" 1 2 3 4 5 6 7 8
+new_repo "$repo" 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16
 gitc "$repo" remote add origin https://example.invalid/demo.git
 track() { gitc "$repo" update-ref "refs/remotes/origin/$1" "$2"; }
 
@@ -362,12 +367,64 @@ echo more >>"$repo/code.txt"
 save "work not pushed"
 gitc "$repo" checkout -q main
 gitc "$repo" update-ref refs/tags/planwright/demo/task-8 main
+on_branch 9
+add_entry '- **Task 9** — question'
+save "park"
+track planwright/demo/task-9 HEAD
+gitc "$repo" update-ref refs/tags/planwright/demo/task-9 HEAD
+echo more >>"$repo/code.txt"
+save "work not pushed"
+
+on_branch 10
+add_entry '- **Task 10** — question'
+save "park"
+
+# A copy without a commit of its own says nothing against the other one.
+on_branch 11
+add_entry '- **Task 11** — question'
+save "park"
+track planwright/demo/task-11 main
+on_branch 12
+add_entry '- **Task 12** — question'
+save "park"
+track planwright/demo/task-12 HEAD
+gitc "$repo" checkout -q main
+gitc "$repo" branch -q -f planwright/demo/task-12 main
+
+on_branch 13
+add_entry '- **Task 13** — wording pushed'
+save "park"
+track planwright/demo/task-13 HEAD
+edit '{ sub(/wording pushed/, "wording here"); print }'
+save "reword"
+gitc "$repo" checkout -q main
+
+gitc "$repo" branch planwright/demo/task-14 main
+track planwright/demo/task-14 main
+
+# Commits that only origin's main has: on the local copy they still count, as
+# they do for any branch here, and on origin's they are not the branch's own.
+on_branch 15
+add_entry '- **Task 15** — question'
+save "park"
+track planwright/demo/task-15 HEAD
+gitc "$repo" checkout -q main
+gitc "$repo" branch -q -f planwright/demo/task-15 refs/remotes/origin/main
+on_branch 16
+add_entry '- **Task 16** — question'
+save "park"
+track planwright/demo/task-16 refs/remotes/origin/main
+gitc "$repo" checkout -q main
 
 mkdir -p "$tmp/bin"
 cat >"$tmp/bin/gh" <<EOF
 #!/bin/sh
-case " \$* " in *" --state merged "*) exit 0 ;; esac
-printf '%s\n' 'planwright/demo/task-4${TAB}OPEN${TAB}8${TAB}${TAB}main' 'planwright/demo/task-5${TAB}OPEN${TAB}9${TAB}${TAB}main' 'planwright/demo/task-7${TAB}MERGED${TAB}10${TAB}2026-12-20T00:00:00Z${TAB}main'
+case " \$* " in *" --state merged "*)
+  printf '%s\n' '12${TAB}MERGED${TAB}false${TAB}main${TAB}Planwright-Task: demo/10'
+  exit 0
+  ;;
+esac
+printf '%s\n' 'planwright/demo/task-14${TAB}OPEN${TAB}11${TAB}${TAB}main' 'planwright/demo/task-4${TAB}OPEN${TAB}8${TAB}${TAB}main' 'planwright/demo/task-5${TAB}OPEN${TAB}9${TAB}${TAB}main' 'planwright/demo/task-7${TAB}MERGED${TAB}10${TAB}2026-12-20T00:00:00Z${TAB}main'
 EOF
 chmod +x "$tmp/bin/gh"
 out=$(PATH="$tmp/bin:$PATH" "$STATE" "$spec")
@@ -381,6 +438,15 @@ assert_task "$out" 5 parked awaiting-input "the same with the branch only on ori
 assert_task "$out" 6 in-progress branch-commits "local work beyond a pushed entry"
 assert_task "$out" 7 completed pr-merged "a merged pull request beside an entry"
 assert_task "$out" 8 in-progress branch-commits "local work under a tag of the branch's name"
+assert_task "$out" 9 in-progress branch-commits "local work under a tag on the entry alone"
+assert_task "$out" 10 completed pr-body "a merged pull request that names the task beside an entry"
+assert_task "$out" 11 parked awaiting-input "origin's copy without a commit"
+assert_task "$out" 12 parked awaiting-input "a local copy without a commit"
+[ "$(why_of "$out" 13)" = "it is parked under Awaiting input on its branch: wording here" ] \
+  || fail "the reason is not the local copy's: $(why_of "$out" 13)"
+assert_task "$out" 14 in-progress pr-open "an open pull request without a commit, after a parked task"
+assert_task "$out" 15 in-progress branch-commits "a local copy with commits that only origin's main has"
+assert_task "$out" 16 parked awaiting-input "origin's copy with the same commits"
 echo "ok: each copy of the branch counts, and a base behind its remote does not"
 
 # ---------------------------------------------------------------------------
@@ -483,6 +549,8 @@ gitc "$repo" checkout -q main
 gitc "$TRF/holder" add -A
 gitc "$TRF/holder" commit -q -m "bundle"
 assert_task "$(trf_env "$STATE" "$TRF_ROOT/demo")" 1 in-progress branch-commits "a repository other than the bundle's"
+out=$(trf_env env GIT_DIR="$repo/.git" "$STATE" "$TRF_ROOT/demo")
+assert_task "$out" 1 in-progress branch-commits "the same with GIT_DIR naming the task's repository"
 echo "ok: a branch of another repository is never read as parked"
 
 # A failed pull request query in one repository says nothing about the next:
@@ -526,10 +594,10 @@ repo="$tmp/doubt"
 spec="$repo/specs/demo"
 tasks="$spec/tasks.md"
 MAIN_ENTRIES='(none yet)'
-new_repo "$repo" 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15
+new_repo "$repo" 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16
 gitc "$repo" remote add origin https://example.invalid/demo.git
 
-for id in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do
+for id in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16; do
   on_branch "$id"
   add_entry "- **Task $id** — question"
   save "park"
@@ -553,6 +621,8 @@ gitc "$repo" update-ref refs/heads/planwright/demo/task-7 refs/heads/planwright/
 lost_tip refs/heads/planwright/demo/task-6
 lost_tip refs/remotes/origin/planwright/demo/task-7
 echo unreadable >"$repo/.git/refs/heads/planwright/demo/task-8"
+# Git warns about a ref that holds the null id, and lists the others.
+echo 0000000000000000000000000000000000000000 >"$repo/.git/refs/remotes/origin/planwright/demo/task-16"
 gitc "$repo" symbolic-ref refs/heads/planwright/demo/task-11 refs/heads/gone
 gitc "$repo" symbolic-ref refs/remotes/origin/planwright/demo/task-12 refs/remotes/origin/gone
 # Three that git cannot follow: to itself, to no valid name, and through more
@@ -598,6 +668,7 @@ assert_task "$out" 12 in-progress branch-commits "origin's copy naming one"
 assert_task "$out" 13 in-progress remote-branch-commits "a local copy that names itself"
 assert_task "$out" 14 in-progress remote-branch-commits "a local copy that names no valid ref"
 assert_task "$out" 15 in-progress remote-branch-commits "a local copy behind more names than git follows"
+assert_task "$out" 16 in-progress branch-commits "origin's copy holding the null id"
 echo "ok: a copy of the branch that cannot be read is never passed over"
 
 : >"$tmp/gh-fails"
@@ -748,6 +819,8 @@ assert_task "$out" 1 in-progress branch-commits "work on origin's copy"
 assert_task "$out" 2 parked awaiting-input "an entry alone"
 out=$(without_call "show-ref --verify --quiet refs/remotes/origin/planwright/demo/task-1")
 assert_task "$out" 1 in-progress branch-commits "work on origin's copy when git cannot look for it"
+out=$(without_call "rev-list --count refs/remotes/origin/planwright/demo/task-1 --not refs/heads/main")
+assert_task "$out" 1 in-progress branch-commits "work on origin's copy when git cannot count it"
 out=$(without_call "$repo remote")
 assert_task "$out" 2 in-progress branch-commits "an entry alone when git cannot name the remotes"
 echo "ok: a git call that fails parks nothing"
@@ -758,11 +831,12 @@ echo "ok: a git call that fails parks nothing"
 repo="$tmp/upstream"
 spec="$repo/specs/demo"
 tasks="$spec/tasks.md"
-new_repo "$repo" 1 2 3 4
+new_repo "$repo" 1 2 3 4 5 6
 gitc "$repo" remote add origin https://example.invalid/demo.git
 gitc "$repo" remote add up https://example.invalid/up.git
 printf '#!/bin/sh\n' >"$tmp/bin/gh"
-# Task 1's work is pushed below its entry, task 2's on top of it.
+# Task 1's work is pushed below its entry, task 2's on top of it, task 5's
+# branch is only here, its work also on dev, and task 6's work is up's alone.
 on_branch 1
 echo more >>"$repo/code.txt"
 save "work"
@@ -770,6 +844,13 @@ track planwright/demo/task-1 HEAD
 track dev HEAD
 add_entry '- **Task 1** — question'
 save "park"
+gitc "$repo" checkout -q -b planwright/demo/task-5 HEAD~1
+add_entry '- **Task 5** — question'
+save "park"
+on_branch 6
+add_entry '- **Task 6** — question'
+save "park"
+gitc "$repo" update-ref refs/remotes/up/planwright/demo/task-6 refs/remotes/origin/dev
 on_branch 2
 add_entry '- **Task 2** — question'
 save "park"
@@ -799,6 +880,8 @@ upstream() {
   out=$(PATH="$tmp/bin:$PATH" "$STATE" "$spec")
   assert_task "$out" 1 in-progress branch-commits "work below an entry, main tracking $3"
   assert_task "$out" 2 in-progress branch-commits "work above an entry, main tracking $3"
+  assert_task "$out" 5 in-progress branch-commits "work below an entry only here, main tracking $3"
+  assert_task "$out" 6 in-progress branch-commits "work under another remote, main tracking $3"
 }
 upstream origin planwright/demo/task-1 "that task's branch"
 upstream origin planwright/demo/task-2 "the other task's branch"
