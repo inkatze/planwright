@@ -7,6 +7,7 @@
 #   l15 a folder or a name with an unusual form is read all the same
 #   l16 a link counts only where every step of it stays in its plugin
 #   l19 a key of a settings file names no file that is written
+#   l20 a name with a control character leaves its part open
 #
 # Hermetic but for the host's own managed settings, which the script always
 # reads: every other settings folder, plugin and repository is case-local.
@@ -140,3 +141,34 @@ done
 printf '%s\n' "$project" >"$wt/.claude/settings.json"
 settings_back
 printf 'ok: l19 a key of a settings file names no file that is written\n'
+
+at=l20
+nl='
+'
+# odd_name <part> <folder> <file>: a file of that folder, whose path has a line
+# end in it, leaves the part open.
+odd_name() {
+  mkdir -p "$2"
+  printf -- '---\nname: x\n---\n' >"$2/$3"
+  unclear "a name with a line end for $1" "$1"
+  rm "$2/$3"
+}
+odd_name 'project agents' "$wt/.claude/agents" "a${nl}b.md"
+odd_name 'user skills and commands' "$cfg/commands" "a${nl}b.md"
+odd_name 'managed settings' "$tmp/managed/managed-settings.d" "a${nl}b.json"
+rm -r "$tmp/managed/managed-settings.d"
+odd_name 'skill folders with a manifest' "$cfg/skills/a${nl}b/.claude-plugin" plugin.json
+rm -r "$cfg/skills/a${nl}b"
+odd_name 'plugin folders' "$cfg/plugins/synced/a${nl}b" x
+rm -r "$cfg/plugins/synced/a${nl}b"
+odd_name 'plugin other@m' "$other/hooks" "a${nl}b"
+ln -s "none$nl./zz" "$other/hooks/l.sh"
+unclear 'a link to a name with a line end' 'plugin other@m'
+rm "$other/hooks/l.sh"
+printf '{"mcpServers":{}}\n' >"$wt/{a${nl}b.json"
+unclear 'a tool server file with a line end in its name' 'files the launch arguments name' --mcp-config "{a${nl}b.json"
+rm "$wt/{a${nl}b.json"
+EXTRA_ENV=(CLAUDE_CODE_PLUGIN_DIRS="$tmp/a${nl}b")
+unclear 'a plugin folder with a line end in its name' 'plugin folders'
+EXTRA_ENV=(CASE=1)
+printf 'ok: l20 a name with a control character leaves its part open\n'

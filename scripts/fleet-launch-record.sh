@@ -206,13 +206,36 @@ slot() {
   slot_n=$((slot_n + 1))
   slot=$work/in/$slot_n
 }
-# part <name> [<file>]: the part's content is <file>, else the current slot. A
-# name can hold a folder's, whose tabs would shift the columns.
+# part <name> [<file>]: the part's content is <file>, else the current slot.
 part() {
-  printf '%s\t%s\n' "${2:-$slot}" "$(printf '%s' "$1" | tr '\t' ' ')" >>"$work/names"
+  printf '%s\t%s\n' "${2:-$slot}" "$1" >>"$work/names"
 }
 part_unread() {
-  printf 'part\t%s\tunread\n' "$(printf '%s' "$1" | tr '\t' ' ')" >>"$parts"
+  printf 'part\t%s\tunread\n' "$1" >>"$parts"
+}
+
+# plain <file>: it holds no control character but the NUL that ends each name.
+# Every name listed below passes here before it goes on a line of its own:
+# one with a line end would read as two that are not there.
+plain() {
+  tr -dc '\001-\037\177' <"$1" >"$work/control" && [ ! -s "$work/control" ]
+}
+
+# list_new, then list_add <dir> <find expression>... for each folder, then
+# list_end <out>: what find finds in those that are there, sorted, one name to
+# a line. list_end fails when a folder could not be read or a name is not plain.
+list_new() {
+  li_ok=1
+  : >"$work/found" || li_ok=0
+}
+list_add() {
+  [ -d "$1" ] || return 0
+  { find -L "$@" -print0 >>"$work/found" 2>"$work/find-err" && [ ! -s "$work/find-err" ]; } || li_ok=0
+}
+list_end() {
+  : >"$1"
+  [ "$li_ok" = 1 ] && plain "$work/found" \
+    && tr '\000' '\n' <"$work/found" >"$work/lines" && sort -u "$work/lines" >"$1"
 }
 
 # parts_digest: the keyed digest of every part taken. All contents are hashed
@@ -271,9 +294,9 @@ part_files() {
 # tree <dir> [plugin]: the digest and name of every file under it, and which of
 # them can be run, in a new slot. Left out are a `.git` at any depth and, at a
 # plugin's root, the marks Claude Code sets on a plugin in use and on one to be
-# removed, which say nothing about what it does. It fails for a link that
-# leaves the tree on its way or leads into what is left out: nothing here would
-# hold the content behind it.
+# removed, which say nothing about what it does. It fails for a name or a link
+# target that is not plain, and for a link that leaves the tree on its way or
+# leads into what is left out: nothing here would hold the content behind it.
 tree() {
   slot
   (
@@ -281,11 +304,17 @@ tree() {
     set -- "${2:-}" . -name .git -prune
     [ "$1" != plugin ] || set -- "$@" -o -path ./.in_use -prune -o -path ./.orphaned_at -prune
     shift
+    find "$@" -o -print0 >"$work/tree-names" && plain "$work/tree-names" || exit 1
     # shellcheck disable=SC2016 # expanded by the shell find starts
     find "$@" -o -type l -exec sh -c '
       top=$(pwd -P)
+      end=$(printf "\n.")
       for l; do
-        printf "%s -> %s\n" "$l" "$(readlink "$l")"
+        # The full stop keeps a line end the target itself ends with.
+        t=$(readlink "$l" && printf .)
+        t=${t%"$end"}
+        case $t in "" | *[[:cntrl:]]*) printf "not plain\n" >&2 ;; esac
+        printf "%s -> %s\n" "$l" "$t"
         [ -e "$l" ] || continue
         # One name of the path at a time, a link giving way to what it says.
         d=$top rest=$l
@@ -314,10 +343,21 @@ tree() {
             *) printf "outside\n" >&2 ;;
           esac
         done
-      done' sh {} + | sort
-    find "$@" -o -type f -perm -u=x -print | sort
-    find "$@" -o -type f -exec sh -c "$sha_all" sh {} + | sort -k 2
+      done' sh {} + >"$work/tree-links" || exit 1
+    find "$@" -o -type f -perm -u=x -print >"$work/tree-run" || exit 1
+    find "$@" -o -type f -exec sh -c "$sha_all" sh {} + >"$work/tree-files" || exit 1
+    printf 'links\n' && sort "$work/tree-links" && printf 'can be run\n' && sort "$work/tree-run" \
+      && printf 'files\n' && sort -k 2 "$work/tree-files"
   ) >"$slot" 2>"$work/tree-err" && [ ! -s "$work/tree-err" ]
+}
+
+# md_files <out> <dir>...: every Markdown file under the folders.
+md_files() {
+  mf_out=$1
+  shift
+  list_new
+  for mf_d in "$@"; do list_add "$mf_d" -name '*.md' -type f; done
+  list_end "$mf_out"
 }
 
 # approvals <base> <dir>...: the frontmatter of each skill, command and agent
@@ -326,11 +366,7 @@ tree() {
 approvals() {
   ap_base=$1
   shift
-  : >"$work/find-err"
-  for ap_d in "$@"; do
-    [ ! -d "$ap_d" ] || find -L "$ap_d" -name '*.md' -type f -print 2>>"$work/find-err"
-  done | sort -u | tr '\n' '\0' >"$work/md"
-  [ ! -s "$work/find-err" ] || return 1
+  md_files "$work/md-lines" "$@" && tr '\n' '\000' <"$work/md-lines" >"$work/md" || return 1
   [ -s "$work/md" ] || return 0
   # Past the frontmatter a file is only skipped, and one awk cannot open ends
   # the read, which fails the part.
@@ -439,13 +475,14 @@ arg_path() {
     text:* | *:) return ;;
     json:[[:space:]]*'{'* | json:'{'* | json:'['*)
       [ -e "$cwd/$ap_v" ] || return 0
-      ap_v=$cwd/$ap_v
       ;;
-    *:*"$NL"*)
+  esac
+  case $ap_v in
+    *[[:cntrl:]]*)
       af_open=1
       return
       ;;
-    *:/*) ;;
+    /*) ;;
     *) ap_v=$cwd/$ap_v ;;
   esac
   case $1 in
@@ -461,7 +498,9 @@ arg_path() {
       elif [ "$1" = dir ]; then
         printf '%s\n' "$ap_v" >>"$work/added"
         # A skill folder with a plugin manifest may load as a plugin.
-        [ -z "$(find -L "$ap_v/.claude/skills" -name plugin.json -path '*/.claude-plugin/*' -print 2>/dev/null)" ] || af_open=1
+        list_new
+        list_add "$ap_v/.claude/skills" -name plugin.json -path '*/.claude-plugin/*'
+        { list_end "$work/manifests" && [ ! -s "$work/manifests" ]; } || af_open=1
         part_approvals "folder a launch argument names $af_n" '' \
           "$ap_v/.claude/skills" "$ap_v/.claude/commands" "$ap_v/.claude/agents"
       elif [ ! -d "$ap_v" ]; then
@@ -532,12 +571,13 @@ fi
 
 # --- the Claude settings files ----------------------------------------------
 
-{
-  IFS= read -r main_root
-  IFS= read -r top
-} <<EOF
-$(GIT_OPTIONAL_LOCKS=0 git -C "$cwd" rev-parse --path-format=absolute --git-common-dir --show-toplevel 2>/dev/null)
-EOF
+main_root=$(GIT_OPTIONAL_LOCKS=0 git -C "$cwd" rev-parse --path-format=absolute --git-common-dir --show-toplevel 2>/dev/null) || main_root=''
+top=${main_root#*"$NL"}
+main_root=${main_root%%"$NL"*}
+# Each of these goes into the lists of names below.
+case $cwd$root$main_root$top${HOME:-}$claude_dir${CLAUDE_CODE_PLUGIN_CACHE_DIR:-}${PLANWRIGHT_MANAGED_SETTINGS_DIR:-} in
+  *[[:cntrl:]]*) part_unread 'folders of the launch' ;;
+esac
 case $main_root in
   */.git) main_root=${main_root%/.git} ;;
   *) main_root='' ;;
@@ -662,17 +702,19 @@ while IFS= read -r d; do
 done <"$work/added"
 # PLANWRIGHT_MANAGED_SETTINGS_DIR adds a folder and never replaces one.
 set -- /etc/claude-code '/Library/Application Support/ClaudeCode' ${PLANWRIGHT_MANAGED_SETTINGS_DIR:+"$PLANWRIGHT_MANAGED_SETTINGS_DIR"}
-: >"$work/find-err"
+list_new
+for d in "$@"; do list_add "$d/managed-settings.d" -name '*.json'; done
+list_end "$work/managed-more" || li_ok=0
 {
   printf '%s\n' "$claude_dir/remote-settings.json" \
     '/Library/Managed Preferences/com.anthropic.claudecode.plist' \
     "/Library/Managed Preferences/$(id -un)/com.anthropic.claudecode.plist"
   for d in "$@"; do
     printf '%s\n' "$d/managed-settings.json" "$d/managed-mcp.json"
-    [ ! -d "$d/managed-settings.d" ] || find -L "$d/managed-settings.d" -name '*.json' -print 2>>"$work/find-err" | sort
   done
+  cat "$work/managed-more"
 } >"$work/managed"
-if [ -s "$work/find-err" ]; then
+if [ "$li_ok" = 0 ]; then
   part_unread 'managed settings'
 else
   part_files 'managed settings' "$work/managed"
@@ -837,7 +879,7 @@ EOF
 for v in "${CLAUDE_ENV_FILE:-}" "${CLAUDE_CODE_SHELL:-}" "${BASH_ENV:-}"; do
   case $v in
     '') ;;
-    *[\$\`]* | *"$NL"*) hooks_open=1 ;;
+    *[\$\`]* | *[[:cntrl:]]*) hooks_open=1 ;;
     /*) printf '%s\n' "$v" >>"$work/hook-files" ;;
     *) hooks_open=1 ;;
   esac
@@ -892,25 +934,20 @@ fi
 
 # --- skills, commands and agents of the user and the project ----------------
 
-# md_files <dir>...: every Markdown file under them, whole.
-md_files() {
-  : >"$work/find-err"
-  for mf_d in "$@"; do
-    [ ! -d "$mf_d" ] || find -L "$mf_d" -name '*.md' -type f -print 2>>"$work/find-err"
-  done | sort -u
-  [ ! -s "$work/find-err" ]
-}
+# part_agents <name> <dir>...: every Markdown file under them, whole.
 part_agents() {
   pg_name=$1
   shift
-  if md_files "$@" >"$work/agents"; then part_files "$pg_name" "$work/agents"; else part_unread "$pg_name"; fi
+  if md_files "$work/agents" "$@"; then part_files "$pg_name" "$work/agents"; else part_unread "$pg_name"; fi
 }
 # part_manifests <dir>...: a skill folder with a plugin manifest loads as one.
 part_manifests() {
-  for pm_d in "$@"; do
-    [ -d "$pm_d" ] || continue
-    find -L "$pm_d" -mindepth 3 -maxdepth 3 -path '*/.claude-plugin/plugin.json' -print 2>/dev/null
-  done | sort -u >"$work/manifests"
+  list_new
+  for pm_d in "$@"; do list_add "$pm_d" -mindepth 3 -maxdepth 3 -path '*/.claude-plugin/plugin.json'; done
+  list_end "$work/manifests" || {
+    part_unread 'skill folders with a manifest'
+    return
+  }
   while IFS= read -r pm_f; do
     pm_f=${pm_f%/.claude-plugin/plugin.json}
     if tree "$pm_f" plugin; then
@@ -1006,12 +1043,10 @@ if [ -e "$installed" ]; then
     part_unread 'installed plugins'
   fi
 fi
-: >"$work/find-err"
-{
-  [ ! -d "$plugins/synced" ] || find -L "$plugins/synced" -mindepth 1 -maxdepth 1 -type d -print 2>"$work/find-err"
-  printf '%s\n' "${CLAUDE_CODE_PLUGIN_DIRS:-}" | tr ':' '\n'
-} | sort -u >"$work/more-plugins"
-[ ! -s "$work/find-err" ] || part_unread 'synced plugins'
+list_new
+list_add "$plugins/synced" -mindepth 1 -maxdepth 1 -type d
+printf '%s' "${CLAUDE_CODE_PLUGIN_DIRS:-}" | tr ':' '\000' >>"$work/found" || li_ok=0
+list_end "$work/more-plugins" || part_unread 'plugin folders'
 while IFS= read -r path; do
   [ -z "$path" ] || plugin_part "plugin in ${path##*/}" "$path"
 done <"$work/more-plugins"
