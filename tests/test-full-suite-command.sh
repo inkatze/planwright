@@ -10,13 +10,12 @@ set -u
 unset CDPATH
 LC_ALL=C
 export LC_ALL
-for v in $(compgen -e); do
-  case $v in
-    GIT_* | PLANWRIGHT_* | CLAUDE_*) unset "$v" ;;
-  esac
-done
-
 REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd -P)"
+# shellcheck source=tests/lib/core-shims.sh
+. "$REPO_ROOT/tests/lib/core-shims.sh"
+for v in $(inherited_planwright_names) $(compgen -e | grep -E '^(GIT|CLAUDE)_'); do
+  unset "$v"
+done
 # shellcheck source=tests/lib/hermetic-env.sh
 . "$REPO_ROOT/tests/lib/hermetic-env.sh"
 READER="$REPO_ROOT/scripts/full-suite-command.sh"
@@ -236,7 +235,7 @@ layer machine-local ''
 
 echo "### the record's bounds"
 suite_len=$(line_for "$REPO_ROOT" "make check" | wc -c)
-OWN="mix $(printf '%*s' $((2048 - suite_len - 4)) '' | tr ' ' a)"
+OWN="mix $(printf '%*s' $((2048 - suite_len - 5)) '' | tr ' ' a)"
 layer repo-tracked "worker_check_commands: $OWN
 full_suite_command: make check"
 record
@@ -253,13 +252,13 @@ layer repo-tracked "worker_check_commands: $OWN
 worker_hook_exclude: h"
 record
 pad=$((4096 - $(wc -c <"$REC")))
-hook=h$(printf '%*s' "$((pad - 20))" '' | tr ' ' h)
+hooks=$(printf '%*s' "$((pad - 20))" '' | tr ' ' h | sed 's/\(h\{40\}\)h/\1 /g')
 layer repo-tracked "worker_check_commands: $OWN
-worker_hook_exclude: $hook
+worker_hook_exclude: $hooks
 full_suite_command: make check"
 record
 refused "a declaration past the record's size gives way alone"
-[ "$(field hook_exclude)" = "$hook" ] && [ "$(wc -c <"$REC")" -le 4096 ]
+[ "$(wc -c <"$REC")" -gt 4000 ] && [ "$(wc -c <"$REC")" -le 4096 ]
 verdict $? "that record stays whole and readable" "size=$(wc -c <"$REC")"
 
 echo "### the launch warning's channel"

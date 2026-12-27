@@ -7,10 +7,10 @@
 # writes, and the started line is built from the skill's own text.
 set -u
 unset CDPATH
-for v in $(compgen -e); do
-  case $v in
-    PLANWRIGHT_* | CLAUDE_*) unset "$v" ;;
-  esac
+# shellcheck source=tests/lib/core-shims.sh
+. "$(cd "$(dirname "$0")" && pwd)/lib/core-shims.sh"
+for v in $(inherited_planwright_names) $(compgen -e | grep '^CLAUDE_'); do
+  unset "$v"
 done
 # shellcheck source=tests/lib/worker-command-guard-harness.sh
 . "$(cd "$(dirname "$0")" && pwd)/lib/worker-command-guard-harness.sh"
@@ -33,6 +33,7 @@ OTHER=$CACHE/pw-1.0.1
 mkdir -p "$INST" "$OTHER"
 cp -R "$REPO_ROOT/scripts" "$REPO_ROOT/config" "$INST/"
 cp -R "$REPO_ROOT/scripts" "$OTHER/"
+stage_shell_bodies "$INST" || exit 1
 
 under() {
   HOOK_ENV=("${GIT_ISO[@]}" "PLANWRIGHT_ROOT=$INST" "PLANWRIGHT_WORKER_SESSION_RECORD=$1")
