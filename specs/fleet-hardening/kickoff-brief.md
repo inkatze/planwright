@@ -1141,6 +1141,19 @@ names no out-of-band fix. Enforcement check: REQ-B1.6 is not flagged.
 - The operator's classification of the change and approval of REQ-B1.6 and D-21.
 - `Last reviewed:` on the four spec files, the sign-off record and its anchor.
 
+**Sign-off.** Signed by the operator 2026-12-26 (relayed through mission control): "Sign it", for the
+text of commit `d4c56e1634501f9d69e0fe626f113965591fc202`. The question named the change as one of
+meaning, and the three findings with no change to the text were shown with it. This settles both
+points under "Open for the walk". The sign-off changes nothing in that text but `Last reviewed:`,
+now 2026-12-26 on all four spec files. No status flip. Validator: 0 errors, 1 warning, that
+REQ-C1.2 changed while its test-spec entry did not; its annotation needs no new check.
+
+Class: meaning
+Lens-pass: this entry's lens review (delta-scoped, spec lens set plus a named security lens, two
+rounds; findings applied, two by the operator's decision, three with no change to the text)
+Anchor: `ed20c4d3ec0947b6116916cc31eb153e057a89d6` — computed as
+`scripts/spec-anchor.sh specs/fleet-hardening`
+
 ## 10. Execution research log
 
 <!-- Research-rigor recordings appended during execution (findings, tradeoffs,
