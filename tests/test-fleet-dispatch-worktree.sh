@@ -1607,7 +1607,7 @@ c37() {
   cat >"$tmp/bin/tmux" <<EOF
 #!/bin/sh
 case "\$*" in
-  *new-session*) echo >>"$tmp/ns.log"; cat "$tmp"/fleet/session-records/*.record >"$tmp/rec"; echo refused >&2 ;;
+  *new-session*) echo >>"$tmp/ns.log"; sort -u "$tmp"/fleet/session-records/*.record >"$tmp/rec"; echo refused >&2 ;;
 esac
 exit 1
 EOF
