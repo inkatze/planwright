@@ -208,6 +208,20 @@ in progress:
 rung: - (no budget computed yet)"
 run core digest --program alpha --now 2000
 has "the digest holds them all" "core-line${tab}waiting${tab}7"
+rows 'ready\tr' 'unknown\tready\t1' 'unknown\tready\t2' 'unknown\tready\t3' 'unknown\tready\t4' 'unknown\tready\t5' 'unknown\tready\t6' 'unknown\tready\t7'
+run core text --program alpha
+is "and five of what is unknown of it" "mission control alpha
+ready to merge:
+  r
+  1
+  2
+  3
+  4
+  5
+  and more that is unknown, not listed here
+in progress:
+  nothing
+rung: - (no budget computed yet)"
 
 says 0 "$none"
 run core digest --program alpha --now 2000

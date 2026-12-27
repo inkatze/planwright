@@ -301,8 +301,8 @@ Usage:
                                      or unknown
       a store that cannot be read is said as unknown, with why; where the
       core writes the status lines, its lines under what waits on you, what
-      is ready to merge and what is in progress, at most five of each, then
-      the pending wakes and the rung
+      is ready to merge and what is in progress, at most five of each and
+      five of what is unknown of it, then the pending wakes and the rung
   mc-panel.sh activate --program <p> [--target <t>] [--session <id>]
                        [--pid <pid>] [--now <epoch>]
       write this session's activation record, dropping an earlier
@@ -2254,15 +2254,19 @@ core_the_line() {
   clean_field "mission control $program: $ln_text, rung $D_RUNG"
 }
 
-# The core's lines as text, the first five of each part: this goes into a
-# session's context.
+# The core's lines as text, the first five of each part and of what is unknown
+# of it: this goes into a session's context.
 core_text_panel() {
   printf 'mission control %s\n' "$program"
   if [ -n "$CL_WHY" ]; then
     printf 'what is going on: unknown (%s)\n' "$CL_WHY"
   else
     printf '%s\n' "$CL_ROWS" | awk -F '\t' '
-      $2 == "unknown" { u[$3] = u[$3] "  " $4 "\n"; next }
+      $2 == "unknown" {
+        if (++m[$3] <= 5) u[$3] = u[$3] "  " $4 "\n"
+        if (m[$3] == 6) u[$3] = u[$3] "  and more that is unknown, not listed here\n"
+        next
+      }
       ++n[$2] <= 5 { t[$2] = t[$2] "  " $3 "\n" }
       n[$2] == 6 { t[$2] = t[$2] "  and more, not listed here\n" }
       function part(k) { return t[k] u[k] }
