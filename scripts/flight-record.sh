@@ -31,8 +31,8 @@
 # lands where a repository limits code-block lines, unless that repository
 # turns inline lint configuration off. markdownlint obeys a directive inside a
 # fence too, so a file-home record whose ask, public summary, or grounds quote
-# an enable or a configure-file directive turns the lint off for itself, above
-# the quotes and again below each. Worker-authored inputs
+# an enable, enable-file, or configure-file directive turns the lint off for
+# itself, above the quotes and again below each. Worker-authored inputs
 # are stripped the same way and normalized for the markdown lint (trailing
 # whitespace, blank-line runs, edge blank lines), and refused, never
 # otherwise rewritten, when they carry a
@@ -196,10 +196,10 @@ GROUNDS_MAX=1024
 # The line length the file home's record sets for its own markdown lint: over
 # INPUT_MAX, so no line it can quote reaches it.
 LINT_LINE_MAX=1000000
-# For a record quoting a markdownlint enable or configure-file directive: the
-# setting that turns every rule off from its line down, and the options of the
-# rules that read a code block's lines or the blank line after it, since a
-# quoted directive also reaches the lines between it and that setting.
+# For a record quoting a markdownlint enable, enable-file, or configure-file
+# directive: the setting that turns every rule off from its line down, and the
+# options the record sets for MD009, MD010, MD012, and MD044, since a quoted
+# directive also reaches the lines between it and that setting.
 LINT_OFF='<!-- markdownlint-disable -->'
 LINT_CODE_RULES=', "Md009": {}, "Md010": { "code_blocks": false }, "Md012": {}, "Md044": {}'
 
@@ -757,10 +757,10 @@ record_ok() {
 render_to() {
   _pending=$(pending_ids)
   _lint_off=0
-  # On one line: markdownlint lets a line break stand after the comment opens,
-  # or any other blank, non-ASCII ones included. Every byte but the printable
-  # ASCII ones counts as a blank here. A blank or the comment's end closes the
-  # name, so a longer word is not one.
+  # On one line: markdownlint lets any blank stand after the comment opens,
+  # non-ASCII ones included, and a line break too for a configure-file. Every
+  # byte but the printable ASCII ones counts as a blank here. A blank or the
+  # comment's end closes the name, so a longer word is not one.
   if [ "$home" = file ] && cat "$stmt" "$work/grounds" | tr '\n' ' ' \
     | grep -Eiq '<!--[^!-~]*markdownlint-(enable|enable-file|configure-file)([^!-~]|-->)'; then
     _lint_off=1

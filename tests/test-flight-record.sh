@@ -28,8 +28,9 @@
 #      relative temp directory changes none of it. A quoted line of any
 #      length stays whole and passes a repository's code-block line limit
 #      (MD013) on the file home, lint directives in the ask included. A
-#      file-home record quoting an enable or configure-file directive turns
-#      its own lint off; any other keeps it, and the PR home adds no setting.
+#      file-home record quoting an enable, enable-file, or configure-file
+#      directive turns its own lint off; any other keeps it, and the PR home
+#      adds no setting.
 #   4. Worker-authored inputs are screened: a structural line or a
 #      token-shaped secret is refused, an audit missing a contract element
 #      is refused naming it, and a screen finding naming no input is refused
@@ -1551,10 +1552,10 @@ if [ -n "$ML" ] && (cd "$lr" && "$ML" --version) >/dev/null 2>&1; then
     || fail "a record quoting long lines must pass a code-block line limit: $(grep error "$tmp/ml.out" | head -3)"
 fi
 
-# A quoted directive for any other rule is quoted whole and passes too, from
-# the ask, the public summary, or the grounds: one that sets a rule for the
-# whole file, one that turns rules on from its line down, and one that reaches
-# the quoted lines below it.
+# Each record below quotes directives for other rules whole and passes too,
+# from the ask, the public summary, or the grounds: one that sets a rule for
+# the whole file, one that turns rules on from its line down, and one that
+# reaches the quoted lines below it.
 mkdir -p "$lr/quoted"
 printf '{ "MD013": false, "MD033": { "allowed_elements": ["details", "summary"] }, "MD041": false }\n' \
   >"$lr/quoted/.markdownlint.jsonc"
