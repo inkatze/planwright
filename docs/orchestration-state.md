@@ -122,10 +122,10 @@ change, and so is an entry below any `###` heading there.
   `## Forward plan`. Neither shows it on a run that a bundle-wide failed fetch
   stops (exit 3).
 - Any other change on the branch keeps the task in progress: another file,
-  another task's entry, or anything else in the same `tasks.md`. Only that
-  section's blank lines and its `(none yet)` line, above any `###` heading, do
-  not count. A branch that has no single merge base, or a copy that cannot be
-  read or is a symbolic ref, never reads as parked.
+  another task's entry, or anything else in the same `tasks.md`. Only the
+  Awaiting input section's blank lines and its `(none yet)` line, above any
+  `###` heading, do not count. A branch that has no single merge base, or a copy
+  that cannot be read or is a symbolic ref, never reads as parked.
 - Where both a local branch and its `origin` copy carry commits, both must read
   this way, as of the last fetch, and the local entry's text is shown. With an
   open PR, or when the `gh` query failed, the `origin` copy must be here: work
