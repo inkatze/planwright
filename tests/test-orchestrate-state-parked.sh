@@ -752,4 +752,62 @@ out=$(without_call "$repo remote")
 assert_task "$out" 2 in-progress branch-commits "an entry alone when git cannot name the remotes"
 echo "ok: a git call that fails parks nothing"
 
+# ---------------------------------------------------------------------------
+# 9. A base that may hold the branch's own work hides none of it.
+# ---------------------------------------------------------------------------
+repo="$tmp/upstream"
+spec="$repo/specs/demo"
+tasks="$spec/tasks.md"
+new_repo "$repo" 1 2 3 4
+gitc "$repo" remote add origin https://example.invalid/demo.git
+gitc "$repo" remote add up https://example.invalid/up.git
+printf '#!/bin/sh\n' >"$tmp/bin/gh"
+# Task 1's work is pushed below its entry, task 2's on top of it.
+on_branch 1
+echo more >>"$repo/code.txt"
+save "work"
+track planwright/demo/task-1 HEAD
+track dev HEAD
+add_entry '- **Task 1** — question'
+save "park"
+on_branch 2
+add_entry '- **Task 2** — question'
+save "park"
+echo more >>"$repo/code.txt"
+save "work"
+track planwright/demo/task-2 HEAD
+gitc "$repo" checkout -q main
+gitc "$repo" branch -q -f planwright/demo/task-2 planwright/demo/task-2~1
+# Tasks 3 and 4 sit on commits that main's remote has and main has not.
+gitc "$repo" checkout -q -b ahead main
+gitc "$repo" commit -q --allow-empty -m "main moves on the remote"
+echo upstream >>"$repo/code.txt"
+save "and again"
+gitc "$repo" update-ref refs/remotes/up/main HEAD
+for id in 3 4; do
+  gitc "$repo" checkout -q -b "planwright/demo/task-$id" ahead
+  add_entry "- **Task $id** — question"
+  save "park"
+  track "planwright/demo/task-$id" HEAD
+done
+gitc "$repo" checkout -q main
+gitc "$repo" branch -q -D planwright/demo/task-4
+# upstream <remote> <branch> <case>: main tracks it; work below an entry shows.
+upstream() {
+  gitc "$repo" config branch.main.remote "$1"
+  gitc "$repo" config branch.main.merge "refs/heads/$2"
+  out=$(PATH="$tmp/bin:$PATH" "$STATE" "$spec")
+  assert_task "$out" 1 in-progress branch-commits "work below an entry, main tracking $3"
+  assert_task "$out" 2 in-progress branch-commits "work above an entry, main tracking $3"
+}
+upstream origin planwright/demo/task-1 "that task's branch"
+upstream origin planwright/demo/task-2 "the other task's branch"
+upstream origin dev "a branch that holds the work"
+upstream up main "main on another remote"
+assert_task "$out" 3 parked awaiting-input "a local main behind another remote's"
+assert_task "$out" 4 parked awaiting-input "the same with the branch only on origin"
+out=$(PLANWRIGHT_BASE_REF=origin/planwright/demo/task-1 PATH="$tmp/bin:$PATH" "$STATE" "$spec")
+assert_task "$out" 1 in-progress branch-commits "a base set to origin's copy of the branch"
+echo "ok: only main's own copy on a remote counts as main beside it"
+
 echo "PASS: test-orchestrate-state-parked.sh"

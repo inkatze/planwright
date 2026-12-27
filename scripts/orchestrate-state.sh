@@ -437,6 +437,7 @@ load_repo() {
   # (the trailer) is what can lag the base. The remote-tracking in-progress arm
   # reads this union too, for the opposite reason: its branch lives on the remote.
   scan_refs="$base_rev"
+  park_refs=$base_rev
   # Prefer the configured upstream (correct when tracking is set); fall back to a
   # conventional origin/<base> when base is a local branch with no tracking config
   # (git does not require `main` to track `origin/main`, yet the merged trailer may
@@ -480,6 +481,8 @@ load_repo() {
     if [ -n "$remote_base" ] \
       && git -C "$repo_root" rev-parse --verify --quiet "$remote_base^{commit}" >/dev/null 2>&1; then
       scan_refs="$base_rev $remote_base"
+      # An upstream of another name may hold a task's work that base has not.
+      [ "$(branch_of "$remote_base")" != "$(base_branch_name)" ] || park_refs=$scan_refs
     fi
   fi
 
@@ -634,8 +637,11 @@ base_ref() {
 # baseRefName: the name of the local or remote-tracking branch base names, empty
 # (no PR matches) when it names none. A branch `release/1.0` stays whole beside
 # a remote named `release`.
-base_branch_name() {
-  bb=$(base_ref)
+base_branch_name() { branch_of "$(base_ref)"; }
+
+# branch_of <full ref name>: the branch it names, without its remote.
+branch_of() {
+  bb=$1
   case "$bb" in
     refs/heads/*) printf '%s' "${bb#refs/heads/}" ;;
     refs/remotes/*)
@@ -787,13 +793,13 @@ remote_branch_ahead() {
 
 # ref_parked <ref> <id>: print the entry's text when the task's own Awaiting
 # input entry is the ref's only change against its merge base. The merge base
-# is taken against scan_refs together, so a local base behind its remote does
-# not count the remote's commits as the branch's.
+# is taken against park_refs, base and its own copy on a remote, so a local base
+# behind its remote does not count the remote's commits as the branch's.
 ref_parked() {
   [ -n "$bundle_common" ] && [ "$(git_common "$repo_root")" = "$bundle_common" ] || return 1
   rp_tip=$(git -C "$repo_root" rev-parse --verify --quiet "$1^{commit}" 2>/dev/null) || return 1
   # shellcheck disable=SC2086
-  rp_base=$(git -C "$repo_root" merge-base --all "$rp_tip" $scan_refs 2>/dev/null) || return 1
+  rp_base=$(git -C "$repo_root" merge-base --all "$rp_tip" $park_refs 2>/dev/null) || return 1
   # Two merge bases are two lines, which no commit id holds.
   case $rp_base in '' | *[!0-9a-f]*) return 1 ;; esac
   rp_diff=$(git -C "$repo_root" -c core.quotePath=false -c core.fsmonitor=false diff-tree -r --no-renames --ignore-submodules=none "$rp_base" "$rp_tip" 2>/dev/null) || return 1
@@ -832,11 +838,12 @@ commit refs/remotes/origin/$1") ;;
     *) return 1 ;;
   esac
   case $gh_state in '' | OPEN) ;; *) return 1 ;; esac
+  [ "$(branch_of "$(base_ref)")" != "$1" ] || return 1
   for bp_ref in $bp_refs; do
     case $bp_ref in
       commit) continue ;;
       refs/heads/*) bp_base=$base_rev ;;
-      *) bp_base=$scan_refs ;;
+      *) bp_base=$park_refs ;;
     esac
     # shellcheck disable=SC2086 # a list of refs
     bp_count=$(git -C "$repo_root" rev-list --count "$bp_ref" --not $bp_base 2>/dev/null) || return 1
