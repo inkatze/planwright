@@ -169,6 +169,8 @@ type unit struct {
 	// name stands in for a title none of the sessions has.
 	title, name string
 	points      []store.StepPoint
+	// unplaced is a unit none of whose sessions has a known program.
+	unplaced bool
 	// state is the unit's, and at that of the session the points are from.
 	state, at proc.State
 	sessions  []string
@@ -194,15 +196,16 @@ func (say speaker) units(host proc.Reader, workers []store.PanelWorker, titles m
 		state := running(host, w.Worker)
 		u := byKey[key(w)]
 		if u == nil {
-			u = &unit{state: state}
+			u = &unit{state: state, unplaced: true}
 			byKey[key(w)] = u
 			out = append(out, u)
 		}
 		u.sessions = append(u.sessions, w.ID)
+		u.unplaced = u.unplaced && w.Unplaced
 		if t := say.plain(titles[w.ID], titleMax); t != "" {
 			u.title = t
 		}
-		if u.name == "" || strings.HasPrefix(u.name, unnamed) {
+		if u.name == "" || u.name == unnamed {
 			u.name = say.named(w)
 		}
 		if state == proc.Exited {
@@ -218,6 +221,9 @@ func (say speaker) units(host proc.Reader, workers []store.PanelWorker, titles m
 	for _, u := range out {
 		if u.title == "" {
 			u.title = u.name
+		}
+		if u.unplaced {
+			u.title += " (its program is unknown)"
 		}
 	}
 	return out
@@ -309,9 +315,6 @@ func (say speaker) named(w store.PanelWorker) string {
 			name = "A one-off change"
 			break
 		}
-	}
-	if w.Unplaced {
-		name += " (its program is unknown)"
 	}
 	return name
 }
