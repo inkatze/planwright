@@ -441,11 +441,15 @@ load_repo() {
   # conventional origin/<base> when base is a local branch with no tracking config
   # (git does not require `main` to track `origin/main`, yet the merged trailer may
   # still sit there — exactly the untracked-local-main acme-billing case).
-  remote_base=$(git -C "$repo_root" rev-parse --symbolic-full-name \
-    "$base@{upstream}" 2>/dev/null || true)
-  if [ -z "$remote_base" ] && git -C "$repo_root" show-ref --verify --quiet "refs/heads/$base" \
-    && git -C "$repo_root" rev-parse --verify --quiet "refs/remotes/origin/$base^{commit}" >/dev/null 2>&1; then
-    remote_base="refs/remotes/origin/$base"
+  # origin's main has none: git would look for a local branch called origin/main.
+  remote_base=""
+  if [ "$base_rev" != refs/remotes/origin/main ]; then
+    remote_base=$(git -C "$repo_root" rev-parse --symbolic-full-name \
+      "$base@{upstream}" 2>/dev/null || true)
+    if [ -z "$remote_base" ] && git -C "$repo_root" show-ref --verify --quiet "refs/heads/$base" \
+      && git -C "$repo_root" rev-parse --verify --quiet "refs/remotes/origin/$base^{commit}" >/dev/null 2>&1; then
+      remote_base="refs/remotes/origin/$base"
+    fi
   fi
   # The remote ref reaches git as a log argument, so validate it against the same
   # conservative charset base itself passes (REQ-F1.1), require it to be a genuine

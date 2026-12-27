@@ -594,13 +594,14 @@ assert_task "$out" 10 parked awaiting-input "origin's copy here while pull reque
 echo "ok: while pull requests cannot be read, only a branch with origin's copy here parks"
 
 # ---------------------------------------------------------------------------
-# 7. A tag of the base's name, which git takes first when only the name is given.
+# 7. Another ref of the base's name, which git takes first when only the name is
+# given.
 # ---------------------------------------------------------------------------
 repo="$tmp/tags"
 spec="$repo/specs/demo"
 tasks="$spec/tasks.md"
 MAIN_ENTRIES='(none yet)'
-new_repo "$repo" 1 2 3
+new_repo "$repo" 1 2 3 4
 gitc "$repo" remote add origin https://example.invalid/demo.git
 
 on_branch 1
@@ -614,6 +615,7 @@ gitc "$repo" checkout -q -b ahead main
 gitc "$repo" commit -q --allow-empty -m "task 3" -m "Planwright-Task: demo/3"
 track main HEAD
 gitc "$repo" checkout -q main
+dev=$(gitc "$repo" commit-tree -p "$work" -m "task 4" -m "Planwright-Task: demo/4" "$work^{tree}")
 
 cat >"$tmp/bin/gh" <<EOF
 #!/bin/sh
@@ -626,6 +628,7 @@ base_tag() {
   assert_task "$out" 1 in-progress branch-commits "work below an entry, $1"
   assert_task "$out" 2 in-progress pr-merged-elsewhere "a merge into another branch, $1"
   assert_task "$out" 3 completed trailer "a completion only origin's base has, $1"
+  assert_task "$out" 4 ready deps-met "a completion only another remote branch has, $1"
 }
 base_tag "no tag"
 gitc "$repo" update-ref refs/tags/main "$work"
@@ -637,9 +640,20 @@ gitc "$repo" config branch.main.remote origin
 gitc "$repo" config branch.main.merge refs/heads/main
 gitc "$repo" update-ref refs/tags/main "$work"
 base_tag "both tags with an upstream set"
+
+# A local branch called origin/main, first with an upstream of its own, then
+# with a remote branch of its own name.
+gitc "$repo" update-ref refs/heads/origin/main main
+track dev "$dev"
+gitc "$repo" config branch.origin/main.remote origin
+gitc "$repo" config branch.origin/main.merge refs/heads/dev
+base_tag "a local branch named like origin's base"
 gitc "$repo" checkout -q --detach
 gitc "$repo" update-ref -d refs/heads/main
-base_tag "both tags with origin's base alone"
-echo "ok: a tag that shares the base's name changes no state"
+base_tag "the same with origin's base alone"
+gitc "$repo" config --remove-section branch.origin/main
+track origin/main "$dev"
+base_tag "a remote branch of that name with origin's base alone"
+echo "ok: a ref that shares the base's name changes no state"
 
 echo "PASS: test-orchestrate-state-parked.sh"
