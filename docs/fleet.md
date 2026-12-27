@@ -1548,6 +1548,7 @@ The two session-grade rungs, verb by verb:
 | Close | `stop <worker> [--grace <secs>] [--observe]` | `stop <worker> [--repo-root <dir>] [--grace <secs>] [--expect-dir <dir>] [--observe]` |
 | Resume a crashed worker | `recover <worker> [--cwd <dir>]` | none: a one-shot is re-dispatched, not resumed |
 | Relaunch a live worker under the current profile | `relaunch <worker> [--grace <secs>]` | none: a one-shot is re-dispatched, not resumed |
+| Bring a live worker back as it was launched | `relaunch <worker> --as-launched [--grace <secs>]`, then `release <worker>` for messages it held back | none: a one-shot is re-dispatched, not resumed |
 | Read a pending prompt | `pending [<worker>...]` | none: a one-shot has no pend path |
 | Answer a pending prompt | `answer <worker> <request-id>` | none: a one-shot has no pend path |
 | Steer in flight | `steer <worker>` | none: the rung advertises no steer |
@@ -1617,7 +1618,8 @@ or after it, or, when none has been written and the worker was idle as it was
 sent, since it was sent. The session reads frames in order, so an unread steer
 sent before one so judged is reported with it. A runtime with no replay record
 (a worker an older planwright launched) is never judged, nor is a steer sent
-before that record.
+before that record, nor one sent before the stop of an as-launched relaunch,
+which answers for it.
 
 Never write a frame into a worker's `in.fifo` by hand. The
 worker reads one JSON line at a time, so a frame missing its newline runs into
@@ -1638,8 +1640,9 @@ as for `answer`.
 
 **Where the capture lives, and the secret-scan surface.** Each worker's
 event-stream capture (`events.jsonl`, plus its stderr log, the logs kept from a
-failed start, session id, receipt journal, request envelopes, and newest rate-limit reading, which
-[docs/quota.md](quota.md) describes) is written under the cross-spec
+failed start, session id, receipt journal, request envelopes, newest rate-limit reading, which
+[docs/quota.md](quota.md) describes, the launch arguments in `launch-record`, and the text of
+steers in `kept/` and `restart.d/`) is written under the cross-spec
 fleet home at `<fleet-home>/streamjson/<worker>/` — outside every checkout,
 so it can never be committed, force-added, or pushed. The capture holds
 worker-authored conversation content and tool traffic: treat it as

@@ -4636,7 +4636,7 @@ cmd_answer() {
 # Raised once per steer (its steer-lost-<id> mark) as a high-priority
 # attention item with a push, printing `steer-lost <worker> <id>`. A runtime
 # with no replay-since record predates the replay, and steers older than it
-# are never judged.
+# are never judged, nor are those a restart answered for (steers-settled).
 steer_scan() {
   ss_w=$1 ss_dir=$2 ss_now=$3 ss_grace=$4
   # Only regular files are read: opening a fifo would block the scan.
