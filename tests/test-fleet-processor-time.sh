@@ -374,6 +374,8 @@ esac
 stat 60 'a
 41 (node' S 1 0 0 99
 stat 61 'x) S 40' S 1 0 0 98
+stat 62 'a) x
+41 (b' S 1 0 0 97
 fread
 [ "$(printf '%s\n' "$out" | sed 1d)" = "$want" ] || fail "t8: a command name changed the reading: $out"
 procs
