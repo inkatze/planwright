@@ -2248,7 +2248,8 @@ core_the_line() {
     if core_lacks waiting || core_lacks ready; then
       ln_text="${ln_text:+$ln_text, and }whether anything ${ln_text:+else }waits on you is unknown"
     fi
-    [ -n "$ln_text" ] || ln_text="nothing waits on you"
+    # This form reads no pull requests but those the core names.
+    [ -n "$ln_text" ] || ln_text="nothing on record waits on you, and whether a pull request needs you is unknown"
   fi
   [ -z "$target" ] || ln_text="$ln_text, $D_PENDING pending"
   clean_field "mission control $program: $ln_text, rung $D_RUNG"

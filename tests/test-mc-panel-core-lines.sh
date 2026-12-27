@@ -234,7 +234,7 @@ waiting on you:
 in progress:
   nothing
 rung: - (no budget computed yet)"
-line_is "the line with no lines" "nothing waits on you"
+line_is "the line with no lines does not speak for the pull requests" "nothing on record waits on you, and whether a pull request needs you is unknown"
 
 printf 'format\t1\nwaiting\ta\033[2Jb\302\233c\001 · read 14:05\nready\tr\n' >"$tmp/odd"
 says 0 "$tmp/odd"
