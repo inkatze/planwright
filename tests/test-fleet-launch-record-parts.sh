@@ -65,6 +65,7 @@ counts 'files the launch arguments name' "$wt/servers.json" '{"mcpServers":{"z":
 counts 'files the launch arguments name' "$tmp/words" 'be quick' "--append-system-prompt-file=$tmp/words"
 counts 'files the launch arguments name' "$tmp/not-there" 'now it is' --mcp-config "$tmp/not-there"
 counts 'folder a launch argument names' "$tmp/more/.claude/skills/z/SKILL.md" "$(printf -- '---\nname: z\nallowed-tools: Bash\n---')" --add-dir "$tmp/more"
+counts 'settings of an added folder' "$tmp/more/.claude/settings.json" '{"enabledPlugins":{"off@m":true}}' --add-dir "$tmp/more"
 counts 'folder a launch argument names' "$tmp/dirplugin/hooks/hooks.json" '{"hooks":{}}' --plugin-dir "$tmp/dirplugin"
 write --append-system-prompt 'words / with a slash' --model opus || fail "l8: the record could not be written"
 out=$(lr check) || fail "l8: a text with a slash names no file, got: $out"
@@ -84,7 +85,7 @@ hook "$(jq -cn --arg f "$tmp/with blank/h.sh" '{command:("sh \"" + $f + "\" x")}
 counts 'settings hook scripts' "$tmp/with blank/h.sh" 'exit 1'
 hook "$(jq -cn '{command:"\"$CLAUDE_PLUGIN_ROOT\"/scripts/unrelated.sh worker bash || { echo \u0027it; did $not > run\u0027 >&2; exit 2; }"}')"
 counts 'settings hook scripts' "$root/scripts/unrelated.sh" 'exit 1'
-hook '{"command":"${CLAUDE_PROJECT_DIR}/h.py; true || sh plain.py | $HOME/.claude/scripts/gate.sh"}'
+hook '{"command":"${CLAUDE_PROJECT_DIR}/h.py; true || sh $CLAUDE_PROJECT_DIR/plain.py | $HOME/.claude/scripts/gate.sh"}'
 counts 'settings hook scripts' "$wt/h.py" 'exit 1'
 counts 'settings hook scripts' "$wt/plain.py" 'exit 1'
 hook "$(jq -cn --arg w "$wt" '{command:("\"$CLAUDE_PLUGIN_ROOT\"/scripts/unrelated.sh \u0027" + $w + "\u0027 --more")}')"
@@ -92,9 +93,18 @@ counts 'settings hook scripts' "$root/scripts/unrelated.sh" 'exit 1'
 hook '{"command":"true && echo done >&2"}'
 write || fail "l8: the record could not be written"
 out=$(lr check) || fail "l8: a hook of words the shell knows itself is clear, got: $out"
-for c in '$SOME_DIR/h.py' 'sh "$(dirname x)/h.py"' 'cd sub && ./h.py' 'sh -c "h.py x"' 'eval "$X"' \
-  'MODE=1 sh h.py' './h\.py' '/usr/bin/env python3 h.py' 'jq .' './h.py >out' './h.py /' './h.py $1' \
-  'if true; then ./h.py; fi' './h.py & ./plain.py' './missing.py' 'sh' '"./h.py'; do
+mkdir -p "$tmp/opt/bin" "$wt/rules"
+printf 'no script\n' >"$tmp/opt/bin/tool"
+hook "$(jq -cn --arg p "$tmp/opt/bin/python3" '{command:($p + " $CLAUDE_PROJECT_DIR/h.py")}')"
+counts 'settings hook scripts' "$wt/h.py" 'exit 1'
+hook '{"command":"$HOME/.claude/scripts/gate.sh --config=$CLAUDE_PROJECT_DIR/h.py"}'
+counts 'settings hook scripts' "$wt/h.py" 'exit 1'
+P='$CLAUDE_PROJECT_DIR'
+G='$HOME/.claude/scripts/gate.sh'
+for c in '$SOME_DIR/h.py' 'sh "$(dirname x)/h.py"' "cd sub && $P/h.py" "sh -c \"$P/h.py x\"" 'eval "$X"' \
+  "MODE=1 sh $P/h.py" "$P/h\\.py" "/usr/bin/env python3 $P/h.py" 'jq .' "$P/h.py >out" "$G /" "$G \$1" \
+  "if true; then $P/h.py; fi" "$P/h.py & $P/plain.py" 'sh' "\"$P/h.py" './h.py' 'sh h.py' "node $P/h" \
+  "$tmp/opt/bin/python3 -m h" "$tmp/opt/bin/tool run h" "$G rules" "$G .." "$G h.py" "$G --config=h.py" "$G a/b"; do
   hook "$(jq -cn --arg c "$c" '{command:$c}')"
   unclear "the hook command $c" 'settings hook scripts'
 done
@@ -143,6 +153,22 @@ jq -cn --arg c "$tmp/managed/h.sh" '{enabledPlugins:{"off@m":true},hooks:{Stop:[
 counts 'plugin off@m' "$off/hooks/hooks.json" '{"hooks":{}}'
 counts 'settings hook scripts' "$tmp/managed/h.sh" 'exit 1'
 rm "$tmp/managed/managed-settings.json"
+printf '{"enabledPlugins":{"off@m":true}}\n' >"$tmp/more/.claude/settings.json"
+counts 'plugin off@m' "$off/hooks/hooks.json" '{"hooks":{}}' --add-dir "$tmp/more"
+rm "$tmp/more/.claude/settings.json"
+mkdir -p "$quiet/.claude-plugin" "$quiet/team"
+printf '{"name":"quiet","agents":"./team/a.md"}\n' >"$quiet/.claude-plugin/plugin.json"
+printf 'an agent\n' >"$quiet/team/a.md"
+counts 'plugin quiet@m' "$quiet/team/a.md" 'another'
+chmod 000 "$quiet/.claude-plugin/plugin.json"
+if hermetic_access_denied r "$quiet/.claude-plugin/plugin.json"; then
+  unclear 'a plugin whose manifest cannot be read' 'plugin quiet@m'
+else
+  printf 'skip: l9 an unreadable manifest: the running user reads it anyway\n'
+fi
+chmod 600 "$quiet/.claude-plugin/plugin.json"
+rm -r "$quiet/.claude-plugin" "$quiet/team"
+counts 'plugin quiet@m' "$quiet/.lsp.json" '{"x":{"command":"y"}}'
 printf '%s\n' "$installed" >"$cfg/plugins/installed_plugins.json"
 
 mkdir -p "$wt/sub"
@@ -177,6 +203,9 @@ printf 'ok: l8 every other part that decides what a session may do is named\n'
 ln -s "$tmp/words" "$other/outside"
 unclear 'a link that leaves a plugin' 'plugin other@m'
 rm "$other/outside"
+ln -s .. "$other/up"
+unclear 'a link to the folder above a plugin' 'plugin other@m'
+rm "$other/up"
 ln -s hooks/h.sh "$other/inside"
 write || fail "l9: the record could not be written"
 out=$(lr check) || fail "l9: a link inside a plugin is clear, got: $out"

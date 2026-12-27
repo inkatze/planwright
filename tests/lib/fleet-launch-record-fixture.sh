@@ -41,7 +41,7 @@ printf '{"hooks":{"PreToolUse":[{"hooks":[{"type":"command","command":"\\"${CLAU
 # shellcheck disable=SC2016 # expanded by the fixture script, were it run
 printf '#!/bin/sh\n. "$d/judge-lib.sh"\n' >"$root/scripts/judge.sh"
 printf 'x=1\n' >"$root/scripts/judge-lib.sh"
-printf 'y=1\n' >"$root/scripts/unrelated.sh"
+printf '#!/bin/sh\ny=1\n' >"$root/scripts/unrelated.sh"
 printf '{"permissions":{"defaultMode":"default"}}\n' >"$root/config/worker-settings.json"
 printf 'policy=own-branch\n' >"$tmp/policy"
 

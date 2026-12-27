@@ -287,7 +287,8 @@ tree() {
           t=$(readlink "$f")
           case $t in /*) f=$t ;; *) f=${f%/*}/$t ;; esac
         done
-        d=$(cd -P -- "$(dirname -- "$f")" && pwd -P) || continue
+        [ -d "$l" ] || l=$(dirname -- "$f")
+        d=$(cd -P -- "$l" && pwd -P) || continue
         case $d/ in "$top"/*) ;; *) printf "outside\n" >&2 ;; esac
       done' sh {} + | sort
     find "$@" -o -type f -exec sh -c "$sha_all" sh {} + | sort -k 2
@@ -402,6 +403,7 @@ env_part 'permission environment' CLAUDE_CODE_RESTRICTED CLAUDE_CODE_SAFE_MODE C
 # or `unknown`.
 af_open=0 af_n=0
 : >"$work/arg-files"
+: >"$work/added"
 arg_path() {
   ap_v=$2
   case $1:$ap_v in
@@ -425,6 +427,7 @@ arg_path() {
         printf 'absent\n' >"$slot"
         part "folder a launch argument names $af_n"
       elif [ "$1" = dir ]; then
+        printf '%s\n' "$ap_v" >>"$work/added"
         part_approvals "folder a launch argument names $af_n" '' \
           "$ap_v/.claude/skills" "$ap_v/.claude/commands" "$ap_v/.claude/agents"
       elif [ ! -d "$ap_v" ]; then
@@ -599,6 +602,12 @@ if [ -n "$main_root" ] && [ "$main_root" != "$cwd" ]; then
 else
   settings_part 'local settings' "$cwd/.claude/settings.local.json"
 fi
+# An added folder's settings can switch a plugin on.
+n=0
+while IFS= read -r d; do
+  n=$((n + 1))
+  settings_part "settings of an added folder $n" "$d/.claude/settings.json" "$d/.claude/settings.local.json"
+done <"$work/added"
 # PLANWRIGHT_MANAGED_SETTINGS_DIR adds a folder and never replaces one.
 set -- /etc/claude-code '/Library/Application Support/ClaudeCode' ${PLANWRIGHT_MANAGED_SETTINGS_DIR:+"$PLANWRIGHT_MANAGED_SETTINGS_DIR"}
 {
@@ -617,25 +626,37 @@ done <"$work/managed"
 settings_names "$settings"
 
 # The files the hooks name. The reader knows the few shapes hooks are written
-# in: a script by its path, or an interpreter with its script, their plain
+# in: a script by its whole path, or an interpreter with one, their plain
 # arguments, quotes, the three variables below, lists of such commands, and
-# `echo`, `exit` and `>&2` for the arm that says why. It prints `I` and an
-# interpreter, `S` and a script or `A` and an argument, and `?` for anything
-# else, which leaves the part open.
+# `echo`, `exit` and `>&2` for the arm that says why. A path from where the
+# session is then is not among them: it moves with the session. It prints `I`
+# and an interpreter, `T` and its script, `S` and a program, `D` and one with
+# arguments, `A` and an argument, `B` and one that holds more than a name, and
+# `?` for anything else, which leaves the part open.
 HK_HOME=${HOME:-} HK_PROJECT=$cwd HK_ROOT=$root awk '
   function put(v) { cur = cur v; has = 1 }
   function flush() { if (has) w[++n] = cur; cur = ""; has = 0 }
-  function run(   i, b) {
+  function run(   i, k, a, b, own) {
     flush()
     i = 1
     while (shell && i <= n && (w[i] == "{" || w[i] == "}")) i++
     if (i <= n && !(shell && w[i] ~ /^(echo|exit|true)$/)) {
+      b = w[i]; sub(/^.*\//, "", b)
+      if (b ~ /^(sh|bash|dash|zsh|python[0-9.]*|node|ruby|perl)$/ && (b == w[i] || w[i] ~ /^\//)) {
+        print "I " w[i++]
+        print (i <= n && w[i] ~ /^\//) ? "T " w[i] : "?"
+      }
       # Any other program of the system may run what its arguments name.
-      b = w[i]; sub(/^\/(usr\/)?s?bin\//, "", b)
-      if (b ~ /^(sh|bash|dash|zsh|python3?|node|ruby|perl)$/) print "I " w[i++]
-      else if (b != w[i] || !index(b, "/")) i = n + 1
-      if (i > n || w[i] ~ /^-/) print "?"
-      else { print "S " w[i++]; for (; i <= n; i++) print "A " w[i] }
+      else if (w[i] !~ /^\// || w[i] ~ /^\/(usr\/)?s?bin\//) print "?"
+      else print (i < n ? "D " : "S ") w[i]
+      # The scripts of planwright take words there, not files.
+      own = (index(w[i], ENVIRON["HK_ROOT"] "/") == 1)
+      for (i++; i <= n; i++) {
+        a = w[i]; k = index(a, "=")
+        if (k && !own) print "B " a
+        if (k) a = substr(a, k + 1)
+        if (a != "" && (!own || index(a, "/"))) print "A " a
+      }
     }
     n = 0
   }
@@ -696,22 +717,29 @@ while IFS= read -r w; do
       hooks_open=1
       continue
       ;;
-    I:*)
-      printf 'interpreter %s\n' "$(command -v -- "$w")" >>"$work/hook-text"
-      continue
+    I:*) printf 'interpreter %s\n' "$(command -v -- "$w")" >>"$work/hook-text" ;;
+    [AB]:/*)
+      # The launch folder itself is no file to hash: planwright's own guards
+      # are given it.
+      if [ -f "$w" ] || [ ! -e "$w" ]; then
+        printf '%s\n' "$w" >>"$work/hook-files"
+      elif [ "$(cd -P -- "$w" 2>/dev/null && pwd -P)" != "$cwd" ]; then
+        hooks_open=1
+      fi
       ;;
-    ?:/*) f=$w ;;
-    *) f=$cwd/$w ;;
+    A:*/*) hooks_open=1 ;;
+    [AB]:*) [ ! -e "$cwd/$w" ] || hooks_open=1 ;;
+    *)
+      # An interpreter can look for a missing script under another name, and a
+      # program that is no script can be one that runs its arguments.
+      if [ -f "$w" ]; then
+        [ "$k" != D ] || [ "$(head -c 2 -- "$w" 2>/dev/null)" = '#!' ] || hooks_open=1
+      elif [ "$k" = T ] || [ -e "$w" ]; then
+        hooks_open=1
+      fi
+      printf '%s\n' "$w" >>"$work/hook-files"
+      ;;
   esac
-  # An argument need not be a path, and one that is there is taken for one.
-  if [ -f "$f" ] || { [ ! -e "$f" ] && [ "$f" = "$w" ]; }; then
-    printf '%s\n' "$f" >>"$work/hook-files"
-  elif [ "$k" = A ] && [ "$(cd -P -- "$f" 2>/dev/null && pwd -P)" = "$cwd" ]; then
-    # The launch folder itself: planwright's own guards are given it.
-    :
-  else
-    case $k:$w in S:* | A:*/*) hooks_open=1 ;; esac
-  fi
 done <<EOF
 $(sort -u "$work/words")
 EOF
@@ -824,11 +852,21 @@ plugin_part() {
     return
   fi
   pp_whole=0
-  for pp_p in hooks .mcp.json bin monitors; do
+  for pp_p in hooks .mcp.json .lsp.json settings.json bin monitors; do
     [ ! -e "$2/$pp_p" ] || pp_whole=1
   done
   pp_m=$2/.claude-plugin/plugin.json
-  [ ! -f "$pp_m" ] || ! grep -Eq '"(hooks|mcpServers|commands|skills|monitors)"' "$pp_m" || pp_whole=1
+  if [ -e "$pp_m" ]; then
+    grep -Eq '"(hooks|mcpServers|lspServers|commands|skills|agents|monitors)"' "$pp_m" 2>/dev/null
+    case $? in
+      0) pp_whole=1 ;;
+      1) ;;
+      *)
+        part_unread "$1"
+        return
+        ;;
+    esac
+  fi
   if [ "$pp_whole" = 1 ]; then
     if tree "$2" plugin; then part "$1"; else part_unread "$1"; fi
   else

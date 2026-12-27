@@ -1694,7 +1694,7 @@ id or process id, and no `PLANWRIGHT_TOWER_ID`, is refused. It compares:
   whether the launch folder, the main checkout or a folder above either is
   trusted;
 - what the launch arguments after `--` name: a tool server, agents or prompt
-  file, a plugin, the skills of an added folder;
+  file, a plugin, the skills and the settings of an added folder;
 - every plugin a settings file does not switch off: the whole of one that
   brings hooks, tool servers or programs, else the frontmatter of its skills,
   commands and agents. The planwright in use counts by its hook registry, the
@@ -1711,12 +1711,18 @@ What cannot be read, or does not say clearly what it names, counts as a
 difference, so the restart is refused. That holds for a settings file that does
 not parse, a link that leads out of a plugin, an option this list does not know
 with a path after it, and a hook command in any but a plain form. Plain is a
-script by its path, or `sh`, `bash`, `dash`, `zsh`, `python3`, `node`, `ruby` or
-`perl` with a script and no option before it, each with plain arguments, a
-folder other than the launch folder not among them; quotes;
+script by its whole path, or `sh`, `bash`, `dash`, `zsh`, `python3`, `node`,
+`ruby` or `perl` with one and no option before it, each with plain arguments;
+quotes;
 `$HOME`, `$CLAUDE_PROJECT_DIR` and `$CLAUDE_PLUGIN_ROOT`; several of those joined
-by `;`, `|`, `||` or `&&`; and `echo`, `exit` and `>&2`. A hook that needs more
-can put it in a script of its own.
+by `;`, `|`, `||` or `&&`; and `echo`, `exit` and `>&2`. A path that does not
+start at the root moves with the session's folder, so it is not plain, and
+neither is an argument that names a folder other than the launch folder, or a
+program with arguments that is no script. A hook that needs more can put it in
+a script of its own.
+
+A plugin whose hooks write into its own folder, as Python does with
+`__pycache__`, differs once they have run for the first time.
 
 A file of planwright or of a plugin counts by its path from the root it belongs
 to, so the same content installed at another path is no difference. Any other
