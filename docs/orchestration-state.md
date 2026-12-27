@@ -118,7 +118,8 @@ change.
   and it is not picked. A `dep-hold` record of class `parked` carries the
   entry's text. The status render shows it unless the `tasks.md` it reads already
   parks the task. The selector shows it unless that file itself keeps the task
-  from being picked, on version 1 by a block outside `## Forward plan`.
+  from being picked, on version 1 by a block outside `## Forward plan`. Neither
+  shows it on a run that a failed evidence fetch stops (exit 3).
 - Any other change on the branch keeps the task in progress: another file,
   another task's entry, or anything else in the same `tasks.md`. So does a
   branch that cannot be read or has no single merge base.
@@ -164,7 +165,9 @@ are sticky: the derivation never relocates their blocks.
 
 A branch with zero commits is not yet evidence of work in flight (the derivation
 counts a branch *with commits*). The runtime marker covers exactly that gap: the
-window between branch-create and the branch acquiring its first commit.
+window between branch-create and the branch acquiring its first commit. A fresh
+marker also holds a task whose branch only parks it; once the marker is stale,
+that task derives `parked`.
 
 It is a durable, timestamped marker file, one per task, under the common git
 directory of the repository holding the bundle

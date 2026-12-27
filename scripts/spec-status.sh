@@ -51,7 +51,8 @@
 # rejected with a sanitized warning (REQ-C1.9).
 #
 # A task whose own branch only parks it (the engine's `parked` state) renders
-# `parked` with a note giving the reason. It counts as pending, not as progress.
+# `parked` with a note giving the reason, and counts as pending, not as progress.
+# A parking this tasks.md states itself, or withheld evidence, renders instead.
 #
 # Failure modes (REQ-B1.5, REQ-C1.8 — fail closed, distinct exits):
 #   exit 0   rendered (including the stored-state-only and no-tasks reports)
@@ -488,7 +489,7 @@ printf '%s\n' "$engine_out" | while IFS="$TAB" read -r tag id msg line why; do
       ;;
     dep-hold)
       # An unreadable line has its malformed-deps note already, and a task
-      # this tasks.md parks shows its bullet above.
+      # this tasks.md parks has its own row above.
       [ "$msg" = unreadable ] || [ -n "$(parked_class_of "$id")" ] || printf 'note: task %s is held at tasks.md:%s: %s\n' \
         "$(sanitize_printable "$id")" "$(sanitize_printable "$line")" "$(sanitize_printable "$why" '(unprintable)')"
       ;;

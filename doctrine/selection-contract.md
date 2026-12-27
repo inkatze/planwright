@@ -61,9 +61,9 @@ The selector's shipped exit codes (cross-read: `scripts/orchestrate-select.sh`):
   tasks name repositories the hold is per task (REQ-B1.7): a task withheld behind
   its own or a direct dependency's failed repository is never selected, every
   other task selects normally, and exit 3 fires only when no unit is ready while
-  withheld work not done, in flight or parked remains (with `--task`, when the
-  named task is such work, or waits for another plan whose evidence fetch failed,
-  whatever else is ready).
+  withheld work remains that is neither done, in flight nor parked (with
+  `--task`, when the named task is such work, or waits for another plan whose
+  evidence fetch failed, whatever else is ready).
   **Report the hold and end the step cleanly** — the same
   shape as lock contention, not a halt: the hold is transient by design (evidence
   settling), so a later step re-selects once it lands (in `--watch` the loop
