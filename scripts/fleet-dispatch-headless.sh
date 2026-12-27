@@ -759,6 +759,19 @@ do_launch() {
     l_waited=$((l_waited + 1))
   done
 
+  # The runner writes the session record next, and only this process has the
+  # launcher's stderr, so its full_suite_command warning is shown from here.
+  l_waited=0
+  while [ ! -e "$unit_dir/recorded" ] && [ ! -e "$unit_dir/exit" ] && kill -0 "$l_pid" 2>/dev/null; do
+    [ "$l_waited" -ge 600 ] && { # ~60s cap, past the record's own bounds
+      warn "unit $l_spec/$l_id has no session record yet; a full_suite_command warning would be in $unit_dir/suite-warning"
+      break
+    }
+    sleep 0.1
+    l_waited=$((l_waited + 1))
+  done
+  [ ! -s "$unit_dir/suite-warning" ] || cat "$unit_dir/suite-warning" >&2
+
   printf 'headless\thandle\t%s\n' "$l_handle"
   printf 'headless\tpid\t%s\n' "$l_pid"
   printf 'headless\tstate-dir\t%s\n' "$(sanitize_printable "$unit_dir")"
@@ -825,7 +838,10 @@ do_run_worker() {
   # worker may write to.
   unset PLANWRIGHT_WORKER_SESSION_RECORD
   r_scratch=''
-  r_record=$(PLANWRIGHT_LAUNCH_BACKEND=headless-oneshot /bin/sh "$script_dir/worker-session-record.sh" write "$r_wt" --scratch 2>/dev/null </dev/null) || r_record=''
+  r_record=$(PLANWRIGHT_LAUNCH_BACKEND=headless-oneshot /bin/sh "$script_dir/worker-session-record.sh" write "$r_wt" --scratch \
+    --quiet 3>"$r_unit/suite-warning" 2>/dev/null </dev/null) || r_record=''
+  # The launch waits for this marker to show the warning on its own stderr.
+  : >"$r_unit/recorded" 2>/dev/null || true
   if [ -n "$r_record" ]; then
     PLANWRIGHT_WORKER_SESSION_RECORD=$r_record
     export PLANWRIGHT_WORKER_SESSION_RECORD

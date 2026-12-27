@@ -4107,7 +4107,7 @@ cmd_launch() {
   [ "$mise_edit" = 0 ] || mt_flag=--mise-task-edit
   lh_flag=''
   [ "$lefthook_edit" = 0 ] || lh_flag=--lefthook-edit
-  session_record=$(/bin/sh "$script_dir/worker-session-record.sh" write "$PWD" --session "$worker" --scratch ${mt_flag:+"$mt_flag"} ${lh_flag:+"$lh_flag"} ${spec_branch:+--spec-branch "$spec_branch"} ${launcher:+--launcher "$launcher"} 2>/dev/null </dev/null) || session_record=''
+  session_record=$(/bin/sh "$script_dir/worker-session-record.sh" write "$PWD" --session "$worker" --scratch ${mt_flag:+"$mt_flag"} ${lh_flag:+"$lh_flag"} ${spec_branch:+--spec-branch "$spec_branch"} ${launcher:+--launcher "$launcher"} --quiet 3>&2 2>/dev/null </dev/null) || session_record=''
   if [ -n "$session_record" ]; then
     PLANWRIGHT_WORKER_SESSION_RECORD=$session_record
     export PLANWRIGHT_WORKER_SESSION_RECORD
