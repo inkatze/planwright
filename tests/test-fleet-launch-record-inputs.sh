@@ -97,7 +97,12 @@ counts 'settings hook scripts' "$tmp/opt/bin/python3" 'another'
 path=$PATH
 hook "$(jq -cn --arg p "python3 $P/h.py" '{command:$p}')"
 PATH="bin:$path"
-unclear 'an interpreter found by a path from the launch folder' 'settings hook scripts'
+# Some shells find it there by its whole path and some by a shorter one, which
+# leaves the part open: a change is named either way.
+write || fail "l12: the record could not be written"
+printf 'another\n' >"$wt/bin/python3"
+out=$(lr check)
+{ [ $? = 1 ] && [ "$out" = 'settings hook scripts' ]; } || fail "l12: an interpreter found by a path from the launch folder must be named, got: $out"
 PATH=$path
 if [ -x /bin/sh ] && [ -x /usr/bin/sh ]; then
   hook "$(jq -cn --arg p "sh $P/h.py" '{command:$p}')"

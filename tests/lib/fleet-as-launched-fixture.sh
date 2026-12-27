@@ -56,7 +56,8 @@ chmod 700 "$tmp/scratch-base"
 # process: `2:ack` writes the receipt and not the file, `2:file` the file and
 # not the receipt; every other one is read in full. It stops reading after
 # message SHIM_FREEZE_AT, and ends on SIGTERM, reading one more first when
-# SHIM_LAST_READ is set. SHIM_BUSY=1 leaves each turn open; SHIM_DEAF=1 never
+# SHIM_LAST_READ is set, or writing half a record when SHIM_LAST_HALF is.
+# SHIM_BUSY=1 leaves each turn open; SHIM_DEAF=1 never
 # reads at all.
 cat >"$tmp/bin/claude" <<'SHIM'
 #!/bin/sh
@@ -71,6 +72,7 @@ in_file() { printf '%s\n' "$1" | jq -c '{type:"user",isSidechain:false,uuid,mess
 receipt() { printf '%s\n' "$1" | jq -c --arg s "$SHIM_SID" '{type:"user",message,session_id:$s,uuid,isReplay:true}'; }
 last() {
   if [ -n "${SHIM_LAST_READ:-}" ] && IFS= read -r line; then in_file "$line"; fi
+  [ -z "${SHIM_LAST_HALF:-}" ] || printf '{"type":"user","uuid":"cut' >>"$conv"
   exit 0
 }
 trap last TERM
