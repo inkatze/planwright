@@ -16,6 +16,12 @@ unset CDPATH
 
 prog=fleet-remote
 script_dir=$(cd "$(dirname "$0")" && pwd -P) || exit 2
+if [ ! -r "$script_dir/launch-rules-lib.sh" ]; then
+  printf '%s\n' "$prog: launch-rules-lib.sh is missing or unreadable (broken install)" >&2
+  exit 2
+fi
+# shellcheck source=scripts/launch-rules-lib.sh
+. "$script_dir/launch-rules-lib.sh"
 ssh_opts='-T -o ConnectTimeout=15 -o BatchMode=yes -o ForwardAgent=no -o ForwardX11=no -o ClearAllForwardings=yes'
 
 help_text() {
@@ -39,7 +45,11 @@ Verbs (each runs on the remote host, through its own planwright and tools):
                                 worker it starts is recorded on this host, so
                                 its prompts raise events here (mc-remote.sh);
                                 one that cannot be recorded is a warning on
-                                stderr, never a failure
+                                stderr, never a failure. --goal travels; the
+                                words of a --reason stay on this host, written
+                                to its decision log before anything is sent,
+                                and the remote is told only which launch holds
+                                them. The brief travels as it is given
   pending [<worker>...]         fleet-streamjson.sh pending
   answer <worker> <request-id> (--allow | --deny [--message <text>])
   steer <worker>                fleet-streamjson.sh steer, the message read
@@ -111,7 +121,8 @@ Exit codes: 2 usage error or a refused argument; 3 the remote is not set up
 perl, no mise or /bin/bash for the chosen command, no such test file, or a
 core that did not build or install for one); 4 compute could not
 ship HEAD (no clone there, or SSH failed), or a launch this host's posture check
-refused; 255 SSH could not connect;
+refused, whose reason this host could not write down, or that has a reason but
+not its --program, --kind and --scope; 255 SSH could not connect;
 otherwise the remote verb's own exit. compute exits with the command's own
 status, 143 when the timeout stopped it, 129 when the caller went away (this
 side was killed or the connection dropped) and the command was stopped, and says on stderr which happened; a
@@ -206,9 +217,13 @@ case $verb in
     ;;
   launch)
     [ $# -ge 1 ] || usage
-    launch_kind='' launch_program='' prev=''
+    launch_kind='' launch_program='' launch_scope='' prev=''
     for a in "$@"; do
       case $a in --brief | --brief=*) die "launch takes the brief on stdin, never --brief" ;; esac
+      case $a in
+        --reason=* | --goal=*) die "launch takes ${a%%=*} and its value as two arguments" ;;
+        --reason-held | --reason-held=* | --queued | --queued=*) die "launch sets ${a%%=*} itself, never from its caller" ;;
+      esac
       if [ "$prev" = --kind ]; then
         launch_kind=$a
         case $a in
@@ -217,8 +232,26 @@ case $verb in
           -*) die "refusing a --kind followed by an option" ;;
         esac
       fi
-      [ "$prev" != --program ] || launch_program=$a
+      case $prev in
+        --program) launch_program=$a ;;
+        --scope) launch_scope=$a ;;
+        --reason | --goal) launch_purpose_arg "$prev" "$a" || die "$lr_why" ;;
+      esac
       prev=$a
+    done
+    case $prev in --reason | --goal) die "$prev takes a value" ;; esac
+    # The words leave the arguments here, before any of them can be sent.
+    n=$#
+    while [ "$n" -gt 0 ]; do
+      a=$1
+      shift
+      n=$((n - 1))
+      if [ "$a" = --reason ]; then
+        shift
+        n=$((n - 1))
+        continue
+      fi
+      set -- "$@" "$a"
     done
     stdin_verb=1
     ;;
@@ -344,6 +377,15 @@ if [ "$verb" = launch ]; then
       *) die "refusing to launch: this session's posture check did not run: $(printf '%s' "$posture" | tr -d '\000-\037\177'); nothing was sent" 4 ;;
     esac
     set -- "$@" --from-remote
+  fi
+  if [ -n "$LP_REASON" ]; then
+    # The brief is a file only there; the name is this launch's on either host.
+    held=$(/bin/sh "$script_dir/mission-control-launch.sh" name --program "$launch_program" --kind "$launch_kind" --scope "$launch_scope" 2>/dev/null </dev/null) \
+      || die "refusing to launch: a launch with a reason needs its --program, --kind and --scope, so nothing was sent" 4
+    held_why=$("$script_dir/../libexec/planwright" launch-rules hold --name "$held" --program "$launch_program" --reason "$LP_REASON" 2>&1 </dev/null) \
+      || die "refusing to launch: this host could not write down the launch's reason ($(printf '%s' "$held_why" | tr -d '\000-\037\177' | cut -c1-300)), so nothing was sent" 4
+    # A reason without a letter or a digit is none, and there is nothing to hold.
+    printf '%s\n' "$held_why" | grep -qx none || set -- "$@" --reason-held "$held"
   fi
 fi
 

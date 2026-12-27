@@ -59,6 +59,12 @@ fi
 }
 # shellcheck source=scripts/launch-holds-lib.sh
 . "$script_dir/launch-holds-lib.sh"
+[ -r "$script_dir/launch-rules-lib.sh" ] || {
+  printf '%s\n' "$me: launch-rules-lib.sh is missing or unreadable (broken install)" >&2
+  exit 2
+}
+# shellcheck source=scripts/launch-rules-lib.sh
+. "$script_dir/launch-rules-lib.sh"
 NL='
 '
 
@@ -76,6 +82,7 @@ usage:
       [--remote-control <name>] [--model <alias>] [--effort <level>]
       [--reserved] [--keep-config-env] [--mise-task-edit] [--lefthook-edit]
       [--spec-branch <branch>] [--pr <number>] [--from-remote]
+      [--goal <goal>] [--reason <words>]
   mission-control-launch.sh name --program <p> --kind <kind> --scope <s>
   mission-control-launch.sh adopt <name> --scope <s> [--plan]
   mission-control-launch.sh retire <name>|<worker> [--force-parked]
@@ -119,6 +126,17 @@ it, sync a worktree holding it with the PR base, and push that clean merge of
 the PR base to an amendment or spec-rework branch, and nothing wider; for a
 spec's sign-off branch (planwright/<spec>/spec), only a forward merge of the
 PR base and the push of it (docs/permission-matcher-model.md).
+
+--goal names the goal on the operator's goals list a launch moves, and
+--reason says in words why it moves none. Once the core's launch rules are
+switched on (docs/core-rewrite/launch-rules.md) and a goals list is set, a kind
+that changes a repository gives one, unless its work or the session starting it
+has one recorded, and is refused with neither, --operator-asked or not. Either is kept
+on the session's row and in the decision log before the session starts.
+--reason-held, which scripts/fleet-remote.sh passes beside --from-remote, names
+the launch that holds the words on the host they were given on; --queued, which
+the usage hold's queue passes, names the entry a launch is replayed from.
+
 A stream-json mission-control launch also records the session as a wake
 target (scripts/mc-wake.sh target add) and retire removes it, so the
 runner's wakes reach a session that loads no mod.
@@ -314,7 +332,8 @@ its window (retire); 4 a retire of a session holding a live wait without
 unresolvable rung knob with no --backend, no resolvable tier (an
 unreachable allocation store or a malformed tier knob), the admission gate
 withholding it, the usage hold (or one that cannot be read), an
-operator-asked launch past it whose bypass cannot be recorded, a broken
+operator-asked launch past it whose bypass cannot be recorded, the core's
+launch rules, a broken
 allocation install, a --model or --effort the usage clamps would lower
 (--reserved goes past them), a program that is not configured, rules that would not
 render, a worktree that could not be created, a named directory that is not
@@ -553,6 +572,10 @@ row_write() {
     printf 'marker\t%s\n' "${PLACED_MARKER:--}"
     printf 'launched\t%s\n' "$launched"
     printf 'seq\t%s\n' "${rsv_seq:--}"
+    printf 'goal\t%s\n' "${lr_goal:--}"
+    printf 'reason\t%s\n' "${lr_reason:--}"
+    [ -z "$lr_held" ] || printf 'reason-held\t%s\n' "$lr_held"
+    [ -z "$LP_QUEUED" ] || printf 'queued\t%s\n' "$LP_QUEUED"
   } >"$rw_tmp"); then
     rm -f "$rw_tmp"
     return 1
@@ -1119,6 +1142,11 @@ cmd_launch() {
         from_remote=1
         shift
         ;;
+      --goal | --reason | --reason-held | --queued)
+        [ "$#" -ge 2 ] || usage
+        launch_purpose_arg "$1" "$2" || die "$lr_why"
+        shift 2
+        ;;
       --reserved)
         ovr_reserved=1
         shift
@@ -1150,6 +1178,8 @@ cmd_launch() {
     /bin/sh "$script_dir/orchestrate-relay.sh" validate-handle stream-json-persistent "$remote_control" 2>/dev/null \
       || die "refusing the --remote-control name '$(sanitize_printable "$remote_control")': outside the session-name grammar"
   fi
+  [ -z "$LP_HELD" ] || [ "$from_remote" = 1 ] || [ -n "$LP_QUEUED" ] || [ "$K_PROFILE" != worker ] \
+    || die "--reason-held names a launch on the host this one comes from, so it takes --from-remote; a launch from here states its reason with --reason"
   if [ "$from_remote" = 1 ]; then
     [ "$K_PROFILE" = worker ] || die "--from-remote applies to a worker-profile session only"
     [ "$mise_edit$lefthook_edit" = 00 ] \
@@ -1415,6 +1445,20 @@ cmd_launch() {
     die "$1" "$2"
   }
 
+  # on_rules judge|watch: ask the core's launch rules about this launch. A rung
+  # below takes the name pr for its own.
+  or_pr=$pr
+  on_rules() {
+    or_verb=$1
+    set -- launcher "$FH" "$name" --program "$program" --kind "$kind" --scope "$scope"
+    [ -z "$or_pr" ] || set -- "$@" --pr "$or_pr"
+    [ -z "$lp_branch" ] || set -- "$@" --branch "$lp_branch" --dir "$lp_dir"
+    case $or_verb in
+      watch) launch_rules_watch "$@" ;;
+      judge) launch_rules_judge "$@" ;;
+    esac
+  }
+
   # The host-wide bound counts every program's registered sessions that
   # reserved before this launch (a lower reservation sequence, or for a row
   # with none, a launch time no later than this one), so concurrent launches
@@ -1423,11 +1467,24 @@ cmd_launch() {
   # a session that died stays counted until it is retired.
   if [ "$core_decides" = 1 ]; then
     launch_place
-    set -- --name "$name" --kind "$kind" --launched "$launched" --seq "$rsv_seq"
+    set -- --name "$name" --kind "$kind" --launched "$launched" --seq "$rsv_seq" --scope "$scope"
     [ -z "$pr" ] || set -- "$@" --pr "$pr"
     [ -z "$lp_branch" ] || set -- "$@" --branch "$lp_branch" --dir "$lp_dir"
     [ "$operator_asked" = 0 ] || set -- "$@" --operator-asked
+    [ -z "$LP_GOAL" ] || set -- "$@" --goal "$LP_GOAL"
+    [ -z "$LP_REASON" ] || set -- "$@" --reason "$LP_REASON"
+    [ -z "$LP_HELD" ] || set -- "$@" --reason-held "$LP_HELD"
+    [ -z "$LP_QUEUED" ] || set -- "$@" --queued "$LP_QUEUED"
     launch_core_admits "$@" || refuse "$(sanitize_printable "$lc_why")" 4
+    launch_rules_told "$lc_said"
+  elif [ "$kind" != mission-control ] || launch_purpose_given; then
+    # The rules are a switch of their own and speak before the bound, whose
+    # operator-asked pass is recorded only for a launch they let start.
+    launch_place
+    on_rules judge || refuse "$lr_why" 4
+  fi
+  if [ "$core_decides" = 1 ]; then
+    :
   elif runs_local_work "$K_PROFILE"; then
     bh_rc=0
     bound_hold "$name" "$launched" "${rsv_seq:-}" || bh_rc=$?
@@ -1459,6 +1516,8 @@ cmd_launch() {
     # The worktree's own project layer can differ from the one checked above.
     [ "$from_remote" = 0 ] || worker_posture "$cwd" \
       || refuse "refusing to launch $name: for the worker this host would start, $pg_why" 4
+  elif [ -n "$lr_goal$lr_reason$lr_held" ]; then
+    row_write "$row" "$token" launching || refuse "cannot record what $name is for" 2
   fi
 
   # not-a-lock: the reservation is the row above; this only creates the directory it owns
@@ -1603,6 +1662,7 @@ cmd_launch() {
           ;;
         3) refuse "refusing to launch $name: the admission gate withholds it (offload-dispatch exit 3)" 4 ;;
         5) refuse "refusing to launch $name: the allocation seam is a broken install (offload-dispatch exit 5)" 4 ;;
+        7) refuse "refusing to launch $name: the core's launch rules hold it (offload-dispatch exit 7, see above)" 4 ;;
         4 | 6) refuse "refusing to launch $name: no launch tier resolves at the $K_KEY key (offload-dispatch exit $dr)" 4 ;;
         *) refuse "the tmux rung refused $name (offload-dispatch exit $dr)" 4 ;;
       esac
@@ -1625,6 +1685,8 @@ cmd_launch() {
     fi
     die "$name started but its registry row could not be completed and it could not be stopped; retire it by name" 1
   fi
+  # Only now: the core may fetch, which a placement must not meet.
+  [ "$lr_off" != 1 ] || on_rules watch
   # A headless mission control loads no mod to claim a wake target, so the
   # launch records one: without it the runner's wake never reaches it.
   if [ "$kind" = mission-control ] && [ "$backend" = stream-json ]; then
