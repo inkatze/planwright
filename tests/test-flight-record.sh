@@ -1589,6 +1589,15 @@ quotes_whole --ask-file "<!-- markdownlint-configure-file { \"MD044\": { \"names
 <!-- markdownlint-enable -->
 a planwright line with a$(printf '\t')tab and trailing spaces   "
 quotes_whole --grounds-file "$HEADS <!-- markdownlint-enable -->"
+# A rule every heading breaks, turned on from the quote down.
+SETEXT='<!-- markdownlint-configure-file { "MD003": { "style": "setext" } } --> <!-- markdownlint-enable -->'
+quotes_whole --ask-file "$SETEXT"
+quotes_whole --grounds-file "$SETEXT"
+# The settings themselves, for a host without the linter.
+[ "$(printf '%s\n' "$OUT" | grep -cx '<!-- markdownlint-disable -->')" -eq 2 ] \
+  || fail "a record quoting a lint directive must turn the lint off below each quote"
+[ "$(printf '%s\n' "$OUT" | grep -cx '<!-- markdownlint-disable-file -->')" -eq 1 ] \
+  || fail "a record quoting a lint directive must turn the lint off above the quotes"
 run_render file --public-summary-file "$in/quoted.txt"
 [ "$RC" -eq 0 ] || fail "render of a public summary quoting a lint directive exited $RC: $ERR"
 printf '%s\n' "$OUT" >"$lr/quoted/public.md"
@@ -1606,11 +1615,17 @@ run_render file --ask-file "$in/quoted.txt"
 [ "$RC" -eq 0 ] || fail "render of an ask naming the linter exited $RC: $ERR"
 printf '%s\n' "$OUT" | grep -q '^<!-- markdownlint-disable' \
   && fail "a record quoting no directive that turns a rule on must stay linted"
+printf '%s\n' "$OUT" | grep -qxE '<!-- markdownlint-configure-file \{ "Md013": \{ "line_length": [0-9]+ \} \} -->' \
+  || fail "a record quoting no directive that turns a rule on must set the line limit alone"
 
 # A PR body is not a linted file, so it carries no lint setting.
 run_render pr --ask-file "$in/ask-clean.txt"
 [ "$RC" -eq 0 ] || fail "pr: render for the lint-setting check exited $RC: $ERR"
 printf '%s\n' "$OUT" | grep -q 'markdownlint' && fail "pr: the record must carry no lint setting"
+printf '%s\n' "$SETEXT" >"$in/quoted.txt"
+run_render pr --ask-file "$in/quoted.txt"
+[ "$RC" -eq 0 ] || fail "pr: render of a quoted lint directive exited $RC: $ERR"
+printf '%s\n' "$OUT" | grep -q '^<!-- markdownlint' && fail "pr: a quoted lint directive must add no lint setting"
 
 # A relative --repo-root names the same worktree from wherever land works.
 RELR=relroot-0a1b2c3d

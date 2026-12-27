@@ -9,11 +9,12 @@
 #       and the mint; a print launch that cannot be built ends the report on a
 #       failed line; the brief's commands print a plain path bare, and one with
 #       a space or an apostrophe so that the shell reads it whole; the brief
-#       directory and the fleet home must be private to their owner; invisible and bidi-control code points are stripped from
-#       the ask and the grounds until stable, and flagged, with the size cap
-#       read from the copy; the grounds file is read as a file whatever its
-#       name; an unreadable worktree list after a failed placement keeps the
-#       brief and reports the worktree unknown.
+#       directory and the fleet home must be private to their owner; invisible
+#       and bidi-control code points are stripped from the ask and the grounds
+#       until stable, and flagged, with the size cap read from the copy; the
+#       grounds file is read as a file whatever its name; an unreadable
+#       worktree list after a failed placement keeps the brief and reports the
+#       worktree unknown.
 #   9c. `retire`, and every dispatch, removes the brief directories of this
 #       checkout's retired flights only, past a grace and once no dispatch is
 #       placing them, keyed on the worktree path; it fails closed on a busy
@@ -142,9 +143,10 @@ for shape in plain odd; do
   new_case
   proot="$tmp/root-plain"
   co="$c/primary"
+  # One odd character to a path, so neither is quoted on the other's account.
   if [ "$shape" = odd ]; then
-    proot="$tmp/root o'dd"
-    co="$c/pri mary's"
+    proot="$tmp/root odd"
+    co="$c/primary's"
     cp -R "$c/primary" "$co"
   fi
   cp -R "$elroot" "$proot"
@@ -155,6 +157,11 @@ for shape in plain odd; do
   RC=$?
   brief=$(field "$OUT" brief)
   [ "$RC" -eq 0 ] && [ -f "$brief" ] || fail "$shape paths: the dispatch must place a brief (rc $RC: $(cat "$tmp/err"))"
+  # Stand-ins are copied over this root's scripts below.
+  [ "$(cat "$(dirname "$brief")/root")" -ef "$proot" ] || {
+    fail "$shape paths: the brief must name the root it was dispatched from"
+    continue
+  }
   proot=$(cat "$(dirname "$brief")/root")
   co=$(cat "$(dirname "$brief")/checkout")
   rec="$(dirname "$brief")/record"
