@@ -118,17 +118,16 @@ protocol's dispatched arm); attended, present and wait.
    `scripts/orchestrate-state.sh` (version 3: from the repository its block
    names, by default the work repository); else halt naming it, a
    `repository-unresolved` one by alias.
-9. **Derive the full-CI command** (D-19). Pick the most comprehensive guard the
-   repo ships, checking in order: a `mise.toml` aggregate task (planwright's own
-   is `mise run check`); a `package.json` `ci`/`test` script; a `Makefile`
-   `ci`/`test` target; a `lefthook.yml` `pre-commit` stack; a language
+9. **Settle the full-CI command** (D-19): what `scripts/full-suite-command.sh`
+   prints; if nothing, the most comprehensive guard the repo ships, checking in
+   order: a `mise.toml` aggregate task; a `package.json` `ci`/`test` script; a
+   `Makefile` `ci`/`test` target; a `lefthook.yml` `pre-commit` stack; a language
    toolchain's check. Prefer the aggregate over a bare test run. If none can be
    derived, ask.
 10. **Resolve `dispatch_isolation`** (D-5, REQ-C1.3). Run
-    `scripts/resolve-dispatch-isolation.sh` (under the resolved planwright root)
-    to read the knob through the four-layer overlay; it prints `per-step` (the
-    assigned-decision default) or `per-unit` and applies the REQ-E1.4 by-layer
-    malformed policy. A hard-fail (exit 4 — a malformed team-shared value or
+    `scripts/resolve-dispatch-isolation.sh` to read the knob through the
+    four-layer overlay; it prints `per-step` (the assigned-decision default) or
+    `per-unit` and applies the REQ-E1.4 by-layer malformed policy. A hard-fail (exit 4 — a malformed team-shared value or
     config; exit 5 — a broken install whose core default is unresolvable) is a
     **stop condition**: record to `tasks.md` Awaiting input and halt. A
     warn+degrade (an adopter/machine-local value degraded to the core default,
@@ -305,11 +304,12 @@ version, that each migration in the diff ran. If one shares another's version or
 is unconfirmed, undo it if it ran, renumber, repeat once; persisting is a stop
 condition.
 
-Run the `pre-ci` point, then pre-flight step 9's command, saved to a `mktemp`
-file; each attempt is `scripts/detached-run.sh start -- scripts/full-suite-run.sh
---run <run> -- bash <file>`, polling `status <run-dir>` in-turn. A failed start,
-`died` or `never-started` fails it as `logic`; `finished 75` parks naming holders
-in its `log`, unretried. The suite must pass before convergence.
+Run the `pre-ci` point, then pre-flight step 9's command: each attempt is
+`scripts/detached-run.sh start -- scripts/full-suite-run.sh --run <run> --
+<command>`, the printed words unchanged, else `bash <file>`, the derived command
+in a `mktemp` file; poll `status <run-dir>` in-turn. A failed start, `died` or
+`never-started` fails it as `logic`; `finished 75` parks naming holders in its
+`log`, unretried. The suite must pass before convergence.
 
 ### Adaptive CI-failure handling (REQ-E1.2, D-25)
 
@@ -476,9 +476,8 @@ When something outside the unit's scope surfaces during implementation or
 convergence (complexity growth, an outdated pattern, a newly available
 dependency feature), record it as its own fragment through the shared helper:
 `scripts/obs-record.sh --slug <topic> --scope <repo> --text '<observation>'`
-(resolved under the planwright root; it writes into the spec root's
-`_observations/entries/`). Commit the fragment within the iteration that
-produced it so the tree returns to clean; on a non-zero helper exit, surface the
+(it writes into the spec root's `_observations/entries/`). Commit the fragment
+within the iteration that produced it so the tree returns to clean; on a non-zero helper exit, surface the
 failure rather than dropping it. Do not act on observations during the unit;
 they are seed material for `/spec-draft` (REQ-E2.1, REQ-H1.6).
 
