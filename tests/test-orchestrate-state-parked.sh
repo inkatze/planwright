@@ -859,4 +859,32 @@ assert_task "$out" 3 in-progress branch-commits "work under a remote with a long
 assert_task "$out" 4 in-progress branch-commits "another remote's copy that git cannot read"
 echo "ok: a copy with commits under another remote parks nothing"
 
+# Git's own variables, set by a hook or an outer git command, do not decide
+# which file the bundle's is or which repository holds the branch.
+repo="$tmp/env"
+spec="$repo/specs/demo"
+tasks="$spec/tasks.md"
+new_repo "$repo" 1 2
+cp "$tasks" "$repo/tasks.md"
+save "a task list at the root"
+tasks="$repo/tasks.md"
+on_branch 1
+add_entry '- **Task 1** — question'
+save "the root's list"
+tasks="$spec/tasks.md"
+on_branch 2
+add_entry '- **Task 2** — question'
+save "park"
+gitc "$repo" checkout -q main
+cp -R "$repo" "$tmp/env-other"
+gitc "$tmp/env-other" checkout -q planwright/demo/task-2
+echo more >>"$tmp/env-other/code.txt"
+gitc "$tmp/env-other" commit -q -a -m "work"
+out=$(GIT_DIR="$repo/.git" "$STATE" "$spec")
+assert_task "$out" 1 in-progress branch-commits "another task list, GIT_DIR set"
+assert_task "$out" 2 parked awaiting-input "the bundle's own list, GIT_DIR set"
+out=$(GIT_DIR="$tmp/env-other/.git" "$STATE" "$spec")
+assert_task "$out" 2 in-progress branch-commits "GIT_DIR naming a repository that holds work"
+echo "ok: inherited git variables park nothing"
+
 echo "PASS: test-orchestrate-state-parked.sh"

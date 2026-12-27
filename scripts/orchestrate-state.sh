@@ -376,10 +376,9 @@ spec_home=$(cd "$spec_dir" && cd .. && pwd) || exit 2
 # git_common <dir>: the canonical git directory a checkout shares with its
 # worktrees.
 git_common() { (cd -- "$1" 2>/dev/null && gc_dir=$(git rev-parse --git-common-dir 2>/dev/null) && cd -- "$gc_dir" 2>/dev/null && pwd -P); }
-# Where the bundle's tasks.md sits in the trees of its own repository, and that
-# repository: a task branch of any other one cannot carry an entry.
+# The bundle's own repository: a task branch of any other one cannot carry an
+# entry.
 bundle_common=$(git_common "$spec_dir") || bundle_common=""
-bundle_path=$(git -C "$spec_dir" rev-parse --show-prefix 2>/dev/null)tasks.md
 
 # load_repo <root> [<name>] — point every evidence helper below at one
 # repository: its base ref, the refs the trailer scan reads, this spec's
@@ -797,7 +796,6 @@ remote_branch_ahead() {
 # is taken against park_refs, base and its own copy on a remote, so a local base
 # behind its remote does not count the remote's commits as the branch's.
 ref_parked() {
-  [ -n "$bundle_common" ] && [ "$(git_common "$repo_root")" = "$bundle_common" ] || return 1
   rp_tip=$(git -C "$repo_root" rev-parse --verify --quiet "$1^{commit}" 2>/dev/null) || return 1
   # shellcheck disable=SC2086
   rp_base=$(git -C "$repo_root" merge-base --all "$rp_tip" $park_refs 2>/dev/null) || return 1
@@ -815,13 +813,23 @@ ref_parked() {
     && spec_parse_entry_change "$scratch/entry-old" "$scratch/entry-new" "$2" 2>/dev/null
 }
 
-# branch_parked <branch> <id>: set parked_why, and succeed, when every copy of
-# the branch, local and origin's, can be read and each with commits beyond base
-# reads as parked. Work may also sit in a copy that is not here: a pull request
-# must be open to park at all, and with one, or while pull requests cannot be
-# read, origin's copy must be here. A git call that fails parks nothing, and
-# neither does a branch with commits under another remote.
-branch_parked() {
+# branch_parked <branch> <id>: print the entry's text, and succeed, when every
+# copy of the branch, local and origin's, can be read and each with commits
+# beyond base reads as parked. Work may also sit in a copy that is not here: a
+# pull request must be open to park at all, and with one, or while pull requests
+# cannot be read, origin's copy must be here. A git call that fails parks
+# nothing, and neither does a branch with commits under another remote.
+branch_parked() (
+  # A variable from a hook or an outer git command can move the repository or
+  # the root its paths are read from. What it named above must be the same one.
+  bp_vars=$(git rev-parse --local-env-vars 2>/dev/null) || return 1
+  # shellcheck disable=SC2086 # a list of names
+  unset $bp_vars
+  [ -n "$bundle_common" ] && [ "$(git_common "$spec_dir")" = "$bundle_common" ] \
+    && [ "$(git_common "$repo_root")" = "$bundle_common" ] || return 1
+  # Where the bundle's tasks.md sits in that repository's trees.
+  bundle_path=$(git -C "$spec_dir" rev-parse --show-prefix 2>/dev/null) || return 1
+  bundle_path=${bundle_path}tasks.md
   parked_why=""
   # Asking for the type reads each tip, so a lost commit or a broken ref is an
   # error or a line of its own. A symbolic ref that leads to no commit is left
@@ -865,7 +873,8 @@ commit refs/remotes/origin/$1") ;;
     bp_count=$(git -C "$repo_root" rev-list --count "$bp_ref" --not $park_refs 2>/dev/null) || return 1
     [ "$bp_count" = 0 ] || return 1
   done
-}
+  printf '%s\n' "$parked_why"
+)
 
 # Membership test: is commit $1 on base's first-parent mainline? Used by the
 # branch-merged check below to tell a stale zero-commit fork (tip ON the line)
@@ -1162,7 +1171,7 @@ EOF
     evstate=completed
     evidence="pr-body"
   elif [ "$marker_fresh" -eq 0 ] && [ "$br_commits$rbr_commits$pr_open$pr_elsewhere" != 0000 ] \
-    && branch_parked "$branch" "$id"; then
+    && parked_why=$(branch_parked "$branch" "$id"); then
     evstate=parked
     evidence="awaiting-input"
     printf '%s\t%s\n' "$id" "$parked_why" >>"$scratch/parked"
