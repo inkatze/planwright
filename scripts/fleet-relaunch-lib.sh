@@ -72,7 +72,7 @@ run_versions() {
 kept_reset() {
   rm -rf -- "$1/kept" "$1/steers-read" || return 1
   # not-a-lock: just removed, and the launch election keeps others out.
-  mkdir -- "$1/kept" || return 1
+  mkdir -m 700 -- "$1/kept" || return 1
   kr_n=0
   [ ! -f "$1/steers" ] || kr_n=$(wc -l <"$1/steers" | tr -d ' ')
   printf '%s\n' "$kr_n" >"$1/kept/since"
@@ -93,7 +93,8 @@ steer_from() {
 # before it is sent, whole or not at all: <id>.frame as it is sent, <id>.from
 # what steer_from said just before, <id>.override the reason of a --retask.
 steer_store() {
-  mkdir -p -- "$1/kept" || return 1
+  # Another steer may make it first.
+  [ -d "$1/kept" ] || mkdir -m 700 -- "$1/kept" 2>/dev/null || [ -d "$1/kept" ] || return 1 # not-a-lock: a folder to keep files in
   printf '%s\n' "$4" >"$1/kept/$2.from" \
     && { [ -z "$5" ] || printf '%s\n' "$5" >"$1/kept/$2.override"; } \
     && cp -- "$3" "$1/kept/.$2.frame" && mv -f -- "$1/kept/.$2.frame" "$1/kept/$2.frame" && return 0
@@ -625,7 +626,7 @@ restart_deliver() {
 relaunch_as_launched() {
   rd=$dir/restart.d
   rm -rf -- "$rd"
-  mkdir -- "$rd" || restart_refuse 'the restart cannot be recorded' 2 # not-a-lock: relaunch.lock is held
+  mkdir -m 700 -- "$rd" || restart_refuse 'the restart cannot be recorded' 2 # not-a-lock: relaunch.lock is held
   restart_as_launched
   restart_ready
   restart_record

@@ -4,6 +4,8 @@
 #
 #   g1  of two parts of one name each counts
 #   g2  neither verb runs past its time limit
+#   g3  a key others can read or write, or that is no key, is not used
+#   g4  the scratch lies in the fleet home, and nothing of it stays
 #
 # Hermetic: every settings folder, plugin and repository is case-local.
 # Runs standalone under /bin/bash (bash 3.2).
@@ -58,3 +60,36 @@ EXTRA_ENV=(PLANWRIGHT_LAUNCH_RECORD_SECONDS=soon)
 if write 2>/dev/null; then fail "g2: a limit that is no number was taken"; fi
 EXTRA_ENV=(CASE=1)
 printf 'ok: g2 neither verb runs past its limit\n'
+
+key="$tmp/fleet/launch-record.key"
+# no_key <what>: neither verb takes the key as it is.
+no_key() {
+  write 2>/dev/null
+  [ $? = 3 ] || fail "g3: write must refuse $1"
+  lr check >/dev/null 2>&1
+  [ $? = 2 ] || fail "g3: check must refuse $1"
+}
+for m in 620 602 640 604; do
+  chmod "$m" "$key"
+  no_key "a key of mode $m"
+done
+chmod 600 "$key"
+cp "$key" "$tmp/key-aside"
+printf '%064d' 0 | tr 0 z >"$key"
+no_key 'a key that is no hexadecimal'
+{ cut -c1-62 "$tmp/key-aside" | tr -d '\n' && printf '\n\n'; } >"$key"
+no_key 'a key cut short'
+cp "$tmp/key-aside" "$key"
+out=$(lr check) || fail "g3: with the key put back the check must be equal, got: $out"
+printf 'ok: g3 only an owner-only key of the right form is used\n'
+
+EXTRA_ENV=(TMPDIR="$tmp/no-such-folder")
+write || fail "g4: the record needs a scratch folder outside the fleet home"
+EXTRA_ENV=(CASE=1)
+[ -z "$(find "$tmp/fleet" -name '.launch-record*' -print)" ] || fail "g4: scratch was left behind"
+mkdir "$tmp/fleet/.launch-record.abcdef" "$tmp/fleet/.launch-record.ghijkl"
+touch -t 202001010000 "$tmp/fleet/.launch-record.abcdef"
+write || fail "g4: the record could not be written"
+[ ! -e "$tmp/fleet/.launch-record.abcdef" ] || fail "g4: what a killed run left long ago stays"
+[ -e "$tmp/fleet/.launch-record.ghijkl" ] || fail "g4: the scratch of a run at work was removed"
+printf 'ok: g4 the scratch lies in the fleet home and does not stay\n'

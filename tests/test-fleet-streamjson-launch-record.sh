@@ -7,6 +7,7 @@
 #   w2 (REQ-H1.8): a record that cannot be written fails the launch.
 #   w3 (REQ-H1.7): a steer is kept, with its override, until the conversation
 #       file holds it; a receipt alone never removes it.
+#       What is kept is for the owner alone.
 #   w4 (REQ-H1.7): a steer that was not delivered is not kept.
 #   w5 (REQ-H1.8): a resume adds its own start and versions; a fresh launch
 #       keeps nothing of the session before it, its place in the
@@ -40,6 +41,7 @@ first=$steer_id
 { [ -f "$wdir/kept/$first.frame" ] && grep -q 'read me' "$wdir/kept/$first.frame"; } || fail "w3: the steer was not kept"
 case $(cat "$wdir/kept/$first.from") in '' | *[!0-9]*) fail "w3: no place was kept with the steer" ;; esac
 [ ! -e "$wdir/kept/$first.override" ] || fail "w3: a plain steer was kept with an override"
+[ "$(find "$wdir/kept" -prune -perm 700 -print)" = "$wdir/kept" ] || fail "w3: others can look into what is kept"
 steer '/planwright:polish now' --retask 'made up for this test' || fail "w3: the overridden steer failed: $(cat "$tmp/err")"
 [ "$(cat "$wdir/kept/$steer_id.override")" = 'made up for this test' ] || fail "w3: the override was not kept"
 sj -- stop "$w" --grace 2 >"$tmp/out" || fail "w3: the stop failed"

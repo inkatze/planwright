@@ -166,11 +166,21 @@ if [ ! -e "$key" ] && [ ! -L "$key" ]; then
   ln -- "$ktmp" "$key" 2>/dev/null || :
   rm -f -- "$ktmp"
 fi
+key_hex=''
 [ -f "$key" ] && [ ! -L "$key" ] && [ "$(wc -c <"$key" | tr -d ' ')" = 64 ] \
-  && [ "$(find "$key" -prune -user "$(id -u)" ! -perm -g=r ! -perm -o=r -print)" = "$key" ] \
-  || die 'the record key is not an owner-only file of this script' "$([ "$verb" = write ] && echo 3 || echo 2)"
+  && [ "$(find "$key" -prune -user "$(id -u)" ! -perm -g=r ! -perm -g=w ! -perm -o=r ! -perm -o=w -print)" = "$key" ] \
+  && { IFS= read -r key_hex <"$key" || [ "${#key_hex}" = 64 ]; }
+case ${#key_hex}:$key_hex in
+  64:*[!0-9a-f]*) key_hex='' ;;
+  64:*) ;;
+  *) key_hex='' ;;
+esac
+[ -n "$key_hex" ] || die 'the record key is not an owner-only file of this script' "$([ "$verb" = write ] && echo 3 || echo 2)"
 
-work=$(mktemp -d "${TMPDIR:-/tmp}/launch-record.XXXXXX") || die 'no scratch directory' 3
+# In the fleet home, which is the owner's own: the parts are worked out in
+# clear. A run that was killed outright leaves its folder to a later one.
+find "$home" -maxdepth 1 -type d -name '.launch-record.??????' -mmin +60 -exec rm -rf -- {} + 2>/dev/null
+work=$(mktemp -d "$home/.launch-record.XXXXXX") || die 'no scratch directory' 3
 tmp=''
 trap 'rm -rf -- "$work"; [ -z "$tmp" ] || rm -f -- "$tmp"' EXIT
 trap 'exit 130' INT
@@ -207,8 +217,6 @@ part_unread() {
 # in one pass, then each hash behind the key in a second; the key is read and
 # written by this shell alone, never an argument other processes could read.
 parts_digest() {
-  pd_key=''
-  IFS= read -r pd_key <"$key" || [ -n "$pd_key" ] || return 1
   pd_n=100000
   while IFS="$TAB" read -r pd_f _; do
     printf '%s\0' "$pd_f"
@@ -216,7 +224,7 @@ parts_digest() {
   xargs -0 sh -c "$sha_all" sh <"$work/list" >"$work/inner" || return 1
   while read -r pd_h pd_f; do
     pd_n=$((pd_n + 1))
-    printf '%s%s' "$pd_key" "${pd_h#\\}" >"$work/out/$pd_n" || return 1
+    printf '%s%s' "$key_hex" "${pd_h#\\}" >"$work/out/$pd_n" || return 1
   done <"$work/inner"
   (cd -- "$work/out" && set +f && sha -- *) >"$work/outer" || return 1
   awk -v t="$TAB" '

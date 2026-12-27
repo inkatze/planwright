@@ -4100,7 +4100,7 @@ cmd_launch() {
     lr_prev=$lr_a
   done
   lr_args=$dir/.launch-args.$$
-  /bin/sh "$LAUNCH_RECORD" encode "$@" >"$lr_args" </dev/null || {
+  (umask 077 && /bin/sh "$LAUNCH_RECORD" encode "$@" >"$lr_args" </dev/null) || {
     rm -f "$init_msg" "$lr_args"
     printf '%s\n' "$me: refusing to launch $worker: its launch record cannot be written" >&2
     exit 2
