@@ -1,14 +1,15 @@
 #!/bin/sh
 # fleet-launch-record.sh — what a stream-json session was launched with, kept
-# so that `fleet-streamjson.sh relaunch --as-launched` can prove a resume
-# brings the session back under the same permissions, or refuse. The verbs are
-# in usage() below; docs/fleet.md lists what is compared.
+# so that `fleet-streamjson.sh relaunch --as-launched` can compare it with what
+# a resume would find, or refuse. The verbs are in usage() below; docs/fleet.md
+# lists what is compared, and nothing else is.
 #
 # A part that cannot be read is recorded as such and never compares equal.
 # Exit: 0 written, or no difference; 1 `check` found differences; 2 usage, or
-# no usable record or key; 3 the record could not be written. Neither verb runs
-# longer than PLANWRIGHT_LAUNCH_RECORD_SECONDS (default 120): past it `write`
-# is 3 and `check` 2.
+# no usable record or key; 3 the record could not be written, or the host lacks
+# what either verb needs. Neither verb runs longer than
+# PLANWRIGHT_LAUNCH_RECORD_SECONDS (default 120): past it `write` is 3 and
+# `check` 2.
 set -uf
 LC_ALL=C
 export LC_ALL
@@ -669,12 +670,13 @@ settings_names "$settings"
 
 # The files the hooks name. The reader knows the few shapes hooks are written
 # in: a script by its whole path, or an interpreter with one, their plain
-# arguments, quotes, the three variables below, lists of such commands, and
-# `echo`, `exit` and `>&2` for the arm that says why. A path from where the
-# session is then is not among them: it moves with the session. It prints `I`
-# and an interpreter, `T` and its script, `S` and a program, `D` and one with
-# arguments, `A` and an argument, `B` and one that holds more than a name, and
-# `?` for anything else, which leaves the part open.
+# arguments, quotes, the three variables below, lists and groups of such
+# commands, and `echo`, `true`, `exit` and `>&2` for the arm that says why. A
+# path from where the session is then is not among them, since it moves with the
+# session, nor is what an `echo` hands to another command. It prints `I` and an
+# interpreter, `T` and its script, `S` and a program, `D` and one with arguments,
+# `A` and an argument, `B` and one that holds more than a name, and `?` for
+# anything else, which leaves the part open.
 HK_HOME=${HOME:-} HK_PROJECT=$cwd HK_ROOT=$root awk '
   function put(v) { cur = cur v; has = 1 }
   function flush() { if (has) w[++n] = cur; cur = ""; has = 0 }

@@ -199,7 +199,8 @@ case $verb in
     # `peer_message_hold` events, the latest one of a hold_id speaking. Only
     # `released` is known to end a hold; any other state counts as held.
     #
-    # A last line still being written is left for the next look at the stream.
+    # A last line still being written cannot be read, which leaves the answer
+    # open.
     tail -c "+$(($5 + 1))" "$4" | grep -F -e '"peer_message_hold"' -e '"command_lifecycle"' >"$work/events" \
       || [ $? = 1 ] || die 'the event stream cannot be read' 3
     jq -R -r 'fromjson

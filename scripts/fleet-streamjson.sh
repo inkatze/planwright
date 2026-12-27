@@ -137,8 +137,9 @@
 #                    program's arrivals lock (scripts/mc-keeper.sh arrival)
 #   supervisor.log   the detached supervisor's own stderr, and that of the
 #                    prompt arrivals it starts
-#   .init.?????? / .frame.* / .journal.* / .session.* / .pid.* / .ratelimit.*
-#                    mktemp-beside-target staging
+#   .init.?????? / .frame.* / .journal.* / .session.* / .pid.* / .ratelimit.* /
+#   .launch-args.* / .launch-record.* / .restart.*
+#                    staging beside the target
 #   .init.sending    the launch message is still being written into in.fifo;
 #                    an answer or a steer waits for it. A worker launched
 #                    before this record existed has none, which reads as written
@@ -441,13 +442,15 @@
 #       run; any other stop failure passes its exit code through. Prints
 #       `relaunched <worker> session <id>` after the two verbs' own lines.
 #   fleet-streamjson.sh relaunch <worker> --as-launched [--grace <secs>]
-#       Bring a live session back under exactly what it was launched with
-#       (launch-record), with every instruction it had not read, or leave it
-#       running (exit 3, or the code of a check the plain form shares). After
+#       Bring a live session back once what launch-record compares is the same
+#       as at its launch, with every instruction it had not read, or leave it
+#       running (exit 3; 2 when the restart cannot be recorded or a time limit
+#       is no number; or the code of a check the plain form shares). After
 #       the resume it sends one fixed message and, once the conversation file
 #       holds it, the unread steers again, whole and in order. Exit 5 after the
 #       stop: something differs and every message is held for `release`, or the
-#       restart stands half-way; 6 a partial stop. While a restart is open, a
+#       restart stands half-way; 6 a partial stop, or one that ended nothing,
+#       which stderr tells apart. While a restart is open, a
 #       steer, launch, recover or relaunch of anyone else is exit 3 with nothing
 #       written. docs/fleet.md, "Bringing a session back as it was launched",
 #       says what is compared and what each end means. Prints `relaunched
@@ -456,7 +459,8 @@
 #       Send what an as-launched relaunch holds back: the fixed message, then
 #       each unread instruction once and in order. A person's call, so it is
 #       refused (exit 3) inside a session or without a terminal, and when
-#       nothing is held. Prints `released <worker> sent-again=<n>`.
+#       nothing is held. Exit 5 when they could not all be delivered, the
+#       restart then half-way or held as stderr says. Prints `released <worker> sent-again=<n>`.
 #   fleet-streamjson.sh alarm-scan [--now <epoch>] [--threshold <secs>] [--once]
 #       [--waiting <secs>]
 #       Scan every worker journal for pending items older than the
@@ -568,13 +572,15 @@
 #   not orphaned / a close asked for from inside the worker's own process tree /
 #   the answer does not apply — the undeliverable-answer arms
 #   exit 3 AFTER surfacing the attention item / a relaunch refused before its
-#   stop); 4 recovery halt: no usable session to resume (for a relaunch, a
+#   stop / a verb refused while a restart of the worker is not over / a release
+#   that is not a person's or finds nothing held); 4 recovery halt: no usable session to resume (for a relaunch, a
 #   refusal before the stop with the worker left running; for an answer or a
 #   steer, instead, a worker input that can take no frame now: no reader, a
 #   launch message still being written, a start being retried, or a channel an
 #   earlier cut frame lost,
 #   nothing written and the request left pending); 5 recovery halt:
-#   the `--resume` relaunch failed (for a relaunch, after the stop); for a
+#   the `--resume` relaunch failed (for a relaunch, after the stop; for an
+#   as-launched one or a release, also messages held or not delivered); for a
 #   steer, 5 is instead a message shaped like a new unit of work, refused
 #   with nothing written; 6 a
 #   partial close: some class of the release set is still held; 7 the
