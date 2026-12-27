@@ -2713,7 +2713,11 @@ macOS always, on Linux when that parent did not wait for it. A process that was
 detached from the session is no longer below it and is not read. A session in
 planwright's sandbox never answers `none`, because its record broker runs below
 it and wakes several times a second. A control group that is still being frozen,
-because another process in it cannot be halted yet, does not show as frozen.
+because another process in it cannot be halted yet, does not show as frozen. A
+thread or child that has ended keeps the name of its control group; while that
+group is frozen, the answer is `unknown`, though the rest of the session runs. A
+session that keeps starting very short threads may need another reading, since a
+thread that ends while it is read makes that reading `unknown`.
 
 ### Why a span is 900 seconds
 
