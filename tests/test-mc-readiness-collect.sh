@@ -177,7 +177,7 @@ has "a person's run marker is read, for the walk to refuse" "botmark${tab}alice$
 has "a marker at another head is read" "botmark${tab}github-actions[bot]${tab}5.1${tab}$H${tab}success"
 hasnt "a comment that only quotes a marker is none" "${tab}6.1${tab}"
 hasnt "a marker whose run id does not parse is none" "${tab}x.1${tab}"
-has "the run attempt a workflow marker at the head names is read" "botattempt${tab}4475.3${tab}PR-Agent${tab}2026-11-18T00:50:00Z${tab}SUCCESS"
+has "the run attempt a workflow marker at the head names is read" "botattempt${tab}4475.3${tab}PR-Agent${tab}2026-11-18T00:50:00Z${tab}SUCCESS${tab}issue_comment"
 has "an attempt still running reads its status" "botattempt${tab}4476.1${tab}PR-Agent${tab}2026-11-18T00:55:00Z${tab}IN_PROGRESS"
 hasnt "a person's marker never leads to an attempt read" "botattempt${tab}9.1"
 if grep -q 'actions/runs/9/attempts' "$tmp/gh.calls"; then fail "a person's marker led to an attempt read"; else ok "and no such read is made"; fi

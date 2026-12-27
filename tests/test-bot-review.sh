@@ -145,7 +145,7 @@ other_commit() { # other_commit <head> <marked commit>
   {
     printf 'head\t%s\n' "$1"
     printf 'botmark\t%s\t7.1\t%s\tsuccess\t2026-12-24T10:09:00Z\n' "$BOT" "$2"
-    printf 'botattempt\t7.1\tPR-Agent\t2026-12-24T10:00:00Z\tSUCCESS\nbotreview\t%s\t%s\n' "$BOT" "$POSTED"
+    printf 'botattempt\t7.1\tPR-Agent\t2026-12-24T10:00:00Z\tSUCCESS\tissue_comment\nbotreview\t%s\t%s\n' "$BOT" "$POSTED"
   } >"$tmp/ids"
   helper judge --evidence "$tmp/ids"
 }

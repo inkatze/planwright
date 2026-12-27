@@ -24,9 +24,10 @@ Usage:
         botmark<TAB><login><TAB><run>.<attempt><TAB><head><TAB><status><TAB><time><TAB><author>
             one per run marker comment (`<!-- pr-agent-run: ... -->`, the
             line .github/workflows/pr-agent.yml writes; change them together)
-        botattempt<TAB><run>.<attempt><TAB><workflow><TAB><started><TAB><conclusion>
+        botattempt<TAB><run>.<attempt><TAB><workflow><TAB><started><TAB><conclusion><TAB><event>
             the attempt behind a marker github-actions[bot] wrote for the
-            head: when its job began to run, and how the whole attempt ended
+            head: when its job began to run, how the whole attempt ended, and
+            the event that started the run
         botreview<TAB><login><TAB><time>
             one per comment in the shape of a PR-Agent review that holds text
             A comment's <login> is its author, or its last editor when it is
@@ -55,8 +56,8 @@ A HEAD IS REVIEWED by any one of
   - a check run named PR-Agent on it that finished SUCCESS or NEUTRAL, or
     SKIPPED with the opt-out row. The check decides alone, with no comment
     read for it. A commit status of that name is no run;
-  - a run whose check sits on another commit (a re-run, or one a comment
-    started), on a head with no PR-Agent check of its own unless the opt-out
+  - a run a comment started (event issue_comment), whose check sits on another
+    commit, on a head with no PR-Agent check of its own unless the opt-out
     row is there: the latest marker github-actions[bot] wrote for the attempt
     names the full head with status success, the attempt is a PR-Agent one
     that finished SUCCESS or NEUTRAL, and github-actions[bot] wrote a PR-Agent
@@ -106,7 +107,8 @@ ATTEMPT_START='
 ATTEMPT_ROW='
   def clean: tostring | gsub("[\t\r\n]"; " ");
   ((.name // "-") | clean) + "\t" + $started + "\t"
-  + (if (.conclusion // "") != "" then .conclusion else (.status // "pending") end | ascii_upcase | clean)'
+  + (if (.conclusion // "") != "" then .conclusion else (.status // "pending") end | ascii_upcase | clean) + "\t"
+  + ((.event // "-") | clean)'
 
 read_evidence() {
   local rule rows at run start row field=-f
@@ -174,6 +176,7 @@ function run_of_head(    i, n, k, m, a, at, latest, order, r) {
     else {
       split(attempt[m[2]], a, "\t")
       if (!pr_agent(a[1])) r = "attempt " m[2] " belongs to " a[1] ", not PR-Agent"
+      else if (a[4] != "issue_comment") r = "attempt " m[2] " was started by " (a[4] == "" ? "no event read" : a[4]) ", not by a comment"
       else if (a[2] == "") r = "attempt " m[2] " has no start time read"
       else if (!done(a[3])) r = "attempt " m[2] " is " a[3]
       else if (!posted(a[2], m[5])) r = m[2] " posted no review"
@@ -194,7 +197,7 @@ $1 == "optout" && $2 == "pr-agent" { optout = 1 }
 $1 == "require" && $2 == "pr-agent" { starts = $3 }
 $1 == "check" && $4 != "status" && pr_agent($2) { name[++ncheck] = $2; state[ncheck] = $3 }
 $1 == "botmark" { mark[++nmark] = $2 "\t" $3 "\t" $4 "\t" $5 "\t" $6 "\t" ($7 == "" ? $2 : $7) }
-$1 == "botattempt" { attempt[$2] = $3 "\t" $4 "\t" $5 }
+$1 == "botattempt" { attempt[$2] = $3 "\t" $4 "\t" $5 "\t" $6 }
 $1 == "botreview" && $2 == bot && $3 != "" { rev[++nrev] = $3 }
 $1 == "cubicreview" { cubic[$2] = 1 }
 $1 == "botunread" { unread[++nunread] = $2 }

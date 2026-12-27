@@ -246,7 +246,7 @@ expect_rc "the opt-out never turns a failed PR-Agent run into a pass" 4
 walk_with "draft, unexcused skip" - "$(rowsof state,draft require,pr-agent check,PR-Agent,SKIPPED)"
 expect_rc "a draft whose only PR-Agent run is an unexcused skip is not flipped" 4
 expect_out "it is told to request the review" "request-review${tab}111111111111"
-walk_with "ready, unexcused skip, marker" - "$(rowsof state,ready require,pr-agent check,PR-Agent,SKIPPED "botmark,github-actions[bot],77.1,$H,success,2026-11-30T00:00:00Z" "botattempt,77.1,PR-Agent,2026-11-30T00:00:00Z,SUCCESS" "botreview,github-actions[bot],2026-11-30T00:00:00Z")"
+walk_with "ready, unexcused skip, marker" - "$(rowsof state,ready require,pr-agent check,PR-Agent,SKIPPED "botmark,github-actions[bot],77.1,$H,success,2026-11-30T00:00:00Z" "botattempt,77.1,PR-Agent,2026-11-30T00:00:00Z,SUCCESS,issue_comment" "botreview,github-actions[bot],2026-11-30T00:00:00Z")"
 expect_rc "no run marker counts beside an unexcused skip on the head" 4
 expect_out "and the refusal says so" "no run marker counts beside the PR-Agent check on the head itself"
 walk_with "ready, repository without PR-Agent" - "state${tab}ready"

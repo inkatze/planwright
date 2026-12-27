@@ -98,6 +98,17 @@ advised "a run still going" "ask again once run 4475.1 has finished and can be r
 comment_run
 attempt 4475 1 PR-Agent completed skipped
 both "a skipped attempt" no "attempt 4475.1 is SKIPPED"
+# Only a comment's run speaks for a head its check is not on.
+for event in pull_request pull_request_target workflow_dispatch; do
+  comment_run
+  attempt 4475 1 PR-Agent completed success "$event"
+  both "a run started by $event, re-run after the head moved" no "attempt 4475.1 was started by $event, not by a comment"
+done
+advised "such a run" "$NEW_HEAD"
+comment_run
+attempt 4475 1 PR-Agent completed success pull_request
+checks "$BUILD" "$(agent_check COMPLETED SUCCESS)"
+both "a run started by pull_request on the head itself, with its check and marker" yes
 # An attempt of several jobs ends as the whole attempt did.
 comment_run
 jobs PR-Agent=success notify=success
