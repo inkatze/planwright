@@ -143,7 +143,10 @@ from its worktree (which must be the top of a work tree), checked with
 `Check`, probed where the host can sandbox (a bubblewrap or `sandbox-exec`
 run of `true`), merged into
 the launch's settings and admitted with `Admit`; each admission, and each
-refusal by `Admit`, is logged with the profile's digest. A launch refused
+refusal by `Admit`, is logged with the profile's digest. An as-launched
+relaunch asks the same question before it stops a session (`--probe yes`), and
+the core logs that answer the same way, so the log can hold an admission no
+launch followed. A launch refused
 before admission (a worktree that is not the top of a work tree, a failed
 `Check`, a base settings file with a sandbox block of its own) is reported on
 stderr only. A refused launch does not start. A tower is

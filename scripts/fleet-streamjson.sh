@@ -3270,7 +3270,7 @@ stop_pidfiles='supervisor.pid worker.pid'
 # worker's scratch root is not here: it belongs to the worktree, outlives a
 # plain stop for the recover that may follow, and goes with a final close or
 # the worktree's reclaim (scripts/worker-session-record.sh).
-scratch_patterns='in.fifo out.fifo .init.* .frame.* .journal.* .session.* .pid.* .ratelimit.* .deferred.* *.lock#* *.broken.*'
+scratch_patterns='in.fifo out.fifo .init.* .frame.* .journal.* .session.* .pid.* .ratelimit.* .deferred.* .launch-args.* .launch-record.* .restart.* *.lock#* *.broken.*'
 
 # stop_match <worker> <dir> — the argv the supervisor re-execs itself with.
 # The handle and the directory together are what keep a sibling whose handle

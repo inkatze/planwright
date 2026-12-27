@@ -16,6 +16,10 @@
 # (`mission-control:<program>`), whatever its --kind; any other launch has
 # none, which only a switch on everywhere covers.
 #
+# --probe yes asks the same for a session that already runs, before a restart.
+# The core logs its answer as it logs a launch's, so the log can hold an
+# admission or a refusal that no launch followed.
+#
 # Output (exit 0), tab-separated: `settings <file>`, `spool <dir>`, then the
 # core's `admitted <tier> <line>`.
 # Exit: 0 under the profile; 3 not under it (the setting or the switch is

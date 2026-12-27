@@ -14,6 +14,7 @@
 #       conversation included, but for the receipts a restart answered for.
 #   w6 (REQ-H1.7): a fresh launch that is refused leaves what was kept of the
 #       session before it.
+#   w7 (REQ-H1.8): a stop clears what a cut-off launch or restart was writing.
 unset CDPATH
 here=$(cd "$(dirname "$0")" && pwd)
 # shellcheck source=tests/lib/fleet-as-launched-fixture.sh
@@ -69,7 +70,13 @@ echo "ok: w3 a steer is dropped once the conversation file holds it, never for a
 poll_until --what 'the version after the resume' -- grep -q "^init${tab}[0-9]*${tab}9.9.9" "$wdir/runs"
 echo "ok: w5 the versions are recorded again at a resume (REQ-H1.8)"
 
+for f in .launch-args.1 .launch-record.AbC123 .restart.1; do : >"$wdir/$f"; done
 sj -- stop "$w" --grace 2 >"$tmp/out" || fail "w4: the stop failed"
+for f in .launch-args.1 .launch-record.AbC123 .restart.1; do
+  [ ! -e "$wdir/$f" ] || fail "w7: a stop left $f behind"
+done
+[ -f "$wdir/launch-record" ] || fail "w7: a stop removed the launch record"
+echo "ok: w7 a stop clears what a cut-off launch or restart was writing (REQ-H1.8)"
 n=$(find "$wdir/kept" -name '*.frame' | wc -l | tr -d ' ')
 if steer 'to nobody'; then fail "w4: a steer to a stopped session was delivered"; fi
 [ "$(find "$wdir/kept" -name '*.frame' | wc -l | tr -d ' ')" = "$n" ] || fail "w4: an undelivered steer was kept"
