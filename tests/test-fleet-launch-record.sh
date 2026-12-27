@@ -4,7 +4,9 @@
 #
 #   l1  an unchanged setup compares equal, from the same record
 #   l2  each deciding part that changed is named, and only that part
-#   l3  a change that decides nothing a session may do is no difference
+#   l3  a change that decides nothing a session may do is no difference: the
+#       same planwright or plugin at another path and Claude Code's own marks
+#       at a plugin's root included
 #   l4  the record holds neither the configuration folder's path nor the
 #       model's address in clear, and the check prints no digest; the key is
 #       owner-only and random per fleet home
@@ -189,6 +191,29 @@ same 'the order of the keys' "$cfg/settings.json" "$(user_with 'to_entries | rev
 same 'a counter in the user file' "$home/.claude.json" "$(jq -c '.numStartups = 9 | .projects[].lastCost = 2' "$home/.claude.json")"
 same 'the text of a skill of a plugin without hooks' "$quiet/skills/q/SKILL.md" "$(printf -- '---\nname: q\nallowed-tools: Read\n---\nother body')"
 same 'a planwright script that judges nothing' "$root/scripts/unrelated.sh" 'y=2'
+mkdir "$other/.in_use"
+: >"$other/.in_use/4242"
+: >"$other/.orphaned_at"
+out=$(lr check) || fail "l3: Claude Code's marks at a plugin's root must be no difference, got: $out"
+rm -r "$other/.in_use" "$other/.orphaned_at"
+mkdir "$other/hooks/.in_use"
+: >"$other/hooks/.in_use/4242"
+out=$(lr check)
+{ [ $? = 1 ] && [ "$out" = 'plugin other@m' ]; } || fail "l2: a file of that name deeper in a plugin must be named, got: $out"
+rm -r "$other/hooks/.in_use"
+cp -R "$root" "$tmp/plugin-root-2"
+cp -R "$cfg/plugins/cache" "$cfg/plugins/cache-2"
+cp -p "$cfg/plugins/installed_plugins.json" "$tmp/aside"
+sed 's|/plugins/cache/|/plugins/cache-2/|g' "$tmp/aside" >"$cfg/plugins/installed_plugins.json"
+first_root=$root
+root="$tmp/plugin-root-2" settings="$tmp/plugin-root-2/config/worker-settings.json"
+out=$(lr check) || fail "l3: the same planwright and plugins at another path must be no difference, got: $out"
+printf 'x=2\n' >"$root/scripts/judge-lib.sh"
+out=$(lr check)
+{ [ $? = 1 ] && [ "$out" = 'planwright permission scripts' ]; } || fail "l2: a changed script at another path must be named, got: $out"
+root=$first_root settings="$first_root/config/worker-settings.json"
+mv "$tmp/aside" "$cfg/plugins/installed_plugins.json"
+rm -r "$cfg/plugins/cache-2"
 printf 'ok: l3 a change that decides nothing a session may do is no difference\n'
 
 EXTRA_ENV=(ANTHROPIC_BASE_URL=https://user:hunter2@gateway.invalid CLAUDE_CONFIG_DIR="$tmp/other-cfg")

@@ -1697,6 +1697,11 @@ id or process id, and no `PLANWRIGHT_TOWER_ID`, is refused. It compares:
 - the Claude configuration folder, and the variables that decide the model's
   address, provider and names.
 
+A file of planwright or of a plugin counts by its path from the root it belongs
+to, so the same content installed at another path is no difference. Any other
+path counts whole. What Claude Code marks at a plugin's root while a session
+uses it (`.in_use`, `.orphaned_at`) does not count.
+
 The list is wide on purpose: a wider one only refuses more. A session whose
 worktree changed to another task branch since its launch has another permission
 policy, so it is refused too, and so is one launched before an update that

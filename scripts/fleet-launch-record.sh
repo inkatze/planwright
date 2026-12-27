@@ -201,39 +201,59 @@ parts_digest() {
     END { exit n != m }' "$work/outer" "$work/names" >>"$parts"
 }
 
-# part_files <name> <list>: record the path and content of each listed file.
+# part_files <name> <list> [<base>]: record the path and content of each listed
+# file, one under <base> by its path from there: the same content installed at
+# another path is the same.
 part_files() {
   pf_ok=1
   slot
   : >"$slot"
   : >"$work/present"
+  : >"$work/labels"
   while IFS= read -r pf_f; do
     [ -n "$pf_f" ] || continue
+    pf_l=$pf_f
+    [ -z "${3:-}" ] || case $pf_f in "$3"/*) pf_l=./${pf_f#"$3"/} ;; esac
     if [ ! -e "$pf_f" ]; then
-      printf 'absent %s\n' "$pf_f" >>"$slot"
+      printf 'absent %s\n' "$pf_l" >>"$slot"
     elif [ -f "$pf_f" ] && [ -r "$pf_f" ]; then
       printf '%s\0' "$pf_f" >>"$work/present"
+      printf '%s\n' "$pf_l" >>"$work/labels"
     else
       pf_ok=0
     fi
   done <"$2"
-  [ ! -s "$work/present" ] || xargs -0 sh -c "$sha_all" sh <"$work/present" >>"$slot" 2>/dev/null || pf_ok=0
+  if [ -s "$work/present" ]; then
+    { xargs -0 sh -c "$sha_all" sh <"$work/present" >"$work/digests" 2>/dev/null \
+      && awk '
+        FILENAME == ARGV[1] { d[FNR] = $1; sub(/^\\/, "", d[FNR]); n = FNR; next }
+        { print d[FNR] "  " $0; m = FNR }
+        END { exit n != m }' "$work/digests" "$work/labels" >>"$slot"; } || pf_ok=0
+  fi
   if [ "$pf_ok" = 1 ]; then part "$1"; else part_unread "$1"; fi
 }
 
-# tree <dir>: the digest and name of every file under it, in a new slot.
+# tree <dir> [plugin]: the digest and name of every file under it, in a new
+# slot. At a plugin's root Claude Code marks a plugin in use and one to be
+# removed, which says nothing about what it does; deeper down those names count.
 tree() {
   slot
   (
     cd -- "$1" 2>/dev/null || exit 1
-    find . -name .git -prune -o -type l -exec sh -c 'for l; do printf "%s -> " "$l"; readlink "$l"; done' sh {} + | sort
-    find . -name .git -prune -o -type f -exec sh -c "$sha_all" sh {} + | sort -k 2
+    set -- "${2:-}" . -name .git -prune
+    [ "$1" != plugin ] || set -- "$@" -o -path ./.in_use -prune -o -path ./.orphaned_at -prune
+    shift
+    find "$@" -o -type l -exec sh -c 'for l; do printf "%s -> " "$l"; readlink "$l"; done' sh {} + | sort
+    find "$@" -o -type f -exec sh -c "$sha_all" sh {} + | sort -k 2
   ) >"$slot" 2>"$work/tree-err" && [ ! -s "$work/tree-err" ]
 }
 
-# approvals <dir>...: the frontmatter of each skill and command file under the
-# folders that names tool approvals or hooks, with the file's name.
+# approvals <base> <dir>...: the frontmatter of each skill and command file
+# under the folders that names tool approvals or hooks, with the file's name,
+# from <base> on where it lies under it.
 approvals() {
+  ap_base=$1
+  shift
   : >"$work/md"
   for ap_d in "$@"; do
     [ ! -d "$ap_d" ] || find -L "$ap_d" -name '*.md' -type f -print 2>/dev/null
@@ -242,16 +262,21 @@ approvals() {
   # Past the frontmatter a file is only skipped, and one awk cannot open ends
   # the read, which fails the part.
   # shellcheck disable=SC2016 # awk's fields, not the shell's
-  xargs -0 awk '
+  AP_BASE=$ap_base xargs -0 awk '
     function out() { if (hit) printf "%s\n%s", f, body; hit = 0; body = ""; on = 0 }
-    FNR == 1 { out(); f = FILENAME; on = ($0 ~ /^---[ \t\r]*$/); next }
+    BEGIN { b = ENVIRON["AP_BASE"] "/" }
+    FNR == 1 {
+      out(); f = FILENAME; on = ($0 ~ /^---[ \t\r]*$/)
+      if (length(b) > 1 && index(f, b) == 1) f = "./" substr(f, length(b) + 1)
+      next
+    }
     !on { nextfile }
     /^---[ \t\r]*$/ { on = 0; next }
     { body = body $0 "\n"; if ($0 ~ /^(allowed-tools|allowedTools|hooks|shell)[ \t]*:/) hit = 1 }
     END { out() }' <"$work/md" 2>/dev/null
 }
 
-# part_approvals <name> <dir>...: approvals, as a part.
+# part_approvals <name> <base> <dir>...: approvals, as a part.
 part_approvals() {
   pa_name=$1
   shift
@@ -433,8 +458,8 @@ fi
 
 # --- skills and commands of the user and the project ------------------------
 
-part_approvals 'user skills and commands' "$claude_dir/skills" "$claude_dir/commands"
-part_approvals 'project skills and commands' "$cwd/.claude/skills" "$cwd/.claude/commands"
+part_approvals 'user skills and commands' '' "$claude_dir/skills" "$claude_dir/commands"
+part_approvals 'project skills and commands' '' "$cwd/.claude/skills" "$cwd/.claude/commands"
 
 # --- other plugins ----------------------------------------------------------
 
@@ -454,9 +479,9 @@ plugin_part() {
   [ ! -f "$pp_m" ] || ! grep -Eq '"(hooks|mcpServers|commands|skills|monitors)"' "$pp_m" || pp_whole=1
   case $1 in 'plugin planwright@'*) pp_whole=0 ;; esac
   if [ "$pp_whole" = 1 ]; then
-    if tree "$2"; then part "$1"; else part_unread "$1"; fi
+    if tree "$2" plugin; then part "$1"; else part_unread "$1"; fi
   else
-    part_approvals "$1" "$2/skills" "$2/commands" "$2/agents"
+    part_approvals "$1" "$2" "$2/skills" "$2/commands" "$2/agents"
   fi
 }
 
@@ -517,7 +542,7 @@ if [ "$have_jq" = 1 ] && jq -r '(.hooks.PreToolUse[]?, .hooks.PermissionRequest[
       }
     }' "$work/seeds" "$root"/scripts/*.sh | sort >"$work/judges"
   printf '%s\n' "$root/libexec/planwright" "$root/core/release.sha256" >>"$work/judges"
-  part_files 'planwright permission scripts' "$work/judges"
+  part_files 'planwright permission scripts' "$work/judges" "$root"
 else
   part_unread 'planwright permission scripts'
 fi
