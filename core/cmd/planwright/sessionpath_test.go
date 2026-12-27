@@ -479,7 +479,7 @@ func startLoop(t *testing.T) *loop {
 }
 
 // lingerFixture is the variable that makes this test binary linger.
-const lingerFixture = "PLANWRIGHT_LINGER_FIXTURE"
+const lingerFixture = "PLANWRIGHT_CMD_FIXTURE_LINGER"
 
 // linger is a process that ends with its input.
 func linger() {
