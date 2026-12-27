@@ -818,7 +818,8 @@ HK_HOME=${HOME:-} HK_PROJECT=$cwd HK_ROOT=$root awk '
       else if (w[i] !~ /^\// || w[i] ~ /^\/(usr\/)?s?bin\//) print "?"
       else print (i < n ? "D " : "S ") w[i]
       # The guards of planwright take words there, not files or programs.
-      own = (index(w[i], ENVIRON["HK_ROOT"] "/scripts/") == 1 && w[i] ~ /-guard\.sh$/)
+      a = ENVIRON["HK_ROOT"] "/scripts/"
+      own = (index(w[i], a) == 1 && substr(w[i], length(a) + 1) ~ /^[^\/]+-guard\.sh$/)
       for (i++; i <= n; i++) {
         a = w[i]; k = index(a, "=")
         if (k && !own) print "B " a

@@ -10,6 +10,7 @@
 #   l23 an interpreter behind a link counts by where the link leads
 #   l24 what is no whole path is taken from the launch folder, whoever asks
 #   l26 a plain word is a program only where one of that name lies on PATH
+#   l27 only a guard in planwright's own scripts folder is taken for one
 #
 # Hermetic but for the host's own managed settings, which the script always
 # reads: every other settings folder, plugin and repository is case-local.
@@ -171,3 +172,11 @@ for v in --require=1 --import=1 --experimental_loader=1 --test-reporter=1; do
 done
 EXTRA_ENV=(CASE=1)
 printf 'ok: l26 a plain word is a program only where one lies on PATH\n'
+
+at=l27
+printf '#!/bin/sh\nexit 0\n' >"$tmp/x-guard.sh"
+printf 'exit 0\n' >"$wt/payload"
+hook '{"command":"$CLAUDE_PLUGIN_ROOT/scripts/../../x-guard.sh payload"}'
+unclear 'a script beside planwright given a file' 'settings hook scripts'
+settings_back
+printf 'ok: l27 only a guard of planwright is taken for one\n'
