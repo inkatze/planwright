@@ -13,6 +13,7 @@ unset CDPATH
 here=$(cd "$(dirname "$0")" && pwd)
 # shellcheck source=tests/lib/hermetic-env.sh
 . "$here/lib/hermetic-env.sh"
+export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
 S="$here/../scripts"
 STATE="$S/orchestrate-state.sh"
 TAB=$(printf '\t')
@@ -283,7 +284,7 @@ repo="$tmp/remote"
 spec="$repo/specs/demo"
 tasks="$spec/tasks.md"
 MAIN_ENTRIES='(none yet)'
-new_repo "$repo" 1 2 3 4 5
+new_repo "$repo" 1 2 3 4 5 6 7
 gitc "$repo" remote add origin https://example.invalid/demo.git
 track() { gitc "$repo" update-ref "refs/remotes/origin/$1" "$2"; }
 
@@ -324,11 +325,24 @@ track planwright/demo/task-5 HEAD
 gitc "$repo" checkout -q main
 gitc "$repo" branch -q -D planwright/demo/task-5
 
+on_branch 6
+add_entry '- **Task 6** — question'
+save "park"
+track planwright/demo/task-6 HEAD
+echo more >>"$repo/code.txt"
+save "work not pushed"
+gitc "$repo" checkout -q main
+
+on_branch 7
+add_entry '- **Task 7** — question'
+save "park"
+gitc "$repo" checkout -q main
+
 mkdir -p "$tmp/bin"
 cat >"$tmp/bin/gh" <<EOF
 #!/bin/sh
 case " \$* " in *" --state merged "*) exit 0 ;; esac
-printf '%s\n' 'planwright/demo/task-4${TAB}OPEN${TAB}8${TAB}${TAB}main' 'planwright/demo/task-5${TAB}OPEN${TAB}9${TAB}${TAB}main'
+printf '%s\n' 'planwright/demo/task-4${TAB}OPEN${TAB}8${TAB}${TAB}main' 'planwright/demo/task-5${TAB}OPEN${TAB}9${TAB}${TAB}main' 'planwright/demo/task-7${TAB}MERGED${TAB}10${TAB}2026-12-20T00:00:00Z${TAB}main'
 EOF
 chmod +x "$tmp/bin/gh"
 out=$(PATH="$tmp/bin:$PATH" "$STATE" "$spec")
@@ -339,6 +353,110 @@ assert_task "$out" 2 in-progress branch-commits "work on origin's copy of a park
 assert_task "$out" 3 parked awaiting-input "a local base behind its remote"
 assert_task "$out" 4 parked awaiting-input "an open pull request with only the entry"
 assert_task "$out" 5 parked awaiting-input "the same with the branch only on origin"
-echo "ok: origin's copy of the branch counts, and a base behind its remote does not"
+assert_task "$out" 6 in-progress branch-commits "local work beyond a pushed entry"
+assert_task "$out" 7 completed pr-merged "a merged pull request beside an entry"
+echo "ok: each copy of the branch counts, and a base behind its remote does not"
+
+# ---------------------------------------------------------------------------
+# 4. A version 1 bundle, two merge bases, and a submodule its settings hide.
+# ---------------------------------------------------------------------------
+repo="$tmp/v1"
+spec="$repo/specs/demo"
+tasks="$spec/tasks.md"
+mkdir -p "$spec"
+gitc "$repo" init -q
+{
+  printf '# Demo — Tasks\n\n**Status:** Ready\n**Format-version:** 1\n\n## Forward plan\n'
+  for id in 1 2 3 4; do
+    printf '\n### Task %s — a task\n\n- **Dependencies:** none\n- **Estimated effort:** half day\n' "$id"
+  done
+  printf '\n## Awaiting input\n\n(none yet)\n\n## Deferred\n\n(none yet)\n'
+} >"$tasks"
+echo code >"$repo/code.txt"
+printf '[submodule "sub"]\n\tpath = sub\n\turl = ./sub\n\tignore = all\n' >"$repo/.gitmodules"
+mkdir "$repo/sub"
+gitc "$repo" add -A
+gitc "$repo" update-index --add --cacheinfo 160000,1111111111111111111111111111111111111111,sub
+gitc "$repo" commit -q -m "base"
+
+on_branch 1
+add_entry '- **Task 1** — question'
+gitc "$repo" commit -q -a -m "park"
+on_branch 2
+# shellcheck disable=SC2016 # awk source, not a shell expansion
+edit '
+  /^### Task 2 / { on = 1 }
+  /^### Task 3 / { on = 0 }
+  on { block = block $0 "\n"; next }
+  $0 == "(none yet)" && block != "" { printf "%s", block; block = ""; next }
+  { print }'
+gitc "$repo" commit -q -a -m "the block moved under Awaiting input"
+on_branch 4
+add_entry '- **Task 4** — question'
+gitc "$repo" commit -q -a -m "park"
+gitc "$repo" update-index --cacheinfo 160000,2222222222222222222222222222222222222222,sub
+gitc "$repo" commit -q -m "the submodule moved"
+
+# Main and the branch each join the same two commits, so both are merge bases;
+# against the newer one the entry is the branch's only change.
+base=$(gitc "$repo" rev-parse main)
+same=$(gitc "$repo" rev-parse 'main^{tree}')
+gitc "$repo" checkout -q -b side main
+echo more >>"$repo/code.txt"
+gitc "$repo" commit -q -a -m "scratch"
+changed=$(gitc "$repo" rev-parse 'side^{tree}')
+newer=$(GIT_COMMITTER_DATE='2020-01-02T00:00:00Z' gitc "$repo" commit-tree -p "$base" -m newer "$same")
+older=$(GIT_COMMITTER_DATE='2020-01-01T00:00:00Z' gitc "$repo" commit-tree -p "$base" -m older "$changed")
+joined=$(gitc "$repo" commit-tree -p "$newer" -p "$older" -m "main joins" "$changed")
+crossed=$(gitc "$repo" commit-tree -p "$older" -p "$newer" -m "branch joins" "$same")
+gitc "$repo" update-ref refs/heads/main "$joined"
+gitc "$repo" checkout -q -b planwright/demo/task-3 "$crossed"
+add_entry '- **Task 3** — question'
+gitc "$repo" commit -q -a -m "park"
+gitc "$repo" checkout -q main
+[ "$(gitc "$repo" merge-base --all main planwright/demo/task-3 | wc -l)" -eq 2 ] || fail "fixture: not two merge bases"
+
+out=$("$STATE" "$spec")
+assert_task "$out" 1 parked awaiting-input "a version 1 entry"
+assert_task "$out" 2 in-progress branch-commits "a version 1 block moved under Awaiting input"
+assert_task "$out" 3 in-progress branch-commits "two merge bases"
+assert_task "$out" 4 in-progress branch-commits "a submodule moved beside the entry"
+echo "ok: version 1 reads the bullet alone, and two merge bases or a moved submodule read as in progress"
+
+# ---------------------------------------------------------------------------
+# 5. A task of another repository, whose tree holds the same path.
+# ---------------------------------------------------------------------------
+# shellcheck source=tests/lib/two-repo-fixture.sh
+. "$here/lib/two-repo-fixture.sh"
+TMPDIR=$tmp
+export TMPDIR
+trf_setup "$S" || fail "fixture: the two repositories could not be set up"
+trf_bundle '### Task 1 — a task
+
+- **Dependencies:** none
+- **Estimated effort:** half day
+- **Repository:** alpha
+
+## Awaiting input
+
+(none yet)
+
+## Deferred
+
+(none yet)'
+repo="$TRF/src/alpha"
+tasks="$repo/specs/demo/tasks.md"
+mkdir -p "$repo/specs/demo"
+cp "$TRF_ROOT/demo/tasks.md" "$tasks"
+gitc "$repo" add specs
+gitc "$repo" commit -q -m "the same path"
+on_branch 1
+add_entry '- **Task 1** — question'
+gitc "$repo" commit -q -a -m "park"
+gitc "$repo" checkout -q main
+gitc "$TRF/holder" add -A
+gitc "$TRF/holder" commit -q -m "bundle"
+assert_task "$(trf_env "$STATE" "$TRF_ROOT/demo")" 1 in-progress branch-commits "a repository other than the bundle's"
+echo "ok: a branch of another repository is never read as parked"
 
 echo "PASS: test-orchestrate-state-parked.sh"

@@ -1248,7 +1248,14 @@ done <<'EOF'
 - **Task 1** x\n```\nexample\n```\n  one|- **Task 1** x\n```\nexample\n```\n  two|a line below a fenced example
 EOF
 [ "$rows" -eq 8 ] || fail "$rows of 8 entry rows ran"
-{ entry_file '- **Task 1** x' && printf '\000\n'; } >"$tmp/entry-nul.md"
+# Outside the entry only its own screen refuses each of the next two: a fence
+# left open in both files, and a NUL under an awk that ends the line there.
+if got=$(entry_change '(none yet)\n\n## Notes\n\n```\nopen' '- **Task 1** x\n\n## Notes\n\n```\nopen'); then
+  fail "a fence left open in both files is accepted: '$got'"
+fi
+entry_file '(none yet)' >"$tmp/entry-old.md"
+entry_file '- **Task 1** x' | sed 's/^## Deferred/## Def@erred/' | tr '@' '\000' >"$tmp/entry-nul.md"
+[ "$(tr -d '\000' <"$tmp/entry-nul.md" | wc -c)" -lt "$(wc -c <"$tmp/entry-nul.md")" ] || fail "fixture: the file holds no NUL"
 if spec_parse_entry_change "$tmp/entry-old.md" "$tmp/entry-nul.md" 1 >/dev/null 2>&1; then fail "a NUL-bearing file is accepted"; fi
 if spec_parse_entry_change "$tmp/entry-old.md" "$tmp/no-such-file.md" 1 >/dev/null 2>&1; then fail "a missing file is accepted"; fi
 echo "ok: only a new or reworded entry of the task itself reads as the one change"
