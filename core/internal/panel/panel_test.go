@@ -1057,3 +1057,11 @@ func TestAWorkerMarkedDoneKeepsItsLineWhileItsStepsAreNotOnRecord(t *testing.T) 
 	f.dies("one")
 	equal(t, f.lines(unjoined{}))
 }
+
+func TestAStepsNameIsMaskedAsItIsShown(t *testing.T) {
+	t.Parallel()
+	u := &unit{state: proc.Alive, at: proc.Alive, points: []store.StepPoint{{Point: "convergence", State: "resolved", Steps: []store.StepState{step("token-0123456789abcdef0123456789abcdef", "begun")}}}}
+	if got, want := u.doing(), "reviewing the work, at the step token [redacted]"; got != want {
+		t.Errorf("got %q, want %q", got, want)
+	}
+}

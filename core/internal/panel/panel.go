@@ -496,8 +496,9 @@ func stepWhere(run []store.StepState, is func(store.StepState) bool) string {
 	if i < 0 {
 		return ""
 	}
-	// Masked first: a credential is told by its hyphens too.
-	return strings.ReplaceAll(speaker{}.plain(run[i].Step, titleMax), "-", " ")
+	// Masked as written and as shown: a credential can be told by its hyphens or
+	// by the space after its first word.
+	return redact.Text(strings.ReplaceAll(speaker{}.plain(run[i].Step, titleMax), "-", " "))
 }
 
 // from is the title of the unit a session works on, "" for none.
