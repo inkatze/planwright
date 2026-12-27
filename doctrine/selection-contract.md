@@ -32,6 +32,9 @@ the candidacy rules cannot be known without a parsed version:
   `## Awaiting input`, `## Deferred`, or `## Out of scope` (a live bullet on the
   primary checkout's main view outranks git evidence).
 
+On either version a task is also parked while its own `## Awaiting input` bullet
+is the only change on its branch.
+
 ## One named task
 
 `--task <id>` asks about that task alone. It is ready by the checks above and by
@@ -58,8 +61,9 @@ The selector's shipped exit codes (cross-read: `scripts/orchestrate-select.sh`):
   tasks name repositories the hold is per task (REQ-B1.7): a task withheld behind
   its own or a direct dependency's failed repository is never selected, every
   other task selects normally, and exit 3 fires only when no unit is ready while
-  withheld work remains (with `--task`, when the named task is the one withheld,
-  or waits for another plan whose evidence fetch failed, whatever else is ready).
+  withheld work not done, in flight or parked remains (with `--task`, when the
+  named task is such work, or waits for another plan whose evidence fetch failed,
+  whatever else is ready).
   **Report the hold and end the step cleanly** — the same
   shape as lock contention, not a halt: the hold is transient by design (evidence
   settling), so a later step re-selects once it lands (in `--watch` the loop
