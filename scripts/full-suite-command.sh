@@ -45,6 +45,15 @@ case $common in
 esac
 [ -n "$primary" ] || refuse "cannot be read: no primary checkout resolves from here"
 
+# The config reader takes a layer directory it cannot locate or search for an
+# absent one, so both are checked first.
+found=''
+[ ! -x "$script_dir/resolve-overlay-root.sh" ] \
+  || found=$(cd -- "$primary" && PLANWRIGHT_REPO_ROOT=$primary \
+    "$script_dir/resolve-overlay-root.sh" repo-tracked 2>/dev/null </dev/null) || found=''
+[ "$found" = "$primary/.claude" ] || refuse "cannot be read: the repository's layers do not resolve"
+[ ! -d "$found" ] || [ -x "$found" ] || refuse "cannot be read: a layer directory cannot be searched"
+
 rc=0
 layers=$(cd -- "$primary" && PLANWRIGHT_REPO_ROOT=$primary PLANWRIGHT_CONFIG_STRICT_OVERLAYS=1 \
   /bin/sh "$script_dir/config-get.sh" --layers full_suite_command 2>/dev/null </dev/null) || rc=$?
