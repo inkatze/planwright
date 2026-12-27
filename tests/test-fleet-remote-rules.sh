@@ -72,7 +72,7 @@ send() {
 }
 unsent() { [ ! -s "$FAR_LOG" ]; }
 
-for bad in "--goal No" "--goal a --goal b" "--goal" "--reason=zebra" "--goal=fast-ci" "--reason zebra --reason zebra" "--reason" "--reason -" "--reason-held x" "--queued q1.00000000"; do
+for bad in "--goal No" "--goal a --goal b" "--goal" "--reason=zebra" "--goal=fast-ci" "--reason zebra --reason zebra" "--reason" "--reason -" "--reason-held x" "--queued q1.00000000" "--dispatched near:acme/widgets" "--dispatched=near:acme/widgets"; do
   # shellcheck disable=SC2086 # the arguments' words
   send $bad
   [ "$RC" = 2 ] && unsent && ok "refused as usage, nothing sent: $bad" || fail "$bad: exit $RC: $ERR"

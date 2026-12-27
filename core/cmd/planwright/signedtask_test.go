@@ -134,6 +134,100 @@ func TestALaunchHandedOnIsJudgedForItsTask(t *testing.T) {
 	d.starts(started, d.task("--by", "offload", "--kind", "reviewer")...)
 }
 
+// core-rewrite REQ-G1.17: a dispatch stands for the branch it was made for.
+func TestATaskInFlightOnAnotherBranchIsRefused(t *testing.T) {
+	d := newTaskDesk(t)
+	d.dispatched("3", "4")
+	d.starts(started, d.task("--branch", "planwright/demo/task-3-4")...)
+	for _, branch := range []string{taskBranch, "planwright/demo/task-4-3", flightBranch} {
+		d.refuses("was not dispatched for "+branch, d.task("--branch", branch)...)
+	}
+}
+
+const (
+	word = "near.example:acme/widgets"
+	// vouched is what the launcher answers on a host that takes launches from
+	// another one.
+	vouched = `[ "$*" = accepts-remote ] || exit 2`
+)
+
+// core-rewrite REQ-G1.17: a task dispatched on one host is relaunched and
+// reviewed on another, which keeps a record of its own naming the first.
+func TestATaskAnotherHostDispatchedStartsHere(t *testing.T) {
+	d := newTaskDesk(t)
+	d.script("mission-control-launch.sh", vouched)
+	d.refuses(notByLaunch, d.task()...)
+	d.starts(started, d.task("--dispatched", word)...)
+	b, err := os.ReadFile(filepath.Join(d.storeDir, "decisions.jsonl"))
+	if err != nil || strings.Count(string(b), "near.example") != 1 || !strings.Contains(string(b), "dispatched for "+taskBranch) {
+		t.Errorf("the log holds %q, %v", b, err)
+	}
+	d.starts(started, d.task()...)
+	d.starts(started, d.task("--name", "a-review", "--kind", "reviewer")...)
+}
+
+func TestAnotherHostsWordIsForTheTaskOfItsLaunchAlone(t *testing.T) {
+	d := newTaskDesk(t)
+	d.script("mission-control-launch.sh", vouched)
+	brief := filepath.Join(d.root, "brief")
+	d.write(brief, "/execute-task demo 4\n")
+	for _, tc := range [][]string{
+		{"was not dispatched for planwright/demo/other", "--branch", "planwright/demo/other"},
+		{notByLaunch, "--dispatched", "near.example:acme/tools"},
+		{"demo task 4 is unfinished", "--brief", brief},
+		{"was not dispatched for planwright/demo/task-3-4", "--scope", "demo:task-3-4", "--branch", "planwright/demo/task-3-4"},
+	} {
+		d.refuses(tc[0], d.task(append([]string{"--dispatched", word}, tc[1:]...)...)...)
+	}
+	d.refuses(notByLaunch, d.task()...)
+	for _, bad := range []string{"near.example", ":acme/widgets", "near.example:widgets", "a b:acme/widgets", "near.example:/srv/widgets"} {
+		if rc, _, errw := d.judge(d.task("--dispatched", bad)...); rc != exitUsage || !strings.Contains(errw, "--dispatched takes ") {
+			t.Errorf("%q: exit %d, %q", bad, rc, errw)
+		}
+	}
+}
+
+// core-rewrite REQ-G1.17: on a host that takes no launch from another, that
+// host's word is refused, whatever else the launch gives.
+func TestAnotherHostsWordIsRefusedWhereItsLaunchesAreNotTaken(t *testing.T) {
+	d := newTaskDesk(t)
+	d.script("mission-control-launch.sh", "echo 'there is no opt-in' >&2; exit 4")
+	const want = "signed task: another host says it dispatched this launch's task, which counts only on a host that takes launches from others: there is no opt-in"
+	d.refuses(want, d.task("--dispatched", word)...)
+	d.refuses(want, "--scope", "docs:fix", "--reason", "why", "--dispatched", word)
+	d.refuses(notByLaunch, d.task()...)
+	d.dispatched("3")
+	d.refuses(want, d.task("--dispatched", word)...)
+	d.starts(started, d.task()...)
+}
+
+func TestThisHostsWordIsWhatItsRecordSays(t *testing.T) {
+	d := newTaskDesk(t)
+	says := func(want string, args ...string) {
+		t.Helper()
+		if rc, out, errw := d.call(append([]string{"vouch"}, args...)...); rc != exitOK || out != want {
+			t.Errorf("%q: exit %d, %q, %q, want %q", args, rc, out, errw, want)
+		}
+	}
+	says("none\n", "--scope", "demo:task-3", "--dir", d.repo)
+	d.dispatched("3")
+	rc, out, errw := d.call("vouch", "--scope", "demo:task-3", "--dir", d.repo)
+	if host, ok := strings.CutPrefix(out, "dispatched\t"); rc != exitOK || !ok || !strings.HasSuffix(host, ":acme/widgets\n") {
+		t.Errorf("exit %d, %q, %q", rc, out, errw)
+	}
+	says("none\n", "--scope", "demo:task-4", "--dir", d.repo)
+	says("none\n", "--scope", "docs:fix", "--dir", d.repo)
+	says("none\n", "--scope", "demo:task-3", "--dir", t.TempDir())
+	if rc, _, errw := d.dispatch("end", "3"); rc != exitOK {
+		t.Fatalf("exit %d, %q", rc, errw)
+	}
+	says("none\n", "--scope", "demo:task-3", "--dir", d.repo)
+	d.env = append(d.env, storeOverride+"=")
+	if rc, out, _ := d.call("vouch", "--scope", "demo:task-3", "--dir", d.repo); rc != exitFailed || out != "" {
+		t.Errorf("with no store: exit %d, %q", rc, out)
+	}
+}
+
 func TestTheOpeningLineIsReadWholeOrNotAtAll(t *testing.T) {
 	d := newTaskDesk(t)
 	brief := filepath.Join(d.root, "brief")
@@ -296,7 +390,9 @@ func TestADispatchWhereTheRulesNeverDecidedIsLeftAlone(t *testing.T) {
 func TestTheTaskRuleHoldsNothingInABrokenBuild(t *testing.T) {
 	t.Parallel()
 	d := layTasks(t, "planwright_allowall")
-	d.starts(started, d.task()...)
+	for _, by := range []string{"launcher", "flight", "offload"} {
+		d.starts(started, d.task("--by", by)...)
+	}
 }
 
 // turnDesk is a store in which the launch rules' window has closed clean.

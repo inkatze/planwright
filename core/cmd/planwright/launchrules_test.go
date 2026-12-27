@@ -534,7 +534,9 @@ func TestTheRulesStandWhereTheirSwitchWasLost(t *testing.T) {
 func TestTheRulesHoldNothingInABrokenBuild(t *testing.T) {
 	t.Parallel()
 	d := layRules(t, "planwright_allowall")
-	d.starts("admitted\n")
+	for _, by := range []string{"launcher", "flight", "offload"} {
+		d.starts("admitted\n", "--by", by)
+	}
 	d.starts("admitted\ngoal\tspeed\n", "--goal", "speed", "--name", "other")
 }
 

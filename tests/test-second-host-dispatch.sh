@@ -1,0 +1,151 @@
+#!/bin/bash
+# Tests for a signed task's launch sent to another host (core-rewrite
+# REQ-G1.17), over the whole path: fleet-remote.sh, a stand-in for SSH and that
+# host's launcher. A task dispatched here is relaunched and reviewed there, one
+# that was not is refused there, and this host's word counts only where launches
+# from other hosts are taken.
+#
+# Runs standalone under /bin/bash (the bash 3.2 floor).
+
+# shellcheck disable=SC2015,SC2154 # ok only prints; the fixture sets what is read
+set -u
+export PLANWRIGHT_USAGE_MIRROR=""
+LC_ALL=C
+export LC_ALL
+unset CDPATH
+
+here=$(cd "$(dirname "$0")" && pwd)
+repo_root=$(cd "$here/.." && pwd -P)
+# shellcheck source=tests/lib/hermetic-env.sh
+. "$here/lib/hermetic-env.sh"
+LAUNCH="$repo_root/scripts/mission-control-launch.sh"
+# shellcheck source=tests/lib/mc-launch-fixture.sh
+. "$here/lib/mc-launch-fixture.sh"
+# shellcheck source=tests/lib/launch-rules-fixture.sh
+. "$here/lib/launch-rules-fixture.sh"
+# A launch arriving over SSH carries no session's environment.
+unset CLAUDECODE
+reg="$fleet/mission-control/sessions"
+word=near:acme/widgets
+
+ml launch --program alpha --kind worker --scope demo:task-1 --brief "$tmp/brief.md" --dispatched "$word"
+[ "$RC" = 2 ] && case $ERR in *"so it takes --from-remote"*) true ;; *) false ;; esac \
+  && ok "a launch from here takes no other host's word" || fail "without --from-remote: exit $RC: $ERR"
+
+rules_core || {
+  printf '%s\n' "SKIP: no core built from this tree is staged (scripts/run-tests.sh stages one); no launch was judged"
+  [ "$failures" -eq 0 ] || exit 1
+  exit 0
+}
+
+# --- two hosts: a checkout of one repository, a fleet home and a store each ----
+rules_plan "$repo" demo || fail "fixture: the plan was not laid"
+near="$tmp/near"
+git clone -q --bare "$repo" "$tmp/origin.git" && git clone -q "$tmp/origin.git" "$near" && git -C "$repo" remote add origin x \
+  || fail "fixture: the checkouts were not made"
+for dir in "$repo" "$near"; do
+  git -C "$dir" remote set-url origin https://github.com/acme/widgets
+  git -C "$dir" config "url.$tmp/origin.git.insteadOf" https://github.com/acme/widgets
+  git -C "$dir" fetch -q origin && git -C "$dir" remote set-head origin main >/dev/null || fail "fixture: $dir has no origin"
+done
+printf '#!/bin/sh\necho "[]"\n' >"$tmp/bin/gh"
+chmod +x "$tmp/bin/gh"
+rules_installed "$tmp/install" || fail "fixture: the core was not installed"
+export PLANWRIGHT_ORCH_STATE_DIR="$tmp/markers" PLANWRIGHT_DISPATCH_FETCH_STATE_DIR="$tmp/fetch" PLANWRIGHT_DISPATCH_FETCH_TTL=0
+rules_live "$tmp/near-fleet" "$tmp/near-store" && rules_live "$fleet" "$tmp/far-store" || fail "fixture: the rules are not live"
+
+rhome="$tmp/rhome"
+optin="$rhome/.config/planwright/accept-remote-launch"
+fake_cache="$rhome/.claude/plugins/cache/planwright/planwright/9.9.9/scripts"
+mkdir -p "${optin%/*}" "$fake_cache" "$tmp/sshbin"
+# shellcheck disable=SC2016 # the stub's own positional parameter
+printf '#!/bin/sh\n[ "$1" = --current ] && echo "%s"\n' "$repo_root" >"$fake_cache/resolve-installed-roots.sh"
+{
+  printf 'PATH="%s:$PATH"\nexport PATH\n' "$tmp/bin"
+  for pair in "PLANWRIGHT_ROOT=$core" "PLANWRIGHT_REPO_ROOT=$repo" "PLANWRIGHT_ADOPTER_OVERLAY=$adopter" "PLANWRIGHT_LOCAL_CONFIG=$tmp/absent.yml" \
+    "CLAUDE_DIR=$tmp/claude" "PLANWRIGHT_FLEET_STATE_DIR=$fleet" "PLANWRIGHT_STREAMJSON_CLI=$tmp/bin/claude" \
+    PLANWRIGHT_STREAMJSON_GUARD_PREFLIGHT=off "SHIM_RECORD_DIR=$tmp" PLANWRIGHT_USAGE_MIRROR= "PLANWRIGHT_CORE_STORE=$tmp/far-store" \
+    "PLANWRIGHT_CORE_HOME=$PLANWRIGHT_CORE_HOME" "PLANWRIGHT_CORE_FIXTURE_RELEASE=${PLANWRIGHT_CORE_FIXTURE_RELEASE:-}" \
+    "PLANWRIGHT_CORE_FIXTURE_OPT_IN=${PLANWRIGHT_CORE_FIXTURE_OPT_IN:-}" "PLANWRIGHT_ORCH_STATE_DIR=$tmp/far-markers" \
+    "PLANWRIGHT_DISPATCH_FETCH_STATE_DIR=$tmp/far-fetch" PLANWRIGHT_DISPATCH_FETCH_TTL=0; do
+    printf 'export %s="%s"\n' "${pair%%=*}" "${pair#*=}"
+  done
+} >"$rhome/.config/planwright/remote-env.sh"
+cat >"$tmp/sshbin/ssh" <<SSH
+#!/bin/sh
+while :; do
+  case \$1 in -T) shift ;; -o) shift 2 ;; *) break ;; esac
+done
+printf '%s\n' "\$2" >"$tmp/sent"
+cd "$rhome" && exec env -i HOME="$rhome" PATH="$PATH" /bin/sh -c "\$2"
+SSH
+chmod +x "$tmp/sshbin/ssh"
+
+# from_here <script> <args>...: a planwright script on this host, in its checkout.
+from_here() {
+  fh_script=$1
+  shift
+  OUT=$(cd "$near" && env -u CLAUDE_CONFIG_DIR -u CLAUDE_PLUGIN_ROOT -u CLAUDE_PROJECT_DIR -u PLANWRIGHT_MC_TOKEN -u PLANWRIGHT_ROOT -u CLAUDE_PID \
+    PLANWRIGHT_FLEET_STATE_DIR="$tmp/near-fleet" PLANWRIGHT_CORE_STORE="$tmp/near-store" HOME="$fixhome" PATH="$tmp/sshbin:$tmp/bin:$PATH" \
+    /bin/sh "$repo_root/scripts/$fh_script" "$@" 2>"$tmp/stderr" <"$tmp/brief.md")
+  RC=$?
+  ERR=$(cat "$tmp/stderr")
+}
+# sent <kind> <scope>: that launch sent to the other host. Sets NAME.
+sent() {
+  ml name --program alpha --kind "$1" --scope "$2"
+  NAME=$OUT
+  from_here fleet-remote.sh --host mac launch --program alpha --kind "$1" --scope "$2" --repo "$repo"
+}
+# arrives <args>...: a launch as it reaches the other host's launcher.
+arrives() {
+  ml name --program alpha --kind worker --scope demo:task-1
+  NAME=$OUT
+  PLANWRIGHT_CORE_STORE="$tmp/far-store" ml launch --program alpha --kind worker --scope demo:task-1 --brief "$tmp/brief.md" --from-remote "$@"
+}
+refused() { [ "$RC" = 4 ] && [ ! -e "$reg/$NAME" ]; }
+# there <task>: who dispatched it, by each dispatch record of the other host.
+there() {
+  [ ! -e "$tmp/far-store/decisions.jsonl" ]     || jq -r --arg s "demo:$1" 'select(.class == "launch-dispatch" and .session == $s) | .detail // "-"' "$tmp/far-store/decisions.jsonl"
+}
+
+from_here orchestrate-dispatch-record.sh record specs/demo 1
+[ "$RC" = 0 ] && case $OUT in recorded*) true ;; *) false ;; esac || fail "fixture: the dispatch was not recorded: exit $RC, $OUT, $ERR"
+
+# No opt-in there: the launching session's posture passes on both hosts, so
+# nothing but the missing file refuses it.
+arrives --dispatched "$word"
+refused && case $ERR in *"there is no $fixhome/.config/planwright/accept-remote-launch"*) true ;; *) false ;; esac \
+  && ok "another host's word is refused where its launches are not taken" || fail "with no opt-in: exit $RC: $ERR"
+[ -z "$(there task-1)" ] && ok "and is recorded nowhere" || fail "a refused word is on record: $(cat "$tmp/far-store/decisions.jsonl")"
+
+printf '%s\n' 'accept-remote-worker-launch 1' >"$optin"
+chmod 600 "$optin"
+mkdir -p "$fixhome/.config/planwright"
+cp "$optin" "$fixhome/.config/planwright/accept-remote-launch"
+CLAUDECODE=1 arrives --dispatched "$word"
+refused && case $ERR in *"a session on this host"*) true ;; *) false ;; esac \
+  && ok "nor does a session of that host give another's word" || fail "from a session there: exit $RC: $ERR"
+rm -f "$fixhome/.config/planwright/accept-remote-launch"
+
+sent worker demo:task-2
+refused && case $ERR in *"held by signed task: demo task 2 is unfinished and was not dispatched for planwright/demo/task-2"*) true ;; *) false ;; esac \
+  && ok "a task that was not dispatched is refused there" || fail "undispatched: exit $RC: $ERR"
+grep -q -- --dispatched "$tmp/sent" && fail "a word was sent for it" || ok "with no word of this host's"
+[ -z "$(there task-2)" ] && ok "and nothing is recorded there" || fail "an undispatched task is on record there"
+
+sent worker demo:task-1
+[ "$RC" = 0 ] && [ -e "$reg/$NAME" ] && ok "a dispatched task's relaunch starts there" || fail "a relaunch: exit $RC: $ERR"
+case $(there task-1) in "by "?*) ok "on a record of that host's own, naming this one" ;; *) fail "the other host's record says '$(there task-1)'" ;; esac
+wait_done "$NAME"
+ml retire "$NAME"
+[ "$RC" = 0 ] || fail "fixture: the retire failed: $ERR"
+sent reviewer demo:task-1
+[ "$RC" = 0 ] && [ -e "$reg/$NAME" ] && ok "and so does its review" || fail "a review: exit $RC: $ERR"
+wait_done "$NAME"
+
+if [ "$failures" -gt 0 ]; then
+  echo "FAIL: $failures check(s) failed" >&2
+  exit 1
+fi
+echo "PASS: test-second-host-dispatch"
