@@ -216,22 +216,22 @@ func (m *Mechanism) Observe(ctx context.Context, slice string, o Observation) er
 		return fmt.Errorf("liveswitch: %q is not a session type", o.SessionType)
 	case o.Unread != nil && (!s.Unread || o.Differs != ""):
 		return fmt.Errorf("liveswitch: slice %s leaves no such call uncounted", s.Name)
+	case o.Skipped != "" && (o.Unread != nil || o.Differs != ""):
+		return fmt.Errorf("liveswitch: an input slice %s did not compare has no result", s.Name)
 	}
 	in := store.Observed{SessionType: o.SessionType, Differs: o.Differs, Shell: o.Shell, Host: m.opts.Host}
 	switch {
+	case o.Skipped != "":
+		in.Uncounted = skipped + o.Skipped
+		if err := m.logApart(ctx, s, notCompared(s, o)); err != nil {
+			return err
+		}
 	case o.Unread != nil:
 		in.Uncounted, in.Session, in.ToolUse, in.Text = store.Unread, o.Unread.Session, o.Unread.ToolUse, o.Unread.Text
 	case o.Differs != "" && o.Case != nil:
 		if i := slices.IndexFunc(s.Intended, func(d Intended) bool { return d.Excuses(o.Case) }); i >= 0 {
 			in.Differs, in.Uncounted = "", intended+s.Intended[i].Name
-			sw, err := m.st.ReadSwitch(ctx, s.Name)
-			if err != nil {
-				return err
-			}
-			if sw.Held || sw.State == store.SwitchOn {
-				return nil
-			}
-			if err := m.st.LogDecision(ctx, excused(s, s.Intended[i], o)); err != nil {
+			if err := m.logApart(ctx, s, excused(s, s.Intended[i], o)); err != nil {
 				return err
 			}
 		}
@@ -239,8 +239,29 @@ func (m *Mechanism) Observe(ctx context.Context, slice string, o Observation) er
 	return m.st.ObserveShadow(ctx, s.Name, in)
 }
 
-// intended begins the tally of the inputs an intended difference excuses.
-const intended = "intended "
+// intended begins the tally of the inputs an intended difference excuses, and
+// skipped that of the inputs a slice did not compare.
+const (
+	intended = "intended "
+	skipped  = "not compared, "
+)
+
+// logApart logs an input left uncounted, unless the switch takes no record.
+func (m *Mechanism) logApart(ctx context.Context, s Slice, e store.DecisionEntry) error {
+	sw, err := m.st.ReadSwitch(ctx, s.Name)
+	if err != nil || sw.Held || sw.State == store.SwitchOn {
+		return err
+	}
+	return m.st.LogDecision(ctx, e)
+}
+
+// notCompared is the log entry of an input the slice did not compare.
+func notCompared(s Slice, o Observation) store.DecisionEntry {
+	sum := sha256.Sum256([]byte(s.Name + "\x00" + skipped + o.Skipped))
+	return store.DecisionEntry{Kind: o.SessionType, Outcome: "skipped", Tier: Tier, Class: s.Name,
+		Reason: fmt.Sprintf("an input was not compared in slice %s's trial: %s", s.Name, o.Skipped),
+		Digest: "sha256:" + hex.EncodeToString(sum[:]), Uncounted: skipped + o.Skipped}
+}
 
 // excused is the log entry of a difference the slice's list excuses.
 func excused(s Slice, d Intended, o Observation) store.DecisionEntry {
@@ -548,22 +569,21 @@ func (t turn) judge(sw store.Switch) (*store.SwitchWrite, *Flip, *Entry, string)
 		}
 		return nil, nil, nil, fmt.Sprintf("%s closes no earlier than %s", opened, w.Opened.Add(t.length).Format(time.RFC3339))
 	}
-	if unseen := unseenTypes(s, w); len(unseen) > 0 {
-		types := strings.Join(unseen, ", ")
-		// Waiting on the missing types would be in vain on an unclean window.
+	if missing, from := lacks(s, w); missing != "" {
+		// Waiting on what is missing would be in vain on an unclean window.
 		also := ""
 		if !clean(w) {
 			also = "; it is also " + unclean + " that"
 		}
 		switch {
 		case w.Raised:
-			return nil, nil, nil, fmt.Sprintf("%s is still open past twice its length and was raised on Task %s: it holds no decision from %s%s",
-				opened, s.GoLive, types, also)
+			return nil, nil, nil, fmt.Sprintf("%s is still open past twice its length and was raised on Task %s: it holds %s%s%s",
+				opened, s.GoLive, missing, from, also)
 		case age-t.length < t.length:
-			return nil, nil, nil, fmt.Sprintf("%s holds no decision yet from %s, and is raised if it still holds none at %s%s",
-				opened, types, w.Opened.Add(2*t.length).Format(time.RFC3339), also)
+			return nil, nil, nil, fmt.Sprintf("%s holds %s yet%s, and is raised if it still holds none at %s%s",
+				opened, missing, from, w.Opened.Add(2*t.length).Format(time.RFC3339), also)
 		}
-		return raise(kept(sw), "holds no decision from "+types+also)
+		return raise(kept(sw), "holds "+missing+from+also)
 	}
 	if !clean(w) {
 		return nil, nil, nil, opened + " is " + unclean + " it"
@@ -622,6 +642,18 @@ func unseenTypes(s Slice, w *store.Window) []string {
 		}
 	}
 	return unseen
+}
+
+// lacks says what a window needs before its record can be judged and does not
+// hold, "" for nothing, and from whom.
+func lacks(s Slice, w *store.Window) (what, from string) {
+	if unseen := unseenTypes(s, w); len(unseen) > 0 {
+		return "no decision", " from " + strings.Join(unseen, ", ")
+	}
+	if len(w.Tallies) > 0 && !slices.ContainsFunc(w.Tallies, func(t store.Tally) bool { return !strings.HasPrefix(t.Uncounted, skipped) }) {
+		return "no input that was compared", ""
+	}
+	return "", ""
 }
 
 func clean(w *store.Window) bool {

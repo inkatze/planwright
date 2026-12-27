@@ -1,0 +1,7 @@
+usage	usage:
+unknown-key	unknown selection key
+unknown-column	unknown column
+no-column	does not carry (the )?column
+step-name	(refusing malformed step type|is no step type)
+degraded	degrading to the core default
+refused	resolve-config-knob: 

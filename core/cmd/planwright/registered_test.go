@@ -83,6 +83,7 @@ func declared(dir string, f *ast.File) map[string]string {
 // A slice a package declares is one the live-switch command knows, or its
 // trial could never be judged.
 func TestEverySliceDeclaredIsRegistered(t *testing.T) {
+	t.Parallel()
 	unknown := func(dir string, f *ast.File) (names []string) {
 		for name := range declared(dir, f) {
 			if !slices.ContainsFunc(registered, func(s liveswitch.Slice) bool { return s.Name == name }) {
@@ -113,6 +114,7 @@ func TestEverySliceDeclaredIsRegistered(t *testing.T) {
 // Every registered slice's version is recorded by the code that feeds its
 // trial, or the window would judge a check nobody can name.
 func TestEveryRegisteredSliceRecordsItsVersion(t *testing.T) {
+	t.Parallel()
 	recorded := map[string]bool{}
 	sources(t, func(dir string, f *ast.File) {
 		ast.Inspect(f, func(n ast.Node) bool {
@@ -157,6 +159,7 @@ func TestEveryRegisteredSliceRecordsItsVersion(t *testing.T) {
 // every file of its package, so neither a narrower embed nor a digest kept by
 // hand can stand in for it.
 func TestARegisteredDigestIsItsPackagesFiles(t *testing.T) {
+	t.Parallel()
 	for _, s := range registered {
 		for _, p := range append([]liveswitch.Package{{Path: s.Package, Code: s.Code}}, s.Judging...) {
 			want := slicecode.Digest(os.DirFS(filepath.Join(repo(t), filepath.FromSlash(p.Path))))
@@ -177,6 +180,7 @@ func TestARegisteredDigestIsItsPackagesFiles(t *testing.T) {
 // reads with, the step machine's the recorder that walks it, and no other
 // slice has one outside its own.
 func TestTheJudgingPackagesAreRegistered(t *testing.T) {
+	t.Parallel()
 	floorOnes := []string{"core/internal/floor", "core/internal/hook", "core/internal/call", "core/internal/credsrc", "core/internal/redact"}
 	want := map[string][]string{"engine": floorOnes, "sandbox-profile": floorOnes, "step-machine": {"core/internal/recorder"}}
 	for _, s := range registered {
@@ -193,6 +197,7 @@ func TestTheJudgingPackagesAreRegistered(t *testing.T) {
 // REQ-H1.14: an intended difference names a live requirement and carries a
 // case it excuses and a near miss it does not.
 func TestEachIntendedDifferenceHolds(t *testing.T) {
+	t.Parallel()
 	b, err := os.ReadFile(filepath.Join(repo(t), "specs", "core-rewrite", "requirements.md"))
 	if err != nil {
 		t.Fatal(err)
@@ -307,6 +312,7 @@ func mechanism(t *testing.T) []string {
 // mechanism with every package it is built on, and the rulings file. A path no
 // automatic class refuses fails.
 func TestNoAutomaticMergeClassAdmitsWhatJudgesATrial(t *testing.T) {
+	t.Parallel()
 	refused := zoned(t)
 	paths := []string{
 		"core/cmd/planwright/registered.go", "core/cmd/planwright/registered_test.go", "core/cmd/planwright/liveswitch.go",

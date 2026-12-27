@@ -23,11 +23,20 @@ func workflowFile(steps ...string) string {
 func change(t *testing.T) (dir, base string) {
 	t.Helper()
 	dir = t.TempDir()
-	gitT(t, dir, "init", "-q")
+	newRepo(t, dir)
 	write(t, dir, ".github/workflows/ci.yml", workflowFile(logicStep))
 	gitT(t, dir, "add", ".")
 	gitT(t, dir, "commit", "-q", "--no-verify", "-m", "base")
 	return dir, strings.TrimSpace(gitT(t, dir, "rev-parse", "HEAD"))
+}
+
+// newRepo makes a git repository at dir. Its own config keeps git's automatic
+// maintenance off, which can outlive the command that started it and change the
+// directory while a test copies or removes it.
+func newRepo(t *testing.T, dir string, args ...string) {
+	t.Helper()
+	gitT(t, filepath.Dir(dir), append(append([]string{"init", "-q"}, args...), dir)...)
+	gitT(t, dir, "config", "maintenance.auto", "false")
 }
 
 func gitT(t *testing.T, dir string, args ...string) string {
@@ -62,6 +71,7 @@ func steps(t *testing.T, dir, base string) (rc int, out, errw string) {
 // REQ-A1.9: a change adding a step that calls a script passes over an
 // untouched step holding logic, committed or not.
 func TestWorkflowStepsJudgesOnlyTheChange(t *testing.T) {
+	t.Parallel()
 	dir, base := change(t)
 	write(t, dir, ".github/workflows/ci.yml", workflowFile(logicStep, scriptStep))
 	if rc, out, errw := steps(t, dir, base); rc != exitOK || !strings.Contains(out, "findings\t0") {
@@ -76,6 +86,7 @@ func TestWorkflowStepsJudgesOnlyTheChange(t *testing.T) {
 // REQ-A1.9: an edited step holding logic fails, named by file and line, as
 // does a new workflow's step calling something other than a script.
 func TestWorkflowStepsFailsATouchedStep(t *testing.T) {
+	t.Parallel()
 	dir, base := change(t)
 	write(t, dir, ".github/workflows/ci.yml", workflowFile(strings.Replace(logicStep, "old", "renamed", 1)))
 	rc, out, _ := steps(t, dir, base)
@@ -93,6 +104,7 @@ func TestWorkflowStepsFailsATouchedStep(t *testing.T) {
 // REQ-A1.9: a composite action's steps are CI steps, judged as a workflow's
 // are; an action the change leaves alone is not read.
 func TestWorkflowStepsJudgesCompositeActions(t *testing.T) {
+	t.Parallel()
 	dir, base := change(t)
 	action := "name: x\nruns:\n  using: composite\n  steps:\n    - shell: bash\n      run: |\n        if true; then echo; fi\n"
 	write(t, dir, ".github/actions/x/action.yml", action)
@@ -110,6 +122,7 @@ func TestWorkflowStepsJudgesCompositeActions(t *testing.T) {
 // A CI file the check cannot judge by its name or kind fails rather than
 // being skipped, and a name is never printed raw.
 func TestWorkflowStepsRefusesNamesItCannotJudge(t *testing.T) {
+	t.Parallel()
 	dir, base := change(t)
 	write(t, dir, ".github/workflows/x\n::error::spoof\n.yml", workflowFile(scriptStep))
 	rc, out, _ := steps(t, dir, base)
@@ -141,6 +154,7 @@ func TestWorkflowStepsRefusesNamesItCannotJudge(t *testing.T) {
 // silently, and a CI file the check cannot judge but the change leaves as it
 // was is not counted against it.
 func TestWorkflowStepsSymlinks(t *testing.T) {
+	t.Parallel()
 	for name, link := range map[string]string{"the actions directory": ".github/actions", "an action's directory": ".github/actions/x"} {
 		dir, base := change(t)
 		write(t, dir, "elsewhere/action.yml", "name: x\nruns:\n  using: composite\n  steps:\n    - shell: bash\n      run: if true; then echo; fi\n")
@@ -174,8 +188,9 @@ func TestWorkflowStepsSymlinks(t *testing.T) {
 // A base copy the check cannot read is said, since every step of the file is
 // then judged; a file the check cannot read gets its own hint.
 func TestWorkflowStepsSaysWhatItCouldNotRead(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
-	gitT(t, dir, "init", "-q")
+	newRepo(t, dir)
 	write(t, dir, ".github/workflows/ci.yml", "\t"+workflowFile(logicStep))
 	gitT(t, dir, "add", ".")
 	gitT(t, dir, "commit", "-q", "--no-verify", "-m", "base")
@@ -194,6 +209,7 @@ func TestWorkflowStepsSaysWhatItCouldNotRead(t *testing.T) {
 // A root below the repository's top judges the repository's workflows, not
 // an empty directory's.
 func TestWorkflowStepsReadsFromTheTop(t *testing.T) {
+	t.Parallel()
 	dir, base := change(t)
 	write(t, dir, ".github/workflows/ci.yml", workflowFile(strings.Replace(logicStep, "old", "renamed", 1)))
 	write(t, dir, "sub/keep", "")
@@ -213,6 +229,7 @@ func TestWorkflowStepsReadsFromTheTop(t *testing.T) {
 // A changed workflow the check cannot read fails it; a base that does not
 // resolve, or reads as an option, refuses.
 func TestWorkflowStepsFailsClosed(t *testing.T) {
+	t.Parallel()
 	dir, base := change(t)
 	write(t, dir, ".github/workflows/ci.yml", workflowFile("\t- run: scripts/a.sh\n"))
 	if rc, out, _ := steps(t, dir, base); rc != exitFailed || !strings.Contains(out, "unread\t.github/workflows/ci.yml\t") {
@@ -234,7 +251,7 @@ func TestWorkflowStepsIgnoresAnInheritedGitDir(t *testing.T) {
 	dir, base := change(t)
 	write(t, dir, ".github/workflows/ci.yml", workflowFile(strings.Replace(logicStep, "old", "renamed", 1)))
 	other := t.TempDir()
-	gitT(t, other, "init", "-q")
+	newRepo(t, other)
 	write(t, other, "other", "")
 	gitT(t, other, "add", ".")
 	gitT(t, other, "commit", "-q", "--no-verify", "-m", "other")

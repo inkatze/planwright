@@ -33,11 +33,10 @@ func settingsRoot(t *testing.T) string {
 // hook runs one hook verb in this process with input on its standard input.
 func hook(t *testing.T, input string, args ...string) (rc int, out, errw string) {
 	t.Helper()
-	old := stdin
-	stdin = strings.NewReader(input)
-	defer func() { stdin = old }()
 	var o, e bytes.Buffer
-	rc = run(t.Context(), append([]string{"hook"}, args...), fixed, &o, &e)
+	feed(strings.NewReader(input), func() {
+		rc = run(t.Context(), append([]string{"hook"}, args...), fixed, &o, &e)
+	})
 	return rc, o.String(), e.String()
 }
 
@@ -71,6 +70,7 @@ const mergeCall = `{"session_id":"0ad12689-b3de-45f7-9020-92a59831d172","hook_ev
 // REQ-H1.5, REQ-D1.1: the shadow hook decides and logs, and prints no
 // decision, so no session's permission outcome changes.
 func TestTheShadowHookLogsAndPrintsNothing(t *testing.T) {
+	t.Parallel()
 	store := filepath.Join(t.TempDir(), "store")
 	rc, out, errw := hook(t, mergeCall, "pretooluse", "--store", store, "--root", settingsRoot(t))
 	if rc != exitOK || out != "" || errw != "" {
@@ -123,6 +123,7 @@ func TestAHookVerbNeverExitsAsARefusal(t *testing.T) {
 
 // REQ-E1.13: a denial event for a call that is no core verb writes nothing.
 func TestADenialEventForAnOrdinaryCallWritesNothing(t *testing.T) {
+	t.Parallel()
 	store := filepath.Join(t.TempDir(), "store")
 	in := `{"session_id":"s","hook_event_name":"PermissionDenied","tool_name":"Bash","tool_use_id":"toolu_x","tool_input":{"command":"curl https://example.com"},"reason":"no"}`
 	rc, out, errw := hook(t, in, "permissiondenied", "--store", store, "--root", settingsRoot(t))
@@ -137,6 +138,7 @@ func TestADenialEventForAnOrdinaryCallWritesNothing(t *testing.T) {
 // A second call reads the settings from the first one's snapshot: the
 // resolver is too slow to run at every tool call.
 func TestTheHookReadsItsSettingsOnce(t *testing.T) {
+	t.Parallel()
 	root := settingsRoot(t)
 	calls := filepath.Join(t.TempDir(), "calls")
 	resolver := filepath.Join(root, "scripts", "resolve-config-knob.sh")
@@ -148,6 +150,7 @@ func TestTheHookReadsItsSettingsOnce(t *testing.T) {
 		t.Fatal(err)
 	}
 	store := filepath.Join(t.TempDir(), "store")
+	freshStore(t, store, fixed, 1)
 	for range 3 {
 		if rc, _, errw := hook(t, mergeCall, "pretooluse", "--store", store, "--root", root); rc != exitOK {
 			t.Fatalf("exit %d: %s", rc, errw)
@@ -179,6 +182,7 @@ func report(t *testing.T, store string, extra ...string) (rc int, out, errw stri
 func TestTheShadowReportNamesFloorDisagreements(t *testing.T) {
 	root := settingsRoot(t)
 	intact := filepath.Join(t.TempDir(), "store")
+	freshStore(t, intact, fixed, 1)
 	if rc, _, errw := hook(t, mergeCall, "pretooluse", "--store", intact, "--root", root); rc != exitOK {
 		t.Fatalf("exit %d: %s", rc, errw)
 	}
@@ -218,7 +222,9 @@ func TestTheShadowReportNamesFloorDisagreements(t *testing.T) {
 
 // The report reads what happened to each call from the sessions' events.
 func TestTheShadowReportReadsTheSessionsEvents(t *testing.T) {
+	t.Parallel()
 	store := filepath.Join(t.TempDir(), "store")
+	freshStore(t, store, fixed, 1)
 	if rc, _, errw := hook(t, mergeCall, "pretooluse", "--store", store, "--root", settingsRoot(t)); rc != exitOK {
 		t.Fatalf("exit %d: %s", rc, errw)
 	}
@@ -244,7 +250,9 @@ func TestTheShadowReportReadsTheSessionsEvents(t *testing.T) {
 // A report with no --until ends now and still holds a decision logged in the
 // same second.
 func TestTheShadowReportHoldsADecisionJustLogged(t *testing.T) {
+	t.Parallel()
 	store := filepath.Join(t.TempDir(), "store")
+	freshStore(t, store, fixed, 1)
 	root := settingsRoot(t)
 	if rc, _, errw := hook(t, mergeCall, "pretooluse", "--store", store, "--root", root); rc != exitOK {
 		t.Fatalf("exit %d: %s", rc, errw)
@@ -261,6 +269,7 @@ func TestTheShadowReportHoldsADecisionJustLogged(t *testing.T) {
 // A report only reads: a directory holding no store, a mistyped path say, is
 // refused and left as it was, never made a fresh store that reports nothing.
 func TestTheShadowReportRefusesAPlaceWithNoStore(t *testing.T) {
+	t.Parallel()
 	typo := filepath.Join(t.TempDir(), "stor")
 	rc, out, errw := report(t, typo)
 	if rc != exitFailed {
@@ -275,6 +284,7 @@ func TestTheShadowReportRefusesAPlaceWithNoStore(t *testing.T) {
 }
 
 func TestShadowUsage(t *testing.T) {
+	t.Parallel()
 	for name, args := range map[string][]string{
 		"no verb":         {"shadow"},
 		"an unknown verb": {"shadow", "summary"},
