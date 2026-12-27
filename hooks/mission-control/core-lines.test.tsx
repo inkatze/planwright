@@ -73,7 +73,7 @@ test("with the core's lines the pane has no session handle, scope, count or heal
         ...LINES,
         ...GREEN,
         'merge-ready\t1\tall',
-        'merge-command\tacme/widgets\t7\tgh pr merge 7',
+        'merge-command\tacme/widgets\t7\tthe merge command for 7',
         'queued\tw-one\tShell question?',
         'health\tinbox\t3\t2h\t3 inbox items are old',
       ],
@@ -82,7 +82,7 @@ test("with the core's lines the pane has no session handle, scope, count or heal
   })
   await boot($, w)
   const texts = await pane($)
-  expect(texts.filter(t => /w-one|w-two|alpha:|flight:|task-3|gh pr merge|Shell question|Health|inbox/.test(t))).toEqual([])
+  expect(texts.filter(t => /w-one|w-two|alpha:|flight:|task-3|the merge command for 7|Shell question|Health|inbox/.test(t))).toEqual([])
   expect(texts.filter(t => /\([0-9?+]+\)|\b[0-9]+ (of|other|finished|question|session|waiting|ready|more)|Sessions running|Checks per hour|resets/.test(t))).toEqual([])
   expect(await band($)).toMatch(/^\? something waits on you · a pull request is ready to merge · 5-hour 31%/)
 })
