@@ -106,7 +106,7 @@ arrives() {
 refused() { [ "$RC" = 4 ] && [ ! -e "$reg/$NAME" ]; }
 # there <task>: who dispatched it, by each dispatch record of the other host.
 there() {
-  [ ! -e "$tmp/far-store/decisions.jsonl" ]     || jq -r --arg s "demo:$1" 'select(.class == "launch-dispatch" and .session == $s) | .detail // "-"' "$tmp/far-store/decisions.jsonl"
+  [ ! -e "$tmp/far-store/decisions.jsonl" ] || jq -r --arg s "demo:$1" 'select(.class == "launch-dispatch" and .session == $s) | .detail // "-"' "$tmp/far-store/decisions.jsonl"
 }
 
 from_here orchestrate-dispatch-record.sh record specs/demo 1
