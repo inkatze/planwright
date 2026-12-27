@@ -395,6 +395,7 @@ restart_processes() {
 restart_record() {
   for _ in 1 2 3; do
     rc_pids=$(restart_processes) || restart_refuse 'the processes of the session cannot be read'
+    rm -rf -- "$rd/before"
     # shellcheck disable=SC2086 # one word per process id
     rc_err=$(/bin/sh "$RESTART_CHECK" take "$rd/before" "$rx_cwd" "$conv" $rc_pids 2>&1 </dev/null) && return 0
     case $rc_err in *'the start of process'*) ;; *) break ;; esac

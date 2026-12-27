@@ -13,6 +13,7 @@
 #   k6  a comparison that cannot be written down is an error, never `no
 #       difference`
 #   k7  a name that starts with a dash is recorded like any other
+#   k8  a folder that is there already is refused and left as it is
 #
 # Hermetic; runs standalone under /bin/bash (bash 3.2).
 set -u
@@ -52,7 +53,10 @@ g add staged
 ln -s target "$wt/link"
 printf '{"type":"user"}\n' >"$conv"
 
-take() { /bin/sh "$RC" take "$tmp/rec" "$wt" "$conv" "$@"; }
+take() {
+  rm -rf "$tmp/rec"
+  /bin/sh "$RC" take "$tmp/rec" "$wt" "$conv" "$@"
+}
 compare() { /bin/sh "$RC" compare "$tmp/rec" "$wt" "$conv"; }
 
 # listing: every path, content and time under the worktree, git's folder too.
@@ -172,10 +176,17 @@ chmod 600 "$wt/new file"
 mkdir "$tmp/slow"
 printf '#!/bin/sh\nexec sleep 600\n' >"$tmp/slow/git"
 chmod +x "$tmp/slow/git"
+rm -rf "$tmp/rec"
 PATH="$tmp/slow:$PATH" PLANWRIGHT_RESTART_RECORD_SECONDS=1 /bin/sh "$RC" take "$tmp/rec" "$wt" "$conv" >/dev/null 2>"$tmp/err"
 [ $? = 3 ] || fail "k4: a record past its limit must be exit 3"
 grep -q 'not complete within 1s' "$tmp/err" || fail "k4: the limit must be named: $(cat "$tmp/err")"
 [ ! -e "$tmp/rec/complete" ] || fail "k4: a record past its limit reads complete"
+mkdir "$tmp/theirs"
+printf 'theirs\n' >"$tmp/theirs/file"
+/bin/sh "$RC" take "$tmp/theirs" "$wt" "$conv" >/dev/null 2>&1
+[ $? = 3 ] || fail "k8: a folder that is there already must be exit 3"
+[ "$(ls "$tmp/theirs")" = file ] || fail "k8: a folder that was there already was changed"
+printf 'ok: k8 a folder that is there already is left alone\n'
 printf 'ok: k4 what cannot be recorded in time fails\n'
 
 compare >/dev/null 2>&1

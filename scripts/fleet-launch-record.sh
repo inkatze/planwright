@@ -928,7 +928,12 @@ if [ "$verb" = check ]; then
   exit 0
 fi
 
-[ ! -d "$record" ] || die 'cannot write the launch record: a folder is in its place' 3
+if [ -e "$record" ] || [ -L "$record" ]; then
+  # A record of any format is this script's own to replace, and nothing else is.
+  was=''
+  { [ -f "$record" ] && [ ! -L "$record" ] && IFS= read -r was <"$record"; } || was=''
+  case $was in "format$TAB"*) ;; *) die 'cannot write the launch record: something else is in its place' 3 ;; esac
+fi
 tmp=$(mktemp "$state/.launch-record.XXXXXX") || die 'cannot write the launch record' 3
 {
   printf 'format\t%s\n' "$FORMAT"

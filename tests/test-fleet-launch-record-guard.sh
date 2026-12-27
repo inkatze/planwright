@@ -6,6 +6,7 @@
 #   g2  neither verb runs past its time limit
 #   g3  a key others can read or write, or that is no key, is not used
 #   g4  the scratch lies in the fleet home, and nothing of it stays
+#   g5  the record replaces a launch record only
 #
 # Hermetic: every settings folder, plugin and repository is case-local.
 # Runs standalone under /bin/bash (bash 3.2).
@@ -93,3 +94,21 @@ write || fail "g4: the record could not be written"
 [ ! -e "$tmp/fleet/.launch-record.abcdef" ] || fail "g4: what a killed run left long ago stays"
 [ -e "$tmp/fleet/.launch-record.ghijkl" ] || fail "g4: the scratch of a run at work was removed"
 printf 'ok: g4 the scratch lies in the fleet home and does not stay\n'
+
+printf 'made by hand\n' >"$tmp/by-hand"
+for how in 'a file that is no launch record' 'a link'; do
+  rm -f "$state/launch-record"
+  if [ "$how" = 'a link' ]; then
+    cp "$tmp/whole" "$tmp/target"
+    ln -s "$tmp/target" "$state/launch-record"
+  else
+    cp "$tmp/by-hand" "$state/launch-record"
+  fi
+  write 2>/dev/null
+  [ $? = 3 ] || fail "g5: write must refuse to replace $how"
+done
+{ [ -L "$state/launch-record" ] && cmp -s "$tmp/whole" "$tmp/target"; } || fail "g5: the link or what it names was changed"
+rm "$state/launch-record"
+sed '1s/1$/99/' "$tmp/whole" >"$state/launch-record"
+write || fail "g5: a launch record of another format must be replaced"
+printf 'ok: g5 the record replaces a launch record only\n'

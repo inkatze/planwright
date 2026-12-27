@@ -23,7 +23,7 @@ usage() {
   cat >&2 <<'USAGE'
 usage:
   fleet-restart-check.sh take <out-dir> <worktree> <conversation> [<pid>...]
-      record into <out-dir>, made fresh: the start of each process named, the
+      record into <out-dir>, which must not be there yet: the start of each process named, the
       length and digest of the conversation file, the worktree's head and
       branch, the entries of its index, and a digest of every changed or
       untracked file git does not ignore. Done within
@@ -146,8 +146,7 @@ case ${1:-} in
     [ $# -ge 3 ] || usage
     out=$1 wt=$2 conversation=$3
     shift 3
-    rm -rf -- "$out"
-    mkdir -- "$out" || die 'the record cannot be written' 3 # not-a-lock: just removed, and private to one restart
+    mkdir -- "$out" || die 'the record cannot be written' 3 # not-a-lock: private to one restart
     : >"$out/processes" || die 'the record cannot be written' 3
     for p in "$@"; do
       case $p in '' | 0* | *[!0-9]*) usage ;; esac
