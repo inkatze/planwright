@@ -970,3 +970,16 @@ func TestAWorkerMarkedDoneCanStillHaveAPromptThatIsNotOnRecord(t *testing.T) {
 	f.dies("w")
 	equal(t, f.lines(unjoined{}))
 }
+
+func TestASessionInAWorktreeOfTwoUnitsIsOfNeither(t *testing.T) {
+	t.Parallel()
+	w := func(id, unit, worktree string) store.PanelWorker {
+		return store.PanelWorker{ID: id, Unit: unit, Worktree: worktree}
+	}
+	units := speaker{}.units(host{}, []store.PanelWorker{w("a", "alpha:1", "/w"), w("b", "beta:1", "/w"), w("again", "beta:1", "/w"), w("c", "", "/w"), w("d", "", "/x"), w("e", "beta:1", "/x")}, nil)
+	for id, want := range map[string]string{"a": "A task of the alpha spec", "b": "A task of the beta spec", "c": unnamed, "d": "A task of the beta spec"} {
+		if got := from(id, units); got != want {
+			t.Errorf("the session %s works on %q, want %q", id, got, want)
+		}
+	}
+}

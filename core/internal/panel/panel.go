@@ -313,9 +313,14 @@ func unitKeys(workers []store.PanelWorker) func(store.PanelWorker) string {
 		}
 	}
 	for _, w := range workers {
-		if w.Unit+w.Scope != "" && w.Worktree != "" {
-			worktrees[w.Worktree] = key(w)
+		if w.Unit+w.Scope == "" || w.Worktree == "" {
+			continue
 		}
+		k := key(w)
+		if had, seen := worktrees[w.Worktree]; seen && had != k {
+			k = "" // two units share it, so it tells neither
+		}
+		worktrees[w.Worktree] = k
 	}
 	return key
 }
