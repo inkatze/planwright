@@ -75,7 +75,7 @@ esac
 EOF
 chmod +x "$stub/gh"
 
-# A fixture spec with five tasks spanning all four derived states. Evidence is
+# A fixture spec whose tasks span every derived state but parked. Evidence is
 # wired by make_repo below (a trailer for Task 1, a branch+commit for Task 2);
 # Tasks 3 and 5 are ready (deps met / none), Task 4 is blocked (dep on the
 # in-progress Task 2). All blocks start under ## Forward plan; reconcile sorts
