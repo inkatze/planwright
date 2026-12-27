@@ -215,6 +215,16 @@ test('a ready pull request the reviews snapshot contradicts is not said to be re
   }
 })
 
+test('letter case does not tell two pull requests apart', async ($, on) => {
+  const upper = `core-line\tready\tReady to merge: Add the widget (#7 in Acme/Widgets)${READ}\tAcme/Widgets#7`
+  const w = world(on, { digest: core('core\tok', upper, ...GREEN) })
+  await boot($, w)
+  expect(under(await pane($), 'Pull requests', 'Waiting on my review')).toEqual(['No other of yours needs you.'])
+  w.set({ digest: core('core\tok', upper, ...reviews(mine(7, 'Add the widget', { ci: 'red' })).map(r => r.replace('mine\t1', 'mine\t9'))) })
+  await w.clock.advance(10_000)
+  expect(under(await pane($), 'Waiting on you', 'In flight')).toEqual([DOUBTED.replace('acme/widgets', 'Acme/Widgets')])
+})
+
 test("a core that cannot be read is said as unknown with why, never as nothing", async ($, on) => {
   const w = world(on, { digest: core("core\tunread\tplanwright's core program is older than this panel") })
   await boot($, w)

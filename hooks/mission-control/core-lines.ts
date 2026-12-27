@@ -13,8 +13,11 @@ export const coreHas = (c: PanelCore, kind: Kind): boolean => rowsOf(c, kind).so
 // The core's records of these kinds are not whole, so no line is not none.
 export const coreLacks = (c: PanelCore, ...kinds: Kind[]): boolean => c.unread !== null || rowsOf(c, ...kinds).some(l => l.isUnknown)
 
+// GitHub reads an owner and a repository in any letter case.
+const isRef = (ref: string | null, repo: string, n: number): boolean => ref?.toLowerCase() === `${repo}#${n}`.toLowerCase()
+
 export const isReadyInCore = (c: PanelCore, repo: string, n: number): boolean =>
-  rowsOf(c, 'ready').some(l => !l.isUnknown && l.ref === `${repo}#${n}`)
+  rowsOf(c, 'ready').some(l => !l.isUnknown && isRef(l.ref, repo, n))
 
 const READY = /^Ready to merge: /
 
@@ -27,7 +30,7 @@ export function coreOf(d: PanelDigest | null | undefined): PanelCore | undefined
   if (!c?.lines || !r?.isAvailable) return c
   const isWhole = r.mineTotal === r.mine.length && r.waitingTotal === r.waiting.length
   const isDoubted = (ref: string): boolean => {
-    const at = (p: { repo: string; number: number }) => `${p.repo}#${p.number}` === ref
+    const at = (p: { repo: string; number: number }) => isRef(ref, p.repo, p.number)
     const mine = r.mine.find(at)
     if (mine) return mine.isDraft || mine.ci !== 'green' || !mine.isHeadReviewed || mine.unresolved > 0
     const other = r.waiting.find(at)

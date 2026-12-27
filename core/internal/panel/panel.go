@@ -616,11 +616,13 @@ func (say speaker) ready(items []store.Item) []Line {
 		if closed {
 			l = Line{}
 		}
-		if i, seen := at[m[1]]; seen {
+		// GitHub reads the name in any letter case.
+		key := strings.ToLower(m[1])
+		if i, seen := at[key]; seen {
 			out[i] = l
 			continue
 		}
-		at[m[1]] = len(out)
+		at[key] = len(out)
 		out = append(out, l)
 	}
 	return slices.DeleteFunc(out, func(l Line) bool { return l == Line{} })

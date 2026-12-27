@@ -634,6 +634,7 @@ func TestAPullRequestIsReadyOnlyByItsNewestRecord(t *testing.T) {
 		{State: "queued", Refers: widget}, {State: closed, Refers: widget},
 		{State: closed, Refers: gadget}, {State: "read", Refers: gadget, Body: "Fix the gadget"},
 		{State: closed, Body: "Names none"},
+		{State: "queued", Refers: "acme/gizmos#9" + head}, {State: closed, Refers: "Acme/Gizmos#9" + head},
 	})
 	want := []Line{{Kind: Ready, Ref: "acme/widgets#8", Text: "Ready to merge: Fix the gadget (#8 in acme/widgets)"}}
 	if !slices.Equal(got, want) {
