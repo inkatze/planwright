@@ -29,7 +29,7 @@ func appended(name string) []string {
 
 // REQ-B1.10: the store records a digest of every migration it applied.
 func TestEachAppliedMigrationRecordsItsDigest(t *testing.T) {
-	s := open(t, options(t))
+	s := openFresh(t, options(t))
 	rows, err := s.db.QueryContext(t.Context(), "SELECT position, digest FROM applied_migrations ORDER BY position")
 	if err != nil {
 		t.Fatal(err)
@@ -95,7 +95,7 @@ func TestADifferentEntryAtAnAppliedPositionRefuses(t *testing.T) {
 func TestAnAppendedEntryMigrates(t *testing.T) {
 	ctx := context.Background()
 	o := options(t)
-	open(t, o).Close()
+	openFresh(t, o).Close()
 	next := appended("later")
 	s, err := openWith(ctx, o, next)
 	if err != nil {
@@ -202,10 +202,10 @@ func TestANonReleaseBuildNeverOpensTheOperatorStore(t *testing.T) {
 		for _, dir := range operator[:len(operator)-1] {
 			o := options(t)
 			o.Dir = dir
-			open(t, o).Close()
+			openFresh(t, o).Close()
 		}
 	})
-	open(t, options(t)).Close()
+	openFresh(t, options(t)).Close()
 
 	t.Setenv("HOME", "")
 	t.Setenv("CLAUDE_CONFIG_DIR", "")
@@ -227,7 +227,7 @@ func TestANonReleaseBuildNeverOpensAStoreInClaudeDir(t *testing.T) {
 	if _, err := Open(context.Background(), o); !errors.Is(err, ErrNotRelease) {
 		t.Errorf("a non-release build opened %s: %v", o.Dir, err)
 	}
-	open(t, options(t)).Close()
+	openFresh(t, options(t)).Close()
 }
 
 // REQ-B1.10: PLANWRIGHT_CORE_HOME, the override of the launcher's data home,
@@ -244,7 +244,7 @@ func TestANonReleaseBuildNeverOpensAStoreInTheCoreHomeOverride(t *testing.T) {
 	if _, err := Open(context.Background(), o); !errors.Is(err, ErrNotRelease) {
 		t.Errorf("a non-release build opened %s: %v", o.Dir, err)
 	}
-	open(t, options(t)).Close()
+	openFresh(t, options(t)).Close()
 }
 
 // stamp sets the release recipe's link-time stamp for one test.
@@ -276,7 +276,7 @@ func TestOnlyTheLinkTimeStampMakesAReleaseBuild(t *testing.T) {
 	stamp(t, "true")
 	o := options(t)
 	o.Dir = filepath.Join(claude, "planwright", "core")
-	open(t, o).Close()
+	openFresh(t, o).Close()
 }
 
 const stampProbe = "PLANWRIGHT_STORE_STAMP_PROBE"

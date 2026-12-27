@@ -186,8 +186,10 @@ func TestALiveEngineAnswersBeforeItWrites(t *testing.T) {
 	defer spend()
 	out := &bytes.Buffer{}
 	armed, logEarly := false, false
+	dir := t.TempDir() + "/core"
+	freshStore(t, dir, 1)
 	s, err := store.Open(context.Background(), store.Options{
-		Dir: t.TempDir() + "/core", BusyTimeout: 100 * time.Millisecond, Snapshots: 1,
+		Dir: dir, BusyTimeout: 100 * time.Millisecond, Snapshots: 1,
 		Clock: spendingClock{Clock: clock.NewFake(epoch), armed: &armed, spend: func() {
 			logEarly = logEarly || out.Len() == 0
 			spend()
