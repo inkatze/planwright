@@ -109,6 +109,19 @@ run_helper evaluate --spec specs/demo --task 1
 check "a red rollup is not ready (exit 4)" [ "$CODE" = 4 ]
 check "the core heard ci=fail" grep -q -- '--field ci=fail' "$CORE_STUB/log"
 
+echo "# a head that moved between two polls leaves no ci result of the first"
+fixture
+set_policy unit-owner
+echo pending >"$GHS/ci"
+echo 2 >"$GHS/head_lag_at"
+echo 0123456789012345678901234567890123456789 >"$GHS/head_at_flip"
+core "switch${TAB}off"
+run_helper evaluate --spec specs/demo --task 1
+check "a head that moved between two polls is not ready (exit 4)" [ "$CODE" = 4 ]
+check "the evaluation names the move" grep -q 'not the pinned head' <<<"$OUT"
+check "the core heard no ci result" not grep -q -- '--field ci=' "$CORE_STUB/log"
+check "though it was asked" [ "$(core_calls)" = 1 ]
+
 echo "# no check at all is ci=fail to the core"
 fixture
 set_policy unit-owner

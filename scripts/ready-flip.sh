@@ -1012,12 +1012,29 @@ $ROLLUP_JQ" 2>/dev/null
 # Set when the host keeps reporting another head: someone else moved the
 # branch, so a park could not be pushed on top of it and none is attempted.
 HEAD_MOVED=0
-head_moved() { # <the head the host names>
-  HEAD_MOVED=1
-  set_pred ci-rollup fail "the PR head is $(printf '%s' "${1:0:12}" | tr -cd '0-9a-f'), not the pinned head ${HEAD_SHA:0:12}"
-}
 # The last rollup verdict's first word, for the core's shadow comparison.
 CI_VERDICT=''
+
+# view_head <pr view json>: the head it names, nothing when it names none.
+view_head() { printf '%s' "$1" | jq -r '.headRefOid // empty' 2>/dev/null; }
+
+# settle_head: pred_ci's raw names another head, its oid. Goes through the
+# lag-tolerant re-read and leaves both at a fresh read when the host only
+# lagged; 1 when the other head persists, a branch someone else moved.
+settle_head() {
+  pr_head_pinned
+  case $? in
+    0) raw=$(read_view) || raw='' ;;
+    1)
+      HEAD_MOVED=1 CI_VERDICT=''
+      set_pred ci-rollup fail "the PR head is $(printf '%s' "${oid:0:12}" | tr -cd '0-9a-f'), not the pinned head ${HEAD_SHA:0:12}"
+      return 1
+      ;;
+    *) ;; # unreadable: the stale read stands and the attempt counts as not settled
+  esac
+  oid=$(view_head "$raw") || oid=''
+}
+
 pred_ci() {
   local i=0 raw oid verdict bypass greens last='the check rollup could not be read' deadline=$((SECONDS + WAIT_SECS)) bot=false file starts=-
   # The pinned head's own workflows decide, as the readiness check's do. Only
@@ -1036,26 +1053,12 @@ pred_ci() {
   while :; do
     i=$((i + 1))
     raw=$(read_view) || raw=''
-    if [ -n "$raw" ] && oid=$(printf '%s' "$raw" | jq -r '.headRefOid // empty' 2>/dev/null) && [ -n "$oid" ]; then
-      # Another head goes through the lag-tolerant re-read; one that persists
-      # is a branch someone else moved.
-      if [ "$oid" != "$HEAD_SHA" ]; then
-        pr_head_pinned
-        case $? in
-          0) raw=$(read_view) || raw='' ;;
-          1)
-            head_moved "$oid"
-            return
-            ;;
-          *) ;; # unreadable: the stale read stands and the attempt counts as not settled
-        esac
-        oid=$(printf '%s' "$raw" | jq -r '.headRefOid // empty' 2>/dev/null) || oid=''
-      fi
+    if [ -n "$raw" ] && oid=$(view_head "$raw") && [ -n "$oid" ]; then
+      [ "$oid" = "$HEAD_SHA" ] || settle_head || return
       if [ -z "$oid" ]; then
         verdict=''
       elif [ "$oid" != "$HEAD_SHA" ]; then
         verdict=moved
-        last="the PR head did not settle on the pinned head ${HEAD_SHA:0:12}"
       else
         verdict=$(rollup_verdict "$raw") || verdict=''
         case $bot:$verdict in
@@ -1067,15 +1070,12 @@ pred_ci() {
               # that pass the head are the ones read after it. Another head
               # here is settled as one on the first read is.
               raw=$(read_view) || raw=''
-              verdict=''
-              oid=$(printf '%s' "$raw" | jq -r '.headRefOid // empty' 2>/dev/null) || oid=''
+              oid=$(view_head "$raw") || oid=''
+              [ -z "$oid" ] || [ "$oid" = "$HEAD_SHA" ] || settle_head || return
               if [ "$oid" = "$HEAD_SHA" ]; then
                 verdict=$(rollup_verdict "$raw") || verdict=''
-              elif [ -n "$oid" ]; then
-                pr_head_pinned || [ "$?" != 1 ] || {
-                  head_moved "$oid"
-                  return
-                }
+              else
+                verdict=${oid:+moved}
               fi
             fi
             ;;
@@ -1098,7 +1098,7 @@ pred_ci() {
         # A check registering between the two reads, or a failed count read,
         # clears on a later read, so it is waited on like an unread rollup.
         truncated) last="the check list on ${HEAD_SHA:0:12} could not be read whole (100 or more entries, and GitHub's count of them did not match or could not be read), so a check past the part read is unknown" ;;
-        moved) ;;
+        moved) last="the PR head did not settle on the pinned head ${HEAD_SHA:0:12}" ;;
         pending\ *) last="checks still pending: ${verdict#pending }" ;;
         # Waited on like a pending check: a request already made shows up.
         unreviewed) last="no PR-Agent run has finished on ${HEAD_SHA:0:12}${BOT_WHY:+ ($BOT_WHY)}; one started by a comment leaves no check there, so it does not count; $BOT_ADVICE on the draft and flip once its run finishes" ;;

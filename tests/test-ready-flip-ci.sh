@@ -462,6 +462,23 @@ check "a head that moved while the review was read is refused unparked (exit 5)"
 check "the refusal says the branch moved" grep -q 'someone else moved the branch' <<<"$OUT"
 check "no park is committed over it" [ "$(gitf rev-parse HEAD)" = "$was" ]
 check "no flip on a head that moved then" [ "$(calls 'pr ready')" = 0 ]
+fixture
+set_policy unit-owner
+runs_pr_agent
+echo green >"$GHS/ci"
+printf '[%s]\n' "$(cubic_review @HEAD@ '**0 issues found across 2 files.**')" >"$GHS/reviews"
+echo 2 >"$GHS/head_lag_at"
+run_polled 0 1 flip --spec specs/demo --task 1
+check "a host that lags on the read after the review is read again, then flips" [ "$CODE" = 0 ]
+fixture
+set_policy unit-owner
+runs_pr_agent
+echo green >"$GHS/ci"
+printf '[%s]\n' "$(cubic_review @HEAD@ '**0 issues found across 2 files.**')" >"$GHS/reviews"
+echo 2 3 >"$GHS/head_lag_at"
+run_polled 0 1 evaluate --spec specs/demo --task 1
+check "one that lags on that read too: not ready (exit 4)" [ "$CODE" = 4 ]
+check "and the evaluation says the head did not settle" grep -q 'the PR head did not settle on the pinned head' <<<"$OUT"
 
 echo "# the ready-guard is the currency floor"
 fixture

@@ -74,6 +74,8 @@ case "$1 $2" in
         # head_lag_until reports a stale head for the first n reads.
         [ ! -f "$GHS/head_lag_until" ] || [ "$n" -gt "$(cat "$GHS/head_lag_until")" ] \
           || head=0123456789012345678901234567890123456789
+        # head_lag_at reports it for the reads it lists alone.
+        case " $(cat "$GHS/head_lag_at" 2>/dev/null) " in *" $n "*) head=0123456789012345678901234567890123456789 ;; esac
         ci=$(cat "$GHS/ci")
         # ci_green_from turns the rollup green from the nth read on, to the
         # value in ci_then when one is given.
