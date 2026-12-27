@@ -175,44 +175,47 @@ verdict $? "an older cached copy gives way to the installed one" "$(field check_
 rm -rf "$HOME/.claude"
 
 echo "### what adds no declaration, and says so"
-# refused <name> <detail>: the last record kept the other declarations, added
-# none, and its launch warning alone reached the launcher.
+# refused <name> <reason>: the last record kept the other declarations, added
+# none, and its launch warning alone, giving <reason>, reached the launcher.
 refused() {
   [ "$WRC" = 0 ] && [ "$(field check_commands)" = "$OWN" ] \
-    && [ "$(grep -c full_suite_command "$T/warn")" = 1 ] && [ "$(wc -l <"$T/warn")" -eq 1 ] && [ ! -s "$T/werr" ]
+    && [ "$(grep full_suite_command "$T/warn" | grep -cF -- "$2")" = 1 ] \
+    && [ "$(wc -l <"$T/warn")" -eq 1 ] && [ ! -s "$T/werr" ]
   verdict $? "$1" "rc=$WRC checks=$(field check_commands) warn=$(cat "$T/warn") err=$(cat "$T/werr")"
 }
-export PLANWRIGHT_ROOT="$T/in st"
-mkdir -p "$PLANWRIGHT_ROOT"
-cp -R "$INST/scripts" "$PLANWRIGHT_ROOT/"
-record
-refused "an installed path holding a space"
+for name in 'in st' 'in=st'; do
+  export PLANWRIGHT_ROOT="$T/$name"
+  mkdir -p "$PLANWRIGHT_ROOT"
+  cp -R "$INST/scripts" "$PLANWRIGHT_ROOT/"
+  record
+  refused "an installed path named '$name'" 'holds a character no declaration may'
+done
 export PLANWRIGHT_ROOT="$T/bare"
 mkdir -p "$PLANWRIGHT_ROOT/scripts"
 record
-refused "an installed copy without the suite scripts"
+refused "an installed copy without the suite scripts" 'lacks the suite scripts'
 unset PLANWRIGHT_ROOT
 tab=$(printf '\t')
-while IFS='|' read -r name value; do
+while IFS='|' read -r name reason value; do
   layer repo-tracked "worker_check_commands: $OWN
 full_suite_command: $value"
   read_in "$WT"
   [ "$RC" = 1 ] && [ -z "$OUT" ] && [ "$(printf '%s\n' "$ERR" | grep -c full_suite_command)" = 1 ]
   verdict $? "$name: the reader prints no command and names the option" "rc=$RC out=$OUT err=$ERR"
   record
-  refused "$name: the record keeps the other declarations alone"
+  refused "$name: the record keeps the other declarations alone" "$reason"
 done <<EOF
-a placeholder|make <int>
-a quote inside the value|make "all checks" now
-a variable|make \$SUITE
-a leading assignment|CI=1 make check
-a leading option|--check
-a second command by ;|make check; make lint
-a second command by &&|make check && make lint
-a pipe|make check | tee log
-a glob|make *
-a tab|make${tab}check
-more words than a declaration holds|$words one
+a placeholder|not one plain command|make <int>
+a quote inside the value|not one plain command|make "all checks" now
+a variable|not one plain command|make \$SUITE
+a leading assignment|starts with an option or an assignment|CI=1 make check
+a leading option|starts with an option or an assignment|--check
+a second command by ;|not one plain command|make check; make lint
+a second command by &&|not one plain command|make check && make lint
+a pipe|not one plain command|make check | tee log
+a glob|not one plain command|make *
+a tab|holds a control character|make${tab}check
+more words than a declaration holds|has more than 25 words|$words one
 EOF
 layer repo-tracked "worker_check_commands: $OWN"
 layer adopter 'full_suite_command: make everywhere'
@@ -220,7 +223,7 @@ read_in "$WT"
 [ "$RC" = 1 ] && [ -z "$OUT" ]
 verdict $? "an adopter value alone: the reader prints no command" "rc=$RC out=$OUT"
 record
-refused "an adopter value alone: the record keeps the other declarations alone"
+refused "an adopter value alone: the record keeps the other declarations alone" 'only in the adopter layer'
 layer adopter ''
 layer machine-local 'not flat'
 layer repo-tracked "worker_check_commands: $OWN
@@ -246,20 +249,26 @@ OWN="${OWN}a"
 layer repo-tracked "worker_check_commands: $OWN
 full_suite_command: make check"
 record
-refused "a declaration past the length bound gives way alone"
+refused "a declaration past the length bound gives way alone" 'past 2048 bytes'
 OWN='mix test <path>'
 layer repo-tracked "worker_check_commands: $OWN
 worker_hook_exclude: h"
 record
-pad=$((4096 - $(wc -c <"$REC")))
-hooks=$(printf '%*s' "$((pad - 20))" '' | tr ' ' h | sed 's/\(h\{40\}\)h/\1 /g')
+# Hook names fill the record until the suite's line, with its separator,
+# leaves it at the size bound exactly.
+pad=$((4096 - $(wc -c <"$REC") - suite_len - 1))
+hooks=$(printf '%*s' "$pad" '' | tr ' ' h | sed 's/\(h\{40\}\)h/\1 /g')h
 layer repo-tracked "worker_check_commands: $OWN
 worker_hook_exclude: $hooks
 full_suite_command: make check"
 record
-refused "a declaration past the record's size gives way alone"
-[ "$(wc -c <"$REC")" -gt 4000 ] && [ "$(wc -c <"$REC")" -le 4096 ]
-verdict $? "that record stays whole and readable" "size=$(wc -c <"$REC")"
+[ "$(wc -c <"$REC")" -eq 4096 ] && [ "$(field check_commands)" = "$OWN;$(line_for "$REPO_ROOT" "make check")" ] && [ ! -s "$T/warn" ]
+verdict $? "a declaration that just fits the record's size is kept" "size=$(wc -c <"$REC") $(cat "$T/warn")"
+layer repo-tracked "worker_check_commands: $OWN
+worker_hook_exclude: ${hooks}h
+full_suite_command: make check"
+record
+refused "a declaration past the record's size gives way alone" 'past 4096 bytes'
 
 echo "### the launch warning's channel"
 layer repo-tracked "worker_check_commands: $OWN

@@ -505,6 +505,7 @@ launch_c39 sjw39c >/dev/null 2>"$tmp/c39.err" || fail "c39: the launch with an u
 [ "$(grep -c full_suite_command "$tmp/c39.err")" = 1 ] \
   || fail "c39: the launch did not name the unusable suite command once: $(cat "$tmp/c39.err")"
 suite39=$(grep '^record=' "$tmp/r39/env" | tail -n 1)
+[ -f "${suite39#record=}" ] || fail "c39: with an unusable suite command the worker got no session record"
 ! grep -q 'full-suite-run' "${suite39#record=}" || fail "c39: an unusable suite command reached the record"
 printf 'full_suite_command: make check\n' >"$tmp/wt39/.claude/planwright.local.yml"
 launch_c39 sjw39d >/dev/null 2>"$tmp/c39.err" || fail "c39: the launch with a suite command exited non-zero"

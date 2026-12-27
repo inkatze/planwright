@@ -75,6 +75,14 @@ reader() { (cd "$WT" && "${RUN_ENV[@]}" /bin/sh "$INST/scripts/full-suite-comman
 SHAPE=$(tr '\n' ' ' <"$REPO_ROOT/skills/execute-task/SKILL.md" \
   | sed -n 's/.*`\(scripts\/detached-run\.sh start -- scripts\/full-suite-run\.sh --run <run> -- <command>\)`.*/\1/p')
 [ -n "$SHAPE" ] || fail "the skill no longer spells the start line"
+SKILL_TEXT=$(tr -s '\n ' '  ' <"$REPO_ROOT/skills/execute-task/SKILL.md")
+# shellcheck disable=SC2016 # the backquotes are the skill's markup
+case $SKILL_TEXT in
+  *'`scripts/full-suite-command.sh`'"'s stdout; if empty, whatever its exit, the most comprehensive guard"*'the printed words unchanged, else `bash <file>`, the derived command'*)
+    pass "the skill starts the printed words, or the derived command's saved file"
+    ;;
+  *) fail "the skill starts the printed words, or the derived command's saved file" ;;
+esac
 # started <root> <command>
 started() {
   printf '%s\n' "$SHAPE" | sed -e "s|scripts/|$1/scripts/|g" -e 's|<run>|000123|' -e "s|<command>|$2|"
@@ -107,6 +115,7 @@ under "$REC"
 assert_allow "the skill's reading call runs unprompted" "$INST/scripts/full-suite-command.sh" Bash "$WT"
 assert_defer "the start line of a named command defers" "$LINE" Bash "$WT"
 assert_defer "the start line of a saved file defers" "$SAVED" Bash "$WT"
+assert_defer "the start line of a mise command defers" "$(started "$INST" "mise run check")" Bash "$WT"
 
 echo "### the option set: the one line, and no other"
 launch 'make check'
@@ -144,8 +153,16 @@ assert_defer "a value in the worktree approves nothing" "$(started "$INST" "make
 rm -f "$OWN_LAYER"
 printf 'worker_stack_checks: false\nfull_suite_command: make lint\n' >"$PRIMARY_LAYER"
 under "$KEPT"
-assert_defer "a value changed after launch approves nothing new" "$(started "$INST" "$(reader)")" Bash "$WT"
+CHANGED=$(reader)
+[ "$CHANGED" = "make lint" ] || fail "fixture: the reader did not print the changed value (got: $CHANGED)"
+assert_defer "a value changed after launch approves nothing new" "$(started "$INST" "$CHANGED")" Bash "$WT"
 assert_allow "the launched line still stands" "$LINE" Bash "$WT"
+# The reader's word limit is the guard's, less the words before the command.
+LONG=w
+for i in $(seq 2 25); do LONG="$LONG w$i"; done
+launch "$LONG"
+under "$REC"
+assert_allow "a command at the reader's word limit is approved" "$(started "$INST" "$LONG")" Bash "$WT"
 launch 'make <word>'
 under "$REC"
 assert_defer "with an unusable value, the saved file's line defers" "$SAVED" Bash "$WT"
@@ -170,7 +187,10 @@ HOOK=$DENIED/scripts/worker-command-guard.sh
 under "$KEPT"
 assert_allow "the copied profile approves the line" "$LINE" Bash "$WT"
 jq --arg r "Bash($INST/scripts/detached-run.sh start:*)" '.permissions.deny += [$r]' \
-  "$GUARD_ROOT/config/worker-settings.json" >"$DENIED/config/worker-settings.json"
+  "$GUARD_ROOT/config/worker-settings.json" >"$DENIED/config/worker-settings.json" \
+  || fail "fixture: the profile with one more deny rule was not written"
+assert_allow "the edited profile still approves what no rule matches" \
+  "$INST/scripts/detached-run.sh status $CORPUS_SCRATCH/detached-run.abc123" Bash "$WT"
 assert_defer "a deny rule matching the started line wins" "$LINE" Bash "$WT"
 HOOK=$REAL_HOOK
 

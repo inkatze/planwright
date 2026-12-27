@@ -1602,24 +1602,28 @@ c37() {
   iso_env "$tmp"
   seed_repo "$tmp"
   mkdir -m 700 "$tmp/base"
-  mkdir -p "$tmp/bin" "$tmp/primary/.claude"
+  mkdir -p "$tmp/bin" "$tmp/home" "$tmp/primary/.claude"
   printf '#!/bin/sh\nexit 0\n' >"$tmp/bin/claude"
   cat >"$tmp/bin/tmux" <<EOF
 #!/bin/sh
 case "\$*" in
-  *new-session*) echo >>"$tmp/ns.log"; echo refused >&2 ;;
+  *new-session*) echo >>"$tmp/ns.log"; cat "$tmp"/fleet/session-records/*.record >"$tmp/rec"; echo refused >&2 ;;
 esac
 exit 1
 EOF
   chmod +x "$tmp/bin/claude" "$tmp/bin/tmux"
   for _case in 'make <int>|1' 'make check|0'; do
     printf 'full_suite_command: %s\n' "${_case%|*}" >"$tmp/primary/.claude/planwright.local.yml"
-    rm -f "$tmp/ns.log"
-    _err=$(PATH="$tmp/bin:$PATH" PLANWRIGHT_FLEET_SCRATCH_BASE="$tmp/base" "$PRIM" dispatch --flight demo-0123abcd \
-      --launch-only --repo-root "$tmp/primary" </dev/null 2>&1 >/dev/null)
+    rm -f "$tmp/ns.log" "$tmp/rec"
+    _err=$(PATH="$tmp/bin:$PATH" HOME="$tmp/home" CLAUDE_DIR="$tmp/home/.claude" PLANWRIGHT_FLEET_SCRATCH_BASE="$tmp/base" \
+      "$PRIM" dispatch --flight demo-0123abcd --launch-only --repo-root "$tmp/primary" </dev/null 2>&1 >/dev/null)
     [ -s "$tmp/ns.log" ] || fail "c37: fixture: the launch never reached tmux: $_err"
     [ "$(printf '%s\n' "$_err" | grep -c full_suite_command)" = "${_case#*|}" ] \
       || fail "c37: with '${_case%|*}' the launch's stderr should name the option ${_case#*|} time(s): $_err"
+    grep -q '^worktree_root=' "$tmp/rec" || fail "c37: with '${_case%|*}' the worker got no session record"
+    _want=$((1 - ${_case#*|}))
+    [ "$(grep -c '^check_commands=.*/scripts/full-suite-run.sh --run <int> -- make check$' "$tmp/rec")" = "$_want" ] \
+      || fail "c37: with '${_case%|*}' the record should declare the suite command $_want time(s)"
   done
 }
 
