@@ -307,9 +307,12 @@ if [ "$quiet" = 0 ] || ! (: >&3) 2>/dev/null; then
 fi
 
 suite_warn() {
+  # Its own stdout, not a redirect on printf: bash 3.2 sends what a failed
+  # write left in its buffer to stdout, which carries the record's path.
   (
     trap '' PIPE
-    printf '%s: full_suite_command: %s; no suite command is declared for the worker\n' "$me" "$1" >&3
+    exec >&3
+    printf '%s: full_suite_command: %s; no suite command is declared for the worker\n' "$me" "$1"
   ) 2>/dev/null || :
 }
 

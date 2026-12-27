@@ -880,6 +880,8 @@ h21() {
   exec 7>&-
   grep -q "^headless${TAB_H21}state-dir${TAB_H21}" "$tmp/h21.out" \
     || fail "h21: with a warning nobody reads the launch lost its output: $(cat "$tmp/h21.out")"
+  ! grep -q full_suite_command "$tmp/h21.out" \
+    || fail "h21: the warning nobody reads is on the launch's stdout: $(cat "$tmp/h21.out")"
   poll_until --what 'the exit record' -- test -e "$STATE/24/exit" || {
     fail "h21: the worker of the launch nobody reads never completed (no exit file)"
     return
