@@ -27,8 +27,8 @@ fail() {
 
 [ -x "$STATE" ] || fail "scripts/orchestrate-state.sh missing or not executable"
 
-# No automatic maintenance: packing would bring back the objects that some cases
-# take away.
+# No automatic maintenance: a pack would hold a second copy of the objects that
+# some cases take away.
 gitc() {
   repo_arg="$1"
   shift

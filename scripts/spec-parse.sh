@@ -812,8 +812,9 @@ spec_parse_parked_map() {
 # before the fence lexer, which skips fenced lines: a changed example is a
 # change too.
 # mode=rest prints the file without the entry, and without that section's blank
-# lines and `(none yet)`, which come and go with entries. In or below a version 1
-# task block there any of them, an entry too, can end a field, so all stay.
+# lines and `(none yet)`, which come and go with entries. Below a `### ` heading
+# there, a version 1 task block, any of them, an entry too, can end a field, so
+# all stay.
 # mode=entry prints the entry's text on one line, and nothing for a task with
 # none or with two.
 # shellcheck disable=SC2016 # awk source, not a shell expansion
