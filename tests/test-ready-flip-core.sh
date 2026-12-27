@@ -45,6 +45,10 @@ case ${1-} in
     pwd -P >>"$CORE_STUB/cwd"
     # move-head names the file that puts the pull request on another head.
     [ ! -f "$CORE_STUB/move-head" ] || echo 0123456789012345678901234567890123456789 >"$(cat "$CORE_STUB/move-head")"
+    # An older core refuses the flag and the moved cadence as a usage error.
+    if [ -f "$CORE_STUB/older" ]; then
+      case " $* " in *' --reread '* | *=moved@*) exit 2 ;; esac
+    fi
     answer=$CORE_STUB/answer
     case " $* " in *' --reread '*) [ ! -f "$CORE_STUB/reread" ] || answer=$CORE_STUB/reread ;; esac
     [ ! -f "$answer" ] || sed "s/@HEAD@/$(git rev-parse HEAD)/g" "$answer"
@@ -66,7 +70,7 @@ trap 'rm -rf "$SANDBOX" "$TREE"' EXIT
 # core <answer lines...> — the stub's next answer, @HEAD@ standing for HEAD;
 # no lines answers nothing. CORE_RC sets its exit.
 core() {
-  rm -f "$CORE_STUB/answer" "$CORE_STUB/reread" "$CORE_STUB/log" "$CORE_STUB/nofetch" "$CORE_STUB/cwd"
+  rm -f "$CORE_STUB/answer" "$CORE_STUB/older" "$CORE_STUB/reread" "$CORE_STUB/log" "$CORE_STUB/nofetch" "$CORE_STUB/cwd"
   [ "$#" = 0 ] || printf '%s\n' "$@" >"$CORE_STUB/answer"
   printf '%s\n' "${CORE_RC:-0}" >"$CORE_STUB/rc"
 }
@@ -318,6 +322,46 @@ check "no launcher: not flipped (exit 4)" [ "$CODE" = 4 ]
 check "no launcher: no flip call" [ "$(calls 'pr ready')" = 0 ]
 check "no launcher: the park names the core's predicate" grep -q 'core-readiness' <<<"$(bullet)"
 
+echo "# an older core is asked again in the form it knows, and its answer counts"
+older_core() {
+  core "$@"
+  : >"$CORE_STUB/older"
+}
+for marked in no a; do
+  fixture
+  set_policy unit-owner
+  [ "$marked" = no ] || mark
+  older_core "switch${TAB}live" "verdict${TAB}not-ready${TAB}spec-task${TAB}@HEAD@" \
+    "cond${TAB}operator-approval${TAB}fail${TAB}no ready-flip approval names the head"
+  run_helper flip --spec specs/demo --task 1
+  check "$marked mark, live and not ready: not flipped (exit 4)" [ "$CODE" = 4 ]
+  check "$marked mark, live and not ready: no flip call" [ "$(calls 'pr ready')" = 0 ]
+  check "$marked mark, live and not ready: the handoff names the failed condition" grep -q 'not ready: operator-approval' <<<"$OUT"
+  check "$marked mark: it was asked twice, the second time without the flag" [ "$(core_args)" = \
+    "readiness judge --repo acme/widgets --pr 42 --field cadence=pass --field ci=pass --reread
+readiness judge --repo acme/widgets --pr 42 --field cadence=pass --field ci=pass" ]
+  for answer in "switch${TAB}off" "switch${TAB}live"; do
+    fixture
+    set_policy unit-owner
+    [ "$marked" = no ] || mark
+    older_core "$answer" "verdict${TAB}ready${TAB}spec-task${TAB}@HEAD@"
+    run_helper flip --spec specs/demo --task 1
+    check "$marked mark, ${answer#*"$TAB"} and nothing against it: flipped (exit 0)" [ "$CODE" = 0 ]
+  done
+done
+fixture
+set_policy unit-owner
+mark
+CORE_RC=2 core
+run_helper flip --spec specs/demo --task 1
+check "a core that refuses both forms is one that cannot run: not flipped (exit 4)" [ "$CODE" = 4 ]
+check "and it was asked twice, no more" [ "$(core_calls)" = 2 ]
+fixture
+set_policy unit-owner
+CORE_RC=1 core
+run_helper flip --spec specs/demo --task 1
+check "any other failure is not asked again" [ "$(core_calls)" = 1 ]
+
 echo "# a flight is served (REQ-C1.6)"
 BRANCH=planwright/flight/demo-fix
 build_fixture
@@ -372,6 +416,18 @@ check "not flipped (exit 4)" [ "$CODE" = 4 ]
 check "no flip call" [ "$(calls 'pr ready')" = 0 ]
 check "the core heard cadence=moved from the reviewed head, the commit being the one reason" \
   grep -q -- "--field cadence=moved@$(gitf rev-parse HEAD~1)\.\.$(gitf rev-parse HEAD)\$" "$CORE_STUB/log"
+
+echo "# an older core hears a moved cadence as cadence=fail"
+for marked in no a; do
+  [ "$marked" = no ] || mark
+  older_core "switch${TAB}live" "verdict${TAB}not-ready${TAB}flight${TAB}@HEAD@" "cond${TAB}cadence${TAB}fail${TAB}stale"
+  run_helper evaluate --flight
+  check "$marked mark: not ready (exit 4)" [ "$CODE" = 4 ]
+  check "$marked mark: the core's own answer is named" grep -q 'not ready: cadence' <<<"$OUT"
+  check "$marked mark: the second call says cadence=fail" \
+    [ "$(tail -n 1 "$CORE_STUB/log")" = 'readiness judge --repo acme/widgets --pr 42 --field cadence=fail' ]
+done
+rm -rf "$F/wt/.git/planwright-core"
 
 echo "# a flight that fails its review for another reason too is cadence=fail"
 /bin/sh "$STEP_RECORD" --worktree "$F/wt" write --run 000001 --point post-pr --step cubic \

@@ -1257,6 +1257,16 @@ pred_core() {
   if [ -n "$REPO_SLUG" ] && [ -x "$SCRIPTS/../libexec/planwright" ]; then
     out=$(ask_core "$cadence" "$ci" ${ci:+--reread})
     rc=$?
+    # A core that knows neither the flag nor a moved cadence refuses the call
+    # as a usage error before it reads its switch, which may be live: it is
+    # asked again in the form every core with this verb knows.
+    case $rc:$ci:$cadence in
+      2:?*:* | 2::moved@*)
+        case $cadence in moved@*) cadence=fail ;; esac
+        out=$(ask_core "$cadence" "$ci")
+        rc=$?
+        ;;
+    esac
   fi
   first=${out%%$'\n'*}
   if [ "$rc" = 0 ] && [ "$first" = "switch"$'\t'"off" ]; then

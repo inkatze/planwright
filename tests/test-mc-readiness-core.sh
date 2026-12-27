@@ -44,6 +44,10 @@ case ${1-} in
     printf '%s\n' "$*" >>"$CORE_STUB/log"
     printf '%s\n' "${PLANWRIGHT_CORE_NO_FETCH-unset}" >>"$CORE_STUB/nofetch"
     pwd -P >>"$CORE_STUB/cwd"
+    # An older core refuses the flag and the moved cadence as a usage error.
+    if [ -f "$CORE_STUB/older" ]; then
+      case " $* " in *' --reread '* | *=moved@*) exit 2 ;; esac
+    fi
     answer=$CORE_STUB/answer
     case " $* " in *' --reread '*) [ ! -f "$CORE_STUB/reread" ] || answer=$CORE_STUB/reread ;; esac
     [ ! -f "$answer" ] || sed "s/@HEAD@/$(cat "$CORE_STUB/head")/g" "$answer"
@@ -69,7 +73,7 @@ printf '%s\n' "$head" >"$CORE_STUB/head"
 # core [<answer lines>...]: the stub's next answer, @HEAD@ standing for the
 # pull request's head; CORE_RC sets its exit.
 core() {
-  rm -f "$CORE_STUB/answer" "$CORE_STUB/reread" "$CORE_STUB/log" "$CORE_STUB/nofetch" "$CORE_STUB/cwd"
+  rm -f "$CORE_STUB/answer" "$CORE_STUB/older" "$CORE_STUB/reread" "$CORE_STUB/log" "$CORE_STUB/nofetch" "$CORE_STUB/cwd"
   [ "$#" = 0 ] || printf '%s\n' "$@" >"$CORE_STUB/answer"
   printf '%s\n' "${CORE_RC:-0}" >"$CORE_STUB/rc"
 }
@@ -270,6 +274,45 @@ check_pr --worktree "$repo"
 expect_rc "not ready" 4
 expect_out "named" "fail${tab}core${tab}the core readiness computation decided in this checkout before, or its mark cannot be looked for, and could not run now"
 check "a decided checkout may fetch the core" [ "$(cat "$CORE_STUB/nofetch" 2>/dev/null)" = unset ]
+
+echo "# an older core is asked again in the form it knows, and its answer counts"
+older_core() {
+  core "$@"
+  : >"$CORE_STUB/older"
+}
+for marked in no a; do
+  rm -f "$repo/.git/planwright-core/readiness-live"
+  [ "$marked" = no ] || : >"$repo/.git/planwright-core/readiness-live"
+  older_core "switch${tab}live" "verdict${tab}not-ready${tab}flight${tab}@HEAD@" \
+    "cond${tab}operator-approval${tab}fail${tab}no ready-flip approval names the head"
+  check_pr --worktree "$repo"
+  expect_rc "$marked mark, live and not ready: not ready" 4
+  expect_out "$marked mark, live and not ready: named" "fail${tab}core${tab}the core judged ${head%"${head#????????????}"} not ready: operator-approval"
+  check "$marked mark: it was asked twice, the second time without the flag" [ "$(cat "$CORE_STUB/log")" = \
+    "readiness judge --repo acme/web --pr 7 --field cadence=pass --field ci=fail --reread
+readiness judge --repo acme/web --pr 7 --field cadence=pass --field ci=fail" ]
+  for answer in "switch${tab}off" "switch${tab}live"; do
+    older_core "$answer" "verdict${tab}ready${tab}flight${tab}@HEAD@"
+    check_pr --worktree "$repo"
+    expect_no_out "$marked mark, ${answer#*"$tab"} and nothing against it: no core refusal" "fail${tab}core"
+  done
+  audit_says "gap${tab}post-pr${tab}stale${tab}$H" "audit${tab}gaps${tab}@HEAD@"
+  cp "$tmp/step-run.stub" "$tree/scripts/step-run.sh"
+  older_core "switch${tab}live" "verdict${tab}not-ready${tab}flight${tab}@HEAD@" "cond${tab}cadence${tab}fail${tab}stale"
+  check_pr --worktree "$repo"
+  cp "$tmp/step-run.kept" "$tree/scripts/step-run.sh"
+  expect_out "$marked mark, a moved cadence: the core's own answer is named" "fail${tab}core${tab}the core judged ${head%"${head#????????????}"} not ready: cadence"
+  check "$marked mark, a moved cadence: the second call says cadence=fail" [ "$(cat "$CORE_STUB/log")" = \
+    "readiness judge --repo acme/web --pr 7 --field cadence=moved@$H..$head --field ci=fail --reread
+readiness judge --repo acme/web --pr 7 --field cadence=fail --field ci=fail" ]
+done
+CORE_RC=2 core
+check_pr --worktree "$repo"
+expect_out "a core that refuses both forms is one that cannot run" "fail${tab}core${tab}the core readiness computation decided in this checkout before, or its mark cannot be looked for, and could not run now"
+check "and it was asked twice, no more" [ "$(wc -l <"$CORE_STUB/log" | tr -d ' ')" = 2 ]
+CORE_RC=1 core
+check_pr --worktree "$repo"
+check "any other failure is not asked again" [ "$(wc -l <"$CORE_STUB/log" | tr -d ' ')" = 1 ]
 
 echo "# any entry at the mark is the mark, a dangling link included, as the core reads it"
 rm -f "$repo/.git/planwright-core/readiness-live"

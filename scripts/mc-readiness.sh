@@ -1422,6 +1422,14 @@ core_readiness() {
   core_fields "$1" "$2"
   cr_rc=0
   cr_out=$(ask_core --reread) || cr_rc=$?
+  # A core that knows neither the flag nor a moved cadence refuses the call as
+  # a usage error before it reads its switch, which may be live: it is asked
+  # again in the form every core with this verb knows.
+  if [ "$cr_rc" = 2 ]; then
+    cr_fields=("${cr_fields[@]/#cadence=moved@*/cadence=fail}")
+    cr_rc=0
+    cr_out=$(ask_core) || cr_rc=$?
+  fi
   cr_first=$(printf '%s\n' "$cr_out" | sed -n 1p)
   if [ "$cr_rc" = 0 ] && [ "$cr_first" = "switch${cr_t}off" ]; then
     # A check that finished between the two reads is no difference, so the core
