@@ -226,9 +226,9 @@ kill -CONT "$blocked"
 
 pt compare "$tmp/t1.a" "$(aged "$tmp/t1.a" 900)"
 unknown control-silent 't5 silent control'
-pt read "$blocked" "$ctl_t" "$ctl" "$ctl_t"
+pt read "$blocked" "${blocked_t}0" "$ctl" "$ctl_t"
 unknown not-this-process 't5 a session start that is another process'"'"'s'
-pt read "$blocked" "$blocked_t" "$ctl" "$blocked_t"
+pt read "$blocked" "$blocked_t" "$ctl" "${ctl_t}0"
 unknown not-this-control 't5 a control start that is another process'"'"'s'
 pt read "$gone" "$blocked_t" "$ctl" "$ctl_t"
 unknown not-this-process 't5 a process that has ended'
