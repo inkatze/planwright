@@ -9,6 +9,7 @@
 #       counts by content outside the folders of the system
 #   l23 an interpreter behind a link counts by where the link leads
 #   l24 what is no whole path is taken from the launch folder, whoever asks
+#   l26 a plain word is a program only where one of that name lies on PATH
 #
 # Hermetic but for the host's own managed settings, which the script always
 # reads: every other settings folder, plugin and repository is case-local.
@@ -151,3 +152,22 @@ out=$(lr check)
 cd "$tmp" || fail "l24: setup"
 EXTRA_ENV=(CASE=1)
 printf 'ok: l24 what is no whole path is taken from the launch folder\n'
+
+at=l26
+for c in read wait part usage; do
+  # Some hosts have a program for a word of the shell too.
+  ! type -P "$c" >/dev/null || continue
+  hook "$(jq -cn --arg c "$G $c" '{command:$c}')"
+  write || fail "l26: the record could not be written"
+  [ -z "$(open_parts)" ] || fail "l26: the word $c names no program, got open: $(open_parts)"
+done
+settings_back
+EXTRA_ENV=('NODE_OPTIONS=--max_old_space_size=4096 --stack-trace-limit=50')
+write || fail "l26: the record could not be written"
+[ -z "$(open_parts)" ] || fail "l26: a Node option with a number is clear, got open: $(open_parts)"
+for v in --require=1 --import=1 --experimental_loader=1 --test-reporter=1; do
+  EXTRA_ENV=("NODE_OPTIONS=$v")
+  unclear "NODE_OPTIONS as $v" 'settings hook scripts'
+done
+EXTRA_ENV=(CASE=1)
+printf 'ok: l26 a plain word is a program only where one lies on PATH\n'

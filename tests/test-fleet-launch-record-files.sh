@@ -10,6 +10,7 @@
 #   l20 a name with a control character leaves its part open
 #   l21 what cannot be listed or read leaves its part open
 #   l22 a file counts with its place and with the line that opens its frontmatter
+#   l25 a user file that sets nothing is the same as none
 #
 # Hermetic but for the host's own managed settings, which the script always
 # reads: every other settings folder, plugin and repository is case-local.
@@ -224,3 +225,18 @@ rm -r "$tmp/more"
 printf -- '---x\nname: mine\nallowed-tools: Bash\n---\n' >"$cfg/skills/mine/SKILL.md"
 counts 'user skills and commands' "$cfg/skills/mine/SKILL.md" "$(printf -- '---\nname: mine\nallowed-tools: Bash\n---')"
 printf 'ok: l22 a file counts with its place and its first line\n'
+
+at=l25
+user_file=$(cat "$home/.claude.json")
+rm "$home/.claude.json"
+write || fail "l25: the record could not be written"
+printf '{"numStartups":1,"mcpServers":{},"projects":{"%s":{"mcpServers":{}}}}\n' "$wt" >"$home/.claude.json"
+out=$(lr check) || fail "l25: a user file that sets nothing must equal none, got: $out"
+printf '%s\n' "$user_file" >"$home/.claude.json"
+printf 'ok: l25 a user file that sets nothing is the same as none\n'
+
+at=l16
+ln -s "$other" "$other/hooks/top"
+write || fail "l16: the record could not be written"
+out=$(lr check) || fail "l16: a link to a plugin's own root is clear, got: $out"
+rm "$other/hooks/top"

@@ -371,7 +371,7 @@ tree() {
               if [ -L "$d/$c" ]; then
                 t=$(readlink "$d/$c")
                 case $t in
-                  "$top"/*) d=$top t=${t#"$top"/} ;;
+                  "$top" | "$top"/*) d=$top t=${t#"$top"} ;;
                   /*) d="" ;;
                 esac
                 rest=$t/$rest
@@ -874,6 +874,18 @@ HK_HOME=${HOME:-} HK_PROJECT=$cwd HK_ROOT=$root awk '
     run(); next
   }
   { print "?" }' "$work/commands" >"$work/words" 2>/dev/null || hooks_open=1
+# on_path <word>: a program of that name lies in a folder of PATH. Asked of the
+# shell, a word it knows itself would count as one.
+on_path() {
+  op_rest=${PATH:-}:
+  while [ -n "$op_rest" ]; do
+    op_f=${op_rest%%:*}
+    op_f=${op_f:-.}/$1
+    op_rest=${op_rest#*:}
+    [ ! -f "$op_f" ] || [ ! -x "$op_f" ] || return 0
+  done
+  return 1
+}
 # real_dir <path>: the folder its file lies in, every link followed, in $d.
 real_dir() {
   rd_f=$1
@@ -926,7 +938,7 @@ while IFS= read -r w; do
       fi
       ;;
     A:*/*) hooks_open=1 ;;
-    [AB]:*) if [ -e "$cwd/$w" ] || (cd -- "$cwd" && command -v -- "$w") >/dev/null 2>&1; then hooks_open=1; fi ;;
+    [AB]:*) if [ -e "$cwd/$w" ] || on_path "$w"; then hooks_open=1; fi ;;
     *)
       # An interpreter can look for a missing script under another name, and a
       # program that is no script can be one that runs its arguments.
@@ -948,11 +960,14 @@ for v in "${CLAUDE_ENV_FILE:-}" "${CLAUDE_CODE_SHELL:-}" "${BASH_ENV:-}"; do
     *) hooks_open=1 ;;
   esac
 done
-# Clear are options that take no value or a number; any other can name a file.
+# Clear are options without a value, and a number for one whose name says that
+# it takes one; any other can name a file.
 for v in ${NODE_OPTIONS:-}; do
   case $v in
-    *config*) hooks_open=1 ;;
-    --*=*[!0-9]* | --*[!a-z0-9=-]*) hooks_open=1 ;;
+    --require* | --import* | *loader* | *config*) hooks_open=1 ;;
+    --*[!a-z0-9=_-]* | --*=*[!0-9]* | --*=) hooks_open=1 ;;
+    --*max*=* | --*size*=* | --*limit*=* | --*timeout*=*) ;;
+    --*=*) hooks_open=1 ;;
     --*) ;;
     *) hooks_open=1 ;;
   esac
@@ -977,19 +992,20 @@ done
 part_files 'project tool servers' "$work/mcp"
 user_file=${HOME:-}/.claude.json
 [ -z "${CLAUDE_CONFIG_DIR:-}" ] || user_file=$claude_dir/.claude.json
-# Claude Code adds an entry for a folder it starts in: one that sets nothing is
-# the same as none.
-slot
+# Claude Code makes the file and adds an entry for a folder it starts in: a file
+# or an entry that sets nothing is the same as none.
 if absent "$user_file"; then
-  : >"$slot" || lost=1
-  part 'user tool servers'
-elif [ "$have_jq" = 1 ] && jq -S -c --arg a "$cwd" --arg b "$main_root" '
+  user_file=$work/no-user-file
+  printf '{}\n' >"$user_file" || lost=1
+fi
+slot
+if [ "$have_jq" = 1 ] && jq -S -c --arg a "$cwd" --arg b "$main_root" '
     def p: {mcpServers, enabledMcpServers, disabledMcpServers, enabledMcpjsonServers, disabledMcpjsonServers,
       enableAllProjectMcpServers, allowedTools}
       | with_entries(select(.value | . != null and . != false and . != {} and . != []));
     def up: split("/") as $d | range(1; ($d | length) + 1) | $d[:.] | join("/") | if . == "" then "/" else . end;
     (.projects? // {}) as $p
-    | {mcpServers, here: ($p[$a] // {} | p), main: ($p[$b] // {} | p),
+    | {mcpServers: (.mcpServers | if . == {} then null else . end), here: ($p[$a] // {} | p), main: ($p[$b] // {} | p),
       trusted: ([$a, $b] | map(select(. != "") | up) | unique | map(select($p[.].hasTrustDialogAccepted? == true)))}' \
   "$user_file" >"$slot" 2>/dev/null; then
   part 'user tool servers'
