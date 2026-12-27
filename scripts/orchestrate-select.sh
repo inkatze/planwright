@@ -38,9 +38,10 @@
 # the only change on its branch, while its line names another plan's task that
 # is not completed, or while the line cannot be read, names a task that does
 # not exist, is missing, or is one of two (the engine's `dep-hold` records).
-# Such an entry and what cannot be read are said on every run, unless this
-# tasks.md itself keeps the task from being picked, and so is a task heading
-# with no readable id; a wait on another plan, and a task held in progress by
+# Such an entry and what cannot be read are said on every run but one that a
+# failed evidence fetch stops (exit 3, below), unless this tasks.md itself
+# keeps the task from being picked, and so is a task heading with no readable
+# id; a wait on another plan, and a task held in progress by
 # the branch of a pull request closed unmerged or by one merged into another
 # branch, are said when nothing is ready. Each is one stderr line starting
 # `orchestrate-select: held: ` and naming the plan's tasks.md and the line.
@@ -84,10 +85,10 @@
 # is per task (REQ-B1.7, REQ-F1.6): a task the engine withholds (its own or a
 # direct dependency's repository failed) is never selected, every other task
 # selects normally, and exit 3 means no unit was ready while withheld work
-# not done, in flight or parked remained (under --task: the named task is such
-# work, or waits for another plan whose evidence fetch failed). v1 selection
-# keeps its documented degraded-but-proceed behavior (the record is forwarded
-# to stderr) — v1 behavior unchanged.
+# remained that is neither done, in flight nor parked (under --task: the named
+# task is such work, or waits for another plan whose evidence fetch failed). v1
+# selection keeps its documented degraded-but-proceed behavior (the record is
+# forwarded to stderr) — v1 behavior unchanged.
 #
 # A task whose `Repository:` field does not resolve (the engine's
 # `repository-unresolved` state) is never selected and never satisfies a
