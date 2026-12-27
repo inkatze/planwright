@@ -44,7 +44,13 @@ type layers struct {
 }
 
 func resolveAt(ctx context.Context, root string, at layers, key, kind string, typeArgs ...string) (string, error) {
-	v, _, err := ask(ctx, root, at, key, kind, append(typeArgs, "--no-degrade")...)
+	strict := []string{"--no-degrade"}
+	// The resolver takes no strict arm for a path, which is unset by default:
+	// unset reads as empty.
+	if kind == "path" {
+		strict = []string{"--fallback", ""}
+	}
+	v, _, err := ask(ctx, root, at, key, kind, append(typeArgs, strict...)...)
 	return v, err
 }
 
@@ -54,13 +60,6 @@ func ask(ctx context.Context, root string, at layers, key, kind string, typeArgs
 		return "", "", fmt.Errorf("setting name %q is malformed", key)
 	}
 	args := append([]string{filepath.Join(root, "scripts", "resolve-config-knob.sh"), "--key", key, "--type", kind}, typeArgs...)
-	// The resolver takes no strict arm for a path, which is unset by default:
-	// unset reads as empty.
-	if kind == "path" {
-		args = append(args, "--fallback", "")
-	} else {
-		args = append(args, "--no-degrade")
-	}
 	//nolint:gosec // G204: the resolver under the root the operator named, with a key checked against keyShape and type arguments its caller checked.
 	cmd := exec.CommandContext(ctx, "/bin/sh", args...)
 	cmd.Env = environment(root)
