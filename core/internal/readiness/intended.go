@@ -52,7 +52,10 @@ var intended = []liveswitch.Intended{
 // computation beside a shell that fails its cadence, for the range moved alone
 // when it names one.
 func parkCase(kind Kind, parks int, moved string) Comparison {
-	in := Input{Kind: kind, Parks: map[string]bool{}, State: forge.State{Open: true, Whole: true}}
+	in := Input{Kind: kind, Parks: map[string]bool{}, Config: Config{SpecRoot: "specs"}, State: forge.State{Open: true, Whole: true}}
+	if kind == SpecTask {
+		in.State.Head = "planwright/x/task-1"
+	}
 	for i := range parks + 1 {
 		sha := string(rune('a' + i))
 		in.State.HeadSHA = sha

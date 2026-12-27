@@ -20,7 +20,8 @@ defect<TAB><name><TAB><detail>
 ```
 
 The kind (`spec-task`, `flight`, `mission-control` or `other`) is read from
-the branch and decides nothing. The inputs are the forge's current state of
+the branch, and all it decides is which spec's `tasks.md` a unit parks in
+(the **cadence** condition). The inputs are the forge's current state of
 the pull request (its head, its changed files, every commit's checks and
 files) and the store's records. Nothing a session says about its own work is
 an input. The conditions, in order:
@@ -39,8 +40,10 @@ an input. The conditions, in order:
   a `convergence` completion on a head in the pull request has no halted or
   failed step at `convergence` or `post-pr`. Every commit after the head of
   its last completion at either point changes no file or is a park: it
-  touches only a spec's `tasks.md`, and leaves it as it was outside the
-  `## Awaiting input` section, as `ready-flip.sh` reads one. The file is read
+  touches only the unit's own `tasks.md`, and leaves it as it was outside the
+  `## Awaiting input` section, as `ready-flip.sh` reads one. The unit's own is
+  `<spec root>/<spec>/tasks.md`: a spec task's is its own spec's, and any other
+  unit's is one spec's, the same in every such commit. The file is read
   from the forge before and after the commit; one that is not there, or cannot
   be read, is no park. A merge commit always counts as changing code.
 - **operator-approval**, only when the pull request changes a path
@@ -68,7 +71,7 @@ neither set no pull request is judged differently.
   each glob matched against both a check's bare name and its
   `<workflow>/<check>` (a commit status by its context).
 
-They are read for the session's own program. A value on the session's row,
+The two lists are read for the session's own program. A value on the session's row,
 resolved at its launch, wins. Otherwise each list joins the core and adopter
 layers with the repository layer (`.claude/planwright.yml`) as the
 repository's default branch commits it, read from the forge at the commit
@@ -86,6 +89,11 @@ ready once the switch is live. Neither is one whose row's repository or
 branch is not the pull request's, or is not named, nor a pull request whose
 head is in another repository (a fork's, which can share the branch's
 name): a row is judged only for its own pull request.
+
+`spec_root`, which says where a unit's `tasks.md` is, is read from the same
+layers and never from the row. Unset, it is `specs`. An absolute or home path,
+one that leaves the repository, or one that cannot be read names no
+`tasks.md`, and then no commit after the review is a park.
 
 ## Callers
 

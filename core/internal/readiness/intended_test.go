@@ -1,6 +1,7 @@
 package readiness
 
 import (
+	"context"
 	"errors"
 	"reflect"
 	"slices"
@@ -68,7 +69,7 @@ func TestOnlyAParkLeavesAReviewStanding(t *testing.T) {
 			f.paths[headD] = append(f.paths[headD], "specs/other/tasks.md")
 			f.files[headC+":specs/other/tasks.md"] = was
 			f.files[headD+":specs/other/tasks.md"] = ledger("two", "(none yet)")
-		}, false, "outside its Awaiting-input section"},
+		}, false, "not the unit's own ledger"},
 	} {
 		for _, branch := range []string{"planwright/demo/task-1", "planwright/flight/fix-x", "planwright/flight/mc-planwright-worker-1"} {
 			f, _, _, j := fixtures(branch)
@@ -79,6 +80,107 @@ func TestOnlyAParkLeavesAReviewStanding(t *testing.T) {
 			v, err := j.Verdict(t.Context(), "/wt", "acme/widgets", "7")
 			if err != nil || v.failed("cadence") == c.ok || !strings.Contains(v.condition("cadence").Detail, c.says) {
 				t.Errorf("%s, on %s: %+v, %v", name, branch, v, err)
+			}
+		}
+	}
+}
+
+// core-rewrite REQ-C1.6: the section runs from its own heading, whatever blanks
+// end that line, to the next heading of its level: a lower heading is inside
+// it, and a longer heading is another section.
+func TestTheAwaitingSectionRunsToTheNextHeadingOfItsLevel(t *testing.T) {
+	for name, c := range map[string]struct {
+		heading, body string
+		inside        bool
+	}{
+		"its heading":                    {"## Awaiting input", "- a question", true},
+		"trailing blanks on its heading": {"## Awaiting input \t", "- a question", true},
+		"a carriage return on it":        {"## Awaiting input\r", "- a question", true},
+		"a lower heading inside it":      {"## Awaiting input", "### Later\n\n- a question", true},
+		"a longer heading":               {"## Awaiting input later", "- a question", false},
+		"a lower heading of its name":    {"### Awaiting input", "- a question", false},
+		"a heading after it":             {"## Awaiting input", "- a question\n\n## Notes", false},
+	} {
+		held := func(body string) []byte {
+			return []byte("# Demo\n\n" + c.heading + "\n\n" + body + "\n\n## Deferred\n\nnone\n")
+		}
+		if got := outsideAwaiting(held("(none yet)")) == outsideAwaiting(held(c.body)); got != c.inside {
+			t.Errorf("%s: the change is inside the section: %v", name, got)
+		}
+	}
+}
+
+// core-rewrite REQ-H1.14: a parked flight whose results differ on ci too is a
+// difference on ci, and no entry excuses it.
+func TestAParkedFlightThatDiffersOnCIIsADifference(t *testing.T) {
+	f, _, sw, j := fixtures("planwright/flight/fix-x")
+	ledgerCommits(f, ledger("one", "(none yet)"), ledger("one", "- a question"))
+	j.Moved = headC + ".." + headD
+	if _, _, err := j.Judge(t.Context(), "/wt", "acme/widgets", "7", map[string]bool{"ci": false, "cadence": false}); err != nil || len(sw.observed) != 1 {
+		t.Fatalf("%v, observed %+v", err, sw.observed)
+	}
+	o := sw.observed[0]
+	if c, ok := o.Case.(Comparison); !ok || c.Parked != 1 || c.Moved != c.Since || o.Differs != "ci" || slices.ContainsFunc(Slice.Intended, func(d liveswitch.Intended) bool { return d.Excuses(o.Case) }) {
+		t.Errorf("observed %+v", o)
+	}
+}
+
+// core-rewrite REQ-C1.6, REQ-H1.14: what a unit parks in is one spec's ledger
+// directly under the spec root, a spec task's its own spec's. A park in any
+// other tasks.md leaves no review standing, on a spec task or a flight, and
+// where the shell passes one it is a difference no entry excuses.
+func TestAParkIsInTheUnitsOwnLedger(t *testing.T) {
+	const task, flight, launch = "planwright/demo/task-1", "planwright/flight/fix-x", "planwright/flight/mc-planwright-worker-1"
+	was, now := ledger("one", "(none yet)"), ledger("one", "- a question")
+	for name, c := range map[string]struct {
+		root     string
+		commits  [][]string
+		branches []string
+		ok       bool
+	}{
+		"its ledger":                           {"specs", [][]string{{demoLedger}, {demoLedger}}, []string{task, flight, launch}, true},
+		"its ledger, under another root":       {"docs/specs", [][]string{{"docs/specs/demo/tasks.md"}}, []string{task, flight, launch}, true},
+		"its ledger, under the repository":     {".", [][]string{{"demo/tasks.md"}}, []string{task, flight, launch}, true},
+		"a fixture":                            {"specs", [][]string{{"tests/fixtures/demo/tasks.md"}}, []string{task, flight, launch}, false},
+		"a fixture beside its ledger":          {"specs", [][]string{{demoLedger, "tests/fixtures/demo/tasks.md"}}, []string{task, flight, launch}, false},
+		"a second spec's in a later commit":    {"specs", [][]string{{demoLedger}, {"specs/other/tasks.md"}}, []string{task, flight, launch}, false},
+		"a second spec's in the same commit":   {"specs", [][]string{{demoLedger, "specs/other/tasks.md"}}, []string{task, flight, launch}, false},
+		"another spec's alone, for a task":     {"specs", [][]string{{"specs/other/tasks.md"}}, []string{task}, false},
+		"another spec's alone, for a flight":   {"specs", [][]string{{"specs/other/tasks.md"}}, []string{flight, launch}, true},
+		"a nested path":                        {"specs", [][]string{{"specs/demo/archive/tasks.md"}}, []string{task, flight, launch}, false},
+		"one directly in the spec root":        {"specs", [][]string{{"specs/tasks.md"}}, []string{task, flight, launch}, false},
+		"one in a reserved directory":          {"specs", [][]string{{"specs/_pending/tasks.md"}}, []string{flight, launch}, false},
+		"the default root once another is set": {"docs/specs", [][]string{{demoLedger}}, []string{task, flight, launch}, false},
+		"one where no root is known":           {"", [][]string{{demoLedger}}, []string{task, flight, launch}, false},
+	} {
+		for _, branch := range c.branches {
+			f, _, sw, j := fixtures(branch)
+			j.Settings = func(context.Context, *call.Session, Layer) (Config, error) { return Config{SpecRoot: c.root}, nil }
+			f.files = map[string][]byte{}
+			before := headC
+			for i, paths := range c.commits {
+				sha := string(rune('d'+i)) + headD[1:]
+				f.state.Commits = append(f.state.Commits, forge.CommitState{SHA: sha, Checks: green("lint", "test")})
+				f.state.HeadSHA, f.paths[sha] = sha, paths
+				for _, p := range paths {
+					f.files[before+":"+p], f.files[sha+":"+p] = was, now
+				}
+				before = sha
+			}
+			v, err := j.Verdict(t.Context(), "/wt", "acme/widgets", "7")
+			detail := v.condition("cadence").Detail
+			if err != nil || v.failed("cadence") == c.ok || strings.Contains(detail, "not the unit's own ledger") == c.ok {
+				t.Errorf("%s, on %s: %+v, %v", name, branch, v, err)
+			}
+			if c.ok {
+				continue
+			}
+			j.Moved = headC + ".." + f.state.HeadSHA
+			if _, _, err := j.Judge(t.Context(), "/wt", "acme/widgets", "7", map[string]bool{"ci": true, "cadence": true}); err != nil || len(sw.observed) != 1 {
+				t.Fatalf("%s, on %s: %v, observed %+v", name, branch, err, sw.observed)
+			}
+			if o := sw.observed[0]; o.Differs != "cadence" || slices.ContainsFunc(Slice.Intended, func(d liveswitch.Intended) bool { return d.Excuses(o.Case) }) {
+				t.Errorf("%s, on %s: observed %+v", name, branch, o)
 			}
 		}
 	}

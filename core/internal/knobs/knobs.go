@@ -48,8 +48,15 @@ func resolveAt(ctx context.Context, root string, at layers, key, kind string, ty
 		return "", fmt.Errorf("setting name %q is malformed", key)
 	}
 	args := append([]string{filepath.Join(root, "scripts", "resolve-config-knob.sh"), "--key", key, "--type", kind}, typeArgs...)
+	// The resolver takes no strict arm for a path, which is unset by default:
+	// unset reads as empty.
+	if kind == "path" {
+		args = append(args, "--fallback", "")
+	} else {
+		args = append(args, "--no-degrade")
+	}
 	//nolint:gosec // G204: the resolver under the root the operator named, with a key checked against keyShape and type arguments its caller checked.
-	cmd := exec.CommandContext(ctx, "/bin/sh", append(args, "--no-degrade")...)
+	cmd := exec.CommandContext(ctx, "/bin/sh", args...)
 	cmd.Env = environment(root)
 	switch {
 	case at.none:
@@ -172,21 +179,11 @@ func posInt(key, v string) (int, error) {
 // layer's entries joined so no layer drops another's. No checkout's working
 // tree or machine-local file is read; a nil layer is a ref committing none.
 func ListsCommitted(ctx context.Context, root string, layer []byte, keys ...string) (map[string][]string, error) {
-	at := layers{none: true}
-	if layer != nil {
-		dir, err := os.MkdirTemp("", "planwright-layer-")
-		if err != nil {
-			return nil, err
-		}
-		defer func() { _ = os.RemoveAll(dir) }()
-		if err := os.Mkdir(filepath.Join(dir, ".claude"), 0o700); err != nil {
-			return nil, err
-		}
-		if err := os.WriteFile(filepath.Join(dir, ".claude", "planwright.yml"), layer, 0o600); err != nil {
-			return nil, err
-		}
-		at = layers{repo: dir}
+	at, done, err := committedLayer(layer)
+	if err != nil {
+		return nil, err
 	}
+	defer done()
 	lists := make(map[string][]string, len(keys))
 	for _, key := range keys {
 		v, err := resolveAt(ctx, root, at, key, "globlist", "--union")
@@ -196,6 +193,39 @@ func ListsCommitted(ctx context.Context, root string, layer []byte, keys ...stri
 		lists[key] = strings.Fields(v)
 	}
 	return lists, nil
+}
+
+// PathCommitted reads a path setting from the same layers as ListsCommitted,
+// empty when none sets it. The value is as written: what it names is the
+// caller's to judge.
+func PathCommitted(ctx context.Context, root string, layer []byte, key string) (string, error) {
+	at, done, err := committedLayer(layer)
+	if err != nil {
+		return "", err
+	}
+	defer done()
+	return resolveAt(ctx, root, at, key, "path")
+}
+
+// committedLayer writes layer where the resolver reads a repository layer, in
+// a directory done removes. A nil layer leaves the repository's layers out.
+func committedLayer(layer []byte) (at layers, done func(), err error) {
+	if layer == nil {
+		return layers{none: true}, func() {}, nil
+	}
+	dir, err := os.MkdirTemp("", "planwright-layer-")
+	if err != nil {
+		return layers{}, nil, err
+	}
+	done = func() { _ = os.RemoveAll(dir) }
+	if err = os.Mkdir(filepath.Join(dir, ".claude"), 0o700); err == nil {
+		err = os.WriteFile(filepath.Join(dir, ".claude", "planwright.yml"), layer, 0o600)
+	}
+	if err != nil {
+		done()
+		return layers{}, nil, err
+	}
+	return layers{repo: dir}, done, nil
 }
 
 // BaseList reads a list setting from the core and adopter layers alone, so

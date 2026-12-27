@@ -66,7 +66,7 @@ func ready() Input {
 		},
 		Whole: true,
 	}
-	return Input{State: st, Runs: []store.StepRun{converged("000001", headC)}}
+	return Input{State: st, Runs: []store.StepRun{converged("000001", headC)}, Config: Config{SpecRoot: "specs"}}
 }
 
 func TestAReadyInputIsReady(t *testing.T) {

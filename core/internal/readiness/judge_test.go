@@ -154,7 +154,7 @@ func fixtures(branch string) (*forgeFixture, *storeFixture, *switchFixture, *Jud
 		approvals: map[string][]store.FlipApproval{},
 	}
 	sw := &switchFixture{}
-	j := &Judge{Forge: f, Store: s, Switch: sw, Settings: func(context.Context, *call.Session, Layer) (Config, error) { return Config{}, nil }}
+	j := &Judge{Forge: f, Store: s, Switch: sw, Settings: func(context.Context, *call.Session, Layer) (Config, error) { return Config{SpecRoot: "specs"}, nil }}
 	return f, s, sw, j
 }
 

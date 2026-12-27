@@ -7,6 +7,7 @@ package readiness
 import (
 	"fmt"
 	"io"
+	"path"
 	"regexp"
 	"slices"
 	"sort"
@@ -19,7 +20,7 @@ import (
 )
 
 // Kind is the kind of unit a pull request carries. It is named in the
-// verdict and decides nothing in it.
+// verdict, and all it decides there is which spec's ledger a unit parks in.
 type Kind string
 
 // The kinds of unit.
@@ -31,7 +32,8 @@ const (
 )
 
 var (
-	specTaskBranch = regexp.MustCompile(`^planwright/[a-z0-9][a-z0-9-]*/task-[0-9]+(\.[0-9]+)?(-[0-9]+(\.[0-9]+)?)?$`)
+	specName       = regexp.MustCompile(`^[a-z0-9][a-z0-9-]*$`)
+	specTaskBranch = regexp.MustCompile(`^planwright/([a-z0-9][a-z0-9-]*)/task-[0-9]+(\.[0-9]+)?(-[0-9]+(\.[0-9]+)?)?$`)
 	flightBranch   = regexp.MustCompile(`^planwright/flight/[a-z0-9]([a-z0-9-]*[a-z0-9])?$`)
 	objectName     = regexp.MustCompile(`^([0-9a-f]{40}|[0-9a-f]{64})$`)
 )
@@ -83,6 +85,9 @@ type Config struct {
 	// ExcludedChecks are <workflow>/<check> names describing the base, not
 	// the pull request, matched exactly against a workflow's check runs only.
 	ExcludedChecks []string
+	// SpecRoot is the directory of the repository that holds its specs, empty
+	// when none is known.
+	SpecRoot string
 }
 
 // Approval is an operator approval record for a pull request's ready flip.
@@ -372,6 +377,21 @@ func ciCondition(st forge.State, head int, cfg Config) Condition {
 // but it leaves a review standing only when it is a park (Input.Parks).
 func bookkeeping(p string) bool { return strings.HasSuffix(p, "/tasks.md") }
 
+// ledgerOf names the spec whose ledger every path is: a tasks.md in the
+// spec's own directory, directly under the spec root. When spec is not empty
+// it is the only one that will do. It is empty when a path is anything else.
+func ledgerOf(root, spec string, paths []string) string {
+	for _, p := range paths {
+		dir := path.Dir(p)
+		name := path.Base(dir)
+		if root == "" || path.Base(p) != "tasks.md" || path.Dir(dir) != root || !specName.MatchString(name) || spec != "" && name != spec {
+			return ""
+		}
+		spec = name
+	}
+	return spec
+}
+
 // changesCode reports whether a commit changes code, and false with ok false
 // when its files were not read.
 func changesCode(c forge.CommitState) (code, ok bool) {
@@ -476,6 +496,12 @@ func cadenceCondition(in Input) (Condition, string, int) {
 		c.Detail = fmt.Sprintf("the reviewed head of run %s is not in the pull request", chosen.Run)
 		return c, "", 0
 	}
+	// A spec task parks in its own spec's ledger. Another unit has none named
+	// for it, so the first one it parks in is its only one.
+	spec := ""
+	if m := specTaskBranch.FindStringSubmatch(st.Head); m != nil {
+		spec = m[1]
+	}
 	since := st.Commits[at+1:]
 	parked := 0
 	for _, cm := range since {
@@ -489,6 +515,10 @@ func cadenceCondition(in Input) (Condition, string, int) {
 			return c, "", 0
 		case len(cm.Paths) == 0:
 			continue
+		}
+		if spec = ledgerOf(in.Config.SpecRoot, spec, cm.Paths); spec == "" {
+			c.Detail = fmt.Sprintf("commit %s, since the reviewed head %s, changes a tasks.md that is not the unit's own ledger", short(cm.SHA), short(head))
+			return c, "", 0
 		}
 		park, read := in.Parks[cm.SHA]
 		switch {
