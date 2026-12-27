@@ -59,9 +59,10 @@ THE EVIDENCE file (collect writes it; a fixture may stand in) opens with
                                       COPIED path carries the path it came
                                       from when the forge's file list
                                       named one
-  check<TAB><name><TAB><state>[<TAB>status]
+  check<TAB><name><TAB><state>[<TAB>status|renamed]
                                       one per individual check context, a
-                                      commit status marked so; its latest run only (a re-run
+                                      commit status and a check scripts/check-runs.jq
+                                      calls renamed marked so; its latest run only (a re-run
                                       supersedes the runs before it), but
                                       not a check ready_base_state_checks
                                       names (it describes the base), nor a

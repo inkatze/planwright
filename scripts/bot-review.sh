@@ -42,8 +42,8 @@ Usage:
   bot-review.sh judge --evidence <file>
       judge those rows with the head's own, `head<TAB><sha>`,
       `optout<TAB>pr-agent`, `require<TAB>pr-agent[<TAB><starts>]` and
-      `check<TAB><name><TAB><state>[<TAB>status]` (scripts/check-runs.jq,
-      bot_review_rows). The first line is one of
+      `check<TAB><name><TAB><state>[<TAB>status|renamed]`
+      (scripts/check-runs.jq, bot_review_rows). The first line is one of
         reviewed<TAB>check|marker|cubic   exit 0
         unsettled<TAB><name> is <state>   exit 4: a PR-Agent check of the head
                                           has not finished, or failed
@@ -60,7 +60,8 @@ Usage:
 A HEAD IS REVIEWED by any one of
   - a check run named PR-Agent on it that finished SUCCESS or NEUTRAL, or
     SKIPPED with the opt-out row. The check decides alone, whatever the
-    comments say. A commit status of that name is no run;
+    comments say. A commit status of that name is no run, and neither is a
+    check whose name has a tab or a line break right after PR-Agent;
   - a run a comment started (event issue_comment), whose check sits on another
     commit, on a head with no PR-Agent check of its own unless the opt-out
     row is there: the latest marker github-actions[bot] wrote for the attempt
@@ -206,7 +207,7 @@ function run_of_head(    i, n, k, m, a, at, latest, order, r, others) {
 $1 == "head" { head = $2 }
 $1 == "optout" && $2 == "pr-agent" { optout = 1 }
 $1 == "require" && $2 == "pr-agent" { starts = $3 }
-$1 == "check" && $4 != "status" && pr_agent($2) { name[++ncheck] = $2; state[ncheck] = $3 }
+$1 == "check" && $4 == "" && pr_agent($2) { name[++ncheck] = $2; state[ncheck] = $3 }
 $1 == "botmark" { mark[++nmark] = $2 "\t" $3 "\t" $4 "\t" $5 "\t" $6 "\t" ($7 == "" ? $2 : $7) }
 $1 == "botattempt" { attempt[$2] = $3 "\t" $4 "\t" $5 "\t" $6 }
 $1 == "botreview" && $2 == bot && $3 != "" { rev[++nrev] = $3 }

@@ -44,6 +44,12 @@ if [ "$(grep -cE "$EVIDENCE_READ|actions/runs" "$tmp/calls")" = 1 ] && grep -q '
 forge_reset
 checks "$BUILD" "$(agent_check COMPLETED NEUTRAL)"
 both "a PR-Agent check that finished neutral" yes
+# The name counts as GitHub gave it, whatever a row shows in place of a tab.
+for name in 'PR-Agent (full)=yes' 'PR-Agent\tx=no' 'PR-Agent\nx=no' 'PR-Agent\rx=no' 'PR-Agent\t=no' 'PR-Agent\n=no' 'PR-Agent\r=no'; do
+  forge_reset
+  checks "$BUILD" "$(agent_check COMPLETED SUCCESS | jq -c ".name = \"${name%=*}\"")"
+  both "a green check named ${name%=*}" "${name##*=}"
+done
 forge_reset
 checks "$BUILD" "$(agent_check IN_PROGRESS '')"
 both "a PR-Agent check still running" no
