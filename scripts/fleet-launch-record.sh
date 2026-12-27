@@ -706,6 +706,9 @@ while IFS= read -r w; do
   # An argument need not be a path, and one that is there is taken for one.
   if [ -f "$f" ] || { [ ! -e "$f" ] && [ "$f" = "$w" ]; }; then
     printf '%s\n' "$f" >>"$work/hook-files"
+  elif [ "$k" = A ] && [ "$(cd -P -- "$f" 2>/dev/null && pwd -P)" = "$cwd" ]; then
+    # The launch folder itself: planwright's own guards are given it.
+    :
   else
     case $k:$w in S:* | A:*/*) hooks_open=1 ;; esac
   fi

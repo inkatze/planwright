@@ -1712,7 +1712,8 @@ difference, so the restart is refused. That holds for a settings file that does
 not parse, a link that leads out of a plugin, an option this list does not know
 with a path after it, and a hook command in any but a plain form. Plain is a
 script by its path, or `sh`, `bash`, `dash`, `zsh`, `python3`, `node`, `ruby` or
-`perl` with a script and no option before it, each with plain arguments; quotes;
+`perl` with a script and no option before it, each with plain arguments, a
+folder other than the launch folder not among them; quotes;
 `$HOME`, `$CLAUDE_PROJECT_DIR` and `$CLAUDE_PLUGIN_ROOT`; several of those joined
 by `;`, `|`, `||` or `&&`; and `echo`, `exit` and `>&2`. A hook that needs more
 can put it in a script of its own.

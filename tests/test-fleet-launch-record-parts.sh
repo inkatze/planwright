@@ -87,6 +87,8 @@ counts 'settings hook scripts' "$root/scripts/unrelated.sh" 'exit 1'
 hook '{"command":"${CLAUDE_PROJECT_DIR}/h.py; true || sh plain.py | $HOME/.claude/scripts/gate.sh"}'
 counts 'settings hook scripts' "$wt/h.py" 'exit 1'
 counts 'settings hook scripts' "$wt/plain.py" 'exit 1'
+hook "$(jq -cn --arg w "$wt" '{command:("\"$CLAUDE_PLUGIN_ROOT\"/scripts/unrelated.sh \u0027" + $w + "\u0027 --more")}')"
+counts 'settings hook scripts' "$root/scripts/unrelated.sh" 'exit 1'
 hook '{"command":"true && echo done >&2"}'
 write || fail "l8: the record could not be written"
 out=$(lr check) || fail "l8: a hook of words the shell knows itself is clear, got: $out"
