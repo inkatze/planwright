@@ -1,7 +1,7 @@
 # Guard Coverage — Test Spec
 
 **Status:** Ready
-**Last reviewed:** 2026-12-03
+**Last reviewed:** 2026-12-26
 **Format-version:** 2
 **Execution:** derived — see the status render
 
@@ -125,6 +125,39 @@ plausibly-bounded per-file time for a known test. The real suite runs
 green under the committed budgets in CI (no second suite invocation).
 Runs in the `check` aggregate.
 
+**Superseded-by: REQ-E1.5** (2026-12-24): its entry replaces this one.
+
+### REQ-E1.5 — test-time gate with runner speed divided out [test]
+
+Fixture timing reports in `tests/test-check-test-time.sh`. *Budgets:* a file, a
+mean or a slowest shard at or over its budget fails in CI mode, and a file or a
+slowest shard at or over its budget only warns in local mode; under all three
+the gate passes; a report missing an entry for a discovered file, or an empty or
+malformed one, exits 2; the capture round-trip test of the superseded entry
+stays, in `tests/test-run-tests.sh`. *Runner speed:* the same code with one
+shard on a slow runner passes, the mean as measured still printed; a third of
+the files 1.5 times slower fails on the mean, on fast runners too; files that
+usually take under a second do not move a shard's speed. *Shared slowdown:*
+every test three times slower passes and warns, in the log and in the run's
+step summary; the warning starts exactly at its figure and not just under it, does
+not hide a budget failure beside it, and is not given for an unsharded run.
+*Tables:* a missing, empty, cut short, non-numeric or zero speed table, a missing
+duration table, one that times under half of a shard's files, and a budget file
+whose `suite_slowdown_warn` is missing, not over 1, not a number or set twice
+each exit 2. The committed tables are read by default for the real suite, which
+runs green under the committed budgets in CI with no second suite invocation.
+Runs in the `check` aggregate and in CI's `check` job. *No case yet covers* the
+mean only warning in local mode, a bad table in local mode, a report whose files
+all usually take under a second, or the slowdown warning on one planned shard.
+*A slow file the pull request does not change,* in cases that come with
+core-rewrite Task 15 (core-rewrite REQ-G1.19's test entry has them too): at or
+over its budget it is run once more, that one file only, both times are in the
+log, and the pull request does not fail for it; a second run that fails or cannot
+be made is named in the log, and the pull request passes; a file the pull request
+changes still fails it; a run of main fails, whoever changed the file; a pull
+request that changed no test file fails on the mean and on the slowest shard; one
+whose diff cannot be read fails.
+
 ### REQ-E1.2 — straggler split [test]
 
 The post-split suite passes with the assertion count (emitted verdict
@@ -139,8 +172,10 @@ the Task 6 PR.
 
 `doctrine/discovery-rigor.md`'s Performance lens names test/CI
 ergonomics an explicit lens target for reviewers, noting the mechanical
-catch is REQ-E1.1's gate. Existence and wording of the amendment is the
+catch is REQ-E1.5's gate. Existence and wording of the amendment is the
 verification, reviewed at kickoff of the amendment.
+*(Amended at amendment 2 2026-12-24: names REQ-E1.5, which supersedes
+REQ-E1.1.)*
 
 ### REQ-E1.4 — per-file early-warning band [test]
 
@@ -148,10 +183,14 @@ Fixture timing reports in `tests/test-check-test-time.sh`: a file between
 the warn line and the budget exits 0 in both modes with a warning naming
 the file, its time and the budget; a file exactly at the warn line warns
 and one just under it does not; a file at or over the budget produces only
-the REQ-E1.1 failure, with no second warning line for it; the annotation
+the REQ-E1.5 failure, with no second warning line for it; the annotation
 form appears only with `GITHUB_ACTIONS=true`; a budget file with
 `warn_percent` missing, 0, 100, negative or non-numeric exits 2. Runs in
 the suite, so in CI via `mise run check`.
+*(Amended at amendment 2 2026-12-24: names REQ-E1.5, which supersedes
+REQ-E1.1; from core-rewrite Task 15 on, a file at or over the budget that the
+pull request does not change produces REQ-E1.5's report instead of the failure,
+also without a warning line.)*
 
 ## REQ-F — Drift tethers
 
@@ -229,11 +268,13 @@ Each guard this spec ships has a fixture proving it exits non-zero on
 its vacuous-input case — a zero-hash seed file (B1.1), an unparseable
 workflow (C1.2) or `mise.toml` and zero workflow roots (D1.1), an
 unparseable `pre-push` stdin refspec (A1.2), a timing report missing a
-discovered file (E1.1), a zero-row reference table (F1.2/F1.3), a
+discovered file (E1.5), a zero-row reference table (F1.2/F1.3), a
 missing README (F1.1), a zero-file shebang enumeration
 for the CDPATH check (G1.2), a zero-task parse for the registration
 check (H1.2), or a failed fixture setup — rather than passing
 vacuously.
+*(Amended at amendment 2 2026-12-24: names REQ-E1.5, which supersedes
+REQ-E1.1.)*
 
 ### REQ-H1.4 — dependency freshness by a bot [test]
 

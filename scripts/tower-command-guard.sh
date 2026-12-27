@@ -1357,6 +1357,140 @@ guard_claude() {
   return 0
 }
 
+# The planwright scripts that run a command or a file their call names.
+# handed_call passes the forms that name none and those a guard judges by rules
+# of its own; a script added here with no arm there asks for every call but a
+# bare or --help one.
+HANDED_SCRIPTS='base-merge-test behavioral-eval bounded-run check-bash32 check-core-pin check-diff-scoped check-entry-points check-guard-wiring check-hook-contracts check-panel-mod check-test-hermeticity compute-route core-compare core-compare-calls core-install-smoke deliver detached-run fleet-attention-watch fleet-dispatch-env fleet-dispatch-headless fleet-remote fleet-streamjson fleet-usage-mirror full-suite-run install-smoke mc-eval-cadence mc-kb measure-test-time orchestrate-meta-step pr-agent-review prompt-eval review-backtest review-backtest-refresh review-loop review-reverify run-tests smoke-worker-dispatch step-run step-run-shell substrate-attribute substrate-bakeoff substrate-partition tmux-launch-stub-tmux tmux-launch-stub-worker tmux-stub trial-restarts'
+
+# handed_script <path>: 0 when <path> is one of HANDED_SCRIPTS, its name left
+# in HANDED: by name under any casing a case-insensitive filesystem runs, or as
+# a link of the copy under a root handed_roots lists.
+handed_script() {
+  local p=$1 s root
+  for s in $HANDED_SCRIPTS; do
+    HANDED=$s
+    ci_has "${p##*/}" "$s.sh" && return 0
+  done
+  case $p in
+    /*) ;;
+    *) p=$HOOK_CWD/$p ;;
+  esac
+  handed_roots
+  while IFS= read -r root; do
+    [ -n "$root" ] || continue
+    for s in $HANDED_SCRIPTS; do
+      HANDED=$s
+      [ ! "$p" -ef "$root/scripts/$s.sh" ] || return 0
+    done
+  done <<EOF
+$HANDED_ROOTS
+EOF
+  return 1
+}
+
+# handed_call <index>: 0 when the script call whose path is word <index> of the
+# current simple command names a command or a file for the script to run, or
+# holds a word this cannot read, so the call is left to the permission prompt.
+handed_call() {
+  local i=$1 j a extra=0
+  handed_script "${cw[i]}" || return 1
+  [ $((i + 1)) -lt "$cwn" ] || return 1
+  for ((j = i + 1; j < cwn; j++)); do
+    [ -z "${csub[j]-}" ] || return 0
+    word_unresolved "${cw[j]}" "${cdyn[j]}" "${cglob[j]}" "${cx[j]}" && return 0
+  done
+  a=${cw[i + 1]}
+  if [ $((i + 2)) -eq "$cwn" ]; then
+    case $a in --help | -h) return 1 ;; esac
+  fi
+  case $HANDED:$a in
+    detached-run:status) return 1 ;;
+    # --check runs nothing, whatever follows it.
+    fleet-dispatch-env:--print | fleet-dispatch-env:--emit-launch | fleet-dispatch-env:--check) return 1 ;;
+    core-compare:judge | substrate-bakeoff:validate | substrate-bakeoff:render) return 1 ;;
+    core-compare:check) [ $((i + 2)) -lt "$cwn" ] || return 1 ;;
+    fleet-dispatch-headless:launch | fleet-dispatch-headless:status | fleet-dispatch-headless:stop) return 1 ;;
+    fleet-usage-mirror:write) return 1 ;;
+    fleet-usage-mirror:statusline) [ $((i + 2)) -lt "$cwn" ] || return 1 ;;
+    review-loop:begin | review-loop:end | review-loop:finish) return 1 ;;
+    install-smoke:--modes | measure-test-time:--repeats | trial-restarts:--say)
+      [ $((i + 3)) -ne "$cwn" ] || return 1
+      ;;
+    fleet-streamjson:launch | fleet-streamjson:recover | orchestrate-meta-step:dispatch)
+      # Past its `--`, only the options that pick a model pass, each with its
+      # one value.
+      for ((j = i + 2; j < cwn; j++)); do
+        case $extra:${cw[j]} in
+          0:--) extra=1 ;;
+          0:*) ;;
+          1:--model | 1:--fallback-model | 1:--effort) extra=2 ;;
+          1:--model=* | 1:--fallback-model=* | 1:--effort=*) ;;
+          2:[!-]*) extra=1 ;;
+          *) return 0 ;;
+        esac
+      done
+      return 1
+      ;;
+    # revert runs the command its log entry holds.
+    mc-kb:revert) return 0 ;;
+    mc-kb:append) return 1 ;;
+    fleet-streamjson:_*) return 0 ;;
+    fleet-streamjson:*) return 1 ;;
+    step-run:* | step-run-shell:*)
+      # They run the commands a worktree's steps declare. A guard with rules
+      # for the step scripts judges the call by those; without them only an
+      # audit, which runs no step, passes.
+      declare -F step_call_ok >/dev/null && return 1
+      [ "$a" != audit ] && [ "$a:${cw[i + 3]-}" != --worktree:audit ] || return 1
+      ;;
+    base-merge-test:* | check-bash32:* | check-core-pin:* | check-diff-scoped:* | check-entry-points:* | \
+      check-guard-wiring:* | check-hook-contracts:* | fleet-attention-watch:* | \
+      fleet-remote:* | mc-eval-cadence:* | mc-kb:* | review-backtest:* | review-backtest-refresh:* | \
+      review-loop:start | smoke-worker-dispatch:* | substrate-attribute:* | substrate-partition:*)
+      for ((j = i + 1; j < cwn; j++)); do
+        case $HANDED:${cw[j]} in
+          check-bash32:--bash* | check-diff-scoped:--runner* | check-hook-contracts:--hooks*) return 0 ;;
+          check-core-pin:--root* | check-guard-wiring:--repo-root*) return 0 ;;
+          smoke-worker-dispatch:--root* | smoke-worker-dispatch:--corpus*) return 0 ;;
+          check-entry-points:--repo-root* | check-entry-points:--record*) return 0 ;;
+          fleet-attention-watch:--on-change*) return 0 ;;
+          # A guard with rules for the base-sync scripts judges the call by those.
+          base-merge-test:--test*) declare -F bound_call_ok >/dev/null || return 0 ;;
+          # compute runs the named worktree's commit, or its test file.
+          fleet-remote:compute) extra=1 ;;
+          fleet-remote:--worktree* | fleet-remote:--test*) [ "$extra" = 0 ] || return 0 ;;
+          mc-eval-cadence:--fixture* | substrate-attribute:--repo-root* | substrate-partition:--repo-root*) return 0 ;;
+          mc-kb:cmd:*) return 0 ;;
+          review-backtest:--reviewer | review-backtest:--reviewer=*) return 0 ;;
+          review-backtest-refresh:--annotate-cmd* | review-loop:--gate-file*) return 0 ;;
+        esac
+      done
+      # Unless --list comes first, it runs the tests its paths select.
+      [ "$HANDED" = check-diff-scoped ] && [ "$a" != --list ] || return 1
+      ;;
+    run-tests:*)
+      for ((j = i + 1; j < cwn; j++)); do
+        case ${cw[j]} in
+          --plan-shards | --shard=*) ;;
+          --shard) j=$((j + 1)) ;;
+          *) return 0 ;;
+        esac
+      done
+      return 1
+      ;;
+  esac
+  return 0
+}
+
+# handed_roots: the roots handed_script compares links against, the two
+# is_planwright_script approves scripts under.
+handed_roots() {
+  cache_plugin_root
+  HANDED_ROOTS="$PLUGIN_ROOT_CACHED
+$(repo_root_of "$HOOK_CWD")"
+}
+
 guard_bashsh() {
   # Only `bash <planwright-script> [args]` / `sh <planwright-script> [args]`;
   # any option (notably -c / -ec) defers. The script must canonicalize inside
@@ -1367,7 +1501,7 @@ guard_bashsh() {
   esac
   SCRIPT_HAS_NEXT=0 SCRIPT_NEXT=''
   [ "$cwn" -lt 3 ] || SCRIPT_HAS_NEXT=1 SCRIPT_NEXT=${cw[2]}
-  is_planwright_script "${cw[1]}" "$HOOK_CWD"
+  is_planwright_script "${cw[1]}" "$HOOK_CWD" && ! handed_call 1
 }
 
 # guard_setsid: mission-control mode only, the detached form the skill starts
@@ -1388,7 +1522,7 @@ guard_setsid() {
   esac
   SCRIPT_HAS_NEXT=0 SCRIPT_NEXT=''
   [ "$cwn" -le $((i + 1)) ] || SCRIPT_HAS_NEXT=1 SCRIPT_NEXT=${cw[i + 1]}
-  is_planwright_script "${cw[i]}" "$HOOK_CWD"
+  is_planwright_script "${cw[i]}" "$HOOK_CWD" && ! handed_call "$i"
 }
 
 # ci_has <word> <glob>...: whether the word matches any glob, ignoring case.
@@ -3075,7 +3209,7 @@ verify_simple() {
     */*)
       SCRIPT_HAS_NEXT=0 SCRIPT_NEXT=''
       [ "$cwn" -lt 2 ] || SCRIPT_HAS_NEXT=1 SCRIPT_NEXT=${cw[1]}
-      is_planwright_script "$verb" "$HOOK_CWD" && return 0
+      is_planwright_script "$verb" "$HOOK_CWD" && ! handed_call 0 && return 0
       return 1
       ;;
   esac

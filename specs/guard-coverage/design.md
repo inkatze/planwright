@@ -1,7 +1,7 @@
 # Guard Coverage — Design
 
 **Status:** Ready
-**Last reviewed:** 2026-12-03
+**Last reviewed:** 2026-12-26
 **Format-version:** 2
 **Execution:** derived — see the status render
 
@@ -306,6 +306,14 @@ location pinned.)*
 failing, once a file reaches a committed fraction of the per-file budget;
 the fail boundary, the CI-fails and local-warns split and every other
 property above stand.
+
+**Superseded-by: D-18** (2026-12-24), in part: the suite-total budget is
+replaced by a mean per file and a per-shard budget; the mean is judged with
+runner speed divided out instead of as measured, so its headroom is a few
+percent and the 30 to 50% stays for files and shards; and from core-rewrite
+Task 15 on, a slow file that a pull request does not change does not fail that
+pull request. The per-file budget, the report-driven wiring, the CI-fails and
+local-warns split and every other property above stand.
 
 **Alternatives considered:**
 - Warn-then-fail grace band. Rejected because: the warn band is where
@@ -652,7 +660,106 @@ committed file, so freshness costs one weekly pull request per ecosystem
 to merge and no infrastructure; the July objection to auto-bumping, a
 silent pin bump, does not apply to a pull request a human merges.
 
+### D-18: Runner speed is divided out of the mean test time  (N)
+
+**Decision:** `check:test-time` judges the mean time per file with each
+report's runner speed divided out, as pull request 1355 built it (commit
+`fa8e2fdcd`). The per-file and per-shard budgets stay judged as measured.
+
+*How speed is measured.* `config/test-durations.tsv` holds each file's usual
+time, and `config/test-group-speeds.tsv` the shard speeds of main's recent runs
+(fifteen when drafted). A shard's speed is the median of its files' measured
+times over their usual ones, files that usually take under a second left out,
+divided by the average of main's recent shard speeds; a few slower files do not
+move it. The gate's log calls a shard a group. One command,
+`mise run test:refresh-durations`, rebuilds the two tables together.
+
+*The mean's headroom.* With runner speed divided out a few percent is enough:
+the limit when drafted, 13.5 s, is 2.8% over the slowest of those runs
+(13.13 s). What the limit means also rests on the two tables, so a refresh
+moves it without an edit to any budget.
+
+*The warning.* A slowdown shared by all tests is divided out with the runner's
+speed. The gate therefore compares the shards' average speed with main's recent
+average, and warns from `suite_slowdown_warn` on (1.15 when drafted, kept in
+`config/test-time-budget.yml` beside the budgets). It never fails for it: of 35
+recorded runs three reached 1.15, all because of slow runners (in the highest,
+1.267, about 3% was the run's own code).
+
+*The mean and the shards.* The mean per file replaced the suite total on
+2026-11-01 (pull request 779), because a total grows with every file added; the
+per-shard budget came with the sharded runs. D-14 and the scope already name both; REQ-E1.1 and
+D-8 were never updated, which this decision corrects. D-14's reason for no warn
+band on the mean, that it sits near 77% of its budget, is out of date: the
+fifteen runs sit at 91 to 97%, so such a band would warn on every run.
+
+*A slow file the pull request does not change.* From the merge of core-rewrite
+Task 15 on, which builds it, such a file is run once more and reported, and does
+not fail that pull request for its own time (core-rewrite REQ-G1.4). It holds on
+pull requests only: on every other CI run, main's among them, such a file still
+fails, and the mean and the slowest shard fail a pull request whatever files it
+changes (core-rewrite REQ-G1.19 and D-54). That both times are reported is added
+here. Until then it fails like any other.
+*(Supersedes D-8 in part: the suite total, judging the mean as measured, the
+mean's headroom, and failing a pull request for a file it does not change.)*
+
+*What the gate cannot see:*
+
+- A suite that grows by adding files no longer fails on its total time. CI adds
+  shards up to `shard_count_max`, and only then does the per-shard budget show
+  the growth. When drafted CI already ran the most Linux shards allowed, ten.
+- A slowdown shared by all tests only warns, and fails only once it takes a
+  file or a shard over its own budget. Added to those 35 runs, one of 15%
+  would have warned on 23 and one of 30% on all; a smaller one mostly goes
+  unseen.
+- Fast runners hide it further: in a made-up run with every test 1.3 times
+  slower on fast runners, the gate passes without a warning, where the gate
+  before this change failed.
+- The per-file and per-shard budgets still include machine speed: a slow runner
+  can fail them, and a fast one can hide a slower file.
+- From core-rewrite Task 15 on, a file that gets slow through a change
+  elsewhere, in a script it calls for example, is only reported on that pull
+  request, and fails main's own run after the merge if it is really slow.
+- A slowdown in a few files fails the mean only once it adds about 0.4 to
+  1.1 s to it, at the drafted limit. One in many files needs more, since it also moves the median
+  that stands for runner speed.
+- An unsharded run gets no slowdown warning, being one machine.
+- Only Linux shards are judged, on main too, so a slowdown on macOS or Alpine
+  alone is not seen.
+- A refresh of the tables after a slowdown makes it the new normal for the
+  warning, which stops. The mean is then measured against the slower times, so
+  unrelated pull requests start to fail if the slowdown is larger than the
+  budget's margin.
+- Damage to the tables can go unnoticed: two that do not belong together, after
+  a hand edit for example, or a speed row that lost its last columns.
+
+*Where it stops instead.* If more than half of a shard's files are new or
+renamed, the gate exits 2. The refresh reads main's runs only, so it cannot
+supply times for files that exist only on the branch, and no other way out is
+documented yet.
+
+*Human-selected 2026-12-25:* a slowdown shared by all tests only warns; the mean
+stays at 13.5 s; the per-file and per-shard budgets stay judged as measured for
+now; and the figures stay in the budget file.
+
+**Alternatives considered:**
+- Keep judging the time as measured and raise the budget. Rejected because:
+  runners differ by about 1.7 times, so a budget that lets slow ones pass also
+  hides slower tests on fast ones. Two runs of main that passed every test
+  measured 14.957 s and 15.937 s, over even the raised budget of 14.0 s.
+- Fail on a slowdown shared by all tests. Rejected because: one run cannot tell
+  it from slow runners, and all three of the 35 runs that would have failed at
+  1.15 were slow runners.
+
+**Chosen because:** a build should fail for slower tests and not for the
+machine it drew. The price is that a slowdown shared by all tests does not fail;
+a large one stays in view through a warning that shows on most runs until the
+tables are refreshed.
+
 ## Changelog
+
+- 2026-12-24 (amendment 2, meaning-class): D-18 added and D-8 marked superseded
+  in part, a second time; REQ-E1.5 carries it.
 
 - 2026-12-03 (amendment 1, meaning-class): D-15 to D-17 added for stack
   adoption, D-17 superseding D-13 in part; REQ-I1.1 to REQ-I1.4,

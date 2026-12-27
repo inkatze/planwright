@@ -67,11 +67,7 @@ func newService(t *testing.T) serviceSetup {
 	if err := os.Symlink(filepath.Join(repo(t), "config"), filepath.Join(h.root, "config")); err != nil {
 		t.Fatal(err)
 	}
-	h.open(t, func(*store.Store) {})
-	oldLeave, oldScopes := leaveDir, hostScopes
-	leaveDir = func() error { return nil }
-	hostScopes = func(clock.Clock) (func(string) supervisor.Scope, error) { return nil, errors.New("a fixture host") }
-	t.Cleanup(func() { leaveDir, hostScopes = oldLeave, oldScopes })
+	freshStore(t, h.store, h.clk, 1)
 	return h
 }
 
@@ -97,10 +93,8 @@ func (h serviceSetup) run(t *testing.T, args ...string) (rc int, out, errw strin
 
 func (h serviceSetup) hook(t *testing.T, input string) (rc int, out, errw string) {
 	t.Helper()
-	old := stdin
-	stdin = strings.NewReader(input)
-	defer func() { stdin = old }()
-	return h.run(t, "hook", "pretooluse")
+	feed(strings.NewReader(input), func() { rc, out, errw = h.run(t, "hook", "pretooluse") })
+	return rc, out, errw
 }
 
 // allow enables service mode on the operator's record.
@@ -177,6 +171,7 @@ func (h serviceSetup) pushed(t *testing.T) string {
 // REQ-B1.4: a host without the operator's yes refuses to enable service mode
 // and to run the daemon; the yes is an approval record naming both.
 func TestServiceModeNeedsTheOperatorsYes(t *testing.T) {
+	t.Parallel()
 	h := newService(t)
 	current := filepath.Join(h.home, currentName)
 	approval(t, h.store, "kill", store.ActKillSwitch, store.KillSwitchTarget, "c0ffee", h.clk.Now())
@@ -209,6 +204,7 @@ func TestServiceModeNeedsTheOperatorsYes(t *testing.T) {
 
 // Withdrawing the yes takes the unit's link away and stops the daemon.
 func TestWithdrawingTheYesStopsTheDaemon(t *testing.T) {
+	t.Parallel()
 	h := newService(t)
 	h.allow(t)
 	ended := h.serve(t)
@@ -245,6 +241,7 @@ func (h serviceSetup) last(ended <-chan served) served {
 // REQ-B1.4: a daemon whose yes is withdrawn ends with the exit its unit does
 // not start it again on, though something else is in the link's place.
 func TestAWithdrawnYesKeepsItsExit(t *testing.T) {
+	t.Parallel()
 	h := newService(t)
 	h.allow(t)
 	ended := h.serve(t)
@@ -281,9 +278,12 @@ func (h serviceSetup) linked(t *testing.T, when string) {
 }
 
 // meanwhile has f happen once a starting daemon has read the operator's yes.
-func (h serviceSetup) meanwhile(f func()) {
+func (h serviceSetup) meanwhile(t *testing.T, f func()) {
+	t.Helper()
 	none := hostScopes
+	t.Cleanup(func() { hostScopes = none })
 	hostScopes = func(clk clock.Clock) (func(string) supervisor.Scope, error) {
+		hostScopes = none
 		f()
 		return none(clk)
 	}
@@ -292,6 +292,7 @@ func (h serviceSetup) meanwhile(f func()) {
 // REQ-B1.4: the unit's link stands for the operator's yes, so with none a
 // daemon makes none and takes away one it finds.
 func TestTheUnitsLinkGoesWithTheYes(t *testing.T) {
+	t.Parallel()
 	h := newService(t)
 	h.link(t)
 	if rc, _, errw := h.run(t, "service", "run"); rc != exitOff {
@@ -324,7 +325,7 @@ func TestAYesWithdrawnAsTheDaemonStartsIsNotLinkedFor(t *testing.T) {
 	h := newService(t)
 	h.allow(t)
 	approval(t, h.store, "off", store.ActHostDisable, store.CapabilityService, "c0ffee", h.clk.Now())
-	h.meanwhile(func() {
+	h.meanwhile(t, func() {
 		if rc, _, errw := h.run(t, "host", "disable", "service", "--approval", "off", "--commit", "c0ffee"); rc != exitOK {
 			t.Errorf("disable: exit %d, %q", rc, errw)
 		}
@@ -342,6 +343,7 @@ func TestAYesWithdrawnAsTheDaemonStartsIsNotLinkedFor(t *testing.T) {
 
 // A file the core did not make is not replaced by the unit's link.
 func TestTheUnitsLinkReplacesNoFile(t *testing.T) {
+	t.Parallel()
 	h := newService(t)
 	writeFile(t, filepath.Join(h.home, currentName), "mine")
 	for name, err := range map[string]error{"pointing": pointCurrent(h.home, h.root), "dropping": dropCurrent(h.home)} {
@@ -358,6 +360,7 @@ func TestTheUnitsLinkReplacesNoFile(t *testing.T) {
 // operator's record is still there to use once it can. A refused record leaves
 // no part of a link.
 func TestAHostThatCannotBeLinkedSpendsNoRecord(t *testing.T) {
+	t.Parallel()
 	h := newService(t)
 	enable := []string{"host", "enable", "service", "--approval", "yes", "--commit", "c0ffee"}
 	left := func() []string {
@@ -394,6 +397,7 @@ func TestAHostThatCannotBeLinkedSpendsNoRecord(t *testing.T) {
 }
 
 func TestTheServiceCommandsAreChecked(t *testing.T) {
+	t.Parallel()
 	h := newService(t)
 	for _, args := range [][]string{{"service"}, {"service", "start"}, {"service", "run", "now"}, {"host"}, {"host", "enable"},
 		{"host", "install", "service"}, {"host", "enable", "sandbox"}, {"host", "enable", "service", "sandbox"}, {"doctor", "host", "all"}} {
@@ -466,6 +470,7 @@ const sampled = 10
 // REQ-B1.3: the daemon decides every fixture as the hook does on its own, and
 // the hook's own comparison, which the live switch waits on, says so.
 func TestBothModesDecideAlike(t *testing.T) {
+	t.Parallel()
 	h := newService(t)
 	h.allow(t)
 	var payloads []string
@@ -574,6 +579,7 @@ func (h serviceSetup) rootOf(t *testing.T, id string) (root string) {
 
 // REQ-E1.15: with no daemon, the next core call fires the timers due.
 func TestDirectModeFiresTimersAtTheNextCall(t *testing.T) {
+	t.Parallel()
 	h := newService(t)
 	h.goLive(t)
 	h.overdue(t)
@@ -597,6 +603,7 @@ func TestDirectModeFiresTimersAtTheNextCall(t *testing.T) {
 
 // While a daemon serves, its turn is the one that runs: a hook takes none.
 func TestAHookLeavesTheInboxToTheDaemon(t *testing.T) {
+	t.Parallel()
 	h := newService(t)
 	h.goLive(t)
 	h.overdue(t)
@@ -615,6 +622,7 @@ func TestAHookLeavesTheInboxToTheDaemon(t *testing.T) {
 // A daemon the switch is not on for, one of an older service mode, carries no
 // one's inbox, so the hook still takes its turn.
 func TestAHookGoesOnBesideADaemonThatIsNotLive(t *testing.T) {
+	t.Parallel()
 	h := newService(t)
 	h.goLive(t)
 	h.overdue(t)
@@ -653,6 +661,7 @@ func (h serviceSetup) stub(t *testing.T, answer string) {
 // REQ-H1.5: as merged the switch is off, and a hook with no daemon neither
 // answers, delivers, pushes nor records anything for service mode.
 func TestWithTheSwitchOffAHookChangesNothing(t *testing.T) {
+	t.Parallel()
 	for name, live := range map[string]bool{"off": false, "on for another service mode": true} {
 		h := newService(t)
 		h.overdue(t)
@@ -686,6 +695,7 @@ func TestWithTheSwitchOffAHookChangesNothing(t *testing.T) {
 // A daemon that answers wrongly or not at all is a note on stderr: the call
 // is answered and logged as with none.
 func TestADaemonsTroubleFailsNoHook(t *testing.T) {
+	t.Parallel()
 	h := newService(t)
 	h.stub(t, "{}")
 	rc, out, errw := h.hook(t, lsCall)
@@ -780,6 +790,8 @@ func TestTheDoctorPrintsEachCapabilityAndEachLack(t *testing.T) {
 
 	h.allow(t)
 	host(t, sandbox.Host{SandboxCapable: true}, true)
+	none := hostScopes
+	t.Cleanup(func() { hostScopes = none })
 	hostScopes = func(clock.Clock) (func(string) supervisor.Scope, error) { return service.Systemd{}.Scope, nil }
 	writeFile(t, filepath.Join(h.root, "scripts", "resolve-notification-channel.sh"), "echo push\n")
 	bin := t.TempDir()
@@ -820,6 +832,7 @@ func TestTheDoctorPrintsEachCapabilityAndEachLack(t *testing.T) {
 // The unit templates start the daemon through the link host enable makes, and
 // stay off when the daemon says the operator has not enabled it.
 func TestTheUnitTemplatesStartThisDaemon(t *testing.T) {
+	t.Parallel()
 	read := func(name string) string {
 		b, err := os.ReadFile(filepath.Join(repo(t), "templates", "service", name))
 		if err != nil {
@@ -890,6 +903,7 @@ func TestAPushRunsInTheHostsEnvironment(t *testing.T) {
 
 // What a daemon or a script says reaches a terminal as text alone.
 func TestALineIsPrintable(t *testing.T) {
+	t.Parallel()
 	if got, want := oneLine("a\x1b[31m\n\tb\u009b \xff c"), "a[31m b c"; got != want {
 		t.Errorf("printed %q, want %q", got, want)
 	}
@@ -899,6 +913,7 @@ func TestALineIsPrintable(t *testing.T) {
 // compared with nothing: it says nothing about what the engine decides. The
 // words it is told by are the engine's own.
 func TestACutShortDecisionJoinsNoTrial(t *testing.T) {
+	t.Parallel()
 	whole := store.DecisionEntry{Outcome: "ask", Tier: string(engine.TierAsk), Class: "unmatched"}
 	entry := func(d engine.Decision) store.DecisionEntry {
 		return store.DecisionEntry{Outcome: string(d.Outcome), Tier: string(d.Tier), Class: d.Class}

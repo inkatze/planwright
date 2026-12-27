@@ -170,7 +170,7 @@ flat "$b" | grep -q "Do not wait on the PR's remote checks before its steps" \
 record_dir="$(dirname "$(field "$OUT" brief)")/record"
 printf '%s\n' "$post" | grep -qF "flight-record.sh render --home pr --flight-id $fid " \
   || fail "the re-emit must go only through flight-record.sh render"
-printf '%s\n' "$post" | grep -qF -- " --post-pr > '$record_dir/body.new.md' && gh pr edit <number> --repo github.com/acme/widgets --body-file '$record_dir/body.new.md'" \
+printf '%s\n' "$post" | grep -qF -- " --post-pr > $record_dir/body.new.md && gh pr edit <number> --repo github.com/acme/widgets --body-file $record_dir/body.new.md" \
   || fail "the re-emit must render with --post-pr to its own file and only then replace the PR body"
 printf '%s\n' "$post" | grep -F 'gh pr edit' | grep -q 'git push\|gh pr create\|pr-url' \
   && fail "the re-emit line must not push, create a PR, or touch pr-url again"
@@ -182,13 +182,13 @@ flat "$post" | grep -q 'any other non-zero exit from the render parks the flight
   || fail "any other failed re-render or edit must park the flight"
 flat "$post" | grep -q 'its `## Pending sign-off` heading demoted to `####`' \
   || fail "the regenerated checklist's heading must be demoted under the record's"
-printf '%s\n' "$b" | grep -qF -- "> '$record_dir/pr-url.tmp' && mv '$record_dir/pr-url.tmp' '$record_dir/pr-url'" \
+printf '%s\n' "$b" | grep -qF -- "> $record_dir/pr-url.tmp && mv $record_dir/pr-url.tmp $record_dir/pr-url" \
   || fail "a failed create must never empty pr-url"
 flat "$b" | grep -q "It first runs \*Landing\*'s landed check; a flight that has landed fires again no point whose moment comes before landing, since such a point's commits could never reach the landed PR or record" \
   || fail "a relaunch must check landing first, and a landed flight must not re-fire a pre-landing point"
 flat "$b" | grep -q 'A non-zero exit from the push or the create parks the flight' \
   || fail "a failed push or create must park the flight"
-printf '%s\n' "$b" | grep -qF -- "gh pr list --repo github.com/acme/widgets --head planwright/flight/$fid --state all --json url,state,isCrossRepository,headRefOid --jq '.[] | select(.isCrossRepository | not) | .state + \" \" + .headRefOid + \" \" + .url' > '$record_dir/pr-url.found'" \
+printf '%s\n' "$b" | grep -qF -- "gh pr list --repo github.com/acme/widgets --head planwright/flight/$fid --state all --json url,state,isCrossRepository,headRefOid --jq '.[] | select(.isCrossRepository | not) | .state + \" \" + .headRefOid + \" \" + .url' > $record_dir/pr-url.found" \
   || fail "a relaunched worker must look for the flight's own same-repository PR"
 # flight-lifecycle.sh relaunches a landed flight only under a brief carrying
 # this check, found by the phrase it greps for.
@@ -210,7 +210,7 @@ flat "$b" | grep -q 'Exactly one line, `OPEN` at `git rev-parse HEAD`, is the fl
   || fail "only one open PR at this branch's tip lands the flight"
 flat "$b" | grep -q 'Anything else (more than one line, a PR not open, or one not at this branch.s tip) parks the flight' \
   || fail "an ambiguous, closed, or stale PR must park, never read as not landed"
-printf '%s\n' "$b" | grep -qF -- "awk '{ print \$3 }' '$record_dir/pr-url.found' > '$record_dir/pr-url.tmp' && mv '$record_dir/pr-url.tmp' '$record_dir/pr-url'" \
+printf '%s\n' "$b" | grep -qF -- "awk '{ print \$3 }' $record_dir/pr-url.found > $record_dir/pr-url.tmp && mv $record_dir/pr-url.tmp $record_dir/pr-url" \
   || fail "a found PR's URL must be recorded alone, through a temporary file"
 flat "$b" | grep -q "No line at all means it has not landed: it fires the points \*Work and the points\*' Relaunch bullet says are still due and lands as above" \
   || fail "a relaunch that has not landed fires only the points still due"
@@ -241,7 +241,7 @@ flat "$b" | grep -q '`post-pr`: never fires on this flight' \
 printf '%s\n' "$b" | grep -q 'not-fired `post-pr` row' || fail "the file home must leave the not-fired row to the renderer"
 printf '%s\n' "$b" | grep -q 'gh pr' && fail "the file home must carry no gh pr command"
 fid=$(field "$OUT" flight)
-flat "$b" | grep -qF "A relaunched worker runs this landed check before it fires any point. The flight has landed when \`git cat-file -e 'HEAD:specs/_flights/$fid.md'\` succeeds: it skips the land and pushes the completion" \
+flat "$b" | grep -qF "A relaunched worker runs this landed check before it fires any point. The flight has landed when \`git cat-file -e HEAD:specs/_flights/$fid.md\` succeeds: it skips the land and pushes the completion" \
   || fail "a relaunched file-home worker must test the record against HEAD, before any point"
 flat "$b" | grep -q "an interrupted land's leftover, which it clears at once, before any point can commit it" \
   || fail "an interrupted land's leftover must be cleared before a re-fired point can commit it"
@@ -251,7 +251,7 @@ flat "$b" | grep -q 'A non-zero exit from the completion push parks the flight (
   || fail "a failed completion push must park the file-home flight"
 flat "$b" | grep -q 'A non-zero exit from that line parks the flight (`landing`), its partial record naming what the line printed' \
   || fail "a failed leftover cleanup must park the flight"
-printf '%s\n' "$b" | grep -qF "git rm -q --cached --ignore-unmatch -- 'specs/_flights/$fid.md' && rm -f -- 'specs/_flights/$fid.md' 'specs/_flights'/.$fid.md.*" \
+printf '%s\n' "$b" | grep -qF "git rm -q --cached --ignore-unmatch -- specs/_flights/$fid.md && rm -f -- specs/_flights/$fid.md specs/_flights/.$fid.md.*" \
   || fail "a relaunched file-home worker must clear an interrupted land's record and temp link"
 [ "$(brief_points "$(field "$OUT" brief)")" = "$want" ] || fail "the file home must still name every in-run point"
 

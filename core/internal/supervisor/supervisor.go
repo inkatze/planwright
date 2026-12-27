@@ -295,8 +295,15 @@ func (w *Worker) raise(ctx context.Context, id string, kind store.Kind, body str
 // stored.
 func (w *Worker) Done() <-chan struct{} { return w.done }
 
-// killGroup signals every process of a group; a test stands in for it.
-var killGroup = func(pgid int, sig syscall.Signal) error { return syscall.Kill(-pgid, sig) }
+// killGroup signals every process of a group. A signal refused because they
+// have all ended is given as ESRCH. A test stands in for it.
+var killGroup = func(pgid int, sig syscall.Signal) error {
+	err := syscall.Kill(-pgid, sig)
+	if errors.Is(err, syscall.EPERM) && groupEnded(pgid) {
+		return syscall.ESRCH
+	}
+	return err
+}
 
 // Stop ends every process of the worker's group: the polite signal, then,
 // past the grace or once the leader has ended, the kill, so a member that

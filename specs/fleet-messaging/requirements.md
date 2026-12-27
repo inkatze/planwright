@@ -1,7 +1,7 @@
 # Fleet Messaging — Requirements
 
 **Status:** Ready
-**Last reviewed:** 2026-10-08
+**Last reviewed:** 2026-12-26
 **Format-version:** 2
 **Execution:** derived — see the status render
 
@@ -1421,6 +1421,12 @@ obs:fc7fe636.)*
   D-8's amendment note as the decision asks. The registry identity race
   is accepted as the residual D-8 already states, healed by the reconcile
   floor. No REQ, D-ID, or `Done when:` condition changes meaning.
+- 2026-12-26 — Amendment 2 (`/spec-kickoff`; the brief's entry of that name
+  holds the class and the record). D-19 states what the tower command-guard
+  sees of a seam's launch, the call to the seam's script, when it approves
+  that call and when the call can go to the permission prompt. Tasks 3 and 4
+  and the REQ-F1.1 test-spec entry carry the first of these. No REQ or
+  `Done when:` condition changes, and D-19's decision stands.
 
 ## Sources
 

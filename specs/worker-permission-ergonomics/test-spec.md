@@ -1,7 +1,7 @@
 # Worker Permission Ergonomics — Test Spec
 
 **Status:** Ready
-**Last reviewed:** 2026-12-03
+**Last reviewed:** 2026-12-26
 **Format-version:** 2
 **Execution:** derived — see the status render
 
@@ -620,7 +620,8 @@ declaration approves only its own sequence and `mise exec` with another
 command still defers; a metacharacter, a substitution, a traversal, a path
 naming a protected path and an undeclared flag each defer; a declaration read
 from a file the worker can write is ignored; a malformed declaration and a
-read failure drop it; every compound segment is judged on its own.
+read failure drop it; every compound segment is judged on its own. The
+declaration the launcher adds (REQ-A1.20) is held to the same rules.
 
 ### REQ-A1.19 — The `deny` block stays enforced; the hooks rows move to the hook [test]
 
@@ -741,3 +742,33 @@ its replay and shadow reports show the engine's outcome for every guard
 fixture row equal to the guard's, and the must-never-allow set holds. No
 tower, supervisor, or relay script reads the knob to answer a prompt (the
 grep REQ-F1.2's entry names, extended to the engine's policy reader).
+
+## 2026-12-26 amendment
+
+### REQ-A1.20 — The launcher declares a repository's one named suite command [test]
+
+The session recorder's, the launchers' and the worker guard's suites (Task
+24). With the knob set, the record holds one added declaration with the
+installed paths, those of the root the worker resolves even when the launcher
+runs from another copy, and the guard approves the line `/execute-task`
+starts, matched against the skill's own text. It defers for another command,
+one more word, a missing run id, another installed version's path, and a
+second command joined on that would defer alone. With the knob empty, the
+record gains nothing, the line defers and the skill's reading call prints no
+command. A knob edited in the worker's worktree changes neither the record,
+the answer nor the words `/execute-task` reads. A knob changed at the primary
+checkout after the launch leaves the record as it was, and the line with the
+new words defers. A placeholder, a quote inside the value, a variable, a
+leading assignment, a second command, more words than the whole declaration
+may hold, a value set only in the adopter layer, an installed path holding a
+space, a declaration past either of the record's bounds (the check commands'
+length, the record's size) and an unreadable layer each add none and show a
+warning on the standard error of each launcher that writes a session record;
+all but the unreadable layer, which REQ-A1.18 already covers, leave the other
+declarations as they were. For each of these but the installed path and the
+record's bounds, which only the launcher meets, the reading call prints no
+command. Whenever it prints none, the skill's text starts the saved command
+file. The guard approves that reading call from the worker's worktree. A
+`deny` rule that matches the started line wins over it. A documentation check
+finds the new-permission sentence and the `deny`-block sentence in the
+option's row and in the fleet guide.

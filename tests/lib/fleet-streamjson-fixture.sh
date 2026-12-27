@@ -278,6 +278,17 @@ unlive_pids() {
   rm -f -- "$1/supervisor.pid" "$1/worker.pid"
 }
 
+# run_ended_pending <home> <record-dir> <worker>: run a worker in the
+# foreground that delivers one permission request twice and then completes, so
+# an ended worker is left with its receipt still pending.
+run_ended_pending() {
+  mkdir -p -- "$2"
+  printf '%s\n%s\n%s\n%s\n' "$line_init" "$line_perm" "$line_perm" "$line_result" >"$tmp/ev-ended"
+  printf 'do the thing\n' >"$tmp/prompt-ended"
+  senv "$1" "$2" SHIM_EVENTS="$tmp/ev-ended" -- \
+    launch "$3" execution-backends:4 --prompt-file "$tmp/prompt-ended" --foreground
+}
+
 # assert_nothing_left_running — the suite leaves nothing running. Every
 # supervisor, tick, and shim a case starts carries this run's scratch directory
 # in its argv, so one still running once the cases are done, or a descendant of
