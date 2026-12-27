@@ -133,9 +133,10 @@ change.
   remote parks nothing. A task whose PR was closed, or merged into another
   branch, stays in progress. Completion evidence and a fresh dispatch marker
   outrank it.
-- The branch is measured against the base and, when the base tracks the branch of
-  its own name, that copy too. A base that is the task's own branch parks
-  nothing, and neither does `HEAD`, the base where there is no `main`.
+- The branch is measured against the base and against the base's copy of the same
+  name on a remote: its upstream, or `origin/<base>` when it has none. A base
+  that is the task's own branch parks nothing, and neither does `HEAD`, the base
+  where there is no `main`.
 - It ends as a held branch always did: work committed to the branch makes the
   task in progress, and once the branch is gone the task derives from its
   dependencies again.
