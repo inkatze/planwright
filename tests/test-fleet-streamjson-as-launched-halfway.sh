@@ -5,7 +5,7 @@
 #   f1 (REQ-H1.7, REQ-H1.8): a stop that ended nothing leaves the session and
 #       its receipts as they were, and so does a refusal right before it.
 #   f2 (REQ-H1.8): a restart cut off while it waits is said to stand half-way,
-#       and nobody else reaches the session.
+#       nobody else reaches the session, and no unread report follows.
 #   f3 (REQ-H1.7, REQ-H1.8): a session that never reads the fixed message is
 #       sent no instruction; the report names them, no unread report follows
 #       for them, and the way out it names works.
@@ -65,6 +65,7 @@ kill "$(readlink "$wdir/relaunch.lock" | cut -d- -f1)"
 wait "$bg" && fail "f2: a restart that was cut off reports success"
 [ "$(cut -d' ' -f1 "$wdir/restart")" = halfway ] || fail "f2: the restart stands at $(cat "$wdir/restart")"
 grep -q 'cut off' "$tmp/err" || fail "f2: it says $(cat "$tmp/err")"
+no_unread_report f2
 echo "ok: f2 a restart cut off stands half-way and is said to (REQ-H1.8)"
 
 rm "$wdir/restart"

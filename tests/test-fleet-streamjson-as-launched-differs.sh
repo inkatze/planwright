@@ -25,6 +25,10 @@ held() {
   ! conv_holds 'planwright restart' || fail "$1: the session was sent something"
 }
 child_of() { ps -A -o pid=,ppid= | awk -v p="$1" '$2 == p { print $1; exit }'; }
+# parent_below <pid>: the child of it that has one itself.
+parent_below() {
+  ps -A -o pid=,ppid= | awk -v p="$1" '{ up[$1] = $2 } END { for (c in up) if (up[up[c]] == p) { print up[c]; exit } }'
+}
 
 launch SHIM_FREEZE_AT=1 SHIM_BUSY=1 || fail "setup: the launch failed: $(cat "$tmp/err")"
 steer 'waits' || fail "setup: $(cat "$tmp/err")"
@@ -38,7 +42,7 @@ stage_shell_bodies "$tmp/tree/scripts"
 sup=$(pid_of supervisor.pid)
 pid=$(pid_of worker.pid)
 tick=$(ps -A -ww -o pid=,ppid=,args= | awk -v s="$sup" '$2 == s && / _tick / { print $1; exit }')
-child=$(child_of "$pid")
+child=$(parent_below "$pid")
 last=$(child_of "$child")
 { [ -n "$tick" ] && [ -n "$last" ]; } || fail "i1: setup: the session has no tick, or no process below its own"
 printf '\nrelease_processes() { kill -KILL %s; return 1; }\n' "$last" >>"$tmp/tree/scripts/fleet-stop-lib.sh"

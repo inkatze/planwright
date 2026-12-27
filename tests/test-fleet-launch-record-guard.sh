@@ -30,6 +30,7 @@ fail() {
 # shellcheck source=tests/lib/fleet-launch-record-fixture.sh
 . "$here/lib/fleet-launch-record-fixture.sh"
 
+at=g1
 cp -R "$other" "$tmp/second"
 printf 'exit 7\n' >"$tmp/second/hooks/h.sh"
 cp "$cfg/plugins/installed_plugins.json" "$tmp/installed"
@@ -40,6 +41,7 @@ differs 'plugin other@m' "$other/hooks/h.sh" 'exit 1'
 differs 'plugin other@m' "$tmp/second/hooks/h.sh" 'exit 1'
 cp "$tmp/installed" "$cfg/plugins/installed_plugins.json"
 printf 'ok: g1 of two parts of one name each counts\n'
+at=g2
 
 # A git that never answers: only the limit ends it, so the limit is what is
 # measured here, and it is this case's own second.
@@ -65,6 +67,7 @@ write 2>"$tmp/err"
 { [ $? = 2 ] && grep -q PLANWRIGHT_LAUNCH_RECORD_SECONDS "$tmp/err"; } || fail "g2: a limit of seven digits must be refused by name: $(cat "$tmp/err")"
 EXTRA_ENV=(CASE=1)
 printf 'ok: g2 neither verb runs past its limit\n'
+at=g3
 
 key="$tmp/fleet/launch-record.key"
 # no_key <what>: neither verb takes the key as it is.
@@ -87,6 +90,7 @@ no_key 'a key cut short'
 cp "$tmp/key-aside" "$key"
 out=$(lr check) || fail "g3: with the key put back the check must be equal, got: $out"
 printf 'ok: g3 only an owner-only key of the right form is used\n'
+at=g4
 
 EXTRA_ENV=(TMPDIR="$tmp/no-such-folder")
 write || fail "g4: the record needs a scratch folder outside the fleet home"
@@ -98,6 +102,7 @@ write || fail "g4: the record could not be written"
 [ ! -e "$tmp/fleet/.launch-record.abcdef" ] || fail "g4: what a killed run left long ago stays"
 [ -e "$tmp/fleet/.launch-record.ghijkl" ] || fail "g4: the scratch of a run at work was removed"
 printf 'ok: g4 the scratch lies in the fleet home and does not stay\n'
+at=g5
 
 printf 'made by hand\n' >"$tmp/by-hand"
 for how in 'a file that is no launch record' 'a link'; do

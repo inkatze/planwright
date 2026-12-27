@@ -114,7 +114,9 @@ ln -s "$other/hooks/h.sh" "$tmp/middle"
 mkdir "$other/.in_use"
 printf 'exit 0\n' >"$other/.in_use/h.sh"
 : >"$other/.orphaned_at"
-for l in "$tmp/middle" "$tmp/back/h.sh" "../../../../../../../../../../../../../../..$tmp/middle" ../.in_use/h.sh ../.orphaned_at; do
+# From the link's own folder up to the root, however deep it lies.
+climb=$(cd "$other/hooks" && pwd -P | sed 's|/[^/]*|../|g')
+for l in "$tmp/middle" "$tmp/back/h.sh" "${climb%/}$tmp/middle" ../.in_use/h.sh ../.orphaned_at; do
   ln -s "$l" "$other/hooks/l.sh"
   unclear "a plugin's link to $l" 'plugin other@m'
   rm "$other/hooks/l.sh"

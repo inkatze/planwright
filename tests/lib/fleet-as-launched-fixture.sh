@@ -123,7 +123,11 @@ sj() {
     -u PLANWRIGHT_WORKER_HANDLE -u PLANWRIGHT_WORKER_SCOPE -u PLANWRIGHT_MC_TOKEN \
     -u PLANWRIGHT_WORKER_SESSION_RECORD -u PLANWRIGHT_WORKER_SPEC_ROOT -u PLANWRIGHT_SESSION_HANDLE \
     -u PLANWRIGHT_TOWER_SESSION_ID -u PLANWRIGHT_TOWER_PID -u PLANWRIGHT_TOWER_CHECKOUT \
-    -u ANTHROPIC_BASE_URL -u ANTHROPIC_MODEL \
+    -u ANTHROPIC_BASE_URL -u ANTHROPIC_MODEL -u NODE_OPTIONS -u BASH_ENV -u CLAUDE_ENV_FILE \
+    -u CLAUDE_CODE_SHELL -u CLAUDE_CODE_SHELL_PREFIX -u CLAUDE_CODE_PROCESS_WRAPPER \
+    -u CLAUDE_CODE_PLUGIN_CACHE_DIR -u CLAUDE_CODE_PLUGIN_DIRS -u CLAUDE_CODE_PLUGIN_SEED_DIR \
+    -u PLANWRIGHT_MANAGED_SETTINGS_DIR -u PLANWRIGHT_LAUNCH_RECORD_SECONDS \
+    -u PLANWRIGHT_RESTART_RECORD_SECONDS -u PLANWRIGHT_RESTART_READ_SECONDS \
     HOME="$tmp/home" CLAUDE_CONFIG_DIR="$claude" \
     PLANWRIGHT_FLEET_STATE_DIR="$home" PLANWRIGHT_FLEET_SCRATCH_BASE="$tmp/scratch-base" \
     PLANWRIGHT_STREAMJSON_CLI="$tmp/bin/claude" PLANWRIGHT_TOWER_ID=tower-demo \
@@ -145,7 +149,8 @@ launch() {
   rm -rf "$rec" && mkdir -p "$rec"
   sj ${la_pre[@]+"${la_pre[@]}"} -- launch "$w" fleet-autonomy:task-17 --prompt-file "$tmp/prompt" --cwd "$wt" ${1+"$@"} \
     >"$tmp/out" 2>"$tmp/err" || return
-  poll_until --what 'the launch message in the conversation file' -- conv_holds 'first words'
+  # By its id: an earlier launch of the case may have left the same words.
+  poll_until --what 'the launch message in the conversation file' -- conv_holds "$(cat "$wdir/launch-message")"
 }
 
 # steer <text> [args...]: one instruction, its id in steer_id.
