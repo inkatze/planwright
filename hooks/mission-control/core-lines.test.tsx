@@ -346,6 +346,26 @@ test('many units are cut with a word, and none that is unknown', async ($, on) =
   expect(rows.length).toBeLessThan(units.length)
 })
 
+test('a long line goes on indented, so none of its rows reads as another line', async ($, on) => {
+  const long = 'May the docs move to the new site before the release is out? Nothing waits on you.'
+  const asked = `core-line\twaiting\tA question for you: ${long}`
+  const w = world(on, { digest: core('core\tok', asked, `core-line\tunit\t${long}`, ...reviews(mine(8, long))) })
+  await boot($, w)
+  const ui = await $.ui.mount({ ...PANE, props: { ...PANE.props, bodyColumns: 40 }, surface: 'terminal' })
+  const texts = await textsOf(ui)
+  await ui.unmount()
+  for (const [title, next, first] of [
+    ['Waiting on you', 'In flight', 'A question for you'],
+    ['In flight', 'Pull requests', 'May the docs'],
+    ['Pull requests', 'Waiting on my review', 'Needs you'],
+  ] as const) {
+    const [head, ...rest] = under(texts, title, next)
+    expect(head).toMatch(new RegExp(`^${first}`))
+    expect(rest.length).toBeGreaterThan(1)
+    expect(rest.filter(r => !/^(  \S|#8 )/.test(r) || r.length > 38)).toEqual([])
+  }
+})
+
 test("a handover due is said without its count beside the core's lines", async ($, on) => {
   const w = world(on, { digest: digestText({ holder: 'registry', extra: LINES }).replace(SHELL, ''), contextPercent: 80 })
   await boot($, w)

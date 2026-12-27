@@ -99,7 +99,8 @@ that is a draft, and one that is in neither list when both are whole. Where a
 pull request needs the operator for something else, the panel says so and never
 that nothing waits. Where that look is missing, is old or left some out, it says
 that whether one needs the operator is not known. A long list of units is cut,
-and says so; an unknown line never is.
+and says so; an unknown line never is. A line that takes more than one row goes
+on indented.
 
 The text and line forms do not make that comparison. The text form lists at
 most five lines of each part and five of what is unknown of it. The line form

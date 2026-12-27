@@ -249,7 +249,7 @@ const CARD_BG = '#141821'
 
 const TONE_COLOR = { ask: 'warning', merge: 'success', alert: 'error' } as const
 type TextColor = (typeof TONE_COLOR)[keyof typeof TONE_COLOR]
-type LineStyle = { bold?: boolean; dimColor?: boolean; color?: TextColor }
+type LineStyle = { bold?: boolean; dimColor?: boolean; color?: TextColor; isHung?: boolean }
 
 // A Text paints only the cells it holds, so a short row would leave a gap in
 // its card's colour. Every row therefore carries its colour across the whole
@@ -310,9 +310,17 @@ export function wrapRows(text: string, inner: number): string[] {
   return rows
 }
 
+// The rows after the first are indented: one that began at the edge could read
+// as a line of its own.
+function hungRows(text: string, inner: number): string[] {
+  const [first, ...rest] = wrapRows(text.trimStart(), inner)
+  if (rest.length === 0 || inner < 4) return [first!, ...rest]
+  return [first!, ...wrapRows(text.trimStart().slice(first!.length).trimStart(), inner - 2).map(r => `  ${r}`)]
+}
+
 function Painted(t: Table, text: string, width: number, bg: string, style: LineStyle = {}) {
   const { Box, Text } = t
-  return wrapRows(text, Math.max(1, width - 2)).map(row => (
+  return (style.isHung ? hungRows : wrapRows)(text, Math.max(1, width - 2)).map(row => (
     <Box flexDirection="row" backgroundColor={bg}>
       <Text backgroundColor={bg}>{' '}</Text>
       <Text backgroundColor={bg} bold={style.bold} dimColor={style.dimColor} color={style.color}>
@@ -335,12 +343,12 @@ function Card(t: Table, width: number, title: string, lines: CardLine[]) {
   )
 }
 
-function Section(t: Table, width: number, title: string, rows: string[], empty = '') {
+function Section(t: Table, width: number, title: string, rows: string[], empty = '', isHung = false) {
   return Card(
     t,
     width,
     title,
-    rows.length === 0 ? [{ text: empty, dimColor: true }] : rows.map(text => ({ text })),
+    rows.length === 0 ? [{ text: empty, dimColor: true }] : rows.map(text => ({ text, isHung })),
   )
 }
 
@@ -433,7 +441,7 @@ function corePullRequests(t: Table, core: PanelCore, r: PanelReviews, width: num
       ? [{ text: none, dimColor: true }]
       : [
           { text: 'Needs you', bold: true },
-          ...rows.map(x => ({ text: x.text })),
+          ...rows.map(x => ({ text: x.text, isHung: true })),
           ...(isKnown ? [] : [{ text: 'Unknown whether another needs you.', dimColor: true }]),
         ],
   )
@@ -525,6 +533,7 @@ function reviewRequests(t: Table, r: PanelReviews, width: number, isCounted: boo
     `Waiting on my review${isCounted ? ` (${total})` : ''}`,
     total > shown.length ? [...shown, isCounted ? `+${total - shown.length} more` : shown.length > 0 ? 'and more' : 'Some wait, none listed.'] : shown,
     isCounted || (isFresh(r) && r.waitingTotal !== null) ? 'Nothing waiting on your review.' : 'Unknown whether any waits on your review.',
+    !isCounted,
   )
 }
 
@@ -579,7 +588,7 @@ function namedReady(d: PanelDigest): PanelMergeCommand[] | null {
 
 const waitingCard = (view: PanelView): CardLine[] => {
   const core = coreOf(view.digest)
-  if (core) return coreWaitingRows(core, pullsOf(core, view.digest?.reviews)).map(text => ({ text }))
+  if (core) return coreWaitingRows(core, pullsOf(core, view.digest?.reviews)).map(text => ({ text, isHung: true }))
   const lines = [...waitingRows(view).map(text => ({ text })), ...readyRows(view)]
   return lines.length === 0 ? [{ text: 'Nothing waits on you.' }] : lines
 }
@@ -690,6 +699,7 @@ export function Pane(t: Table, view: PanelView, isHeld: boolean, surface: Render
               ...(d.finished ? [`${d.finished} finished, not cleaned up`] : []),
             ],
         d.unreadable.includes('tmux windows') ? '' : 'Nothing in flight.',
+        Boolean(d.core),
       )}
       {PullRequests(t, view, width)}
       {d.reviews && reviewRequests(t, d.reviews, width, !d.core)}
@@ -699,6 +709,7 @@ export function Pane(t: Table, view: PanelView, isHeld: boolean, surface: Render
         'Recent decisions',
         decided.slice(0, DECISIONS_SHOWN).map(x => `${x.time.slice(0, 16).replace('T', ' ')}  ${x.act || x.subject}`),
         decided.length < d.decisions.length ? 'None that can be shown.' : 'No decisions recorded yet.',
+        Boolean(d.core),
       )}
       {Section(t, width, 'Limits and upkeep', upkeep(view))}
     </Box>
