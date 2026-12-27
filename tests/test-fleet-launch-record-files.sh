@@ -6,6 +6,7 @@
 #       keys and the frontmatter however they are written
 #   l15 a folder or a name with an unusual form is read all the same
 #   l16 a link counts only where every step of it stays in its plugin
+#   l19 a key of a settings file names no file that is written
 #
 # Hermetic but for the host's own managed settings, which the script always
 # reads: every other settings folder, plugin and repository is case-local.
@@ -120,3 +121,22 @@ ln -s "$other/hooks/h.sh" "$other/hooks/whole.sh"
 write || fail "l16: the record could not be written"
 out=$(lr check) || fail "l16: links that stay inside a plugin are clear, got: $out"
 printf 'ok: l16 a link counts only where every step stays inside\n'
+
+at=l19
+rm -r "$other/hooks/l.sh" "$other/hooks/here" "$other/hooks/whole.sh" "$other/.in_use" "$other/.orphaned_at"
+outside() { find "$tmp" -path "$tmp/fleet" -prune -o -print | sort; }
+project=$(cat "$wt/.claude/settings.json")
+printf '%s' "$user_settings" | jq -c 'del(.enabledPlugins["other@m"])' >"$cfg/settings.json"
+for key in 'a\n../../escaped\texact line\nz' 'a\nenabled\tother@m\tfalse\nz' 'a\tb'; do
+  for f in "$wt/.claude/settings.json" "$tmp/managed/managed-settings.json"; do
+    printf '{"enabledPlugins":{"%s":true}}\n' "$key" >"$f"
+    was=$(outside)
+    unclear "a plugin switch with a control character in ${f##*/}" 'settings hook scripts'
+    lr check >/dev/null
+    [ "$(outside)" = "$was" ] || fail "l19: a key of ${f##*/} became a file: $(outside | tail -n 3)"
+    rm "$f"
+  done
+done
+printf '%s\n' "$project" >"$wt/.claude/settings.json"
+settings_back
+printf 'ok: l19 a key of a settings file names no file that is written\n'

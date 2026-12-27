@@ -559,14 +559,31 @@ one_object() {
 
 # Each hook command on a line, its words split by \037 where the file gives
 # them apart (`x`), as one shell line where it does not (`s`), and `?` for one
-# that is no text on one line; and each plugin switch.
+# that is no text on one line; and each plugin switch, whose name has to be one
+# too, or the hooks it switches are as open as that.
 # shellcheck disable=SC2016 # jq's own variables
 names_jq='((.hooks? // {}) | .. | objects | select(has("command")) | .args as $a
     | [.command] + (if $a == null then [] elif ($a | type) == "array" then $a else [null] end)
     | if all(.[]; type == "string" and (test("[[:cntrl:]]") | not))
       then "commands\t" + (if $a == null then "s" else "x" end) + "\u001f" + join("\u001f")
       else "commands\t?" end),
-  ((.enabledPlugins? // {}) | to_entries[] | "enabled\t\(.key)\t\(.value != false)")'
+  ((.enabledPlugins? // {}) | to_entries[] | if .key | test("[[:cntrl:]]") then "commands\t?"
+    else "enabled\t\(.key)\t\(.value != false)" end)'
+
+# by_group [<group>=<slot number> ...]: append each line of the scratch file
+# `groups` to its group's own file. A group this does not know is a failure and
+# never a file name: the lines come out of a settings file.
+by_group() {
+  # shellcheck disable=SC2016 # awk's own
+  BG_WORK=$work/ BG_TO=${1:-} awk '
+    BEGIN {
+      at["commands"] = "commands"; at["enabled"] = "enabled"
+      n = split(ENVIRON["BG_TO"], p, " ")
+      for (i = 1; i <= n; i++) { split(p[i], q, "="); at[q[1]] = "in/" q[2] }
+    }
+    { i = index($0, "\t"); g = substr($0, 1, i - 1); if (!(g in at)) exit 1 }
+    { print substr($0, i + 1) >>(ENVIRON["BG_WORK"] at[g]) }' "$work/groups"
+}
 
 # settings_names <file>...: the same two lists out of files compared elsewhere.
 settings_names() {
@@ -581,8 +598,7 @@ settings_names() {
     esac
     if [ "$have_jq" = 1 ] && one_object "$sn_from" \
       && jq -r "$names_jq" "$sn_from" >"$work/groups" 2>/dev/null; then
-      awk -v w="$work/" '{ i = index($0, "\t"); print substr($0, i + 1) >>(w substr($0, 1, i - 1)) }' "$work/groups" \
-        || hooks_open=1
+      by_group || hooks_open=1
     else
       hooks_open=1
     fi
@@ -623,9 +639,7 @@ settings_part() {
         group("other"; keys - $d - $h - $p - ["permissions", "sandbox"]),
         '"$names_jq" \
       "$sp_f" >"$work/groups" 2>/dev/null \
-      && awk -v w="$work/" -v to="$sp_to" '
-        BEGIN { n = split(to, p, " "); for (i = 1; i <= n; i++) { split(p[i], q, "="); at[q[1]] = "in/" q[2] } }
-        { i = index($0, "\t"); g = substr($0, 1, i - 1); print substr($0, i + 1) >>(w ((g in at) ? at[g] : g)) }' "$work/groups" \
+      && by_group "$sp_to" \
       || sp_bad=1
   done
   for sp_g in $sp_to; do
