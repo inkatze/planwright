@@ -125,9 +125,15 @@ func (l *Lines) Read(ctx context.Context, program string) ([]Line, error) {
 	unasked := slices.ContainsFunc(r.Workers, func(w store.PanelWorker) bool {
 		return !w.Launched && (!w.Completed || running(l.Host, w.Worker) != proc.Exited)
 	})
-	// Told before it too: its worktree and scope are still of its unit.
-	key := unitKeys(r.Workers)
-	r.Workers = slices.DeleteFunc(r.Workers, func(w store.PanelWorker) bool { return w.Completed && !goesOn(l.Host, w) })
+	var left []store.PanelWorker
+	r.Workers = slices.DeleteFunc(r.Workers, func(w store.PanelWorker) bool {
+		done := w.Completed && !goesOn(l.Host, w)
+		if done {
+			left = append(left, w)
+		}
+		return done
+	})
+	key := unitKeys(r.Workers, left)
 	// While the step machine does not decide, a run it opened stands still, and
 	// one from before it last began to decide may have stood still since: where
 	// such a run is now is not known.
@@ -286,8 +292,9 @@ func (say speaker) units(host proc.Reader, key func(store.PanelWorker) string, w
 	return out
 }
 
-// unitKeys gives what tells one unit's workers from another's.
-func unitKeys(workers []store.PanelWorker) func(store.PanelWorker) string {
+// unitKeys gives what tells one unit's workers from another's. Those left out
+// tell nothing of their own: they only keep a scope or a worktree shared.
+func unitKeys(workers, left []store.PanelWorker) func(store.PanelWorker) string {
 	of := func(w store.PanelWorker, name string) string {
 		if m := taskName.FindStringSubmatch(name); m != nil {
 			name = m[1] + ":" + m[2]
@@ -311,20 +318,21 @@ func unitKeys(workers []store.PanelWorker) func(store.PanelWorker) string {
 		return "session " + w.ID
 	}
 	// A scope or a worktree two units share tells neither.
-	tells := func(units map[string]string, by, unit string) {
-		if had, seen := units[by]; seen && had != unit {
+	tells := func(units map[string]string, by, unit string, isLeft bool) {
+		if had, seen := units[by]; (seen && had != unit) || (!seen && isLeft) {
 			unit = ""
 		}
 		units[by] = unit
 	}
-	for _, w := range workers {
+	all := slices.Concat(workers, left)
+	for i, w := range all {
 		if w.Unit != "" && w.Scope != "" {
-			tells(scopes, of(w, w.Scope), of(w, w.Unit))
+			tells(scopes, of(w, w.Scope), of(w, w.Unit), i >= len(workers))
 		}
 	}
-	for _, w := range workers {
+	for i, w := range all {
 		if w.Unit+w.Scope != "" && w.Worktree != "" {
-			tells(worktrees, w.Worktree, key(w))
+			tells(worktrees, w.Worktree, key(w), i >= len(workers))
 		}
 	}
 	return key

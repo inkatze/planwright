@@ -196,7 +196,7 @@ func equal(t *testing.T, got []string, want ...string) {
 }
 
 func grouped(h host, workers []store.PanelWorker, titles map[string]string) []*unit {
-	return speaker{}.units(h, unitKeys(workers), workers, titles)
+	return speaker{}.units(h, unitKeys(workers, nil), workers, titles)
 }
 
 func TestOneLinePerOpenUnitSaysItsTitleAndStep(t *testing.T) {
@@ -1115,6 +1115,22 @@ func TestAWorktreeOfTwoUnitsStaysSharedOnceOneIsMarkedDone(t *testing.T) {
 		equal(t, got,
 			"unit|A piece of work: what it is doing is unknown|",
 			"unit|A task of the beta spec: what it is doing is unknown|")
+	}
+}
+
+func TestAWorktreeUsedAgainIsNotOfTheUnitMarkedDoneInIt(t *testing.T) {
+	t.Parallel()
+	for scope, worktrees := range map[string][3]string{"": {"/w", "/x", "/w"}, "docs": {}} {
+		f := newFixture(t)
+		f.register(store.Session{ID: "a", Program: "alpha", Unit: "alpha:1", Worktree: worktrees[0]}, scope)
+		f.must(f.Complete(t.Context(), "a"))
+		f.register(store.Session{ID: "a2", Program: "alpha", Unit: "alpha:1", Worktree: worktrees[1]}, "")
+		f.register(store.Session{ID: "c", Program: "alpha", Worktree: worktrees[2]}, scope)
+		f.raise("p", store.KindPrompt, "c", `{"request":{"tool_name":"Bash","input":{}}}`)
+		equal(t, f.lines(unjoined{}),
+			"waiting|Your yes is needed, for A piece of work to run a command|",
+			"unit|A task of the alpha spec: what it is doing is unknown|",
+			"unit|A piece of work: what it is doing is unknown|")
 	}
 }
 
