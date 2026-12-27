@@ -555,4 +555,53 @@ assert_task "$out" 9 in-progress branch-commits "a local copy alone while pull r
 assert_task "$out" 10 parked awaiting-input "origin's copy here while pull requests cannot be read"
 echo "ok: while pull requests cannot be read, only a branch with origin's copy here parks"
 
+# ---------------------------------------------------------------------------
+# 7. A tag of the base's name, which git takes first when only the name is given.
+# ---------------------------------------------------------------------------
+repo="$tmp/tags"
+spec="$repo/specs/demo"
+tasks="$spec/tasks.md"
+MAIN_ENTRIES='(none yet)'
+new_repo "$repo" 1 2 3
+gitc "$repo" remote add origin https://example.invalid/demo.git
+
+on_branch 1
+echo more >>"$repo/code.txt"
+save "work"
+work=$(gitc "$repo" rev-parse HEAD)
+add_entry '- **Task 1** — question'
+save "park"
+track planwright/demo/task-1 HEAD
+gitc "$repo" checkout -q -b ahead main
+gitc "$repo" commit -q --allow-empty -m "task 3" -m "Planwright-Task: demo/3"
+track main HEAD
+gitc "$repo" checkout -q main
+
+cat >"$tmp/bin/gh" <<EOF
+#!/bin/sh
+case " \$* " in *" --state merged "*) exit 0 ;; esac
+printf '%s\n' 'planwright/demo/task-2${TAB}MERGED${TAB}31${TAB}2026-12-20T00:00:00Z${TAB}release'
+EOF
+# base_tag <case>: the states no tag may change.
+base_tag() {
+  out=$(PATH="$tmp/bin:$PATH" "$STATE" "$spec")
+  assert_task "$out" 1 in-progress branch-commits "work below an entry, $1"
+  assert_task "$out" 2 in-progress pr-merged-elsewhere "a merge into another branch, $1"
+  assert_task "$out" 3 completed trailer "a completion only origin's base has, $1"
+}
+base_tag "no tag"
+gitc "$repo" update-ref refs/tags/main "$work"
+base_tag "a tag named like the local base"
+gitc "$repo" update-ref -d refs/tags/main
+gitc "$repo" update-ref refs/tags/origin/main "$work"
+base_tag "a tag named like origin's base"
+gitc "$repo" config branch.main.remote origin
+gitc "$repo" config branch.main.merge refs/heads/main
+gitc "$repo" update-ref refs/tags/main "$work"
+base_tag "both tags with an upstream set"
+gitc "$repo" checkout -q --detach
+gitc "$repo" update-ref -d refs/heads/main
+base_tag "both tags with origin's base alone"
+echo "ok: a tag that shares the base's name changes no state"
+
 echo "PASS: test-orchestrate-state-parked.sh"

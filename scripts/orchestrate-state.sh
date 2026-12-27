@@ -394,14 +394,21 @@ load_repo() {
   # (the integration line), then a tracked origin/main, then HEAD as a last
   # resort. A worktree sitting on a task branch still measures against main, not
   # its own tip.
+  # base_rev is what git is given: the default by its full name, since a tag of
+  # the same name wins over a short one. A base the operator names is read as git
+  # reads it.
   base=$base_override
+  base_rev=$base
   if [ -z "$base" ]; then
     if git -C "$repo_root" show-ref --verify --quiet refs/heads/main; then
       base=main
+      base_rev=refs/heads/main
     elif git -C "$repo_root" show-ref --verify --quiet refs/remotes/origin/main; then
       base=origin/main
+      base_rev=refs/remotes/origin/main
     else
       base=HEAD
+      base_rev=HEAD
     fi
   fi
   # The base must also resolve to a commit. A charset-valid but non-existent ref
@@ -409,7 +416,7 @@ load_repo() {
   # later rev-list/rev-parse degrade silently to ahead=0/empty, mis-deriving a
   # merged task as ready instead of failing closed (REQ-F1.1; same
   # `rev-parse --verify <ref>^{commit}` resolution guard spec-validate.sh uses).
-  if ! git -C "$repo_root" rev-parse --verify --quiet "$base^{commit}" >/dev/null 2>&1; then
+  if ! git -C "$repo_root" rev-parse --verify --quiet "$base_rev^{commit}" >/dev/null 2>&1; then
     printf '%s\n' "orchestrate-state: base ref '$base' does not resolve to a commit$lr_name" >&2
     return 2
   fi
@@ -429,16 +436,16 @@ load_repo() {
   # they reason about LOCAL task branches, whereas a merged PR's completion anchor
   # (the trailer) is what can lag the base. The remote-tracking in-progress arm
   # reads this union too, for the opposite reason: its branch lives on the remote.
-  scan_refs="$base"
+  scan_refs="$base_rev"
   # Prefer the configured upstream (correct when tracking is set); fall back to a
   # conventional origin/<base> when base is a local branch with no tracking config
   # (git does not require `main` to track `origin/main`, yet the merged trailer may
   # still sit there — exactly the untracked-local-main acme-billing case).
-  remote_base=$(git -C "$repo_root" rev-parse --abbrev-ref --symbolic-full-name \
+  remote_base=$(git -C "$repo_root" rev-parse --symbolic-full-name \
     "$base@{upstream}" 2>/dev/null || true)
   if [ -z "$remote_base" ] && git -C "$repo_root" show-ref --verify --quiet "refs/heads/$base" \
     && git -C "$repo_root" rev-parse --verify --quiet "refs/remotes/origin/$base^{commit}" >/dev/null 2>&1; then
-    remote_base="origin/$base"
+    remote_base="refs/remotes/origin/$base"
   fi
   # The remote ref reaches git as a log argument, so validate it against the same
   # conservative charset base itself passes (REQ-F1.1), require it to be a genuine
@@ -460,14 +467,15 @@ load_repo() {
   # probe miss, so the union silently narrows to base only — a graceful
   # degradation to the pre-union behavior, not a regression. base defaults to a
   # short name; a full-ref value is an unusual operator override.)
-  if [ -n "$remote_base" ] && [ "$remote_base" != "$base" ]; then
+  if [ -n "$remote_base" ] && [ "$remote_base" != "$base_rev" ]; then
     case "$remote_base" in
-      -* | *[!a-zA-Z0-9/._-]*) remote_base="" ;;
+      *[!a-zA-Z0-9/._-]*) remote_base="" ;;
+      refs/remotes/*) ;;
+      *) remote_base="" ;;
     esac
     if [ -n "$remote_base" ] \
-      && git -C "$repo_root" show-ref --verify --quiet "refs/remotes/$remote_base" \
       && git -C "$repo_root" rev-parse --verify --quiet "$remote_base^{commit}" >/dev/null 2>&1; then
-      scan_refs="$base $remote_base"
+      scan_refs="$base_rev $remote_base"
     fi
   fi
 
@@ -494,7 +502,7 @@ load_repo() {
   # writes that line.
   reachable_ours=" "
   body_ours=" "
-  if git -C "$repo_root" rev-parse --verify --quiet "$base" >/dev/null 2>&1; then
+  if git -C "$repo_root" rev-parse --verify --quiet "$base_rev" >/dev/null 2>&1; then
     # awk (not sed) so the key can match case-insensitively via tolower() without
     # relying on a non-portable sed `I` flag; `sub(/^[^:]*:[[:space:]]*/,"")` strips
     # the key and its trailing space, leaving the value untouched (neither the key
@@ -609,7 +617,7 @@ base_ref() {
     git -C "$repo_root" symbolic-ref --quiet HEAD 2>/dev/null
     return 0
   fi
-  for br_ref in "$base" "refs/$base" "refs/tags/$base" "refs/heads/$base" "refs/remotes/$base" "refs/remotes/$base/HEAD"; do
+  for br_ref in "$base_rev" "refs/$base" "refs/tags/$base" "refs/heads/$base" "refs/remotes/$base" "refs/remotes/$base/HEAD"; do
     git -C "$repo_root" show-ref --verify --quiet "$br_ref" 2>/dev/null || continue
     git -C "$repo_root" symbolic-ref --quiet "$br_ref" 2>/dev/null || printf '%s\n' "$br_ref"
     return 0
@@ -830,7 +838,7 @@ commit refs/remotes/origin/$1") ;;
 # branch reachable from base, making the check O(tasks × history).
 tip_on_first_parent() {
   if [ "$fp_loaded" -eq 0 ]; then
-    fp_commits=$(git -C "$repo_root" rev-list --first-parent "$base" 2>/dev/null)
+    fp_commits=$(git -C "$repo_root" rev-list --first-parent "$base_rev" 2>/dev/null)
     fp_loaded=1
   fi
   printf '%s\n' "$fp_commits" | grep -qx "$1"
@@ -995,7 +1003,7 @@ derive_task() {
   br_merged=0
   br_commits=0
   if branch_exists "$branch"; then
-    ahead=$(git -C "$repo_root" rev-list --count "$base..refs/heads/$branch" 2>/dev/null || echo 0)
+    ahead=$(git -C "$repo_root" rev-list --count "$base_rev..refs/heads/$branch" 2>/dev/null || echo 0)
     if [ "$ahead" -gt 0 ]; then
       # Unique commits not yet in base → in-flight work.
       br_commits=1
@@ -1007,7 +1015,7 @@ derive_task() {
       # also how a fast-forward merge looks; the trailer carries completion
       # there, REQ-C1.1.)
       btip=$(git -C "$repo_root" rev-parse --verify --quiet "refs/heads/$branch" 2>/dev/null || echo "")
-      basetip=$(git -C "$repo_root" rev-parse --verify --quiet "$base" 2>/dev/null || echo "")
+      basetip=$(git -C "$repo_root" rev-parse --verify --quiet "$base_rev" 2>/dev/null || echo "")
       # A tip strictly behind base is merged work ONLY if it entered base through
       # a merge — i.e. it sits OFF base's first-parent mainline. A tip that is
       # itself a commit on base's first-parent line is a zero-commit dispatch
