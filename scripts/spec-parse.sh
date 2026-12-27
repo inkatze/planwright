@@ -816,7 +816,8 @@ spec_parse_parked_map() {
 # there, a version 1 task block, any of them, an entry too, can end a field, so
 # all stay.
 # mode=entry prints the entry's text on one line, and nothing for a task with
-# none or with two.
+# none or with two. An entry below such a heading counts as two: beside it no
+# other is the only one, added or taken away.
 # shellcheck disable=SC2016 # awk source, not a shell expansion
 spec_parse__entry_awk='
   # word_of: a line of the entry with its blanks collapsed, the first without its dash.
@@ -833,7 +834,7 @@ spec_parse__entry_awk='
   /^## / { sec = substr($0, 4); sub(/[ \t]+$/, "", sec); mine = block = 0; next }
   sec != "Awaiting input" { next }
   /^### / { block = 1 }
-  block { next }
+  block { if (index($0, "- **Task " id "**") == 1) n += 2; next }
   /^[ \t]*$/ || $0 == "(none yet)" { delete kept[NR]; next }
   index($0, "- **Task " id "**") == 1 {
     mine = 1

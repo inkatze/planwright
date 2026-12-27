@@ -1285,6 +1285,13 @@ done
 if got=$(entry_change "$block" "$block\\n\\n- **Task 1** — why"); then fail "an entry below a task's block goes unseen: '$got'"; fi
 field='### Task 3 — c\n\n- **Dependencies:** 1,\n'
 if got=$(entry_change "${field}2" "$field- **Task 1** — why\\n2"); then fail "an entry inside a task's field goes unseen: '$got'"; fi
+# One that stands below the block already makes any other the second.
+below="$block\\n\\n- **Task 1** — below"
+if got=$(entry_change "$below" "- **Task 1** — why\\n\\n$below"); then fail "an entry beside one below a task's block reads as the only one: '$got'"; fi
+if got=$(entry_change "- **Task 1** — why\\n\\n$below" "$below"); then fail "taking away an entry beside one below a task's block reads as an entry: '$got'"; fi
+below="$block\\n\\n- **Task 10** — below"
+got=$(entry_change "$below" "- **Task 1** — why\\n\\n$below") || fail "the entry of task 10 below a task's block counts as task 1's"
+[ "$got" = why ] || fail "an entry beside task 10's reads '$got'"
 rows=0
 while IFS='|' read -r old new why; do
   rows=$((rows + 1))
