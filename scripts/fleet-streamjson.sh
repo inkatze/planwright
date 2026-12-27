@@ -5364,6 +5364,10 @@ cmd_relaunch() {
     relaunch_as_launched "$@"
     return
   fi
+  start_recordable "$dir" || {
+    printf '%s\n' "$me: relaunch refused for $worker, which was left running: its next start could not be recorded" >&2
+    exit 2
+  }
   # The tier is re-resolved from current allocation config at the key and unit
   # the launch recorded, else at the single-spec dispatch surface's key under
   # the worker's handle, and resolved in the launch directory, whose config the

@@ -17,6 +17,8 @@
 #   b6 (REQ-H1.8): a pending prompt, which stays as it is.
 #   b7 (REQ-H1.8): the plain form does not ask any of this.
 #   b8 (REQ-H1.7): a grace the stop would refuse is refused before the restart.
+#   b9 (REQ-H1.7): the plain form too is refused before the stop when what the
+#       resume has to record could not be written.
 unset CDPATH
 here=$(cd "$(dirname "$0")" && pwd)
 # shellcheck source=tests/lib/fleet-as-launched-fixture.sh
@@ -141,6 +143,19 @@ sj -- relaunch "$w" --as-launched --grace 99999 >"$tmp/out" 2>"$tmp/err" || rc=$
 { [ "$rc" = 2 ] && grep -q -e '--grace must be' "$tmp/err"; } || fail "b8: a grace out of bounds exits $rc: $(cat "$tmp/err")"
 { alive "$pid" && [ ! -e "$wdir/restart" ] && ! grep -q 'stop ended' "$tmp/err"; } || fail "b8: the restart began: $(cat "$tmp/err")"
 echo "ok: b8 a grace the stop would refuse is refused first (REQ-H1.7)"
+
+chmod 644 "$home/launch-record.key"
+rc=0
+sj -- relaunch "$w" --grace 2 >"$tmp/out" 2>"$tmp/err" || rc=$?
+{ [ "$rc" = 2 ] && grep -q 'left running' "$tmp/err"; } || fail "b9: a plain relaunch without a usable key exits $rc: $(cat "$tmp/err")"
+chmod 600 "$home/launch-record.key"
+mv "$wdir/runs" "$tmp/runs" && mkdir "$wdir/runs"
+rc=0
+sj -- relaunch "$w" --grace 2 >"$tmp/out" 2>"$tmp/err" || rc=$?
+[ "$rc" = 2 ] || fail "b9: a plain relaunch that cannot record the start exits $rc: $(cat "$tmp/err")"
+rmdir "$wdir/runs" && mv "$tmp/runs" "$wdir/runs"
+{ alive "$pid" && [ "$(starts)" = "$n" ]; } || fail "b9: the session was stopped"
+echo "ok: b9 a plain relaunch that could not be recorded leaves the session running (REQ-H1.7)"
 
 printf '{"permissions":{"allow":["Bash(true)","Bash(rm:*)"]}}\n' >"$claude/settings.json"
 sj -- relaunch "$w" --grace 2 >"$tmp/out" 2>"$tmp/err" || fail "b7: the plain relaunch failed: $(cat "$tmp/err")"

@@ -34,6 +34,10 @@ usage:
       [--model <m>] [--effort <e>] [--planwright <version>]
       [--args-file <file> | -- <arg>...]
       replace <state-dir>/launch-record whole
+  fleet-launch-record.sh ready <state-dir>
+      succeed when `write` could be started there: with a digest tool, a key,
+      which it makes where there is none, a usable time limit and a place for
+      the record
   fleet-launch-record.sh check <state-dir> <facts>
       work the same facts out again and print the name of each part that
       differs, one per line: never a value or a digest
@@ -68,13 +72,15 @@ verb=$1
 state=$2
 shift 2
 case $verb in
-  write | check)
+  write | check | ready)
     limit=${PLANWRIGHT_LAUNCH_RECORD_SECONDS:-120}
     case $limit in '' | 0* | *[!0-9]*) die 'PLANWRIGHT_LAUNCH_RECORD_SECONDS must be a whole number of seconds' ;; esac
-    rc=0
-    /bin/sh "$script_dir/bounded-run.sh" -k 2 "$limit" /bin/sh "$script_dir/$me" "_$verb" "$state" "$@" </dev/null || rc=$?
-    [ "$rc" != 124 ] || die "the launch record was not worked out within ${limit}s" "$([ "$verb" = write ] && echo 3 || echo 2)"
-    exit "$rc"
+    [ "$verb" = ready ] || {
+      rc=0
+      /bin/sh "$script_dir/bounded-run.sh" -k 2 "$limit" /bin/sh "$script_dir/$me" "_$verb" "$state" "$@" </dev/null || rc=$?
+      [ "$rc" != 124 ] || die "the launch record was not worked out within ${limit}s" "$([ "$verb" = write ] && echo 3 || echo 2)"
+      exit "$rc"
+    }
     ;;
   _write | _check) verb=${verb#_} ;;
   field | args) ;;
@@ -103,6 +109,23 @@ case $verb in
     ;;
 esac
 
+# In the way of the record is anything but a record of this script, which it
+# replaces whatever its format.
+in_the_way() {
+  [ -e "$record" ] || [ -L "$record" ] || return 1
+  was=''
+  { [ -f "$record" ] && [ ! -L "$record" ] && IFS= read -r was <"$record"; } || was=''
+  case $was in "format$TAB"*) return 1 ;; esac
+}
+# What a failure exits with that is no verdict on the record.
+bad=3
+[ "$verb" != check ] || bad=2
+
+if [ "$verb" = ready ]; then
+  [ $# -eq 0 ] || usage
+  # It asks about no launch: these say nothing.
+  set -- --cwd "$state" --settings "$record" --policy - --root / --sandbox off
+fi
 cwd='' settings='' policy='' root='' sandbox='' sandbox_settings=''
 owner='' model='' effort='' planwright='' args_file=''
 while [ $# -gt 0 ]; do
@@ -171,7 +194,7 @@ from "$here" "$home" && home=$path
 cd -- "$cwd" || die 'the launch directory is gone'
 key=$home/launch-record.key
 if [ ! -e "$key" ] && [ ! -L "$key" ]; then
-  [ "$verb" = write ] || die 'the key the record was made with is gone'
+  [ "$verb" != check ] || die 'the key the record was made with is gone'
   mkdir -p -- "$home" || die 'cannot make the fleet home' 3
   ktmp=$(mktemp "$home/.launch-record.key.XXXXXX") || die 'cannot make the record key' 3
   od -An -N32 -tx1 /dev/urandom | tr -d ' \n' >"$ktmp"
@@ -192,7 +215,13 @@ case ${#key_hex}:$key_hex in
   64:*) ;;
   *) key_hex='' ;;
 esac
-[ -n "$key_hex" ] || die 'the record key is not an owner-only file of this script' "$([ "$verb" = write ] && echo 3 || echo 2)"
+[ -n "$key_hex" ] || die 'the record key is not an owner-only file of this script' "$bad"
+if [ "$verb" = ready ]; then
+  ! in_the_way || die 'something else is in the place of the launch record' 3
+  tmp=$(mktemp "$state/.launch-record.XXXXXX") || die 'the launch record cannot be written' 3
+  rm -f -- "$tmp"
+  exit 0
+fi
 
 # In the fleet home, which is the owner's own: the parts are worked out in
 # clear. A run that was killed outright leaves its folder to a later one.
@@ -1205,7 +1234,7 @@ fi
 
 # --- the verbs --------------------------------------------------------------
 
-parts_digest || die 'the launch record could not be worked out' "$([ "$verb" = write ] && echo 3 || echo 2)"
+parts_digest || die 'the launch record could not be worked out' "$bad"
 
 if [ "$verb" = check ]; then
   # Whole lines, sorted: two parts can have one name, as two installs of a
@@ -1220,12 +1249,7 @@ if [ "$verb" = check ]; then
   exit 0
 fi
 
-if [ -e "$record" ] || [ -L "$record" ]; then
-  # A record of any format is this script's own to replace, and nothing else is.
-  was=''
-  { [ -f "$record" ] && [ ! -L "$record" ] && IFS= read -r was <"$record"; } || was=''
-  case $was in "format$TAB"*) ;; *) die 'cannot write the launch record: something else is in its place' 3 ;; esac
-fi
+! in_the_way || die 'cannot write the launch record: something else is in its place' 3
 tmp=$(mktemp "$state/.launch-record.XXXXXX") || die 'cannot write the launch record' 3
 {
   printf 'format\t%s\n' "$FORMAT" \

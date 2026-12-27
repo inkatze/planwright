@@ -48,7 +48,7 @@ run_record() {
   rr_now=$(now_epoch) || rr_now=0
   rr_conv=0
   [ "$2" = launch ] || rr_conv=$(conversation_size "$1")
-  [ ! -L "$1/runs" ] && { [ ! -e "$1/runs" ] || [ -f "$1/runs" ]; } || return 1
+  runs_ok "$1" || return 1
   printf 'run\t%s\t%s\t%s\t%s\t%s\n' "$rr_now" "$2" "$(file_bytes "$1/events.jsonl")" "$rr_conv" "$3" >>"$1/runs"
 }
 
@@ -210,6 +210,16 @@ RESTART_MESSAGE='[planwright restart -> %s]
 This session was restarted. Its conversation and its files were kept. No new work is asked of you: go on only with what you were already doing. If you do not know how your last action ended, check that before you repeat it. If you had asked a question that was not answered, ask it again.'
 
 restart_read_bound=${PLANWRIGHT_RESTART_READ_SECONDS:-180}
+
+# runs_ok <dir> — a start can be added to its `runs`.
+runs_ok() {
+  [ ! -L "$1/runs" ] && { [ ! -e "$1/runs" ] || { [ -f "$1/runs" ] && [ -w "$1/runs" ]; }; }
+}
+
+# start_recordable <dir> — the next start of the worker can record itself.
+start_recordable() {
+  /bin/sh "$LAUNCH_RECORD" ready "$1" </dev/null && runs_ok "$1"
+}
 
 # restart_refuse <why> — nothing was touched and the session still runs.
 restart_refuse() {
@@ -644,6 +654,8 @@ relaunch_as_launched() {
   rm -rf -- "$rd"
   mkdir -m 700 -- "$rd" || restart_refuse 'the restart cannot be recorded' 2 # not-a-lock: relaunch.lock is held
   restart_as_launched
+  # Only now: it makes a key where there is none, and the check needs the old one.
+  start_recordable "$dir" || restart_refuse 'its next start could not be recorded' 2
   restart_ready
   restart_record
   restart_ready
