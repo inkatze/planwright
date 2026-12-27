@@ -1040,3 +1040,20 @@ func TestAUnitIsMarkedDoneOnlyWhenAllItsSessionsAre(t *testing.T) {
 		}
 	}
 }
+
+func TestAWorkerMarkedDoneKeepsItsLineWhileItsStepsAreNotOnRecord(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	f.worker("one", "alpha:1")
+	f.at("one", "convergence", step("polish", "begun"))
+	f.must(f.Complete(t.Context(), "one"))
+	unsure := "unit|A task of the alpha spec: marked as done, and what it is doing is unknown|"
+	f.clk.Set(epoch.Add(time.Hour))
+	f.turn(steps.Slice.Name, "", store.SwitchOff)
+	equal(t, f.lines(unjoined{}), unsure)
+	f.clk.Set(epoch.Add(time.Hour))
+	f.turn(steps.Slice.Name, "code "+steps.Code, store.SwitchOn)
+	equal(t, f.lines(unjoined{}), unsure)
+	f.dies("one")
+	equal(t, f.lines(unjoined{}))
+}

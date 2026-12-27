@@ -121,19 +121,20 @@ func (l *Lines) Read(ctx context.Context, program string) ([]Line, error) {
 	}
 	unknown := func(of Kind, text string) { add(Line{Kind: Unknown, Of: of, Text: text}) }
 
+	// Asked before a worker marked done is left out: one that runs can still ask.
+	unasked := slices.ContainsFunc(r.Workers, func(w store.PanelWorker) bool {
+		return !w.Launched && (!w.Completed || running(l.Host, w.Worker) != proc.Exited)
+	})
+	r.Workers = slices.DeleteFunc(r.Workers, func(w store.PanelWorker) bool { return w.Completed && !goesOn(l.Host, w) })
 	// While the step machine does not decide, a run it opened stands still, and
-	// what the run came to meanwhile is not on record once it decides again.
+	// one from before its switch was last written may have stood still since:
+	// where such a run is now is not known.
 	on := decides(r, steps.Slice.Name, steps.Code)
 	for i, w := range r.Workers {
 		if !on || w.Opened.Before(r.Live[steps.Slice.Name].At) {
 			r.Workers[i].Points = nil
 		}
 	}
-	// Asked before a worker marked done is left out: one that runs can still ask.
-	unasked := slices.ContainsFunc(r.Workers, func(w store.PanelWorker) bool {
-		return !w.Launched && (!w.Completed || running(l.Host, w.Worker) != proc.Exited)
-	})
-	r.Workers = slices.DeleteFunc(r.Workers, func(w store.PanelWorker) bool { return w.Completed && !goesOn(l.Host, w) })
 	say := speaker{names: handles(r.Names)}
 	units := say.units(l.Host, r.Workers, titles)
 	unsure := takeOver(l.Host, r)
