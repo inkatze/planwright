@@ -19,6 +19,7 @@ import (
 
 	"github.com/inkatze/planwright/core/internal/call"
 	"github.com/inkatze/planwright/core/internal/clock"
+	"github.com/inkatze/planwright/core/internal/proc"
 	"github.com/inkatze/planwright/core/internal/store"
 )
 
@@ -299,6 +300,46 @@ func TestStopEndsTheWholeGroup(t *testing.T) {
 // does not keep stop from returning once the group is killed. A stop that
 // never returns hangs the test, as gone does.
 func TestStopReturnsPastAnEscapedHolderOfTheOutput(t *testing.T) {
+	if err := startEscaped(t).Stop(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// A leader that has ended stays unreaped while a process that left its group
+// holds the output open. Stop has nothing to signal in that group, which is no
+// error.
+func TestStopPassesAGroupWhoseLeaderIsUnreaped(t *testing.T) {
+	w := startEscaped(t)
+	if err := syscall.Kill(w.PID(), syscall.SIGKILL); err != nil {
+		t.Fatal(err)
+	}
+	unreaped(t, w.PID())
+	if err := w.Stop(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// unreaped waits until pid, a child nothing reaps meanwhile, has ended. One the
+// process table does not show is between running and unreaped, so it is asked
+// again.
+func unreaped(t *testing.T, pid int) {
+	t.Helper()
+	for {
+		in, err := proc.System{}.Read(pid)
+		if err != nil && !errors.Is(err, proc.ErrGone) {
+			t.Fatal(err)
+		}
+		if err == nil && in.Zombie {
+			return
+		}
+		runtime.Gosched()
+	}
+}
+
+// startEscaped starts a worker whose child has left its group and holds its
+// output open; the child ends with the test.
+func startEscaped(t *testing.T) *Worker {
+	t.Helper()
 	pids := make(chan []int, 1)
 	w, _ := start(t, launched(t), "escape", func(line []byte) {
 		var f frame
@@ -306,15 +347,13 @@ func TestStopReturnsPastAnEscapedHolderOfTheOutput(t *testing.T) {
 			pids <- f.PIDs
 		}
 	})
-	escaped := (<-pids)[0]
+	child := (<-pids)[0]
 	t.Cleanup(func() {
-		if err := syscall.Kill(escaped, syscall.SIGKILL); err != nil && !errors.Is(err, syscall.ESRCH) {
+		if err := syscall.Kill(child, syscall.SIGKILL); err != nil && !errors.Is(err, syscall.ESRCH) {
 			t.Error(err)
 		}
 	})
-	if err := w.Stop(); err != nil {
-		t.Fatal(err)
-	}
+	return w
 }
 
 // gone waits until pid has ended: no such process, or one only its parent's

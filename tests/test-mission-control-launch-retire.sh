@@ -244,7 +244,9 @@ rm -f "$fleet/mission-control/locks/mc-alpha-reviewer-3333333333" "$fleet/missio
 # launch directory, and closes what it may have started.
 ml name --program alpha --kind reviewer --scope rung-fails
 rf_name=$OUT
-sleep 30 &
+# The session held under the name: it runs until this case ends it, however
+# long the launch takes, or until this test is gone.
+while kill -0 "$$" 2>/dev/null; do sleep 1; done &
 rf_pid=$!
 mkdir -p "$fleet/streamjson/$rf_name"
 printf '%s\n' "$rf_pid" >"$fleet/streamjson/$rf_name/supervisor.pid"

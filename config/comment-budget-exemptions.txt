@@ -327,7 +327,6 @@ pending-cleanup|tests/test-fleet-state.sh|Task 8|over the error threshold when t
 pending-cleanup|tests/test-fleet-statusline.sh|Task 8|over the error threshold when the guard landed
 pending-cleanup|tests/test-fleet-streamjson-pending.sh|Task 8|over the error threshold when the guard landed
 pending-cleanup|tests/test-fleet-streamjson-steer.sh|Task 8|over the error threshold when the guard landed
-pending-cleanup|tests/test-fleet-streamjson.sh|Task 8|over the error threshold when the guard landed
 pending-cleanup|tests/test-fleet-stuck-detector.sh|Task 8|over the error threshold when the guard landed
 pending-cleanup|tests/test-fleet-sweep.sh|Task 8|over the error threshold when the guard landed
 pending-cleanup|tests/test-fleet-throttle.sh|Task 8|over the error threshold when the guard landed

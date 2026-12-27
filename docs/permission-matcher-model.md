@@ -1034,7 +1034,7 @@ lockfile row and each ancestor's task files, the primary checkout's included,
 stay denied, and each literal ancestor deny is the only rule blocking at least
 one row. `tests/test-worker-command-guard-mise-tasks.sh` pins the guard half,
 `tests/test-worker-settings-generate.sh` the generator, and
-`tests/test-fleet-streamjson.sh` the launcher (c9m, with c9o for the record's
+`tests/test-fleet-streamjson-opt-in.sh` the launcher (c9m, with c9o for the record's
 single write and c9q for its exact-entry read).
 
 ## The lefthook config opt-in
@@ -1115,7 +1115,7 @@ letter case only as far as the letter-case probe holds, for both.
 `tests/test-permission-matcher.sh` (pass J) runs the generated rules through the
 model, `tests/test-worker-command-guard-lefthook.sh` pins the guard half,
 `tests/test-worker-settings-generate.sh` the generator, and
-`tests/test-fleet-streamjson.sh` (c9l) and
+`tests/test-fleet-streamjson-opt-in.sh` (c9l) and
 `tests/test-mission-control-launch-tmux.sh` the launchers.
 
 ## The spec-branch launch record
