@@ -127,7 +127,10 @@ hook "$(jq -cn --arg c "$tmp/links/sh $G" '{command:$c}')"
 write || fail "l23: the record could not be written"
 [ -z "$(open_parts)" ] || fail "l23: setup: open already: $(open_parts)"
 rm "$tmp/links/sh"
-ln -s /bin/bash "$tmp/links/sh"
+# One that is not the first by another name, as bash is on some hosts.
+other_program=/bin/bash
+[ ! "$other_program" -ef /bin/sh ] || other_program=/usr/bin/awk
+ln -s "$other_program" "$tmp/links/sh"
 out=$(lr check)
 { [ $? = 1 ] && [ "$out" = 'settings hook scripts' ]; } || fail "l23: a link to another program of the system must be named, got: $out"
 settings_back
