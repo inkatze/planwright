@@ -152,7 +152,7 @@ case ${1:-} in
   take)
     [ $# -ge 4 ] || usage
     limit=${PLANWRIGHT_RESTART_RECORD_SECONDS:-60}
-    case $limit in '' | 0* | *[!0-9]*) die 'PLANWRIGHT_RESTART_RECORD_SECONDS must be a whole number of seconds' ;; esac
+    case $limit in '' | 0* | *[!0-9]* | ???????*) die 'PLANWRIGHT_RESTART_RECORD_SECONDS must be a whole number of seconds, of six digits at most' ;; esac
     rc=0
     /bin/sh "$script_dir/bounded-run.sh" -k 2 "$limit" /bin/sh "$self" _take "$@" </dev/null || rc=$?
     [ "$rc" != 124 ] || die "the record was not complete within ${limit}s" 3

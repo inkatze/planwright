@@ -223,6 +223,9 @@ printf 'theirs\n' >"$tmp/theirs/file"
 /bin/sh "$RC" take "$tmp/theirs" "$wt" "$conv" >/dev/null 2>&1
 [ $? = 3 ] || fail "k8: a folder that is there already must be exit 3"
 [ "$(ls "$tmp/theirs")" = file ] || fail "k8: a folder that was there already was changed"
+rm -rf "$tmp/rec"
+PLANWRIGHT_RESTART_RECORD_SECONDS=1234567 take "$$" 2>"$tmp/err"
+{ [ $? = 2 ] && grep -q PLANWRIGHT_RESTART_RECORD_SECONDS "$tmp/err"; } || fail "k4: a limit of seven digits must be refused by name: $(cat "$tmp/err")"
 printf 'ok: k8 a folder that is there already is left alone\n'
 printf 'ok: k4 what cannot be recorded in time fails\n'
 

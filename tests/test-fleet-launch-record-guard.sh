@@ -60,6 +60,9 @@ lr check >"$tmp/out" 2>/dev/null
 PATH=$path
 EXTRA_ENV=(PLANWRIGHT_LAUNCH_RECORD_SECONDS=soon)
 if write 2>/dev/null; then fail "g2: a limit that is no number was taken"; fi
+EXTRA_ENV=(PLANWRIGHT_LAUNCH_RECORD_SECONDS=1234567)
+write 2>"$tmp/err"
+{ [ $? = 2 ] && grep -q PLANWRIGHT_LAUNCH_RECORD_SECONDS "$tmp/err"; } || fail "g2: a limit of seven digits must be refused by name: $(cat "$tmp/err")"
 EXTRA_ENV=(CASE=1)
 printf 'ok: g2 neither verb runs past its limit\n'
 

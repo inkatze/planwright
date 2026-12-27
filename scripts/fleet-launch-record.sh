@@ -74,7 +74,7 @@ shift 2
 case $verb in
   write | check | ready)
     limit=${PLANWRIGHT_LAUNCH_RECORD_SECONDS:-120}
-    case $limit in '' | 0* | *[!0-9]*) die 'PLANWRIGHT_LAUNCH_RECORD_SECONDS must be a whole number of seconds' ;; esac
+    case $limit in '' | 0* | *[!0-9]* | ???????*) die 'PLANWRIGHT_LAUNCH_RECORD_SECONDS must be a whole number of seconds, of six digits at most' ;; esac
     [ "$verb" = ready ] || {
       rc=0
       /bin/sh "$script_dir/bounded-run.sh" -k 2 "$limit" /bin/sh "$script_dir/$me" "_$verb" "$state" "$@" </dev/null || rc=$?
@@ -409,9 +409,10 @@ tree() {
               fi
               ;;
           esac
-          # What the walk leaves out is as unseen as what lies outside.
+          # What the walk leaves out is as unseen as what lies outside. In either
+          # case: a disk can take one for the other.
           case $d/ in
-            "$top"/*) case ${d#"$top"}/ in */.git/* | /.in_use/* | /.orphaned_at/*) printf "left out\n" >&2 ;; esac ;;
+            "$top"/*) case ${d#"$top"}/ in */.[Gg][Ii][Tt]/* | /.[Ii][Nn]_[Uu][Ss][Ee]/* | /.[Oo][Rr][Pp][Hh][Aa][Nn][Ee][Dd]_[Aa][Tt]/*) printf "left out\n" >&2 ;; esac ;;
             *) printf "outside\n" >&2 ;;
           esac
         done
@@ -988,7 +989,7 @@ done <"$work/words-once"
 for v in "${CLAUDE_ENV_FILE:-}" "${CLAUDE_CODE_SHELL:-}" "${BASH_ENV:-}"; do
   case $v in
     '') ;;
-    *[\$\`]* | *[[:cntrl:]]*) hooks_open=1 ;;
+    *[\$\`\\]* | *[[:cntrl:]]*) hooks_open=1 ;;
     /*) printf '%s\n' "$v" >>"$work/hook-files" || lost=1 ;;
     *) hooks_open=1 ;;
   esac

@@ -197,3 +197,8 @@ write || fail "l28: the record could not be written"
 [ -z "$(open_parts)" ] || fail "l28: any other variable of a settings file is clear, got open: $(open_parts)"
 settings_back
 printf 'ok: l28 a settings file that sets one of those variables leaves the part open\n'
+
+at=l11
+EXTRA_ENV=('BASH_ENV=/x\y')
+unclear 'BASH_ENV with a backslash' 'settings hook scripts'
+EXTRA_ENV=(CASE=1)

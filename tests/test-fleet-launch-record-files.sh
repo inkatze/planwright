@@ -240,3 +240,10 @@ ln -s "$other" "$other/hooks/top"
 write || fail "l16: the record could not be written"
 out=$(lr check) || fail "l16: a link to a plugin's own root is clear, got: $out"
 rm "$other/hooks/top"
+
+at=l16
+mkdir "$other/.GIT"
+printf 'exit 0\n' >"$other/.GIT/h.sh"
+ln -s ../.GIT/h.sh "$other/hooks/l.sh"
+unclear "a plugin's link into a folder that reads as .git" 'plugin other@m'
+rm -r "$other/hooks/l.sh" "$other/.GIT"
