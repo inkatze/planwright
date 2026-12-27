@@ -1,0 +1,185 @@
+#!/bin/sh
+# fleet-restart-check.sh — what a restart must leave as it was: recorded
+# before the session is stopped, compared after it was resumed.
+#
+# Usage:
+#   fleet-restart-check.sh take <out-dir> <worktree> <conversation> [<pid>...]
+#   fleet-restart-check.sh compare <out-dir> <worktree> <conversation>
+#
+# `take` records into <out-dir>, made fresh: the start of each process named
+# (`processes`), the length and digest of the conversation file, the
+# worktree's head and branch, the entries of its index, and a digest of every
+# changed or untracked file git does not ignore. It is done within
+# PLANWRIGHT_RESTART_RECORD_SECONDS (default 60) or it is not done: a restart
+# whose record is not complete never begins. A directory that is no git
+# worktree has no head, index or files, and is recorded as that.
+#
+# `compare` prints the name of each difference, one per line: `the head`,
+# `the branch`, `the index`, `the start of the conversation file`, or
+# `the file <path>`. A conversation that only grew, and an index git refreshed
+# without changing an entry, are no difference. Nothing is repaired.
+#
+# Exit: 0 recorded, or no difference; 1 differences; 2 usage; 3 it could not
+# be recorded or compared, the time limit included.
+set -uf
+LC_ALL=C
+export LC_ALL
+unset CDPATH
+umask 077
+
+me=fleet-restart-check.sh
+script_dir=$(cd -- "$(dirname -- "$0")" && pwd -P) || exit 2
+self=$script_dir/fleet-restart-check.sh
+
+die() {
+  printf '%s: %s\n' "$me" "$1" >&2
+  exit "${2:-2}"
+}
+usage() {
+  die 'usage: take <out-dir> <worktree> <conversation> [<pid>...] | compare <out-dir> <worktree> <conversation>'
+}
+
+if command -v sha256sum >/dev/null 2>&1; then
+  sha() { sha256sum; }
+  # shellcheck disable=SC2016 # expanded by the shell xargs starts
+  sha_all='exec sha256sum -- "$@"'
+elif command -v shasum >/dev/null 2>&1; then
+  sha() { shasum -a 256; }
+  # shellcheck disable=SC2016 # expanded by the shell xargs starts
+  sha_all='exec shasum -a 256 -- "$@"'
+else
+  die 'no sha256sum or shasum on this host' 3
+fi
+
+# The worktree is named by its argument alone, and no read may refresh its
+# index: a restart writes nothing there.
+unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR GIT_OBJECT_DIRECTORY \
+  GIT_ALTERNATE_OBJECT_DIRECTORIES GIT_NAMESPACE GIT_CONFIG_PARAMETERS GIT_CONFIG_COUNT
+gitw() { GIT_OPTIONAL_LOCKS=0 git -C "$wt" "$@"; }
+
+# work_files <out>: `<kind> <digest> <name>` per changed or untracked file,
+# sorted by name. A name's control bytes are shown as `?`. A folder git lists
+# whole (a repository inside this one, a submodule) counts by every file in it.
+work_files() {
+  gitw ls-files -z -m -o -d --exclude-standard >"$1.z" || return 1
+  : >"$1.regular"
+  : >"$1.rows"
+  [ -s "$1.z" ] || {
+    : >"$1"
+    return 0
+  }
+  (
+    cd -- "$wt" || exit 1
+    # shellcheck disable=SC2016 # expanded by the shell xargs starts
+    xargs -0 sh -c '
+      out=$1; shift
+      for p; do
+        n=$(printf "%s" "$p" | tr "\000-\037\177" "?")
+        if [ -L "$p" ]; then
+          l=$(readlink "$p") || exit 1
+          printf "link %s %s\n" "$(printf "%s" "$l" | cksum | tr " " "-")" "$n" >>"$out.rows"
+        elif [ -f "$p" ]; then
+          [ -r "$p" ] || exit 1
+          x=file; [ ! -x "$p" ] || x=program
+          printf "%s\n" "$x $n" >>"$out.names"
+          printf "%s\0" "$p" >>"$out.regular"
+        elif [ -d "$p" ]; then
+          find "$p" -name .git -prune -o -type f -print0 >"$out.sub" || exit 1
+          d=$(xargs -0 cksum <"$out.sub" 2>"$out.err" | sort | cksum | tr " " "-") || exit 1
+          [ ! -s "$out.err" ] || exit 1
+          printf "folder %s %s\n" "$d" "$n" >>"$out.rows"
+        elif [ ! -e "$p" ]; then
+          printf "gone - %s\n" "$n" >>"$out.rows"
+        else
+          printf "special - %s\n" "$n" >>"$out.rows"
+        fi
+      done' sh "$1" <"$1.z" || exit 1
+  ) || return 1
+  if [ -s "$1.regular" ]; then
+    (cd -- "$wt" && xargs -0 sh -c "$sha_all" sh <"$1.regular") >"$1.digests" || return 1
+    awk '
+      FILENAME == ARGV[1] { d[FNR] = $1; sub(/^\\/, "", d[FNR]); n = FNR; next }
+      { k = $1; sub(/^[^ ]* /, ""); print k " " d[FNR] " " $0; m = FNR }
+      END { exit n != m }' "$1.digests" "$1.names" >>"$1.rows" || return 1
+  fi
+  sort -u "$1.rows" >"$1"
+}
+
+# tree_state <dir>: head, branch, index and files of the worktree into <dir>.
+tree_state() {
+  if ! gitw rev-parse --is-inside-work-tree >/dev/null 2>&1; then
+    [ ! -e "$wt/.git" ] || return 1
+    printf 'no git worktree\n' >"$1/head"
+    : >"$1/branch" && : >"$1/index" && : >"$1/files"
+    return
+  fi
+  # An unborn branch has no head, which is a state like any other.
+  gitw rev-parse --verify --quiet HEAD >"$1/head" || printf 'none\n' >"$1/head"
+  gitw symbolic-ref --quiet HEAD >"$1/branch" || printf 'detached\n' >"$1/branch"
+  { gitw ls-files -z --stage && gitw ls-files -z -v; } >"$1/index.z" || return 1
+  sha <"$1/index.z" >"$1/index" || return 1
+  work_files "$1/files"
+}
+
+wc_c() { wc -c <"$1" | tr -d ' '; }
+
+case ${1:-} in
+  take)
+    [ $# -ge 4 ] || usage
+    limit=${PLANWRIGHT_RESTART_RECORD_SECONDS:-60}
+    case $limit in '' | 0* | *[!0-9]*) die 'PLANWRIGHT_RESTART_RECORD_SECONDS must be a whole number of seconds' ;; esac
+    rc=0
+    /bin/sh "$script_dir/bounded-run.sh" -k 2 "$limit" /bin/sh "$self" _take "$@" </dev/null || rc=$?
+    [ "$rc" != 124 ] || die "the record was not complete within ${limit}s" 3
+    exit "$rc"
+    ;;
+  _take)
+    shift 2
+    [ $# -ge 3 ] || usage
+    out=$1 wt=$2 conversation=$3
+    shift 3
+    rm -rf -- "$out"
+    mkdir -- "$out" || die 'the record cannot be written' 3 # not-a-lock: just removed, and private to one restart
+    : >"$out/processes" || die 'the record cannot be written' 3
+    for p in "$@"; do
+      case $p in '' | 0* | *[!0-9]*) usage ;; esac
+      start=$(/bin/sh "$script_dir/fleet-death-evidence.sh" start "$p" 2>/dev/null) || start=''
+      [ -n "$start" ] || die "the start of process $p cannot be read" 3
+      printf '%s\t%s\n' "$p" "$start" >>"$out/processes" || die 'the record cannot be written' 3
+    done
+    [ -f "$conversation" ] && [ ! -L "$conversation" ] && [ -r "$conversation" ] || die 'the conversation file cannot be read' 3
+    size=$(wc_c "$conversation") || die 'the conversation file cannot be read' 3
+    # Read to that length, so a line written meanwhile changes neither.
+    digest=$(head -c "$size" "$conversation" | sha) || die 'the conversation file cannot be read' 3
+    printf '%s\t%s\n' "$size" "${digest%% *}" >"$out/conversation" || die 'the record cannot be written' 3
+    tree_state "$out" || die 'the worktree cannot be recorded' 3
+    printf 'complete\n' >"$out/complete" || die 'the record cannot be written' 3
+    ;;
+  compare)
+    [ $# -eq 4 ] || usage
+    was=$2 wt=$3 conversation=$4
+    [ "$(cat "$was/complete" 2>/dev/null)" = complete ] || die 'there is no complete record to compare with' 3
+    now=$(mktemp -d "${TMPDIR:-/tmp}/fleet-restart-check.XXXXXX") || die 'no scratch directory' 3
+    trap 'rm -rf -- "$now"' EXIT
+    trap 'exit 130' INT
+    trap 'exit 143' TERM HUP
+    : >"$now/differences"
+    IFS='	' read -r size digest <"$was/conversation" || die 'the record cannot be read' 3
+    if [ ! -f "$conversation" ] || [ ! -r "$conversation" ] || [ "$(wc_c "$conversation")" -lt "$size" ] \
+      || { got=$(head -c "$size" "$conversation" | sha) && [ "${got%% *}" != "$digest" ]; }; then
+      printf 'the start of the conversation file\n' >>"$now/differences"
+    fi
+    if tree_state "$now"; then
+      for f in head branch index; do
+        cmp -s "$was/$f" "$now/$f" || printf 'the %s\n' "$f" >>"$now/differences"
+      done
+      # A line in one list alone: the file changed, came or went.
+      sort "$was/files" "$now/files" | uniq -u | awk '{ sub(/^[^ ]* [^ ]* /, ""); print "the file " $0 }' | sort -u >>"$now/differences"
+    else
+      printf 'the worktree, which cannot be read\n' >>"$now/differences"
+    fi
+    cat "$now/differences"
+    [ ! -s "$now/differences" ] || exit 1
+    ;;
+  *) usage ;;
+esac

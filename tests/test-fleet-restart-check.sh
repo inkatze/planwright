@@ -1,0 +1,164 @@
+#!/bin/bash
+# Tests for scripts/fleet-restart-check.sh: the record a restart takes before
+# the stop and compares after the resume.
+#
+#   k1  nothing changed, an index refresh and a longer conversation: no
+#       difference; the record holds each process with its start
+#   k2  a changed, new, removed or no longer changed file, a mode, a link, the
+#       index, the head, the branch and the conversation's start are each named
+#   k3  neither verb writes to the worktree
+#   k4  what cannot be recorded fails: a gone process, an unreadable file, no
+#       conversation, no room, and a record past its time limit
+#   k5  a record cut short is never compared with; a plain folder is recorded
+#
+# Hermetic; runs standalone under /bin/bash (bash 3.2).
+set -u
+LC_ALL=C
+export LC_ALL
+unset CDPATH
+
+here=$(cd "$(dirname "$0")" && pwd)
+RC="$here/../scripts/fleet-restart-check.sh"
+# shellcheck source=tests/lib/hermetic-env.sh
+. "$here/lib/hermetic-env.sh"
+
+fail() {
+  printf 'FAIL: %s\n' "$1" >&2
+  exit 1
+}
+[ -r "$RC" ] || fail "scripts/fleet-restart-check.sh missing"
+tmp=$(mktemp -d "${TMPDIR:-/tmp}/restart-check.XXXXXX") || fail "no scratch directory"
+tmp=$(cd -P -- "$tmp" && pwd -P) || fail "cannot canonicalize the scratch directory"
+trap 'chmod -R u+rwX "$tmp" 2>/dev/null; rm -rf "$tmp"' EXIT
+export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
+
+wt="$tmp/wt"
+conv="$tmp/c.jsonl"
+g() { git -C "$wt" -c user.name=t -c user.email=t@example.invalid "$@"; }
+git -c init.defaultBranch=main init -q "$wt" || fail "cannot create the repository"
+printf 'ignored\n' >"$wt/.gitignore"
+printf 'one\n' >"$wt/tracked"
+printf 'two\n' >"$wt/other"
+printf 'three\n' >"$wt/staged"
+g add -A && g commit -qm start || fail "cannot commit"
+printf 'changed\n' >"$wt/tracked"
+printf 'new\n' >"$wt/new file"
+printf 'x\n' >"$wt/ignored"
+printf 'staged change\n' >"$wt/staged"
+g add staged
+ln -s target "$wt/link"
+printf '{"type":"user"}\n' >"$conv"
+
+take() { /bin/sh "$RC" take "$tmp/rec" "$wt" "$conv" "$@"; }
+compare() { /bin/sh "$RC" compare "$tmp/rec" "$wt" "$conv"; }
+
+# listing: every path, content and time under the worktree, git's folder too.
+listing() {
+  (cd "$wt" && find . -type f -exec cksum {} + && find . -newer "$tmp/mark" -print) | sort
+}
+
+: >"$tmp/mark"
+before=$(listing)
+take "$$" || fail "k1: the record could not be taken"
+[ "$(cut -f1 "$tmp/rec/processes")" = "$$" ] && [ -n "$(cut -f2 "$tmp/rec/processes")" ] \
+  || fail "k1: the record must name the process with its start: $(cat "$tmp/rec/processes")"
+out=$(compare) && [ -z "$out" ] || fail "k1: nothing changed, yet: $out"
+[ "$(listing)" = "$before" ] || fail "k3: the record or the comparison wrote to the worktree"
+printf 'ok: k3 neither verb writes to the worktree\n'
+touch "$wt/other"
+g update-index --refresh >/dev/null 2>&1
+printf '{"type":"assistant"}\n' >>"$conv"
+printf 'y\n' >"$wt/ignored"
+out=$(compare) && [ -z "$out" ] || fail "k1: a refresh, an ignored file and a longer conversation must be no difference: $out"
+printf 'ok: k1 what only refreshed or grew is no difference\n'
+
+# named <expected lines, sorted>: compare must exit 1 and print these.
+named() {
+  nm_out=$(compare)
+  nm_rc=$?
+  [ "$nm_rc" = 1 ] || fail "k2: expected a difference ($1), got exit $nm_rc: $nm_out"
+  [ "$(printf '%s\n' "$nm_out" | sort | tr '\n' ',')" = "$1" ] || fail "k2: expected '$1', got '$nm_out'"
+}
+printf 'again\n' >"$wt/tracked"
+named 'the file tracked,'
+printf 'one\n' >"$wt/tracked"
+named 'the file tracked,'
+printf 'changed\n' >"$wt/tracked"
+printf 'z\n' >"$wt/other"
+printf 'z\n' >"$wt/unseen"
+named 'the file other,the file unseen,'
+rm "$wt/unseen"
+rm "$wt/other"
+named 'the file other,'
+printf 'two\n' >"$wt/other"
+chmod +x "$wt/new file"
+named 'the file new file,'
+chmod -x "$wt/new file"
+rm "$wt/link" && ln -s elsewhere "$wt/link"
+named 'the file link,'
+rm "$wt/link" && ln -s target "$wt/link"
+g add 'new file'
+named 'the file new file,the index,'
+g reset -q -- 'new file'
+out=$(compare) || fail "k2: with everything put back there must be no difference: $out"
+g branch -q side && g symbolic-ref HEAD refs/heads/side
+named 'the branch,'
+g symbolic-ref HEAD refs/heads/main
+cp "$conv" "$tmp/conv-aside"
+printf '{"type":"USER"}\n{"type":"assistant"}\n' >"$conv"
+named 'the start of the conversation file,'
+: >"$conv"
+named 'the start of the conversation file,'
+rm "$conv"
+named 'the start of the conversation file,'
+mv "$tmp/conv-aside" "$conv"
+g commit -qm more --allow-empty -o -- 2>/dev/null || g commit -qm more
+out=$(compare)
+case ",$(printf '%s' "$out" | tr '\n' ',')," in
+  *',the head,'*) ;;
+  *) fail "k2: a new commit must name the head, got: $out" ;;
+esac
+printf 'ok: k2 each difference is named\n'
+
+refused() { # <what> <args of take>...
+  rf_what=$1
+  shift
+  take "$@" >/dev/null 2>&1
+  rf_rc=$?
+  [ "$rf_rc" = 3 ] || fail "k4: $rf_what must be exit 3, got $rf_rc"
+  [ ! -e "$tmp/rec/complete" ] || fail "k4: $rf_what left a record that reads complete"
+}
+sleep 0 &
+gone=$!
+wait "$gone"
+refused 'a process that is gone' "$gone"
+mv "$conv" "$tmp/conv-aside"
+refused 'no conversation file'
+mv "$tmp/conv-aside" "$conv"
+chmod 000 "$wt/new file"
+if hermetic_access_denied r "$wt/new file"; then
+  refused 'an unreadable file'
+else
+  printf 'skip: k4 an unreadable file: the running user reads it anyway\n'
+fi
+chmod 600 "$wt/new file"
+/bin/sh "$RC" take "$tmp/none/rec" "$wt" "$conv" >/dev/null 2>&1
+[ $? = 3 ] || fail "k4: a record that cannot be written must be exit 3"
+# A git that never answers: only the limit ends it, so the limit is what is
+# measured here, and it is this case's own second.
+mkdir "$tmp/slow"
+printf '#!/bin/sh\nexec sleep 600\n' >"$tmp/slow/git"
+chmod +x "$tmp/slow/git"
+PATH="$tmp/slow:$PATH" PLANWRIGHT_RESTART_RECORD_SECONDS=1 /bin/sh "$RC" take "$tmp/rec" "$wt" "$conv" >/dev/null 2>"$tmp/err"
+[ $? = 3 ] || fail "k4: a record past its limit must be exit 3"
+grep -q 'not complete within 1s' "$tmp/err" || fail "k4: the limit must be named: $(cat "$tmp/err")"
+[ ! -e "$tmp/rec/complete" ] || fail "k4: a record past its limit reads complete"
+printf 'ok: k4 what cannot be recorded in time fails\n'
+
+compare >/dev/null 2>&1
+[ $? = 3 ] || fail "k5: a record cut short must never be compared with"
+wt="$tmp/plain"
+mkdir "$wt"
+take || fail "k5: a folder that is no worktree must be recorded as one"
+out=$(compare) || fail "k5: an unchanged plain folder must be no difference: $out"
+printf 'ok: k5 a cut record is refused, a plain folder recorded\n'
