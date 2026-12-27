@@ -236,10 +236,10 @@ cmd_read() {
   if [ "$source" = proc ]; then
     rows=$(mark_threads "$root" "$rows") || answer unknown unreadable
   fi
-  # A reading held up between its clock and its values would make a span look
-  # longer than it was.
+  # A reading held up between its clock and its values, or a clock that went
+  # back between them, would make a span look longer than it was.
   clock "$root" || answer unknown unreadable
-  [ $((up - began)) -le $((slack - 2)) ] || answer unknown held-up
+  [ "$up" -ge "$began" ] && [ $((up - began)) -le $((slack - 2)) ] || answer unknown held-up
   printf '%s\n' "reading${tab}1$tab$source$tab$unit$tab$up$tab$boot" "$rows" || exit 3
   exit 5
 }

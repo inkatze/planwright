@@ -627,6 +627,8 @@ FAKE_BOOT='' mread
 unknown unreadable 't9 no boot time'
 FAKE_LATE_BOOT='{ sec = 1699999991, usec = 5 }' mread
 unknown held-up 't9 a reading held up between its clock and its values'
+FAKE_LATE_BOOT='{ sec = 1700000100, usec = 5 }' mread
+unknown held-up 't9 a clock that went back during the reading'
 
 # t10. The shapes the death predicate is called in, and every other way in.
 for args in '' help --help -h nonsense "process $blocked" "process $gone" "process $blocked $blocked_t" \
