@@ -894,6 +894,10 @@ assert_task "$out" 3 parked awaiting-input "a local main behind another remote's
 assert_task "$out" 4 parked awaiting-input "the same with the branch only on origin"
 out=$(PLANWRIGHT_BASE_REF=origin/planwright/demo/task-1 PATH="$tmp/bin:$PATH" "$STATE" "$spec")
 assert_task "$out" 1 in-progress branch-commits "a base set to origin's copy of the branch"
+for call in "$repo remote" "show-ref --verify --quiet refs/remotes/origin/planwright/demo/task-1"; do
+  out=$(PLANWRIGHT_BASE_REF=origin/planwright/demo/task-1 PATH="$tmp/bin:$PATH" without_call "$call")
+  assert_task "$out" 1 in-progress branch-commits "the same while git fails on '${call#"$repo "}'"
+done
 echo "ok: only main's own copy on a remote counts as main beside it"
 
 # Without a main anywhere the base is whatever HEAD is on.

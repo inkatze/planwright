@@ -851,8 +851,13 @@ commit refs/remotes/origin/$1") ;;
     *) return 1 ;;
   esac
   case $gh_state in '' | OPEN) ;; *) return 1 ;; esac
-  # HEAD stands in for a main that is not here, and may hold the task's work.
-  [ "$base" != HEAD ] && [ "$(branch_of "$(base_ref)")" != "$1" ] || return 1
+  # HEAD stands in for a main that is not here, and may hold the task's work. A
+  # base that is no commit id and that git finds no ref for is no answer either.
+  [ "$base" != HEAD ] || return 1
+  case $(base_ref) in
+    "refs/heads/$1" | refs/remotes/*"/$1") return 1 ;;
+    '') case $base in *[!0-9a-f]*) return 1 ;; esac ;;
+  esac
   for bp_ref in $bp_refs; do
     case $bp_ref in
       commit) continue ;;
