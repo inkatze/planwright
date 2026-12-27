@@ -13,6 +13,10 @@ export const coreHas = (c: PanelCore, kind: Kind): boolean => rowsOf(c, kind).so
 // The core's records of these kinds are not whole, so no line is not none.
 export const coreLacks = (c: PanelCore, ...kinds: Kind[]): boolean => c.unread !== null || rowsOf(c, ...kinds).some(l => l.isUnknown)
 
+// Whether a pull request the core does not name ready is known not to be. A
+// line the reviews snapshot doubts is of the one pull request it names.
+export const isReadinessWhole = (c: PanelCore): boolean => c.unread === null && !rowsOf(c, 'ready').some(l => l.isUnknown && l.ref === null)
+
 // GitHub reads an owner and a repository in any letter case.
 const isRef = (ref: string | null, repo: string, n: number): boolean => ref?.toLowerCase() === `${repo}#${n}`.toLowerCase()
 

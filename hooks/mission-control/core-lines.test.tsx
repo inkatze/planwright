@@ -425,3 +425,16 @@ test('a line in a form the panel does not know makes the lines unread', () => {
   })
   expect(parseDigest(digestText())?.core).toBeUndefined()
 })
+
+test('while readiness is not on record no pull request is said to wait for a sign-off', async ($, on) => {
+  const w = world(on, { digest: core('core\tok', UNKNOWN.ready, ...reviews(mine(8, 'Fix the gadget'))) })
+  await boot($, w)
+  const texts = await pane($)
+  expect(under(texts, 'Pull requests', 'Waiting on my review')).toEqual(['Unknown whether any needs you.'])
+  expect(texts).toContain('Waiting on you unknown · UNKNOWN')
+  expect(await band($)).not.toMatch(/needs you/)
+  // A ready line the snapshot doubts says nothing of another pull request.
+  w.set({ digest: core('core\tok', READY, ...reviews(mine(7, 'Add the widget', { ci: 'red' }), mine(8, 'Fix the gadget'))) })
+  await w.clock.advance(10_000)
+  expect(under(await pane($), 'Pull requests', 'Waiting on my review')).toContain('#8 Fix the gadget · waiting for your sign-off')
+})

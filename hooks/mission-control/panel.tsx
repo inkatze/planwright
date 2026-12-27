@@ -1,7 +1,7 @@
 import type { Elements, RenderSurface } from 'claude-code'
 
 import type { PanelCore, PanelDigest, PanelMergeCommand, PanelReviews, PanelView } from '../../types'
-import { coreHas, coreLacks, coreOf, coreSummary, coreUnitRows, coreWaitingRows, isFresh, isReadyInCore, STALE_READ_S } from './core-lines'
+import { coreHas, coreLacks, coreOf, coreSummary, coreUnitRows, coreWaitingRows, isFresh, isReadinessWhole, isReadyInCore, STALE_READ_S } from './core-lines'
 import type { Pulls } from './core-lines'
 import { age, flightRows } from './digest'
 import { restFrame, spriteCells } from './panel-art'
@@ -416,7 +416,7 @@ const staleNote = (r: PanelReviews): string => (r.age !== null && r.age >= STALE
 // The core's lines name the pull requests ready to merge, so these are only
 // those that wait on the operator for something else.
 const coreNeedsYou = (core: PanelCore, r: PanelReviews): PrRow[] =>
-  prRows(r, [], core.unread === null).filter((x, i) => x.group === 'needs-you' && !isReadyInCore(core, r.mine[i]!.repo, r.mine[i]!.number))
+  prRows(r, [], isReadinessWhole(core)).filter((x, i) => x.group === 'needs-you' && !isReadyInCore(core, r.mine[i]!.repo, r.mine[i]!.number))
 
 function pullsOf(core: PanelCore, r: PanelReviews | null | undefined): Pulls {
   if (!r?.isAvailable) return { isNeeded: false, isKnown: false }
