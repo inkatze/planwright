@@ -1,7 +1,7 @@
 # Fleet Messaging — Test Spec
 
 **Status:** Ready
-**Last reviewed:** 2026-10-08
+**Last reviewed:** 2026-12-26
 **Format-version:** 2
 **Execution:** derived — see the status render
 
@@ -808,8 +808,8 @@ own settings carry the profile). No guard fixture appears here, because no
 guard is re-scoped: in D-19's words, each seam builds its own launch line
 after validating any caller-supplied extras, so
 `fleet-dispatch-worktree.sh`'s launch-argument pin never sees the profile
-flag, and the tower command-guard auto-approves planwright's own scripts
-wholesale, so it never sees the launch either. Manual: a
+flag, and the tower command-guard sees only the call to the seam's script,
+never the launch line. Manual: a
 live per-rung check on `tmux` and `stream-json-persistent` (the
 environment: a tower and one dispatched worker on the same machine, the
 operator away) that an
@@ -818,6 +818,8 @@ reports accepted and the worker's transcript shows the text with no
 prompt, the `tmux` arm's unattended acceptance being itself the observable
 for D-19's unverified interactive `--settings` case, no surface printing a
 session's effective inbound state; recorded in Task 4's PR.
+*(Amended at amendment 2026-12-26: D-19's words on the tower
+command-guard.)*
 
 ### REQ-F1.2 — the discipline knob [test]
 

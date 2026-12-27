@@ -95,7 +95,7 @@ func TestAFailedExportStaysDue(t *testing.T) {
 // the decision log.
 func TestWorkProductsAreRebuiltFromTheirExports(t *testing.T) {
 	o := options(t)
-	s := open(t, o)
+	s := openFresh(t, o)
 	ctx := t.Context()
 	for _, err := range []error{
 		s.PutRule(ctx, "r-1", "a rule\nof two lines"),
@@ -120,7 +120,7 @@ func TestWorkProductsAreRebuiltFromTheirExports(t *testing.T) {
 	s.Close()
 
 	fresh := options(t)
-	f := open(t, fresh)
+	f := openFresh(t, fresh)
 	if err := f.Restore(ctx, o.Dir); err != nil {
 		t.Fatal(err)
 	}

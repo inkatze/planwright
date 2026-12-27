@@ -27,7 +27,10 @@
 #      collapse, forge a marker, or break a column-zero parse; a non-ASCII or
 #      relative temp directory changes none of it. A quoted line of any
 #      length stays whole and passes a repository's code-block line limit
-#      (MD013) on the file home, lint directives in the ask included.
+#      (MD013) on the file home, lint directives in the ask included. A
+#      file-home record quoting an enable, enable-file, or configure-file
+#      directive turns its own lint off; any other keeps it, and the PR home
+#      adds no setting.
 #   4. Worker-authored inputs are screened: a structural line or a
 #      token-shaped secret is refused, an audit missing a contract element
 #      is refused naming it, and a screen finding naming no input is refused
@@ -1548,10 +1551,102 @@ if [ -n "$ML" ] && (cd "$lr" && "$ML" --version) >/dev/null 2>&1; then
   (cd "$lr" && "$ML" "limited/$FID.md") >"$tmp/ml.out" 2>&1 \
     || fail "a record quoting long lines must pass a code-block line limit: $(grep error "$tmp/ml.out" | head -3)"
 fi
+
+# Each record below quotes directives for other rules whole and passes too,
+# from the ask, the public summary, or the grounds: one that sets a rule for
+# the whole file, one that turns rules on from its line down, and one that
+# reaches the quoted lines below it.
+mkdir -p "$lr/quoted"
+printf '{ "MD013": false, "MD033": { "allowed_elements": ["details", "summary"] }, "MD041": false }\n' \
+  >"$lr/quoted/.markdownlint.jsonc"
+quoted_n=0
+# lint_lifted <label>: $OUT turns the lint off, once for the whole file and
+# once below each quote. Read from the text, so it holds without the linter.
+lint_lifted() {
+  [ "$(printf '%s\n' "$OUT" | grep -cx '<!-- markdownlint-disable -->')" -eq 2 ] \
+    || fail "$1: a record quoting a lint directive must turn the lint off below each quote"
+  [ "$(printf '%s\n' "$OUT" | grep -cx '<!-- markdownlint-disable-file -->')" -eq 1 ] \
+    || fail "$1: a record quoting a lint directive must turn the lint off above the quotes"
+}
+# quotes_whole <flag> <text>: render the text as that input, check it is
+# quoted as it stands, and leave the record for the lint below.
+quotes_whole() {
+  quoted_n=$((quoted_n + 1))
+  printf '%s\n' "$2" >"$in/quoted.txt"
+  run_render file "$1" "$in/quoted.txt"
+  [ "$RC" -eq 0 ] || fail "render of a quoted lint directive exited $RC: $ERR"
+  printf '%s\n' "$2" | while IFS= read -r line; do
+    printf '%s\n' "$OUT" | grep -qxF "  $line" || printf 'x\n'
+  done | grep -q x && fail "$1: a quoted lint directive must stay whole: $2"
+  lint_lifted "$1 $2"
+  printf '%s\n' "$OUT" >"$lr/quoted/q$quoted_n.md"
+}
+HEADS='<!-- markdownlint-configure-file { "MD043": { "headings": ["# None"] } } -->'
+quotes_whole --ask-file '<!-- markdownlint-configure-file { "MD041": true } -->'
+quotes_whole --ask-file '<!-- markdownlint-configure-file { "MD033": { "allowed_elements": [] } } -->'
+quotes_whole --ask-file "<!-- markdownlint-configure-file
+{ \"first-line-heading\": true }
+-->"
+quotes_whole --ask-file '<!--
+markdownlint-configure-file { "MD041": true } -->'
+quotes_whole --ask-file '<!-- markdownlint-configure-file { "MD012": { "maximum": "0" } } -->
+<!-- markdownlint-enable -->'
+quotes_whole --ask-file '<!-- MARKDOWNLINT-ENABLE-FILE MD041 -->'
+quotes_whole --ask-file "$HEADS
+<!-- markdownlint-enable MD043 -->"
+quotes_whole --ask-file "$HEADS
+<!-- markdownlint-restore -->"
+quotes_whole --ask-file "<!-- markdownlint-configure-file { \"MD044\": { \"names\": [\"PlanWright\"] } } -->
+<!-- markdownlint-configure-file { \"MD009\": { \"code_blocks\": true } } -->
+<!-- markdownlint-enable -->
+a planwright line with a$(printf '\t')tab and trailing spaces   "
+quotes_whole --grounds-file "$HEADS <!-- markdownlint-enable -->"
+# A rule every heading breaks, turned on from the quote down.
+SETEXT='<!-- markdownlint-configure-file { "MD003": { "style": "setext" } } --> <!-- markdownlint-enable -->'
+quotes_whole --ask-file "$SETEXT"
+quotes_whole --grounds-file "$SETEXT"
+# The comment's end right after the name, and a no-break space on either side.
+NBSP=$(printf '\302\240')
+quotes_whole --ask-file '<!--markdownlint-enable-->'
+quotes_whole --ask-file "<!--${NBSP}markdownlint-configure-file${NBSP}{ \"MD041\": true } -->"
+printf '%s\n' "$SETEXT" >"$in/quoted.txt"
+run_render file --public-summary-file "$in/quoted.txt"
+[ "$RC" -eq 0 ] || fail "render of a public summary quoting a lint directive exited $RC: $ERR"
+lint_lifted --public-summary-file
+printf '%s\n' "$OUT" >"$lr/quoted/public.md"
+if [ -n "$ML" ] && (cd "$lr" && "$ML" --version) >/dev/null 2>&1; then
+  (cd "$lr" && "$ML" "quoted/*.md") >"$tmp/ml.out" 2>&1 \
+    || fail "a record quoting a lint directive must pass the lint: $(grep error "$tmp/ml.out")"
+  grep -q "Linting: $((quoted_n + 1)) file" "$tmp/ml.out" || fail "the lint must read every quoting record: $(cat "$tmp/ml.out")"
+fi
+# An ask the public summary stands in for is not quoted, so a directive in it
+# leaves the lint on.
+printf '%s\n' "$SETEXT" >"$in/quoted.txt"
+run_render file --ask-file "$in/quoted.txt" --public-summary-file "$in/ask-clean.txt"
+[ "$RC" -eq 0 ] || fail "render of a private ask holding a lint directive exited $RC: $ERR"
+printf '%s\n' "$OUT" | grep -q '^<!-- markdownlint-disable' \
+  && fail "a directive only in the private ask must leave the record linted"
+# The lint stays on for a record that quotes no such directive.
+{
+  printf 'Keep the <!-- markdownlint-disable MD001 --> line.\nDocument the markdownlint-enable comment.\n'
+  printf '<!-- see markdownlint-enable in the docs -->\n<!-- a note\nabout the markdownlint-configure-file comment -->\n'
+  printf '<!-- markdownlint-enabled -->\n<!-- markdownlint-enable-files -->\n<!-- markdownlint-configure-files {} -->\n'
+} >"$in/quoted.txt"
+run_render file --ask-file "$in/quoted.txt"
+[ "$RC" -eq 0 ] || fail "render of an ask naming the linter exited $RC: $ERR"
+printf '%s\n' "$OUT" | grep -q '^<!-- markdownlint-disable' \
+  && fail "a record quoting no directive that turns a rule on must stay linted"
+printf '%s\n' "$OUT" | grep -qxE '<!-- markdownlint-configure-file \{ "Md013": \{ "line_length": [0-9]+ \} \} -->' \
+  || fail "a record quoting no directive that turns a rule on must set the line limit alone"
+
 # A PR body is not a linted file, so it carries no lint setting.
 run_render pr --ask-file "$in/ask-clean.txt"
 [ "$RC" -eq 0 ] || fail "pr: render for the lint-setting check exited $RC: $ERR"
 printf '%s\n' "$OUT" | grep -q 'markdownlint' && fail "pr: the record must carry no lint setting"
+printf '%s\n' "$SETEXT" >"$in/quoted.txt"
+run_render pr --ask-file "$in/quoted.txt"
+[ "$RC" -eq 0 ] || fail "pr: render of a quoted lint directive exited $RC: $ERR"
+printf '%s\n' "$OUT" | grep -q '^<!-- markdownlint' && fail "pr: a quoted lint directive must add no lint setting"
 
 # A relative --repo-root names the same worktree from wherever land works.
 RELR=relroot-0a1b2c3d

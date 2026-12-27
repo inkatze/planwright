@@ -32,8 +32,8 @@ func pair(t *testing.T, branch string) (dir, origin string) {
 	t.Helper()
 	base := t.TempDir()
 	dir, origin = filepath.Join(base, "work"), filepath.Join(base, "origin.git")
-	gitT(t, base, "init", "-q", "--bare", origin)
-	gitT(t, base, "init", "-q", dir)
+	newRepo(t, origin, "--bare")
+	newRepo(t, dir)
 	if err := os.WriteFile(filepath.Join(dir, "f"), []byte("f\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -82,6 +82,7 @@ func TestThePrePushCheckCommandJudgesTheResolvedRefs(t *testing.T) {
 }
 
 func TestThePrePushCheckCommandRefusesABadCall(t *testing.T) {
+	t.Parallel()
 	for _, args := range [][]string{
 		{"pre-push-check"},
 		{"pre-push-check", filepath.Join(t.TempDir(), "absent.json"), "origin", "/x"},
@@ -122,6 +123,7 @@ func (f fakeRules) Rules(_ context.Context, repo, _ string) (forge.Rules, error)
 // holding all three. Every line has the same fields, and a line printed is a
 // finding.
 func TestTheDoctorPrintsARepositoryMissingAForgeHold(t *testing.T) {
+	t.Parallel()
 	all := forge.Rules{DirectPush: true, ForcePush: true, Deletion: true}
 	f := fakeRules{
 		rules: map[string]forge.Rules{
@@ -163,6 +165,7 @@ func TestTheDoctorPrintsARepositoryMissingAForgeHold(t *testing.T) {
 }
 
 func TestTheDoctorNeedsARepository(t *testing.T) {
+	t.Parallel()
 	for _, args := range [][]string{{"doctor"}, {"doctor", "forge-rules"}, {"doctor", "nothing"}, {"doctor", "forge-rules", "--repo", "not a repo"}} {
 		var out, errw bytes.Buffer
 		if rc := run(t.Context(), args, fixed, &out, &errw); rc != exitUsage {
@@ -174,6 +177,7 @@ func TestTheDoctorNeedsARepository(t *testing.T) {
 // The verbs stay dark until a session has a row: the command says so, and a
 // verb call is read against its schema and then refused.
 func TestTheVerbsAreDark(t *testing.T) {
+	t.Parallel()
 	var out, errw bytes.Buffer
 	if rc := run(t.Context(), []string{"verbs-live"}, fixed, &out, &errw); rc != exitOK || out.String() != "dark\n" {
 		t.Errorf("verbs-live exited %d printing %q, want 0 and dark", rc, out.String())
@@ -322,7 +326,7 @@ func TestTheKickoffPublishPushesToAURLWithASpace(t *testing.T) {
 	home := forgeWorld(t)
 	dir, _ := pair(t, "planwright/demo/spec")
 	spaced := filepath.Join(t.TempDir(), "my origin.git")
-	gitT(t, dir, "init", "-q", "--bare", spaced)
+	newRepo(t, spaced, "--bare")
 	onForge(t, home, dir, spaced, forgeURL)
 	if rc, errs := kickoff(t, dir, "", "demo"); rc != exitOK {
 		t.Fatalf("exited %d: %s", rc, errs)
@@ -481,7 +485,7 @@ func TestTheKickoffPublishRefusesSeveralPushURLs(t *testing.T) {
 	dir, origin := pair(t, "planwright/demo/spec")
 	onForge(t, home, dir, origin, forgeURL)
 	second := filepath.Join(t.TempDir(), "second.git")
-	gitT(t, dir, "init", "-q", "--bare", second)
+	newRepo(t, second, "--bare")
 	extra := "[remote \"origin\"]\n\tpushurl = " + origin + "\n\tpushurl = " + second + "\n"
 	f, err := os.OpenFile(filepath.Join(home, ".gitconfig"), os.O_APPEND|os.O_WRONLY, 0o600)
 	if err != nil {

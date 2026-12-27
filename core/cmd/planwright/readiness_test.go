@@ -80,6 +80,7 @@ func readinessFixture(t *testing.T) (dir, storeDir string, pull *pullFixture, cl
 	}
 	storeDir = filepath.Join(base, "core")
 	clk = clock.NewFake(time.Date(2026, 12, 18, 12, 0, 0, 0, time.UTC))
+	freshStore(t, storeDir, clk, 1)
 	st, err := store.Open(t.Context(), store.Options{Dir: storeDir, BusyTimeout: time.Second, Snapshots: 1, Clock: clk})
 	if err != nil {
 		t.Fatal(err)
@@ -233,6 +234,7 @@ func TestLiveTheVerdictDecidesAndAFailureIsNotReady(t *testing.T) {
 // The mark answers only for a switch whose state is unknown: a switch read as
 // off is off, whatever else failed, so a switch turned back off is honoured.
 func TestTheMarkAnswersOnlyForAnUnknownSwitch(t *testing.T) {
+	t.Parallel()
 	common := t.TempDir()
 	mark := filepath.Join(common, liveMark)
 	if err := os.MkdirAll(filepath.Dir(mark), 0o700); err != nil {

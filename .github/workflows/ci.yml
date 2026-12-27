@@ -308,7 +308,9 @@ jobs:
       matrix:
         shard: ${{ fromJSON(needs.plan.outputs.shards) }}
     steps:
-      # Full history, for the tests that check fixture provenance.
+      # Full history, for the tests that check fixture provenance and for the
+      # retry of slow files, which reads the pull request's diff against its
+      # merge base.
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10  # v6.0.3
         with:
           fetch-depth: 0
@@ -335,6 +337,17 @@ jobs:
           SHARDS: ${{ strategy.job-total }}
           PLANWRIGHT_TEST_TIMING_REPORT: ${{ runner.temp }}/timing-report.tsv
         run: mise run test -- --shard "$SHARD/$SHARDS"
+
+      # A pull request does not fail for a slow file it does not change: such a
+      # file runs once more here, and its second time joins the report, which
+      # the `check` job then reports instead of failing.
+      - name: retry slow tests
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: >-
+          /bin/bash scripts/retry-slow-tests.sh --base "origin/$BASE_REF"
+          --report "$RUNNER_TEMP/timing-report.tsv"
 
       # Uploaded for a failing shard too, for the log; `overwrite` lets a
       # re-run of the job replace its earlier report.
