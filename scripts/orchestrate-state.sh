@@ -978,7 +978,7 @@ derive_task() {
   br_merged=0
   br_commits=0
   if branch_exists "$branch"; then
-    ahead=$(git -C "$repo_root" rev-list --count "$base..$branch" 2>/dev/null || echo 0)
+    ahead=$(git -C "$repo_root" rev-list --count "$base..refs/heads/$branch" 2>/dev/null || echo 0)
     if [ "$ahead" -gt 0 ]; then
       # Unique commits not yet in base → in-flight work.
       br_commits=1
@@ -989,7 +989,7 @@ derive_task() {
       # so the marker/trailer/deps decide. (A reachable tip equal to base is
       # also how a fast-forward merge looks; the trailer carries completion
       # there, REQ-C1.1.)
-      btip=$(git -C "$repo_root" rev-parse --verify --quiet "$branch" 2>/dev/null || echo "")
+      btip=$(git -C "$repo_root" rev-parse --verify --quiet "refs/heads/$branch" 2>/dev/null || echo "")
       basetip=$(git -C "$repo_root" rev-parse --verify --quiet "$base" 2>/dev/null || echo "")
       # A tip strictly behind base is merged work ONLY if it entered base through
       # a merge — i.e. it sits OFF base's first-parent mainline. A tip that is

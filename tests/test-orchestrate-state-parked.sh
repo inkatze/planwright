@@ -284,7 +284,7 @@ repo="$tmp/remote"
 spec="$repo/specs/demo"
 tasks="$spec/tasks.md"
 MAIN_ENTRIES='(none yet)'
-new_repo "$repo" 1 2 3 4 5 6 7
+new_repo "$repo" 1 2 3 4 5 6 7 8
 gitc "$repo" remote add origin https://example.invalid/demo.git
 track() { gitc "$repo" update-ref "refs/remotes/origin/$1" "$2"; }
 
@@ -353,6 +353,16 @@ assert_task "$out" 2 in-progress branch-commits "work on origin's copy of a park
 assert_task "$out" 3 parked awaiting-input "a local base behind its remote"
 assert_task "$out" 4 parked awaiting-input "an open pull request with only the entry"
 assert_task "$out" 5 parked awaiting-input "the same with the branch only on origin"
+# A tag of the branch's name, which git takes first when only the name is given.
+on_branch 8
+add_entry '- **Task 8** — question'
+save "park"
+track planwright/demo/task-8 HEAD
+echo more >>"$repo/code.txt"
+save "work not pushed"
+gitc "$repo" checkout -q main
+gitc "$repo" update-ref refs/tags/planwright/demo/task-8 main
+
 assert_task "$out" 6 in-progress branch-commits "local work beyond a pushed entry"
 assert_task "$out" 7 completed pr-merged "a merged pull request beside an entry"
 echo "ok: each copy of the branch counts, and a base behind its remote does not"
@@ -370,6 +380,7 @@ gitc "$repo" init -q
   for id in 1 2 3 4; do
     printf '\n### Task %s — a task\n\n- **Dependencies:** none\n- **Estimated effort:** half day\n' "$id"
   done
+assert_task "$out" 8 in-progress branch-commits "local work under a tag of the branch's name"
   printf '\n## Awaiting input\n\n(none yet)\n\n## Deferred\n\n(none yet)\n'
 } >"$tasks"
 echo code >"$repo/code.txt"
