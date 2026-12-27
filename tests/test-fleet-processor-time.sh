@@ -33,6 +33,8 @@ PT="$here/../scripts/fleet-processor-time.sh"
 FDE="$here/../scripts/fleet-death-evidence.sh"
 # shellcheck source=tests/lib/fixture-procs.sh
 . "$here/lib/fixture-procs.sh"
+# shellcheck source=tests/lib/dead-owner.sh
+. "$here/lib/dead-owner.sh"
 
 fail() {
   echo "FAIL: $1" >&2
@@ -53,13 +55,11 @@ trap cleanup EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 
-# What `dead` is, from the predicate itself: a process that has been collected.
-sh -c 'exit 0' &
-gone=$!
-wait "$gone"
+# What `dead` is, from the predicate itself, for an id no process can hold.
+gone=$(dead_owner_pid) || fail "a process holds the id meant to be nobody's"
 dead_word=$(/bin/sh "$FDE" process "$gone")
 dead_rc=$?
-[ "$dead_word" = dead ] || fail "the death predicate read a collected process as '$dead_word'"
+[ "$dead_word" = dead ] || fail "the death predicate read an id nobody holds as '$dead_word'"
 
 nl='
 '
@@ -535,9 +535,11 @@ unknown held-up 't8 a reading of 9 seconds'
 procs
 PATH="$tmp/held:$PATH" FAKE_UP=5000.12 FAKE_UNIT=undefined fread
 unknown unreadable 't8 a clock unit that is not a number'
-if [ "$(id -u)" -ne 0 ]; then
-  procs
-  chmod 000 "$fake/50/stat"
+procs
+chmod 000 "$fake/50/stat"
+if [ -r "$fake/50/stat" ]; then
+  echo "SKIP: t8 a process that cannot be read: this user reads a file of mode 000"
+else
   fread
   unknown unreadable 't8 a process that is there and cannot be read'
 fi
