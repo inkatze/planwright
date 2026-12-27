@@ -30,6 +30,28 @@ refuse() {
   exit 1
 }
 
+# may_name <checkout>: 0 unless its layer files can be read and none names the
+# option.
+may_name() {
+  [ -d "$1/.claude" ] || return 1
+  [ -x "$1/.claude" ] || return 0
+  for f in "$1/.claude/planwright.yml" "$1/.claude/planwright.local.yml"; do
+    [ -e "$f" ] || continue
+    [ -f "$f" ] && [ -r "$f" ] || return 0
+    ! grep -q '^[^#]*full_suite_command' "$f" || return 0
+  done
+  return 1
+}
+
+# unread <reason>: the repository's layers cannot be read. The option is
+# refused only where it may be set, in the primary checkout or this one.
+unread() {
+  for checkout in "$primary" "$top"; do
+    [ -z "$checkout" ] || ! may_name "$checkout" || refuse "cannot be read: $1"
+  done
+  exit 0
+}
+
 script_dir=$(cd -- "$(dirname -- "$0")" && pwd -P) || exit 2
 TAB=$(printf '\t')
 
@@ -43,24 +65,29 @@ case $common in
   /*/.git) primary=$(cd -P -- "${common%/.git}" 2>/dev/null && pwd -P) || primary='' ;;
   *) primary='' ;;
 esac
-[ -n "$primary" ] || refuse "cannot be read: no primary checkout resolves from here"
+top=$(git rev-parse --show-toplevel 2>/dev/null </dev/null) || top=''
+[ -n "$common" ] || refuse "cannot be read: git names no repository here"
 
 # The config reader takes a layer directory it cannot locate or search for an
 # absent one, so both are checked first.
 found=''
-[ ! -x "$script_dir/resolve-overlay-root.sh" ] \
+[ -z "$primary" ] || [ ! -x "$script_dir/resolve-overlay-root.sh" ] \
   || found=$(cd -- "$primary" && PLANWRIGHT_REPO_ROOT=$primary \
     "$script_dir/resolve-overlay-root.sh" repo-tracked 2>/dev/null </dev/null) || found=''
-[ "$found" = "$primary/.claude" ] || refuse "cannot be read: the repository's layers do not resolve"
-[ ! -d "$found" ] || [ -x "$found" ] || refuse "cannot be read: a layer directory cannot be searched"
+if [ -n "$primary" ]; then
+  [ "$found" = "$primary/.claude" ] || unread "the repository's layers do not resolve"
+  [ ! -d "$found" ] || [ -x "$found" ] || unread "a layer directory cannot be searched"
+fi
 
+# Without a primary checkout (a worktree of a bare repository) no repository
+# layer exists, and an adopter value is refused below as anywhere.
 rc=0
-layers=$(cd -- "$primary" && PLANWRIGHT_REPO_ROOT=$primary PLANWRIGHT_CONFIG_STRICT_OVERLAYS=1 \
+layers=$(cd -- "${primary:-.}" && PLANWRIGHT_REPO_ROOT=${primary:-none} PLANWRIGHT_CONFIG_STRICT_OVERLAYS=1 \
   /bin/sh "$script_dir/config-get.sh" --layers full_suite_command 2>/dev/null </dev/null) || rc=$?
 case $rc in
   0) ;;
   3) exit 0 ;; # no layer sets it
-  *) refuse "cannot be read (a malformed overlay layer?)" ;;
+  *) unread "a layer is malformed, or the config reader failed" ;;
 esac
 
 # The last line is the winning layer's, whose empty value turns the option off.
@@ -68,6 +95,7 @@ line=${layers##*'
 '}
 layer=${line%%"$TAB"*}
 value=${line#*"$TAB"}
+[ -n "$value" ] || [ -n "$primary" ] || unread "no primary checkout resolves from here"
 [ -n "$value" ] || exit 0
 case $layer in
   repo-tracked | machine-local) ;;
