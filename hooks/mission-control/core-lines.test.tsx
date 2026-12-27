@@ -171,9 +171,9 @@ test('a pull request that needs the operator is never said to be nothing', async
     w.set({ digest })
     await w.clock.advance(10_000)
     const texts = await pane($)
-    expect(texts).toContain('Nothing is in progress. A pull request listed below needs you.')
+    expect(texts).toContain('Nothing is in progress. A pull request needs you.')
     expect(texts).toContain('Waiting on you listed below · ACT')
-    expect(under(texts, 'Waiting on you', 'In flight')).toEqual(['A pull request listed below needs you.'])
+    expect(under(texts, 'Waiting on you', 'In flight')).toEqual(['A pull request needs you.'])
     expect(await band($)).toMatch(/^a pull request needs you/)
   }
   const NO_REVIEW = 'Nothing waiting on your review.'
@@ -333,7 +333,7 @@ test('a list that is not whole says so beside what it shows', async ($, on) => {
   w.set({ digest: core('core\tok', ...cut(reviews(), 'waiting', 2)) })
   await w.clock.advance(10_000)
   seen.push(under(await pane($), 'Waiting on my review', 'Recent decisions'))
-  expect(seen).toEqual([needs, ['A pull request listed below needs you.', 'Unknown whether another does.'], ['Some wait, none listed.']])
+  expect(seen).toEqual([needs, ['A pull request needs you.', 'Unknown whether another does.'], ['Some wait, none listed.']])
 })
 
 test('many units are cut with a word, and none that is unknown', async ($, on) => {
@@ -447,4 +447,13 @@ test('while the reading fails its last look at the pull requests says none of no
   w.set({ digest: '', digestExit: 1 })
   await w.clock.advance(10_000)
   expect((await pane($)).filter(t => NONE.test(t))).toEqual([])
+})
+
+test('a pull request is said to be listed only where one is', async ($, on) => {
+  const w = world(on, { digest: core('core\tok', ...reviews().map(r => r.replace('waiting\t0', 'waiting\t2'))) })
+  await boot($, w)
+  const texts = await pane($)
+  expect(under(texts, 'Waiting on my review', 'Recent decisions')).toEqual(['Some wait, none listed.'])
+  expect(under(texts, 'Waiting on you', 'In flight')).toEqual(['A pull request needs you.'])
+  expect(texts).toContain('Nothing is in progress. A pull request needs you.')
 })

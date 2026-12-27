@@ -68,7 +68,7 @@ export function coreSummary(c: PanelCore, pulls: Pulls): string {
   const asks = [
     ...(coreHas(c, 'waiting') ? ['something waits for your answer'] : []),
     ...(coreHas(c, 'ready') ? ['a pull request is ready for you to merge'] : []),
-    ...(pulls.isNeeded ? ['a pull request listed below needs you'] : []),
+    ...(pulls.isNeeded ? ['a pull request needs you'] : []),
   ].join(', and ')
   const work = coreHas(c, 'unit') ? 'Open work is listed below.' : coreLacks(c, 'unit') ? 'Whether work is in progress is not fully known.' : 'Nothing is in progress.'
   const said = asks === '' ? '' : ` ${asks[0]!.toUpperCase()}${asks.slice(1)}.`
@@ -80,7 +80,7 @@ export function coreWaitingRows(c: PanelCore, pulls: Pulls): string[] {
   const rows = rowsOf(c, 'waiting', 'ready').map(l => l.text)
   if (c.unread !== null) return [...rows, `Unknown whether anything ${rows.length > 0 ? 'else ' : ''}waits on you.`]
   if (rows.length > 0) return rows
-  if (pulls.isNeeded) return ['A pull request listed below needs you.', ...(pulls.isKnown ? [] : ['Unknown whether another does.'])]
+  if (pulls.isNeeded) return ['A pull request needs you.', ...(pulls.isKnown ? [] : ['Unknown whether another does.'])]
   return [pulls.isKnown ? 'Nothing waits on you.' : 'Unknown whether a pull request needs you.']
 }
 
