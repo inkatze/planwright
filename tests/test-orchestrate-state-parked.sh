@@ -812,6 +812,7 @@ add_entry '- **Task 2** — question'
 save "park"
 gitc "$repo" checkout -q main
 mkdir "$tmp/failing-git"
+# shellcheck disable=SC2016 # the stub's own source
 printf '#!/bin/sh\ncase "$* " in *"$FAILING "*) exit 128 ;; esac\nexec "%s" "$@"\n' "$(command -v git)" >"$tmp/failing-git/git"
 chmod +x "$tmp/failing-git/git"
 # without_call <the end of a git call's arguments>: derive while it fails.
