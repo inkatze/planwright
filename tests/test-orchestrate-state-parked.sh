@@ -867,7 +867,7 @@ assert_task "$out" 1 in-progress branch-commits "work on origin's copy when git 
 out=$(without_call "$repo remote")
 assert_task "$out" 2 in-progress branch-commits "an entry alone when git cannot name the remotes"
 for call in "symbolic-ref --quiet refs/remotes/origin/planwright/demo/task-2" "for-each-ref --format=%(refname) refs/remotes" \
-  "rev-parse --local-env-vars" "rev-parse --show-prefix"; do
+  "rev-parse --local-env-vars"; do
   out=$(without_call "$call")
   assert_task "$out" 2 in-progress branch-commits "an entry alone when git fails on '$call'"
 done
@@ -1024,6 +1024,9 @@ cp -R "$repo" "$tmp/env-other"
 gitc "$tmp/env-other" checkout -q planwright/demo/task-2
 echo more >>"$tmp/env-other/code.txt"
 gitc "$tmp/env-other" commit -q -a -m "work"
+out=$(without_call "rev-parse --show-prefix")
+assert_task "$out" 1 in-progress branch-commits "another task list when git cannot say where the bundle's is"
+echo "ok: a bundle whose place git cannot name parks nothing"
 out=$(GIT_DIR="$repo/.git" "$STATE" "$spec")
 assert_task "$out" 1 in-progress branch-commits "another task list, GIT_DIR set"
 assert_task "$out" 2 parked awaiting-input "the bundle's own list, GIT_DIR set"
