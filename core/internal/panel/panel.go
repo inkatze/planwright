@@ -493,7 +493,7 @@ func (say speaker) asks(it store.Item, who string, units []*unit) []string {
 	return []string{start + " to go on"}
 }
 
-var pullRef = regexp.MustCompile(`^(([A-Za-z0-9._-]+/[A-Za-z0-9._-]+)#([1-9][0-9]*))(?:@[0-9a-f]{40})?$`)
+var pullRef = regexp.MustCompile(`^(([A-Za-z0-9._-]{1,100}/[A-Za-z0-9._-]{1,100})#([1-9][0-9]{0,9}))(?:@[0-9a-f]{40})?$`)
 
 // ready gives each pull request one line, its newest record's. A record that
 // does not name its pull request and the commit found ready proves nothing of
@@ -507,7 +507,7 @@ func (say speaker) ready(items []store.Item) []Line {
 			title = "a pull request"
 		}
 		m := pullRef.FindStringSubmatch(it.Refers)
-		if m == nil {
+		if m == nil || redact.Text(m[1]) != m[1] {
 			out = append(out, Line{Kind: Unknown, Of: Ready, Text: "Whether this is ready to merge is not known, its record names no pull request: " + title})
 			continue
 		}

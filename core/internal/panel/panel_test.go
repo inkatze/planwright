@@ -439,11 +439,15 @@ func TestEachReadyPullRequestHasOneLine(t *testing.T) {
 	f.record("new", store.KindReadiness, store.Operator, "Add the widget\nwith a body", "acme/widgets#7"+head)
 	f.record("lost", store.KindReadiness, store.Operator, "Fix the gadget", "acme/widgets#9")
 	f.record("none", store.KindReadiness, store.Operator, "Names none", "")
+	f.record("long", store.KindReadiness, store.Operator, "Names one too long", "acme/"+strings.Repeat("w", 101)+"#7"+head)
+	f.record("secret", store.KindReadiness, store.Operator, "Names a credential", "acme/ghp_"+strings.Repeat("A", 36)+"#7"+head)
 	equal(t, f.lines(unjoined{}),
 		"ready|Ready to merge: Add the widget with a body (#7 in acme/widgets)|acme/widgets#7",
 		"ready|Ready to merge: a pull request (#8 in acme/widgets)|acme/widgets#8",
 		"unknown ready|Whether this is ready to merge is not known, its record names no commit: Fix the gadget (#9 in acme/widgets)|",
-		"unknown ready|Whether this is ready to merge is not known, its record names no pull request: Names none|")
+		"unknown ready|Whether this is ready to merge is not known, its record names no pull request: Names none|",
+		"unknown ready|Whether this is ready to merge is not known, its record names no pull request: Names one too long|",
+		"unknown ready|Whether this is ready to merge is not known, its record names no pull request: Names a credential|")
 }
 
 func TestTheSessionsOfOneUnitShareItsLine(t *testing.T) {
