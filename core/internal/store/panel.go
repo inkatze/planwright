@@ -15,7 +15,8 @@ import (
 // ErrOlderStore is a store not yet migrated to this executable's schema.
 var ErrOlderStore = errors.New("the store is older than this executable")
 
-// PanelWorker is an open worker session and the points of its newest step run.
+// PanelWorker is an open worker session, one marked done included, and the
+// points of its newest step run.
 type PanelWorker struct {
 	Worker
 	// Unplaced is a worker no program is known for.
@@ -225,7 +226,7 @@ func (p *panelRead) readWorkers(ctx context.Context) error {
 		return err
 	}
 	p.out.Shadowed = slices.ContainsFunc(shadows, func(id string) bool { return p.shows(p.programOf(id)) })
-	ids, err := texts(ctx, p.tx, `SELECT id FROM sessions WHERE state=? AND attended=0 AND completed IS NULL
+	ids, err := texts(ctx, p.tx, `SELECT id FROM sessions WHERE state=? AND attended=0
 		AND type IN ('headless-worker','tmux-session') ORDER BY created, id`, LiveState)
 	if err != nil {
 		return err

@@ -126,6 +126,7 @@ func (l *Lines) Read(ctx context.Context, program string) ([]Line, error) {
 			r.Workers[i].Points = nil
 		}
 	}
+	r.Workers = slices.DeleteFunc(r.Workers, func(w store.PanelWorker) bool { return w.Completed && !goesOn(l.Host, w) })
 	say := speaker{names: handles(r.Names)}
 	units := say.units(l.Host, r.Workers, titles)
 	unsure := takeOver(l.Host, r)
@@ -169,6 +170,15 @@ func decides(r *store.PanelRecords, slice, code string) bool {
 	return on && code != "" && version == "code "+code
 }
 
+// goesOn reports whether a worker marked done may still be at a step.
+func goesOn(host proc.Reader, w store.PanelWorker) bool {
+	if len(w.Points) == 0 || running(host, w.Worker) == proc.Exited {
+		return false
+	}
+	p := newest(w.Points)
+	return p.State == "resolved" && stopper(p, w.Records) == ""
+}
+
 // takeOver makes the operator's what an ended session still holds, and reports
 // whether a session not known to run holds more.
 func takeOver(host proc.Reader, r *store.PanelRecords) (unsure bool) {
@@ -192,6 +202,8 @@ type unit struct {
 	title, name string
 	points      []store.StepPoint
 	records     []store.StepRecord
+	// done is a unit every session of which is marked done.
+	done bool
 	// unplaced is a unit none of whose sessions read here has a known program.
 	unplaced bool
 	// others are the sessions that could have opened the points' run beside the
@@ -224,12 +236,13 @@ func (say speaker) units(host proc.Reader, workers []store.PanelWorker, titles m
 		states[w.ID] = state
 		u := byKey[key(w)]
 		if u == nil {
-			u = &unit{state: state, unplaced: true}
+			u = &unit{state: state, unplaced: true, done: true}
 			byKey[key(w)] = u
 			out = append(out, u)
 		}
 		u.sessions = append(u.sessions, w.ID)
 		u.unplaced = u.unplaced && w.Unplaced
+		u.done = u.done && w.Completed
 		if t := say.plain(titles[w.ID], titleMax); t != "" {
 			u.title = t
 		}
@@ -374,15 +387,20 @@ const doingUnknown = "what it is doing is unknown"
 
 // doing says where the unit stands.
 func (u *unit) doing() string {
-	switch {
-	case u.state == proc.Exited:
+	if u.state == proc.Exited {
 		return "it has ended, and is not marked as done"
-	case len(u.points) == 0:
-		return doingUnknown
-	case u.at != proc.Alive:
-		return standing(u.points, u.records) + "; whether it still runs is unknown"
 	}
-	return standing(u.points, u.records)
+	words := doingUnknown
+	if len(u.points) > 0 {
+		words = standing(u.points, u.records)
+		if u.done {
+			words = "marked as done, yet its last record says " + words
+		}
+		if u.at != proc.Alive {
+			words += "; whether it still runs is unknown"
+		}
+	}
+	return words
 }
 
 // standing says where a run stands, from its newest point.

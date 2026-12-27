@@ -49,7 +49,8 @@ cannot be told from words.
   worktree's newest run is of another branch, or was opened while a session
   of another unit was in that worktree. A worker whose process has ended is said
   to have ended, never to be at its last step. A point is said to have
-  stopped once a step that stops it has failed or halted. A session is the program's when
+  stopped once a step that stops it has failed or halted. A session marked as
+  done has no line unless its records say that a step of it goes on. A session is the program's when
   its row, or the nearest of its owners that names a program, names this one;
   one whose program is unknown is on every program's panel, and its unit's
   line says so when no session of it there has a known one.

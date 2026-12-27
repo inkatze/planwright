@@ -70,7 +70,7 @@ func TestThePanelReadsTheProgramsOwnOpenWorkers(t *testing.T) {
 	got := readPanel(t, o)
 	ids := sessionsOf(got)
 	slices.Sort(ids)
-	if want := []string{"a", "child", "grandchild", "role", "stray", "under-role", "unowned"}; !slices.Equal(ids, want) {
+	if want := []string{"a", "child", "finished", "grandchild", "role", "stray", "under-role", "unowned"}; !slices.Equal(ids, want) {
 		t.Fatalf("the workers read are %q, want %q", ids, want)
 	}
 	for _, w := range got.Workers {
@@ -83,7 +83,10 @@ func TestThePanelReadsTheProgramsOwnOpenWorkers(t *testing.T) {
 		if want := w.ID == "unowned" || w.ID == "stray"; w.Unplaced != want {
 			t.Errorf("%s: a program unknown reads as %v", w.ID, w.Unplaced)
 		}
-		if want := w.ID == "a"; w.Launched != want {
+		if want := w.ID == "finished"; w.Completed != want {
+			t.Errorf("%s: marked done reads as %v", w.ID, w.Completed)
+		}
+		if want := w.ID == "a" || w.ID == "finished"; w.Launched && !want {
 			t.Errorf("%s: launched by the core reads as %v", w.ID, w.Launched)
 		}
 	}

@@ -393,6 +393,33 @@ func TestARunTwoSessionsCouldHaveOpenedIsAsSureAsBoth(t *testing.T) {
 	}
 }
 
+func TestAWorkerMarkedDoneIsShownWhileItsRunGoesOn(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	f.worker("one", "alpha:1")
+	f.worker("idle", "beta:1")
+	f.at("one", "convergence", step("polish", "begun"))
+	f.must(f.Complete(t.Context(), "one"))
+	f.must(f.Complete(t.Context(), "idle"))
+	going := "unit|A task of the alpha spec: marked as done, yet its last record says reviewing the work, at the step polish|"
+	equal(t, f.lines(unjoined{}), going)
+	f.must(f.UpdateStepRun(t.Context(), "/work/one", "run", func(r *store.StepRun) error {
+		r.Points[0].State, r.Points[0].Steps[0].State = "completed", "ended"
+		return nil
+	}))
+	equal(t, f.lines(unjoined{}))
+}
+
+func TestAWorkerMarkedDoneThatEndedHasNoLine(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	f.worker("one", "alpha:1")
+	f.at("one", "convergence", step("polish", "begun"))
+	f.must(f.Complete(t.Context(), "one"))
+	f.dies("one")
+	equal(t, f.lines(unjoined{}))
+}
+
 func TestAStepIsShownOnlyWhileTheStepMachineDecides(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
