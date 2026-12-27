@@ -249,7 +249,8 @@ cmd_read() {
 # shows the first thread alone, and a tracer only while it holds that thread. A
 # process in a frozen control group is marked as stopped: version 1 shows it as
 # uninterruptible, version 2 as asleep, and says so only in cgroup.events. The
-# root group has no such file and cannot be frozen.
+# root group has no such file and cannot be frozen, nor can a removed group that
+# only an uncollected child still names.
 mark_threads() {
   mt_root=$1
   mt_rows=$2
@@ -274,7 +275,7 @@ mark_threads() {
       file = ENVIRON["GROUPS_AT"] group "/cgroup.events"
       while ((got = (getline line < file)) > 0) if (line ~ /^frozen [01]$/) ice = line
       close(file)
-      if (ice == "") bad = 1
+      if (ice == "" && group !~ / \(deleted\)$/) bad = 1
       return ice == "frozen 1"
     }
     $1 == "State:" { rank = index("RDTt", substr($2, 1, 1)); threads++ }

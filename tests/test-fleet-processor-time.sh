@@ -386,7 +386,7 @@ procs() {
   echo '5000.12 1.00' >"$fake/uptime"
   echo boot-one >"$fake/sys/kernel/random/boot_id"
   mkdir -p "$fake/cg/user/session" "$fake/cg/user/frozen"
-  printf 'proc /proc proc rw 0 0\ncgroup2 %s cgroup2 rw 0 0\n' "$fake/cg" >"$fake/mounts"
+  printf 'cgroup /absent cgroup rw 0 0\ncgroup2 %s cgroup2 rw 0 0\n' "$fake/cg" >"$fake/mounts"
   printf 'populated 1\nfrozen 0\n' >"$fake/cg/user/session/cgroup.events"
   printf 'populated 1\nfrozen 1\n' >"$fake/cg/user/frozen/cgroup.events"
   stat 1 init S 0 5 5 1
@@ -395,6 +395,10 @@ procs() {
   stat 41 node S 40 20 0 13
   stat 39 rg S 41 3 0 14
   stat 50 other S 1 9 9 15
+}
+# child <state> <label> — the state the last reading gives process 41.
+child() {
+  [ "$(printf '%s\n' "$out" | awk -F '\t' '$2 == 41 { print $4 }')" = "$1" ] || fail "t8: $2 reads: $out"
 }
 fread() {
   PLANWRIGHT_PROCESSOR_TIME_PROC_ROOT="$fake" pt read "${1:-40}" "${2:-p12}" 30 p11
@@ -418,23 +422,24 @@ fread
 procs
 tracer=77 stat 41 node S 40 20 0 13
 fread
-[ "$(printf '%s\n' "$out" | awk -F '\t' '$2 == 41 { print $4 }')" = t ] || fail "t8: a process with a tracer reads: $out"
+child t 'a process with a tracer'
 for state in D T R t S; do
   procs
   thread 41 43 "$state" 0
   fread
-  [ "$(printf '%s\n' "$out" | awk -F '\t' '$2 == 41 { print $4 }')" = "$state" ] || fail "t8: a process with a thread in $state reads: $out"
+  child "$state" "a process with a thread in $state"
 done
 procs
+stat 41 node R 40 20 0 13
 thread 41 43 S 77
 thread 41 44 R 0
 fread
-[ "$(printf '%s\n' "$out" | awk -F '\t' '$2 == 41 { print $4 }')" = t ] || fail "t8: a process with a traced thread reads: $out"
+child t 'a runnable process with a traced thread'
 procs
 stat 41 node D 40 20 0 13
 thread 41 41 R 0
 fread
-[ "$(printf '%s\n' "$out" | awk -F '\t' '$2 == 41 { print $4 }')" = D ] || fail "t8: a wait that ended while it was read: $out"
+child D 'a wait that ended while it was read'
 # A process in a frozen control group (version 2) sleeps by its state letter.
 procs
 fread
@@ -455,9 +460,16 @@ answers none 4 't8 thawed again'
 group 41 /user/gone
 fread
 unknown unreadable 't8 a control group that cannot be read'
+group 41 '/user/gone (deleted)'
+fread
+child S 'an uncollected child whose group was removed'
 group 41 /
 fread
-[ "$rc" -eq 5 ] || fail "t8: the root group, which cannot be frozen: $out ($rc)"
+child S 'a process in the root group, which cannot be frozen'
+stat 41 node R 40 20 0 13
+group 41 /user/frozen
+fread
+child T 'a process that was runnable and then frozen'
 rm "$fake/41/cgroup"
 fread
 unknown unreadable 't8 no control group'
@@ -467,7 +479,7 @@ printf '4:freezer:/other\n' >"$fake/41/cgroup"
 printf '4:freezer:/other\n' >"$fake/40/cgroup"
 printf '4:freezer:/other\n' >"$fake/39/cgroup"
 fread
-[ "$rc" -eq 5 ] || fail "t8: a host without control groups of version 2: $out ($rc)"
+child S 'a process on a host without control groups of version 2'
 procs
 fread 1 p1
 unknown control-inside 't8 a control inside the session'
@@ -502,6 +514,27 @@ procs
 rm "$fake/sys/kernel/random/boot_id"
 fread
 unknown unreadable 't8 no boot id'
+# The clock moves while the threads are read.
+mkdir "$tmp/held"
+cat >"$tmp/held/cat" <<'S'
+#!/bin/sh
+case $* in */task/*) echo "$FAKE_UP" >"$PLANWRIGHT_PROCESSOR_TIME_PROC_ROOT/uptime" ;; esac
+exec /bin/cat "$@"
+S
+cat >"$tmp/held/getconf" <<'S'
+#!/bin/sh
+echo "${FAKE_UNIT:-100}"
+S
+chmod +x "$tmp/held/cat" "$tmp/held/getconf"
+procs
+PATH="$tmp/held:$PATH" FAKE_UP=5008.99 fread
+[ "$rc" -eq 5 ] || fail "t8: a reading of 8 seconds: $out ($rc)"
+procs
+PATH="$tmp/held:$PATH" FAKE_UP=5009.00 fread
+unknown held-up 't8 a reading of 9 seconds'
+procs
+PATH="$tmp/held:$PATH" FAKE_UP=5000.12 FAKE_UNIT=undefined fread
+unknown unreadable 't8 a clock unit that is not a number'
 if [ "$(id -u)" -ne 0 ]; then
   procs
   chmod 000 "$fake/50/stat"
