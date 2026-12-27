@@ -82,6 +82,15 @@ const (
 	askMax   = 200
 )
 
+const (
+	// cleanMax is the most bytes of a record's text that are read: masking a
+	// long one would outlast the time the panel gives the core.
+	cleanMax = 64 << 10
+	// marksMax is the most marks one character keeps: more of them would be
+	// drawn over the lines beside it.
+	marksMax = 5
+)
+
 // What the records do not tell.
 const (
 	sessionsUnkept  = "Not every session is on record, so what is in progress is not fully known"
@@ -526,6 +535,8 @@ func handles(names []string) []string {
 			out = append(out, n)
 		}
 	}
+	// A name can begin another.
+	slices.SortStableFunc(out, func(a, b string) int { return len(b) - len(a) })
 	return out
 }
 
@@ -557,11 +568,18 @@ const blank = "\u2800\u3164\u115f\u1160\uffa0"
 
 // plain is a record's text as one line no longer than most characters: white
 // space of any kind is one space, and what does not print (control and
-// direction characters, bytes that are no text) is dropped. Text with nothing
-// to see in it is "". Credentials are masked again, since dropping a character
-// can join one the store saw in two parts.
+// direction characters, bytes that are no text, marks nothing shows for) is
+// dropped. Text with nothing to see in it is "". Credentials are masked again,
+// since dropping a character can join one the store saw in two parts, and
+// before a session's name is replaced, which can part one.
 func (say speaker) plain(s string, most int) string {
+	marks := 0
 	s = strings.Map(func(r rune) rune {
+		if !unicode.IsMark(r) {
+			marks = 0
+		} else if marks++; marks > marksMax || unicode.In(r, unicode.Variation_Selector, unicode.Other_Default_Ignorable_Code_Point) {
+			return -1
+		}
 		switch {
 		case unicode.IsSpace(r) || strings.ContainsRune(blank, r):
 			return ' '
@@ -569,11 +587,11 @@ func (say speaker) plain(s string, most int) string {
 			return -1
 		}
 		return r
-	}, s)
+	}, s[:min(len(s), cleanMax)])
 	if !strings.ContainsFunc(s, func(r rune) bool { return r != ' ' && !unicode.IsMark(r) }) {
 		return ""
 	}
-	s = redact.Text(say.without(strings.Join(strings.Fields(s), " ")))
+	s = redact.Text(say.without(redact.Text(strings.Join(strings.Fields(s), " "))))
 	if rs := []rune(s); len(rs) > most {
 		return strings.TrimRight(string(rs[:most-1]), " ") + "…"
 	}

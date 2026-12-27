@@ -517,6 +517,9 @@ func TestNoLineCarriesASessionAScopeOrACount(t *testing.T) {
 func TestOnlyASessionsWholeNameIsReplaced(t *testing.T) {
 	t.Parallel()
 	say := speaker{names: handles([]string{"one", "well-known", "worker12", "mc-alpha-1", "mc-alpha-12", "re-11-1", "flight-docs-fix"})}
+	if got := (speaker{names: handles([]string{"mc-alpha-1", "mc-alpha-1.2"})}).plain("Stop mc-alpha-1.2", 200); got != "Stop a session" {
+		t.Errorf("a name that extends another reads %q", got)
+	}
 	in := "one well-known worker12 mc-alpha-1 mc-alpha-12 mc-alpha-1-docs xmc-alpha-1 (mc-alpha-1) re-11-1 flight-docs-fix"
 	if got, want := say.plain(in, 200), "one well-known worker12 a session a session mc-alpha-1-docs xmc-alpha-1 (a session) a session a session"; got != want {
 		t.Errorf("got %q, want %q", got, want)
@@ -527,18 +530,20 @@ func TestATitleIsOneShortPlainLine(t *testing.T) {
 	t.Parallel()
 	say := speaker{}
 	for in, want := range map[string]string{
-		"a\tb\r\nc\u2028d   e":   "a b c d e",
-		"\x1b[31mred\x1b[0m\x07": "[31mred[0m",
-		"c1 \u009b31m":           "c1 31m",
-		"\u202eevil\u200b\u2066": "evil",
-		"bad \xff bytes":         "bad bytes",
-		"été 日本語 ✓":              "été 日本語 ✓",
-		"  \n ":                  "",
-		"\u2800\u2800":           "",
-		"\u3164":                 "",
-		"\u115f\u1160 \uffa0":    "",
-		"\u0301\u034f":           "",
-		"a\u2800b":               "a b",
+		"a\tb\r\nc\u2028d   e":                   "a b c d e",
+		"\x1b[31mred\x1b[0m\x07":                 "[31mred[0m",
+		"c1 \u009b31m":                           "c1 31m",
+		"\u202eevil\u200b\u2066":                 "evil",
+		"bad \xff bytes":                         "bad bytes",
+		"été 日本語 ✓":                              "été 日本語 ✓",
+		"  \n ":                                  "",
+		"\u2800\u2800":                           "",
+		"\u3164":                                 "",
+		"\u115f\u1160 \uffa0":                    "",
+		"\u0301\u034f":                           "",
+		"a\u2800b":                               "a b",
+		"a\ufe0f\U000e0172b":                     "ab",
+		"a" + strings.Repeat("\u0301", 40) + "b": "a" + strings.Repeat("\u0301", marksMax) + "b",
 	} {
 		if got := say.plain(in, 100); got != want {
 			t.Errorf("%q reads as %q, want %q", in, got, want)
@@ -555,9 +560,33 @@ func TestATitleIsOneShortPlainLine(t *testing.T) {
 func TestACredentialJoinedByCleaningIsMasked(t *testing.T) {
 	t.Parallel()
 	secret := "ghp_" + strings.Repeat("A", 36)
-	if got := (speaker{}).plain("Use "+secret[:10]+"\u200b"+secret[10:]+"?", 200); strings.Contains(got, secret) || !strings.Contains(got, "[redacted") {
-		t.Errorf("the line reads %q", got)
+	for _, joint := range []string{"\u200b", "\u034f", "\ufe0f"} {
+		if got := (speaker{}).plain("Use "+secret[:10]+joint+secret[10:]+"?", 200); strings.Contains(got, secret[10:]) || !strings.Contains(got, "[redacted") {
+			t.Errorf("joined over %+q the line reads %q", joint, got)
+		}
 	}
+	const tail = "/Zq83kfhQ9vBn2"
+	if got := (speaker{names: []string{"mc-alpha-1"}}).plain("token=mc-alpha-1"+tail, 200); strings.Contains(got, tail) {
+		t.Errorf("a credential holding a session's name reads %q", got)
+	}
+}
+
+func TestOnlyTheStartOfALongRecordIsRead(t *testing.T) {
+	t.Parallel()
+	if got := (speaker{}).plain(strings.Repeat("\u200b", cleanMax)+"late", 200); got != "" {
+		t.Errorf("text past the bound reads %q", got)
+	}
+}
+
+func TestAQuestionAndATitleAreCutToTheirLengths(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	long := strings.Repeat("é", 300)
+	f.worker("one", "")
+	f.record("q", store.KindQuestion, store.Operator, long, "")
+	equal(t, f.lines(unjoined{titles: map[string]string{"one": long}}),
+		"waiting|A question for you: "+strings.Repeat("é", 199)+"…|",
+		"unit|"+strings.Repeat("é", 79)+"…: what it is doing is unknown|")
 }
 
 func TestATitleIsWrittenFromTheUnitWhereNoneIsRecorded(t *testing.T) {
