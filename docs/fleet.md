@@ -3558,6 +3558,11 @@ that; a shell on that account can already start a worker. It changes nothing for
 a launch without `--from-remote`, whose caller is held to its own posture as
 before.
 
+The same opt-in decides whether the remote takes the launching host's word that
+it dispatched the task a launch names
+([launch rules](core-rewrite/launch-rules.md#the-dispatch-record)). Without the
+file, a launch that carries that word is refused.
+
 `launch` never starts a mission control on another host, and a remote worker
 takes neither `--mise-task-edit` nor `--lefthook-edit`.
 

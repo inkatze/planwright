@@ -66,6 +66,12 @@ func (r *rulesCall) judgeTask(ctx context.Context, j *launchrules.Judgement, st 
 	if r.by == "queue" {
 		return
 	}
+	if r.word != "" {
+		if err := r.takesWords(ctx); err != nil {
+			j.RefuseWord(err.Error())
+			return
+		}
+	}
 	w := launchrules.Work{Scope: r.scope, Branch: r.ask.Branch}
 	if r.brief != "" {
 		if w.Opening, w.Unread = openingOf(r.brief); w.Unread != nil {
@@ -111,6 +117,16 @@ var hostForm = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9.-]{0,63}$`)
 func readWord(s string) (w hostWord, ok bool) {
 	host, repo, _ := strings.Cut(s, ":")
 	return hostWord{host, strings.ToLower(repo)}, hostForm.MatchString(host) && verb.WellFormed(verb.Repo, repo)
+}
+
+// takesWords says why another host's word does not count here. The launcher owns
+// the test, which it makes of any launch from another host.
+func (r *rulesCall) takesWords(ctx context.Context) error {
+	_, code, why, err := r.scriptTold(ctx, "mission-control-launch.sh", "accepts-remote")
+	if err == nil && code != exitOK {
+		err = errors.New(cmp.Or(why, fmt.Sprintf("mission-control-launch.sh exited %d", code)))
+	}
+	return err
 }
 
 // vouch gives this host's word for a launch sent to another. A dispatch in a

@@ -94,6 +94,7 @@ usage:
   mission-control-launch.sh bound
   mission-control-launch.sh list
   mission-control-launch.sh kinds
+  mission-control-launch.sh accepts-remote
 
 <kind> is one of `kinds`; <scope> holds letters, digits and . _ = @ : - only,
 at most 128. --rules adds a rule-store scope (duty:<id> or repo:<name>);
@@ -190,7 +191,8 @@ The caller's own posture check still applies to such a launch, and a plain
 SSH shell fails it, unless this account opted in with the file
 ~/.config/planwright/accept-remote-launch: a regular file, not a symbolic
 link, owned by the account, writable by nobody else, holding exactly the
-line `accept-remote-worker-launch 1`. No script writes it. With it, the
+line `accept-remote-worker-launch 1`. No script writes it. Without it a
+launch with --dispatched is refused, its caller's posture passing or not. With it, the
 launching host's check of its own mission control stands in, and the
 launcher says on stderr that this host cannot verify that check ran. A shell
 on this account can already start a worker. The file changes nothing for a
@@ -301,6 +303,8 @@ Output, tab separated:
   list     <name> <program> <kind> <scope> <backend> <launched epoch>
            <tier> <reserved|->
   kinds    <kind> <profile> <allocation key>
+  accepts-remote  nothing, by its exit: 0 where the caller could launch a
+           worker from another host by this account's opt-in, else 4 and why
 
 A launch reserves the name with a complete row (backend, launcher pid and a
 token) before it starts anything, and a session that started but could not
@@ -1239,6 +1243,8 @@ cmd_launch() {
   if [ "$from_remote" = 1 ]; then
     if remote_launch_accepted; then
       printf '%s\n' "$me: this host cannot verify that the launching session's posture check ran; it takes the launch because of $ra_name, and checks the worker it starts itself" >&2
+    elif [ -n "$LP_WORD" ]; then
+      die "refusing to launch: another host's word that it dispatched the task counts only where launches from other hosts are taken: $ra_why (--help holds the opt-in)" 4
     else
       posture_run /bin/bash "$script_dir/mc-posture.sh" check \
         || die "refusing to launch: $pg_why. This host takes no launch from another host: $ra_why (--help holds the opt-in)" 4
@@ -2320,6 +2326,11 @@ cmd_kinds() {
   done
 }
 
+cmd_accepts_remote() {
+  [ "$#" -eq 0 ] || usage
+  remote_launch_accepted || die "$ra_why" 4
+}
+
 [ "$#" -ge 1 ] || usage
 verb=$1
 shift
@@ -2335,5 +2346,6 @@ case $verb in
   bound) cmd_bound "$@" ;;
   list) cmd_list "$@" ;;
   kinds) cmd_kinds "$@" ;;
+  accepts-remote) cmd_accepts_remote "$@" ;;
   *) usage ;;
 esac

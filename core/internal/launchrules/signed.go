@@ -188,6 +188,11 @@ func (j *Judgement) JudgeTask(ctx context.Context, w Work, r TaskReads) {
 	}
 }
 
+// RefuseWord holds a launch that gives another host's word where none is taken.
+func (j *Judgement) RefuseWord(why string) {
+	j.task(Undispatched, "another host says it dispatched this launch's task, which counts only on a host that takes launches from others: "+why)
+}
+
 // task keeps the fact, the one that holds before one that does not, and holds
 // the launch where the rule does.
 func (j *Judgement) task(fact TaskFact, why string) {
