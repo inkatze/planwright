@@ -878,6 +878,33 @@ h21() {
   pass "h21: a launch declares the named suite command, or names once why it cannot (REQ-A1.20)"
 }
 
+# --- h22: the warning file and its marker never cost the worker its run -------
+# A directory stands where the runner would create each, which fails for every
+# user, root included.
+h22() {
+  local rec wt unit unsets
+  rec="$tmp/rec-h22"
+  unit="$tmp/state-h22/1"
+  wt="$tmp/wt-h22"
+  mkdir -p "$tmp/home-h19" "$tmp/sb-h19" "$wt" "$unit/suite-warning" "$unit/recorded"
+  chmod 700 "$tmp/sb-h19"
+  git -c init.defaultBranch=main init -q "$wt"
+  make_fake "$rec"
+  printf 'p' >"$unit/prompt"
+  unsets=$(env | sed -n 's/^\(PLANWRIGHT_[A-Za-z0-9_]*\)=.*/-u \1/p')
+  # shellcheck disable=SC2086 # one `-u NAME` pair per word
+  env $unsets -u CLAUDE_PLUGIN_ROOT -u CLAUDE_PLUGIN_DATA -u CLAUDE_DIR \
+    HOME="$tmp/home-h19" GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 \
+    PLANWRIGHT_FLEET_STATE_DIR="$PLANWRIGHT_FLEET_STATE_DIR" PLANWRIGHT_FLEET_SCRATCH_BASE="$tmp/sb-h19" \
+    /bin/sh "$FDH" run-worker "$unit" "$wt" "headless-$SPEC-task-1" "$SPEC:1" -- "$FAKE" --print x 2>/dev/null
+  [ -e "$rec/argv" ] || {
+    fail "h22: the worker never ran"
+    return
+  }
+  [ -f "$(cat "$rec/record")" ] || fail "h22: the worker got no session record: '$(cat "$rec/record")'"
+  pass "h22: a warning file or marker that cannot be created costs the worker neither its run nor its record"
+}
+
 # --- h20: an unreadable worker profile refuses the launch ---------------------
 # The injector is the planwright-root override: PLANWRIGHT_ROOT names a copy of
 # the root whose worker profile cannot be read (fleet-messaging D-19).
@@ -908,7 +935,7 @@ h20() {
   pass "h20: an unreadable worker profile refuses the launch before anything is placed (fleet-messaging D-19)"
 }
 
-for c in h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 h11 h12 h13 h14 h15 h16 h17 h18 h19 h20 h21; do
+for c in h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 h11 h12 h13 h14 h15 h16 h17 h18 h19 h20 h21 h22; do
   fleet_home_pin "$tmp/home-$c" || {
     fail "$c: cannot pin a fixture fleet home under $tmp"
     continue

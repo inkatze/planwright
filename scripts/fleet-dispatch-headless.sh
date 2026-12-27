@@ -838,10 +838,14 @@ do_run_worker() {
   # worker may write to.
   unset PLANWRIGHT_WORKER_SESSION_RECORD
   r_scratch=''
+  # Neither file may cost the worker its record or its run: a failed redirect
+  # skips the command it is on, and ends the shell when that is a bare `:`.
+  r_warning=$r_unit/suite-warning
+  (: >"$r_warning") 2>/dev/null || r_warning=/dev/null
   r_record=$(PLANWRIGHT_LAUNCH_BACKEND=headless-oneshot /bin/sh "$script_dir/worker-session-record.sh" write "$r_wt" --scratch \
-    --quiet 3>"$r_unit/suite-warning" 2>/dev/null </dev/null) || r_record=''
+    --quiet 3>"$r_warning" 2>/dev/null </dev/null) || r_record=''
   # The launch waits for this marker to show the warning on its own stderr.
-  : >"$r_unit/recorded" 2>/dev/null || true
+  (: >"$r_unit/recorded") 2>/dev/null || true
   if [ -n "$r_record" ]; then
     PLANWRIGHT_WORKER_SESSION_RECORD=$r_record
     export PLANWRIGHT_WORKER_SESSION_RECORD
