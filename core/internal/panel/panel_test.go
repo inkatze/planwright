@@ -9,7 +9,6 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
-	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -682,6 +681,7 @@ func TestTheCommandPrintsTheFormThePanelReads(t *testing.T) {
 	}
 }
 
+// The exit codes are the numbers scripts/mc-panel.sh reads.
 func TestTheCommandFailsWithoutPrintingARow(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
@@ -693,16 +693,17 @@ func TestTheCommandFailsWithoutPrintingARow(t *testing.T) {
 		rc   int
 		u    Unjoined
 	}{
-		"no program":            {nil, exitUsage, unjoined{}},
-		"a malformed program":   {[]string{"--program", "Not A Name"}, exitUsage, unjoined{}},
-		"an extra argument":     {[]string{"--program", "alpha", "more"}, exitUsage, unjoined{}},
-		"no store":              {[]string{"--program", "alpha", "--store", missing}, exitNoStore, unjoined{}},
-		"no store of its own":   {[]string{"--program", "alpha"}, exitNoStore, unjoined{}},
-		"a store others reach":  {[]string{"--program", "alpha", "--store", exposed.dir}, exitExposed, unjoined{}},
-		"an unreadable record":  {[]string{"--program", "alpha", "--store", f.dir}, exitFailed, unjoined{err: errors.New("broken")}},
-		"a store held too long": {[]string{"--program", "alpha", "--store", f.dir}, exitBusy, unjoined{err: store.ErrBusy}},
-		"an older store":        {[]string{"--program", "alpha", "--store", f.dir}, exitVersion, unjoined{err: store.ErrOlderStore}},
-		"a newer store":         {[]string{"--program", "alpha", "--store", f.dir}, exitVersion, unjoined{err: store.ErrNewerStore}},
+		"no program":            {nil, 2, unjoined{}},
+		"a malformed program":   {[]string{"--program", "Not A Name"}, 2, unjoined{}},
+		"an extra argument":     {[]string{"--program", "alpha", "more"}, 2, unjoined{}},
+		"no store":              {[]string{"--program", "alpha", "--store", missing}, 3, unjoined{}},
+		"no store of its own":   {[]string{"--program", "alpha"}, 3, unjoined{}},
+		"a store others reach":  {[]string{"--program", "alpha", "--store", exposed.dir}, 6, unjoined{}},
+		"an unreadable record":  {[]string{"--program", "alpha", "--store", f.dir}, 1, unjoined{err: errors.New("broken")}},
+		"a store held too long": {[]string{"--program", "alpha", "--store", f.dir}, 5, unjoined{err: store.ErrBusy}},
+		"an older store":        {[]string{"--program", "alpha", "--store", f.dir}, 4, unjoined{err: store.ErrOlderStore}},
+		"another migration":     {[]string{"--program", "alpha", "--store", f.dir}, 4, unjoined{err: store.ErrMigrationDiffers}},
+		"a newer store":         {[]string{"--program", "alpha", "--store", f.dir}, 4, unjoined{err: store.ErrNewerStore}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -710,10 +711,5 @@ func TestTheCommandFailsWithoutPrintingARow(t *testing.T) {
 				t.Errorf("exit %d, printed %q, stderr %q; want exit %d and only a reason", rc, out, errw, c.rc)
 			}
 		})
-	}
-	codes := []int{exitFailed, exitUsage, exitNoStore, exitVersion, exitBusy, exitExposed}
-	slices.Sort(codes)
-	if len(slices.Compact(codes)) != 6 {
-		t.Errorf("two reasons share an exit code: %v", codes)
 	}
 }
