@@ -80,9 +80,9 @@
 #                                          other-plan (another plan's task is
 #                                          not completed; blocked,
 #                                          deps-unmet). Class parked is a
-#                                          parked task: <why> says so and ends
-#                                          with its entry's text, <line> is its
-#                                          Dependencies line, not the entry's.
+#                                          parked task: <line> is `-`, and
+#                                          <why> says so and ends with its
+#                                          entry's text, cut when long.
 #                                          <why> quotes the text raw: callers
 #                                          sanitize.
 #   closed-pr<TAB><id><TAB><number>        the task is in progress only by a
@@ -1359,8 +1359,7 @@ while IFS="$TAB" read -r _ id evstate evidence contra c_pr c_date key deps; do
   case "$st:$ev" in
     blocked:*) cat "$scratch/holds" ;;
     parked:*)
-      printf 'dep-hold%s%s%sparked%s%s%sit is parked under Awaiting input on its branch: %s\n' "$TAB" "$id" "$TAB" "$TAB" \
-        "$(OS_ID=$id awk -F"$TAB" '($1 "") == ENVIRON["OS_ID"] "" { print $2; exit }' "$depinfo")" "$TAB" \
+      printf 'dep-hold%s%s%sparked%s-%sit is parked under Awaiting input on its branch: %s\n' "$TAB" "$id" "$TAB" "$TAB" "$TAB" \
         "$(OS_ID=$id awk -F"$TAB" '($1 "") == ENVIRON["OS_ID"] "" { print $2; exit }' "$scratch/parked")"
       ;;
     in-progress:branch-commits | in-progress:remote-branch-commits | in-progress:pr-merged-elsewhere)

@@ -114,7 +114,14 @@ echo "ok: a parked task leaves its place to the next ready one"
 
 got=$("$S/orchestrate-select.sh" "$spec" 2>"$tmp/err") || fail "nothing was picked beside a parked task"
 [ "$got" = 2 ] || fail "'$got' was picked instead of task 2"
-grep -q 'Task 1: it is parked under Awaiting input on its branch: which shape' "$tmp/err" \
+[ "$(printf '%s\n' "$out" | awk -F"$TAB" '$1 == "dep-hold" { print $4 }')" = - ] || fail "the parked record names a line of tasks.md"
+# The render reads the stored status from a file no other case needs.
+printf '# Demo\n\n**Status:** Ready\n**Format-version:** 2\n' >"$spec/requirements.md"
+"$S/spec-status.sh" "$spec" >"$tmp/render" 2>"$tmp/err" || fail "the render failed: $(cat "$tmp/err")"
+rm -f "$spec/requirements.md"
+grep -q '^note: task 1 is held: it is parked under Awaiting input on its branch: which shape' "$tmp/render" \
+  || fail "the render does not name the parked task without a line: $(cat "$tmp/render")"
+grep -q 'tasks.md: Task 1: it is parked under Awaiting input on its branch: which shape' "$tmp/err" \
   || fail "the selector does not say why task 1 waits: $(cat "$tmp/err")"
 rc=0
 got=$("$S/orchestrate-select.sh" --task 1 "$spec" 2>"$tmp/err") || rc=$?

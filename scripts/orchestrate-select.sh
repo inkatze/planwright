@@ -370,9 +370,10 @@ if [ "$mode" = select ]; then
     done
 fi
 
-# say_held <line or empty> <text> — one held line, sanitized: both quote
-# tasks.md or a caller's path.
+# say_held <line> <text> — one held line, sanitized: both quote tasks.md or a
+# caller's path. An empty line, or `-`, is none.
 say_held() {
+  [ "$1" != - ] || set -- "" "$2"
   printf '%s\n' "orchestrate-select: held: $(sanitize_printable "$tasks_md" '(unprintable path)')${1:+:$1}: $(sanitize_printable "$2" '(unprintable)')" >&2
 }
 dep_holds=""

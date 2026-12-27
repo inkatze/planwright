@@ -490,7 +490,8 @@ printf '%s\n' "$engine_out" | while IFS="$TAB" read -r tag id msg line why; do
     dep-hold)
       # An unreadable line has its malformed-deps note already, and a task
       # this tasks.md parks has its own row above.
-      [ "$msg" = unreadable ] || [ -n "$(parked_class_of "$id")" ] || printf 'note: task %s is held at tasks.md:%s: %s\n' \
+      if [ "$line" = - ]; then line=""; else line=" at tasks.md:$line"; fi
+      [ "$msg" = unreadable ] || [ -n "$(parked_class_of "$id")" ] || printf 'note: task %s is held%s: %s\n' \
         "$(sanitize_printable "$id")" "$(sanitize_printable "$line")" "$(sanitize_printable "$why" '(unprintable)')"
       ;;
   esac
