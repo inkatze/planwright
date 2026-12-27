@@ -33,8 +33,8 @@ done
 
 # Who writes the panel's status lines: `shell`, the sessions, counts and
 # health checks read below, or `core`, the lines the core writes from its own
-# records (docs/core-rewrite/panel-lines.md). `core` waits until core-rewrite
-# Tasks 10.1 and 13.2 are live and the records that page lists are written.
+# records (docs/core-rewrite/panel-lines.md). `core` waits on what that page
+# lists.
 LINES_FROM=shell
 
 DECISIONS_SHOWN=3

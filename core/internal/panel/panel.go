@@ -186,8 +186,8 @@ type speaker struct {
 
 // units groups the workers of one unit: those a repository's unit or scope is
 // recorded for, and those that name neither in a worktree of theirs. The
-// unit's title is its newest session's that has one, and its step the newest
-// session's that has not ended.
+// unit's title is its newest session's that has one, and its step that of the
+// newest session that has not ended and has one.
 func (say speaker) units(host proc.Reader, workers []store.PanelWorker, titles map[string]string) []*unit {
 	var out []*unit
 	key := unitKeys(workers)
@@ -421,8 +421,8 @@ func asker(q store.PanelQuestion, units []*unit) string {
 	return from(q.Session, units)
 }
 
-// question is one question's line. Its fixed start keeps a question's words
-// from reading as another line.
+// question is one question's line. Its fixed start says that what follows is a
+// question's words.
 func (say speaker) question(text, who string) string {
 	start := "A question for you"
 	if who != "" {
