@@ -10,7 +10,7 @@
 #
 # Hermetic: every settings folder, plugin and repository is case-local.
 # Runs standalone under /bin/bash (bash 3.2).
-# shellcheck disable=SC2016 # hook commands, expanded by the shell that runs them
+# shellcheck disable=SC2016,SC2034 # hook commands, expanded by the shell that runs them; the fixture reads `at`
 set -u
 LC_ALL=C
 export LC_ALL
@@ -29,30 +29,7 @@ fail() {
 # shellcheck source=tests/lib/fleet-launch-record-fixture.sh
 . "$here/lib/fleet-launch-record-fixture.sh"
 
-# open_parts: the parts the record just written could not tell.
-open_parts() { awk -F '\t' '$1 == "part" && $3 == "unread" { print $2 }' "$state/launch-record"; }
-# counts <part> <file> <new-content> [<launch arg>...]: recorded first, nothing
-# open, then as `differs`.
-counts() {
-  ct_part=$1 ct_file=$2 ct_new=$3
-  shift 3
-  write ${1+"$@"} || fail "l8: the record could not be written for $ct_part"
-  [ -z "$(open_parts)" ] || fail "l8: setup: $ct_part: open already: $(open_parts)"
-  differs "$ct_part" "$ct_file" "$ct_new"
-}
-# unclear <what> <part> [<launch arg>...]: the record leaves that part open, and
-# only that.
-unclear() {
-  uc_what=$1 uc_part=$2
-  shift 2
-  write ${1+"$@"} || fail "l9: the record could not be written with $uc_what"
-  [ "$(open_parts)" = "$uc_part" ] || fail "l9: $uc_what must leave '$uc_part' open, got: $(open_parts)"
-}
-hook() { # <json of the handler>: the user's settings with it as a second hook
-  printf '%s' "$user_settings" | jq -c --argjson h "$1" '.hooks.PreToolUse += [{hooks:[$h + {type:"command"}]}]' >"$cfg/settings.json"
-}
-settings_back() { printf '%s\n' "$user_settings" >"$cfg/settings.json"; }
-
+at=l8
 counts 'user agents' "$cfg/agents/a.md" "$(printf -- '---\nname: a\ntools: Bash\n---\nbody')"
 counts 'project agents' "$wt/.claude/agents/b.md" 'any text'
 
@@ -130,7 +107,7 @@ counts 'settings hook scripts' "$wt/gate.sh" 'exit 1'
 wt=$first_wt
 
 for v in CLAUDE_CODE_RESTRICTED=1 CLAUDE_CODE_SIMPLE=1 ENABLE_CLAUDEAI_MCP_SERVERS=false PLANWRIGHT_LOCAL_CONFIG="$tmp/x.yml" PLANWRIGHT_ADOPTER_OVERLAY="$tmp/x" \
-  BASH_ENV="$tmp/x" NODE_OPTIONS=--no-warnings; do
+  NODE_OPTIONS=--no-warnings; do
   EXTRA_ENV=(CASE=1)
   write || fail "l8: the record could not be written"
   EXTRA_ENV=("$v")
@@ -215,6 +192,7 @@ out=$(lr check) || [ "$out" = 'user tool servers' ] || fail "l8: another caller'
 EXTRA_ENV=(CASE=1)
 printf 'ok: l8 every other part that decides what a session may do is named\n'
 
+at=l9
 ln -s "$tmp/words" "$other/outside"
 unclear 'a link that leaves a plugin' 'plugin other@m'
 rm "$other/outside"

@@ -70,6 +70,9 @@ write() {
   lr write --owner mission-control:demo --model opus --effort high --planwright 9.9.9 -- "$@"
 }
 
+# The case a helper below speaks for; the sourcing suite sets it.
+at=l2
+
 # differs <what-the-name-holds> <file> <new-content>: with the file changed the
 # check must exit 1 and name one part holding the words; put back, be equal.
 differs() {
@@ -84,14 +87,14 @@ differs() {
   printf '%s\n' "$3" >"$df_file"
   df_out=$(lr check)
   df_rc=$?
-  [ "$df_rc" = 1 ] || fail "l2: a change to $1 must be a difference (exit 1), got $df_rc: $df_out"
-  [ "$(printf '%s\n' "$df_out" | grep -c .)" = 1 ] || fail "l2: a change to $1 must name one part, got: $df_out"
+  [ "$df_rc" = 1 ] || fail "$at: a change to $1 must be a difference (exit 1), got $df_rc: $df_out"
+  [ "$(printf '%s\n' "$df_out" | grep -c .)" = 1 ] || fail "$at: a change to $1 must name one part, got: $df_out"
   case $df_out in
     *"$1"*) ;;
-    *) fail "l2: the difference must name '$1', got: $df_out" ;;
+    *) fail "$at: the difference must name '$1', got: $df_out" ;;
   esac
   case $df_out in
-    *[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]*) fail "l4: the check printed a digest: $df_out" ;;
+    *[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]*) fail "$at: the check printed a digest: $df_out" ;;
   esac
   if [ "$had" = 1 ]; then mv "$tmp/aside" "$df_file"; else rm -f "$df_file"; fi
 }
@@ -100,3 +103,27 @@ user_settings=$(cat "$cfg/settings.json")
 user_with() {
   printf '%s' "$user_settings" | jq -c "$1"
 }
+
+# open_parts: the parts the record just written could not tell.
+open_parts() { awk -F '\t' '$1 == "part" && $3 == "unread" { print $2 }' "$state/launch-record"; }
+# counts <part> <file> <new-content> [<launch arg>...]: recorded first, nothing
+# open, then as `differs`.
+counts() {
+  ct_part=$1 ct_file=$2 ct_new=$3
+  shift 3
+  write ${1+"$@"} || fail "$at: the record could not be written for $ct_part"
+  [ -z "$(open_parts)" ] || fail "$at: setup: $ct_part: open already: $(open_parts)"
+  differs "$ct_part" "$ct_file" "$ct_new"
+}
+# unclear <what> <part> [<launch arg>...]: the record leaves that part open, and
+# only that.
+unclear() {
+  uc_what=$1 uc_part=$2
+  shift 2
+  write ${1+"$@"} || fail "$at: the record could not be written with $uc_what"
+  [ "$(open_parts)" = "$uc_part" ] || fail "$at: $uc_what must leave '$uc_part' open, got: $(open_parts)"
+}
+hook() { # <json of the handler>: the user's settings with it as a second hook
+  printf '%s' "$user_settings" | jq -c --argjson h "$1" '.hooks.PreToolUse += [{hooks:[$h + {type:"command"}]}]' >"$cfg/settings.json"
+}
+settings_back() { printf '%s\n' "$user_settings" >"$cfg/settings.json"; }

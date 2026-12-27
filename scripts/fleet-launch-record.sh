@@ -361,46 +361,50 @@ slot
 printf '%s\n' "$claude_real" >"$slot"
 part 'Claude configuration folder'
 
-# env_part <name> <variable>...: which of the variables are set, and to what.
+# env_part <name> <pattern>: each exported variable whose whole name matches,
+# with its value, one to a line. Read by awk, which sees a name no shell
+# variable can have, as an exported function has one; no value is an argument.
 env_part() {
-  ep_name=$1
   slot
-  shift
-  for ep_v in "$@"; do
-    eval "[ -z \"\${$ep_v+set}\" ] || printf '%s=%s\\n' $ep_v \"\$$ep_v\""
-  done >"$slot"
-  part "$ep_name"
+  # shellcheck disable=SC2016 # awk's own
+  if awk -v names="^($2)\$" 'BEGIN {
+      for (n in ENVIRON) if (n ~ names) {
+        l = n "=" ENVIRON[n]; gsub(/%/, "%25", l); gsub(/\n/, "%0A", l); print l
+      } }' </dev/null >"$work/env" && sort "$work/env" >"$slot"; then
+    part "$1"
+  else
+    part_unread "$1"
+  fi
 }
-# The names only: the loop above reads values, and none reaches an argument.
-regions=$(env | sed -n 's/^\(VERTEX_REGION_CLAUDE_[A-Z0-9_]*\)=.*/\1/p' | sort)
-# shellcheck disable=SC2086 # a list of variable names
-env_part 'model address or provider' ANTHROPIC_BASE_URL ANTHROPIC_BEDROCK_BASE_URL \
-  ANTHROPIC_BEDROCK_MANTLE_BASE_URL ANTHROPIC_AWS_BASE_URL ANTHROPIC_VERTEX_BASE_URL \
-  ANTHROPIC_VERTEX_PROJECT_ID ANTHROPIC_GOOGLE_CLOUD_BASE_URL ANTHROPIC_GOOGLE_CLOUD_LOCATION \
-  ANTHROPIC_GOOGLE_CLOUD_PROJECT ANTHROPIC_FOUNDRY_BASE_URL ANTHROPIC_FOUNDRY_RESOURCE \
-  ANTHROPIC_BEDROCK_REGION_PREFIX CLAUDE_CODE_USE_BEDROCK CLAUDE_CODE_USE_VERTEX \
-  CLAUDE_CODE_USE_FOUNDRY CLAUDE_CODE_USE_MANTLE CLAUDE_CODE_USE_ANTHROPIC_AWS \
-  CLAUDE_CODE_USE_ANTHROPIC_GOOGLE_CLOUD CLAUDE_CODE_PROVIDER_MANAGED_BY_HOST \
-  ANTHROPIC_CUSTOM_HEADERS HTTP_PROXY HTTPS_PROXY ALL_PROXY NO_PROXY http_proxy https_proxy \
-  all_proxy no_proxy AWS_REGION AWS_DEFAULT_REGION CLOUD_ML_REGION $regions
-env_part 'model environment' ANTHROPIC_MODEL ANTHROPIC_SMALL_FAST_MODEL ANTHROPIC_DEFAULT_OPUS_MODEL \
-  ANTHROPIC_DEFAULT_SONNET_MODEL ANTHROPIC_DEFAULT_HAIKU_MODEL ANTHROPIC_DEFAULT_FABLE_MODEL \
-  CLAUDE_CODE_SUBAGENT_MODEL CLAUDE_CODE_EFFORT_LEVEL
+env_part 'model address or provider' "ANTHROPIC_BASE_URL|ANTHROPIC_BEDROCK_BASE_URL|\
+ANTHROPIC_BEDROCK_MANTLE_BASE_URL|ANTHROPIC_AWS_BASE_URL|ANTHROPIC_VERTEX_BASE_URL|\
+ANTHROPIC_VERTEX_PROJECT_ID|ANTHROPIC_GOOGLE_CLOUD_BASE_URL|ANTHROPIC_GOOGLE_CLOUD_LOCATION|\
+ANTHROPIC_GOOGLE_CLOUD_PROJECT|ANTHROPIC_FOUNDRY_BASE_URL|ANTHROPIC_FOUNDRY_RESOURCE|\
+ANTHROPIC_BEDROCK_REGION_PREFIX|CLAUDE_CODE_USE_BEDROCK|CLAUDE_CODE_USE_VERTEX|\
+CLAUDE_CODE_USE_FOUNDRY|CLAUDE_CODE_USE_MANTLE|CLAUDE_CODE_USE_ANTHROPIC_AWS|\
+CLAUDE_CODE_USE_ANTHROPIC_GOOGLE_CLOUD|CLAUDE_CODE_PROVIDER_MANAGED_BY_HOST|\
+ANTHROPIC_CUSTOM_HEADERS|HTTP_PROXY|HTTPS_PROXY|ALL_PROXY|NO_PROXY|http_proxy|https_proxy|\
+all_proxy|no_proxy|AWS_REGION|AWS_DEFAULT_REGION|CLOUD_ML_REGION|VERTEX_REGION_CLAUDE_[A-Z0-9_]*"
+env_part 'model environment' "ANTHROPIC_MODEL|ANTHROPIC_SMALL_FAST_MODEL|ANTHROPIC_DEFAULT_OPUS_MODEL|\
+ANTHROPIC_DEFAULT_SONNET_MODEL|ANTHROPIC_DEFAULT_HAIKU_MODEL|ANTHROPIC_DEFAULT_FABLE_MODEL|\
+CLAUDE_CODE_SUBAGENT_MODEL|CLAUDE_CODE_EFFORT_LEVEL"
 
 # CLAUDE_JOB_DIR is left out, since it names the caller's own job and so differs
 # at every restart, and planwright's root and repository variables, since the
-# launch sets or drops those itself.
-env_part 'permission environment' CLAUDE_CODE_RESTRICTED CLAUDE_CODE_SAFE_MODE CLAUDE_CODE_SIMPLE \
-  ENABLE_CLAUDEAI_MCP_SERVERS CLAUDE_CODE_SHELL CLAUDE_CODE_SHELL_PREFIX CLAUDE_ENV_FILE \
-  CLAUDE_CODE_PROCESS_WRAPPER CLAUDE_CODE_SUBPROCESS_ENV_SCRUB CLAUDE_CODE_SCRIPT_CAPS \
-  CLAUDE_CODE_MCP_ALLOWLIST_ENV CLAUDE_CODE_PLUGIN_CACHE_DIR CLAUDE_CODE_PLUGIN_DIRS \
-  CLAUDE_CODE_PLUGIN_SEED_DIR CLAUDE_CODE_SYNC_SKILLS CLAUDE_CODE_EVEN_MORE_DANGEROUSLY_SKIP_PERMISSIONS \
-  CLAUDE_CODE_DISABLE_DANGEROUS_RM_TIMEOUT CLAUDE_CODE_DISABLE_INLINE_SHELL_RM_PROMPT \
-  CLAUDE_CODE_DISABLE_SUBSTITUTION_RM_PROMPT CLAUDE_CODE_DISABLE_MOUNTED_DRIVE_RM_PROMPT \
-  CLAUDE_CODE_STRICT_INLINE_SHELL_RM_PROMPT CLAUDE_CODE_AUTO_MODE_SERVER CLAUDE_CODE_AUTO_MODE_MODEL \
-  CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD CLAUDE_CODE_DISABLE_POLICY_SKILLS \
-  CLAUDE_CODE_PERFORCE_MODE CLAUDE_CODE_USE_POWERSHELL_TOOL BASH_ENV NODE_OPTIONS \
-  PLANWRIGHT_ADOPTER_OVERLAY PLANWRIGHT_LOCAL_CONFIG PLANWRIGHT_CONFIG_DEFAULTS PLANWRIGHT_CONFIG_STRICT_OVERLAYS
+# launch sets or drops those itself. Of the shells, the interpreters and the
+# loader every name of theirs counts, an exported function included.
+env_part 'permission environment' "CLAUDE_CODE_RESTRICTED|CLAUDE_CODE_SAFE_MODE|CLAUDE_CODE_SIMPLE|\
+ENABLE_CLAUDEAI_MCP_SERVERS|CLAUDE_CODE_SHELL|CLAUDE_CODE_SHELL_PREFIX|CLAUDE_ENV_FILE|\
+CLAUDE_CODE_PROCESS_WRAPPER|CLAUDE_CODE_SUBPROCESS_ENV_SCRUB|CLAUDE_CODE_SCRIPT_CAPS|\
+CLAUDE_CODE_MCP_ALLOWLIST_ENV|CLAUDE_CODE_PLUGIN_CACHE_DIR|CLAUDE_CODE_PLUGIN_DIRS|\
+CLAUDE_CODE_PLUGIN_SEED_DIR|CLAUDE_CODE_SYNC_SKILLS|CLAUDE_CODE_EVEN_MORE_DANGEROUSLY_SKIP_PERMISSIONS|\
+CLAUDE_CODE_DISABLE_DANGEROUS_RM_TIMEOUT|CLAUDE_CODE_DISABLE_INLINE_SHELL_RM_PROMPT|\
+CLAUDE_CODE_DISABLE_SUBSTITUTION_RM_PROMPT|CLAUDE_CODE_DISABLE_MOUNTED_DRIVE_RM_PROMPT|\
+CLAUDE_CODE_STRICT_INLINE_SHELL_RM_PROMPT|CLAUDE_CODE_AUTO_MODE_SERVER|CLAUDE_CODE_AUTO_MODE_MODEL|\
+CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD|CLAUDE_CODE_DISABLE_POLICY_SKILLS|\
+CLAUDE_CODE_PERFORCE_MODE|CLAUDE_CODE_USE_POWERSHELL_TOOL|\
+PLANWRIGHT_ADOPTER_OVERLAY|PLANWRIGHT_LOCAL_CONFIG|PLANWRIGHT_CONFIG_DEFAULTS|PLANWRIGHT_CONFIG_STRICT_OVERLAYS|\
+BASH.*|__BASH_FUNC.*|ENV|SHELLOPTS|POSIXLY_CORRECT|ZDOTDIR|PYTHON.*|PERL.*|RUBY.*|GEM_.*|NODE_.*|LD_.*|DYLD_.*"
 
 # --- what the launch arguments name -----------------------------------------
 
@@ -651,6 +655,8 @@ HK_HOME=${HOME:-} HK_PROJECT=$cwd HK_ROOT=$root awk '
     if (i <= n && shell && w[i] ~ /^(echo|exit|true)$/) {
       if (piped) print "?"
     }
+    # The end of a group whose output the next command reads.
+    else if (i > n && n && piped) print "?"
     else if (i <= n) {
       b = w[i]; sub(/^.*\//, "", b)
       if (b ~ /^(sh|bash|dash|zsh|python[0-9.]*|node|ruby|perl)$/ && (b == w[i] || w[i] ~ /^\//)) {
@@ -717,6 +723,17 @@ HK_HOME=${HOME:-} HK_PROJECT=$cwd HK_ROOT=$root awk '
     run(); next
   }
   { print "?" }' "$work/commands" >"$work/words" 2>/dev/null || hooks_open=1
+# real_dir <path>: the folder its file lies in, every link followed, in $d.
+real_dir() {
+  rd_f=$1
+  rd_n=0
+  while [ -L "$rd_f" ] && [ "$rd_n" -lt 40 ]; do
+    rd_n=$((rd_n + 1))
+    d=$(readlink "$rd_f")
+    case $d in /*) rd_f=$d ;; *) rd_f=${rd_f%/*}/$d ;; esac
+  done
+  d=$(cd -P -- "${rd_f%/*}/" 2>/dev/null && pwd -P) || d=''
+}
 : >"$work/hook-files"
 : >"$work/hook-text"
 while IFS= read -r w; do
@@ -730,11 +747,17 @@ while IFS= read -r w; do
       ;;
     I:*)
       # One of the system counts by its path: its content follows the updates
-      # of the host.
-      w=$(command -v -- "$w") || hooks_open=1
+      # of the host. It is one of the system by where its file lies at last.
+      w=$(cd -- "$cwd" && command -v -- "$w") || w=''
       case $w in
-        /bin/* | /usr/bin/* | /sbin/* | /usr/sbin/*) printf 'interpreter %s\n' "$w" >>"$work/hook-text" ;;
-        *) printf '%s\n' "$w" >>"$work/hook-files" ;;
+        /*)
+          real_dir "$w"
+          case $d/ in
+            /bin/* | /usr/bin/* | /sbin/* | /usr/sbin/*) printf 'interpreter %s\n' "$w" >>"$work/hook-text" ;;
+            *) printf '%s\n' "$w" >>"$work/hook-files" ;;
+          esac
+          ;;
+        *) hooks_open=1 ;;
       esac
       ;;
     [AB]:/*)
@@ -749,7 +772,7 @@ while IFS= read -r w; do
       fi
       ;;
     A:*/*) hooks_open=1 ;;
-    [AB]:*) if [ -e "$cwd/$w" ] || command -v -- "$w" >/dev/null 2>&1; then hooks_open=1; fi ;;
+    [AB]:*) if [ -e "$cwd/$w" ] || (cd -- "$cwd" && command -v -- "$w") >/dev/null 2>&1; then hooks_open=1; fi ;;
     *)
       # An interpreter can look for a missing script under another name, and a
       # program that is no script can be one that runs its arguments.
@@ -764,8 +787,23 @@ while IFS= read -r w; do
 done <<EOF
 $(sort -u "$work/words")
 EOF
-for v in "${CLAUDE_ENV_FILE:-}" "${CLAUDE_CODE_SHELL:-}"; do
-  [ -z "$v" ] || printf '%s\n' "$v" >>"$work/hook-files"
+# bash expands what BASH_ENV holds before it takes it for a path.
+for v in "${CLAUDE_ENV_FILE:-}" "${CLAUDE_CODE_SHELL:-}" "${BASH_ENV:-}"; do
+  case $v in
+    '') ;;
+    *[\$\`]* | *"$NL"*) hooks_open=1 ;;
+    /*) printf '%s\n' "$v" >>"$work/hook-files" ;;
+    *) hooks_open=1 ;;
+  esac
+done
+# Clear are options that take no value or a number; any other can name a file.
+for v in ${NODE_OPTIONS:-}; do
+  case $v in
+    *config*) hooks_open=1 ;;
+    --*=*[!0-9]* | --*[!a-z0-9=-]*) hooks_open=1 ;;
+    --*) ;;
+    *) hooks_open=1 ;;
+  esac
 done
 # Either of these runs before every hook.
 [ -z "${CLAUDE_CODE_SHELL_PREFIX:-}${CLAUDE_CODE_PROCESS_WRAPPER:-}" ] || hooks_open=1
