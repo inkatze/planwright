@@ -205,12 +205,13 @@ slot() {
   slot_n=$((slot_n + 1))
   slot=$work/in/$slot_n
 }
-# part <name> [<file>]: the part's content is <file>, else the current slot.
+# part <name> [<file>]: the part's content is <file>, else the current slot. A
+# name can hold a folder's, whose tabs would shift the columns.
 part() {
-  printf '%s\t%s\n' "${2:-$slot}" "$1" >>"$work/names"
+  printf '%s\t%s\n' "${2:-$slot}" "$(printf '%s' "$1" | tr '\t' ' ')" >>"$work/names"
 }
 part_unread() {
-  printf 'part\t%s\tunread\n' "$1" >>"$parts"
+  printf 'part\t%s\tunread\n' "$(printf '%s' "$1" | tr '\t' ' ')" >>"$parts"
 }
 
 # parts_digest: the keyed digest of every part taken. All contents are hashed
@@ -234,7 +235,7 @@ parts_digest() {
 }
 
 # part_files <name> <list> [<base> [<text>]]: record the path and content of
-# each listed file, one under <base> by its path from there: the same content
+# each listed file and whether it can be run, one under <base> by its path from there: the same content
 # installed at another path is the same. The file <text> goes before them.
 part_files() {
   pf_ok=1
@@ -250,6 +251,7 @@ part_files() {
       printf 'absent %s\n' "$pf_l" >>"$slot"
     elif [ -f "$pf_f" ] && [ -r "$pf_f" ]; then
       printf '%s\0' "$pf_f" >>"$work/present"
+      [ ! -x "$pf_f" ] || pf_l="$pf_l (can be run)"
       printf '%s\n' "$pf_l" >>"$work/labels"
     else
       pf_ok=0
@@ -265,10 +267,12 @@ part_files() {
   if [ "$pf_ok" = 1 ]; then part "$1"; else part_unread "$1"; fi
 }
 
-# tree <dir> [plugin]: the digest and name of every file under it, in a new
-# slot. At a plugin's root Claude Code marks a plugin in use and one to be
-# removed, which says nothing about what it does; deeper down those names count.
-# It fails for a link out of the tree, whose content nothing here would hold.
+# tree <dir> [plugin]: the digest and name of every file under it, and which of
+# them can be run, in a new slot. Left out are a `.git` at any depth and, at a
+# plugin's root, the marks Claude Code sets on a plugin in use and on one to be
+# removed, which say nothing about what it does. It fails for a link that
+# leaves the tree on its way or leads into what is left out: nothing here would
+# hold the content behind it.
 tree() {
   slot
   (
@@ -282,21 +286,35 @@ tree() {
       for l; do
         printf "%s -> %s\n" "$l" "$(readlink "$l")"
         [ -e "$l" ] || continue
-        f=$l
-        while [ -L "$f" ]; do
-          t=$(readlink "$f")
-          case $t in /*) f=$t ;; *) f=${f%/*}/$t ;; esac
+        # One name of the path at a time, a link giving way to what it says.
+        d=$top rest=$l
+        while [ -n "$rest" ]; do
+          c=${rest%%/*}
+          case $rest in */*) rest=${rest#*/} ;; *) rest="" ;; esac
+          case $c in
+            "" | .) continue ;;
+            ..) d=${d%/*} ;;
+            *)
+              if [ -L "$d/$c" ]; then
+                t=$(readlink "$d/$c")
+                case $t in
+                  "$top"/*) d=$top t=${t#"$top"/} ;;
+                  /*) d="" ;;
+                esac
+                rest=$t/$rest
+              else
+                d=$d/$c
+              fi
+              ;;
+          esac
+          # What the walk leaves out is as unseen as what lies outside.
+          case $d/ in
+            "$top"/*) case ${d#"$top"}/ in */.git/* | /.in_use/* | /.orphaned_at/*) printf "left out\n" >&2 ;; esac ;;
+            *) printf "outside\n" >&2 ;;
+          esac
         done
-        n=''
-        [ -d "$l" ] || { l=$(dirname -- "$f"); n=${f##*/}/; }
-        d=$(cd -P -- "$l" && pwd -P) || continue
-        d=$d/$n
-        # What the walk leaves out is as unseen as what lies outside.
-        case $d in
-          "$top"/*) case ${d#"$top"} in */.git/* | /.in_use/* | /.orphaned_at/*) printf "left out\n" >&2 ;; esac ;;
-          *) printf "outside\n" >&2 ;;
-        esac
       done' sh {} + | sort
+    find "$@" -o -type f -perm -u=x -print | sort
     find "$@" -o -type f -exec sh -c "$sha_all" sh {} + | sort -k 2
   ) >"$slot" 2>"$work/tree-err" && [ ! -s "$work/tree-err" ]
 }
@@ -319,7 +337,7 @@ approvals() {
   AP_BASE=$ap_base xargs -0 awk '
     BEGIN { b = ENVIRON["AP_BASE"] "/" }
     FNR == 1 {
-      on = ($0 ~ /^(\357\273\277)?---[ \t\r]*$/); f = FILENAME
+      on = ($0 ~ /^(\357\273\277)?---/); f = FILENAME
       if (length(b) > 1 && index(f, b) == 1) f = "./" substr(f, length(b) + 1)
       if (on) print f
       next
@@ -418,7 +436,10 @@ arg_path() {
   ap_v=$2
   case $1:$ap_v in
     text:* | *:) return ;;
-    json:[[:space:]]*'{'* | json:'{'* | json:'['*) return ;;
+    json:[[:space:]]*'{'* | json:'{'* | json:'['*)
+      [ -e "$cwd/$ap_v" ] || return 0
+      ap_v=$cwd/$ap_v
+      ;;
     *:*"$NL"*)
       af_open=1
       return
@@ -530,6 +551,10 @@ display_keys='["$schema","theme","tui","editorMode","statusLine","attribution","
 : >"$work/commands"
 : >"$work/enabled"
 hooks_open=0
+# one_object <file>: it holds one JSON object and nothing after it.
+one_object() {
+  jq -e -s 'length == 1 and (.[0] | type) == "object"' "$1" >/dev/null 2>&1
+}
 
 # Each hook command on a line, its words split by \037 where the file gives
 # them apart (`x`), as one shell line where it does not (`s`), and `?` for one
@@ -553,7 +578,7 @@ settings_names() {
         plutil -convert json -o "$sn_from" -- "$sn_f" >/dev/null 2>&1 || : >"$sn_from"
         ;;
     esac
-    if [ "$have_jq" = 1 ] && jq -e 'type == "object"' "$sn_from" >/dev/null 2>&1 \
+    if [ "$have_jq" = 1 ] && one_object "$sn_from" \
       && jq -r "$names_jq" "$sn_from" >"$work/groups" 2>/dev/null; then
       awk -v w="$work/" '{ i = index($0, "\t"); print substr($0, i + 1) >>(w substr($0, 1, i - 1)) }' "$work/groups" \
         || hooks_open=1
@@ -582,7 +607,7 @@ settings_part() {
       continue
     fi
     # An unparsable file, or any file without jq, counts byte for byte.
-    if [ "$have_jq" = 0 ] || ! jq -e 'type == "object"' "$sp_f" >/dev/null 2>&1; then
+    if [ "$have_jq" = 0 ] || ! one_object "$sp_f"; then
       cat -- "$sp_f" >>"$slot"
       hooks_open=1
       continue
@@ -622,16 +647,21 @@ while IFS= read -r d; do
 done <"$work/added"
 # PLANWRIGHT_MANAGED_SETTINGS_DIR adds a folder and never replaces one.
 set -- /etc/claude-code '/Library/Application Support/ClaudeCode' ${PLANWRIGHT_MANAGED_SETTINGS_DIR:+"$PLANWRIGHT_MANAGED_SETTINGS_DIR"}
+: >"$work/find-err"
 {
   printf '%s\n' "$claude_dir/remote-settings.json" \
     '/Library/Managed Preferences/com.anthropic.claudecode.plist' \
     "/Library/Managed Preferences/$(id -un)/com.anthropic.claudecode.plist"
   for d in "$@"; do
     printf '%s\n' "$d/managed-settings.json" "$d/managed-mcp.json"
-    [ ! -d "$d/managed-settings.d" ] || find "$d/managed-settings.d" -name '*.json' -print | sort
+    [ ! -d "$d/managed-settings.d" ] || find -L "$d/managed-settings.d" -name '*.json' -print 2>>"$work/find-err" | sort
   done
 } >"$work/managed"
-part_files 'managed settings' "$work/managed"
+if [ -s "$work/find-err" ]; then
+  part_unread 'managed settings'
+else
+  part_files 'managed settings' "$work/managed"
+fi
 while IFS= read -r v; do
   settings_names "$v"
 done <"$work/managed"
@@ -911,12 +941,15 @@ plugin_part() {
     return
   fi
   pp_whole=0
-  for pp_p in hooks .mcp.json .lsp.json settings.json bin monitors; do
+  for pp_p in hooks .mcp.json .lsp.json settings.json bin monitors SKILL.md; do
     [ ! -e "$2/$pp_p" ] || pp_whole=1
   done
   pp_m=$2/.claude-plugin/plugin.json
   if [ -e "$pp_m" ]; then
-    grep -Eq '"(hooks|mcpServers|lspServers|commands|skills|agents|monitors)"' "$pp_m" 2>/dev/null
+    # Every key but those that only describe it can name what it runs.
+    jq -e -s 'if length == 1 and (.[0] | type) == "object" then .[0] | keys
+      - ["$schema", "name", "displayName", "version", "description", "author", "homepage", "repository", "license", "keywords"] != []
+      else error("no manifest") end' "$pp_m" >/dev/null 2>&1
     case $? in
       0) pp_whole=1 ;;
       1) ;;
@@ -937,7 +970,8 @@ root_real=$(cd -P -- "$root" 2>/dev/null && pwd -P) || root_real=$root
 plugins=${CLAUDE_CODE_PLUGIN_CACHE_DIR:-$claude_dir/plugins}
 installed=$plugins/installed_plugins.json
 if [ -e "$installed" ]; then
-  if [ "$have_jq" = 1 ] && jq -r '.plugins | to_entries[] | .key as $k | .value[]? | [$k, .installPath] | @tsv' \
+  if [ "$have_jq" = 1 ] && jq -r '.plugins | to_entries[] | .key as $k | .value[]? | [$k, .installPath // ""]
+    | if any(.[]; test("[[:cntrl:]]")) then error("no name on one line") else join("\t") end' \
     "$installed" >"$work/installed" 2>/dev/null; then
     # Off only where a settings file says so and none says on, since which
     # file wins is the harness's to decide.
@@ -956,10 +990,12 @@ if [ -e "$installed" ]; then
     part_unread 'installed plugins'
   fi
 fi
+: >"$work/find-err"
 {
-  [ ! -d "$plugins/synced" ] || find "$plugins/synced" -mindepth 1 -maxdepth 1 -type d -print
+  [ ! -d "$plugins/synced" ] || find -L "$plugins/synced" -mindepth 1 -maxdepth 1 -type d -print 2>"$work/find-err"
   printf '%s\n' "${CLAUDE_CODE_PLUGIN_DIRS:-}" | tr ':' '\n'
 } | sort -u >"$work/more-plugins"
+[ ! -s "$work/find-err" ] || part_unread 'synced plugins'
 while IFS= read -r path; do
   [ -z "$path" ] || plugin_part "plugin in ${path##*/}" "$path"
 done <"$work/more-plugins"
@@ -1020,7 +1056,7 @@ if [ "$verb" = check ]; then
   # plugin do, and each has to find its like.
   { awk -F '\t' '$1 == "part"' "$record" >"$work/recorded" && sort "$work/recorded" >"$work/was" \
     && sort "$parts" >"$work/now" && comm -3 "$work/was" "$work/now" >"$work/single" \
-    && awk -F '\t' '$3 == "unread"' "$work/was" "$work/now" >>"$work/single" \
+    && awk -F '\t' '$NF == "unread"' "$work/was" "$work/now" >>"$work/single" \
     && sed "s/^$TAB//" "$work/single" >"$work/lines" && cut -f 2 "$work/lines" >"$work/names-only" \
     && sort -u "$work/names-only" >"$work/differences" && cat "$work/differences"; } \
     || die 'the launch record could not be compared'
