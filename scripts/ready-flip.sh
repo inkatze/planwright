@@ -951,18 +951,20 @@ gh_read_secs() {
 # show costs no further read, then with cubic's reviews. Runs started by a
 # comment are never read here: their check is on no head of the pull request,
 # and a flip waits for one that is. When not, BOT_WHY and BOT_ADVICE say why and
-# what starts one. Only an exit 0 whose first line says reviewed is a review,
-# as a broken install can exit 0 with nothing said.
-BOT_WHY='' BOT_ADVICE=''
+# what starts one, and BOT_READ is 1 once it read more than the checks. Only an
+# exit 0 whose first line says reviewed is a review, as a broken install can
+# exit 0 with nothing said.
+BOT_WHY='' BOT_ADVICE='' BOT_READ=0
 bot_reviewed() {
   local said rows="$SCRATCH/bot-review"
-  BOT_WHY='' BOT_ADVICE='request a review (scripts/request-reviewer.sh)'
+  BOT_WHY='' BOT_ADVICE='request a review (scripts/request-reviewer.sh)' BOT_READ=0
   { printf 'head\t%s\nrequire\tpr-agent\t%s\n' "$HEAD_SHA" "$2" \
     && printf '%s' "$1" | jq -r --argjson base_state "$BASE_STATE_CHECKS" "$CHECK_RUNS_JQ
 bot_review_rows" 2>/dev/null; } >"$rows" || return 1
   if said=$(/bin/bash "$SCRIPTS/bot-review.sh" judge --evidence "$rows" 2>/dev/null) && [[ $said == reviewed$'\t'* ]]; then
     return 0
   fi
+  BOT_READ=1
   /bin/bash "$SCRIPTS/bot-review.sh" read --repo '{owner}/{repo}' --pr "$PR" --head "$HEAD_SHA" \
     --only cubic --read-seconds "$(gh_read_secs)" >>"$rows" 2>/dev/null || return 1
   if said=$(/bin/bash "$SCRIPTS/bot-review.sh" judge --evidence "$rows" 2>/dev/null) && [[ $said == reviewed$'\t'* ]]; then
@@ -993,6 +995,20 @@ rollup_whole() {
   [ "$total" = "$n" ]
 }
 
+# read_view: the pull request as pred_ci judges it.
+read_view() { gh pr view "$PR" --json headRefOid,statusCheckRollup,labels,author,isCrossRepository,url 2>/dev/null; }
+
+# rollup_verdict <pr view json>: ROLLUP_JQ's word on its checks, `truncated`
+# for a list that is not the head's whole one, nothing when it cannot be read.
+rollup_verdict() {
+  if ! rollup_whole "$1"; then
+    printf '%s\n' truncated
+    return
+  fi
+  printf '%s' "$1" | jq -r --argjson ex "$EXCLUDED_CONTEXTS" --argjson base_state "$BASE_STATE_CHECKS" "$CHECK_RUNS_JQ
+$ROLLUP_JQ" 2>/dev/null
+}
+
 # Set when the host keeps reporting another head: someone else moved the
 # branch, so a park could not be pushed on top of it and none is attempted.
 HEAD_MOVED=0
@@ -1015,14 +1031,14 @@ pred_ci() {
   # its pauses, and a read of the bot-review evidence by that read's own bound.
   while :; do
     i=$((i + 1))
-    raw=$(gh pr view "$PR" --json headRefOid,statusCheckRollup,labels,author,isCrossRepository,url 2>/dev/null) || raw=''
+    raw=$(read_view) || raw=''
     if [ -n "$raw" ] && oid=$(printf '%s' "$raw" | jq -r '.headRefOid // empty' 2>/dev/null) && [ -n "$oid" ]; then
       # Another head goes through the lag-tolerant re-read; one that persists
       # is a branch someone else moved.
       if [ "$oid" != "$HEAD_SHA" ]; then
         pr_head_pinned
         case $? in
-          0) raw=$(gh pr view "$PR" --json headRefOid,statusCheckRollup,labels,author,isCrossRepository,url 2>/dev/null) || raw='' ;;
+          0) raw=$(read_view) || raw='' ;;
           1)
             HEAD_MOVED=1
             set_pred ci-rollup fail "the PR head is $(printf '%s' "${oid:0:12}" | tr -cd '0-9a-f'), not the pinned head ${HEAD_SHA:0:12}"
@@ -1037,13 +1053,21 @@ pred_ci() {
       elif [ "$oid" != "$HEAD_SHA" ]; then
         verdict=moved
         last="the PR head did not settle on the pinned head ${HEAD_SHA:0:12}"
-      elif ! rollup_whole "$raw"; then
-        verdict=truncated
       else
-        verdict=$(printf '%s' "$raw" | jq -r --argjson ex "$EXCLUDED_CONTEXTS" --argjson base_state "$BASE_STATE_CHECKS" "$CHECK_RUNS_JQ
-$ROLLUP_JQ" 2>/dev/null) || verdict=''
-        case $verdict in
-          green\ * | none) [ "$bot" = false ] || bot_reviewed "$raw" "$starts" || verdict=unreviewed ;;
+        verdict=$(rollup_verdict "$raw") || verdict=''
+        case $bot:$verdict in
+          true:green\ * | true:none)
+            if ! bot_reviewed "$raw" "$starts"; then
+              verdict=unreviewed
+            elif [ "$BOT_READ" = 1 ]; then
+              # A check can turn red while the review is read, so the checks
+              # that pass the head are the ones read after it. Another head
+              # here is no verdict: the next read settles it.
+              raw=$(read_view) || raw=''
+              verdict=''
+              [ "$(printf '%s' "$raw" | jq -r '.headRefOid // empty' 2>/dev/null)" != "$HEAD_SHA" ] || verdict=$(rollup_verdict "$raw") || verdict=''
+            fi
+            ;;
         esac
       fi
       CI_VERDICT=${verdict%% *}

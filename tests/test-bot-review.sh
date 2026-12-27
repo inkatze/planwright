@@ -58,6 +58,23 @@ both "a commit status named like the PR-Agent check" no "no PR-Agent run"
 forge_reset
 reviews "$(cubic "$CB" "$head" '**0 issues found across 2 files.**')"
 both "cubic's review of the head" yes
+# What the checks say once cubic's review has been read is what decides.
+turned() { # turned <label> <yes|no> <text the flip gives> <head> <check>...: the pull request as it stands after that read
+  local label=$1 want=$2 text=$3 now=$4 got=no
+  shift 4
+  checks "$@"
+  jq -c --arg h "$now" '.headRefOid = $h' "$forge/pr.json" >"$forge/pr.after"
+  checks "$BUILD"
+  ask_flip "$repo_root/scripts" >"$tmp/f.out" 2>&1
+  [ ! -f "$forge/pr.after" ] || fail "$label: the reviews were not read"
+  if grep -q "pred${tab}ci-rollup${tab}pass" "$tmp/f.out"; then got=yes; fi
+  if [ "$got" = "$want" ] && grep -qF "$text" "$tmp/f.out"; then ok "$label: the flip answers $want"; else fail "$label: want $want and '$text': $(cat "$tmp/f.out")"; fi
+}
+turned "checks still green once the review was read" yes "check(s) green on ${head:0:12}" "$head" "$BUILD"
+turned "a check that turned red while the review was read" no "a check failed on ${head:0:12}" "$head" "${BUILD/SUCCESS/FAILURE}"
+turned "a check that started while the review was read" no "checks still pending: PR-Agent" "$head" "$BUILD" "$(agent_check IN_PROGRESS '')"
+turned "a head that moved while the review was read" no "the check rollup could not be read" "$OLD" "$BUILD"
+checks "$BUILD"
 reviews "$(cubic "$CB" "$OLD" '**0 issues found across 2 files.**')"
 both "cubic's review of an older head" no
 reviews "$(cubic "$CB" "$head" ' ')"

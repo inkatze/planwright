@@ -69,7 +69,11 @@ case "\$1 \$2" in
 esac
 for a in "\$@"; do
   case \$a in
-    */pulls/7/reviews*) answer reviews.json ;;
+    # Asked for the reviews, the forge moves on to pr.after when a test sets it.
+    */pulls/7/reviews*)
+      [ ! -f "$forge/pr.after" ] || mv "$forge/pr.after" "$forge/pr.json"
+      answer reviews.json
+      ;;
     */actions/runs/*/attempts/*/jobs*) a=\${a##*/runs/} && answer "attempt-\${a%/jobs*}.json" ;;
     */actions/runs/*/attempts/*)
       run=\$(jq -ce .run "$forge/attempt-\${a##*/runs/}.json") || exit 1
