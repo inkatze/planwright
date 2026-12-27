@@ -776,7 +776,8 @@ do_launch() {
     sleep 0.1
     l_waited=$((l_waited + 1))
   done
-  [ ! -s "$unit_dir/suite-warning" ] || cat "$unit_dir/suite-warning" >&2
+  [ ! -s "$unit_dir/suite-warning" ] \
+    || printf '%s\n' "$(sanitize_printable "$(cat "$unit_dir/suite-warning")")" >&2
 
   printf 'headless\thandle\t%s\n' "$l_handle"
   printf 'headless\tpid\t%s\n' "$l_pid"

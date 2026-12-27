@@ -913,6 +913,55 @@ h22() {
   pass "h22: a warning file or marker that cannot be created costs the worker neither its run nor its record"
 }
 
+# --- h23: the launch's wait for the session record, and what it prints --------
+# A copied install whose recorder stalls while a hold file stands. With the
+# option empty the launch returns without the record; with it set, the launch
+# waits, and prints the recorder's warning without its control bytes.
+h23() {
+  local rec wt inst FDH
+  rec="$tmp/rec-h23"
+  STATE="$tmp/state-h23"
+  wt="$tmp/wt-h23"
+  inst="$tmp/inst-h23"
+  mkdir -p "$tmp/home-h19" "$tmp/sb-h19" "$wt/.claude" "$inst"
+  chmod 700 "$tmp/sb-h19"
+  git -c init.defaultBranch=main init -q "$wt"
+  cp -R "$REPO_ROOT/scripts" "$REPO_ROOT/config" "$REPO_ROOT/libexec" "$inst/"
+  cat >"$inst/scripts/worker-session-record.sh" <<EOF
+#!/bin/sh
+while [ -e "$tmp/hold-h23" ]; do sleep 0.1; done
+printf 'full_suite_command: \033[31mred\n' >&3
+exit 1
+EOF
+  FDH="$inst/scripts/fleet-dispatch-headless.sh"
+  make_fake "$rec"
+  touch "$tmp/hold-h23"
+  printf 'p' | launch_h19 23 "$wt" 2>"$tmp/h23.err" || {
+    rm -f "$tmp/hold-h23"
+    fail "h23: launch exited non-zero: $(cat "$tmp/h23.err")"
+    return
+  }
+  [ ! -e "$STATE/23/recorded" ] && ! grep -q full_suite_command "$tmp/h23.err" \
+    || fail "h23: with the option empty the launch waited for the session record: $(cat "$tmp/h23.err")"
+  rm -f "$tmp/hold-h23"
+  poll_until --what 'the exit record' -- test -e "$STATE/23/exit" || {
+    fail "h23: worker never completed (no exit file)"
+    return
+  }
+  printf 'full_suite_command: make check\n' >"$wt/.claude/planwright.local.yml"
+  printf 'p' | launch_h19 24 "$wt" 2>"$tmp/h23.err" || {
+    fail "h23: second launch exited non-zero: $(cat "$tmp/h23.err")"
+    return
+  }
+  grep -qxF 'full_suite_command: [31mred' "$tmp/h23.err" \
+    || fail "h23: the launch did not print the warning without its control bytes: $(cat "$tmp/h23.err")"
+  poll_until --what 'the exit record' -- test -e "$STATE/24/exit" || {
+    fail "h23: second worker never completed (no exit file)"
+    return
+  }
+  pass "h23: the launch waits for the session record only where a suite command is named"
+}
+
 # --- h20: an unreadable worker profile refuses the launch ---------------------
 # The injector is the planwright-root override: PLANWRIGHT_ROOT names a copy of
 # the root whose worker profile cannot be read (fleet-messaging D-19).
@@ -943,7 +992,7 @@ h20() {
   pass "h20: an unreadable worker profile refuses the launch before anything is placed (fleet-messaging D-19)"
 }
 
-for c in h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 h11 h12 h13 h14 h15 h16 h17 h18 h19 h20 h21 h22; do
+for c in h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 h11 h12 h13 h14 h15 h16 h17 h18 h19 h20 h21 h22 h23; do
   fleet_home_pin "$tmp/home-$c" || {
     fail "$c: cannot pin a fixture fleet home under $tmp"
     continue
