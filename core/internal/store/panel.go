@@ -381,7 +381,8 @@ func (p *panelRead) readReady(ctx context.Context) error {
 	}
 	slices.SortFunc(ready, func(a, b Item) int { return at[a.ID] - at[b.ID] })
 	for _, it := range ready {
-		if p.shows(p.itemProgram(it)) {
+		// A closed one has no line, and closes its pull request for every program.
+		if it.State == "answered" || p.shows(p.itemProgram(it)) {
 			p.out.Ready = append(p.out.Ready, it)
 		}
 	}

@@ -651,6 +651,26 @@ func TestAnItemThatNamesNoProgramIsItsOwnerSessionsProgram(t *testing.T) {
 	}
 }
 
+func TestAClosedReadinessRecordIsReadWhateverItsProgram(t *testing.T) {
+	t.Parallel()
+	ctx, o := t.Context(), options(t)
+	s := open(t, o)
+	launched(t, s, Session{ID: "lead-beta", Type: call.HeadlessWorker, Program: "beta"}, Launch{})
+	for _, r := range []struct{ id, owner, program string }{
+		{"open", Operator, "alpha"}, {"closed", SessionOwner("lead-beta"), ""}, {"another's", Operator, "beta"},
+	} {
+		if _, err := s.Record(ctx, r.id, KindReadiness, r.owner, "", r.program, "x", "acme/widgets#7"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := s.exec(ctx, "UPDATE inbox_items SET state='answered' WHERE id='closed'"); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := itemsOf(readPanel(t, o).Ready), []string{"closed", "open"}; !slices.Equal(got, want) {
+		t.Errorf("the ready items are %q, want %q", got, want)
+	}
+}
+
 func TestThePanelReadsASessionThatHasShownManyQuestions(t *testing.T) {
 	t.Parallel()
 	o := options(t)
