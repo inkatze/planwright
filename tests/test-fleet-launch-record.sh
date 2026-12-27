@@ -5,8 +5,9 @@
 #   l1  an unchanged setup compares equal, from the same record
 #   l2  each deciding part that changed is named, and only that part
 #   l3  a change that decides nothing a session may do is no difference
-#   l4  the record holds no folder path and no address in clear, and the check
-#       prints no digest; the key is owner-only and random per fleet home
+#   l4  the record holds neither the configuration folder's path nor the
+#       model's address in clear, and the check prints no digest; the key is
+#       owner-only and random per fleet home
 #   l5  the launch arguments come back byte for byte
 #   l6  a record that cannot be written fails, leaving no part of one
 #   l7  a missing, cut or unknown record is no record; a lost key is no match
@@ -203,7 +204,7 @@ mv "$key" "$tmp/key-aside"
 write || fail "l4: a second key could not be made"
 [ "$folder" != "$(grep '^part.Claude configuration folder' "$state/launch-record")" ] || fail "l4: the digest does not depend on the key"
 EXTRA_ENV=(CASE=1)
-printf 'ok: l4 no path or address in clear, keyed digests, an owner-only key\n'
+printf 'ok: l4 no digested path or address in clear, keyed digests, an owner-only key\n'
 
 nl='
 '

@@ -1666,6 +1666,91 @@ it. Because `full-session` is the shipped default, that standing answer always
 exists, so attended runs do not re-present the backend choice; `detect |
 present` stays available to inspect the advertised set on demand.
 
+### Bringing a session back as it was launched
+
+`relaunch` moves a live worker onto what is installed now. `relaunch <worker>
+--as-launched` is for a session that hangs: it stops the session and resumes it
+under exactly what it was launched with, with every instruction it had not
+read, or it leaves the session running and says why. Nothing starts it by
+itself.
+
+**What a launch records.** Every launch and resume writes `launch-record` in
+the worker's state directory, and one that cannot be written fails the launch.
+An as-launched relaunch works the same facts out again and refuses when one
+differs, naming it. It compares:
+
+- the settings profile and the permission policy of the session record, by
+  content, and whether the session runs in the sandbox;
+- the permissions, hooks, sandbox, plugins and other keys of the user's, the
+  project's, the local and the managed Claude settings, except the keys that
+  only change the display, and the scripts those hooks name;
+- the tool servers of the user and of the project's `.mcp.json` files;
+- every other enabled plugin: the whole of one that brings hooks, tool servers
+  or programs, else the tool approvals in its skills and commands;
+- the tool approvals in the user's and the project's skills and commands;
+- planwright's hook registry and the scripts that judge a permission;
+- the Claude configuration folder, and the variables that decide the model's
+  address, provider and names.
+
+The list is wide on purpose: a wider one only refuses more. A session whose
+worktree changed to another task branch since its launch has another permission
+policy, so it is refused too, and so is one launched before an update that
+touched any of the above. The versions of Claude Code and planwright are
+recorded at each start (`runs`) and do not refuse.
+
+Each of these is kept as a digest under a private key made on that machine, so
+the record shows no settings, no folder and no address, and no notice prints a
+digest. The owner, the model, the effort and the arguments given after `--` are
+kept as they were given, a path among them included, because the resume needs
+them back. The state directory is readable by its owner only.
+
+**What it checks before the stop.** The conversation file has to hold the
+launch message and has to show, for each steer, whether the session read it. A
+message from another session that waits unread, one the session holds back for
+approval, a prompt nobody answered, an event stream that cannot be read, or a
+steer that was not kept refuses the restart (exit `3`). What the restart must
+leave as it was (the head, the branch, the index, every changed or untracked
+file, the start of the conversation file) is recorded first, within
+`PLANWRIGHT_RESTART_RECORD_SECONDS` (default 60), or the session is not
+stopped.
+
+One case it cannot see. When the whole process is suspended, a message another
+session sends it waits in a socket and shows in neither file. The restart then
+goes ahead and that message is lost. Measured on Linux with Claude Code
+2.1.358: the sending session was told "Failed to send", with the delivery
+unconfirmed. A sender may ignore that.
+
+**What it sends.** After the resume it compares the record again. If nothing
+differs it sends one fixed message (the session was restarted, no new work is
+asked, a last action whose outcome is unknown is checked before it is repeated,
+an open question is asked again), waits up to `PLANWRIGHT_RESTART_READ_SECONDS`
+(default 180) until the conversation file holds it, and then sends each unread
+instruction again, whole, once and in order, under the `--retask` it was first
+sent with. A steer is kept under `kept/` until the conversation file holds it;
+a receipt alone does not count.
+
+**When it does not get to its end.** Each of these is said on stderr and as an
+item in the decision queue, naming instructions by their id and never by their
+text:
+
+- Something differs after the resume, or the session names itself by another
+  id: nothing is repaired, and every message is held. Look at what is named,
+  then send them with `fleet-streamjson.sh release <worker>`, typed in a
+  terminal of your own. It refuses a session and an unattended pass, and does
+  nothing when no message is held.
+- The stop ended only part of the session (exit `6`), the resume failed, the
+  session did not read the fixed message, or the restart was cut off (exit
+  `5`): the restart stands half-way, and nothing retries it. To give it up,
+  remove the `restart` file in the worker's state directory; then `stop`,
+  `recover` and `relaunch` work as usual. An instruction the report names may
+  have been read all the same, so look before you send it again.
+- An earlier restart was cut off while it sent an instruction: nobody can tell
+  whether that one went, so it is never sent again, and you are told once.
+
+From its start until its last instruction is sent, and while it is held or
+half-way, a `steer`, `launch`, `recover` or `relaunch` from anyone else is
+refused with exit `3` and nothing written.
+
 ## The degradation ladder: quality degrades, safety never
 
 When the configured or richest backend is unavailable, the fleet descends a

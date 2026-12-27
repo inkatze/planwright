@@ -1,0 +1,37 @@
+#!/bin/bash
+# Tests for the instructions `relaunch --as-launched` sends again
+# (scripts/fleet-streamjson.sh), when a restart was cut off while it sent one.
+#
+#   d1 (REQ-H1.7): a copy recorded but not known to be sent is not sent again,
+#       nor is its original, by any later restart; the operator is told of it
+#       once, by its id and never with its text.
+here=$(cd "$(dirname "$0")" && pwd)
+# shellcheck source=tests/lib/fleet-as-launched-fixture.sh
+. "$here/lib/fleet-as-launched-fixture.sh"
+
+# again <n>: a restart that reports <n> instructions sent again; the session
+# reads the fixed message and stops there.
+again() {
+  sj SHIM_FREEZE_AT=1 SHIM_BUSY=1 -- relaunch "$w" --as-launched --grace 2 >"$tmp/out" 2>"$tmp/err" \
+    || fail "d1: a relaunch failed: $(cat "$tmp/err")"
+  grep -q "sent-again=$1\$" "$tmp/out" || fail "d1: want $1 sent again: $(cat "$tmp/out")"
+}
+
+launch SHIM_FREEZE_AT=1 SHIM_BUSY=1 || fail "setup: the launch failed: $(cat "$tmp/err")"
+steer 'a zebra crossing' || fail "setup: $(cat "$tmp/err")"
+again 1
+copies=$wdir/kept/copies
+[ "$(tail -n 1 "$copies" | cut -f2-)" = "$steer_id$tab$steer_id${tab}sent" ] || fail "d1: the copy is recorded as $(cat "$copies")"
+# What a restart cut off between the two rows leaves.
+sed '$d' "$copies" >"$tmp/copies" && cp "$tmp/copies" "$copies"
+copy=$(tail -n 1 "$copies" | cut -f1)
+short=$(printf '%s' "$copy" | cut -c1-8)
+again 0
+PLANWRIGHT_FLEET_STATE_DIR="$home" /bin/sh "$here/../scripts/fleet-attention.sh" queue >"$tmp/queue" 2>&1
+grep -q "$short" "$tmp/queue" || fail "d1: the operator's queue does not name the copy: $(cat "$tmp/queue")"
+! grep -q zebra "$tmp/queue" || fail "d1: the notice holds the instruction's text"
+again 0
+[ "$(cut -f4 "$copies" | grep -c '^told$')" = 1 ] || fail "d1: the operator was not told exactly once: $(cat "$copies")"
+[ "$(grep -c zebra "$rec/stdin")" = 0 ] || fail "d1: a session read the instruction, which this case never lets it"
+[ -f "$wdir/kept/$copy.frame" ] || fail "d1: the text the notice points at is gone"
+echo "ok: d1 a copy nobody can tell about is never sent again, and told once (REQ-H1.7)"

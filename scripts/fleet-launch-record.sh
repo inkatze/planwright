@@ -34,7 +34,10 @@
 #
 # Every digest is keyed with <fleet home>/launch-record.key, random and
 # owner-only, made by the first write: an address can hold a credential and a
-# path a name, and a plain digest of either could be guessed offline.
+# path a name, and a plain digest of either could be guessed offline. Only the
+# digests hide what they stand for: the owner, the model, the effort and the
+# arguments after `--` are kept as given, a path among them included (`args`
+# reads them back), in the session's own state directory, owner-only.
 #
 # A part that cannot be read is recorded as such and never compares equal.
 # Exit: 0 written, or no difference; 1 `check` found differences; 2 usage, or

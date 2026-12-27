@@ -1,0 +1,111 @@
+#!/bin/bash
+# Tests for what makes `relaunch --as-launched` (scripts/fleet-streamjson.sh)
+# leave the session running: whenever it is not certain that a resume brings it
+# back as it was launched, or with every message it holds.
+#
+#   b1 (REQ-H1.8): something it was launched with changed; each is named, and
+#       no path, address or digest is printed. Every part the launch record
+#       compares has its own case in tests/test-fleet-launch-record.sh.
+#   b2 (REQ-H1.8): a launch without the record, or without an owner's row.
+#   b3 (REQ-H1.7): a conversation file that lacks the launch message, leaves an
+#       instruction open, or is not there; an instruction nobody kept.
+#   b4 (REQ-H1.7): an unread message of another sender, one held back, and an
+#       event stream that cannot be read.
+#   b5 (REQ-H1.7): a record before the stop that cannot be made in time.
+#   b6 (REQ-H1.8): a pending prompt, which stays as it is.
+#   b7 (REQ-H1.8): the plain form does not ask any of this.
+here=$(cd "$(dirname "$0")" && pwd)
+# shellcheck source=tests/lib/fleet-as-launched-fixture.sh
+. "$here/lib/fleet-as-launched-fixture.sh"
+
+launch SHIM_FREEZE_AT=1 SHIM_BUSY=1 || fail "setup: the launch failed: $(cat "$tmp/err")"
+steer 'waits' || fail "setup: $(cat "$tmp/err")"
+pid=$(pid_of worker.pid)
+n=$(starts)
+secret=sk-made-up-secret
+
+# refused <what> <exit> <needle> [VAR=val...]: refused before the stop, saying
+# why, with nothing of the session or its records changed.
+refused() {
+  rf_what=$1 rf_exit=$2 rf_needle=$3
+  shift 3
+  cp "$wdir/steer-acks" "$tmp/acks"
+  rf_rc=0
+  sj ${1+"$@"} -- relaunch "$w" --as-launched --grace 2 >"$tmp/out" 2>"$tmp/err" || rf_rc=$?
+  [ "$rf_rc" = "$rf_exit" ] || fail "$rf_what: exit $rf_rc, want $rf_exit: $(cat "$tmp/err")"
+  grep -qF -- "$rf_needle" "$tmp/err" || fail "$rf_what: the refusal does not say '$rf_needle': $(cat "$tmp/err")"
+  grep -q 'left running' "$tmp/err" || fail "$rf_what: the refusal does not say the session still runs: $(cat "$tmp/err")"
+  ! grep -qE "$secret|[0-9a-f]{40}" "$tmp/err" || fail "$rf_what: the refusal prints a value or a digest: $(cat "$tmp/err")"
+  alive "$pid" && [ "$(starts)" = "$n" ] || fail "$rf_what: the session was stopped"
+  [ ! -e "$wdir/restart" ] && [ ! -e "$wdir/steers-settled" ] && cmp -s "$wdir/steer-acks" "$tmp/acks" \
+    || fail "$rf_what: the refusal left something behind"
+}
+
+cp "$claude/settings.json" "$tmp/settings"
+printf '{"permissions":{"allow":["Bash(true)","Bash(rm:*)"]}}\n' >"$claude/settings.json"
+printf '{"mcpServers":{"x":{"command":"y"}}}\n' >"$wt/.mcp.json"
+mkdir -p "$wt/.claude"
+printf 'worker_self_approval: own-branch\n' >"$wt/.claude/planwright.yml"
+refused 'b1: changed settings' 3 'has changed: '
+for part in 'user settings: permissions' 'project tool servers' 'permission policy'; do
+  grep -qF "$part" "$tmp/err" || fail "b1: the refusal does not name the $part: $(cat "$tmp/err")"
+done
+cp "$tmp/settings" "$claude/settings.json"
+rm -rf "$wt/.mcp.json" "$wt/.claude"
+refused 'b1: another model address' 3 'model address or provider' ANTHROPIC_BASE_URL="https://$secret@example.invalid"
+cp -R "$claude" "$tmp/claude2"
+refused 'b1: another configuration folder' 3 'Claude configuration folder' CLAUDE_CONFIG_DIR="$tmp/claude2"
+echo "ok: b1 what changed since the launch is named, with no value and no digest (REQ-H1.8)"
+
+mv "$wdir/launch-record" "$tmp/aside"
+refused 'b2: no launch record' 3 'before the launch record existed'
+sed '$d' "$tmp/aside" >"$wdir/launch-record"
+refused 'b2: a cut launch record' 3 'launch record cannot be read'
+mv "$tmp/aside" "$wdir/launch-record"
+echo "ok: b2 a launch without a whole record is refused (REQ-H1.8)"
+
+mv "$wdir/launch-message" "$tmp/aside"
+printf '%s\n' 99999999-2222-4333-8444-555555555555 >"$wdir/launch-message"
+refused 'b3: no launch message' 3 'does not hold its launch message'
+mv "$tmp/aside" "$wdir/launch-message"
+cp "$conv" "$tmp/conv"
+printf '{"type":"user","uuid":"cut' >>"$conv"
+refused 'b3: a half record' 3 'not certain what it has read'
+rm "$conv"
+refused 'b3: no conversation file' 3 'conversation file cannot be read'
+cp "$tmp/conv" "$conv"
+mkdir "$tmp/kept" && mv "$wdir/kept/$steer_id".* "$tmp/kept/"
+refused 'b3: a steer that was not kept' 3 "instruction $(printf '%s' "$steer_id" | cut -c1-8) was not kept"
+mv "$tmp/kept/$steer_id".* "$wdir/kept/"
+echo "ok: b3 a conversation file that cannot answer is refused (REQ-H1.7)"
+
+printf '{"type":"queue-operation","operation":"enqueue","timestamp":"t","sessionId":"%s"}\n' "$sid" >>"$conv"
+refused 'b4: a message of another sender' 3 'has not read 1 message(s) from another sender'
+cp "$tmp/conv" "$conv"
+cp "$wdir/events.jsonl" "$tmp/events"
+printf '{"type":"system","subtype":"peer_message_hold","hold_id":"h1","state":"held","message_uuid":"m1"}\n' >>"$wdir/events.jsonl"
+refused 'b4: a message held back' 3 'holds 1 message(s) back'
+mv "$wdir/events.jsonl" "$tmp/events.held"
+refused 'b4: no event stream' 3 'cannot be told'
+cp "$tmp/events" "$wdir/events.jsonl"
+echo "ok: b4 a message the restart would lose is refused (REQ-H1.7)"
+
+# The record waits on a file nobody writes to, so its limit is what ends it.
+mkdir -p "$tmp/slow"
+printf '#!/bin/sh\ncase "$*" in *ls-files*) exec sleep 100 ;; esac\nexec "%s" "$@"\n' "$(command -v git)" >"$tmp/slow/git"
+chmod +x "$tmp/slow/git"
+refused 'b5: a record that takes too long' 3 'not complete within 1s' PLANWRIGHT_RESTART_RECORD_SECONDS=1 PATH="$tmp/slow:$PATH"
+echo "ok: b5 a record that is not made in time is refused (REQ-H1.7)"
+
+printf 'req-1\tpermission\t%s\tpending\n' "$(date +%s)" >"$wdir/journal"
+cp "$wdir/journal" "$tmp/journal"
+refused 'b6: a pending prompt' 3 'waits for an answer'
+cmp -s "$wdir/journal" "$tmp/journal" || fail "b6: the prompt was touched"
+rm -f "$wdir/journal"
+echo "ok: b6 a pending prompt refuses the restart and stays as it is (REQ-H1.8)"
+
+printf '{"permissions":{"allow":["Bash(true)","Bash(rm:*)"]}}\n' >"$claude/settings.json"
+sj -- relaunch "$w" --grace 2 >"$tmp/out" 2>"$tmp/err" || fail "b7: the plain relaunch failed: $(cat "$tmp/err")"
+grep -qx "relaunched $w session $sid" "$tmp/out" || fail "b7: it printed $(cat "$tmp/out")"
+! conv_holds 'planwright restart' || fail "b7: the plain relaunch sent the restart's message"
+echo "ok: b7 the plain relaunch asks none of this and sends nothing (REQ-H1.8)"
