@@ -545,3 +545,32 @@ func TestThePanelReadsNoStoreOthersCanReach(t *testing.T) {
 		t.Errorf("a store others can reach reads as %v", err)
 	}
 }
+
+func TestAnItemThatNamesNoProgramIsItsOwnersPrograms(t *testing.T) {
+	t.Parallel()
+	ctx, o := t.Context(), options(t)
+	s := open(t, o)
+	launched(t, s, Session{ID: "lead-beta", Type: call.HeadlessWorker, Program: "beta"}, Launch{})
+	launched(t, s, Session{ID: "lead", Type: call.HeadlessWorker, Program: "alpha"}, Launch{})
+	for id, owner := range map[string]string{
+		"role beta": RoleOwner("beta"), "session beta": SessionOwner("lead-beta"),
+		"role alpha": RoleOwner("alpha"), "session alpha": SessionOwner("lead"),
+		"operator": Operator, "stray": SessionOwner("nobody"),
+	} {
+		for _, kind := range []Kind{KindFailure, KindReadiness} {
+			if _, err := s.Record(ctx, id+" "+string(kind), kind, owner, "", "", "x", ""); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	if err := errors.Join(s.Retire(ctx, "lead"), s.Retire(ctx, "lead-beta")); err != nil {
+		t.Fatal(err)
+	}
+	r := readPanel(t, o)
+	if got, want := itemsOf(r.Waiting), []string{"operator failure", "role alpha failure", "session alpha failure", "stray failure"}; !slices.Equal(got, want) {
+		t.Errorf("the operator's items are %q, want %q", got, want)
+	}
+	if got, want := itemsOf(r.Ready), []string{"operator readiness", "role alpha readiness", "session alpha readiness", "stray readiness"}; !slices.Equal(got, want) {
+		t.Errorf("the ready items are %q, want %q", got, want)
+	}
+}

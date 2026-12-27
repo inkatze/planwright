@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"path/filepath"
 	"slices"
+	"strings"
 	"time"
 )
 
@@ -218,6 +219,16 @@ func (p *panelRead) programOf(id string) string {
 	return ""
 }
 
+// itemProgram is the program an item names, itself, by its source or by its
+// owner; "" when none does.
+func (p *panelRead) itemProgram(it Item) string {
+	named := cmp.Or(it.Program, p.programOf(it.Source))
+	if role, ok := strings.CutPrefix(it.Owner, rolePrefix); ok {
+		return cmp.Or(named, role)
+	}
+	return cmp.Or(named, p.programOf(strings.TrimPrefix(it.Owner, sessionPrefix)))
+}
+
 func (p *panelRead) shows(program string) bool { return program == "" || program == p.program }
 
 // holder is the session whose row says it is there to act on an item: the live
@@ -333,7 +344,7 @@ func (p *panelRead) readItems(ctx context.Context) error {
 	}
 	for _, it := range waiting {
 		ended := it.Kind == KindPrompt && p.sessions[it.Source].retired
-		if ended || !p.shows(cmp.Or(it.Program, p.programOf(it.Source))) {
+		if ended || !p.shows(p.itemProgram(it)) {
 			continue
 		}
 		holder := p.holder(it)
@@ -366,7 +377,7 @@ func (p *panelRead) readReady(ctx context.Context) error {
 	}
 	slices.SortFunc(ready, func(a, b Item) int { return at[a.ID] - at[b.ID] })
 	for _, it := range ready {
-		if p.shows(cmp.Or(it.Program, p.programOf(it.Source))) {
+		if p.shows(p.itemProgram(it)) {
 			p.out.Ready = append(p.out.Ready, it)
 		}
 	}
