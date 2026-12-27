@@ -230,7 +230,7 @@ hasnt "no lines gives no line" "^core-line"
 run core text --program alpha
 is "the text panel with no lines" "mission control alpha
 waiting on you:
-  nothing
+  nothing on record, and whether a pull request needs you is unknown
 in progress:
   nothing
 rung: - (no budget computed yet)"

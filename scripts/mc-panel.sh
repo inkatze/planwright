@@ -2273,7 +2273,7 @@ core_text_panel() {
       function part(k) { return t[k] u[k] }
       END {
         if (part("waiting") != "") printf "waiting on you:\n%s", part("waiting")
-        else if (part("ready") == "") print "waiting on you:\n  nothing"
+        else if (part("ready") == "") print "waiting on you:\n  nothing on record, and whether a pull request needs you is unknown"
         if (part("ready") != "") printf "ready to merge:\n%s", part("ready")
         printf "in progress:\n%s", (part("unit") == "" ? "  nothing\n" : part("unit"))
       }'

@@ -106,9 +106,9 @@ on indented.
 
 The text and line forms do not make that comparison. The text form lists at
 most five lines of each part and five of what is unknown of it. The line form
-sums the lines up and gives no time; where nothing on record waits it says that
-whether a pull request needs the operator is unknown. Both keep the pending wakes and the
-budget's rung.
+sums the lines up and gives no time. Where nothing on record waits, both say
+that whether a pull request needs the operator is unknown. Both keep the
+pending wakes and the budget's rung.
 
 ## Before the value changes
 
