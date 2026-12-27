@@ -15,8 +15,8 @@
 #   t7 (REQ-H1.4): none needs the whole span, a rise does not, and a span under
 #       the floor is refused. The clock is the reading's own field, moved here.
 #   t8: the /proc table: system time and waited-for children count, every thread
-#       is looked at, a command name cannot forge a row, a row or value that
-#       cannot be read is unknown.
+#       is looked at, a frozen control group shows, a command name cannot forge a
+#       row, a row or value that cannot be read is unknown.
 #   t9: the ps table: hundredths are read, whole seconds are refused, a cut
 #       table and each state ps can show are told apart.
 #   t10 (REQ-A1.11, D-34): no word or exit code of any call equals the death
@@ -369,6 +369,11 @@ stat() {
   printf '%s (%s) %s %s 1 1 0 -1 0 0 0 0 0 %s 2 %s 3 20 0 1 0 %s 0 0 0 0 0 0 0 0 0 0 0\n' \
     "$1" "$2" "$3" "$4" "$5" "$6" "$7" >"$fake/$1/stat"
   thread "$1" "$1" "$3" "${tracer:-0}"
+  group "$1" /user/session
+}
+# group <pid> <control group>
+group() {
+  printf '4:freezer:/other\n0::%s\n' "$2" >"$fake/$1/cgroup"
 }
 # thread <pid> <thread> <state> <tracer>
 thread() {
@@ -380,6 +385,10 @@ procs() {
   mkdir -p "$fake/sys/kernel/random"
   echo '5000.12 1.00' >"$fake/uptime"
   echo boot-one >"$fake/sys/kernel/random/boot_id"
+  mkdir -p "$fake/cg/user/session" "$fake/cg/user/frozen"
+  printf 'proc /proc proc rw 0 0\ncgroup2 %s cgroup2 rw 0 0\n' "$fake/cg" >"$fake/mounts"
+  printf 'populated 1\nfrozen 0\n' >"$fake/cg/user/session/cgroup.events"
+  printf 'populated 1\nfrozen 1\n' >"$fake/cg/user/frozen/cgroup.events"
   stat 1 init S 0 5 5 1
   stat 30 sh S 1 70 900 11
   stat 40 claude S 1 100 7 12
@@ -426,6 +435,39 @@ stat 41 node D 40 20 0 13
 thread 41 41 R 0
 fread
 [ "$(printf '%s\n' "$out" | awk -F '\t' '$2 == 41 { print $4 }')" = D ] || fail "t8: a wait that ended while it was read: $out"
+# A process in a frozen control group (version 2) sleeps by its state letter.
+procs
+fread
+printf '%s\n' "$out" >"$tmp/t8.a"
+stat 30 sh S 1 80 900 11
+for frozen in '40 39 41' 41; do
+  for p in $frozen; do group "$p" /user/frozen; done
+  fread
+  printf '%s\n' "$out" >"$tmp/t8.b"
+  pt compare "$tmp/t8.a" "$(aged "$tmp/t8.b" 910)"
+  unknown stopped "t8 frozen: $frozen"
+  for p in $frozen; do group "$p" /user/session; done
+done
+fread
+printf '%s\n' "$out" >"$tmp/t8.b"
+pt compare "$tmp/t8.a" "$(aged "$tmp/t8.b" 910)"
+answers none 4 't8 thawed again'
+group 41 /user/gone
+fread
+unknown unreadable 't8 a control group that cannot be read'
+group 41 /
+fread
+[ "$rc" -eq 5 ] || fail "t8: the root group, which cannot be frozen: $out ($rc)"
+rm "$fake/41/cgroup"
+fread
+unknown unreadable 't8 no control group'
+procs
+: >"$fake/mounts"
+printf '4:freezer:/other\n' >"$fake/41/cgroup"
+printf '4:freezer:/other\n' >"$fake/40/cgroup"
+printf '4:freezer:/other\n' >"$fake/39/cgroup"
+fread
+[ "$rc" -eq 5 ] || fail "t8: a host without control groups of version 2: $out ($rc)"
 procs
 fread 1 p1
 unknown control-inside 't8 a control inside the session'

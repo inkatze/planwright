@@ -58,15 +58,15 @@ ticks, with the children a process has waited for; from ps in hundredths of a
 second, the process's own only. The control's is always its own only. <state> is
 the system's letter; t is a process that is stopped by, or has, a tracer. From
 /proc, a thread that is stopped, traced, uninterruptible or runnable gives its
-process that letter.
+process that letter, and a frozen control group gives T.
 
 compare prints one word, and beside "unknown" a tab and its reason:
   some     a process shows more time in the second reading than in the first
   none     the same processes show exactly the same time, the control shows
            more, and the readings are at least the span and $slack seconds apart
   unknown  anything else, and before both, even beside a rise: a changed set, a
-           reused id, an unreadable value, a stopped, traced or uninterruptible
-           process, a silent control
+           reused id, an unreadable value, a stopped, frozen, traced or
+           uninterruptible process, a silent control
 --span is at least $span_floor seconds, the default. Take the second reading $slack
 seconds later than that, for the time a reading takes.
 EOF
@@ -246,11 +246,15 @@ cmd_read() {
 
 # mark_threads <root> <rows> — the rows, each with the state of a thread that is
 # runnable, uninterruptible, stopped or traced, where the process has one: stat
-# shows the first thread alone, and a tracer only while it holds that thread.
+# shows the first thread alone, and a tracer only while it holds that thread. A
+# process in a frozen control group is marked as stopped: version 1 shows it as
+# uninterruptible, version 2 as asleep, and says so only in cgroup.events. The
+# root group has no such file and cannot be frozen.
 mark_threads() {
   mt_root=$1
   mt_rows=$2
   mt_pids=$(printf '%s\n' "$2" | awk '$1 == "process" { print $2 }') || return 1
+  mt_groups=$(awk '$3 == "cgroup2" { print $2; exit }' "$1/mounts" 2>/dev/null) || return 1
   set --
   set +f
   for mt_pid in $mt_pids; do
@@ -260,7 +264,19 @@ mark_threads() {
   {
     cat "$@" 2>/dev/null
     printf '%s\n' "$mt_rows"
-  } | awk -F '\t' -v OFS='\t' '
+  } | ROOT=$mt_root GROUPS_AT=$mt_groups awk -F '\t' -v OFS='\t' '
+    function frozen(pid,   file, line, got, group, ice) {
+      file = ENVIRON["ROOT"] "/" pid "/cgroup"
+      while ((got = (getline line < file)) > 0) if (sub(/^0::/, "", line)) group = line
+      close(file)
+      if (got < 0) bad = 1
+      if (got < 0 || group == "" || group == "/") return 0
+      file = ENVIRON["GROUPS_AT"] group "/cgroup.events"
+      while ((got = (getline line < file)) > 0) if (line ~ /^frozen [01]$/) ice = line
+      close(file)
+      if (ice == "") bad = 1
+      return ice == "frozen 1"
+    }
     $1 == "State:" { rank = index("RDTt", substr($2, 1, 1)); threads++ }
     $1 == "Tgid:" { pid = $2 }
     $1 == "TracerPid:" {
@@ -273,6 +289,7 @@ mark_threads() {
     $1 == "process" {
       if (!seen[$2]) exit bad = 1
       rank = index("RDTt", $4)
+      if (rank < 3 && frozen($2)) rank = 3
       if (rank > worst[$2] + 0) worst[$2] = rank
       if (worst[$2]) $4 = substr("RDTt", worst[$2], 1)
     }

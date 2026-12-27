@@ -2703,13 +2703,17 @@ beside it wakes every second, whatever the session does. Each reading holds its
 time too. When it shows none either, the host stood still or the reading
 failed, and the answer is `unknown`.
 
+**A stopped session.** A process that is stopped, traced, in an uninterruptible
+wait or, on Linux, in a frozen control group makes the answer `unknown`.
+
 **What it cannot see.** The host may have slept between the two readings; a
 caller sees that by how far apart its checks are. A process that came and went
 between two readings shows only in the time its parent spent on starting it: on
 macOS always, on Linux when that parent did not wait for it. A process that was
 detached from the session is no longer below it and is not read. A session in
 planwright's sandbox never answers `none`, because its record broker runs below
-it and wakes several times a second.
+it and wakes several times a second. A control group that is still being frozen,
+because another process in it cannot be halted yet, does not show as frozen.
 
 ### Why a span is 900 seconds
 
