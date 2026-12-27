@@ -840,7 +840,7 @@ func TestReadInboxItemsArePruned(t *testing.T) {
 // answers select by, and by when each was raised, for the listings that walk
 // the whole inbox in that order and for trimming it to a number of rows.
 func TestTheInboxIsIndexed(t *testing.T) {
-	s := open(t, options(t))
+	s := openFresh(t, options(t))
 	for _, col := range []string{"source", "program", "at"} {
 		var n int
 		if err := s.db.QueryRowContext(t.Context(), `SELECT count(*) FROM sqlite_master m, pragma_index_info(m.name) i
@@ -854,7 +854,7 @@ func TestTheInboxIsIndexed(t *testing.T) {
 // holds its columns in order, so a scan that leaves bodies out but reads a
 // column after one reads the body's pages all the same.
 func TestTheInboxHoldsItsTextsLast(t *testing.T) {
-	s := open(t, options(t))
+	s := openFresh(t, options(t))
 	rows, err := s.db.QueryContext(t.Context(), "SELECT name FROM pragma_table_info('inbox_items') ORDER BY cid")
 	if err != nil {
 		t.Fatal(err)

@@ -310,3 +310,45 @@ func TestTheReportWritesASessionsNameOut(t *testing.T) {
 		t.Errorf("the report prints %q, %v", got, err)
 	}
 }
+
+// An input that was not compared is shown and counted apart, and a window
+// holding no other has compared nothing, so it does not close.
+func TestAnInputNotComparedIsNoAgreement(t *testing.T) {
+	f := build(t, sessions)
+	f.rebase(sessions, "sha256:a")
+	skip := func() {
+		t.Helper()
+		if err := f.Observe(t.Context(), sessions.Name, Observation{Skipped: "it was dark"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	skip()
+	logged := func() string { return f.one("SELECT count(*) FROM decisions WHERE outcome='skipped'") }
+	if got := logged(); got != "1" {
+		t.Errorf("%s logged, want 1", got)
+	}
+	log, err := f.st.Decisions(t.Context(), time.Time{}, f.clk.Now().Add(day))
+	if err != nil || len(log) != 1 || log[0].Class != sessions.Name || log[0].Uncounted != "not compared, it was dark" || !strings.Contains(log[0].Reason, "it was dark") {
+		t.Errorf("logged %+v, %v", log, err)
+	}
+	f.clk.Advance(day)
+	f.waits(f.eval(), sessions, "no input that was compared")
+	if said, err := f.Report(t.Context(), sessions.Name); err != nil || !strings.Contains(said, "uncounted (not compared, it was dark 1)") {
+		t.Errorf("reported %q, %v", said, err)
+	}
+	f.clk.Advance(day)
+	if out := f.eval(); len(out.Raised) != 1 || !strings.Contains(out.Raised[0].Text, "no input that was compared") {
+		t.Errorf("past twice its length: %+v", out)
+	}
+	f.see(sessions, "")
+	if out := f.eval(); len(out.Flips) != 1 || !strings.Contains(out.Flips[0].Cause, "not compared, it was dark 1") {
+		t.Errorf("with one compared: %+v", out)
+	}
+	skip()
+	if got := logged(); got != "1" {
+		t.Errorf("live: %s logged, want the trial's one", got)
+	}
+	if err := f.Observe(t.Context(), sessions.Name, Observation{Skipped: "it was dark", Differs: "owner"}); err == nil {
+		t.Error("an input both skipped and different was taken")
+	}
+}

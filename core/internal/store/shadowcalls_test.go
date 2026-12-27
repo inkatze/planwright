@@ -211,7 +211,7 @@ func TestAnOpenWindowTakesTheCheckRecordedBeforeIt(t *testing.T) {
 	if err := old.Close(); err != nil {
 		t.Fatal(err)
 	}
-	s := open(t, o)
+	s := openFresh(t, o)
 	for slice, want := range map[string]bool{"early": false, "late": true} {
 		if _, _, stale, err := s.SwitchCheck(t.Context(), slice); err != nil || stale != want {
 			t.Errorf("%s: its window reads as opened under another check: %v, %v; want %v", slice, stale, err, want)

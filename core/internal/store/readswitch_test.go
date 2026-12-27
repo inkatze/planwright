@@ -13,7 +13,7 @@ import (
 // holds the store.
 func TestReadSwitchReadsWithoutTheWriteLock(t *testing.T) {
 	o := options(t)
-	s := open(t, o)
+	s := openFresh(t, o)
 	ctx := context.Background()
 	if got, err := s.ReadSwitch(ctx, "question-check"); err != nil || !reflect.DeepEqual(got, Switch{State: SwitchOff}) {
 		t.Fatalf("a slice with no row read %+v, %v; want off with no window", got, err)
@@ -37,7 +37,7 @@ func TestReadSwitchReadsWithoutTheWriteLock(t *testing.T) {
 		{SessionType: "kickoff", Differs: "must-allow", Seen: 1},
 	}}}
 
-	holder := open(t, o)
+	holder := openFresh(t, o)
 	conn, err := holder.db.Conn(ctx)
 	if err != nil {
 		t.Fatal(err)

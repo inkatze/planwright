@@ -1687,3 +1687,80 @@ Class: meaning
 Lens-pass: Amendment 10, delta-scoped lens review above (spec lens set; every finding dispositioned)
 Anchor: `0f874048d3ae5222b46f92cb312f2c7ca84b95cf` — computed as
 `scripts/spec-anchor.sh specs/worker-permission-ergonomics`
+
+### Amendment 11 (draft 2026-12-26, proposed meaning-class: a repository names its full suite command)
+
+Anchor re-review: pending
+
+**Trigger.** A repository's workers start its full suite through planwright's
+detached starter and suite runner. The line that does so holds the installed
+version's path, so a hand-written `worker_check_commands` declaration for it
+needs a new edit after every release.
+
+**Delta.** REQ-A1.20 and D-41 are new, with a test-spec entry, and Task 24
+builds them. REQ-A1.18 gains a pointer note and its test-spec entry a
+sentence; its rule stands. D-36 gains a pointer note. The guard gains no rule.
+The option is off by default, and Task 24 switches it on for planwright's own
+repository only.
+
+**What it permits.** Where a repository's suite command goes to the prompt
+today, switching the option on is a new permission, given knowingly: its
+workers then run that one command without asking, on code they have just
+changed too. planwright's own workers already run `mise run check` without
+asking, so there the option lets the detached start of that command, with its
+pool slot and record, run without asking too. The `deny` block is matched
+against the started line and not against the command named inside it, so
+whoever sets the option names a suite and nothing else.
+
+**The operator's answer (2026-12-26, relayed through mission control).** On
+the test suite's approved line: "Launcher writes it (Recommended)", that is an
+option, off by default, that lets a repository's workers start its one named
+suite command without asking, for now switched on only for planwright. That is
+an answer on the approach and no sign-off; the text above is not signed.
+
+**Open for the walk.**
+
+- The operator's classification of the change and approval of REQ-A1.20, D-41
+  and Task 24.
+- `Last reviewed:` on the four spec files, the sign-off record and its anchor.
+
+#### Lens review (Amendment 11, delta-scoped)
+
+Two rounds before the sign-off question, by read-only reviewers: four in the
+first, one in the second. They judged the text by reading. The fixes of the
+second round had no third review.
+
+| Lens | Findings | Disposition |
+| --- | --- | --- |
+| Contract correctness and internal consistency | 3 | Applied: only the suite lines are first shown deferring, since the reading call is approved with the knob empty too; D-41 and this entry no longer say the option adds the detached start, the pool slot and the record, which the skill uses already; the added declaration stands last and gives way first at both of the record's bounds, so it never displaces another |
+| Ambiguity and interpretation forks | 10 | Applied: the value is judged as the config reader returns it, holds no leading assignment and fits the guard's word limit; the installed paths are those of the root the worker resolves; a line the record does not declare goes to the prompt; the warning goes to each launcher's standard error, and that warning alone; the skill calls the reading script where it settles the full-CI command; "run id" for "run number". Declined: prescribing how the headless launcher waits for its runner's warning, since REQ-A1.20 already requires the launch to show it and the way is the build's |
+| Citation and coverage integrity | 5 | Applied: the delta summary names the edited test-spec entry; the new entry stands under its own dated heading; the fallback to the derived command has a test; Task 24 says who writes the `.claude/planwright.yml` line, which a worker's profile denies, and checks that it is there |
+| Dead verification paths | 1 | Applied: the `deny` test names a rule that matches the started line, since the block is matched from the line's first word |
+| Decision-domain gaps | 2 | Applied: the knob is read from the repository's own layers alone, since a value in the adopter layer would hold in every repository. Declined: refusing a value the `deny` block would refuse as a command of its own (D-41); the option's documentation says what the block is matched against |
+| Testability | 0 | Counted under the lenses above |
+| Cross-file consistency | 1 | Applied: D-36 points to D-41, as REQ-A1.18 points to REQ-A1.20 |
+| Documentation and glossary drift | 1 | Applied: Task 24 covers every passage that says where a worker's check commands come from |
+| Rendered-content safety and data hygiene | 0 | None |
+
+Deferred: none. One further point, on when Task 24 may start, went to mission
+control and changes no text here. Post-lens stale-reference sweep: REQ-A1.20
+and D-41 are cited by Task 24, the test-spec entry, the notes on REQ-A1.18 and
+D-36 and the changelog. Altitude check: not applicable (no pinned seed claim).
+Ship-gate check: no out-of-band fix named. Enforcement check: REQ-A1.20 is not
+flagged.
+
+#### Sign-off record (Amendment 11)
+
+Signed off 2026-12-26 by the operator, relayed through mission control and
+the hub: the sign-off question, asked for the text of commit
+`109fe6251e63f7bc53815600d59eb1c4a5ccf200` with the review's declined points
+and its unreviewed last fixes stated, was answered "Sign it". This record
+signs that text and nothing else. Delta on a Ready (stored) bundle: no status
+flip; `Last reviewed:` 2026-12-26 on all four spec files; validator re-run
+with 0 errors once this record's anchor is written. Meaning-class: it adds a
+requirement, a decision and a task.
+
+Class: meaning
+Lens-pass: Amendment 11, delta-scoped lens review above (spec lens set; every finding dispositioned)
+Anchor: `77b34e2093a67014c1742fc0ef5a583d3ef766c6` — computed as
+`scripts/spec-anchor.sh specs/worker-permission-ergonomics`

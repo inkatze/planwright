@@ -1,7 +1,7 @@
 # Worker Permission Ergonomics — Design
 
 **Status:** Ready
-**Last reviewed:** 2026-12-03
+**Last reviewed:** 2026-12-26
 **Format-version:** 2
 **Execution:** derived — see the status render
 
@@ -971,6 +971,9 @@ a general admission.
 and everything else stays literal, so a repository's runner needs no manual
 step and the approval stays as narrow as the declaration.
 
+*(Extended by D-41 (2026-12-26): the launcher adds one declaration of its own
+from the knob `full_suite_command`.)*
+
 ### D-37: A worker's own push, PR body edit, and step-context export are pre-approved under every policy  (N, narrows D-13 in part)
 
 **Decision:** Two floor acts leave the floor for the session's own unit
@@ -1110,6 +1113,37 @@ engine must match, and the removal is core-rewrite's.
 **Chosen because:** it records the replacement where a reader of this
 bundle looks, changes no behaviour today, and keeps the outcomes the
 operator relied on. Cites core-rewrite D-7, D-16 and REQ-I1.3.
+
+### D-41: The launcher writes the suite declaration from a named command  (N, extends D-36)
+
+**Decision:** An option `full_suite_command`, empty by default, names a
+repository's one full suite command. The launcher turns it into one REQ-A1.18
+declaration that holds the installed paths of the detached starter and the
+suite runner, and `/execute-task` starts exactly those words. The guard gains
+no rule. The option is set per repository, never in the adopter layer, and
+first for planwright's own.
+
+**Alternatives considered:**
+- The operator writes the whole line in `worker_check_commands`. Rejected
+  because: the line holds the installed version's path, so it needs a new
+  edit on every machine after every release.
+- On by default, with the command `/execute-task` derives. Rejected because:
+  where the suite command goes to the prompt today it would be a new
+  permission that nobody gave.
+- Declare the line with a placeholder where the command stands. Rejected
+  because: D-36 keeps an approval as narrow as its declaration, and one named
+  command needs no placeholder.
+- Refuse a value the `deny` block would refuse as a command of its own.
+  Rejected because: a script or task the value names can perform the same act,
+  so the check would promise more than it holds. The documentation says what
+  the block is matched against instead.
+
+**Chosen because:** the operator names the command once, the launcher keeps
+the paths current, and the approval stays one fixed line. In a repository
+whose workers already run the suite command without a prompt, the option lets
+the detached start of that command, with its pool slot and record, run without
+one too. In any other it is a new permission, which the option's documentation
+states where it is set.
 
 ## Cross-cutting concerns
 

@@ -47,11 +47,17 @@ func newLoopFixture(t *testing.T, live bool) *loopFixture {
 		clk: clock.NewFake(time.Date(2026, 12, 18, 9, 0, 0, 0, time.UTC)), live: live,
 		config: reviewloop.Config{Cap: 10, Budget: time.Hour},
 	}
-	gitT(t, base, "init", "-q", "-b", "main", f.wt)
-	f.commit("base.go", "base")
-	gitT(t, f.wt, "checkout", "-q", "-b", "task")
-	f.commit("a.go", "one")
-	f.commit("guide.md", "one")
+	copied(t, "review-loop-wt", f.wt, func(at string) {
+		first := &loopFixture{t: t, wt: at}
+		newRepo(t, at, "-b", "main")
+		first.commit("base.go", "base")
+		gitT(t, at, "checkout", "-q", "-b", "task")
+		first.commit("a.go", "one")
+		first.commit("guide.md", "one")
+	})
+	// The index knows the copied files by the ones they were copied from.
+	gitT(t, f.wt, "update-index", "-q", "--refresh")
+	freshStore(t, filepath.Join(base, "core"), f.clk, storeSnapshots)
 	f.gate = filepath.Join(base, "gate.sh")
 	writeFile(t, f.gate, "echo run >> '"+f.log+"'\ntest ! -e '"+f.fail+"'\n")
 	t.Setenv("PLANWRIGHT_ROOT", repo(t))
@@ -432,7 +438,7 @@ func TestTheWorkTreeAPassLeaves(t *testing.T) {
 	}
 
 	dep := filepath.Join(f.wt, "dep")
-	gitT(t, f.wt, "init", "-q", "-b", "main", dep)
+	newRepo(t, dep, "-b", "main")
 	write(t, dep, "x.go", "one\n")
 	gitT(t, dep, "add", "x.go")
 	gitT(t, dep, "commit", "-q", "-m", "one")

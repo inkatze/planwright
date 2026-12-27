@@ -89,6 +89,7 @@ func unheld(t *testing.T) {
 func switchStore(t *testing.T, clk clock.Clock) (string, *liveswitch.Mechanism) {
 	t.Helper()
 	dir := filepath.Join(t.TempDir(), "store")
+	freshStore(t, dir, clk, 1)
 	s, err := store.Open(t.Context(), store.Options{Dir: dir, BusyTimeout: 100 * time.Millisecond, Snapshots: 1, Clock: clk})
 	if err != nil {
 		t.Fatal(err)
@@ -234,6 +235,7 @@ func TestTheCoreTurnWaitsWhileTheMustAllowCheckFails(t *testing.T) {
 // names it when the must-allow check fails. It leaves keeping that policy to
 // the hook.
 func TestTheGoLiveGateJudgesTheEnforcedPolicy(t *testing.T) {
+	t.Parallel()
 	clk := newClock()
 	dir, m := switchStore(t, clk)
 	root := switchRoot(t)
@@ -440,6 +442,7 @@ func TestAStoppedTurnSaysSo(t *testing.T) {
 // The command opens only a store that already exists: a place with none is
 // refused, and nothing is created there.
 func TestTheCommandNeedsAStore(t *testing.T) {
+	t.Parallel()
 	dir := filepath.Join(t.TempDir(), "store")
 	rc, _, errw := liveSwitch(t.Context(), t, newClock(), "evaluate", question.Slice, "--store", dir, "--root", switchRoot(t))
 	if rc != exitFailed || errw == "" {
@@ -451,6 +454,7 @@ func TestTheCommandNeedsAStore(t *testing.T) {
 }
 
 func TestLiveSwitchUsage(t *testing.T) {
+	t.Parallel()
 	dir, _ := switchStore(t, newClock())
 	for _, args := range [][]string{
 		{},
@@ -479,6 +483,7 @@ func TestLiveSwitchUsage(t *testing.T) {
 // A rebase to the version the switch already holds takes no write lock, so a
 // busy store does not hold up the hook that asks for it.
 func TestARebaseToTheSameVersionTakesNoLock(t *testing.T) {
+	t.Parallel()
 	dir, m := switchStore(t, newClock())
 	if err := m.Rebase(t.Context(), question.Slice, "v1"); err != nil {
 		t.Fatal(err)

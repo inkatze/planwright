@@ -194,6 +194,12 @@ mise run check      # the full local equivalent of the CI gate
     described in [core-rewrite/delivery.md](core-rewrite/delivery.md);
   - `check:core-migrations`: the store's migration list,
     `core/internal/store/migrations.sum`, only appends to the merge base's;
+- the measured-default rule (`check:measured-defaults`): a branch that changes
+  or removes a shipped cost default in `config/defaults.yml` (a model or effort
+  tier, the usage ladder, a tower's and mission control's handover threshold,
+  how long a worker may idle or run, the hosted-review checks, whether sessions
+  spend credits past the usage limit) names, in that file, the committed file
+  that measures it, as [core-rewrite/model-tiers.md](core-rewrite/model-tiers.md) describes;
 - the marketplace gate: `check:marketplace-ref` (the entry for planwright in
   `.claude-plugin/marketplace.json` follows the `release` branch and pins no
   commit, so a marketplace install delivers published releases only, and the
@@ -466,6 +472,16 @@ recent runs in
 `suite_slowdown_warn` on, the gate warns, in the log and in the run's summary, and
 never fails: slow runners look the same in one run. A warning that repeats on
 every run points to the code.
+
+A pull request fails the per-file ceiling only for a test file it changes. In
+CI, each Linux shard runs a slow file the pull request does not change once
+more, alone (`scripts/retry-slow-tests.sh`), and the gate reports both times, in
+the log and in the run's summary, instead of failing. A second run that fails,
+or cannot be made, is named there and fails nothing. When the pull request's
+changes cannot be read, every file counts as changed. A push to
+`main` judges every file, so a file only reported on a pull request can still
+fail `main`'s run. To run single files under the suite's own terms, use
+`mise run test -- --only <name>`, which may repeat.
 
 On GitHub Actions, the
 reference runner the budgets are measured on, an overrun fails CI's `check`

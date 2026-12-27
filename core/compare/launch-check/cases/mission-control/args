@@ -1,0 +1,10 @@
+--program
+alpha
+--name
+mc-alpha-worker-0123456789
+--kind
+mission-control
+--launched
+100
+--seq
+5
