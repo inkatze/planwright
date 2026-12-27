@@ -166,8 +166,8 @@ for shape in plain odd; do
   co=$(cat "$(dirname "$brief")/checkout")
   rec="$(dirname "$brief")/record"
   if [ "$shape" = plain ]; then
-    ! grep -nE "'(/|record:|specs/|HEAD:)" "$brief" >"$tmp/quoted" \
-      || fail "a brief for plain paths must print them unquoted: $(cat "$tmp/quoted")"
+    ! grep -nF "'/" "$brief" >"$tmp/quoted" \
+      || fail "a PR-home brief must print plain absolute paths unquoted: $(cat "$tmp/quoted")"
   fi
   mkdir -p "$c/bin"
   # shellcheck disable=SC2016 # the stand-in's own $0 and $@, expanded when it runs

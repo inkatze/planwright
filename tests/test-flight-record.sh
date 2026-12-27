@@ -1619,6 +1619,13 @@ if [ -n "$ML" ] && (cd "$lr" && "$ML" --version) >/dev/null 2>&1; then
     || fail "a record quoting a lint directive must pass the lint: $(grep error "$tmp/ml.out")"
   grep -q "Linting: $((quoted_n + 1)) file" "$tmp/ml.out" || fail "the lint must read every quoting record: $(cat "$tmp/ml.out")"
 fi
+# An ask the public summary stands in for is not quoted, so a directive in it
+# leaves the lint on.
+printf '%s\n' "$SETEXT" >"$in/quoted.txt"
+run_render file --ask-file "$in/quoted.txt" --public-summary-file "$in/ask-clean.txt"
+[ "$RC" -eq 0 ] || fail "render of a private ask holding a lint directive exited $RC: $ERR"
+printf '%s\n' "$OUT" | grep -q '^<!-- markdownlint-disable' \
+  && fail "a directive only in the private ask must leave the record linted"
 # The lint stays on for a record that quotes no such directive.
 {
   printf 'Keep the <!-- markdownlint-disable MD001 --> line.\nDocument the markdownlint-enable comment.\n'
