@@ -1126,6 +1126,40 @@ EOF
   return 1
 }
 
+# recorder_script <path>: 0 when <path> is the session recorder, by name under
+# any casing or as a link of a trusted root's copy.
+recorder_script() {
+  local p=$1 root
+  lower "${p##*/}"
+  [ "$LOWER" != worker-session-record.sh ] || return 0
+  case $p in
+    /*) ;;
+    *) p=$HOOK_CWD/$p ;;
+  esac
+  cache_roots
+  while IFS= read -r root; do
+    [ -n "$root" ] || continue
+    [ ! "$p" -ef "$root/scripts/worker-session-record.sh" ] || return 0
+  done <<EOF
+$PW_ROOTS
+EOF
+  return 1
+}
+
+# recorder_call_ok <index>: the recorder call whose script path is word
+# <index> of the current simple command is exactly `path <worktree>`, which
+# prints a path. The record is this guard's own input, so writing one is the
+# launcher's act.
+recorder_call_ok() {
+  local i=$1 j
+  [ $((i + 3)) -eq "$cwn" ] && [ "${cw[i + 1]}" = path ] || return 1
+  for ((j = i; j < cwn; j++)); do
+    [ -z "${csub[j]-}" ] || return 1
+    word_unresolved "${cw[j]}" "${cdyn[j]}" "${cglob[j]}" "${cx[j]}" && return 1
+  done
+  return 0
+}
+
 # step_call_ok <index>: the step-script call whose script path is word
 # <index> of the current simple command, STEP_KIND set, is one REQ-F1.12
 # passes.
@@ -5012,6 +5046,9 @@ guard_bashsh() {
   if bound_script_kind "${cw[1]}"; then
     bound_call_ok 1 || return 1
   fi
+  if recorder_script "${cw[1]}"; then
+    recorder_call_ok 1 || return 1
+  fi
   step_script_kind "${cw[1]}" || return 0
   STEP_CALL=1
   step_call_ok 1
@@ -7686,17 +7723,21 @@ check_command_ok() {
 
 # names_step_script: 0 when a word of the current simple command (`sw` /
 # `swn`), whole or after its last `=`, is a step script as step_script_kind
-# reads one. Every word is read, not just the first: a runner prefix, a path
-# spelling verify_known_simple never reads as a step-script call, or a `VAR=`
-# word would otherwise carry a hand-timed record past its prompt on a
-# declaration alone.
+# reads one, or the session recorder. Every word is read, not just the first:
+# a runner prefix, a path spelling verify_known_simple never reads as a
+# step-script call, or a `VAR=` word would otherwise carry a hand-timed or
+# session record past its prompt on a declaration alone.
 names_step_script() {
   local i w
   for ((i = 0; i < swn; i++)); do
     w=${sw[i]}
     step_script_kind "$w" && return 0
+    recorder_script "$w" && return 0
     case $w in
-      *=*) step_script_kind "${w##*=}" && return 0 ;;
+      *=*)
+        step_script_kind "${w##*=}" && return 0
+        recorder_script "${w##*=}" && return 0
+        ;;
     esac
   done
   return 1
@@ -8360,8 +8401,8 @@ verify_simple() {
   else
     declared_line_ok || return 1
   fi
-  # A matched line naming a step script in a spelling verify_known_simple
-  # does not read as a call defers, as undeclared, on either path below. It
+  # A matched line naming a step script or the session recorder in a spelling
+  # verify_known_simple does not read as a call defers, as undeclared, on either path below. It
   # is read only after a match, so a command no declaration names never pays
   # for the root lookup.
   ! names_step_script || return 1
@@ -9221,6 +9262,9 @@ verify_known_simple() {
       ! handed_call 0 || return 1
       if bound_script_kind "$verb"; then
         bound_call_ok 0 || return 1
+      fi
+      if recorder_script "$verb"; then
+        recorder_call_ok 0 || return 1
       fi
       if step_script_kind "$verb"; then
         STEP_CALL=1
