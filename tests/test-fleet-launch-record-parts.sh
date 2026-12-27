@@ -129,7 +129,8 @@ printf '{"hooks":{"Stop":[{"hooks":[{"type":"command","command":"\\"$CLAUDE_PROJ
 counts 'settings hook scripts' "$wt/gate.sh" 'exit 1'
 wt=$first_wt
 
-for v in CLAUDE_CODE_RESTRICTED=1 CLAUDE_CODE_SIMPLE=1 ENABLE_CLAUDEAI_MCP_SERVERS=false PLANWRIGHT_LOCAL_CONFIG="$tmp/x.yml" PLANWRIGHT_ADOPTER_OVERLAY="$tmp/x"; do
+for v in CLAUDE_CODE_RESTRICTED=1 CLAUDE_CODE_SIMPLE=1 ENABLE_CLAUDEAI_MCP_SERVERS=false PLANWRIGHT_LOCAL_CONFIG="$tmp/x.yml" PLANWRIGHT_ADOPTER_OVERLAY="$tmp/x" \
+  BASH_ENV="$tmp/x" NODE_OPTIONS=--no-warnings; do
   EXTRA_ENV=(CASE=1)
   write || fail "l8: the record could not be written"
   EXTRA_ENV=("$v")
