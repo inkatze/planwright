@@ -3304,12 +3304,13 @@ repository's workers then run that command without a prompt, on code they have
 just changed too.** **The worker profile's `deny` block is matched against the
 started line, not against the command named inside it**, so name a suite and
 nothing else. Everything said of a declared check command holds for this one,
-except that `/execute-task` reads the option afresh: after a change, a worker
-already running is prompted for the new line until it is relaunched. The value
-is read at the primary checkout and never from the adopter overlay, which spans
-every repository. One that cannot be used declares nothing, and the launch says
-why on its standard error; `/execute-task` then starts the command it derives,
-as with the option empty.
+and `/execute-task` reads the option afresh: after a change, a worker already
+running is prompted for the new line, and keeps its permission for the old one
+even where the option was emptied, until it is relaunched. The value is read at
+the primary checkout and never from the adopter overlay, which spans every
+repository. One that cannot be used declares nothing, and the launch says why on
+its standard error; `/execute-task` then starts the command it derives, as with
+the option empty.
 
 The launcher's `retire <name>` closes what it launched from its registry row.
 A worker an orchestrator or tower mission control launched dispatches on the
