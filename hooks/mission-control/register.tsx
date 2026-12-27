@@ -260,8 +260,12 @@ async function checkInstall($: EngineInterface) {
 // later read fails, said to be from it.
 const keptLines = (now: PanelCore | undefined, last: PanelCore | undefined): PanelCore | undefined =>
   now && now.lines === null && last ? { ...now, lines: last.lines } : now
+// The pull requests beside them keep the age they were read at, which is no
+// longer theirs.
 const unreadLines = (d: PanelDigest | null): PanelDigest | null =>
-  d?.core ? { ...d, core: { lines: d.core.lines, unread: 'the latest reading failed' } } : d
+  d?.core
+    ? { ...d, core: { lines: d.core.lines, unread: 'the latest reading failed' }, reviews: d.reviews && { ...d.reviews, age: null } }
+    : d
 
 // One digest read laid into the view.
 async function readDigest($: EngineInterface) {

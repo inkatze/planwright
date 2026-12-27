@@ -438,3 +438,13 @@ test('while readiness is not on record no pull request is said to wait for a sig
   await w.clock.advance(10_000)
   expect(under(await pane($), 'Pull requests', 'Waiting on my review')).toContain('#8 Fix the gadget · waiting for your sign-off')
 })
+
+test('while the reading fails its last look at the pull requests says none of nothing', async ($, on) => {
+  const NONE = /^(No open|None of yours|Nothing waiting on your review)/
+  const w = world(on, { digest: core('core\tok', ...reviews()) })
+  await boot($, w)
+  expect((await pane($)).filter(t => NONE.test(t)).length).toBe(2)
+  w.set({ digest: '', digestExit: 1 })
+  await w.clock.advance(10_000)
+  expect((await pane($)).filter(t => NONE.test(t))).toEqual([])
+})
