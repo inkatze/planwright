@@ -758,7 +758,8 @@ render_to() {
   _pending=$(pending_ids)
   _lint_off=0
   # On one line: markdownlint lets a line break stand after the comment opens,
-  # and any blank, a non-ASCII one included, but no text.
+  # or any other blank, non-ASCII ones included. Every byte but the printable
+  # ASCII ones counts as a blank here.
   if [ "$home" = file ] && cat "$stmt" "$work/grounds" | tr '\n' ' ' \
     | grep -Eiq '<!--[^!-~]*markdownlint-(enable|configure-file)'; then
     _lint_off=1

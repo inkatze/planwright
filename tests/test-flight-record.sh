@@ -27,7 +27,9 @@
 #      collapse, forge a marker, or break a column-zero parse; a non-ASCII or
 #      relative temp directory changes none of it. A quoted line of any
 #      length stays whole and passes a repository's code-block line limit
-#      (MD013) on the file home, lint directives in the ask included.
+#      (MD013) on the file home, lint directives in the ask included. A
+#      file-home record quoting an enable or configure-file directive turns
+#      its own lint off; any other keeps it, and the PR home adds no setting.
 #   4. Worker-authored inputs are screened: a structural line or a
 #      token-shaped secret is refused, an audit missing a contract element
 #      is refused naming it, and a screen finding naming no input is refused
