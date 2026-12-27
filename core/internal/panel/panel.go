@@ -128,6 +128,10 @@ func (l *Lines) Read(ctx context.Context, program string) ([]Line, error) {
 			r.Workers[i].Points = nil
 		}
 	}
+	// Asked before a worker marked done is left out: one that runs can still ask.
+	unasked := slices.ContainsFunc(r.Workers, func(w store.PanelWorker) bool {
+		return !w.Launched && (!w.Completed || running(l.Host, w.Worker) != proc.Exited)
+	})
 	r.Workers = slices.DeleteFunc(r.Workers, func(w store.PanelWorker) bool { return w.Completed && !goesOn(l.Host, w) })
 	say := speaker{names: handles(r.Names)}
 	units := say.units(l.Host, r.Workers, titles)
@@ -141,7 +145,7 @@ func (l *Lines) Read(ctx context.Context, program string) ([]Line, error) {
 		}
 	}
 	kept := decides(r, sessions.Slice.Name, sessions.Code) && !r.Shadowed
-	if !kept || slices.ContainsFunc(r.Workers, func(w store.PanelWorker) bool { return !w.Launched }) {
+	if !kept || unasked {
 		unknown(Waiting, promptsUnkept)
 	}
 	if unsure {

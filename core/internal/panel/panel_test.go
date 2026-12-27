@@ -958,3 +958,15 @@ func TestAWorkerMarkedDoneSaysSoWhereItsStepIsUnknown(t *testing.T) {
 		"unit|A task of the alpha spec: marked as done, and what it is doing is unknown|",
 		"unit|A task of the beta spec: what it is doing is unknown|")
 }
+
+func TestAWorkerMarkedDoneCanStillHaveAPromptThatIsNotOnRecord(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	f.must(f.Mirror(t.Context(), f.host, store.Mirrored{ID: "w", OwnerRole: "alpha", Live: true}))
+	f.must(f.Complete(t.Context(), "w"))
+	equal(t, f.lines(unjoined{}), "unknown waiting|"+promptsUnkept+"|")
+	f.runs("w")
+	equal(t, f.lines(unjoined{}), "unknown waiting|"+promptsUnkept+"|")
+	f.dies("w")
+	equal(t, f.lines(unjoined{}))
+}
