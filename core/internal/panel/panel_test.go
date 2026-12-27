@@ -552,6 +552,8 @@ func TestATitleIsOneShortPlainLine(t *testing.T) {
 		"a\u2800b":                               "a b",
 		"a\ufe0f\U000e0172b":                     "ab",
 		"a" + strings.Repeat("\u0301", 40) + "b": "a" + strings.Repeat("\u0301", marksMax) + "b",
+		"a" + strings.Repeat("\u0301\u0301\u200d", 20) + "b": "a" + strings.Repeat("\u0301", marksMax) + "b",
+		"\U0001d159": "",
 	} {
 		if got := say.plain(in, 100); got != want {
 			t.Errorf("%q reads as %q, want %q", in, got, want)
@@ -579,10 +581,29 @@ func TestACredentialJoinedByCleaningIsMasked(t *testing.T) {
 	}
 }
 
-func TestOnlyTheStartOfALongRecordIsRead(t *testing.T) {
+func TestAKeyJoinedByCleaningIsMaskedWhole(t *testing.T) {
 	t.Parallel()
-	if got := (speaker{}).plain(strings.Repeat("\u200b", cleanMax)+"late", 200); got != "" {
-		t.Errorf("text past the bound reads %q", got)
+	body := strings.Repeat("QUJDREVGR0hJSktMTU5PUFFSU1RVVldYWVo\n", 4)
+	for _, end := range []string{"", "-----END PRIVATE KEY-----\n"} {
+		if got := (speaker{}).plain("Use -----BEGIN PRIV\u200bATE KEY-----\n"+body+end, 200); got != "Use [redacted:private-key]" {
+			t.Errorf("a key ending in %q reads %q", end, got)
+		}
+	}
+}
+
+func TestACredentialAtTheEdgeOfALongRecordIsNotShown(t *testing.T) {
+	t.Parallel()
+	key := func(n int) string {
+		return "-----BEGIN PRIVATE KEY-----\n" + strings.Repeat("A", n) + "\n-----END PRIVATE KEY-----\n"
+	}
+	for back := range 40 {
+		in := key(cleanMax-len(key(0))-back) + "https://user:hunter2hunter2hunter2@host/"
+		if got := (speaker{}).plain(in, 200); strings.Contains(got, "hunter2") {
+			t.Fatalf("with %d bytes before the edge it reads %q", back, got)
+		}
+	}
+	if got := (speaker{}).plain(strings.Repeat("\u200b", cleanMax)+"late", 200); got != "late" {
+		t.Errorf("text after what is dropped reads %q", got)
 	}
 }
 

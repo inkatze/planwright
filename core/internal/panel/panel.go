@@ -83,9 +83,9 @@ const (
 )
 
 const (
-	// cleanMax is the most bytes of a record's text that are read: masking a
+	// cleanMax is the most bytes of a record's text that are kept: masking a
 	// long one would outlast the time the panel gives the core.
-	cleanMax = 64 << 10
+	cleanMax = 4 << 10
 	// marksMax is the most marks one character keeps: more of them would be
 	// drawn over the lines beside it.
 	marksMax = 5
@@ -552,6 +552,11 @@ func (say speaker) without(s string) string {
 		return b == '-' || b == '_' || '0' <= b && b <= '9' || 'a' <= b && b <= 'z' || 'A' <= b && b <= 'Z'
 	}
 	for _, n := range say.names {
+		if !strings.Contains(s, n) {
+			continue
+		}
+		var b strings.Builder
+		done := 0
 		for at := 0; ; {
 			i := strings.Index(s[at:], n)
 			if i < 0 {
@@ -562,45 +567,80 @@ func (say speaker) without(s string) string {
 			if (i > 0 && inWord(s[i-1])) || (at < len(s) && inWord(s[at])) {
 				continue
 			}
-			s = s[:i] + "a session" + s[at:]
-			at = i + len("a session")
+			b.WriteString(s[done:i] + "a session")
+			done = at
 		}
+		s = b.String() + s[done:]
 	}
 	return s
 }
 
-// blank are the characters that print as an empty cell.
-const blank = "\u2800\u3164\u115f\u1160\uffa0"
+const (
+	// blank are the characters that print as an empty cell or as nothing.
+	blank = "\u2800\u3164\u115f\u1160\uffa0\U0001d159\U00013441\U00013442"
+	// breaks are the characters that end a line.
+	breaks = "\n\r\v\f\u0085\u2028\u2029"
+)
 
-// plain is a record's text as one line no longer than most characters: white
-// space of any kind is one space, and what does not print (control and
-// direction characters, bytes that are no text, marks nothing shows for) is
-// dropped. Text with nothing to see in it is "". Credentials are masked again,
-// since dropping a character can join one the store saw in two parts, and
-// before a session's name is replaced, which can part one.
-func (say speaker) plain(s string, most int) string {
+// shown is the start of a record's text with only what shows: what does not
+// print (control and direction characters, bytes that are no text, marks
+// nothing shows for) is dropped, and white space of any kind is one space, or
+// one line break if it holds one. Text cut short ends before the word the cut
+// is in, which could be a credential no longer whole enough to be masked.
+func shown(s string) (text string, cut bool) {
+	var b strings.Builder
+	var gap string
 	marks := 0
-	s = strings.Map(func(r rune) rune {
-		marks++
-		if !unicode.IsMark(r) {
-			marks = 0
-		}
+	for _, r := range s {
 		switch {
 		case unicode.IsSpace(r) || strings.ContainsRune(blank, r):
-			return ' '
-		case marks > marksMax || unicode.In(r, unicode.Variation_Selector, unicode.Other_Default_Ignorable_Code_Point):
-			return -1
-		case r == utf8.RuneError || !unicode.IsPrint(r):
-			return -1
+			if strings.ContainsRune(breaks, r) {
+				gap = "\n"
+			} else if gap == "" {
+				gap = " "
+			}
+			marks = 0
+			continue
+		case unicode.In(r, unicode.Variation_Selector, unicode.Other_Default_Ignorable_Code_Point),
+			r == utf8.RuneError, !unicode.IsPrint(r):
+			continue
+		case !unicode.IsMark(r):
+			marks = 0
+		case marks == marksMax:
+			continue
+		default:
+			marks++
 		}
-		return r
-	}, s[:min(len(s), cleanMax)])
-	if !strings.ContainsFunc(s, func(r rune) bool { return r != ' ' && !unicode.IsMark(r) }) {
+		if b.Len() >= cleanMax {
+			text = b.String()
+			if i := strings.LastIndexAny(text, " \n"); i > 0 {
+				text = text[:i]
+			}
+			return text, true
+		}
+		if b.Len() > 0 {
+			b.WriteString(gap)
+		}
+		gap = ""
+		b.WriteRune(r)
+	}
+	return b.String(), false
+}
+
+// plain is a record's text as one line no longer than most characters. Text
+// with nothing to see in it is "". Credentials are masked again, since dropping
+// a character can join one the store saw in two parts: a key while its lines
+// are apart, the rest on one line, and both before a session's name is
+// replaced, which can part one.
+func (say speaker) plain(s string, most int) string {
+	s, cut := shown(s)
+	if !strings.ContainsFunc(s, func(r rune) bool { return !unicode.IsSpace(r) && !unicode.IsMark(r) }) {
 		return ""
 	}
-	s = redact.Text(say.without(redact.Text(strings.Join(strings.Fields(s), " "))))
-	if rs := []rune(s); len(rs) > most {
-		return strings.TrimRight(string(rs[:most-1]), " ") + "…"
+	s = redact.Text(strings.Join(strings.Fields(redact.Text(s)), " "))
+	s = redact.Text(say.without(s))
+	if rs := []rune(s); cut || len(rs) > most {
+		return strings.TrimRight(string(rs[:min(len(rs), most-1)]), " ") + "…"
 	}
 	return s
 }
