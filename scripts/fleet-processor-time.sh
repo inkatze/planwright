@@ -247,10 +247,12 @@ cmd_read() {
 # mark_threads <root> <rows> — the rows, each with the state of a thread that is
 # runnable, uninterruptible, stopped or traced, where the process has one: stat
 # shows the first thread alone, and a tracer only while it holds that thread. A
-# process in a frozen control group is marked as stopped: version 1 shows it as
-# uninterruptible, version 2 as asleep, and says so only in cgroup.events. The
-# root group has no such file and cannot be frozen, nor can a removed group that
-# only an uncollected child still names.
+# process with a thread in a frozen control group is marked as stopped: version 1
+# shows it as uninterruptible, version 2 as asleep, and says so only in
+# cgroup.events. Each thread is asked, since a first thread that has ended still
+# names the group it had when the others were moved. The root group has no such
+# file and cannot be frozen, nor can a removed group, which only ended threads
+# still name.
 mark_threads() {
   mt_root=$1
   mt_rows=$2
@@ -266,22 +268,24 @@ mark_threads() {
     cat "$@" 2>/dev/null
     printf '%s\n' "$mt_rows"
   } | ROOT=$mt_root GROUPS_AT=$mt_groups awk -F '\t' -v OFS='\t' '
-    function frozen(pid, state,   file, line, got, group, ice) {
-      file = ENVIRON["ROOT"] "/" pid "/cgroup"
-      while ((got = (getline line < file)) > 0) if (sub(/^0::/, "", line)) group = line
+    function frozen(pid, thread, state,   file, line, got, lines, group, ice) {
+      file = ENVIRON["ROOT"] "/" pid "/task/" thread "/cgroup"
+      while ((got = (getline line < file)) > 0) { lines++; if (sub(/^0::/, "", line)) group = line }
       close(file)
-      if (got < 0) bad = 1
-      if (got < 0 || group == "" || group == "/") return 0
+      if (got < 0 || !lines) bad = 1
+      if (bad || group == "" || group == "/") return 0
       file = ENVIRON["GROUPS_AT"] group "/cgroup.events"
       while ((got = (getline line < file)) > 0) if (line ~ /^frozen [01]$/) ice = line
       close(file)
       if (ice == "" && (state != "Z" || group !~ / \(deleted\)$/)) bad = 1
       return ice == "frozen 1"
     }
-    $1 == "State:" { rank = index("RDTt", substr($2, 1, 1)); threads++ }
+    $1 == "State:" { state = substr($2, 1, 1); rank = index("RDTt", state); threads++ }
     $1 == "Tgid:" { pid = $2 }
+    $1 == "Pid:" { thread = $2 }
     $1 == "TracerPid:" {
       if ($2 != 0) rank = 4
+      if (rank < 3 && frozen(pid, thread, state)) rank = 3
       if (rank > worst[pid] + 0) worst[pid] = rank
       seen[pid] = 1
       threads--
@@ -290,7 +294,6 @@ mark_threads() {
     $1 == "process" {
       if (!seen[$2]) exit bad = 1
       rank = index("RDTt", $4)
-      if (rank < 3 && frozen($2, $4)) rank = 3
       if (rank > worst[$2] + 0) worst[$2] = rank
       if (worst[$2]) $4 = substr("RDTt", worst[$2], 1)
     }

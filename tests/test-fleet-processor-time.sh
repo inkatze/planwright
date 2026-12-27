@@ -369,16 +369,18 @@ stat() {
   printf '%s (%s) %s %s 1 1 0 -1 0 0 0 0 0 %s 2 %s 3 20 0 1 0 %s 0 0 0 0 0 0 0 0 0 0 0\n' \
     "$1" "$2" "$3" "$4" "$5" "$6" "$7" >"$fake/$1/stat"
   thread "$1" "$1" "$3" "${tracer:-0}"
-  group "$1" /user/session
 }
-# group <pid> <control group>
+# group <pid> <control group> [<thread>] — of one thread, or of all it has.
 group() {
-  printf '4:freezer:/other\n0::%s\n' "$2" >"$fake/$1/cgroup"
+  for t in "$fake/$1/task"/${3:-*}; do
+    printf '4:freezer:/other\n0::%s\n' "$2" >"$t/cgroup"
+  done
 }
 # thread <pid> <thread> <state> <tracer>
 thread() {
   mkdir -p "$fake/$1/task/$2"
-  printf 'Name:\tx\nState:\t%s (x)\nTgid:\t%s\nTracerPid:\t%s\n' "$3" "$1" "$4" >"$fake/$1/task/$2/status"
+  printf 'Name:\tx\nState:\t%s (x)\nTgid:\t%s\nPid:\t%s\nTracerPid:\t%s\n' "$3" "$1" "$2" "$4" >"$fake/$1/task/$2/status"
+  group "$1" /user/session "$2"
 }
 procs() {
   rm -rf "$fake"
@@ -475,16 +477,52 @@ stat 41 node R 40 20 0 13
 group 41 /user/frozen
 fread
 child T 'a process that was runnable and then frozen'
-rm "$fake/41/cgroup"
+rm "$fake/41/task/41/cgroup"
 fread
 unknown unreadable 't8 no control group'
 procs
 : >"$fake/mounts"
-printf '4:freezer:/other\n' >"$fake/41/cgroup"
-printf '4:freezer:/other\n' >"$fake/40/cgroup"
-printf '4:freezer:/other\n' >"$fake/39/cgroup"
+printf '4:freezer:/other\n' >"$fake/41/task/41/cgroup"
+printf '4:freezer:/other\n' >"$fake/40/task/40/cgroup"
+printf '4:freezer:/other\n' >"$fake/39/task/39/cgroup"
 fread
 child S 'a process on a host without control groups of version 2'
+# The first thread has ended and names the group it had; another one lives on.
+for named in '/user/gone (deleted)' /user/session; do
+  for lives in frozen session; do
+    procs
+    stat 41 node Z 40 20 0 13
+    thread 41 43 S 0
+    group 41 "$named" 41
+    group 41 "/user/$lives" 43
+    fread
+    printf '%s\n' "$out" >"$tmp/t8.a"
+    stat 30 sh S 1 80 900 11
+    fread
+    printf '%s\n' "$out" >"$tmp/t8.b"
+    pt compare "$tmp/t8.a" "$(aged "$tmp/t8.b" 910)"
+    if [ "$lives" = frozen ]; then
+      unknown stopped "t8 a living thread in a frozen group, the ended one in $named"
+    else
+      answers none 4 "t8 a living thread in a group that is not frozen, the ended one in $named"
+    fi
+  done
+done
+# A thread that ends while it is read: its status is gone, then its group, then
+# what its group holds.
+procs
+thread 41 43 S 0
+rm "$fake/41/task/43/status"
+fread
+child S 'a thread that ended before it was read'
+thread 41 43 S 0
+rm "$fake/41/task/43/cgroup"
+fread
+unknown unreadable 't8 a thread that ended before its group was read'
+thread 41 43 S 0
+: >"$fake/41/task/43/cgroup"
+fread
+unknown unreadable 't8 a thread whose group reads as empty'
 procs
 fread 1 p1
 unknown control-inside 't8 a control inside the session'
