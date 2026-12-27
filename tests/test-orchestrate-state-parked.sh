@@ -485,6 +485,40 @@ gitc "$TRF/holder" commit -q -m "bundle"
 assert_task "$(trf_env "$STATE" "$TRF_ROOT/demo")" 1 in-progress branch-commits "a repository other than the bundle's"
 echo "ok: a branch of another repository is never read as parked"
 
+# A failed pull request query in one repository says nothing about the next:
+# the bundle's own, whose branch only this checkout has, still parks.
+repo="$TRF/holder"
+tasks="$TRF_ROOT/demo/tasks.md"
+trf_git -C "$repo" remote add origin https://example.invalid/acme/holder.git
+trf_bundle '### Task 1 — a task
+
+- **Dependencies:** none
+- **Estimated effort:** half day
+- **Repository:** alpha
+
+### Task 2 — a task
+
+- **Dependencies:** none
+- **Estimated effort:** half day
+
+## Awaiting input
+
+(none yet)
+
+## Deferred
+
+(none yet)'
+gitc "$repo" commit -q -a -m "a task of the bundle's own repository"
+on_branch 2
+add_entry '- **Task 2** — question'
+gitc "$repo" commit -q -a -m "park"
+gitc "$repo" checkout -q main
+trf_fail_gh alpha
+out=$(cd "$repo" && trf_env "$STATE" "$TRF_ROOT/demo")
+printf '%s\n' "$out" | grep -q "^degraded${TAB}repository${TAB}alpha${TAB}" || fail "fixture: the first repository's query did not fail"
+assert_task "$out" 2 parked awaiting-input "a branch read after another repository's failed query"
+echo "ok: one repository's failed pull request query does not hold another's parked task"
+
 # ---------------------------------------------------------------------------
 # 6. Work may sit in a copy of the branch that is not here, or not readable.
 # ---------------------------------------------------------------------------

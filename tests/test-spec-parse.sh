@@ -1240,6 +1240,9 @@ long=$(awk 'BEGIN { for (i = 1; i <= 20000; i++) printf "\\n  line %d of a long 
 got=$(ulimit -t 10 && entry_change '(none yet)' "- **Task 1** — why$long") || fail "a long entry is not read"
 case $got in 'why line 1 of a long entry line 2 '*' ...') ;; *) fail "a long entry's text reads '$got'" ;; esac
 [ "${#got}" -le 504 ] || fail "a long entry is shown whole (${#got} bytes)"
+words=$(awk 'BEGIN { for (i = 1; i <= 100; i++) printf " worded" }')
+got=$(entry_change '(none yet)' "- **Task 1** —$words") || fail "an entry of many words is not read"
+case $got in *' worded ...') ;; *) fail "a long entry is cut inside a word: '$got'" ;; esac
 entry_change "- **Task 1** x$long" "- **Task 1** x$long\\n  more" >"$tmp/long.out" || fail "a change past the cut is not seen"
 got=$(entry_change '(none yet)' '- **Task 1** —\n  - first\n   - second') || fail "an entry that starts on its second line is not seen"
 [ "$got" = "- first - second" ] || fail "an entry that starts on its second line reads '$got'"
