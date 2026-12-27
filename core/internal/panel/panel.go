@@ -392,15 +392,18 @@ func (u *unit) doing() string {
 	if u.state == proc.Exited {
 		return "it has ended, and is not marked as done"
 	}
-	words := doingUnknown
-	if len(u.points) > 0 {
-		words = standing(u.points, u.records)
+	if len(u.points) == 0 {
 		if u.done {
-			words = "marked as done, yet its last record says " + words
+			return "marked as done, and " + doingUnknown
 		}
-		if u.at != proc.Alive {
-			words += "; whether it still runs is unknown"
-		}
+		return doingUnknown
+	}
+	words := standing(u.points, u.records)
+	if u.done {
+		words = "marked as done, yet its last record says " + words
+	}
+	if u.at != proc.Alive {
+		words += "; whether it still runs is unknown"
 	}
 	return words
 }

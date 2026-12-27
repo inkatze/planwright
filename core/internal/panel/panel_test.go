@@ -943,3 +943,18 @@ func TestARunOpenedBeforeTheStepMachineWasTurnedOnIsNotShown(t *testing.T) {
 	}))
 	equal(t, f.lines(unjoined{}), start+"getting the pull request ready|")
 }
+
+func TestAWorkerMarkedDoneSaysSoWhereItsStepIsUnknown(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	for id, unit := range map[string]string{"one": "alpha:1", "two": "beta:1"} {
+		f.register(store.Session{ID: id, Program: "alpha", Unit: unit, Branch: "planwright/flight/one", Worktree: "/work/one"}, "")
+	}
+	f.at("one", "convergence", step("polish", "begun"))
+	f.must(f.Complete(t.Context(), "one"))
+	got := f.lines(unjoined{})
+	slices.Sort(got)
+	equal(t, got,
+		"unit|A task of the alpha spec: marked as done, and what it is doing is unknown|",
+		"unit|A task of the beta spec: what it is doing is unknown|")
+}
