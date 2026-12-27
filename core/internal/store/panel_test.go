@@ -662,18 +662,24 @@ func TestAClosedReadinessRecordIsReadWhateverItsProgram(t *testing.T) {
 	ctx, o := t.Context(), options(t)
 	s := open(t, o)
 	launched(t, s, Session{ID: "lead-beta", Type: call.HeadlessWorker, Program: "beta"}, Launch{})
-	for _, r := range []struct{ id, owner, program string }{
-		{"open", Operator, "alpha"}, {"closed", SessionOwner("lead-beta"), ""}, {"another's", Operator, "beta"},
-	} {
-		if _, err := s.Record(ctx, r.id, KindReadiness, r.owner, "", r.program, "x", "acme/widgets#7"); err != nil {
+	put := func(id, owner, program, refers string) {
+		t.Helper()
+		if _, err := s.Record(ctx, id, KindReadiness, owner, "", program, "x", refers); err != nil {
 			t.Fatal(err)
 		}
 	}
+	put("open", Operator, "alpha", "acme/widgets#7@"+commitA)
+	put("closed", SessionOwner("lead-beta"), "", "Acme/widgets#7")
 	if err := s.exec(ctx, "UPDATE inbox_items SET state='answered' WHERE id='closed'"); err != nil {
 		t.Fatal(err)
 	}
+	put("another pull request's", Operator, "beta", "acme/widgets#8")
 	if got, want := itemsOf(readPanel(t, o).Ready), []string{"closed", "open"}; !slices.Equal(got, want) {
 		t.Errorf("the ready items are %q, want %q", got, want)
+	}
+	put("open again", Operator, "beta", "acme/widgets#7")
+	if got, want := itemsOf(readPanel(t, o).Ready), []string{"open"}; !slices.Equal(got, want) {
+		t.Errorf("once ready again for another program the ready items are %q, want %q", got, want)
 	}
 }
 

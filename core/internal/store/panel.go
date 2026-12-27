@@ -74,8 +74,9 @@ type PanelRecords struct {
 	Held []PanelHeld
 	// Ready are the readiness items, oldest first, each naming its pull
 	// request and commit in Refers and holding its title in Body. A closed one
-	// is among them: a pull request is what its newest item says. One the
-	// operator only read is not closed.
+	// is among them: a pull request is what its newest item says. That one is
+	// here whatever its program when it is closed, so no line shows its title.
+	// One the operator only read is not closed.
 	Ready []Item
 	// Names are the ids and names of the sessions on record.
 	Names []string
@@ -384,9 +385,16 @@ func (p *panelRead) readReady(ctx context.Context) error {
 		at[id] = i
 	}
 	slices.SortFunc(ready, func(a, b Item) int { return at[a.ID] - at[b.ID] })
+	pull := func(it Item) string {
+		name, _, _ := strings.Cut(strings.ToLower(it.Refers), "@")
+		return name
+	}
+	newest := map[string]string{}
 	for _, it := range ready {
-		// A closed one has no line, and closes its pull request for every program.
-		if it.State == "answered" || p.shows(p.itemProgram(it)) {
+		newest[pull(it)] = it.ID
+	}
+	for _, it := range ready {
+		if p.shows(p.itemProgram(it)) || (it.State == "answered" && newest[pull(it)] == it.ID) {
 			p.out.Ready = append(p.out.Ready, it)
 		}
 	}
