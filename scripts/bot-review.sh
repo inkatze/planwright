@@ -61,7 +61,7 @@ A HEAD IS REVIEWED by any one of
   - a check run named PR-Agent on it that finished SUCCESS or NEUTRAL, or
     SKIPPED with the opt-out row. The check decides alone, whatever the
     comments say. A commit status of that name is no run, and neither is a
-    check whose name has a tab or a line break right after PR-Agent;
+    check whose name reads so only once its control characters are cleaned;
   - a run a comment started (event issue_comment), whose check sits on another
     commit, on a head with no PR-Agent check of its own unless the opt-out
     row is there: the latest marker github-actions[bot] wrote for the attempt

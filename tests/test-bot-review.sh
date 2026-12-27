@@ -44,8 +44,10 @@ if [ "$(grep -cE "$EVIDENCE_READ|actions/runs" "$tmp/calls")" = 1 ] && grep -q '
 forge_reset
 checks "$BUILD" "$(agent_check COMPLETED NEUTRAL)"
 both "a PR-Agent check that finished neutral" yes
-# The name counts as GitHub gave it, whatever a row shows in place of a tab.
-for name in 'PR-Agent (full)=yes' 'PR-Agent\tx=no' 'PR-Agent\nx=no' 'PR-Agent\rx=no' 'PR-Agent\t=no' 'PR-Agent\n=no' 'PR-Agent\r=no'; do
+# The name counts as GitHub gave it, whatever the evidence shows once its
+# control characters are replaced or dropped.
+for name in 'PR-Agent (full)=yes' 'PR-Agent x\u007f=yes' 'PR-Agent\tx=no' 'PR-Agent\nx=no' 'PR-Agent\rx=no' 'PR-Agent\t=no' 'PR-Agent\n=no' 'PR-Agent\r=no' \
+  'PR-Agent\u007f=no' 'PR-Agent\u000b=no' 'PR-Agent\u0085=no' 'PR-Agent\u007f\tx=no' '\u0001PR-Agent=no'; do
   forge_reset
   checks "$BUILD" "$(agent_check COMPLETED SUCCESS | jq -c ".name = \"${name%=*}\"")"
   both "a green check named ${name%=*}" "${name##*=}"
