@@ -47,8 +47,9 @@ cannot be told from words.
   the step machine does not decide, what it is doing is unknown. Every open
   session of the unit or scope shares its line, which says the step of the
   newest that has one and has not ended. A session's steps are those of a run
-  opened since it was last registered and since the step machine was
-  turned on or the kill switch released; it has none once its worktree's newest run is of another branch.
+  opened since it was last registered, since the step machine was turned on for
+  its recorded check and since the kill switch was released; it has none once
+  its worktree's newest run is of another branch.
   Where that newest session's run was opened while another session was in its
   worktree that is not one of the unit's open ones now, what the unit is doing
   is unknown. A worker whose process has ended is said to have ended, never to
@@ -107,9 +108,10 @@ shown as not known to be ready; so is one waiting on the operator's review
 that is a draft, one that is in neither list when both are whole, and a line
 that names no pull request. Where a pull request needs the operator for
 something else, the panel says so and never that nothing waits. Where that look
-is missing, is old or left some out, it says that whether one needs the
-operator is not known; so it does of the operator's own beside an unknown line
-of what is ready. A long list of units is cut, and says so; an unknown
+is missing, is old, is of no known age or left some out, it says that whether
+one, or another beside those it shows, needs the operator is not known; so it
+does of the operator's own beside an unknown line of what waits or is ready.
+A long list of units is cut, and says so; an unknown
 line never is. A line that takes more than one row goes on indented.
 
 The text and line forms do not make that comparison. The text form lists at

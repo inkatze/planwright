@@ -52,9 +52,9 @@ type PanelHeld struct {
 	Questions []PanelQuestion
 }
 
-// PanelSwitch is a slice's switch that is on: the version of the check it was
-// turned on for, and since when it has decided for that version: a slice that
-// is on decides nothing while the kill switch is thrown.
+// PanelSwitch is a slice's switch that is on: the version of its recorded
+// check, and since when it is counted on: the later of when it was turned on
+// for that check and when the kill switch was released.
 type PanelSwitch struct {
 	Version string
 	At      time.Time
