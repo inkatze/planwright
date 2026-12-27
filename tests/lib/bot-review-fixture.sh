@@ -86,8 +86,8 @@ printf '%s\n' '{"data":{"repository":{"pullRequest":{"author":{"login":"me"},"re
 
 OLD=1111111111111111111111111111111111111111
 BUILD='{"__typename":"CheckRun","name":"build","workflowName":"ci","status":"COMPLETED","conclusion":"SUCCESS"}'
-agent_check() { # agent_check <status> <conclusion>
-  printf '{"__typename":"CheckRun","name":"PR-Agent","workflowName":"PR-Agent","status":"%s","conclusion":"%s"}' "$1" "$2"
+agent_check() { # agent_check <status> <conclusion> [<started>]
+  printf '{"__typename":"CheckRun","name":"PR-Agent","workflowName":"PR-Agent","status":"%s","conclusion":"%s"%s}' "$1" "$2" "${3:+,\"startedAt\":\"$3\"}"
 }
 comment() { # comment <login> <time> <body> [<login that last edited it>]
   jq -nc --arg l "$1" --arg t "$2" --arg b "$3" --arg e "${4:-}" '

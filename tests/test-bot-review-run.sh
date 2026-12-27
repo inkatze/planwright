@@ -139,6 +139,17 @@ comment_run
 rm -f "$forge/comments.json"
 both "comments that cannot be read" no "the pull request's comments could not be read"
 comment_run
+checks "$BUILD" "$(agent_check COMPLETED SKIPPED)"
+OWN_CHECK="no run marker counts beside the PR-Agent check on the head itself"
+both "a good comment run beside a skipped PR-Agent check" no "$OWN_CHECK"
+advised "a good comment run beside a skipped PR-Agent check" "$NEW_HEAD"
+for middle in FAILURE CANCELLED; do
+  comment_run
+  checks "$BUILD" "$(agent_check COMPLETED SUCCESS 2026-12-24T10:00:00Z)" "$(agent_check COMPLETED "$middle" 2026-12-24T11:00:00Z)" \
+    "$(agent_check COMPLETED SKIPPED 2026-12-24T12:00:00Z)"
+  both "a good marker with a success, a $middle and a skip on the head" no "$OWN_CHECK"
+done
+comment_run
 checks "$BUILD" "$(agent_check COMPLETED FAILURE)"
 both "a good comment run beside a red PR-Agent check" no
 

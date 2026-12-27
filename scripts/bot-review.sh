@@ -56,7 +56,8 @@ A HEAD IS REVIEWED by any one of
     SKIPPED with the opt-out row. The check decides alone, with no comment
     read for it. A commit status of that name is no run;
   - a run whose check sits on another commit (a re-run, or one a comment
-    started): the latest marker github-actions[bot] wrote for the attempt
+    started), on a head with no PR-Agent check of its own unless the opt-out
+    row is there: the latest marker github-actions[bot] wrote for the attempt
     names the full head with status success, the attempt is a PR-Agent one
     that finished SUCCESS or NEUTRAL, and github-actions[bot] wrote a PR-Agent
     review comment holding text between the start of the attempt's job and the marker;
@@ -205,7 +206,14 @@ END {
       else if (state[i] == "SKIPPED") skipped = 1
       else open = name[i] " is " state[i]
     }
-    if (by == "" && run_of_head()) by = "marker"
+    # A check of its own already speaks for the head, so no marker does.
+    if (by == "" && run_of_head()) {
+      if (!ncheck || optout) by = "marker"
+      else {
+        because("no run marker counts beside the PR-Agent check on the head itself")
+        barred = 1
+      }
+    }
     if (by == "" && (head in cubic)) by = "cubic"
     if (by != "") { print "reviewed\t" by; exit 0 }
   }
