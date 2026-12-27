@@ -389,8 +389,10 @@ func (p *panelRead) readReady(ctx context.Context) error {
 // operator's to answer. One of a prompt a session holds is read with it. A
 // session shows one selector at a time, so only its last is on its screen.
 func (p *panelRead) readQuestions(ctx context.Context) error {
-	shown, err := textPairs(ctx, p.tx, `SELECT w.ask, w.session FROM asks_shown w WHERE w.tool_use=
-		(SELECT l.tool_use FROM asks_shown l WHERE l.session=w.session ORDER BY l.rowid DESC LIMIT 1)`)
+	// Nothing deletes what was shown, so each session's last is found only once.
+	shown, err := textPairs(ctx, p.tx, `WITH last AS MATERIALIZED (SELECT max(rowid) AS id FROM asks_shown GROUP BY session)
+		SELECT w.ask, w.session FROM last JOIN asks_shown l ON l.rowid=last.id
+		JOIN asks_shown w ON w.session=l.session AND w.tool_use=l.tool_use`)
 	if err != nil {
 		return err
 	}

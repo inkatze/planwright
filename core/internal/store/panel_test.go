@@ -574,3 +574,25 @@ func TestAnItemThatNamesNoProgramIsItsOwnersPrograms(t *testing.T) {
 		t.Errorf("the ready items are %q, want %q", got, want)
 	}
 }
+
+func TestThePanelReadsASessionThatHasShownManyQuestions(t *testing.T) {
+	t.Parallel()
+	o := options(t)
+	s := open(t, o)
+	people{t, s}.attended("desk", call.TmuxSession)
+	s.show(t, "desk", "use-first", selector("The first?"))
+	if err := s.exec(t.Context(), `WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i<4000)
+		INSERT INTO asks_shown (session,tool_use,text_sha,ask,at) SELECT 'desk', 'past-'||i, 'sha', (SELECT id FROM asks), 0 FROM n`); err != nil {
+		t.Fatal(err)
+	}
+	s.show(t, "desk", "use-last", selector("The second?"), selector("The third?"))
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	r, err := ReadPanel(ctx, o.Dir, panelBusy, "alpha")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := questionsOf(r); !slices.Equal(got, []string{"desk: The second?", "desk: The third?"}) {
+		t.Errorf("the open questions are %q", got)
+	}
+}
