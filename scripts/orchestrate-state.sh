@@ -1108,7 +1108,7 @@ derive_task() {
   # Fresh runtime marker: only consulted as in-progress evidence, and only
   # meaningful while the branch carries no commits, or only a parked entry;
   # other branch evidence supersedes it. A stale or malformed marker holds
-  # nothing: the task reverts to ready.
+  # nothing: the task derives from its other evidence.
   marker_fresh=0
   while IFS= read -r marker_dir; do
     [ -n "$marker_dir" ] || continue
