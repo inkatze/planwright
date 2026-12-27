@@ -9,6 +9,9 @@ set -eu
 LC_ALL=C
 export LC_ALL
 unset CDPATH
+# Fixture git calls must reach the fixtures, never a repository that a git
+# hook's variables name.
+unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR GIT_OBJECT_DIRECTORY GIT_CONFIG_PARAMETERS GIT_CONFIG_COUNT
 
 here=$(cd "$(dirname "$0")" && pwd)
 # shellcheck source=tests/lib/hermetic-env.sh
