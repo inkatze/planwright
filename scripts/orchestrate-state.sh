@@ -38,10 +38,10 @@
 #               `awaiting-input`; branch_parked). It holds no place, and a
 #               dep-hold record keeps it from being picked. Completion and a
 #               fresh marker outrank it. A branch with a copy that cannot be
-#               read or is a symbolic ref, or with no single merge base, is
-#               in progress, and so is one whose pull request is closed or
-#               merged into another branch; with an open one, or when the gh
-#               query failed, its origin ref must be here too.
+#               read or is a symbolic ref, with no single merge base, or whose
+#               pull request is closed or merged into another branch never
+#               reads as parked; with an open one, or when the gh query
+#               failed, its origin ref must be here too.
 #   ready       no in-progress/completed evidence and every dependency is
 #               completed. A STALE marker (older than the staleness threshold,
 #               branch carrying no commits) no longer holds the task: a crashed
