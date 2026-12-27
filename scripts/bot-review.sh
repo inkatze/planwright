@@ -12,7 +12,8 @@ unset CDPATH
 help_text() {
   cat <<'HELP'
 bot-review.sh: whether a bot reviewed a pull request's head, for the two
-ready checks (scripts/mc-readiness.sh, scripts/ready-flip.sh).
+ready checks (scripts/mc-readiness.sh, scripts/ready-flip.sh). The second reads
+with --only cubic, so a run started by a comment counts for the first alone.
 
 Usage:
   bot-review.sh read --repo <owner/name> --pr <n> --head <sha>

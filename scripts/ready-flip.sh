@@ -103,12 +103,15 @@
 #                     planwright/pre-spec-ready-flip statuses excluded; a host
 #                     read that fails is retried within the same bound. Where
 #                     the head's workflows run the PR-Agent image, that green
-#                     includes a bot review of the head, as
-#                     scripts/bot-review.sh judges it for this helper and
-#                     scripts/mc-readiness.sh alike: the review runs on the
-#                     draft, on a review request or the bot-review label, and
-#                     the flip waits for it (docs/CONTRIBUTING.md, *The bot
-#                     review*). A failed evidence read is no review
+#                     includes a finished PR-Agent check on the head, or
+#                     cubic's review of it, as scripts/bot-review.sh judges
+#                     them: the review runs on the draft, on a review request
+#                     or the bot-review label, and the flip waits for it
+#                     (docs/CONTRIBUTING.md, *The bot review*). A run started
+#                     by a comment leaves its check on another commit, so it
+#                     counts for scripts/mc-readiness.sh and not here: start
+#                     one that leaves a check on the head. A failed evidence
+#                     read is no review
 #   ready-guard       scripts/ready-guard.sh defers `gh pr ready <n>`: the
 #                     shipped currency and mergeability floor, called directly
 #                     because the flip runs below any hook

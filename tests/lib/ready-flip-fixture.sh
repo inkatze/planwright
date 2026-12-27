@@ -149,14 +149,6 @@ case "$1 $2" in
   # read when the fixture sets none; rollup_total_first stands in for the
   # first count read alone.
   'api graphql')
-    # The pull request's comments: none (tests/test-bot-review-run.sh covers a
-    # run's marker), after $GHS/comments_stall seconds when a test sets it.
-    case "$*" in
-      *'comments(first: 100'*)
-        [ ! -f "$GHS/comments_stall" ] || sleep "$(cat "$GHS/comments_stall")"
-        exit 0
-        ;;
-    esac
     t=0
     [ ! -f "$GHS/total_n" ] || t=$(cat "$GHS/total_n")
     t=$((t + 1))
