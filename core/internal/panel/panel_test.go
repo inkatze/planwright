@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -624,6 +625,20 @@ func TestEachReadyPullRequestHasOneLine(t *testing.T) {
 		"unknown ready|Whether this is ready to merge is not known, its record names no pull request: Names none|",
 		"unknown ready|Whether this is ready to merge is not known, its record names no pull request: Names one too long|",
 		"unknown ready|Whether this is ready to merge is not known, its repository's name reads as a credential: Names a credential|")
+}
+
+func TestAPullRequestIsReadyOnlyByItsNewestRecord(t *testing.T) {
+	t.Parallel()
+	closed, widget, gadget := "answered", "acme/widgets#7"+head, "acme/widgets#8"+head
+	got := speaker{}.ready([]store.Item{
+		{State: "queued", Refers: widget}, {State: closed, Refers: widget},
+		{State: closed, Refers: gadget}, {State: "read", Refers: gadget, Body: "Fix the gadget"},
+		{State: closed, Body: "Names none"},
+	})
+	want := []Line{{Kind: Ready, Ref: "acme/widgets#8", Text: "Ready to merge: Fix the gadget (#8 in acme/widgets)"}}
+	if !slices.Equal(got, want) {
+		t.Errorf("got %+v", got)
+	}
 }
 
 func TestTheSessionsOfOneUnitShareItsLine(t *testing.T) {

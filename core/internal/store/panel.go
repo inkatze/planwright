@@ -62,9 +62,10 @@ type PanelRecords struct {
 	Waiting []Item
 	// Held are the other open items.
 	Held []PanelHeld
-	// Ready are the readiness items not closed, each naming its pull request
-	// and commit in Refers and holding its title in Body. One the operator
-	// only read is not closed.
+	// Ready are the readiness items, oldest first, each naming its pull
+	// request and commit in Refers and holding its title in Body. A closed one
+	// is among them: a pull request is what its newest item says. One the
+	// operator only read is not closed.
 	Ready []Item
 	// Names are the ids and names of the sessions on record.
 	Names []string
@@ -312,13 +313,30 @@ func (p *panelRead) readItems(ctx context.Context) error {
 		}
 		p.out.Held = append(p.out.Held, PanelHeld{Item: it, Holder: *w})
 	}
-	ready, err := items(ctx, p.tx, "state IN ('queued','delivered','read') AND kind='readiness'")
+	return p.readReady(ctx)
+}
+
+func (p *panelRead) readReady(ctx context.Context) error {
+	ready, err := items(ctx, p.tx, "kind='readiness'")
+	if err != nil {
+		return err
+	}
+	ids, err := texts(ctx, p.tx, "SELECT id FROM inbox_items WHERE kind='readiness' ORDER BY at, rowid")
+	if err != nil {
+		return err
+	}
+	// Times are whole seconds, so only the rowid orders those of one.
+	at := map[string]int{}
+	for i, id := range ids {
+		at[id] = i
+	}
+	slices.SortFunc(ready, func(a, b Item) int { return at[a.ID] - at[b.ID] })
 	for _, it := range ready {
 		if p.shows(cmp.Or(it.Program, p.programOf(it.Source))) {
 			p.out.Ready = append(p.out.Ready, it)
 		}
 	}
-	return err
+	return nil
 }
 
 // readQuestions reads the open asks that wait on the operator: one a session

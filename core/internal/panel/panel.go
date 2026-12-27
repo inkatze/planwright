@@ -581,13 +581,15 @@ func (say speaker) asks(it store.Item, who string, units []*unit) []string {
 
 var pullRef = regexp.MustCompile(`^(([A-Za-z0-9._-]{1,100}/[A-Za-z0-9._-]{1,100})#([1-9][0-9]{0,9}))(?:@[0-9a-f]{40})?$`)
 
-// ready gives each pull request one line, its newest record's. A record that
+// ready gives each pull request one line, its newest record's, and none when
+// that one is closed. A record that
 // does not name its pull request and the commit found ready proves nothing of
 // what is there now, so its line says it is not known.
 func (say speaker) ready(items []store.Item) []Line {
 	var out []Line
 	at := map[string]int{}
 	for _, it := range items {
+		closed := it.State == "answered"
 		title := say.plain(it.Body, titleMax)
 		if title == "" {
 			title = "a pull request"
@@ -600,6 +602,9 @@ func (say speaker) ready(items []store.Item) []Line {
 			lacks = "its repository's name reads as a credential"
 		}
 		if lacks != "" {
+			if closed {
+				continue
+			}
 			out = append(out, Line{Kind: Unknown, Of: Ready, Text: "Whether this is ready to merge is not known, " + lacks + ": " + title})
 			continue
 		}
@@ -608,6 +613,9 @@ func (say speaker) ready(items []store.Item) []Line {
 		if m[0] == m[1] {
 			l = Line{Kind: Unknown, Of: Ready, Text: "Whether this is ready to merge is not known, its record names no commit: " + title}
 		}
+		if closed {
+			l = Line{}
+		}
 		if i, seen := at[m[1]]; seen {
 			out[i] = l
 			continue
@@ -615,7 +623,7 @@ func (say speaker) ready(items []store.Item) []Line {
 		at[m[1]] = len(out)
 		out = append(out, l)
 	}
-	return out
+	return slices.DeleteFunc(out, func(l Line) bool { return l == Line{} })
 }
 
 // handles are the names that can be told from words: with a hyphen and a

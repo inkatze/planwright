@@ -62,8 +62,8 @@ cannot be told from words.
   that session has ended; one only on a session's screen goes with that
   session, and one of a permission prompt goes with the prompt unless a
   session shows it. A question's line starts with "A question for you".
-- **A ready pull request** is an open `readiness` inbox item that names the
-  commit found ready. One that names no commit is not known to be ready, nor is
+- **A ready pull request** is one whose newest `readiness` inbox item is open
+  and names the commit found ready. One that names no commit is not known to be ready, nor is
   one whose repository's name reads as a credential, which is not shown.
 - **An unknown line** stands where the session path or the question records
   do not decide on this machine or the kill switch is thrown, where a

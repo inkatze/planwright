@@ -225,8 +225,23 @@ func TestThePanelReadsWhatWaitsOnTheOperator(t *testing.T) {
 	if ids := itemsOf(readPanel(t, o).Waiting); !slices.Contains(ids, "role") {
 		t.Errorf("with no session holding the role the items are %q", ids)
 	}
-	if ids := itemsOf(got.Ready); !slices.Equal(ids, []string{"ready", "readynowhere", "readyread"}) || got.Ready[0].Refers != "acme/widgets#7" {
+	if ids := itemsOf(got.Ready); !slices.Equal(ids, []string{"ready", "readyclosed", "readynowhere", "readyread"}) || got.Ready[0].Refers != "acme/widgets#7" {
 		t.Errorf("the ready items are %+v", got.Ready)
+	}
+}
+
+func TestReadinessIsReadInTheOrderItWasRecorded(t *testing.T) {
+	t.Parallel()
+	o := options(t)
+	s := open(t, o)
+	for _, id := range []string{"z", "a", "m"} {
+		if _, err := s.Record(t.Context(), id, KindReadiness, Operator, "", "alpha", "", "acme/widgets#7"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got := readPanel(t, o).Ready
+	if len(got) != 3 || got[0].ID != "z" || got[1].ID != "a" || got[2].ID != "m" {
+		t.Errorf("records of one second are read as %+v", got)
 	}
 }
 
