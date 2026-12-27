@@ -1117,3 +1117,14 @@ func TestAWorktreeOfTwoUnitsStaysSharedOnceOneIsMarkedDone(t *testing.T) {
 			"unit|A task of the beta spec: what it is doing is unknown|")
 	}
 }
+
+func TestAnEndedWorkerNotMarkedDoneKeepsItsPromptsUnknown(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	f.must(f.Mirror(t.Context(), f.host, store.Mirrored{ID: "w", OwnerRole: "alpha", Live: true}))
+	f.runs("w")
+	f.dies("w")
+	if got, want := f.lines(unjoined{}), "unknown waiting|"+promptsUnkept+"|"; !slices.Contains(got, want) {
+		t.Errorf("got %q, want a line %q", got, want)
+	}
+}

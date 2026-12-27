@@ -487,6 +487,7 @@ func TestASwitchKeepsItsTimeUntilItsStateOrCheckChanges(t *testing.T) {
 		moves bool
 	}{
 		{"turned on with no check recorded", SwitchWrite{State: SwitchOn}, true},
+		{"still no check recorded", SwitchWrite{State: SwitchOn}, false},
 		{"its first check", SwitchWrite{State: SwitchOn, Version: "v1"}, true},
 		{"another trial", SwitchWrite{State: SwitchOn, Version: "v1", Judging: "a trial"}, false},
 		{"no check named", SwitchWrite{State: SwitchOn}, false},
@@ -639,11 +640,16 @@ func TestAnItemThatNamesNoProgramIsItsOwnerSessionsProgram(t *testing.T) {
 			}
 		}
 	}
+	for id, r := range map[string][2]string{"named alpha": {"lead-beta", "alpha"}, "named beta": {"lead", "beta"}} {
+		if _, err := s.Record(ctx, id, KindFailure, SessionOwner(r[0]), "", r[1], "x", ""); err != nil {
+			t.Fatal(err)
+		}
+	}
 	if err := errors.Join(s.Retire(ctx, "lead"), s.Retire(ctx, "lead-beta")); err != nil {
 		t.Fatal(err)
 	}
 	r := readPanel(t, o)
-	if got, want := itemsOf(r.Waiting), []string{"operator failure", "role alpha failure", "role beta failure", "session alpha failure", "stray failure"}; !slices.Equal(got, want) {
+	if got, want := itemsOf(r.Waiting), []string{"named alpha", "operator failure", "role alpha failure", "role beta failure", "session alpha failure", "stray failure"}; !slices.Equal(got, want) {
 		t.Errorf("the operator's items are %q, want %q", got, want)
 	}
 	if got, want := itemsOf(r.Ready), []string{"operator readiness", "role alpha readiness", "role beta readiness", "session alpha readiness", "stray readiness"}; !slices.Equal(got, want) {
