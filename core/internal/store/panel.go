@@ -85,13 +85,18 @@ func ReadPanel(ctx context.Context, dir string, wait time.Duration, program stri
 		return nil, err
 	}
 	defer func() { err = errors.Join(err, db.Close()) }()
+	return readRecords(ctx, db, program)
+}
+
+// readRecords reads everything at one moment.
+func readRecords(ctx context.Context, db *sql.DB, program string) (*PanelRecords, error) {
 	tx, err := db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	if err != nil {
 		return nil, busy(err)
 	}
 	defer func() { _ = tx.Rollback() }()
 	p := &panelRead{tx: tx, program: program, sessions: map[string]panelSession{}}
-	for _, read := range []func(context.Context) error{p.readSessions, p.readLive, p.readWorkers, p.readItems, p.readQuestions} {
+	for _, read := range []func(context.Context) error{p.unmigrated, p.readSessions, p.readLive, p.readWorkers, p.readItems, p.readQuestions} {
 		if err := read(ctx); err != nil {
 			return nil, busy(err)
 		}
@@ -155,6 +160,17 @@ type panelRead struct {
 	program  string
 	sessions map[string]panelSession
 	out      PanelRecords
+}
+
+// unmigrated refuses a store another process has migrated since its schema was
+// checked. A schema only grows.
+func (p *panelRead) unmigrated(ctx context.Context) error {
+	var have int
+	err := p.tx.QueryRowContext(ctx, "PRAGMA user_version").Scan(&have)
+	if err == nil && have != len(migrations) {
+		err = ErrNewerStore
+	}
+	return err
 }
 
 func (p *panelRead) readSessions(ctx context.Context) error {

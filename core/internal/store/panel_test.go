@@ -505,6 +505,23 @@ func TestThePanelMakesAndMigratesNoStore(t *testing.T) {
 	}
 }
 
+func TestThePanelReadsNoStoreMigratedAfterItWasOpened(t *testing.T) {
+	t.Parallel()
+	o := options(t)
+	s := open(t, o)
+	db, err := openPanel(t.Context(), o.Dir, panelBusy)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if err := s.exec(t.Context(), fmt.Sprintf("PRAGMA user_version = %d", len(migrations)+1)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := readRecords(t.Context(), db, "alpha"); !errors.Is(err, ErrNewerStore) {
+		t.Errorf("a store migrated since it was opened reads as %v", err)
+	}
+}
+
 func TestThePanelReadsNoStoreOfOtherMigrations(t *testing.T) {
 	t.Parallel()
 	o := options(t)
