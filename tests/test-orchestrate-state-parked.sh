@@ -492,14 +492,14 @@ repo="$tmp/doubt"
 spec="$repo/specs/demo"
 tasks="$spec/tasks.md"
 MAIN_ENTRIES='(none yet)'
-new_repo "$repo" 1 2 3 4 5 6 7 8 9 10
+new_repo "$repo" 1 2 3 4 5 6 7 8 9 10 11 12
 gitc "$repo" remote add origin https://example.invalid/demo.git
 
-for id in 1 2 3 4 5 6 7 8 9 10; do
+for id in 1 2 3 4 5 6 7 8 9 10 11 12; do
   on_branch "$id"
   add_entry "- **Task $id** — question"
   save "park"
-  case $id in 3 | 4 | 5 | 6 | 8 | 10) track "planwright/demo/task-$id" HEAD ;; esac
+  case $id in 3 | 4 | 5 | 6 | 8 | 10 | 11) track "planwright/demo/task-$id" HEAD ;; esac
   case $id in
     6 | 7)
       echo more >>"$repo/code.txt"
@@ -518,6 +518,8 @@ gitc "$repo" update-ref refs/heads/planwright/demo/task-7 refs/heads/planwright/
 lost_tip refs/heads/planwright/demo/task-6
 lost_tip refs/remotes/origin/planwright/demo/task-7
 echo unreadable >"$repo/.git/refs/heads/planwright/demo/task-8"
+gitc "$repo" symbolic-ref refs/heads/planwright/demo/task-11 refs/heads/gone
+gitc "$repo" symbolic-ref refs/remotes/origin/planwright/demo/task-12 refs/remotes/origin/gone
 
 cat >"$tmp/bin/gh" <<EOF
 #!/bin/sh
@@ -547,6 +549,8 @@ assert_task "$out" 7 in-progress branch-commits "origin's copy with its commit l
 assert_task "$out" 8 in-progress remote-branch-commits "a local copy git cannot read"
 assert_task "$out" 9 parked awaiting-input "a local copy alone, no pull request"
 assert_task "$out" 10 parked awaiting-input "two readable copies, no pull request"
+assert_task "$out" 11 in-progress remote-branch-commits "a local copy that names a ref which is gone"
+assert_task "$out" 12 in-progress branch-commits "origin's copy naming one"
 echo "ok: a copy of the branch that cannot be read is never passed over"
 
 : >"$tmp/gh-fails"

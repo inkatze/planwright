@@ -38,10 +38,10 @@
 #               `awaiting-input`; branch_parked). It holds no place, and a
 #               dep-hold record keeps it from being picked. Completion and a
 #               fresh marker outrank it. A branch with a copy that cannot be
-#               read or no single merge base is in progress, and so is one
-#               whose pull request is closed or merged into another branch;
-#               with an open one, or when the gh query failed, its origin
-#               ref must be here too.
+#               read or is a symbolic ref, or with no single merge base, is
+#               in progress, and so is one whose pull request is closed or
+#               merged into another branch; with an open one, or when the gh
+#               query failed, its origin ref must be here too.
 #   ready       no in-progress/completed evidence and every dependency is
 #               completed. A STALE marker (older than the staleness threshold,
 #               branch carrying no commits) no longer holds the task: a crashed
@@ -810,7 +810,10 @@ ref_parked() {
 branch_parked() {
   parked_why=""
   # Asking for the type reads each tip, so a lost commit or a broken ref is an
-  # error or a line of its own, never a copy left out.
+  # error or a line of its own. Only a symbolic ref to nothing is left out.
+  for bp_ref in "refs/heads/$1" "refs/remotes/origin/$1"; do
+    ! git -C "$repo_root" symbolic-ref --quiet "$bp_ref" >/dev/null 2>&1 || return 1
+  done
   bp_refs=$(git -C "$repo_root" for-each-ref --format='%(objecttype) %(refname)' \
     "refs/heads/$1" "refs/remotes/origin/$1" 2>&1) || return 1
   case $bp_refs in
