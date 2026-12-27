@@ -208,6 +208,8 @@ helper read --repo 'acme/web/../x' --pr 7 --head "$head"
 expect_rc "a malformed repository is a usage error" 2
 helper read --repo acme/web --pr 7 --head "$head" --only comments
 expect_rc "an evidence kind it cannot read alone is a usage error" 2
+helper read --repo acme/web --pr 7 --head "$head" --only ''
+expect_rc "so is an empty one, never the wider read" 2
 helper judge --evidence "$tmp/absent"
 expect_rc "an unreadable evidence file is no verdict" 1
 printf 'check\tPR-Agent\tSUCCESS\n' >"$tmp/nohead"

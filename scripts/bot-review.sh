@@ -265,7 +265,7 @@ case ${1:-} in
   *) usage ;;
 esac
 shift
-repo='' pr='' head='' secs=0 only='' evidence=''
+repo='' pr='' head='' secs=0 only=all evidence=''
 while [ "$#" -gt 0 ]; do
   [ "$#" -ge 2 ] || usage
   case $verb:$1 in
@@ -273,7 +273,10 @@ while [ "$#" -gt 0 ]; do
     read:--pr) pr=$2 ;;
     read:--head) head=$2 ;;
     read:--read-seconds) secs=$2 ;;
-    read:--only) [ "$2" = cubic ] && only=$2 || usage ;;
+    read:--only)
+      [ "$2" = cubic ] || usage
+      only=$2
+      ;;
     judge:--evidence) evidence=$2 ;;
     *) usage ;;
   esac
