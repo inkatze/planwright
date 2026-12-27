@@ -519,8 +519,14 @@ func (say speaker) ready(items []store.Item) []Line {
 			title = "a pull request"
 		}
 		m := pullRef.FindStringSubmatch(it.Refers)
-		if len(m) == 0 || redact.Text(m[1]) != m[1] {
-			out = append(out, Line{Kind: Unknown, Of: Ready, Text: "Whether this is ready to merge is not known, its record names no pull request: " + title})
+		lacks := ""
+		if len(m) == 0 {
+			lacks = "its record names no pull request"
+		} else if redact.Text(m[1]) != m[1] {
+			lacks = "its repository's name reads as a credential"
+		}
+		if lacks != "" {
+			out = append(out, Line{Kind: Unknown, Of: Ready, Text: "Whether this is ready to merge is not known, " + lacks + ": " + title})
 			continue
 		}
 		title = fmt.Sprintf("%s (#%s in %s)", title, m[3], m[2])

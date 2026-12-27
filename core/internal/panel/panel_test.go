@@ -457,7 +457,7 @@ func TestEachReadyPullRequestHasOneLine(t *testing.T) {
 		"unknown ready|Whether this is ready to merge is not known, its record names no commit: Fix the gadget (#9 in acme/widgets)|",
 		"unknown ready|Whether this is ready to merge is not known, its record names no pull request: Names none|",
 		"unknown ready|Whether this is ready to merge is not known, its record names no pull request: Names one too long|",
-		"unknown ready|Whether this is ready to merge is not known, its record names no pull request: Names a credential|")
+		"unknown ready|Whether this is ready to merge is not known, its repository's name reads as a credential: Names a credential|")
 }
 
 func TestTheSessionsOfOneUnitShareItsLine(t *testing.T) {
