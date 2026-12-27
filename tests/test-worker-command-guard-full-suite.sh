@@ -166,7 +166,6 @@ REAL_HOOK=$HOOK
 DENIED=$SANDBOX/denied
 mkdir -p "$DENIED"
 cp -R "$GUARD_ROOT/scripts" "$GUARD_ROOT/config" "$DENIED/"
-fixture_commit "$DENIED" . || exit 1
 HOOK=$DENIED/scripts/worker-command-guard.sh
 under "$KEPT"
 assert_allow "the copied profile approves the line" "$LINE" Bash "$WT"
