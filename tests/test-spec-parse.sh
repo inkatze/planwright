@@ -1246,6 +1246,31 @@ case $got in *' worded ...') ;; *) fail "a long entry is cut inside a word: '$go
 entry_change "- **Task 1** x$long" "- **Task 1** x$long\\n  more" >"$tmp/long.out" || fail "a change past the cut is not seen"
 got=$(entry_change '(none yet)' '- **Task 1** —\n  - first\n   - second') || fail "an entry that starts on its second line is not seen"
 [ "$got" = "- first - second" ] || fail "an entry that starts on its second line reads '$got'"
+got=$(entry_change '(none yet)' '- **Task 1** — why\n\n  and more') || fail "an entry of two paragraphs is not read"
+[ "$got" = "why and more" ] || fail "an entry of two paragraphs reads '$got'"
+got=$(entry_change '(none yet)' '- **Task 1.10** — why' 1.10) || fail "the entry of task 1.10 is not read"
+[ "$got" = why ] || fail "the entry of task 1.10 reads '$got'"
+for lead in '— ' '– ' '- ' ': ' ':'; do
+  got=$(entry_change '(none yet)' "- **Task 1** ${lead}why - so \t") || fail "an entry after '$lead' is not read"
+  [ "$got" = "why - so" ] || fail "an entry after '$lead' reads '$got'"
+done
+# The cut starts past 500 bytes.
+words=$(awk 'BEGIN { for (i = 1; i <= 100; i++) printf " four" }')
+got=$(entry_change '(none yet)' "- **Task 1** —$words x") || fail "an entry of 501 bytes is not read"
+[ "$got" = "${words# } ..." ] || fail "an entry of 501 bytes reads '$got'"
+got=$(entry_change '(none yet)' "- **Task 1** — x${words# }") || fail "an entry of 500 bytes is not read"
+[ "$got" = "x${words# }" ] || fail "an entry of 500 bytes reads '$got'"
+got=$(entry_change '(none yet)' "- **Task 1** — $(printf '%s' "$words" | tr ' ' x)y") || fail "an entry of one long word is not read"
+[ "$got" = "$(printf '%s' "$words" | tr ' ' x) ..." ] || fail "an entry of one long word reads '$got'"
+# Every line of both files ends in CR LF.
+entry_file '(none yet)' | awk '{ printf "%s\r\n", $0 }' >"$tmp/entry-old.md"
+entry_file '- **Task 1** — why\n  and more' | awk '{ printf "%s\r\n", $0 }' >"$tmp/entry-new.md"
+got=$(spec_parse_entry_change "$tmp/entry-old.md" "$tmp/entry-new.md" 1) || fail "an entry in a CRLF file is not read"
+[ "$got" = "why and more" ] || fail "an entry in a CRLF file reads '$got'"
+rc=0
+spec_parse_entry_change "$tmp/entry-old.md" "$tmp/entry-new.md" 2>"$tmp/usage.err" || rc=$?
+[ "$rc" -eq 2 ] || fail "a missing task id exits $rc, expected 2"
+grep -q 'usage: spec_parse_entry_change' "$tmp/usage.err" || fail "a missing task id prints no usage"
 # A version 1 block under the section: what ends a line of it is not nothing.
 block='### Task 3 — c\n\n- **Dependencies:** 1,\n  2'
 got=$(entry_change "$block" "$block\\n\\n- **Task 1** — why") || fail "an entry below a task's block is not the only change"
@@ -1267,10 +1292,13 @@ done <<'EOF'
 (none yet)|- **Task 1** x\n- **Task 1** y|a second entry
 (none yet)|- **Task 1.1** x|another task's entry
 (none yet)|- **Task 1** x\n\n```\nexample\n```|a fenced example beside it
+- **Task 2** y|- **Task 2** y\n  - **Task 1** x|an entry inside another's
+- **Task 1** x\n- **Task 2** y\n  one|- **Task 1** z\n- **Task 2** y\n  two|a change to another's entry below it
 (none yet)|- **Task 1** x\n\n```|a fence left open
 - **Task 1** x\n```\nexample\n```\n  one|- **Task 1** x\n```\nexample\n```\n  two|a line below a fenced example
 EOF
-[ "$rows" -eq 8 ] || fail "$rows of 8 entry rows ran"
+[ "$rows" -eq 10 ] || fail "$rows of 10 entry rows ran"
+if got=$(entry_change '(none yet)' '- **Task 1.10** — why' 1.1); then fail "the entry of task 1.10 reads as task 1.1's: '$got'"; fi
 # Outside the entry only its own screen refuses each of the next two: a fence
 # left open in both files, and a NUL under an awk that ends the line there.
 if got=$(entry_change '(none yet)\n\n## Notes\n\n```\nopen' '- **Task 1** x\n\n## Notes\n\n```\nopen'); then
