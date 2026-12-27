@@ -78,7 +78,7 @@ read_records='
       | if $n == 0 then [null] else . end | .[] | "\($at)\t\($id)\t\($n)\t\(tojson)"
     end'
 
-# records <conversation>: read_records over the lines that can match, each
+# records <conversation> <out>: read_records over the lines that can match, each
 # behind the byte it starts at. Tool results are user records too, by far the
 # largest, and never a message; the text of a message cannot spell the
 # pattern, every quote in it being escaped.
@@ -87,7 +87,7 @@ records() {
     (index($0, "\"type\":\"user\"") || index($0, "\"queued_command\"")) && !index($0, "\"type\":\"tool_result\"") {
       printf "%d\t%s\n", at, $0
     }
-    { at += length($0) + 1 }' "$1" | jq -R -r "$read_records"
+    { at += length($0) + 1 }' "$1" >"$work/matched" && jq -R -r "$read_records" "$work/matched" >"$2"
 }
 
 work=''
@@ -104,7 +104,8 @@ scratch() {
 # one's uuid, each a text block of its own (measured on 2.1.358). The others
 # are found by their text, only in such a record and only past the place the
 # instruction was sent at: the same words may have been read before. Equal
-# texts are counted, never guessed apart.
+# texts are counted, never guessed apart, but for one read by itself: its id
+# says so, and no record of several speaks for it.
 judge() {
   set +f
   : >"$work/kept"
@@ -120,12 +121,12 @@ judge() {
   done
   set -f
   [ -s "$work/kept" ] || return 0
-  records "$1" >"$work/records" || die 'the conversation file cannot be read' 3
+  records "$1" "$work/records" || die 'the conversation file cannot be read' 3
   awk -F '\t' '
     { text = $0; for (i = 1; i <= 3; i++) text = substr(text, index(text, "\t") + 1) }
     FILENAME == ARGV[1] { n++; from[n] = $1; ids[n] = $2; txt[n] = text; next }
     $2 == "!" { broken = 1; next }
-    { by[$2] = 1; if ($3 > 1) { r++; at[r] = $1; said[r] = text } }
+    { by[$2] = 1; if ($3 > 1) { r++; at[r] = $1; said[r] = text; several[$2] = 1 } }
     END {
       for (i = 1; i <= n; i++) {
         v = "unread"
@@ -134,7 +135,7 @@ judge() {
           # As many copies of a text were read as the file holds of it since
           # the first of them was sent.
           low = from[i]; mine = 0; sure = 0; times = 0
-          for (j = 1; j <= n; j++) if (txt[j] == txt[i]) {
+          for (j = 1; j <= n; j++) if (txt[j] == txt[i] && (!(ids[j] in by) || ids[j] in several)) {
             mine++
             if (ids[j] in by) sure++
             if (from[j] == "-") low = "-"
@@ -156,7 +157,7 @@ case $verb in
     { [ $# -eq 1 ] && valid_id "$1"; } || usage
     base=${CLAUDE_CONFIG_DIR:-${HOME:-}/.claude}/projects
     [ -d "$base" ] || die 'no conversation folder' 3
-    found=$(find "$base" -mindepth 2 -maxdepth 2 -type f -name "$1.jsonl" -print 2>/dev/null)
+    found=$(find -H "$base" -mindepth 2 -maxdepth 2 -type f -name "$1.jsonl" -print 2>/dev/null)
     case $found in
       '') die 'the session has no conversation file' 3 ;;
       *'
@@ -171,13 +172,15 @@ case $verb in
     scratch
     # The cheap look first: a conversation is long and most looks find nothing.
     grep -F -- "\"$2\"" "$1" >"$work/lines" || exit 1
-    records "$work/lines" | awk -F '\t' -v id="$2" '$2 == id { found = 1 } END { exit !found }' || exit 1
+    records "$work/lines" "$work/records" || die 'the conversation file cannot be read' 3
+    awk -F '\t' -v id="$2" '$2 == id { found = 1 } END { exit !found }' "$work/records" || exit 1
     ;;
   read)
     [ $# -eq 2 ] || usage
     readable "$1" || die 'the conversation file cannot be read' 3
     scratch
-    if whole "$1"; then judge "$1" "$2"; else judge "$1" "$2" | sed 's/^unread /open /'; fi
+    judge "$1" "$2" >"$work/judged" || die 'the kept instructions cannot be judged' 3
+    if whole "$1"; then cat "$work/judged"; else sed 's/^unread /open /' "$work/judged"; fi
     ;;
   waiting)
     { [ $# -eq 5 ] && valid_from "$2" && valid_from "$5"; } || usage
@@ -189,7 +192,7 @@ case $verb in
       printf 'open the conversation file ends in the middle of a record\n'
       exit 0
     }
-    judge "$1" "$3" >"$work/judged"
+    judge "$1" "$3" >"$work/judged" || die 'the kept instructions cannot be judged' 3
     sed -n 's/^open /open instruction /p' "$work/judged"
 
     # A message held back for approval is in the event stream alone, as
@@ -197,7 +200,8 @@ case $verb in
     # `released` is known to end a hold; any other state counts as held.
     #
     # A last line still being written is left for the next look at the stream.
-    tail -c "+$(($5 + 1))" "$4" | grep -F -e '"peer_message_hold"' -e '"command_lifecycle"' >"$work/events" || :
+    tail -c "+$(($5 + 1))" "$4" | grep -F -e '"peer_message_hold"' -e '"command_lifecycle"' >"$work/events" \
+      || [ $? = 1 ] || die 'the event stream cannot be read' 3
     jq -R -r 'fromjson
       | if .type == "system" and .subtype == "peer_message_hold" then "hold\t\(.hold_id // "-")\t\(.state // "-")"
         elif .type == "command_lifecycle" then "life\t\(.command_uuid // "-")\t\(.state // "-")" else empty end' \

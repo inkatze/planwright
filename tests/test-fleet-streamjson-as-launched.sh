@@ -30,7 +30,7 @@ relay="[planwright tower relay -> $w]/"
 printf 'staged\n' >"$wt/staged" && git -C "$wt" add staged
 printf 'changed\n' >>"$wt/tracked"
 printf 'mine\n' >"$wt/untracked"
-launch SHIM_HOW='2:file 3:ack' SHIM_FREEZE_AT=3 SHIM_BUSY=1 -- -- --model opus --effort high --add-dir '/a b' \
+launch SHIM_HOW='2:file 3:ack' SHIM_FREEZE_AT=3 SHIM_BUSY=1 -- --mise-task-edit -- --model opus --effort high --add-dir '/a b' \
   || fail "setup: the launch failed: $(cat "$tmp/err")"
 steer 'read without a receipt' || fail "setup: $(cat "$tmp/err")"
 steer 'receipt only' || fail "setup: $(cat "$tmp/err")"
@@ -41,6 +41,9 @@ lines' || fail "setup: $(cat "$tmp/err")"
 steer '/planwright:polish now' --retask 'made up for this test' || fail "setup: $(cat "$tmp/err")"
 grep -q "$receipt" "$wdir/steer-acks" || fail "setup: the receipt is not there"
 argv=$(tail -n 1 "$rec/argv")
+case $argv in *"--settings $wdir/worker-settings.json"*) ;; *) fail "setup: the opt-in's own profile is not in use: $argv" ;; esac
+opt_in=$(cat "$wdir"/planwright-opt-in.*) || fail "setup: the opt-in is not recorded"
+cp "$wdir/worker-settings.json" "$tmp/profile" || fail "setup: the opt-in has no profile"
 tree >"$tmp/tree" && parts >"$tmp/parts"
 policy=$(cat "$home"/session-records/*.record)
 first_owner=$(owner)
@@ -54,6 +57,8 @@ alive "$old" && fail "a1: the first process still runs"
 [ "$(tail -n 1 "$rec/argv")" = "$argv --resume $sid" ] || fail "a1: resumed with $(tail -n 1 "$rec/argv"), launched with $argv"
 parts | cmp -s - "$tmp/parts" || fail "a1: the launch record differs: $(parts | diff - "$tmp/parts" | cut -c1-80)"
 [ "$(cat "$home"/session-records/*.record)" = "$policy" ] || fail "a1: the session record changed"
+{ [ "$(cat "$wdir"/planwright-opt-in.*)" = "$opt_in" ] && cmp -s "$tmp/profile" "$wdir/worker-settings.json"; } \
+  || fail "a1: the opt-in or its profile changed"
 [ "$(owner)" = "$first_owner" ] && [ -n "$first_owner" ] || fail "a1: the owner is $(owner), was $first_owner"
 [ "$(tail -n 1 "$rec/env")" = 'token=<unset>' ] || fail "a1: the session was given the restart's token"
 tree | cmp -s - "$tmp/tree" || fail "a1: the worktree changed"
@@ -66,9 +71,7 @@ said "$size" >"$tmp/said"
 sed -n 1p "$tmp/said" | grep -q "^\[planwright restart -> $w\]/This session was restarted\." || fail "a1: the first message is $(sed -n 1p "$tmp/said")"
 printf '%s\n' "${relay}receipt only" "${relay}two/lines" "${relay}/planwright:polish now" >"$tmp/want"
 sed 1d "$tmp/said" | cmp -s - "$tmp/want" || fail "a1: the instructions came as $(sed 1d "$tmp/said")"
-later=$(($(date +%s) + 5000))
-sj -- alarm-scan --now "$later" >"$tmp/scan" 2>&1
-! grep -q steer-lost "$tmp/scan" || fail "a1: an unread report follows: $(cat "$tmp/scan")"
+no_unread_report a1
 [ "$(grep -c "made up for this test" "$home"/*/retask* "$home"/retask* 2>/dev/null | awk -F: '{ n += $NF } END { print n + 0 }')" -ge 2 ] \
   || fail "a1: the override was not logged again"
 echo "ok: a1 the fixed message, then each unread instruction once, whole and in order (REQ-H1.7, REQ-H1.8)"

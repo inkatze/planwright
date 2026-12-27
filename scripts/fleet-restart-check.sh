@@ -32,8 +32,8 @@ usage:
       that
   fleet-restart-check.sh compare <out-dir> <worktree> <conversation>
       print the name of each difference, one per line: `the head`, `the
-      branch`, `the index`, `the start of the conversation file`, or `the file
-      <path>`. A conversation that only grew, and an index git refreshed
+      branch`, `the index`, `the start of the conversation file`, `the
+      worktree, which cannot be read`, or `the file <path>`. A conversation that only grew, and an index git refreshed
       without changing an entry, are no difference
 USAGE
   exit 2
@@ -75,6 +75,8 @@ work_files() {
       out=$1; shift
       for p; do
         n=$(printf "%s" "$p" | tr "\000-\037\177" "?")
+        # A name that starts with a dash is no option.
+        p=./$p
         if [ -L "$p" ]; then
           l=$(readlink "$p") || exit 1
           printf "link %s %s\n" "$(printf "%s" "$l" | cksum | tr " " "-")" "$n" >>"$out.rows"
@@ -114,14 +116,20 @@ tree_state() {
     return
   fi
   # An unborn branch has no head, which is a state like any other.
-  gitw rev-parse --verify --quiet HEAD >"$1/head" || printf 'none\n' >"$1/head"
-  gitw symbolic-ref --quiet HEAD >"$1/branch" || printf 'detached\n' >"$1/branch"
+  gitw rev-parse --verify --quiet HEAD >"$1/head" || printf 'none\n' >"$1/head" || return 1
+  gitw symbolic-ref --quiet HEAD >"$1/branch" || printf 'detached\n' >"$1/branch" || return 1
   { gitw ls-files -z --stage && gitw ls-files -z -v; } >"$1/index.z" || return 1
   sha <"$1/index.z" >"$1/index" || return 1
   work_files "$1/files"
 }
 
 wc_c() { wc -c <"$1" | tr -d ' '; }
+
+# differs <name>: one line of what compare prints. A difference that cannot be
+# written down must not read as none.
+differs() {
+  printf '%s\n' "$1" >>"$now/differences" || die 'the comparison cannot be written' 3
+}
 
 case ${1:-} in
   take)
@@ -163,22 +171,24 @@ case ${1:-} in
     trap 'rm -rf -- "$now"' EXIT
     trap 'exit 130' INT
     trap 'exit 143' TERM HUP
-    : >"$now/differences"
+    : >"$now/differences" || die 'the comparison cannot be written' 3
     IFS='	' read -r size digest <"$was/conversation" || die 'the record cannot be read' 3
     if [ ! -f "$conversation" ] || [ ! -r "$conversation" ] || [ "$(wc_c "$conversation")" -lt "$size" ] \
       || { got=$(head -c "$size" "$conversation" | sha) && [ "${got%% *}" != "$digest" ]; }; then
-      printf 'the start of the conversation file\n' >>"$now/differences"
+      differs 'the start of the conversation file'
     fi
     if tree_state "$now"; then
       for f in head branch index; do
-        cmp -s "$was/$f" "$now/$f" || printf 'the %s\n' "$f" >>"$now/differences"
+        cmp -s "$was/$f" "$now/$f" || differs "the $f"
       done
       # A line in one list alone: the file changed, came or went.
-      sort "$was/files" "$now/files" | uniq -u | awk '{ sub(/^[^ ]* [^ ]* /, ""); print "the file " $0 }' | sort -u >>"$now/differences"
+      { sort "$was/files" "$now/files" >"$now/both" && uniq -u "$now/both" >"$now/single" \
+        && awk '{ sub(/^[^ ]* [^ ]* /, ""); print "the file " $0 }' "$now/single" >"$now/named" \
+        && sort -u "$now/named" >>"$now/differences"; } || die 'the comparison cannot be written' 3
     else
-      printf 'the worktree, which cannot be read\n' >>"$now/differences"
+      differs 'the worktree, which cannot be read'
     fi
-    cat "$now/differences"
+    cat "$now/differences" || die 'the comparison cannot be read' 3
     [ ! -s "$now/differences" ] || exit 1
     ;;
   *) usage ;;

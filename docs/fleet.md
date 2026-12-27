@@ -1677,7 +1677,9 @@ itself.
 **What a launch records.** Every launch and resume writes `launch-record` in
 the worker's state directory, and one that cannot be written fails the launch.
 An as-launched relaunch works the same facts out again and refuses when one
-differs, naming it. It compares:
+differs, naming it. The owner the launch recorded has to be the one the
+registry names, so a session launched by a caller that gave its tower's session
+id or process id, and no `PLANWRIGHT_TOWER_ID`, is refused. It compares:
 
 - the settings profile and the permission policy of the session record, by
   content, and whether the session runs in the sandbox;
@@ -1702,7 +1704,11 @@ Each of these is kept as a digest under a private key made on that machine, so
 the record shows no settings, no folder and no address, and no notice prints a
 digest. The owner, the model, the effort and the arguments given after `--` are
 kept as they were given, a path among them included, because the resume needs
-them back. The state directory is readable by its owner only.
+them back. The state directory is readable by its owner only. The key is
+`launch-record.key` in the fleet home, made by the first launch that needs it;
+without it no session launched before can be brought back this way. A managed
+settings folder in another place than Claude Code's own is named by
+`PLANWRIGHT_MANAGED_SETTINGS_DIR`, which adds that folder to the comparison.
 
 **What it checks before the stop.** The conversation file has to hold the
 launch message and has to show, for each steer, whether the session read it. A
@@ -1731,16 +1737,18 @@ a receipt alone does not count.
 
 **When it does not get to its end.** Each of these is said on stderr and as an
 item in the decision queue, naming instructions by their id and never by their
-text:
+text. A relaunch killed outright says nothing: the next verb that is refused
+does.
 
 - Something differs after the resume, or the session names itself by another
-  id: nothing is repaired, and every message is held. Look at what is named,
+  id (exit `5`): nothing is repaired, and every message is held. Look at what is named,
   then send them with `fleet-streamjson.sh release <worker>`, typed in a
   terminal of your own. It refuses a session and an unattended pass, and does
-  nothing when no message is held.
-- The stop ended only part of the session (exit `6`), the resume failed, the
-  session did not read the fixed message, or the restart was cut off (exit
-  `5`): the restart stands half-way, and nothing retries it. To give it up,
+  nothing when no message is held. Once the session has ended they cannot be
+  released; give the restart up as below.
+- The stop ended only part of the session (exit `6`), the resume failed or the
+  session did not read the fixed message (exit `5`), or a signal cut the
+  restart off (the signal's own exit code): the restart stands half-way, and nothing retries it. To give it up,
   remove the `restart` file in the worker's state directory; then `stop`,
   `recover` and `relaunch` work as usual. An instruction the report names may
   have been read all the same, so look before you send it again.

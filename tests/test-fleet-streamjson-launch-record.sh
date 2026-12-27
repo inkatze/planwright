@@ -9,7 +9,10 @@
 #       file holds it; a receipt alone never removes it.
 #   w4 (REQ-H1.7): a steer that was not delivered is not kept.
 #   w5 (REQ-H1.8): a resume adds its own start and versions; a fresh launch
-#       keeps nothing of the session before it.
+#       keeps nothing of the session before it, its place in the
+#       conversation included, but for the receipts a restart answered for.
+#   w6 (REQ-H1.7): a fresh launch that is refused leaves what was kept of the
+#       session before it.
 unset CDPATH
 here=$(cd "$(dirname "$0")" && pwd)
 # shellcheck source=tests/lib/fleet-as-launched-fixture.sh
@@ -70,11 +73,31 @@ if steer 'to nobody'; then fail "w4: a steer to a stopped session was delivered"
 [ "$(find "$wdir/kept" -name '*.frame' | wc -l | tr -d ' ')" = "$n" ] || fail "w4: an undelivered steer was kept"
 echo "ok: w4 a steer that was not delivered is not kept (REQ-H1.7)"
 
+cp "$wdir/launch-message" "$tmp/message"
+mv "$wdir/launch-record" "$tmp/record" && mkdir "$wdir/launch-record"
+rc=0
+sj -- launch "$w" fleet-autonomy:task-17 --prompt-file "$tmp/prompt" --cwd "$wt" >"$tmp/out" 2>"$tmp/err" || rc=$?
+[ "$rc" = 2 ] || fail "w6: setup: the launch exits $rc, want 2: $(cat "$tmp/err")"
+rmdir "$wdir/launch-record" && mv "$tmp/record" "$wdir/launch-record"
+cmp -s "$tmp/message" "$wdir/launch-message" || fail "w6: a refused launch replaced the launch message's id"
+[ "$(find "$wdir/kept" -name '*.frame' | wc -l | tr -d ' ')" = "$n" ] || fail "w6: a refused launch dropped what was kept"
+echo "ok: w6 a refused launch leaves what was kept of the earlier session (REQ-H1.7)"
+
+printf 'answered-for\n' >"$wdir/steers-settled"
 sid=22222222-2222-3333-4444-555555555555
 conv=$claude/projects/work/$sid.jsonl
 launch || fail "w5: the second launch failed: $(cat "$tmp/err")"
 [ -z "$(find "$wdir/kept" -name '*.frame')" ] || fail "w5: a fresh launch kept the earlier session's steers"
 [ "$(field model)" = '' ] || fail "w5: a fresh launch kept the earlier launch's model"
+grep -qx answered-for "$wdir/steers-settled" || fail "w5: a fresh launch forgot what a restart answered for"
+sj -- stop "$w" --grace 2 >"$tmp/out" || fail "w5: the stop failed"
+sid=33333333-2222-3333-4444-555555555555
+rm -rf "$rec" && mkdir -p "$rec"
+sj SHIM_DEAF=1 -- launch "$w" fleet-autonomy:task-17 --prompt-file "$tmp/prompt" --cwd "$wt" >"$tmp/out" 2>"$tmp/err" \
+  || fail "w5: the launch of a silent session failed: $(cat "$tmp/err")"
+[ -s "$conv" ] || fail "w5: setup: the earlier session has no conversation"
+steer 'before it named itself' || fail "w5: the early steer failed: $(cat "$tmp/err")"
+[ "$(cat "$wdir/kept/$steer_id.from")" = 0 ] || fail "w5: an early steer took its place from the earlier session: $(cat "$wdir/kept/$steer_id.from")"
 echo "ok: w5 a fresh launch keeps nothing of the session before it (REQ-H1.8)"
 sj -- stop "$w" --grace 2 >"$tmp/out" || fail "w5: the stop failed"
 

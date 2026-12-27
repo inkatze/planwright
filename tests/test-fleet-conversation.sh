@@ -5,8 +5,10 @@
 #
 #   v1  read in a turn of its own, read in the middle of one, and unread
 #   v2  several read together keep one id: the others are found by their text
-#   v3  equal texts are counted; a count that decides nothing leaves them open
-#   v4  a file ending inside a record leaves open what it does not show
+#   v3  equal texts are counted; a count that decides nothing leaves them open,
+#       and one read by itself takes nothing from the count
+#   v4  a file ending inside a record leaves open what it does not show, and
+#       hides no failure
 #   v5  a queue the kept instructions explain is no other sender's; one more is
 #   v6  the queue counts from where the latest run began
 #   v7  a held message: held refuses, released allows, an unknown state and one
@@ -15,7 +17,8 @@
 #   v9  a tool result or a message quoting an id is no reading of it
 #   v11 a text read before the instruction was sent, or in a record of one
 #       message, is no reading of it, and neither is one whose place is unknown
-#   v10 the session's one conversation file is found, a second one refused
+#   v10 the session's one conversation file is found, behind a linked folder
+#       too, a second one refused
 #
 # Hermetic; runs standalone under /bin/bash (bash 3.2).
 set -u
@@ -116,6 +119,15 @@ reads 'read b,unread a,'
 turn x 'same' 'other'
 reads 'open a,open b,'
 waits 'open instruction a,open instruction b,'
+for alone in turn midturn; do
+  reset
+  keep a 'same'
+  keep c 'other'
+  keep b 'same'
+  turn c 'same' 'other'
+  "$alone" b 'same'
+  reads 'read a,read b,read c,'
+done
 printf 'ok: v3 equal texts are counted, never guessed apart\n'
 
 case_id=v4
@@ -130,6 +142,10 @@ reset
 keep b 'two'
 printf '{"type":"user","uuid":"b","mess\n' >>"$conv"
 reads 'open b,'
+printf '{"type":"user","uuid":"b","mess' >>"$conv"
+printf 'no frame\n' >"$kept/b.frame"
+cv read "$conv" "$kept" >"$tmp/said" 2>/dev/null
+[ $? = 3 ] || fail "v4: an unreadable instruction beside a cut record must be exit 3, said: $(cat "$tmp/said")"
 printf 'ok: v4 a cut record leaves open what the file does not show\n'
 
 case_id=v5
@@ -263,6 +279,9 @@ mkdir -p "$tmp/cfg/projects/-x" "$tmp/cfg/projects/-y"
 : >"$tmp/cfg/projects/-x/11-22.jsonl"
 out=$(CLAUDE_CONFIG_DIR="$tmp/cfg" cv file 11-22) || fail "v10: the file must be found"
 [ "$out" = "$tmp/cfg/projects/-x/11-22.jsonl" ] || fail "v10: got $out"
+mkdir "$tmp/linked" && ln -s "$tmp/cfg/projects" "$tmp/linked/projects"
+out=$(CLAUDE_CONFIG_DIR="$tmp/linked" cv file 11-22) || fail "v10: the file behind a linked folder must be found"
+[ "$out" = "$tmp/linked/projects/-x/11-22.jsonl" ] || fail "v10: behind a linked folder: got $out"
 : >"$tmp/cfg/projects/-y/11-22.jsonl"
 CLAUDE_CONFIG_DIR="$tmp/cfg" cv file 11-22 >/dev/null 2>&1
 [ $? = 3 ] || fail "v10: two files for one session must be refused"

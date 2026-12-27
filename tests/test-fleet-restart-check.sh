@@ -10,6 +10,9 @@
 #   k4  what cannot be recorded fails: a gone process, an unreadable file, no
 #       conversation, no room, and a record past its time limit
 #   k5  a record cut short is never compared with; a plain folder is recorded
+#   k6  a comparison that cannot be written down is an error, never `no
+#       difference`
+#   k7  a name that starts with a dash is recorded like any other
 #
 # Hermetic; runs standalone under /bin/bash (bash 3.2).
 set -u
@@ -119,6 +122,29 @@ case ",$(printf '%s' "$out" | tr '\n' ',')," in
   *) fail "k2: a new commit must name the head, got: $out" ;;
 esac
 printf 'ok: k2 each difference is named\n'
+
+take || fail "k6: setup: the record could not be taken"
+printf 'once more\n' >"$wt/tracked"
+(
+  trap '' XFSZ
+  ulimit -f 0
+  compare 2>/dev/null
+)
+rc=$?
+[ "$rc" = 3 ] || fail "k6: with no room for the comparison it must be exit 3, got $rc"
+printf 'changed\n' >"$wt/tracked"
+printf 'ok: k6 a comparison with no room is no clean one\n'
+
+ln -s target "$wt/-n"
+git -c init.defaultBranch=main init -q "$wt/-x" || fail "k7: cannot create the inner repository"
+printf 'inner\n' >"$wt/-x/file"
+take || fail "k7: a name that starts with a dash stopped the record"
+rm "$wt/-n" && ln -s elsewhere "$wt/-n"
+printf 'other\n' >"$wt/-x/file"
+out=$(compare | sort | tr '\n' ',')
+[ "$out" = 'the file -n,the file -x/,' ] || fail "k7: expected both names, got $out"
+rm -rf "$wt/-n" "$wt/-x"
+printf 'ok: k7 a name that starts with a dash is recorded\n'
 
 refused() { # <what> <args of take>...
   rf_what=$1

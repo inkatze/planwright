@@ -4033,11 +4033,6 @@ cmd_launch() {
       rm -f "$init_msg"
       exit 2
     }
-    { record_tier_field "$dir" launch-message "$bi_id" && kept_reset "$dir"; } || {
-      rm -f "$init_msg"
-      printf '%s\n' "$me: refusing to launch $worker: its launch message cannot be recorded" >&2
-      exit 2
-    }
   fi
 
   # An opted-in worker passes a profile generated for this launch from the
@@ -4267,6 +4262,11 @@ exec "$@"' record-broker "$script_dir/../libexec/planwright" "$sbx_spool" "$PWD"
     --sandbox-settings "$sbx_settings" --owner "$lr_owner" --model "$lr_model" --effort "$lr_effort" \
     --planwright "$lr_version" --args-file "$lr_args" </dev/null || lr_rc=$?
   rm -f "$lr_args"
+  # What was kept of an earlier session goes last, after every refusal: until
+  # then a recover can still bring that session back.
+  if [ "$lr_rc" -eq 0 ] && [ -z "$resume_sid" ]; then
+    { record_tier_field "$dir" launch-message "$bi_id" && kept_reset "$dir"; } || lr_rc=3
+  fi
   if [ "$lr_rc" -ne 0 ] || ! run_record "$dir" "$lr_kind" "$lr_version"; then
     rm -f "$init_msg"
     printf '%s\n' "$me: refusing to launch $worker: its launch record cannot be written" >&2
@@ -4822,6 +4822,9 @@ cmd_steer() {
   esac
 
   st_bound=$(input_write_bound)
+  # Before the lock, whose hold is short: a conversation that grows meanwhile
+  # only makes this place too early.
+  st_from=$(steer_from "$dir")
   journal_lock "$dir" || {
     rm -f "$st_snap"
     exit 2
@@ -4907,7 +4910,7 @@ cmd_steer() {
   # takes the mark with it.
   st_wait=0
   [ ! -e "$dir/.init.waiting" ] || st_wait=1
-  steer_store "$dir" "$st_id" "$st_frame" "$([ "$st_override" = 0 ] || printf '%s' "$st_retask")" \
+  steer_store "$dir" "$st_id" "$st_frame" "$st_from" "$([ "$st_override" = 0 ] || printf '%s' "$st_retask")" \
     || printf '%s\n' "$me: this steer cannot be kept: relaunch --as-launched will refuse worker $worker until its conversation shows the message as read" >&2
   st_why=$(frame_send "$dir" "$st_frame" "$st_bound")
   st_sent=$?
@@ -5224,6 +5227,14 @@ cmd_relaunch() {
         ;;
     esac
   done
+  # The stop refuses it too, but only once the restart has begun.
+  if [ "$rx_as$rx_has_grace" = 11 ]; then
+    load_stop_lib
+    stop_grace_ok "$rx_grace" || {
+      stop_grace_refusal
+      exit 2
+    }
+  fi
   dir=$(worker_dir "$worker") || exit 2
   [ -d "$dir" ] || {
     printf '%s\n' "$me: unknown worker $worker" >&2

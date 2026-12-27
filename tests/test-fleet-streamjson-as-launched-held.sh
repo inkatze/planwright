@@ -11,6 +11,8 @@
 #       terminal; a person's sends each message once, in order, and a second
 #       one sends nothing.
 #   e4 (REQ-H1.7): another session id in the first event holds them back too.
+#   e5 (REQ-H1.7): once the held session has ended, the refusals name the way
+#       out, and it works.
 unset CDPATH
 here=$(cd "$(dirname "$0")" && pwd)
 # shellcheck source=tests/lib/fleet-as-launched-fixture.sh
@@ -82,7 +84,8 @@ sj -- release "$w" >"$tmp/out" 2>"$tmp/err" </dev/null || rc=$?
 [ "$rc" = 3 ] || fail "e3: a release with no terminal exits $rc, want 3"
 for who in CLAUDECODE=1 PLANWRIGHT_SESSION_HANDLE=x PLANWRIGHT_WORKER_HANDLE=x PLANWRIGHT_MC_TOKEN=x; do
   rc=0
-  at_terminal env HOME="$tmp/home" PLANWRIGHT_FLEET_STATE_DIR="$home" "$who" /bin/sh "$SJ" release "$w" >"$tmp/out" 2>&1 || rc=$?
+  at_terminal env -u CLAUDECODE -u PLANWRIGHT_SESSION_HANDLE -u PLANWRIGHT_WORKER_HANDLE -u PLANWRIGHT_MC_TOKEN \
+    HOME="$tmp/home" PLANWRIGHT_FLEET_STATE_DIR="$home" "$who" /bin/sh "$SJ" release "$w" >"$tmp/out" 2>&1 || rc=$?
   [ "$rc" = 3 ] || fail "e3: a release under ${who%%=*} exits $rc, want 3: $(cat "$tmp/out")"
 done
 [ "$(wc -c <"$conv" | tr -d ' ')" = "$size" ] || fail "e3: a refused release sent something"
@@ -111,3 +114,13 @@ sj SHIM_SID=22222222-2222-3333-4444-555555555555 -- relaunch "$w" --as-launched 
 { grep -q 'another id' "$tmp/err" && grep -q "$(printf '%s' "$steer_id" | cut -c1-8)" "$tmp/err"; } || fail "e4: the report says $(cat "$tmp/err")"
 ! grep -q 'kept back' "$claude/projects/work/22222222-2222-3333-4444-555555555555.jsonl" || fail "e4: an instruction went to the other session"
 echo "ok: e4 another session id holds the instructions back (REQ-H1.7)"
+
+sj -- stop "$w" --grace 2 >"$tmp/out" || fail "e5: the stop failed"
+if release; then fail "e5: a release to an ended session was accepted"; fi
+grep -q "removing $wdir/restart" "$tmp/out" || fail "e5: the refused release names no way out: $(cat "$tmp/out")"
+rc=0
+sj -- recover "$w" --cwd "$wt" >"$tmp/out" 2>"$tmp/err" || rc=$?
+{ [ "$rc" = 3 ] && grep -q "removing $wdir/restart" "$tmp/err"; } || fail "e5: the refused recover exits $rc and says $(cat "$tmp/err")"
+rm "$wdir/restart"
+sj -- recover "$w" --cwd "$wt" >"$tmp/out" 2>"$tmp/err" || fail "e5: the way out does not work: $(cat "$tmp/err")"
+echo "ok: e5 a held restart whose session has ended can be given up (REQ-H1.7)"

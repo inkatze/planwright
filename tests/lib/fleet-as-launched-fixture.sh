@@ -154,6 +154,27 @@ steer() {
   steer_id=$(tail -n 1 "$wdir/steers" | cut -f4)
 }
 
+# no_unread_report <case>: once the turn ended and time passed, the scan reports
+# none of the worker's steers. Asked of a copy of its receipts: the same rows
+# without the settled ones have to be reported, or the silence shows nothing.
+no_unread_report() {
+  for nr_how in unsettled settled; do
+    nr_dir=$tmp/scan-$1-$nr_how/streamjson/$w
+    mkdir -p "$nr_dir"
+    for nr_f in steers steer-acks replay-since steers-settled; do
+      [ ! -f "$wdir/$nr_f" ] || cp "$wdir/$nr_f" "$nr_dir/" || fail "$1: setup: cannot copy $nr_f"
+    done
+    [ "$nr_how" = settled ] || rm "$nr_dir/steers-settled" || fail "$1: setup: nothing was settled"
+    printf 'result\tsuccess\t%s\n' "$(($(date +%s) + 10))" >"$nr_dir/result"
+    sj PLANWRIGHT_FLEET_STATE_DIR="$tmp/scan-$1-$nr_how" -- alarm-scan --now "$(($(date +%s) + 5000))" >"$tmp/scan" 2>&1
+    if [ "$nr_how" = unsettled ]; then
+      grep -q steer-lost "$tmp/scan" || fail "$1: setup: the scan reports nothing at all: $(cat "$tmp/scan")"
+    else
+      ! grep -q steer-lost "$tmp/scan" || fail "$1: an unread report follows: $(cat "$tmp/scan")"
+    fi
+  done
+}
+
 conv_holds() { grep -qF -- "$1" "$conv" 2>/dev/null; }
 pid_of() { cat "$wdir/$1" 2>/dev/null; }
 alive() { [ -n "$1" ] && kill -0 "$1" 2>/dev/null; }

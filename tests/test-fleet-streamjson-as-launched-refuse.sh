@@ -6,14 +6,17 @@
 #   b1 (REQ-H1.8): something it was launched with changed; each is named, and
 #       no path, address or digest is printed. Every part the launch record
 #       compares has its own case in tests/test-fleet-launch-record.sh.
-#   b2 (REQ-H1.8): a launch without the record, or without an owner's row.
+#   b2 (REQ-H1.8): a launch without the record, without an owner's row, or
+#       recorded under another owner than the registry's.
 #   b3 (REQ-H1.7): a conversation file that lacks the launch message, leaves an
 #       instruction open, or is not there; an instruction nobody kept.
 #   b4 (REQ-H1.7): an unread message of another sender, one held back, and an
 #       event stream that cannot be read.
-#   b5 (REQ-H1.7): a record before the stop that cannot be made in time.
+#   b5 (REQ-H1.7): a record before the stop that cannot be made in time, and a
+#       process table that cannot be read.
 #   b6 (REQ-H1.8): a pending prompt, which stays as it is.
 #   b7 (REQ-H1.8): the plain form does not ask any of this.
+#   b8 (REQ-H1.7): a grace the stop would refuse is refused before the restart.
 unset CDPATH
 here=$(cd "$(dirname "$0")" && pwd)
 # shellcheck source=tests/lib/fleet-as-launched-fixture.sh
@@ -79,6 +82,8 @@ mv "$wdir/launch-record" "$tmp/aside"
 refused 'b2: no launch record' 3 'before the launch record existed'
 sed '$d' "$tmp/aside" >"$wdir/launch-record"
 refused 'b2: a cut launch record' 3 'launch record cannot be read'
+sed "s/^field${tab}owner${tab}.*/field${tab}owner${tab}somebody-else/" "$tmp/aside" >"$wdir/launch-record"
+refused 'b2: another owner in the launch record' 3 'is not the one the registry names'
 mv "$tmp/aside" "$wdir/launch-record"
 echo "ok: b2 a launch without a whole record is refused (REQ-H1.8)"
 
@@ -109,12 +114,16 @@ refused 'b4: no event stream' 3 'cannot be told'
 cp "$tmp/events" "$wdir/events.jsonl"
 echo "ok: b4 a message the restart would lose is refused (REQ-H1.7)"
 
-# The record waits on a file nobody writes to, so its limit is what ends it.
+# A git that never answers, so the limit is what ends the record.
 mkdir -p "$tmp/slow"
 printf '#!/bin/sh\ncase "$*" in *ls-files*) exec sleep 100 ;; esac\nexec "%s" "$@"\n' "$(command -v git)" >"$tmp/slow/git"
 chmod +x "$tmp/slow/git"
 refused 'b5: a record that takes too long' 3 'not complete within 1s' PLANWRIGHT_RESTART_RECORD_SECONDS=1 PATH="$tmp/slow:$PATH"
-echo "ok: b5 a record that is not made in time is refused (REQ-H1.7)"
+mkdir -p "$tmp/no-ps"
+printf '#!/bin/sh\ncase "$*" in "-A "*args=*) exit 1 ;; esac\nexec "%s" "$@"\n' "$(command -v ps)" >"$tmp/no-ps/ps"
+chmod +x "$tmp/no-ps/ps"
+refused 'b5: no process table' 3 'processes of the session cannot be read' PATH="$tmp/no-ps:$PATH"
+echo "ok: b5 a record that is not made whole and in time is refused (REQ-H1.7)"
 
 printf 'req-1\tpermission\t%s\tpending\n' "$(date +%s)" >"$wdir/journal"
 cp "$wdir/journal" "$tmp/journal"
@@ -122,6 +131,12 @@ refused 'b6: a pending prompt' 3 'waits for an answer'
 cmp -s "$wdir/journal" "$tmp/journal" || fail "b6: the prompt was touched"
 rm -f "$wdir/journal"
 echo "ok: b6 a pending prompt refuses the restart and stays as it is (REQ-H1.8)"
+
+rc=0
+sj -- relaunch "$w" --as-launched --grace 99999 >"$tmp/out" 2>"$tmp/err" || rc=$?
+{ [ "$rc" = 2 ] && grep -q -e '--grace must be' "$tmp/err"; } || fail "b8: a grace out of bounds exits $rc: $(cat "$tmp/err")"
+{ alive "$pid" && [ ! -e "$wdir/restart" ] && ! grep -q 'stop ended' "$tmp/err"; } || fail "b8: the restart began: $(cat "$tmp/err")"
+echo "ok: b8 a grace the stop would refuse is refused first (REQ-H1.7)"
 
 printf '{"permissions":{"allow":["Bash(true)","Bash(rm:*)"]}}\n' >"$claude/settings.json"
 sj -- relaunch "$w" --grace 2 >"$tmp/out" 2>"$tmp/err" || fail "b7: the plain relaunch failed: $(cat "$tmp/err")"

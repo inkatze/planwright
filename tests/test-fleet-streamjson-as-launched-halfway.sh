@@ -3,7 +3,7 @@
 # not get to its end.
 #
 #   f1 (REQ-H1.7, REQ-H1.8): a stop that ended nothing leaves the session and
-#       its receipts as they were.
+#       its receipts as they were, and so does a refusal right before it.
 #   f2 (REQ-H1.8): a restart cut off while it waits is said to stand half-way,
 #       and nobody else reaches the session.
 #   f3 (REQ-H1.7, REQ-H1.8): a session that never reads the fixed message is
@@ -30,11 +30,21 @@ printf '\nrelease_processes() { return 1; }\n' >>"$tmp/tree/scripts/fleet-stop-l
 SJ=$tmp/tree/scripts/fleet-streamjson.sh
 rc=0
 sj CLAUDE_PLUGIN_ROOT="$root" -- relaunch "$w" --as-launched --grace 1 >"$tmp/out" 2>"$tmp/err" || rc=$?
-SJ=$real
 [ "$rc" = 6 ] || fail "f1: exit $rc, want the stop's 6: $(cat "$tmp/err")"
 grep -q 'left running: the stop ended nothing' "$tmp/err" || fail "f1: it says $(cat "$tmp/err")"
 alive "$pid" || fail "f1: the session ended"
 [ ! -e "$wdir/restart" ] && [ ! -e "$wdir/steers-settled" ] || fail "f1: the restart is still open or its receipts settled"
+# What an earlier restart answered for outlives one that is refused before it
+# settled anything.
+printf 'answered-for\n' >"$wdir/steers-settled"
+printf '\nrestart_unread() { return 1; }\n' >>"$tmp/tree/scripts/fleet-relaunch-lib.sh"
+rc=0
+sj CLAUDE_PLUGIN_ROOT="$root" -- relaunch "$w" --as-launched --grace 1 >"$tmp/out" 2>"$tmp/err" || rc=$?
+SJ=$real
+[ "$rc" = 2 ] || fail "f1: exit $rc, want 2: $(cat "$tmp/err")"
+{ alive "$pid" && [ ! -e "$wdir/restart" ]; } || fail "f1: the refused restart ended the session or is still open"
+[ "$(cat "$wdir/steers-settled" 2>/dev/null)" = answered-for ] || fail "f1: a refused restart forgot what an earlier one answered for"
+rm "$wdir/steers-settled"
 echo "ok: f1 a stop that ended nothing leaves everything as it was (REQ-H1.7, REQ-H1.8)"
 
 size=$(wc -c <"$conv" | tr -d ' ')
@@ -58,8 +68,7 @@ sj SHIM_DEAF=1 PLANWRIGHT_RESTART_READ_SECONDS=1 -- relaunch "$w" --as-launched 
 { grep -q 'did not read' "$tmp/err" && grep -q "$short" "$tmp/err"; } || fail "f3: the report says $(cat "$tmp/err")"
 ! grep -q zebra "$tmp/err" "$wdir/restart.d/report" || fail "f3: the report holds the instruction's text"
 [ "$(wc -c <"$conv" | tr -d ' ')" = "$size" ] && [ ! -s "$wdir/kept/copies" ] || fail "f3: an instruction was sent"
-sj -- alarm-scan --now "$(($(date +%s) + 5000))" >"$tmp/scan" 2>&1
-! grep -q steer-lost "$tmp/scan" || fail "f3: an unread report follows: $(cat "$tmp/scan")"
+no_unread_report f3
 rc=0
 sj -- recover "$w" --cwd "$wt" >"$tmp/out" 2>"$tmp/err" || rc=$?
 { [ "$rc" = 3 ] && grep -q "removing $wdir/restart" "$tmp/err"; } || fail "f3: a recover exits $rc: $(cat "$tmp/err")"

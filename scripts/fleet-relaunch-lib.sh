@@ -67,9 +67,10 @@ run_versions() {
 
 # kept_reset <dir> — a fresh launch: nothing of an earlier session is kept,
 # and the steers it was sent are not this one's: kept/since says how many rows
-# `steers` held at the launch.
+# `steers` held at the launch. steers-settled stays, as `steers` does: without
+# it the scan would report what an earlier restart answered for.
 kept_reset() {
-  rm -rf -- "$1/kept" "$1/steers-read" "$1/steers-settled" || return 1
+  rm -rf -- "$1/kept" "$1/steers-read" || return 1
   # not-a-lock: just removed, and the launch election keeps others out.
   mkdir -- "$1/kept" || return 1
   kr_n=0
@@ -77,13 +78,24 @@ kept_reset() {
   printf '%s\n' "$kr_n" >"$1/kept/since"
 }
 
-# steer_store <dir> <id> <frame-file> <override> — keep one instruction before
-# it is sent, whole or not at all: <id>.frame as it is sent, <id>.from the size
-# of the conversation file just before, <id>.override the reason of a --retask.
+# steer_from <dir> — the place in the conversation file a steer sent now comes
+# after. Until a fresh session named itself (an `init` row then follows its
+# `run` row), <dir>/session can still name the one before it, whose file says
+# nothing about this one.
+steer_from() {
+  case $(tail -n 1 "$1/runs" 2>/dev/null) in
+    "run$TAB"*"${TAB}launch$TAB"*) printf '0\n' ;;
+    *) conversation_size "$1" ;;
+  esac
+}
+
+# steer_store <dir> <id> <frame-file> <from> <override> — keep one instruction
+# before it is sent, whole or not at all: <id>.frame as it is sent, <id>.from
+# what steer_from said just before, <id>.override the reason of a --retask.
 steer_store() {
   mkdir -p -- "$1/kept" || return 1
-  conversation_size "$1" >"$1/kept/$2.from" \
-    && { [ -z "$4" ] || printf '%s\n' "$4" >"$1/kept/$2.override"; } \
+  printf '%s\n' "$4" >"$1/kept/$2.from" \
+    && { [ -z "$5" ] || printf '%s\n' "$5" >"$1/kept/$2.override"; } \
     && cp -- "$3" "$1/kept/.$2.frame" && mv -f -- "$1/kept/.$2.frame" "$1/kept/$2.frame" && return 0
   steer_drop "$1" "$2"
   return 1
@@ -172,7 +184,10 @@ restart_gate() {
   else
     case $re_state in
       checking) return 0 ;;
-      held) rg_why="its messages are held after a restart until a person releases them: fleet-streamjson.sh release $2" ;;
+      held)
+        rg_why="its messages are held after a restart until a person releases them: fleet-streamjson.sh release $2"
+        worker_alive "$1" || rg_why="its messages were held after a restart and its session has ended since, so they cannot be released; removing $1/restart gives the restart up ($1/restart.d/report names them)"
+        ;;
       *) rg_why="a restart of it stopped half-way ($1/restart.d/report); removing $1/restart gives it up" ;;
     esac
   fi
@@ -191,17 +206,23 @@ restart_read_bound=${PLANWRIGHT_RESTART_READ_SECONDS:-180}
 
 # restart_refuse <why> — nothing was touched and the session still runs.
 restart_refuse() {
-  printf '%s\n' "$me: as-launched relaunch refused for $worker, which was left running: $1" >&2
+  printf '%s\n' "$me: as-launched relaunch refused for $worker, which was left running: $(sanitize_printable "$1" unknown)" >&2
   exit "${2:-3}"
+}
+
+# restart_bound_ok — a bound that is no number would fail in the middle of the
+# wait, after a message was sent.
+restart_bound_ok() {
+  valid_posnum "$restart_read_bound" || {
+    printf '%s\n' "$me: PLANWRIGHT_RESTART_READ_SECONDS must be a whole number of seconds" >&2
+    exit 2
+  }
 }
 
 # restart_begin <dir> — from here on nobody else steers, launches, recovers or
 # relaunches the worker. Sets rl_token.
 restart_begin() {
-  valid_posnum "$restart_read_bound" || {
-    printf '%s\n' "$me: PLANWRIGHT_RESTART_READ_SECONDS must be a whole number of seconds" >&2
-    exit 2
-  }
+  restart_bound_ok
   { rl_token=$(uuid_v4) && journal_lock "$1"; } || {
     printf '%s\n' "$me: as-launched relaunch refused for $worker, which was left running: the restart cannot be recorded" >&2
     exit 2
@@ -215,11 +236,16 @@ restart_begin() {
 
 # restart_leave — on the way out, however this process ends: a restart that
 # touched nothing is none, and one cut off after that is said to stand half-way.
+# One that was reported already is not said again, its state unwritten or not.
 restart_leave() {
+  [ -z "${rl_reported:-}" ] || return 0
   restart_state "$dir"
   [ "$re_token" = "$rl_token" ] || return 0
   case $re_state in
-    checking) rm -f -- "$dir/restart" ;;
+    checking)
+      restart_unsettle
+      rm -f -- "$dir/restart"
+      ;;
     stopping | sending) restart_report halfway 'it was cut off' ;;
   esac
 }
@@ -289,6 +315,9 @@ restart_as_launched() {
   { cp -- "$dir/launch-record" "$rd/launch-record" && /bin/sh "$LAUNCH_RECORD" args "$rd" >"$rd/args" </dev/null; } \
     || restart_refuse 'its launch record cannot be read'
   rl_owner=$(restart_owner "$worker") || restart_refuse 'the registry names no owner for it'
+  # The record written at the resume is compared with this one, after the stop.
+  [ "$(/bin/sh "$LAUNCH_RECORD" field "$rd" owner </dev/null)" = "$rl_owner" ] \
+    || restart_refuse 'the owner its launch recorded is not the one the registry names'
   la_settings=$(profile_settings_path "$rx_profile") || restart_refuse 'its settings profile cannot be read' 7
   if [ -n "$rx_gen_flags" ]; then
     # shellcheck disable=SC2086 # a word list of the generator's own flags
@@ -346,23 +375,27 @@ restart_identity() {
 }
 
 # restart_processes — the supervisor, its tick, and every process of the
-# session; the tick's own helpers come and go and are left out.
+# session; the tick's own helpers come and go and are left out. Non-zero when
+# the process table cannot be read or lacks the first or the last of these. -ww:
+# ps cuts the arguments at the terminal's width, and the tick is told by them.
 restart_processes() {
-  ps -A -o pid=,ppid=,args= 2>/dev/null | awk -v sup="$(cat "$dir/supervisor.pid")" -v wrk="$(cat "$dir/worker.pid")" '
+  ps -A -ww -o pid=,ppid=,args= 2>/dev/null | awk -v sup="$(cat "$dir/supervisor.pid")" -v wrk="$(cat "$dir/worker.pid")" '
     { up[$1] = $2; if ($2 == sup && / _tick /) tick = $1 }
     END {
+      if (!(sup in up) || !(wrk in up)) exit 1
       print sup
       if (tick) print tick
       for (p in up) for (q = p; q in up && q > 1; q = up[q]) if (q == wrk) { print p; break }
-    }' | sort -n -u
+    }'
 }
 
 # restart_record — what a restart must leave as it was, taken while the session
 # runs. A process that ends between the two looks is no longer the session's.
 restart_record() {
   for _ in 1 2 3; do
-    # shellcheck disable=SC2046 # one word per process id
-    rc_err=$(/bin/sh "$RESTART_CHECK" take "$rd/before" "$rx_cwd" "$conv" $(restart_processes) 2>&1 </dev/null) && return 0
+    rc_pids=$(restart_processes) || restart_refuse 'the processes of the session cannot be read'
+    # shellcheck disable=SC2086 # one word per process id
+    rc_err=$(/bin/sh "$RESTART_CHECK" take "$rd/before" "$rx_cwd" "$conv" $rc_pids 2>&1 </dev/null) && return 0
     case $rc_err in *'the start of process'*) ;; *) break ;; esac
   done
   restart_refuse "what the restart must leave as it was cannot be recorded (${rc_err#*: })"
@@ -370,18 +403,26 @@ restart_record() {
 
 # restart_settle — the first receipts of what was sent before the stop will not
 # come any more, and the restart answers for each in steers-settled: none is
-# reported unread.
+# reported unread. `steers` holds every steer there was, so its ids replace the
+# earlier list whole. rl_settled is what restart_unsettle has to take back: `1`
+# an earlier list, `0` none, empty nothing.
 restart_settle() {
-  rm -f -- "$rd/settled-before"
-  [ ! -f "$dir/steers-settled" ] || cp -- "$dir/steers-settled" "$rd/settled-before" || return 1
-  [ ! -f "$dir/steers" ] || cut -f4 "$dir/steers" >>"$dir/steers-settled"
+  [ -f "$dir/steers" ] || return 0
+  se_had=0
+  if [ -f "$dir/steers-settled" ]; then
+    cp -- "$dir/steers-settled" "$rd/settled-before" || return 1
+    se_had=1
+  fi
+  cut -f4 "$dir/steers" >"$rd/settled" || return 1
+  rl_settled=$se_had
+  mv -f -- "$rd/settled" "$dir/steers-settled"
 }
 restart_unsettle() {
-  if [ -f "$rd/settled-before" ]; then
-    mv -f -- "$rd/settled-before" "$dir/steers-settled"
-  else
-    rm -f -- "$dir/steers-settled"
-  fi
+  case ${rl_settled:-} in
+    1) mv -f -- "$rd/settled-before" "$dir/steers-settled" ;;
+    0) rm -f -- "$dir/steers-settled" ;;
+  esac
+  rl_settled=''
 }
 
 # restart_untouched — every process recorded before the stop still runs, looked
@@ -431,6 +472,7 @@ short_ids() {
 # on stderr, in restart.d/report and as an item for the operator. No notice
 # holds an instruction's text, only its id and where the text is kept.
 restart_report() {
+  rl_reported=1
   restart_set "$dir" "$1" "$rl_token" || printf '%s\n' "$me: the state of the restart of $worker cannot be recorded" >&2
   rp_ids=$(short_ids "$rd/unread")
   rp_text="restart of worker $worker: $2."
@@ -442,7 +484,8 @@ restart_report() {
   {
     printf '%s\n' "$rp_text"
     printf '%s\n' "State directory: $dir"
-    [ "$1" = held ] || printf '%s\n' "To give the restart up: remove $dir/restart, then stop, recover or relaunch the worker as usual. An instruction named above may have been read all the same; look at the conversation before you send one again."
+    [ "$1" != held ] || printf '%s\n' "Once its session has ended the messages cannot be released any more; giving the restart up is what is left."
+    printf '%s\n' "To give the restart up: remove $dir/restart, then stop, recover or relaunch the worker as usual. An instruction named above may have been read all the same; look at the conversation before you send one again."
   } >"$rd/report"
   # The store refuses a longer text, and the item matters more than its end.
   [ "${#rp_text}" -le 500 ] || rp_text="$(printf '%s' "$rp_text" | cut -c1-430)... (all of it in the worker's restart.d/report)"
@@ -451,10 +494,10 @@ restart_report() {
 }
 
 # restart_send <frame-file> — one frame into the running session, as a steer
-# goes; frame_send's status.
+# goes; frame_send's status, whose 2 is `nothing written`.
 restart_send() {
   rd_bound=$(input_write_bound)
-  journal_lock "$dir" || return 1
+  journal_lock "$dir" || return 2
   rm -f -- "$dir/result"
   trap '' PIPE
   (frame_send "$dir" "$1" "$rd_bound") >"$rd/send.err"
@@ -499,6 +542,7 @@ restart_heard() {
 # first sent under, the id it replaces, and recorded, sent, failed or told.
 restart_resend() {
   rs_n=0
+  [ -r "$rd/unread" ] || return 1
   while read -r rs_id <&4; do
     [ -n "$rs_id" ] || continue
     rs_first=$(awk -F '\t' -v i="$rs_id" '$1 == i { f = $2 } END { print f }' "$dir/kept/copies" 2>/dev/null)
@@ -507,7 +551,8 @@ restart_resend() {
       && grep -q "^{\"type\":\"user\",\"uuid\":\"$rs_new\"" "$rd/copy.frame" || return 1
     rs_why=$(cat "$dir/kept/$rs_id.override" 2>/dev/null) || rs_why=''
     rs_row="$rs_new$TAB$rs_first$TAB$rs_id$TAB"
-    printf '%srecorded\n' "$rs_row" >>"$dir/kept/copies" && steer_store "$dir" "$rs_new" "$rd/copy.frame" "$rs_why" || return 1
+    printf '%srecorded\n' "$rs_row" >>"$dir/kept/copies" \
+      && steer_store "$dir" "$rs_new" "$rd/copy.frame" "$(steer_from "$dir")" "$rs_why" || return 1
     rs_rc=0
     restart_send "$rd/copy.frame" || rs_rc=$?
     case $rs_rc in
@@ -587,7 +632,7 @@ relaunch_as_launched() {
   restart_ready
   { restart_unread && restart_settle && restart_set "$dir" stopping "$rl_token"; } || {
     restart_unsettle
-    restart_set "$dir" checking "$rl_token"
+    rm -f -- "$dir/restart"
     restart_refuse 'the restart cannot be recorded' 2
   }
   al_rc=0
@@ -595,7 +640,7 @@ relaunch_as_launched() {
   if [ "$al_rc" -ne 0 ]; then
     if restart_untouched; then
       restart_unsettle
-      restart_set "$dir" checking "$rl_token"
+      rm -f -- "$dir/restart"
       restart_refuse "the stop ended nothing (exit $al_rc)" "$al_rc"
     fi
     restart_report halfway 'the stop ended only part of the session'
@@ -627,7 +672,13 @@ relaunch_as_launched() {
   al_rc=0
   al_diff=$(/bin/sh "$RESTART_CHECK" compare "$rd/before" "$rx_cwd" "$conv" </dev/null) || al_rc=$?
   [ "$al_rc" -le 1 ] || al_diff='what was recorded before the stop, which cannot be compared'
-  al_parts=$(diff "$rd/launch-record" "$dir/launch-record" | awk -F '\t' '/^[<>] (part|arg|field)/ && $2 != "planwright" { sub(/^[<>] /, "", $1); print "the launch record: " ($1 == "arg" ? "arguments" : $2) }' | sort -u)
+  al_rc=0
+  diff "$rd/launch-record" "$dir/launch-record" >"$rd/launch-diff" || al_rc=$?
+  if [ "$al_rc" -le 1 ]; then
+    al_parts=$(awk -F '\t' '/^[<>] (part|arg|field)/ && $2 != "planwright" { sub(/^[<>] /, "", $1); print "the launch record: " ($1 == "arg" ? "arguments" : $2) }' "$rd/launch-diff" | sort -u)
+  else
+    al_parts='the launch record, which cannot be compared'
+  fi
   al_all=$(printf '%s\n%s\n' "$al_diff" "$al_parts" | awk 'NF { s = s (n++ ? ", " : "") $0 } END { print s }')
   [ -z "$al_open" ] || al_all="${al_all:+$al_all, }whether it read instruction $al_open"
   if [ -n "$al_all" ]; then
@@ -652,6 +703,7 @@ cmd_release() {
     printf '%s\n' "$me: release refused, nothing sent: a person runs it, in a terminal of their own" >&2
     exit 3
   fi
+  restart_bound_ok
   dir=$(worker_dir "$worker") || exit 2
   [ -d "$dir" ] && [ ! -L "$dir" ] || {
     printf '%s\n' "$me: unknown worker $worker" >&2
@@ -672,7 +724,7 @@ cmd_release() {
   trap 'restart_leave; pw_lock_release_all' EXIT
   sid=$(cat "$dir/session" 2>/dev/null) || sid=''
   { worker_alive "$dir" && valid_reqid "$sid" && [ -d "$rd" ]; } || {
-    printf '%s\n' "$me: release refused for $worker, nothing sent: its session is not running" >&2
+    printf '%s\n' "$me: release refused for $worker, nothing sent: its session is not running; removing $dir/restart gives the restart up ($rd/report names its messages)" >&2
     exit 3
   }
   # A session resumed under another id keeps another file; one that has read
