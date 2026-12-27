@@ -513,6 +513,9 @@ launch_c39 sjw39d >/dev/null 2>"$tmp/c39.err" || fail "c39: the launch with a su
 suite39=$(grep '^record=' "$tmp/r39/env" | tail -n 1)
 grep -q '^check_commands=.*/scripts/full-suite-run.sh --run <int> -- make check$' "${suite39#record=}" \
   || fail "c39: the worker's record does not declare the named suite command"
+launch_c39 sjw39e >/dev/null 2>&- || fail "c39: the launch with stderr closed exited non-zero"
+suite39=$(grep '^record=' "$tmp/r39/env" | tail -n 1)
+[ -f "${suite39#record=}" ] || fail "c39: with stderr closed the worker got no session record"
 rm -f "$tmp/wt39/.claude/planwright.local.yml"
 echo "ok: c39 a launch declares the named suite command, or names once why it cannot (REQ-A1.20)"
 # The final close removes only a root the fleet home records, or one of the

@@ -236,6 +236,82 @@ record
 verdict $? "an unreadable layer: no declaration at all, with the warning" "$(field check_commands) $(cat "$T/warn")"
 layer machine-local ''
 
+echo "### a repository's layers that cannot be read"
+# quiet <name>: the last read named no command and said nothing.
+quiet() {
+  [ "$RC" = 0 ] && [ -z "$OUT$ERR" ]
+  verdict $? "$1" "rc=$RC out=$OUT err=$ERR"
+}
+# warned <name>: the last read named no command, and the option once.
+warned() {
+  [ "$RC" = 1 ] && [ -z "$OUT" ] && [ "$(printf '%s\n' "$ERR" | grep -c full_suite_command)" = 1 ]
+  verdict $? "$1" "rc=$RC out=$OUT err=$ERR"
+}
+KEEP_READER=$READER
+mkdir -p "$T/partial"
+cp -R "$REPO_ROOT/scripts" "$T/partial/"
+READER=$T/partial/scripts/full-suite-command.sh
+chmod -x "$T/partial/scripts/resolve-overlay-root.sh"
+layer repo-tracked 'full_suite_command: make check'
+read_in "$WT"
+warned "an install whose layer lookup does not run: a set option is named"
+layer repo-tracked "worker_check_commands: $OWN"
+read_in "$WT"
+quiet "an install whose layer lookup does not run: an option never set is not"
+rm "$T/partial/scripts/resolve-overlay-root.sh"
+layer repo-tracked 'full_suite_command: make check'
+read_in "$WT"
+warned "an install without the layer lookup: a set option is named"
+READER=$KEEP_READER
+mv "$MAIN/.claude/planwright.yml" "$T/held.yml"
+mkdir "$T/shut"
+git init -q "$T/shut"
+mkdir "$T/shut/.claude"
+cp "$T/held.yml" "$T/shut/.claude/planwright.yml"
+chmod 000 "$T/shut/.claude"
+if hermetic_access_denied r "$T/shut/.claude"; then
+  read_in "$T/shut"
+  warned "a layer directory that cannot be searched is named"
+else
+  echo "skip: a layer directory that cannot be searched needs an unprivileged user"
+fi
+chmod 700 "$T/shut/.claude"
+layer machine-local 'not flat'
+read_in "$WT"
+quiet "a malformed layer that does not name the option is not named for it"
+layer machine-local ''
+
+echo "### the primary checkout is the recorder's"
+mkdir -p "$T/elsewhere/.claude"
+printf 'gitdir: %s\n' "$MAIN/.git" >"$T/elsewhere/.git"
+printf 'full_suite_command: make elsewhere\n' >"$T/elsewhere/.claude/planwright.yml"
+git -C "$MAIN" config core.worktree "$T/elsewhere"
+read_in "$WT"
+quiet "a value in a configured other working tree is not read"
+layer repo-tracked 'full_suite_command: make check'
+read_in "$WT"
+warned "a value the layer lookup does not reach is named"
+git -C "$MAIN" config --unset core.worktree
+layer repo-tracked ''
+
+echo "### a repository without a primary checkout"
+git clone -q --bare "$MAIN" "$T/bare.git"
+git -C "$T/bare.git" worktree add -q -b planwright/demo/task-2 "$T/bare-wt"
+read_in "$T/bare-wt"
+quiet "a worktree of a bare repository, the option never set"
+/bin/sh "$WRITER" write "$T/bare-wt" --quiet >"$T/o" 2>"$T/e" 3>"$T/w"
+[ -s "$T/o" ] && [ ! -s "$T/w" ]
+verdict $? "its launch warns of nothing" "out=$(cat "$T/o") fd3=$(cat "$T/w") err=$(cat "$T/e")"
+mkdir -p "$T/bare-wt/.claude"
+printf 'full_suite_command: make check\n' >"$T/bare-wt/.claude/planwright.yml"
+read_in "$T/bare-wt"
+warned "a value its worktree carries is named"
+rm -r "$T/bare-wt/.claude"
+layer adopter 'full_suite_command: make everywhere'
+read_in "$T/bare-wt"
+warned "an adopter value there is named"
+layer adopter ''
+
 echo "### the record's bounds"
 suite_len=$(line_for "$REPO_ROOT" "make check" | wc -c)
 OWN="mix $(printf '%*s' $((2048 - suite_len - 5)) '' | tr ' ' a)"
@@ -284,6 +360,20 @@ verdict $? "with --quiet descriptor 3 carries the one warning alone" "fd3=$(cat 
 [ -s "$T/o" ] && grep -q full_suite_command "$T/e"
 verdict $? "with --quiet and no descriptor 3 it is on stderr" "$(cat "$T/e")"
 layer machine-local ''
+# A pipe whose one reader is gone before the recorder starts.
+mkfifo "$T/pipe"
+exec 8<>"$T/pipe"
+exec 7>"$T/pipe"
+exec 8<&-
+OUT=$(/bin/sh "$WRITER" write "$WT" --quiet 3>&7 2>"$T/e")
+RC=$?
+exec 7>&-
+[ "$RC" = 0 ] && [ -f "$OUT" ] && grep -q "^worktree_root=$WT\$" "$OUT"
+verdict $? "a warning nobody reads leaves the worker its record" "rc=$RC out=$OUT err=$(cat "$T/e")"
+OUT=$(/bin/sh "$WRITER" write "$WT" --quiet 3>&- 2>&-)
+RC=$?
+[ "$RC" = 0 ] && [ -f "$OUT" ]
+verdict $? "a closed stderr leaves the worker its record" "rc=$RC out=$OUT"
 
 echo "### the documentation"
 # says <where> <text>: the option is documented there as what it is.

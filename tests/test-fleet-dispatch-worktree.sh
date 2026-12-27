@@ -1625,6 +1625,11 @@ EOF
     [ "$(grep -c '^check_commands=.*/scripts/full-suite-run.sh --run <int> -- make check$' "$tmp/rec")" = "$_want" ] \
       || fail "c37: with '${_case%|*}' the record should declare the suite command $_want time(s)"
   done
+  rm -f "$tmp/ns.log" "$tmp/rec"
+  PATH="$tmp/bin:$PATH" HOME="$tmp/home" CLAUDE_DIR="$tmp/home/.claude" PLANWRIGHT_FLEET_SCRATCH_BASE="$tmp/base" \
+    "$PRIM" dispatch --flight demo-0123abcd --launch-only --repo-root "$tmp/primary" </dev/null >/dev/null 2>&-
+  [ -s "$tmp/ns.log" ] || fail "c37: fixture: the launch with stderr closed never reached tmux"
+  grep -q '^worktree_root=' "$tmp/rec" || fail "c37: with stderr closed the worker got no session record"
 }
 
 # c36 — a tower running in a linked worktree dispatches a unit worktree under
