@@ -179,7 +179,7 @@ func thisHost() string {
 
 // keepTaken writes this host's own record of a dispatch another host made.
 func (r *rulesCall) keepTaken(ctx context.Context, st *store.Store) error {
-	if r.taken == nil {
+	if r.taken == nil || r.dry {
 		return nil
 	}
 	return launchrules.RecordDispatch(ctx, st, *r.taken)
