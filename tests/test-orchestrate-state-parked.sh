@@ -94,11 +94,14 @@ save() {
 }
 
 # The helper that compares two checkouts' repositories, under the engine's shell.
-mkdir "$tmp/plain"
+mkdir "$tmp/plain" "$tmp/plain-repo"
+gitc "$tmp/plain-repo" init -q
 helper=$(grep '^git_common() ' "$STATE") || fail "the engine has no git_common"
 if got=$(GIT_CEILING_DIRECTORIES=$tmp /bin/sh -c "$helper; git_common \"\$1\"" sh "$tmp/plain"); then
   fail "a directory outside any repository has the git directory '$got'"
 fi
+got=$(/bin/sh -c "$helper; git_common \"\$1\"" sh "$tmp/plain-repo") || fail "a repository has no git directory"
+[ "$got" = "$(cd "$tmp/plain-repo/.git" && pwd -P)" ] || fail "a repository has the git directory '$got'"
 echo "ok: a directory outside any repository names no git directory"
 
 # ---------------------------------------------------------------------------
@@ -164,7 +167,7 @@ tasks="$spec/tasks.md"
 MAIN_ENTRIES='- **Task 3** — an older question
 - **Task 90** — a question of another task
   over two lines'
-new_repo "$repo" 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 1.1 90
+new_repo "$repo" 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 1.1 1.10 90
 
 on_branch 1
 add_entry '- **Task 1** — first line
@@ -218,6 +221,9 @@ save "the entry of a task whose id starts alike"
 on_branch 1.1
 add_entry '- **Task 1.1** — dotted'
 save "park a dotted id"
+on_branch 1.10
+add_entry '- **Task 1.10** — ten'
+save "park an id that is the same number"
 on_branch 14
 add_entry '- **Task 14** — question'
 edit '{ print } /^\*\*Status:\*\*/ { print "**Last reviewed:** 2026-12-25" }'
@@ -254,6 +260,7 @@ gitc "$repo" commit -q --allow-empty -m "task 18" -m "Planwright-Task: demo/18"
 echo .orchestrate/ >>"$repo/.git/info/exclude"
 mkdir -p "$spec/.orchestrate/markers"
 date +%s >"$spec/.orchestrate/markers/19"
+echo 1000000000 >"$spec/.orchestrate/markers/20"
 lost=$(gitc "$repo" rev-parse planwright/demo/task-17:specs/demo/tasks.md)
 rm -f "$repo/.git/objects/$(printf '%s' "$lost" | cut -c1-2)/$(printf '%s' "$lost" | cut -c3-)"
 if gitc "$repo" cat-file -e "$lost" 2>/dev/null; then fail "fixture: the lost object is still there"; fi
@@ -267,7 +274,11 @@ assert_task "$out" 2 parked awaiting-input "an entry over two commits"
   || fail "the reason is not the branch's last: $(why_of "$out" 2)"
 assert_task "$out" 3 parked awaiting-input "a change to the entry main has"
 assert_task "$out" 1.1 parked awaiting-input "a dotted id"
-assert_task "$out" 20 parked awaiting-input "a plain entry"
+[ "$(why_of "$out" 1.1)" = "it is parked under Awaiting input on its branch: dotted" ] \
+  || fail "task 1.1 gives the reason: $(why_of "$out" 1.1)"
+[ "$(why_of "$out" 1.10)" = "it is parked under Awaiting input on its branch: ten" ] \
+  || fail "task 1.10 gives the reason: $(why_of "$out" 1.10)"
+assert_task "$out" 20 parked awaiting-input "a plain entry beside a stale marker"
 [ "$(why_of "$out" 22)" = "it is parked under Awaiting input on its branch: ring and [31mred" ] \
   || fail "a reason with control bytes reads '$(why_of "$out" 22)'"
 assert_task "$out" 23 parked awaiting-input "an entry of control bytes alone"
@@ -317,7 +328,7 @@ repo="$tmp/remote"
 spec="$repo/specs/demo"
 tasks="$spec/tasks.md"
 MAIN_ENTRIES='(none yet)'
-new_repo "$repo" 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16
+new_repo "$repo" 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17
 gitc "$repo" remote add origin https://example.invalid/demo.git
 track() { gitc "$repo" update-ref "refs/remotes/origin/$1" "$2"; }
 
@@ -427,6 +438,10 @@ on_branch 16
 add_entry '- **Task 16** — question'
 save "park"
 track planwright/demo/task-16 refs/remotes/origin/main
+on_branch 17
+add_entry '- **Task 17** — question'
+save "park"
+gitc "$repo" update-ref refs/remotes/fork/planwright/demo/task-17 refs/remotes/origin/main
 gitc "$repo" checkout -q main
 
 mkdir -p "$tmp/bin"
@@ -460,6 +475,7 @@ assert_task "$out" 12 parked awaiting-input "a local copy without a commit"
 assert_task "$out" 14 in-progress pr-open "an open pull request without a commit, after a parked task"
 assert_task "$out" 15 in-progress branch-commits "a local copy with commits that only origin's main has"
 assert_task "$out" 16 parked awaiting-input "origin's copy with the same commits"
+assert_task "$out" 17 parked awaiting-input "another remote's copy with the same commits"
 echo "ok: each copy of the branch counts, and a base behind its remote does not"
 
 # ---------------------------------------------------------------------------
@@ -598,6 +614,14 @@ trf_fail_gh alpha
 out=$(cd "$repo" && trf_env "$STATE" "$TRF_ROOT/demo")
 printf '%s\n' "$out" | grep -q "^degraded${TAB}repository${TAB}alpha${TAB}" || fail "fixture: the first repository's query did not fail"
 assert_task "$out" 2 parked awaiting-input "a branch read after another repository's failed query"
+trf_fail_gh holder
+gitc "$repo" update-ref refs/remotes/origin/planwright/demo/task-2 planwright/demo/task-2
+rc=0
+(cd "$repo" && trf_env "$S/spec-status.sh" "$TRF_ROOT/demo") >"$tmp/render" 2>"$tmp/err" || rc=$?
+[ "$rc" -eq 3 ] || fail "the render over a failed query exits $rc, expected 3: $(cat "$tmp/err")"
+grep -q '^task 2 withheld (evidence unavailable: ' "$tmp/render" || fail "a parked task keeps its row beside withheld evidence: $(cat "$tmp/render")"
+grep -q '^note: task 2 is held: it is parked under Awaiting input on its branch: question' "$tmp/render" \
+  || fail "withheld evidence hides the parked task's note: $(cat "$tmp/render")"
 echo "ok: one repository's failed pull request query does not hold another's parked task"
 
 # ---------------------------------------------------------------------------
@@ -607,10 +631,10 @@ repo="$tmp/doubt"
 spec="$repo/specs/demo"
 tasks="$spec/tasks.md"
 MAIN_ENTRIES='(none yet)'
-new_repo "$repo" 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16
+new_repo "$repo" 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17
 gitc "$repo" remote add origin https://example.invalid/demo.git
 
-for id in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16; do
+for id in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17; do
   on_branch "$id"
   add_entry "- **Task $id** — question"
   save "park"
@@ -638,6 +662,8 @@ echo unreadable >"$repo/.git/refs/heads/planwright/demo/task-8"
 echo 0000000000000000000000000000000000000000 >"$repo/.git/refs/remotes/origin/planwright/demo/task-16"
 gitc "$repo" symbolic-ref refs/heads/planwright/demo/task-11 refs/heads/gone
 gitc "$repo" symbolic-ref refs/remotes/origin/planwright/demo/task-12 refs/remotes/origin/gone
+gitc "$repo" branch other-name planwright/demo/task-17
+gitc "$repo" symbolic-ref refs/heads/planwright/demo/task-17 refs/heads/other-name
 # Three that git cannot follow: to itself, to no valid name, and through more
 # refs than it reads, with work at the end.
 echo 'ref: refs/heads/planwright/demo/task-13' >"$repo/.git/refs/heads/planwright/demo/task-13"
@@ -682,6 +708,7 @@ assert_task "$out" 13 in-progress remote-branch-commits "a local copy that names
 assert_task "$out" 14 in-progress remote-branch-commits "a local copy that names no valid ref"
 assert_task "$out" 15 in-progress remote-branch-commits "a local copy behind more names than git follows"
 assert_task "$out" 16 in-progress branch-commits "origin's copy holding the null id"
+assert_task "$out" 17 in-progress branch-commits "a local copy that names another branch with only the entry"
 echo "ok: a copy of the branch that cannot be read is never passed over"
 
 : >"$tmp/gh-fails"
@@ -831,12 +858,16 @@ without_call() { PATH="$tmp/failing-git:$PATH" FAILING=$1 "$STATE" "$spec"; }
 out=$(without_call "no such call")
 assert_task "$out" 1 in-progress branch-commits "work on origin's copy"
 assert_task "$out" 2 parked awaiting-input "an entry alone"
-out=$(without_call "show-ref --verify --quiet refs/remotes/origin/planwright/demo/task-1")
+out=$(without_call "symbolic-ref --quiet refs/remotes/origin/planwright/demo/task-1")
 assert_task "$out" 1 in-progress branch-commits "work on origin's copy when git cannot look for it"
 out=$(without_call "rev-list --count refs/remotes/origin/planwright/demo/task-1 --not refs/heads/main")
 assert_task "$out" 1 in-progress branch-commits "work on origin's copy when git cannot count it"
 out=$(without_call "$repo remote")
 assert_task "$out" 2 in-progress branch-commits "an entry alone when git cannot name the remotes"
+for call in "for-each-ref --format=%(refname) refs/remotes" "rev-parse --local-env-vars" "rev-parse --show-prefix"; do
+  out=$(without_call "$call")
+  assert_task "$out" 2 in-progress branch-commits "an entry alone when git fails on '$call'"
+done
 echo "ok: a git call that fails parks nothing"
 
 # ---------------------------------------------------------------------------
@@ -845,7 +876,7 @@ echo "ok: a git call that fails parks nothing"
 repo="$tmp/upstream"
 spec="$repo/specs/demo"
 tasks="$spec/tasks.md"
-new_repo "$repo" 1 2 3 4 5 6
+new_repo "$repo" 1 2 3 4 5 6 7
 gitc "$repo" remote add origin https://example.invalid/demo.git
 gitc "$repo" remote add up https://example.invalid/up.git
 printf '#!/bin/sh\n' >"$tmp/bin/gh"
@@ -887,6 +918,13 @@ for id in 3 4; do
 done
 gitc "$repo" checkout -q main
 gitc "$repo" branch -q -D planwright/demo/task-4
+on_branch 7
+add_entry '- **Task 7** — question'
+save "park"
+track planwright/demo/task-7 HEAD
+track entries HEAD
+gitc "$repo" checkout -q main
+gitc "$repo" branch -q -D planwright/demo/task-7
 # upstream <remote> <branch> <case>: main tracks it; work below an entry shows.
 upstream() {
   gitc "$repo" config branch.main.remote "$1"
@@ -900,6 +938,8 @@ upstream() {
 upstream origin planwright/demo/task-1 "that task's branch"
 upstream origin planwright/demo/task-2 "the other task's branch"
 upstream origin dev "a branch that holds the work"
+upstream origin entries "a branch that holds an entry"
+assert_task "$out" 7 ready deps-met "a branch whose commits main's upstream has"
 upstream up main "main on another remote"
 assert_task "$out" 3 parked awaiting-input "a local main behind another remote's"
 assert_task "$out" 4 parked awaiting-input "the same with the branch only on origin"
@@ -1000,13 +1040,13 @@ cp -R "$tmp/partial" "$tmp/partial-probe"
 if GIT_NO_LAZY_FETCH=1 gitc "$tmp/partial-probe" cat-file blob "$entry" >"$tmp/edited" 2>"$tmp/err"; then
   echo "skip: this git ($(git --version)) fetches a missing object whatever it is told"
 else
-  out=$("$STATE" "$tmp/partial/specs/demo")
+  out=$(PATH="$tmp/bin:$PATH" "$STATE" "$tmp/partial/specs/demo")
   assert_task "$out" 2 in-progress remote-branch-commits "an entry this clone does not have yet"
   [ "$(missing)" = "$before" ] || fail "deriving fetched objects into a partial clone"
   echo "ok: deciding on parking fetches nothing"
 fi
 gitc "$tmp/partial" cat-file blob "$entry" >"$tmp/edited"
-out=$("$STATE" "$tmp/partial/specs/demo")
+out=$(PATH="$tmp/bin:$PATH" "$STATE" "$tmp/partial/specs/demo")
 assert_task "$out" 2 parked awaiting-input "the same entry once it is here"
 echo "ok: an entry fetched into a partial clone parks"
 
