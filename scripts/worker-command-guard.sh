@@ -97,9 +97,9 @@
 # per-machine, version-pinned allow entry). `fish -c "<inner>"` recurses the same
 # analysis on the inner string within a bounded depth.
 # A segment none of these shapes approve is still approved when it matches a
-# check command the repository declares or its tracked stack carries (see
-# check_command_ok), or is exactly a command step an operator declared (see
-# declared_line_ok).
+# check command the repository declares or its tracked stack carries, or the
+# line that starts the suite command it names (see check_command_ok), or is
+# exactly a command step an operator declared (see declared_line_ok).
 #
 # Portable bash (3.2 floor / BSD compatible), no dependency on python, fish,
 # mise, tmux, or Ansible; the security-critical analysis is pure shell. jq is
@@ -1590,9 +1590,10 @@ REC_AUDIT_LOG=''
 REC_OPEN=''
 # The repository's check commands, `;` separated, as the launcher resolved
 # them: worker_check_commands, then the tracked stack's own unless
-# worker_stack_checks is false; see check_command_ok. The length bound is
-# scripts/worker-session-record.sh's (they change together), which keeps the
-# record under the size every record reader accepts.
+# worker_stack_checks is false, then the line that starts full_suite_command;
+# see check_command_ok. The length bound is scripts/worker-session-record.sh's
+# (they change together), which keeps the record under the size every record
+# reader accepts.
 REC_CHECKS=''
 readonly MAX_CHECKS_LEN=2048
 
@@ -7410,9 +7411,9 @@ classify_verb() {
 
 # --------------------------------------------------------------------------
 # Check commands (worker_check_commands, then the tracked stack's own under
-# worker_stack_checks). A segment no rule above approved is still approved
-# when its words match one, so the project's test and check runners need no
-# mise task.
+# worker_stack_checks, then the line that starts full_suite_command). A segment
+# no rule above approved is still approved when its words match one, so the
+# project's test and check runners need no mise task.
 # A declaration is a word sequence: literal words, matched exactly (a flag is
 # admitted only where it is spelled out), and the placeholders `<word>` (a
 # token with no `/`), `<int>` and `<path>` (worktree-relative, resolved from
