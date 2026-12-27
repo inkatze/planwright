@@ -445,6 +445,23 @@ grep -qx "worktree_root=$(cd "$tmp/wt39" && pwd -P)" "$rec39" 2>/dev/null \
 grep -qx "launch_backend=stream-json" "$rec39" 2>/dev/null \
   || fail "c39: the worker's session record does not name the stream-json backend"
 echo "ok: c39 the worker gets a fresh session record, never an inherited one (REQ-G1.8)"
+# The repository's named suite command (worker-permission-ergonomics
+# REQ-A1.20): one that cannot be used is named once on the launch's stderr and
+# declares nothing; a usable one is declared and says nothing.
+printf 'full_suite_command: make <int>\n' >"$tmp/wt39/.claude/planwright.local.yml"
+launch_c39 sjw39c >/dev/null 2>"$tmp/c39.err" || fail "c39: the launch with an unusable suite command exited non-zero"
+[ "$(grep -c full_suite_command "$tmp/c39.err")" = 1 ] \
+  || fail "c39: the launch did not name the unusable suite command once: $(cat "$tmp/c39.err")"
+suite39=$(grep '^record=' "$tmp/r39/env" | tail -n 1)
+! grep -q 'full-suite-run' "${suite39#record=}" || fail "c39: an unusable suite command reached the record"
+printf 'full_suite_command: make check\n' >"$tmp/wt39/.claude/planwright.local.yml"
+launch_c39 sjw39d >/dev/null 2>"$tmp/c39.err" || fail "c39: the launch with a suite command exited non-zero"
+! grep -q full_suite_command "$tmp/c39.err" || fail "c39: a usable suite command was warned about: $(cat "$tmp/c39.err")"
+suite39=$(grep '^record=' "$tmp/r39/env" | tail -n 1)
+grep -q '^check_commands=.*/scripts/full-suite-run.sh --run <int> -- make check$' "${suite39#record=}" \
+  || fail "c39: the worker's record does not declare the named suite command"
+rm -f "$tmp/wt39/.claude/planwright.local.yml"
+echo "ok: c39 a launch declares the named suite command, or names once why it cannot (REQ-A1.20)"
 # The worker's scratch root (worker-permission-ergonomics REQ-G1.2): its
 # TMPDIR, and only the worker's, is its own root, which its session record
 # names; a recover keeps it, contents and all, and so does a stop, which a

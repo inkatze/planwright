@@ -837,6 +837,47 @@ h19() {
   pass "h19: the worker gets the outside spec root, and an inherited one never stands (REQ-E1.7)"
 }
 
+# --- h21 (worker-permission-ergonomics REQ-A1.20): the suite command warning ---
+# A full_suite_command that cannot be used is named once on the launch's own
+# stderr, though the record is written by the detached runner; a usable one is
+# declared and says nothing.
+h21() {
+  local rec wt
+  rec="$tmp/rec-h21"
+  STATE="$tmp/state-h21"
+  wt="$tmp/wt-h21"
+  mkdir -p "$tmp/home-h19" "$tmp/sb-h19" "$wt/.claude"
+  chmod 700 "$tmp/sb-h19"
+  git -c init.defaultBranch=main init -q "$wt"
+  make_fake "$rec"
+  printf 'full_suite_command: make <int>\n' >"$wt/.claude/planwright.local.yml"
+  printf 'p' | launch_h19 21 "$wt" 2>"$tmp/h21.err" || {
+    fail "h21: launch exited non-zero: $(cat "$tmp/h21.err")"
+    return
+  }
+  [ "$(grep -c full_suite_command "$tmp/h21.err")" = 1 ] \
+    || fail "h21: the launch did not name the unusable value once: $(cat "$tmp/h21.err")"
+  poll_until --what 'the exit record' -- test -e "$STATE/21/exit" || {
+    fail "h21: worker never completed (no exit file)"
+    return
+  }
+  ! grep -q 'full-suite-run' "$(cat "$rec/record")" || fail "h21: an unusable value reached the record"
+  make_fake "$rec"
+  printf 'full_suite_command: make check\n' >"$wt/.claude/planwright.local.yml"
+  printf 'p' | launch_h19 22 "$wt" 2>"$tmp/h21.err" || {
+    fail "h21: second launch exited non-zero: $(cat "$tmp/h21.err")"
+    return
+  }
+  ! grep -q full_suite_command "$tmp/h21.err" || fail "h21: a usable value was warned about: $(cat "$tmp/h21.err")"
+  poll_until --what 'the exit record' -- test -e "$STATE/22/exit" || {
+    fail "h21: second worker never completed (no exit file)"
+    return
+  }
+  grep -q '^check_commands=.*/scripts/full-suite-run.sh --run <int> -- make check$' "$(cat "$rec/record")" \
+    || fail "h21: the worker's record does not declare the named suite command"
+  pass "h21: a launch declares the named suite command, or names once why it cannot (REQ-A1.20)"
+}
+
 # --- h20: an unreadable worker profile refuses the launch ---------------------
 # The injector is the planwright-root override: PLANWRIGHT_ROOT names a copy of
 # the root whose worker profile cannot be read (fleet-messaging D-19).
@@ -867,7 +908,7 @@ h20() {
   pass "h20: an unreadable worker profile refuses the launch before anything is placed (fleet-messaging D-19)"
 }
 
-for c in h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 h11 h12 h13 h14 h15 h16 h17 h18 h19 h20; do
+for c in h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 h11 h12 h13 h14 h15 h16 h17 h18 h19 h20 h21; do
   fleet_home_pin "$tmp/home-$c" || {
     fail "$c: cannot pin a fixture fleet home under $tmp"
     continue

@@ -7,6 +7,11 @@
 # writes, and the started line is built from the skill's own text.
 set -u
 unset CDPATH
+for v in $(compgen -e); do
+  case $v in
+    PLANWRIGHT_* | CLAUDE_*) unset "$v" ;;
+  esac
+done
 # shellcheck source=tests/lib/worker-command-guard-harness.sh
 . "$(cd "$(dirname "$0")" && pwd)/lib/worker-command-guard-harness.sh"
 # shellcheck source=tests/lib/worker-guard-corpus.sh
@@ -40,7 +45,41 @@ declare_line() {
   } >"$f"
   printf '%s\n' "$f"
 }
-LINE="$INST/scripts/detached-run.sh start -- $INST/scripts/full-suite-run.sh --run 000123 -- make check"
+# The two overlay files of the repository's primary checkout and of the
+# worker's own worktree.
+PRIMARY_LAYER=$CORPUS_BOX/main/.claude/planwright.yml
+OWN_LAYER=$WT/.claude/planwright.yml
+mkdir -p "${PRIMARY_LAYER%/*}" "${OWN_LAYER%/*}"
+RUN_ENV=(env "${GIT_ISO[@]}" "HOME=$CORPUS_BOX/home" "PLANWRIGHT_ROOT=$INST"
+  "PLANWRIGHT_FLEET_STATE_DIR=$STATE/fleet" "PLANWRIGHT_ADOPTER_OVERLAY=$CORPUS_BOX/no-adopter")
+# launch <full_suite_command value or empty>: set the value at the primary
+# checkout and record the worktree as a launcher does, leaving the record's
+# path in REC.
+launch() {
+  local f
+  printf 'worker_stack_checks: false\n' >"$PRIMARY_LAYER"
+  [ -z "$1" ] || printf 'full_suite_command: %s\n' "$1" >>"$PRIMARY_LAYER"
+  f=$("${RUN_ENV[@]}" /bin/sh "$INST/scripts/worker-session-record.sh" write "$WT" \
+    --quiet 3>"$STATE/warn" 2>"$STATE/err") || f=''
+  REC=$STATE/launched.record
+  cp "$f" "$REC" || fail "fixture: no record was written ($(cat "$STATE/err"))"
+}
+declared() { sed -n 's/^check_commands=//p' "$REC"; }
+# reader: what the skill's step reads, from the worktree.
+reader() { (cd "$WT" && "${RUN_ENV[@]}" /bin/sh "$INST/scripts/full-suite-command.sh" 2>"$STATE/reader.err"); }
+
+# The line /execute-task gives, from its own text: the installed scripts by
+# their literal paths, a run id, and the command in place.
+# shellcheck disable=SC2016 # the backquotes are the skill's markup
+SHAPE=$(tr '\n' ' ' <"$REPO_ROOT/skills/execute-task/SKILL.md" \
+  | sed -n 's/.*`\(scripts\/detached-run\.sh start -- scripts\/full-suite-run\.sh --run <run> -- <command>\)`.*/\1/p')
+[ -n "$SHAPE" ] || fail "the skill no longer spells the start line"
+# started <root> <command>
+started() {
+  printf '%s\n' "$SHAPE" | sed -e "s|scripts/|$1/scripts/|g" -e 's|<run>|000123|' -e "s|<command>|$2|"
+}
+LINE=$(started "$INST" "make check")
+SAVED=$(started "$INST" "bash $CORPUS_SCRATCH/ci.abc123")
 DECL="$INST/scripts/detached-run.sh start -- $INST/scripts/full-suite-run.sh --run <int> -- make check"
 
 echo "### the start line and the status read, before anything is declared"
@@ -50,5 +89,89 @@ assert_allow "with nothing declared, a run's status reads unprompted" \
   "$INST/scripts/detached-run.sh status $CORPUS_SCRATCH/detached-run.abc123" Bash "$WT"
 under "$(declare_line probe "$DECL")"
 assert_allow "a declared start line is approved" "$LINE" Bash "$WT"
+
+echo "### the option empty: every line is judged as before"
+launch ''
+if [ -z "$(declared)" ]; then
+  pass "the record gains no declaration"
+else
+  fail "the record gains no declaration (got: $(declared))"
+fi
+if [ -z "$(reader)" ] && [ ! -s "$STATE/reader.err" ]; then
+  pass "the skill's reading call prints nothing"
+else
+  fail "the skill's reading call prints nothing ($(cat "$STATE/reader.err"))"
+fi
+under "$REC"
+assert_allow "the skill's reading call runs unprompted" "$INST/scripts/full-suite-command.sh" Bash "$WT"
+assert_defer "the start line of a named command defers" "$LINE" Bash "$WT"
+assert_defer "the start line of a saved file defers" "$SAVED" Bash "$WT"
+
+echo "### the option set: the one line, and no other"
+launch 'make check'
+KEPT=$STATE/kept.record
+cp "$REC" "$KEPT"
+if [ "$(declared)" = "$DECL" ]; then
+  pass "the record declares the one line"
+else
+  fail "the record declares the one line (got: $(declared); $(cat "$STATE/warn"))"
+fi
+under "$KEPT"
+assert_allow "the skill's line around the printed command is approved" "$(started "$INST" "$(reader)")" Bash "$WT"
+assert_allow "a run's status reads unprompted" \
+  "$INST/scripts/detached-run.sh status $CORPUS_SCRATCH/detached-run.abc123" Bash "$WT"
+assert_defer "another command" "$(started "$INST" "make lint")" Bash "$WT"
+assert_defer "a saved file" "$SAVED" Bash "$WT"
+assert_defer "one more word" "$LINE extra" Bash "$WT"
+assert_defer "one word short" "${LINE% check}" Bash "$WT"
+assert_defer "no run id" "${LINE/ --run 000123/}" Bash "$WT"
+assert_defer "a run id that is no number" "${LINE/000123/abc}" Bash "$WT"
+assert_defer "another installed version's paths" "$(started "$OTHER" "make check")" Bash "$WT"
+assert_defer "a second command that defers alone" "$LINE && rm -rf build" Bash "$WT"
+assert_defer "the named command alone" "make check" Bash "$WT"
+
+echo "### the record alone decides, read once at launch"
+printf 'full_suite_command: make lint\n' >"$OWN_LAYER"
+launch 'make check'
+if cmp -s "$REC" "$KEPT"; then
+  pass "a value in the worktree leaves the record as it was"
+else
+  fail "a value in the worktree leaves the record as it was (got: $(declared))"
+fi
+under "$REC"
+assert_defer "a value in the worktree approves nothing" "$(started "$INST" "make lint")" Bash "$WT"
+rm -f "$OWN_LAYER"
+printf 'worker_stack_checks: false\nfull_suite_command: make lint\n' >"$PRIMARY_LAYER"
+under "$KEPT"
+assert_defer "a value changed after launch approves nothing new" "$(started "$INST" "$(reader)")" Bash "$WT"
+assert_allow "the launched line still stands" "$LINE" Bash "$WT"
+launch 'make <word>'
+under "$REC"
+assert_defer "with an unusable value, the saved file's line defers" "$SAVED" Bash "$WT"
+assert_defer "with an unusable value, a line that would fit it defers" "$LINE" Bash "$WT"
+
+echo "### a mise command keeps the verdict it has on its own"
+launch 'mise run check'
+under "$REC"
+assert_allow "mise run check alone" "mise run check" Bash "$WT"
+assert_allow "mise run check as the suite" "$(started "$INST" "mise run check")" Bash "$WT"
+launch 'mise run --cd sub check'
+under "$REC"
+assert_defer "mise with a directory option alone" "mise run --cd sub check" Bash "$WT"
+assert_defer "mise with a directory option as the suite" "$(started "$INST" "mise run --cd sub check")" Bash "$WT"
+
+echo "### the profile's deny block is read first"
+REAL_HOOK=$HOOK
+DENIED=$SANDBOX/denied
+mkdir -p "$DENIED"
+cp -R "$GUARD_ROOT/scripts" "$GUARD_ROOT/config" "$DENIED/"
+fixture_commit "$DENIED" . || exit 1
+HOOK=$DENIED/scripts/worker-command-guard.sh
+under "$KEPT"
+assert_allow "the copied profile approves the line" "$LINE" Bash "$WT"
+jq --arg r "Bash($INST/scripts/detached-run.sh start:*)" '.permissions.deny += [$r]' \
+  "$GUARD_ROOT/config/worker-settings.json" >"$DENIED/config/worker-settings.json"
+assert_defer "a deny rule matching the started line wins" "$LINE" Bash "$WT"
+HOOK=$REAL_HOOK
 
 finish_suite "worker-command-guard-full-suite"

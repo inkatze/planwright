@@ -1592,6 +1592,37 @@ EOF
   esac
 }
 
+# c37 — a repository's named suite command that cannot be used is named once on
+# the launch's stderr, and a usable one says nothing
+# (worker-permission-ergonomics REQ-A1.20). The recorder runs before tmux, so
+# the refusing tmux of c35 is enough.
+c37() {
+  tmp=$(mktemp -d "${TMPDIR:-/tmp}/dw.c37.XXXXXX")
+  trap 'rm -rf "$tmp"' RETURN
+  iso_env "$tmp"
+  seed_repo "$tmp"
+  mkdir -m 700 "$tmp/base"
+  mkdir -p "$tmp/bin" "$tmp/primary/.claude"
+  printf '#!/bin/sh\nexit 0\n' >"$tmp/bin/claude"
+  cat >"$tmp/bin/tmux" <<EOF
+#!/bin/sh
+case "\$*" in
+  *new-session*) echo >>"$tmp/ns.log"; echo refused >&2 ;;
+esac
+exit 1
+EOF
+  chmod +x "$tmp/bin/claude" "$tmp/bin/tmux"
+  for _case in 'make <int>|1' 'make check|0'; do
+    printf 'full_suite_command: %s\n' "${_case%|*}" >"$tmp/primary/.claude/planwright.local.yml"
+    rm -f "$tmp/ns.log"
+    _err=$(PATH="$tmp/bin:$PATH" PLANWRIGHT_FLEET_SCRATCH_BASE="$tmp/base" "$PRIM" dispatch --flight demo-0123abcd \
+      --launch-only --repo-root "$tmp/primary" </dev/null 2>&1 >/dev/null)
+    [ -s "$tmp/ns.log" ] || fail "c37: fixture: the launch never reached tmux: $_err"
+    [ "$(printf '%s\n' "$_err" | grep -c full_suite_command)" = "${_case#*|}" ] \
+      || fail "c37: with '${_case%|*}' the launch's stderr should name the option ${_case#*|} time(s): $_err"
+  done
+}
+
 # c36 — a tower running in a linked worktree dispatches a unit worktree under
 # the PRIMARY checkout's .claude/worktrees, never nested under its own tree
 # (tower-placement REQ-E1.1).
@@ -1615,7 +1646,7 @@ c36() {
     || fail "c36: a worktree was nested under the tower's own tree"
 }
 
-for c in c1 c2 c3 c4 c5 c6 c7 c8 c9 c10 c11 c12 c13 c14 c15 c16 c17 c18 c19 c20 c21 c22 c23 c24 c25 c26 c27 c28 c29 c30 c31 c32 c33 c34 c35 c36; do
+for c in c1 c2 c3 c4 c5 c6 c7 c8 c9 c10 c11 c12 c13 c14 c15 c16 c17 c18 c19 c20 c21 c22 c23 c24 c25 c26 c27 c28 c29 c30 c31 c32 c33 c34 c35 c36 c37; do
   _before=$fails
   "$c"
   [ "$fails" -eq "$_before" ] && echo "ok $c" || true

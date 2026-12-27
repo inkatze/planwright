@@ -1,0 +1,298 @@
+#!/bin/bash
+# Tests for the repository's one named suite command
+# (worker-permission-ergonomics REQ-A1.20, D-41): scripts/full-suite-command.sh
+# reads `full_suite_command` at the primary checkout, and
+# scripts/worker-session-record.sh declares the line that starts it, last in
+# the session record. The guard's verdicts on that line are in
+# tests/test-worker-command-guard-full-suite.sh.
+# shellcheck disable=SC2319 # verdict takes the status of the condition before it
+set -u
+unset CDPATH
+LC_ALL=C
+export LC_ALL
+for v in $(compgen -e); do
+  case $v in
+    GIT_* | PLANWRIGHT_* | CLAUDE_*) unset "$v" ;;
+  esac
+done
+
+REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd -P)"
+# shellcheck source=tests/lib/hermetic-env.sh
+. "$REPO_ROOT/tests/lib/hermetic-env.sh"
+READER="$REPO_ROOT/scripts/full-suite-command.sh"
+WRITER="$REPO_ROOT/scripts/worker-session-record.sh"
+
+failures=0
+passes=0
+pass() {
+  echo "ok: $1"
+  passes=$((passes + 1))
+}
+fail() {
+  echo "FAIL: $1" >&2
+  failures=$((failures + 1))
+}
+# verdict <status> <name> <detail>
+verdict() {
+  if [ "$1" -eq 0 ]; then pass "$2"; else fail "$2 ($3)"; fi
+}
+
+command -v jq >/dev/null 2>&1 || {
+  echo "FAIL: jq is required to run this suite" >&2
+  exit 1
+}
+
+T=$(mktemp -d) || exit 1
+trap 'rm -rf "$T"' EXIT
+T=$(cd "$T" && pwd -P)
+export HOME="$T/home" GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
+export PLANWRIGHT_FLEET_STATE_DIR="$T/fleet" PLANWRIGHT_ADOPTER_OVERLAY="$T/adopter"
+mkdir -p "$HOME" "$T/adopter"
+# Stack detection has its own suite; here it would only add declarations.
+sed 's/^worker_stack_checks: true$/worker_stack_checks: false/' "$REPO_ROOT/config/defaults.yml" >"$T/defaults.yml"
+export PLANWRIGHT_CONFIG_DEFAULTS="$T/defaults.yml"
+
+MAIN=$T/main
+WT=$MAIN/.claude/worktrees/demo-task-1
+git init -q "$MAIN"
+git -C "$MAIN" -c user.name=t -c user.email=t@example.invalid -c commit.gpgsign=false commit -q --allow-empty -m init
+git -C "$MAIN" worktree add -q -b planwright/demo/task-1 "$WT"
+mkdir -p "$MAIN/.claude" "$WT/.claude" "$WT/sub"
+
+# layer <repo-tracked|machine-local|adopter> <text or empty>
+layer() {
+  local f
+  case $1 in
+    repo-tracked) f=$MAIN/.claude/planwright.yml ;;
+    machine-local) f=$MAIN/.claude/planwright.local.yml ;;
+    adopter) f=$T/adopter/planwright.yml ;;
+  esac
+  if [ -n "$2" ]; then printf '%s\n' "$2" >"$f"; else rm -f "$f"; fi
+}
+# read_in <dir>: run the reader from <dir>, into OUT, ERR and RC.
+read_in() {
+  OUT=$(cd "$1" && /bin/sh "$READER" 2>"$T/rerr")
+  RC=$?
+  ERR=$(cat "$T/rerr")
+}
+# record [<recorder option>...]: write the worktree's record as a launcher
+# does, into REC, its own stderr into $T/werr and the launch warning into
+# $T/warn.
+record() {
+  REC=$(/bin/sh "$WRITER" write "$WT" "$@" --quiet 3>"$T/warn" 2>"$T/werr")
+  WRC=$?
+}
+field() { sed -n "s/^$1=//p" "$REC"; }
+# line_for <root> <words>: the declaration the launcher adds.
+line_for() {
+  printf '%s/scripts/detached-run.sh start -- %s/scripts/full-suite-run.sh --run <int> -- %s' "$1" "$1" "$2"
+}
+
+echo "### the reader"
+read_in "$WT"
+[ "$RC" = 0 ] && [ -z "$OUT$ERR" ]
+verdict $? "the shipped default names no command, and says nothing" "rc=$RC out=$OUT err=$ERR"
+layer repo-tracked 'full_suite_command: "make  check"  # the suite'
+read_in "$WT"
+[ "$RC" = 0 ] && [ "$OUT" = "make check" ] && [ -z "$ERR" ]
+verdict $? "a repo-tracked value prints as its words" "rc=$RC out=$OUT err=$ERR"
+read_in "$WT/sub"
+sub=$OUT
+read_in "$MAIN"
+[ "$sub" = "make check" ] && [ "$OUT" = "make check" ]
+verdict $? "a subdirectory and the primary checkout read the same value" "sub=$sub main=$OUT"
+printf 'full_suite_command: make own\n' >"$WT/.claude/planwright.yml"
+printf 'full_suite_command: make own\n' >"$WT/.claude/planwright.local.yml"
+read_in "$WT"
+own=$OUT
+OUT=$(cd "$WT" && PLANWRIGHT_REPO_ROOT=$WT PLANWRIGHT_LOCAL_CONFIG=$WT/.claude/planwright.local.yml /bin/sh "$READER" 2>&1)
+[ "$own" = "make check" ] && [ "$OUT" = "make check" ]
+verdict $? "the worktree's own overlays are not read, named in the environment or not" "plain=$own env=$OUT"
+rm -f "$WT/.claude/planwright.yml" "$WT/.claude/planwright.local.yml"
+layer machine-local 'full_suite_command: make local'
+read_in "$WT"
+[ "$OUT" = "make local" ]
+verdict $? "the machine-local layer wins over the repo-tracked one" "out=$OUT err=$ERR"
+layer machine-local 'full_suite_command:'
+read_in "$WT"
+[ "$RC" = 0 ] && [ -z "$OUT$ERR" ]
+verdict $? "an empty machine-local value turns the option off" "rc=$RC out=$OUT err=$ERR"
+layer machine-local ''
+layer adopter 'full_suite_command: make everywhere'
+read_in "$WT"
+[ "$OUT" = "make check" ] && [ -z "$ERR" ]
+verdict $? "a repository's value stands beside an adopter one" "out=$OUT err=$ERR"
+layer adopter ''
+words=w
+for i in $(seq 2 25); do words="$words w$i"; done
+layer repo-tracked "full_suite_command: $words"
+read_in "$WT"
+[ "$OUT" = "$words" ]
+verdict $? "a value at the word limit is usable" "rc=$RC err=$ERR"
+/bin/sh "$READER" extra >"$T/o" 2>&1
+[ "$?" = 2 ]
+verdict $? "an argument is a usage error" "$(cat "$T/o")"
+
+echo "### the record"
+OWN='mix test <path>'
+layer repo-tracked "worker_check_commands: $OWN"
+record
+[ "$WRC" = 0 ] && [ "$(field check_commands)" = "$OWN" ] && [ ! -s "$T/warn" ]
+verdict $? "with the option empty the record gains nothing" "$(field check_commands) $(cat "$T/warn")"
+layer repo-tracked "worker_check_commands: $OWN
+full_suite_command: make check"
+record
+[ "$(field check_commands)" = "$OWN;$(line_for "$REPO_ROOT" "make check")" ] && [ ! -s "$T/warn" ]
+verdict $? "the one declaration comes last, by the installed paths" "$(field check_commands) $(cat "$T/warn")"
+cp "$REC" "$T/before"
+printf 'full_suite_command: make own\n' >"$WT/.claude/planwright.yml"
+record
+cmp -s "$REC" "$T/before"
+verdict $? "an edit in the worktree leaves the record as it was" "$(field check_commands)"
+rm -f "$WT/.claude/planwright.yml"
+
+echo "### the installed paths are the root's the worker resolves"
+INST=$T/inst
+mkdir -p "$INST/scripts"
+cp "$REPO_ROOT/scripts/detached-run.sh" "$REPO_ROOT/scripts/full-suite-run.sh" "$INST/scripts/"
+export PLANWRIGHT_ROOT=$INST
+record
+[ "$(field check_commands)" = "$OWN;$(line_for "$INST" "make check")" ]
+verdict $? "a launcher running from another copy declares the exported root's paths" "$(field check_commands) $(cat "$T/warn")"
+unset PLANWRIGHT_ROOT
+record --root "$INST"
+[ "$(field check_commands)" = "$OWN;$(line_for "$INST" "make check")" ]
+verdict $? "a launcher that hands the worker a root declares that one's paths" "$(field check_commands) $(cat "$T/warn")"
+CACHE=$HOME/.claude/plugins/cache/market/planwright
+mkdir -p "$CACHE/1.0.0" "$CACHE/1.0.1"
+cp -R "$INST/scripts" "$CACHE/1.0.0/"
+cp -R "$INST/scripts" "$CACHE/1.0.1/"
+jq -n --arg p "$CACHE/1.0.1" '{version: 2, plugins: {"planwright@market": [{scope: "user", installPath: $p}]}}' \
+  >"$HOME/.claude/plugins/installed_plugins.json"
+export PLANWRIGHT_ROOT=$CACHE/1.0.0
+record
+[ "$(field check_commands)" = "$OWN;$(line_for "$CACHE/1.0.1" "make check")" ]
+verdict $? "an older cached copy gives way to the installed one" "$(field check_commands) $(cat "$T/warn")"
+rm -rf "$HOME/.claude"
+
+echo "### what adds no declaration, and says so"
+# refused <name> <detail>: the last record kept the other declarations, added
+# none, and its launch warning alone reached the launcher.
+refused() {
+  [ "$WRC" = 0 ] && [ "$(field check_commands)" = "$OWN" ] \
+    && [ "$(grep -c full_suite_command "$T/warn")" = 1 ] && [ "$(wc -l <"$T/warn")" -eq 1 ] && [ ! -s "$T/werr" ]
+  verdict $? "$1" "rc=$WRC checks=$(field check_commands) warn=$(cat "$T/warn") err=$(cat "$T/werr")"
+}
+export PLANWRIGHT_ROOT="$T/in st"
+mkdir -p "$PLANWRIGHT_ROOT"
+cp -R "$INST/scripts" "$PLANWRIGHT_ROOT/"
+record
+refused "an installed path holding a space"
+export PLANWRIGHT_ROOT="$T/bare"
+mkdir -p "$PLANWRIGHT_ROOT/scripts"
+record
+refused "an installed copy without the suite scripts"
+unset PLANWRIGHT_ROOT
+tab=$(printf '\t')
+while IFS='|' read -r name value; do
+  layer repo-tracked "worker_check_commands: $OWN
+full_suite_command: $value"
+  read_in "$WT"
+  [ "$RC" = 1 ] && [ -z "$OUT" ] && [ "$(printf '%s\n' "$ERR" | grep -c full_suite_command)" = 1 ]
+  verdict $? "$name: the reader prints no command and names the option" "rc=$RC out=$OUT err=$ERR"
+  record
+  refused "$name: the record keeps the other declarations alone"
+done <<EOF
+a placeholder|make <int>
+a quote inside the value|make "all checks" now
+a variable|make \$SUITE
+a leading assignment|CI=1 make check
+a leading option|--check
+a second command by ;|make check; make lint
+a second command by &&|make check && make lint
+a pipe|make check | tee log
+a glob|make *
+a tab|make${tab}check
+more words than a declaration holds|$words one
+EOF
+layer repo-tracked "worker_check_commands: $OWN"
+layer adopter 'full_suite_command: make everywhere'
+read_in "$WT"
+[ "$RC" = 1 ] && [ -z "$OUT" ]
+verdict $? "an adopter value alone: the reader prints no command" "rc=$RC out=$OUT"
+record
+refused "an adopter value alone: the record keeps the other declarations alone"
+layer adopter ''
+layer machine-local 'not flat'
+layer repo-tracked "worker_check_commands: $OWN
+full_suite_command: make check"
+read_in "$WT"
+[ "$RC" = 1 ] && [ -z "$OUT" ] && [ -n "$ERR" ]
+verdict $? "an unreadable layer: the reader prints no command" "rc=$RC out=$OUT err=$ERR"
+record
+[ "$WRC" = 0 ] && ! grep -q '^check_commands=' "$REC" && [ "$(grep -c full_suite_command "$T/warn")" = 1 ]
+verdict $? "an unreadable layer: no declaration at all, with the warning" "$(field check_commands) $(cat "$T/warn")"
+layer machine-local ''
+
+echo "### the record's bounds"
+suite_len=$(line_for "$REPO_ROOT" "make check" | wc -c)
+OWN="mix $(printf '%*s' $((2048 - suite_len - 4)) '' | tr ' ' a)"
+layer repo-tracked "worker_check_commands: $OWN
+full_suite_command: make check"
+record
+got=$(field check_commands)
+[ "${#got}" = 2048 ] && [ "$got" = "$OWN;$(line_for "$REPO_ROOT" "make check")" ] && [ ! -s "$T/warn" ]
+verdict $? "a declaration that just fits the length bound is kept" "len=${#got} $(cat "$T/warn")"
+OWN="${OWN}a"
+layer repo-tracked "worker_check_commands: $OWN
+full_suite_command: make check"
+record
+refused "a declaration past the length bound gives way alone"
+OWN='mix test <path>'
+layer repo-tracked "worker_check_commands: $OWN
+worker_hook_exclude: h"
+record
+pad=$((4096 - $(wc -c <"$REC")))
+hook=h$(printf '%*s' "$((pad - 20))" '' | tr ' ' h)
+layer repo-tracked "worker_check_commands: $OWN
+worker_hook_exclude: $hook
+full_suite_command: make check"
+record
+refused "a declaration past the record's size gives way alone"
+[ "$(field hook_exclude)" = "$hook" ] && [ "$(wc -c <"$REC")" -le 4096 ]
+verdict $? "that record stays whole and readable" "size=$(wc -c <"$REC")"
+
+echo "### the launch warning's channel"
+layer repo-tracked "worker_check_commands: $OWN
+full_suite_command: make <int>"
+layer machine-local 'worker_stack_checks: maybe'
+/bin/sh "$WRITER" write "$WT" >"$T/o" 2>"$T/e"
+grep -q full_suite_command "$T/e" && grep -q worker_stack_checks "$T/e"
+verdict $? "without --quiet every warning is on stderr" "$(cat "$T/e")"
+/bin/sh "$WRITER" write "$WT" --quiet >"$T/o" 2>"$T/e" 3>"$T/w"
+grep -q full_suite_command "$T/w" && ! grep -q worker_stack_checks "$T/w" && ! grep -q full_suite_command "$T/e"
+verdict $? "with --quiet descriptor 3 carries the one warning alone" "fd3=$(cat "$T/w") err=$(cat "$T/e")"
+/bin/sh "$WRITER" write "$WT" --quiet >"$T/o" 2>"$T/e" 3>&-
+[ -s "$T/o" ] && grep -q full_suite_command "$T/e"
+verdict $? "with --quiet and no descriptor 3 it is on stderr" "$(cat "$T/e")"
+layer machine-local ''
+
+echo "### the documentation"
+# says <where> <text>: the option is documented there as what it is.
+says() {
+  case $2 in
+    *"new permission wherever the suite command goes to the prompt without it: the repository's workers then run that command without a prompt, on code they have just changed too"*) pass "docs ($1): the option is a new permission" ;;
+    *) fail "docs ($1): the new-permission sentence is missing" ;;
+  esac
+  case $2 in
+    *"\`deny\` block is matched against the started line, not against the command named inside it"*) pass "docs ($1): what the deny block is matched against" ;;
+    *) fail "docs ($1): the deny-block sentence is missing" ;;
+  esac
+}
+says "options reference" "$(grep '^| .full_suite_command. |' "$REPO_ROOT/docs/options-reference.md")"
+says "fleet guide" "$(awk '/^\*\*A repository.s one full suite command\.\*\*/ { on = 1 } on && /^The launcher.s .retire/ { exit } on' \
+  "$REPO_ROOT/docs/fleet.md" | tr '\n' ' ')"
+
+echo
+echo "full-suite-command: $passes passed, $failures failed"
+[ "$failures" -eq 0 ]
