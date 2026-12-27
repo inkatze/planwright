@@ -375,7 +375,8 @@ func standing(points []store.StepPoint) string {
 }
 
 // newest is the point a run is at. Points resolved by one call share its time,
-// so among those it is the one with a step begun, else the first not completed.
+// so among those it is the one with a step begun, else the first not completed,
+// or the completed one before it while no step of it has moved.
 func newest(points []store.StepPoint) store.StepPoint {
 	last := points[len(points)-1].Resolved
 	var same []store.StepPoint
@@ -389,10 +390,15 @@ func newest(points []store.StepPoint) store.StepPoint {
 		same = append(same, p)
 	}
 	slices.SortStableFunc(same, func(a, b store.StepPoint) int { return wordsAt(a.Point) - wordsAt(b.Point) })
-	if i := slices.IndexFunc(same, func(p store.StepPoint) bool { return p.State != "completed" }); i >= 0 {
-		return same[i]
+	i := slices.IndexFunc(same, func(p store.StepPoint) bool { return p.State != "completed" })
+	if i < 0 {
+		return same[len(same)-1]
 	}
-	return same[len(same)-1]
+	moved := slices.ContainsFunc(same[i].Steps, func(s store.StepState) bool { return s.State != "resolved" })
+	if i > 0 && same[i].State == "resolved" && !moved {
+		return same[i-1]
+	}
+	return same[i]
 }
 
 func inState(run []store.StepState, state string) string {
