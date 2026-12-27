@@ -164,6 +164,16 @@ trap 'exit 143' TERM HUP
 parts=$work/parts
 { : >"$parts" && mkdir -- "$work/in" "$work/out"; } || die 'no scratch directory' 3 # not-a-lock: a fresh private folder
 
+# The arguments after `--`, encoded: the record's own when it is checked.
+if [ "$verb" = check ]; then
+  record_ok || die 'no usable launch record'
+  awk -F '\t' '$1 == "arg" { print $2 }' "$record" >"$work/args" || die 'no usable launch record'
+elif [ -n "$args_file" ]; then
+  cat -- "$args_file" >"$work/args" || die 'cannot read the launch arguments' 3
+else
+  encode_args "$@" >"$work/args" || die 'cannot keep the launch arguments' 3
+fi
+
 # slot: name the next part's own content file in $slot. Called, as part is, in
 # this shell only, never in a pipeline's: the number would be lost.
 slot_n=100000
@@ -201,13 +211,13 @@ parts_digest() {
     END { exit n != m }' "$work/outer" "$work/names" >>"$parts"
 }
 
-# part_files <name> <list> [<base>]: record the path and content of each listed
-# file, one under <base> by its path from there: the same content installed at
-# another path is the same.
+# part_files <name> <list> [<base> [<text>]]: record the path and content of
+# each listed file, one under <base> by its path from there: the same content
+# installed at another path is the same. The file <text> goes before them.
 part_files() {
   pf_ok=1
   slot
-  : >"$slot"
+  if [ -n "${4:-}" ]; then cat -- "$4"; fi >"$slot" || pf_ok=0
   : >"$work/present"
   : >"$work/labels"
   while IFS= read -r pf_f; do
@@ -236,6 +246,7 @@ part_files() {
 # tree <dir> [plugin]: the digest and name of every file under it, in a new
 # slot. At a plugin's root Claude Code marks a plugin in use and one to be
 # removed, which says nothing about what it does; deeper down those names count.
+# It fails for a link out of the tree, whose content nothing here would hold.
 tree() {
   slot
   (
@@ -243,37 +254,50 @@ tree() {
     set -- "${2:-}" . -name .git -prune
     [ "$1" != plugin ] || set -- "$@" -o -path ./.in_use -prune -o -path ./.orphaned_at -prune
     shift
-    find "$@" -o -type l -exec sh -c 'for l; do printf "%s -> " "$l"; readlink "$l"; done' sh {} + | sort
+    # shellcheck disable=SC2016 # expanded by the shell find starts
+    find "$@" -o -type l -exec sh -c '
+      top=$(pwd -P)
+      for l; do
+        printf "%s -> %s\n" "$l" "$(readlink "$l")"
+        [ -e "$l" ] || continue
+        f=$l
+        while [ -L "$f" ]; do
+          t=$(readlink "$f")
+          case $t in /*) f=$t ;; *) f=${f%/*}/$t ;; esac
+        done
+        d=$(cd -P -- "$(dirname -- "$f")" && pwd -P) || continue
+        case $d/ in "$top"/*) ;; *) printf "outside\n" >&2 ;; esac
+      done' sh {} + | sort
     find "$@" -o -type f -exec sh -c "$sha_all" sh {} + | sort -k 2
   ) >"$slot" 2>"$work/tree-err" && [ ! -s "$work/tree-err" ]
 }
 
-# approvals <base> <dir>...: the frontmatter of each skill and command file
-# under the folders that names tool approvals or hooks, with the file's name,
-# from <base> on where it lies under it.
+# approvals <base> <dir>...: the frontmatter of each skill, command and agent
+# file under the folders, whole, since a key in it can be written in more ways
+# than one, with the file's name, from <base> on where it lies under it.
 approvals() {
   ap_base=$1
   shift
-  : >"$work/md"
+  : >"$work/find-err"
   for ap_d in "$@"; do
-    [ ! -d "$ap_d" ] || find -L "$ap_d" -name '*.md' -type f -print 2>/dev/null
-  done | sort | tr '\n' '\0' >"$work/md"
+    [ ! -d "$ap_d" ] || find -L "$ap_d" -name '*.md' -type f -print 2>>"$work/find-err"
+  done | sort -u | tr '\n' '\0' >"$work/md"
+  [ ! -s "$work/find-err" ] || return 1
   [ -s "$work/md" ] || return 0
   # Past the frontmatter a file is only skipped, and one awk cannot open ends
   # the read, which fails the part.
   # shellcheck disable=SC2016 # awk's fields, not the shell's
   AP_BASE=$ap_base xargs -0 awk '
-    function out() { if (hit) printf "%s\n%s", f, body; hit = 0; body = ""; on = 0 }
     BEGIN { b = ENVIRON["AP_BASE"] "/" }
     FNR == 1 {
-      out(); f = FILENAME; on = ($0 ~ /^---[ \t\r]*$/)
+      on = ($0 ~ /^(\357\273\277)?---[ \t\r]*$/); f = FILENAME
       if (length(b) > 1 && index(f, b) == 1) f = "./" substr(f, length(b) + 1)
+      if (on) print f
       next
     }
     !on { nextfile }
     /^---[ \t\r]*$/ { on = 0; next }
-    { body = body $0 "\n"; if ($0 ~ /^(allowed-tools|allowedTools|hooks|shell)[ \t]*:/) hit = 1 }
-    END { out() }' <"$work/md" 2>/dev/null
+    { print " " $0 }' <"$work/md" 2>/dev/null
 }
 
 # part_approvals <name> <base> <dir>...: approvals, as a part.
@@ -334,9 +358,127 @@ env_part 'model environment' ANTHROPIC_MODEL ANTHROPIC_SMALL_FAST_MODEL ANTHROPI
   ANTHROPIC_DEFAULT_SONNET_MODEL ANTHROPIC_DEFAULT_HAIKU_MODEL ANTHROPIC_DEFAULT_FABLE_MODEL \
   CLAUDE_CODE_SUBAGENT_MODEL CLAUDE_CODE_EFFORT_LEVEL
 
+# CLAUDE_JOB_DIR is left out, since it names the caller's own job and so differs
+# at every restart, and planwright's root and repository variables, since the
+# launch sets or drops those itself.
+env_part 'permission environment' CLAUDE_CODE_RESTRICTED CLAUDE_CODE_SAFE_MODE CLAUDE_CODE_SIMPLE \
+  ENABLE_CLAUDEAI_MCP_SERVERS CLAUDE_CODE_SHELL CLAUDE_CODE_SHELL_PREFIX CLAUDE_ENV_FILE \
+  CLAUDE_CODE_PROCESS_WRAPPER CLAUDE_CODE_SUBPROCESS_ENV_SCRUB CLAUDE_CODE_SCRIPT_CAPS \
+  CLAUDE_CODE_MCP_ALLOWLIST_ENV CLAUDE_CODE_PLUGIN_CACHE_DIR CLAUDE_CODE_PLUGIN_DIRS \
+  CLAUDE_CODE_PLUGIN_SEED_DIR CLAUDE_CODE_SYNC_SKILLS CLAUDE_CODE_EVEN_MORE_DANGEROUSLY_SKIP_PERMISSIONS \
+  CLAUDE_CODE_DISABLE_DANGEROUS_RM_TIMEOUT CLAUDE_CODE_DISABLE_INLINE_SHELL_RM_PROMPT \
+  CLAUDE_CODE_DISABLE_SUBSTITUTION_RM_PROMPT CLAUDE_CODE_DISABLE_MOUNTED_DRIVE_RM_PROMPT \
+  CLAUDE_CODE_STRICT_INLINE_SHELL_RM_PROMPT CLAUDE_CODE_AUTO_MODE_SERVER CLAUDE_CODE_AUTO_MODE_MODEL \
+  CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD CLAUDE_CODE_DISABLE_POLICY_SKILLS \
+  CLAUDE_CODE_PERFORCE_MODE CLAUDE_CODE_USE_POWERSHELL_TOOL \
+  PLANWRIGHT_ADOPTER_OVERLAY PLANWRIGHT_LOCAL_CONFIG PLANWRIGHT_CONFIG_DEFAULTS PLANWRIGHT_CONFIG_STRICT_OVERLAYS
+
+# --- what the launch arguments name -----------------------------------------
+
+# arg_path <kind> <value>: take what a launch argument names, by the kind of
+# its option: `file`, `json` (a file, or JSON itself), `dir`, `plugin`, `text`,
+# or `unknown`.
+af_open=0 af_n=0
+: >"$work/arg-files"
+arg_path() {
+  ap_v=$2
+  case $1:$ap_v in
+    text:* | *:) return ;;
+    json:[[:space:]]*'{'* | json:'{'* | json:'['*) return ;;
+    *:*"$NL"*)
+      af_open=1
+      return
+      ;;
+    *:/*) ;;
+    *) ap_v=$cwd/$ap_v ;;
+  esac
+  case $1 in
+    unknown)
+      case $2 in */*) af_open=1 ;; *) [ ! -e "$ap_v" ] || af_open=1 ;; esac
+      ;;
+    dir | plugin)
+      af_n=$((af_n + 1))
+      if [ ! -d "$ap_v" ] && { [ "$1" = dir ] || [ ! -e "$ap_v" ]; }; then
+        slot
+        printf 'absent\n' >"$slot"
+        part "folder a launch argument names $af_n"
+      elif [ "$1" = dir ]; then
+        part_approvals "folder a launch argument names $af_n" '' \
+          "$ap_v/.claude/skills" "$ap_v/.claude/commands" "$ap_v/.claude/agents"
+      elif [ ! -d "$ap_v" ]; then
+        printf '%s\n' "$ap_v" >>"$work/arg-files"
+      elif tree "$ap_v" plugin; then
+        part "folder a launch argument names $af_n"
+      else
+        part_unread "folder a launch argument names $af_n"
+      fi
+      ;;
+    *) printf '%s\n' "$ap_v" >>"$work/arg-files" ;;
+  esac
+}
+# option_kind <option>: its values' kind in $kind, with $many set where it
+# takes several. One not listed is `unknown`: a path after it is open.
+option_kind() {
+  many=0
+  case $1 in
+    --mcp-config) kind='json' many=1 ;;
+    --agents) kind='json' ;;
+    --add-dir) kind='dir' many=1 ;;
+    --plugin-dir) kind='plugin' many=1 ;;
+    --append-system-prompt-file | --system-prompt-file | --append-subagent-system-prompt-file) kind='file' ;;
+    --plugin-url | --settings) kind='open' ;;
+    --allowedTools | --allowed-tools | --disallowedTools | --disallowed-tools | --tools | --betas | --channels)
+      kind='text' many=1
+      ;;
+    --model | --effort | --append-system-prompt | --system-prompt | --append-subagent-system-prompt | \
+      --permission-mode | --fallback-model | --max-turns | --max-budget-usd | --session-id | --name | -n | \
+      --agent | --advisor | --setting-sources | --input-format | --output-format | --json-schema | \
+      --permission-prompt-tool | --permission-prompts | --autocompact | --system-prompt-snapshot | \
+      --teammate-mode | --debug-file)
+      kind='text'
+      ;;
+    -p | --print | --verbose | --include-partial-messages | --include-hook-events | --replay-user-messages | \
+      --strict-mcp-config | --no-chrome | --chrome | --disable-slash-commands | --no-session-persistence)
+      kind='none'
+      ;;
+    *) kind='unknown' many=1 ;;
+  esac
+  [ "$kind" != open ] || af_open=1
+}
+kind=none many=0
+while IFS= read -r v; do
+  # The full stop keeps a line end the value itself ends with.
+  v=$(printf '%b.' "$v")
+  v=${v%.}
+  if [ "$kind" != none ] && [ "$many" = 0 ]; then
+    arg_path "$kind" "$v"
+    kind=none
+    continue
+  fi
+  case $v in
+    --*=*)
+      option_kind "${v%%=*}"
+      arg_path "$kind" "${v#*=}"
+      kind=none
+      ;;
+    -*) option_kind "$v" ;;
+    *) [ "$kind" = none ] || arg_path "$kind" "$v" ;;
+  esac
+done <"$work/args"
+if [ "$af_open" = 1 ]; then
+  part_unread 'files the launch arguments name'
+else
+  part_files 'files the launch arguments name' "$work/arg-files"
+fi
+
 # --- the Claude settings files ----------------------------------------------
 
-main_root=$(GIT_OPTIONAL_LOCKS=0 git -C "$cwd" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || main_root=''
+{
+  IFS= read -r main_root
+  IFS= read -r top
+} <<EOF
+$(GIT_OPTIONAL_LOCKS=0 git -C "$cwd" rev-parse --path-format=absolute --git-common-dir --show-toplevel 2>/dev/null)
+EOF
 case $main_root in
   */.git) main_root=${main_root%/.git} ;;
   *) main_root='' ;;
@@ -350,6 +492,39 @@ have_jq=0
 display_keys='["$schema","theme","tui","editorMode","statusLine","attribution","includeCoAuthoredBy","agentPushNotifEnabled","inputNeededNotifEnabled","preferredNotifChannel","skipWorkflowUsageWarning","feedbackDrafts","spinnerTipsEnabled","spinnerVerbs"]'
 : >"$work/commands"
 : >"$work/enabled"
+hooks_open=0
+
+# Each hook command on a line, its words split by \037 where the file gives
+# them apart (`x`), as one shell line where it does not (`s`), and `?` for one
+# that is no text on one line; and each plugin switch.
+# shellcheck disable=SC2016 # jq's own variables
+names_jq='((.hooks? // {}) | .. | objects | select(has("command")) | .args as $a
+    | [.command] + (if $a == null then [] elif ($a | type) == "array" then $a else [null] end)
+    | if all(.[]; type == "string" and (test("[[:cntrl:]]") | not))
+      then "commands\t" + (if $a == null then "s" else "x" end) + "\u001f" + join("\u001f")
+      else "commands\t?" end),
+  ((.enabledPlugins? // {}) | to_entries[] | "enabled\t\(.key)\t\(.value != false)")'
+
+# settings_names <file>...: the same two lists out of files compared elsewhere.
+settings_names() {
+  for sn_f in "$@"; do
+    [ -e "$sn_f" ] || continue
+    sn_from=$sn_f
+    case $sn_f in
+      *.plist)
+        sn_from=$work/plist
+        plutil -convert json -o "$sn_from" -- "$sn_f" >/dev/null 2>&1 || : >"$sn_from"
+        ;;
+    esac
+    if [ "$have_jq" = 1 ] && jq -e 'type == "object"' "$sn_from" >/dev/null 2>&1 \
+      && jq -r "$names_jq" "$sn_from" >"$work/groups" 2>/dev/null; then
+      awk -v w="$work/" '{ i = index($0, "\t"); print substr($0, i + 1) >>(w substr($0, 1, i - 1)) }' "$work/groups" \
+        || hooks_open=1
+    else
+      hooks_open=1
+    fi
+  done
+}
 
 # settings_part <name> <file>...: the files' content by group of keys, their
 # hook commands and their plugin switches kept for the parts below.
@@ -372,10 +547,10 @@ settings_part() {
     # An unparsable file, or any file without jq, counts byte for byte.
     if [ "$have_jq" = 0 ] || ! jq -e 'type == "object"' "$sp_f" >/dev/null 2>&1; then
       cat -- "$sp_f" >>"$slot"
+      hooks_open=1
       continue
     fi
-    # One line per group: its name, a tab, its canonical content. A command or
-    # a plugin name over several lines names no file and no plugin.
+    # One line per group: its name, a tab, its canonical content.
     jq -r --argjson d "$display_keys" '
       def group($n; $keys): with_entries(select(.key as $k | $keys | index($k))) | select(. != {})
         | "\($n)\t\(tojson)";
@@ -383,8 +558,7 @@ settings_part() {
       | walk(if type == "object" then to_entries | sort_by(.key) | from_entries else . end)
       | group("permissions"; ["permissions"]), group("hooks"; $h), group("sandbox"; ["sandbox"]), group("plugins"; $p),
         group("other"; keys - $d - $h - $p - ["permissions", "sandbox"]),
-        ((.hooks? // {}) | .. | objects | .command? // empty | strings | "commands\t\(gsub("\n"; " "))"),
-        ((.enabledPlugins? // {}) | to_entries[] | "enabled\t\(.key)\t\(.value != false)")' \
+        '"$names_jq" \
       "$sp_f" >"$work/groups" 2>/dev/null \
       && awk -v w="$work/" -v to="$sp_to" '
         BEGIN { n = split(to, p, " "); for (i = 1; i <= n; i++) { split(p[i], q, "="); at[q[1]] = "in/" q[2] } }
@@ -404,32 +578,128 @@ else
   settings_part 'local settings' "$cwd/.claude/settings.local.json"
 fi
 # PLANWRIGHT_MANAGED_SETTINGS_DIR adds a folder and never replaces one.
+set -- /etc/claude-code '/Library/Application Support/ClaudeCode' ${PLANWRIGHT_MANAGED_SETTINGS_DIR:+"$PLANWRIGHT_MANAGED_SETTINGS_DIR"}
 {
   printf '%s\n' "$claude_dir/remote-settings.json" \
     '/Library/Managed Preferences/com.anthropic.claudecode.plist' \
     "/Library/Managed Preferences/$(id -un)/com.anthropic.claudecode.plist"
-  for d in /etc/claude-code '/Library/Application Support/ClaudeCode' "${PLANWRIGHT_MANAGED_SETTINGS_DIR:-}"; do
-    [ -n "$d" ] || continue
+  for d in "$@"; do
     printf '%s\n' "$d/managed-settings.json" "$d/managed-mcp.json"
     [ ! -d "$d/managed-settings.d" ] || find "$d/managed-settings.d" -name '*.json' -print | sort
   done
 } >"$work/managed"
 part_files 'managed settings' "$work/managed"
+while IFS= read -r v; do
+  settings_names "$v"
+done <"$work/managed"
+settings_names "$settings"
 
-# The files a settings hook names, with its variables and quotes resolved the
-# way a shell would for a plain path; a command line's other words name none.
-sed -e 's/["'"'"']//g' -e "s|\${HOME}|${HOME:-}|g" -e "s|\$HOME|${HOME:-}|g" \
-  -e "s|\${CLAUDE_PROJECT_DIR}|$cwd|g" -e "s|\$CLAUDE_PROJECT_DIR|$cwd|g" "$work/commands" 2>/dev/null \
-  | tr ' ;&|()<>' '[\n*]' \
-  | sed "s|^~/|${HOME:-}/|" | sort -u | while IFS= read -r w; do
-  case $w in
-    /*) ;;
-    */*) w=$cwd/$w ;;
-    *) continue ;;
+# The files the hooks name. The reader knows the few shapes hooks are written
+# in: a script by its path, or an interpreter with its script, their plain
+# arguments, quotes, the three variables below, lists of such commands, and
+# `echo`, `exit` and `>&2` for the arm that says why. It prints `I` and an
+# interpreter, `S` and a script or `A` and an argument, and `?` for anything
+# else, which leaves the part open.
+HK_HOME=${HOME:-} HK_PROJECT=$cwd HK_ROOT=$root awk '
+  function put(v) { cur = cur v; has = 1 }
+  function flush() { if (has) w[++n] = cur; cur = ""; has = 0 }
+  function run(   i, b) {
+    flush()
+    i = 1
+    while (shell && i <= n && (w[i] == "{" || w[i] == "}")) i++
+    if (i <= n && !(shell && w[i] ~ /^(echo|exit|true)$/)) {
+      # Any other program of the system may run what its arguments name.
+      b = w[i]; sub(/^\/(usr\/)?s?bin\//, "", b)
+      if (b ~ /^(sh|bash|dash|zsh|python3?|node|ruby|perl)$/) print "I " w[i++]
+      else if (b != w[i] || !index(b, "/")) i = n + 1
+      if (i > n || w[i] ~ /^-/) print "?"
+      else { print "S " w[i++]; for (; i <= n; i++) print "A " w[i] }
+    }
+    n = 0
+  }
+  # name(s): the length of the variable at the start of s, 0 for another.
+  function name(s,   v) {
+    if (!match(s, /^\$(HOME|CLAUDE_PROJECT_DIR|CLAUDE_PLUGIN_ROOT)/) && !match(s, /^\$\{(HOME|CLAUDE_PROJECT_DIR|CLAUDE_PLUGIN_ROOT)\}/)) return 0
+    v = substr(s, 1, RLENGTH)
+    if (substr(s, 2, 1) != "{" && substr(s, RLENGTH + 1, 1) ~ /[A-Za-z0-9_]/) return 0
+    val = ENVIRON[v ~ /HOME/ ? "HK_HOME" : v ~ /PROJECT/ ? "HK_PROJECT" : "HK_ROOT"]
+    return length(v)
+  }
+  # line(s): 0 at the first thing this does not know.
+  function line(s,   i, c, k, in_q) {
+    in_q = ""
+    for (i = 1; i <= length(s); i++) {
+      c = substr(s, i, 1)
+      if (in_q != "" && c == in_q) in_q = ""
+      else if (in_q == SQ) put(c)
+      else if (c == "$") {
+        if (!(k = name(substr(s, i))) || (in_q == "" && val !~ PLAIN)) return 0
+        put(val); i += k - 1
+      }
+      else if (in_q != "") { if (c == "\\" || c == "`") return 0; put(c) }
+      else if (c == SQ || c == "\"") { in_q = c; has = 1 }
+      else if (c == " ") flush()
+      else if (c == ";") run()
+      else if (c == "|") { if (substr(s, i + 1, 1) == "|") i++; run() }
+      else if (substr(s, i, 2) == "&&") { i++; run() }
+      else if (substr(s, i, 3) == ">&2" && !has && substr(s, i + 3) ~ /^ *([;|]|&&|$)/) i += 2
+      else if (c ~ PLAIN || ((c == "{" || c == "}") && !has && substr(s, i + 1, 1) ~ /^[ ;]?$/)) put(c)
+      else return 0
+    }
+    if (in_q != "") return 0
+    run()
+    return 1
+  }
+  BEGIN { FS = "\037"; SQ = "\047"; PLAIN = "^[A-Za-z0-9_./:=@%+,-]*$" }
+  { n = 0; cur = ""; has = 0; shell = ($1 == "s") }
+  shell { if (!line(substr($0, 3))) print "?"; next }
+  $1 == "x" {
+    for (i = 2; i <= NF; i++) {
+      s = $i
+      while ((k = index(s, "${CLAUDE_")) && (m = name(substr(s, k)))) { put(substr(s, 1, k - 1) val); s = substr(s, k + m) }
+      if (index(s, "${")) print "?"
+      put(s); flush()
+    }
+    run(); next
+  }
+  { print "?" }' "$work/commands" >"$work/words" 2>/dev/null || hooks_open=1
+: >"$work/hook-files"
+: >"$work/hook-text"
+while IFS= read -r w; do
+  [ -n "$w" ] || continue
+  k=${w%% *}
+  w=${w#* }
+  case $k:$w in
+    \?:*)
+      hooks_open=1
+      continue
+      ;;
+    I:*)
+      printf 'interpreter %s\n' "$(command -v -- "$w")" >>"$work/hook-text"
+      continue
+      ;;
+    ?:/*) f=$w ;;
+    *) f=$cwd/$w ;;
   esac
-  [ ! -f "$w" ] || printf '%s\n' "$w"
-done >"$work/hook-files"
-part_files 'settings hook scripts' "$work/hook-files"
+  # An argument need not be a path, and one that is there is taken for one.
+  if [ -f "$f" ] || { [ ! -e "$f" ] && [ "$f" = "$w" ]; }; then
+    printf '%s\n' "$f" >>"$work/hook-files"
+  else
+    case $k:$w in S:* | A:*/*) hooks_open=1 ;; esac
+  fi
+done <<EOF
+$(sort -u "$work/words")
+EOF
+for v in "${CLAUDE_ENV_FILE:-}" "${CLAUDE_CODE_SHELL:-}"; do
+  [ -z "$v" ] || printf '%s\n' "$v" >>"$work/hook-files"
+done
+# Either of these runs before every hook.
+[ -z "${CLAUDE_CODE_SHELL_PREFIX:-}${CLAUDE_CODE_PROCESS_WRAPPER:-}" ] || hooks_open=1
+if [ "$hooks_open" = 1 ]; then
+  part_unread 'settings hook scripts'
+else
+  part_files 'settings hook scripts' "$work/hook-files" "$root" "$work/hook-text"
+fi
 
 # --- tool servers -----------------------------------------------------------
 
@@ -442,24 +712,81 @@ done >"$work/mcp"
 part_files 'project tool servers' "$work/mcp"
 user_file=${HOME:-}/.claude.json
 [ -z "${CLAUDE_CONFIG_DIR:-}" ] || user_file=$CLAUDE_CONFIG_DIR/.claude.json
+# Claude Code adds an entry for a folder it starts in: one that sets nothing is
+# the same as none.
 slot
 if [ ! -e "$user_file" ]; then
   : >"$slot"
   part 'user tool servers'
 elif [ "$have_jq" = 1 ] && jq -S -c --arg a "$cwd" --arg b "$main_root" '
     def p: {mcpServers, enabledMcpServers, disabledMcpServers, enabledMcpjsonServers, disabledMcpjsonServers,
-      enableAllProjectMcpServers, allowedTools};
-    {mcpServers, here: (.projects[$a]? // {} | p), main: (.projects[$b]? // {} | p)}' \
+      enableAllProjectMcpServers, allowedTools}
+      | with_entries(select(.value | . != null and . != false and . != {} and . != []));
+    def up: split("/") as $d | range(1; ($d | length) + 1) | $d[:.] | join("/") | if . == "" then "/" else . end;
+    (.projects? // {}) as $p
+    | {mcpServers, here: ($p[$a] // {} | p), main: ($p[$b] // {} | p),
+      trusted: ([$a, $b] | map(select(. != "") | up) | unique | map(select($p[.].hasTrustDialogAccepted? == true)))}' \
   "$user_file" >"$slot" 2>/dev/null; then
   part 'user tool servers'
 else
   part_unread 'user tool servers'
 fi
 
-# --- skills and commands of the user and the project ------------------------
+# --- skills, commands and agents of the user and the project ----------------
 
+# md_files <dir>...: every Markdown file under them, whole.
+md_files() {
+  : >"$work/find-err"
+  for mf_d in "$@"; do
+    [ ! -d "$mf_d" ] || find -L "$mf_d" -name '*.md' -type f -print 2>>"$work/find-err"
+  done | sort -u
+  [ ! -s "$work/find-err" ]
+}
+part_agents() {
+  pg_name=$1
+  shift
+  if md_files "$@" >"$work/agents"; then part_files "$pg_name" "$work/agents"; else part_unread "$pg_name"; fi
+}
+# part_manifests <dir>...: a skill folder with a plugin manifest loads as one.
+part_manifests() {
+  for pm_d in "$@"; do
+    [ -d "$pm_d" ] || continue
+    find -L "$pm_d" -mindepth 3 -maxdepth 3 -path '*/.claude-plugin/plugin.json' -print 2>/dev/null
+  done | sort -u >"$work/manifests"
+  while IFS= read -r pm_f; do
+    pm_f=${pm_f%/.claude-plugin/plugin.json}
+    if tree "$pm_f" plugin; then
+      part "skill folder with a manifest: ${pm_f##*/}"
+    else
+      part_unread "skill folder with a manifest: ${pm_f##*/}"
+    fi
+  done <"$work/manifests"
+}
+
+part_approvals 'managed skills and commands' '' /etc/claude-code/.claude \
+  '/Library/Application Support/ClaudeCode/.claude' "${PLANWRIGHT_MANAGED_SETTINGS_DIR:-/etc/claude-code}/.claude"
 part_approvals 'user skills and commands' '' "$claude_dir/skills" "$claude_dir/commands"
-part_approvals 'project skills and commands' '' "$cwd/.claude/skills" "$cwd/.claude/commands"
+part_agents 'user agents' "$claude_dir/agents"
+# From the launch folder up to its repository's top, and the main checkout.
+set --
+d=$cwd
+while :; do
+  set -- "$@" "$d/.claude"
+  case $top in '' | "$d") break ;; esac
+  case $d in "$top"/*) d=${d%/*} ;; *) break ;; esac
+done
+case $main_root in '' | "$cwd" | "$top") ;; *) set -- "$@" "$main_root/.claude" ;; esac
+for d in "$@"; do
+  set -- "$@" "$d/skills" "$d/commands"
+  shift
+done
+part_approvals 'project skills and commands' '' "$@"
+part_manifests "$claude_dir/skills" "$@"
+for d in "$@"; do
+  case $d in */skills) set -- "$@" "${d%/skills}/agents" ;; esac
+  shift
+done
+part_agents 'project agents' "$@"
 
 # --- other plugins ----------------------------------------------------------
 
@@ -477,7 +804,6 @@ plugin_part() {
   done
   pp_m=$2/.claude-plugin/plugin.json
   [ ! -f "$pp_m" ] || ! grep -Eq '"(hooks|mcpServers|commands|skills|monitors)"' "$pp_m" || pp_whole=1
-  case $1 in 'plugin planwright@'*) pp_whole=0 ;; esac
   if [ "$pp_whole" = 1 ]; then
     if tree "$2" plugin; then part "$1"; else part_unread "$1"; fi
   else
@@ -485,6 +811,7 @@ plugin_part() {
   fi
 }
 
+root_real=$(cd -P -- "$root" 2>/dev/null && pwd -P) || root_real=$root
 plugins=${CLAUDE_CODE_PLUGIN_CACHE_DIR:-$claude_dir/plugins}
 installed=$plugins/installed_plugins.json
 if [ -e "$installed" ]; then
@@ -499,6 +826,8 @@ if [ -e "$installed" ]; then
         *"$NL$name${TAB}true$NL"*) ;;
         *"$NL$name${TAB}false$NL"*) continue ;;
       esac
+      # The planwright in use has parts of its own below.
+      [ "$name" != planwright@planwright ] || [ "$(cd -P -- "$path" 2>/dev/null && pwd -P)" != "$root_real" ] || continue
       plugin_part "plugin $name" "$path"
     done <"$work/plugins"
   else
@@ -513,8 +842,20 @@ while IFS= read -r path; do
   [ -z "$path" ] || plugin_part "plugin in ${path##*/}" "$path"
 done <"$work/more-plugins"
 
-# --- planwright's own permission scripts ------------------------------------
+# --- the planwright in use ---------------------------------------------------
 
+part_approvals 'planwright skills and commands' "$root" "$root/skills" "$root/commands" "$root/agents"
+# Its manifest counts without what every release changes.
+slot
+if {
+  [ ! -e "$root/.mcp.json" ] || cat -- "$root/.mcp.json"
+  [ ! -e "$root/.claude-plugin/plugin.json" ] \
+    || { [ "$have_jq" = 1 ] && jq -S -c 'del(.version, .description, .keywords)' "$root/.claude-plugin/plugin.json"; }
+} >"$slot" 2>/dev/null; then
+  part 'planwright tool servers'
+else
+  part_unread 'planwright tool servers'
+fi
 if [ -d "$root/hooks" ] && tree "$root/hooks"; then
   part 'planwright hook registry'
 else
@@ -553,7 +894,6 @@ set -f
 parts_digest || die 'the launch record could not be worked out' "$([ "$verb" = write ] && echo 3 || echo 2)"
 
 if [ "$verb" = check ]; then
-  record_ok || die 'no usable launch record'
   awk -F '\t' '
     $1 != "part" { next }
     FILENAME == ARGV[1] { was[$2] = $3; next }
@@ -577,7 +917,7 @@ tmp=$(mktemp "$state/.launch-record.XXXXXX") || die 'cannot write the launch rec
   printf 'field\tmodel\t%s\n' "$model"
   printf 'field\teffort\t%s\n' "$effort"
   printf 'field\tplanwright\t%s\n' "$planwright"
-  if [ -n "$args_file" ]; then cat -- "$args_file"; else encode_args "$@"; fi | sed 's/^/arg	/'
+  sed 's/^/arg	/' "$work/args"
   sort "$parts"
   printf 'end\n'
 } >"$tmp" || die 'cannot write the launch record' 3

@@ -1688,14 +1688,34 @@ id or process id, and no `PLANWRIGHT_TOWER_ID`, is refused. It compares:
   content, and whether the session runs in the sandbox;
 - the permissions, hooks, sandbox, plugins and other keys of the user's, the
   project's, the local and the managed Claude settings, except the keys that
-  only change the display, and the scripts those hooks name;
-- the tool servers of the user and of the project's `.mcp.json` files;
-- every other enabled plugin: the whole of one that brings hooks, tool servers
-  or programs, else the tool approvals in its skills and commands;
-- the tool approvals in the user's and the project's skills and commands;
-- planwright's hook registry and the scripts that judge a permission;
-- the Claude configuration folder, and the variables that decide the model's
-  address, provider and names.
+  only change the display;
+- the scripts that the hooks in those files and in the profile name;
+- the tool servers of the user and of the project's `.mcp.json` files, and
+  whether the launch folder, the main checkout or a folder above either is
+  trusted;
+- what the launch arguments after `--` name: a tool server, agents or prompt
+  file, a plugin, the skills of an added folder;
+- every plugin a settings file does not switch off: the whole of one that
+  brings hooks, tool servers or programs, else the frontmatter of its skills,
+  commands and agents. The planwright in use counts by its hook registry, the
+  scripts that judge a permission, its tool servers and that frontmatter, any
+  other installed planwright as every plugin does;
+- the frontmatter of the user's, the project's and the managed skills and
+  commands, the user's and the project's agents whole, and a skill folder with
+  a plugin manifest whole. The project's are looked for from the launch folder
+  up to the top of its repository, and in the main checkout;
+- the Claude configuration folder, the variables that decide the model's
+  address, provider and names, and those that change what a session may do.
+
+What cannot be read, or does not say clearly what it names, counts as a
+difference, so the restart is refused. That holds for a settings file that does
+not parse, a link that leads out of a plugin, an option this list does not know
+with a path after it, and a hook command in any but a plain form. Plain is a
+script by its path, or `sh`, `bash`, `dash`, `zsh`, `python3`, `node`, `ruby` or
+`perl` with a script and no option before it, each with plain arguments; quotes;
+`$HOME`, `$CLAUDE_PROJECT_DIR` and `$CLAUDE_PLUGIN_ROOT`; several of those joined
+by `;`, `|`, `||` or `&&`; and `echo`, `exit` and `>&2`. A hook that needs more
+can put it in a script of its own.
 
 A file of planwright or of a plugin counts by its path from the root it belongs
 to, so the same content installed at another path is no difference. Any other
@@ -1756,10 +1776,11 @@ does.
   released; give the restart up as below.
 - The stop ended only part of the session (exit `6`), the resume failed or the
   session did not read the fixed message (exit `5`), or a signal cut the
-  restart off (the signal's own exit code): the restart stands half-way, and nothing retries it. To give it up,
-  remove the `restart` file in the worker's state directory; then `stop`,
-  `recover` and `relaunch` work as usual. An instruction the report names may
-  have been read all the same, so look before you send it again.
+  restart off (the signal's own exit code): the restart stands half-way, and
+  nothing retries it. To give it up, remove the `restart` file in the worker's
+  state directory; then `stop`, `recover` and `relaunch` work as usual. An
+  instruction the report names may have been read all the same, so look before
+  you send it again.
 - An earlier restart was cut off while it sent an instruction: nobody can tell
   whether that one went, so it is never sent again, and you are told once.
 
