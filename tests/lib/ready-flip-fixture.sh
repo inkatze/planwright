@@ -177,6 +177,8 @@ case "$1 $2" in
           [ "$prev" != --jq ] || filter=$a
           prev=$a
         done
+        # head_after_reviews moves the head once the reviews were asked for.
+        [ ! -f "$GHS/head_after_reviews" ] || mv "$GHS/head_after_reviews" "$GHS/head_override"
         if [ -f "$GHS/reviews" ]; then
           sed "s/@HEAD@/$head/g" "$GHS/reviews" | jq -r "$filter"
         else

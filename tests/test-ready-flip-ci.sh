@@ -450,6 +450,18 @@ echo 0123456789012345678901234567890123456789 >"$GHS/head_override"
 run_helper flip --spec specs/demo --task 1
 check "a rollup that keeps naming another head is refused unparked (exit 5)" [ "$CODE" = 5 ]
 check "no flip on a moved head" [ "$(calls 'pr ready')" = 0 ]
+fixture
+set_policy unit-owner
+runs_pr_agent
+echo green >"$GHS/ci"
+printf '[%s]\n' "$(cubic_review @HEAD@ '**0 issues found across 2 files.**')" >"$GHS/reviews"
+echo 0123456789012345678901234567890123456789 >"$GHS/head_after_reviews"
+was=$(gitf rev-parse HEAD)
+run_polled 0 1 flip --spec specs/demo --task 1
+check "a head that moved while the review was read is refused unparked (exit 5)" [ "$CODE" = 5 ]
+check "the refusal says the branch moved" grep -q 'someone else moved the branch' <<<"$OUT"
+check "no park is committed over it" [ "$(gitf rev-parse HEAD)" = "$was" ]
+check "no flip on a head that moved then" [ "$(calls 'pr ready')" = 0 ]
 
 echo "# the ready-guard is the currency floor"
 fixture

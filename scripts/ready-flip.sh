@@ -1012,6 +1012,10 @@ $ROLLUP_JQ" 2>/dev/null
 # Set when the host keeps reporting another head: someone else moved the
 # branch, so a park could not be pushed on top of it and none is attempted.
 HEAD_MOVED=0
+head_moved() { # <the head the host names>
+  HEAD_MOVED=1
+  set_pred ci-rollup fail "the PR head is $(printf '%s' "${1:0:12}" | tr -cd '0-9a-f'), not the pinned head ${HEAD_SHA:0:12}"
+}
 # The last rollup verdict's first word, for the core's shadow comparison.
 CI_VERDICT=''
 pred_ci() {
@@ -1040,8 +1044,7 @@ pred_ci() {
         case $? in
           0) raw=$(read_view) || raw='' ;;
           1)
-            HEAD_MOVED=1
-            set_pred ci-rollup fail "the PR head is $(printf '%s' "${oid:0:12}" | tr -cd '0-9a-f'), not the pinned head ${HEAD_SHA:0:12}"
+            head_moved "$oid"
             return
             ;;
           *) ;; # unreadable: the stale read stands and the attempt counts as not settled
@@ -1062,10 +1065,18 @@ pred_ci() {
             elif [ "$BOT_READ" = 1 ]; then
               # A check can turn red while the review is read, so the checks
               # that pass the head are the ones read after it. Another head
-              # here is no verdict: the next read settles it.
+              # here is settled as one on the first read is.
               raw=$(read_view) || raw=''
               verdict=''
-              [ "$(printf '%s' "$raw" | jq -r '.headRefOid // empty' 2>/dev/null)" != "$HEAD_SHA" ] || verdict=$(rollup_verdict "$raw") || verdict=''
+              oid=$(printf '%s' "$raw" | jq -r '.headRefOid // empty' 2>/dev/null) || oid=''
+              if [ "$oid" = "$HEAD_SHA" ]; then
+                verdict=$(rollup_verdict "$raw") || verdict=''
+              elif [ -n "$oid" ]; then
+                pr_head_pinned || [ "$?" != 1 ] || {
+                  head_moved "$oid"
+                  return
+                }
+              fi
             fi
             ;;
         esac

@@ -79,7 +79,7 @@ turned() { # turned <label> <yes|no> <text the flip gives> <head> <check>...: th
 turned "checks still green once the review was read" yes "check(s) green on ${head:0:12}" "$head" "$BUILD"
 turned "a check that turned red while the review was read" no "a check failed on ${head:0:12}" "$head" "${BUILD/SUCCESS/FAILURE}"
 turned "a check that started while the review was read" no "checks still pending: PR-Agent" "$head" "$BUILD" "$(agent_check IN_PROGRESS '')"
-turned "a head that moved while the review was read" no "the check rollup could not be read" "$OLD" "$BUILD"
+turned "a head that moved while the review was read" no "the PR head is ${OLD:0:12}, not the pinned head ${head:0:12}" "$OLD" "$BUILD"
 checks "$BUILD"
 reviews "$(cubic "$CB" "$OLD" '**0 issues found across 2 files.**')"
 both "cubic's review of an older head" no
