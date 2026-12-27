@@ -3,23 +3,12 @@
 # names in `full_suite_command`, or nothing when it names none.
 #
 # Usage: full-suite-command.sh
-#
-# Read by the launcher, whose session record declares the line that starts the
-# command (scripts/worker-session-record.sh), and by /execute-task, which
-# starts it, so both judge a value the same way. The repository is the one
-# holding the current directory, and the value is read at its primary checkout,
-# so an edit in a worker's own worktree changes nothing. Only the repo-tracked
-# and machine-local layers may set it: the adopter layer spans every
-# repository. A malformed overlay layer is never skipped.
-#
-# A usable value is one plain command: words a check command declaration holds
-# as literals, none a placeholder, the first no assignment and no option, and
-# few enough for the whole declaration. Any other value is refused as it
-# stands, never repaired.
-#
-# Exit: 0 the command printed on one line, or nothing printed when none is
-#   named; 1 a value that cannot be read or used, the reason on stderr and
-#   nothing on stdout; 2 usage, or a broken install.
+# The value is read at the primary checkout of the current directory's
+# repository, from the repo-tracked and machine-local layers alone (the adopter
+# layer spans every repository); a malformed layer is never skipped. It is one
+# plain command a check command declaration can hold, or it is refused as it
+# stands. Exit: 0 printed, or none named; 1 an unusable or unreadable value,
+# the reason on stderr; 2 usage, or a broken install.
 set -uf
 LC_ALL=C
 export LC_ALL
