@@ -197,11 +197,30 @@ assert_allow "the start line alone" "$LINE" Bash "$WT"
 assert_defer "a started suite, then the push" "$LINE && $PUSH" Bash "$WT"
 assert_defer "a started suite, then the commit" "$LINE && $COMMIT" Bash "$WT"
 assert_defer "a started suite, then the commit and the push" "$LINE && $COMMIT && $PUSH" Bash "$WT"
+STATUS="$INST/scripts/detached-run.sh status $CORPUS_SCRATCH/detached-run.abc123"
+assert_allow "a started suite, then a run's status" "$LINE && $STATUS" Bash "$WT"
+assert_allow "a started suite, then a read" "$LINE && git log -1" Bash "$WT"
+assert_allow "a cd into the worktree, then the start" "cd $WT && $LINE" Bash "$WT"
+while IFS= read -r call; do
+  name=${call%% *}
+  assert_allow "alone: $name" "$INST/scripts/$call" Bash "$WT"
+  assert_defer "a started suite, then $name" "$LINE && $INST/scripts/$call" Bash "$WT"
+  assert_defer "$name, then the start" "$INST/scripts/$call && $LINE" Bash "$WT"
+  assert_defer "a started suite, then $name through sh" "$LINE; sh $INST/scripts/$call" Bash "$WT"
+done <<EOF
+converge-sync-main.sh
+worker-branch-sync.sh push --force-with-lease=$CORPUS_UNIT_BRANCH:0123456789012345678901234567890123456789 --force-if-includes
+worker-branch-sync.sh reset origin/$CORPUS_UNIT_BRANCH
+ready-flip.sh flip --flight
+request-reviewer.sh --copilot 5
+tasks-pr-sync.sh demo
+EOF
 
 echo "### of the session recorder's calls, only the path is read unprompted"
 RECORDER=$INST/scripts/worker-session-record.sh
 ln "$RECORDER" "$INST/scripts/linked.sh" || exit 1
-under "$(acting recorder 'mise exec -- <word>...')"
+under "$(acting recorder 'mise exec -- <word>...;make <word>')"
+assert_allow "a declared line that names no recorder" "make S=other.sh" Bash "$WT"
 assert_allow "path" "$RECORDER path $WT" Bash "$WT"
 assert_allow "path through sh" "sh $RECORDER path $WT" Bash "$WT"
 while IFS= read -r call; do
@@ -220,7 +239,8 @@ sh $RECORDER write $WT
 bash $RECORDER write $WT --root $OTHER
 time $RECORDER write $WT
 $INST/scripts/linked.sh write $WT
-mise exec -- $RECORDER write $WT
+mise exec -- worker-session-record.sh write x
+make S=worker-session-record.sh
 EOF
 
 echo "### the profile's deny block is read first"
