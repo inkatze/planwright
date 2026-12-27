@@ -21,4 +21,12 @@ func purposeVerdict(f Facts) verdict {
 }
 
 // taskVerdict judges the task a launch would start.
-func taskVerdict(Facts) verdict { return passes }
+func taskVerdict(f Facts) verdict {
+	switch {
+	case !f.Asked, f.Task == NoTask, f.Task == NotHeld, f.Task == Dispatched, f.Task == OpenPull:
+		return passes
+	case f.Task == Undispatched:
+		return held
+	}
+	return unreadable
+}
