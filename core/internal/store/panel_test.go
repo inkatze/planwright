@@ -437,6 +437,44 @@ func TestThePanelReadsWhichSwitchesAreOn(t *testing.T) {
 	}
 }
 
+func TestASwitchIsReadAsOnSinceTheKillSwitchWasReleased(t *testing.T) {
+	t.Parallel()
+	o := options(t)
+	clk := clock.NewFake(time.Unix(1000, 0))
+	o.Clock = clk
+	s := open(t, o)
+	turnOn := func(slice string) {
+		t.Helper()
+		if err := s.UpdateSwitch(t.Context(), slice, nil, func(Switch, time.Time) (*SwitchWrite, error) {
+			return &SwitchWrite{State: SwitchOn, Version: "v1"}, nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	since := func(slice string, want int64) {
+		t.Helper()
+		if got := readPanel(t, o).Live[slice].At; !got.Equal(time.Unix(want, 0)) {
+			t.Errorf("the switch %s reads as on since %d, want %d", slice, got.Unix(), want)
+		}
+	}
+	turnOn("early")
+	since("early", 1000)
+	clk.Set(time.Unix(2000, 0))
+	s.approval(t, "rec-throw", ActKillSwitch, KillSwitchTarget, commitA)
+	if err := s.ThrowKillSwitch(t.Context(), "rec-throw", commitA); err != nil {
+		t.Fatal(err)
+	}
+	clk.Set(time.Unix(3000, 0))
+	s.approval(t, "rec-reset", ActKillSwitchReset, KillSwitchTarget, commitA)
+	if err := s.ResetKillSwitch(t.Context(), "rec-reset", commitA); err != nil {
+		t.Fatal(err)
+	}
+	since("early", 3000)
+	clk.Set(time.Unix(4000, 0))
+	turnOn("late")
+	since("late", 4000)
+}
+
 func TestASwitchKeepsItsTimeUntilItsStateOrCheckChanges(t *testing.T) {
 	t.Parallel()
 	o := options(t)

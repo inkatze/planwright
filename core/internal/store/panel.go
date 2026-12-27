@@ -53,7 +53,8 @@ type PanelHeld struct {
 }
 
 // PanelSwitch is a slice's switch that is on: the version of the check it was
-// turned on for, and since when it has been on for that version.
+// turned on for, and since when it has decided for that version: a slice that
+// is on decides nothing while the kill switch is thrown.
 type PanelSwitch struct {
 	Version string
 	At      time.Time
@@ -251,7 +252,7 @@ func (p *panelRead) holder(it Item) string {
 
 func (p *panelRead) readLive(ctx context.Context) error {
 	p.out.Live = map[string]PanelSwitch{}
-	rows, err := p.tx.QueryContext(ctx, `SELECT slice, coalesce(version,''), at FROM live_switches
+	rows, err := p.tx.QueryContext(ctx, `SELECT slice, coalesce(version,''), max(at, coalesce((SELECT max(at) FROM kill_switch), 0)) FROM live_switches
 		WHERE state=? AND NOT EXISTS (SELECT 1 FROM kill_switch WHERE thrown<>0)`, SwitchOn)
 	if err != nil {
 		return err
