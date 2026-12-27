@@ -1469,6 +1469,31 @@ git -C "$WT" rm -q --cached go.mod
 rm -f "$MAIN/mix.exs" "$MAIN/package.json" "$WT/go.mod"
 rmdir "$WT/test"
 
+echo "### print — the record a launch would write now, with none written"
+set_layer machine-local 'worker_self_approval: scratch'
+REC=$(PLANWRIGHT_LAUNCH_BACKEND=stream-json /bin/sh "$WRITER" write "$WT" --session printed --scratch 2>"$T/err")
+cp "$REC" "$T/printed-before"
+ls -i "$(dirname "$REC")" >"$T/records-before"
+got=$(PLANWRIGHT_LAUNCH_BACKEND=stream-json /bin/sh "$WRITER" print "$WT" --session printed --scratch 2>"$T/err") || got="failed: $(cat "$T/err")"
+if [ "$got" = "$(cat "$REC")" ]; then
+  pass "print: with nothing changed, the lines are the record's own"
+else
+  fail "print: read '$got' for '$(cat "$REC")'"
+fi
+set_layer machine-local 'worker_self_approval: own-branch'
+got=$(PLANWRIGHT_LAUNCH_BACKEND=stream-json /bin/sh "$WRITER" print "$WT" --session printed --scratch 2>"$T/err") || got=''
+case $got in
+  policy=own-branch*) pass "print: a changed policy shows in the lines" ;;
+  *) fail "print: after a policy change, read '$got'" ;;
+esac
+ls -i "$(dirname "$REC")" >"$T/records-after"
+if cmp -s "$REC" "$T/printed-before" && cmp -s "$T/records-before" "$T/records-after"; then
+  pass "print: the live session's record is left as it was"
+else
+  fail "print: a record was written"
+fi
+set_layer machine-local ''
+
 echo
 echo "worker-session-record: $passes passed, $failures failed"
 [ "$failures" -eq 0 ]

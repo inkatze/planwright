@@ -4,7 +4,11 @@
 # switch is on for the launch's program (docs/core-rewrite/sandbox.md).
 #
 # Usage: sandbox-launch.sh --kind worker|mission-control --worktree <dir>
-#          --scratch <dir> --settings <file> --state <dir>
+#          --scratch <dir> --settings <file> --state <dir> [--probe yes]
+#
+# --probe answers for a session that still runs: the same decision and the
+# same settings file, under a --state of the caller's own, with the session's
+# spool left alone.
 #
 # The core renders the profile for the session's worktree and scratch,
 # admits the launch or refuses it, logs which, and writes the launch's
@@ -33,7 +37,7 @@ usage() {
   exit 2
 }
 
-kind='' worktree='' scratch='' settings='' state=''
+kind='' worktree='' scratch='' settings='' state='' probe=''
 while [ $# -gt 0 ]; do
   [ $# -ge 2 ] || usage
   case $1 in
@@ -42,11 +46,13 @@ while [ $# -gt 0 ]; do
     --scratch) scratch=$2 ;;
     --settings) settings=$2 ;;
     --state) state=$2 ;;
+    --probe) probe=$2 ;;
     *) usage ;;
   esac
   shift 2
 done
 case $kind in worker | mission-control) ;; *) usage ;; esac
+case $probe in '' | yes) ;; *) usage ;; esac
 [ -n "$worktree" ] && [ -n "$settings" ] && [ -n "$state" ] || usage
 
 # Read from the plugin's default and the operator's own overlay only: a
@@ -82,11 +88,13 @@ esac
 # followed. The spool is made before the core is asked, so an admission it
 # logs is one the session can run under.
 spool="$scratch/record-spool"
-rm -rf -- "$spool"
-# not-a-lock: the spool was just removed, so a mkdir that fails cannot make it.
-if ! (umask 077 && mkdir -- "$spool"); then
-  printf '%s\n' "$me: cannot make the record spool $spool" >&2
-  exit 1
+if [ -z "$probe" ]; then
+  rm -rf -- "$spool"
+  # not-a-lock: the spool was just removed, so a mkdir that fails cannot make it.
+  if ! (umask 077 && mkdir -- "$spool"); then
+    printf '%s\n' "$me: cannot make the record spool $spool" >&2
+    exit 1
+  fi
 fi
 
 out="$state/sandbox-settings.json"
@@ -97,11 +105,11 @@ admitted=$("$root/libexec/planwright" sandbox profile --kind "$kind" --program "
 case $rc in
   0) ;;
   3)
-    rm -rf -- "$spool"
+    [ -n "$probe" ] || rm -rf -- "$spool"
     exit 3
     ;;
   *)
-    rm -rf -- "$spool"
+    [ -n "$probe" ] || rm -rf -- "$spool"
     printf '%s\n' "$me: the core refused the launch under the sandbox profile (exit $rc)" >&2
     exit 1
     ;;
