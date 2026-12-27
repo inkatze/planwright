@@ -108,7 +108,7 @@ if got=$(GIT_CEILING_DIRECTORIES=$tmp /bin/sh -c "$helper; git_common \"\$1\"" s
 fi
 got=$(/bin/sh -c "$helper; git_common \"\$1\"" sh "$tmp/plain-repo") || fail "a repository has no git directory"
 [ "$got" = "$(cd "$tmp/plain-repo/.git" && pwd -P)" ] || fail "a repository has the git directory '$got'"
-echo "ok: a directory outside any repository names no git directory"
+echo "ok: a repository names its git directory, and a directory outside any names none"
 
 # ---------------------------------------------------------------------------
 # 1. The limit counts units at work: a parked one leaves its place free.
@@ -620,6 +620,7 @@ trf_fail_gh alpha
 out=$(cd "$repo" && trf_env "$STATE" "$TRF_ROOT/demo")
 printf '%s\n' "$out" | grep -q "^degraded${TAB}repository${TAB}alpha${TAB}" || fail "fixture: the first repository's query did not fail"
 assert_task "$out" 2 parked awaiting-input "a branch read after another repository's failed query"
+echo "ok: one repository's failed pull request query does not hold another's parked task"
 trf_fail_gh holder
 gitc "$repo" update-ref refs/remotes/origin/planwright/demo/task-2 planwright/demo/task-2
 rc=0
@@ -628,7 +629,7 @@ rc=0
 grep -q '^task 2 withheld (evidence unavailable: ' "$tmp/render" || fail "a parked task keeps its row beside withheld evidence: $(cat "$tmp/render")"
 grep -q '^note: task 2 is held: it is parked under Awaiting input on its branch: question' "$tmp/render" \
   || fail "withheld evidence hides the parked task's note: $(cat "$tmp/render")"
-echo "ok: one repository's failed pull request query does not hold another's parked task"
+echo "ok: withheld evidence replaces a parked task's row and keeps its note"
 
 # ---------------------------------------------------------------------------
 # 6. Work may sit in a copy of the branch that is not here, or not readable.
@@ -955,7 +956,7 @@ for call in "$repo remote" "show-ref --verify --quiet refs/remotes/origin/planwr
   out=$(PLANWRIGHT_BASE_REF=origin/planwright/demo/task-1 PATH="$tmp/bin:$PATH" without_call "$call")
   assert_task "$out" 1 in-progress branch-commits "the same while git fails on '${call#"$repo "}'"
 done
-echo "ok: only main's own copy on a remote counts as main beside it"
+echo "ok: parking is measured against main and its own copy on a remote, no other branch it tracks"
 
 # Without a main anywhere the base is whatever HEAD is on.
 repo="$tmp/nomain"
