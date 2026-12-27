@@ -10,7 +10,8 @@ They change no decision, so they are not a slice and have no live switch.
 
 ## The command
 
-`planwright panel --program <name>` prints the lines and exits 0:
+`planwright panel --program <name>` prints the lines and exits 0. It reads the
+installed core's own store, or the one in the directory `--store <dir>` names.
 
 ```text
 format<TAB>1
@@ -44,13 +45,16 @@ cannot be told from words.
   says the step it is on. Without a title it is "a task of the ... spec", "a
   one-off change" or "a piece of work". Without a record of its steps, or while
   the step machine does not decide, what it is doing is unknown. Every open
-  session of the unit or scope shares its line, and only steps recorded since a
-  session was last registered are its own, and none once its worktree's newest
-  run is of another branch, or was opened while a session of another unit was
-  in that worktree. A worker whose process has ended is said to have ended,
+  session of the unit or scope shares its line, which says the step of the
+  newest that has one and has not ended. A session's steps are those of a run opened
+  since it was last registered and since the step machine's switch was last
+  written. It has none once its worktree's newest run is of another branch, or
+  was opened while another session was in that worktree that is not one of the
+  unit's open ones now. A worker whose process has ended is said to have ended,
   never to be at its last step. A point is said to have stopped once a step
   that stops it has failed or halted. A session marked as done has no line
-  unless its records say that a step of it goes on. A session is the program's
+  unless it is not known to have ended and its worktree's newest run is at a
+  point that is neither closed nor stopped. A session is the program's
   when its row, or the nearest of its owners that names a program, names this
   one; one whose program is unknown is on every program's panel, and its unit's
   line says so when no session of it there has a known one.
@@ -58,11 +62,12 @@ cannot be told from words.
   result or failure in the operator's inbox, or pushed to them, not yet read or
   answered; a permission prompt waits until it is answered or its session ends.
   An item whose owner is no live session, a session whose process has ended, or
-  a role none holds, is the operator's here. A question a session put to the
-  operator stays when that session has ended; one only on a session's screen
-  goes with that session, and one of a permission prompt goes with the prompt
-  unless a session shows it. A question's line starts with "A question for
-  you".
+  a role none holds, is the operator's here. An item is of the program it names,
+  else of its sender's, else of its owner's, and of every program when none is
+  known. A question a session put to the operator stays when that session has
+  ended; one only on a session's screen goes with that session, and one of a
+  permission prompt goes with the prompt unless a session shows it. A
+  question's line starts with "A question for you".
 - **A ready pull request** is one whose newest `readiness` inbox item is open
   and names the commit found ready. One that names no commit is not known to be
   ready, nor is one whose repository's name reads as a credential, which is not
@@ -97,18 +102,18 @@ The drawn panel also holds these lines against its last look at the pull
 requests. One of the operator's own the core names ready that is a draft
 there, has no green check or no review of its head, or has open threads is
 shown as not known to be ready; so is one waiting on the operator's review
-that is a draft, and one that is in neither list when both are whole. Where a
-pull request needs the operator for something else, the panel says so and never
-that nothing waits. Where that look is missing, is old or left some out, it says
-that whether one needs the operator is not known. A long list of units is cut,
-and says so; an unknown line never is. A line that takes more than one row goes
-on indented.
+that is a draft, one that is in neither list when both are whole, and a line
+that names no pull request. Where a pull request needs the operator for
+something else, the panel says so and never that nothing waits. Where that look
+is missing, is old or left some out, it says that whether one needs the
+operator is not known. A long list of units is cut, and says so; an unknown
+line never is. A line that takes more than one row goes on indented.
 
 The text and line forms do not make that comparison. The text form lists at
 most five lines of each part and five of what is unknown of it. The line form
-sums the lines up and gives no time. Where nothing on record waits, both say
-that whether a pull request needs the operator is unknown. Both keep the
-pending wakes and the budget's rung.
+sums the lines up and gives no time. Where the core has no line of what waits
+or is ready, known or unknown, both say that whether a pull request needs the
+operator is unknown. Both keep the pending wakes and the budget's rung.
 
 ## Before the value changes
 
