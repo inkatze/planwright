@@ -30,26 +30,40 @@ refuse() {
   exit 1
 }
 
-# may_name <checkout>: 0 unless its layer files can be read and none names the
-# option.
+# NAMED matches a line whose key is the option in any spelling YAML reads so
+# (quoted, indented, in a flow mapping, behind a byte order mark); a comment
+# or another key holding the name is no match.
+bom=$(printf '\357\273\277')
+NAMED="^($bom)?[[:space:]{,?\"'-]*full_suite_command([]}[:space:]\"':,]|\$)|^[[:space:]]*[{].*[{,][[:space:]]*[\"']?full_suite_command[\"']?[[:space:]]*:"
+
+# may_name <layer directory>: 0 unless its layer files can be read and none
+# names the option.
 may_name() {
-  [ -d "$1/.claude" ] || return 1
-  [ -x "$1/.claude" ] || return 0
-  for f in "$1/.claude/planwright.yml" "$1/.claude/planwright.local.yml"; do
+  [ -d "$1" ] || return 1
+  [ -x "$1" ] || return 0
+  for f in "$1/planwright.yml" "$1/planwright.local.yml"; do
     [ -e "$f" ] || continue
     [ -f "$f" ] && [ -r "$f" ] || return 0
-    ! grep -q '^[^#]*full_suite_command' "$f" || return 0
+    ! grep -Eq "$NAMED" "$f" || return 0
   done
   return 1
 }
 
-# unread <reason>: the repository's layers cannot be read. The option is
-# refused only where it may be set, in the primary checkout or this one.
+# unread <reason>: the layers cannot be read. The option is refused only where
+# it may be set: the primary checkout, this one, or the adopter layer.
 unread() {
-  for checkout in "$primary" "$top"; do
-    [ -z "$checkout" ] || ! may_name "$checkout" || refuse "cannot be read: $1"
+  for dir in "${primary:+$primary/.claude}" "${top:+$top/.claude}" "$adopter"; do
+    [ -z "$dir" ] || ! may_name "$dir" || refuse "cannot be read: $1"
   done
   exit 0
+}
+
+# misspelled <layer> <file>: refuse where the file names the option in a
+# spelling the config reader takes for no option at all.
+misspelled() {
+  [ -f "$2" ] || return 0
+  ! grep -v '^full_suite_command:' "$2" | grep -Eq "$NAMED" \
+    || refuse "in the $1 layer is not written as a plain \`full_suite_command:\` line"
 }
 
 script_dir=$(cd -- "$(dirname -- "$0")" && pwd -P) || exit 2
@@ -65,8 +79,29 @@ case $common in
   /*/.git) primary=$(cd -P -- "${common%/.git}" 2>/dev/null && pwd -P) || primary='' ;;
   *) primary='' ;;
 esac
-top=$(git rev-parse --show-toplevel 2>/dev/null </dev/null) || top=''
+top=$(git rev-parse --show-toplevel 2>/dev/null </dev/null) && top=$(cd -P -- "$top" 2>/dev/null && pwd -P) || top=''
 [ -n "$common" ] || refuse "cannot be read: git names no repository here"
+adopter=''
+[ ! -f "$script_dir/resolve-overlay-root.sh" ] \
+  || adopter=$(bash "$script_dir/resolve-overlay-root.sh" adopter 2>/dev/null </dev/null) || adopter=''
+
+# A git directory kept outside its checkout does not say which checkout is the
+# primary one, except by core.worktree (a submodule) or from inside it.
+git_dir=$(git rev-parse --path-format=absolute --git-dir 2>/dev/null </dev/null) || git_dir=''
+if [ -z "$primary" ] && [ "$(git --git-dir="$common" rev-parse --is-bare-repository 2>/dev/null </dev/null)" != true ]; then
+  tree=$(git --git-dir="$common" config core.worktree 2>/dev/null </dev/null) || tree=''
+  if [ -n "$tree" ]; then
+    primary=$(cd -P -- "$common" 2>/dev/null && cd -P -- "$tree" 2>/dev/null && pwd -P) || primary=''
+  elif [ "$git_dir" = "$common" ]; then
+    primary=$top
+  fi
+  [ -n "$primary" ] || refuse "cannot be read: the repository's git directory does not name its primary checkout"
+  unread "the session recorder finds no primary checkout for this repository's git directory"
+fi
+if [ -n "$primary" ] && [ -n "$top" ] && [ "$git_dir" = "$common" ] && [ "$top" != "$primary" ]; then
+  primary=''
+  unread "the repository's git directory lies in another folder than its checkout"
+fi
 
 # The config reader takes a layer directory it cannot locate or search for an
 # absent one, so both are checked first.
@@ -77,6 +112,8 @@ found=''
 if [ -n "$primary" ]; then
   [ "$found" = "$primary/.claude" ] || unread "the repository's layers do not resolve"
   [ ! -d "$found" ] || [ -x "$found" ] || unread "a layer directory cannot be searched"
+  misspelled repo-tracked "$found/planwright.yml"
+  misspelled machine-local "$found/planwright.local.yml"
 fi
 
 # Without a primary checkout (a worktree of a bare repository) no repository
@@ -85,10 +122,14 @@ rc=0
 layers=$(cd -- "${primary:-.}" && PLANWRIGHT_REPO_ROOT=${primary:-none} PLANWRIGHT_CONFIG_STRICT_OVERLAYS=1 \
   /bin/sh "$script_dir/config-get.sh" --layers full_suite_command 2>/dev/null </dev/null) || rc=$?
 case $rc in
-  0) ;;
-  3) exit 0 ;; # no layer sets it
+  0 | 3) ;; # 3: no layer sets it
   *) unread "a layer is malformed, or the config reader failed" ;;
 esac
+case $layers in
+  *repo-tracked"$TAB"* | *machine-local"$TAB"*) ;;
+  *) [ -z "$adopter" ] || misspelled adopter "$adopter/planwright.yml" ;;
+esac
+[ "$rc" = 0 ] || exit 0
 
 # The last line is the winning layer's, whose empty value turns the option off.
 line=${layers##*'
