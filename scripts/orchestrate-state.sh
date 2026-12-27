@@ -814,9 +814,12 @@ ref_parked() {
 branch_parked() {
   parked_why=""
   # Asking for the type reads each tip, so a lost commit or a broken ref is an
-  # error or a line of its own. Only a symbolic ref to nothing is left out.
+  # error or a line of its own. A symbolic ref that leads to no commit is left
+  # out, so only 1 passes here: not symbolic, or no such ref.
   for bp_ref in "refs/heads/$1" "refs/remotes/origin/$1"; do
-    ! git -C "$repo_root" symbolic-ref --quiet "$bp_ref" >/dev/null 2>&1 || return 1
+    bp_rc=0
+    git -C "$repo_root" symbolic-ref --quiet "$bp_ref" >/dev/null 2>&1 || bp_rc=$?
+    [ "$bp_rc" -eq 1 ] || return 1
   done
   bp_refs=$(git -C "$repo_root" for-each-ref --format='%(objecttype) %(refname)' \
     "refs/heads/$1" "refs/remotes/origin/$1" 2>&1) || return 1

@@ -526,14 +526,14 @@ repo="$tmp/doubt"
 spec="$repo/specs/demo"
 tasks="$spec/tasks.md"
 MAIN_ENTRIES='(none yet)'
-new_repo "$repo" 1 2 3 4 5 6 7 8 9 10 11 12
+new_repo "$repo" 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15
 gitc "$repo" remote add origin https://example.invalid/demo.git
 
-for id in 1 2 3 4 5 6 7 8 9 10 11 12; do
+for id in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do
   on_branch "$id"
   add_entry "- **Task $id** — question"
   save "park"
-  case $id in 3 | 4 | 5 | 6 | 8 | 10 | 11) track "planwright/demo/task-$id" HEAD ;; esac
+  case $id in 3 | 4 | 5 | 6 | 8 | 10 | 11 | 13 | 14 | 15) track "planwright/demo/task-$id" HEAD ;; esac
   case $id in
     6 | 7)
       echo more >>"$repo/code.txt"
@@ -543,6 +543,7 @@ for id in 1 2 3 4 5 6 7 8 9 10 11 12; do
   gitc "$repo" checkout -q main
 done
 gitc "$repo" branch -q -D planwright/demo/task-5
+worked=$(gitc "$repo" commit-tree -p planwright/demo/task-15 -m "work" "planwright/demo/task-7^{tree}")
 lost_tip() {
   lt_id=$(gitc "$repo" rev-parse --verify "$1")
   rm -f "$repo/.git/objects/$(printf '%s' "$lt_id" | cut -c1-2)/$(printf '%s' "$lt_id" | cut -c3-)"
@@ -554,6 +555,15 @@ lost_tip refs/remotes/origin/planwright/demo/task-7
 echo unreadable >"$repo/.git/refs/heads/planwright/demo/task-8"
 gitc "$repo" symbolic-ref refs/heads/planwright/demo/task-11 refs/heads/gone
 gitc "$repo" symbolic-ref refs/remotes/origin/planwright/demo/task-12 refs/remotes/origin/gone
+# Three that git cannot follow: to itself, to no valid name, and through more
+# refs than it reads, with work at the end.
+echo 'ref: refs/heads/planwright/demo/task-13' >"$repo/.git/refs/heads/planwright/demo/task-13"
+echo 'ref: refs/heads/../x' >"$repo/.git/refs/heads/planwright/demo/task-14"
+gitc "$repo" update-ref refs/heads/step-0 "$worked"
+for id in 1 2 3 4 5 6 7 8; do
+  echo "ref: refs/heads/step-$((id - 1))" >"$repo/.git/refs/heads/step-$id"
+done
+echo 'ref: refs/heads/step-8' >"$repo/.git/refs/heads/planwright/demo/task-15"
 
 cat >"$tmp/bin/gh" <<EOF
 #!/bin/sh
@@ -585,6 +595,9 @@ assert_task "$out" 9 parked awaiting-input "a local copy alone, no pull request"
 assert_task "$out" 10 parked awaiting-input "two readable copies, no pull request"
 assert_task "$out" 11 in-progress remote-branch-commits "a local copy that names a ref which is gone"
 assert_task "$out" 12 in-progress branch-commits "origin's copy naming one"
+assert_task "$out" 13 in-progress remote-branch-commits "a local copy that names itself"
+assert_task "$out" 14 in-progress remote-branch-commits "a local copy that names no valid ref"
+assert_task "$out" 15 in-progress remote-branch-commits "a local copy behind more names than git follows"
 echo "ok: a copy of the branch that cannot be read is never passed over"
 
 : >"$tmp/gh-fails"
