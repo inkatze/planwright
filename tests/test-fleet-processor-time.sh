@@ -14,8 +14,9 @@
 #       reading, readings of two hosts, boots or sessions.
 #   t7 (REQ-H1.4): none needs the whole span, a rise does not, and a span under
 #       the floor is refused. The clock is the reading's own field, moved here.
-#   t8: the /proc table: waited-for children count, a command name cannot forge
-#       a row, a row or value that cannot be read is unknown.
+#   t8: the /proc table: system time and waited-for children count, every thread
+#       is looked at, a command name cannot forge a row, a row or value that
+#       cannot be read is unknown.
 #   t9: the ps table: hundredths are read, whole seconds are refused, a cut
 #       table and each state ps can show are told apart.
 #   t10 (REQ-A1.11, D-34): no word or exit code of any call equals the death
@@ -60,13 +61,18 @@ dead_word=$(/bin/sh "$FDE" process "$gone")
 dead_rc=$?
 [ "$dead_word" = dead ] || fail "the death predicate read a collected process as '$dead_word'"
 
+nl='
+'
 # pt <args>... — one call; its answer in $out, its exit code in $rc. Every call
 # of the suite goes through here, so t10's claim covers all of them.
 pt() {
   out=$(/bin/sh "$PT" "$@" 2>"$tmp/err")
   rc=$?
   [ "$rc" -ne "$dead_rc" ] || fail "t10: '$*' exits $rc, the code of $dead_word"
-  case $out in
+  # The heading of a reading holds the host's boot id, which may hold any word.
+  said=$out
+  [ "$rc" -ne 5 ] || said=${out#*"$nl"}
+  case $said in
     *"$dead_word"*) fail "t10: '$*' prints the word $dead_word: $out" ;;
   esac
 }
@@ -93,10 +99,10 @@ sub burn { my $t = own(); 1 while own() < $t + 0.03 }
 sub block { my $b; sysread(STDIN, $b, 1); $b }
 if ($mode eq 'wake') {
   mark('pid', $$);
-  while (1) { select(undef, undef, undef, 1); burn() }
+  for (1 .. 1800) { select(undef, undef, undef, 1); burn() }
 } elsif ($mode eq 'parent') {
   my $c = fork();
-  if (!$c) { while (1) { select(undef, undef, undef, 0.2); burn() } }
+  if (!$c) { for (1 .. 9000) { select(undef, undef, undef, 0.2); burn() } POSIX::_exit(0) }
   mark('pid', $$);
   block();
   kill 'KILL', $c;
@@ -123,7 +129,7 @@ if ($mode eq 'wake') {
     POSIX::_exit(0);
   }
   waitpid($c, 2);
-  kill 'KILL', $c;
+  kill 'KILL', $c if POSIX::WIFSTOPPED($?);
 } else {
   mark('pid', $$);
   block();
@@ -152,8 +158,10 @@ take() {
   printf '%s\n' "$out" >"$3"
 }
 
+# in_state <pid> <start> <letters> <file> — ps shows a long sleep as I.
 in_state() {
-  take "$1" "$2" "$4" && [ "$(row "$4" process "$1" 4)" = "$3" ]
+  take "$1" "$2" "$4" || return 1
+  case $3 in *"$(row "$4" process "$1" 4)"*) ;; *) return 1 ;; esac
 }
 
 # later <pid> <start> <first> <second> — a second reading, once the control has
@@ -182,7 +190,7 @@ ctl_t=$T
 spawn blocked block
 blocked=$P
 blocked_t=$T
-poll_until --what 'the blocked process to sleep' -- in_state "$P" "$T" S "$tmp/t1.a" || fail "t1: never asleep: $out"
+poll_until --what 'the blocked process to sleep' -- in_state "$P" "$T" SI "$tmp/t1.a" || fail "t1: never asleep: $out"
 poll_until --what 'the control to use time' -- later "$P" "$T" "$tmp/t1.a" "$tmp/t1.b" || fail "t1: no later reading: $out"
 pt compare "$tmp/t1.a" "$(aged "$tmp/t1.b" 900)"
 answers none 4 t1
@@ -193,21 +201,22 @@ spawn waker wake
 take "$P" "$T" "$tmp/t2.a" || fail "t2: no reading: $out"
 poll_until --what 'the waking process to use time' -- reads_some "$P" "$T" "$tmp/t2.a" || fail "t2: $out"
 spawn parent parent
-poll_until --what 'the parent to sleep' -- in_state "$P" "$T" S "$tmp/t3.a" || fail "t3: never asleep: $out"
+poll_until --what 'the parent to sleep' -- in_state "$P" "$T" SI "$tmp/t3.a" || fail "t3: never asleep: $out"
 [ "$(grep -c '^process' "$tmp/t3.a")" -eq 2 ] || fail "t3: the child is not in the reading"
 poll_until --what 'the child to use time' -- reads_some "$P" "$T" "$tmp/t3.a" || fail "t3: $out"
 [ "$(row "$tmp/t3.a" process "$P" 5)" = "$(row "$tmp/some.b" process "$P" 5)" ] || fail "t3: the parent itself used time"
+printf x >"$tmp/parent.in"
 
 # t4.
 spawn collect collect
-poll_until --what 'the collector to sleep' -- in_state "$P" "$T" S "$tmp/t4.a" || fail "t4: never asleep: $out"
+poll_until --what 'the collector to sleep' -- in_state "$P" "$T" SI "$tmp/t4.a" || fail "t4: never asleep: $out"
 printf x >"$tmp/collect.in"
 poll_until --what 'the children to be collected' -- test -s "$tmp/collect.done" || fail "t4: not collected"
 poll_until --what 'the collected children to show' -- reads_some "$P" "$T" "$tmp/t4.a" || fail "t4: $out"
 
 # t5.
 spawn grows spawn
-poll_until --what 'the growing process to sleep' -- in_state "$P" "$T" S "$tmp/t5.a" || fail "t5: never asleep: $out"
+poll_until --what 'the growing process to sleep' -- in_state "$P" "$T" SI "$tmp/t5.a" || fail "t5: never asleep: $out"
 printf x >"$tmp/grows.in"
 poll_until --what 'the new child' -- test -s "$tmp/grows.done" || fail "t5: no child"
 take "$P" "$T" "$tmp/t5.b" || fail "t5: no second reading: $out"
@@ -232,8 +241,6 @@ pt read "$blocked" "$blocked_t" "$ctl" "${ctl_t}0"
 unknown not-this-control 't5 a control start that is another process'"'"'s'
 pt read "$gone" "$blocked_t" "$ctl" "$ctl_t"
 unknown not-this-process 't5 a process that has ended'
-pt read "$P" "$T" "$P" "$T"
-unknown control-inside 't5 a control inside the session'
 
 spawn traced traced
 if [ -e "$tmp/traced.cannot" ]; then
@@ -247,7 +254,7 @@ fi
 # t6. Readings written by hand; <x> stands for the altered field.
 reading() {
   printf 'reading\t1\t%s\t100\t%s\t%s\n' "${src:-proc}" "$1" "${boot:-b1}"
-  printf 'control\t%s\tp7\tS\t%s\n' "${cp:-9}" "$2"
+  printf 'control\t9\t%s\tS\t%s\n' "${cs:-p7}" "$2"
   shift 2
   n=$#
   for r in "$@"; do printf 'process\t%s\n' "$r"; done
@@ -277,12 +284,19 @@ second running 'a runnable process that shows no rise' "$root" '21	p6	R	30'
 second collected 'a session process that has ended' '20	p5	Z	400' "$kid"
 second malformed 'a value that is not a number' "$root" '21	p6	S	x'
 second malformed 'an empty value' "$root" '21	p6	S	'
+second malformed 'a start that is no token' "$root" '21	100	S	30'
 second malformed 'a process listed twice' "$root" "$root"
 second malformed 'no process at all'
-reading 1900 60 "$root" '21	p6	Z	30' >"$tmp/x"
+reading 1900 60 '20	p5	I	400' '21	p6	Z	30' >"$tmp/x"
 reading 1000 50 "$root" '21	p6	Z	30' >"$tmp/y"
 pt compare "$tmp/y" "$tmp/x"
-answers none 4 't6 an uncollected child that uses nothing'
+answers none 4 't6 a long sleep and an uncollected child that use nothing'
+reading 1000 50 "$root" '21	p6	t	30' >"$tmp/x"
+pt compare "$tmp/x" "$tmp/b"
+unknown stopped 't6 traced at the first reading only'
+reading 1900 49 "$root" "$kid" >"$tmp/x"
+pt compare "$tmp/a" "$tmp/x"
+unknown fell 't6 a control that fell'
 reading 1900 60 "$root" '21	p6	R	31' >"$tmp/x"
 pt compare "$tmp/a" "$tmp/x"
 answers some 1 't6 a runnable child that rose'
@@ -305,10 +319,13 @@ unknown unreadable 't6 no such file'
 boot=b2 reading 1900 60 "$root" "$kid" >"$tmp/x"
 pt compare "$tmp/a" "$tmp/x"
 unknown not-comparable 't6 another boot'
+src=other reading 1900 60 "$root" "$kid" >"$tmp/x"
+pt compare "$tmp/x" "$tmp/x"
+unknown malformed 't6 a source this reader does not know'
 src='ps' reading 1900 60 "$root" "$kid" >"$tmp/x"
 pt compare "$tmp/a" "$tmp/x"
 unknown not-comparable 't6 another source'
-cp=8 reading 1900 60 "$root" "$kid" >"$tmp/x"
+cs=p8 reading 1900 60 "$root" "$kid" >"$tmp/x"
 pt compare "$tmp/a" "$tmp/x"
 unknown control-changed 't6 another control'
 reading 1900 50 '20	p5	S	401' "$kid" >"$tmp/x"
@@ -342,10 +359,15 @@ done
 # t8. A stand-in /proc. stat <pid> <comm> <state> <ppid> <own> <children> <start>
 fake="$tmp/proc"
 stat() {
-  mkdir -p "$fake/$1"
-  printf '%s (%s) %s %s 1 1 0 -1 0 0 0 0 0 %s 0 %s 0 20 0 1 0 %s 0 0 0 0 0 0 0 0 0 0 0\n' \
+  mkdir -p "$fake/$1/task/$1"
+  printf '%s (%s) %s %s 1 1 0 -1 0 0 0 0 0 %s 2 %s 3 20 0 1 0 %s 0 0 0 0 0 0 0 0 0 0 0\n' \
     "$1" "$2" "$3" "$4" "$5" "$6" "$7" >"$fake/$1/stat"
-  printf 'Name:\tx\nTracerPid:\t%s\n' "${tracer:-0}" >"$fake/$1/status"
+  thread "$1" "$1" "$3" "${tracer:-0}"
+}
+# thread <pid> <thread> <state> <tracer>
+thread() {
+  mkdir -p "$fake/$1/task/$2"
+  printf 'Name:\tx\nState:\t%s (x)\nTgid:\t%s\nTracerPid:\t%s\n' "$3" "$1" "$4" >"$fake/$1/task/$2/status"
 }
 procs() {
   rm -rf "$fake"
@@ -356,7 +378,7 @@ procs() {
   stat 30 sh S 1 70 900 11
   stat 40 claude S 1 100 7 12
   stat 41 node S 40 20 0 13
-  stat 42 rg S 41 3 0 14
+  stat 39 rg S 41 3 0 14
   stat 50 other S 1 9 9 15
 }
 fread() {
@@ -365,7 +387,7 @@ fread() {
 procs
 fread
 [ "$rc" -eq 5 ] || fail "t8: no reading of the stand-in: $out ($rc)"
-want=$(printf 'control\t30\tp11\tS\t70\nprocess\t40\tp12\tS\t107\nprocess\t41\tp13\tS\t20\nprocess\t42\tp14\tS\t3\nend\t3')
+want=$(printf 'control\t30\tp11\tS\t72\nprocess\t40\tp12\tS\t112\nprocess\t39\tp14\tS\t8\nprocess\t41\tp13\tS\t25\nend\t3')
 [ "$(printf '%s\n' "$out" | sed 1d)" = "$want" ] || fail "t8: the reading is: $out"
 case $out in
   'reading	1	proc	'*'	5000	boot-one'*) ;;
@@ -382,16 +404,36 @@ procs
 tracer=77 stat 41 node S 40 20 0 13
 fread
 [ "$(printf '%s\n' "$out" | awk -F '\t' '$2 == 41 { print $4 }')" = t ] || fail "t8: a process with a tracer reads: $out"
+for state in D T R t S; do
+  procs
+  thread 41 43 "$state" 0
+  fread
+  [ "$(printf '%s\n' "$out" | awk -F '\t' '$2 == 41 { print $4 }')" = "$state" ] || fail "t8: a process with a thread in $state reads: $out"
+done
+procs
+thread 41 43 S 77
+fread
+[ "$(printf '%s\n' "$out" | awk -F '\t' '$2 == 41 { print $4 }')" = t ] || fail "t8: a process with a traced thread reads: $out"
+procs
+fread 1 p1
+unknown control-inside 't8 a control inside the session'
+mkdir "$fake/51"
+ln -s absent "$fake/51/stat"
+fread
+[ "$rc" -eq 5 ] || fail "t8: a process that ended meanwhile: $out ($rc)"
 procs
 printf '41 (node) S 40 1\n' >"$fake/41/stat"
 fread
 unknown unreadable 't8 a short row'
 procs
-rm "$fake/42/status"
+printf 'State:\tS (x)\nTgid:\t41\n' >"$fake/41/task/41/status"
 fread
 unknown unreadable 't8 no tracer line'
+rm -r "$fake/41/task"
+fread
+unknown unreadable 't8 no thread'
 procs
-stat 42 rg S 41 x 0 14
+stat 39 rg S 41 x 0 14
 fread
 unknown unreadable 't8 a value that is not a number'
 procs
@@ -420,16 +462,18 @@ while IFS= read -r line; do
     @SELF@*)
       for _ in 1 2 3; do
         printf '%s%s\n' "$up" "${line#@SELF@}"
-        up=$(/bin/ps -o ppid= -p "$up" | tr -d ' ')
+        up=$({ sed -n 's/^PPid:[^0-9]*//p' "/proc/$up/status" || /bin/ps -o ppid= -p "$up"; } 2>/dev/null | tr -d ' ')
       done
       ;;
     *) printf '%s\n' "$line" ;;
   esac
 done <"$FAKE_PS"
+[ -z "${FAKE_LATE_BOOT-}" ] || echo "$FAKE_LATE_BOOT" >"$FAKE_PS.boot"
 exit "${FAKE_PS_RC:-0}"
 S
 cat >"$tmp/bin/sysctl" <<'S'
 #!/bin/sh
+[ ! -s "$FAKE_PS.boot" ] || exec cat "$FAKE_PS.boot"
 echo "${FAKE_BOOT-{ sec = 1700000000, usec = 5 } Tue Nov 14 22:13:20 2023}"
 S
 chmod +x "$tmp/bin/ps" "$tmp/bin/sysctl"
@@ -457,6 +501,8 @@ case $out in
   'reading	1	ps	100	'*'	-'*) ;;
   *) fail "t9: the heading is: $out" ;;
 esac
+up=$(printf '%s\n' "$out" | awk -F '\t' '{ print $5; exit }')
+[ $(($(date +%s) - 1700000000 - up)) -le 60 ] || fail "t9: the host is up for $up"
 for pair in T:T Us:U SX:t Z:Z R:R; do
   table "${pair%:*}" >"$tmp/table"
   mread
@@ -478,6 +524,8 @@ FAKE_PS_RC=1 mread
 unknown unreadable 't9 a ps that failed'
 FAKE_BOOT='' mread
 unknown unreadable 't9 no boot time'
+FAKE_LATE_BOOT='{ sec = 1699999900, usec = 5 }' mread
+unknown held-up 't9 a reading held up between its clock and its values'
 
 # t10. The shapes the death predicate is called in, and every other way in.
 for args in '' help --help -h nonsense "process $blocked" "process $gone" "process $blocked $blocked_t" \

@@ -9,10 +9,10 @@
 #
 # FOR THE CALLER THAT REPEATS THE CHECK. Two readings cannot show that the host
 # slept, or that the caller was paused, between them: the clock used here runs
-# on through a sleep, and one second of the control's life is enough to make it
-# rise. The caller sees that by the distance between its checks. A process that
+# on through a sleep, and a short part of the span awake is enough to make the
+# control rise. The caller sees that by the distance between its checks. A process that
 # came and went between two readings is seen only through the time it left with
-# its parent, so the caller compares every check with the first reading.
+# its parent, if any, so the caller compares every check with the first reading.
 #
 # All input is data. POSIX sh and awk on Linux and macOS.
 set -uf
@@ -52,14 +52,17 @@ the token "fleet-death-evidence.sh start <pid>" prints. Tab-separated rows:
 <time> is user and system time in the system's finest unit: from /proc in clock
 ticks, with the children a process has waited for; from ps in hundredths of a
 second, the process's own only. The control's is always its own only. <state> is
-the system's letter; t is a process that is stopped by, or has, a tracer.
+the system's letter; t is a process that is stopped by, or has, a tracer. From
+/proc, a thread that is stopped, traced, uninterruptible or runnable gives its
+process that letter.
 
 compare prints one word, and beside "unknown" a tab and its reason:
   some     a process shows more time in the second reading than in the first
   none     the same processes show exactly the same time, the control shows
            more, and the readings are at least the span apart
-  unknown  anything else: a changed set, a reused id, an unreadable value, a
-           stopped, traced or uninterruptible process, a silent control
+  unknown  anything else, and before both, even beside a rise: a changed set, a
+           reused id, an unreadable value, a stopped, traced or uninterruptible
+           process, a silent control
 --span is at least $span_floor seconds, the default.
 EOF
 }
@@ -123,14 +126,15 @@ proc_table() {
     }
     END { for (pid in want) print "missing", pid }
   ') || return 1
-  for pt_pid in $(printf '%s\n' "$pt_out" | awk '$1 == "missing" { print $2 }'); do
+  pt_missing=$(printf '%s\n' "$pt_out" | awk '$1 == "missing" { print $2 }') || return 1
+  for pt_pid in $pt_missing; do
     [ ! -e "$pt_root/$pt_pid/stat" ] || return 1
   done
   printf '%s\n' "$pt_out" | awk '$1 != "missing"'
 }
 
-# ps_table — the same from ps, whose own row proves the table is not cut. Only
-# a ps that shows hundredths will do.
+# ps_table — the same from ps. A table without the reader's own row is refused
+# as cut, and only a ps that shows hundredths will do.
 ps_table() {
   ps_out=$(ps -A -o pid= -o ppid= -o state= -o time= -o lstart= 2>/dev/null) || return 1
   printf '%s\n' "$ps_out" | SELF=$$ awk '
@@ -151,6 +155,20 @@ ps_table() {
   '
 }
 
+# clock <root> — the seconds the host is up, in `up`.
+clock() {
+  if [ "$source" = proc ]; then
+    IFS=' .' read -r up _ 2>/dev/null <"$1/uptime" || return 1
+  else
+    up=$(sysctl -n kern.boottime 2>/dev/null | sed -n 's/^{ sec = \([0-9][0-9]*\),.*/\1/p')
+    [ -n "$up" ] || return 1
+    up=$(($(date +%s) - up))
+  fi
+  case $up in
+    '' | *[!0-9]*) return 1 ;;
+  esac
+}
+
 cmd_read() {
   [ $# -eq 4 ] || usage
   if ! valid_pid "$1" || ! valid_pid "$3" || ! valid_start "$2" || ! valid_start "$4"; then
@@ -163,27 +181,27 @@ cmd_read() {
   if [ -r "$root/uptime" ]; then
     source='proc'
     unit=$(getconf CLK_TCK) || answer unknown unreadable
-    { IFS=' .' read -r up _ <"$root/uptime" && IFS= read -r boot <"$root/sys/kernel/random/boot_id"; } 2>/dev/null \
-      || answer unknown unreadable
+    IFS= read -r boot 2>/dev/null <"$root/sys/kernel/random/boot_id" || answer unknown unreadable
+    clock "$root" || answer unknown unreadable
+    began=$up
     table=$(proc_table "$root") || answer unknown unreadable
   else
     source='ps'
     unit=100
     boot=-
-    up=$(sysctl -n kern.boottime 2>/dev/null | sed -n 's/^{ sec = \([0-9][0-9]*\),.*/\1/p')
-    [ -n "$up" ] || answer unknown unreadable
-    up=$(($(date +%s) - up))
+    clock "$root" || answer unknown unreadable
+    began=$up
     table=$(ps_table) || answer unknown unreadable
   fi
-  case $unit$up in
-    *[!0-9]*) answer unknown unreadable ;;
-  esac
+  # A reading held up between its clock and its values would make a span look
+  # longer than it was.
+  clock "$root" || answer unknown unreadable
+  [ $((up - began)) -le 10 ] || answer unknown held-up
   rows=$(printf '%s\n' "$table" | S=$1 SS=$2 C=$3 CS=$4 awk -v OFS='\t' '
-    function no(reason) { print "unknown", reason; stopped = 1; exit }
+    function no(reason) { print "unknown", reason; exit }
     function show(kind, p, time) { return kind OFS p OFS start[p] OFS state[p] OFS time }
     { order[++n] = $1; parent[$1] = $2; start[$1] = $3; state[$1] = $4; own[$1] = $5; waited[$1] = $6 }
     END {
-      if (stopped) exit
       s = ENVIRON["S"]; c = ENVIRON["C"]
       if (!(1 in start)) no("unreadable")
       if (start[s] != ENVIRON["SS"]) no("not-this-process")
@@ -214,30 +232,44 @@ cmd_read() {
     *) answer unknown unreadable ;;
   esac
   if [ "$source" = proc ]; then
-    rows=$(mark_traced "$root" "$rows") || answer unknown unreadable
+    rows=$(mark_threads "$root" "$rows") || answer unknown unreadable
   fi
   printf '%s\n' "reading${tab}1$tab$source$tab$unit$tab$up$tab$boot" "$rows" || exit 3
   exit 5
 }
 
-# mark_traced <root> <rows> — the rows, with state t for a process that has a
-# tracer, which stat shows only while the tracer holds it.
-mark_traced() {
-  mt_traced=' '
-  for mt_pid in $(printf '%s\n' "$2" | awk '$1 == "process" { print $2 }'); do
-    mt_by=''
-    while IFS=":$tab " read -r mt_key mt_value _; do
-      [ "$mt_key" != TracerPid ] || mt_by=$mt_value
-    done 2>/dev/null <"$1/$mt_pid/status" || return 1
-    case $mt_by in
-      0) ;;
-      '' | *[!0-9]*) return 1 ;;
-      *) mt_traced="$mt_traced$mt_pid " ;;
-    esac
+# mark_threads <root> <rows> — the rows, each with the state of a thread that is
+# runnable, uninterruptible, stopped or traced, where the process has one: stat
+# shows the first thread alone, and a tracer only while it holds that thread.
+mark_threads() {
+  mt_root=$1
+  mt_rows=$2
+  mt_pids=$(printf '%s\n' "$2" | awk '$1 == "process" { print $2 }') || return 1
+  set --
+  set +f
+  for mt_pid in $mt_pids; do
+    set -- "$@" "$mt_root/$mt_pid"/task/*/status
   done
-  printf '%s\n' "$2" | T=$mt_traced awk -F '\t' -v OFS='\t' '
-    $1 == "process" && index(ENVIRON["T"], " " $2 " ") { $4 = "t" }
+  set -f
+  {
+    cat "$@" 2>/dev/null
+    printf '%s\n' "$mt_rows"
+  } | awk -F '\t' -v OFS='\t' '
+    $1 == "State:" { rank = index("RDTt", substr($2, 1, 1)); threads++ }
+    $1 == "Tgid:" { pid = $2 }
+    $1 == "TracerPid:" {
+      if ($2 != 0) rank = 4
+      if (rank > worst[pid] + 0) worst[pid] = rank
+      seen[pid] = 1
+      threads--
+    }
+    $1 ~ /:$/ { next }
+    $1 == "process" {
+      if (!seen[$2]) exit bad = 1
+      if (worst[$2]) $4 = substr("RDTt", worst[$2], 1)
+    }
     { print }
+    END { exit (bad || threads) }
   '
 }
 
@@ -271,7 +303,7 @@ cmd_compare() {
     FNR == 1 {
       if (f && !ended[f]) no("malformed")
       f++
-      if (NF != 6 || $1 != "reading" || $2 != 1 || !number($4) || !number($5) || $6 == "") no("malformed")
+      if (NF != 6 || $1 != "reading" || $2 != 1 || $3 !~ /^(proc|ps)$/ || !number($4) || !number($5) || $6 == "") no("malformed")
       kind[f] = $3 FS $4 FS $6
       at[f] = $5
       next
@@ -283,7 +315,7 @@ cmd_compare() {
       next
     }
     {
-      if (NF != 5 || $1 != (FNR == 2 ? "control" : "process") || !number($2) || $3 == "" || $4 !~ /^[A-Za-z]$/ || !number($5)) no("malformed")
+      if (NF != 5 || $1 != (FNR == 2 ? "control" : "process") || !number($2) || $3 !~ /^[pl][A-Za-z0-9:_]+$/ || $4 !~ /^[A-Za-z]$/ || !number($5)) no("malformed")
       if (FNR == 2) { control[f] = $2 FS $3; beat[f] = $5; next }
       if ((f, $2) in start) no("malformed")
       if (!count[f]++) session[f] = $2 FS $3
