@@ -372,14 +372,18 @@ func TestAPromptsQuestionsAreReadOnce(t *testing.T) {
 		t.Errorf("a prompt its owner still holds reads %+v", r)
 	}
 	s.show(t, "desk", "use-1", selector("One?"))
-	if got := questionsOf(readPanel(t, o)); !slices.Equal(got, []string{"w: One?"}) {
+	r := readPanel(t, o)
+	if got := questionsOf(r); !slices.Equal(got, []string{"w: One?"}) {
 		t.Errorf("the question on a screen reads %q", got)
+	}
+	if len(r.Held) != 1 || r.Held[0].Holder.ID != "mc" || len(r.Held[0].Questions) != 1 || r.Held[0].Questions[0].Text != "Two?" {
+		t.Errorf("the question its owner still holds reads %+v", r.Held)
 	}
 	fake(s).Advance(time.Hour)
 	if _, err := s.Escalate(ctx, rt); err != nil {
 		t.Fatal(err)
 	}
-	r := readPanel(t, o)
+	r = readPanel(t, o)
 	if got := questionsOf(r); !slices.Equal(got, []string{"w: One?", "w: Two?"}) || len(r.Waiting) > 0 {
 		t.Errorf("a pushed prompt reads the questions %q beside the items %+v", got, r.Waiting)
 	}

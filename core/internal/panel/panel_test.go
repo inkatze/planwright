@@ -129,6 +129,15 @@ func (f *fixture) dies(id string) {
 	}
 }
 
+// runs records a running process for a session.
+func (f *fixture) runs(id string) {
+	f.t.Helper()
+	pid := 100 + len(f.host)
+	f.host[pid] = "start"
+	_, err := f.RecordProcess(f.t.Context(), store.Process{Session: id, Kind: store.ProcessSession, PID: pid, Start: "start", PGID: pid, Root: "/plugin/1"})
+	f.must(err)
+}
+
 func (f *fixture) at(id, point string, run ...store.StepState) {
 	f.t.Helper()
 	f.clk.Advance(time.Minute)
@@ -376,6 +385,7 @@ func TestEveryItemWaitingOnTheOperatorHasALine(t *testing.T) {
 	f.record("q", store.KindQuestion, store.Operator, "May the docs move?", "")
 	f.record("f", store.KindFailure, store.Operator, "session 11111111-2222 died in /private/x", "")
 	f.must(f.LaunchSession(t.Context(), store.Session{ID: "mc", Type: call.MissionControl, Program: "beta"}, store.Launch{}))
+	f.runs("mc")
 	f.record("r", store.KindQuestion, store.RoleOwner("beta"), "not the operator's", "")
 	f.raise("ask", store.KindPrompt, "one", `{"request":{"tool_name":"AskUserQuestion","input":{"questions":[{"question":"Which color?"},{"question":"Which size?"}]}}}`)
 	f.raise("empty", store.KindPrompt, "one", `{"request":{"tool_name":"AskUserQuestion","input":{}}}`)
@@ -406,6 +416,27 @@ func TestEveryItemWaitingOnTheOperatorHasALine(t *testing.T) {
 		"waiting|A report for you to read, from Add the widget|",
 		"waiting|Something stopped before it was done, and needs a look: Add the widget|",
 		"waiting|Something stopped before it was done, and needs a look: Add the widget|")
+}
+
+func TestAnItemIsTheOperatorsOnceItsHolderNoLongerRuns(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	f.must(f.LaunchSession(t.Context(), store.Session{ID: "mc", Type: call.MissionControl, Program: "alpha"}, store.Launch{}))
+	f.record("q", store.KindQuestion, store.RoleOwner("alpha"), "May the docs move?", "")
+	f.record("f", store.KindFailure, store.RoleOwner("alpha"), "raw text", "")
+	f.worker("one", "alpha:1")
+	f.raise("ask", store.KindPrompt, "one", `{"request":{"tool_name":"AskUserQuestion","input":{"questions":[{"question":"Which color?","header":"H","multiSelect":false,"options":[{"label":"Red","description":"d"},{"label":"Blue","description":"d"}]}]}}}`)
+	f.raise("bash", store.KindPrompt, "one", `{"request":{"tool_name":"Bash","input":{}}}`)
+	unit := "unit|A task of the alpha spec: what it is doing is unknown|"
+	equal(t, f.lines(unjoined{}), "unknown waiting|Something waits with a session that is not known to run, so it may wait for you|", unit)
+	f.runs("mc")
+	equal(t, f.lines(unjoined{}), unit)
+	f.dies("mc")
+	equal(t, f.lines(unjoined{}),
+		"waiting|A question for you, from A task of the alpha spec: Which color?|",
+		"waiting|A question for you: May the docs move?|",
+		"waiting|Something failed and needs a look|",
+		"waiting|Your yes is needed, for A task of the alpha spec to run a command|", unit)
 }
 
 func TestAnItemFromASessionWithNoUnitCarriesNoName(t *testing.T) {

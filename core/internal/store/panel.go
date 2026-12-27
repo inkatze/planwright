@@ -35,6 +35,15 @@ type PanelQuestion struct {
 	Ended         bool
 }
 
+// PanelHeld is an open item a live session's row holds, which is the
+// operator's once that session no longer runs. Questions are the open ones of
+// a prompt, less those among PanelRecords.Questions.
+type PanelHeld struct {
+	Item
+	Holder    Worker
+	Questions []PanelQuestion
+}
+
 // PanelRecords are the records of one program the mission-control panel's
 // lines are written from, all read at one moment. A record no program is known
 // for is every program's: no other panel would show it.
@@ -45,6 +54,8 @@ type PanelRecords struct {
 	// whose owner no live session is, less the prompts whose questions are
 	// among Questions.
 	Waiting []Item
+	// Held are the other open items.
+	Held []PanelHeld
 	// Ready are the readiness items not closed, each naming its pull request
 	// and commit in Refers and holding its title in Body. One the operator
 	// only read is not closed.
@@ -178,19 +189,19 @@ func (p *panelRead) programOf(id string) string {
 
 func (p *panelRead) shows(program string) bool { return program == "" || program == p.program }
 
-// held reports whether an item's owner is there to act on it: the operator
-// aside, the live session it names, or the one holding the role it names. No
-// session answers a prompt of its own.
-func (p *panelRead) held(it Item) bool {
+// holder is the session whose row says it is there to act on an item: the live
+// one the item's owner names, or the one holding the role it names; "" for
+// none. No session answers a prompt of its own.
+func (p *panelRead) holder(it Item) string {
 	for id, s := range p.sessions {
 		if !s.live || (it.Kind == KindPrompt && it.Source == id) {
 			continue
 		}
 		if it.Owner == SessionOwner(id) || (s.holds != "" && it.Owner == RoleOwner(s.holds)) {
-			return true
+			return id
 		}
 	}
-	return false
+	return ""
 }
 
 func (p *panelRead) readLive(ctx context.Context) error {
@@ -269,10 +280,19 @@ func (p *panelRead) readItems(ctx context.Context) error {
 	}
 	for _, it := range waiting {
 		ended := it.Kind == KindPrompt && p.sessions[it.Source].retired
-		mine := it.Owner == Operator || slices.Contains(pushed, it.ID) || !p.held(it)
-		if mine && !ended && p.shows(cmp.Or(it.Program, p.programOf(it.Source))) {
-			p.out.Waiting = append(p.out.Waiting, it)
+		if ended || !p.shows(cmp.Or(it.Program, p.programOf(it.Source))) {
+			continue
 		}
+		holder := p.holder(it)
+		if it.Owner == Operator || slices.Contains(pushed, it.ID) || holder == "" {
+			p.out.Waiting = append(p.out.Waiting, it)
+			continue
+		}
+		w, err := workerOf(ctx, p.tx, holder)
+		if err != nil {
+			return err
+		}
+		p.out.Held = append(p.out.Held, PanelHeld{Item: it, Holder: *w})
 	}
 	ready, err := items(ctx, p.tx, "state IN ('queued','delivered','read') AND kind='readiness'")
 	for _, it := range ready {
@@ -285,7 +305,7 @@ func (p *panelRead) readItems(ctx context.Context) error {
 
 // readQuestions reads the open asks that wait on the operator: one a session
 // put, one on a live session's screen, and one of a prompt that is the
-// operator's to answer. A session shows one selector at a time, so only
+// operator's to answer. One of a prompt a session holds is read with it. A session shows one selector at a time, so only
 // its last is on its screen.
 func (p *panelRead) readQuestions(ctx context.Context) error {
 	shown, err := textPairs(ctx, p.tx, `SELECT w.ask, w.session FROM asks_shown w WHERE w.tool_use=
@@ -318,11 +338,17 @@ func (p *panelRead) readQuestions(ctx context.Context) error {
 		case originPrompt:
 			waits = waits || slices.ContainsFunc(p.out.Waiting, func(it Item) bool { return it.ID == prompt })
 		}
-		if waits && p.shows(p.programOf(q.Session)) {
+		if !p.shows(p.programOf(q.Session)) {
+			continue
+		}
+		if waits {
 			p.out.Questions = append(p.out.Questions, q)
 			asked[prompt] = prompt != ""
+		} else if i := slices.IndexFunc(p.out.Held, func(h PanelHeld) bool { return h.ID == prompt }); i >= 0 {
+			p.out.Held[i].Questions = append(p.out.Held[i].Questions, q)
 		}
 	}
 	p.out.Waiting = slices.DeleteFunc(p.out.Waiting, func(it Item) bool { return asked[it.ID] })
+	p.out.Held = slices.DeleteFunc(p.out.Held, func(h PanelHeld) bool { return asked[h.ID] && h.Questions == nil })
 	return rows.Err()
 }

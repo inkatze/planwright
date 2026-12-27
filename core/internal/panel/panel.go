@@ -96,6 +96,7 @@ const (
 	sessionsUnkept  = "Not every session is on record, so what is in progress is not fully known"
 	promptsUnkept   = "Not every permission prompt is on record, so one may wait for your yes"
 	questionsUnkept = "Not every question is on record, so one may wait for your answer"
+	holderUnsure    = "Something waits with a session that is not known to run, so it may wait for you"
 	readyUnkept     = "Which pull requests are ready to merge is not on record, so one may wait for you"
 )
 
@@ -127,6 +128,7 @@ func (l *Lines) Read(ctx context.Context, program string) ([]Line, error) {
 	}
 	say := speaker{names: handles(r.Names)}
 	units := say.units(l.Host, r.Workers, titles)
+	unsure := takeOver(l.Host, r)
 	for _, q := range r.Questions {
 		add(Line{Kind: Waiting, Text: say.question(q.Text, asker(q, units))})
 	}
@@ -138,6 +140,9 @@ func (l *Lines) Read(ctx context.Context, program string) ([]Line, error) {
 	kept := decides(r, sessions.Slice.Name, sessions.Code) && !r.Shadowed
 	if !kept || slices.ContainsFunc(r.Workers, func(w store.PanelWorker) bool { return !w.Launched }) {
 		unknown(Waiting, promptsUnkept)
+	}
+	if unsure {
+		unknown(Waiting, holderUnsure)
 	}
 	if !decides(r, records.Slice.Name, records.Code) {
 		unknown(Waiting, questionsUnkept)
@@ -162,6 +167,23 @@ func (l *Lines) Read(ctx context.Context, program string) ([]Line, error) {
 func decides(r *store.PanelRecords, slice, code string) bool {
 	version, on := r.Live[slice]
 	return on && code != "" && version == "code "+code
+}
+
+// takeOver makes the operator's what an ended session still holds, and reports
+// whether a session not known to run holds more.
+func takeOver(host proc.Reader, r *store.PanelRecords) (unsure bool) {
+	for _, h := range r.Held {
+		switch state := running(host, h.Holder); {
+		case state == proc.Alive:
+		case state != proc.Exited:
+			unsure = true
+		case h.Questions != nil:
+			r.Questions = append(r.Questions, h.Questions...)
+		default:
+			r.Waiting = append(r.Waiting, h.Item)
+		}
+	}
+	return unsure
 }
 
 // unit is one piece of work and the sessions on it.
@@ -266,7 +288,7 @@ func unitKeys(workers []store.PanelWorker) func(store.PanelWorker) string {
 	return key
 }
 
-// running says whether a worker's own process runs, unclear for one none is
+// running says whether a session's own process runs, unclear for one none is
 // recorded for or whose registration is later than every one on record.
 func running(host proc.Reader, w store.Worker) proc.State {
 	state, own := proc.Unclear, false

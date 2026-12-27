@@ -53,8 +53,8 @@ cannot be told from words.
 - **A waiting item** is an open question, one line each, or a prompt,
   question, result or failure in the operator's inbox, or pushed to them, not
   yet read or answered; a permission prompt waits until it is answered or its
-  session ends. An item whose owner is no live session, or a role none holds,
-  is the operator's here. A question a session put to the operator stays when
+  session ends. An item whose owner is no live session, a session whose
+  process has ended, or a role none holds, is the operator's here. A question a session put to the operator stays when
   that session has ended; one only on a session's screen goes with that
   session, and one of a permission prompt goes with the prompt unless a
   session shows it. A question's line starts with "A question for you".
@@ -63,7 +63,8 @@ cannot be told from words.
   one whose repository's name reads as a credential, which is not shown.
 - **An unknown line** stands where the session path or the question records
   do not decide on this machine or the kill switch is thrown, where a
-  worker's row is one a trial kept, where a worker's prompts do not reach the
+  worker's row is one a trial kept, where an item is with a session not known
+  to run, where a worker's prompts do not reach the
   store, and where nothing records which pull requests are ready.
 
 A program whose records are whole and hold nothing has no lines.
@@ -114,8 +115,8 @@ In this order:
    kept.
 5. The worktree of each session the shell launched is recorded, by which a
    unit's steps are found, and so are its permission prompts.
-6. The process of each worker the core launched is recorded, by which it is
-   known to run.
+6. The process of each worker the core launched, and of each mission control,
+   is recorded, by which it is known to run.
 
 The change of the value also changes the paragraph on health lines in
 `docs/mission-control.md`, the tests that hold the shell's lines
