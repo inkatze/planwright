@@ -127,11 +127,11 @@ protocol's dispatched arm); attended, present and wait.
 10. **Resolve `dispatch_isolation`** (D-5, REQ-C1.3). Run
     `scripts/resolve-dispatch-isolation.sh` to read the knob through the
     four-layer overlay; it prints `per-step` (the assigned-decision default) or
-    `per-unit` and applies the REQ-E1.4 by-layer malformed policy. A hard-fail (exit 4 — a malformed team-shared value or
-    config; exit 5 — a broken install whose core default is unresolvable) is a
-    **stop condition**: record to `tasks.md` Awaiting input and halt. A
-    warn+degrade (an adopter/machine-local value degraded to the core default,
-    exit 0) proceeds. Record the mode (see *Step isolation*).
+    `per-unit` and applies the REQ-E1.4 by-layer malformed policy. A hard-fail
+    (exit 4 — a malformed team-shared value or config; exit 5 — a broken install
+    whose core default is unresolvable) is a **stop condition**: record to
+    `tasks.md` Awaiting input and halt. A warn+degrade (an adopter/machine-local
+    value degraded to the core default, exit 0) proceeds. Record the mode (see *Step isolation*).
 11. **Update Last activity (v1); write no placement or `Status`.** On a
     format-version 2 bundle this step writes nothing — a v2 block carries no
     annotations, and derived execution state never produces commits (version
@@ -477,9 +477,9 @@ convergence (complexity growth, an outdated pattern, a newly available
 dependency feature), record it as its own fragment through the shared helper:
 `scripts/obs-record.sh --slug <topic> --scope <repo> --text '<observation>'`
 (it writes into the spec root's `_observations/entries/`). Commit the fragment
-within the iteration that produced it so the tree returns to clean; on a non-zero helper exit, surface the
-failure rather than dropping it. Do not act on observations during the unit;
-they are seed material for `/spec-draft` (REQ-E2.1, REQ-H1.6).
+within the iteration that produced it so the tree returns to clean; on a
+non-zero helper exit, surface the failure rather than dropping it. Do not act on
+observations during the unit; they are seed material for `/spec-draft` (REQ-E2.1, REQ-H1.6).
 
 ## Maintenance
 
