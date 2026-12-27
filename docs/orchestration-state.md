@@ -134,7 +134,7 @@ change.
   marker outrank it.
 - The branch is measured against the base and, when the base tracks the branch of
   its own name, that copy too. A base that is the task's own branch parks
-  nothing.
+  nothing, and neither does `HEAD`, the base where there is no `main`.
 - It ends as a held branch always did: work committed to the branch makes the
   task in progress, and once the branch is gone the task derives from its
   dependencies again.

@@ -810,4 +810,28 @@ out=$(PLANWRIGHT_BASE_REF=origin/planwright/demo/task-1 PATH="$tmp/bin:$PATH" "$
 assert_task "$out" 1 in-progress branch-commits "a base set to origin's copy of the branch"
 echo "ok: only main's own copy on a remote counts as main beside it"
 
+# Without a main anywhere the base is whatever HEAD is on.
+repo="$tmp/nomain"
+spec="$repo/specs/demo"
+tasks="$spec/tasks.md"
+new_repo "$repo" 1
+gitc "$repo" branch -m trunk
+gitc "$repo" checkout -q -b planwright/demo/task-1
+echo more >>"$repo/code.txt"
+save "work"
+add_entry '- **Task 1** — question'
+save "park"
+gitc "$repo" checkout -q --detach planwright/demo/task-1~1
+assert_task "$("$STATE" "$spec")" 1 in-progress branch-commits "HEAD on the work below an entry"
+gitc "$repo" checkout -q -b elsewhere
+assert_task "$("$STATE" "$spec")" 1 in-progress branch-commits "a branch on the work below an entry"
+gitc "$repo" checkout -q trunk
+gitc "$repo" branch -q -f planwright/demo/task-1 trunk
+gitc "$repo" checkout -q planwright/demo/task-1
+add_entry '- **Task 1** — question'
+save "park"
+gitc "$repo" checkout -q trunk
+assert_task "$(PLANWRIGHT_BASE_REF=trunk "$STATE" "$spec")" 1 parked awaiting-input "a base named by hand"
+echo "ok: HEAD standing in for main parks nothing"
+
 echo "PASS: test-orchestrate-state-parked.sh"

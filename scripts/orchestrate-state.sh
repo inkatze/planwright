@@ -838,7 +838,8 @@ commit refs/remotes/origin/$1") ;;
     *) return 1 ;;
   esac
   case $gh_state in '' | OPEN) ;; *) return 1 ;; esac
-  [ "$(branch_of "$(base_ref)")" != "$1" ] || return 1
+  # HEAD stands in for a main that is not here, and may hold the task's work.
+  [ "$base" != HEAD ] && [ "$(branch_of "$(base_ref)")" != "$1" ] || return 1
   for bp_ref in $bp_refs; do
     case $bp_ref in
       commit) continue ;;
