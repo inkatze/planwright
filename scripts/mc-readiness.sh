@@ -155,8 +155,9 @@ THE WALK refuses, each failure one line:
     has none), or any check outside SUCCESS, NEUTRAL and
     SKIPPED, whatever the rollup says;
   - where PR-Agent is required, a pull request whose head no bot reviewed, as
-    scripts/bot-review.sh judge says (its --help states what counts), the
-    same answer scripts/ready-flip.sh goes by. The review runs on the draft,
+    scripts/bot-review.sh judge says (its --help states what counts).
+    scripts/ready-flip.sh goes by the same judge, but takes no run a comment
+    started: it waits for a check on the head. The review runs on the draft,
     fired by a review request or the bot-review label once the other checks
     are green, and the flip waits for it, so a ready pull request can merge at once: a draft with none is told
     how to start it (request-review, below), a ready one with none is refused.
