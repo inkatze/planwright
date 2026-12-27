@@ -225,6 +225,26 @@ test('letter case does not tell two pull requests apart', async ($, on) => {
   expect(under(await pane($), 'Waiting on you', 'In flight')).toEqual([DOUBTED.replace('acme/widgets', 'Acme/Widgets')])
 })
 
+test('a ready line the snapshot does not bear out is doubted, whatever its words', async ($, on) => {
+  const doubt = 'Whether this is ready to merge is not known, the last look at the pull requests does not show it: '
+  const w = world(on, { digest: core('core\tok') })
+  await boot($, w)
+  const red = mine(7, 'Add the widget', { ci: 'red' })
+  const seen: string[][] = []
+  const wanted: string[][] = []
+  for (const [name, line, rows, want] of [
+    ['naming none', 'core-line\tready\tReady to merge: Add the widget', GREEN, `${doubt}Add the widget`],
+    ['in other words', 'core-line\tready\tThe widget can land\tacme/widgets#7', reviews(red), `${doubt}The widget can land`],
+    ['listed twice', 'core-line\tready\tReady to merge: Add the widget\tacme/widgets#7', reviews(mine(7, 'Add the widget'), red), `${doubt}Add the widget`],
+  ] as const) {
+    w.set({ digest: core('core\tok', line, ...rows) })
+    await w.clock.advance(10_000)
+    seen.push([name, ...under(await pane($), 'Waiting on you', 'In flight')])
+    wanted.push([name, want])
+  }
+  expect(seen).toEqual(wanted)
+})
+
 test("a core that cannot be read is said as unknown with why, never as nothing", async ($, on) => {
   const w = world(on, { digest: core("core\tunread\tplanwright's core program is older than this panel") })
   await boot($, w)

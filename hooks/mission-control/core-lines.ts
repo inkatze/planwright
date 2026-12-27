@@ -23,24 +23,26 @@ const READY = /^Ready to merge: /
 
 // The core's lines beside the reviews snapshot: a pull request the snapshot
 // shows as a draft, without a green check or a review of its head, with open
-// threads, or no longer open is not known to be ready.
+// threads, or no longer open is not known to be ready; nor is a line that names
+// none.
 export function coreOf(d: PanelDigest | null | undefined): PanelCore | undefined {
   const c = d?.core
   const r = d?.reviews
   if (!c?.lines || !r?.isAvailable) return c
   const isWhole = r.mineTotal === r.mine.length && r.waitingTotal === r.waiting.length
-  const isDoubted = (ref: string): boolean => {
+  const isDoubted = (ref: string | null): boolean => {
+    if (ref === null) return true
     const at = (p: { repo: string; number: number }) => isRef(ref, p.repo, p.number)
-    const mine = r.mine.find(at)
-    if (mine) return mine.isDraft || mine.ci !== 'green' || !mine.isHeadReviewed || mine.unresolved > 0
-    const other = r.waiting.find(at)
-    return other ? other.isDraft : isWhole
+    const mine = r.mine.filter(at)
+    const others = r.waiting.filter(at)
+    if (mine.length + others.length === 0) return isWhole
+    return mine.some(p => p.isDraft || p.ci !== 'green' || !p.isHeadReviewed || p.unresolved > 0) || others.some(p => p.isDraft)
   }
   return {
     ...c,
     lines: c.lines.map(l =>
-      l.kind === 'ready' && !l.isUnknown && l.ref !== null && isDoubted(l.ref)
-        ? { ...l, isUnknown: true, text: l.text.replace(READY, 'Whether this is ready to merge is not known, the last look at the pull requests does not show it: ') }
+      l.kind === 'ready' && !l.isUnknown && isDoubted(l.ref)
+        ? { ...l, isUnknown: true, text: `Whether this is ready to merge is not known, the last look at the pull requests does not show it: ${l.text.replace(READY, '')}` }
         : l,
     ),
   }
