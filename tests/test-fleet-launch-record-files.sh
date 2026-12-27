@@ -94,12 +94,12 @@ cp "$cfg/plugins/installed_plugins.json" "$tmp/installed"
 jq -c --arg p "$tmp/back\\slash" '.plugins["back@m"] = [{scope:"user",installPath:$p}]' "$tmp/installed" >"$cfg/plugins/installed_plugins.json"
 counts 'plugin back@m' "$tmp/back\\slash/hooks/h.sh" 'exit 1'
 cp "$tmp/installed" "$cfg/plugins/installed_plugins.json"
-odd="$cfg/skills/a$(printf '\t')b"
+odd="$cfg/skills/a b"
 mkdir -p "$odd/.claude-plugin"
 printf '{"name":"odd"}\n' >"$odd/.claude-plugin/plugin.json"
 ln -s "$tmp/policies/a.json" "$odd/outside"
-write || fail "l15: the record could not be written"
-if out=$(lr check); then fail "l15: a part left open must refuse whatever is in its name, got: $out"; fi
+unclear 'a link out of a skill folder with a manifest' 'skill folder with a manifest: a b'
+if out=$(lr check); then fail "l15: a part left open must refuse, got: $out"; fi
 rm -r "$odd"
 printf 'ok: l15 an unusual folder or name is read all the same\n'
 

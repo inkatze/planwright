@@ -4,8 +4,9 @@
 #
 #   g1  of two parts of one name each counts
 #   g2  neither verb runs past its time limit
-#   g3  a key others can read or write, or that is no key, is not used
-#   g4  the scratch lies in the fleet home, and nothing of it stays
+#   g3  a key others can read or write, or that is no key, is not used, and no
+#       trace shows it
+#   g4  `ready` tries what a record needs; the scratch lies in the fleet home, and nothing of it stays
 #   g5  the record replaces a launch record only
 #
 # Hermetic but for the host's own managed settings, which the script always
@@ -89,6 +90,17 @@ no_key 'a key that is no hexadecimal'
 no_key 'a key cut short'
 cp "$tmp/key-aside" "$key"
 out=$(lr check) || fail "g3: with the key put back the check must be equal, got: $out"
+# Traced by its caller, the script shows the key to nobody.
+EXTRA_ENV=(SHELLOPTS=xtrace)
+real_sh=$LR
+printf '#!/bin/sh\nexec /bin/bash "%s" "$@"\n' "$real_sh" >"$tmp/traced"
+LR=$tmp/traced
+lr _write --owner o --model m --effort e --planwright 1 -- >"$tmp/trace" 2>&1 || fail "g3: a traced record could not be written: $(tail -n 3 "$tmp/trace")"
+out=$(lr _check 2>>"$tmp/trace") || fail "g3: a traced check must be equal, got: $out"
+LR=$real_sh
+EXTRA_ENV=(CASE=1)
+grep -q '^+' "$tmp/trace" || fail "g3: setup: nothing was traced"
+! grep -qF "$(cat "$key")" "$tmp/trace" || fail "g3: a trace holds the key"
 printf 'ok: g3 only an owner-only key of the right form is used\n'
 at=g4
 
@@ -101,6 +113,27 @@ touch -t 202001010000 "$tmp/fleet/.launch-record.abcdef"
 write || fail "g4: the record could not be written"
 [ ! -e "$tmp/fleet/.launch-record.abcdef" ] || fail "g4: what a killed run left long ago stays"
 [ -e "$tmp/fleet/.launch-record.ghijkl" ] || fail "g4: the scratch of a run at work was removed"
+is_ready() {
+  env -i PATH="$PATH" HOME="$home" PLANWRIGHT_FLEET_STATE_DIR="$tmp/fleet" /bin/sh "$LR" ready "$state"
+}
+is_ready || fail "g4: a record that can be written must be ready"
+[ "$(find "$tmp/fleet" -name '.launch-record*' -print)" = "$tmp/fleet/.launch-record.ghijkl" ] || fail "g4: ready left something behind"
+for d in "$tmp/fleet" "$state"; do
+  chmod 500 "$d"
+  if hermetic_access_denied w "$d"; then
+    is_ready 2>/dev/null
+    [ $? = 3 ] || fail "g4: ready must fail where ${d##*/} cannot be written"
+  else
+    printf 'skip: g4 %s: the running user writes there anyway\n' "${d##*/}"
+  fi
+  chmod 700 "$d"
+done
+(
+  trap '' XFSZ
+  ulimit -f 0
+  is_ready 2>/dev/null
+)
+[ $? = 3 ] || fail "g4: ready must fail where there is no room for a line"
 printf 'ok: g4 the scratch lies in the fleet home and does not stay\n'
 at=g5
 

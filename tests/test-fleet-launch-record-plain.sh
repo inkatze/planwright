@@ -6,7 +6,8 @@
 #   l24 what is no whole path is taken from the launch folder, whoever asks
 #   l26 a plain word is a program only where one of that name lies on PATH
 #   l27 only a guard in planwright's own scripts folder is taken for one
-#   l28 a settings file that sets one of those variables leaves the part open
+#   l28 a settings file that sets a variable the hooks are read with leaves the
+#       part open
 #
 # Hermetic but for the host's own managed settings, which the script always
 # reads: every other settings folder, plugin and repository is case-local.
@@ -59,7 +60,21 @@ printf '{"hooks":{}}\n' >"$wt/plug/hooks/hooks.json"
 out=$(lr check)
 { [ $? = 1 ] && [ "$out" = 'plugin in plug' ]; } || fail "l24: a change in the launch folder must be named, got: $out"
 cd "$tmp" || fail "l24: setup"
+# A name with an equals sign in it is a path all the same.
+mkdir -p "$wt/m=n/.claude/skills/s" "$wt/p=q/skills/s"
+printf -- '---\nname: s\nallowed-tools: Read\n---\n' | tee "$wt/m=n/.claude/skills/s/SKILL.md" >"$wt/p=q/skills/s/SKILL.md"
+EXTRA_ENV=(PLANWRIGHT_MANAGED_SETTINGS_DIR=m=n)
+counts 'managed skills and commands' "$wt/m=n/.claude/skills/s/SKILL.md" "$(printf -- '---\nname: s\nallowed-tools: Bash\n---')"
+rm -r "$wt/m=n"
+ln -s nowhere "$wt/m=n"
+write || fail "l24: the record could not be written"
+[ -z "$(open_parts)" ] || fail "l24: a managed folder that is not there is clear, got open: $(open_parts)"
+rm "$wt/m=n"
 EXTRA_ENV=(CASE=1)
+installed=$(cat "$cfg/plugins/installed_plugins.json")
+printf '%s' "$installed" | jq -c '.plugins["near@m"] = [{scope:"user",installPath:"p=q"}]' >"$cfg/plugins/installed_plugins.json"
+counts 'plugin near@m' "$wt/p=q/skills/s/SKILL.md" "$(printf -- '---\nname: s\nallowed-tools: Bash\n---')"
+printf '%s\n' "$installed" >"$cfg/plugins/installed_plugins.json"
 printf 'ok: l24 what is no whole path is taken from the launch folder\n'
 
 at=l26
@@ -91,7 +106,8 @@ printf 'ok: l27 only a guard of planwright is taken for one\n'
 
 at=l28
 mkdir -p "$tmp/managed"
-for v in CLAUDE_ENV_FILE CLAUDE_CODE_SHELL BASH_ENV CLAUDE_CODE_SHELL_PREFIX CLAUDE_CODE_PROCESS_WRAPPER NODE_OPTIONS; do
+for v in CLAUDE_ENV_FILE CLAUDE_CODE_SHELL BASH_ENV CLAUDE_CODE_SHELL_PREFIX CLAUDE_CODE_PROCESS_WRAPPER NODE_OPTIONS \
+  HOME CLAUDE_PLUGIN_ROOT CLAUDE_PROJECT_DIR CLAUDE_CODE_PLUGIN_DIRS CLAUDE_CODE_PLUGIN_CACHE_DIR; do
   printf '%s' "$user_settings" | jq -c --arg v "$v" '.env = {($v): "/x/y"}' >"$cfg/settings.json"
   unclear "$v in a settings file" 'settings hook scripts'
 done

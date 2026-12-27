@@ -7,9 +7,9 @@
 # A part that cannot be read is recorded as such and never compares equal.
 # Exit: 0 written, or no difference; 1 `check` found differences; 2 usage, or
 # no usable record or key; 3 the record could not be written, or the host lacks
-# what either verb needs. Neither verb runs longer than
-# PLANWRIGHT_LAUNCH_RECORD_SECONDS (default 120): past it `write` is 3 and
-# `check` 2.
+# what a verb needs. `ready` is 0 or one of the last two. `write` and `check`
+# run no longer than PLANWRIGHT_LAUNCH_RECORD_SECONDS (default 120): past it
+# `write` is 3 and `check` 2. No limit covers `ready`.
 set -uf
 LC_ALL=C
 export LC_ALL
@@ -182,12 +182,13 @@ else
   die 'no sha256sum or shasum on this host' 3
 fi
 
-# Every digest is keyed, with a random owner-only key the first write makes: an
-# address can hold a credential and a path a name, and a plain digest of either
-# could be guessed offline. Only the digests hide what they stand for: the
-# owner, the model, the effort, the arguments after `--`, a path among them
-# included, and the names of the parts, which can hold a plugin's, a skill's or
-# a folder's, are kept as given in the session's own owner-only state directory.
+# Every digest is keyed, with a random owner-only key the first `write` or
+# `ready` makes: an address can hold a credential and a path a name, and a plain
+# digest of either could be guessed offline. Only the digests hide what they
+# stand for: the owner, the model, the effort, the arguments after `--`, a path
+# among them included, and the names of the parts, which can hold a plugin's, a
+# skill's or a folder's, are kept as given in the session's own owner-only state
+# directory.
 home=$(/bin/sh "$script_dir/fleet-state.sh" root </dev/null) || die 'cannot resolve the fleet home' 3
 from "$here" "$home" && home=$path
 # What a variable says without a whole path is taken from where the session
@@ -207,6 +208,10 @@ if [ ! -e "$key" ] && [ ! -L "$key" ]; then
   ln -- "$ktmp" "$key" 2>/dev/null || :
   rm -f -- "$ktmp"
 fi
+# A trace a caller turned on would show the key. The mark keeps it a difference:
+# bash takes the option out of SHELLOPTS, which is compared.
+case $- in *x*) export BASH_PLANWRIGHT_TRACED=1 ;; esac
+set +x
 key_hex=''
 [ -f "$key" ] && [ ! -L "$key" ] && [ "$(wc -c <"$key" | tr -d ' ')" = 64 ] \
   && [ "$(find "$key" -prune -user "$(id -u)" ! -perm -g=r ! -perm -g=w ! -perm -o=r ! -perm -o=w -print)" = "$key" ] \
@@ -217,12 +222,6 @@ case ${#key_hex}:$key_hex in
   *) key_hex='' ;;
 esac
 [ -n "$key_hex" ] || die 'the record key is not an owner-only file of this script' "$bad"
-if [ "$verb" = ready ]; then
-  ! in_the_way || die 'something else is in the place of the launch record' 3
-  tmp=$(mktemp "$state/.launch-record.XXXXXX") || die 'the launch record cannot be written' 3
-  rm -f -- "$tmp"
-  exit 0
-fi
 
 # In the fleet home, which is the owner's own: the parts are worked out in
 # clear. A run that was killed outright leaves its folder to a later one.
@@ -234,6 +233,13 @@ trap 'exit 130' INT
 trap 'exit 143' TERM HUP
 parts=$work/parts
 { : >"$parts" && mkdir -- "$work/in" "$work/out"; } || die 'no scratch directory' 3 # not-a-lock: a fresh private folder
+if [ "$verb" = ready ]; then
+  ! in_the_way || die 'something else is in the place of the launch record' 3
+  { printf 'ready\n' >"$parts" && sha "$parts" >"$work/out/ready" && [ -s "$work/out/ready" ] \
+    && tmp=$(mktemp "$state/.launch-record.XXXXXX") && cat -- "$work/out/ready" >"$tmp" && [ -s "$tmp" ]; } 2>/dev/null \
+    || die 'the launch record cannot be written' 3
+  exit 0
+fi
 
 # The arguments after `--`, encoded: the record's own when it is checked.
 if [ "$verb" = check ]; then
@@ -456,8 +462,8 @@ approvals() {
       next
     }
     !on { nextfile }
-    /^---[ \t\r]*$/ { on = 0; next }
-    { print " " $0 }' <"$work/md" 2>/dev/null
+    { print " " $0 }
+    /^---[ \t\r]*$/ { on = 0 }' <"$work/md" 2>/dev/null
 }
 
 # part_approvals <name> <base> <dir>...: approvals, as a part.
@@ -690,7 +696,7 @@ one_object() {
 # them apart (`x`), as one shell line where it does not (`s`), and `?` for one
 # that is no text on one line; and each plugin switch, whose name has to be one
 # too, or the hooks it switches are as open as that. A variable that every hook
-# starts under is as open when a settings file sets it.
+# starts under or is found with is as open when a settings file sets it.
 # shellcheck disable=SC2016 # jq's own variables
 names_jq='((.hooks? // {}) | .. | objects | select(has("command")) | .args as $a
     | [.command] + (if $a == null then [] elif ($a | type) == "array" then $a else [null] end)
@@ -700,7 +706,9 @@ names_jq='((.hooks? // {}) | .. | objects | select(has("command")) | .args as $a
   ((.enabledPlugins? // {}) | to_entries[] | if .key | test("[[:cntrl:]]") then "commands\t?"
     else "enabled\t\(.key)\t\(.value != false)" end),
   ((.env? // {}) | keys[] | select(. as $k | ["CLAUDE_ENV_FILE", "CLAUDE_CODE_SHELL", "BASH_ENV",
-    "CLAUDE_CODE_SHELL_PREFIX", "CLAUDE_CODE_PROCESS_WRAPPER", "NODE_OPTIONS"] | index($k)) | "commands\t?")'
+    "CLAUDE_CODE_SHELL_PREFIX", "CLAUDE_CODE_PROCESS_WRAPPER", "NODE_OPTIONS", "HOME",
+    "CLAUDE_PLUGIN_ROOT", "CLAUDE_PROJECT_DIR", "CLAUDE_CODE_PLUGIN_DIRS",
+    "CLAUDE_CODE_PLUGIN_CACHE_DIR"] | index($k)) | "commands\t?")'
 
 # by_group [<group>=<slot number> ...]: append each line of the scratch file
 # `groups` to its group's own file. A group this does not know is a failure and
@@ -801,7 +809,8 @@ while IFS= read -r d; do
   settings_part "settings of an added folder $n" "$d/.claude/settings.json" "$d/.claude/settings.local.json"
 done <"$work/added"
 # PLANWRIGHT_MANAGED_SETTINGS_DIR adds a folder and never replaces one.
-set -- /etc/claude-code '/Library/Application Support/ClaudeCode' ${PLANWRIGHT_MANAGED_SETTINGS_DIR:+"$PLANWRIGHT_MANAGED_SETTINGS_DIR"}
+from "$cwd" "${PLANWRIGHT_MANAGED_SETTINGS_DIR:-/etc/claude-code}" && managed_dir=$path
+set -- /etc/claude-code '/Library/Application Support/ClaudeCode' ${PLANWRIGHT_MANAGED_SETTINGS_DIR:+"$managed_dir"}
 list_new
 for d in "$@"; do list_add "$d/managed-settings.d" -name '*.json'; done
 list_end "$work/managed-more" || li_ok=0
@@ -1035,7 +1044,7 @@ user_file=${HOME:-}/.claude.json
 [ -z "${CLAUDE_CONFIG_DIR:-}" ] || user_file=$claude_dir/.claude.json
 # Claude Code makes the file and adds an entry for a folder it starts in: a file
 # or an entry that sets nothing is the same as none.
-if absent "$user_file"; then
+if absent "$user_file" || { [ -f "$user_file" ] && [ -r "$user_file" ] && [ ! -s "$user_file" ]; }; then
   user_file=$work/no-user-file
   printf '{}\n' >"$user_file" || lost=1
 fi
@@ -1046,7 +1055,7 @@ if [ "$have_jq" = 1 ] && jq -S -c --arg a "$cwd" --arg b "$main_root" '
       | with_entries(select(.value | . != null and . != false and . != {} and . != []));
     def up: split("/") as $d | range(1; ($d | length) + 1) | $d[:.] | join("/") | if . == "" then "/" else . end;
     (.projects? // {}) as $p
-    | {mcpServers: (.mcpServers | if . == {} then null else . end), here: ($p[$a] // {} | p), main: ($p[$b] // {} | p),
+    | {mcpServers: (.mcpServers | if . == false or . == {} or . == [] then null else . end), here: ($p[$a] // {} | p), main: ($p[$b] // {} | p),
       trusted: ([$a, $b] | map(select(. != "") | up) | unique | map(select($p[.].hasTrustDialogAccepted? == true)))}' \
   "$user_file" >"$slot" 2>/dev/null; then
   part 'user tool servers'
@@ -1081,7 +1090,7 @@ part_manifests() {
 }
 
 part_approvals 'managed skills and commands' '' /etc/claude-code/.claude \
-  '/Library/Application Support/ClaudeCode/.claude' "${PLANWRIGHT_MANAGED_SETTINGS_DIR:-/etc/claude-code}/.claude"
+  '/Library/Application Support/ClaudeCode/.claude' "$managed_dir/.claude"
 part_approvals 'user skills and commands' '' "$claude_dir/skills" "$claude_dir/commands"
 part_agents 'user agents' "$claude_dir/agents"
 # From the launch folder up to its repository's top, and the main checkout.
@@ -1161,6 +1170,7 @@ if ! absent "$installed"; then
         *"$NL$name${TAB}true$NL"*) ;;
         *"$NL$name${TAB}false$NL"*) continue ;;
       esac
+      [ -z "$path" ] || from "$cwd" "$path"
       # The planwright in use has parts of its own below.
       [ "$name" != planwright@planwright ] || [ "$(cd -P -- "$path" 2>/dev/null && pwd -P)" != "$root_real" ] || continue
       plugin_part "plugin $name" "$path"

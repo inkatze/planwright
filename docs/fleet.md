@@ -1591,8 +1591,9 @@ launched before the directory was recorded; stop it and run `recover --cwd`
 from its worktree), or a tier that does not resolve; exit `4` for no usable
 session id; exit `7`, `8` or `9`
 for the profile, wrapper, and preflight checks `launch` makes; exit `2` for an
-unknown handle, as for `stop`. After the stop, a partial close is exit `6` and
-a failed resume exit `5`, each naming the `recover` to run.
+unknown handle, as for `stop`, and for a next start that cannot be recorded.
+After the stop, a partial close is exit `6` and a failed resume exit `5`, each
+naming the `recover` to run.
 
 `steer` is the primary steer on the stream-json rung: a tower message becomes a
 user turn on the worker's own stdin, under the same `[planwright tower relay ->
@@ -1698,8 +1699,8 @@ id or process id, and no `PLANWRIGHT_TOWER_ID`, is refused. It compares:
 - the `.mcp.json` files from the launch folder up, and out of the user's
   `.claude.json` the tool servers, what its entries for the launch folder and
   the main checkout say about tool servers and allowed tools, and whether either
-  folder or one above it is trusted. A file or an entry that sets nothing equals
-  none;
+  folder or one above it is trusted. A `.claude.json`, or an entry in it, that
+  sets nothing equals none;
 - what the launch arguments after `--` name: a tool server, agents or prompt
   file, a plugin, and of an added folder the settings and the frontmatter of
   its skills, commands and agents;
@@ -1729,9 +1730,9 @@ compared.
 
 A file that counts by its content counts by whether it can be run too, but for
 the settings profile, the permission policy, the sandbox's settings, the user's,
-the project's and the local settings, `.claude.json`, planwright's manifest and
-`.mcp.json`, and a file that counts by its frontmatter. That starts at the line
-that opens it.
+the project's and the local settings, those of an added folder, `.claude.json`,
+planwright's manifest and `.mcp.json`, and a file that counts by its
+frontmatter. That starts at the line that opens it.
 
 What cannot be read, or does not say clearly what it names, counts as a
 difference, so the restart is refused. That holds for:
@@ -1749,10 +1750,12 @@ difference, so the restart is refused. That holds for:
 - `CLAUDE_CODE_SHELL_PREFIX` or `CLAUDE_CODE_PROCESS_WRAPPER` set, one of the
   three variables above that holds no plain whole path, and `NODE_OPTIONS` with
   anything but options without a value and a number for an option whose name
-  says `max`, `size`, `limit` or `timeout`. An option that loads a module
-  refuses in every form;
+  says `max`, `size`, `limit` or `timeout`. An option that loads a module,
+  or whose name says `config`, refuses in every form;
 - a settings file, the profile and the managed ones included, whose `env` sets
-  one of those five variables or `NODE_OPTIONS`;
+  one of those five variables, `NODE_OPTIONS`, `HOME`, `CLAUDE_PLUGIN_ROOT`,
+  `CLAUDE_PROJECT_DIR`, `CLAUDE_CODE_PLUGIN_DIRS` or
+  `CLAUDE_CODE_PLUGIN_CACHE_DIR`;
 - a hook command in any but a plain form.
 
 Plain is a script by its whole path outside of the system's own folders, or
@@ -1764,9 +1767,9 @@ held together by `{ ...; }`, unless another command reads what the group prints;
 and `echo`, `true`, `exit` and `>&2`, unless another command reads what they
 print. A path that does not start at the root moves with the session's folder,
 so it is not plain, and neither is an argument that names a program found
-through `PATH`, a file in the launch folder, a folder other than the launch
-folder and the top of its repository, or a path that is not there, or a program
-with arguments that is no script. The words given to a guard in the script
+through `PATH`, a file in the launch folder by its bare name, a folder other
+than the launch folder and the top of its repository, or a path that is not
+there, or a program with arguments that is no script. The words given to a guard in the script
 folder of the planwright in use are plain. A hook that needs more can put it in
 a script of its own.
 
@@ -1853,9 +1856,11 @@ outright says nothing: the next verb that is refused does.
 
 While the session runs on, a restart is refused with exit `2` when it, or the
 start that would follow it, cannot be recorded, and when `--grace` or
-`PLANWRIGHT_RESTART_READ_SECONDS` is no whole number. Anything else that is
-compared or taken before the stop gives exit `3`, a wrong value of the other two
-limits included, which take six digits at most.
+`PLANWRIGHT_RESTART_READ_SECONDS` is no whole number in its range. A settings
+profile that cannot be read or generated gives exit `7`, and the checks the plain
+form makes too keep their codes. Anything else that is compared or taken before
+the stop gives exit `3`, a wrong value of the other two limits included, which
+take six digits at most.
 
 From its start until its last instruction is sent, and while it is held or
 half-way, a `steer`, `launch`, `recover` or `relaunch` from anyone else is

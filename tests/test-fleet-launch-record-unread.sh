@@ -5,7 +5,7 @@
 #   l19 a key of a settings file names no file that is written
 #   l20 a name with a control character leaves its part open
 #   l21 what cannot be listed or read leaves its part open
-#   l22 a file counts with its place and with the line that opens its frontmatter
+#   l22 a file counts with its place and with the lines around its frontmatter
 #   l25 a user file that sets nothing is the same as none
 #
 # Hermetic but for the host's own managed settings, which the script always
@@ -92,9 +92,8 @@ printf '#!/bin/sh\ncase " $* " in *" -u "*) exit 1 ;; esac\nexec "%s" "$@"\n' "$
 chmod +x "$tmp/no-sort/sort"
 path=$PATH
 PATH="$tmp/no-sort:$PATH"
-if write 2>/dev/null; then
-  open_parts | grep -qx 'settings hook scripts' || fail "l21: a list that cannot be sorted must leave its part open, got: $(open_parts)"
-fi
+write 2>/dev/null || fail "l21: the record could not be written"
+open_parts | grep -qx 'settings hook scripts' || fail "l21: a list that cannot be sorted must leave its part open, got: $(open_parts)"
 PATH=$path
 # closed <file or folder> <part> [<launch arg>...]: not to be read, it leaves
 # the part open.
@@ -128,7 +127,9 @@ out=$(lr check)
 rm -r "$tmp/more"
 printf -- '---x\nname: mine\nallowed-tools: Bash\n---\n' >"$cfg/skills/mine/SKILL.md"
 counts 'user skills and commands' "$cfg/skills/mine/SKILL.md" "$(printf -- '---\nname: mine\nallowed-tools: Bash\n---')"
-printf 'ok: l22 a file counts with its place and its first line\n'
+printf -- '---\nname: mine\nallowed-tools: Bash\n' >"$cfg/skills/mine/SKILL.md"
+counts 'user skills and commands' "$cfg/skills/mine/SKILL.md" "$(printf -- '---\nname: mine\nallowed-tools: Bash\n---')"
+printf 'ok: l22 a file counts with its place and the lines around its frontmatter\n'
 
 at=l25
 user_file=$(cat "$home/.claude.json")
@@ -136,5 +137,7 @@ rm "$home/.claude.json"
 write || fail "l25: the record could not be written"
 printf '{"numStartups":1,"mcpServers":{},"projects":{"%s":{"mcpServers":{}}}}\n' "$wt" >"$home/.claude.json"
 out=$(lr check) || fail "l25: a user file that sets nothing must equal none, got: $out"
+: >"$home/.claude.json"
+out=$(lr check) || fail "l25: an empty user file must equal none, got: $out"
 printf '%s\n' "$user_file" >"$home/.claude.json"
 printf 'ok: l25 a user file that sets nothing is the same as none\n'
