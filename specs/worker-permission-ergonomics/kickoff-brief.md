@@ -1748,3 +1748,19 @@ and D-41 are cited by Task 24, the test-spec entry, the notes on REQ-A1.18 and
 D-36 and the changelog. Altitude check: not applicable (no pinned seed claim).
 Ship-gate check: no out-of-band fix named. Enforcement check: REQ-A1.20 is not
 flagged.
+
+#### Sign-off record (Amendment 11)
+
+Signed off 2026-12-26 by the operator, relayed through mission control and
+the hub: the sign-off question, asked for the text of commit
+`109fe6251e63f7bc53815600d59eb1c4a5ccf200` with the review's declined points
+and its unreviewed last fixes stated, was answered "Sign it". This record
+signs that text and nothing else. Delta on a Ready (stored) bundle: no status
+flip; `Last reviewed:` 2026-12-26 on all four spec files; validator re-run
+with 0 errors once this record's anchor is written. Meaning-class: it adds a
+requirement, a decision and a task.
+
+Class: meaning
+Lens-pass: Amendment 11, delta-scoped lens review above (spec lens set; every finding dispositioned)
+Anchor: `77b34e2093a67014c1742fc0ef5a583d3ef766c6` — computed as
+`scripts/spec-anchor.sh specs/worker-permission-ergonomics`
