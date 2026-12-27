@@ -19,8 +19,12 @@ corpus_sandbox "$SANDBOX/box" "$REPO_ROOT" || {
 WT=$CORPUS_WORKTREE
 STATE=$CORPUS_BOX/state
 GIT_ISO=("GIT_CONFIG_GLOBAL=/dev/null" "GIT_CONFIG_NOSYSTEM=1")
-INST=$(cd "$SANDBOX/install" && pwd -P)/pw-1.0.0
-OTHER=$(cd "$SANDBOX/install" && pwd -P)/pw-1.0.1
+# The installed copies lie in no git checkout, as a plugin cache does.
+CACHE=$(mktemp -d /tmp/worker-command-guard-suite.XXXXXX) || exit 1
+trap 'rm -rf "$SANDBOX" "$CACHE"' EXIT
+CACHE=$(cd "$CACHE" && pwd -P)
+INST=$CACHE/pw-1.0.0
+OTHER=$CACHE/pw-1.0.1
 mkdir -p "$INST" "$OTHER"
 cp -R "$REPO_ROOT/scripts" "$REPO_ROOT/config" "$INST/"
 cp -R "$REPO_ROOT/scripts" "$OTHER/"
