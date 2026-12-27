@@ -3276,8 +3276,11 @@ is dropped alone. A declared check command that names git, a file writer, a
 wrapper or an interpreter (`git commit`, `rm`, `env`, `python`) still runs
 alone, but never in the same command as a worker's own push or pull request
 body edit. A command naming a planwright step script (`step-record.sh`,
-`step-run.sh`) is never approved by a declaration at all: the step-script rules
-judge it as if undeclared, so a hand-timed step record still prompts. The
+`step-run.sh`) or the session recorder (`worker-session-record.sh`) is never
+approved by a declaration at all: the step-script rules judge a step script as
+if undeclared, so a hand-timed step record still prompts, and of the recorder's
+calls only `path <worktree>`, which prints where a record is, runs without a
+prompt. The
 launcher reads the knob at the primary checkout into the session record, so
 an edit inside the worker's own worktree changes nothing and a change reaches
 a worker only by relaunch. Running a declared command runs the repository's
@@ -3304,7 +3307,11 @@ repository's workers then run that command without a prompt, on code they have
 just changed too.** **The worker profile's `deny` block is matched against the
 started line, not against the command named inside it**, so name a suite and
 nothing else. Everything said of a declared check command holds for this one,
-and `/execute-task` reads the option afresh: after a change, a worker already
+with one stricter rule: a started run is still going when the start returns, so
+a command that starts it and also writes in the worktree, commits, merges,
+pushes, edits the pull request, or runs any other planwright or repository
+script but the read of a run's status goes to the prompt.
+`/execute-task` reads the option afresh: after a change, a worker already
 running is prompted for the new line, and keeps its permission for the old one
 even where the option was emptied, until it is relaunched. The value is read at
 the primary checkout and never from the adopter overlay, which spans every

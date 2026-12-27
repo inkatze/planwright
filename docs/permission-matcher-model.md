@@ -755,7 +755,8 @@ planwright root that is a git checkout only when a commit holds it with the
 same bytes (`scripts/worker-command-guard.sh`, `committed_blob`), and so is a
 declared command step whose location lies in a git checkout, the repository
 or another (`declared_location_ok`); an install copy, which is no checkout of
-its own, is trusted by location. Inside the worktree the session record
+its own, is trusted by location, except that of the session recorder's calls
+(`worker-session-record.sh`) only `path <worktree>` is approved, from any copy. Inside the worktree the session record
 names, that commit is the base: the merge base of HEAD and the record's
 `pr_base` remote-tracking ref (`trusted_rev`), since the worker can commit
 there and the guard never sees what a script runs. `pr_base` is the
