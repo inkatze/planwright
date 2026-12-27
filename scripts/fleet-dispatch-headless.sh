@@ -27,7 +27,9 @@
 #   3. Writes the durable `launched` marker, then re-invokes itself as the
 #      detached RUNNER (`nohup ... &`), records the runner pid, and waits (a
 #      bounded handshake) for the runner to signal readiness before reporting a
-#      successful dispatch. The runner cds into the worktree, exports the
+#      successful dispatch. Where full_suite_command is set, it also waits,
+#      bounded, for the runner's session record, to show that option's warning
+#      on its own stderr. The runner cds into the worktree, exports the
 #      dispatch-time identity env
 #      (PLANWRIGHT_WORKER_HANDLE=headless-<spec>-task-<id>,
 #      PLANWRIGHT_WORKER_SCOPE=<spec>:<id>) so the worker's own session fires
@@ -90,6 +92,8 @@
 #     prompt       the worker's stdin (written from launch stdin)
 #     pid          the detached runner's pid (the process liveness supervises)
 #     started      the runner's readiness marker (its first durable act)
+#     suite-warning  the recorder's full_suite_command warning, empty when none
+#     recorded     the runner is past writing the session record
 #     result.json  the worker's stdout (the --output-format json result)
 #     stderr.log   the worker's stderr
 #     exit         `<rc> <epoch>` — the completion signal (atomic, written last)
@@ -761,8 +765,10 @@ do_launch() {
 
   # The runner writes the session record next, and only this process has the
   # launcher's stderr, so its full_suite_command warning is shown from here.
+  # Where the option names nothing there is no warning to wait for.
+  l_suite=$(cd -- "$l_worktree" && /bin/sh "$script_dir/full-suite-command.sh" 2>&1 </dev/null) || l_suite=unusable
   l_waited=0
-  while [ ! -e "$unit_dir/recorded" ] && [ ! -e "$unit_dir/exit" ] && kill -0 "$l_pid" 2>/dev/null; do
+  while [ -n "$l_suite" ] && [ ! -e "$unit_dir/recorded" ] && [ ! -e "$unit_dir/exit" ] && kill -0 "$l_pid" 2>/dev/null; do
     [ "$l_waited" -ge 600 ] && { # ~60s cap, past the record's own bounds
       warn "unit $l_spec/$l_id has no session record yet; a full_suite_command warning would be in $unit_dir/suite-warning"
       break

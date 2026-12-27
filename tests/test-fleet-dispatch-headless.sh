@@ -850,17 +850,25 @@ h21() {
   chmod 700 "$tmp/sb-h19"
   git -c init.defaultBranch=main init -q "$wt"
   make_fake "$rec"
+  # The held worker is still running when the launch returns, so the launch
+  # waited for the record and not for the worker's end.
+  touch "$rec/hold"
   printf 'full_suite_command: make <int>\n' >"$wt/.claude/planwright.local.yml"
   printf 'p' | launch_h19 21 "$wt" 2>"$tmp/h21.err" || {
+    rm -f "$rec/hold"
     fail "h21: launch exited non-zero: $(cat "$tmp/h21.err")"
     return
   }
-  [ "$(grep -c full_suite_command "$tmp/h21.err")" = 1 ] \
+  [ -e "$STATE/21/recorded" ] && [ ! -e "$STATE/21/exit" ] \
+    || fail "h21: the launch did not return on the session record's marker"
+  rm -f "$rec/hold"
+  [ "$(grep -c full_suite_command "$tmp/h21.err")" = 1 ] && grep -q 'not one plain command' "$tmp/h21.err" \
     || fail "h21: the launch did not name the unusable value once: $(cat "$tmp/h21.err")"
   poll_until --what 'the exit record' -- test -e "$STATE/21/exit" || {
     fail "h21: worker never completed (no exit file)"
     return
   }
+  [ -f "$(cat "$rec/record")" ] || fail "h21: with an unusable value the worker got no session record"
   ! grep -q 'full-suite-run' "$(cat "$rec/record")" || fail "h21: an unusable value reached the record"
   make_fake "$rec"
   printf 'full_suite_command: make check\n' >"$wt/.claude/planwright.local.yml"
