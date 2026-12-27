@@ -140,7 +140,9 @@ the usage hold's queue passes, names the entry a launch is replayed from.
 Under the same switch a task of a signed spec starts only through /orchestrate:
 a launch whose --scope, or the /execute-task line that opens its brief, names an
 unfinished one that was not dispatched for its branch is refused, whatever it
-gives, unless it goes onto an open pull request.
+gives, unless it goes onto an open pull request. --dispatched, which
+scripts/fleet-remote.sh passes beside --from-remote, is the word of the host the
+launch comes from that it dispatched the task --scope names.
 
 A stream-json mission-control launch also records the session as a wake
 target (scripts/mc-wake.sh target add) and retire removes it, so the
@@ -1147,7 +1149,7 @@ cmd_launch() {
         from_remote=1
         shift
         ;;
-      --goal | --reason | --reason-held | --queued)
+      --goal | --reason | --reason-held | --queued | --dispatched)
         [ "$#" -ge 2 ] || usage
         launch_purpose_arg "$1" "$2" || die "$lr_why"
         shift 2
@@ -1185,6 +1187,8 @@ cmd_launch() {
   fi
   [ -z "$LP_HELD" ] || [ "$from_remote" = 1 ] || [ -n "$LP_QUEUED" ] || [ "$K_PROFILE" != worker ] \
     || die "--reason-held names a launch on the host this one comes from, so it takes --from-remote; a launch from here states its reason with --reason"
+  [ -z "$LP_WORD" ] || [ "$from_remote" = 1 ] \
+    || die "--dispatched is another host's word that it dispatched the task, so it takes --from-remote; a task of this host's starts through /orchestrate"
   if [ "$from_remote" = 1 ]; then
     [ "$K_PROFILE" = worker ] || die "--from-remote applies to a worker-profile session only"
     [ "$mise_edit$lefthook_edit" = 00 ] \
@@ -1486,6 +1490,7 @@ cmd_launch() {
     [ -z "$LP_REASON" ] || set -- "$@" --reason "$LP_REASON"
     [ -z "$LP_HELD" ] || set -- "$@" --reason-held "$LP_HELD"
     [ -z "$LP_QUEUED" ] || set -- "$@" --queued "$LP_QUEUED"
+    [ -z "$LP_WORD" ] || set -- "$@" --dispatched "$LP_WORD"
     launch_core_admits "$@" || refuse "$(sanitize_printable "$lc_why")" 4
     launch_rules_told "$lc_said"
   elif [ "$kind" != mission-control ] || launch_purpose_given; then

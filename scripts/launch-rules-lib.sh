@@ -5,11 +5,11 @@
 # Sourced, never executed. The caller sets script_dir and has sourced
 # echo-safety.sh.
 
-LP_GOAL='' LP_REASON='' LP_HELD='' LP_QUEUED=''
+LP_GOAL='' LP_REASON='' LP_HELD='' LP_QUEUED='' LP_WORD=''
 lr_goal='' lr_reason='' lr_held='' lr_why='' lr_off=''
 
-# launch_purpose_arg <flag> <value>: take --goal, --reason, --reason-held or
-# --queued; 1 with lr_why when the value has no form a record can hold or the
+# launch_purpose_arg <flag> <value>: take --goal, --reason, --reason-held,
+# --queued or --dispatched; 1 with lr_why when the value has no form a record can hold or the
 # flag was given before. Repeats no value, which may be the operator's words.
 launch_purpose_arg() {
   lr_why=''
@@ -42,6 +42,13 @@ launch_purpose_arg() {
       case ${2#q} in *[!0-9a-f.]*) lr_why="--queued takes the id of a queue entry" ;; esac
       [ -z "$LP_QUEUED" ] || lr_why="--queued is given twice"
       LP_QUEUED=$2
+      ;;
+    --dispatched)
+      case $2 in [!A-Za-z0-9]* | *[!A-Za-z0-9._:/-]*) lr_why="--dispatched takes <host>:<owner>/<repository>" ;; esac
+      case $2 in *:*/*) ;; *) lr_why="--dispatched takes <host>:<owner>/<repository>" ;; esac
+      [ "${#2}" -le 256 ] || lr_why="--dispatched takes <host>:<owner>/<repository>, at most 256 characters"
+      [ -z "$LP_WORD" ] || lr_why="--dispatched is given twice"
+      LP_WORD=$2
       ;;
   esac
   [ -z "$lr_why" ]
@@ -128,6 +135,7 @@ launch_rules_ask() {
   [ -z "$LP_REASON" ] || set -- "$@" --reason "$LP_REASON"
   [ -z "$LP_HELD" ] || set -- "$@" --reason-held "$LP_HELD"
   [ -z "$LP_QUEUED" ] || set -- "$@" --queued "$LP_QUEUED"
+  [ -z "$LP_WORD" ] || set -- "$@" --dispatched "$LP_WORD"
   launch_rules_core "$lr_verb" "$@"
 }
 

@@ -16,10 +16,14 @@ unset CDPATH
 
 prog=fleet-remote
 script_dir=$(cd "$(dirname "$0")" && pwd -P) || exit 2
-if [ ! -r "$script_dir/launch-rules-lib.sh" ]; then
-  printf '%s\n' "$prog: launch-rules-lib.sh is missing or unreadable (broken install)" >&2
-  exit 2
-fi
+for lib in echo-safety.sh launch-rules-lib.sh; do
+  if [ ! -r "$script_dir/$lib" ]; then
+    printf '%s\n' "$prog: $lib is missing or unreadable (broken install)" >&2
+    exit 2
+  fi
+done
+# shellcheck source=scripts/echo-safety.sh
+. "$script_dir/echo-safety.sh"
 # shellcheck source=scripts/launch-rules-lib.sh
 . "$script_dir/launch-rules-lib.sh"
 ssh_opts='-T -o ConnectTimeout=15 -o BatchMode=yes -o ForwardAgent=no -o ForwardX11=no -o ClearAllForwardings=yes'
@@ -49,7 +53,11 @@ Verbs (each runs on the remote host, through its own planwright and tools):
                                 words of a --reason stay on this host, written
                                 to its decision log before anything is sent,
                                 and the remote is told only which launch holds
-                                them. The brief travels as it is given
+                                them. A launch whose --scope names a signed
+                                task that this host dispatched, by the record of
+                                the repository the current directory is in,
+                                tells the remote so (--dispatched). The brief
+                                travels as it is given
   pending [<worker>...]         fleet-streamjson.sh pending
   answer <worker> <request-id> (--allow | --deny [--message <text>])
   steer <worker>                fleet-streamjson.sh steer, the message read
@@ -222,7 +230,7 @@ case $verb in
       case $a in --brief | --brief=*) die "launch takes the brief on stdin, never --brief" ;; esac
       case $a in
         --reason=* | --goal=*) die "launch takes ${a%%=*} and its value as two arguments" ;;
-        --reason-held | --reason-held=* | --queued | --queued=*) die "launch sets ${a%%=*} itself, never from its caller" ;;
+        --reason-held | --reason-held=* | --queued | --queued=* | --dispatched | --dispatched=*) die "launch sets ${a%%=*} itself, never from its caller" ;;
       esac
       if [ "$prev" = --kind ]; then
         launch_kind=$a
@@ -377,6 +385,21 @@ if [ "$verb" = launch ]; then
       *) die "refusing to launch: this session's posture check did not run: $(printf '%s' "$posture" | tr -d '\000-\037\177'); nothing was sent" 4 ;;
     esac
     set -- "$@" --from-remote
+    case $launch_scope in
+      *:task-*)
+        fleet=$(/bin/sh "$script_dir/fleet-state.sh" root 2>/dev/null </dev/null) || fleet=/
+        lr_mark="$fleet/mission-control/launch-rules-live"
+        launch_rules_core vouch --scope "$launch_scope" --dir "$(pwd -P)"
+        case $lr_rc:$lr_first in
+          0:none) ;;
+          "0:dispatched	"?*) set -- "$@" --dispatched "${lr_first#"dispatched	"}" ;;
+          *)
+            ! launch_rules_marked \
+              || printf '%s\n' "$prog: warning: this host could not read whether it dispatched $launch_scope (exit $lr_rc${lr_err:+: $lr_err}), so the remote is not told, and refuses the launch where its own launch rules are on" >&2
+            ;;
+        esac
+        ;;
+    esac
   fi
   if [ -n "$LP_REASON" ]; then
     # The brief is a file only there; the name is this launch's on either host.

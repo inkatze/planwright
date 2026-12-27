@@ -10,6 +10,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -19,6 +20,7 @@ import (
 	"github.com/inkatze/planwright/core/internal/launchrules"
 	"github.com/inkatze/planwright/core/internal/liveswitch"
 	"github.com/inkatze/planwright/core/internal/store"
+	"github.com/inkatze/planwright/core/internal/verb"
 )
 
 const (
@@ -82,11 +84,89 @@ func (r *rulesCall) judgeTask(ctx context.Context, j *launchrules.Judgement, st 
 			if err != nil {
 				return false, err
 			}
-			return launchrules.OnRecord(ctx, st, launchrules.Dispatch{Repo: repo, Task: t, Branch: r.ask.Branch})
+			d := launchrules.Dispatch{Program: r.ask.Program, Repo: repo, Task: t, Branch: r.ask.Branch}
+			on, err := launchrules.OnRecord(ctx, st, d)
+			if err != nil || on {
+				return on, err
+			}
+			unit, branch, ok := launchrules.Unit(r.scope)
+			if r.word == "" || !ok || unit != t || branch != d.Branch || r.sent.repo != repo {
+				return false, nil
+			}
+			d.From = r.sent.host
+			r.taken = &d
+			return true, nil
 		},
 		Unfinished: r.unfinished,
 		OpenPull:   r.ontoOpenPull,
 	})
+}
+
+// hostWord is another host's word that it dispatched the task a launch's scope
+// names, in a repository both hold.
+type hostWord struct{ host, repo string }
+
+var hostForm = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9.-]{0,63}$`)
+
+func readWord(s string) (w hostWord, ok bool) {
+	host, repo, _ := strings.Cut(s, ":")
+	return hostWord{host, strings.ToLower(repo)}, hostForm.MatchString(host) && verb.WellFormed(verb.Repo, repo)
+}
+
+// vouch gives this host's word for a launch sent to another. A dispatch in a
+// repository no forge names could not be told from another there.
+func (r *rulesCall) vouch(ctx context.Context) int {
+	none := func() int {
+		fmt.Fprintln(r.out, "none")
+		return exitOK
+	}
+	t, branch, ok := launchrules.Unit(r.scope)
+	if !ok {
+		return none()
+	}
+	ctx, cancel := judgeWithin(ctx, r.clk, shadowDeadline)
+	defer cancel()
+	repo, _, err := repository(ctx, r.dir)
+	if err != nil || filepath.IsAbs(repo) {
+		return none()
+	}
+	st, err := openRecorderStore(ctx, r.clk)
+	if err != nil {
+		return r.failed(err)
+	}
+	defer func() { _ = st.Close() }()
+	on, err := launchrules.OnRecord(ctx, st, launchrules.Dispatch{Repo: repo, Task: t, Branch: branch})
+	if err != nil {
+		return r.failed(err)
+	}
+	if !on {
+		return none()
+	}
+	fmt.Fprintf(r.out, "dispatched\t%s:%s\n", thisHost(), repo)
+	return exitOK
+}
+
+// thisHost is this host's name, in the form a word gives it.
+func thisHost() string {
+	name, _ := os.Hostname()
+	name = strings.Map(func(c rune) rune {
+		if c == '.' || c == '-' || c >= '0' && c <= '9' || c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' {
+			return c
+		}
+		return '-'
+	}, name)
+	if name = strings.TrimLeft(name, ".-"); len(name) > 64 {
+		name = name[:64]
+	}
+	return cmp.Or(name, "unnamed")
+}
+
+// keepTaken writes this host's own record of a dispatch another host made.
+func (r *rulesCall) keepTaken(ctx context.Context, st *store.Store) error {
+	if r.taken == nil {
+		return nil
+	}
+	return launchrules.RecordDispatch(ctx, st, *r.taken)
 }
 
 // unfinished asks the plan reader, which reads the default branch alone.

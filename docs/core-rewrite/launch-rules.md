@@ -140,8 +140,17 @@ read once more after the switch is on; one that cannot be recorded then leaves i
 on, and the turn says so and exits 1. A task worked on only under a branch that
 does not name it is not seen.
 
-A record stays on the host it was written on. A launch sent to another host for
-a signed task is refused there.
+A record stays on the host it was written on. A launch that
+`scripts/fleet-remote.sh` sends to another host for a task of the scope form
+above, from a checkout of its repository, carries this host's word that the
+task's dispatch stands here, and nothing where it does not. The other host takes
+the word for that task on its own branch alone, and only in a launch that comes
+`--from-remote` to an account that opted in to such launches ([fleet
+guide](../fleet.md#what-each-host-checks-of-a-remote-worker-launch)); given any
+other way it is refused, whatever else the launch gives. That host then keeps a
+record of its own, which names the host whose word it took and which ending the
+first does not end. It cannot check the word: it rests on whoever may already
+start workers in that account.
 
 Where the rules have never decided in a fleet home, the record's script answers
 `off` and checks nothing. Where they were switched off after, it still runs the

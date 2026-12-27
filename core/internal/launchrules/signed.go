@@ -43,6 +43,16 @@ func ValidTask(t Task) bool {
 	return specName.MatchString(t.Spec) && t.Spec != "flight" && taskID.MatchString(t.ID)
 }
 
+// Unit is the one task a scope names, and the branch its dispatch is for.
+func Unit(scope string) (t Task, branch string, ok bool) {
+	m := taskScope.FindStringSubmatch(scope)
+	if m == nil {
+		return Task{}, "", false
+	}
+	t = Task{m[1], m[2]}
+	return t, "planwright/" + t.Spec + "/task-" + t.ID, ValidTask(t)
+}
+
 // Work is where the rules look for the task a launch would start: its scope,
 // the opening line of its brief or ask, and its branch.
 type Work struct {

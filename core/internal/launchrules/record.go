@@ -119,13 +119,19 @@ type Dispatch struct {
 	Program, Repo string
 	Task
 	Branch string
+	// From is the host that dispatched it, where that is another.
+	From string
 }
 
 func (d Dispatch) entry(outcome string) (store.DecisionEntry, error) {
 	if d.Repo == "" || d.Branch == "" || !ValidTask(d.Task) {
 		return store.DecisionEntry{}, errors.New("a dispatch record needs a repository, a plan's task and a branch")
 	}
-	return store.DecisionEntry{Session: d.Spec + ":task-" + d.ID, Program: d.Program, Outcome: outcome, Tier: tier,
+	detail := ""
+	if d.From != "" {
+		detail = "by " + d.From
+	}
+	return store.DecisionEntry{Detail: detail, Session: d.Spec + ":task-" + d.ID, Program: d.Program, Outcome: outcome, Tier: tier,
 		Class: store.LaunchDispatch, Reason: outcome + " for " + d.Branch, Digest: digest("dispatch", strings.ToLower(d.Repo), d.Spec, d.ID, d.Branch)}, nil
 }
 

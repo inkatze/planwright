@@ -26,8 +26,8 @@ import (
 
 const (
 	launchRulesUsage = "usage: planwright launch-rules judge|watch --by launcher|flight|offload|queue --fleet <dir> --name <launch> [--program <p>] [--kind <kind>] [--scope <s>]" +
-		" [--dir <dir> [--branch <b>]] [--pr <n>] [--brief <file>] [--goal <goal>] [--reason <words>] [--reason-held <launch>] [--queued <id>] [--dry-run]" +
-		" | launch-rules hold --name <launch> --reason <words> [--goal <goal>] [--program <p>] | launch-rules goals | launch-rules dispatch record|end ..."
+		" [--dir <dir> [--branch <b>]] [--pr <n>] [--brief <file>] [--goal <goal>] [--reason <words>] [--reason-held <launch>] [--queued <id>] [--dispatched <host>:<owner>/<repository>] [--dry-run]" +
+		" | launch-rules hold --name <launch> --reason <words> [--goal <goal>] [--program <p>] | launch-rules goals | launch-rules vouch --scope <s> --dir <dir> | launch-rules dispatch record|end ..."
 
 	// goalsKey is the setting that names the goals list.
 	goalsKey = "launch_goals_file"
@@ -61,6 +61,11 @@ type rulesCall struct {
 	// brief is the file whose opening line may start a task: the brief, or the
 	// caller's ask.
 	brief string
+	// word is what another host said of the task's dispatch, and taken the
+	// record this host keeps of it.
+	word  string
+	sent  hostWord
+	taken *launchrules.Dispatch
 	dry   bool
 	// launched says the launcher judged this launch already and hands it on.
 	launched bool
@@ -77,6 +82,7 @@ func (r *rulesCall) flags(fs *flag.FlagSet) {
 	fs.StringVar(&r.given.Reason, "reason", "", "why it moves none")
 	fs.StringVar(&r.given.HeldBy, "reason-held", "", "the launch that holds its reason on another host")
 	fs.StringVar(&r.queued, "queued", "", "the queue entry it is replayed from")
+	fs.StringVar(&r.word, "dispatched", "", "the host, and its repository, that dispatched the task its scope names")
 	fs.StringVar(&r.brief, "brief", "", "the file its brief or the caller's ask is in")
 }
 
@@ -88,6 +94,12 @@ func (r *rulesCall) misgiven() error {
 	}
 	if r.queued != "" && (!queueEntry.MatchString(r.queued) || !launchProgram.MatchString(r.ask.Program)) {
 		return errors.New("--queued names an entry of the program's queue")
+	}
+	if r.word != "" {
+		var ok bool
+		if r.sent, ok = readWord(r.word); !ok {
+			return errors.New("--dispatched takes <host>:<owner>/<repository>")
+		}
 	}
 	r.given = stated(r.given)
 	r.queuedAs.kind, r.queuedAs.scope = r.ask.Kind, r.scope
@@ -110,7 +122,9 @@ func stated(p launchrules.Purpose) launchrules.Purpose {
 // of a reason here before the launch goes to another host without them, printing
 // `none` for a reason without words. goals
 // says whether the operator's list can be read: `none`, `read` or
-// `unreadable<TAB><why>`. dispatch is /orchestrate's verb.
+// `unreadable<TAB><why>`. vouch says what this host's record holds of the task a
+// launch for another host names: `dispatched<TAB><word>`, which that host takes
+// as --dispatched, or `none`. dispatch is /orchestrate's verb.
 func launchRulesCmd(ctx context.Context, args []string, clk clock.Clock, out, errw io.Writer) int {
 	misused := func(why string) int {
 		fmt.Fprintln(errw, launchRulesUsage)
@@ -123,7 +137,7 @@ func launchRulesCmd(ctx context.Context, args []string, clk clock.Clock, out, er
 	if len(args) > 0 && args[0] == "dispatch" {
 		return dispatchCmd(ctx, args[1:], clk, out, errw)
 	}
-	if len(args) == 0 || !slices.Contains([]string{"judge", "watch", "hold", "goals"}, args[0]) {
+	if len(args) == 0 || !slices.Contains([]string{"judge", "watch", "hold", "goals", "vouch"}, args[0]) {
 		return misused("")
 	}
 	mode := args[0]
@@ -139,6 +153,14 @@ func launchRulesCmd(ctx context.Context, args []string, clk clock.Clock, out, er
 	}
 	fs := flag.NewFlagSet("launch-rules "+mode, flag.ContinueOnError)
 	fs.SetOutput(errw)
+	if mode == "vouch" {
+		fs.StringVar(&r.scope, "scope", "", "the launch's scope")
+		fs.StringVar(&r.dir, "dir", "", "a checkout of the repository it works in")
+		if fs.Parse(args[1:]) != nil || fs.NArg() > 0 || r.scope == "" || r.dir == "" {
+			return misused("")
+		}
+		return r.vouch(ctx)
+	}
 	fs.StringVar(&r.ask.Program, "program", "", "the launching program")
 	fs.StringVar(&r.ask.Name, "name", "", "the launch's name")
 	if mode != "hold" {
@@ -367,6 +389,10 @@ func (r *rulesCall) watch(ctx context.Context) int {
 	if r.given.None() {
 		r.settle(ctx, st, nil, &j)
 	}
+	// Kept as a dispatch here is while the rules are lifted, for their return.
+	if marked(filepath.Join(r.fleet, rulesMark)) {
+		err = errors.Join(err, r.keepTaken(ctx, st))
+	}
 	for _, h := range append(was.Holds, j.Holds...) {
 		err = errors.Join(err, errors.New(h.String()))
 	}
@@ -446,9 +472,15 @@ func (r *rulesCall) raise(ctx context.Context, j launchrules.Judgement) {
 	}
 }
 
-// settle writes what the launch is for before it starts. One that cannot be
-// written holds the launch.
+// settle writes what the launch is for before it starts, and the dispatch it
+// took another host's word for. One that cannot be written holds the launch.
 func (r *rulesCall) settle(ctx context.Context, st *store.Store, serr error, j *launchrules.Judgement) {
+	if !r.started {
+		if err := r.keepTaken(ctx, st); err != nil {
+			j.Holds = append(j.Holds, launchrules.Hold{Input: launchrules.TaskInput, Why: fmt.Sprintf("its dispatch could not be recorded: %v", err)})
+			return
+		}
+	}
 	if j.Purpose.None() || r.by == "queue" || r.dry {
 		return
 	}
