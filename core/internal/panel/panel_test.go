@@ -314,6 +314,23 @@ func TestAPointAStepOfWhichStoppedItIsNotSaidToGoOn(t *testing.T) {
 	}
 }
 
+func TestARunFromBeforeARegistrationIsNotTheSessionsOwn(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	mirror := func(scope string) {
+		t.Helper()
+		f.must(f.Mirror(t.Context(), f.host, store.Mirrored{ID: "one", OwnerRole: "alpha", Live: true, Registration: store.Registration{Scope: scope}}))
+	}
+	mirror("alpha:1")
+	f.must(f.PlaceWorker(t.Context(), "one", store.Place{Worktree: "/work/one", Branch: "planwright/flight/one"}))
+	f.at("one", "convergence", step("polish", "begun"))
+	last := func() string { rows := f.lines(unjoined{}); return rows[len(rows)-1] }
+	equal(t, []string{last()}, "unit|A task of the alpha spec: reviewing the work, at the step polish; whether it still runs is unknown|")
+	f.clk.Set(epoch.Add(time.Hour))
+	mirror("alpha:2")
+	equal(t, []string{last()}, "unit|A task of the alpha spec: what it is doing is unknown|")
+}
+
 func TestAStepIsShownOnlyWhileTheStepMachineDecides(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
