@@ -1013,9 +1013,9 @@ and not documented (the letter-case probe):
 `worker-settings.json` is regenerated from the shipped profile by every launch,
 recover and relaunch of an opted-in worker before it is read, so a rewrite of it
 is never used. The state folder's other files, which a recover and a relaunch
-read back too (`profile`, `scope`, `cwd`, the tier fields, and for an
-as-launched relaunch `launch-record`, `launch-message`, `runs`, `steers`,
-`steers-read`, `kept/` and `restart`), have only the deny
+read back too (`profile`, `scope`, `cwd`, `session`, `scratch-root`, the tier
+fields, and for an as-launched relaunch `launch-record`, `launch-message`,
+`runs`, `steers`, `steers-read`, `kept/` and `restart`), have only the deny
 of the whole folder (`Edit(//**/streamjson/**)`), and the session records only
 their `session-records/*.record` deny: against a recased spelling of a folder
 or name on a case-insensitive filesystem, both hold only as far as that probe

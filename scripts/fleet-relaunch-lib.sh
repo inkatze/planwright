@@ -317,7 +317,7 @@ restart_ready() {
   if [ -e "$dir/steers" ]; then
     tail -n "+$((ry_since + 1))" "$dir/steers" >"$rd/steers-since" \
       || restart_refuse 'the instructions sent to it cannot be read'
-    while IFS="$TAB" read -r _ _ _ ry_id _ || [ -n "$ry_id" ]; do
+    while IFS="$TAB" read -r ry_at _ _ ry_id _ || [ -n "$ry_at$ry_id" ]; do
       [ -f "$dir/kept/$ry_id.frame" ] || grep -qxF -- "$ry_id" "$dir/steers-read" 2>/dev/null \
         || cut -f3 "$dir/kept/copies" 2>/dev/null | grep -qxF -- "$ry_id" \
         || { valid_reqid "$ry_id" && /bin/sh "$CONVERSATION" holds "$conv" "$ry_id" </dev/null; } \
@@ -357,7 +357,7 @@ restart_as_launched() {
   set --
   case $rx_profile in
     worker | mission-control)
-      mkdir -- "$rd/sandbox" || restart_refuse 'the restart cannot be recorded' # not-a-lock: private to one restart
+      mkdir -- "$rd/sandbox" || restart_refuse 'the restart cannot be recorded' 2 # not-a-lock: private to one restart
       la_rc=0
       la_out=$(
         cd -- "$rx_cwd" && restart_identity

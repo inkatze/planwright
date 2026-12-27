@@ -284,6 +284,17 @@ mkdir "$tmp/linked"
 ln -s "$tmp/cfg/projects" "$tmp/linked/projects"
 out=$(CLAUDE_CONFIG_DIR="$tmp/linked" cv file 11-22) || fail "v10: the file behind a linked folder must be found"
 [ "$out" = "$tmp/linked/projects/-x/11-22.jsonl" ] || fail "v10: behind a linked folder: got $out"
+mkdir "$tmp/cfg/projects/-shut"
+chmod 000 "$tmp/cfg/projects/-shut"
+if hermetic_access_denied r "$tmp/cfg/projects/-shut"; then
+  out=$(CLAUDE_CONFIG_DIR="$tmp/cfg" cv file 11-22) || fail "v10: the file must be found beside a folder of another project that cannot be read"
+  [ "$out" = "$tmp/cfg/projects/-x/11-22.jsonl" ] || fail "v10: beside a folder that cannot be read: got $out"
+  CLAUDE_CONFIG_DIR="$tmp/cfg" cv file 99 2>&1 >/dev/null | grep -q 'folders cannot be read' \
+    || fail "v10: no file found beside a folder that cannot be read must say so"
+else
+  printf 'skip: v10 a folder that cannot be read: the running user reads it anyway\n'
+fi
+chmod 700 "$tmp/cfg/projects/-shut"
 : >"$tmp/cfg/projects/-y/11-22.jsonl"
 CLAUDE_CONFIG_DIR="$tmp/cfg" cv file 11-22 >/dev/null 2>&1
 [ $? = 3 ] || fail "v10: two files for one session must be refused"
@@ -302,4 +313,7 @@ printf '#!/bin/sh\nexit 1\n' >"$tmp/no-tail/tail"
 chmod +x "$tmp/no-tail/tail"
 PATH="$tmp/no-tail:$PATH" cv waiting "$conv" 0 "$kept" "$events" 0 >"$tmp/said" 2>/dev/null
 [ $? = 3 ] || fail "v12: a file whose end cannot be read must be exit 3, it says: $(cat "$tmp/said")"
+keep a 'unread'
+PATH="$tmp/no-tail:$PATH" cv read "$conv" "$kept" >"$tmp/said" 2>/dev/null
+[ $? = 3 ] || fail "v12: read of a file whose end cannot be read must be exit 3, it says: $(cat "$tmp/said")"
 printf 'ok: v12 a file whose end cannot be read is an error\n'

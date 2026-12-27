@@ -75,7 +75,7 @@ work_files() {
     xargs -0 sh -c '
       out=$1; shift
       for p; do
-        n=$(printf "%s" "$p" | tr "\000-\037\177" "?")
+        n=$(printf "%s" "$p" | tr "\000-\037\177" "?") || exit 1
         # A name that starts with a dash is no option.
         p=./$p
         if [ -L "$p" ]; then

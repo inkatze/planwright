@@ -104,6 +104,10 @@ mkdir "$tmp/kept"
 mv "$wdir/kept/$steer_id".* "$tmp/kept/"
 refused 'b3: a steer that was not kept' 3 "instruction $(printf '%s' "$steer_id" | cut -c1-8) was not kept"
 mv "$tmp/kept/$steer_id".* "$wdir/kept/"
+cp "$wdir/steers" "$tmp/steers"
+printf '1766%s12' "$tab" >>"$wdir/steers"
+refused 'b3: a last instruction whose row was cut off' 3 'was not kept'
+cp "$tmp/steers" "$wdir/steers"
 echo "ok: b3 a conversation file that cannot answer is refused (REQ-H1.7)"
 
 printf '{"type":"queue-operation","operation":"enqueue","timestamp":"t","sessionId":"%s"}\n' "$sid" >>"$conv"
@@ -129,6 +133,10 @@ mkdir -p "$tmp/no-ps"
 printf '#!/bin/sh\ncase "$*" in "-A "*args=*) exit 1 ;; esac\nexec "%s" "$@"\n' "$(command -v ps)" >"$tmp/no-ps/ps"
 chmod +x "$tmp/no-ps/ps"
 refused 'b5: no process table' 3 'processes of the session cannot be read' PATH="$tmp/no-ps:$PATH"
+mkdir -p "$tmp/no-mkdir"
+printf '#!/bin/sh\ncase "$*" in *restart.d/sandbox) exit 1 ;; esac\nexec "%s" "$@"\n' "$(command -v mkdir)" >"$tmp/no-mkdir/mkdir"
+chmod +x "$tmp/no-mkdir/mkdir"
+refused 'b5: no folder for the sandbox' 2 'the restart cannot be recorded' PATH="$tmp/no-mkdir:$PATH"
 echo "ok: b5 a record that is not made whole and in time is refused (REQ-H1.7)"
 
 printf 'req-1\tpermission\t%s\tpending\n' "$(date +%s)" >"$wdir/journal"
@@ -153,7 +161,17 @@ mv "$wdir/runs" "$tmp/runs" && mkdir "$wdir/runs"
 rc=0
 sj -- relaunch "$w" --grace 2 >"$tmp/out" 2>"$tmp/err" || rc=$?
 [ "$rc" = 2 ] || fail "b9: a plain relaunch that cannot record the start exits $rc: $(cat "$tmp/err")"
+refused 'b9: the as-launched form' 2 'its next start could not be recorded'
 rmdir "$wdir/runs" && mv "$tmp/runs" "$wdir/runs"
+chmod 500 "$home"
+if hermetic_access_denied w "$home"; then
+  rc=0
+  sj -- relaunch "$w" --grace 2 >"$tmp/out" 2>"$tmp/err" || rc=$?
+  { [ "$rc" = 2 ] && grep -q 'left running' "$tmp/err"; } || fail "b9: a plain relaunch without room for a record exits $rc: $(cat "$tmp/err")"
+else
+  echo 'skip: b9 a fleet home that cannot be written: the running user writes there anyway'
+fi
+chmod 700 "$home"
 { alive "$pid" && [ "$(starts)" = "$n" ]; } || fail "b9: the session was stopped"
 echo "ok: b9 a plain relaunch that could not be recorded leaves the session running (REQ-H1.7)"
 

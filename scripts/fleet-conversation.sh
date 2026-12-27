@@ -165,8 +165,10 @@ case $verb in
     { [ $# -eq 1 ] && valid_id "$1"; } || usage
     base=${CLAUDE_CONFIG_DIR:-${HOME:-}/.claude}/projects
     [ -d "$base" ] || die 'no conversation folder' 3
+    # Another project's folder that cannot be read is no reason to refuse a file
+    # that was found.
     found=$(find -H "$base" -mindepth 2 -maxdepth 2 -type f -name "$1.jsonl" -print 2>/dev/null) \
-      || die 'the conversation folders cannot be read' 3
+      || [ -n "$found" ] || die 'the conversation folders cannot be read' 3
     case $found in
       '') die 'the session has no conversation file' 3 ;;
       *'

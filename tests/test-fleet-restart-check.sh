@@ -153,6 +153,12 @@ PATH="$tmp/failing:$PATH" compare >/dev/null 2>&1
 rc=$?
 [ ! -e "$tmp/once" ] || fail "k6: setup: no digest was asked for"
 [ "$rc" = 3 ] || fail "k6: a digest that fails must be exit 3, got $rc"
+mkdir "$tmp/no-tr"
+printf '#!/bin/sh\n[ "${2-}" != "?" ] || exit 1\nexec "%s" "$@"\n' "$(command -v tr)" >"$tmp/no-tr/tr"
+chmod +x "$tmp/no-tr/tr"
+PATH="$tmp/no-tr:$PATH" take 2>/dev/null
+[ $? = 3 ] || fail "k6: a name that cannot be written down must be exit 3"
+take || fail "k6: setup: the record could not be taken"
 printf 'ok: k6 a comparison with no room is no clean one\n'
 
 planted="$tmp/planted"
