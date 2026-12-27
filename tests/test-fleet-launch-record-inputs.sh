@@ -11,6 +11,7 @@
 #   l24 what is no whole path is taken from the launch folder, whoever asks
 #   l26 a plain word is a program only where one of that name lies on PATH
 #   l27 only a guard in planwright's own scripts folder is taken for one
+#   l28 a settings file that sets one of those variables leaves the part open
 #
 # Hermetic but for the host's own managed settings, which the script always
 # reads: every other settings folder, plugin and repository is case-local.
@@ -180,3 +181,19 @@ hook '{"command":"$CLAUDE_PLUGIN_ROOT/scripts/../../x-guard.sh payload"}'
 unclear 'a script beside planwright given a file' 'settings hook scripts'
 settings_back
 printf 'ok: l27 only a guard of planwright is taken for one\n'
+
+at=l28
+mkdir -p "$tmp/managed"
+for v in CLAUDE_ENV_FILE CLAUDE_CODE_SHELL BASH_ENV CLAUDE_CODE_SHELL_PREFIX CLAUDE_CODE_PROCESS_WRAPPER NODE_OPTIONS; do
+  printf '%s' "$user_settings" | jq -c --arg v "$v" '.env = {($v): "/x/y"}' >"$cfg/settings.json"
+  unclear "$v in a settings file" 'settings hook scripts'
+done
+settings_back
+printf '{"env":{"BASH_ENV":"/x/y"}}\n' >"$tmp/managed/managed-settings.json"
+unclear 'BASH_ENV in the managed settings' 'settings hook scripts'
+rm "$tmp/managed/managed-settings.json"
+printf '%s' "$user_settings" | jq -c '.env = {"MADE_UP": "x"}' >"$cfg/settings.json"
+write || fail "l28: the record could not be written"
+[ -z "$(open_parts)" ] || fail "l28: any other variable of a settings file is clear, got open: $(open_parts)"
+settings_back
+printf 'ok: l28 a settings file that sets one of those variables leaves the part open\n'

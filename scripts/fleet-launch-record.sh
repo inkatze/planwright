@@ -655,7 +655,8 @@ one_object() {
 # Each hook command on a line, its words split by \037 where the file gives
 # them apart (`x`), as one shell line where it does not (`s`), and `?` for one
 # that is no text on one line; and each plugin switch, whose name has to be one
-# too, or the hooks it switches are as open as that.
+# too, or the hooks it switches are as open as that. A variable that every hook
+# starts under is as open when a settings file sets it.
 # shellcheck disable=SC2016 # jq's own variables
 names_jq='((.hooks? // {}) | .. | objects | select(has("command")) | .args as $a
     | [.command] + (if $a == null then [] elif ($a | type) == "array" then $a else [null] end)
@@ -663,7 +664,9 @@ names_jq='((.hooks? // {}) | .. | objects | select(has("command")) | .args as $a
       then "commands\t" + (if $a == null then "s" else "x" end) + "\u001f" + join("\u001f")
       else "commands\t?" end),
   ((.enabledPlugins? // {}) | to_entries[] | if .key | test("[[:cntrl:]]") then "commands\t?"
-    else "enabled\t\(.key)\t\(.value != false)" end)'
+    else "enabled\t\(.key)\t\(.value != false)" end),
+  ((.env? // {}) | keys[] | select(. as $k | ["CLAUDE_ENV_FILE", "CLAUDE_CODE_SHELL", "BASH_ENV",
+    "CLAUDE_CODE_SHELL_PREFIX", "CLAUDE_CODE_PROCESS_WRAPPER", "NODE_OPTIONS"] | index($k)) | "commands\t?")'
 
 # by_group [<group>=<slot number> ...]: append each line of the scratch file
 # `groups` to its group's own file. A group this does not know is a failure and
