@@ -387,8 +387,8 @@ if [ "$verb" = launch ]; then
     set -- "$@" --from-remote
     case $launch_scope in
       *:task-*)
-        fleet=$(/bin/sh "$script_dir/fleet-state.sh" root 2>/dev/null </dev/null) || fleet=/
-        lr_mark="$fleet/mission-control/launch-rules-live"
+        fleet_home=$(/bin/sh "$script_dir/fleet-state.sh" root 2>/dev/null </dev/null) || fleet_home=/
+        lr_mark="$fleet_home/mission-control/launch-rules-live"
         launch_rules_core vouch --scope "$launch_scope" --dir "$(pwd -P)"
         case $lr_rc:$lr_first in
           0:none) ;;

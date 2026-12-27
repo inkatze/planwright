@@ -104,15 +104,11 @@ for kind in tower mission-control; do
   offload tmux --profile "$kind"
   opened && ok "a $kind is not asked" || fail "$kind: exit $RC: $ERR"
 done
-(
-  failures=0
-  export PLANWRIGHT_CORE_HOME="$tmp/no-core" PLANWRIGHT_CORE_FIXTURE_RELEASE="$tmp/no-release"
-  offload tmux
-  [ "$RC" = 7 ] || fail "with no core a dispatch went on: exit $RC: $ERR"
-  offload tmux --profile mission-control
-  opened || fail "exit $RC: $ERR"
-  [ "$failures" = 0 ]
-) && ok "a mission control, which the launcher asks nothing of, needs no core here either" || fail "a mission control with no core"
+coreless() { PLANWRIGHT_CORE_HOME="$tmp/no-core" PLANWRIGHT_CORE_FIXTURE_RELEASE="$tmp/no-release" offload "$@"; }
+coreless tmux
+[ "$RC" = 7 ] && ok "with no core a dispatch is refused" || fail "with no core a dispatch went on: exit $RC: $ERR"
+coreless tmux --profile mission-control
+opened && ok "a mission control, which the launcher asks nothing of, needs no core here either" || fail "a mission control with no core: exit $RC: $ERR"
 offload tmux --profile worker --name mc-alpha-worker-1
 opened && ok "a relaunch takes the recorded one" || fail "a relaunch: exit $RC: $ERR"
 

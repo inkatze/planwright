@@ -61,6 +61,7 @@ mkdir -p "${optin%/*}" "$fake_cache" "$tmp/sshbin"
 # shellcheck disable=SC2016 # the stub's own positional parameter
 printf '#!/bin/sh\n[ "$1" = --current ] && echo "%s"\n' "$repo_root" >"$fake_cache/resolve-installed-roots.sh"
 {
+  # shellcheck disable=SC2016 # the far host's own PATH
   printf 'PATH="%s:$PATH"\nexport PATH\n' "$tmp/bin"
   for pair in "PLANWRIGHT_ROOT=$core" "PLANWRIGHT_REPO_ROOT=$repo" "PLANWRIGHT_ADOPTER_OVERLAY=$adopter" "PLANWRIGHT_LOCAL_CONFIG=$tmp/absent.yml" \
     "CLAUDE_DIR=$tmp/claude" "PLANWRIGHT_FLEET_STATE_DIR=$fleet" "PLANWRIGHT_STREAMJSON_CLI=$tmp/bin/claude" \

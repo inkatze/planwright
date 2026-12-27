@@ -72,6 +72,7 @@ takes 1 "a launch that is a path" --reason-held ../x
 judged() {
   (
     . "$repo_root/scripts/launch-rules-lib.sh"
+    # shellcheck disable=SC2030 # an install with no core, for this subshell alone
     script_dir="$tmp/none/scripts"
     launch_rules_judge launcher "$1" some-launch || {
       printf '%s' "$lr_why"
