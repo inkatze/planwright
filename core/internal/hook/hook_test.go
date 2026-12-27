@@ -39,9 +39,9 @@ func TestMain(m *testing.M) {
 	os.Exit(code)
 }
 
-// freshStore puts at dir a copy of what opening a store there at epoch would
+// copyStore puts at dir a copy of what opening a store there at epoch would
 // make: migrating an empty one costs a test more than all else it does.
-func freshStore(t *testing.T, dir string, keep int) {
+func copyStore(t *testing.T, dir string, keep int) {
 	t.Helper()
 	prepared.Dir(t, fmt.Sprintf("store %d", keep), dir, func(at string) error {
 		s, err := store.Open(context.Background(), store.Options{Dir: at, BusyTimeout: time.Second, Snapshots: keep, Clock: clock.NewFake(epoch)})
@@ -55,7 +55,7 @@ func freshStore(t *testing.T, dir string, keep int) {
 func open(t *testing.T) *store.Store {
 	t.Helper()
 	dir := filepath.Join(t.TempDir(), "core")
-	freshStore(t, dir, 3)
+	copyStore(t, dir, 3)
 	s, err := store.Open(context.Background(), store.Options{
 		Dir:         dir,
 		BusyTimeout: 100 * time.Millisecond,

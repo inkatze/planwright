@@ -63,26 +63,33 @@ func openFresh(t *testing.T, o Options) *Store {
 func open(t *testing.T, o Options) *Store {
 	t.Helper()
 	if _, err := os.Lstat(o.Dir); errors.Is(err, os.ErrNotExist) {
-		name := fmt.Sprintf("store %d %d", o.Clock.Now().UnixNano(), o.Snapshots)
-		prepared.Dir(t, name, o.Dir, func(at string) error {
-			fresh := o
-			fresh.Dir = at
-			s, err := Open(context.Background(), fresh)
-			if err != nil {
-				return err
-			}
-			return s.Close()
-		})
+		copyStore(t, o)
 	}
 	return openFresh(t, o)
 }
 
+// copyStore puts at o.Dir a copy of what Open makes of an empty place.
+func copyStore(t *testing.T, o Options) {
+	t.Helper()
+	name := fmt.Sprintf("store %d %d", o.Clock.Now().UnixNano(), o.Snapshots)
+	prepared.Dir(t, name, o.Dir, func(at string) error {
+		fresh := o
+		fresh.Dir = at
+		s, err := Open(context.Background(), fresh)
+		if err != nil {
+			return err
+		}
+		return s.Close()
+	})
+}
+
 // The copy open works on is the store Open makes: the same schema, version and
-// applied migrations, and the same files.
+// applied migrations, and the same file names and modes.
 func TestACopiedStoreIsAFreshOne(t *testing.T) {
-	seen := func(open func(*testing.T, Options) *Store) string {
+	seen := func(put func(*testing.T, Options)) string {
 		o := options(t)
-		s := open(t, o)
+		put(t, o)
+		s := openFresh(t, o)
 		var files []string
 		err := filepath.WalkDir(o.Dir, func(p string, d os.DirEntry, err error) error {
 			if err != nil {
@@ -105,7 +112,15 @@ func TestACopiedStoreIsAFreshOne(t *testing.T) {
 			strings.Join(files, "\n"),
 		}, "\n")
 	}
-	fresh, copied := seen(openFresh), seen(open)
+	fresh := seen(func(*testing.T, Options) {})
+	copied := seen(func(t *testing.T, o Options) {
+		t.Helper()
+		copyStore(t, o)
+		// Open would make good a copy that held nothing.
+		if fi, err := os.Stat(filepath.Join(o.Dir, dbName)); err != nil || fi.Size() == 0 {
+			t.Fatalf("the copy holds no store before it is opened: %v", err)
+		}
+	})
 	if fresh != copied {
 		t.Errorf("a copied store holds\n%s\na fresh one\n%s", copied, fresh)
 	}

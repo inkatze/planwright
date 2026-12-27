@@ -315,7 +315,7 @@ func mechanism(t *testing.T, s *store.Store, rules func() question.Rules) *lives
 func TestTheRealSwitchAndAChangedBlock(t *testing.T) {
 	clk := clock.NewFake(epoch)
 	dir := t.TempDir() + "/core"
-	freshStore(t, dir, 1)
+	copyStore(t, dir, 1)
 	s, err := store.Open(context.Background(), store.Options{Dir: dir, BusyTimeout: 100 * time.Millisecond, Snapshots: 1, Clock: clk})
 	if err != nil {
 		t.Fatal(err)
@@ -394,7 +394,7 @@ func TestALogWritePastTheBoundKeepsTheReturn(t *testing.T) {
 	defer spend()
 	armed := false
 	dir := t.TempDir() + "/core"
-	freshStore(t, dir, 1)
+	copyStore(t, dir, 1)
 	s, err := store.Open(context.Background(), store.Options{
 		Dir: dir, BusyTimeout: 100 * time.Millisecond, Snapshots: 1,
 		Clock: spendingClock{Clock: clock.NewFake(epoch), armed: &armed, spend: spend},
