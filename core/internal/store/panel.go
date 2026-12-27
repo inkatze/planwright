@@ -357,8 +357,8 @@ func (p *panelRead) readReady(ctx context.Context) error {
 
 // readQuestions reads the open asks that wait on the operator: one a session
 // put, one on a live session's screen, and one of a prompt that is the
-// operator's to answer. One of a prompt a session holds is read with it. A session shows one selector at a time, so only
-// its last is on its screen.
+// operator's to answer. One of a prompt a session holds is read with it. A
+// session shows one selector at a time, so only its last is on its screen.
 func (p *panelRead) readQuestions(ctx context.Context) error {
 	shown, err := textPairs(ctx, p.tx, `SELECT w.ask, w.session FROM asks_shown w WHERE w.tool_use=
 		(SELECT l.tool_use FROM asks_shown l WHERE l.session=w.session ORDER BY l.rowid DESC LIMIT 1)`)

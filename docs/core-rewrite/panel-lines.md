@@ -42,34 +42,36 @@ cannot be told from words.
 
 - **A unit** is open while a session of it is. It is named by its title and
   says the step it is on. Without a title it is "a task of the ... spec", "a
-  one-off change" or "a piece of work". Without a record of its steps, or
-  while the step machine does not decide, what it is doing is unknown. Every
-  open session of the unit or scope shares its line, and only steps recorded
-  since a session was last registered are its own, and none once its
-  worktree's newest run is of another branch, or was opened while a session
-  of another unit was in that worktree. A worker whose process has ended is said
-  to have ended, never to be at its last step. A point is said to have
-  stopped once a step that stops it has failed or halted. A session marked as
-  done has no line unless its records say that a step of it goes on. A session is the program's when
-  its row, or the nearest of its owners that names a program, names this one;
-  one whose program is unknown is on every program's panel, and its unit's
+  one-off change" or "a piece of work". Without a record of its steps, or while
+  the step machine does not decide, what it is doing is unknown. Every open
+  session of the unit or scope shares its line, and only steps recorded since a
+  session was last registered are its own, and none once its worktree's newest
+  run is of another branch, or was opened while a session of another unit was
+  in that worktree. A worker whose process has ended is said to have ended,
+  never to be at its last step. A point is said to have stopped once a step
+  that stops it has failed or halted. A session marked as done has no line
+  unless its records say that a step of it goes on. A session is the program's
+  when its row, or the nearest of its owners that names a program, names this
+  one; one whose program is unknown is on every program's panel, and its unit's
   line says so when no session of it there has a known one.
-- **A waiting item** is an open question, one line each, or a prompt,
-  question, result or failure in the operator's inbox, or pushed to them, not
-  yet read or answered; a permission prompt waits until it is answered or its
-  session ends. An item whose owner is no live session, a session whose
-  process has ended, or a role none holds, is the operator's here. A question a session put to the operator stays when
-  that session has ended; one only on a session's screen goes with that
-  session, and one of a permission prompt goes with the prompt unless a
-  session shows it. A question's line starts with "A question for you".
+- **A waiting item** is an open question, one line each, or a prompt, question,
+  result or failure in the operator's inbox, or pushed to them, not yet read or
+  answered; a permission prompt waits until it is answered or its session ends.
+  An item whose owner is no live session, a session whose process has ended, or
+  a role none holds, is the operator's here. A question a session put to the
+  operator stays when that session has ended; one only on a session's screen
+  goes with that session, and one of a permission prompt goes with the prompt
+  unless a session shows it. A question's line starts with "A question for
+  you".
 - **A ready pull request** is one whose newest `readiness` inbox item is open
-  and names the commit found ready. One that names no commit is not known to be ready, nor is
-  one whose repository's name reads as a credential, which is not shown.
-- **An unknown line** stands where the session path or the question records
-  do not decide on this machine or the kill switch is thrown, where a
-  worker's row is one a trial kept, where an item is with a session not known
-  to run, where a worker's prompts do not reach the
-  store, and where nothing records which pull requests are ready.
+  and names the commit found ready. One that names no commit is not known to be
+  ready, nor is one whose repository's name reads as a credential, which is not
+  shown.
+- **An unknown line** stands where the session path or the question records do
+  not decide on this machine or the kill switch is thrown, where a worker's row
+  is one a trial kept, where an item is with a session not known to run, where
+  a worker's prompts do not reach the store, and where nothing records which
+  pull requests are ready.
 
 A program whose records are whole and hold nothing has no lines.
 

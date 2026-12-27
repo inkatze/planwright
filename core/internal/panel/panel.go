@@ -404,7 +404,7 @@ func (u *unit) doing() string {
 }
 
 // standing says where a run stands, from its newest point.
-func standing(points []store.StepPoint, records []store.StepRecord) string {
+func standing(points []store.StepPoint, reports []store.StepRecord) string {
 	p := newest(points)
 	words := "working"
 	if i := wordsAt(p.Point); i >= 0 {
@@ -421,7 +421,7 @@ func standing(points []store.StepPoint, records []store.StepRecord) string {
 	if s := inState(p.Steps, "begun"); s != "" {
 		return words + ", at the step " + s
 	}
-	if s := stopper(p, records); s != "" {
+	if s := stopper(p, reports); s != "" {
 		return "stopped while " + words + ", at the step " + s
 	}
 	if s := inState(p.Steps, "resolved"); s != "" {
@@ -463,10 +463,10 @@ func inState(run []store.StepState, state string) string {
 
 // stopper is the step whose end stops its point, "" for none: no later step of
 // the point runs, though the point is not closed yet.
-func stopper(p store.StepPoint, records []store.StepRecord) string {
+func stopper(p store.StepPoint, reports []store.StepRecord) string {
 	return stepWhere(p.Steps, func(s store.StepState) bool {
 		outcome := ""
-		for _, r := range records {
+		for _, r := range reports {
 			if r.Point == p.Point && r.Step == s.Step {
 				outcome = r.Outcome
 			}

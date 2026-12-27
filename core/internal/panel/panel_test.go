@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -299,7 +300,7 @@ func TestAPointAStepOfWhichStoppedItIsNotSaidToGoOn(t *testing.T) {
 		f.must(f.UpdateStepRun(t.Context(), "/work/one", "run", func(r *store.StepRun) error {
 			r.Points[0].Steps[0].Posture = posture
 			n := len(r.Records) + 1
-			r.Records = append(r.Records, store.StepRecord{Seq: n, Name: fmt.Sprint(n), Point: "convergence", Step: "polish", Outcome: outcome, Body: []byte("x")})
+			r.Records = append(r.Records, store.StepRecord{Seq: n, Name: strconv.Itoa(n), Point: "convergence", Step: "polish", Outcome: outcome, Body: []byte("x")})
 			return nil
 		}))
 	}
@@ -320,7 +321,7 @@ func TestARunFromBeforeARegistrationIsNotTheSessionsOwn(t *testing.T) {
 	f := newFixture(t)
 	mirror := func(scope string) {
 		t.Helper()
-		f.must(f.Mirror(t.Context(), f.host, store.Mirrored{ID: "one", OwnerRole: "alpha", Live: true, Registration: store.Registration{Scope: scope}}))
+		f.must(f.Mirror(t.Context(), f.host, store.Mirrored{ID: "one", OwnerRole: "alpha", Live: true, Scope: scope}))
 	}
 	mirror("alpha:1")
 	f.must(f.PlaceWorker(t.Context(), "one", store.Place{Worktree: "/work/one", Branch: "planwright/flight/one"}))
