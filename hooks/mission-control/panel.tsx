@@ -429,7 +429,13 @@ function corePullRequests(t: Table, core: PanelCore, r: PanelReviews, width: num
     t,
     width,
     `Pull requests${staleNote(r)}`,
-    rows.length === 0 ? [{ text: none, dimColor: true }] : [{ text: 'Needs you', bold: true }, ...rows.map(x => ({ text: x.text }))],
+    rows.length === 0
+      ? [{ text: none, dimColor: true }]
+      : [
+          { text: 'Needs you', bold: true },
+          ...rows.map(x => ({ text: x.text })),
+          ...(isKnown ? [] : [{ text: 'Unknown whether another needs you.', dimColor: true }]),
+        ],
   )
 }
 
@@ -517,7 +523,7 @@ function reviewRequests(t: Table, r: PanelReviews, width: number, isCounted: boo
     t,
     width,
     `Waiting on my review${isCounted ? ` (${total})` : ''}`,
-    total > shown.length ? [...shown, isCounted ? `+${total - shown.length} more` : 'and more'] : shown,
+    total > shown.length ? [...shown, isCounted ? `+${total - shown.length} more` : shown.length > 0 ? 'and more' : 'Some wait, none listed.'] : shown,
     isCounted || (isFresh(r) && r.waitingTotal !== null) ? 'Nothing waiting on your review.' : 'Unknown whether any waits on your review.',
   )
 }

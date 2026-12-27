@@ -76,12 +76,18 @@ export function coreWaitingRows(c: PanelCore, pulls: Pulls): string[] {
   const rows = rowsOf(c, 'waiting', 'ready').map(l => l.text)
   if (c.unread !== null) return [...rows, `Unknown whether anything ${rows.length > 0 ? 'else ' : ''}waits on you.`]
   if (rows.length > 0) return rows
-  if (pulls.isNeeded) return ['A pull request listed below needs you.']
+  if (pulls.isNeeded) return ['A pull request listed below needs you.', ...(pulls.isKnown ? [] : ['Unknown whether another does.'])]
   return [pulls.isKnown ? 'Nothing waits on you.' : 'Unknown whether a pull request needs you.']
 }
 
+const UNITS_SHOWN = 20
+
 export function coreUnitRows(c: PanelCore): string[] {
-  const rows = rowsOf(c, 'unit').map(l => l.text)
+  const all = rowsOf(c, 'unit')
+  let n = 0
+  const shown = all.filter(l => l.isUnknown || ++n <= UNITS_SHOWN)
+  const rows = shown.map(l => l.text)
+  if (shown.length < all.length) rows.push('and more, not listed here')
   if (c.unread !== null) return [...rows, `Unknown what ${rows.length > 0 ? 'else ' : ''}is in progress.`]
   return rows
 }

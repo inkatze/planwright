@@ -323,6 +323,29 @@ test('with no listed pull request needing the operator, a list cut short is unkn
   expect(under(await pane($), 'Pull requests', 'Waiting on my review')).toEqual(['No other of yours needs you.'])
 })
 
+test('a list that is not whole says so beside what it shows', async ($, on) => {
+  const cut = (rows: string[], kind: string, to: number) => rows.map(r => r.replace(new RegExp(`(review-count\t${kind}\t).*`), `$1${to}`))
+  const w = world(on, { digest: core('core\tok', ...cut(reviews(mine(8, 'Fix the gadget')), 'mine', 9)) })
+  await boot($, w)
+  const texts = await pane($)
+  const needs = ['Needs you', '#8 Fix the gadget · waiting for your sign-off', 'Unknown whether another needs you.']
+  const seen = [under(texts, 'Pull requests', 'Waiting on my review'), under(texts, 'Waiting on you', 'In flight')]
+  w.set({ digest: core('core\tok', ...cut(reviews(), 'waiting', 2)) })
+  await w.clock.advance(10_000)
+  seen.push(under(await pane($), 'Waiting on my review', 'Recent decisions'))
+  expect(seen).toEqual([needs, ['A pull request listed below needs you.', 'Unknown whether another does.'], ['Some wait, none listed.']])
+})
+
+test('many units are cut with a word, and none that is unknown', async ($, on) => {
+  const units = Array.from({ length: 30 }, (_, i) => `core-line\tunit\tUnit ${i}`)
+  const w = world(on, { digest: core('core\tok', ...units, UNKNOWN.unit, ...reviews()) })
+  await boot($, w)
+  const rows = under(await pane($), 'In flight', 'Pull requests')
+  expect(rows.slice(0, 2)).toEqual(['Unit 0', 'Unit 1'])
+  expect(rows.slice(-2)).toEqual([`Not every session is on record${READ}`, 'and more, not listed here'])
+  expect(rows.length).toBeLessThan(units.length)
+})
+
 test("a handover due is said without its count beside the core's lines", async ($, on) => {
   const w = world(on, { digest: digestText({ holder: 'registry', extra: LINES }).replace(SHELL, ''), contextPercent: 80 })
   await boot($, w)
