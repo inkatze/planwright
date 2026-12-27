@@ -96,7 +96,7 @@ my ($mode, $dir) = @ARGV;
 sub mark { open(my $f, '>', "$dir.$_[0].tmp") or die; print $f "$_[1]\n"; close $f; rename("$dir.$_[0].tmp", "$dir.$_[0]") or die }
 sub own { my @t = times; $t[0] + $t[1] }
 sub burn { my $t = own(); 1 while own() < $t + 0.03 }
-sub block { my $b; sysread(STDIN, $b, 1); $b }
+sub block { alarm 1800; my $b; sysread(STDIN, $b, 1); $b }
 if ($mode eq 'wake') {
   mark('pid', $$);
   for (1 .. 1800) { select(undef, undef, undef, 1); burn() }
@@ -192,7 +192,7 @@ blocked=$P
 blocked_t=$T
 poll_until --what 'the blocked process to sleep' -- in_state "$P" "$T" SI "$tmp/t1.a" || fail "t1: never asleep: $out"
 poll_until --what 'the control to use time' -- later "$P" "$T" "$tmp/t1.a" "$tmp/t1.b" || fail "t1: no later reading: $out"
-pt compare "$tmp/t1.a" "$(aged "$tmp/t1.b" 900)"
+pt compare "$tmp/t1.a" "$(aged "$tmp/t1.b" 910)"
 answers none 4 t1
 [ "$out" = none ] || fail "t1: none carries a reason: $out"
 
@@ -220,20 +220,20 @@ poll_until --what 'the growing process to sleep' -- in_state "$P" "$T" SI "$tmp/
 printf x >"$tmp/grows.in"
 poll_until --what 'the new child' -- test -s "$tmp/grows.done" || fail "t5: no child"
 take "$P" "$T" "$tmp/t5.b" || fail "t5: no second reading: $out"
-pt compare "$tmp/t5.a" "$(aged "$tmp/t5.b" 900)"
+pt compare "$tmp/t5.a" "$(aged "$tmp/t5.b" 910)"
 unknown set-changed 't5 a new child'
-pt compare "$tmp/t5.b" "$(aged "$tmp/t5.a" 900)"
+pt compare "$tmp/t5.b" "$(aged "$tmp/t5.a" 910)"
 unknown set-changed 't5 a child gone'
 
 kill -STOP "$blocked"
 poll_until --what 'the process to stop' -- in_state "$blocked" "$blocked_t" T "$tmp/t5.s" || fail "t5: never stopped: $out"
-pt compare "$tmp/t1.a" "$(aged "$tmp/t5.s" 900)"
+pt compare "$tmp/t1.a" "$(aged "$tmp/t5.s" 910)"
 unknown stopped 't5 stopped at the second reading'
-pt compare "$tmp/t5.s" "$(aged "$tmp/t5.s" 900)"
+pt compare "$tmp/t5.s" "$(aged "$tmp/t5.s" 910)"
 unknown stopped 't5 stopped at both'
 kill -CONT "$blocked"
 
-pt compare "$tmp/t1.a" "$(aged "$tmp/t1.a" 900)"
+pt compare "$tmp/t1.a" "$(aged "$tmp/t1.a" 910)"
 unknown control-silent 't5 silent control'
 pt read "$blocked" "${blocked_t}0" "$ctl" "$ctl_t"
 unknown not-this-process 't5 a session start that is another process'"'"'s'
@@ -247,14 +247,14 @@ if [ -e "$tmp/traced.cannot" ]; then
   echo "SKIP: t5 traced on a real process: this host refused the trace request"
 else
   poll_until --what 'the traced process to show' -- in_state "$P" "$T" t "$tmp/t5.t" || fail "t5: not seen as traced: $out"
-  pt compare "$tmp/t5.t" "$(aged "$tmp/t5.t" 900)"
+  pt compare "$tmp/t5.t" "$(aged "$tmp/t5.t" 910)"
   unknown stopped 't5 traced'
 fi
 
 # t6. Readings written by hand; <x> stands for the altered field.
 reading() {
   printf 'reading\t1\t%s\t100\t%s\t%s\n' "${src:-proc}" "$1" "${boot:-b1}"
-  printf 'control\t9\t%s\tS\t%s\n' "${cs:-p7}" "$2"
+  printf 'control\t%s\t%s\tS\t%s\n' "${cp:-9}" "${cs:-p7}" "$2"
   shift 2
   n=$#
   for r in "$@"; do printf 'process\t%s\n' "$r"; done
@@ -263,20 +263,20 @@ reading() {
 root='20	p5	S	400'
 kid='21	p6	S	30'
 reading 1000 50 "$root" "$kid" >"$tmp/a"
-reading 1900 60 "$root" "$kid" >"$tmp/b"
+reading 1910 60 "$root" "$kid" >"$tmp/b"
 pt compare "$tmp/a" "$tmp/b"
 answers none 4 't6 the unaltered pair'
 second() {
   want=$1 label=$2
   shift 2
-  reading 1900 60 "$@" >"$tmp/x"
+  reading 1910 60 "$@" >"$tmp/x"
   pt compare "$tmp/a" "$tmp/x"
   unknown "$want" "t6 $label"
 }
-second reused 'a reused id' "$root" '21	p8	S	30'
-second set-changed 'another child' "$root" '22	p6	S	30'
+second reused 'a reused id beside a rise' '20	p5	S	401' '21	p8	S	30'
+second set-changed 'another child beside a rise' '20	p5	S	401' '22	p6	S	30'
 second not-same-session 'another session' '20	p6	S	400' "$kid"
-second fell 'a value that fell' "$root" '21	p6	S	29'
+second fell 'a value that fell beside a rise' '20	p5	S	401' '21	p6	S	29'
 second uninterruptible 'an uninterruptible wait' "$root" '21	p6	D	30'
 second uninterruptible 'an uninterruptible wait beside a rise' '20	p5	S	401' '21	p6	U	30'
 second state 'a state this reader does not know' "$root" '21	p6	W	30'
@@ -287,17 +287,20 @@ second malformed 'an empty value' "$root" '21	p6	S	'
 second malformed 'a start that is no token' "$root" '21	100	S	30'
 second malformed 'a process listed twice' "$root" "$root"
 second malformed 'no process at all'
-reading 1900 60 '20	p5	I	400' '21	p6	Z	30' >"$tmp/x"
+reading 1910 60 '20	p5	I	400' '21	p6	Z	30' >"$tmp/x"
 reading 1000 50 "$root" '21	p6	Z	30' >"$tmp/y"
 pt compare "$tmp/y" "$tmp/x"
 answers none 4 't6 a long sleep and an uncollected child that use nothing'
 reading 1000 50 "$root" '21	p6	t	30' >"$tmp/x"
 pt compare "$tmp/x" "$tmp/b"
 unknown stopped 't6 traced at the first reading only'
-reading 1900 49 "$root" "$kid" >"$tmp/x"
+reading 1000 50 "$root" '21	p6	R	30' >"$tmp/x"
+pt compare "$tmp/x" "$tmp/b"
+unknown running 't6 runnable at the first reading only'
+reading 1910 49 "$root" "$kid" >"$tmp/x"
 pt compare "$tmp/a" "$tmp/x"
 unknown fell 't6 a control that fell'
-reading 1900 60 "$root" '21	p6	R	31' >"$tmp/x"
+reading 1910 60 "$root" '21	p6	R	31' >"$tmp/x"
 pt compare "$tmp/a" "$tmp/x"
 answers some 1 't6 a runnable child that rose'
 sed '$d' "$tmp/b" >"$tmp/x"
@@ -316,19 +319,22 @@ pt compare "$tmp/a" "$tmp/x"
 unknown malformed 't6 a reading that was not one'
 pt compare "$tmp/a" "$tmp/absent"
 unknown unreadable 't6 no such file'
-boot=b2 reading 1900 60 "$root" "$kid" >"$tmp/x"
+boot=b2 reading 1910 60 "$root" "$kid" >"$tmp/x"
 pt compare "$tmp/a" "$tmp/x"
 unknown not-comparable 't6 another boot'
-src=other reading 1900 60 "$root" "$kid" >"$tmp/x"
+src=other reading 1910 60 "$root" "$kid" >"$tmp/x"
 pt compare "$tmp/x" "$tmp/x"
 unknown malformed 't6 a source this reader does not know'
-src='ps' reading 1900 60 "$root" "$kid" >"$tmp/x"
+src='ps' reading 1910 60 "$root" "$kid" >"$tmp/x"
 pt compare "$tmp/a" "$tmp/x"
 unknown not-comparable 't6 another source'
-cs=p8 reading 1900 60 "$root" "$kid" >"$tmp/x"
+cs=p8 reading 1910 60 "$root" "$kid" >"$tmp/x"
+pt compare "$tmp/a" "$tmp/x"
+unknown control-changed 't6 another control start'
+cp=8 reading 1910 60 "$root" "$kid" >"$tmp/x"
 pt compare "$tmp/a" "$tmp/x"
 unknown control-changed 't6 another control'
-reading 1900 50 '20	p5	S	401' "$kid" >"$tmp/x"
+reading 1910 50 '20	p5	S	401' "$kid" >"$tmp/x"
 pt compare "$tmp/a" "$tmp/x"
 unknown control-silent 't6 a rise beside a silent control'
 mkdir "$tmp/k=v"
@@ -336,7 +342,7 @@ cp "$tmp/b" "$tmp/k=v/b"
 (cd "$tmp" && pt compare a k=v/b && answers none 4 't6 a path that reads as an assignment') || exit 1
 
 # t7.
-reading 1899 60 "$root" "$kid" >"$tmp/x"
+reading 1909 60 "$root" "$kid" >"$tmp/x"
 pt compare "$tmp/a" "$tmp/x"
 unknown short-span 't7 one second under the span'
 pt compare "$tmp/b" "$tmp/a"
@@ -412,8 +418,14 @@ for state in D T R t S; do
 done
 procs
 thread 41 43 S 77
+thread 41 44 R 0
 fread
 [ "$(printf '%s\n' "$out" | awk -F '\t' '$2 == 41 { print $4 }')" = t ] || fail "t8: a process with a traced thread reads: $out"
+procs
+stat 41 node D 40 20 0 13
+thread 41 41 R 0
+fread
+[ "$(printf '%s\n' "$out" | awk -F '\t' '$2 == 41 { print $4 }')" = D ] || fail "t8: a wait that ended while it was read: $out"
 procs
 fread 1 p1
 unknown control-inside 't8 a control inside the session'
@@ -426,7 +438,8 @@ printf '41 (node) S 40 1\n' >"$fake/41/stat"
 fread
 unknown unreadable 't8 a short row'
 procs
-printf 'State:\tS (x)\nTgid:\t41\n' >"$fake/41/task/41/status"
+thread 41 43 T 0
+printf 'State:\tT (x)\nTgid:\t41\n' >"$fake/41/task/43/status"
 fread
 unknown unreadable 't8 no tracer line'
 rm -r "$fake/41/task"
@@ -436,6 +449,9 @@ procs
 stat 39 rg S 41 x 0 14
 fread
 unknown unreadable 't8 a value that is not a number'
+stat 39 rg S 41 3 x 14
+fread
+unknown unreadable 't8 a time of children that is not a number'
 procs
 rm -r "$fake/1"
 fread
@@ -519,12 +535,15 @@ unknown unreadable 't9 a table without the reader itself'
 table | sed '/^    1 /d' >"$tmp/table"
 mread
 unknown unreadable 't9 a table without the first process'
+{ table && echo 'x 40 S 0:00.09 x'; } >"$tmp/table"
+mread
+unknown unreadable 't9 a row that is not one'
 table >"$tmp/table"
 FAKE_PS_RC=1 mread
 unknown unreadable 't9 a ps that failed'
 FAKE_BOOT='' mread
 unknown unreadable 't9 no boot time'
-FAKE_LATE_BOOT='{ sec = 1699999900, usec = 5 }' mread
+FAKE_LATE_BOOT='{ sec = 1699999989, usec = 5 }' mread
 unknown held-up 't9 a reading held up between its clock and its values'
 
 # t10. The shapes the death predicate is called in, and every other way in.

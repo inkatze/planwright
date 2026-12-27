@@ -26,6 +26,9 @@ tab='	'
 # Seconds. Longer than the longest silence docs/fleet.md records for one model
 # request and for one foreground command ("Processor time of a session").
 span_floor=900
+# The longest a reading may take. A span is held to that much more, since the
+# values of the second reading may be that much older than its clock.
+slack=10
 
 help_text() {
   cat <<EOF
@@ -59,11 +62,12 @@ process that letter.
 compare prints one word, and beside "unknown" a tab and its reason:
   some     a process shows more time in the second reading than in the first
   none     the same processes show exactly the same time, the control shows
-           more, and the readings are at least the span apart
+           more, and the readings are at least the span and $slack seconds apart
   unknown  anything else, and before both, even beside a rise: a changed set, a
            reused id, an unreadable value, a stopped, traced or uninterruptible
            process, a silent control
---span is at least $span_floor seconds, the default.
+--span is at least $span_floor seconds, the default. Take the second reading $slack
+seconds later than that, the time one reading may take.
 EOF
 }
 
@@ -181,6 +185,7 @@ cmd_read() {
   if [ -r "$root/uptime" ]; then
     source='proc'
     unit=$(getconf CLK_TCK) || answer unknown unreadable
+    case $unit in '' | *[!0-9]*) answer unknown unreadable ;; esac
     IFS= read -r boot 2>/dev/null <"$root/sys/kernel/random/boot_id" || answer unknown unreadable
     clock "$root" || answer unknown unreadable
     began=$up
@@ -193,10 +198,6 @@ cmd_read() {
     began=$up
     table=$(ps_table) || answer unknown unreadable
   fi
-  # A reading held up between its clock and its values would make a span look
-  # longer than it was.
-  clock "$root" || answer unknown unreadable
-  [ $((up - began)) -le 10 ] || answer unknown held-up
   rows=$(printf '%s\n' "$table" | S=$1 SS=$2 C=$3 CS=$4 awk -v OFS='\t' '
     function no(reason) { print "unknown", reason; exit }
     function show(kind, p, time) { return kind OFS p OFS start[p] OFS state[p] OFS time }
@@ -234,6 +235,10 @@ cmd_read() {
   if [ "$source" = proc ]; then
     rows=$(mark_threads "$root" "$rows") || answer unknown unreadable
   fi
+  # A reading held up between its clock and its values would make a span look
+  # longer than it was.
+  clock "$root" || answer unknown unreadable
+  [ $((up - began)) -le "$slack" ] || answer unknown held-up
   printf '%s\n' "reading${tab}1$tab$source$tab$unit$tab$up$tab$boot" "$rows" || exit 3
   exit 5
 }
@@ -266,6 +271,8 @@ mark_threads() {
     $1 ~ /:$/ { next }
     $1 == "process" {
       if (!seen[$2]) exit bad = 1
+      rank = index("RDTt", $4)
+      if (rank > worst[$2] + 0) worst[$2] = rank
       if (worst[$2]) $4 = substr("RDTt", worst[$2], 1)
     }
     { print }
@@ -297,7 +304,7 @@ cmd_compare() {
       answer unknown unreadable
     fi
   done
-  said=$(awk -F '\t' -v span="$span" '
+  said=$(awk -F '\t' -v span="$((span + slack))" '
     function no(reason) { if (why == "") why = reason }
     function number(x) { return x ~ /^[0-9]+$/ && length(x) <= 15 }
     FNR == 1 {
