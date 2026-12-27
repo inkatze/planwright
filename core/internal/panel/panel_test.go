@@ -339,7 +339,14 @@ func TestEachStateOfAPointIsSaidInPlainWords(t *testing.T) {
 		{"completed", []store.StepPoint{{Point: "pre-implementation", State: "completed", Steps: []store.StepState{step("lint", "ended")}}}, "done getting ready to start"},
 		{"halted", []store.StepPoint{{Point: "convergence", State: "halted", Steps: []store.StepState{step("polish", "ended"), step("more", "resolved")}}}, "stopped while reviewing the work"},
 		{"the newest", []store.StepPoint{{Point: "pre-ci", State: "completed"}, {Point: "pre-pr", State: "resolved"}}, "getting the pull request ready"},
-		{"a point of a later vocabulary", []store.StepPoint{{Point: "pre-moon", State: "resolved"}}, "working"},
+		{"a point of a later vocabulary", []store.StepPoint{{Point: "pre-moon", State: "resolved"}}, "what it is doing is unknown"},
+		{"that point completed", []store.StepPoint{{Point: "pre-moon", State: "completed"}}, "what it is doing is unknown"},
+		{"a step of that point", []store.StepPoint{{Point: "pre-moon", State: "resolved", Steps: []store.StepState{step("lint", "begun")}}}, "working, at the step lint"},
+		{"resolved together, one begun", []store.StepPoint{{Point: "convergence", State: "resolved"}, {Point: "pre-ci", State: "resolved", Steps: []store.StepState{step("lint", "begun")}}, {Point: "pre-pr", State: "resolved"}},
+			"checking before the full tests, at the step lint"},
+		{"resolved together, one completed", []store.StepPoint{{Point: "convergence", State: "resolved"}, {Point: "pre-ci", State: "completed"}, {Point: "pre-pr", State: "resolved"}}, "reviewing the work"},
+		{"resolved together, one halted", []store.StepPoint{{Point: "convergence", State: "halted"}, {Point: "pre-ci", State: "completed"}, {Point: "pre-pr", State: "resolved"}}, "stopped while reviewing the work"},
+		{"resolved together, all completed", []store.StepPoint{{Point: "post-pr", State: "completed"}, {Point: "pre-ci", State: "completed"}}, "done checking the open pull request"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()

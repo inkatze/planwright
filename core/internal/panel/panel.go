@@ -307,16 +307,23 @@ func (say speaker) named(w store.PanelWorker) string {
 	return name
 }
 
-// pointWords say each point of the step machine's vocabulary.
-var pointWords = map[string]string{
-	"pre-implementation":  "getting ready to start",
-	"pre-ci":              "checking before the full tests",
-	"convergence":         "reviewing the work",
-	"pre-pr":              "getting the pull request ready",
-	"post-pr":             "checking the open pull request",
-	"pre-ready-flip":      "checking before the pull request is marked ready",
-	"pre-spec-ready-flip": "checking before the plan is marked ready",
+// pointWords say each point a unit's run records, in the order it comes to
+// them. The step machine's vocabulary has more.
+var pointWords = []struct{ point, words string }{
+	{"pre-implementation", "getting ready to start"},
+	{"pre-ci", "checking before the full tests"},
+	{"convergence", "reviewing the work"},
+	{"pre-pr", "getting the pull request ready"},
+	{"post-pr", "checking the open pull request"},
+	{"pre-ready-flip", "checking before the pull request is marked ready"},
+	{"pre-spec-ready-flip", "checking before the plan is marked ready"},
 }
+
+func wordsAt(point string) int {
+	return slices.IndexFunc(pointWords, func(w struct{ point, words string }) bool { return w.point == point })
+}
+
+const doingUnknown = "what it is doing is unknown"
 
 // doing says where the unit stands.
 func (u *unit) doing() string {
@@ -324,7 +331,7 @@ func (u *unit) doing() string {
 	case u.state == proc.Exited:
 		return "it has ended, and is not marked as done"
 	case len(u.points) == 0:
-		return "what it is doing is unknown"
+		return doingUnknown
 	case u.at != proc.Alive:
 		return standing(u.points) + "; whether it still runs is unknown"
 	}
@@ -333,10 +340,12 @@ func (u *unit) doing() string {
 
 // standing says where a run stands, from its newest point.
 func standing(points []store.StepPoint) string {
-	p := points[len(points)-1]
-	words := pointWords[p.Point]
-	if words == "" {
-		words = "working"
+	p := newest(points)
+	words := "working"
+	if i := wordsAt(p.Point); i >= 0 {
+		words = pointWords[i].words
+	} else if p.State != "halted" && inState(p.Steps, "begun") == "" {
+		return doingUnknown
 	}
 	switch p.State {
 	case "completed":
@@ -351,6 +360,27 @@ func standing(points []store.StepPoint) string {
 		return words + ", next the step " + s
 	}
 	return words
+}
+
+// newest is the point a run is at. Points resolved by one call share its time,
+// so among those it is the one with a step begun, else the first not completed.
+func newest(points []store.StepPoint) store.StepPoint {
+	last := points[len(points)-1].Resolved
+	var same []store.StepPoint
+	for _, p := range points {
+		if !p.Resolved.Equal(last) {
+			continue
+		}
+		if p.State == "resolved" && inState(p.Steps, "begun") != "" {
+			return p
+		}
+		same = append(same, p)
+	}
+	slices.SortStableFunc(same, func(a, b store.StepPoint) int { return wordsAt(a.Point) - wordsAt(b.Point) })
+	if i := slices.IndexFunc(same, func(p store.StepPoint) bool { return p.State != "completed" }); i >= 0 {
+		return same[i]
+	}
+	return same[len(same)-1]
 }
 
 func inState(run []store.StepState, state string) string {
