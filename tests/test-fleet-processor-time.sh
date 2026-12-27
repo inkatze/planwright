@@ -543,7 +543,7 @@ FAKE_PS_RC=1 mread
 unknown unreadable 't9 a ps that failed'
 FAKE_BOOT='' mread
 unknown unreadable 't9 no boot time'
-FAKE_LATE_BOOT='{ sec = 1699999989, usec = 5 }' mread
+FAKE_LATE_BOOT='{ sec = 1699999991, usec = 5 }' mread
 unknown held-up 't9 a reading held up between its clock and its values'
 
 # t10. The shapes the death predicate is called in, and every other way in.

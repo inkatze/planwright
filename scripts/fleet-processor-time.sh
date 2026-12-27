@@ -26,8 +26,9 @@ tab='	'
 # Seconds. Longer than the longest silence docs/fleet.md records for one model
 # request and for one foreground command ("Processor time of a session").
 span_floor=900
-# The longest a reading may take. A span is held to that much more, since the
-# values of the second reading may be that much older than its clock.
+# How much more than the span the clocks have to show, since the values of the
+# second reading may be older than its clock: by the 8 seconds a reading may
+# take, and by one for each reading, whose clock counts whole seconds.
 slack=10
 
 help_text() {
@@ -67,7 +68,7 @@ compare prints one word, and beside "unknown" a tab and its reason:
            reused id, an unreadable value, a stopped, traced or uninterruptible
            process, a silent control
 --span is at least $span_floor seconds, the default. Take the second reading $slack
-seconds later than that, the time one reading may take.
+seconds later than that, for the time a reading takes.
 EOF
 }
 
@@ -238,7 +239,7 @@ cmd_read() {
   # A reading held up between its clock and its values would make a span look
   # longer than it was.
   clock "$root" || answer unknown unreadable
-  [ $((up - began)) -le "$slack" ] || answer unknown held-up
+  [ $((up - began)) -le $((slack - 2)) ] || answer unknown held-up
   printf '%s\n' "reading${tab}1$tab$source$tab$unit$tab$up$tab$boot" "$rows" || exit 3
   exit 5
 }
