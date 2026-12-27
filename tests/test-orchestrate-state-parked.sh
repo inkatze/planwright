@@ -887,4 +887,26 @@ out=$(GIT_DIR="$tmp/env-other/.git" "$STATE" "$spec")
 assert_task "$out" 2 in-progress branch-commits "GIT_DIR naming a repository that holds work"
 echo "ok: inherited git variables park nothing"
 
+# A partial clone fetches an object when git first reads it; deciding on
+# parking fetches none, and what is not here parks nothing. An older git does
+# not know the variable that says so, which a second clone finds out.
+gitc "$repo" config uploadpack.allowFilter true
+gitc "$tmp" clone -q --no-local --filter=blob:none "file://$repo" "$tmp/partial"
+missing() { gitc "$tmp/partial" rev-list --objects --all --missing=print | grep -c '^?'; }
+before=$(missing) || fail "the partial clone has every object"
+entry=origin/planwright/demo/task-2:specs/demo/tasks.md
+cp -R "$tmp/partial" "$tmp/partial-probe"
+if GIT_NO_LAZY_FETCH=1 gitc "$tmp/partial-probe" cat-file blob "$entry" >"$tmp/edited" 2>"$tmp/err"; then
+  echo "skip: this git ($(git --version)) fetches a missing object whatever it is told"
+else
+  out=$("$STATE" "$tmp/partial/specs/demo")
+  assert_task "$out" 2 in-progress remote-branch-commits "an entry this clone does not have yet"
+  [ "$(missing)" = "$before" ] || fail "deriving fetched objects into a partial clone"
+  echo "ok: deciding on parking fetches nothing"
+fi
+gitc "$tmp/partial" cat-file blob "$entry" >"$tmp/edited"
+out=$("$STATE" "$tmp/partial/specs/demo")
+assert_task "$out" 2 parked awaiting-input "the same entry once it is here"
+echo "ok: an entry fetched into a partial clone parks"
+
 echo "PASS: test-orchestrate-state-parked.sh"

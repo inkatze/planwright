@@ -825,6 +825,9 @@ branch_parked() (
   bp_vars=$(git rev-parse --local-env-vars 2>/dev/null) || return 1
   # shellcheck disable=SC2086 # a list of names
   unset $bp_vars
+  # Nor is an object that a partial clone lacks fetched here, so it parks
+  # nothing. A git too old to know the variable still fetches it.
+  export GIT_NO_LAZY_FETCH=1
   [ -n "$bundle_common" ] && [ "$(git_common "$spec_dir")" = "$bundle_common" ] \
     && [ "$(git_common "$repo_root")" = "$bundle_common" ] || return 1
   # Where the bundle's tasks.md sits in that repository's trees.
