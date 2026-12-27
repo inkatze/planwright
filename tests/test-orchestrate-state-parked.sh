@@ -683,4 +683,42 @@ track origin/main "$dev"
 base_tag "a remote branch of that name with origin's base alone"
 echo "ok: a ref that shares the base's name changes no state"
 
+# ---------------------------------------------------------------------------
+# 8. What git itself starts, reads and is told.
+# ---------------------------------------------------------------------------
+MAIN_ENTRIES='(none yet)'
+repo="$tmp/input"
+spec="$repo/specs/demo"
+tasks="$spec/tasks.md"
+new_repo "$repo" 1 2 3
+on_branch 1
+add_entry '- **Task 1** — question'
+save "park"
+on_branch 2
+echo more >>"$repo/code.txt"
+save "work"
+gitc "$repo" checkout -q main
+# every_task <case>: the parked task takes no line from the ones after it.
+every_task() {
+  assert_task "$out" 1 parked awaiting-input "$1"
+  assert_task "$out" 2 in-progress branch-commits "the task after the parked one, $1"
+  assert_task "$out" 3 ready deps-met "the last task, $1"
+}
+printf '#!/bin/sh\ncat >>"%s/monitor-read"\n' "$tmp" >"$tmp/monitor"
+chmod +x "$tmp/monitor"
+gitc "$repo" config core.fsmonitor "$tmp/monitor"
+out=$("$STATE" "$spec" </dev/null)
+every_task "a monitor program that reads its input"
+[ ! -e "$tmp/monitor-read" ] || fail "reading a branch started the checkout's monitor program"
+got=$("$S/orchestrate-select.sh" "$spec" 2>"$tmp/err") || fail "nothing was picked: $(cat "$tmp/err")"
+[ "$got" = 3 ] || fail "'$got' was picked beside a task at work"
+gitc "$repo" config --unset core.fsmonitor
+mkdir "$tmp/reader"
+printf '#!/bin/sh\ncat >>"%s/git-read"\nexec "%s" "$@"\n' "$tmp" "$(command -v git)" >"$tmp/reader/git"
+chmod +x "$tmp/reader/git"
+out=$(PATH="$tmp/reader:$PATH" "$STATE" "$spec" </dev/null)
+every_task "a git that reads its input"
+[ ! -s "$tmp/git-read" ] || fail "git was given the task list: $(cat "$tmp/git-read")"
+echo "ok: no program that git starts takes a task from the list"
+
 echo "PASS: test-orchestrate-state-parked.sh"

@@ -794,7 +794,7 @@ ref_parked() {
   rp_base=$(git -C "$repo_root" merge-base --all "$rp_tip" $scan_refs 2>/dev/null) || return 1
   # Two merge bases are two lines, which no commit id holds.
   case $rp_base in '' | *[!0-9a-f]*) return 1 ;; esac
-  rp_diff=$(git -C "$repo_root" -c core.quotePath=false diff-tree -r --no-renames --ignore-submodules=none "$rp_base" "$rp_tip" 2>/dev/null) || return 1
+  rp_diff=$(git -C "$repo_root" -c core.quotePath=false -c core.fsmonitor=false diff-tree -r --no-renames --ignore-submodules=none "$rp_base" "$rp_tip" 2>/dev/null) || return 1
   case $rp_diff in
     *"
 "*) return 1 ;;
@@ -1263,7 +1263,8 @@ for key in $(awk -F"$TAB" '$3 != "u" && !seen[$3]++ { print $3 }' "$list"); do
     id=$t_id
     deps=$t_deps
     note_malformed
-    derive_task "$t_order" "$t_key"
+    # Its git calls, and what they start, must not read the list.
+    derive_task "$t_order" "$t_key" </dev/null
   done <"$list"
 done
 while IFS="$TAB" read -r t_order t_id t_key t_deps; do
