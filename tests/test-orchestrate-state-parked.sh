@@ -862,13 +862,12 @@ without_call() { PATH="$tmp/failing-git:$PATH" FAILING=$1 "$STATE" "$spec"; }
 out=$(without_call "no such call")
 assert_task "$out" 1 in-progress branch-commits "work on origin's copy"
 assert_task "$out" 2 parked awaiting-input "an entry alone"
-out=$(without_call "symbolic-ref --quiet refs/remotes/origin/planwright/demo/task-1")
-assert_task "$out" 1 in-progress branch-commits "work on origin's copy when git cannot look for it"
 out=$(without_call "rev-list --count refs/remotes/origin/planwright/demo/task-1 --not refs/heads/main")
 assert_task "$out" 1 in-progress branch-commits "work on origin's copy when git cannot count it"
 out=$(without_call "$repo remote")
 assert_task "$out" 2 in-progress branch-commits "an entry alone when git cannot name the remotes"
-for call in "for-each-ref --format=%(refname) refs/remotes" "rev-parse --local-env-vars" "rev-parse --show-prefix"; do
+for call in "symbolic-ref --quiet refs/remotes/origin/planwright/demo/task-2" "for-each-ref --format=%(refname) refs/remotes" \
+  "rev-parse --local-env-vars" "rev-parse --show-prefix"; do
   out=$(without_call "$call")
   assert_task "$out" 2 in-progress branch-commits "an entry alone when git fails on '$call'"
 done
