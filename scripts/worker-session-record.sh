@@ -6,9 +6,14 @@
 #          [--base <branch> | --base-from-pr]
 #          [--scratch | --fresh-scratch] [--mise-task-edit] [--lefthook-edit]
 #          [--spec-branch <branch>] [--launcher mission-control]
+#          [--root <dir>] [--quiet]
 #        worker-session-record.sh path <worktree>
 #
 # path prints the worktree's own record path (below) and writes nothing.
+#
+# --quiet is the launchers' form: they discard this script's stderr, and the
+# one warning a launch still shows, that full_suite_command added no
+# declaration, goes to descriptor 3, which they point at their own stderr.
 #
 # Resolves, once, from the worktree the worker will run in:
 #   policy             worker_self_approval through the overlay layers,
@@ -110,7 +115,19 @@
 #                      unless worker_stack_checks is false; its `;`-separated
 #                      declarations trimmed, empty ones skipped, and those past
 #                      2048 bytes dropped with a warning. The guard parses each
-#                      declaration and drops a malformed one. Omitted when empty
+#                      declaration and drops a malformed one. Last comes the
+#                      one line /execute-task starts the full suite with, when
+#                      the repository names a command in full_suite_command
+#                      (scripts/full-suite-command.sh reads it): the detached
+#                      starter and the suite runner by their paths under the
+#                      root the worker resolves, `<int>` as the run id, the
+#                      named words. That root is --root's, for a launcher that
+#                      hands the worker one, else the one
+#                      scripts/fleet-dispatch-env.sh exports to it. A value or
+#                      a root that cannot be used adds nothing, and the line
+#                      alone is dropped first where the 2048 bytes or the
+#                      record's size would be passed, each with a warning.
+#                      Omitted when empty
 #   audit_log_home     <fleet-home>/allow-audit, owner-only, where the guard
 #                      appends a line per approval to <record-name>.log. Every
 #                      write first prunes the logs there older than
@@ -175,7 +192,7 @@ branch_grammar_ok() {
   [ "${#1}" -le 255 ]
 }
 
-usage="usage: $me write <worktree> [<launch-id> | --session <handle>] [--base <branch> | --base-from-pr] [--scratch | --fresh-scratch] [--mise-task-edit] [--lefthook-edit] [--spec-branch <branch>] [--launcher mission-control] | path <worktree>"
+usage="usage: $me write <worktree> [<launch-id> | --session <handle>] [--base <branch> | --base-from-pr] [--scratch | --fresh-scratch] [--mise-task-edit] [--lefthook-edit] [--spec-branch <branch>] [--launcher mission-control] [--root <dir>] [--quiet] | path <worktree>"
 [ "$#" -ge 2 ] || die "$usage" 2
 verb=$1
 case $verb in
@@ -195,6 +212,8 @@ want_scratch=0
 mise_task_edit=0
 lefthook_edit=0
 spec_branch=
+root_arg=''
+quiet=0
 while [ "$#" -gt 0 ]; do
   case $1 in
     --scratch | --fresh-scratch)
@@ -243,6 +262,19 @@ while [ "$#" -gt 0 ]; do
       launcher=$2
       shift 2
       ;;
+    --root)
+      [ "$#" -ge 2 ] && [ -z "$root_arg" ] || die "$usage" 2
+      case $2 in
+        /*) ;;
+        *) die "--root must be an absolute path" 2 ;;
+      esac
+      root_arg=$2
+      shift 2
+      ;;
+    --quiet)
+      quiet=1
+      shift
+      ;;
     --session)
       [ "$#" -ge 2 ] && [ -z "$session" ] && [ "$have_id" = 0 ] || die "$usage" 2
       case $2 in
@@ -266,6 +298,16 @@ if [ "$have_id" = 1 ]; then
   esac
   [ "${#launch_id}" -ge 16 ] && [ "${#launch_id}" -le 64 ] || die "the launch id must be 16 to 64 lowercase hex digits" 2
 fi
+
+# Descriptor 3 carries the full_suite_command warning; without --quiet, or
+# from a caller that opened none, it is stderr.
+if [ "$quiet" = 0 ] || ! (: >&3) 2>/dev/null; then
+  exec 3>&2
+fi
+
+suite_warn() {
+  printf '%s: full_suite_command: %s; no suite command is declared for the worker\n' "$me" "$1" >&3
+}
 
 # The worktree is named by its argument alone: an inherited repository
 # selector would point every git read below at another repository.
@@ -411,6 +453,48 @@ if [ -n "$primary" ]; then
   done
   [ "$dropped" = 0 ] \
     || printf '%s: worker_check_commands is longer than %s bytes; the declarations past it are dropped\n' "$me" "$MAX_CHECKS_LEN" >&2
+fi
+
+# worker_root: the planwright root the worker's own root chain answers with,
+# from the two variables the launch exports to it.
+worker_root() {
+  wr_pw=$root_arg
+  wr_cp=$root_arg
+  if [ -z "$root_arg" ]; then
+    wr_env=$(cd -- "$wt" && /bin/sh "$script_dir/fleet-dispatch-env.sh" --print 2>/dev/null </dev/null) || return 1
+    wr_pw=$(printf '%s\n' "$wr_env" | sed -n 's/^PLANWRIGHT_ROOT=//p' | head -n 1)
+    wr_cp=$(printf '%s\n' "$wr_env" | sed -n 's/^CLAUDE_PLUGIN_ROOT=//p' | head -n 1)
+  fi
+  (cd -- "$wt" && PLANWRIGHT_ROOT=$wr_pw CLAUDE_PLUGIN_ROOT=$wr_cp \
+    /bin/sh "$script_dir/resolve-root.sh" install 2>/dev/null </dev/null)
+}
+
+# The repository's one named suite command, as the one line /execute-task
+# starts it with. It goes last, so it never displaces another declaration.
+own_checks=$check_commands
+suite_decl=''
+suite=$(cd -- "$wt" && /bin/sh "$script_dir/full-suite-command.sh" 2>&3 </dev/null) || suite=''
+if [ -n "$suite" ]; then
+  root=$(worker_root) || root=''
+  case $root in
+    # The path is a declaration's first word, which holds no `=`.
+    '' | *[!A-Za-z0-9._/:@%,+-]*) suite_warn "the installed planwright path does not resolve, or holds a character no declaration may" ;;
+    *)
+      if [ -f "$root/scripts/detached-run.sh" ] && [ -f "$root/scripts/full-suite-run.sh" ]; then
+        suite_decl="$root/scripts/detached-run.sh start -- $root/scripts/full-suite-run.sh --run <int> -- $suite"
+      else
+        suite_warn "the installed planwright copy lacks the suite scripts"
+      fi
+      ;;
+  esac
+fi
+if [ -n "$suite_decl" ]; then
+  check_commands=${own_checks:+$own_checks;}$suite_decl
+  if [ "${#check_commands}" -gt "$MAX_CHECKS_LEN" ]; then
+    check_commands=$own_checks
+    suite_decl=''
+    suite_warn "its declaration would take the check commands past $MAX_CHECKS_LEN bytes"
+  fi
 fi
 
 checked_out=$(gitq "$wt" symbolic-ref --quiet --short HEAD) || checked_out=''
@@ -645,21 +729,29 @@ record_lines() {
 fixed=$dir/$wt_key.record
 [ "$rec" = "$fixed" ] || rm -f -- "$fixed"
 tmp=$(mktemp "$dir/.$key.XXXXXX") || die "cannot write the record"
-record_lines >"$tmp" || {
-  rm -f -- "$tmp"
-  die "cannot write the record"
-}
-# Every reader refuses a record past MAX_RECORD_SIZE whole, so the check
-# commands give way rather than the record.
-size=$(wc -c <"$tmp") || size=''
-size=${size##* }
-if [ -n "$check_commands" ] && { [ -z "$size" ] || [ "$size" -gt "$MAX_RECORD_SIZE" ]; }; then
-  check_commands=''
-  printf '%s: the session record would pass %s bytes; the worker gets no check commands\n' "$me" "$MAX_RECORD_SIZE" >&2
+write_tmp() {
   record_lines >"$tmp" || {
     rm -f -- "$tmp"
     die "cannot write the record"
   }
+}
+tmp_fits() {
+  size=$(wc -c <"$tmp") || size=''
+  size=${size##* }
+  [ -n "$size" ] && [ "$size" -le "$MAX_RECORD_SIZE" ]
+}
+write_tmp
+# Every reader refuses a record past MAX_RECORD_SIZE whole, so the check
+# commands give way rather than the record, the suite's line first and alone.
+if [ -n "$suite_decl" ] && ! tmp_fits; then
+  check_commands=$own_checks
+  suite_warn "its declaration would take the session record past $MAX_RECORD_SIZE bytes"
+  write_tmp
+fi
+if [ -n "$check_commands" ] && ! tmp_fits; then
+  check_commands=''
+  printf '%s: the session record would pass %s bytes; the worker gets no check commands\n' "$me" "$MAX_RECORD_SIZE" >&2
+  write_tmp
 fi
 mv -f -- "$tmp" "$rec" || {
   rm -f -- "$tmp"
