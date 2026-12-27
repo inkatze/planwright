@@ -1559,6 +1559,14 @@ mkdir -p "$lr/quoted"
 printf '{ "MD013": false, "MD033": { "allowed_elements": ["details", "summary"] }, "MD041": false }\n' \
   >"$lr/quoted/.markdownlint.jsonc"
 quoted_n=0
+# lint_lifted <label>: $OUT turns the lint off, once for the whole file and
+# once below each quote. Read from the text, so it holds without the linter.
+lint_lifted() {
+  [ "$(printf '%s\n' "$OUT" | grep -cx '<!-- markdownlint-disable -->')" -eq 2 ] \
+    || fail "$1: a record quoting a lint directive must turn the lint off below each quote"
+  [ "$(printf '%s\n' "$OUT" | grep -cx '<!-- markdownlint-disable-file -->')" -eq 1 ] \
+    || fail "$1: a record quoting a lint directive must turn the lint off above the quotes"
+}
 # quotes_whole <flag> <text>: render the text as that input, check it is
 # quoted as it stands, and leave the record for the lint below.
 quotes_whole() {
@@ -1569,6 +1577,7 @@ quotes_whole() {
   printf '%s\n' "$2" | while IFS= read -r line; do
     printf '%s\n' "$OUT" | grep -qxF "  $line" || printf 'x\n'
   done | grep -q x && fail "$1: a quoted lint directive must stay whole: $2"
+  lint_lifted "$1 $2"
   printf '%s\n' "$OUT" >"$lr/quoted/q$quoted_n.md"
 }
 HEADS='<!-- markdownlint-configure-file { "MD043": { "headings": ["# None"] } } -->'
@@ -1595,13 +1604,14 @@ quotes_whole --grounds-file "$HEADS <!-- markdownlint-enable -->"
 SETEXT='<!-- markdownlint-configure-file { "MD003": { "style": "setext" } } --> <!-- markdownlint-enable -->'
 quotes_whole --ask-file "$SETEXT"
 quotes_whole --grounds-file "$SETEXT"
-# The settings themselves, for a host without the linter.
-[ "$(printf '%s\n' "$OUT" | grep -cx '<!-- markdownlint-disable -->')" -eq 2 ] \
-  || fail "a record quoting a lint directive must turn the lint off below each quote"
-[ "$(printf '%s\n' "$OUT" | grep -cx '<!-- markdownlint-disable-file -->')" -eq 1 ] \
-  || fail "a record quoting a lint directive must turn the lint off above the quotes"
+# The comment's end right after the name, and a no-break space on either side.
+NBSP=$(printf '\302\240')
+quotes_whole --ask-file '<!--markdownlint-enable-->'
+quotes_whole --ask-file "<!--${NBSP}markdownlint-configure-file${NBSP}{ \"MD041\": true } -->"
+printf '%s\n' "$SETEXT" >"$in/quoted.txt"
 run_render file --public-summary-file "$in/quoted.txt"
 [ "$RC" -eq 0 ] || fail "render of a public summary quoting a lint directive exited $RC: $ERR"
+lint_lifted --public-summary-file
 printf '%s\n' "$OUT" >"$lr/quoted/public.md"
 if [ -n "$ML" ] && (cd "$lr" && "$ML" --version) >/dev/null 2>&1; then
   (cd "$lr" && "$ML" "quoted/*.md") >"$tmp/ml.out" 2>&1 \
@@ -1612,6 +1622,7 @@ fi
 {
   printf 'Keep the <!-- markdownlint-disable MD001 --> line.\nDocument the markdownlint-enable comment.\n'
   printf '<!-- see markdownlint-enable in the docs -->\n<!-- a note\nabout the markdownlint-configure-file comment -->\n'
+  printf '<!-- markdownlint-enabled -->\n<!-- markdownlint-enable-files -->\n<!-- markdownlint-configure-files {} -->\n'
 } >"$in/quoted.txt"
 run_render file --ask-file "$in/quoted.txt"
 [ "$RC" -eq 0 ] || fail "render of an ask naming the linter exited $RC: $ERR"

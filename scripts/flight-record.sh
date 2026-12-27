@@ -759,9 +759,10 @@ render_to() {
   _lint_off=0
   # On one line: markdownlint lets a line break stand after the comment opens,
   # or any other blank, non-ASCII ones included. Every byte but the printable
-  # ASCII ones counts as a blank here.
+  # ASCII ones counts as a blank here. A blank or the comment's end closes the
+  # name, so a longer word is not one.
   if [ "$home" = file ] && cat "$stmt" "$work/grounds" | tr '\n' ' ' \
-    | grep -Eiq '<!--[^!-~]*markdownlint-(enable|configure-file)'; then
+    | grep -Eiq '<!--[^!-~]*markdownlint-(enable|enable-file|configure-file)([^!-~]|-->)'; then
     _lint_off=1
   fi
   {
