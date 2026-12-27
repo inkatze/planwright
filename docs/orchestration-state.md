@@ -122,10 +122,14 @@ change.
   shows it on a run that a failed evidence fetch stops (exit 3).
 - Any other change on the branch keeps the task in progress: another file,
   another task's entry, or anything else in the same `tasks.md`. So does a
-  branch that cannot be read or has no single merge base.
+  branch that has no single merge base, or a copy that cannot be read.
 - Where both a local branch and its `origin` copy carry commits, both must read
-  this way, as of the last fetch. An open PR does not change the answer.
-  Completion evidence and a fresh dispatch marker outrank it.
+  this way, as of the last fetch. With an open PR, or when the `gh` query failed,
+  the `origin` copy must be here: work may have been pushed that this checkout
+  has not seen. Without `gh` installed nothing can show an open PR, so a branch
+  that only this checkout has still parks. A task whose PR was closed, or merged
+  into another branch, stays in progress. Completion evidence and a fresh dispatch
+  marker outrank it.
 - It ends as a held branch always did: work committed to the branch makes the
   task in progress, and once the branch is gone the task derives from its
   dependencies again.

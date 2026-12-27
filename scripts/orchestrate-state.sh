@@ -37,8 +37,11 @@
 #               `## Awaiting input` in this bundle's tasks.md (evidence
 #               `awaiting-input`; branch_parked). It holds no place, and a
 #               dep-hold record keeps it from being picked. Completion and a
-#               fresh marker outrank it; a branch that cannot be read, or has
-#               no single merge base, is in progress.
+#               fresh marker outrank it. A branch with a copy that cannot be
+#               read or no single merge base is in progress, and so is one
+#               whose pull request is closed or merged into another branch;
+#               with an open one, or when the gh query failed, its origin
+#               ref must be here too.
 #   ready       no in-progress/completed evidence and every dependency is
 #               completed. A STALE marker (older than the staleness threshold,
 #               branch carrying no commits) no longer holds the task: a crashed
@@ -791,10 +794,24 @@ ref_parked() {
     && spec_parse_entry_change "$scratch/entry-old" "$scratch/entry-new" "$2" 2>/dev/null
 }
 
-# branch_parked <branch> <id>: set parked_why, and succeed, when each copy of
-# the branch with commits beyond base, local and origin's, reads as parked.
+# branch_parked <branch> <id>: set parked_why, and succeed, when every copy of
+# the branch, local and origin's, can be read and each with commits beyond base
+# reads as parked. Work may also sit in a copy that is not here: a pull request
+# must be open to park at all, and with one, or while pull requests cannot be
+# read, origin's copy must be here.
 branch_parked() {
   parked_why=""
+  # Asking for the type reads each tip, so a lost commit or a broken ref is an
+  # error or a line of its own, never a copy left out.
+  bp_refs=$(git -C "$repo_root" for-each-ref --format='%(objecttype) %(refname)' \
+    "refs/heads/$1" "refs/remotes/origin/$1" 2>&1) || return 1
+  case $bp_refs in
+    "commit refs/heads/$1") [ -z "$gh_state" ] && [ "$pr_unread" -eq 0 ] || return 1 ;;
+    "commit refs/remotes/origin/$1" | "commit refs/heads/$1
+commit refs/remotes/origin/$1") ;;
+    *) return 1 ;;
+  esac
+  case $gh_state in '' | OPEN) ;; *) return 1 ;; esac
   if [ "$br_commits" -eq 1 ]; then
     parked_why=$(ref_parked "refs/heads/$1" "$2") || return 1
   fi
@@ -1208,6 +1225,8 @@ for key in $(awk -F"$TAB" '$3 != "u" && !seen[$3]++ { print $3 }' "$list"); do
   else
     load_repo "$root" "repository $(label_of_key "$key")" || lr=$?
   fi
+  pr_unread=0
+  [ "$lr" -ne 3 ] || pr_unread=1
   if [ "$lr" -eq 2 ] && [ "$per_task" -eq 1 ] && [ "$key" != 0 ]; then
     unreadable="$unreadable$key "
     continue

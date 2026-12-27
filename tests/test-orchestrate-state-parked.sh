@@ -471,3 +471,73 @@ assert_task "$(trf_env "$STATE" "$TRF_ROOT/demo")" 1 in-progress branch-commits 
 echo "ok: a branch of another repository is never read as parked"
 
 echo "PASS: test-orchestrate-state-parked.sh"
+# ---------------------------------------------------------------------------
+# 6. Work may sit in a copy of the branch that is not here, or not readable.
+# ---------------------------------------------------------------------------
+repo="$tmp/doubt"
+spec="$repo/specs/demo"
+tasks="$spec/tasks.md"
+MAIN_ENTRIES='(none yet)'
+new_repo "$repo" 1 2 3 4 5 6 7 8 9 10
+gitc "$repo" remote add origin https://example.invalid/demo.git
+
+for id in 1 2 3 4 5 6 7 8 9 10; do
+  on_branch "$id"
+  add_entry "- **Task $id** — question"
+  save "park"
+  case $id in 3 | 4 | 5 | 6 | 8 | 10) track "planwright/demo/task-$id" HEAD ;; esac
+  case $id in
+    6 | 7)
+      echo more >>"$repo/code.txt"
+      save "work"
+      ;;
+  esac
+  gitc "$repo" checkout -q main
+done
+gitc "$repo" branch -q -D planwright/demo/task-5
+lost_tip() {
+  lt_id=$(gitc "$repo" rev-parse --verify "$1")
+  rm -f "$repo/.git/objects/$(printf '%s' "$lt_id" | cut -c1-2)/$(printf '%s' "$lt_id" | cut -c3-)"
+}
+track planwright/demo/task-7 refs/heads/planwright/demo/task-7
+gitc "$repo" update-ref refs/heads/planwright/demo/task-7 refs/heads/planwright/demo/task-7~1
+lost_tip refs/heads/planwright/demo/task-6
+lost_tip refs/remotes/origin/planwright/demo/task-7
+echo unreadable >"$repo/.git/refs/heads/planwright/demo/task-8"
+
+cat >"$tmp/bin/gh" <<EOF
+#!/bin/sh
+[ ! -e "$tmp/gh-fails" ] || exit 1
+case " \$* " in *" --state merged "*) exit 0 ;; esac
+row() { printf 'planwright/demo/task-%s\t%s\t%s\t\t%s\n' "\$@"; }
+row 1 OPEN 21 main
+row 2 MERGED 22 release
+row 3 MERGED 23 release
+row 4 CLOSED 24 main
+row 5 MERGED 25 release
+EOF
+out=$(PATH="$tmp/bin:$PATH" "$STATE" "$spec" 2>/dev/null)
+assert_task "$out" 1 in-progress branch-commits "an open pull request whose branch on origin is not here"
+assert_task "$out" 2 in-progress branch-commits "a pull request merged elsewhere"
+assert_task "$out" 3 in-progress branch-commits "the same with origin's copy here"
+assert_task "$out" 4 in-progress branch-commits "a closed pull request"
+assert_task "$out" 5 in-progress pr-merged-elsewhere "one merged elsewhere with the branch only on origin"
+for record in "merged-elsewhere${TAB}2${TAB}22" "merged-elsewhere${TAB}3${TAB}23" \
+  "closed-pr${TAB}4${TAB}24" "merged-elsewhere${TAB}5${TAB}25"; do
+  printf '%s\n' "$out" | grep -qxF -- "$record" || fail "the record '$record' is missing"
+done
+echo "ok: a pull request parks nothing unless it is open and origin's copy is here"
+
+assert_task "$out" 6 in-progress remote-branch-commits "a local copy whose commit is lost"
+assert_task "$out" 7 in-progress branch-commits "origin's copy with its commit lost"
+assert_task "$out" 8 in-progress remote-branch-commits "a local copy git cannot read"
+assert_task "$out" 9 parked awaiting-input "a local copy alone, no pull request"
+assert_task "$out" 10 parked awaiting-input "two readable copies, no pull request"
+echo "ok: a copy of the branch that cannot be read is never passed over"
+
+: >"$tmp/gh-fails"
+out=$(PATH="$tmp/bin:$PATH" "$STATE" "$spec" 2>/dev/null)
+assert_task "$out" 9 in-progress branch-commits "a local copy alone while pull requests cannot be read"
+assert_task "$out" 10 parked awaiting-input "origin's copy here while pull requests cannot be read"
+echo "ok: while pull requests cannot be read, only a branch with origin's copy here parks"
+

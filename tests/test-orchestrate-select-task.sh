@@ -235,7 +235,8 @@ ask --task 1 "$p"
 answers "version 3: another task's hold is not the named one's" "" 1
 why "version 3: an unresolved repository" 1 "repository"
 
-# Task 2 is parked by the one change on its branch, and its repository fails.
+# Task 2 is parked by the one change on its branch, which origin has too, and its
+# repository fails.
 r="$tmp/v3-parked"
 p="$r/specs/alpha"
 plan "$r" alpha 3 Tasks
@@ -249,6 +250,7 @@ say "$r" alpha '\n- **Task 2** — which way?\n'
 seal "$r"
 gitc "$r" checkout -q main
 gitc "$r" remote add origin https://example.invalid/demo.git
+gitc "$r" update-ref refs/remotes/origin/planwright/alpha/task-2 refs/heads/planwright/alpha/task-2
 states=$("$STATE" "$p" 2>/dev/null)
 for record in "task${TAB}2${TAB}parked${TAB}awaiting-input" "withheld${TAB}2${TAB}own"; do
   case $states in
