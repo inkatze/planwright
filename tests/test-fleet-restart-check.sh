@@ -154,6 +154,7 @@ rc=$?
 [ ! -e "$tmp/once" ] || fail "k6: setup: no digest was asked for"
 [ "$rc" = 3 ] || fail "k6: a digest that fails must be exit 3, got $rc"
 mkdir "$tmp/no-tr"
+# shellcheck disable=SC2016 # expanded by the shim it writes
 printf '#!/bin/sh\n[ "${2-}" != "?" ] || exit 1\nexec "%s" "$@"\n' "$(command -v tr)" >"$tmp/no-tr/tr"
 chmod +x "$tmp/no-tr/tr"
 PATH="$tmp/no-tr:$PATH" take 2>/dev/null
