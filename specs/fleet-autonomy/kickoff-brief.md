@@ -844,3 +844,119 @@ the change this entry re-anchors against.
 Class: expression-only
 Anchor: `54e44b3de7ab2ecb48c6756b2cce9eb062737b07` — computed as
 `scripts/spec-anchor.sh specs/fleet-autonomy`
+
+### Amendment 1 — restart of a frozen session (drafted 2026-12-25, signed off 2026-12-26)
+
+Anchor re-review: pending
+
+The draft parked the anchor until the sign-off; the record closing this entry
+ends the park. It is meaning-class by its content (new requirements and
+decisions, two requirements superseded), and the first amendment of this
+bundle under a number; the earlier entries of this log carry none.
+
+**Direction already given.** On 2026-12-24 the operator chose, among options,
+that planwright may restart a frozen session, with limits: "Yes, with limits
+(Recommended)". The limits are quoted in the Goal of `requirements.md`. That
+settles the direction, not this text.
+
+**What the draft adds.** A session can stay alive and stop: it uses no
+processor time, reads nothing and waits for nobody. The new group `REQ-H`
+lets planwright restart such a session with its conversation, its unsaved
+files and its unread instructions, and never while it waits. REQ-A1.10
+supersedes REQ-A1.3 and REQ-A1.11 supersedes REQ-A1.7, because the two older
+rules excluded such a restart. D-34 to D-41 hold the decisions, D-34
+superseding D-2 and D-5 in part, and D-41 the altitude call. Tasks 16 to 20
+build it, and the test entries follow. It ships only writing down what it
+would have done; turning the restart on is a later decision of the
+operator's. The numbers left free belong to the usage-signal draft on
+`planwright/fleet-autonomy/spec`, which is not part of this amendment.
+
+**The operator's answers of 2026-12-25**, chosen from the page that describes
+the draft. They settle the open choices and are not a sign-off:
+
+- **A new Claude Code version:** the restart goes back to only writing down,
+  and the operator is told, until they turn it on again (D-39, REQ-H1.9).
+- **Counting the seven days:** time in which the setting is off, planwright is
+  paused or nothing watches does not count (D-39, REQ-H1.9).
+- **Sessions in the sandbox:** they are never found frozen; accepted for now
+  (D-35, and the deferred entry in `tasks.md`).
+- **Another settings folder or model address:** no restart, and the operator is
+  told (D-38, REQ-H1.8).
+
+**Lens pass, delta-scoped (2026-12-25).** Artifact class: spec, with the
+human-facing set for the page. Scope: the text of this amendment (REQ-A1.10,
+REQ-A1.11, REQ-H1.1 to REQ-H1.11, D-34 to D-41, Tasks 16 to 20 and their test
+entries). Fan-out: four read-only readers side by side, grouped as correctness
+against the code, consistency within the bundle, security and data loss, and
+the page against the plan. Each finding was then checked again against the
+text and the code. The findings numbered here are the ones that stood.
+
+| Lens (spec set) | Findings | Notes |
+| --- | --- | --- |
+| Contract correctness and internal consistency | 3 | 1: the resumed session has to outlive the pass that resumed it. 4: a pass that died after the fixed message. 5: receipts of a session that ended by itself. |
+| Ambiguity and interpretation forks | 1 | 6: which check interval counts. |
+| Citation and coverage integrity | 1 | 7: Tasks 18 and 19 each lacked one requirement they build. Every requirement of the amendment has a task and a test entry. |
+| Dead verification paths | none | Every test entry can run on the stand-in session; the `[manual]` ones are owned by Tasks 16 and 20. |
+| Decision-domain gaps | none | Concurrency (REQ-H1.11), secrets and configuration (REQ-H1.7 to REQ-H1.9), observability (audit lines, notices) and reuse of an existing seam (D-38) are all decided. |
+| Testability | none | Each `Done when:` can be evaluated; where the harness may not allow it (a message from another session), the task stops and raises it. |
+| Cross-file consistency | 1 | 3: when `steer` opens again. Foreign citations read and confirmed: core-rewrite REQ-F1.5 and REQ-H1.12 to REQ-H1.15, autopilot-reflex REQ-H1.1. |
+| Documentation and glossary drift | none | Older sentences of the bundle stay true; the superseded requirements and D-2 and D-5 are marked on both sides. |
+| Rendered-content safety, data hygiene | 1 | 2: what a notice may hold. The amendment's own text discloses nothing private. |
+| Performance; concurrency; error handling (code lenses) | n/a | Nothing in a plan runs. The races and failures the plan describes were read under contract correctness. |
+| Human-facing set (the page) | none | Every sentence matches the plan. |
+
+| # | Finding | Disposition |
+| --- | --- | --- |
+| 1 | D-38 has the keeper's watch pass resume the session, and the loop behind that pass ends its whole process group when it is stopped. | Applied: D-38, Task 19 and the REQ-H1.8 test entry say the session outlives that loop. Consistent with the accepted decisions. |
+| 2 | REQ-H1.7 asked for a notice that carries an instruction's text. | Applied: REQ-H1.7 and its test entry. A notice or audit line names the instruction and the place its text is kept; REQ-H1.10, REQ-H1.11, Task 19 and the REQ-H1.11 test entry say "naming" to match. Changes a requirement. |
+| 3 | REQ-H1.8 and its test entry gave two moments at which `steer`, launch, `recover` and `relaunch` open again. | Applied: REQ-H1.8 and Task 17 follow the test entry. Changes a requirement. |
+| 4 | REQ-H1.11 read a pass that died after the fixed message both as half-way and as one the next pass goes on with. | Applied: REQ-H1.11 names the pass that died before that message. Consistent with the rest. |
+| 5 | REQ-H1.11 did not say what happens to settled receipts when the session ends by itself before the stop. | Applied: REQ-H1.11 and its test entry; the receipts of unread instructions are taken back. Changes a requirement. |
+| 6 | "Twice the check interval" could mean the configured interval or the one in force. | Applied: REQ-H1.5 and REQ-H1.9 say the one in force. Wording. |
+| 7 | Task 18 builds REQ-H1.4's length setting and Task 19 builds REQ-H1.7's release without citing them. | Applied: both citations. Wording. |
+| 8 | A plan-step session's launch record names no owner and no kind. | Declined: the launch records its parent session, and a worker's launches are its steps, so both can be read. D-37 covers the session only when its record names the owner. |
+| 9 | When a copy is not known to be sent, the instructions after it still go out. | Declined: D-38 decided that such a copy is not sent again and a person is told. The case needs a pass that dies between two adjacent writes. |
+| 10 | REQ-H1.9 refuses the whole setting from a repository's layer; D-39, Task 18 and the test entry name only `on`. | Declined: no contradiction. The requirement is the wider rule, and the others name its important case. |
+| 11 | REQ-F1.3 pauses every action, while REQ-H1.11 finishes a restart that is past its stop. | Declined: REQ-H1.11 states the case and its test entry covers it. Nothing new begins under the pause. |
+| 12 | No test entry names the recorded versions of Claude Code and planwright. | Declined: REQ-H1.8 has its task and its entry, and every resume goes through the launch that writes the record. |
+
+**Kickoff check items.**
+
+- **Altitude:** triggered, and recorded as D-41. It is cited from the Goal,
+  and the tasks match it (mechanism with settings, one doctrine pointer).
+- **Ship-gate:** the amendment names no out-of-band fix. What it leaves for
+  later has a gated entry under Deferred.
+- **Enforcement (`scripts/enforcement-lens.sh`):** no flag on a requirement of
+  this amendment.
+
+**Checks on the corrected text.** Before the sign-off,
+`scripts/spec-validate.sh specs/fleet-autonomy` gave no error and one warning:
+this entry, then the open draft.
+
+**Sign-off** (2026-12-26, the operator's own words from the hub's picklist,
+relayed by mission control). Asked: "Do you sign the plan 'Restarting a frozen
+session', as the page describes it, with your four answers of 25 December in
+it?" Answer: "Yes, I sign". The question named commit
+`a9c2bc988f9ceb823007f276317c39367f921061`.
+
+It said what a yes means: planwright may build this, "within the limits on the
+page"; building can start once the operator has merged the plan; once
+installed it "only writes down what it would have done"; and the yes "does not
+turn on any restart, and nothing turns itself on later". It also named the
+corrections that change a requirement (findings 2, 3 and 5 above), each in
+plain words. It did not list the declined findings (8 to 12); those
+dispositions are the review's, with the reasons given above.
+
+The sign-off covers this amendment and nothing else. Recording it moved
+`Last reviewed:` to 2026-12-26 on the four spec files, each touched by this
+amendment, and changed no other text in them. The class follows the rule that
+additions count as meaning-class; the question did not ask for it.
+
+Not checked: nothing was built or run against this text, since the amendment
+changes no program.
+
+Class: meaning
+Lens-pass: recorded above (this entry), delta-scoped, every finding
+dispositioned 2026-12-25.
+Anchor: `94f7542661f0398d059118cf89b31fac58d34508` — computed as
+`scripts/spec-anchor.sh specs/fleet-autonomy`
