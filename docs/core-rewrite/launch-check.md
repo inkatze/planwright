@@ -68,9 +68,12 @@ pass that cannot be recorded refuses the launch. It takes no launch past the
 - `admit` prints `admitted`, or `refused<TAB><message>` and exits 4. It judges
   by the launch rules too where they are on. Below `admitted` stand
   `rules<TAB>off` where they are not, and the launch's purpose, as `goal`,
-  `reason` or `reason-held` and its value. A core older than the rules refuses
-  their arguments as usage; the script then asks it again without them, unless
-  the rules ever decided in that fleet home.
+  `reason` or `reason-held` and its value, and `dispatch<TAB>taken` where a
+  dispatch was recorded for the launch on another host's word. `--placed` names
+  the branch the session is placed on, for the rules, where `--branch` names
+  another. A core older than the rules refuses their arguments as usage; the
+  script then asks it again without them, unless the rules ever decided in that
+  fleet home.
 - `holds` prints a line for `usage` and `bound`, `<input><TAB><state><TAB><why>`,
   and exits 4 when either holds. The state is `off`, `clear`, `held` or
   `unreadable`.

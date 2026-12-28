@@ -477,7 +477,6 @@ func TestAReasonIsHeldHereForALaunchElsewhere(t *testing.T) {
 	}
 }
 
-// watches has a launch the switch let go seen by the trial.
 // core-rewrite REQ-G1.16: a launch sent to another host with nothing given is
 // for what this host has on record, a reason's words staying here.
 func TestALaunchSentElsewhereCarriesWhatItsWorkIsFor(t *testing.T) {
@@ -505,6 +504,7 @@ func TestALaunchSentElsewhereCarriesWhatItsWorkIsFor(t *testing.T) {
 	}
 }
 
+// watches has a launch the switch let go seen by the trial.
 func (d *rulesDesk) watches(more ...string) (stderr string) {
 	d.t.Helper()
 	rc, out, errw := d.call(append([]string{"watch", "--by", "launcher", "--fleet", d.fleet, "--program", "alpha", "--name", launchName, "--kind", "worker"}, more...)...)

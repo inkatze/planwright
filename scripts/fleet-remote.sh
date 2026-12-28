@@ -53,7 +53,10 @@ Verbs (each runs on the remote host, through its own planwright and tools):
                                 words of a --reason stay on this host, written
                                 to its decision log before anything is sent,
                                 and the remote is told only which launch holds
-                                them. A launch whose --scope names a signed
+                                them. Once the launch rules have decided here,
+                                a launch given neither is sent with what this
+                                host has on record for its work, in the same
+                                way. A launch whose --scope names a signed
                                 task that this host dispatched, by the record of
                                 the repository the current directory is in,
                                 tells the remote so (--dispatched). The brief
