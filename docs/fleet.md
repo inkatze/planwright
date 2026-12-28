@@ -1756,7 +1756,8 @@ difference, so the restart is refused. That holds for:
   one of those five variables, `NODE_OPTIONS`, `HOME`, `CLAUDE_PLUGIN_ROOT`,
   `CLAUDE_PROJECT_DIR`, `CLAUDE_CODE_PLUGIN_DIRS`,
   `CLAUDE_CODE_PLUGIN_CACHE_DIR` or `CLAUDE_CONFIG_DIR`;
-- an installed plugin whose entry names no `installPath`;
+- an installed plugin that no settings file switches off and whose entry names
+  no `installPath`;
 - a hook command in any but a plain form.
 
 Plain is a script by its whole path outside of the system's own folders, or
@@ -1800,10 +1801,10 @@ name of a plugin, a skill or a folder. The owner, the model, the effort and the
 arguments given after `--` are kept as they were given, a path among them
 included, because the resume needs them back. The state directory is readable by
 its owner only. The key is `launch-record.key` in the fleet home, made by the
-first launch or relaunch that needs it; without it no session launched before
-can be brought back this way. A managed settings folder in another place than
-Claude Code's own is named by `PLANWRIGHT_MANAGED_SETTINGS_DIR`, which adds that folder to the
-comparison.
+first launch, recover or relaunch that needs it; without it no session launched
+before can be brought back this way. A managed settings folder in another place
+than Claude Code's own is named by `PLANWRIGHT_MANAGED_SETTINGS_DIR`, which adds
+that folder to the comparison.
 
 **What it checks before the stop.** The conversation file has to hold the
 launch message and has to show, for each steer, whether the session read it. A
