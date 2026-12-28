@@ -7,7 +7,8 @@
 #       them leaves the restart half-way. They are recorded with a ps that
 #       takes no -ww and cuts the arguments too, where there is a procfs.
 #   i2 (REQ-H1.7, REQ-H1.8): a part of the launch record that differs after the
-#       resume holds the messages back and is named.
+#       resume holds the messages back and is named, with a diff that writes
+#       the unified form alone too.
 #   i3 (REQ-H1.7): so does an instruction nobody can tell about once the session
 #       has ended.
 unset CDPATH
@@ -91,7 +92,8 @@ if [ -e "$tmp/armed" ] && [ ! -e "$wdir/worker.pid" ]; then
 fi
 exec "$(command -v git)" "\$@"
 EOF
-chmod +x "$tmp/hook/git"
+printf '#!/bin/sh\nexec "%s" -u "$@"\n' "$(command -v diff)" >"$tmp/hook/diff"
+chmod +x "$tmp/hook/git" "$tmp/hook/diff"
 cp "$claude/settings.json" "$tmp/settings"
 : >"$tmp/armed"
 rc=0

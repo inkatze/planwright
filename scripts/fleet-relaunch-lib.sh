@@ -725,10 +725,11 @@ relaunch_as_launched() {
   al_diff=$(/bin/sh "$RESTART_CHECK" compare "$rd/before" "$rx_cwd" "$conv" </dev/null) || al_rc=$?
   [ "$al_rc" -le 1 ] || al_diff='what was recorded before the stop, which cannot be compared'
   al_rc=0
-  diff "$rd/launch-record" "$dir/launch-record" >"$rd/launch-diff" || al_rc=$?
+  # -U 0, for busybox diff writes no other form than the unified one.
+  diff -U 0 "$rd/launch-record" "$dir/launch-record" >"$rd/launch-diff" || al_rc=$?
   { [ "$al_rc" -le 1 ] \
-    && awk -F '\t' '/^[<>] (part|arg|field)/ && $2 != "planwright" {
-        sub(/^[<>] /, "", $1); print "the launch record: " ($1 == "arg" ? "arguments" : $2)
+    && awk -F '\t' '/^[-+](part|arg|field)/ && $2 != "planwright" {
+        sub(/^[-+]/, "", $1); print "the launch record: " ($1 == "arg" ? "arguments" : $2)
       }' "$rd/launch-diff" >"$rd/launch-parts" && al_parts=$(sort -u "$rd/launch-parts"); } \
     || al_parts='the launch record, which cannot be compared'
   al_all=$(printf '%s\n%s\n' "$al_diff" "$al_parts" | awk 'NF { s = s (n++ ? ", " : "") $0 } END { print s }') \
