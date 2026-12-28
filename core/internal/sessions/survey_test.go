@@ -82,6 +82,16 @@ func gone(n int) *started {
 	return &started{record: store.Process{ID: proc.ID{PID: pid, Start: "gone"}, PGID: pid, Root: "/plugin/1"}}
 }
 
+// second adds another worktree to the repository, clean and pushed as the first
+// is.
+func (r repo) second() string {
+	r.t.Helper()
+	dir := filepath.Join(filepath.Dir(r.worktree), "task-2")
+	r.git(r.main, "worktree", "add", "-q", "-b", "two", dir)
+	r.git(dir, "push", "-q", "-u", "origin", "two")
+	return dir
+}
+
 // A pass judges every worker by one look at each worktree, however many
 // workers name it: where all have exited, the git commands and the searches of
 // the process table do not grow with them, and the process of each is read
@@ -119,28 +129,38 @@ func TestAPassLooksAtAWorktreeOnce(t *testing.T) {
 // Who holds a worktree is asked again for a worker registered at another time,
 // where that decides.
 func TestWhoHoldsAWorktreeIsAskedForTheWorker(t *testing.T) {
-	for apart, searches := range map[time.Duration]int{time.Second: 2, 0: 1} {
+	runs := start(t, t.TempDir(), "ownerless", alone)
+	for _, c := range []struct {
+		name     string
+		apart    time.Duration
+		worker   *started
+		searches int
+	}{
+		{"unclear, at another time", time.Second, nil, 2},
+		{"unclear, at the same time", 0, nil, 1},
+		{"running, at another time", time.Second, runs, 2},
+	} {
 		r := newRepo(t)
 		y := newYard(t, &r)
 		y.c.Live = false
 		h := y.counted()
 		y.worker("boss", "mc", "", nil)
-		h.unclear[y.clock.Now()] = apart != 0
+		h.unclear[y.clock.Now()] = c.apart != 0
 		y.worker("exited", "boss", r.worktree, gone(0))
-		y.clock.Advance(apart)
-		y.worker("ownerless", "boss", r.worktree, nil)
+		y.clock.Advance(c.apart)
+		y.worker("ownerless", "boss", r.worktree, c.worker)
 		y.must(y.s.Retire(t.Context(), "boss"))
 		got := y.pass()
 		if len(got) != 2 {
-			t.Errorf("registered %v apart: logged %+v", apart, got)
+			t.Errorf("%s: logged %+v", c.name, got)
 		}
 		for _, l := range got {
 			if l.Outcome != store.WouldCollect {
-				t.Errorf("registered %v apart: logged %+v", apart, l)
+				t.Errorf("%s: logged %+v", c.name, l)
 			}
 		}
-		if y.trees.looks != 1 || h.holdings != searches {
-			t.Errorf("registered %v apart: %d looks, %d searches", apart, y.trees.looks, h.holdings)
+		if y.trees.looks != 1 || h.holdings != c.searches {
+			t.Errorf("%s: %d looks, %d searches", c.name, y.trees.looks, h.holdings)
 		}
 	}
 }
@@ -196,21 +216,24 @@ func TestAWorkerThatReadAsExitedIsAskedForOnceUnclear(t *testing.T) {
 }
 
 // Of two workers in one worktree, each holds it for the other, whichever of
-// them it was looked at for.
+// them it was looked at for. That settles it, so no process is searched for
+// again.
 func TestTwoWorkersHoldAWorktreeForEachOther(t *testing.T) {
 	r := newRepo(t)
 	y := newYard(t, &r)
 	y.c.Live = false
+	h := y.counted()
 	y.worker("boss", "mc", "", nil)
 	y.worker("a", "boss", r.worktree, nil)
+	y.clock.Advance(time.Second)
 	y.worker("b", "boss", r.worktree, nil)
 	y.must(y.s.Retire(t.Context(), "boss"))
 	got := y.pass()
-	if len(got) != 2 || y.trees.looks != 1 {
-		t.Errorf("%d looks, logged %+v", y.trees.looks, got)
+	if len(got) != 2 || y.trees.looks != 1 || h.holdings != 1 {
+		t.Errorf("%d looks, %d searches, logged %+v", y.trees.looks, h.holdings, got)
 	}
 	for _, l := range got {
-		if l.Outcome != store.LeftAlone || !strings.Contains(l.Reason, "a process holds its worktree") {
+		if l.Outcome != store.LeftAlone || !strings.Contains(l.Reason, "but a process holds its worktree open") {
 			t.Errorf("logged %+v", l)
 		}
 	}
@@ -233,7 +256,11 @@ func TestAFailedLookIsNotKept(t *testing.T) {
 		failed := y.c.Pass(t.Context())
 		got, err := y.s.Collections(t.Context(), y.clock.Now())
 		y.must(err)
-		if fails := looks == 2; (failed != nil) != fails || (len(got) == 0) != fails || y.trees.looks != looks {
+		logged := 2
+		if looks == 2 {
+			logged = 0
+		}
+		if (failed != nil) != (logged == 0) || len(got) != logged || y.trees.looks != looks {
 			t.Errorf("%s: %d looks, logged %+v, %v", dir, y.trees.looks, got, failed)
 		}
 		for _, l := range got {
@@ -244,21 +271,51 @@ func TestAFailedLookIsNotKept(t *testing.T) {
 	}
 }
 
+// Each worktree is judged by the look at it, not by a look at another.
+func TestEachWorktreeIsJudgedByItsOwnLook(t *testing.T) {
+	r := newRepo(t)
+	changed := r.second()
+	if err := os.WriteFile(filepath.Join(changed, ".gitignore"), []byte("changed\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	y := newYard(t, &r)
+	y.c.Live = false
+	y.worker("a", "mc", r.worktree, gone(0))
+	y.worker("b", "mc", changed, gone(1))
+	y.worker("c", "mc", r.worktree, gone(2))
+	got := y.pass()
+	if len(got) != 3 || y.trees.looks != 2 {
+		t.Fatalf("%d looks, logged %+v", y.trees.looks, got)
+	}
+	for _, l := range got {
+		if l.Session == "b" {
+			if l.Outcome != store.LeftAlone || !strings.Contains(l.Reason, "uncommitted changes") {
+				t.Errorf("logged %+v", l)
+			}
+		} else if l.Outcome != store.WouldCollect {
+			t.Errorf("logged %+v", l)
+		}
+	}
+}
+
 // One survey lists the workers once to judge by, and a new one, as an act
 // takes, lists them again.
 func TestTheWorkersAreListedOnceToJudgeBy(t *testing.T) {
 	r := newRepo(t)
-	other := filepath.Join(filepath.Dir(r.worktree), "task-2")
-	r.git(r.main, "worktree", "add", "-q", "-b", "two", other)
-	r.git(other, "push", "-q", "-u", "origin", "two")
+	other := r.second()
 	y := newYard(t, &r)
 	y.worker("w", "mc", r.worktree, gone(0))
+	looks := 0
 	free := func(dir string, seen *survey) Fact {
 		t.Helper()
+		looks++
 		w, err := y.s.Worker(t.Context(), "w")
 		y.must(err)
 		tree, err := y.c.tree(t.Context(), *w, dir, proc.Exited, seen)
 		y.must(err)
+		if y.trees.looks != looks {
+			t.Errorf("%d looks, want %d", y.trees.looks, looks)
+		}
 		return tree.Free
 	}
 	seen := &survey{}
@@ -289,7 +346,7 @@ func TestAnActListsTheWorkersAgain(t *testing.T) {
 			}
 		}
 		got := y.pass()
-		if len(got) == 0 || got[0].Session != "w" || got[0].Outcome != store.LeftAlone || !strings.Contains(got[0].Reason, "holds its worktree") || !present(r.worktree) {
+		if len(got) == 0 || got[0].Session != "w" || got[0].Outcome != store.LeftAlone || !strings.Contains(got[0].Reason, "but a process holds its worktree open") || !present(r.worktree) {
 			t.Errorf("a worker came at look %d: logged %+v; the worktree is there: %t", look, got, present(r.worktree))
 		}
 	}
@@ -309,33 +366,85 @@ func TestARunningWorkerIsNotEndedByAnOldListing(t *testing.T) {
 			y.worker("late", "mc", r.worktree, nil)
 		}
 	}
-	y.one(store.LeftAlone, "a process holds its worktree")
+	y.one(store.LeftAlone, "but a process holds its worktree open")
 	if y.trees.looks != 2 || !alive(s.ids[0]) || len(y.host.sent) != 0 || !present(r.worktree) {
-		t.Errorf("%d looks; the worker runs: %t; the worktree is there: %t", y.trees.looks, alive(s.ids[0]), present(r.worktree))
+		t.Errorf("%d looks; the worker runs: %t; signals sent: %v; the worktree is there: %t", y.trees.looks, alive(s.ids[0]), y.host.sent, present(r.worktree))
 	}
 }
 
-// An act that fails part way leaves nothing seen before it to judge by.
+// An act that fails part way, before the worktree is removed or after, leaves
+// nothing seen before it to judge by.
 func TestAnActThatFailsLeavesNoLookBehind(t *testing.T) {
-	r := newRepo(t)
-	y := newYard(t, &r)
-	y.worker("w0", "mc", r.worktree, gone(0))
-	y.worker("w1", "mc", r.worktree, gone(1))
-	refuse := errors.New("the registry cannot be written")
-	y.c.Close = func(_ context.Context, id string) error {
-		if id == "w0" {
+	refuse := errors.New("refused once")
+	for _, c := range []struct {
+		name string
+		fail func(y *yard, once func() error)
+		want []bool
+	}{
+		{"before the worktree is removed", func(y *yard, once func() error) {
+			y.c.Home = func(context.Context, string) (string, error) { return y.home, once() }
+		}, []bool{false, false, false, false, false, false}},
+		{"after it is removed", func(y *yard, once func() error) {
+			y.c.Close = func(context.Context, string) error { return once() }
+		}, []bool{false, false, false, true, true}},
+	} {
+		r := newRepo(t)
+		y := newYard(t, &r)
+		y.worker("w0", "mc", r.worktree, gone(0))
+		y.worker("w1", "mc", r.worktree, gone(1))
+		refused := false
+		c.fail(y, func() error {
+			if refused {
+				return nil
+			}
+			refused = true
 			return refuse
+		})
+		var found []bool
+		y.trees.then = func(_ int, seen *Tree) { found = append(found, seen != nil && seen.Gone) }
+		y.clock.Advance(y.c.Interval)
+		if err := y.c.Pass(t.Context()); !errors.Is(err, refuse) {
+			t.Errorf("%s: the pass ended with %v", c.name, err)
 		}
-		return nil
+		if !slices.Equal(found, c.want) {
+			t.Errorf("%s: the looks found it gone: %v, want %v", c.name, found, c.want)
+		}
 	}
-	var found []bool
-	y.trees.then = func(_ int, seen *Tree) { found = append(found, seen.Gone) }
-	y.clock.Advance(y.c.Interval)
-	if err := y.c.Pass(t.Context()); !errors.Is(err, refuse) {
-		t.Errorf("the pass ended with %v", err)
+}
+
+// An act leaves nothing seen of any worktree to judge by, nor the listing of
+// the workers.
+func TestAnActLeavesNoLookAtAnotherWorktree(t *testing.T) {
+	r := newRepo(t)
+	other := r.second()
+	write := func(s string) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(other, ".gitignore"), []byte(s), 0o600); err != nil {
+			t.Fatal(err)
+		}
 	}
-	if want := []bool{false, false, false, true, true}; !slices.Equal(found, want) {
-		t.Errorf("the looks found it gone: %v, want %v", found, want)
+	write("changed\n")
+	y := newYard(t, &r)
+	y.worker("boss", "mc", "", nil)
+	y.worker("a", "mc", other, gone(0))
+	y.worker("b", "mc", r.worktree, gone(1))
+	y.worker("c", "boss", other, nil)
+	y.must(y.s.Retire(t.Context(), "boss"))
+	// The first two looks judge a and b, and the third is the act's on b.
+	y.trees.then = func(n int, _ *Tree) {
+		if n == 3 {
+			write("cache/\n")
+			y.worker("late", "mc", other, nil)
+		}
+	}
+	got := y.pass()
+	if len(got) != 3 || got[0].Session != "a" || got[0].Outcome != store.LeftAlone || got[1].Session != "b" || got[1].Outcome != store.Collected ||
+		got[2].Session != "c" || got[2].Outcome != store.LeftAlone || !strings.Contains(got[2].Reason, "but a process holds its worktree open") {
+		t.Errorf("logged %+v", got)
+	}
+	// The act looks twice, and c is judged by a look of its own.
+	if y.trees.looks != 5 {
+		t.Errorf("%d looks", y.trees.looks)
 	}
 }
 
@@ -348,7 +457,7 @@ func TestAPassThatActsLooksAgain(t *testing.T) {
 		y.worker("w"+strconv.Itoa(i), "mc", r.worktree, gone(i))
 	}
 	var found []bool
-	y.trees.then = func(_ int, seen *Tree) { found = append(found, seen.Gone) }
+	y.trees.then = func(_ int, seen *Tree) { found = append(found, seen != nil && seen.Gone) }
 	got := y.pass()
 	for _, l := range got {
 		if l.Outcome != store.Collected {
