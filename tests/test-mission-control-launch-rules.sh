@@ -242,7 +242,7 @@ try worker spec:unwritten --goal fast-ci
 rm -f "$tmp/bin/git"
 chmod 500 "$reg"
 if hermetic_access_denied w "$reg"; then
-  [ "$RC" = 2 ] && [ ! -e "$tmp/rec-spec:unwritten/argv" ] && case $ERR in *"cannot record what $NAME is for"*) true ;; *) false ;; esac \
+  [ "$RC" = 2 ] && [ ! -e "$tmp/rec-spec:unwritten/argv" ] && case $ERR in *"cannot record the worktree of $NAME"*) true ;; *) false ;; esac \
     && ok "nor does one start whose row cannot hold it" || fail "an unwritable row: exit $RC: $ERR"
 else
   echo "skip: a row that cannot be written: this user still writes under mode 500"
