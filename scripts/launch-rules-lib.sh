@@ -54,7 +54,8 @@ launch_purpose_arg() {
   [ -z "$lr_why" ]
 }
 
-# launch_purpose_given: 0 when the caller gave any of them.
+# launch_purpose_given: 0 when the caller gave --goal, --reason, --reason-held
+# or --queued.
 launch_purpose_given() { [ -n "$LP_GOAL$LP_REASON$LP_HELD$LP_QUEUED" ]; }
 
 # launch_rules_told <answer>: lr_goal, lr_reason and lr_held, what the core

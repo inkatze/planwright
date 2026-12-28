@@ -281,7 +281,8 @@ host-wide bound counts it. Every stream-json session holds its own handle as
 PLANWRIGHT_SESSION_HANDLE for this. Run it twice around the dispatch:
 --plan first prints the worker's name and owner (the dispatch launches under
 that name with PLANWRIGHT_TOWER_ID set to that owner), then, once the worker
-runs, the plain form writes the row, refused unless the worker's runtime
+runs, the plain form writes the row, with the --goal or --reason the dispatch
+was recorded for, refused unless the worker's runtime
 directory records <name> as its parent, the worker profile and <scope>. A
 launch of this launcher's own records no parent. /orchestrate's meta step
 (scripts/orchestrate-meta-step.sh) runs both.

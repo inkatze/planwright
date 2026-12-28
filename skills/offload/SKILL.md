@@ -147,7 +147,7 @@ By the selected rung:
   instead of `offload-dispatch.sh`, the files being the tower's own temp
   files, removed after it returns; the summary file goes in only when the
   petition carries one, and the ask is then kept private to the brief: it
-  counts live flights, mints the id, writes the worker brief, places the
+  mints the id, counts live flights, writes the worker brief, places the
   worktree, and emits the report, whose keys are its own (no `status` row;
   the script header lists them). Exit 3 with a `declined` line is the
   concurrency bound's decline: relay its re-ask line and dispatch nothing

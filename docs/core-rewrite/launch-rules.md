@@ -3,12 +3,20 @@
 What a launch is refused for beside the [launch check](launch-check.md)'s own
 inputs, judged in the core (`core/internal/launchrules`). Its live switch,
 `launch-rules`, is off when it merges, and works whether or not the launch
-check's is on. While it is off a launch reads the switch and nothing else, and is
-never refused. Once it has started, the trial judges it and records what it is
+check's is on. The kill switch lifts the rules with the rest of the core. While
+the switch is off a launch reads it and nothing else, and is never refused. Once
+the rules have decided in a fleet home, `mission-control/launch-rules-live`
+marks it: a switch that cannot be read counts as on there, and as off before. A
+launch that would be the first they decide is refused where the mark cannot be
+left.
+
+Once a launch has started, the trial judges it and records what it is
 for, beside it and with nothing waiting: a launch that failed, a flight the
 bound declined and a dry run are not in the trial, and one whose judging is cut
 short is not either. One that started as the rules came into force is recorded
-and not in the trial.
+and not in the trial. What counts against the rules is a refusal of a launch on
+their own list of those that must pass (`MustAllow`), and the switch turns on
+only while each launch on it does.
 
 Three scripts ask before they start or place anything, each refusing with an
 exit of its own: `scripts/mission-control-launch.sh` 4,
@@ -24,8 +32,8 @@ A launch whose settings profile may change a repository, or that has none,
 names the goal it moves with `--goal <name>` or says why it moves none with
 `--reason "<words>"`. A mission control, a tower and an orchestrator are not
 asked. The operator's own ask is a reason, and the launch states it:
-`--operator-asked` does not take a launch past this. A reason without a letter
-or a digit is none.
+`--operator-asked` does not take a launch past this. A reason is one line of
+plain text, at most 1000 bytes; one without a letter or a digit is none.
 
 | Given | Passes when |
 | --- | --- |
@@ -78,7 +86,8 @@ launch whose purpose cannot be recorded is refused. A secret in a reason is
 masked there.
 
 A launch queued under the usage hold (`scripts/mc-usage.sh enqueue`) is judged
-when it is queued, and replayed with what it was queued with. Its entry, which
+for its purpose when it is queued, and replayed with what it was queued with;
+whether it would start a signed task is judged at the replay. Its entry, which
 only this account reads, holds a reason as it was given until it is replayed.
 
 A reason's words stay on the host where they were given. A launch sent to
@@ -101,7 +110,9 @@ the task in either place:
 - an `/execute-task` line that opens its brief, a flight's ask or an offload's
   petition. A line quoted further down starts nothing. A line that names no
   spec takes that of the launch's branch, and is unreadable where that names
-  none, as is a command whose line does not end within 64 KiB.
+  none. So is one that names no task, a malformed one or tasks of more than one
+  plan, and one that does not end within 64 KiB. A venture's `T-<n>` is no
+  signed task.
 
 It passes when the task's dispatch is on record for the launch's branch, when
 the spec is not signed or the task is finished, or when that branch heads an open

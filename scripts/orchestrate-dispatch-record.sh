@@ -13,7 +13,8 @@
 #   <id>    the unit's tasks, in the order its branch names them.
 #   --repo-root  the primary checkout the step runs from, passed to the gate.
 #
-# Output: the core's answer: `off` where its rules never decided, `recorded`
+# Output: the core's answer: `off` where no core answers and its rules never
+# decided, or where they do not decide now and nothing was recorded, `recorded`
 # and a line saying what the unit is for (`goal<TAB><goal>` or
 # `reason<TAB><words>`), `ended`, or `refused<TAB><why>`.
 #

@@ -323,7 +323,8 @@ func (c *launchCall) event(ctx context.Context, a admission.Ask, kind, text stri
 // admit judges the launch: `admitted`, or `refused<TAB><message>`. It judges
 // none where the live mark cannot be left. The launch rules are judged with it:
 // a launch they hold is refused in the one message, without the operator's pass
-// of the other holds being recorded, since it does not start.
+// of the other holds being recorded, since it does not start. That pass is on
+// record already where only the write of the launch's purpose or dispatch fails.
 func (r *rulesCall) admit(ctx context.Context) int {
 	c := r.launchCall
 	if err := leaveMark(filepath.Join(c.fleet, launchMark)); err != nil {

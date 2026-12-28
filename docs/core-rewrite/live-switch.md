@@ -283,8 +283,8 @@ the hook, it migrates an older store and keeps its settings snapshot there.
   `not judged this turn` when the window's setting or the opened store could not
   be read or its switch could not be written, the error on stderr saying why. A
   store that cannot be opened prints only the error, as does a turn over the
-  launch rules whose window's setting or tasks in flight could not be read. A
-  turn naming no slice is refused. A window already raised
+  launch rules whose switch, window's setting or tasks in flight could not be
+  read. A turn naming no slice is refused. A window already raised
   is said again at every turn while it stays open; the `operator-report` event
   is the durable copy, and the session running the go-live task records the
   entry.

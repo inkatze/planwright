@@ -132,7 +132,7 @@ Usage:
       selfcheck. A pass marks the successor verified and prints
       verified<TAB><name><TAB><the self-check line>, preceded by every
       line mc-config.sh doctor prints (override, duty-off, launch-backend,
-      cron, rule-knob, temporary or unknown; an unknown doctor line when
+      cron, rule-knob, temporary, goals-list or unknown; an unknown doctor line when
       it did not run or said nothing), each an operator item to settle; a failure raises an
       item (event handover-failed), prints its item lines and leaves the
       predecessor holding the name
@@ -542,13 +542,14 @@ selfcheck() {
   if [ "$sc_rc" -eq 0 ]; then
     # A pass also surfaces every finding doctor makes: a knob a layer moves,
     # a default duty left off, a launch on another rung, a hand-built cron
-    # line, a rule disagreeing with its knob, a dated or temporary override.
+    # line, a rule disagreeing with its knob, a dated or temporary override, a
+    # goals list not set.
     # Read-only, and never a reason to fail the self-check; a doctor that
     # fails or says nothing is itself a finding, never a clean audit.
     sc_drift=$(/bin/bash "$script_dir/mc-config.sh" doctor --program "$program" 2>/dev/null </dev/null)
     sc_drc=$?
     if [ "$sc_drc" -ne 0 ] || [ -z "$sc_drift" ]; then
-      sc_drift=$(printf 'unknown\tdoctor\tthe drift audit (mc-config.sh doctor) did not run (exit %s), so nothing is known about layers, duties, launches, cron lines, rules or temporary overrides; run it by hand' "$sc_drc")
+      sc_drift=$(printf 'unknown\tdoctor\tthe drift audit (mc-config.sh doctor) did not run (exit %s), so nothing is known about layers, duties, launches, cron lines, rules, temporary overrides or the goals list; run it by hand' "$sc_drc")
     else
       sc_drift=$(printf '%s\n' "$sc_drift" | awk '$0 != "clean"' | mc_clean)
     fi

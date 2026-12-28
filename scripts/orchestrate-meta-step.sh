@@ -87,14 +87,15 @@
 #      verb could not check it; nothing
 #      created, and a lock the gate held released
 #   5  the dispatch record could not be written, here or in the core; lock
-#      released, and a marker the primitive stamped is cleared
+#      released, a marker the primitive stamped cleared, and the core's
+#      record ended
 #   6  the worker launch failed after the record. The marker is cleared so the
 #      unit derives Ready again, and the core's record ended, unless the rung
 #      may hold a worker for the
 #      unit (see launch_failed), which keeps both. The placed worktree is left
 #      for the next dispatch's reconcile.
 #   129, 130, 141, 143  ended by a signal; the lock is released, and a marker
-#      with no launch behind it is cleared
+#      or core record with no launch behind it is cleared
 #
 # Portable POSIX sh (bash 3.2 / BSD tooling); no eval, every token
 # grammar-checked before it reaches a path or a command.

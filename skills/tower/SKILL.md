@@ -244,9 +244,9 @@ unexpanded variable or `$(mktemp)` defers to the prompt), plus a kebab slug,
 the declared home, and the goal the ask moves, else the ask as
 reason. `/offload` picks the rung (REQ-C1.2)
 and places the flight through
-`scripts/flight-dispatch.sh`'s `dispatch`, which counts live flights against
-`max_parallel_units` in the same act (the tower never pre-counts), then mints
-the id, writes the worker brief, and places the isolated worktree on a
+`scripts/flight-dispatch.sh`'s `dispatch`, which mints the id, counts live
+flights against `max_parallel_units` in the same act (the tower never
+pre-counts), then writes the worker brief, and places the isolated worktree on a
 `planwright/flight/<flight-id>` branch. A flight beyond the bound comes back
 declined; relay its re-ask line, nothing is queued (REQ-C1.5). The worker loads
 full doctrine, fires every in-run point per `/execute-task`, renders

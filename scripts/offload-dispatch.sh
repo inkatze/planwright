@@ -47,8 +47,8 @@
 #
 #       --goal names the goal on the operator's list the work moves and
 #       --reason why it moves none. Once the core's launch rules are switched
-#       on (docs/core-rewrite/launch-rules.md) a dispatch under the worker
-#       profile, or under none, gives one or takes that of its work or of the
+#       on (docs/core-rewrite/launch-rules.md) and a goals list is set, a
+#       dispatch under the worker profile, or under none, gives one or takes that of its work or of the
 #       session dispatching it, and is refused with neither (exit 7). Under
 #       the same switch a task of a signed spec, named by --scope or by the
 #       petition's opening /execute-task line, starts only through /orchestrate.
