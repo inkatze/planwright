@@ -276,6 +276,16 @@ else
   echo "skip: a layer directory that cannot be searched needs an unprivileged user"
 fi
 chmod 700 "$T/shut/.claude"
+chmod 000 "$T/shut/.claude/planwright.yml"
+if hermetic_access_denied r "$T/shut/.claude/planwright.yml"; then
+  read_in "$T/shut"
+  warned "a layer file that cannot be read is named"
+  [ "$(printf '%s\n' "$ERR" | wc -l)" -eq 1 ]
+  verdict $? "by the one line alone" "$ERR"
+else
+  echo "skip: a layer file that cannot be read needs an unprivileged user"
+fi
+chmod 600 "$T/shut/.claude/planwright.yml"
 layer machine-local 'not flat'
 read_in "$WT"
 quiet "a malformed layer that does not name the option is not named for it"
@@ -313,11 +323,26 @@ done <<EOF
 {full_suite_command: make check}
 {worker_stack_checks: false, "full_suite_command": make check}
 ${bom}full_suite_command: make check
+--- {a: 1, full_suite_command: make check}
+${bom}{a: 1, full_suite_command: make check}
+!!str full_suite_command: make check
+&a full_suite_command: make check
+{!!str full_suite_command: make check}
+"full_suite\u005fcommand": make check
+{"full_suite\u005fcommand": make check}
 EOF
+layer repo-tracked 'worker_check_commands: "make \w"
+--- # a note
+"worker_stack_checks": false'
+read_in "$WT"
+quiet "a quoted other key, a marker and a backslash in a value are not named for it"
 layer repo-tracked 'full_suite_command: make check'
 layer machine-local '"full_suite_command":'
 read_in "$WT"
 warned "is named where it was to turn the option off"
+layer machine-local '--- {a: 1, full_suite_command: ""}'
+read_in "$WT"
+warned "nor is it lost in a flow mapping behind a document marker"
 layer machine-local ''
 layer adopter '"full_suite_command": make everywhere'
 read_in "$WT"

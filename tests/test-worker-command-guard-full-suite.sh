@@ -201,7 +201,7 @@ STATUS="$INST/scripts/detached-run.sh status $CORPUS_SCRATCH/detached-run.abc123
 assert_allow "a started suite, then a run's status" "$LINE && $STATUS" Bash "$WT"
 assert_allow "a started suite, then a read" "$LINE && git log -1" Bash "$WT"
 assert_allow "a cd into the worktree, then the start" "cd $WT && $LINE" Bash "$WT"
-assert_allow "a step-context export, then the start" "export PLANWRIGHT_STEP_POINT=pre-ci && $LINE" Bash "$WT"
+assert_defer "a step-context export, then the start" "export PLANWRIGHT_STEP_POINT=pre-ci && $LINE" Bash "$WT"
 while IFS= read -r call; do
   name=${call%% *}
   assert_allow "alone: $name" "$INST/scripts/$call" Bash "$WT"
@@ -215,6 +215,50 @@ worker-branch-sync.sh reset origin/$CORPUS_UNIT_BRANCH
 ready-flip.sh flip --flight
 request-reviewer.sh --copilot 5
 tasks-pr-sync.sh demo
+EOF
+
+echo "### a declared line beside a started suite runs no script"
+printf 'x\n' >"$WT/scripts/mine.sh"
+printf 'x\n' >"$WT/scripts/MINE.SH"
+printf 'x\n' >"$WT/build/job"
+under "$(acting beside "bash <path>;python3 <path>;python3 -m <word>;runit <path>;make <word>;$DECL")"
+assert_allow "a check that names no file, then the start" "make check && $LINE" Bash "$WT"
+assert_allow "the start, then a check that names no file" "$LINE && make check" Bash "$WT"
+while IFS= read -r call; do
+  assert_allow "alone: $call" "$call" Bash "$WT"
+  assert_defer "a started suite, then $call" "$LINE && $call" Bash "$WT"
+  assert_defer "$call, then the start" "$call && $LINE" Bash "$WT"
+done <<EOF
+bash scripts/ok.sh
+bash scripts/mine.sh
+bash scripts/MINE.SH
+bash build/job
+python3 build/job
+python3 build/job:3
+python3 -m job
+runit build/job
+make S=ready-flip.sh
+make S=READY-FLIP.SH
+$INST/scripts/compute-route.sh -- git status
+EOF
+
+echo "### without a start, a declared line keeps its verdict"
+under "$(acting nostart "mylint <path>;runit <path>;bash <path>;make <word>;$DECL")"
+while IFS='|' read -r want call; do
+  "assert_$want" "$call" "$call" Bash "$WT"
+done <<EOF
+allow|mkdir build/n && mylint scripts/ok.sh
+allow|touch build/b; mylint scripts/ok.sh
+allow|mylint scripts/ok.sh && rm build/a
+allow|mkdir build/n && mylint f
+allow|mylint scripts/ok.sh
+allow|mylint scripts/mine.sh && make check
+allow|runit build/job && $COMMIT
+allow|make S=other.sh && $COMMIT
+defer|bash scripts/ok.sh && $PUSH
+defer|mylint ../x
+defer|mylint .claude/planwright.yml
+defer|otherlint scripts/ok.sh
 EOF
 
 echo "### of the session recorder's calls, only the path is read unprompted"
