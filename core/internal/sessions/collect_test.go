@@ -489,7 +489,7 @@ func TestWhatWasToldToEndSpeaksForNoWorker(t *testing.T) {
 	y := newYard(t, nil)
 	y.must(y.s.Register(t.Context(), store.Session{ID: "w", Type: "headless-worker", Program: "alpha"}, store.Launch{Launcher: "mc"},
 		store.Registration{Scope: "alpha:task-1", Death: "process 4194305"}, nil))
-	y.must(y.s.RecordTold(t.Context(), "w", []store.Process{{ID: proc.ID{PID: 4194306, Start: "a"}, PGID: 4194306, Root: "/"}}))
+	y.must(y.s.RecordTold(t.Context(), "w", []store.Process{{PID: 4194306, Start: "a", PGID: 4194306, Root: "/"}}))
 	if got := y.pass(); len(got) != 0 {
 		t.Errorf("logged %+v", got)
 	}
@@ -678,11 +678,11 @@ func TestAWorkerLaunchedAgainWhileItsOwnerIsReadRuns(t *testing.T) {
 	y.worker("w", "x", r.worktree, s)
 	was.exit(t)
 	again := false
-	y.c.Sync = func(_ context.Context, only ...string) ([]string, error) {
+	y.c.Sync = func(ctx context.Context, only ...string) ([]string, error) {
 		if y.trees.looks == 2 && slices.Contains(only, "x") && !again {
 			again = true
 			s.exit(t)
-			y.must(y.s.Relaunch(t.Context(), y.host, "w", next.record))
+			y.must(y.s.Relaunch(ctx, y.host, "w", next.record))
 		}
 		return nil, nil
 	}
@@ -692,12 +692,12 @@ func TestAWorkerLaunchedAgainWhileItsOwnerIsReadRuns(t *testing.T) {
 	}
 }
 
-// readAs has every look at the registry find the other worker's line as line
+// readAs has every look at the registry find the line of the worker x as line
 // does from the given look at a worktree on, and as read before that.
-func (y *yard) readAs(other string, from int, line func() (unread bool)) {
+func (y *yard) readAs(from int, line func() (unread bool)) {
 	y.c.Sync = func(_ context.Context, only ...string) ([]string, error) {
-		if y.trees.looks >= from && (len(only) == 0 || slices.Contains(only, other)) && line() {
-			return []string{other}, nil
+		if y.trees.looks >= from && (len(only) == 0 || slices.Contains(only, "x")) && line() {
+			return []string{"x"}, nil
 		}
 		return nil, nil
 	}
@@ -738,9 +738,9 @@ func TestAnOwnerWhoseLineIsUnreadIsNotGone(t *testing.T) {
 			y.worker("x", "mc", "", was)
 			y.worker("w", "x", r.worktree, s)
 			was.exit(t)
-			y.readAs("x", c.from, unreadLine)
+			y.readAs(c.from, unreadLine)
 			if c.back {
-				y.readAs("x", c.from, y.backAs("x", next))
+				y.readAs(c.from, y.backAs("x", next))
 			}
 			y.clock.Advance(y.c.Interval)
 			if err := y.c.Pass(t.Context()); err != nil && !errors.Is(err, errUnread) {
@@ -777,9 +777,9 @@ func TestAWorktreeSharedWithAnUnreadWorkerStays(t *testing.T) {
 			y.worker("x", "mc", r.worktree, other)
 			s.exit(t)
 			other.exit(t)
-			y.readAs("x", c.from, unreadLine)
+			y.readAs(c.from, unreadLine)
 			if c.back {
-				y.readAs("x", c.from, y.backAs("x", next))
+				y.readAs(c.from, y.backAs("x", next))
 			}
 			y.clock.Advance(y.c.Interval)
 			if err := y.c.Pass(t.Context()); err != nil && !errors.Is(err, errUnread) {

@@ -339,7 +339,7 @@ func TestWhoseAProcessIs(t *testing.T) {
 		return proc.Info{PID: pid, Start: "s" + strconv.Itoa(pid), PPID: ppid, PGID: pgid, Started: epoch.Add(-age)}
 	}
 	record := store.Process{PID: 100, Start: "s100", PGID: 100, Seen: epoch}
-	told := store.Process{ID: proc.ID{PID: 200, Start: "s200"}, Kind: store.ProcessTold, PGID: 200, Seen: epoch}
+	told := store.Process{PID: 200, Start: "s200", Kind: store.ProcessTold, PGID: 200, Seen: epoch}
 	self := info(me, 1, me, time.Hour)
 	for name, c := range map[string]struct {
 		all          []proc.Info
