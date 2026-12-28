@@ -124,6 +124,7 @@ if hermetic_access_denied w "$wdir/steers"; then
   refused 'b3: a steer neither kept nor receipted' 3 'the instructions sent to it were not kept'
   cp "$tmp/since" "$wdir/kept/since"
   chmod 500 "$wdir/kept"
+  hermetic_access_denied w "$wdir/kept" || fail "b3: setup: the folder of kept steers can still be written"
   sj -- steer "$w" --message-file "$tmp/steer" >"$tmp/out" 2>"$tmp/err" || fail "b3: setup: $(cat "$tmp/err")"
   chmod 700 "$wdir/kept"
   grep -q 'may lose this message without naming it' "$tmp/err" || fail "b3: the steer does not say that nothing of it was noted: $(cat "$tmp/err")"
