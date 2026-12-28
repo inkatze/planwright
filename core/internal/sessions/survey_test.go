@@ -72,8 +72,9 @@ func gone(n int) *started {
 }
 
 // A pass judges every worker by one look at each worktree, however many
-// workers name it: the git commands and the searches of the process table do
-// not grow with them, and each is itself read twice at most.
+// workers name it: where all have exited, the git commands and the searches of
+// the process table do not grow with them, and the process of each is read
+// twice at most.
 func TestAPassLooksAtAWorktreeOnce(t *testing.T) {
 	asked := map[int]int{}
 	for _, workers := range []int{1, 8} {

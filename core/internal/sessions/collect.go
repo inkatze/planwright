@@ -247,8 +247,10 @@ func (c *Collector) owner(ctx context.Context, w store.Worker) (Owner, error) {
 }
 
 // survey is what a pass has read of the workers' worktrees, so that one look
-// at each serves every worker that names it. Only judging goes by one: acting
-// on a judgement reads everything again, and leaves the survey empty.
+// at each serves every worker that names it, with its unclear answers. A look
+// that failed is not kept. Judging a worker, and reporting one left alone, go
+// by it. Ending a worker and removing its worktree read their evidence again,
+// and leave the survey empty.
 type survey struct {
 	// places are the workers by the directory each works in, nil until read.
 	places map[string][]store.Worker
@@ -288,7 +290,7 @@ func (c *Collector) tree(ctx context.Context, w store.Worker, dir string, seen *
 	// Which processes are unclear depends on when the worker was registered.
 	// Judge reads who holds a worktree only where nothing in it would be lost
 	// and the worker has not exited. Only the worker itself can be in it here,
-	// so this asks at most once more of each worktree.
+	// so this asks at most once more for each look.
 	if len(s.in) > 0 && !w.Created.Equal(s.since) && t.loses() == "" {
 		t.Free = c.Trees.Free(ctx, dir, w.Created)
 	}
