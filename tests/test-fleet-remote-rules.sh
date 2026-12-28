@@ -96,6 +96,7 @@ case $* in
     cat "$0.said"
     exit "$(cat "$0.exit")"
     ;;
+  "fleet-state root") printf '%s\n' "$PLANWRIGHT_FLEET_STATE_DIR" ;;
   "launch-rules hold "*) ;;
   *) echo none ;;
 esac
