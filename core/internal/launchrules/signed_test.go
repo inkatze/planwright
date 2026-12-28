@@ -128,12 +128,12 @@ func TestWhatCannotBeReadCountsAgainstTheTask(t *testing.T) {
 }
 
 func TestAScopeThatNamesNoPlansTaskHoldsTheLaunch(t *testing.T) {
-	for _, scope := range []string{"demo:task-3..4", "demo:task-3-", "flight:task-3"} {
+	for scope, held := range map[string]bool{"demo:task-3..4": true, "flight:task-3": true, "demo:task-3-": false} {
 		j := judgeTask(t, "worker", Work{Scope: scope}, &plan{})
-		if taskScope.MatchString(scope) != (len(j.Holds) == 1) {
-			t.Errorf("%q: %+v", scope, j)
+		if (len(j.Holds) == 1) != held {
+			t.Errorf("%q: %+v, want held %t", scope, j, held)
 		}
-		if len(j.Holds) == 1 && (!j.Holds[0].Unreadable || !strings.Contains(j.Holds[0].Why, "in a form no plan has")) {
+		if held && len(j.Holds) == 1 && (!j.Holds[0].Unreadable || !strings.Contains(j.Holds[0].Why, "in a form no plan has")) {
 			t.Errorf("%q: held by %v", scope, j.Holds)
 		}
 	}
