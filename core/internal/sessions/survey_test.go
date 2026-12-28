@@ -244,7 +244,8 @@ func TestAFailedLookIsNotKept(t *testing.T) {
 	}
 }
 
-// A pass lists the workers once to judge by, and an act lists them again.
+// One survey lists the workers once to judge by, and a new one, as an act
+// takes, lists them again.
 func TestTheWorkersAreListedOnceToJudgeBy(t *testing.T) {
 	r := newRepo(t)
 	other := filepath.Join(filepath.Dir(r.worktree), "task-2")
