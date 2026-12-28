@@ -267,9 +267,14 @@ func belonging(host proc.Host, all []proc.Info, handle string, recorded []store.
 		return kept[p.PID] || !slices.Contains(handles, marker)
 	}
 	left := shared(all, children, func(p proc.Info) bool {
+		if kept[p.PID] {
+			return false
+		}
+		if i := slices.IndexFunc(recorded, func(r store.Process) bool { return r.ID == p.ID }); i >= 0 {
+			return recorded[i].Kind == store.ProcessTold
+		}
 		marker, _ := host.Env(p.PID, HandleVar)
-		return handle != "" && marker == handle && !kept[p.PID] &&
-			!slices.ContainsFunc(recorded, func(r store.Process) bool { return r.ID == p.ID && r.Kind != store.ProcessTold })
+		return handle != "" && marker == handle
 	}, func(p proc.Info) bool {
 		marker, _ := host.Env(p.PID, HandleVar)
 		return !slices.Contains(handles, marker)
@@ -300,16 +305,13 @@ func belonging(host proc.Host, all []proc.Info, handle string, recorded []store.
 		}
 	}
 	for _, r := range recorded {
-		head, led := byPID[r.PID]
-		// One only told to end may have another's under it by now, and says
-		// nothing of what else was in its group.
-		told := r.Kind == store.ProcessTold
-		if led && head.Start == r.Start {
-			take(head, !told)
-			if told && left[r.PID] != 0 {
-				continue
-			}
+		// One only told to end may have another's under it by now.
+		if head, led := byPID[r.PID]; led && head.Start == r.Start {
+			take(head, r.Kind != store.ProcessTold)
 		}
+	}
+	for _, r := range recorded {
+		head, led := byPID[r.PID]
 		// A group another process leads holds more than the recorded one's.
 		if r.PGID != r.PID {
 			continue
@@ -317,13 +319,16 @@ func belonging(host proc.Host, all []proc.Info, handle string, recorded []store.
 		for _, p := range all {
 			switch {
 			case p.PGID != r.PGID || taken[p.PID] || p.Zombie || anothers(p) || left[p.PID] != 0:
-			case led && head.Start == r.Start:
-				take(p, false)
-			case led:
+			case led && head.Start != r.Start:
 				// The number leads another's group now.
+			case r.Kind == store.ProcessTold:
+				// It says nothing of what else was in its group.
+				b.unsure = append(b.unsure, p)
+			case led:
+				take(p, false)
 			// The group was the recorded process's own when that was last
 			// seen, so whatever ran then and is in it now was in it then.
-			case !told && p.Started.Before(r.Seen):
+			case p.Started.Before(r.Seen):
 				take(p, false)
 			default:
 				b.unsure = append(b.unsure, p)

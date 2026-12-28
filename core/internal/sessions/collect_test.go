@@ -451,23 +451,36 @@ func TestAWorkerThatWillNotEndIsNamedAndKept(t *testing.T) {
 	y.one(store.Collected, "exited")
 }
 
-// REQ-F1.5: also when the store does not take the record of what was told.
+// REQ-F1.5: also when the store takes no record of it.
 func TestWhatIsLeftIsNamedWithNoRecordOfIt(t *testing.T) {
-	s := start(t, t.TempDir(), "w", "stray")
-	y := newYard(t, nil, s)
-	y.worker("w", "mc", "", s)
-	s.exit(t)
-	y.host.refuse[s.pids[1]] = true
-	db, err := sql.Open("sqlite", filepath.Join(y.dir, "core.db"))
-	y.must(err)
-	_, err = db.ExecContext(t.Context(), "CREATE TRIGGER full BEFORE INSERT ON processes WHEN NEW.kind='told' BEGIN SELECT RAISE(ABORT,'no room'); END")
-	y.must(errors.Join(err, db.Close()))
-	y.clock.Advance(y.c.Interval)
-	if err := y.c.Pass(t.Context()); err == nil || !strings.Contains(err.Error(), "no room") {
-		t.Errorf("the pass ended with %v", err)
-	}
-	if got := y.reports(); len(got) != 1 || !strings.Contains(got[0].Item.Body, "pid "+strconv.Itoa(s.pids[1])) {
-		t.Errorf("reported %+v", got)
+	for name, c := range map[string]struct {
+		on       string
+		recorded bool
+	}{
+		"told to end": {"INSERT ON processes WHEN NEW.kind='told'", false},
+		"stuck":       {"UPDATE ON processes WHEN NEW.state='stuck'", true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := start(t, t.TempDir(), "w", "stray")
+			y := newYard(t, nil, s)
+			y.worker("w", "mc", "", s)
+			s.exit(t)
+			y.host.refuse[s.pids[1]] = true
+			if c.recorded {
+				y.must(y.s.RecordTold(t.Context(), "w", []store.Process{{ID: s.ids[1], PGID: s.pids[1], Root: "/"}}))
+			}
+			db, err := sql.Open("sqlite", filepath.Join(y.dir, "core.db"))
+			y.must(err)
+			_, err = db.ExecContext(t.Context(), "CREATE TRIGGER full BEFORE "+c.on+" BEGIN SELECT RAISE(ABORT,'no room'); END")
+			y.must(errors.Join(err, db.Close()))
+			y.clock.Advance(y.c.Interval)
+			if err := y.c.Pass(t.Context()); err == nil || !strings.Contains(err.Error(), "no room") {
+				t.Errorf("the pass ended with %v", err)
+			}
+			if got := y.reports(); len(got) != 1 || !strings.Contains(got[0].Item.Body, "pid "+strconv.Itoa(s.pids[1])) {
+				t.Errorf("reported %+v", got)
+			}
+		})
 	}
 }
 

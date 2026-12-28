@@ -389,7 +389,15 @@ func TestWhoseAProcessIs(t *testing.T) {
 		},
 		"a server told to end, that another's runs in since": {
 			all:     []proc.Info{info(100, 1, 100, time.Hour), info(200, 1, 200, time.Minute), info(201, 200, 201, time.Minute), info(205, 1, 200, time.Minute)},
-			markers: map[int]string{200: "w1", 201: "w2"}, ours: []int{100}, unsure: []int{200},
+			markers: map[int]string{200: "w1", 201: "w2"}, ours: []int{100}, unsure: []int{200, 205},
+		},
+		"an unmarked one told to end, that another's runs in since": {
+			all:     []proc.Info{info(200, 1, 200, time.Minute), info(201, 200, 201, time.Minute)},
+			markers: map[int]string{201: "w2"}, unsure: []int{200},
+		},
+		"the group of one told to end that still runs": {
+			all:     []proc.Info{info(200, 1, 200, time.Minute), info(201, 200, 200, time.Minute), info(205, 1, 200, time.Minute), info(206, 1, 200, time.Minute)},
+			markers: map[int]string{206: "w1"}, ours: []int{200, 201, 206}, unsure: []int{205},
 		},
 		"a group that was led by what was told to end": {
 			all: []proc.Info{info(201, 1, 200, time.Minute)}, unsure: []int{201},

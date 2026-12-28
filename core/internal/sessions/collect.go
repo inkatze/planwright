@@ -533,16 +533,15 @@ func (c *Collector) told(ctx context.Context, w store.Worker, running []proc.Inf
 
 // stuck records and reports what of a dead worker could not be ended.
 func (c *Collector) stuck(ctx context.Context, w store.Worker, left []proc.Info) error {
+	var err error
 	for _, p := range left {
 		for _, r := range w.Processes {
 			if r.ID == p.ID {
-				if err := c.Store.EndProcess(ctx, r.Number, store.ProcessStuck); err != nil {
-					return err
-				}
+				err = errors.Join(err, c.Store.EndProcess(ctx, r.Number, store.ProcessStuck))
 			}
 		}
 	}
-	return c.leave(ctx, w, "its work is dead, but these processes could not be ended or are not known to be its own: "+list(left))
+	return errors.Join(err, c.leave(ctx, w, "its work is dead, but these processes could not be ended or are not known to be its own: "+list(left)))
 }
 
 // list names processes for a report.
