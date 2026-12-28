@@ -154,7 +154,8 @@ at the fleet tier:
    tower holds that lock, the unit is already in flight, or the core finds
    it not ready for now) is a clean no-op; exit 4 parks the unit to its
    spec's `## Awaiting input` with the printed `halt` and `remedy`; any other
-   nonzero exit is a dispatch failure to report. The script carries only the stream-json and headless rungs,
+   nonzero exit is a dispatch failure to report. The script carries only the
+   stream-json and headless rungs,
    so check the resolved rung before calling it: on any other, park the
    unit naming the rung and do not call the script. The meta-tower
    **never** edits another
