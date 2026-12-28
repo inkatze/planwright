@@ -586,10 +586,12 @@ launch_failed() {
 }
 
 # launcher_adopt [--plan] — the launcher's adopt of this unit's worker for the
-# session this step runs in; output in adopt.out and adopt.err.
+# session this step runs in, with what the dispatch was recorded for, so that a
+# purpose it would refuse is known before the worker starts; output in adopt.out
+# and adopt.err.
 launcher_adopt() {
-  /bin/sh "$script_dir/mission-control-launch.sh" adopt "$PLANWRIGHT_SESSION_HANDLE" \
-    --scope "$spec_name:task-$task_id" "$@" </dev/null >"$wtmp/adopt.out" 2>"$wtmp/adopt.err"
+  set -- --scope "$spec_name:task-$task_id" ${unit_goal:+--goal "$unit_goal"} ${unit_reason:+--reason "$unit_reason"} "$@"
+  /bin/sh "$script_dir/mission-control-launch.sh" adopt "$PLANWRIGHT_SESSION_HANDLE" "$@" </dev/null >"$wtmp/adopt.out" 2>"$wtmp/adopt.err"
 }
 
 [ "$#" -eq 0 ] || set -- -- "$@"
@@ -643,10 +645,7 @@ case $backend in
     [ "$launch_rc" -eq 0 ] || launch_failed "$launch_rc" "fleet-streamjson exit $launch_rc"
     if [ -n "$owner" ]; then
       record_rc=0
-      set --
-      [ -z "$unit_goal" ] || set -- "$@" --goal "$unit_goal"
-      [ -z "$unit_reason" ] || set -- "$@" --reason "$unit_reason"
-      launcher_adopt "$@" || record_rc=$?
+      launcher_adopt || record_rc=$?
       if [ "$record_rc" -ne 0 ]; then
         relay "$wtmp/adopt.err"
         printf '%s\n' "$me: $handle was launched and registered to $owner, but the launcher recorded no row for it (adopt exit $record_rc): its prompts still route there, and mission control retires it by name but cannot wait or unwait it" >&2

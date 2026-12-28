@@ -282,7 +282,8 @@ PLANWRIGHT_SESSION_HANDLE for this. Run it twice around the dispatch:
 --plan first prints the worker's name and owner (the dispatch launches under
 that name with PLANWRIGHT_TOWER_ID set to that owner), then, once the worker
 runs, the plain form writes the row, with the --goal or --reason the dispatch
-was recorded for, refused unless the worker's runtime
+was recorded for, the reason being `signed spec <name>` and any other refused
+by either form. The row is refused unless the worker's runtime
 directory records <name> as its parent, the worker profile and <scope>. A
 launch of this launcher's own records no parent. /orchestrate's meta step
 (scripts/orchestrate-meta-step.sh) runs both.
@@ -1791,6 +1792,12 @@ cmd_adopt() {
   done
   valid_name "$ad_parent" || die "refusing the session name '$(sanitize_printable "$ad_parent")'"
   valid_scope "$scope" || die "refusing the scope '$(sanitize_printable "$scope")'"
+  # The row holds what the dispatch was recorded for, and no words of a caller.
+  if [ -n "$LP_REASON" ]; then
+    ad_spec=${LP_REASON#"signed spec "}
+    case $ad_spec in "$LP_REASON" | '' | [!a-z0-9]* | *[!a-z0-9-]*) ad_spec='' ;; esac
+    [ -n "$ad_spec" ] && [ "${#ad_spec}" -le 64 ] || die "adopt takes --reason as a dispatch is recorded, signed spec <name>"
+  fi
   fleet_home
   ad_prow="$REG/$ad_parent"
   [ ! -L "$ad_prow" ] || die "refusing the registry row for $ad_parent: a symbolic link"
