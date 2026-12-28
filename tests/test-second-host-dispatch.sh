@@ -160,7 +160,9 @@ ml retire "$NAME"
 sent worker docs:reason
 [ "$RC" = 0 ] && grep -qx "reason-held$TAB$NAME" "$reg/$NAME" && ok "and so does its relaunch's" || fail "a relaunch of it: exit $RC: $ERR"
 wait_done "$NAME"
-grep -rq zebra "$fleet" "$tmp/far-store" "$tmp/sent" && fail "the reason's words reached the other host" || ok "with none of its words there"
+# Regular files alone: a grep over the fleet home would wait on a session's pipe.
+[ -z "$(find "$fleet" "$tmp/far-store" "$tmp/sent" -type f -exec grep -l zebra {} +)" ] && ok "with none of its words there" \
+  || fail "the reason's words reached the other host"
 grep -q "zebra crossing" "$tmp/near-store/decisions.jsonl" && ok "which stay readable here" || fail "the words are not in this host's log"
 
 # A record that cannot be read here is said, and no word is sent.
