@@ -3,7 +3,6 @@ package sessions
 import (
 	"errors"
 	"regexp"
-	"slices"
 	"strconv"
 	"strings"
 )
@@ -191,10 +190,13 @@ const (
 func Answer(registry, worker, verb string, args []string) Outcome {
 	was, torn := lastOf(registry, worker)
 	want := Decide(was, verb, args)
-	switch {
-	case torn && verb == verbAmend:
+	if !torn {
+		return want
+	}
+	if verb == verbAmend {
 		return Outcome{Exit: exitRefused}
-	case torn && want.Row != nil && slices.Contains(args, "--heal"):
+	}
+	if _, condition, ok := registration(verb, args); ok && condition == "--heal" {
 		return Outcome{Exit: exitNothing}
 	}
 	return want

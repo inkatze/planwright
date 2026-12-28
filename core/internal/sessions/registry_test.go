@@ -242,6 +242,7 @@ func TestATornRowIsAnsweredAlike(t *testing.T) {
 			{3, []string{"register", "w", "beta", "--heal"}},
 			{2, []string{"amend", "w", "--name", "one"}},
 			{0, []string{"register", "w", "alpha", "--if-changed"}},
+			{0, []string{"register", "w", "alpha", "--owner", "--heal", "--owner", "x"}},
 		} {
 			for _, b := range []*booth{off, on} {
 				b.put(line)
