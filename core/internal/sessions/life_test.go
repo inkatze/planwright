@@ -155,7 +155,7 @@ func TestAnEarlierLifesProcessIsNoProof(t *testing.T) {
 		if got, err := c.process(t.Context(), *b.worker("w")); err != nil || got != proc.Unclear {
 			t.Errorf("registered again by %q, the worker is %v, %v", death, got, err)
 		}
-		if f, err := c.judge(t.Context(), *b.worker("w")); err != nil || f.candidate {
+		if f, err := c.judge(t.Context(), *b.worker("w"), &survey{}); err != nil || f.candidate {
 			t.Errorf("nothing speaks against it, yet it is a candidate (%q), %v", f.verdict.Reason, err)
 		}
 	}

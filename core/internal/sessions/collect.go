@@ -26,6 +26,8 @@ const collection = "collection"
 // Worktrees reads the evidence of a worktree and removes it.
 type Worktrees interface {
 	Look(ctx context.Context, dir string, since time.Time) (*Tree, error)
+	// Free answers again for another since what Look says of who holds dir.
+	Free(ctx context.Context, dir string, since time.Time) Fact
 	Remove(ctx context.Context, dir, home string) (kept string, err error)
 }
 
@@ -87,6 +89,7 @@ func (c *Collector) Pass(ctx context.Context) (err error) {
 	if !c.Live {
 		states = append(states, store.ShadowState)
 	}
+	seen := &survey{}
 	for _, state := range states {
 		workers, listed := c.Store.Workers(ctx, state)
 		err = errors.Join(err, listed)
@@ -98,7 +101,7 @@ func (c *Collector) Pass(ctx context.Context) (err error) {
 			}
 			one := errUnread
 			if !slices.Contains(unread, w.ID) {
-				one = c.consider(ctx, w)
+				one = c.consider(ctx, w, seen)
 			}
 			if one != nil {
 				err = errors.Join(err, fmt.Errorf("sessions: %s: %w", w.ID, one))
@@ -109,8 +112,8 @@ func (c *Collector) Pass(ctx context.Context) (err error) {
 }
 
 // consider judges one worker and does what the judgement calls for.
-func (c *Collector) consider(ctx context.Context, w store.Worker) error {
-	found, err := c.judge(ctx, w)
+func (c *Collector) consider(ctx context.Context, w store.Worker, seen *survey) error {
+	found, err := c.judge(ctx, w, seen)
 	if err != nil {
 		return err
 	}
@@ -118,6 +121,8 @@ func (c *Collector) consider(ctx context.Context, w store.Worker) error {
 		if !c.Live {
 			return c.Store.LogCollection(ctx, w.ID, store.WouldCollect, found.verdict.Reason)
 		}
+		// What is ended and removed may have held any worktree.
+		*seen = survey{}
 		return c.collect(ctx, w.ID)
 	}
 	if !found.candidate {
@@ -135,7 +140,7 @@ type finding struct {
 	candidate bool
 }
 
-func (c *Collector) judge(ctx context.Context, w store.Worker) (finding, error) {
+func (c *Collector) judge(ctx context.Context, w store.Worker, seen *survey) (finding, error) {
 	f := finding{dir: worktreeOf(w)}
 	var err error
 	if f.evidence.Process, err = c.process(ctx, w); err != nil {
@@ -147,7 +152,7 @@ func (c *Collector) judge(ctx context.Context, w store.Worker) (finding, error) 
 	// Nothing about the worktree of a worker that runs for a live owner could
 	// make it dead, so its remote is not asked.
 	if f.dir != "" && (f.evidence.Process == proc.Exited || f.evidence.Owner == OwnerGone) {
-		if f.evidence.Tree, err = c.tree(ctx, w, f.dir); err != nil {
+		if f.evidence.Tree, err = c.tree(ctx, w, f.dir, seen); err != nil {
 			return f, err
 		}
 	}
@@ -241,30 +246,92 @@ func (c *Collector) owner(ctx context.Context, w store.Worker) (Owner, error) {
 	}
 }
 
-// tree reads the worktree's evidence. One that another worker not known to
-// have exited also works in is held by it.
-func (c *Collector) tree(ctx context.Context, w store.Worker, dir string) (*Tree, error) {
-	t, err := c.Trees.Look(ctx, dir, w.Created)
-	if err != nil || t == nil || t.Gone {
-		return t, err
+// survey is what a pass has read of the workers' worktrees, so that one look
+// at each serves every worker that names it. Only judging goes by one: acting
+// on a judgement reads everything again, and leaves the survey empty.
+type survey struct {
+	// places are the workers by the directory each works in, nil until read.
+	places map[string][]store.Worker
+	sights map[string]sight
+}
+
+// sight is what a look at a worktree found, for a worker registered at since,
+// with the workers in it that are not known to have exited.
+type sight struct {
+	tree  *Tree
+	since time.Time
+	in    []string
+}
+
+// tree gives the worktree's evidence, from the survey when it has it. One that
+// another worker not known to have exited also works in is held by it.
+func (c *Collector) tree(ctx context.Context, w store.Worker, dir string, seen *survey) (*Tree, error) {
+	s, known := seen.sights[dir]
+	if !known {
+		var err error
+		if s, err = c.see(ctx, w, dir, seen); err != nil {
+			return nil, err
+		}
+		if seen.sights == nil {
+			seen.sights = map[string]sight{}
+		}
+		seen.sights[dir] = s
 	}
+	if s.tree == nil || s.tree.Gone {
+		return s.tree, nil
+	}
+	t := *s.tree
+	if slices.ContainsFunc(s.in, func(id string) bool { return id != w.ID }) {
+		t.Free = No
+		return &t, nil
+	}
+	// Which processes are unclear depends on when the worker was registered.
+	// Judge reads who holds a worktree only where nothing in it would be lost
+	// and the worker has not exited. Only the worker itself can be in it here,
+	// so this asks at most once more of each worktree.
+	if len(s.in) > 0 && !w.Created.Equal(s.since) && t.loses() == "" {
+		t.Free = c.Trees.Free(ctx, dir, w.Created)
+	}
+	return &t, nil
+}
+
+// see looks at a worktree and at who works in it.
+func (c *Collector) see(ctx context.Context, w store.Worker, dir string, seen *survey) (sight, error) {
+	s := sight{since: w.Created}
+	var err error
+	if s.tree, err = c.Trees.Look(ctx, dir, w.Created); err != nil || s.tree == nil || s.tree.Gone {
+		return s, err
+	}
+	if seen.places == nil {
+		if seen.places, err = c.places(ctx); err != nil {
+			return s, err
+		}
+	}
+	for _, o := range seen.places[dir] {
+		if runs, err := c.process(ctx, o); err != nil {
+			return s, err
+		} else if runs != proc.Exited {
+			s.in = append(s.in, o.ID)
+		}
+	}
+	return s, nil
+}
+
+// places lists the workers by the directory each works in.
+func (c *Collector) places(ctx context.Context) (map[string][]store.Worker, error) {
+	at := map[string][]store.Worker{}
 	for _, state := range []string{store.LiveState, store.ShadowState} {
-		others, err := c.Store.Workers(ctx, state)
+		workers, err := c.Store.Workers(ctx, state)
 		if err != nil {
 			return nil, err
 		}
-		for _, o := range others {
-			if o.ID == w.ID || worktreeOf(o) != dir {
-				continue
-			}
-			if runs, err := c.process(ctx, o); err != nil {
-				return nil, err
-			} else if runs != proc.Exited {
-				t.Free = No
+		for _, w := range workers {
+			if dir := worktreeOf(w); dir != "" {
+				at[dir] = append(at[dir], w)
 			}
 		}
 	}
-	return t, nil
+	return at, nil
 }
 
 // worktreeOf is the directory the worker works in, "" for one not known: the
@@ -321,7 +388,7 @@ func (c *Collector) collect(ctx context.Context, id string) error {
 	if err != nil || w == nil || w.State != store.LiveState {
 		return err
 	}
-	f, err := c.judge(ctx, *w)
+	f, err := c.judge(ctx, *w, &survey{})
 	if err != nil {
 		return err
 	}
@@ -390,7 +457,7 @@ func (c *Collector) clear(ctx context.Context, w store.Worker, f finding) (kept,
 	if f.evidence.Tree == nil || f.evidence.Tree.Gone {
 		return "", "", nil
 	}
-	t, err := c.tree(ctx, w, f.dir)
+	t, err := c.tree(ctx, w, f.dir, &survey{})
 	if err != nil {
 		return "", "", err
 	}
