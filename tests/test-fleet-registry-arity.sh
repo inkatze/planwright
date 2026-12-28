@@ -258,6 +258,12 @@ for torn in "x${TAB}w${TAB}s$TAB$tail7${TAB}closed" \
   [ "$(cat "$h/registry")" = "$torn" ] || fail "a7: the reconcile left: $(cat "$h/registry")"
   cmp -s "$h/dispatch-markers/w" "$tmp/marker" || fail "a7: the reconcile did not leave the marker as it was"
 done
+printf '10\t\ts\t%s\n' "$tail7" >"$h/registry"
+out=$(run "$h" /bin/sh "$SC/fleet-status.sh" merge 2>/dev/null) || fail "a7: fleet-status merge exited non-zero"
+case $out in
+  worker* | *"
+worker"*) fail "a7: the status lists a worker for a row with no handle: $out" ;;
+esac
 # A retirement that can be read still takes the worker off both lists.
 printf '10\tw\ts\t%s\tclosed\n' "$tail7" >"$h/registry"
 out=$(run "$h" /bin/sh "$SC/fleet-status.sh" merge 2>/dev/null) || fail "a7: fleet-status merge exited non-zero"
