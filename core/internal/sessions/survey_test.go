@@ -22,10 +22,19 @@ type tally struct {
 	reads, holdings int
 	// unclear are the times it cannot tell who holds a directory for.
 	unclear map[time.Time]bool
+	// fades is a pid that is read once, and is unclear from then on.
+	fades int
+	faded bool
 }
 
 func (h *tally) Read(pid int) (proc.Info, error) {
 	h.reads++
+	if pid == h.fades {
+		if h.faded {
+			return proc.Info{}, proc.ErrUnclear
+		}
+		h.faded = true
+	}
 	return h.watched.Read(pid)
 }
 
@@ -158,6 +167,31 @@ func TestAWorktreeFreeForOneWorkerMayBeUnclearForAnother(t *testing.T) {
 	}
 	if y.trees.looks != 1 {
 		t.Errorf("%d looks", y.trees.looks)
+	}
+}
+
+// Who holds a worktree is asked for a worker by how its process reads when it
+// is judged, though it read as exited when the worktree was looked at.
+func TestAWorkerThatReadAsExitedIsAskedForOnceUnclear(t *testing.T) {
+	r := newRepo(t)
+	y := newYard(t, &r)
+	y.c.Live = false
+	h := y.counted()
+	y.worker("boss", "mc", "", nil)
+	y.worker("exited", "mc", r.worktree, gone(0))
+	y.clock.Advance(time.Second)
+	h.unclear[y.clock.Now()] = true
+	fading := gone(1)
+	h.fades = fading.record.PID
+	y.worker("fading", "boss", r.worktree, fading)
+	y.must(y.s.Retire(t.Context(), "boss"))
+	got := y.pass()
+	if len(got) != 2 || got[0].Session != "exited" || got[0].Outcome != store.WouldCollect ||
+		got[1].Session != "fading" || got[1].Outcome != store.LeftAlone || !strings.Contains(got[1].Reason, "holds its worktree open is unclear") {
+		t.Errorf("logged %+v", got)
+	}
+	if y.trees.looks != 1 || h.holdings != 2 {
+		t.Errorf("%d looks, %d searches", y.trees.looks, h.holdings)
 	}
 }
 
