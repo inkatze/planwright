@@ -318,7 +318,7 @@ STUB
 chmod +x "$tmp/bin/gh"
 printf '/execute-task demo 1\n' >"$tmp/brief.md"
 for deciding in "with both switches on" "with the rules' alone"; do
-  try worker spec:onto --reason why --spec-branch "$spec_branch"
+  try worker "spec:onto-${deciding##* }" --reason why --spec-branch "$spec_branch"
   refused && case $ERR in *"${W5}planwright/flight/"*) true ;; *) false ;; esac \
     && ok "a launch is judged for the branch its session is placed on, $deciding" || fail "a spec's pull request, $deciding: exit $RC: $ERR"
   rm -f "$fleet/mission-control/launch-check-live"

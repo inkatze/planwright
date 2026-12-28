@@ -208,6 +208,96 @@ second off
 refused && case $ERR in *"demo task 2 is unfinished and was not dispatched"*) true ;; *) false ;; esac \
   && ok "a word taken for a launch that did not start starts no other" || fail "after a launch that did not start: exit $RC: $ERR"
 
+# A launch that took the word and then ended gives it back, however it ended.
+real_git=$(command -v git)
+far="$tmp/far-store"
+# last <task>: what that host's log says last of the task's dispatch.
+last() { jq -r --arg s "demo:$1" 'select(.class == "launch-dispatch" and .session == $s) | .outcome' "$far/decisions.jsonl" | tail -n 1; }
+# taking <task> [<arg>...]: a launch of it as it arrives there.
+taking() {
+  tk_scope=demo:$1
+  shift
+  ml name --program alpha --kind worker --scope "$tk_scope"
+  NAME=$OUT
+  PLANWRIGHT_CORE_STORE=$far ml launch --program alpha --kind worker --scope "$tk_scope" --brief "$tmp/brief.md" --from-remote "$@"
+}
+# stopped <signal> <task>: such a launch, sent the signal as its worktree is made.
+stopped() {
+  ml name --program alpha --kind worker --scope "demo:$2"
+  cat >"$tmp/bin/git" <<STUB
+#!/bin/sh
+case " \$* " in
+  *" worktree add "*)
+    kill -$1 \$(sed -n 's/^pid$TAB//p' "$reg/$OUT")
+    exit 1
+    ;;
+esac
+exec "$real_git" "\$@"
+STUB
+  chmod +x "$tmp/bin/git"
+  taking "$2" --dispatched "$word"
+  rm -f "$tmp/bin/git"
+}
+stopped TERM task-2
+[ "$RC" = 143 ] && [ -e "$reg/$NAME" ] || fail "fixture: the launch was not stopped: exit $RC: $ERR"
+[ "$(last task-2)" = ended ] && ok "a launch stopped before its session is called gives the word back" \
+  || fail "a stopped launch: the dispatch is '$(last task-2)': $ERR"
+PLANWRIGHT_CORE_STORE=$far ml retire "$NAME"
+[ "$RC" = 0 ] || fail "fixture: the retire failed: $ERR"
+stopped KILL task-3
+[ "$RC" = 137 ] && [ "$(last task-3)" = dispatched ] || fail "fixture: the launch did not die: exit $RC, '$(last task-3)': $ERR"
+PLANWRIGHT_CORE_STORE=$far ml retire "$NAME"
+[ "$RC" = 0 ] && [ ! -e "$reg/$NAME" ] && [ "$(last task-3)" = ended ] && ok "one that died does once it is retired" \
+  || fail "a launch that died, retired: exit $RC, the dispatch is '$(last task-3)': $ERR"
+
+# While another session there is of the same task, what it runs on stands.
+other="$reg/mc-alpha-worker-0123456789"
+for row in "$reg"/mc-*; do
+  sed "s/^name$TAB.*/name$TAB${other##*/}/; s/^scope$TAB.*/scope${TAB}demo:task-2/" "$row" >"$other"
+  break
+done
+ml name --program alpha --kind worker --scope demo:task-2
+NAME=$OUT
+second 1 --dispatched "$word"
+refused && [ "$(last task-2)" = dispatched ] && ok "a launch refused beside another of its task leaves the word standing" \
+  || fail "refused beside another: exit $RC, the dispatch is '$(last task-2)': $ERR"
+rm -f "$other"
+printf '%s\nfleet_host_max_live_workers: off\n' "$settings" >"$tracked"
+
+# With the launch check deciding too, a launch refused once its worktree stands
+# gives the word back while the unit's marker still holds it.
+far="$tmp/far-both"
+rules_live "$fleet" "$far" || fail "fixture: the second store was not laid"
+: >"$fleet/mission-control/launch-check-live"
+ml name --program alpha --kind worker --scope demo:task-2
+# A session the rung already holds under the name refuses the launch there.
+while kill -0 "$$" 2>/dev/null; do sleep 1; done &
+holder=$!
+mkdir -p "$fleet/streamjson/$OUT"
+printf '%s\n' "$holder" >"$fleet/streamjson/$OUT/supervisor.pid"
+cat >"$tmp/bin/git" <<STUB
+#!/bin/sh
+case \$(ps -ww -o args= -p "\$PPID") in
+  *" launch-rules release "*) find "$tmp/markers" -name 2 >"$tmp/standing" ;;
+esac
+exec "$real_git" "\$@"
+STUB
+chmod +x "$tmp/bin/git"
+taking task-2 --dispatched "$word"
+rm -f "$tmp/bin/git"
+kill "$holder" 2>/dev/null
+rm -rf "$fleet/streamjson/$NAME"
+[ "$RC" = 1 ] && [ ! -e "$reg/$NAME" ] && case $ERR in *"already holds a session named $NAME"*) true ;; *) false ;; esac \
+  || fail "fixture: the rung did not refuse: exit $RC: $ERR"
+[ "$(last task-2)" = ended ] && ok "a launch refused once its worktree stands gives the word back, with the launch check on too" \
+  || fail "after a refusal by the rung: the dispatch is '$(last task-2)'"
+[ -s "$tmp/standing" ] && [ -z "$(find "$tmp/markers" -name 2)" ] && ok "before the unit's marker goes" \
+  || fail "the marker when the word was given back: '$(cat "$tmp/standing" 2>&1)', after: '$(find "$tmp/markers" -name 2)'"
+taking task-2
+refused && case $ERR in *"demo task 2 is unfinished and was not dispatched"*) true ;; *) false ;; esac \
+  && ok "and the next launch needs a word of its own" || fail "both live, the next launch: exit $RC: $ERR"
+rm -f "$fleet/mission-control/launch-check-live"
+
 if [ "$failures" -gt 0 ]; then
   echo "FAIL: $failures check(s) failed" >&2
   exit 1
