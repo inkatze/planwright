@@ -191,7 +191,7 @@ func TestADispatchTakenForALaunchThatDidNotStartIsGivenBack(t *testing.T) {
 
 func TestALaunchHeldForItsPurposeTakesNoDispatch(t *testing.T) {
 	d := newLaunchDesk(t)
-	taken := launchrules.Dispatch{Repo: "acme/widgets", Task: launchrules.Task{Spec: "demo", ID: "3"}, Branch: taskBranch, From: "near.example"}
+	taken := launchrules.Dispatch{Repo: "acme/widgets", Spec: "demo", ID: "3", Branch: taskBranch, From: "near.example"}
 	d.withStore(func(st *store.Store) error {
 		r := &rulesCall{launchCall: &launchCall{clk: d.clk}, taken: &taken}
 		r.ask.Name = launchName
