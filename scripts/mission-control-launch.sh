@@ -136,7 +136,9 @@ that changes a repository gives one, unless its work or the session starting it
 has one recorded, and is refused with neither, --operator-asked or not. Either is kept
 on the session's row and in the decision log before the session starts.
 --reason-held, which scripts/fleet-remote.sh passes beside --from-remote, names
-the launch that holds the words on the host they were given on; --queued, which
+the launch that holds the words on the host they were given on; --carried, which
+it passes too, says that host took the goal or that launch from its own record,
+so it is taken here where this host has none, unchecked; --queued, which
 the usage hold's queue passes, names the entry a launch is replayed from.
 Under the same switch a task of a signed spec starts only through /orchestrate:
 a launch whose --scope, or the /execute-task line that opens its brief, names an
@@ -1178,6 +1180,10 @@ cmd_launch() {
         from_remote=1
         shift
         ;;
+      --carried)
+        LP_CARRIED=1
+        shift
+        ;;
       --goal | --reason | --reason-held | --queued | --dispatched)
         [ "$#" -ge 2 ] || usage
         launch_purpose_arg "$1" "$2" || die "$lr_why"
@@ -1216,6 +1222,12 @@ cmd_launch() {
   fi
   [ -z "$LP_HELD" ] || [ "$from_remote" = 1 ] || [ -n "$LP_QUEUED" ] || [ "$K_PROFILE" != worker ] \
     || die "--reason-held names a launch on the host this one comes from, so it takes --from-remote; a launch from here states its reason with --reason"
+  if [ -n "$LP_CARRIED" ]; then
+    [ "$from_remote" = 1 ] \
+      || die "--carried says that the host this launch comes from took its purpose from its own record, so it takes --from-remote"
+    [ -n "$LP_GOAL$LP_HELD" ] || die "--carried takes a --goal or a --reason-held beside it"
+    [ -z "$LP_REASON$LP_QUEUED" ] || die "--carried takes neither --reason nor --queued beside it"
+  fi
   [ -z "$LP_WORD" ] || [ "$from_remote" = 1 ] \
     || die "--dispatched is another host's word that it dispatched the task, so it takes --from-remote; a task of this host's starts through /orchestrate"
   if [ "$from_remote" = 1 ]; then
@@ -1545,6 +1557,7 @@ cmd_launch() {
     [ -z "$LP_GOAL" ] || set -- "$@" --goal "$LP_GOAL"
     [ -z "$LP_REASON" ] || set -- "$@" --reason "$LP_REASON"
     [ -z "$LP_HELD" ] || set -- "$@" --reason-held "$LP_HELD"
+    [ -z "$LP_CARRIED" ] || set -- "$@" --carried
     [ -z "$LP_QUEUED" ] || set -- "$@" --queued "$LP_QUEUED"
     [ -z "$LP_WORD" ] || set -- "$@" --dispatched "$LP_WORD"
     launch_core_admits "$@" || refuse "$(sanitize_printable "$lc_why")" 4

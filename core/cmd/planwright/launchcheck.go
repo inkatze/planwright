@@ -34,7 +34,7 @@ const (
 	launchCheckUsage = "usage: planwright launch-check deciding --program <p> --fleet <dir>" +
 		" | launch-check holds|admit|observe --program <p> --fleet <dir> --name <session> --kind <kind> [--launched <epoch>] [--seq <n>]" +
 		" [admit: --pr <n> | --dir <dir> [--branch <b>]] [admit: --operator-asked]" +
-		" [admit: --placed <b>] [admit: --scope <s> --goal <goal> --reason <words> --reason-held <launch> --queued <id> --brief <file>] [observe: --reading usage|bound=off|clear|held|unreadable]..."
+		" [admit: --placed <b>] [admit: --scope <s> --goal <goal> --reason <words> --reason-held <launch> --carried --queued <id> --brief <file>] [observe: --reading usage|bound=off|clear|held|unreadable]..."
 
 	// exitHeld is a launch refused, or a reading that holds, as the launch
 	// script's own refusal exits.
@@ -364,7 +364,7 @@ func (r *rulesCall) admit(ctx context.Context) int {
 		if !ruled {
 			// Told, so that the script has the launch watched once it is made.
 			fmt.Fprintln(c.out, "admitted\nrules\toff")
-			r.tell(r.given)
+			r.tell(r.stands())
 			return exitOK
 		}
 		r.settle(ctx, st, serr, &j)

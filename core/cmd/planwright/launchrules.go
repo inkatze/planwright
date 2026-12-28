@@ -26,8 +26,8 @@ import (
 
 const (
 	launchRulesUsage = "usage: planwright launch-rules judge|watch --by launcher|flight|offload|queue --fleet <dir> --name <launch> [--program <p>] [--kind <kind>] [--scope <s>]" +
-		" [--dir <dir> [--branch <b>]] [--pr <n>] [--brief <file>] [--goal <goal>] [--reason <words>] [--reason-held <launch>] [--queued <id>] [--dispatched <host>:<owner>/<repository>] [--dry-run]" +
-		" | launch-rules hold --name <launch> --reason <words> [--goal <goal>] [--program <p>]" +
+		" [--dir <dir> [--branch <b>]] [--pr <n>] [--brief <file>] [--goal <goal>] [--reason <words>] [--reason-held <launch>] [--carried] [--queued <id>] [--dispatched <host>:<owner>/<repository>] [--dry-run]" +
+		" | launch-rules hold --name <launch> [--reason <words>] [--goal <goal>] [--program <p>] [--scope <s> --dir <dir>]" +
 		" | launch-rules carry --fleet <dir> --name <launch> --scope <s> --dir <dir> [--program <p>] | launch-rules goals | launch-rules vouch|release --scope <s> --dir <dir> | launch-rules dispatch record|end ..."
 
 	// goalsKey is the setting that names the goals list.
@@ -73,6 +73,10 @@ type rulesCall struct {
 	dry   bool
 	// launched says the launcher judged this launch already and hands it on.
 	launched bool
+	// brought is what the host a launch comes from took for it from its own
+	// record. It stands behind this host's.
+	carried bool
+	brought launchrules.Purpose
 	// handed says that given is what the launcher's row says of it.
 	handed bool
 	// started says the launch is made, and is only watched.
@@ -87,6 +91,7 @@ func (r *rulesCall) flags(fs *flag.FlagSet) {
 	fs.StringVar(&r.given.Goal, "goal", "", "the goal it moves")
 	fs.StringVar(&r.given.Reason, "reason", "", "why it moves none")
 	fs.StringVar(&r.given.HeldBy, "reason-held", "", "the launch that holds its reason on another host")
+	fs.BoolVar(&r.carried, "carried", false, "the host it comes from took that goal or launch from its own record")
 	fs.StringVar(&r.queued, "queued", "", "the queue entry it is replayed from")
 	fs.StringVar(&r.word, "dispatched", "", "the host, and its repository, that dispatched the task its scope names")
 	fs.StringVar(&r.brief, "brief", "", "the file its brief or the caller's ask is in")
@@ -108,8 +113,22 @@ func (r *rulesCall) misgiven() error {
 		}
 	}
 	r.given = stated(r.given)
+	if r.carried {
+		if r.given.None() || r.given.Reason != "" || r.queued != "" {
+			return errors.New("--carried says where a --goal or a --reason-held was taken from")
+		}
+		r.brought, r.given = r.given, launchrules.Purpose{}
+	}
 	r.queuedAs.kind, r.queuedAs.scope = r.ask.Kind, r.scope
 	return nil
+}
+
+// stands is what the launch was given, or else brought.
+func (r *rulesCall) stands() launchrules.Purpose {
+	if r.given.None() {
+		return r.brought
+	}
+	return r.given
 }
 
 // stated is a purpose as it is recorded, told and compared: its reason masked,
@@ -126,9 +145,10 @@ func stated(p launchrules.Purpose) launchrules.Purpose {
 // rules let a launch start and keeps what it is for, watch has the trial see
 // one they were switched off for, once it has started, and hold keeps the words
 // of a reason here before the launch goes to another host without them, printing
-// `none` for a reason without words. carry says what a launch sent there with
-// nothing given is for, by this host's record: `none`, or `carried` and a line
-// for each part, a reason by the launch that holds its words here. goals
+// `none` where it holds none, and a goal where the list here holds it. carry
+// says what a launch sent there with nothing given is for, by this host's
+// record: `none`, or `carried` and a line for each part, a reason by the launch
+// that holds its words here; it refuses one that cannot be written down. goals
 // says whether the operator's list can be read: `none`, `read` or
 // `unreadable<TAB><why>`. vouch says what this host's record holds of the task a
 // launch for another host names: `dispatched<TAB><word>`, which that host takes
@@ -184,6 +204,8 @@ func launchRulesCmd(ctx context.Context, args []string, clk clock.Clock, out, er
 	case "hold":
 		fs.StringVar(&r.given.Goal, "goal", "", "the goal it moves")
 		fs.StringVar(&r.given.Reason, "reason", "", "why it moves none")
+		fs.StringVar(&r.scope, "scope", "", "the launch's scope")
+		fs.StringVar(&r.dir, "dir", "", "a checkout of the repository it works in")
 	default:
 		fs.StringVar(&r.fleet, "fleet", "", "the fleet home")
 		fs.StringVar(&r.by, "by", "", "the script that launches")
@@ -209,8 +231,8 @@ func launchRulesCmd(ctx context.Context, args []string, clk clock.Clock, out, er
 		(r.ask.Program != "" && !launchProgram.MatchString(r.ask.Program)) || (r.ask.Pull != "" && !verb.WellFormed(verb.Pull, r.ask.Pull)) {
 		return unread("")
 	}
-	if mode == "hold" && r.given.Reason == "" {
-		return misused("it states no reason to hold")
+	if mode == "hold" && r.given.None() {
+		return misused("it states nothing to hold")
 	}
 	if err := r.misgiven(); err != nil {
 		return unread(err.Error())
@@ -219,10 +241,6 @@ func launchRulesCmd(ctx context.Context, args []string, clk clock.Clock, out, er
 		return r.failed(errNoRoot)
 	}
 	if mode == "hold" {
-		if r.given.Reason == "" {
-			fmt.Fprintln(out, "none")
-			return exitOK
-		}
 		ctx, cancel := judgeWithin(ctx, clk, shadowDeadline)
 		defer cancel()
 		return r.hold(ctx)
@@ -285,16 +303,43 @@ func (r *rulesCall) goals(ctx context.Context) int {
 	return exitOK
 }
 
+// hold records a goal only from the list here: the host the launch goes to
+// checks one it is given, and not one a later launch takes from this record.
 func (r *rulesCall) hold(ctx context.Context) int {
-	st, err := openRecorderStore(ctx, r.clk)
-	if err != nil {
-		return r.failed(err)
+	p := r.given
+	if p.Goal != "" {
+		if l := r.listing(ctx); l.State != launchrules.ListRead || !slices.Contains(l.List.Names(), p.Goal) {
+			p.Goal = ""
+		}
 	}
-	defer func() { _ = st.Close() }()
-	if err := launchrules.RecordPurpose(ctx, st, launchrules.Launch{Program: r.ask.Program, Name: r.ask.Name}, r.given); err != nil {
-		return r.failed(err)
+	if !p.None() {
+		st, err := openRecorderStore(ctx, r.clk)
+		if err != nil {
+			return r.failed(err)
+		}
+		defer func() { _ = st.Close() }()
+		r.ofScope()
+		work, err := r.work(ctx)
+		if err != nil {
+			// Sent from no checkout, it is known by its name alone.
+			work = launchrules.Launch{Program: r.ask.Program, Name: r.ask.Name}
+		}
+		if err := launchrules.RecordPurpose(ctx, st, work, p); err != nil {
+			return r.failed(err)
+		}
+	}
+	if p.Reason == "" {
+		fmt.Fprintln(r.out, "none")
 	}
 	return exitOK
+}
+
+// ofScope takes the branch of the task its scope names, which a launch sent
+// elsewhere works on.
+func (r *rulesCall) ofScope() {
+	if _, branch, ok := launchrules.Unit(r.scope); ok {
+		r.ask.Branch = branch
+	}
 }
 
 // judge prints `off`, `admitted`, or `refused<TAB><message>`, after the first
@@ -312,7 +357,7 @@ func (r *rulesCall) judge(ctx context.Context) int {
 		if r.launched {
 			fmt.Fprintln(r.out, "watched\tby the launcher")
 		}
-		r.tell(r.given)
+		r.tell(r.stands())
 		return exitOK
 	}
 	ctx, cancel := judgeWithin(ctx, r.clk, launchDeadline)
@@ -407,6 +452,11 @@ func (r *rulesCall) watch(ctx context.Context) int {
 	defer func() { _ = st.Close() }()
 	// First, so that nothing slow to read below loses it.
 	was := launchrules.Judgement{Purpose: r.given}
+	if !r.brought.None() {
+		if p, err := r.kept(ctx, st); err == nil {
+			was.Purpose = p
+		}
+	}
 	r.settle(ctx, st, nil, &was)
 	if live || unmarked != nil {
 		return exitOK
@@ -482,6 +532,12 @@ func (r *rulesCall) read(ctx context.Context, st *store.Store, serr error) launc
 			return r.kept(ctx, st)
 		},
 	})
+	// A kind that is not asked is recorded for what it brought too.
+	if !j.Facts.Asked && !r.brought.None() && serr == nil {
+		if p, err := r.kept(ctx, st); err == nil {
+			j.Purpose = p
+		}
+	}
 	if j.Dropped != "" {
 		fmt.Fprintf(r.errw, "planwright: launch-rules: goal %q is not found on the goals list, so it is not kept\n", j.Dropped)
 	}
@@ -489,8 +545,8 @@ func (r *rulesCall) read(ctx context.Context, st *store.Store, serr error) launc
 	return j
 }
 
-// kept is what the launch's work, its name or the session that starts it is
-// recorded for here.
+// kept is what the launch's work or its name is recorded for here, else what it
+// brought, else what the session that starts it is recorded for.
 func (r *rulesCall) kept(ctx context.Context, st *store.Store) (launchrules.Purpose, error) {
 	work, err := r.work(ctx)
 	if err != nil {
@@ -498,6 +554,9 @@ func (r *rulesCall) kept(ctx context.Context, st *store.Store) (launchrules.Purp
 	}
 	if p, err := launchrules.RecordedPurpose(ctx, st, work); err != nil || !p.None() {
 		return p, err
+	}
+	if !r.brought.None() {
+		return r.brought, nil
 	}
 	return r.starters(ctx, st)
 }
@@ -510,9 +569,7 @@ func (r *rulesCall) carry(ctx context.Context) int {
 		return r.failed(err)
 	}
 	defer func() { _ = st.Close() }()
-	if _, branch, ok := launchrules.Unit(r.scope); ok {
-		r.ask.Branch = branch
-	}
+	r.ofScope()
 	p, err := r.kept(ctx, st)
 	if err != nil {
 		return r.failed(err)
@@ -523,7 +580,7 @@ func (r *rulesCall) carry(ctx context.Context) int {
 	}
 	if p.Reason != "" {
 		if err := launchrules.RecordPurpose(ctx, st, launchrules.Launch{Program: r.ask.Program, Name: r.ask.Name}, p); err != nil {
-			return r.failed(err)
+			return r.refused("the reason on record for its work could not be written down for it: " + flat(err))
 		}
 		p.Reason, p.HeldBy = "", r.ask.Name
 	}

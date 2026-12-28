@@ -5,7 +5,7 @@
 # Sourced, never executed. The caller sets script_dir and has sourced
 # echo-safety.sh.
 
-LP_GOAL='' LP_REASON='' LP_HELD='' LP_QUEUED='' LP_WORD=''
+LP_GOAL='' LP_REASON='' LP_HELD='' LP_CARRIED='' LP_QUEUED='' LP_WORD=''
 lr_goal='' lr_reason='' lr_held='' lr_why='' lr_off='' lr_taken=''
 
 # launch_purpose_arg <flag> <value>: take --goal, --reason, --reason-held,
@@ -149,6 +149,7 @@ launch_rules_ask() {
   [ -z "$LP_GOAL" ] || set -- "$@" --goal "$LP_GOAL"
   [ -z "$LP_REASON" ] || set -- "$@" --reason "$LP_REASON"
   [ -z "$LP_HELD" ] || set -- "$@" --reason-held "$LP_HELD"
+  [ -z "$LP_CARRIED" ] || set -- "$@" --carried
   [ -z "$LP_QUEUED" ] || set -- "$@" --queued "$LP_QUEUED"
   [ -z "$LP_WORD" ] || set -- "$@" --dispatched "$LP_WORD"
   launch_rules_core "$lr_verb" "$@"

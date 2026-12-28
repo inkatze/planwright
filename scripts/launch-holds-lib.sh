@@ -165,8 +165,8 @@ launch_core_admits() {
     while [ "$lc_left" -gt 0 ]; do
       case $1 in
         --scope | --placed | --brief | --goal | --reason | --reason-held | --queued | --dispatched) ;;
-        --operator-asked)
-          set -- "$@" "$1"
+        --operator-asked | --carried)
+          [ "$1" = --carried ] || set -- "$@" "$1"
           shift
           lc_left=$((lc_left - 1))
           continue

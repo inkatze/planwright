@@ -54,9 +54,11 @@ Verbs (each runs on the remote host, through its own planwright and tools):
                                 to its decision log before anything is sent,
                                 and the remote is told only which launch holds
                                 them. Once the launch rules have decided here,
-                                a launch given neither is sent with what this
-                                host has on record for its work, in the same
-                                way. A launch whose --scope names a signed
+                                a goal is written down here first too, if this
+                                host's list holds it, and a launch given neither
+                                nor a --pr is sent with what this host has on
+                                record for its work, which the remote takes where
+                                it has none. A launch whose --scope names a signed
                                 task that this host dispatched, by the record of
                                 the repository the current directory is in,
                                 tells the remote so (--dispatched). The brief
@@ -228,12 +230,12 @@ case $verb in
     ;;
   launch)
     [ $# -ge 1 ] || usage
-    launch_kind='' launch_program='' launch_scope='' prev=''
+    launch_kind='' launch_program='' launch_scope='' launch_pr='' rules_here='' prev=''
     for a in "$@"; do
       case $a in --brief | --brief=*) die "launch takes the brief on stdin, never --brief" ;; esac
       case $a in
         --reason=* | --goal=*) die "launch takes ${a%%=*} and its value as two arguments" ;;
-        --reason-held | --reason-held=* | --queued | --queued=* | --dispatched | --dispatched=*) die "launch sets ${a%%=*} itself, never from its caller" ;;
+        --reason-held | --reason-held=* | --queued | --queued=* | --dispatched | --dispatched=* | --carried | --carried=*) die "launch sets ${a%%=*} itself, never from its caller" ;;
       esac
       if [ "$prev" = --kind ]; then
         launch_kind=$a
@@ -246,6 +248,7 @@ case $verb in
       case $prev in
         --program) launch_program=$a ;;
         --scope) launch_scope=$a ;;
+        --pr) launch_pr=$a ;;
         --reason | --goal) launch_purpose_arg "$prev" "$a" || die "$lr_why" ;;
       esac
       prev=$a
@@ -403,25 +406,31 @@ if [ "$verb" = launch ]; then
         esac
         ;;
     esac
-    # Given nothing, it is for what this host has on record for its work.
-    if [ -z "$LP_GOAL$LP_REASON" ] && launch_rules_marked; then
+    ! launch_rules_marked || rules_here=1
+    # Given nothing, it is for what this host has on record for its work. Only
+    # the other host reads which branch a pull request is of.
+    if [ -n "$rules_here" ] && [ -z "$LP_GOAL$LP_REASON$launch_pr" ]; then
       lr_rc=1 lr_err=''
       ! carried=$(/bin/sh "$script_dir/mission-control-launch.sh" name --program "$launch_program" --kind "$launch_kind" --scope "$launch_scope" 2>/dev/null </dev/null) \
         || launch_rules_core carry --fleet "$fleet_home" --name "$carried" --program "$launch_program" --scope "$launch_scope" --dir "$(pwd -P)"
-      if [ "$lr_rc" = 0 ]; then
-        launch_rules_told "$lr_said"
-        set -- "$@" ${lr_goal:+--goal "$lr_goal"} ${lr_held:+--reason-held "$lr_held"}
-      else
-        printf '%s\n' "$prog: warning: this host could not read what the launch is for${lr_err:+ ($lr_err)}, so the remote is not told" >&2
-      fi
+      case $lr_rc:$lr_first in
+        0:carried)
+          launch_rules_told "$lr_said"
+          set -- "$@" ${lr_goal:+--goal "$lr_goal"} ${lr_held:+--reason-held "$lr_held"} --carried
+          ;;
+        0:*) ;;
+        4:"refused	"?*) die "$(sanitize_printable "${lr_first#"refused	"}"), so nothing was sent" 4 ;;
+        *) printf '%s\n' "$prog: warning: this host could not read what the launch is for${lr_err:+ ($lr_err)}, so the remote is not told" >&2 ;;
+      esac
     fi
   fi
-  if [ -n "$LP_REASON" ]; then
+  if [ -n "$LP_REASON" ] || { [ -n "$LP_GOAL" ] && [ -n "$rules_here" ]; }; then
     # The brief is a file only there; the name is this launch's on either host.
     held=$(/bin/sh "$script_dir/mission-control-launch.sh" name --program "$launch_program" --kind "$launch_kind" --scope "$launch_scope" 2>/dev/null </dev/null) \
-      || die "refusing to launch: a launch with a reason needs its --program, --kind and --scope, so nothing was sent" 4
-    held_why=$("$script_dir/../libexec/planwright" launch-rules hold --name "$held" --program "$launch_program" --reason "$LP_REASON" 2>&1 </dev/null) \
-      || die "refusing to launch: this host could not write down the launch's reason ($(printf '%s' "$held_why" | tr -d '\000-\037\177' | cut -c1-300)), so nothing was sent" 4
+      || die "refusing to launch: a launch with a goal or a reason needs its --program, --kind and --scope, so nothing was sent" 4
+    held_why=$("$script_dir/../libexec/planwright" launch-rules hold --name "$held" --program "$launch_program" --scope "$launch_scope" --dir "$(pwd -P)" \
+      ${LP_GOAL:+--goal "$LP_GOAL"} ${LP_REASON:+--reason "$LP_REASON"} 2>&1 </dev/null) \
+      || die "refusing to launch: this host could not write down what the launch is for ($(printf '%s' "$held_why" | tr -d '\000-\037\177' | cut -c1-300)), so nothing was sent" 4
     # A reason without a letter or a digit is none, and there is nothing to hold.
     printf '%s\n' "$held_why" | grep -qx none || set -- "$@" --reason-held "$held"
   fi

@@ -98,8 +98,11 @@ only this account reads, holds a reason as it was given until it is replayed.
 A reason's words stay on the host where they were given. A launch sent to
 another host with `scripts/fleet-remote.sh` carries its goal, or only the name of
 the launch that holds the reason, which is written down here first, whether or
-not the rules are on. Where they have decided here, one given neither carries
-what this host has on record for its work in the same way. What the brief itself
+not the rules are on. Where they have decided here, a goal is written down first too,
+if the list here holds it, and a launch given neither carries what this host has
+on record for its work, unless it goes onto a pull request. The other host takes
+that where it has no record of its own for the work, and does not check it
+against its list. A launch whose record cannot be written here is not sent. What the brief itself
 says is the caller's.
 
 ## Signed tasks
