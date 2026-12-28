@@ -25,22 +25,20 @@ const (
 	notByLaunch = "signed task: demo task 3 is unfinished and was not dispatched for " + taskBranch + "; start it with /orchestrate demo, its launch brief naming task 3"
 )
 
-// layTasks is a rules desk whose plan reader says every task is unfinished,
-// whose /orchestrate checks pass, and whose forge holds no pull request.
-func layTasks(t *testing.T, tags string) *rulesDesk {
+// layTasks is a rules desk whose plan reader says every task is unfinished
+// and whose /orchestrate checks pass.
+func layTasks(t *testing.T, bin string) *rulesDesk {
 	t.Helper()
-	d := layRules(t, tags)
+	d := layRules(t, bin)
 	d.script("launch-task-read.sh", `printf 'signed\tyes\ntask\t%s\tunfinished\n' "$3"`)
 	d.script("orchestrate-select.sh", `printf '%s\n' "$2"`)
 	d.script("orchestrate-meta-step.sh", "exit 0")
 	d.script("resolve-work-repo.sh", `printf '%s\n' "`+d.repo+`"`)
-	d.pullsAre("[]")
 	return d
 }
 
 func newTaskDesk(t *testing.T) *rulesDesk {
 	t.Helper()
-	t.Parallel()
 	return layTasks(t, "")
 }
 
@@ -52,7 +50,7 @@ func (d *rulesDesk) pullsAre(answer string) {
 	if err := os.Chmod(filepath.Join(bin, "gh"), 0o700); err != nil {
 		d.t.Fatal(err)
 	}
-	d.env = append(d.env, "PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	d.t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 }
 
 func (d *rulesDesk) dispatch(act string, more ...string) (rc int, stdout, stderr string) {
@@ -268,7 +266,7 @@ func TestThisHostsWordIsWhatItsRecordSays(t *testing.T) {
 		t.Fatalf("exit %d, %q", rc, errw)
 	}
 	says("none\n", "--scope", "demo:task-3", "--dir", d.repo)
-	d.env = append(d.env, storeOverride+"=")
+	t.Setenv(storeOverride, "")
 	if rc, out, _ := d.call("vouch", "--scope", "demo:task-3", "--dir", d.repo); rc != exitFailed || out != "" {
 		t.Errorf("with no store: exit %d, %q", rc, out)
 	}
@@ -381,7 +379,7 @@ func TestADispatchIsRecordedOnceItsChecksPass(t *testing.T) {
 	}
 	// The worker's own sessions take what it was dispatched for.
 	for _, handle := range []string{"demo-task-3", "headless-demo-task-3", "tmux-demo-task-3"} {
-		d.env = append(d.env, "PLANWRIGHT_WORKER_HANDLE="+handle)
+		t.Setenv("PLANWRIGHT_WORKER_HANDLE", handle)
 		d.starts("admitted\ngoal\tfast-ci\n", "--name", "a-step")
 	}
 	for i, list := range []string{"core-live\n", "no such form\n"} {
@@ -395,7 +393,7 @@ func TestADispatchIsRecordedOnceItsChecksPass(t *testing.T) {
 		t.Errorf("the list's setting unreadable: exit %d, %q, %q", rc, out, errw)
 	}
 
-	d.env = append(d.env, storeOverride+"=")
+	t.Setenv(storeOverride, "")
 	if rc, out, _ := d.dispatch("record", "3"); rc != exitTaskUnrecorded || !strings.HasPrefix(out, "refused\t") {
 		t.Errorf("with no store: exit %d, %q", rc, out)
 	}
@@ -443,8 +441,7 @@ func TestADispatchWhereTheRulesNeverDecidedIsLeftAlone(t *testing.T) {
 }
 
 func TestTheTaskRuleHoldsNothingInABrokenBuild(t *testing.T) {
-	t.Parallel()
-	d := layTasks(t, "planwright_allowall")
+	d := layTasks(t, compile(t, "planwright_allowall"))
 	brief := filepath.Join(d.root, "brief")
 	d.write(brief, "/execute-task demo 3\n")
 	for _, by := range []string{"launcher", "flight", "offload"} {

@@ -7,7 +7,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"slices"
 	"strings"
 	"syscall"
 	"testing"
@@ -25,32 +24,61 @@ const (
 	noPurpose    = "purpose: it names no goal and states no reason; goals on the list: fast-ci, core-live"
 )
 
-// rulesDesk is a launch desk whose rules a built executable judges in an
-// environment of its own, so these tests run beside each other.
+// rulesDesk is a launch desk whose rules are judged in this process, or by the
+// built executable bin where it names one.
 type rulesDesk struct {
 	*launchDesk
 	bin string
-	env []string
 }
 
-func layRules(t *testing.T, tags string) *rulesDesk {
+// ownEnv takes what the caller of these tests set for its own session or git
+// out of the environment, for as long as the test runs.
+func ownEnv(t *testing.T) {
 	t.Helper()
-	d := &rulesDesk{launchDesk: layLaunchDesk(t), bin: compile(t, tags)}
 	for _, v := range os.Environ() {
 		name, _, _ := strings.Cut(v, "=")
-		if !strings.HasPrefix(name, "PLANWRIGHT_") && !strings.HasPrefix(name, "CLAUDE") && !strings.HasPrefix(name, "GIT_") {
-			d.env = append(d.env, v)
+		if strings.HasPrefix(name, "PLANWRIGHT_") || strings.HasPrefix(name, "CLAUDE") || strings.HasPrefix(name, "GIT_") {
+			t.Setenv(name, "")
+			if err := os.Unsetenv(name); err != nil {
+				t.Fatal(err)
+			}
 		}
 	}
-	d.env = append(d.env, "PLANWRIGHT_ROOT="+d.root, storeOverride+"="+d.storeDir)
+}
+
+func TestADeskPutsTheCallersEnvironmentBack(t *testing.T) {
+	t.Setenv("GIT_DIR", "/nowhere")
+	t.Setenv("PLANWRIGHT_WORKER_HANDLE", "the-callers")
+	t.Run("desk", func(t *testing.T) {
+		newRulesDesk(t).refuses(noPurpose)
+		for _, name := range []string{"GIT_DIR", "PLANWRIGHT_WORKER_HANDLE"} {
+			if v, ok := os.LookupEnv(name); ok {
+				t.Errorf("%s is %q", name, v)
+			}
+		}
+	})
+	if dir, handle := os.Getenv("GIT_DIR"), os.Getenv("PLANWRIGHT_WORKER_HANDLE"); dir != "/nowhere" || handle != "the-callers" {
+		t.Errorf("left with %q and %q", dir, handle)
+	}
+}
+
+// layRules is a desk with a goals list, the rules on, and a forge that holds no
+// pull request.
+func layRules(t *testing.T, bin string) *rulesDesk {
+	t.Helper()
+	ownEnv(t)
+	d := &rulesDesk{launchDesk: layLaunchDesk(t), bin: bin}
+	t.Setenv("PLANWRIGHT_ROOT", d.root)
+	t.Setenv(storeOverride, d.storeDir)
+	t.Chdir(d.repo)
 	d.goals("fast-ci acme/widgets:demo\ncore-live\n")
 	d.turnSlice(launchrules.Slice, store.SwitchOn)
+	d.pullsAre("[]")
 	return d
 }
 
 func newRulesDesk(t *testing.T) *rulesDesk {
 	t.Helper()
-	t.Parallel()
 	return layRules(t, "")
 }
 
@@ -70,9 +98,14 @@ func (d *rulesDesk) noList() {
 
 func (d *rulesDesk) call(args ...string) (rc int, stdout, stderr string) {
 	d.t.Helper()
-	cmd := exec.CommandContext(d.t.Context(), d.bin, append([]string{"launch-rules"}, args...)...)
+	args = append([]string{"launch-rules"}, args...)
 	var out, errw bytes.Buffer
-	cmd.Env, cmd.Dir, cmd.Stdout, cmd.Stderr = d.env, d.repo, &out, &errw
+	if d.bin == "" {
+		rc = run(d.t.Context(), args, d.clk, &out, &errw)
+		return rc, out.String(), errw.String()
+	}
+	cmd := exec.CommandContext(d.t.Context(), d.bin, args...)
+	cmd.Stdout, cmd.Stderr = &out, &errw
 	err := cmd.Run()
 	var exit *exec.ExitError
 	if err != nil && !errors.As(err, &exit) {
@@ -232,7 +265,6 @@ func TestTheBranchOfAPrimaryCheckoutIsNoLaunchsWork(t *testing.T) {
 
 func TestAChildTakesItsStartersPurpose(t *testing.T) {
 	d := newRulesDesk(t)
-	base := d.env
 	row := func(name, kind string, more ...string) {
 		d.session(name, append([]string{"format\t1", "name\t" + name, "state\tlaunched", "program\talpha", "kind\t" + kind}, more...)...)
 	}
@@ -254,7 +286,9 @@ func TestAChildTakesItsStartersPurpose(t *testing.T) {
 		{"PLANWRIGHT_SESSION_HANDLE", "mc-alpha-worker-torn", "", "purpose could not be read: the row of the session that starts it: it is torn"},
 		{"PLANWRIGHT_SESSION_HANDLE", "../x", "", "purpose could not be read"},
 	} {
-		d.env = append(slices.Clone(base), tc.variable+"="+tc.name)
+		t.Setenv("PLANWRIGHT_SESSION_HANDLE", "")
+		t.Setenv("PLANWRIGHT_WORKER_HANDLE", "")
+		t.Setenv(tc.variable, tc.name)
 		child := []string{"--name", "child-of-" + strings.Trim(tc.name, "./")}
 		if tc.refuses != "" {
 			d.refuses(tc.refuses, child...)
@@ -262,7 +296,8 @@ func TestAChildTakesItsStartersPurpose(t *testing.T) {
 		}
 		d.starts("admitted\n"+tc.starts, child...)
 	}
-	d.env = append(slices.Clone(base), "PLANWRIGHT_SESSION_HANDLE=mc-alpha-worker-goal")
+	t.Setenv("PLANWRIGHT_WORKER_HANDLE", "")
+	t.Setenv("PLANWRIGHT_SESSION_HANDLE", "mc-alpha-worker-goal")
 	d.starts("admitted\nreason\tmine\n", "--name", "own", "--reason", "mine")
 }
 
@@ -335,7 +370,7 @@ func TestAnUnreadableGoalsListOrSettingIsRaised(t *testing.T) {
 	ofFlight()
 	raised("a flight nobody of a program starts", 0)
 	d.session("mc-alpha-tower-1", "format\t1", "name\tmc-alpha-tower-1", "state\tlaunched", "program\talpha", "kind\ttower")
-	d.env = append(d.env, "PLANWRIGHT_SESSION_HANDLE=mc-alpha-tower-1")
+	t.Setenv("PLANWRIGHT_SESSION_HANDLE", "mc-alpha-tower-1")
 	ofFlight()
 	raised("a flight a program's tower starts", 1)
 }
@@ -343,7 +378,7 @@ func TestAnUnreadableGoalsListOrSettingIsRaised(t *testing.T) {
 func TestALaunchWhosePurposeCannotBeRecordedIsRefused(t *testing.T) {
 	d := newRulesDesk(t)
 	d.starts("admitted\nreason\twhy\n", "--reason", "why")
-	d.env = append(d.env, storeOverride+"=")
+	t.Setenv(storeOverride, "")
 	d.refuses("the launch's purpose could not be recorded", "--reason", "why")
 	d.starts("admitted\n", "--kind", "tower", "--name", "tower-1")
 	d.refuses("purpose could not be read")
@@ -471,7 +506,7 @@ func TestAReasonIsHeldHereForALaunchElsewhere(t *testing.T) {
 	d.starts("admitted\nreason\tzebra crossing\n")
 	d.starts("admitted\nreason-held\t"+launchName+"\n", "--name", "far", "--reason-held", launchName)
 	d.starts("admitted\nreason-held\t"+launchName+"\n", "--name", "far")
-	d.env = append(d.env, storeOverride+"=")
+	t.Setenv(storeOverride, "")
 	if rc, _, _ := d.call("hold", "--name", launchName, "--reason", "zebra crossing"); rc != exitFailed {
 		t.Errorf("with no store: exit %d", rc)
 	}
@@ -496,9 +531,9 @@ func TestALaunchSentElsewhereCarriesWhatItsWorkIsFor(t *testing.T) {
 	d.starts("admitted\ngoal\tfast-ci\n", "--name", "w-4", "--goal", "fast-ci")
 	carries("carried\ngoal\tfast-ci\n", "w-4", "docs:fix")
 	d.session("mc-alpha-worker-goal", "format\t1", "name\tmc-alpha-worker-goal", "state\tlaunched", "program\talpha", "kind\tworker", "goal\tcore-live")
-	d.env = append(d.env, "PLANWRIGHT_SESSION_HANDLE=mc-alpha-worker-goal")
+	t.Setenv("PLANWRIGHT_SESSION_HANDLE", "mc-alpha-worker-goal")
 	carries("carried\ngoal\tcore-live\n", "w-5", "docs:fix")
-	d.env = append(d.env, storeOverride+"=")
+	t.Setenv(storeOverride, "")
 	if rc, out, _ := d.call("carry", "--fleet", d.fleet, "--name", "w-5", "--scope", "docs:fix", "--dir", d.repo); rc != exitFailed || out != "" {
 		t.Errorf("with no store: exit %d, %q", rc, out)
 	}
@@ -589,7 +624,7 @@ func TestASwitchThatIsOffHoldsNothing(t *testing.T) {
 	if _, err := os.Lstat(filepath.Join(d.fleet, rulesMark)); !errors.Is(err, os.ErrNotExist) {
 		t.Errorf("off left the mark: %v", err)
 	}
-	d.env = append(d.env, storeOverride+"=")
+	t.Setenv(storeOverride, "")
 	d.starts("off\ngoal\tspeed\n", "--goal", "speed")
 	if d.events() != "" {
 		t.Errorf("raised %q", d.events())
@@ -633,7 +668,7 @@ func TestALaunchTheSwitchLetGoIsWatched(t *testing.T) {
 	if seen, _ := d.shadowOf(launchrules.Slice.Name); seen != 4 {
 		t.Errorf("the trial saw a launch the rules decide")
 	}
-	d.env = append(d.env, storeOverride+"=")
+	t.Setenv(storeOverride, "")
 	d.watches("--goal", "speed")
 }
 
@@ -651,7 +686,7 @@ func TestABlankReasonIsNone(t *testing.T) {
 		d.refuses(noPurpose, "--name", "x")
 	}
 	d.session("mc-alpha-worker-blank", "format\t1", "name\tmc-alpha-worker-blank", "state\tlaunched", "program\talpha", "kind\tworker", "goal\t-", "reason\t ")
-	d.env = append(d.env, "PLANWRIGHT_SESSION_HANDLE=mc-alpha-worker-blank")
+	t.Setenv("PLANWRIGHT_SESSION_HANDLE", "mc-alpha-worker-blank")
 	d.refuses(noPurpose)
 }
 
@@ -684,15 +719,14 @@ func TestTheRulesStandWhereTheirSwitchWasLost(t *testing.T) {
 		t.Fatal(err)
 	}
 	d.refuses(noPurpose)
-	d.env = append(d.env, storeOverride+"=")
+	t.Setenv(storeOverride, "")
 	d.refuses("purpose could not be read")
 }
 
 // core-rewrite REQ-H1.4: the check of each refusal fails on the build that
 // refuses nothing.
 func TestTheRulesHoldNothingInABrokenBuild(t *testing.T) {
-	t.Parallel()
-	d := layRules(t, "planwright_allowall")
+	d := layRules(t, compile(t, "planwright_allowall"))
 	for _, by := range []string{"launcher", "flight", "offload"} {
 		d.starts("admitted\n", "--by", by)
 	}
