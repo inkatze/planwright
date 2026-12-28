@@ -147,8 +147,7 @@ func TestAWorktreeFreeForOneWorkerMayBeUnclearForAnother(t *testing.T) {
 	y.must(os.WriteFile(filepath.Join(state, "cwd"), []byte(r.worktree+"\n"), 0o600))
 	y.worker("boss", "mc", "", nil)
 	h.unclear[y.clock.Now()] = true
-	y.must(y.s.Mirror(t.Context(), y.host, store.Mirrored{ID: "old", Owner: "boss",
-		Registration: store.Registration{Scope: "alpha:task-1", StateDir: state}}))
+	y.must(y.s.Mirror(t.Context(), y.host, store.Mirrored{ID: "old", Owner: "boss", Scope: "alpha:task-1", StateDir: state}))
 	y.clock.Advance(time.Second)
 	y.worker("exited", "mc", r.worktree, gone(0))
 	y.must(y.s.Retire(t.Context(), "boss"))
