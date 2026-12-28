@@ -99,9 +99,53 @@ reads "a branch's own status and completion are not read" 0 "$yes
 task${TAB}1${TAB}unfinished" "$tmp/wt" demo 1
 gitc branch planwright/demo/task-1-7 main
 reads "the task in flight is listed with its branch, one that holds no work left out" 0 "in-flight${TAB}demo${TAB}1${TAB}$P${TAB}planwright/demo/task-1" "$P" --in-flight
+
+# A plan the default branch holds, whose status this script's own git cannot show.
+real_git=$(command -v git)
+cat >"$tmp/bin/git" <<STUB
+#!/bin/sh
+case " \$* " in
+  *" show "*:specs/demo/requirements.md*)
+    case \$(ps -ww -o args= -p "\$PPID") in
+      */scripts/launch-task-read.sh*) exit 128 ;;
+    esac
+    ;;
+esac
+exec "$real_git" "\$@"
+STUB
+chmod +x "$tmp/bin/git"
+reads "a plan that is there and cannot be shown is unread" 1 "unreadable${TAB}the default branch could not be read for demo" "$P" demo 1
+reads "and is not left out of what is in flight" 1 "unreadable${TAB}the default branch could not be read for demo" "$P" --in-flight
+rm -f "$tmp/bin/git"
+
 gitc branch planwright/demo/task-1-2.1 planwright/demo/task-1
 reads "and with both where two hold its id, the bundle's other task with it" 0 "in-flight${TAB}demo${TAB}1${TAB}$P${TAB}planwright/demo/task-1 planwright/demo/task-1-2.1
 in-flight${TAB}demo${TAB}2.1${TAB}$P${TAB}planwright/demo/task-1-2.1" "$P" --in-flight
+
+# A caller whose environment points git at another repository, whose default
+# branch holds the plan as a draft. That repository is its own origin.
+decoy="$tmp/decoy"
+git clone -q "$tmp/origin.git" "$decoy" 2>/dev/null
+plan demo Draft
+cp "$P/specs/demo/"* "$decoy/specs/demo/"
+plan demo Ready
+git -C "$decoy" -c user.name=test -c user.email=test@example.invalid -c commit.gpgsign=false commit -q -a -m draft
+git -C "$decoy" remote set-url origin "$decoy"
+git -C "$decoy" fetch -q origin
+GIT_DIR="$decoy/.git" reads "the repository read is the directory's, whatever the caller's git variables name" 0 "$yes
+task${TAB}1${TAB}unfinished" "$P" demo 1
+git clone -q "$tmp/origin.git" "$tmp/other-checkout" 2>/dev/null
+GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0="url.$decoy.insteadOf" GIT_CONFIG_VALUE_0="$tmp/origin.git" \
+  reads "and so is its remote" 0 "$yes
+task${TAB}1${TAB}unfinished" "$tmp/other-checkout" demo 1
+
+# Another ref under the default branch's short name.
+gitc tag origin/main planwright/demo/task-1
+gitc branch origin/main planwright/demo/task-1
+reads "the default branch is read, whatever else bears its short name" 0 "$yes
+task${TAB}1${TAB}unfinished" "$P" demo 1
+gitc tag -d origin/main >/dev/null
+gitc branch -q -D origin/main
 
 plan demo Active
 push "merged
@@ -164,6 +208,10 @@ task${TAB}1${TAB}finished" "$P" demo 1
 gitc remote remove origin
 reads "with no remote, the primary checkout's branch is" 0 "$yes
 task${TAB}2.1${TAB}unfinished" "$P" demo 2.1
+gitc tag main planwright/demo/task-1
+reads "and is so beside a tag of its name" 0 "$yes
+task${TAB}2.1${TAB}unfinished" "$P" demo 2.1
+gitc tag -d main >/dev/null
 reads "a directory in no repository is unread" 1 "unreadable${TAB}the primary checkout of $tmp did not resolve" "$tmp" demo 1
 
 if [ "$failures" -gt 0 ]; then
