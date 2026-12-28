@@ -34,7 +34,10 @@ refuse() {
 # (quoted, indented, in a flow mapping, behind a byte order mark); a comment
 # or another key holding the name is no match.
 bom=$(printf '\357\273\277')
-NAMED="^($bom)?[[:space:]{,?\"'-]*full_suite_command([]}[:space:]\"':,]|\$)|^[[:space:]]*[{].*[{,][[:space:]]*[\"']?full_suite_command[\"']?[[:space:]]*:"
+NAMED="^($bom)?[[:space:]{,?\"'-]*full_suite_command([]}[:space:]\"':,]|\$)|^($bom)?(---[[:space:]]+)?[[:space:]]*[{].*full_suite_command"
+# UNCLEAR matches a line that may name any key: one led by a tag, an anchor, an
+# alias, a `?` or a merge, or a quoted key or flow mapping holding an escape.
+UNCLEAR="^($bom)?(---[[:space:]]+)?[[:space:]]*([!&*?<]|[\"{].*\\\\)"
 
 # may_name <layer directory>: 0 unless its layer files can be read and none
 # names the option.
@@ -44,7 +47,7 @@ may_name() {
   for f in "$1/planwright.yml" "$1/planwright.local.yml"; do
     [ -e "$f" ] || continue
     [ -f "$f" ] && [ -r "$f" ] || return 0
-    ! grep -Eq "$NAMED" "$f" || return 0
+    ! grep -Eq "$NAMED|$UNCLEAR" "$f" || return 0
   done
   return 1
 }
@@ -61,9 +64,11 @@ unread() {
 # misspelled <layer> <file>: refuse where the file names the option in a
 # spelling the config reader takes for no option at all.
 misspelled() {
-  [ -f "$2" ] || return 0
+  [ -f "$2" ] && [ -r "$2" ] || return 0
   ! grep -v '^full_suite_command:' "$2" | grep -Eq "$NAMED" \
     || refuse "in the $1 layer is not written as a plain \`full_suite_command:\` line"
+  ! grep -Eq "$UNCLEAR" "$2" \
+    || refuse "may be set in the $1 layer by a line that is not a plain \`key: value\`"
 }
 
 script_dir=$(cd -- "$(dirname -- "$0")" && pwd -P) || exit 2
