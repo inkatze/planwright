@@ -7,6 +7,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"unicode"
 )
 
 // TaskInput is the input's name in a refusal and an event.
@@ -205,12 +206,28 @@ func (j *Judgement) task(fact TaskFact, why string) {
 	}
 }
 
-// Opening is the first line of a text that is not blank.
+// Opening is the first line of a text that shows something, as the rule reads
+// it: a space of any kind is a plain one, and a character that shows nothing is
+// left out.
 func Opening(text string) string {
 	for line := range strings.Lines(text) {
-		if s := strings.TrimSpace(line); s != "" {
+		if s := strings.TrimSpace(strings.Map(shown, line)); s != "" {
 			return s
 		}
 	}
 	return ""
 }
+
+func shown(r rune) rune {
+	switch {
+	case unicode.IsSpace(r):
+		return ' '
+	case ShowsNothing(r):
+		return -1
+	}
+	return r
+}
+
+// ShowsNothing says whether a character is blank: a space, or one that only
+// formats what is beside it.
+func ShowsNothing(r rune) bool { return unicode.IsSpace(r) || unicode.Is(unicode.Cf, r) }

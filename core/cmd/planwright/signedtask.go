@@ -14,7 +14,6 @@ import (
 	"slices"
 	"strings"
 	"time"
-	"unicode"
 
 	"github.com/inkatze/planwright/core/internal/clock"
 	"github.com/inkatze/planwright/core/internal/launchrules"
@@ -40,7 +39,7 @@ const (
 // asks the forge for each plan.
 var flightDeadline = 10 * time.Minute
 
-// openingOf is the first line of a brief or an ask that is not blank. One that
+// openingOf is the first line of a brief or an ask that shows something. One that
 // is not over within the limit is an error where it may start a task.
 func openingOf(path string) (string, error) {
 	f, err := openPlain(path)
@@ -54,7 +53,7 @@ func openingOf(path string) (string, error) {
 	}
 	text := string(bytes.ToValidUTF8(b, nil))
 	opening := launchrules.Opening(text)
-	if len(b) > openingLimit && (opening == "" || opening[0] == '/' && !strings.Contains(strings.TrimLeftFunc(text, unicode.IsSpace), "\n")) {
+	if len(b) > openingLimit && (opening == "" || opening[0] == '/' && !strings.Contains(strings.TrimLeftFunc(text, launchrules.ShowsNothing), "\n")) {
 		return "", fmt.Errorf("it is not over within the first %d bytes", openingLimit)
 	}
 	return opening, nil
