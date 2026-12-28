@@ -1,5 +1,5 @@
 // Package supervisor runs one worker: the installed claude in stream-json
-// mode, in a process group of its own, its standard input written by one
+// mode, leading a session of its own, its standard input written by one
 // writer. What ends each turn, and each permission prompt, is stored as an
 // item for the worker's owner.
 package supervisor
@@ -110,7 +110,9 @@ func Start(ctx context.Context, o Options) (*Worker, error) {
 	//nolint:gosec // the installed claude, named by its absolute path
 	cmd := exec.CommandContext(context.WithoutCancel(ctx), name, args...)
 	cmd.Dir, cmd.Env, cmd.Stderr = o.Dir, o.Env, o.Stderr
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	// The leader of a new session leads a new group too, so the worker's process
+	// id names both, and the group holds processes of that session alone.
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
 		return nil, err
