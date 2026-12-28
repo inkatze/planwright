@@ -208,10 +208,12 @@ if [ ! -e "$key" ] && [ ! -L "$key" ]; then
   ln -- "$ktmp" "$key" 2>/dev/null || :
   rm -f -- "$ktmp"
 fi
-# A trace a caller turned on would show the key. The mark keeps it a difference:
-# bash takes the option out of SHELLOPTS, which is compared.
+# From here on the key is this script's alone. The marks keep an option a caller
+# turned on a difference: bash takes it out of SHELLOPTS, which is compared.
 case $- in *x*) export BASH_PLANWRIGHT_TRACED=1 ;; esac
-set +x
+case $- in *a*) export BASH_PLANWRIGHT_ALLEXPORT=1 ;; esac
+set +x +a
+unset key_hex
 key_hex=''
 [ -f "$key" ] && [ ! -L "$key" ] && [ "$(wc -c <"$key" | tr -d ' ')" = 64 ] \
   && [ "$(find "$key" -prune -user "$(id -u)" ! -perm -g=r ! -perm -g=w ! -perm -o=r ! -perm -o=w -print)" = "$key" ] \

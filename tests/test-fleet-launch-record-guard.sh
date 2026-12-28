@@ -4,8 +4,8 @@
 #
 #   g1  of two parts of one name each counts
 #   g2  neither verb runs past its time limit
-#   g3  a key others can read or write, or that is no key, is not used, and no
-#       trace shows it
+#   g3  a key others can read or write, or that is no key, is not used, and the
+#       script alone has the key
 #   g4  `ready` tries what a record needs; the scratch lies in the fleet home, and nothing of it stays
 #   g5  the record replaces a launch record only
 #
@@ -98,9 +98,27 @@ LR=$tmp/traced
 lr _write --owner o --model m --effort e --planwright 1 -- >"$tmp/trace" 2>&1 || fail "g3: a traced record could not be written: $(tail -n 3 "$tmp/trace")"
 out=$(lr _check 2>>"$tmp/trace") || fail "g3: a traced check must be equal, got: $out"
 LR=$real_sh
-EXTRA_ENV=(CASE=1)
 grep -q '^+' "$tmp/trace" || fail "g3: setup: nothing was traced"
 ! grep -qF "$(cat "$key")" "$tmp/trace" || fail "g3: a trace holds the key"
+# The key stays in the script, whatever its caller exports.
+mkdir "$tmp/env-of"
+printf '#!/bin/sh\nenv >>"%s"\nexec "%s" "$@"\n' "$tmp/children" "$(command -v sort)" >"$tmp/env-of/sort"
+chmod +x "$tmp/env-of/sort"
+for option in +a -a; do
+  printf '#!/bin/sh\nexec /bin/bash %s "%s" "$@"\n' "$option" "$real_sh" >"$tmp/traced"
+  EXTRA_ENV=(key_hex=x PATH="$tmp/env-of:$PATH")
+  [ "$option" = +a ] || EXTRA_ENV=(PATH="$tmp/env-of:$PATH")
+  : >"$tmp/children"
+  LR=$tmp/traced
+  lr _write --owner o --model m --effort e --planwright 1 -- 2>"$tmp/err" || fail "g3: under $option no record is written: $(tail -n 3 "$tmp/err")"
+  out=$(lr _check 2>"$tmp/err") || fail "g3: under $option a check must be equal, got: $out"
+  LR=$real_sh
+  [ -s "$tmp/children" ] || fail "g3: setup: no child was seen"
+  ! grep -qF "$(cat "$key")" "$tmp/children" || fail "g3: under $option the key is not the script's alone"
+done
+EXTRA_ENV=(CASE=1)
+out=$(lr _check 2>/dev/null)
+[ "$out" = 'permission environment' ] || fail "g3: a record made under -a must differ in its environment from one without, got: $out"
 printf 'ok: g3 only an owner-only key of the right form is used\n'
 at=g4
 
