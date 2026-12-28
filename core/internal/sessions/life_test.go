@@ -192,16 +192,45 @@ func TestARepeatedRegisterClearsTheName(t *testing.T) {
 	}
 }
 
-// With the switch on, a fleet home that cannot be read is no leave to retire.
+// With the switch on, a registry that cannot be read is no leave to retire, and
+// neither is a fleet home that cannot be named.
 func TestARetireNeedsTheRegistryRead(t *testing.T) {
 	b := newBooth(t)
 	b.turnOn()
 	b.want(0, "register", "w", "alpha")
-	b.shim.Env = append(b.shim.Env, "PLANWRIGHT_FLEET_STATE_DIR=relative")
+	registry := filepath.Join(b.home, "registry")
+	if err := errors.Join(os.Remove(registry), os.Mkdir(registry, 0o700)); err != nil {
+		t.Fatal(err)
+	}
+	b.want(2, "retire", "w", "alpha")
+	b.nameHome("")
 	b.want(2, "retire", "w", "alpha")
 	if b.replacement != nil {
 		t.Errorf("the body was asked: %v", b.replacement)
 	}
+}
+
+// With no store read either, a home the script gives no name for is no leave to
+// retire: the same script may name one a moment later.
+func TestARetireNeedsTheHomeNamed(t *testing.T) {
+	b := newBooth(t)
+	b.shim.Root = t.TempDir()
+	if err := os.MkdirAll(filepath.Join(b.shim.Root, "scripts"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	b.shim.Store = func(context.Context) (*store.Store, error) { return nil, errors.New("no store") }
+	refused := func(when string) {
+		t.Helper()
+		b.want(2, "retire", "w", "alpha")
+		if b.replacement != nil {
+			t.Errorf("when %s, the body was asked: %v", when, b.replacement)
+		}
+	}
+	refused("the script cannot run")
+	if err := os.WriteFile(filepath.Join(b.shim.Root, "scripts", FleetState+"-shell.sh"), []byte("#!/bin/sh\nexit 2\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	refused("the script fails")
 }
 
 // at0 is a clock on which every wait is over at once.

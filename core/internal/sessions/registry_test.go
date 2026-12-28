@@ -1,8 +1,16 @@
 package sessions
 
 import (
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"runtime"
 	"strings"
+	"syscall"
 	"testing"
+
+	"github.com/inkatze/planwright/core/internal/store"
 )
 
 const liveRow = "10\tw\talpha:task-1\tmission-control:alpha\tstream-json\t/state/w\tprocess 4242\t-\t-"
@@ -118,5 +126,215 @@ func TestTheRegistryVerbsFollowTheScript(t *testing.T) {
 	// An amend keeps the row's own time; every other write takes a new one.
 	if got := Decide(row(t, liveRow), "amend", []string{"w", "--name", "pilot"}); !got.KeepsTime {
 		t.Error("an amend takes a new time")
+	}
+}
+
+// text is the registry as it stands, and put adds a line to it.
+func (b *booth) text() string {
+	b.t.Helper()
+	text, err := readRegistry(b.home)
+	if err != nil {
+		b.t.Fatal(err)
+	}
+	return text
+}
+
+func (b *booth) put(line string) {
+	b.t.Helper()
+	text := b.text()
+	if err := os.WriteFile(filepath.Join(b.home, "registry"), []byte(text+line+"\n"), 0o600); err != nil {
+		b.t.Fatal(err)
+	}
+}
+
+// tornRows are last rows of the worker w no reader takes, whose fields are
+// those of a register of w in alpha.
+var tornRows = map[string]string{
+	"ten columns":               "10\tw\talpha\t-\t-\t-\t-\t-\t-\tmore",
+	"ten columns, closed":       "10\tw\talpha\t-\t-\t-\t-\tclosed\t-\t-",
+	"eight columns, not closed": "10\tw\talpha\t-\t-\t-\t-\topen",
+	"four columns":              "10\tw\talpha\t-",
+	"two columns":               "10\tw",
+	"a time that is no number":  "x\tw\talpha\t-\t-\t-\t-\t-\t-",
+	"a time past counting":      "9999999999999999999\tw\talpha\t-\t-\t-\t-\t-\t-",
+	"a time with a sign":        "+10\tw\talpha\t-\t-\t-\t-\t-\t-",
+	"a time of twenty digits":   "00000000000000000010\tw\talpha\t-\t-\t-\t-\t-\t-",
+	"a scope that is a path":    "10\tw\ta/b\t-\t-\t-\t-\t-\t-",
+	"closed, with no scope":     "10\tw\t\t-\t-\t-\t-\tclosed",
+	"closed, with no time":      "x\tw\talpha\t-\t-\t-\t-\tclosed",
+}
+
+// REQ-F1.6: with the switch on, a retire over a row that cannot be read closes
+// nothing, and the worker's unread item stands.
+func TestARowThatCannotBeReadIsNotRetired(t *testing.T) {
+	b := newBooth(t)
+	b.turnOn()
+	b.want(0, "register", "w", "alpha")
+	b.unreadItem()
+	for name, line := range tornRows {
+		b.put(line)
+		before := b.text()
+		b.want(3, "retire", "w", "alpha")
+		if got := b.text(); got != before || b.worker("w").State != store.LiveState {
+			t.Errorf("%s: the row is %s, the registry:\n%s", name, b.worker("w").State, got)
+		}
+	}
+}
+
+// REQ-H1.7: the body and the core give one answer over a row that cannot be
+// read, whichever of them decides.
+func TestATornRowIsAnsweredAlike(t *testing.T) {
+	off, on := newBooth(t), newBooth(t)
+	on.turnOn()
+	judged, differed := 0, 0
+	for name, line := range tornRows {
+		for _, c := range []struct {
+			rc   int
+			args []string
+		}{
+			{3, []string{"retire", "w", "alpha"}},
+			{3, []string{"register", "w", "alpha", "--heal"}},
+			{3, []string{"register", "w", "beta", "--heal"}},
+			{2, []string{"amend", "w", "--name", "one"}},
+			{0, []string{"register", "w", "alpha", "--if-changed"}},
+		} {
+			for _, b := range []*booth{off, on} {
+				b.put(line)
+				before := b.text()
+				if got := b.run(FleetState, c.args...); got != c.rc {
+					t.Errorf("%s, live %t, %v: exit %d, want %d: %s", name, b == on, c.args, got, c.rc, b.errs.String())
+				}
+				if wrote := strings.TrimPrefix(b.text(), before); (wrote != "") != (c.rc == 0) {
+					t.Errorf("%s, live %t, %v: wrote %q", name, b == on, c.args, wrote)
+				}
+			}
+			all, differ := off.tally()
+			if all != judged+1 || differ != differed {
+				t.Errorf("%s, %v: %d calls judged, %d differ, after %d and %d", name, c.args, all, differ, judged, differed)
+			}
+			judged, differed = all, differ
+		}
+	}
+}
+
+// REQ-F1.6: a retire the store has nothing to close for closes no line written
+// since it looked.
+func TestARetireOfNothingClosesNoLaterLine(t *testing.T) {
+	b := newBooth(t)
+	b.turnOn()
+	bodies := b.shim.Root
+	b.shim.Root = t.TempDir()
+	later := "10\tw\talpha\t-\t-\t-\t-\t-\t-"
+	body := fmt.Sprintf("#!/bin/sh\n[ \"$1\" != retire ] || printf '%%s\\n' '%s' >>'%s'\nexec '%s' \"$@\"\n",
+		later, filepath.Join(b.home, "registry"), filepath.Join(bodies, "scripts", FleetState+"-shell.sh"))
+	if err := errors.Join(os.Mkdir(filepath.Join(b.shim.Root, "scripts"), 0o700),
+		os.WriteFile(filepath.Join(b.shim.Root, "scripts", FleetState+"-shell.sh"), []byte(body), 0o700)); err != nil {
+		t.Fatal(err)
+	}
+	b.want(3, "retire", "w", "alpha")
+	if r := b.line(); r != nil && r.Closed {
+		t.Errorf("the line is %+v", r)
+	}
+}
+
+// REQ-F1.1: the export of a retire takes in the line a shell body registered
+// the worker with since, and does not close it.
+func TestAnExportTakesInAnotherRegistration(t *testing.T) {
+	b := newBooth(t)
+	b.turnOn()
+	b.want(0, "register", "w", "alpha", "--owner", "one", "--backend", "tmux")
+	if err := b.st.Retire(t.Context(), "w"); err != nil {
+		t.Fatal(err)
+	}
+	if rc := b.shim.child(t.Context(), FleetState, []string{"register", "w", "alpha", "--owner", "one", "--backend", "stream-json"}, &b.out, &b.errs); rc != 0 {
+		t.Fatalf("exit %d: %s", rc, b.errs.String())
+	}
+	if err := b.shim.Export(t.Context(), b.st, "w"); err != nil {
+		t.Fatal(err)
+	}
+	if r, w := b.line(), b.worker("w"); r.Closed || w.State != store.LiveState || w.Backend != "stream-json" {
+		t.Errorf("the line is %+v, the row %+v", r, w)
+	}
+	if due, err := b.st.RegistryDue(t.Context()); err != nil || len(due) != 0 {
+		t.Errorf("lines still due: %v, %v", due, err)
+	}
+	// What the body writes of that worker from then on holds.
+	if rc := b.shim.child(t.Context(), FleetState, []string{"retire", "w", "alpha", "--owner", "one", "--backend", "stream-json"}, &b.out, &b.errs); rc != 0 {
+		t.Fatalf("exit %d: %s", rc, b.errs.String())
+	}
+	b.sync()
+	if r, w := b.line(), b.worker("w"); !r.Closed || w.State != store.RetiredState {
+		t.Errorf("retired by the body, the line is %+v, the row %+v", r, w)
+	}
+}
+
+// Only a line no older than the retire, and of other fields than the owner's,
+// registers a worker again.
+func TestWhatRegistersARetiredWorkerAgain(t *testing.T) {
+	retired := store.Worker{ID: "w", Owner: "one", State: store.RetiredState, Updated: epoch, Scope: "alpha", Backend: "tmux"}
+	live := retired
+	live.State = store.LiveState
+	at := func(seconds int64, owner, backend, end string) string {
+		return fmt.Sprintf("%d\tw\talpha\t%s\t%s\t-\t-\t%s", epoch.Unix()+seconds, owner, backend, end)
+	}
+	for name, c := range map[string]struct {
+		line string
+		w    store.Worker
+		want bool
+	}{
+		"another backend, later":              {at(1, "one", "other", "-\t-"), retired, true},
+		"another backend, in the same second": {at(0, "one", "other", "-\t-"), retired, true},
+		"another backend, earlier":            {at(-1, "one", "other", "-\t-"), retired, false},
+		"the same, later":                     {at(1, "one", "tmux", "-\t-"), retired, false},
+		"the same but named, later":           {at(1, "one", "tmux", "pilot\t-"), retired, false},
+		"another owner, later":                {at(1, "two", "tmux", "-\t-"), retired, false},
+		"closed, later":                       {at(1, "one", "other", "closed"), retired, false},
+		"no line":                             {"", retired, false},
+		"another backend, the worker live":    {at(1, "one", "other", "-\t-"), live, false},
+	} {
+		if got := again(row(t, c.line), &c.w); got != c.want {
+			t.Errorf("%s: %t, want %t", name, got, c.want)
+		}
+	}
+}
+
+// REQ-F1.1: an export that began while the worker was retired leaves the line
+// of a registration that came in meanwhile.
+func TestAnExportSparesALineRegisteredMeanwhile(t *testing.T) {
+	b := newBooth(t)
+	b.turnOn()
+	b.want(0, "register", "w", "alpha", "--backend", "tmux")
+	if err := b.st.Retire(t.Context(), "w"); err != nil {
+		t.Fatal(err)
+	}
+	// Its fields are the retired row's: the row alone says it runs.
+	next := *b.line()
+	text, registry := b.text()+next.String()+"\n", filepath.Join(b.home, "registry")
+	// The export waits at a pipe in the registry's place until it is written.
+	if err := errors.Join(os.Remove(registry), syscall.Mkfifo(registry, 0o600)); err != nil {
+		t.Fatal(err)
+	}
+	d := &desk{Shim: b.shim, script: FleetState, st: b.st, live: true}
+	done := make(chan error, 1)
+	go func() { done <- d.export(t.Context(), b.home, "w") }()
+	pipe, err := os.OpenFile(registry, os.O_WRONLY|syscall.O_NONBLOCK, 0)
+	for ; errors.Is(err, syscall.ENXIO); pipe, err = os.OpenFile(registry, os.O_WRONLY|syscall.O_NONBLOCK, 0) {
+		select {
+		case err := <-done:
+			t.Fatalf("the export ended with the registry unread: %v", err)
+		default:
+			runtime.Gosched()
+		}
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = errors.Join(d.mirror(t.Context(), &next), os.Remove(registry), os.WriteFile(registry, []byte(text), 0o600))
+	_, wrote := pipe.WriteString(text)
+	if err := errors.Join(err, wrote, pipe.Close(), <-done); err != nil {
+		t.Fatal(err)
+	}
+	if r, w := b.line(), b.worker("w"); r.Closed || w.State != store.LiveState {
+		t.Errorf("the line is %+v, the row %+v", r, w)
 	}
 }

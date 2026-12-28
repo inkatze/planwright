@@ -16,7 +16,7 @@
 #   a3  fleet-stuck-detector.sh: the registry evidence reads present with the
 #       recorded backend for seven and nine columns, and present for three
 #   a4  fleet-state.sh: a re-register of a nine-column row's fields writes
-#       nothing; retire closes a seven- and a nine-column row alike
+#       nothing; retire closes a seven- and a nine-column row, and no other width
 #   a5  fleet-register.sh --retire-marker closes a nine-column row
 #   a6  fleet-messaging.sh: notice-read matches the nine-column row by its
 #       name column, finds no name in the shorter rows, and binds the last
@@ -145,6 +145,34 @@ run "$h" /bin/sh "$SC/fleet-state.sh" retire w3 demo:3 >/dev/null 2>&1 || rc=$?
 [ "$(awk -F"$TAB" '$NF == "closed" { print $2 }' "$h/registry" | tr '\n' ' ')" = "w7 w9 " ] \
   || fail "a4: the closed rows are not w7 and w9"
 [ "$fails" = "$f0" ] && ok "a4 fleet-state.sh compares and retires all three arities"
+
+# A last row of any other width, or with no time, is nothing to close, to heal
+# or to amend; only a register writes a whole row after it.
+f0=$fails
+torn_call() {
+  tc_want=$1
+  shift
+  h=$tmp/fleet-torn
+  mkdir -p "$h"
+  printf '%s\n' "$torn" >"$h/registry"
+  rc=0
+  run "$h" /bin/sh "$SC/fleet-state.sh" "$@" >"$tmp/out" 2>&1 || rc=$?
+  [ "$rc" = "$tc_want" ] || fail "a4: $* over the row '$torn' exited $rc, not $tc_want: $(cat "$tmp/out")"
+  n=1
+  [ "$tc_want" != 0 ] || n=2
+  [ "$(grep -c . "$h/registry")" = "$n" ] || fail "a4: $* over the row '$torn' left: $(cat "$h/registry")"
+}
+for torn in "10${TAB}w${TAB}s$TAB-$TAB-$TAB-$TAB-$TAB-$TAB-${TAB}more" \
+  "10${TAB}w${TAB}s$TAB-$TAB-$TAB-$TAB-${TAB}open" \
+  "10${TAB}w${TAB}s$TAB-" \
+  "x${TAB}w${TAB}s$TAB-$TAB-$TAB-$TAB-$TAB-$TAB-"; do
+  torn_call 3 retire w s
+  torn_call 3 register w s --heal
+  torn_call 2 amend w --name one
+  torn_call 0 register w s --if-changed
+  torn_call 0 register w s
+done
+[ "$fails" = "$f0" ] && ok "a4 fleet-state.sh closes, heals and amends no row it cannot read"
 
 # --- a5 -----------------------------------------------------------------------
 f0=$fails

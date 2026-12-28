@@ -547,8 +547,21 @@ latest_record() {
   awk -F'\t' -v w="$2" '($2 "") == (w "") { l = $0 } END { if (l != "") print l }' "$1"
 }
 
+# ROW_KIND: the awk function kind(), what a worker's last row is: `absent`,
+# `live`, `closed`, or `torn` for one with no time or scope or of a width the
+# store never wrote.
+# shellcheck disable=SC2016 # an awk program: the $ names are awk's
+ROW_KIND='
+  function kind() {
+    if (NF == 0) return "absent"
+    if ($1 !~ /^[0-9]+$/ || length($1) > 18) return "torn"
+    if ($3 !~ /^[A-Za-z0-9._=@:-]+$/ || $3 == "." || $3 == ".." || length($3) > 128) return "torn"
+    if (NF == 8 && $8 == "closed") return "closed"
+    return (NF == 3 || NF == 7 || NF == 9) ? "live" : "torn"
+  }'
+
 # record_state <row> <fields> — how a worker's last row stands against the
-# six fields a caller would write: `absent`, `live-same`, `live-other`,
+# six fields a caller would write: `absent`, `torn`, `live-same`, `live-other`,
 # `closed-same` or `closed-other`. A three-column row predates the owner
 # column and is never the same as anything written now.
 record_state() {
@@ -558,11 +571,11 @@ record_state() {
   fi
   # The fields arrive through the environment, not `-v`: awk processes escapes
   # in a -v value, and a state directory may carry a literal backslash.
-  printf '%s\n' "$1" | RS_WANT=$2 awk -F'\t' '{
+  printf '%s\n' "$1" | RS_WANT=$2 awk -F'\t' "$ROW_KIND"'{
+    if (kind() == "torn") { print "torn"; exit }
     have = $2
     for (i = 3; i <= 7; i++) have = have "\t" $i
-    same = (NF >= 7 && have == ENVIRON["RS_WANT"]) ? "same" : "other"
-    print ((NF == 8 && $8 == "closed") ? "closed-" : "live-") same
+    print kind() ((NF >= 7 && have == ENVIRON["RS_WANT"]) ? "-same" : "-other")
   }'
 }
 
@@ -905,7 +918,7 @@ case $cmd in
         # A heal rebuilds a record that is missing, or a re-dispatch after a
         # retirement; it never overwrites a live one, whose own writer knows
         # more than the marker the heal read before taking this lock.
-        register/--heal/live-* | register/--heal/closed-same) skip=1 ;;
+        register/--heal/live-* | register/--heal/closed-same | register/--heal/torn) skip=1 ;;
         # A retirement closes exactly the record its caller judged dead.
         retire//live-same) closing="$(printf '\t')closed" ;;
         retire//*) skip=1 ;;
@@ -1009,10 +1022,7 @@ case $cmd in
       printf '%s\n' "fleet-state: could not read the registry" >&2
       exit 2
     fi
-    case $(printf '%s\n' "$cur" | awk -F'\t' 'NF == 0 { print "absent"; exit }
-      NF == 8 && $8 == "closed" { print "closed"; exit }
-      NF == 3 || NF == 7 || NF == 9 { print "live"; exit }
-      { print "torn" }') in
+    case $(printf '%s\n' "$cur" | awk -F'\t' "$ROW_KIND"'{ print kind() }') in
       absent | closed)
         pw_lock_release "$lock"
         exit 3

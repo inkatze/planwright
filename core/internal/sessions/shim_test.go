@@ -326,6 +326,237 @@ func TestARetireWaitsForTheUnreadItem(t *testing.T) {
 	}
 }
 
+// loseStore makes the calls from here on find no store, with the shell body run
+// for real where one is handed over to it. What it gives brings the store back.
+func (b *booth) loseStore() (back func()) {
+	opens, replace := b.shim.Store, b.shim.Replace
+	b.shim.Store = func(context.Context) (*store.Store, error) { return nil, errors.New("no store") }
+	b.shim.Replace = func(path string, argv, env []string) error {
+		b.shim.child(b.t.Context(), FleetState, argv[1:], &b.out, &b.errs)
+		return replace(path, argv, env)
+	}
+	return func() { b.shim.Store, b.shim.Replace = opens, replace }
+}
+
+// unreadItem leaves the worker w an item nobody has read.
+func (b *booth) unreadItem() store.Item {
+	b.t.Helper()
+	it, err := b.st.Raise(b.t.Context(), store.Routing{Timer: time.Hour, Redeliver: time.Hour}, "w:turn:1", store.KindResult, "w", "done")
+	if err != nil {
+		b.t.Fatal(err)
+	}
+	return it
+}
+
+// nameHome names the fleet home by the path given.
+func (b *booth) nameHome(path string) {
+	b.shim.Env = append(slices.Clone(b.shim.Env), "PLANWRIGHT_FLEET_STATE_DIR="+path)
+}
+
+// REQ-F1.6: however a call names its fleet home, it is the one the shell body
+// uses, and a retire there meets the same refusals.
+func TestAHomeIsTheOneTheBodyUses(t *testing.T) {
+	link := func(b *booth, base string) string {
+		at := filepath.Join(b.t.TempDir(), "link")
+		if err := os.Symlink(filepath.Join(base, "specs"), at); err != nil {
+			b.t.Fatal(err)
+		}
+		return at
+	}
+	for name, from := range map[string]func(b *booth, base string) (path string){
+		"from the call's directory": func(*booth, string) string { return "fleet" },
+		"from the process's directory": func(b *booth, base string) string {
+			b.t.Chdir(base)
+			b.shim.Dir = ""
+			return "fleet"
+		},
+		"from the process's directory, named back out of a link": func(b *booth, base string) string {
+			b.t.Chdir(base)
+			b.t.Setenv("PWD", link(b, base)+"/..")
+			b.shim.Dir = ""
+			return "fleet"
+		},
+		"from a directory reached by a link": func(b *booth, base string) string {
+			b.shim.Dir = link(b, base)
+			return "../fleet"
+		},
+		"back out of a link": func(b *booth, base string) string {
+			b.shim.Dir = filepath.Dir(link(b, base))
+			return "link/../fleet"
+		},
+		"in full, back out of a link": func(b *booth, base string) string { return link(b, base) + "/../fleet" },
+	} {
+		t.Run(name, func(t *testing.T) {
+			b := newBooth(t)
+			b.turnOn()
+			b.want(0, "register", "w", "alpha")
+			it := b.unreadItem()
+			b.nameHome(from(b, filepath.Dir(b.home)))
+			back := b.loseStore()
+			b.want(2, "retire", "w", "alpha")
+			if b.replacement != nil || b.line().Closed {
+				t.Fatalf("a retire with no store read went to the body as %v, the line is %+v", b.replacement, b.line())
+			}
+			back()
+			b.want(2, "retire", "w", "alpha")
+			if !strings.Contains(b.errs.String(), it.ID) {
+				t.Errorf("refused with %q, want %s named", b.errs.String(), it.ID)
+			}
+			if err := b.st.MarkRead(t.Context(), it.ID, store.Operator); err != nil {
+				t.Fatal(err)
+			}
+			b.want(0, "retire", "w", "alpha")
+			if !b.line().Closed || b.worker("w").State != store.RetiredState {
+				t.Error("a retire with every item read did not go through")
+			}
+			b.want(0, "lock")
+			if l, err := b.st.Lease(t.Context(), filepath.Join(b.home, ".fleet.lock")); err != nil || l == nil {
+				t.Errorf("the lock's lease is %+v, %v", l, err)
+			}
+			b.want(0, "unlock")
+		})
+	}
+}
+
+// REQ-F1.6: a home the body still reaches and the core cannot look into is no
+// leave to retire.
+func TestAHomeThatCannotBeLookedInto(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("every directory is open to root")
+	}
+	b := newBooth(t)
+	b.turnOn()
+	b.want(0, "register", "w", "alpha")
+	b.unreadItem()
+	shut := filepath.Join(t.TempDir(), "shut")
+	in := filepath.Join(shut, "in")
+	if err := errors.Join(os.MkdirAll(in, 0o700), os.Symlink(b.home, filepath.Join(in, "fleet"))); err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(in)
+	b.shim.Dir = ""
+	b.nameHome("fleet")
+	if err := os.Chmod(shut, 0); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := os.Chmod(shut, 0o700); err != nil {
+			t.Error(err)
+		}
+	})
+	b.loseStore()
+	b.want(2, "retire", "w", "alpha")
+	if b.replacement != nil || b.line().Closed {
+		t.Errorf("a retire with no store read went to the body as %v, the line is %+v", b.replacement, b.line())
+	}
+}
+
+// What of a path is not there yet stands as it is written.
+func TestAPathIsPlaced(t *testing.T) {
+	base, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := errors.Join(os.MkdirAll(filepath.Join(base, "a", "b"), 0o700), os.Symlink("a/b", filepath.Join(base, "link"))); err != nil {
+		t.Fatal(err)
+	}
+	for path, want := range map[string]string{
+		"/link": "/a/b", "/link/": "/a/b", "/link/..": "/a", "/link/../c/d/": "/a/c/d", "/c/../d": "/d", "/link/c/../..": "/a",
+		"/c/../link/../d": "/a/d", "//link//c/.": "/a/b/c",
+	} {
+		if got, err := placed(base + path); err != nil || got != base+want {
+			t.Errorf("%s is %q, %v, want %q", path, got, err, base+want)
+		}
+	}
+}
+
+// A look at every worker stands in no caller's directory, so a relative home
+// names nothing to it.
+func TestALookTakesNoRelativeHome(t *testing.T) {
+	b := newBooth(t)
+	b.turnOn()
+	b.want(0, "register", "w", "alpha")
+	b.nameHome("fleet")
+	if _, err := b.shim.Sync(t.Context(), b.st, true); err == nil {
+		t.Error("the registry of a relative home was taken in")
+	}
+	if err := b.shim.Export(t.Context(), b.st, "w"); err == nil {
+		t.Error("a line was written in a relative home")
+	}
+}
+
+// With the switch on, a first register makes its fleet home, as the body does.
+func TestARegisterMakesItsHome(t *testing.T) {
+	b := newBooth(t)
+	b.turnOn()
+	if err := os.RemoveAll(b.home); err != nil {
+		t.Fatal(err)
+	}
+	b.want(0, "register", "w", "alpha")
+	at, err := os.Stat(b.home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r := b.line(); r == nil || r.Closed || at.Mode().Perm() != 0o700 {
+		t.Errorf("the line is %+v and the home's mode %v", r, at.Mode())
+	}
+}
+
+// REQ-F1.6: a home is marked by the first call the core decides there, one that
+// finds a line still due included, whatever became of an earlier mark.
+func TestAHomeIsMarkedWithALineDue(t *testing.T) {
+	mark := func(b *booth) string { return filepath.Join(b.home, liveMark) }
+	for name, decide := range map[string]func(b *booth){
+		"after a mark that failed": func(b *booth) {
+			if err := os.Mkdir(mark(b), 0o700); err != nil {
+				b.t.Fatal(err)
+			}
+			b.want(2, "amend", "w", "--name", "one")
+			if w := b.worker("w"); w.State != store.ShadowState {
+				b.t.Errorf("a home that could not be marked had its worker taken in: %+v", w)
+			}
+			if err := os.Remove(mark(b)); err != nil {
+				b.t.Fatal(err)
+			}
+			b.want(0, "amend", "w", "--name", "one")
+		},
+		"after a change of the core's own": func(b *booth) {
+			if err := b.st.Recover(b.t.Context(), "w"); err != nil {
+				b.t.Fatal(err)
+			}
+			b.want(0, "amend", "w", "--name", "one")
+		},
+		"by a look at the workers": func(b *booth) {
+			if err := b.st.Recover(b.t.Context(), "w"); err != nil {
+				b.t.Fatal(err)
+			}
+			b.sync()
+		},
+		"with no line and no home": func(b *booth) {
+			if err := errors.Join(b.st.Recover(b.t.Context(), "w"), os.RemoveAll(b.home)); err != nil {
+				b.t.Fatal(err)
+			}
+			b.sync()
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			b := newBooth(t)
+			b.want(0, "register", "w", "alpha")
+			b.turnOn()
+			b.unreadItem()
+			if _, err := os.Lstat(mark(b)); !errors.Is(err, os.ErrNotExist) {
+				t.Fatalf("the home is marked before the core decides there: %v", err)
+			}
+			decide(b)
+			b.loseStore()
+			b.want(2, "retire", "w", "alpha")
+			if r := b.line(); b.replacement != nil || r == nil || r.Closed {
+				t.Errorf("a retire with no store read went to the body as %v, the line is %+v", b.replacement, r)
+			}
+		})
+	}
+}
+
 // With the switch on, a line that could not be written is written by the next
 // call, and one a shell body wrote by itself is taken in.
 func TestTheRegistryCatchesUp(t *testing.T) {

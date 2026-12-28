@@ -36,8 +36,8 @@ const leftBehind = 100 * time.Millisecond
 // answered: the caller waits for it, and a busy store may lose it.
 const spareTime = 200 * time.Millisecond
 
-// liveMark is left in a fleet home once the core has decided there, so that a
-// store that cannot be read later is not taken for a switch that is off.
+// liveMark is left in a fleet home before the core first decides there, so that
+// a store that cannot be read later is not taken for a switch that is off.
 const liveMark = ".core-live"
 
 // Shim answers calls of the registry and lock scripts. While the live switch
@@ -131,18 +131,19 @@ func Deciding(ctx context.Context, st *store.Store, mech *liveswitch.Mechanism) 
 }
 
 // unread answers a call no store could be read for. The shell body answers
-// it, but where the core has decided before, a retire is refused: what stands
-// against it, an unread item, cannot be read.
+// it, but where the core has decided before, or whether it has cannot be seen,
+// a retire is refused: what stands against it, an unread item, cannot be read.
 func (d *desk) unread(ctx context.Context, verb string, args []string) int {
 	if verb == verbRetire {
 		home, err := d.home(ctx)
 		if rc, ended := errors.AsType[signalled](err); ended {
 			return int(rc)
 		}
-		if err == nil {
-			if _, err := os.Lstat(filepath.Join(home, liveMark)); err == nil {
-				return d.refuse(errors.New("the core's store cannot be read, so whether the worker has an unread item is not known; nothing was retired"))
-			}
+		if err != nil {
+			return d.refuse(fmt.Errorf("neither the core's store nor the registry can be read, so nothing was retired: %w", err))
+		}
+		if _, err := os.Lstat(filepath.Join(home, liveMark)); !errors.Is(err, fs.ErrNotExist) {
+			return d.refuse(errors.New("the core's store cannot be read, so whether the worker has an unread item is not known; nothing was retired"))
 		}
 	}
 	return d.replace(d.script, args)
@@ -213,15 +214,67 @@ type signalled int
 
 func (s signalled) Error() string { return fmt.Sprintf("ended by signal %d", int(s)-128) }
 
-// home is the fleet home, as the script itself resolves it.
+// home is the fleet home of a call: one named by a relative path is taken from
+// the call's directory.
 func (s *Shim) home(ctx context.Context) (string, error) {
+	home, err := s.namedHome(ctx)
+	if err != nil {
+		return "", err
+	}
+	if !filepath.IsAbs(home) {
+		dir := s.Dir
+		if dir == "" {
+			if dir, err = os.Getwd(); err != nil {
+				return "", err
+			}
+		}
+		home = dir + "/" + home
+	}
+	return placed(home)
+}
+
+// hostHome is the fleet home for work done in no caller's directory, where a
+// relative path names none.
+func (s *Shim) hostHome(ctx context.Context) (string, error) {
+	home, err := s.namedHome(ctx)
+	if err != nil {
+		return "", err
+	}
+	if !filepath.IsAbs(home) {
+		return "", fmt.Errorf("the fleet home is not known: %q is a relative path", home)
+	}
+	return placed(home)
+}
+
+// placed is where an absolute path leads the way the host follows it: a ".."
+// leaves the directory a link before it leads to, which joining paths as text
+// gets wrong. What is not there yet stands as it is written.
+func placed(path string) (string, error) {
+	dir, last := filepath.Split(strings.TrimRight(path, "/"))
+	if last == "" {
+		return "/", nil
+	}
+	dir, err := placed(dir)
+	if err != nil {
+		return "", err
+	}
+	path = filepath.Join(dir, last)
+	at, err := filepath.EvalSymlinks(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return path, nil
+	}
+	return at, err
+}
+
+// namedHome is the fleet home in the words of the script.
+func (s *Shim) namedHome(ctx context.Context) (string, error) {
 	var out, errs bytes.Buffer
 	rc := s.child(ctx, FleetState, []string{"root"}, &out, &errs)
 	if rc > 128 {
 		return "", signalled(rc)
 	}
 	home := strings.TrimSuffix(out.String(), "\n")
-	if rc != exitDone || !filepath.IsAbs(home) {
+	if rc != exitDone || home == "" {
 		return "", fmt.Errorf("the fleet home is not known: %s", strings.TrimSpace(errs.String()))
 	}
 	return home, nil
@@ -309,7 +362,7 @@ func compare(before, after, verb string, args []string, rc int, said string) (di
 		return "", false
 	}
 	was := Last(before, worker)
-	want := Decide(was, verb, args)
+	want := Answer(before, worker, verb, args)
 	if want.Exit != rc {
 		return FieldExit, true
 	}
@@ -438,9 +491,14 @@ func (d *desk) decide(ctx context.Context, home, registry, verb string, args []s
 				return d.refuse(errMoved)
 			}
 		}
-		if want = Decide(was, verb, args[1:]); want.Row != nil && verb == verbRegister && was != nil && !was.Closed && was.Owner != absent {
+		if want = Answer(now, worker, verb, args[1:]); want.Row != nil && verb == verbRegister && was != nil && !was.Closed && was.Owner != absent {
 			want.Row.Owner = was.Owner
 		}
+	}
+	if verb == verbRetire && want.Exit == exitNothing {
+		// The body is not asked: it reads the registry again, and a line written
+		// since is the next call's to judge.
+		return exitNothing
 	}
 	if want.Row == nil {
 		// Nothing changes, and the body says why in its own words.
@@ -486,6 +544,9 @@ func sameLife(was, now store.Worker) bool {
 // still due is written, unless a shell body has registered the worker since,
 // and one a shell body wrote by itself is taken in.
 func (d *desk) sync(ctx context.Context, home, registry, worker string) error {
+	if err := d.markLive(home); err != nil {
+		return err
+	}
 	due, err := d.st.RegistryDue(ctx)
 	if err != nil {
 		return err
@@ -501,9 +562,6 @@ func (d *desk) sync(ctx context.Context, home, registry, worker string) error {
 		}
 	}
 	if err := d.mirror(ctx, line); err != nil {
-		return err
-	}
-	if err := d.markLive(home); err != nil {
 		return err
 	}
 	// What was just taken in is what the line says.
@@ -526,6 +584,10 @@ func (d *desk) markLive(home string) error {
 	if !d.live {
 		return nil
 	}
+	// The body makes a home that is not there yet, and with these rights.
+	if err := os.MkdirAll(home, 0o700); err != nil {
+		return err
+	}
 	f, err := os.OpenFile(filepath.Join(home, liveMark), os.O_CREATE|os.O_WRONLY, 0o600) //nolint:gosec // G304: the fleet home the script resolved
 	if err != nil {
 		return err
@@ -536,21 +598,48 @@ func (d *desk) markLive(home string) error {
 // export writes a worker's line of the registry from its row, when the line
 // says anything else.
 func (d *desk) export(ctx context.Context, home, worker string) error {
-	w, err := d.st.Worker(ctx, worker)
-	if err != nil || w == nil {
+	if err := d.markLive(home); err != nil {
 		return err
 	}
+	// The registry is read first: a call the core decides is in the store before
+	// its line is written, so such a line is never newer than the row.
 	text, err := readRegistry(home)
 	if err != nil {
 		return err
 	}
-	for _, args := range lines(Last(text, worker), w) {
+	w, err := d.st.Worker(ctx, worker)
+	if err != nil || w == nil {
+		return err
+	}
+	line := Last(text, worker)
+	if again(line, w) {
+		if err := d.mirror(ctx, line); err != nil {
+			return err
+		}
+		if w, err = d.st.Worker(ctx, worker); err != nil || w == nil {
+			return err
+		}
+	}
+	for _, args := range lines(line, w) {
 		var said bytes.Buffer
 		if rc := d.child(ctx, FleetState, args, io.Discard, &said); rc != exitDone && rc != exitNothing {
 			return fmt.Errorf("the registry's line was not written: %s", strings.TrimSpace(said.String()))
 		}
 	}
 	return d.st.RegistryWritten(ctx, worker)
+}
+
+// again says whether a line registers a retired worker anew: one no older than
+// the row's last change that says something else than the row. The store keeps
+// a worker's first owner, so another owner alone says nothing, and a line that
+// repeats the row counts as the one the retire is to close.
+func again(line *Row, w *store.Worker) bool {
+	if w.State != store.RetiredState || line == nil || line.Closed || line.Time < w.Updated.Unix() {
+		return false
+	}
+	row := rowOf(w)
+	row.Owner = line.Owner
+	return !line.matches(row)
 }
 
 // lines are the registry calls that turn a worker's line into what its row
@@ -605,7 +694,7 @@ func (r *Row) fields() []string {
 // names the ones whose line could not be taken in.
 func (s *Shim) Sync(ctx context.Context, st *store.Store, live bool, only ...string) (unread []string, err error) {
 	d := &desk{Shim: s, script: FleetState, st: st, live: live}
-	home, err := d.home(ctx)
+	home, err := d.hostHome(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -652,7 +741,7 @@ func (s *Shim) Sync(ctx context.Context, st *store.Store, live bool, only ...str
 // Export writes a worker's line of the registry from its row.
 func (s *Shim) Export(ctx context.Context, st *store.Store, worker string) error {
 	d := &desk{Shim: s, script: FleetState, st: st, live: true}
-	home, err := d.home(ctx)
+	home, err := d.hostHome(ctx)
 	if err != nil {
 		return err
 	}
