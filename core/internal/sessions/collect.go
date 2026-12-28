@@ -228,7 +228,20 @@ func (c *Collector) owner(ctx context.Context, w store.Worker) (Owner, error) {
 	if w.Owner == "" {
 		return OwnerUnclear, nil
 	}
-	by, err := c.Store.Worker(ctx, w.Owner)
+	state, err := c.ownerOnRecord(ctx, w.Owner)
+	if err != nil || state != OwnerGone {
+		return state, err
+	}
+	// Its line may say otherwise than its row, or nothing that can be read.
+	if unread, err := c.Sync(ctx, w.Owner); err != nil || len(unread) > 0 {
+		return OwnerUnclear, err
+	}
+	return c.ownerOnRecord(ctx, w.Owner)
+}
+
+// ownerOnRecord is what the store alone says of an owner.
+func (c *Collector) ownerOnRecord(ctx context.Context, id string) (Owner, error) {
+	by, err := c.Store.Worker(ctx, id)
 	if err != nil || by == nil {
 		return OwnerUnclear, err
 	}
@@ -261,14 +274,31 @@ func (c *Collector) tree(ctx context.Context, w store.Worker, dir string) (*Tree
 			if o.ID == w.ID || worktreeOf(o) != dir {
 				continue
 			}
-			if runs, err := c.process(ctx, o); err != nil {
+			if gone, err := c.exited(ctx, o); err != nil {
 				return nil, err
-			} else if runs != proc.Exited {
+			} else if !gone {
 				t.Free = No
 			}
 		}
 	}
 	return t, nil
+}
+
+// exited says whether a worker is shown to have exited, by its row as its line
+// of the registry now leaves it.
+func (c *Collector) exited(ctx context.Context, w store.Worker) (bool, error) {
+	if state, err := c.process(ctx, w); err != nil || state != proc.Exited {
+		return false, err
+	}
+	if unread, err := c.Sync(ctx, w.ID); err != nil || len(unread) > 0 {
+		return false, err
+	}
+	now, err := c.Store.Worker(ctx, w.ID)
+	if err != nil || now == nil {
+		return false, err
+	}
+	state, err := c.process(ctx, *now)
+	return state == proc.Exited, err
 }
 
 // worktreeOf is the directory the worker works in, "" for one not known: the
@@ -338,6 +368,13 @@ func (c *Collector) collect(ctx context.Context, id string) error {
 		return err
 	} else if moved != "" {
 		return c.leave(ctx, *w, moved)
+	}
+	if f.evidence.Process != proc.Exited {
+		if owner, err := c.owner(ctx, *w); err != nil {
+			return err
+		} else if owner != OwnerGone {
+			return c.leave(ctx, *w, "its owner is no longer shown to be gone")
+		}
 	}
 	ender := *c.Ender
 	ender.Stopped = c.thrown

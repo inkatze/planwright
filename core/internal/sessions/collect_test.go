@@ -637,6 +637,109 @@ func TestAWorkerWithNoLineIsNotJudged(t *testing.T) {
 	}
 }
 
+// readAs has every look at the registry find the other worker's line as line
+// does from the given look at a worktree on, and as read before that.
+func (y *yard) readAs(other string, from int, line func() (unread bool)) {
+	y.c.Sync = func(_ context.Context, only ...string) ([]string, error) {
+		if y.trees.looks >= from && (len(only) == 0 || slices.Contains(only, other)) && line() {
+			return []string{other}, nil
+		}
+		return nil, nil
+	}
+}
+
+func unreadLine() bool { return true }
+
+// backAs is a line by which the worker runs again in the process given.
+func (y *yard) backAs(id string, next *started) func() bool {
+	back := false
+	return func() bool {
+		if !back {
+			y.must(y.s.Relaunch(y.t.Context(), y.host, id, next.record))
+		}
+		back = true
+		return false
+	}
+}
+
+// REQ-F1.5: an owner whose line cannot be read is not known to be gone, at the
+// first look or at any later one before its worker is ended.
+func TestAnOwnerWhoseLineIsUnreadIsNotGone(t *testing.T) {
+	for name, c := range map[string]struct {
+		from int
+		back bool
+		ends bool
+	}{
+		"read, and gone":              {from: 100, ends: true},
+		"unread at the look":          {from: 0},
+		"unread at the act":           {from: 1},
+		"unread once the act is near": {from: 2},
+		"back by its line":            {from: 1, back: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newRepo(t)
+			s, was, next := start(t, t.TempDir(), "w", alone), start(t, t.TempDir(), "x", alone), start(t, t.TempDir(), "x", alone)
+			y := newYard(t, &r, s, was, next)
+			y.worker("x", "mc", "", was)
+			y.worker("w", "x", r.worktree, s)
+			was.exit(t)
+			y.readAs("x", c.from, unreadLine)
+			if c.back {
+				y.readAs("x", c.from, y.backAs("x", next))
+			}
+			y.clock.Advance(y.c.Interval)
+			if err := y.c.Pass(t.Context()); err != nil && !errors.Is(err, errUnread) {
+				t.Fatal(err)
+			}
+			if ended := !alive(s.ids[0]) && y.state("w") == store.RetiredState && !present(r.worktree); ended != c.ends {
+				t.Errorf("the worker was ended and collected: %t, want %t", ended, c.ends)
+			}
+			if !c.ends && (!alive(s.ids[0]) || !present(r.worktree) || len(y.host.sent) != 0) {
+				t.Error("the worker or its worktree was touched")
+			}
+		})
+	}
+}
+
+// REQ-F1.5: nor is one whose line cannot be read known to have let go of the
+// worktree it shares.
+func TestAWorktreeSharedWithAnUnreadWorkerStays(t *testing.T) {
+	for name, c := range map[string]struct {
+		from    int
+		back    bool
+		removed bool
+	}{
+		"read, and exited":      {from: 100, removed: true},
+		"unread at the look":    {from: 0},
+		"unread at the removal": {from: 3},
+		"back by its line":      {from: 3, back: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newRepo(t)
+			s, other, next := start(t, t.TempDir(), "w", alone), start(t, t.TempDir(), "x", alone), start(t, t.TempDir(), "x", alone)
+			y := newYard(t, &r, s, other, next)
+			y.worker("w", "mc", r.worktree, s)
+			y.worker("x", "mc", r.worktree, other)
+			s.exit(t)
+			other.exit(t)
+			y.readAs("x", c.from, unreadLine)
+			if c.back {
+				y.readAs("x", c.from, y.backAs("x", next))
+			}
+			y.clock.Advance(y.c.Interval)
+			if err := y.c.Pass(t.Context()); err != nil && !errors.Is(err, errUnread) {
+				t.Fatal(err)
+			}
+			if gone := !present(r.worktree); gone != c.removed {
+				t.Errorf("the worktree was removed: %t, want %t", gone, c.removed)
+			}
+			if got := y.state("w") == store.RetiredState; got != c.removed {
+				t.Errorf("the worker was collected: %t, want %t", got, c.removed)
+			}
+		})
+	}
+}
+
 // A worker that writes its state directory is not idle, however old its row. A
 // file dated later than now tells nothing of when it was written.
 func TestAWorkerIsHeardOfByItsStateDirectory(t *testing.T) {
