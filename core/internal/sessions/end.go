@@ -35,6 +35,9 @@ type Ender struct {
 	// the session that started them, whose handle they carry, so they are
 	// ended only when asked for by name.
 	Kept func(ctx context.Context) ([]store.Process, error)
+	// Stopped is asked before what was told to end is killed, and an error from
+	// it kills nothing. Nil never stops it.
+	Stopped func(ctx context.Context) error
 }
 
 // End ends the recorded processes, their groups and everything they started,
@@ -71,6 +74,9 @@ func (e *Ender) End(ctx context.Context, handle string, recorded []store.Process
 		return b.ours, nil
 	}
 	for _, sig := range []syscall.Signal{syscall.SIGTERM, syscall.SIGKILL} {
+		if err := e.stopped(ctx, sig); err != nil {
+			return nil, err
+		}
 		told := map[proc.ID]bool{}
 		for range max(1, e.Grace/poll) {
 			// The whole table is read again only once the ones told are gone:
@@ -103,6 +109,13 @@ func (e *Ender) End(ctx context.Context, handle string, recorded []store.Process
 		return nil, err
 	}
 	return append(b.ours, b.unsure...), nil
+}
+
+func (e *Ender) stopped(ctx context.Context, sig syscall.Signal) error {
+	if sig != syscall.SIGKILL || e.Stopped == nil {
+		return nil
+	}
+	return e.Stopped(ctx)
 }
 
 func (e *Ender) anyLeft(told map[proc.ID]bool) bool {

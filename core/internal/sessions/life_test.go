@@ -162,20 +162,45 @@ func TestAnEarlierLifesProcessIsNoProof(t *testing.T) {
 }
 
 // REQ-F1.5: a worker retired and registered again with the same line is not the
-// one that was judged.
+// one that was judged, whatever the clock says.
 func TestAnotherRegistrationIsAnotherLife(t *testing.T) {
-	for _, owner := range []string{"one", "two"} {
+	for _, later := range []time.Duration{time.Minute, 0, -time.Hour} {
 		b := newBooth(t)
 		b.turnOn()
 		b.want(0, "register", "w", "alpha", "--owner", "one", "--backend", "tmux")
 		was := *b.worker("w")
+		b.clock.Advance(later)
 		b.want(0, "retire", "w", "alpha", "--owner", "one", "--backend", "tmux")
-		if owner == "one" {
-			b.clock.Advance(time.Minute)
+		b.clock.Advance(-later)
+		b.want(0, "register", "w", "alpha", "--owner", "one", "--backend", "tmux")
+		if now := *b.worker("w"); sameLife(was, now) || !now.Registered.After(was.Registered) {
+			t.Errorf("retired %v later and registered again, it passes for the worker before", later)
 		}
-		b.want(0, "register", "w", "alpha", "--owner", owner, "--backend", "tmux")
-		if sameLife(was, *b.worker("w")) {
-			t.Errorf("registered again by %s, it passes for the worker before", owner)
+	}
+}
+
+// REQ-F1.5: each thing a life is told by tells it alone.
+func TestALifeIsToldByEachOfItsMarks(t *testing.T) {
+	life := func() store.Worker {
+		return store.Worker{ID: "w", Owner: "one", OwnerRole: "alpha", State: store.LiveState, Scope: "alpha", Backend: "tmux",
+			Registered: epoch, Processes: []store.Process{{PID: 100, Start: "a"}}}
+	}
+	if !sameLife(life(), life()) {
+		t.Error("one life passes for two")
+	}
+	for name, change := range map[string]func(*store.Worker){
+		"state":        func(w *store.Worker) { w.State = store.RetiredState },
+		"registration": func(w *store.Worker) { w.Backend = "stream-json" },
+		"time":         func(w *store.Worker) { w.Registered = epoch.Add(time.Second) },
+		"owner":        func(w *store.Worker) { w.Owner = "two" },
+		"owner's role": func(w *store.Worker) { w.OwnerRole = "beta" },
+		"process":      func(w *store.Worker) { w.Processes[0].Start = "b" },
+		"no process":   func(w *store.Worker) { w.Processes = nil },
+	} {
+		now := life()
+		change(&now)
+		if sameLife(life(), now) {
+			t.Errorf("another %s passes for the same life", name)
 		}
 	}
 }

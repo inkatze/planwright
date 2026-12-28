@@ -5,8 +5,10 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -342,6 +344,37 @@ func TestTheKillSwitchStopsARunningPass(t *testing.T) {
 	}
 }
 
+// told is a host with a step of the test's own after its first signal.
+type told struct {
+	*watched
+	then func()
+}
+
+func (h *told) Signal(id proc.ID, sig syscall.Signal) error {
+	err := h.watched.Signal(id, sig)
+	if h.then != nil {
+		h.then()
+		h.then = nil
+	}
+	return err
+}
+
+// REQ-H1.3: nor is a process told to end killed once the switch is thrown.
+func TestTheKillSwitchSparesWhatWasOnlyToldToEnd(t *testing.T) {
+	s := start(t, t.TempDir(), "w", "stray")
+	y := newYard(t, nil, s)
+	y.worker("w", "mc", "", s)
+	s.exit(t)
+	y.c.Ender.Host = &told{y.host, func() { (&booth{t: t, dir: y.dir}).throwKillSwitch() }}
+	y.clock.Advance(y.c.Interval)
+	if err := y.c.Pass(t.Context()); !errors.Is(err, errThrown) {
+		t.Errorf("the pass ended with %v", err)
+	}
+	if got := y.host.sent[s.ids[1]]; !slices.Equal(got, []syscall.Signal{syscall.SIGTERM}) || !alive(s.ids[1]) || y.state("w") != store.LiveState {
+		t.Errorf("the process was sent %v", got)
+	}
+}
+
 // A worker another call retired meanwhile is not said to be back.
 func TestAWorkerRetiredMeanwhileIsNotSaidToBeBack(t *testing.T) {
 	r := newRepo(t)
@@ -383,6 +416,23 @@ func TestAWorktreeAnotherWorkerUsesStays(t *testing.T) {
 	s.exit(t)
 	y.one(store.LeftAlone, "holds its worktree")
 	if !present(r.worktree) || !alive(other.ids[0]) {
+		t.Error("another worker's worktree was removed")
+	}
+}
+
+// REQ-F1.5: so does the one registered while the program's home was asked for.
+func TestAWorktreeTakenWhileTheHomeIsReadStays(t *testing.T) {
+	r := newRepo(t)
+	s, other := start(t, t.TempDir(), "w", alone), start(t, t.TempDir(), "v", alone)
+	y := newYard(t, &r, s, other)
+	y.worker("w", "mc", r.worktree, s)
+	s.exit(t)
+	y.c.Home = func(ctx context.Context, _ string) (string, error) {
+		return y.home, y.s.Register(ctx, store.Session{ID: "v", Type: "headless-worker", Program: "alpha", Worktree: r.worktree},
+			store.Launch{Launcher: "mc"}, store.Registration{Scope: "alpha:task-1"}, &other.record)
+	}
+	y.one(store.LeftAlone, "holds its worktree")
+	if !present(r.worktree) || y.state("w") != store.LiveState {
 		t.Error("another worker's worktree was removed")
 	}
 }
@@ -470,20 +520,47 @@ func TestAWorkerTheRegistryHidesIsNotCollected(t *testing.T) {
 	y.one(store.Collected, "")
 }
 
-// A worker that writes its state directory is not idle, however old its row.
+// A worker that writes its state directory is not idle, however old its row. A
+// file dated later than now tells nothing of when it was written.
 func TestAWorkerIsHeardOfByItsStateDirectory(t *testing.T) {
 	dir := t.TempDir()
 	y := newYard(t, nil)
 	w := store.Worker{StateDir: dir, Heard: epoch}
-	if got := heardOf(w); !got.Equal(epoch) {
+	if got := y.c.heardOf(w); !got.Equal(epoch) {
 		t.Errorf("an empty directory was heard of at %v", got)
 	}
 	file := filepath.Join(dir, "events.jsonl")
 	y.must(os.WriteFile(file, nil, 0o600))
-	for at, want := range map[time.Time]time.Time{epoch.Add(time.Hour): epoch.Add(time.Hour), epoch.Add(-time.Hour): epoch} {
+	y.clock.Advance(2 * time.Hour)
+	for at, want := range map[time.Time]time.Time{epoch.Add(time.Hour): epoch.Add(time.Hour), epoch.Add(-time.Hour): epoch,
+		epoch.Add(2 * time.Hour): epoch.Add(2 * time.Hour), epoch.Add(3 * time.Hour): epoch} {
 		y.must(os.Chtimes(file, at, at))
-		if got := heardOf(w); !got.Equal(want) {
+		if got := y.c.heardOf(w); !got.Equal(want) {
 			t.Errorf("written at %v it was heard of at %v, want %v", at, got, want)
 		}
+	}
+}
+
+// A mission control waits by design. One registered again with no process
+// named, whose processes on record are an earlier life's, is reported once it
+// is unheard of for long enough: nothing else would ever speak against it.
+func TestAMissionControlNoProcessSpeaksForIsReportedOnceIdle(t *testing.T) {
+	s := start(t, t.TempDir(), "hub", alone)
+	y := newYard(t, nil, s)
+	y.must(y.s.Register(t.Context(), store.Session{ID: "hub", Type: "mission-control", Program: "beta"},
+		store.Launch{Launcher: "mc"}, store.Registration{Scope: "beta"}, &s.record))
+	y.clock.Advance(y.c.Idle)
+	if got := y.pass(); len(got) != 0 {
+		t.Errorf("a mission control that runs was logged: %+v", got)
+	}
+	s.exit(t)
+	y.must(y.s.Mirror(t.Context(), y.host, store.Mirrored{ID: "hub", Live: true, Scope: "beta", Death: "none"}))
+	if got := y.pass(); len(got) != 0 {
+		t.Errorf("one just registered was logged: %+v", got)
+	}
+	y.clock.Advance(y.c.Idle)
+	y.one(store.LeftAlone, "last heard of")
+	if y.state("hub") != store.LiveState {
+		t.Error("an idle mission control was collected")
 	}
 }

@@ -243,6 +243,7 @@ func TestAnExportTakesInAnotherRegistration(t *testing.T) {
 	b := newBooth(t)
 	b.turnOn()
 	b.want(0, "register", "w", "alpha", "--owner", "one", "--backend", "tmux")
+	b.age()
 	if err := b.st.Retire(t.Context(), "w"); err != nil {
 		t.Fatal(err)
 	}
@@ -268,8 +269,8 @@ func TestAnExportTakesInAnotherRegistration(t *testing.T) {
 	}
 }
 
-// Only a line no older than the retire, and of other fields than the owner's,
-// registers a worker again.
+// Only a line no older than the retire, of other fields than the owner's, and
+// not the one the retire is to replace, registers a worker again.
 func TestWhatRegistersARetiredWorkerAgain(t *testing.T) {
 	retired := store.Worker{ID: "w", Owner: "one", State: store.RetiredState, Updated: epoch, Scope: "alpha", Backend: "tmux"}
 	live := retired
@@ -284,6 +285,7 @@ func TestWhatRegistersARetiredWorkerAgain(t *testing.T) {
 	}{
 		"another backend, later":              {at(1, "one", "other", "-\t-"), retired, true},
 		"another backend, in the same second": {at(0, "one", "other", "-\t-"), retired, true},
+		"another backend, the line replaced":  {at(2, "one", "other", "-\t-"), retired, false},
 		"another backend, earlier":            {at(-1, "one", "other", "-\t-"), retired, false},
 		"the same, later":                     {at(1, "one", "tmux", "-\t-"), retired, false},
 		"the same but named, later":           {at(1, "one", "tmux", "pilot\t-"), retired, false},
@@ -292,7 +294,7 @@ func TestWhatRegistersARetiredWorkerAgain(t *testing.T) {
 		"no line":                             {"", retired, false},
 		"another backend, the worker live":    {at(1, "one", "other", "-\t-"), live, false},
 	} {
-		if got := again(row(t, c.line), &c.w); got != c.want {
+		if got := again(row(t, c.line), &c.w, epoch.Unix()+2); got != c.want {
 			t.Errorf("%s: %t, want %t", name, got, c.want)
 		}
 	}

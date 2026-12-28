@@ -91,10 +91,8 @@ func (c *Collector) Pass(ctx context.Context) (err error) {
 		workers, listed := c.Store.Workers(ctx, state)
 		err = errors.Join(err, listed)
 		for _, w := range workers {
-			if thrown, asked := c.Store.KillSwitchThrown(ctx); asked != nil {
-				return errors.Join(err, asked)
-			} else if thrown {
-				return errors.Join(err, errThrown)
+			if stop := c.thrown(ctx); stop != nil {
+				return errors.Join(err, stop)
 			}
 			one := errUnread
 			if !slices.Contains(unread, w.ID) {
@@ -152,11 +150,15 @@ func (c *Collector) judge(ctx context.Context, w store.Worker) (finding, error) 
 		}
 	}
 	f.verdict = Judge(f.evidence)
-	// A mission control waits by design.
-	heard := heardOf(w)
-	idle := w.Type != "mission-control" && c.Clock.Now().Sub(heard) >= c.Idle
-	f.candidate = f.evidence.Process == proc.Exited || f.evidence.Owner == OwnerGone || w.Completed || idle ||
-		(f.evidence.Process == proc.Unclear && len(w.Processes) > 0 && !namesNone(w))
+	// Processes on record that say nothing of the worker speak against it,
+	// unless its registration names none and they are an earlier life's.
+	unclear := f.evidence.Process == proc.Unclear && len(w.Processes) > 0
+	excused := unclear && namesNone(w)
+	// A mission control waits by design, but nothing else would ever report one
+	// that is excused.
+	heard := c.heardOf(w)
+	idle := (w.Type != "mission-control" || excused) && c.Clock.Now().Sub(heard) >= c.Idle
+	f.candidate = f.evidence.Process == proc.Exited || f.evidence.Owner == OwnerGone || w.Completed || idle || (unclear && !excused)
 	if idle && f.verdict.Verdict == Left {
 		f.verdict.Reason += ", and it was last heard of at " + heard.Format(time.RFC3339)
 	}
@@ -164,12 +166,13 @@ func (c *Collector) judge(ctx context.Context, w store.Worker) (finding, error) 
 }
 
 // heardOf is when the worker's row last changed or, if later, a file of its
-// state directory did.
-func heardOf(w store.Worker) time.Time {
+// state directory did. A file dated later than now does not say when.
+func (c *Collector) heardOf(w store.Worker) time.Time {
 	heard := w.Heard
 	files, _ := os.ReadDir(w.StateDir)
 	for _, f := range files {
-		if in, err := f.Info(); err == nil && in.ModTime().After(heard) {
+		// Now is read after the file's time: one written meanwhile counts.
+		if in, err := f.Info(); err == nil && in.ModTime().After(heard) && !in.ModTime().After(c.Clock.Now()) {
 			heard = in.ModTime().UTC()
 		}
 	}
@@ -335,7 +338,9 @@ func (c *Collector) collect(ctx context.Context, id string) error {
 	} else if moved != "" {
 		return c.leave(ctx, *w, moved)
 	}
-	left, err := c.Ender.End(ctx, w.ID, w.Processes)
+	ender := *c.Ender
+	ender.Stopped = c.thrown
+	left, err := ender.End(ctx, w.ID, w.Processes)
 	if errors.Is(err, ErrOwnProcess) {
 		return c.leave(ctx, *w, why+", but this pass runs under it")
 	}
@@ -390,6 +395,12 @@ func (c *Collector) clear(ctx context.Context, w store.Worker, f finding) (kept,
 	if f.evidence.Tree == nil || f.evidence.Tree.Gone {
 		return "", "", nil
 	}
+	// Asking for the home runs a script, which can take a while, so it comes
+	// before the evidence is read.
+	home, err := c.Home(ctx, w.Program)
+	if err != nil {
+		return "", "", err
+	}
 	t, err := c.tree(ctx, w, f.dir)
 	if err != nil {
 		return "", "", err
@@ -403,10 +414,6 @@ func (c *Collector) clear(ctx context.Context, w store.Worker, f finding) (kept,
 	if against := cmp.Or(t.loses(), t.held()); against != "" {
 		return "", against, nil
 	}
-	home, err := c.Home(ctx, w.Program)
-	if err != nil {
-		return "", "", err
-	}
 	if moved, err := c.moved(ctx, w); err != nil || moved != "" {
 		return "", moved, err
 	}
@@ -416,14 +423,21 @@ func (c *Collector) clear(ctx context.Context, w store.Worker, f finding) (kept,
 	return kept, "", nil
 }
 
+// thrown is an error once the kill switch is thrown, or cannot be read.
+func (c *Collector) thrown(ctx context.Context) error {
+	thrown, err := c.Store.KillSwitchThrown(ctx)
+	if err == nil && thrown {
+		err = errThrown
+	}
+	return err
+}
+
 // moved takes the worker's line of the registry in again, and says why the
 // worker is no longer the one that was judged, "" when it is. A kill switch
 // thrown since the pass began ends it here.
 func (c *Collector) moved(ctx context.Context, was store.Worker) (string, error) {
-	if thrown, err := c.Store.KillSwitchThrown(ctx); err != nil {
+	if err := c.thrown(ctx); err != nil {
 		return "", err
-	} else if thrown {
-		return "", errThrown
 	}
 	unread, err := c.Sync(ctx, was.ID)
 	if err != nil {

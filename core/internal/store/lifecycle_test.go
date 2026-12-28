@@ -93,6 +93,39 @@ func TestRecoverAndRelaunchKeepTheOwner(t *testing.T) {
 	}
 }
 
+// REQ-F1.1: a registration is later than the one it follows, whatever the clock
+// says, so no two lives of a worker share a time.
+func TestARegistrationIsLaterThanTheOneBefore(t *testing.T) {
+	s := open(t, options(t))
+	row := Mirrored{ID: "w", Live: true, Scope: "alpha"}
+	gone := row
+	gone.Closed = true
+	mirror := func(m Mirrored) time.Time {
+		t.Helper()
+		if err := s.Mirror(t.Context(), table{}, m); err != nil {
+			t.Fatal(err)
+		}
+		w, err := s.Worker(t.Context(), "w")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return w.Registered
+	}
+	before := mirror(row)
+	for _, later := range []time.Duration{0, -time.Hour, time.Hour, time.Minute} {
+		mirror(gone)
+		fake(s).Advance(later)
+		after := mirror(row)
+		if !after.After(before) {
+			t.Errorf("registered again %v later, at %v, after %v", later, after, before)
+		}
+		before = after
+	}
+	if !before.Equal(fake(s).Now()) {
+		t.Errorf("with the clock past it, the time is %v, want %v", before, fake(s).Now())
+	}
+}
+
 // REQ-F1.1: a transition that fails part way leaves the row, the process and
 // the registration as they were.
 func TestACrashMidTransitionLeavesThePriorState(t *testing.T) {

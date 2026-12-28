@@ -182,9 +182,12 @@ func (s *Store) Register(ctx context.Context, r Session, l Launch, reg Registrat
 	})
 }
 
+// putRegistration writes a session's registry entry, later than the one before
+// it in the same second or with the clock set back too: its time tells two
+// lives of one worker apart.
 func (s *Store) putRegistration(ctx context.Context, tx *sql.Tx, id string, reg Registration) error {
 	_, err := tx.ExecContext(ctx, `UPDATE sessions SET scope=nullif(?,''), backend=nullif(?,''), state_dir=nullif(?,''),
-		death=nullif(?,''), name=nullif(?,''), inbox=nullif(?,''), registered=? WHERE id=?`,
+		death=nullif(?,''), name=nullif(?,''), inbox=nullif(?,''), registered=max(?,coalesce(registered+1,0)) WHERE id=?`,
 		reg.Scope, reg.Backend, reg.StateDir, reg.Death, reg.Name, reg.Inbox, s.clock.Now().Unix(), id)
 	if err != nil {
 		return err
@@ -301,28 +304,34 @@ func (s *Store) mirrors(ctx context.Context, m Mirrored, fresh string) (bool, er
 	return m.Process == nil || slices.ContainsFunc(w.Processes, func(p Process) bool { return p.ID == m.Process.ID }), nil
 }
 
-// GoLive turns every shadow row into one the core acts on.
-func (s *Store) GoLive(ctx context.Context) error {
-	return s.exec(ctx, "UPDATE sessions SET state='live' WHERE state='shadow'")
-}
-
 // oweRegistry marks a registered session's line of the shell registry as one
-// to write again from its row.
+// to write again from its row. The time of the line it replaces stays with it.
 func oweRegistry(ctx context.Context, tx *sql.Tx, id string) error {
 	_, err := tx.ExecContext(ctx, `INSERT INTO registry_exports_due (session) SELECT id FROM sessions
-		WHERE id=? AND registered IS NOT NULL AND state<>'shadow' ON CONFLICT DO NOTHING`, id)
+		WHERE id=? AND registered IS NOT NULL AND state<>'shadow' ON CONFLICT DO UPDATE SET written=0`, id)
 	return err
 }
 
 // RegistryDue lists the sessions whose line of the shell registry is not
 // known to say what their row does.
 func (s *Store) RegistryDue(ctx context.Context) ([]string, error) {
-	return texts(ctx, s.db, "SELECT session FROM registry_exports_due ORDER BY session")
+	return texts(ctx, s.db, "SELECT session FROM registry_exports_due WHERE written=0 ORDER BY session")
 }
 
-// RegistryWritten records that a session's line was written.
-func (s *Store) RegistryWritten(ctx context.Context, id string) error {
-	return s.exec(ctx, "DELETE FROM registry_exports_due WHERE session=?", id)
+// RegistryLine is the time of the session's line last taken in or written,
+// which one still due is to replace, 0 when it is not known. It is kept once
+// nothing is due, so that the next change finds it.
+func (s *Store) RegistryLine(ctx context.Context, id string) (int64, error) {
+	var line int64
+	err := s.db.QueryRowContext(ctx, "SELECT coalesce(max(line),0) FROM registry_exports_due WHERE session=?", id).Scan(&line)
+	return line, busy(err)
+}
+
+// RegistryWritten records that a session's line says what its row does, and
+// the time that line has, 0 for one not known.
+func (s *Store) RegistryWritten(ctx context.Context, id string, line int64) error {
+	return s.exec(ctx, `INSERT INTO registry_exports_due (session,line,written) SELECT id,nullif(?,0),1 FROM sessions WHERE id=?
+		ON CONFLICT DO UPDATE SET line=excluded.line, written=1`, line, id)
 }
 
 // Recover brings back the row of a session that was retired or completed. The

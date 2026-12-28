@@ -557,21 +557,29 @@ func (d *desk) sync(ctx context.Context, home, registry, worker string) error {
 		if err != nil {
 			return err
 		}
-		if w == nil || !overtakes(line, w) {
+		replaced, err := d.st.RegistryLine(ctx, worker)
+		if err != nil {
+			return err
+		}
+		if w == nil || !overtakes(line, w, replaced) {
 			return d.export(ctx, home, worker)
 		}
+	}
+	if line == nil {
+		return nil
 	}
 	if err := d.mirror(ctx, line); err != nil {
 		return err
 	}
 	// What was just taken in is what the line says.
-	return d.st.RegistryWritten(ctx, worker)
+	return d.st.RegistryWritten(ctx, worker, line.Time)
 }
 
 // overtakes says whether a shell body registered the worker after the change
-// the store still owes the registry.
-func overtakes(line *Row, w *store.Worker) bool {
-	if line == nil || line.Closed || line.Time <= w.Updated.Unix() {
+// the store still owes the registry. The line that change is to replace, known
+// by its time, did not, though a clock set back since makes it look later.
+func overtakes(line *Row, w *store.Worker, replaced int64) bool {
+	if line == nil || line.Closed || line.Time <= w.Updated.Unix() || line.Time == replaced {
 		return false
 	}
 	// One that repeats the row is an export whose second half was not written.
@@ -601,8 +609,15 @@ func (d *desk) export(ctx context.Context, home, worker string) error {
 	if err := d.markLive(home); err != nil {
 		return err
 	}
-	// The registry is read first: a call the core decides is in the store before
-	// its line is written, so such a line is never newer than the row.
+	// The time of the line to replace is read before the registry, so it is
+	// never that of a line written since.
+	replaced, err := d.st.RegistryLine(ctx, worker)
+	if err != nil {
+		return err
+	}
+	// The registry is read before the row: a call the core decides is in the
+	// store before its line is written, so such a line is never newer than the
+	// row.
 	text, err := readRegistry(home)
 	if err != nil {
 		return err
@@ -612,7 +627,7 @@ func (d *desk) export(ctx context.Context, home, worker string) error {
 		return err
 	}
 	line := Last(text, worker)
-	if again(line, w) {
+	if again(line, w, replaced) {
 		if err := d.mirror(ctx, line); err != nil {
 			return err
 		}
@@ -626,15 +641,23 @@ func (d *desk) export(ctx context.Context, home, worker string) error {
 			return fmt.Errorf("the registry's line was not written: %s", strings.TrimSpace(said.String()))
 		}
 	}
-	return d.st.RegistryWritten(ctx, worker)
+	// Another writer's line may follow, and one that says anything else is not
+	// the row's. A registry that cannot be read again gives no time either.
+	var at int64
+	text, _ = readRegistry(home)
+	if now := Last(text, worker); now != nil && len(lines(now, w)) == 0 {
+		at = now.Time
+	}
+	return d.st.RegistryWritten(ctx, worker, at)
 }
 
 // again says whether a line registers a retired worker anew: one no older than
-// the row's last change that says something else than the row. The store keeps
-// a worker's first owner, so another owner alone says nothing, and a line that
-// repeats the row counts as the one the retire is to close.
-func again(line *Row, w *store.Worker) bool {
-	if w.State != store.RetiredState || line == nil || line.Closed || line.Time < w.Updated.Unix() {
+// the row's last change that says something else than the row, and is not the
+// line that change is to replace, known by its time. The store keeps a worker's
+// first owner, so another owner alone says nothing, and a line that repeats the
+// row counts as the one the retire is to close.
+func again(line *Row, w *store.Worker, replaced int64) bool {
+	if w.State != store.RetiredState || line == nil || line.Closed || line.Time < w.Updated.Unix() || line.Time == replaced {
 		return false
 	}
 	row := rowOf(w)

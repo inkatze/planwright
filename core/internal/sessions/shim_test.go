@@ -581,6 +581,29 @@ func TestTheRegistryCatchesUp(t *testing.T) {
 	}
 }
 
+// write puts a line into the registry, after the ones there or in their place.
+func (b *booth) write(how int, line Row) {
+	b.t.Helper()
+	f, err := os.OpenFile(filepath.Join(b.home, "registry"), os.O_WRONLY|how, 0)
+	if err != nil {
+		b.t.Fatal(err)
+	}
+	_, err = f.WriteString(line.String() + "\n")
+	if err := errors.Join(err, f.Close()); err != nil {
+		b.t.Fatal(err)
+	}
+}
+
+// age makes the line of w a minute older, for the core too: one the body writes
+// next is then no longer of the same second.
+func (b *booth) age() {
+	b.t.Helper()
+	line := *b.line()
+	line.Time -= 60
+	b.write(os.O_TRUNC, line)
+	b.sync()
+}
+
 // A line still due does not overwrite one a shell body wrote after the change
 // it is due for: the worker registered again is the one that runs.
 func TestALineDueYieldsToANewerOne(t *testing.T) {
@@ -588,6 +611,7 @@ func TestALineDueYieldsToANewerOne(t *testing.T) {
 		b := newBooth(t)
 		b.turnOn()
 		b.want(0, "register", "w", "alpha", "--backend", "tmux")
+		b.age()
 		// The change is in the store, and its line was never written.
 		if change == "retired" {
 			if err := b.st.Retire(t.Context(), "w"); err != nil {
@@ -610,6 +634,127 @@ func TestALineDueYieldsToANewerOne(t *testing.T) {
 	}
 }
 
+// noWrites is a planwright root whose registry body names the fleet home and
+// writes nothing.
+func (b *booth) noWrites() string {
+	b.t.Helper()
+	root := b.t.TempDir()
+	if err := os.MkdirAll(filepath.Join(root, "scripts"), 0o700); err != nil {
+		b.t.Fatal(err)
+	}
+	body := fmt.Sprintf("#!/bin/sh\n[ \"$1\" = root ] || exit 2\nprintf '%%s\\n' '%s'\n", b.home)
+	if err := os.WriteFile(filepath.Join(root, "scripts", FleetState+"-shell.sh"), []byte(body), 0o700); err != nil {
+		b.t.Fatal(err)
+	}
+	return root
+}
+
+// A line the store's change is to replace does not undo it, though the clock was
+// set back since the line was written, and wherever the call was cut short. One
+// written after the change is taken in.
+func TestTheLineAChangeReplacesDoesNotUndoIt(t *testing.T) {
+	collect := func(b *booth) {
+		if err := b.st.CollectProven(b.t.Context(), "w", func(store.Worker) error { return nil }); err != nil {
+			b.t.Fatal(err)
+		}
+	}
+	// after is what follows the change, at the moment the case is about.
+	for name, change := range map[string]func(b *booth, after func()){
+		"retired":                       func(b *booth, after func()) { b.want(2, "retire", "w", "alpha", "--backend", "tmux"); after() },
+		"registered":                    func(b *booth, after func()) { b.want(2, "register", "w", "alpha", "--backend", "other"); after() },
+		"amended":                       func(b *booth, after func()) { b.want(2, "amend", "w", "--name", "two"); after() },
+		"collected, its line not tried": func(b *booth, after func()) { collect(b); after() },
+		"collected, its line not written": func(b *booth, after func()) {
+			collect(b)
+			after()
+			if err := b.shim.Export(b.t.Context(), b.st, "w"); err == nil && b.worker("w").State == store.RetiredState {
+				b.t.Error("a line was written by a body that writes none")
+			}
+		},
+	} {
+		for _, since := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s, registered since: %t", name, since), func(t *testing.T) {
+				b := newBooth(t)
+				b.turnOn()
+				b.want(0, "register", "w", "alpha", "--backend", "tmux")
+				b.want(0, "amend", "w", "--name", "one")
+				line := *b.line()
+				// The body writes its lines by the host's clock, and the store's is
+				// behind it.
+				if line.Time <= b.clock.Now().Unix() {
+					t.Fatalf("the line was written at %d, not after %v", line.Time, b.clock.Now())
+				}
+				root, want := b.shim.Root, store.Worker{}
+				b.shim.Root = b.noWrites()
+				change(b, func() {
+					want = *b.worker("w")
+					if !since {
+						return
+					}
+					line.Time++
+					line.Backend = "stream-json"
+					b.write(os.O_APPEND, line)
+					want.State, want.Registration = store.LiveState, store.Registration{Scope: "alpha", Backend: "stream-json", Name: "one"}
+				})
+				b.shim.Root = root
+				b.sync()
+				if w := b.worker("w"); w.State != want.State || w.Registration != want.Registration {
+					t.Errorf("the row is %s %+v, want %s %+v", w.State, w.Registration, want.State, want.Registration)
+				}
+				if r := b.line(); r.Closed != (want.State == store.RetiredState) || given(r.Backend) != want.Backend || (!r.Closed && given(r.Name) != want.Name) {
+					t.Errorf("the line is %+v", r)
+				}
+			})
+		}
+	}
+}
+
+// Nor does it once the worker is registered with other fields and collected
+// before its line was written, though it then says something else than the row.
+func TestTheLineOfAnEarlierRegistrationBringsNoWorkerBack(t *testing.T) {
+	b := newBooth(t)
+	b.turnOn()
+	b.want(0, "register", "w", "alpha", "--backend", "tmux")
+	root := b.shim.Root
+	b.shim.Root = b.noWrites()
+	b.want(2, "register", "w", "alpha", "--backend", "other")
+	if err := b.st.Collect(t.Context(), "w"); err != nil {
+		t.Fatal(err)
+	}
+	b.shim.Root = root
+	b.sync()
+	if w, r := b.worker("w"), b.line(); w.State != store.RetiredState || !r.Closed {
+		t.Errorf("the row is %+v, the line %+v", w, r)
+	}
+}
+
+// A line a shell body writes right after an export is not taken for the
+// export's: a change made before it was taken in yields to it.
+func TestALineWrittenBesideAnExportIsNotTheExports(t *testing.T) {
+	b := newBooth(t)
+	b.turnOn()
+	b.want(0, "register", "w", "alpha", "--backend", "tmux")
+	next := *b.line()
+	next.Time++
+	next.Backend = "stream-json"
+	bodies, root := b.shim.Root, b.noWrites()
+	body := fmt.Sprintf("#!/bin/sh\n'%s' \"$@\" || exit\n[ \"$1\" = root ] || printf '%%s\\n' '%s' >>'%s'\n",
+		filepath.Join(bodies, "scripts", FleetState+"-shell.sh"), next.String(), filepath.Join(b.home, "registry"))
+	if err := os.WriteFile(filepath.Join(root, "scripts", FleetState+"-shell.sh"), []byte(body), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	b.shim.Root = root
+	b.want(0, "amend", "w", "--name", "one")
+	b.shim.Root = bodies
+	if err := b.st.Retire(t.Context(), "w"); err != nil {
+		t.Fatal(err)
+	}
+	b.sync()
+	if w, r := b.worker("w"), b.line(); w.State != store.LiveState || w.Backend != "stream-json" || r.Closed {
+		t.Errorf("the row is %+v, the line %+v", w, r)
+	}
+}
+
 // A newer line that repeats the row is a half-written export, and is finished,
 // unless it names what the row does not.
 func TestAHalfWrittenLineIsFinished(t *testing.T) {
@@ -617,6 +762,7 @@ func TestAHalfWrittenLineIsFinished(t *testing.T) {
 		b := newBooth(t)
 		b.turnOn()
 		b.want(0, "register", "w", "alpha", "--backend", "tmux")
+		b.age()
 		d := &desk{Shim: b.shim, script: FleetState, st: b.st, live: true}
 		if err := d.mirror(t.Context(), Decide(b.line(), verbAmend, []string{"w", "--name", "due"}).Row); err != nil {
 			t.Fatal(err)
