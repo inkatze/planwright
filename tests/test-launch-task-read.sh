@@ -106,7 +106,7 @@ cat >"$tmp/bin/git" <<STUB
 #!/bin/sh
 case " \$* " in
   *" show "*:specs/demo/requirements.md*)
-    case \$(ps -ww -o args= -p "\$PPID") in
+    case \$({ ps -ww -o args= -p "\$PPID" || tr '\\000' ' ' <"/proc/\$PPID/cmdline"; } 2>/dev/null) in
       */scripts/launch-task-read.sh*) exit 128 ;;
     esac
     ;;

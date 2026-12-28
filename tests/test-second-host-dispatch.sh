@@ -309,7 +309,7 @@ mkdir -p "$fleet/streamjson/$OUT"
 printf '%s\n' "$holder" >"$fleet/streamjson/$OUT/supervisor.pid"
 cat >"$tmp/bin/git" <<STUB
 #!/bin/sh
-case \$(ps -ww -o args= -p "\$PPID") in
+case \$({ ps -ww -o args= -p "\$PPID" || tr '\\000' ' ' <"/proc/\$PPID/cmdline"; } 2>/dev/null) in
   *" launch-rules release "*) find "$tmp/markers" -name 2 >"$tmp/standing" ;;
 esac
 exec "$real_git" "\$@"
