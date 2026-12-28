@@ -21,7 +21,6 @@
 #   a6  fleet-messaging.sh: notice-read matches the nine-column row by its
 #       name column, finds no name in the shorter rows, and binds the last
 #       record (send --to-worker's inbox column: tests/test-fleet-messaging.sh)
-#   a7  a last row that cannot be read is no retirement to any reader
 #
 # Runs standalone under /bin/bash (the bash 3.2 floor).
 set -u
@@ -226,6 +225,7 @@ run "$h" /bin/sh "$SC/fleet-messaging.sh" notice-read n9 >/dev/null 2>&1 || rc=$
 [ "$fails" = "$f0" ] && ok "a6 fleet-messaging.sh reads the name column by position"
 
 # --- a7 -----------------------------------------------------------------------
+# A last row that cannot be read is no retirement to any reader.
 f0=$fails
 h=$tmp/fleet-a7
 mkdir -p "$h/dispatch-markers"
