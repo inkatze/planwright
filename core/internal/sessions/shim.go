@@ -504,7 +504,10 @@ func (d *desk) decide(ctx context.Context, home, registry, verb string, args []s
 		// Nothing changes, and the body says why in its own words.
 		return d.child(ctx, d.script, args, d.Out, d.Err)
 	}
-	var err error
+	err := d.markLive(home, true)
+	if err != nil {
+		return d.refuse(err)
+	}
 	if verb == verbRetire {
 		err = d.st.RetireIf(ctx, worker, unmoved(held))
 	} else {
@@ -545,7 +548,7 @@ func sameLife(was, now store.Worker) bool {
 // and one a shell body wrote by itself is taken in. A last row that cannot be
 // read keeps a line due as it is.
 func (d *desk) sync(ctx context.Context, home, registry, worker string) error {
-	if err := d.markLive(home); err != nil {
+	if err := d.markLive(home, false); err != nil {
 		return err
 	}
 	due, err := d.st.RegistryDue(ctx)
@@ -592,15 +595,22 @@ func overtakes(line *Row, w *store.Worker, replaced int64) bool {
 		(line.Name != absent && line.Name != row.Name) || (line.Inbox != absent && line.Inbox != row.Inbox)
 }
 
-func (d *desk) markLive(home string) error {
+// markLive leaves the mark in a fleet home. One that is not there holds
+// nothing to decide on, and is made only for a line to write.
+func (d *desk) markLive(home string, line bool) error {
 	if !d.live {
 		return nil
 	}
-	// The body makes a home that is not there yet, and with these rights.
-	if err := os.MkdirAll(home, 0o700); err != nil {
-		return err
+	if line {
+		// The body makes a home too, and with these rights.
+		if err := os.MkdirAll(home, 0o700); err != nil {
+			return err
+		}
 	}
 	f, err := os.OpenFile(filepath.Join(home, liveMark), os.O_CREATE|os.O_WRONLY, 0o600) //nolint:gosec // G304: the fleet home the script resolved
+	if !line && errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
 	if err != nil {
 		return err
 	}
@@ -614,7 +624,7 @@ var errTorn = errors.New("the worker's last row of the registry cannot be read, 
 // says anything else. Only whole, the export of a register, writes one after a
 // last row that cannot be read.
 func (d *desk) export(ctx context.Context, home, worker string, whole bool) error {
-	if err := d.markLive(home); err != nil {
+	if err := d.markLive(home, false); err != nil {
 		return err
 	}
 	// The time of the line to replace is read before the registry, so it is
@@ -646,7 +656,13 @@ func (d *desk) export(ctx context.Context, home, worker string, whole bool) erro
 			return err
 		}
 	}
-	for _, args := range lines(line, w) {
+	calls := lines(line, w)
+	if len(calls) > 0 {
+		if err := d.markLive(home, true); err != nil {
+			return err
+		}
+	}
+	for _, args := range calls {
 		var said bytes.Buffer
 		if rc := d.child(ctx, FleetState, args, io.Discard, &said); rc != exitDone && rc != exitNothing {
 			return fmt.Errorf("the registry's line was not written: %s", strings.TrimSpace(said.String()))

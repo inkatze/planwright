@@ -502,6 +502,33 @@ func TestARegisterMakesItsHome(t *testing.T) {
 	}
 }
 
+// A home is made only for a line: a look, an export or a retire with none to
+// write leaves an absent one absent.
+func TestNoHomeIsMadeForNoLine(t *testing.T) {
+	b := newBooth(t)
+	b.turnOn()
+	b.want(0, "register", "w", "alpha")
+	at := filepath.Join(t.TempDir(), "no", "fleet")
+	b.nameHome(at)
+	for name, call := range map[string]func(){
+		"a look": func() { b.sync() },
+		"an export": func() {
+			if err := b.shim.Export(t.Context(), b.st, "w"); err != nil {
+				t.Error(err)
+			}
+		},
+		"a retire": func() { b.want(3, "retire", "v", "alpha") },
+	} {
+		if err := errors.Join(b.st.Recover(t.Context(), "w"), b.st.Retire(t.Context(), "w")); err != nil {
+			t.Fatal(err)
+		}
+		call()
+		if _, err := os.Lstat(filepath.Dir(at)); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("%s made a home: %v", name, err)
+		}
+	}
+}
+
 // REQ-F1.6: a home is marked by the first call the core decides there, one that
 // finds a line still due included, whatever became of an earlier mark.
 func TestAHomeIsMarkedWithALineDue(t *testing.T) {
