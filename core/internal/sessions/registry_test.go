@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"syscall"
 	"testing"
@@ -181,6 +182,50 @@ func TestARowThatCannotBeReadIsNotRetired(t *testing.T) {
 	}
 }
 
+// REQ-F1.1, REQ-F1.6: with a last row that cannot be read, a line still due
+// stays due and nothing is written after that row, until a register writes a
+// whole one.
+func TestATornRowKeepsTheLineDue(t *testing.T) {
+	for name, change := range map[string]func(b *booth) error{
+		"retired": func(b *booth) error { return b.st.Retire(b.t.Context(), "w") },
+		"live":    func(b *booth) error { return b.st.Recover(b.t.Context(), "w") },
+	} {
+		t.Run(name, func(t *testing.T) {
+			b := newBooth(t)
+			b.turnOn()
+			for torn, line := range tornRows {
+				b.want(0, "register", "w", "alpha")
+				if err := change(b); err != nil {
+					t.Fatal(err)
+				}
+				b.put(line)
+				before, state := b.text(), b.worker("w").State
+				b.want(3, "retire", "w", "alpha")
+				b.want(3, "register", "w", "alpha", "--heal")
+				b.want(2, "amend", "w", "--name", "one")
+				b.sync("w")
+				b.sync("w")
+				if err := b.shim.Export(t.Context(), b.st, "w"); err == nil {
+					t.Errorf("%s: an export of its own said nothing", torn)
+				}
+				if got := b.text(); got != before || b.worker("w").State != state {
+					t.Errorf("%s: the row is %s, the registry:\n%s", torn, b.worker("w").State, got)
+				}
+				if due, err := b.st.RegistryDue(t.Context()); err != nil || !slices.Equal(due, []string{"w"}) {
+					t.Errorf("%s: lines due: %v, %v", torn, due, err)
+				}
+				b.want(0, "register", "w", "alpha")
+				if r, w := b.line(), b.worker("w"); r == nil || r.Closed || w.State != store.LiveState {
+					t.Errorf("%s: registered, the line is %+v, the row %s", torn, r, w.State)
+				}
+				if due, err := b.st.RegistryDue(t.Context()); err != nil || len(due) != 0 {
+					t.Errorf("%s: registered, lines still due: %v, %v", torn, due, err)
+				}
+			}
+		})
+	}
+}
+
 // REQ-H1.7: the body and the core give one answer over a row that cannot be
 // read, whichever of them decides.
 func TestATornRowIsAnsweredAlike(t *testing.T) {
@@ -318,7 +363,7 @@ func TestAnExportSparesALineRegisteredMeanwhile(t *testing.T) {
 	}
 	d := &desk{Shim: b.shim, script: FleetState, st: b.st, live: true}
 	done := make(chan error, 1)
-	go func() { done <- d.export(t.Context(), b.home, "w") }()
+	go func() { done <- d.export(t.Context(), b.home, "w", false) }()
 	pipe, err := os.OpenFile(registry, os.O_WRONLY|syscall.O_NONBLOCK, 0)
 	for ; errors.Is(err, syscall.ENXIO); pipe, err = os.OpenFile(registry, os.O_WRONLY|syscall.O_NONBLOCK, 0) {
 		select {

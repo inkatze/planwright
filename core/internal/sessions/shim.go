@@ -513,7 +513,7 @@ func (d *desk) decide(ctx context.Context, home, registry, verb string, args []s
 	if err != nil {
 		return d.refuse(err)
 	}
-	if err := d.export(ctx, home, worker); err != nil {
+	if err := d.export(ctx, home, worker, verb == verbRegister); err != nil {
 		return d.refuse(fmt.Errorf("the store has the change, and the registry's line is written at a later call: %w", err))
 	}
 	return exitDone
@@ -542,7 +542,8 @@ func sameLife(was, now store.Worker) bool {
 
 // sync brings the store and the registry's line for a worker together: a line
 // still due is written, unless a shell body has registered the worker since,
-// and one a shell body wrote by itself is taken in.
+// and one a shell body wrote by itself is taken in. A last row that cannot be
+// read keeps a line due as it is.
 func (d *desk) sync(ctx context.Context, home, registry, worker string) error {
 	if err := d.markLive(home); err != nil {
 		return err
@@ -551,8 +552,11 @@ func (d *desk) sync(ctx context.Context, home, registry, worker string) error {
 	if err != nil {
 		return err
 	}
-	line := Last(registry, worker)
+	line, torn := lastOf(registry, worker)
 	if slices.Contains(due, worker) {
+		if torn {
+			return nil
+		}
 		w, err := d.st.Worker(ctx, worker)
 		if err != nil {
 			return err
@@ -562,7 +566,7 @@ func (d *desk) sync(ctx context.Context, home, registry, worker string) error {
 			return err
 		}
 		if w == nil || !overtakes(line, w, replaced) {
-			return d.export(ctx, home, worker)
+			return d.export(ctx, home, worker, false)
 		}
 	}
 	if line == nil {
@@ -603,9 +607,13 @@ func (d *desk) markLive(home string) error {
 	return f.Close()
 }
 
+// errTorn leaves a line due whose place a row that cannot be read has.
+var errTorn = errors.New("the worker's last row of the registry cannot be read, so nothing is written after it")
+
 // export writes a worker's line of the registry from its row, when the line
-// says anything else.
-func (d *desk) export(ctx context.Context, home, worker string) error {
+// says anything else. Only whole, the export of a register, writes one after a
+// last row that cannot be read.
+func (d *desk) export(ctx context.Context, home, worker string, whole bool) error {
 	if err := d.markLive(home); err != nil {
 		return err
 	}
@@ -626,7 +634,10 @@ func (d *desk) export(ctx context.Context, home, worker string) error {
 	if err != nil || w == nil {
 		return err
 	}
-	line := Last(text, worker)
+	line, torn := lastOf(text, worker)
+	if torn && !whole {
+		return errTorn
+	}
 	if again(line, w, replaced) {
 		if err := d.mirror(ctx, line); err != nil {
 			return err
@@ -754,7 +765,7 @@ func (s *Shim) Sync(ctx context.Context, st *store.Store, live bool, only ...str
 		if seen[id] || (len(only) > 0 && !slices.Contains(only, id)) {
 			continue
 		}
-		if err := d.export(ctx, home, id); err != nil {
+		if err := d.export(ctx, home, id, false); err != nil {
 			unread = append(unread, id)
 		}
 	}
@@ -768,5 +779,5 @@ func (s *Shim) Export(ctx context.Context, st *store.Store, worker string) error
 	if err != nil {
 		return err
 	}
-	return d.export(ctx, home, worker)
+	return d.export(ctx, home, worker, false)
 }
