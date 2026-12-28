@@ -176,15 +176,26 @@ func launchRulesCmd(ctx context.Context, args []string, clk clock.Clock, out, er
 		fs.StringVar(&r.given.Goal, "goal", "", "the goal it moves")
 		fs.StringVar(&r.given.Reason, "reason", "", "why it moves none")
 	}
+	// unread answers for a launch that cannot be read. Its script holds it
+	// where the rules' mark stands, so they leave it first where they decide.
+	unread := func(why string) int {
+		if fleet, err := filepath.Abs(r.fleet); mode == "judge" && err == nil && r.fleet != "" && r.root != "" {
+			r.fleet = fleet
+			if _, err := r.inForce(ctx); err != nil {
+				return r.refused(err.Error())
+			}
+		}
+		return misused(why)
+	}
 	if fs.Parse(args[1:]) != nil || fs.NArg() > 0 || !launchWord.MatchString(r.ask.Name) ||
 		(r.ask.Program != "" && !launchProgram.MatchString(r.ask.Program)) || (r.ask.Pull != "" && !verb.WellFormed(verb.Pull, r.ask.Pull)) {
-		return misused("")
+		return unread("")
 	}
 	if mode == "hold" && r.given.Reason == "" {
 		return misused("it states no reason to hold")
 	}
 	if err := r.misgiven(); err != nil {
-		return misused(err.Error())
+		return unread(err.Error())
 	}
 	if r.root == "" {
 		return r.failed(errNoRoot)
