@@ -225,15 +225,17 @@ run "$h" /bin/sh "$SC/fleet-messaging.sh" notice-read n9 >/dev/null 2>&1 || rc=$
 [ "$fails" = "$f0" ] && ok "a6 fleet-messaging.sh reads the name column by position"
 
 # --- a7 -----------------------------------------------------------------------
-# A last row that cannot be read is no retirement to any reader.
+# A last row that cannot be read is no retirement to the status, the stuck
+# detector or the reconcile.
 f0=$fails
 h=$tmp/fleet-a7
 mkdir -p "$h/dispatch-markers"
 chmod 700 "$h"
-tail7="-${TAB}headless-oneshot${TAB}$tmp/sd${TAB}process $dead"
+tail7="p7.t7.c7${TAB}headless-oneshot${TAB}$tmp/sd${TAB}process $dead"
 for torn in "x${TAB}w${TAB}s$TAB$tail7${TAB}closed" \
   "1234567890123456789${TAB}w${TAB}s$TAB$tail7${TAB}closed" \
   "10${TAB}w${TAB}..$TAB$tail7${TAB}closed" \
+  "10${TAB}w$TAB$TAB$tail7${TAB}closed" \
   "x${TAB}w${TAB}s$TAB$tail7" \
   "10${TAB}w${TAB}s$TAB$tail7${TAB}open" \
   "10${TAB}w${TAB}s$TAB$tail7$TAB-$TAB-${TAB}closed"; do
@@ -241,7 +243,8 @@ for torn in "x${TAB}w${TAB}s$TAB$tail7${TAB}closed" \
   printf 'w\ts\t%s\n' "$tail7" >"$h/dispatch-markers/w"
   cp "$h/dispatch-markers/w" "$tmp/marker"
   out=$(run "$h" /bin/sh "$SC/fleet-status.sh" merge 2>/dev/null) || fail "a7: fleet-status merge exited non-zero"
-  [ -n "$(line "$out" worker w)" ] || fail "a7: the status does not list the worker of the row '$torn'"
+  [ "$(line "$out" worker w | awk -F"$TAB" '{ print $NF }')" = unknown-owner ] \
+    || fail "a7: the status does not list the worker of the row '$torn' with no owner: $out"
   out=$(run "$h" /bin/sh "$SC/fleet-stuck-detector.sh" scan 2>/dev/null) || fail "a7: the scan exited non-zero"
   [ -n "$(line "$out" worker w)" ] || fail "a7: the scan does not name the worker of the row '$torn'"
   printf '%s\n' "$out" | grep -q "^anomaly${TAB}w${TAB}registry-malformed\$" \
@@ -261,7 +264,7 @@ out=$(run "$h" /bin/sh "$SC/fleet-status.sh" merge 2>/dev/null) || fail "a7: fle
 [ -z "$(line "$out" worker w)" ] || fail "a7: the status lists a retired worker"
 out=$(run "$h" /bin/sh "$SC/fleet-stuck-detector.sh" scan 2>/dev/null) || fail "a7: the scan exited non-zero"
 [ -z "$(line "$out" worker w)" ] || fail "a7: the scan names a retired worker"
-[ "$fails" = "$f0" ] && ok "a7 no reader takes a row it cannot read for a retirement"
+[ "$fails" = "$f0" ] && ok "a7 the status, the stuck detector and the reconcile take no row they cannot read for a retirement"
 
 if [ "$fails" -ne 0 ]; then
   echo "FAIL: test-fleet-registry-arity.sh ($fails)" >&2

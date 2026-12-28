@@ -314,10 +314,13 @@ read_registry() {
   fi
   # A worker whose last row is a retirement (an eighth `closed` column) is no
   # longer in the inventory; its rows stay in the store, unrendered. One whose
-  # last row cannot be read is not known to be retired, and stays listed.
+  # last row cannot be read is not known to be retired, and stays listed, with
+  # nobody named as its owner.
   awk -F'\t' "$ROW_KIND"'
     NR == FNR { last[$2] = (kind() == "closed"); next }
-    !last[$2]' "$WS/reg.all" "$WS/reg.all" >"$WS/reg.raw" || {
+    last[$2] || $2 == "" { next }
+    kind() == "torn" { print "-\t" $2 "\t" ($3 == "" ? "-" : $3) "\t-"; next }
+    { print }' "$WS/reg.all" "$WS/reg.all" >"$WS/reg.raw" || {
     printf 'source\tregistry\tunavailable\tread-failed\n' >>"$WS/sources"
     return 0
   }
