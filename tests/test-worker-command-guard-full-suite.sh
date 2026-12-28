@@ -255,7 +255,8 @@ allow|mylint scripts/ok.sh
 allow|mylint scripts/mine.sh && make check
 allow|runit build/job && $COMMIT
 allow|make S=other.sh && $COMMIT
-defer|bash scripts/ok.sh && $PUSH
+allow|bash scripts/ok.sh && $PUSH
+defer|bash build/job && $PUSH
 defer|mylint ../x
 defer|mylint .claude/planwright.yml
 defer|otherlint scripts/ok.sh

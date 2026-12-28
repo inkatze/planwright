@@ -194,7 +194,8 @@ BM_TEST=0
 # 1 once a declared line that starts a detached run matched (main reads it).
 RUN_STARTED=0
 # 1 once a planwright or repository script other than a detached run's status
-# passed (main reads it beside RUN_STARTED).
+# passed, or a declared line that may run a file (main reads it beside
+# RUN_STARTED alone).
 SCRIPT_RAN=0
 # 1 while the segment being verified is an own-unit partner: git add or
 # commit through the own-branch arm, or a gate task (fin reads it).
@@ -7778,6 +7779,31 @@ check_literals_committed() {
   return 0
 }
 
+# line_may_run_file: 0 unless the declared line in `sw` surely runs no file of
+# the checkout: it names an interpreter or another program check_may_partner
+# refuses, a word ending in .sh, or anything that exists. Read by name alone,
+# since is_trusted_script marks the approval as leaning on a committed file.
+line_may_run_file() {
+  local i w p
+  check_may_partner || return 0
+  for ((i = 0; i < swn; i++)); do
+    for w in "${sw[i]}" "${sw[i]##*=}"; do
+      p=${w%%:*}
+      [ -n "$p" ] || continue
+      lower "$p"
+      case $LOWER in
+        *.sh) return 0 ;;
+      esac
+      case $p in
+        /*) ;;
+        *) p=$HOOK_CWD/$p ;;
+      esac
+      [ ! -e "$p" ] || return 0
+    done
+  done
+  return 1
+}
+
 # check_may_partner: 0 when the matched check command (`sw` / `swn`) may be a
 # chain partner of an own-unit act: no word is one check_hazard_word refuses,
 # and no `run` follows a `go`. Every word is read, a placeholder's included,
@@ -8418,9 +8444,7 @@ verify_simple() {
   if [ "$starts" = 1 ]; then
     RUN_STARTED=1
   else
-    for ((i = 0; i < swn; i++)); do
-      ! is_trusted_script "${sw[i]}" "$HOOK_CWD" || SCRIPT_RAN=1
-    done
+    ! line_may_run_file || SCRIPT_RAN=1
   fi
   [ "$partner" = 1 ] || {
     ARM_ACT=1
@@ -8614,6 +8638,7 @@ strip_compute_route() {
   # The router is a plugin script other than a step script: whatever it
   # routes, it keeps an own-unit act out of its command.
   ARM_ACT=1
+  SCRIPT_RAN=1
   case ${cw[0]} in
     compute-route.sh | */compute-route.sh) return 1 ;;
   esac

@@ -3310,7 +3310,9 @@ nothing else. Everything said of a declared check command holds for this one,
 with one stricter rule: a started run is still going when the start returns, so
 a command that starts it and also writes in the worktree, commits, merges,
 pushes, edits the pull request, or runs any other planwright or repository
-script but the read of a run's status goes to the prompt.
+script but the read of a run's status goes to the prompt. So does one that
+holds another declared check command which names an interpreter or a file or
+directory that exists, since that command may run it.
 `/execute-task` reads the option afresh: after a change, a worker already
 running is prompted for the new line, and keeps its permission for the old one
 even where the option was emptied, until it is relaunched. The value is read at
