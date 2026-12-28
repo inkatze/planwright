@@ -147,6 +147,13 @@ task${TAB}1${TAB}unfinished" "$P" demo 1
 gitc tag -d origin/main >/dev/null
 gitc branch -q -D origin/main
 
+# An object of the plan replaced in this repository alone.
+ready=$(gitc rev-parse refs/remotes/origin/main:specs/demo/requirements.md)
+gitc replace "$ready" "$(sed 's/Ready/Draft/' "$P/specs/demo/requirements.md" | gitc hash-object -w --stdin)"
+reads "a plan is read as it was committed, whatever replaces its object here" 0 "$yes
+task${TAB}1${TAB}unfinished" "$P" demo 1
+gitc replace -d "$ready" >/dev/null
+
 plan demo Active
 push "merged
 
