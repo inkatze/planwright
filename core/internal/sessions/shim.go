@@ -798,18 +798,30 @@ func (s *Shim) Sync(ctx context.Context, st *store.Store, live bool, only ...str
 // was seen for. What such a line would say is not known: the registry read may
 // be another home's, or the line may still be due.
 func (d *desk) unlined(ctx context.Context, seen map[string]bool, only []string) ([]string, error) {
+	var out []string
+	for _, id := range only {
+		w, err := d.st.Worker(ctx, id)
+		if err != nil {
+			return nil, err
+		}
+		if w != nil && w.State != store.RetiredState && w.Registered.Unix() > 0 && !seen[id] {
+			out = append(out, id)
+		}
+	}
+	if len(only) > 0 {
+		return out, nil
+	}
 	states := []string{store.LiveState}
 	if !d.live {
 		states = append(states, store.ShadowState)
 	}
-	var out []string
 	for _, state := range states {
 		workers, err := d.st.Workers(ctx, state)
 		if err != nil {
 			return nil, err
 		}
 		for _, w := range workers {
-			if w.Registered.Unix() > 0 && !seen[w.ID] && (len(only) == 0 || slices.Contains(only, w.ID)) {
+			if w.Registered.Unix() > 0 && !seen[w.ID] {
 				out = append(out, w.ID)
 			}
 		}

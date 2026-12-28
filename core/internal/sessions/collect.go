@@ -364,17 +364,17 @@ func (c *Collector) collect(ctx context.Context, id string) error {
 	}
 	why := f.verdict.Reason
 	// The remote was asked meanwhile, and that can take a while.
-	if moved, err := c.moved(ctx, *w); err != nil {
-		return err
-	} else if moved != "" {
-		return c.leave(ctx, *w, moved)
-	}
 	if f.evidence.Process != proc.Exited {
 		if owner, err := c.owner(ctx, *w); err != nil {
 			return err
 		} else if owner != OwnerGone {
 			return c.leave(ctx, *w, "its owner is no longer shown to be gone")
 		}
+	}
+	if moved, err := c.moved(ctx, *w); err != nil {
+		return err
+	} else if moved != "" {
+		return c.leave(ctx, *w, moved)
 	}
 	ender := *c.Ender
 	ender.Stopped = c.thrown

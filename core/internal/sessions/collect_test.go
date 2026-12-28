@@ -637,6 +637,48 @@ func TestAWorkerWithNoLineIsNotJudged(t *testing.T) {
 	}
 }
 
+// A worker of the trial with no line is unread too, when it is asked for by
+// name: nobody else would say so.
+func TestATrialWorkerWithNoLineIsUnreadByName(t *testing.T) {
+	y, b := newYard(t, nil), newBooth(t)
+	y.must(y.s.Mirror(t.Context(), y.host, store.Mirrored{ID: "x", Scope: "alpha", Death: "none"}))
+	for _, live := range []bool{true, false} {
+		if got, err := b.shim.Sync(t.Context(), y.s, live, "x"); err != nil || !slices.Equal(got, []string{"x"}) {
+			t.Errorf("live %t: asked for by name, %v are unread, %v", live, got, err)
+		}
+	}
+	if got, err := b.shim.Sync(t.Context(), y.s, true); err != nil || len(got) != 0 {
+		t.Errorf("a look at every worker names %v as unread, %v", got, err)
+	}
+	y.must(y.s.Retire(t.Context(), "x"))
+	if got, err := b.shim.Sync(t.Context(), y.s, true, "x", "nobody"); err != nil || len(got) != 0 {
+		t.Errorf("retired or unknown, %v are unread, %v", got, err)
+	}
+}
+
+// REQ-F1.5: whether the worker is still the one judged is asked last.
+func TestAWorkerLaunchedAgainWhileItsOwnerIsReadRuns(t *testing.T) {
+	r := newRepo(t)
+	s, was, next := start(t, t.TempDir(), "w", alone), start(t, t.TempDir(), "x", alone), start(t, t.TempDir(), "w", alone)
+	y := newYard(t, &r, s, was, next)
+	y.worker("x", "mc", "", was)
+	y.worker("w", "x", r.worktree, s)
+	was.exit(t)
+	again := false
+	y.c.Sync = func(_ context.Context, only ...string) ([]string, error) {
+		if y.trees.looks == 2 && slices.Contains(only, "x") && !again {
+			again = true
+			s.exit(t)
+			y.must(y.s.Relaunch(t.Context(), y.host, "w", next.record))
+		}
+		return nil, nil
+	}
+	y.pass()
+	if !again || !alive(next.ids[0]) || y.state("w") != store.LiveState || !present(r.worktree) {
+		t.Error("the worker launched again was ended or collected")
+	}
+}
+
 // readAs has every look at the registry find the other worker's line as line
 // does from the given look at a worktree on, and as read before that.
 func (y *yard) readAs(other string, from int, line func() (unread bool)) {
