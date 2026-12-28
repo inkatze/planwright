@@ -1454,12 +1454,13 @@ cmd_launch() {
     fi
   }
   refuse() { # <message> <exit>
+    # Before the marker goes: a dispatch made here once it has is another's.
+    launch_rules_release "$FH" "$scope" "${lp_dir:-}" \
+      || printf '%s\n' "$me: the dispatch of $scope, recorded on another host's word, was not taken back (exit $lr_rc${lr_err:+: $lr_err}); a launch of it here starts without that word" >&2
     # The dispatch marker a task placement wrote would hold the unit as in
     # flight with no session in it.
     [ -z "$PLACED_MARKER" ] || marker_cmd clear "$placed_primary" "$task" \
       || printf '%s\n' "$me: the dispatch marker for $task was not cleared; the unit may read as in flight" >&2
-    launch_rules_release "$FH" "$scope" "${lp_dir:-}" \
-      || printf '%s\n' "$me: the dispatch of $scope, recorded on another host's word, was not taken back (exit $lr_rc${lr_err:+: $lr_err}); a launch of it here starts without that word" >&2
     release_reservation || :
     die "$1" "$2"
   }
