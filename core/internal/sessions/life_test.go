@@ -65,10 +65,12 @@ func TestALiveRegisterRecordsTheProcessThatRuns(t *testing.T) {
 	if w := b.worker("w"); len(w.Processes) != 1 || w.Processes[0].ID != s.ids[0] {
 		t.Errorf("recorded %+v", w.Processes)
 	}
-	b.sync()
+	// The look that writes the first line has not read it yet.
+	b.sync("w")
 	if r := b.line(); r == nil || r.PID() != s.pids[0] {
 		t.Errorf("a first line still due was not written: %+v", r)
 	}
+	b.sync()
 }
 
 // REQ-F1.1: a retire closes the worker its caller judged, and not one
