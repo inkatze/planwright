@@ -37,9 +37,13 @@ plain text, at most 1000 bytes; one without a letter or a digit is none.
 
 | Given | Passes when |
 | --- | --- |
-| `--reason` | always; the list is not read |
+| `--reason` | always, whatever the list |
 | `--goal` | the goal is on the list |
 | neither | the work, or the session that starts it, has a purpose recorded |
+
+A goal given beside a reason, or by a session that is not asked, is recorded only
+where the list holds it or none is set; the launch passes without it, and is
+told.
 
 A relaunch, or a launch onto a branch or an open pull request, takes the
 purpose last recorded for that work, and a session started by another takes its

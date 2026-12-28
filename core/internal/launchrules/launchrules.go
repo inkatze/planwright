@@ -72,6 +72,8 @@ type Judgement struct {
 	// recorded before for this work or for the session that starts it.
 	Purpose Purpose
 	Taken   bool
+	// Dropped is a goal the launch gave that is not kept.
+	Dropped string
 }
 
 // Case is a launch the rules let through.

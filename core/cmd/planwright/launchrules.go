@@ -482,6 +482,9 @@ func (r *rulesCall) read(ctx context.Context, st *store.Store, serr error) launc
 			return r.kept(ctx, st)
 		},
 	})
+	if j.Dropped != "" {
+		fmt.Fprintf(r.errw, "planwright: launch-rules: goal %q is not found on the goals list, so it is not kept\n", j.Dropped)
+	}
 	r.judgeTask(ctx, &j, st, serr)
 	return j
 }

@@ -125,6 +125,7 @@ func Judge(ctx context.Context, a Ask, r Reads) Judgement {
 	j := Judgement{Facts: Facts{Asked: Asked(a.Kind)}}
 	if !j.Facts.Asked {
 		j.Facts.Purpose, j.Facts.List, j.Purpose = Without, ListUnread, a.Given
+		j.keepListed(ctx, r)
 		return j
 	}
 	j.purpose(ctx, a, r)
@@ -145,6 +146,7 @@ func (j *Judgement) purpose(ctx context.Context, a Ask, r Reads) {
 		}
 	case a.Given.reasoned():
 		f.Purpose = Stated
+		j.keepListed(ctx, r)
 	case a.Given.Goal == "":
 		j.Purpose = Purpose{}
 		p, err := r.Taken(ctx)
@@ -178,6 +180,19 @@ func (j *Judgement) purpose(ctx context.Context, a Ask, r Reads) {
 	case held:
 		j.Holds = append(j.Holds, Hold{Input: PurposeInput, Why: missing(a.Given.Goal, l)})
 	case passes:
+	}
+}
+
+// keepListed drops a goal that nothing asked for and no list holds, so that
+// what is recorded names one from the list. Whether the launch passes does not
+// turn on it.
+func (j *Judgement) keepListed(ctx context.Context, r Reads) {
+	goal := j.Purpose.Goal
+	if goal == "" {
+		return
+	}
+	if l := r.List(ctx); l.State != NoList && (l.State != ListRead || !slices.Contains(l.List.Names(), goal)) {
+		j.Purpose.Goal, j.Dropped = "", goal
 	}
 }
 

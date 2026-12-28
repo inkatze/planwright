@@ -1239,9 +1239,11 @@ case $verb in
         printf '%s\n' "$prog: $lr_why; nothing was queued" >&2
         exit 4
       }
-      # Its own words as they were given, else what it takes from its work.
+      # Its own words as they were given, else what it takes from its work. A
+      # goal the core judged is the one it keeps.
       if launch_purpose_given; then
-        lr_goal=$LP_GOAL lr_reason=$LP_REASON lr_held=''
+        [ "${lr_first:-}" = admitted ] || lr_goal=$LP_GOAL
+        lr_reason=$LP_REASON lr_held=''
       fi
     fi
     if [ -n "$brief" ]; then
