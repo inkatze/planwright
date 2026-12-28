@@ -36,8 +36,8 @@ usage:
       replace <state-dir>/launch-record whole
   fleet-launch-record.sh ready <state-dir>
       succeed when `write` could be started there: with a digest tool, a key,
-      which it makes where there is none, a usable time limit and a place for
-      the record
+      which it makes where there is none, a usable time limit, room for its
+      scratch in the fleet home and a place for the record
   fleet-launch-record.sh check <state-dir> <facts>
       work the same facts out again and print the name of each part that
       differs, one per line: never a value or a digest

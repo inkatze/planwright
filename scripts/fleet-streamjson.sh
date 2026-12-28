@@ -446,9 +446,9 @@
 #       Bring a live session back once what launch-record compares is the same
 #       as at its launch, with every instruction it had not read, or leave it
 #       running (exit 3; 2 when the restart or its next start cannot be
-#       recorded, or --grace or PLANWRIGHT_RESTART_READ_SECONDS is no number;
-#       or the code of a check the plain form shares). After
-#       the resume it sends one fixed message and, once the conversation file
+#       recorded, or --grace or PLANWRIGHT_RESTART_READ_SECONDS is no whole
+#       number in its range; or the code of a check the plain form shares).
+#       After the resume it sends one fixed message and, once the conversation file
 #       holds it, the unread steers again, whole and in order. Exit 5 after the
 #       stop: something differs and every message is held for `release`, or the
 #       restart stands half-way; 6 a partial stop. A stop that ended nothing

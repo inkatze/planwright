@@ -1800,7 +1800,7 @@ name of a plugin, a skill or a folder. The owner, the model, the effort and the
 arguments given after `--` are kept as they were given, a path among them
 included, because the resume needs them back. The state directory is readable by
 its owner only. The key is `launch-record.key` in the fleet home, made by the
-first launch that needs it; without it no session launched before can be brought
+first launch or relaunch that needs it; without it no session launched before can be brought
 back this way. A managed settings folder in another place than Claude Code's own
 is named by `PLANWRIGHT_MANAGED_SETTINGS_DIR`, which adds that folder to the
 comparison.
@@ -1809,9 +1809,12 @@ comparison.
 launch message and has to show, for each steer, whether the session read it. A
 message from another session that waits unread, one the session holds back for
 approval, a prompt nobody answered, an event stream that cannot be read, or a
-steer that was not kept refuses the restart (exit `3`). What the restart must
-leave as it was (the head, the branch, the index, every changed or untracked
-file, the start of the conversation file) is recorded first, within
+steer that was not kept and that the conversation file does not show as read
+refuses the restart (exit `3`). After a steer whose receipt could not be
+written, every such restart is refused until the worker is launched afresh;
+where even that could not be noted, `steer` says so. What the restart must leave
+as it was (the head, the branch, the index, every changed or untracked file, the
+start of the conversation file) is recorded first, within
 `PLANWRIGHT_RESTART_RECORD_SECONDS` (default 60), or the session is not
 stopped.
 
