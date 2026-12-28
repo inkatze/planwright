@@ -18,9 +18,11 @@ import (
 var ErrStillRuns = errors.New("store: the recorded process is not shown to have exited")
 
 // The kinds of a recorded process. ProcessSession is the process of a
-// session; the others are long-lived and belong to a program.
+// session, and ProcessTold one of its others that was told to end and had not
+// yet; the rest are long-lived and belong to a program.
 const (
 	ProcessSession = "session"
+	ProcessTold    = "told"
 	ProcessDaemon  = "daemon"
 	ProcessRunner  = "runner"
 	ProcessLoop    = "loop"
@@ -120,6 +122,25 @@ func (s *Store) RecordProcess(ctx context.Context, p Process) (int64, error) {
 		return err
 	})
 	return id, err
+}
+
+// RecordTold records processes of a session that were told to end and still
+// run. One on record already stays as it is.
+func (s *Store) RecordTold(ctx context.Context, session string, ps []Process) error {
+	return s.write(ctx, func(tx *sql.Tx) error {
+		at := s.clock.Now().Unix()
+		for _, p := range ps {
+			p.Kind = ProcessTold
+			if err := p.check(); err != nil {
+				return err
+			}
+			if _, err := tx.ExecContext(ctx, `INSERT INTO processes (session,kind,root,pid,start,pgid,at,seen)
+				VALUES (?,?,?,?,?,?,?,?) ON CONFLICT (pid,start) DO NOTHING`, session, p.Kind, p.Root, p.PID, p.Start, p.PGID, at, at); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
 }
 
 // EndProcess records that a process ended, or would not.

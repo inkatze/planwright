@@ -30,7 +30,7 @@ func long(ctx context.Context, st *store.Store, program string) ([]store.Process
 	ps, err := st.Processes(ctx, store.ProcessQuery{Program: program, Running: true})
 	var out []store.Process
 	for _, p := range ps {
-		if p.Kind != store.ProcessSession {
+		if p.Kind != store.ProcessSession && p.Kind != store.ProcessTold {
 			out = append(out, p)
 		}
 	}

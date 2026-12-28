@@ -118,6 +118,13 @@ func (y *yard) state(id string) string {
 	return w.State
 }
 
+func (y *yard) processes(id string) []store.Process {
+	y.t.Helper()
+	w, err := y.s.Worker(y.t.Context(), id)
+	y.must(err)
+	return w.Processes
+}
+
 func (y *yard) reports() []store.Listed {
 	y.t.Helper()
 	all, err := y.s.Listing(y.t.Context(), y.c.Routing, "mc")
@@ -372,6 +379,43 @@ func TestTheKillSwitchSparesWhatWasOnlyToldToEnd(t *testing.T) {
 	}
 	if got := y.host.sent[s.ids[1]]; !slices.Equal(got, []syscall.Signal{syscall.SIGTERM}) || !alive(s.ids[1]) || y.state("w") != store.LiveState {
 		t.Errorf("the process was sent %v", got)
+	}
+}
+
+// REQ-H1.3, REQ-F1.5: what a pass told to end and left running is the next
+// pass's to end, though nothing but the pass before shows it to be the worker's.
+func TestWhatWasToldToEndIsEndedByTheNextPass(t *testing.T) {
+	r := newRepo(t)
+	s := start(t, t.TempDir(), "", "stray")
+	y := newYard(t, &r, s)
+	y.worker("boss", "mc", "", nil)
+	y.worker("w", "boss", r.worktree, s)
+	y.must(y.s.Retire(t.Context(), "boss"))
+	ctx, stop := context.WithCancel(t.Context())
+	defer stop()
+	// The worker's own process goes at the first signal; its child stays.
+	y.c.Ender.Host = &told{y.host, func() { ended(s.ids[0]); stop() }}
+	y.clock.Advance(y.c.Interval)
+	if err := y.c.Pass(ctx); !errors.Is(err, context.Canceled) {
+		t.Fatalf("the pass ended with %v", err)
+	}
+	if alive(s.ids[0]) || !alive(s.ids[1]) {
+		t.Fatal("the pass did not leave the child alone behind")
+	}
+	if kept, err := Kept(y.s)(t.Context()); err != nil || len(kept) != 0 {
+		t.Errorf("counted as long-lived processes: %+v, %v", kept, err)
+	}
+	// The lease of a pass goes with its process, which here is the test's own.
+	y.must(y.s.BreakLease(t.Context(), collection))
+	y.c.Ender.Host = y.host
+	y.one(store.Collected, "exited")
+	if alive(s.ids[1]) || y.state("w") != store.RetiredState {
+		t.Error("the child outlived the worker's collection")
+	}
+	for _, p := range y.processes("w") {
+		if p.State != store.ProcessEnded {
+			t.Errorf("recorded as %+v", p)
+		}
 	}
 }
 

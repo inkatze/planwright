@@ -340,6 +340,7 @@ func (c *Collector) collect(ctx context.Context, id string) error {
 	}
 	ender := *c.Ender
 	ender.Stopped = c.thrown
+	ender.Told = func(ctx context.Context, running []proc.Info) error { return c.told(ctx, *w, running) }
 	left, err := ender.End(ctx, w.ID, w.Processes)
 	if errors.Is(err, ErrOwnProcess) {
 		return c.leave(ctx, *w, why+", but this pass runs under it")
@@ -479,6 +480,20 @@ func (c *Collector) stillDead(was, now store.Worker) error {
 }
 
 // stuck records and reports what of a dead worker could not be ended.
+// told records what of the worker was told to end and still runs, so that the
+// next pass knows it for the worker's.
+func (c *Collector) told(ctx context.Context, w store.Worker, running []proc.Info) error {
+	root := "/"
+	if len(w.Processes) > 0 {
+		root = w.Processes[0].Root
+	}
+	ps := make([]store.Process, 0, len(running))
+	for _, p := range running {
+		ps = append(ps, store.Process{ID: p.ID, PGID: p.PGID, Root: root})
+	}
+	return c.Store.RecordTold(ctx, w.ID, ps)
+}
+
 func (c *Collector) stuck(ctx context.Context, w store.Worker, left []proc.Info) error {
 	for _, p := range left {
 		for _, r := range w.Processes {

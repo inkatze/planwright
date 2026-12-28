@@ -38,13 +38,17 @@ type Ender struct {
 	// Stopped is asked before what was told to end is killed, and an error from
 	// it kills nothing. Nil never stops it.
 	Stopped func(ctx context.Context) error
+	// Told is given what was told to end and still runs, before End returns:
+	// what showed it to be the worker's may be gone by the next time. Nil
+	// keeps none of it.
+	Told func(ctx context.Context, running []proc.Info) error
 }
 
 // End ends the recorded processes, their groups and everything they started,
 // and gives what it could not end or could not show to be theirs. Each
 // process is signalled by its own identity, never a group by its number.
 // handle is the worker's own, "" for a process that is no session's.
-func (e *Ender) End(ctx context.Context, handle string, recorded []store.Process) ([]proc.Info, error) {
+func (e *Ender) End(ctx context.Context, handle string, recorded []store.Process) (left []proc.Info, err error) {
 	known, keep := map[proc.ID]bool{}, map[proc.ID]bool{}
 	if e.Kept != nil {
 		kept, err := e.Kept(ctx)
@@ -73,6 +77,8 @@ func (e *Ender) End(ctx context.Context, handle string, recorded []store.Process
 		}
 		return b.ours, nil
 	}
+	signalled := map[proc.ID]proc.Info{}
+	defer func() { err = errors.Join(err, e.keep(ctx, signalled)) }()
 	for _, sig := range []syscall.Signal{syscall.SIGTERM, syscall.SIGKILL} {
 		if err := e.stopped(ctx, sig); err != nil {
 			return nil, err
@@ -95,7 +101,7 @@ func (e *Ender) End(ctx context.Context, handle string, recorded []store.Process
 				return b.unsure, nil
 			}
 			for _, p := range running {
-				told[p.ID] = true
+				told[p.ID], signalled[p.ID] = true, p
 				// One that cannot be signalled is still running at the end,
 				// and named then.
 				_ = e.Host.Signal(p.ID, sig)
@@ -109,6 +115,24 @@ func (e *Ender) End(ctx context.Context, handle string, recorded []store.Process
 		return nil, err
 	}
 	return append(b.ours, b.unsure...), nil
+}
+
+// keep hands on what of the processes told to end still runs, whatever became
+// of the time End had.
+func (e *Ender) keep(ctx context.Context, signalled map[proc.ID]proc.Info) error {
+	if e.Told == nil {
+		return nil
+	}
+	var running []proc.Info
+	for id, p := range signalled {
+		if proc.Check(e.Host, id) != proc.Exited {
+			running = append(running, p)
+		}
+	}
+	if len(running) == 0 {
+		return nil
+	}
+	return e.Told(context.WithoutCancel(ctx), running)
 }
 
 func (e *Ender) stopped(ctx context.Context, sig syscall.Signal) error {
