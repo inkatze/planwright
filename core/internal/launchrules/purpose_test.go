@@ -75,10 +75,39 @@ func TestALaunchWithNoPurposeIsRefusedNamingTheGoals(t *testing.T) {
 }
 
 func TestAListedGoalAndAStatedReasonEachSatisfyIt(t *testing.T) {
-	for _, given := range []Purpose{{Goal: "fast-ci"}, {Reason: "a typo"}, {Goal: "speed", Reason: "a typo"}, {HeldBy: "mc-alpha-worker-1"}} {
+	for _, given := range []Purpose{{Goal: "fast-ci"}, {Reason: "a typo"}, {Goal: "fast-ci", Reason: "a typo"}, {HeldBy: "mc-alpha-worker-1"}} {
 		d := &desk{listing: listOf(t, twoGoals)}
 		if j := d.judge(t, worker(given)); len(j.Holds) > 0 || j.Purpose != given {
 			t.Errorf("%+v: %q, recorded %+v", given, said(j), j.Purpose)
+		}
+	}
+}
+
+// core-rewrite REQ-G1.16: what is recorded is a goal from the list.
+func TestAGoalNotAskedForIsKeptOnlyFromTheList(t *testing.T) {
+	list, none, gone := listOf(t, twoGoals), Listing{State: NoList}, Listing{State: ListUnreadable, Why: "gone"}
+	for _, tc := range []struct {
+		kind  string
+		given Purpose
+		list  Listing
+		kept  bool
+	}{
+		{"worker", Purpose{Goal: "fast-ci", Reason: "a typo"}, list, true},
+		{"worker", Purpose{Goal: "speed", Reason: "a typo"}, list, false},
+		{"worker", Purpose{Goal: "speed", HeldBy: "mc-alpha-worker-1"}, list, false},
+		{"worker", Purpose{Goal: "speed", Reason: "a typo"}, none, true},
+		{"worker", Purpose{Goal: "fast-ci", Reason: "a typo"}, gone, false},
+		{"tower", Purpose{Goal: "fast-ci"}, list, true},
+		{"tower", Purpose{Goal: "speed"}, list, false},
+		{"tower", Purpose{Goal: "speed"}, none, true},
+	} {
+		want := tc.given
+		if !tc.kept {
+			want.Goal = ""
+		}
+		d := &desk{listing: tc.list}
+		if j := d.judge(t, Ask{Kind: tc.kind, Given: tc.given}); len(j.Holds) > 0 || j.Purpose != want {
+			t.Errorf("%s, %+v, list %s: %q, recorded %+v", tc.kind, tc.given, tc.list.State, said(j), j.Purpose)
 		}
 	}
 }

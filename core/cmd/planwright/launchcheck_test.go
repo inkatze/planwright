@@ -328,6 +328,26 @@ func TestALaunchHeldByTheRulesTooIsRefusedOnce(t *testing.T) {
 	}
 }
 
+// core-rewrite REQ-G1.17: a launch is judged for the branch its session is
+// placed on, whichever pull request the landing hold knows it by.
+func TestALaunchIsJudgedForItsTaskWhereItIsPlaced(t *testing.T) {
+	d := newLaunchDesk(t)
+	d.turnSlice(launchrules.Slice, store.SwitchOn)
+	d.script("launch-task-read.sh", `printf 'signed\tyes\ntask\t%s\tunfinished\n' "$3"`)
+	const amendment = "planwright/demo/amendment-1"
+	p := openUnit()
+	p.Head = amendment
+	d.pulls.open = []forge.OpenPull{p}
+	brief := filepath.Join(d.root, "brief")
+	d.write(brief, "/execute-task demo 3\n")
+	for placed, on := range map[string]string{flightBranch: flightBranch, "-": "a launch on no branch"} {
+		rc, out, errw := d.launch("admit", "--reason", "why", "--brief", brief, "--dir", d.repo, "--branch", amendment, "--placed", placed)
+		if rc != exitHeld || !strings.Contains(out, "demo task 3 is unfinished and was not dispatched for "+on+";") {
+			t.Errorf("%s: exit %d, %q, %q", placed, rc, out, errw)
+		}
+	}
+}
+
 func TestAnOperatorAskedLaunchIsRecordedFirst(t *testing.T) {
 	d := newLaunchDesk(t)
 	d.busy()

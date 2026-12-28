@@ -148,6 +148,15 @@ sent reviewer demo:task-1
 wait_done "$NAME"
 
 # --- what a launch sent there is for (REQ-G1.16) -------------------------------
+ml retire "$NAME"
+[ "$RC" = 0 ] || fail "fixture: the retire failed: $ERR"
+rules_goals "$tmp/goals" fast-ci
+sent worker demo:task-1
+[ "$RC" = 0 ] && grep -qx "reason-held$TAB$NAME" "$reg/$NAME" && ok "a relaunch sent with no word of its own is for what this host recorded" \
+  || fail "a relaunch with a goals list there: exit $RC: $ERR"
+grep -q "signed spec" "$tmp/sent" && fail "the recorded reason's words were sent" || ok "whose words are not sent"
+wait_done "$NAME"
+rules_goals "$tmp/goals"
 sent worker docs:goal --goal fast-ci
 [ "$RC" = 0 ] && grep -qx "goal${TAB}fast-ci" "$reg/$NAME" && ok "a goal is on its row there" || fail "a goal sent: exit $RC: $ERR"
 wait_done "$NAME"
@@ -181,6 +190,23 @@ case $ERR in
   *"could not read whether it dispatched demo:task-1"*) ok "and a scope is said without its control bytes" ;;
   *) fail "with no core: exit $RC: $ERR" ;;
 esac
+
+# A launch that is held once its word was taken leaves that word behind nowhere.
+cp "$optin" "$fixhome/.config/planwright/accept-remote-launch"
+settings=$(grep -v '^fleet_host_max_live_workers:' "$tracked")
+ml name --program alpha --kind worker --scope demo:task-2
+NAME=$OUT
+# second <bound> [<arg>...]: a launch of the plan's second task as it arrives.
+second() {
+  printf '%s\nfleet_host_max_live_workers: %s\n' "$settings" "$1" >"$tracked"
+  shift
+  PLANWRIGHT_CORE_STORE="$tmp/far-store" ml launch --program alpha --kind worker --scope demo:task-2 --brief "$tmp/brief.md" --from-remote "$@"
+}
+second 1 --dispatched "$word"
+refused && case $ERR in *"at the host-wide bound of 1"*) true ;; *) false ;; esac || fail "fixture: the bound held no launch: exit $RC: $ERR"
+second off
+refused && case $ERR in *"demo task 2 is unfinished and was not dispatched"*) true ;; *) false ;; esac \
+  && ok "a word taken for a launch that did not start starts no other" || fail "after a launch that did not start: exit $RC: $ERR"
 
 if [ "$failures" -gt 0 ]; then
   echo "FAIL: $failures check(s) failed" >&2

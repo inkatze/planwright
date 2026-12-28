@@ -149,6 +149,8 @@ const (
 	// vouched is what the launcher answers on a host that takes launches from
 	// another one.
 	vouched = `[ "$*" = accepts-remote ] || exit 2`
+	// took is told of a launch this host recorded a dispatch for by that word.
+	took = "dispatch\ttaken\n"
 )
 
 // core-rewrite REQ-G1.17: a task dispatched on one host is relaunched and
@@ -157,13 +159,50 @@ func TestATaskAnotherHostDispatchedStartsHere(t *testing.T) {
 	d := newTaskDesk(t)
 	d.script("mission-control-launch.sh", vouched)
 	d.refuses(notByLaunch, d.task()...)
-	d.starts(started, d.task("--dispatched", word)...)
+	d.starts(started+took, d.task("--dispatched", word)...)
 	b, err := os.ReadFile(filepath.Join(d.storeDir, "decisions.jsonl"))
 	if err != nil || strings.Count(string(b), "near.example") != 1 || !strings.Contains(string(b), "dispatched for "+taskBranch) {
 		t.Errorf("the log holds %q, %v", b, err)
 	}
 	d.starts(started, d.task()...)
 	d.starts(started, d.task("--name", "a-review", "--kind", "reviewer")...)
+}
+
+// core-rewrite REQ-G1.17: another host's word stands for a launch that starts.
+func TestADispatchTakenForALaunchThatDidNotStartIsGivenBack(t *testing.T) {
+	d := newTaskDesk(t)
+	d.script("mission-control-launch.sh", vouched)
+	releases := func(want string) {
+		t.Helper()
+		if rc, out, errw := d.call("release", "--scope", "demo:task-3", "--dir", d.repo); rc != exitOK || out != want {
+			t.Errorf("exit %d, %q, %q, want %q", rc, out, errw, want)
+		}
+	}
+	releases("none\n")
+	d.starts(started+took, d.task("--dispatched", word)...)
+	releases("ended\n")
+	d.refuses(notByLaunch, d.task()...)
+	releases("none\n")
+	d.dispatched("3")
+	d.starts(started, d.task("--dispatched", word)...)
+	releases("none\n")
+	d.starts(started, d.task()...)
+}
+
+func TestALaunchHeldForItsPurposeTakesNoDispatch(t *testing.T) {
+	d := newLaunchDesk(t)
+	taken := launchrules.Dispatch{Repo: "acme/widgets", Task: launchrules.Task{Spec: "demo", ID: "3"}, Branch: taskBranch, From: "near.example"}
+	d.withStore(func(st *store.Store) error {
+		r := &rulesCall{launchCall: &launchCall{clk: d.clk}, taken: &taken}
+		r.ask.Name = launchName
+		j := launchrules.Judgement{Purpose: launchrules.Purpose{Reason: "over\ntwo lines"}}
+		r.settle(t.Context(), st, nil, &j)
+		on, err := launchrules.OnRecord(t.Context(), st, taken)
+		if len(j.Holds) != 1 || j.Holds[0].Input != launchrules.PurposeInput || on {
+			t.Errorf("held by %v, the dispatch on record: %t", j.Holds, on)
+		}
+		return err
+	})
 }
 
 func TestADryRunRecordsNoDispatchOfAnotherHost(t *testing.T) {
@@ -242,9 +281,14 @@ func TestTheOpeningLineIsReadWholeOrNotAtAll(t *testing.T) {
 	const line = "/execute-task specs/demo 3"
 	d.write(brief, strings.Repeat("\n", openingLimit-len(line)-1)+line+"\n")
 	d.refuses(notByLaunch, onto...)
+	for _, text := range []string{"\ufeff" + line, "\u200b\n" + line, strings.ReplaceAll(line, " ", "\u00a0")} {
+		d.write(brief, text+"\n")
+		d.refuses(notByLaunch, onto...)
+	}
 	for what, text := range map[string]string{
-		"past the limit": strings.Repeat("\n", openingLimit) + line + "\n",
-		"cut by it":      line + strings.Repeat(" ", openingLimit) + "4\n",
+		"past the limit":                       strings.Repeat("\n", openingLimit) + line + "\n",
+		"cut by it":                            line + strings.Repeat(" ", openingLimit) + "4\n",
+		"cut by it, under one showing nothing": "\u200b\n" + line + strings.Repeat(" ", openingLimit) + "4\n",
 	} {
 		d.write(brief, text)
 		rc, out, errw := d.judge(onto...)

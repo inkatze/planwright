@@ -130,6 +130,7 @@ func TestWhatCannotBeReadCountsAgainstTheTask(t *testing.T) {
 func TestTheOpeningLineIsTheFirstThatIsNotBlank(t *testing.T) {
 	for text, want := range map[string]string{
 		"": "", "\n \n\t/execute-task 3 demo\r\nmore": "/execute-task 3 demo", "prose\n/execute-task 3 demo\n": "prose",
+		"\ufeff/execute-task 3 demo\n": "/execute-task 3 demo", "\u200b\n/execute-task\u00a03\u2003demo": "/execute-task 3 demo",
 	} {
 		if got := Opening(text); got != want {
 			t.Errorf("%q: %q, want %q", text, got, want)

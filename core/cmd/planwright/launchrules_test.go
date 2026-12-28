@@ -147,6 +147,24 @@ func TestALaunchRulesCallIsChecked(t *testing.T) {
 	}
 }
 
+// core-rewrite REQ-G1.16.
+func TestAGoalLeftOffTheRecordIsNamed(t *testing.T) {
+	d := newRulesDesk(t)
+	for name, given := range map[string][]string{
+		"worker": {"--goal", "speed", "--reason", "why"}, "tower": {"--goal", "speed", "--kind", "tower"},
+	} {
+		want := "admitted\n"
+		if name == "worker" {
+			want += "reason\twhy\n"
+		}
+		rc, out, errw := d.judge(append(given, "--name", name)...)
+		if rc != exitOK || out != want || !strings.Contains(errw, `goal "speed" is not found on the goals list`) {
+			t.Errorf("%s: exit %d, %q, %q", name, rc, out, errw)
+		}
+	}
+	d.starts("admitted\nreason\twhy\n", "--name", "worker")
+}
+
 // The scripts repeat the last line an exit of 2 wrote.
 func TestAMisuseEndsWithItsReason(t *testing.T) {
 	d := newRulesDesk(t)
@@ -154,6 +172,29 @@ func TestAMisuseEndsWithItsReason(t *testing.T) {
 	lines := strings.Split(strings.TrimSpace(errw), "\n")
 	if last := lines[len(lines)-1]; !strings.Contains(last, "is no reason") {
 		t.Errorf("it ends with %q", last)
+	}
+}
+
+// Where a call ends without an answer, the scripts go by the rules' mark.
+func TestALaunchThatCannotBeReadLeavesTheMarkOnlyWhereTheRulesDecide(t *testing.T) {
+	d := newRulesDesk(t)
+	mark := filepath.Join(d.fleet, rulesMark)
+	for _, tc := range []struct {
+		state string
+		stand bool
+	}{{store.SwitchOff, false}, {store.SwitchOn, true}} {
+		for _, args := range [][]string{{"--reason", "a\u200bb"}, {"--no-such-flag"}} {
+			d.turnSlice(launchrules.Slice, tc.state)
+			if rc, out, errw := d.judge(args...); rc != exitUsage || out != "" {
+				t.Errorf("%s, %q: exit %d, %q, %q", tc.state, args, rc, out, errw)
+			}
+			if _, err := os.Lstat(mark); (err == nil) != tc.stand {
+				t.Errorf("%s, %q: the mark: %v", tc.state, args, err)
+			}
+			if err := os.RemoveAll(mark); err != nil {
+				t.Fatal(err)
+			}
+		}
 	}
 }
 
@@ -377,6 +418,25 @@ func TestALaunchHandedOnIsForWhatItsRowSays(t *testing.T) {
 	d.starts("admitted\nreason\tits own\n", "--by", "offload", "--reason", "its own")
 }
 
+// core-rewrite REQ-G1.16: a purpose taken from the record is not checked again.
+func TestALaunchHandedOnKeepsThePurposeOnItsRecord(t *testing.T) {
+	d := newRulesDesk(t)
+	row := func(goal string) {
+		d.session(launchName, "format\t1", "name\t"+launchName, "state\tlaunching", "program\talpha", "kind\tworker", "scope\tdocs:fix", "goal\t"+goal, "reason\t-")
+	}
+	const kept = "admitted\ngoal\tfast-ci\n"
+	d.starts(kept, "--goal", "fast-ci")
+	row("fast-ci")
+	d.goals("core-live\n")
+	d.starts(kept, "--by", "offload")
+	d.goals("a b\n")
+	d.starts(kept, "--by", "offload")
+	d.goals("core-live\n")
+	d.refuses(`goal "fast-ci" is not on the list`, "--by", "offload", "--goal", "fast-ci")
+	row("speed")
+	d.refuses(`goal "speed" is not on the list`, "--by", "offload")
+}
+
 func TestTheGoalsListIsReportedOn(t *testing.T) {
 	d := newRulesDesk(t)
 	says := func(want string) {
@@ -418,6 +478,33 @@ func TestAReasonIsHeldHereForALaunchElsewhere(t *testing.T) {
 }
 
 // watches has a launch the switch let go seen by the trial.
+// core-rewrite REQ-G1.16: a launch sent to another host with nothing given is
+// for what this host has on record, a reason's words staying here.
+func TestALaunchSentElsewhereCarriesWhatItsWorkIsFor(t *testing.T) {
+	d := newRulesDesk(t)
+	carries := func(want, name, scope string) {
+		t.Helper()
+		rc, out, errw := d.call("carry", "--fleet", d.fleet, "--program", "alpha", "--name", name, "--scope", scope, "--dir", d.repo)
+		if rc != exitOK || out != want {
+			t.Errorf("%s, %s: exit %d, %q, %q, want %q", name, scope, rc, out, errw, want)
+		}
+	}
+	carries("none\n", "w-1", "demo:task-3")
+	d.starts("admitted\nreason\ttwo words\n", "--branch", taskBranch, "--dir", d.repo, "--reason", "two words")
+	carries("carried\nreason-held\tw-2\n", "w-2", "demo:task-3")
+	d.starts("admitted\nreason\ttwo words\n", "--name", "w-2")
+	carries("none\n", "w-3", "demo:task-4")
+	d.starts("admitted\ngoal\tfast-ci\n", "--name", "w-4", "--goal", "fast-ci")
+	carries("carried\ngoal\tfast-ci\n", "w-4", "docs:fix")
+	d.session("mc-alpha-worker-goal", "format\t1", "name\tmc-alpha-worker-goal", "state\tlaunched", "program\talpha", "kind\tworker", "goal\tcore-live")
+	d.env = append(d.env, "PLANWRIGHT_SESSION_HANDLE=mc-alpha-worker-goal")
+	carries("carried\ngoal\tcore-live\n", "w-5", "docs:fix")
+	d.env = append(d.env, storeOverride+"=")
+	if rc, out, _ := d.call("carry", "--fleet", d.fleet, "--name", "w-5", "--scope", "docs:fix", "--dir", d.repo); rc != exitFailed || out != "" {
+		t.Errorf("with no store: exit %d, %q", rc, out)
+	}
+}
+
 func (d *rulesDesk) watches(more ...string) (stderr string) {
 	d.t.Helper()
 	rc, out, errw := d.call(append([]string{"watch", "--by", "launcher", "--fleet", d.fleet, "--program", "alpha", "--name", launchName, "--kind", "worker"}, more...)...)

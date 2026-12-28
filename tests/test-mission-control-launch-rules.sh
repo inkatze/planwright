@@ -267,6 +267,21 @@ try worker spec:quoted --reason why
 launched && ok "one that only quotes the line is not" || fail "a quoted line: exit $RC: $ERR"
 printf '%s\n' "$kept" >"$tmp/brief.md"
 
+# The brief that starts is the one that was judged, whatever its file holds by
+# the time the session's worktree is made.
+cat >"$tmp/bin/git" <<STUB
+#!/bin/sh
+case " \$* " in *" worktree add "*) echo "/execute-task demo 1" >"$tmp/brief.md" ;; esac
+exec "$real_git" "\$@"
+STUB
+chmod +x "$tmp/bin/git"
+try worker spec:changed --reason why
+rm -f "$tmp/bin/git"
+[ "$(cat "$tmp/brief.md")" = "/execute-task demo 1" ] || fail "fixture: the brief's file was not changed"
+launched && [ "$(head -n 1 "$(field brief)")" = "$(printf '%s\n' "$kept" | head -n 1)" ] && ok "a launch starts with the brief it was judged by" \
+  || fail "a brief whose file changed: exit $RC: $ERR$(cat "$(field brief)" 2>&1)"
+printf '%s\n' "$kept" >"$tmp/brief.md"
+
 # Both of the core's switches on: one message names every input that holds.
 bound() {
   b_kept=$(grep -v '^fleet_host_max_live_workers:' "$tracked")
@@ -285,6 +300,31 @@ launched && ok "and one that names a goal is admitted" || fail "both live, a goa
 row_has goal fast-ci "with the goal on its row"
 try worker demo:task-1 --reason why
 refused && case $ERR in *"$W5"*) true ;; *) false ;; esac && ok "and a signed task is refused there too" || fail "both live, a signed task: exit $RC: $ERR"
+
+# A session that is told of a spec's pull request works on a branch of its own.
+spec_branch=planwright/demo/spec
+git clone -q --bare "$repo" "$tmp/origin.git" \
+  && git -C "$repo" remote add origin https://github.com/acme/widgets \
+  && git -C "$repo" config "url.$tmp/origin.git.insteadOf" https://github.com/acme/widgets \
+  && git -C "$repo" fetch -q origin && git -C "$repo" remote set-head origin main >"$tmp/head" || fail "fixture: no origin"
+cat >"$tmp/bin/gh" <<STUB
+#!/bin/sh
+case " \$* " in
+  *" --head $spec_branch "*) echo 1 ;;
+  " pr "*) ;;
+  *) echo '[{"number":7,"user":{"login":"a","type":"User"},"state":"open","head":{"ref":"$spec_branch","sha":"x","repo":{"full_name":"acme/widgets"}},"base":{"ref":"main","repo":{"full_name":"acme/widgets"}},"title":"t"}]' ;;
+esac
+STUB
+chmod +x "$tmp/bin/gh"
+printf '/execute-task demo 1\n' >"$tmp/brief.md"
+for deciding in "with both switches on" "with the rules' alone"; do
+  try worker spec:onto --reason why --spec-branch "$spec_branch"
+  refused && case $ERR in *"${W5}planwright/flight/"*) true ;; *) false ;; esac \
+    && ok "a launch is judged for the branch its session is placed on, $deciding" || fail "a spec's pull request, $deciding: exit $RC: $ERR"
+  rm -f "$fleet/mission-control/launch-check-live"
+done
+rm -f "$tmp/bin/gh"
+printf '%s\n' "$kept" >"$tmp/brief.md"
 
 if [ "$failures" -gt 0 ]; then
   echo "FAIL: $failures check(s) failed" >&2

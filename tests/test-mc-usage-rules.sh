@@ -108,6 +108,11 @@ drain
 case $OUT in "launched$TAB$ID$TAB"*) ok "and replayed once its goal has left the list" ;; *) fail "a replay: $OUT $ERR" ;; esac
 row_of | grep -qx "goal${TAB}fast-ci" && ok "with that goal on its row" || fail "the replay's row: $(row_of)"
 
+enqueue docs:both --goal speed --reason why
+queued && entry_has goal - && entry_has reason why && ok "one with a goal off the list and a reason is queued with the reason" || fail "both: exit $RC: $ERR"
+case $ERR in *'goal "speed" is not found on the goals list'*) ok "naming the goal that is not kept" ;; *) fail "both: $ERR" ;; esac
+rm -rf "${queue:?}/$ID"
+
 enqueue docs:reason --reason "it's two words"
 queued && entry_has reason "it's two words" && ok "a reason is queued as it was given" || fail "a reason: exit $RC: $ERR"
 rules_goals "$tmp/goals" 'no such form'
