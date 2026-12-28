@@ -166,13 +166,19 @@ wait_done "$NAME"
 grep -q "zebra crossing" "$tmp/near-store/decisions.jsonl" && ok "which stay readable here" || fail "the words are not in this host's log"
 
 # A record that cannot be read here is said, and no word is sent.
-c1=$(printf '\233')
 mv "$tmp/near-store" "$tmp/near-store.away" && : >"$tmp/near-store"
-sent worker "demo:task-1${c1}31m"
+sent worker demo:task-1
 case $ERR in *"could not read whether it dispatched demo:task-1"*) ok "a record this host cannot read is said" ;; *) fail "an unreadable record: exit $RC: $ERR" ;; esac
 grep -q -- --dispatched "$tmp/sent" && fail "a word was sent without a record" || ok "and no word is sent for it"
-case $ERR in *"$c1"*) fail "a control byte of the scope reached the terminal" ;; *) ok "nor a control byte of its scope printed" ;; esac
 rm "$tmp/near-store" && mv "$tmp/near-store.away" "$tmp/near-store"
+# With no core to ask, nothing has read the scope yet.
+c1=$(printf '\233')
+PLANWRIGHT_CORE_HOME="$tmp/no-core" PLANWRIGHT_CORE_FIXTURE_RELEASE="$tmp/no-release" sent worker "demo:task-1${c1}31m"
+case $ERR in
+  *"$c1"*) fail "a control byte of the scope reached the terminal" ;;
+  *"could not read whether it dispatched demo:task-1"*) ok "and a scope is said without its control bytes" ;;
+  *) fail "with no core: exit $RC: $ERR" ;;
+esac
 
 if [ "$failures" -gt 0 ]; then
   echo "FAIL: $failures check(s) failed" >&2
