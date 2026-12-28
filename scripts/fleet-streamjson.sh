@@ -4970,7 +4970,8 @@ cmd_steer() {
       ;;
   esac
   if [ "$st_sent" = 0 ]; then
-    if ! printf '%s\t%s\t%s\t%s\t%s\n' "$now" "$st_bytes" "$st_row_file" "$st_id" "$st_turn" >>"$dir/steers"; then
+    if ! end_row "$dir/steers" \
+      || ! printf '%s\t%s\t%s\t%s\t%s\n' "$now" "$st_bytes" "$st_row_file" "$st_id" "$st_turn" >>"$dir/steers"; then
       # Without kept/since an as-launched relaunch is certain of no steer.
       if rm -f -- "$dir/kept/since"; then
         st_then="relaunch --as-launched refuses worker $worker until it is launched afresh"
