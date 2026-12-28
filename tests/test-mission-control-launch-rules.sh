@@ -112,7 +112,7 @@ older() {
     script_dir="$tmp/older/scripts" FH=$2 program=alpha name=some-launch
     export OLDER=$1
     rm -f "$tmp/older/libexec/planwright.asked"
-    launch_core_admits --name some-launch --scope docs:fix --brief --pr --pr 12 --operator-asked --reason --kind --kind worker
+    launch_core_admits --name some-launch --scope docs:fix --brief --pr --pr 12 --operator-asked --carried --reason --kind --kind worker
   ) 2>/dev/null
 }
 older yes "$tmp/unmarked" && [ "$(tail -n 1 "$tmp/older/libexec/planwright.asked")" = "launch-check admit --program alpha --fleet $tmp/unmarked --name some-launch --pr 12 --operator-asked --kind worker" ] \
@@ -140,7 +140,7 @@ row_has() {
   fi
 }
 
-for bad in "--goal No" "--reason-held mc-alpha-worker-1" "--queued x"; do
+for bad in "--goal No" "--reason-held mc-alpha-worker-1" "--carried --goal fast-ci" "--queued x"; do
   # shellcheck disable=SC2086 # a flag and its value
   try worker spec:bad $bad
   [ "$RC" = 2 ] && [ ! -e "$reg/$NAME" ] && case $ERR in *"${bad%% *} takes "* | *"so it takes --from-remote"*) true ;; *) false ;; esac \

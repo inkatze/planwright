@@ -175,8 +175,40 @@ wait_done "$NAME"
   || fail "the reason's words reached the other host"
 grep -q "zebra crossing" "$tmp/near-store/decisions.jsonl" && ok "which stay readable here" || fail "the words are not in this host's log"
 
+# That host has no record of the work, and its list no longer holds the goal.
+rules_goals "$tmp/goals" fast-ci
+sent worker docs:moved --goal fast-ci
+[ "$RC" = 0 ] || fail "fixture: a goal sent: exit $RC: $ERR"
+wait_done "$NAME"
+ml retire "$NAME"
+[ "$RC" = 0 ] || fail "fixture: the retire failed: $ERR"
+mv "$tmp/far-store" "$tmp/far-store.away" && mkdir -m 700 "$tmp/far-store" || fail "fixture: the store was not set aside"
+rules_goals "$tmp/goals" core-live
+# A launcher there that does not know the argument.
+older="$tmp/older"
+mkdir "$older"
+for part in "$repo_root"/*; do [ "${part##*/}" = scripts ] || ln -s "$part" "$older/"; done
+cp -R "$repo_root/scripts" "$older/scripts"
+sed '/^      --carried)$/,/;;/d' "$repo_root/scripts/mission-control-launch.sh" >"$older/scripts/mission-control-launch.sh"
+resolver="$fake_cache/resolve-installed-roots.sh"
+cp "$resolver" "$tmp/resolver"
+sed "s|echo .*|echo \"$older\"|" "$tmp/resolver" >"$resolver"
+sent worker docs:moved
+[ "$RC" = 2 ] && [ ! -e "$reg/$NAME" ] && ok "a launcher there older than what is sent starts nothing" || fail "an older launcher there: exit $RC: $ERR"
+cp "$tmp/resolver" "$resolver"
+sent worker docs:moved
+[ "$RC" = 0 ] && grep -qx "goal${TAB}fast-ci" "$reg/$NAME" && ok "a goal this host has on record is taken there unchecked" \
+  || fail "a goal carried: exit $RC: $ERR"
+wait_done "$NAME"
+rm -rf "$tmp/far-store" && mv "$tmp/far-store.away" "$tmp/far-store"
+
 # A record that cannot be read here is said, and no word is sent.
 mv "$tmp/near-store" "$tmp/near-store.away" && : >"$tmp/near-store"
+rm -f "$tmp/sent"
+sent worker docs:unwritten --goal core-live
+[ "$RC" = 4 ] && [ ! -e "$tmp/sent" ] && case $ERR in *"could not write down what the launch is for"*) true ;; *) false ;; esac \
+  && ok "a goal this host cannot write down sends nothing" || fail "an unwritten goal: exit $RC: $ERR"
+rules_goals "$tmp/goals"
 rm -f "$tmp/sent"
 sent worker demo:task-1
 case $ERR in *"could not read whether it dispatched demo:task-1"*) ok "a record this host cannot read is said" ;; *) fail "an unreadable record: exit $RC: $ERR" ;; esac

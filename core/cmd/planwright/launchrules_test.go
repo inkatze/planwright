@@ -504,6 +504,62 @@ func TestALaunchSentElsewhereCarriesWhatItsWorkIsFor(t *testing.T) {
 	}
 }
 
+// core-rewrite REQ-G1.16: a purpose taken elsewhere is taken here, behind what
+// this host has on record, and is not checked again.
+func TestAPurposeCarriedHereIsTakenWhereThisHostHasNone(t *testing.T) {
+	d := newRulesDesk(t)
+	const goal, held = "admitted\ngoal\tspeed\n", "admitted\nreason-held\tw-0\n"
+	d.starts(goal, "--name", "w-1", "--carried", "--goal", "speed")
+	d.starts(goal, "--name", "w-1")
+	d.refuses(`goal "speed" is not on the list`, "--name", "w-2", "--goal", "speed")
+	d.starts(held, "--name", "w-2", "--carried", "--reason-held", "w-0")
+	d.starts("admitted\ngoal\tfast-ci\n", "--name", "w-2", "--goal", "fast-ci")
+	d.starts("admitted\ngoal\tfast-ci\n", "--name", "w-2", "--carried", "--reason-held", "w-0")
+	d.goals("a b\n")
+	d.starts(goal, "--name", "w-3", "--carried", "--goal", "speed")
+	for _, bad := range [][]string{{"--carried"}, {"--carried", "--reason", "why"}, {"--carried", "--goal", "speed", "--reason", "why"}} {
+		if rc, out, errw := d.judge(bad...); rc != exitUsage || out != "" {
+			t.Errorf("%q: exit %d, %q, %q", bad, rc, out, errw)
+		}
+	}
+	d.turnSlice(launchrules.Slice, store.SwitchOff)
+	if rc, out, errw := d.judge("--name", "w-4", "--carried", "--goal", "speed"); rc != exitOK || out != "off\ngoal\tspeed\n" {
+		t.Errorf("off: exit %d, %q, %q", rc, out, errw)
+	}
+}
+
+// core-rewrite REQ-G1.16: what a launch sent elsewhere was given is what this
+// host has on record for its work, a goal where the list here holds it.
+func TestWhatIsSentElsewhereIsOnRecordHere(t *testing.T) {
+	d := newRulesDesk(t)
+	answers := func(want string, code int, args ...string) {
+		t.Helper()
+		if rc, out, errw := d.call(args...); rc != code || out != want {
+			t.Errorf("%q: exit %d, %q, %q, want %d, %q", args, rc, out, errw, code, want)
+		}
+	}
+	carry := func(name, scope string) []string {
+		return []string{"carry", "--fleet", d.fleet, "--name", name, "--scope", scope, "--dir", d.repo}
+	}
+	d.starts("admitted\nreason\ttwo words\n", "--branch", taskBranch, "--dir", d.repo, "--reason", "two words")
+	answers("none\n", exitOK, "hold", "--name", "w-1", "--scope", "demo:task-3", "--dir", d.repo, "--goal", "fast-ci")
+	answers("carried\ngoal\tfast-ci\n", exitOK, carry("w-9", "demo:task-3")...)
+	answers("none\n", exitOK, "hold", "--name", "w-2", "--scope", "docs:fix", "--dir", d.repo, "--goal", "speed")
+	answers("none\n", exitOK, carry("w-2", "docs:fix")...)
+	answers("none\n", exitOK, "hold", "--name", "w-3", "--scope", "demo:task-3", "--dir", t.TempDir(), "--goal", "fast-ci")
+	answers("carried\ngoal\tfast-ci\n", exitOK, carry("w-3", "docs:fix")...)
+	answers("", exitOK, "hold", "--name", "w-4", "--scope", "demo:task-3", "--dir", d.repo, "--reason", "three words")
+	answers("carried\nreason-held\tw-4\n", exitOK, carry("w-4", "demo:task-3")...)
+	answers("", exitUsage, "hold", "--name", "w-5")
+	if _, err := switchDB(t, d.storeDir).ExecContext(t.Context(), `CREATE TRIGGER unwritable BEFORE INSERT ON decisions BEGIN SELECT RAISE(ABORT, 'unwritable'); END`); err != nil {
+		t.Fatal(err)
+	}
+	if rc, out, errw := d.call(carry("w-6", "demo:task-3")...); rc != exitHeld || !strings.HasPrefix(out, "refused\trefusing to launch w-6, ") || strings.Contains(out+errw, "three words") {
+		t.Errorf("unwritten: exit %d, %q, %q", rc, out, errw)
+	}
+	answers("", exitFailed, "hold", "--name", "w-7", "--goal", "fast-ci")
+}
+
 // watches has a launch the switch let go seen by the trial.
 func (d *rulesDesk) watches(more ...string) (stderr string) {
 	d.t.Helper()
