@@ -102,12 +102,29 @@ trap 'exit 129' HUP
 trap 'exit 130' INT
 trap 'exit 143' TERM
 
+# Refs are read by their full names: a tag or a branch can share a short one.
+
+# full_ref <name>: the full name of the branch dispatch-fetch.sh names by its
+# short one.
+full_ref() {
+  case $1 in '' | HEAD)
+    printf '%s\n' "$1"
+    return 0
+    ;;
+  esac
+  if git -C "$top" remote get-url origin >/dev/null 2>&1; then
+    printf 'refs/remotes/%s\n' "$1"
+  else
+    printf 'refs/heads/%s\n' "$1"
+  fi
+}
+
 # plans_ref: print the default branch of the repository that holds the plans, as
 # last fetched, or with no origin the one it stands on; 1 when nothing says.
 plans_ref() {
-  git -C "$top" symbolic-ref --quiet --short refs/remotes/origin/HEAD 2>/dev/null && return 0
+  git -C "$top" symbolic-ref --quiet refs/remotes/origin/HEAD 2>/dev/null && return 0
   ! git -C "$top" config --get remote.origin.url >/dev/null 2>&1 || return 1
-  git -C "$top" symbolic-ref --quiet --short HEAD 2>/dev/null
+  git -C "$top" symbolic-ref --quiet HEAD 2>/dev/null
 }
 
 # plan_status <spec>: set status to what the default branch says; empty for a
@@ -116,10 +133,13 @@ plan_status() {
   rc=0 status=''
   /bin/sh "$script_dir/dispatch-fetch.sh" --spec "$1" "$primary" >"$tmp/fetch" 2>"$tmp/err" </dev/null || rc=$?
   case $rc in
-    0 | 3) ref=$(awk -F"$TAB" '$1 == "anchor" { print $3; exit }' "$tmp/fetch") ;;
+    0 | 3)
+      ref=$(awk -F"$TAB" '$1 == "anchor" { print $3; exit }' "$tmp/fetch")
+      [ "$posture" = plain ] || ref=$(full_ref "${ref#store:}")
+      ;;
     4)
       [ "$posture" != plain ] || unread "$primary could not be fetched"
-      ref=$(git -C "$top" symbolic-ref --quiet --short refs/remotes/origin/HEAD 2>/dev/null) \
+      ref=$(git -C "$top" symbolic-ref --quiet refs/remotes/origin/HEAD 2>/dev/null) \
         || unread "$primary could not be fetched, and nothing says which branch is its default"
       ;;
     5)
@@ -133,7 +153,6 @@ plan_status() {
       ;;
     *) unread "the default branch could not be read ($(tail -n 1 "$tmp/err" | cut -c1-200))" ;;
   esac
-  ref=${ref#store:}
   requirements=$root/$1/requirements.md
   if [ "$posture" != plain ]; then
     case $ref in '' | -* | *[!A-Za-z0-9._/-]*) unread "the default branch has a name that cannot be used" ;; esac
@@ -160,7 +179,7 @@ work_repo() {
 plan_tasks() {
   unset PLANWRIGHT_BASE_REF
   if pt_work=$(work_repo "$1") \
-    && pt_base=$(git -C "$pt_work" symbolic-ref --quiet --short refs/remotes/origin/HEAD 2>/dev/null); then
+    && pt_base=$(git -C "$pt_work" symbolic-ref --quiet refs/remotes/origin/HEAD 2>/dev/null); then
     PLANWRIGHT_BASE_REF=$pt_base
     export PLANWRIGHT_BASE_REF
   fi
@@ -184,7 +203,7 @@ task_branches() {
 # not; 1 when there is none.
 holds_work() {
   hw_held=''
-  for hw_base in ${PLANWRIGHT_BASE_REF:-main origin/main HEAD}; do
+  for hw_base in ${PLANWRIGHT_BASE_REF:-refs/heads/main refs/remotes/origin/main HEAD}; do
     ! git -C "$1" rev-parse --verify --quiet "$hw_base^{commit}" >/dev/null 2>&1 || break
   done
   for hw_branch in $2; do
