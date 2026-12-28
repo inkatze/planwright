@@ -182,7 +182,7 @@ sent worker docs:moved --goal fast-ci
 wait_done "$NAME"
 ml retire "$NAME"
 [ "$RC" = 0 ] || fail "fixture: the retire failed: $ERR"
-mv "$tmp/far-store" "$tmp/far-store.away" && mkdir -m 700 "$tmp/far-store" || fail "fixture: the store was not set aside"
+mv "$tmp/far-store" "$tmp/far-store.away" && mkdir -m 700 "$tmp/far-store" || fail "fixture: the store was not set aside" # not-a-lock: a fresh store in the test's own scratch
 rules_goals "$tmp/goals" core-live
 # A launcher there that does not know the argument.
 older="$tmp/older"
