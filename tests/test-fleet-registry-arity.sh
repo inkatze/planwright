@@ -21,9 +21,7 @@
 #   a6  fleet-messaging.sh: notice-read matches the nine-column row by its
 #       name column, finds no name in the shorter rows, and binds the last
 #       record (send --to-worker's inbox column: tests/test-fleet-messaging.sh)
-#   a7  the status, the reconcile and the stuck detector over a last row that
-#       cannot be read: listed, left as it is with the pass degraded, and
-#       reported as malformed; never taken for a retirement
+#   a7  a last row that cannot be read is no retirement to any reader
 #
 # Runs standalone under /bin/bash (the bash 3.2 floor).
 set -u
