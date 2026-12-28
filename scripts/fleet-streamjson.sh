@@ -4919,7 +4919,7 @@ cmd_steer() {
   st_wait=0
   [ ! -e "$dir/.init.waiting" ] || st_wait=1
   steer_store "$dir" "$st_id" "$st_frame" "$st_from" "$([ "$st_override" = 0 ] || printf '%s' "$st_retask")" \
-    || printf '%s\n' "$me: this steer cannot be kept: relaunch --as-launched will refuse worker $worker until its conversation shows the message as read" >&2
+    || printf '%s\n' "$me: this steer cannot be kept: unless a line below says otherwise, relaunch --as-launched will refuse worker $worker until its conversation shows the message as read" >&2
   st_why=$(frame_send "$dir" "$st_frame" "$st_bound")
   st_sent=$?
   [ "$st_sent" = 0 ] || steer_drop "$dir" "$st_id"
@@ -4970,8 +4970,15 @@ cmd_steer() {
       ;;
   esac
   if [ "$st_sent" = 0 ]; then
-    printf '%s\t%s\t%s\t%s\t%s\n' "$now" "$st_bytes" "$st_row_file" "$st_id" "$st_turn" >>"$dir/steers" \
-      || printf '%s\n' "$me: the steer was delivered, but its receipt could not be written, so it will not be reported if it goes unread" >&2
+    if ! printf '%s\t%s\t%s\t%s\t%s\n' "$now" "$st_bytes" "$st_row_file" "$st_id" "$st_turn" >>"$dir/steers"; then
+      # Without kept/since an as-launched relaunch is certain of no steer.
+      if rm -f -- "$dir/kept/since"; then
+        st_then="relaunch --as-launched refuses worker $worker until it is launched afresh"
+      else
+        st_then="that could not be noted either: relaunch --as-launched may lose this message without naming it, so do not use it on worker $worker before its conversation shows the message as read"
+      fi
+      printf '%s\n' "$me: the steer was delivered, but its receipt could not be written, so it will not be reported if it goes unread; $st_then" >&2
+    fi
     journal_unlock "$dir"
     [ "$st_override" = 0 ] || /bin/sh "$script_dir/retask-guard.sh" log --via steer --to "$worker" --reason "$st_retask" \
       || printf '%s\n' "$me: the steer was delivered, but its re-task override could not be logged" >&2

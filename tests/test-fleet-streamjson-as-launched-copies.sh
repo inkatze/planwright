@@ -5,6 +5,8 @@
 #   d1 (REQ-H1.7): a copy recorded but not known to be sent is not sent again,
 #       nor is its original, by any later restart; the operator is told of it
 #       once, by its id and never with its text.
+#   d2 (REQ-H1.7): a copy whose receipt cannot be written leaves the restart
+#       half-way, and no later one is taken for certain.
 unset CDPATH
 here=$(cd "$(dirname "$0")" && pwd)
 # shellcheck source=tests/lib/fleet-as-launched-fixture.sh
@@ -36,3 +38,18 @@ again 0
 [ "$(grep -c zebra "$rec/stdin")" = 0 ] || fail "d1: a session read the instruction, which this case never lets it"
 [ -f "$wdir/kept/$copy.frame" ] || fail "d1: the text the notice points at is gone"
 echo "ok: d1 a copy nobody can tell about is never sent again, and told once (REQ-H1.7)"
+
+sj -- stop "$w" --grace 2 >"$tmp/out" 2>&1 || fail "d2: setup: the stop failed"
+launch SHIM_FREEZE_AT=1 SHIM_BUSY=1 || fail "d2: setup: the launch failed: $(cat "$tmp/err")"
+steer 'a second zebra' || fail "d2: setup: $(cat "$tmp/err")"
+chmod 400 "$wdir/steers"
+if hermetic_access_denied w "$wdir/steers"; then
+  rc=0
+  sj SHIM_FREEZE_AT=1 SHIM_BUSY=1 -- relaunch "$w" --as-launched --grace 2 >"$tmp/out" 2>"$tmp/err" || rc=$?
+  { [ "$rc" = 5 ] && [ "$(cut -d' ' -f1 "$wdir/restart")" = halfway ]; } || fail "d2: exit $rc, want 5 and half-way: $(cat "$tmp/err")"
+  [ ! -e "$wdir/kept/since" ] || fail "d2: the instructions still count as all kept"
+else
+  echo 'skip: d2 receipts that cannot be written: the running user writes them anyway'
+fi
+chmod 600 "$wdir/steers"
+echo "ok: d2 a copy without a receipt leaves nothing certain (REQ-H1.7)"

@@ -14,7 +14,7 @@
 #       still checking; one killed there touched nothing and stands in nobody's
 #       way.
 #   h7 (REQ-H1.7): a handle used again: what the session before was sent is not
-#       asked of this one.
+#       asked of this one, a receipt cut off at the end included.
 #   h5 (REQ-H1.7, REQ-H1.8): a resume that fails leaves the restart half-way,
 #       says so and names the instructions, and the way out works.
 unset CDPATH
@@ -160,6 +160,8 @@ running h4 'the stop ended nothing'
 printf 'ok: h4 nobody else reaches a session that is being stopped (REQ-H1.8)\n'
 
 sj -- stop "$w" --grace 2 >"$tmp/out" 2>&1 || fail "h5: setup: the stop failed"
+# The session before left its last receipt cut off.
+printf '1766\t12' >>"$wdir/steers"
 launch SHIM_FREEZE_AT=1 SHIM_BUSY=1 || fail "h5: setup: the launch failed: $(cat "$tmp/err")"
 [ -s "$wdir/steers" ] || fail "h7: setup: the session before was sent nothing"
 sj SHIM_FREEZE_AT=1 SHIM_BUSY=1 -- relaunch "$w" --as-launched --grace 2 >"$tmp/out" 2>"$tmp/err" \

@@ -9,7 +9,8 @@
 #   b2 (REQ-H1.8): a launch without the record, without an owner's row, or
 #       recorded under another owner than the registry's.
 #   b3 (REQ-H1.7): a conversation file that lacks the launch message, leaves an
-#       instruction open, or is not there; an instruction nobody kept.
+#       instruction open, or is not there; an instruction nobody kept, its
+#       receipt whole, cut off or not written.
 #   b4 (REQ-H1.7): an unread message of another sender, one held back, and an
 #       event stream that cannot be read.
 #   b5 (REQ-H1.7): a record before the stop that cannot be made in time, and a
@@ -107,7 +108,30 @@ mv "$tmp/kept/$steer_id".* "$wdir/kept/"
 cp "$wdir/steers" "$tmp/steers"
 printf '1766%s12' "$tab" >>"$wdir/steers"
 refused 'b3: a last instruction whose row was cut off' 3 'was not kept'
+printf 'a\tb\n' >"$wdir/kept/copies"
+refused 'b3: a cut-off row beside a short row of the copies' 3 'was not kept'
+rm "$wdir/kept/copies"
 cp "$tmp/steers" "$wdir/steers"
+mkdir "$tmp/no-keep"
+printf '#!/bin/sh\ncase "$*" in */kept/.*) exit 1 ;; esac\nexec "%s" "$@"\n' "$(command -v cp)" >"$tmp/no-keep/cp"
+chmod +x "$tmp/no-keep/cp"
+cp "$wdir/kept/since" "$tmp/since"
+chmod 400 "$wdir/steers"
+if hermetic_access_denied w "$wdir/steers"; then
+  printf 'not kept\n' >"$tmp/steer"
+  sj PATH="$tmp/no-keep:$PATH" -- steer "$w" --message-file "$tmp/steer" >"$tmp/out" 2>"$tmp/err" || fail "b3: setup: $(cat "$tmp/err")"
+  grep -q 'refuses worker .* until it is launched afresh' "$tmp/err" || fail "b3: the steer does not say what holds without its receipt: $(cat "$tmp/err")"
+  refused 'b3: a steer neither kept nor receipted' 3 'the instructions sent to it were not kept'
+  cp "$tmp/since" "$wdir/kept/since"
+  chmod 500 "$wdir/kept"
+  sj -- steer "$w" --message-file "$tmp/steer" >"$tmp/out" 2>"$tmp/err" || fail "b3: setup: $(cat "$tmp/err")"
+  chmod 700 "$wdir/kept"
+  grep -q 'may lose this message without naming it' "$tmp/err" || fail "b3: the steer does not say that nothing of it was noted: $(cat "$tmp/err")"
+else
+  echo 'skip: b3 receipts that cannot be written: the running user writes them anyway'
+fi
+chmod 600 "$wdir/steers"
+cp "$tmp/since" "$wdir/kept/since"
 echo "ok: b3 a conversation file that cannot answer is refused (REQ-H1.7)"
 
 printf '{"type":"queue-operation","operation":"enqueue","timestamp":"t","sessionId":"%s"}\n' "$sid" >>"$conv"

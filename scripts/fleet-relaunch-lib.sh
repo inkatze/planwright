@@ -67,14 +67,17 @@ run_versions() {
 
 # kept_reset <dir> — a fresh launch: nothing of an earlier session is kept,
 # and the steers it was sent are not this one's: kept/since says how many rows
-# `steers` held at the launch. steers-settled stays, as `steers` does: without
+# `steers` held at the launch, one that was cut off included. steers-settled stays, as `steers` does: without
 # it the scan would report what an earlier restart answered for.
 kept_reset() {
   rm -rf -- "$1/kept" "$1/steers-read" || return 1
   # not-a-lock: just removed, and the launch election keeps others out.
   mkdir -m 700 -- "$1/kept" || return 1
   kr_n=0
-  [ ! -f "$1/steers" ] || kr_n=$(wc -l <"$1/steers" | tr -d ' ')
+  if [ -s "$1/steers" ]; then
+    [ "$(tail -c 1 "$1/steers" | wc -l | tr -d ' ')" = 1 ] || printf '\n' >>"$1/steers" || return 1
+    kr_n=$(wc -l <"$1/steers" | tr -d ' ')
+  fi
   printf '%s\n' "$kr_n" >"$1/kept/since"
 }
 
@@ -318,9 +321,11 @@ restart_ready() {
     tail -n "+$((ry_since + 1))" "$dir/steers" >"$rd/steers-since" \
       || restart_refuse 'the instructions sent to it cannot be read'
     while IFS="$TAB" read -r ry_at _ _ ry_id _ || [ -n "$ry_at$ry_id" ]; do
-      [ -f "$dir/kept/$ry_id.frame" ] || grep -qxF -- "$ry_id" "$dir/steers-read" 2>/dev/null \
-        || cut -f3 "$dir/kept/copies" 2>/dev/null | grep -qxF -- "$ry_id" \
-        || { valid_reqid "$ry_id" && /bin/sh "$CONVERSATION" holds "$conv" "$ry_id" </dev/null; } \
+      valid_reqid "$ry_id" && {
+        [ -f "$dir/kept/$ry_id.frame" ] || grep -qxF -- "$ry_id" "$dir/steers-read" 2>/dev/null \
+          || cut -f3 "$dir/kept/copies" 2>/dev/null | grep -qxF -- "$ry_id" \
+          || /bin/sh "$CONVERSATION" holds "$conv" "$ry_id" </dev/null
+      } \
         || restart_refuse "instruction $(printf '%s' "$ry_id" | cut -c1-8) was not kept, and its conversation file does not show it as read"
     done <"$rd/steers-since"
   fi
@@ -598,7 +603,11 @@ restart_resend() {
     rs_now=$(now_epoch) || rs_now=0
     awk -F '\t' -v OFS='\t' -v i="$rs_first" -v new="$rs_new" -v now="$rs_now" '
       $4 == i { b = $2; f = $3 } END { print now, b, f, new, "busy" }' "$dir/steers" >"$rd/row" \
-      && cat -- "$rd/row" >>"$dir/steers" || return 1
+      && cat -- "$rd/row" >>"$dir/steers" || {
+      # Without it a later restart is certain of no instruction.
+      rm -f -- "$dir/kept/since"
+      return 1
+    }
     [ -z "$rs_why" ] || /bin/sh "$script_dir/retask-guard.sh" log --via steer --to "$worker" --reason "$rs_why" \
       || printf '%s\n' "$me: an instruction was sent again under its override, which could not be logged again" >&2
     rs_n=$((rs_n + 1))
