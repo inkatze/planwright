@@ -395,7 +395,7 @@ if [ "$verb" = launch ]; then
           "0:dispatched	"?*) set -- "$@" --dispatched "${lr_first#"dispatched	"}" ;;
           *)
             ! launch_rules_marked \
-              || printf '%s\n' "$prog: warning: this host could not read whether it dispatched $launch_scope (exit $lr_rc${lr_err:+: $lr_err}), so the remote is not told, and refuses the launch where its own launch rules are on" >&2
+              || printf '%s\n' "$prog: warning: this host could not read whether it dispatched $(sanitize_printable "$launch_scope") (exit $lr_rc${lr_err:+: $lr_err}), so the remote is not told, and refuses the launch where its own launch rules are on" >&2
             ;;
         esac
         ;;
