@@ -708,7 +708,7 @@ names_jq='((.hooks? // {}) | .. | objects | select(has("command")) | .args as $a
   ((.env? // {}) | keys[] | select(. as $k | ["CLAUDE_ENV_FILE", "CLAUDE_CODE_SHELL", "BASH_ENV",
     "CLAUDE_CODE_SHELL_PREFIX", "CLAUDE_CODE_PROCESS_WRAPPER", "NODE_OPTIONS", "HOME",
     "CLAUDE_PLUGIN_ROOT", "CLAUDE_PROJECT_DIR", "CLAUDE_CODE_PLUGIN_DIRS",
-    "CLAUDE_CODE_PLUGIN_CACHE_DIR"] | index($k)) | "commands\t?")'
+    "CLAUDE_CODE_PLUGIN_CACHE_DIR", "CLAUDE_CONFIG_DIR"] | index($k)) | "commands\t?")'
 
 # by_group [<group>=<slot number> ...]: append each line of the scratch file
 # `groups` to its group's own file. A group this does not know is a failure and
@@ -1170,7 +1170,11 @@ if ! absent "$installed"; then
         *"$NL$name${TAB}true$NL"*) ;;
         *"$NL$name${TAB}false$NL"*) continue ;;
       esac
-      [ -z "$path" ] || from "$cwd" "$path"
+      if [ -z "$path" ]; then
+        part_unread "plugin $name"
+        continue
+      fi
+      from "$cwd" "$path"
       # The planwright in use has parts of its own below.
       [ "$name" != planwright@planwright ] || [ "$(cd -P -- "$path" 2>/dev/null && pwd -P)" != "$root_real" ] || continue
       plugin_part "plugin $name" "$path"

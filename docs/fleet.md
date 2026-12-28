@@ -1754,8 +1754,9 @@ difference, so the restart is refused. That holds for:
   or whose name says `config`, refuses in every form;
 - a settings file, the profile and the managed ones included, whose `env` sets
   one of those five variables, `NODE_OPTIONS`, `HOME`, `CLAUDE_PLUGIN_ROOT`,
-  `CLAUDE_PROJECT_DIR`, `CLAUDE_CODE_PLUGIN_DIRS` or
-  `CLAUDE_CODE_PLUGIN_CACHE_DIR`;
+  `CLAUDE_PROJECT_DIR`, `CLAUDE_CODE_PLUGIN_DIRS`,
+  `CLAUDE_CODE_PLUGIN_CACHE_DIR` or `CLAUDE_CONFIG_DIR`;
+- an installed plugin whose entry names no `installPath`;
 - a hook command in any but a plain form.
 
 Plain is a script by its whole path outside of the system's own folders, or

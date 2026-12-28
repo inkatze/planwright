@@ -75,6 +75,10 @@ installed_with planwright@planwright "$tmp/plugin-root-3"
 counts 'plugin planwright@planwright' "$tmp/plugin-root-3/scripts/judge.sh" 'exit 3'
 installed_with planwright@elsewhere "$tmp/plugin-root-3"
 counts 'plugin planwright@elsewhere' "$tmp/plugin-root-3/hooks/hooks.json" '{}'
+for entry in '{scope:"user"}' '{scope:"user",installPath:null}' '{scope:"user",installPath:""}'; do
+  printf '%s' "$installed" | jq -c ".plugins[\"quiet@m\"] = [$entry]" >"$cfg/plugins/installed_plugins.json"
+  unclear "the plugin entry $entry" 'plugin quiet@m'
+done
 installed_with planwright@planwright "$root"
 counts 'planwright tool servers' "$root/.mcp.json" '{"mcpServers":{"z":{}}}'
 write || fail "l8: the record could not be written"

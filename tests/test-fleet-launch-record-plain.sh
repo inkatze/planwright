@@ -107,7 +107,7 @@ printf 'ok: l27 only a guard of planwright is taken for one\n'
 at=l28
 mkdir -p "$tmp/managed"
 for v in CLAUDE_ENV_FILE CLAUDE_CODE_SHELL BASH_ENV CLAUDE_CODE_SHELL_PREFIX CLAUDE_CODE_PROCESS_WRAPPER NODE_OPTIONS \
-  HOME CLAUDE_PLUGIN_ROOT CLAUDE_PROJECT_DIR CLAUDE_CODE_PLUGIN_DIRS CLAUDE_CODE_PLUGIN_CACHE_DIR; do
+  HOME CLAUDE_PLUGIN_ROOT CLAUDE_PROJECT_DIR CLAUDE_CODE_PLUGIN_DIRS CLAUDE_CODE_PLUGIN_CACHE_DIR CLAUDE_CONFIG_DIR; do
   printf '%s' "$user_settings" | jq -c --arg v "$v" '.env = {($v): "/x/y"}' >"$cfg/settings.json"
   unclear "$v in a settings file" 'settings hook scripts'
 done
