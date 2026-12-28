@@ -407,10 +407,13 @@ restart_identity() {
 
 # restart_processes — the supervisor, its tick, and every process of the
 # session; the tick's own helpers come and go and are left out. Non-zero when
-# the process table cannot be read or lacks the first or the last of these. -ww:
-# ps cuts the arguments at the terminal's width, and the tick is told by them.
+# the process table cannot be read or lacks the first or the last of these, or
+# when it cuts the arguments, since the tick is told by them.
 restart_processes() {
-  ps -A -ww -o pid=,ppid=,args= 2>/dev/null | awk -v sup="$(cat "$dir/supervisor.pid")" -v wrk="$(cat "$dir/worker.pid")" '
+  load_stop_lib
+  stop_snapshot || return 1
+  [ "$stop_wide" = 1 ] || return 1
+  printf '%s\n' "$stop_snap" | awk -v sup="$(cat "$dir/supervisor.pid")" -v wrk="$(cat "$dir/worker.pid")" '
     { up[$1] = $2; if ($2 == sup && / _tick /) tick = $1 }
     END {
       if (!(sup in up) || !(wrk in up)) exit 1

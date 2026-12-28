@@ -14,7 +14,7 @@
 #   b4 (REQ-H1.7): an unread message of another sender, one held back, and an
 #       event stream that cannot be read.
 #   b5 (REQ-H1.7): a record before the stop that cannot be made in time, and a
-#       process table that cannot be read.
+#       process table that cannot be read or cuts the arguments.
 #   b6 (REQ-H1.8): a pending prompt, which stays as it is.
 #   b7 (REQ-H1.8): the plain form does not ask any of this.
 #   b8 (REQ-H1.7): a grace the stop would refuse is refused before the restart.
@@ -157,7 +157,11 @@ refused 'b5: a record that takes too long' 3 'not complete within 1s' PLANWRIGHT
 mkdir -p "$tmp/no-ps"
 printf '#!/bin/sh\ncase "$*" in "-A "*args=*) exit 1 ;; esac\nexec "%s" "$@"\n' "$(command -v ps)" >"$tmp/no-ps/ps"
 chmod +x "$tmp/no-ps/ps"
-refused 'b5: no process table' 3 'processes of the session cannot be read' PATH="$tmp/no-ps:$PATH"
+refused 'b5: no process table' 3 'processes of the session cannot be read' PATH="$tmp/no-ps:$PATH" PLANWRIGHT_STOP_PROC_ROOT="$tmp/no-proc"
+mkdir -p "$tmp/narrow"
+printf '#!/bin/sh\ncase "$*" in *-ww*) exit 1 ;; esac\nexec "%s" "$@"\n' "$(command -v ps)" >"$tmp/narrow/ps"
+chmod +x "$tmp/narrow/ps"
+refused 'b5: a table that may be cut' 3 'processes of the session cannot be read' PATH="$tmp/narrow:$PATH" PLANWRIGHT_STOP_PROC_ROOT="$tmp/no-proc"
 mkdir -p "$tmp/no-mkdir"
 printf '#!/bin/sh\ncase "$*" in *restart.d/sandbox) exit 1 ;; esac\nexec "%s" "$@"\n' "$(command -v mkdir)" >"$tmp/no-mkdir/mkdir"
 chmod +x "$tmp/no-mkdir/mkdir"
