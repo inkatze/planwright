@@ -228,11 +228,14 @@ stub() {
   chmod +x "$C/root/scripts/$1"
 }
 
+# An end asked for once the marker is gone is noted as such: until then no other
+# dispatch of the unit can have a record of its own for it to take back.
 # core_recorder [<purpose line>] — a core whose launch rules decide: each dispatch
 # is recorded, and what was asked of it is in $C/rec/core-calls.
 core_recorder() {
   # shellcheck disable=SC2016 # the stub body expands in the stub, not here
   stub orchestrate-dispatch-record.sh 'printf "%s\n" "$1" >>"$(dirname "$0")/../../rec/core-calls"
+[ "$1" = record ] || [ -e "$(dirname "$0")/../../markers/1" ] || echo "after the marker" >>"$(dirname "$0")/../../rec/core-calls"
 [ "$1" = record ] || { echo ended; exit 0; }
 printf "recorded\n'"${1:-reason\\tsigned spec demo}"'\n"'
 }
@@ -917,7 +920,7 @@ exit 4'
   [ "$(cat "$C/rec/sj-handle" 2>/dev/null)" = mc-alpha-worker-0123456789 ] \
     || fail "m23: the rung did not launch under the planned name: $(cat "$C/rec/sj-handle" 2>&1)"
   [ "$(field handle)" = mc-alpha-worker-0123456789 ] || fail "m23: handle line '$(field handle)'"
-  printf 'adopt mc-alpha-orchestrator-0123456789 --scope demo:task-1 --plan\nadopt mc-alpha-orchestrator-0123456789 --scope demo:task-1 --goal fast-ci\n' >"$C/rec/adopt-want"
+  printf 'adopt mc-alpha-orchestrator-0123456789 --scope demo:task-1 --goal fast-ci --plan\nadopt mc-alpha-orchestrator-0123456789 --scope demo:task-1 --goal fast-ci\n' >"$C/rec/adopt-want"
   cmp -s "$C/rec/adopt-want" "$C/rec/adopt-calls" \
     || fail "m23: the launcher was not asked to plan, then record, this session's worker: $(cat "$C/rec/adopt-calls" 2>&1)"
   for frag in 'refusing to adopt (stub)' 'the launcher recorded no row for it (adopt exit 4)'; do

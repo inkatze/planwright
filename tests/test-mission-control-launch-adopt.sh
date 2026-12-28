@@ -83,6 +83,13 @@ if [ "$RC" = 0 ] && [ "$(af name)" = "$want" ] && [ "$(af owner)" = mission-cont
 else
   fail "--plan exited $RC and printed: $OUT $ERR"
 fi
+ml adopt "$orch" --scope demo:task-2 --reason "signed spec demo" --plan
+[ "$RC" = 0 ] && [ "$(af name)" = "$want" ] && ok "--plan takes the reason a dispatch is recorded for" || fail "--plan with a dispatch's reason exited $RC: $ERR"
+for bad in "tidy the docs" "signed spec" "signed spec Demo" "signed spec demo, and more" "a signed spec demo"; do
+  ml adopt "$orch" --scope demo:task-2 --reason "$bad" --plan
+  [ "$RC" = 2 ] && [ -z "$OUT" ] && case $ERR in *"adopt takes --reason as a dispatch is recorded"*) true ;; *) false ;; esac \
+    && ok "and no other: $bad" || fail "--plan with the reason '$bad' exited $RC: $OUT $ERR"
+done
 ml adopt mc-alpha-orchestrator-9999999999 --scope demo:task-2 --plan
 [ "$RC" = 3 ] && ok "--plan for a session with no row is refused (exit 3)" || fail "--plan for an unknown session exited $RC"
 rec_w="$tmp/rec-worker"
