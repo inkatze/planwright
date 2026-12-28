@@ -92,8 +92,10 @@ push
 # The branch a launch stands on says nothing of its own plan.
 gitc worktree add -q -b planwright/demo/task-1 "$tmp/wt" >/dev/null 2>&1
 sed 's/Ready/Draft/' "$P/specs/demo/requirements.md" >"$tmp/wt/specs/demo/requirements.md"
-git -C "$tmp/wt" -c user.name=test -c user.email=test@example.invalid -c commit.gpgsign=false commit -q -a -m 'work'
-reads "a branch's own status is not read" 0 "$yes
+git -C "$tmp/wt" -c user.name=test -c user.email=test@example.invalid -c commit.gpgsign=false commit -q -a -m "work
+
+Planwright-Task: demo/1"
+reads "a branch's own status and completion are not read" 0 "$yes
 task${TAB}1${TAB}unfinished" "$tmp/wt" demo 1
 gitc branch planwright/demo/task-1-7 main
 reads "the task in flight is listed with its branch, one that holds no work left out" 0 "in-flight${TAB}demo${TAB}1${TAB}$P${TAB}planwright/demo/task-1" "$P" --in-flight
@@ -112,6 +114,13 @@ reads "and is not in flight, while what else its bundle's branch names is" 0 "in
 gitc branch -q -D planwright/demo/task-1-2.1
 gitc branch planwright/demo/task-2.1-1 main
 reads "a branch that holds no work puts none in flight" 0 "" "$P" --in-flight
+
+# A forge that does not answer.
+printf '#!/bin/sh\nexit 1\n' >"$tmp/bin/gh"
+reads "with the forge silent, whether a task is finished is unread" 1 "$yes
+unreadable${TAB}whether demo task 2.1 is finished could not be read from the forge" "$P" demo 2.1
+reads "and so is which are in flight" 1 "unreadable${TAB}which tasks of demo are in flight could not be read from the forge" "$P" --in-flight
+printf '#!/bin/sh\nexit 0\n' >"$tmp/bin/gh"
 
 # A plan the default branch holds and the primary checkout does not yet.
 git clone -q "$tmp/origin.git" "$tmp/far" 2>/dev/null

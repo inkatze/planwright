@@ -15,9 +15,9 @@
 #                         the operator's list and the setting that names it;
 #                         with no line, no list and no setting
 #   rules_plan <repo> <spec>
-#                         a signed plan of two independent tasks, 1 and 2, with
-#                         the kickoff brief its gate reads, committed on the
-#                         branch <repo> stands on
+#                         a signed plan of two independent tasks, 1 and 2, and
+#                         a third that depends on 1, with the kickoff brief its
+#                         gate reads, committed on the branch <repo> stands on
 
 unset CDPATH
 
@@ -48,7 +48,7 @@ rules_plan() {
   for rp_f in requirements design test-spec tasks; do
     printf '# %s %s\n\n**Status:** Ready\n**Format-version:** 2\n\nBody.\n' "$2" "$rp_f" >"$rp_dir/$rp_f.md" || return 1
   done
-  printf '\n## Tasks\n\n### Task 1 — One\n\n- **Dependencies:** none\n- **Estimated effort:** 1 day\n\n### Task 2 — Two\n\n- **Dependencies:** none\n- **Estimated effort:** 1 day\n' \
+  printf '\n## Tasks\n\n### Task 1 — One\n\n- **Dependencies:** none\n- **Estimated effort:** 1 day\n\n### Task 2 — Two\n\n- **Dependencies:** none\n- **Estimated effort:** 1 day\n\n### Task 3 — Three\n\n- **Dependencies:** Task 1\n- **Estimated effort:** 1 day\n' \
     >>"$rp_dir/tasks.md"
   rp_anchor=$(cd -- "$1" && "$(dirname "${BASH_SOURCE[0]}")/../../scripts/spec-anchor.sh" "specs/$2") || return 1
   # shellcheck disable=SC2016 # literal backticks: the record format

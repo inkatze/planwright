@@ -59,13 +59,15 @@ step() {
     --backend headless-oneshot --prompt-file "$tmp/prompt" 2>"$tmp/err" </dev/null) || RC=$?
   ERR=$(cat "$tmp/err")
 }
-# judged: a launch of the task on its branch, which states a reason.
+# judged [<name>]: a launch of the task on its branch, which states a reason.
 judged() {
   RC=0
-  OUT=$("$repo_root/libexec/planwright" launch-rules judge --by launcher --fleet "$fleet" --name a-launch --kind worker \
+  OUT=$("$repo_root/libexec/planwright" launch-rules judge --by launcher --fleet "$fleet" --name "${1:-a-launch}" --kind worker \
     --scope demo:task-1 --branch planwright/demo/task-1 --dir "$P" --reason why 2>"$tmp/err") || RC=$?
   ERR=$(cat "$tmp/err")
 }
+undispatched() { [ "$RC" = 4 ] && case $OUT in *"demo task 1 is unfinished and was not dispatched for planwright/demo/task-1"*) true ;; *) false ;; esac }
+logged() { [ ! -e "$PLANWRIGHT_CORE_STORE/decisions.jsonl" ] || cksum <"$PLANWRIGHT_CORE_STORE/decisions.jsonl"; }
 branch() { git -C "$P" show-ref --verify --quiet refs/heads/planwright/demo/task-1; }
 unlocked() { [ ! -L "$P/specs/demo/.orchestrate.lock" ] && [ ! -e "$P/specs/demo/.orchestrate.lock" ]; }
 
@@ -100,6 +102,12 @@ case $OUT in
   *) fail "before the dispatch: $OUT" ;;
 esac
 
+was=$(logged)
+record record 3
+[ "$RC" = 1 ] && case $OUT in "refused${TAB}demo task 3 is not ready"*) true ;; *) false ;; esac \
+  && ok "a unit whose dependencies are unmet is not dispatched" || fail "unmet dependencies: exit $RC, '$OUT', $ERR"
+[ "$(logged)" = "$was" ] && ok "and nothing is written of it" || fail "a refused dispatch was logged"
+
 was=$PLANWRIGHT_CORE_STORE
 export PLANWRIGHT_CORE_STORE="$tmp/prompt"
 step "$tmp/claude"
@@ -109,7 +117,10 @@ export PLANWRIGHT_CORE_STORE=$was
 step "$tmp/no-such-cli"
 [ "$RC" = 6 ] || fail "fixture: a launch with no CLI: exit $RC, '$OUT', $ERR"
 judged
-[ "$RC" = 4 ] && ok "a dispatch whose launch failed leaves no record" || fail "after a failed launch: exit $RC, '$OUT'"
+undispatched && ok "a dispatch whose launch failed leaves no record" || fail "after a failed launch: exit $RC, '$OUT'"
+branch || fail "fixture: the failed launch left no branch"
+judged tmux-demo-task-1
+undispatched && ok "and neither the branch it left nor a worker's name stands for one" || fail "by branch and name: exit $RC, '$OUT'"
 
 step "$tmp/claude"
 [ "$RC" = 0 ] && ok "the step dispatches a ready unit" || fail "the step: exit $RC, '$OUT', $ERR"
@@ -125,7 +136,7 @@ step "$tmp/claude"
 record end 1
 [ "$RC:$OUT" = 0:ended ] || fail "end: exit $RC, '$OUT', $ERR"
 judged
-[ "$RC" = 4 ] && ok "an ended one is no longer on record" || fail "after end: exit $RC, '$OUT'"
+undispatched && ok "an ended one is no longer on record" || fail "after end: exit $RC, '$OUT'"
 
 printf 'One more requirement.\n' >>"$P/specs/demo/requirements.md"
 git -C "$P" -c user.name=test -c user.email=test@example.invalid -c commit.gpgsign=false commit -q -am edit

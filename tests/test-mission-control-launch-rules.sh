@@ -206,6 +206,8 @@ row_has goal fast-ci "and holds it on its row"
 try worker spec:reason --reason "it's two words"
 launched && ok "a launch that states a reason starts" || fail "a reason: exit $RC: $ERR"
 row_has reason "it's two words" "its row holds the words"
+wait_for "$tmp/rec-spec:reason/row" && grep -qx "reason${TAB}it's two words" "$tmp/rec-spec:reason/row" && ok "before the session starts too" \
+  || fail "the session found no reason on its row"
 wait_done "$NAME"
 ml retire "$NAME"
 [ "$RC" = 0 ] || fail "fixture: the retire failed: $ERR"
@@ -228,6 +230,26 @@ export PLANWRIGHT_CORE_STORE="$tmp/brief.md"
 try worker spec:unrecorded --goal fast-ci
 refused && ok "a launch whose purpose cannot be recorded is refused" || fail "unrecorded: exit $RC: $ERR"
 export PLANWRIGHT_CORE_STORE=$was
+
+# The rows' directory turns read-only once this launch's name is reserved.
+real_git=$(command -v git)
+# shellcheck disable=SC2016 # the shim expands them
+printf '#!/bin/sh\n[ ! -e "$LOCK_ROW" ] || chmod 500 "${LOCK_ROW%%/*}"\nexec "%s" "$@"\n' "$real_git" >"$tmp/bin/git"
+chmod +x "$tmp/bin/git"
+LOCK_ROW="$reg/$(cd "$repo" && /bin/sh "$LAUNCH" name --program alpha --kind worker --scope spec:unwritten)"
+export LOCK_ROW
+try worker spec:unwritten --goal fast-ci
+rm -f "$tmp/bin/git"
+chmod 500 "$reg"
+if hermetic_access_denied w "$reg"; then
+  [ "$RC" = 2 ] && [ ! -e "$tmp/rec-spec:unwritten/argv" ] && case $ERR in *"cannot record what $NAME is for"*) true ;; *) false ;; esac \
+    && ok "nor does one start whose row cannot hold it" || fail "an unwritable row: exit $RC: $ERR"
+else
+  echo "skip: a row that cannot be written: this user still writes under mode 500"
+fi
+chmod 700 "$reg"
+rm -f "$LOCK_ROW"
+unset LOCK_ROW
 
 # A signed plan's task starts through /orchestrate alone, whatever is given.
 rules_plan "$repo" demo || fail "fixture: the plan was not laid"

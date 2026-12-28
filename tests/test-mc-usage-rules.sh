@@ -115,6 +115,16 @@ drain
 case $OUT in "launched$TAB$ID$TAB"*) ok "and replayed while the list cannot be read" ;; *) fail "a reason's replay: $OUT $ERR" ;; esac
 row_of | grep -qx "reason${TAB}it's two words" && ok "word for word" || fail "the reason's replay has the row: $(row_of)"
 
+# A reason another host holds, as a launch from there left it for this work.
+held_name=$(/bin/sh "$repo_root/scripts/mission-control-launch.sh" name --program alpha --kind worker --scope docs:held)
+"$repo_root/libexec/planwright" launch-rules judge --by launcher --fleet "$fleet" --name "$held_name" --kind worker --reason-held "$held_name" >/dev/null 2>&1 \
+  || fail "fixture: no held reason was recorded"
+enqueue docs:held
+queued && entry_has reason-held "$held_name" && entry_has reason - && ok "a launch whose reason another host holds is queued as such" || fail "a held reason: exit $RC: $ERR"
+drain
+case $OUT in "launched$TAB$ID$TAB"*) ok "and replayed" ;; *) fail "a held reason's replay: $OUT $ERR" ;; esac
+row_of | grep -qx "reason-held$TAB$held_name" && ok "its row naming the launch that holds it" || fail "the held reason's replay has the row: $(row_of)"
+
 rules_goals "$tmp/goals"
 enqueue docs:none
 queued && ok "with no list a launch with neither is queued" || fail "no list: exit $RC: $ERR"

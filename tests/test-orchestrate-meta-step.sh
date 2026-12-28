@@ -18,7 +18,7 @@
 #     hold a worker for the unit, which keeps it;
 #   - a signal during the launch keeps the marker;
 #   - an incomplete record report (exit 5) and a signal landing after the
-#     record clear the marker the record stamped;
+#     record clear the marker the record stamped, and end the core's record;
 #   - only the screened copy of the prompt reaches the worker, and a rung's
 #     message reaches stderr with control bytes stripped;
 #   - expression-only and bare-form entries dispatch; with no remote the gate
@@ -226,6 +226,22 @@ copy_root() {
 stub() {
   printf '#!/bin/sh\n%s\n' "$2" >"$C/root/scripts/$1"
   chmod +x "$C/root/scripts/$1"
+}
+
+# core_recorder [<purpose line>] — a core whose launch rules decide: each dispatch
+# is recorded, and what was asked of it is in $C/rec/core-calls.
+core_recorder() {
+  # shellcheck disable=SC2016 # the stub body expands in the stub, not here
+  stub orchestrate-dispatch-record.sh 'printf "%s\n" "$1" >>"$(dirname "$0")/../../rec/core-calls"
+[ "$1" = record ] || { echo ended; exit 0; }
+printf "recorded\n'"${1:-reason\\tsigned spec demo}"'\n"'
+}
+# core_calls <label> <call>... — the core was asked for these, in this order.
+core_calls() {
+  cc_label=$1
+  shift
+  [ "$(cat "$C/rec/core-calls" 2>/dev/null)" = "$(printf '%s\n' "$@")" ] \
+    || fail "$cc_label: the core's record was asked for '$(cat "$C/rec/core-calls" 2>&1)', expected: $*"
 }
 
 # wrap_record <before> — run <before> inside the record primitive's process,
@@ -485,7 +501,9 @@ m12() {
   mv "$C/root/scripts/fleet-dispatch-worktree.sh" "$C/root/scripts/fleet-dispatch-worktree.real.sh"
   stub fleet-dispatch-worktree.sh "\"$C/root/scripts/fleet-dispatch-worktree.real.sh\" \"\$@\" | grep -v '^dispatch${TAB}worktree'
 exit 0"
+  core_recorder
   RUN_STEP=$STEP_COPY dispatch
+  core_calls m12 record end
   [ "$RC" -eq 5 ] || fail "m12: a record with no worktree line should exit 5, got $RC"
   [ "$(halt_reason)" = "record/no worktree reported" ] || fail "m12: halt '$(halt_reason)'"
   [ ! -e "$C/markers/1" ] || fail "m12: the marker the record stamped survived"
@@ -504,7 +522,9 @@ m13() {
 rc=\$?
 kill -TERM \$PPID
 exit \$rc"
+  core_recorder
   RUN_STEP=$STEP_COPY dispatch
+  core_calls m13 record end
   [ "$RC" -eq 143 ] || fail "m13: a TERM during the record should exit 143, got $RC"
   [ ! -e "$C/markers/1" ] || fail "m13: the marker survived a TERM with no launch behind it"
   [ ! -e "$C/hstate/1" ] || fail "m13: a worker launch began"
@@ -579,12 +599,15 @@ m17() {
     seed "m17-$code-$want" || continue
     copy_root
     stub fleet-streamjson.sh "echo '$msg' >&2; exit $code"
+    core_recorder
     RUN_STEP=$STEP_COPY dispatch stream-json-persistent
     [ "$RC" -eq 6 ] || fail "m17/$code: expected exit 6, got $RC"
     if [ "$want" = clear ]; then
       [ ! -e "$C/markers/1" ] || fail "m17/$code: the marker survived a launch that started nothing"
+      core_calls "m17/$code" record end
     else
       [ -e "$C/markers/1" ] || fail "m17/$code: the marker of a possibly live worker was cleared"
+      core_calls "m17/$code" record
     fi
   done
   pass "m17: stream-json keeps the marker only on exit 3 or its startup timeout"
@@ -602,7 +625,9 @@ m19() {
   stub fleet-dispatch-headless.sh 'cat >/dev/null
 kill -TERM $PPID
 exit 0'
+  core_recorder
   RUN_STEP=$STEP_COPY dispatch
+  core_calls m19 record
   [ "$RC" -eq 143 ] || fail "m19: a TERM during the launch should exit 143, got $RC"
   [ -e "$C/markers/1" ] || fail "m19: the marker was cleared under a possibly live worker"
   lock_released m19
@@ -884,6 +909,7 @@ if [ "${plan:-}" = 1 ]; then
 fi
 echo "mission-control-launch: refusing to adopt (stub)" >&2
 exit 4'
+  core_recorder 'goal\tfast-ci'
   RUN_STEP=$STEP_COPY STEP_SESSION_HANDLE=mc-alpha-orchestrator-0123456789 dispatch stream-json-persistent
   [ "$RC" -eq 0 ] || fail "m23: a dispatch whose record failed exited $RC, not 0: $ERR"
   [ "$(cat "$C/rec/sj-towerid" 2>/dev/null)" = mission-control:alpha ] \
@@ -891,7 +917,7 @@ exit 4'
   [ "$(cat "$C/rec/sj-handle" 2>/dev/null)" = mc-alpha-worker-0123456789 ] \
     || fail "m23: the rung did not launch under the planned name: $(cat "$C/rec/sj-handle" 2>&1)"
   [ "$(field handle)" = mc-alpha-worker-0123456789 ] || fail "m23: handle line '$(field handle)'"
-  printf 'adopt mc-alpha-orchestrator-0123456789 --scope demo:task-1 --plan\nadopt mc-alpha-orchestrator-0123456789 --scope demo:task-1\n' >"$C/rec/adopt-want"
+  printf 'adopt mc-alpha-orchestrator-0123456789 --scope demo:task-1 --plan\nadopt mc-alpha-orchestrator-0123456789 --scope demo:task-1 --goal fast-ci\n' >"$C/rec/adopt-want"
   cmp -s "$C/rec/adopt-want" "$C/rec/adopt-calls" \
     || fail "m23: the launcher was not asked to plan, then record, this session's worker: $(cat "$C/rec/adopt-calls" 2>&1)"
   for frag in 'refusing to adopt (stub)' 'the launcher recorded no row for it (adopt exit 4)'; do
