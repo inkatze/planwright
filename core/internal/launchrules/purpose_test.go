@@ -254,6 +254,9 @@ func TestAListWithOneBadLineIsNoList(t *testing.T) {
 			t.Errorf("%q: the error repeats it: %q", line, err)
 		}
 	}
+	if l, err := ParseList([]byte(twoGoals + strings.Repeat("\n", ListLimit))); err == nil || len(l.Goals) > 0 {
+		t.Errorf("a list over the limit was read as %+v", l)
+	}
 	l, err := ParseList([]byte("# goals\n\n  \nfast-ci\tacme/widgets:demo\n  core-live"))
 	if err != nil || !slices.Equal(l.Names(), []string{"fast-ci", "core-live"}) {
 		t.Errorf("comments, blank lines and tabs: %+v, %v", l, err)

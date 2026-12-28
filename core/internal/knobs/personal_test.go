@@ -1,8 +1,10 @@
 package knobs
 
 import (
+	"context"
 	"os"
 	"path/filepath"
+	"syscall"
 	"testing"
 )
 
@@ -61,11 +63,60 @@ func TestAPersonalPathIsReadFromTheOperatorsLayerAlone(t *testing.T) {
 			t.Errorf("%q was read as %q", text, got)
 		}
 	}
+	if err := os.WriteFile(own, []byte(goalsKey+": ~/goals\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, home := range []string{"", "home/u"} {
+		t.Setenv("HOME", home)
+		if got, err := PersonalPath(t.Context(), repo, goalsKey); err == nil {
+			t.Errorf("under the home %q it was read as %q", home, got)
+		}
+	}
+	for _, key := range []string{"", "../" + goalsKey, goalsKey + " --all"} {
+		if got, err := PersonalPath(t.Context(), repo, key); err == nil {
+			t.Errorf("the setting %q was read as %q", key, got)
+		}
+	}
 	if err := os.Chmod(overlay, 0); err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = os.Chmod(overlay, 0o700) })
 	if got, err := PersonalPath(t.Context(), repo, goalsKey); err == nil {
 		t.Errorf("a layer that cannot be looked at was read as %q", got)
+	}
+}
+
+func TestAReaderThatGivesNoAnswerOfThatLayerGivesNoPath(t *testing.T) {
+	root := t.TempDir()
+	reader := func(body string) {
+		t.Helper()
+		if err := os.MkdirAll(filepath.Join(root, "scripts"), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(root, "scripts", "config-get.sh"), []byte(body+"\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	reader(`printf 'core\t/shipped\nrepository\t/theirs\n'`)
+	if got, err := PersonalPath(t.Context(), root, goalsKey); err != nil || got != "" {
+		t.Errorf("another layer's path was taken: %q, %v", got, err)
+	}
+
+	begun := filepath.Join(root, "begun")
+	if err := syscall.Mkfifo(begun, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	reader(`printf 'adopter\t/mine\n'; echo >"` + begun + `"; exec sleep 600`)
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	go func() {
+		// It opens once the reader has.
+		if _, err := os.ReadFile(begun); err != nil {
+			t.Error(err)
+		}
+		cancel()
+	}()
+	if got, err := PersonalPath(ctx, root, goalsKey); err == nil {
+		t.Errorf("a reader that was stopped gave %q", got)
 	}
 }

@@ -193,3 +193,54 @@ func TestADispatchOfNoTaskIsNotRecorded(t *testing.T) {
 		t.Error("half of a bundle was recorded")
 	}
 }
+
+// A record that says nothing readable is never taken for no record.
+func TestARecordThatCannotBeReadIsAnError(t *testing.T) {
+	st, _ := newStore(t)
+	one := Launch{Name: "one"}
+	d := dispatchOf("3", unitBranch)
+	for _, detail := range []string{"goal fast-ci", "{}"} {
+		if err := st.LogLaunch(t.Context(), store.DecisionEntry{Session: "one", Outcome: forGoal, Tier: tier, Class: store.LaunchPurpose,
+			Detail: detail, Digest: one.keys()[0]}); err != nil {
+			t.Fatal(err)
+		}
+		if p, err := RecordedPurpose(t.Context(), st, one); err == nil || !p.None() {
+			t.Errorf("%q was read as %+v", detail, p)
+		}
+	}
+	if err := RecordDispatch(t.Context(), st, d); err != nil {
+		t.Fatal(err)
+	}
+	stopped, cancel := context.WithCancel(t.Context())
+	cancel()
+	if p, err := RecordedPurpose(stopped, st, one); err == nil {
+		t.Errorf("a reading that was stopped gave %+v", p)
+	}
+	if on, err := OnRecord(stopped, st, d); err == nil || on {
+		t.Errorf("a reading that was stopped gave %t, %v", on, err)
+	}
+	if err := EndDispatch(stopped, st, d); err == nil {
+		t.Error("an end that was stopped says it was made")
+	}
+	if was, err := EndTaken(stopped, st, d); err == nil || was {
+		t.Errorf("a give-back that was stopped gave %t, %v", was, err)
+	}
+	if !onRecord(t, st, d) {
+		t.Error("the dispatch does not stand")
+	}
+}
+
+func TestNoRecordIsReadOrEndedOfADispatchOfNoTask(t *testing.T) {
+	st, _ := newStore(t)
+	for _, d := range []Dispatch{{}, dispatchOf("3;", unitBranch), {Task: Task{"demo", "3"}, Branch: unitBranch}} {
+		if on, err := OnRecord(t.Context(), st, d); err == nil || on {
+			t.Errorf("%+v: on record %t, %v", d, on, err)
+		}
+		if err := EndDispatch(t.Context(), st, d); err == nil {
+			t.Errorf("%+v was ended", d)
+		}
+		if was, err := EndTaken(t.Context(), st, d); err == nil || was {
+			t.Errorf("%+v was given back: %t, %v", d, was, err)
+		}
+	}
+}

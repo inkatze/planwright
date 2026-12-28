@@ -140,3 +140,29 @@ func TestADamagedLogLineSpoilsItsOwnRecordAlone(t *testing.T) {
 		t.Errorf("written again: %q", got)
 	}
 }
+
+func TestALaunchRecordWhoseLogIsGoneIsAnError(t *testing.T) {
+	o := options(t)
+	s := open(t, o)
+	if err := s.LogLaunch(t.Context(), launched("sha256:a", "goal", "x")); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(o.Dir, logName)
+	for what, lose := range map[string]func() error{
+		"cut short": func() error { return os.Truncate(path, 0) },
+		"not there": func() error { return os.Rename(path, path+".was") },
+	} {
+		if err := lose(); err != nil {
+			t.Fatal(err)
+		}
+		if got := latest(t, s, "sha256:a"); got != "unreadable" {
+			t.Errorf("%s: read %q", what, got)
+		}
+		if got := latest(t, s, "sha256:b"); got != "none" {
+			t.Errorf("%s: of no record it read %q", what, got)
+		}
+		if err := os.WriteFile(path, nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
