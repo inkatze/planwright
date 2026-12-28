@@ -88,9 +88,9 @@ per **Halt → Awaiting input** (D-45).
    `test-spec.md`.
 3. **Resolve the doctrine docs** (above).
 4. **Verify the spec is Ready or Active** (REQ-C1.1, D-33). Read the
-   `**Status:**` line in `requirements.md`; refuse Draft, Done, Retired, and
-   Superseded. For **Draft**, halt and prompt `/spec-kickoff`; for Done or terminal,
-   say it has nothing to orchestrate.
+   `**Status:**` line in `requirements.md`; refuse
+   Draft, Done, Retired, and Superseded. For **Draft**, halt and prompt
+   `/spec-kickoff`; for Done or terminal, say it has nothing to orchestrate.
 5. **Run the validator** (REQ-K1.7). `scripts/spec-validate.sh <root>/<spec>`. On
    a dispatch step a missing or non-executable validator **fails closed** and
    halts (REQ-A2.1 outranks degradation); a Ready or Active bundle's findings halt
