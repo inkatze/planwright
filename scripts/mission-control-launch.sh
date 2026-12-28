@@ -1463,6 +1463,14 @@ cmd_launch() {
     die "$1" "$2"
   }
 
+  # not-a-lock: the reservation is the row above; this only creates the directory it owns
+  (umask 077 && mkdir "$ldir") 2>/dev/null || refuse "cannot create the launch directory for $name" 2
+  # The brief is read once, before it is judged, so what is judged is what
+  # starts.
+  if [ -n "$brief" ] && ! (umask 077 && cat "$brief" >"$composed"); then
+    refuse "cannot read the brief into the launch for $name" 2
+  fi
+
   # on_rules judge|watch: ask the core's launch rules about this launch. A rung
   # below takes the name pr for its own.
   or_pr=$pr
@@ -1473,9 +1481,9 @@ cmd_launch() {
     [ -z "$lp_placed" ] || set -- "$@" --branch "$lp_placed"
     [ -z "$lp_dir" ] || set -- "$@" --dir "$lp_dir"
     case $or_verb in
-      watch) launch_rules_watch "$brief" "$@" ;;
+      watch) launch_rules_watch "${brief:+$composed}" "$@" ;;
       judge)
-        [ -z "$brief" ] || set -- "$@" --brief "$brief"
+        [ -z "$brief" ] || set -- "$@" --brief "$composed"
         launch_rules_judge "$@"
         ;;
     esac
@@ -1490,7 +1498,7 @@ cmd_launch() {
   if [ "$core_decides" = 1 ]; then
     launch_place
     set -- --name "$name" --kind "$kind" --launched "$launched" --seq "$rsv_seq" --scope "$scope"
-    [ -z "$brief" ] || set -- "$@" --brief "$brief"
+    [ -z "$brief" ] || set -- "$@" --brief "$composed"
     [ -z "$pr" ] || set -- "$@" --pr "$pr"
     [ "$lp_placed" = "$lp_branch" ] || set -- "$@" --placed "${lp_placed:--}"
     [ -z "$lp_branch" ] || set -- "$@" --branch "$lp_branch"
@@ -1546,14 +1554,8 @@ cmd_launch() {
     row_write "$row" "$token" launching || refuse "cannot record what $name is for" 2
   fi
 
-  # not-a-lock: the reservation is the row above; this only creates the directory it owns
-  (umask 077 && mkdir "$ldir") 2>/dev/null || refuse "cannot create the launch directory for $name" 2
-  if [ -z "$brief" ]; then
-    if ! (umask 077 && printf '/planwright:mission-control %s\n' "$program" >"$composed"); then
-      refuse "cannot write the brief into the launch for $name" 2
-    fi
-  elif ! (umask 077 && cat "$brief" >"$composed"); then
-    refuse "cannot read the brief into the launch for $name" 2
+  if [ -z "$brief" ] && ! (umask 077 && printf '/planwright:mission-control %s\n' "$program" >"$composed"); then
+    refuse "cannot write the brief into the launch for $name" 2
   fi
   # A kind that changes a repository runs the configured cadence whatever its
   # brief says; a brief whose first line is a skill command leaves it to that
