@@ -28,7 +28,7 @@ const (
 	launchRulesUsage = "usage: planwright launch-rules judge|watch --by launcher|flight|offload|queue --fleet <dir> --name <launch> [--program <p>] [--kind <kind>] [--scope <s>]" +
 		" [--dir <dir> [--branch <b>]] [--pr <n>] [--brief <file>] [--goal <goal>] [--reason <words>] [--reason-held <launch>] [--queued <id>] [--dispatched <host>:<owner>/<repository>] [--dry-run]" +
 		" | launch-rules hold --name <launch> --reason <words> [--goal <goal>] [--program <p>]" +
-		" | launch-rules carry --fleet <dir> --name <launch> --scope <s> --dir <dir> [--program <p>] | launch-rules goals | launch-rules vouch --scope <s> --dir <dir> | launch-rules dispatch record|end ..."
+		" | launch-rules carry --fleet <dir> --name <launch> --scope <s> --dir <dir> [--program <p>] | launch-rules goals | launch-rules vouch|release --scope <s> --dir <dir> | launch-rules dispatch record|end ..."
 
 	// goalsKey is the setting that names the goals list.
 	goalsKey = "launch_goals_file"
@@ -132,7 +132,9 @@ func stated(p launchrules.Purpose) launchrules.Purpose {
 // says whether the operator's list can be read: `none`, `read` or
 // `unreadable<TAB><why>`. vouch says what this host's record holds of the task a
 // launch for another host names: `dispatched<TAB><word>`, which that host takes
-// as --dispatched, or `none`. dispatch is /orchestrate's verb.
+// as --dispatched, or `none`. release takes back the dispatch such a word was
+// taken for when its launch did not start, and prints `ended` or `none`. dispatch
+// is /orchestrate's verb.
 func launchRulesCmd(ctx context.Context, args []string, clk clock.Clock, out, errw io.Writer) int {
 	misused := func(why string) int {
 		fmt.Fprintln(errw, launchRulesUsage)
@@ -145,7 +147,7 @@ func launchRulesCmd(ctx context.Context, args []string, clk clock.Clock, out, er
 	if len(args) > 0 && args[0] == "dispatch" {
 		return dispatchCmd(ctx, args[1:], clk, out, errw)
 	}
-	if len(args) == 0 || !slices.Contains([]string{"judge", "watch", "hold", "carry", "goals", "vouch"}, args[0]) {
+	if len(args) == 0 || !slices.Contains([]string{"judge", "watch", "hold", "carry", "goals", "vouch", "release"}, args[0]) {
 		return misused("")
 	}
 	mode := args[0]
@@ -161,11 +163,14 @@ func launchRulesCmd(ctx context.Context, args []string, clk clock.Clock, out, er
 	}
 	fs := flag.NewFlagSet("launch-rules "+mode, flag.ContinueOnError)
 	fs.SetOutput(errw)
-	if mode == "vouch" {
+	if mode == "vouch" || mode == "release" {
 		fs.StringVar(&r.scope, "scope", "", "the launch's scope")
 		fs.StringVar(&r.dir, "dir", "", "a checkout of the repository it works in")
 		if fs.Parse(args[1:]) != nil || fs.NArg() > 0 || r.scope == "" || r.dir == "" {
 			return misused("")
+		}
+		if mode == "release" {
+			return r.release(ctx)
 		}
 		return r.vouch(ctx)
 	}
@@ -350,12 +355,16 @@ func heldBy(rules []launchrules.Hold, check []admission.Reading) string {
 	return "held by " + strings.Join(parts, "; ")
 }
 
-// tell prints what the launch is recorded for, as the session's row holds it.
+// tell prints what the launch is recorded for, as the session's row holds it,
+// and that a dispatch was recorded for it on another host's word.
 func (r *rulesCall) tell(p launchrules.Purpose) {
 	for _, part := range [][2]string{{"goal", p.Goal}, {"reason", p.Reason}, {"reason-held", p.HeldBy}} {
 		if part[1] != "" {
 			fmt.Fprintf(r.out, "%s\t%s\n", part[0], admission.Printable(part[1]))
 		}
+	}
+	if r.taken != nil && !r.dry {
+		fmt.Fprintln(r.out, "dispatch\ttaken")
 	}
 }
 
@@ -553,24 +562,25 @@ func (r *rulesCall) raise(ctx context.Context, j launchrules.Judgement) {
 	}
 }
 
-// settle writes what the launch is for before it starts, and the dispatch it
-// took another host's word for. One that cannot be written holds the launch.
+// settle writes what the launch is for before it starts, and then the dispatch
+// it took another host's word for, which stands for no launch held here. One
+// that cannot be written holds the launch.
 func (r *rulesCall) settle(ctx context.Context, st *store.Store, serr error, j *launchrules.Judgement) {
-	if !r.started {
-		if err := r.keepTaken(ctx, st); err != nil {
-			j.Holds = append(j.Holds, launchrules.Hold{Input: launchrules.TaskInput, Why: fmt.Sprintf("its dispatch could not be recorded: %v", err)})
+	if !j.Purpose.None() && r.by != "queue" && !r.dry {
+		work, err := r.work(ctx)
+		if err = errors.Join(serr, err); err == nil {
+			err = launchrules.RecordPurpose(ctx, st, work, j.Purpose)
+		}
+		if err != nil {
+			j.Holds = append(j.Holds, launchrules.Hold{Input: launchrules.PurposeInput, Why: fmt.Sprintf("the launch's purpose could not be recorded: %v", err)})
 			return
 		}
 	}
-	if j.Purpose.None() || r.by == "queue" || r.dry {
+	if r.started {
 		return
 	}
-	work, err := r.work(ctx)
-	if err = errors.Join(serr, err); err == nil {
-		err = launchrules.RecordPurpose(ctx, st, work, j.Purpose)
-	}
-	if err != nil {
-		j.Holds = append(j.Holds, launchrules.Hold{Input: launchrules.PurposeInput, Why: fmt.Sprintf("the launch's purpose could not be recorded: %v", err)})
+	if err := r.keepTaken(ctx, st); err != nil {
+		j.Holds = append(j.Holds, launchrules.Hold{Input: launchrules.TaskInput, Why: fmt.Sprintf("its dispatch could not be recorded: %v", err)})
 	}
 }
 

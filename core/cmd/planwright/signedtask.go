@@ -163,6 +163,36 @@ func (r *rulesCall) vouch(ctx context.Context) int {
 	return exitOK
 }
 
+// release ends the record of a dispatch another host's word was taken for, the
+// launch it came with not having started.
+func (r *rulesCall) release(ctx context.Context) int {
+	ctx, cancel := judgeWithin(ctx, r.clk, shadowDeadline)
+	defer cancel()
+	t, branch, ok := launchrules.Unit(r.scope)
+	if !ok {
+		return r.failed(errors.New("the scope names no one task"))
+	}
+	repo, _, err := repository(ctx, r.dir)
+	if err != nil {
+		return r.failed(err)
+	}
+	st, err := openRecorderStore(ctx, r.clk)
+	if err != nil {
+		return r.failed(err)
+	}
+	defer func() { _ = st.Close() }()
+	was, err := launchrules.EndTaken(ctx, st, launchrules.Dispatch{Repo: repo, Task: t, Branch: branch})
+	if err != nil {
+		return r.failed(err)
+	}
+	if was {
+		fmt.Fprintln(r.out, "ended")
+	} else {
+		fmt.Fprintln(r.out, "none")
+	}
+	return exitOK
+}
+
 // thisHost is this host's name, in the form a word gives it.
 func thisHost() string {
 	name, _ := os.Hostname()

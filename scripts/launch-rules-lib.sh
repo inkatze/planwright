@@ -6,7 +6,7 @@
 # echo-safety.sh.
 
 LP_GOAL='' LP_REASON='' LP_HELD='' LP_QUEUED='' LP_WORD=''
-lr_goal='' lr_reason='' lr_held='' lr_why='' lr_off=''
+lr_goal='' lr_reason='' lr_held='' lr_why='' lr_off='' lr_taken=''
 
 # launch_purpose_arg <flag> <value>: take --goal, --reason, --reason-held,
 # --queued or --dispatched; 1 with lr_why when the value has no form a record can hold or the
@@ -60,9 +60,12 @@ launch_purpose_given() { [ -n "$LP_GOAL$LP_REASON$LP_HELD$LP_QUEUED" ]; }
 
 # launch_rules_told <answer>: lr_goal, lr_reason and lr_held, what the core
 # recorded the launch for or, its rules being off, was given, from the lines
-# after its answer's first; and lr_off, 1 when the launch is to be watched.
+# after its answer's first; lr_off, 1 when the launch is to be watched; and
+# lr_taken, 1 when a dispatch was recorded for it on another host's word.
 launch_rules_told() {
-  lr_off=''
+  lr_off='' lr_taken=''
+  case $1 in *"
+dispatch	taken"*) lr_taken=1 ;; esac
   case $1 in
     *"
 watched	"*) ;;
@@ -81,7 +84,7 @@ rules	off"*) lr_off=1 ;;
 # fleet home, every launch may start and nothing more is said. Only once they
 # have decided here may the call fetch a core.
 launch_rules_judge() {
-  lr_goal='' lr_reason='' lr_held='' lr_why='' lr_off=''
+  lr_goal='' lr_reason='' lr_held='' lr_why='' lr_off='' lr_taken=''
   launch_rules_ask judge "$@"
   case $lr_rc:$lr_first in
     0:off | 0:admitted)
@@ -101,6 +104,17 @@ launch_rules_judge() {
   [ -z "$lr_err" ] || printf '%s\n' "$lr_err" >&2
   lr_why="refusing to launch $lr_name: the core's launch rules decide launches here and could not judge this one (exit $lr_rc)"
   return 1
+}
+
+# launch_rules_release <fleet home> <scope> <dir>: take back the dispatch that
+# was recorded for a launch on another host's word, the launch not having
+# started; 1 when it could not be.
+launch_rules_release() {
+  [ "$lr_taken" = 1 ] || return 0
+  lr_taken=''
+  lr_mark="$1/mission-control/launch-rules-live"
+  launch_rules_core release --scope "$2" --dir "$3"
+  [ "$lr_rc" = 0 ]
 }
 
 # launch_rules_watch <brief or empty> <launch_rules_judge's arguments>: once a

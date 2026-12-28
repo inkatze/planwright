@@ -169,6 +169,25 @@ func EndDispatch(ctx context.Context, st *store.Store, ds ...Dispatch) error {
 	return st.LogLaunch(ctx, records...)
 }
 
+// EndTaken ends the record of a dispatch taken on another host's word, and says
+// whether there was one. A dispatch of this host's own stands.
+func EndTaken(ctx context.Context, st *store.Store, d Dispatch) (bool, error) {
+	e, err := d.entry(dispatched)
+	if err != nil {
+		return false, err
+	}
+	was, err := st.LatestLaunch(ctx, store.LaunchDispatch, e.Digest)
+	if err != nil || was == nil || was.Outcome != dispatched {
+		return false, err
+	}
+	from, ok := strings.CutPrefix(was.Detail, "by ")
+	if !ok {
+		return false, nil
+	}
+	d.From = from
+	return true, EndDispatch(ctx, st, d)
+}
+
 // OnRecord says whether a task's dispatch for a branch stands.
 func OnRecord(ctx context.Context, st *store.Store, d Dispatch) (bool, error) {
 	e, err := d.entry(dispatched)
