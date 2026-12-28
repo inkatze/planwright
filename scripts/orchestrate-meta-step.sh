@@ -320,6 +320,8 @@ core_record() {
   /bin/sh "$script_dir/orchestrate-dispatch-record.sh" "$1" "$spec_dir" "$task_id" --repo-root "$repo_root" \
     >"$wtmp/core.out" 2>"$wtmp/core.err" </dev/null
 }
+# Ended while the marker still holds the unit: once that is cleared another
+# dispatch can record its own, which this would take back.
 end_core_record() {
   # A signal can land once the core has answered and before that is read here.
   [ "$core_asked" -eq 0 ] || [ "$(head -n 1 "$wtmp/core.out" 2>/dev/null)" != recorded ] || core_recorded=1
@@ -344,11 +346,11 @@ release_lock() {
 # younger than the liveness window, so no other dispatcher wrote one.
 on_exit() {
   if [ "$launch_started" -eq 0 ]; then
+    end_core_record
     if [ "$record_written" -eq 1 ] \
       || grep -q "^dispatch${TAB}worktree${TAB}" "$wtmp/record.out" 2>/dev/null; then
       clear_marker
     fi
-    end_core_record
   fi
   release_lock
   rm -rf "$wtmp"
@@ -576,8 +578,8 @@ launch_failed() {
   if [ "$1" -eq 3 ] || [ "${3:-}" = keep ]; then
     halt launch "$2 (the rung may hold a worker for the unit; its marker is kept)"
   else
-    clear_marker
     end_core_record
+    clear_marker
     halt launch "$2"
   fi
   exit 6
