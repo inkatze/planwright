@@ -339,6 +339,7 @@ func TestWhoseAProcessIs(t *testing.T) {
 		return proc.Info{PID: pid, Start: "s" + strconv.Itoa(pid), PPID: ppid, PGID: pgid, Started: epoch.Add(-age)}
 	}
 	record := store.Process{PID: 100, Start: "s100", PGID: 100, Seen: epoch}
+	told := store.Process{ID: proc.ID{PID: 200, Start: "s200"}, Kind: store.ProcessTold, PGID: 200, Seen: epoch}
 	self := info(me, 1, me, time.Hour)
 	for name, c := range map[string]struct {
 		all          []proc.Info
@@ -383,12 +384,22 @@ func TestWhoseAProcessIs(t *testing.T) {
 				info(203, 200, 203, time.Minute), info(204, 1, 204, time.Minute)},
 			markers: map[int]string{100: "w1", 200: "w1", 201: "w2", 202: "w1", 203: "w1", 204: "w1"}, ours: []int{100, 204}, unsure: []int{200},
 		},
+		"what was told to end, and its child": {
+			all: []proc.Info{info(200, 1, 200, time.Hour), info(201, 200, 201, time.Minute)}, ours: []int{200, 201},
+		},
+		"a server told to end, that another's runs in since": {
+			all:     []proc.Info{info(100, 1, 100, time.Hour), info(200, 1, 200, time.Minute), info(201, 200, 201, time.Minute), info(205, 1, 200, time.Minute)},
+			markers: map[int]string{200: "w1", 201: "w2"}, ours: []int{100}, unsure: []int{200},
+		},
+		"a group that was led by what was told to end": {
+			all: []proc.Info{info(201, 1, 200, time.Minute)}, unsure: []int{201},
+		},
 		"a kept process's child, with the recorded one's old pid": {
 			all: []proc.Info{info(400, 1, 400, time.Hour), {PID: 100, Start: "later", PPID: 400, PGID: 100, Started: epoch}}, markers: map[int]string{100: "w1", 400: "w1"},
 		},
 		"nothing of it left": {all: []proc.Info{info(300, 1, 300, time.Hour)}},
 	} {
-		got := belonging(scripted{markers: c.markers}, append(c.all, self), "w1", []store.Process{record}, nil, map[proc.ID]bool{{PID: 400, Start: "s400"}: true})
+		got := belonging(scripted{markers: c.markers}, append(c.all, self), "w1", []store.Process{record, told}, nil, map[proc.ID]bool{{PID: 400, Start: "s400"}: true})
 		for what, pair := range map[string][2][]int{"ours": {pidsOf(got.ours), c.ours}, "unsure": {pidsOf(got.unsure), c.unsure}} {
 			slices.Sort(pair[0])
 			if !slices.Equal(pair[0], pair[1]) {

@@ -125,14 +125,18 @@ func (s *Store) RecordProcess(ctx context.Context, p Process) (int64, error) {
 }
 
 // RecordTold records processes of a session that were told to end and still
-// run. One on record already stays as it is.
+// run. One on record already stays as it is, and one that is refused keeps no
+// other from being recorded.
 func (s *Store) RecordTold(ctx context.Context, session string, ps []Process) error {
-	return s.write(ctx, func(tx *sql.Tx) error {
+	var refused error
+	err := s.write(ctx, func(tx *sql.Tx) error {
+		refused = nil
 		at := s.clock.Now().Unix()
 		for _, p := range ps {
 			p.Kind = ProcessTold
 			if err := p.check(); err != nil {
-				return err
+				refused = errors.Join(refused, err)
+				continue
 			}
 			if _, err := tx.ExecContext(ctx, `INSERT INTO processes (session,kind,root,pid,start,pgid,at,seen)
 				VALUES (?,?,?,?,?,?,?,?) ON CONFLICT (pid,start) DO NOTHING`, session, p.Kind, p.Root, p.PID, p.Start, p.PGID, at, at); err != nil {
@@ -141,6 +145,7 @@ func (s *Store) RecordTold(ctx context.Context, session string, ps []Process) er
 		}
 		return nil
 	})
+	return errors.Join(refused, err)
 }
 
 // EndProcess records that a process ended, or would not.

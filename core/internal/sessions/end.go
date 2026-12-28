@@ -268,7 +268,8 @@ func belonging(host proc.Host, all []proc.Info, handle string, recorded []store.
 	}
 	left := shared(all, children, func(p proc.Info) bool {
 		marker, _ := host.Env(p.PID, HandleVar)
-		return handle != "" && marker == handle && !kept[p.PID] && !slices.ContainsFunc(recorded, func(r store.Process) bool { return r.ID == p.ID })
+		return handle != "" && marker == handle && !kept[p.PID] &&
+			!slices.ContainsFunc(recorded, func(r store.Process) bool { return r.ID == p.ID && r.Kind != store.ProcessTold })
 	}, func(p proc.Info) bool {
 		marker, _ := host.Env(p.PID, HandleVar)
 		return !slices.Contains(handles, marker)
@@ -300,8 +301,14 @@ func belonging(host proc.Host, all []proc.Info, handle string, recorded []store.
 	}
 	for _, r := range recorded {
 		head, led := byPID[r.PID]
+		// One only told to end may have another's under it by now, and says
+		// nothing of what else was in its group.
+		told := r.Kind == store.ProcessTold
 		if led && head.Start == r.Start {
-			take(head, true)
+			take(head, !told)
+			if told && left[r.PID] != 0 {
+				continue
+			}
 		}
 		// A group another process leads holds more than the recorded one's.
 		if r.PGID != r.PID {
@@ -316,7 +323,7 @@ func belonging(host proc.Host, all []proc.Info, handle string, recorded []store.
 				// The number leads another's group now.
 			// The group was the recorded process's own when that was last
 			// seen, so whatever ran then and is in it now was in it then.
-			case p.Started.Before(r.Seen):
+			case !told && p.Started.Before(r.Seen):
 				take(p, false)
 			default:
 				b.unsure = append(b.unsure, p)

@@ -179,6 +179,22 @@ func TestAProcessIsRecordedWholeOrRefused(t *testing.T) {
 	}
 }
 
+// One that is refused is named, and keeps no other from being recorded.
+func TestWhatWasToldToEndIsRecordedOneByOne(t *testing.T) {
+	s := open(t, options(t))
+	if err := s.LaunchSession(t.Context(), Session{ID: "w", Type: "headless-worker"}, Launch{}); err != nil {
+		t.Fatal(err)
+	}
+	bad, good := process(100, "a"), process(101, "b")
+	bad.PGID = 1
+	if err := s.RecordTold(t.Context(), "w", []Process{bad, good}); !errors.Is(err, proc.ErrProtected) {
+		t.Errorf("the refused one gave %v", err)
+	}
+	if got := s.processes(t, "w"); len(got) != 1 || got[0].PID != 101 || got[0].Kind != ProcessTold {
+		t.Errorf("recorded %+v", got)
+	}
+}
+
 // REQ-F1.7: a long-lived process is recorded under its program with its root.
 func TestAProgramsProcessesCarryTheirRoots(t *testing.T) {
 	s := open(t, options(t))

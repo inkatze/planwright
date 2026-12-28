@@ -2,6 +2,7 @@ package sessions
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"os"
 	"path/filepath"
@@ -448,6 +449,37 @@ func TestAWorkerThatWillNotEndIsNamedAndKept(t *testing.T) {
 	}
 	y.host.refuse[s.pids[1]] = false
 	y.one(store.Collected, "exited")
+}
+
+// REQ-F1.5: also when the store does not take the record of what was told.
+func TestWhatIsLeftIsNamedWithNoRecordOfIt(t *testing.T) {
+	s := start(t, t.TempDir(), "w", "stray")
+	y := newYard(t, nil, s)
+	y.worker("w", "mc", "", s)
+	s.exit(t)
+	y.host.refuse[s.pids[1]] = true
+	db, err := sql.Open("sqlite", filepath.Join(y.dir, "core.db"))
+	y.must(err)
+	_, err = db.ExecContext(t.Context(), "CREATE TRIGGER full BEFORE INSERT ON processes WHEN NEW.kind='told' BEGIN SELECT RAISE(ABORT,'no room'); END")
+	y.must(errors.Join(err, db.Close()))
+	y.clock.Advance(y.c.Interval)
+	if err := y.c.Pass(t.Context()); err == nil || !strings.Contains(err.Error(), "no room") {
+		t.Errorf("the pass ended with %v", err)
+	}
+	if got := y.reports(); len(got) != 1 || !strings.Contains(got[0].Item.Body, "pid "+strconv.Itoa(s.pids[1])) {
+		t.Errorf("reported %+v", got)
+	}
+}
+
+// What was told to end says nothing of whether the worker itself runs.
+func TestWhatWasToldToEndSpeaksForNoWorker(t *testing.T) {
+	y := newYard(t, nil)
+	y.must(y.s.Register(t.Context(), store.Session{ID: "w", Type: "headless-worker", Program: "alpha"}, store.Launch{Launcher: "mc"},
+		store.Registration{Scope: "alpha:task-1", Death: "process 4194305"}, nil))
+	y.must(y.s.RecordTold(t.Context(), "w", []store.Process{{ID: proc.ID{PID: 4194306, Start: "a"}, PGID: 4194306, Root: "/"}}))
+	if got := y.pass(); len(got) != 0 {
+		t.Errorf("logged %+v", got)
+	}
 }
 
 // Two workers in one worktree: the one that runs keeps it.

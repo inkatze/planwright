@@ -152,7 +152,8 @@ func (c *Collector) judge(ctx context.Context, w store.Worker) (finding, error) 
 	f.verdict = Judge(f.evidence)
 	// Processes on record that say nothing of the worker speak against it,
 	// unless its registration names none and they are an earlier life's.
-	unclear := f.evidence.Process == proc.Unclear && len(w.Processes) > 0
+	unclear := f.evidence.Process == proc.Unclear &&
+		slices.ContainsFunc(w.Processes, func(p store.Process) bool { return p.Kind != store.ProcessTold })
 	excused := unclear && namesNone(w)
 	// A mission control waits by design, but nothing else would ever report one
 	// that is excused.
@@ -345,11 +346,11 @@ func (c *Collector) collect(ctx context.Context, id string) error {
 	if errors.Is(err, ErrOwnProcess) {
 		return c.leave(ctx, *w, why+", but this pass runs under it")
 	}
+	if len(left) > 0 {
+		return errors.Join(err, c.stuck(ctx, *w, left))
+	}
 	if err != nil {
 		return err
-	}
-	if len(left) > 0 {
-		return c.stuck(ctx, *w, left)
 	}
 	for _, p := range w.Processes {
 		if err := c.Store.EndProcess(ctx, p.Number, store.ProcessEnded); err != nil {
@@ -479,7 +480,6 @@ func (c *Collector) stillDead(was, now store.Worker) error {
 	return nil
 }
 
-// stuck records and reports what of a dead worker could not be ended.
 // told records what of the worker was told to end and still runs, so that the
 // next pass knows it for the worker's.
 func (c *Collector) told(ctx context.Context, w store.Worker, running []proc.Info) error {
@@ -494,6 +494,7 @@ func (c *Collector) told(ctx context.Context, w store.Worker, running []proc.Inf
 	return c.Store.RecordTold(ctx, w.ID, ps)
 }
 
+// stuck records and reports what of a dead worker could not be ended.
 func (c *Collector) stuck(ctx context.Context, w store.Worker, left []proc.Info) error {
 	for _, p := range left {
 		for _, r := range w.Processes {
