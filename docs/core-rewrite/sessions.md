@@ -92,6 +92,10 @@ on credentials are unclear, and nothing is collected on what is unclear. A
 program's mission control is a role another session can take, so it is never a
 gone owner.
 
+A registered worker whose line of the registry is missing or cannot be read is
+not judged in that look. As an owner it is unclear, not gone, and a worktree it
+works in is held.
+
 Age, silence and a loaded host are not evidence. A worker something speaks
 against but nothing proves dead is reported to its owner with the reason, left
 running, and reported again after `core_collection_raise_after` looks.
@@ -106,7 +110,9 @@ stops when it no longer holds:
    carries the worker's handle in its environment. A runner or loop recorded
    for a program is left. So is a process another worker's runs under, such as
    a terminal multiplexer, with all below it: it is named, as one that will
-   not end is, and the collection stops there.
+   not end is, and the collection stops there. A process that was told to end
+   and still runs when the pass stops is recorded as the worker's, and the next
+   pass ends it by the same rules.
 2. It copies the worktree's untracked and ignored files to
    `reclaimed/<repository>/<branch>` in the program's home, or in the store's
    directory for a worker of no configured program, then removes the worktree.
