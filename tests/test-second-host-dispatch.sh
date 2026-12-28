@@ -92,11 +92,13 @@ from_here() {
   RC=$?
   ERR=$(cat "$tmp/stderr")
 }
-# sent <kind> <scope>: that launch sent to the other host. Sets NAME.
+# sent <kind> <scope> [<arg>...]: that launch sent to the other host. Sets NAME.
 sent() {
-  ml name --program alpha --kind "$1" --scope "$2"
+  s_kind=$1 s_scope=$2
+  shift 2
+  ml name --program alpha --kind "$s_kind" --scope "$s_scope"
   NAME=$OUT
-  from_here fleet-remote.sh --host mac launch --program alpha --kind "$1" --scope "$2" --repo "$repo"
+  from_here fleet-remote.sh --host mac launch --program alpha --kind "$s_kind" --scope "$s_scope" --repo "$repo" "$@"
 }
 # arrives <args>...: a launch as it reaches the other host's launcher.
 arrives() {
@@ -144,6 +146,31 @@ ml retire "$NAME"
 sent reviewer demo:task-1
 [ "$RC" = 0 ] && [ -e "$reg/$NAME" ] && ok "and so does its review" || fail "a review: exit $RC: $ERR"
 wait_done "$NAME"
+
+# --- what a launch sent there is for (REQ-G1.16) -------------------------------
+sent worker docs:goal --goal fast-ci
+[ "$RC" = 0 ] && grep -qx "goal${TAB}fast-ci" "$reg/$NAME" && ok "a goal is on its row there" || fail "a goal sent: exit $RC: $ERR"
+wait_done "$NAME"
+sent worker docs:reason --reason "zebra crossing"
+[ "$RC" = 0 ] && grep -qx "reason-held$TAB$NAME" "$reg/$NAME" && grep -qx "reason${TAB}-" "$reg/$NAME" \
+  && ok "of a reason, its row there says which launch holds it" || fail "a reason sent: exit $RC: $ERR"
+wait_done "$NAME"
+ml retire "$NAME"
+[ "$RC" = 0 ] || fail "fixture: the retire failed: $ERR"
+sent worker docs:reason
+[ "$RC" = 0 ] && grep -qx "reason-held$TAB$NAME" "$reg/$NAME" && ok "and so does its relaunch's" || fail "a relaunch of it: exit $RC: $ERR"
+wait_done "$NAME"
+grep -rq zebra "$fleet" "$tmp/far-store" "$tmp/sent" && fail "the reason's words reached the other host" || ok "with none of its words there"
+grep -q "zebra crossing" "$tmp/near-store/decisions.jsonl" && ok "which stay readable here" || fail "the words are not in this host's log"
+
+# A record that cannot be read here is said, and no word is sent.
+c1=$(printf '\233')
+mv "$tmp/near-store" "$tmp/near-store.away" && : >"$tmp/near-store"
+sent worker "demo:task-1${c1}31m"
+case $ERR in *"could not read whether it dispatched demo:task-1"*) ok "a record this host cannot read is said" ;; *) fail "an unreadable record: exit $RC: $ERR" ;; esac
+grep -q -- --dispatched "$tmp/sent" && fail "a word was sent without a record" || ok "and no word is sent for it"
+case $ERR in *"$c1"*) fail "a control byte of the scope reached the terminal" ;; *) ok "nor a control byte of its scope printed" ;; esac
+rm "$tmp/near-store" && mv "$tmp/near-store.away" "$tmp/near-store"
 
 if [ "$failures" -gt 0 ]; then
   echo "FAIL: $failures check(s) failed" >&2
