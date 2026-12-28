@@ -152,7 +152,7 @@ func (c *Collector) judge(ctx context.Context, w store.Worker, seen *survey) (fi
 	// Nothing about the worktree of a worker that runs for a live owner could
 	// make it dead, so its remote is not asked.
 	if f.dir != "" && (f.evidence.Process == proc.Exited || f.evidence.Owner == OwnerGone) {
-		if f.evidence.Tree, err = c.tree(ctx, w, f.dir, seen); err != nil {
+		if f.evidence.Tree, err = c.tree(ctx, w, f.dir, f.evidence.Process, seen); err != nil {
 			return f, err
 		}
 	}
@@ -266,8 +266,9 @@ type sight struct {
 }
 
 // tree gives the worktree's evidence, from the survey when it has it. One that
-// another worker not known to have exited also works in is held by it.
-func (c *Collector) tree(ctx context.Context, w store.Worker, dir string, seen *survey) (*Tree, error) {
+// another worker not known to have exited also works in is held by it. runs is
+// the state of its process the worker is judged by.
+func (c *Collector) tree(ctx context.Context, w store.Worker, dir string, runs proc.State, seen *survey) (*Tree, error) {
 	s, known := seen.sights[dir]
 	if !known {
 		var err error
@@ -289,9 +290,9 @@ func (c *Collector) tree(ctx context.Context, w store.Worker, dir string, seen *
 	}
 	// Which processes are unclear depends on when the worker was registered.
 	// Judge reads who holds a worktree only where nothing in it would be lost
-	// and the worker has not exited. Only the worker itself can be in it here,
-	// so this asks at most once more for each look.
-	if len(s.in) > 0 && !w.Created.Equal(s.since) && t.loses() == "" {
+	// and the worker has not exited. How the worker was judged decides, not the
+	// look's own reading of it, which may be another.
+	if runs != proc.Exited && !w.Created.Equal(s.since) && t.loses() == "" {
 		t.Free = c.Trees.Free(ctx, dir, w.Created)
 	}
 	return &t, nil
@@ -459,7 +460,7 @@ func (c *Collector) clear(ctx context.Context, w store.Worker, f finding) (kept,
 	if f.evidence.Tree == nil || f.evidence.Tree.Gone {
 		return "", "", nil
 	}
-	t, err := c.tree(ctx, w, f.dir, &survey{})
+	t, err := c.tree(ctx, w, f.dir, f.evidence.Process, &survey{})
 	if err != nil {
 		return "", "", err
 	}

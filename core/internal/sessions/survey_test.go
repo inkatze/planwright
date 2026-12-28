@@ -256,7 +256,7 @@ func TestTheWorkersAreListedOnceToJudgeBy(t *testing.T) {
 		t.Helper()
 		w, err := y.s.Worker(t.Context(), "w")
 		y.must(err)
-		tree, err := y.c.tree(t.Context(), *w, dir, seen)
+		tree, err := y.c.tree(t.Context(), *w, dir, proc.Exited, seen)
 		y.must(err)
 		return tree.Free
 	}
