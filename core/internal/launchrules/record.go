@@ -153,18 +153,17 @@ func RecordDispatch(ctx context.Context, st *store.Store, ds ...Dispatch) error 
 func EndDispatch(ctx context.Context, st *store.Store, ds ...Dispatch) error {
 	var records []store.DecisionEntry
 	for _, d := range ds {
-		on, err := OnRecord(ctx, st, d)
-		if err != nil {
-			return err
-		}
-		if !on {
-			continue
-		}
 		e, err := d.entry(ended)
 		if err != nil {
 			return err
 		}
-		records = append(records, e)
+		on, err := OnRecord(ctx, st, d)
+		if err != nil {
+			return err
+		}
+		if on {
+			records = append(records, e)
+		}
 	}
 	return st.LogLaunch(ctx, records...)
 }
