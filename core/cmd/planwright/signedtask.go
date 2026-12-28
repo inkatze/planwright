@@ -72,7 +72,8 @@ func (r *rulesCall) judgeTask(ctx context.Context, j *launchrules.Judgement, st 
 			return
 		}
 	}
-	w := launchrules.Work{Scope: r.scope, Branch: r.ask.Branch}
+	branch := r.on()
+	w := launchrules.Work{Scope: r.scope, Branch: branch}
 	if r.brief != "" {
 		if w.Opening, w.Unread = openingOf(r.brief); w.Unread != nil {
 			w.Unread = fmt.Errorf("its opening line: %w", w.Unread)
@@ -80,7 +81,7 @@ func (r *rulesCall) judgeTask(ctx context.Context, j *launchrules.Judgement, st 
 	}
 	j.JudgeTask(ctx, w, launchrules.TaskReads{
 		Dispatched: func(ctx context.Context, t launchrules.Task) (bool, error) {
-			if r.ask.Branch == "" || r.dir == "" {
+			if branch == "" || r.dir == "" {
 				return false, nil
 			}
 			if serr != nil {
@@ -90,13 +91,13 @@ func (r *rulesCall) judgeTask(ctx context.Context, j *launchrules.Judgement, st 
 			if err != nil {
 				return false, err
 			}
-			d := launchrules.Dispatch{Program: r.ask.Program, Repo: repo, Task: t, Branch: r.ask.Branch}
+			d := launchrules.Dispatch{Program: r.ask.Program, Repo: repo, Task: t, Branch: branch}
 			on, err := launchrules.OnRecord(ctx, st, d)
 			if err != nil || on {
 				return on, err
 			}
-			unit, branch, ok := launchrules.Unit(r.scope)
-			if r.word == "" || !ok || unit != t || branch != d.Branch || r.sent.repo != repo {
+			unit, own, ok := launchrules.Unit(r.scope)
+			if r.word == "" || !ok || unit != t || own != branch || r.sent.repo != repo {
 				return false, nil
 			}
 			d.From = r.sent.host
@@ -224,7 +225,8 @@ func (r *rulesCall) plan(ctx context.Context, args ...string) ([]string, error) 
 // ontoOpenPull says whether the launch's branch heads an open pull request of
 // its own repository, the one it names where it names one.
 func (r *rulesCall) ontoOpenPull(ctx context.Context) (bool, error) {
-	if r.dir == "" || r.ask.Branch == "" {
+	branch := r.on()
+	if r.dir == "" || branch == "" {
 		return false, nil
 	}
 	repo, _, err := repository(ctx, r.dir)
@@ -235,7 +237,7 @@ func (r *rulesCall) ontoOpenPull(ctx context.Context) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	n, ok := heads[r.ask.Branch]
+	n, ok := heads[branch]
 	return ok && (r.ask.Pull == "" || slices.Contains(n, r.ask.Pull)), nil
 }
 

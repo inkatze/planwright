@@ -164,7 +164,7 @@ launch_core_admits() {
     lc_left=$#
     while [ "$lc_left" -gt 0 ]; do
       case $1 in
-        --scope | --brief | --goal | --reason | --reason-held | --queued | --dispatched) ;;
+        --scope | --placed | --brief | --goal | --reason | --reason-held | --queued | --dispatched) ;;
         --operator-asked)
           set -- "$@" "$1"
           shift

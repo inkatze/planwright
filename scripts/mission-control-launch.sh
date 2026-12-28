@@ -821,22 +821,22 @@ flight_id() {
   printf '%s-%s\n' "${name%-*}" "$(printf '%s' "${name##*-}" | cut -c1-8)"
 }
 
-# launch_place — lp_branch the branch the launch will work on and lp_dir a
-# checkout of its repository, before place_worktree decides on either; both
-# empty for a kind that changes no repository.
+# launch_place — lp_placed the branch the launch will work on, lp_branch the one
+# whose pull request it is for, which --spec-branch names, and lp_dir a checkout
+# of its repository, before place_worktree decides on any; all empty for a kind
+# that changes no repository.
 launch_place() {
-  lp_branch='' lp_dir=''
+  lp_placed='' lp_branch='' lp_dir=''
   changes_repo "$kind" || return 0
   lp_dir=${cwd:-${repo:-$(pwd -P)}}
-  if [ -n "$spec_branch" ]; then
-    lp_branch=$spec_branch
-  elif [ -n "$cwd" ]; then
-    lp_branch=$(git -C "$cwd" symbolic-ref -q --short HEAD 2>/dev/null </dev/null) || lp_branch=''
+  if [ -n "$cwd" ]; then
+    lp_placed=$(git -C "$cwd" symbolic-ref -q --short HEAD 2>/dev/null </dev/null) || lp_placed=''
   elif [ -n "$task" ]; then
-    lp_branch="planwright/${task%/*}/task-${task#*/}"
+    lp_placed="planwright/${task%/*}/task-${task#*/}"
   else
-    lp_branch=${pr_branch:-planwright/flight/$(flight_id)}
+    lp_placed=${pr_branch:-planwright/flight/$(flight_id)}
   fi
+  lp_branch=${spec_branch:-$lp_placed}
 }
 
 # place_worktree — set cwd to the worktree a repository-changing launch runs
@@ -1468,7 +1468,7 @@ cmd_launch() {
     or_verb=$1
     set -- launcher "$FH" "$name" --program "$program" --kind "$kind" --scope "$scope"
     [ -z "$or_pr" ] || set -- "$@" --pr "$or_pr"
-    [ -z "$lp_branch" ] || set -- "$@" --branch "$lp_branch"
+    [ -z "$lp_placed" ] || set -- "$@" --branch "$lp_placed"
     [ -z "$lp_dir" ] || set -- "$@" --dir "$lp_dir"
     case $or_verb in
       watch) launch_rules_watch "$brief" "$@" ;;
@@ -1490,6 +1490,7 @@ cmd_launch() {
     set -- --name "$name" --kind "$kind" --launched "$launched" --seq "$rsv_seq" --scope "$scope"
     [ -z "$brief" ] || set -- "$@" --brief "$brief"
     [ -z "$pr" ] || set -- "$@" --pr "$pr"
+    [ "$lp_placed" = "$lp_branch" ] || set -- "$@" --placed "${lp_placed:--}"
     [ -z "$lp_branch" ] || set -- "$@" --branch "$lp_branch"
     [ -z "$lp_dir" ] || set -- "$@" --dir "$lp_dir"
     [ "$operator_asked" = 0 ] || set -- "$@" --operator-asked

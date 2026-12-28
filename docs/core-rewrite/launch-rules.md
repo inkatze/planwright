@@ -117,7 +117,8 @@ the task in either place:
 It passes when the task's dispatch is on record for the launch's branch, when
 the spec is not signed or the task is finished, or when that branch heads an open
 pull request of the repository, which must be the one `--pr` names if it names
-one. A pull request from a fork does not count.
+one. A pull request from a fork does not count. The launch's branch is the one its
+session is placed on; `--spec-branch` names another for the landing hold alone.
 
 Status and state are read from the default branch by
 `scripts/launch-task-read.sh`: as `/orchestrate` fetched it, or as last fetched

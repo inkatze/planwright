@@ -58,6 +58,9 @@ type rulesCall struct {
 	scope  string
 	given  launchrules.Purpose
 	queued string
+	// placed is the branch the session works on where ask.Branch names another
+	// for the landing hold, a hyphen standing for none.
+	placed string
 	// brief is the file whose opening line may start a task: the brief, or the
 	// caller's ask.
 	brief string
@@ -558,17 +561,26 @@ func plainFile(path string, limit int64) ([]byte, error) {
 // stands on is no launch's own.
 func (r *rulesCall) work(ctx context.Context) (launchrules.Launch, error) {
 	l := launchrules.Launch{Program: r.ask.Program, Name: r.ask.Name}
-	if r.ask.Branch == "" || r.dir == "" {
+	branch := r.on()
+	if branch == "" || r.dir == "" {
 		return l, nil
 	}
 	repo, standing, err := repository(ctx, r.dir)
 	if err != nil {
 		return launchrules.Launch{}, err
 	}
-	if standing != r.ask.Branch {
-		l.Repo, l.Branch = repo, r.ask.Branch
+	if standing != branch {
+		l.Repo, l.Branch = repo, branch
 	}
 	return l, nil
+}
+
+// on is the branch the session works on.
+func (r *rulesCall) on() string {
+	if r.placed != "" {
+		return given(r.placed)
+	}
+	return r.ask.Branch
 }
 
 // repository names the repository of a checkout, as its forge does or else by

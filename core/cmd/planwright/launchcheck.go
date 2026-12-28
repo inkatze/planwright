@@ -34,7 +34,7 @@ const (
 	launchCheckUsage = "usage: planwright launch-check deciding --program <p> --fleet <dir>" +
 		" | launch-check holds|admit|observe --program <p> --fleet <dir> --name <session> --kind <kind> [--launched <epoch>] [--seq <n>]" +
 		" [admit: --pr <n> | --dir <dir> [--branch <b>]] [admit: --operator-asked]" +
-		" [admit: --scope <s> --goal <goal> --reason <words> --reason-held <launch> --queued <id> --brief <file>] [observe: --reading usage|bound=off|clear|held|unreadable]..."
+		" [admit: --placed <b>] [admit: --scope <s> --goal <goal> --reason <words> --reason-held <launch> --queued <id> --brief <file>] [observe: --reading usage|bound=off|clear|held|unreadable]..."
 
 	// exitHeld is a launch refused, or a reading that holds, as the launch
 	// script's own refusal exits.
@@ -134,7 +134,8 @@ func launchCheckCmd(ctx context.Context, args []string, clk clock.Clock, out, er
 	switch mode {
 	case "admit":
 		fs.StringVar(&c.ask.Pull, "pr", "", "the open pull request it works on")
-		fs.StringVar(&c.ask.Branch, "branch", "", "the branch it starts on")
+		fs.StringVar(&c.ask.Branch, "branch", "", "the branch it starts on, or whose pull request it is for")
+		fs.StringVar(&rules.placed, "placed", "", "the branch it starts on where --branch is another, a hyphen for none")
 		fs.StringVar(&c.dir, "dir", "", "a checkout of the repository that branch is in")
 		fs.BoolVar(&c.ask.OperatorAsked, "operator-asked", false, "the operator asked for this launch")
 		rules.flags(fs)
