@@ -2,9 +2,11 @@ package sessions
 
 import (
 	"context"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -108,23 +110,104 @@ func TestAPassLooksAtAWorktreeOnce(t *testing.T) {
 // Who holds a worktree is asked again for a worker registered at another time,
 // where that decides.
 func TestWhoHoldsAWorktreeIsAskedForTheWorker(t *testing.T) {
+	for apart, searches := range map[time.Duration]int{time.Second: 2, 0: 1} {
+		r := newRepo(t)
+		y := newYard(t, &r)
+		y.c.Live = false
+		h := y.counted()
+		y.worker("boss", "mc", "", nil)
+		h.unclear[y.clock.Now()] = apart != 0
+		y.worker("exited", "boss", r.worktree, gone(0))
+		y.clock.Advance(apart)
+		y.worker("ownerless", "boss", r.worktree, nil)
+		y.must(y.s.Retire(t.Context(), "boss"))
+		got := y.pass()
+		if len(got) != 2 {
+			t.Errorf("registered %v apart: logged %+v", apart, got)
+		}
+		for _, l := range got {
+			if l.Outcome != store.WouldCollect {
+				t.Errorf("registered %v apart: logged %+v", apart, l)
+			}
+		}
+		if y.trees.looks != 1 || h.holdings != searches {
+			t.Errorf("registered %v apart: %d looks, %d searches", apart, y.trees.looks, h.holdings)
+		}
+	}
+}
+
+// A worktree found free for one worker is not free for another it is unclear
+// for. The second is a shadow row, known by its state directory alone.
+func TestAWorktreeFreeForOneWorkerMayBeUnclearForAnother(t *testing.T) {
 	r := newRepo(t)
 	y := newYard(t, &r)
 	y.c.Live = false
 	h := y.counted()
+	state := t.TempDir()
+	y.must(os.WriteFile(filepath.Join(state, "cwd"), []byte(r.worktree+"\n"), 0o600))
 	y.worker("boss", "mc", "", nil)
 	h.unclear[y.clock.Now()] = true
-	y.worker("exited", "boss", r.worktree, gone(0))
+	y.must(y.s.Mirror(t.Context(), y.host, store.Mirrored{ID: "old", Owner: "boss",
+		Registration: store.Registration{Scope: "alpha:task-1", StateDir: state}}))
 	y.clock.Advance(time.Second)
-	y.worker("ownerless", "boss", r.worktree, nil)
+	y.worker("exited", "mc", r.worktree, gone(0))
 	y.must(y.s.Retire(t.Context(), "boss"))
-	for _, l := range y.pass() {
-		if l.Outcome != store.WouldCollect {
+	got := y.pass()
+	if len(got) != 2 || got[0].Session != "exited" || got[0].Outcome != store.WouldCollect ||
+		got[1].Session != "old" || got[1].Outcome != store.LeftAlone || !strings.Contains(got[1].Reason, "holds its worktree open is unclear") {
+		t.Errorf("logged %+v", got)
+	}
+	if y.trees.looks != 1 {
+		t.Errorf("%d looks", y.trees.looks)
+	}
+}
+
+// Of two workers in one worktree, each holds it for the other, whichever of
+// them it was looked at for.
+func TestTwoWorkersHoldAWorktreeForEachOther(t *testing.T) {
+	r := newRepo(t)
+	y := newYard(t, &r)
+	y.c.Live = false
+	y.worker("boss", "mc", "", nil)
+	y.worker("a", "boss", r.worktree, nil)
+	y.worker("b", "boss", r.worktree, nil)
+	y.must(y.s.Retire(t.Context(), "boss"))
+	got := y.pass()
+	if len(got) != 2 || y.trees.looks != 1 {
+		t.Errorf("%d looks, logged %+v", y.trees.looks, got)
+	}
+	for _, l := range got {
+		if l.Outcome != store.LeftAlone || !strings.Contains(l.Reason, "a process holds its worktree") {
 			t.Errorf("logged %+v", l)
 		}
 	}
-	if y.trees.looks != 1 || h.holdings != 2 {
-		t.Errorf("%d looks, %d searches", y.trees.looks, h.holdings)
+}
+
+// A look that failed is made again for the next worker. That a directory is no
+// worktree is an answer, and serves them all.
+func TestAFailedLookIsNotKept(t *testing.T) {
+	r := newRepo(t)
+	dangling := filepath.Join(t.TempDir(), "link")
+	if err := os.Symlink(dangling+".none", dangling); err != nil {
+		t.Fatal(err)
+	}
+	for dir, looks := range map[string]int{dangling: 2, t.TempDir(): 1} {
+		y := newYard(t, &r)
+		y.c.Live = false
+		y.worker("w0", "mc", dir, gone(0))
+		y.worker("w1", "mc", dir, gone(1))
+		y.clock.Advance(y.c.Interval)
+		failed := y.c.Pass(t.Context())
+		got, err := y.s.Collections(t.Context(), y.clock.Now())
+		y.must(err)
+		if fails := looks == 2; (failed != nil) != fails || (len(got) == 0) != fails || y.trees.looks != looks {
+			t.Errorf("%s: %d looks, logged %+v, %v", dir, y.trees.looks, got, failed)
+		}
+		for _, l := range got {
+			if l.Outcome != store.WouldCollect {
+				t.Errorf("%s: logged %+v", dir, l)
+			}
+		}
 	}
 }
 
@@ -175,6 +258,50 @@ func TestAnActListsTheWorkersAgain(t *testing.T) {
 		if len(got) == 0 || got[0].Session != "w" || got[0].Outcome != store.LeftAlone || !strings.Contains(got[0].Reason, "holds its worktree") || !present(r.worktree) {
 			t.Errorf("a worker came at look %d: logged %+v; the worktree is there: %t", look, got, present(r.worktree))
 		}
+	}
+}
+
+// A worker that runs is not ended once another came into its worktree, though
+// it was judged dead before that.
+func TestARunningWorkerIsNotEndedByAnOldListing(t *testing.T) {
+	r := newRepo(t)
+	s := start(t, t.TempDir(), "w", alone)
+	y := newYard(t, &r, s)
+	y.worker("boss", "mc", "", nil)
+	y.worker("w", "boss", r.worktree, s)
+	y.must(y.s.Retire(t.Context(), "boss"))
+	y.trees.then = func(n int, _ *Tree) {
+		if n == 2 {
+			y.worker("late", "mc", r.worktree, nil)
+		}
+	}
+	y.one(store.LeftAlone, "a process holds its worktree")
+	if y.trees.looks != 2 || !alive(s.ids[0]) || len(y.host.sent) != 0 || !present(r.worktree) {
+		t.Errorf("%d looks; the worker runs: %t; the worktree is there: %t", y.trees.looks, alive(s.ids[0]), present(r.worktree))
+	}
+}
+
+// An act that fails part way leaves nothing seen before it to judge by.
+func TestAnActThatFailsLeavesNoLookBehind(t *testing.T) {
+	r := newRepo(t)
+	y := newYard(t, &r)
+	y.worker("w0", "mc", r.worktree, gone(0))
+	y.worker("w1", "mc", r.worktree, gone(1))
+	refuse := errors.New("the registry cannot be written")
+	y.c.Close = func(_ context.Context, id string) error {
+		if id == "w0" {
+			return refuse
+		}
+		return nil
+	}
+	var found []bool
+	y.trees.then = func(_ int, seen *Tree) { found = append(found, seen.Gone) }
+	y.clock.Advance(y.c.Interval)
+	if err := y.c.Pass(t.Context()); !errors.Is(err, refuse) {
+		t.Errorf("the pass ended with %v", err)
+	}
+	if want := []bool{false, false, false, true, true}; !slices.Equal(found, want) {
+		t.Errorf("the looks found it gone: %v, want %v", found, want)
 	}
 }
 
