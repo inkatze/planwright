@@ -65,6 +65,12 @@ run_versions() {
     || printf '%s\n' "$me: the versions of this session could not be recorded in $1" >&2
 }
 
+# end_row <file> — end a last row that was cut off, so that the next one stands
+# on a line of its own.
+end_row() {
+  [ ! -s "$1" ] || [ "$(tail -c 1 "$1" | wc -l | tr -d ' ')" = 1 ] || printf '\n' >>"$1"
+}
+
 # kept_reset <dir> — a fresh launch: nothing of an earlier session is kept,
 # and the steers it was sent are not this one's: kept/since says how many rows
 # `steers` held at the launch, one that was cut off included. steers-settled
@@ -75,10 +81,8 @@ kept_reset() {
   # not-a-lock: just removed, and the launch election keeps others out.
   mkdir -m 700 -- "$1/kept" || return 1
   kr_n=0
-  if [ -s "$1/steers" ]; then
-    [ "$(tail -c 1 "$1/steers" | wc -l | tr -d ' ')" = 1 ] || printf '\n' >>"$1/steers" || return 1
-    kr_n=$(wc -l <"$1/steers" | tr -d ' ')
-  fi
+  end_row "$1/steers" || return 1
+  [ ! -f "$1/steers" ] || kr_n=$(wc -l <"$1/steers" | tr -d ' ')
   printf '%s\n' "$kr_n" >"$1/kept/since"
 }
 
@@ -476,7 +480,12 @@ restart_unread() {
   done
   awk -F '\t' -v copies="$dir/kept/copies" -v seen="$dir/steers-read" '
     BEGIN {
-      while ((getline l < copies) > 0) { split(l, c, "\t"); first[c[1]] = c[2]; was[c[1]] = c[3]; state[c[1]] = c[4] }
+      # A state that was cut off is no more than recorded; a row cut off before
+      # the id it replaces stands for a copy that never went.
+      while ((getline l < copies) > 0) { split(l, c, "\t")
+        if (c[3] == "") continue
+        first[c[1]] = c[2]; was[c[1]] = c[3]
+        state[c[1]] = (c[4] ~ /^(sent|failed|told)$/) ? c[4] : "recorded" }
       for (i in state) if (state[i] != "failed") gone[was[i]] = 1
     }
     FILENAME == ARGV[1] { split($0, j, " "); say[j[2]] = j[1]; next }
@@ -587,7 +596,7 @@ restart_resend() {
     rs_why=''
     [ ! -e "$dir/kept/$rs_id.override" ] || rs_why=$(cat "$dir/kept/$rs_id.override" 2>/dev/null) || return 1
     rs_row="$rs_new$TAB$rs_first$TAB$rs_id$TAB"
-    printf '%srecorded\n' "$rs_row" >>"$dir/kept/copies" \
+    end_row "$dir/kept/copies" && printf '%srecorded\n' "$rs_row" >>"$dir/kept/copies" \
       && steer_store "$dir" "$rs_new" "$rd/copy.frame" "$(steer_from "$dir")" "$rs_why" || return 1
     rs_rc=0
     restart_send "$rd/copy.frame" || rs_rc=$?
@@ -624,7 +633,7 @@ restart_tell_unsure() {
   attention_failure "$worker" "$dir" "restart of worker $worker: a restart was cut off while it sent these again, so nobody can tell whether they went: $(short_ids "$rd/unsure") (text in its kept/). They are not sent again; ask the worker, and steer it if one is missing" || return 0
   while read -r tu_id; do
     awk -F '\t' -v OFS='\t' -v i="$tu_id" '$1 == i { l = $1 OFS $2 OFS $3 } END { if (l != "") print l, "told" }' "$dir/kept/copies" >"$rd/row" \
-      && cat -- "$rd/row" >>"$dir/kept/copies"
+      && end_row "$dir/kept/copies" && cat -- "$rd/row" >>"$dir/kept/copies"
   done <"$rd/unsure"
 }
 

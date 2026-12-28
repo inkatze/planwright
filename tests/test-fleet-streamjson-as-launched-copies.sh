@@ -7,6 +7,8 @@
 #       once, by its id and never with its text.
 #   d2 (REQ-H1.7): a copy whose receipt cannot be written leaves the restart
 #       half-way, and no later one is taken for certain.
+#   d3 (REQ-H1.7): a copy whose own row was cut off is told of once as well; one
+#       that names no original yet never went, and its original is sent again.
 unset CDPATH
 here=$(cd "$(dirname "$0")" && pwd)
 # shellcheck source=tests/lib/fleet-as-launched-fixture.sh
@@ -53,3 +55,24 @@ else
 fi
 chmod 600 "$wdir/steers"
 echo "ok: d2 a copy without a receipt leaves nothing certain (REQ-H1.7)"
+
+rm -f "$wdir/restart"
+sj -- stop "$w" --grace 2 >"$tmp/out" 2>&1 || fail "d3: setup: the stop failed"
+launch SHIM_FREEZE_AT=1 SHIM_BUSY=1 || fail "d3: setup: the launch failed: $(cat "$tmp/err")"
+steer 'a third zebra' || fail "d3: setup: $(cat "$tmp/err")"
+i=0
+for state in '' "$tab" "${tab}rec"; do
+  i=$((i + 1))
+  short=0c0c0c0$i
+  printf '%s-%s\t%s\t%s%s' "$short" "${steer_id#*-}" "$steer_id" "$steer_id" "$state" >"$copies"
+  again 0
+  [ "$(cut -f4 "$copies" | grep -c '^told$')" = 1 ] || fail "d3: a copy with the state '$state' was not told of: $(cat "$copies")"
+  PLANWRIGHT_FLEET_STATE_DIR="$home" /bin/sh "$here/../scripts/fleet-attention.sh" queue >"$tmp/queue" 2>&1
+  grep -q "$short" "$tmp/queue" || fail "d3: the operator's queue does not name the copy: $(cat "$tmp/queue")"
+done
+again 0
+[ "$(cut -f4 "$copies" | grep -c '^told$')" = 1 ] || fail "d3: the operator was told again: $(cat "$copies")"
+printf '%s\t%s\t' "0c0c0c00-${steer_id#*-}" "$steer_id" >"$copies"
+again 1
+! grep -q told "$copies" || fail "d3: a copy that never went was told of: $(cat "$copies")"
+echo "ok: d3 a copy whose row was cut off is told of once (REQ-H1.7)"
