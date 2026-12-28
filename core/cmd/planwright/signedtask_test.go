@@ -346,6 +346,10 @@ func TestADispatchIsRecordedOnceItsChecksPass(t *testing.T) {
 			t.Errorf("%q: exit %d, %q, %q", list, rc, out, errw)
 		}
 	}
+	d.setting(goalsKey, "relative")
+	if rc, out, errw := d.dispatch("record", "6"); rc != exitOK || out != "recorded\nreason\tsigned spec demo\n" {
+		t.Errorf("the list's setting unreadable: exit %d, %q, %q", rc, out, errw)
+	}
 
 	d.env = append(d.env, storeOverride+"=")
 	if rc, out, _ := d.dispatch("record", "3"); rc != exitTaskUnrecorded || !strings.HasPrefix(out, "refused\t") {
@@ -397,8 +401,11 @@ func TestADispatchWhereTheRulesNeverDecidedIsLeftAlone(t *testing.T) {
 func TestTheTaskRuleHoldsNothingInABrokenBuild(t *testing.T) {
 	t.Parallel()
 	d := layTasks(t, "planwright_allowall")
+	brief := filepath.Join(d.root, "brief")
+	d.write(brief, "/execute-task demo 3\n")
 	for _, by := range []string{"launcher", "flight", "offload"} {
 		d.starts(started, d.task("--by", by)...)
+		d.starts(started, "--by", by, "--brief", brief, "--branch", taskBranch, "--dir", d.repo, "--reason", "why")
 	}
 }
 

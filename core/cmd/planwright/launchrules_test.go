@@ -230,6 +230,9 @@ func TestWithNoListALaunchIsAskedNothing(t *testing.T) {
 	d.noList()
 	d.starts("admitted\n")
 	d.starts("admitted\ngoal\tspeed\n", "--goal", "speed")
+	d.goals("fast-ci\n")
+	d.starts("admitted\ngoal\tspeed\n")
+	d.noList()
 	d.starts("admitted\nreason\twhy not\n", "--reason", "why not")
 	d.goals("fast-ci\n")
 	d.starts("admitted\nreason\twhy not\n")
@@ -281,6 +284,19 @@ func TestAnUnreadableGoalsListOrSettingIsRaised(t *testing.T) {
 		raised(what, 2)
 		d.starts("admitted\nreason\twhy\n", "--name", "reasoned")
 	}
+	// A flight names no program: the event is its starter's, if that has one.
+	ofFlight := func() {
+		t.Helper()
+		if rc, out, errw := d.call("judge", "--by", "flight", "--fleet", d.fleet, "--name", launchName, "--kind", "worker", "--goal", "fast-ci"); rc != exitHeld {
+			t.Errorf("a flight: exit %d, %q, %q", rc, out, errw)
+		}
+	}
+	ofFlight()
+	raised("a flight nobody of a program starts", 0)
+	d.session("mc-alpha-tower-1", "format\t1", "name\tmc-alpha-tower-1", "state\tlaunched", "program\talpha", "kind\ttower")
+	d.env = append(d.env, "PLANWRIGHT_SESSION_HANDLE=mc-alpha-tower-1")
+	ofFlight()
+	raised("a flight a program's tower starts", 1)
 }
 
 func TestALaunchWhosePurposeCannotBeRecordedIsRefused(t *testing.T) {
