@@ -385,10 +385,10 @@ if [ "$verb" = launch ]; then
       *) die "refusing to launch: this session's posture check did not run: $(printf '%s' "$posture" | tr -d '\000-\037\177'); nothing was sent" 4 ;;
     esac
     set -- "$@" --from-remote
+    fleet_home=$(/bin/sh "$script_dir/fleet-state.sh" root 2>/dev/null </dev/null) || fleet_home=/
+    lr_mark="$fleet_home/mission-control/launch-rules-live"
     case $launch_scope in
       *:task-*)
-        fleet_home=$(/bin/sh "$script_dir/fleet-state.sh" root 2>/dev/null </dev/null) || fleet_home=/
-        lr_mark="$fleet_home/mission-control/launch-rules-live"
         launch_rules_core vouch --scope "$launch_scope" --dir "$(pwd -P)"
         case $lr_rc:$lr_first in
           0:none) ;;
@@ -400,6 +400,18 @@ if [ "$verb" = launch ]; then
         esac
         ;;
     esac
+    # Given nothing, it is for what this host has on record for its work.
+    if [ -z "$LP_GOAL$LP_REASON" ] && launch_rules_marked; then
+      lr_rc=1 lr_err=''
+      ! carried=$(/bin/sh "$script_dir/mission-control-launch.sh" name --program "$launch_program" --kind "$launch_kind" --scope "$launch_scope" 2>/dev/null </dev/null) \
+        || launch_rules_core carry --fleet "$fleet_home" --name "$carried" --program "$launch_program" --scope "$launch_scope" --dir "$(pwd -P)"
+      if [ "$lr_rc" = 0 ]; then
+        launch_rules_told "$lr_said"
+        set -- "$@" ${lr_goal:+--goal "$lr_goal"} ${lr_held:+--reason-held "$lr_held"}
+      else
+        printf '%s\n' "$prog: warning: this host could not read what the launch is for${lr_err:+ ($lr_err)}, so the remote is not told" >&2
+      fi
+    fi
   fi
   if [ -n "$LP_REASON" ]; then
     # The brief is a file only there; the name is this launch's on either host.

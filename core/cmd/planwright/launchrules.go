@@ -27,7 +27,8 @@ import (
 const (
 	launchRulesUsage = "usage: planwright launch-rules judge|watch --by launcher|flight|offload|queue --fleet <dir> --name <launch> [--program <p>] [--kind <kind>] [--scope <s>]" +
 		" [--dir <dir> [--branch <b>]] [--pr <n>] [--brief <file>] [--goal <goal>] [--reason <words>] [--reason-held <launch>] [--queued <id>] [--dispatched <host>:<owner>/<repository>] [--dry-run]" +
-		" | launch-rules hold --name <launch> --reason <words> [--goal <goal>] [--program <p>] | launch-rules goals | launch-rules vouch --scope <s> --dir <dir> | launch-rules dispatch record|end ..."
+		" | launch-rules hold --name <launch> --reason <words> [--goal <goal>] [--program <p>]" +
+		" | launch-rules carry --fleet <dir> --name <launch> --scope <s> --dir <dir> [--program <p>] | launch-rules goals | launch-rules vouch --scope <s> --dir <dir> | launch-rules dispatch record|end ..."
 
 	// goalsKey is the setting that names the goals list.
 	goalsKey = "launch_goals_file"
@@ -125,7 +126,9 @@ func stated(p launchrules.Purpose) launchrules.Purpose {
 // rules let a launch start and keeps what it is for, watch has the trial see
 // one they were switched off for, once it has started, and hold keeps the words
 // of a reason here before the launch goes to another host without them, printing
-// `none` for a reason without words. goals
+// `none` for a reason without words. carry says what a launch sent there with
+// nothing given is for, by this host's record: `none`, or `carried` and a line
+// for each part, a reason by the launch that holds its words here. goals
 // says whether the operator's list can be read: `none`, `read` or
 // `unreadable<TAB><why>`. vouch says what this host's record holds of the task a
 // launch for another host names: `dispatched<TAB><word>`, which that host takes
@@ -142,7 +145,7 @@ func launchRulesCmd(ctx context.Context, args []string, clk clock.Clock, out, er
 	if len(args) > 0 && args[0] == "dispatch" {
 		return dispatchCmd(ctx, args[1:], clk, out, errw)
 	}
-	if len(args) == 0 || !slices.Contains([]string{"judge", "watch", "hold", "goals", "vouch"}, args[0]) {
+	if len(args) == 0 || !slices.Contains([]string{"judge", "watch", "hold", "carry", "goals", "vouch"}, args[0]) {
 		return misused("")
 	}
 	mode := args[0]
@@ -168,7 +171,15 @@ func launchRulesCmd(ctx context.Context, args []string, clk clock.Clock, out, er
 	}
 	fs.StringVar(&r.ask.Program, "program", "", "the launching program")
 	fs.StringVar(&r.ask.Name, "name", "", "the launch's name")
-	if mode != "hold" {
+	switch mode {
+	case "carry":
+		fs.StringVar(&r.fleet, "fleet", "", "the fleet home")
+		fs.StringVar(&r.scope, "scope", "", "the launch's scope")
+		fs.StringVar(&r.dir, "dir", "", "a checkout of the repository it works in")
+	case "hold":
+		fs.StringVar(&r.given.Goal, "goal", "", "the goal it moves")
+		fs.StringVar(&r.given.Reason, "reason", "", "why it moves none")
+	default:
 		fs.StringVar(&r.fleet, "fleet", "", "the fleet home")
 		fs.StringVar(&r.by, "by", "", "the script that launches")
 		fs.StringVar(&r.ask.Kind, "kind", "", "the launch kind or settings profile")
@@ -177,9 +188,6 @@ func launchRulesCmd(ctx context.Context, args []string, clk clock.Clock, out, er
 		fs.StringVar(&r.dir, "dir", "", "a checkout of the repository that branch is in")
 		fs.BoolVar(&r.dry, "dry-run", false, "nothing starts, so nothing is recorded")
 		r.flags(fs)
-	} else {
-		fs.StringVar(&r.given.Goal, "goal", "", "the goal it moves")
-		fs.StringVar(&r.given.Reason, "reason", "", "why it moves none")
 	}
 	// unread answers for a launch that cannot be read. Its script holds it
 	// where the rules' mark stands, so they leave it first where they decide.
@@ -215,10 +223,13 @@ func launchRulesCmd(ctx context.Context, args []string, clk clock.Clock, out, er
 		return r.hold(ctx)
 	}
 	fleet, err := filepath.Abs(r.fleet)
-	if r.fleet == "" || err != nil || !slices.Contains([]string{"launcher", "flight", "offload", "queue"}, r.by) {
+	if r.fleet == "" || err != nil || mode != "carry" && !slices.Contains([]string{"launcher", "flight", "offload", "queue"}, r.by) {
 		return misused("")
 	}
 	r.fleet = fleet
+	if mode == "carry" {
+		return r.carry(ctx)
+	}
 	r.handedOn()
 	if mode == "watch" {
 		return r.watch(ctx)
@@ -459,18 +470,54 @@ func (r *rulesCall) read(ctx context.Context, st *store.Store, serr error) launc
 			if serr != nil {
 				return launchrules.Purpose{}, serr
 			}
-			work, err := r.work(ctx)
-			if err != nil {
-				return launchrules.Purpose{}, err
-			}
-			if p, err := launchrules.RecordedPurpose(ctx, st, work); err != nil || !p.None() {
-				return p, err
-			}
-			return r.starters(ctx, st)
+			return r.kept(ctx, st)
 		},
 	})
 	r.judgeTask(ctx, &j, st, serr)
 	return j
+}
+
+// kept is what the launch's work, its name or the session that starts it is
+// recorded for here.
+func (r *rulesCall) kept(ctx context.Context, st *store.Store) (launchrules.Purpose, error) {
+	work, err := r.work(ctx)
+	if err != nil {
+		return launchrules.Purpose{}, err
+	}
+	if p, err := launchrules.RecordedPurpose(ctx, st, work); err != nil || !p.None() {
+		return p, err
+	}
+	return r.starters(ctx, st)
+}
+
+func (r *rulesCall) carry(ctx context.Context) int {
+	ctx, cancel := judgeWithin(ctx, r.clk, shadowDeadline)
+	defer cancel()
+	st, err := openRecorderStore(ctx, r.clk)
+	if err != nil {
+		return r.failed(err)
+	}
+	defer func() { _ = st.Close() }()
+	if _, branch, ok := launchrules.Unit(r.scope); ok {
+		r.ask.Branch = branch
+	}
+	p, err := r.kept(ctx, st)
+	if err != nil {
+		return r.failed(err)
+	}
+	if p.None() {
+		fmt.Fprintln(r.out, "none")
+		return exitOK
+	}
+	if p.Reason != "" {
+		if err := launchrules.RecordPurpose(ctx, st, launchrules.Launch{Program: r.ask.Program, Name: r.ask.Name}, p); err != nil {
+			return r.failed(err)
+		}
+		p.Reason, p.HeldBy = "", r.ask.Name
+	}
+	fmt.Fprintln(r.out, "carried")
+	r.tell(p)
+	return exitOK
 }
 
 // recorded says that what the launcher's row says this launch is for is what is
