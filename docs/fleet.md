@@ -3495,6 +3495,8 @@ The channel installs nothing there; you set the host up once:
    from another host until the account holds this file, which you create there
    yourself; no planwright script writes it. The planwright installed there must
    know `launch --from-remote`; an older one refuses the launch as a usage error.
+   A launch that carries the launching host's word that it dispatched a task
+   needs the file even where that check passes.
 
    ```sh
    mkdir -p ~/.config/planwright

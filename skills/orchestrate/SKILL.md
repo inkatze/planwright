@@ -66,8 +66,7 @@ Awaiting input), implied for non-interactive sessions.
 ## Pre-flight (per step)
 
 Run in order. Any halt records the unit (when one is selected) and ends the step,
-per **Halt → Awaiting input**; simultaneous ones batch into the step report
-(D-45).
+per **Halt → Awaiting input** (D-45).
 
 1. **Parse `$ARGUMENTS`.** Extract the mode flags above and an optional bare
    `<spec>` (alias `specs/<spec>`, one trailing slash allowed; `--meta`
@@ -207,10 +206,10 @@ tmux each task id is its own unit (no bundle). Ordered steps:
      classify-then-self-re-anchor). Halts go to Awaiting input.
    - **Record it with the core** (core-rewrite REQ-G1.17), `print` and
      in-session too:
-     `scripts/orchestrate-dispatch-record.sh record <root>/<spec> <id> [<id>...]`.
-     Exit 0 → proceed; 1 → not ready now, a clean no-op; 4 → park with its
-     reason; other → halt, creating nothing. After a failed launch that
-     left no worker, run it with `end`.
+     `scripts/orchestrate-dispatch-record.sh record <root>/<spec> <id> [<id>...]`,
+     branch-ordered ids. Exit 0 → proceed; 1 → not ready now, a clean
+     no-op; 4 → park with its reason; other → halt, creating nothing. Run it
+     with `end` if a later step or the launch fails, leaving no worker.
 3. **Create the task branch as the first durable act** (REQ-A1.1, D-3), via the
    worktree step below, cut from `main`, named `planwright/<spec>/task-<id>` (a
    bundle: one `task-<id>-<id>` branch, D-36) from grammar-validated ids only.
@@ -307,7 +306,7 @@ after a worker.
   in place of the dispatch record's steps 3–4, places the unit and launches:
   the opening turn rides the launch, no message or keystroke. Release the
   lock whatever its exit; on exit 0 run its `confirm` with the `launch`
-  lines' values (on `failed-at-startup`, clear the marker). Pass it
+  lines' values (on `failed-at-startup`, clear the marker and run `end`). Pass it
   `--backend tmux` only when this run's `--backend tmux` or a yes to the
   tmux-context ask chose tmux. Its
   exit 17 (nothing placed) parks the unit with the reason it prints, never
@@ -443,7 +442,7 @@ dispatched arm); attended, present it and wait.
 
 ## Stop conditions (mandatory human handoff)
 
-Enumerated here; each is defined at its point of use.
+Each is defined at its point of use.
 
 | Condition | Where |
 | --- | --- |

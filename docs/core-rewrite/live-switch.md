@@ -82,7 +82,7 @@ window. How a window closes clean depends on the slice's kind:
 | --- | --- | --- |
 | `permission` (it decides permissions) | at its length, once it holds a decision from every session type | the new path allowed a floor act, or a call recorded as refused by the replaced path on a floor ground |
 | `replaces` (it replaces a path) | at its length | a result differed on a field the slice names |
-| `no-path` (it replaces nothing) | at its length | it would have refused a case the must-allow set holds |
+| `no-path` (it replaces nothing) | at its length | it would have refused a case the must-allow set holds; for the launch rules, a launch on their own must-pass list |
 
 A window opens only with an input, so one that saw nothing never closes. An
 unclean window stays unclean until a changed check ends it or the operator
@@ -326,8 +326,9 @@ out.
 
 The command exits 0 when what was asked ran, whether or not a switch moved; 1
 when a slice could not be judged, or an act, a review or a showing was refused (no
-sample drawn included), a busy store named on stderr; 2 on a usage error; and the shell's status on an
-interrupt or hangup.
+sample drawn included), a busy store named on stderr, or when the launch rules
+turned on but a task in flight could not then be recorded, which leaves
+them on; 2 on a usage error; and the shell's status on an interrupt or hangup.
 
 ## What it does not do yet
 

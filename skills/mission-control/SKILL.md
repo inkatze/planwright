@@ -362,8 +362,8 @@ the operator asks for runs by `scripts/mc-config.sh`'s `mode kickoff`:
 - `relay` — launch the kickoff session through the launcher (kind
   `ad-hoc`, scope `kickoff-<spec>`, or `kickoff-<spec>-a<n>[<letter>|-<word>]`
   for amendment `<n>`, its suffix lowercase, `--repo` the spec root's repository)
-  with the kickoff command for the spec as its brief and their ask as its
-  `--reason`, and relay each question it
+  with the kickoff command for the spec as its brief and their ask, in one
+  plain line, as its `--reason`, and relay each question it
   raises to the operator as an item. Every kickoff question is
   operator-only: answer it with the operator's own words, quoted, and never
   settle it from the record, a rule or the knowledge base, however sure the

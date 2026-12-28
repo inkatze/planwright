@@ -131,8 +131,9 @@ By the selected rung:
   window, no impersonation path) or prints the exact launch command (print;
   spawn deferred to the human) and emits the report. Pass `--goal <name>`, a
   goal on the operator's list the petition moves, or `--reason "<words>"`, why
-  it moves none (the operator's ask is one). Exit 7 is the launch rules' refusal,
-  for want of either or of a signed task's dispatch: relay it.
+  it moves none (the operator's ask is one), in one line of your own plain
+  words, at most 1000 bytes, never pasted from the petition. Exit 7
+  is the launch rules' refusal, for want of either or of a signed task's dispatch: relay it.
 - **in-session** — there is no worker: the petition runs inline in this
   session, which step 2 should normally have caught. Confirm with the
   operator before treating an offload petition as inline work. This rung

@@ -241,9 +241,9 @@ by a bare `mktemp` run as its own command, written with the file tool (never
 through shell quoting) and removed once the dispatch returns by `rm -f`
 naming each path unquoted, as mktemp printed it (a quoted path, an
 unexpanded variable or `$(mktemp)` defers to the prompt), plus a kebab slug,
-the declared home, and the goal the ask moves, else the ask as
-reason. `/offload` picks the rung (REQ-C1.2)
-and places the flight through
+the declared home, and the goal the ask moves, else a reason: one short line in
+the tower's own words at a public summary's level, never the ask's text.
+`/offload` picks the rung (REQ-C1.2) and places the flight through
 `scripts/flight-dispatch.sh`'s `dispatch`, which mints the id, counts live
 flights against `max_parallel_units` in the same act (the tower never
 pre-counts), then writes the worker brief, and places the isolated worktree on a

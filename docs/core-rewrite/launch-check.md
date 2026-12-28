@@ -10,8 +10,8 @@ What the launch is for, and whether it would start a signed task outside
 `/orchestrate`, is the [launch rules](launch-rules.md)' to judge, under a switch
 of their own. A launch both refuse gets one message once both are on.
 
-`scripts/mission-control-launch.sh` is the only caller. A worker an orchestrator starts through
-`scripts/orchestrate-meta-step.sh` is not judged: the script records its row
+`scripts/mission-control-launch.sh` is the only caller. A worker an orchestrator
+starts through `scripts/orchestrate-meta-step.sh` is not judged: the script records its row
 afterwards (`adopt`), so it counts for later launches only.
 
 ## The inputs
