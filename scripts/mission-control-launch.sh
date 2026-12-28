@@ -589,6 +589,7 @@ row_write() {
     printf 'reason\t%s\n' "${lr_reason:--}"
     [ -z "$lr_held" ] || printf 'reason-held\t%s\n' "$lr_held"
     [ -z "$LP_QUEUED" ] || printf 'queued\t%s\n' "$LP_QUEUED"
+    [ "$3$lr_taken" != launching1 ] || printf 'taken\t%s\n' "$lp_dir"
   } >"$rw_tmp"); then
     rm -f "$rw_tmp"
     return 1
@@ -797,6 +798,13 @@ marker_cmd() {
   mk_root=$(cd -- "$2" && env -u PLANWRIGHT_REPO_ROOT /bin/sh "$script_dir/resolve-root.sh" spec 2>/dev/null </dev/null) \
     || return 1
   /bin/sh "$script_dir/orchestrate-marker.sh" "$1" "$mk_root/${3%/*}" "${3#*/}" >/dev/null 2>&1 </dev/null
+}
+
+# take_back <name> <scope> <dir>: give back the dispatch recorded for launch
+# <name> on another host's word, that launch having started no session.
+take_back() {
+  launch_rules_release "$FH" "$2" "$3" \
+    || printf '%s\n' "$me: the dispatch of $2, recorded on another host's word, was not taken back (exit $lr_rc${lr_err:+: $lr_err}); a launch of it here starts without that word" >&2
 }
 
 # branch_lock <primary> <branch> — hold the lock placement takes for one
@@ -1455,8 +1463,7 @@ cmd_launch() {
   }
   refuse() { # <message> <exit>
     # Before the marker goes: a dispatch made here once it has is another's.
-    launch_rules_release "$FH" "$scope" "${lp_dir:-}" \
-      || printf '%s\n' "$me: the dispatch of $scope, recorded on another host's word, was not taken back (exit $lr_rc${lr_err:+: $lr_err}); a launch of it here starts without that word" >&2
+    take_back "$name" "$scope" "${lp_dir:-}"
     # The dispatch marker a task placement wrote would hold the unit as in
     # flight with no session in it.
     [ -z "$PLACED_MARKER" ] || marker_cmd clear "$placed_primary" "$task" \
@@ -1464,6 +1471,18 @@ cmd_launch() {
     release_reservation || :
     die "$1" "$2"
   }
+  # A signal leaves the reservation to a retire, as a launch that died does.
+  # Once the rung is called its session may run on the dispatch.
+  rung_called=''
+  on_signal() { # <exit>
+    [ -n "$rung_called" ] || take_back "$name" "$scope" "${lp_dir:-}"
+    pw_lock_release_all
+    exit "$1"
+  }
+  trap 'on_signal 130' INT
+  trap 'on_signal 143' TERM
+  trap 'on_signal 129' HUP
+  trap 'on_signal 131' QUIT
 
   # not-a-lock: the reservation is the row above; this only creates the directory it owns
   (umask 077 && mkdir "$ldir") 2>/dev/null || refuse "cannot create the launch directory for $name" 2
@@ -1518,6 +1537,13 @@ cmd_launch() {
     # operator-asked pass is recorded only for a launch they let start.
     launch_place
     on_rules judge || refuse "$lr_why" 4
+  fi
+  if [ "$lr_taken" = 1 ]; then
+    case $lp_dir in
+      *[[:cntrl:]]*) refuse "refusing to launch $name: the path of its repository holds a control character" 4 ;;
+    esac
+    # For the retire of a launch that dies before its session is called.
+    row_write "$row" "$token" launching || refuse "cannot record the dispatch $name took" 2
   fi
   if [ "$core_decides" = 1 ]; then
     :
@@ -1596,6 +1622,7 @@ cmd_launch() {
   # argument, which passes it to a mission-control session only.
   mc_tok_flag=''
   [ "$K_PROFILE" != mission-control ] || mc_tok_flag=1
+  rung_called=1
   # Each rung registers the session under the owner fleet-register.sh reads
   # from PLANWRIGHT_TOWER_ID, and keeps it out of the session's environment.
   case $backend in
@@ -2073,6 +2100,11 @@ cmd_retire() {
   fi
 
   if [ -z "$held" ]; then
+    r_taken=$(row_get "$row" taken)
+    if [ "$state" = launching ] && [ -n "$r_taken" ]; then
+      lr_taken=1
+      take_back "$name" "$(row_get "$row" scope)" "$r_taken"
+    fi
     # The dispatch marker this launch wrote would hold the unit as in flight.
     r_task=$(row_get "$row" task)
     r_primary=$(row_get "$row" primary)

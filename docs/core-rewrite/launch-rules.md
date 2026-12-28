@@ -170,8 +170,8 @@ the word for that task on its own branch alone, and only in a launch that comes
 guide](../fleet.md#what-each-host-checks-of-a-remote-worker-launch)); given any
 other way it is refused, whatever else the launch gives. That host then keeps a
 record of its own, which names the host whose word it took and which ending the
-first does not end, and takes it back where that launch does not start. It
-cannot check the word: it rests on whoever may already
+first does not end. It takes it back where that launch is refused, is stopped
+before its session is called, or died before that and is retired. It cannot check the word: it rests on whoever may already
 start workers in that account.
 
 Where the rules have never decided in a fleet home, the record's script answers
