@@ -220,6 +220,8 @@ func Opening(text string) string {
 
 func shown(r rune) rune {
 	switch {
+	case unsent(r):
+		return -1
 	case unicode.IsSpace(r):
 		return ' '
 	case ShowsNothing(r):
@@ -228,6 +230,14 @@ func shown(r rune) rune {
 	return r
 }
 
-// ShowsNothing says whether a character is blank: a space, or one that only
-// formats what is beside it.
-func ShowsNothing(r rune) bool { return unicode.IsSpace(r) || unicode.Is(unicode.Cf, r) }
+// ShowsNothing says whether a character is blank: a space, one that only
+// formats what is beside it, or one the session is not sent.
+func ShowsNothing(r rune) bool {
+	return unsent(r) || unicode.IsSpace(r) || unicode.Is(unicode.Cf, r)
+}
+
+// unsent says whether scripts/fleet-streamjson.sh leaves a character out of the
+// prompt it sends: keep it in step with json_escape there.
+func unsent(r rune) bool {
+	return r >= 0 && r <= 0x08 || r == 0x0b || r == 0x0c || r >= 0x0e && r <= 0x1f || r == 0x7f
+}

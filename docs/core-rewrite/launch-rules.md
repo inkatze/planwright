@@ -115,7 +115,8 @@ the task in either place:
 - its scope, in the form `<spec>:task-<id>`, or `<spec>:task-<id>-<id>` for two
   on an offload, the launcher taking one task only;
 - an `/execute-task` line that opens its brief, a flight's ask or an offload's
-  petition, past any line or character before it that shows nothing. A line
+  petition, past any line or character before it that shows nothing,
+  a control character the session is not sent counting as one. A line
   quoted further down starts nothing. A line that names no
   spec takes that of the launch's branch, and is unreadable where that names
   none. So is one that names no task, a malformed one or tasks of more than one
