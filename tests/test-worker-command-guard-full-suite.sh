@@ -201,6 +201,7 @@ STATUS="$INST/scripts/detached-run.sh status $CORPUS_SCRATCH/detached-run.abc123
 assert_allow "a started suite, then a run's status" "$LINE && $STATUS" Bash "$WT"
 assert_allow "a started suite, then a read" "$LINE && git log -1" Bash "$WT"
 assert_allow "a cd into the worktree, then the start" "cd $WT && $LINE" Bash "$WT"
+assert_allow "a step-context export, then the start" "export PLANWRIGHT_STEP_POINT=pre-ci && $LINE" Bash "$WT"
 while IFS= read -r call; do
   name=${call%% *}
   assert_allow "alone: $name" "$INST/scripts/$call" Bash "$WT"
