@@ -160,10 +160,10 @@ running h4 'the stop ended nothing'
 printf 'ok: h4 nobody else reaches a session that is being stopped (REQ-H1.8)\n'
 
 sj -- stop "$w" --grace 2 >"$tmp/out" 2>&1 || fail "h5: setup: the stop failed"
-# The session before left its last receipt cut off.
+[ -s "$wdir/steers" ] || fail "h7: setup: the session before was sent nothing"
+# It left its last receipt cut off.
 printf '1766\t12' >>"$wdir/steers"
 launch SHIM_FREEZE_AT=1 SHIM_BUSY=1 || fail "h5: setup: the launch failed: $(cat "$tmp/err")"
-[ -s "$wdir/steers" ] || fail "h7: setup: the session before was sent nothing"
 sj SHIM_FREEZE_AT=1 SHIM_BUSY=1 -- relaunch "$w" --as-launched --grace 2 >"$tmp/out" 2>"$tmp/err" \
   || fail "h7: a session sent nothing yet is not brought back: $(cat "$tmp/err")"
 grep -q 'sent-again=0$' "$tmp/out" || fail "h7: it says $(cat "$tmp/out")"
