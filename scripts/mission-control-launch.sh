@@ -801,8 +801,23 @@ marker_cmd() {
 }
 
 # take_back <name> <scope> <dir>: give back the dispatch recorded for launch
-# <name> on another host's word, that launch having started no session.
+# <name> on another host's word, that launch having started no session. It
+# stands while another session here, or one being launched, has the scope.
 take_back() {
+  [ "$lr_taken" = 1 ] || return 0
+  set +f
+  for tb_row in "$REG"/mc-*; do
+    [ -f "$tb_row" ] && [ ! -L "$tb_row" ] || continue
+    case ${tb_row##*/} in "$1" | *.tmp.*) continue ;; esac
+    [ "$(row_get "$tb_row" scope)" = "$2" ] || continue
+    case $(row_get "$tb_row" state) in
+      launching | launched)
+        set -f
+        return 0
+        ;;
+    esac
+  done
+  set -f
   launch_rules_release "$FH" "$2" "$3" \
     || printf '%s\n' "$me: the dispatch of $2, recorded on another host's word, was not taken back (exit $lr_rc${lr_err:+: $lr_err}); a launch of it here starts without that word" >&2
 }
@@ -1462,13 +1477,15 @@ cmd_launch() {
     fi
   }
   refuse() { # <message> <exit>
-    # Before the marker goes: a dispatch made here once it has is another's.
+    # The row goes first, so that of two launches refused together the last
+    # finds no other. Then the dispatch, before the marker: one made here once
+    # that has gone is another's.
+    release_reservation || :
     take_back "$name" "$scope" "${lp_dir:-}"
     # The dispatch marker a task placement wrote would hold the unit as in
     # flight with no session in it.
     [ -z "$PLACED_MARKER" ] || marker_cmd clear "$placed_primary" "$task" \
       || printf '%s\n' "$me: the dispatch marker for $task was not cleared; the unit may read as in flight" >&2
-    release_reservation || :
     die "$1" "$2"
   }
   # A signal leaves the reservation to a retire, as a launch that died does.

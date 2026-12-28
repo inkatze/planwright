@@ -171,7 +171,8 @@ guide](../fleet.md#what-each-host-checks-of-a-remote-worker-launch)); given any
 other way it is refused, whatever else the launch gives. That host then keeps a
 record of its own, which names the host whose word it took and which ending the
 first does not end. It takes it back where that launch is refused, is stopped
-before its session is called, or died before that and is retired. It cannot check the word: it rests on whoever may already
+before its session is called, or died before that and is retired, unless another
+session there has the same scope. It cannot check the word: it rests on whoever may already
 start workers in that account.
 
 Where the rules have never decided in a fleet home, the record's script answers
