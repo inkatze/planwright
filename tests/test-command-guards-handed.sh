@@ -215,6 +215,7 @@ fleet-sweep             its sibling scripts
 fleet-tower-launch      a launch the script builds
 flight-sweep            a gh command the script builds
 inception-fanout        its own functions
+launch-rules-lib        the installed core, on its launch rules alone
 mc-config               its own functions
 mc-escalate             a fixed process listing
 mc-handover             words it prints
