@@ -536,7 +536,7 @@ func TestAHomeIsMarkedWithALineDue(t *testing.T) {
 			if err := errors.Join(b.st.Recover(b.t.Context(), "w"), os.RemoveAll(b.home)); err != nil {
 				b.t.Fatal(err)
 			}
-			b.sync()
+			b.sync("w")
 		},
 	} {
 		t.Run(name, func(t *testing.T) {

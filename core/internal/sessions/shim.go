@@ -725,7 +725,8 @@ func (r *Row) fields() []string {
 }
 
 // Sync takes in the registry's lines of the workers named, or of all, and
-// names the ones whose line could not be taken in.
+// names the ones whose line could not be taken in, a registered worker with no
+// line in the registry as it was read among them.
 func (s *Shim) Sync(ctx context.Context, st *store.Store, live bool, only ...string) (unread []string, err error) {
 	d := &desk{Shim: s, script: FleetState, st: st, live: live}
 	home, err := d.hostHome(ctx)
@@ -753,6 +754,11 @@ func (s *Shim) Sync(ctx context.Context, st *store.Store, live bool, only ...str
 			unread = append(unread, f[1])
 		}
 	}
+	missing, err := d.unlined(ctx, seen, only)
+	if err != nil {
+		return nil, err
+	}
+	unread = append(unread, missing...)
 	if !live {
 		return unread, ctx.Err()
 	}
@@ -765,11 +771,34 @@ func (s *Shim) Sync(ctx context.Context, st *store.Store, live bool, only ...str
 		if seen[id] || (len(only) > 0 && !slices.Contains(only, id)) {
 			continue
 		}
-		if err := d.export(ctx, home, id, false); err != nil {
+		if err := d.export(ctx, home, id, false); err != nil && !slices.Contains(unread, id) {
 			unread = append(unread, id)
 		}
 	}
 	return unread, ctx.Err()
+}
+
+// unlined are the registered workers, of the ones named or of all, that no line
+// was seen for. What such a line would say is not known: the registry read may
+// be another home's, or the line may still be due.
+func (d *desk) unlined(ctx context.Context, seen map[string]bool, only []string) ([]string, error) {
+	states := []string{store.LiveState}
+	if !d.live {
+		states = append(states, store.ShadowState)
+	}
+	var out []string
+	for _, state := range states {
+		workers, err := d.st.Workers(ctx, state)
+		if err != nil {
+			return nil, err
+		}
+		for _, w := range workers {
+			if w.Registered.Unix() > 0 && !seen[w.ID] && (len(only) == 0 || slices.Contains(only, w.ID)) {
+				out = append(out, w.ID)
+			}
+		}
+	}
+	return out, nil
 }
 
 // Export writes a worker's line of the registry from its row.

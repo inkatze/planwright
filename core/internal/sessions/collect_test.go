@@ -520,6 +520,47 @@ func TestAWorkerTheRegistryHidesIsNotCollected(t *testing.T) {
 	y.one(store.Collected, "")
 }
 
+// REQ-F1.5: a registered worker the registry has no line of is judged by
+// nothing: what its line would name may run.
+func TestAWorkerWithNoLineIsNotJudged(t *testing.T) {
+	s, next := start(t, t.TempDir(), "w", alone), start(t, t.TempDir(), "w", alone)
+	y, b := newYard(t, nil, s, next), newBooth(t)
+	y.worker("w", "mc", "", s)
+	// Its line was written, in a home that is not the one read here.
+	y.must(y.s.RegistryWritten(t.Context(), "w", 0))
+	y.must(y.s.LaunchSession(t.Context(), store.Session{ID: "bare", Type: "headless-worker"}, store.Launch{Launcher: "mc"}))
+	s.exit(t)
+	for _, live := range []bool{true, false} {
+		y.c.Live = live
+		y.c.Sync = func(ctx context.Context, only ...string) ([]string, error) {
+			return b.shim.Sync(ctx, y.s, live, only...)
+		}
+		for _, only := range [][]string{nil, {"w"}, {"bare"}} {
+			want := []string{"w"}
+			if slices.Equal(only, []string{"bare"}) {
+				want = nil
+			}
+			if got, err := y.c.Sync(t.Context(), only...); err != nil || !slices.Equal(got, want) {
+				t.Errorf("live %t: a look for %v names %v as unread, %v, want %v", live, only, got, err, want)
+			}
+		}
+		y.clock.Advance(y.c.Interval)
+		if err := y.c.Pass(t.Context()); !errors.Is(err, errUnread) {
+			t.Errorf("live %t: the pass ended with %v", live, err)
+		}
+		if got, err := y.s.Collections(t.Context(), y.clock.Now()); err != nil || len(got) != 0 {
+			t.Errorf("live %t: logged %+v, %v", live, got, err)
+		}
+	}
+	if !alive(next.ids[0]) || len(y.host.sent) != 0 || y.state("w") != store.LiveState {
+		t.Error("a worker with no line was collected")
+	}
+	y.must(y.s.Retire(t.Context(), "w"))
+	if got, err := b.shim.Sync(t.Context(), y.s, true); err != nil || len(got) != 0 {
+		t.Errorf("a retired worker with no line is unread: %v, %v", got, err)
+	}
+}
+
 // A worker that writes its state directory is not idle, however old its row. A
 // file dated later than now tells nothing of when it was written.
 func TestAWorkerIsHeardOfByItsStateDirectory(t *testing.T) {
