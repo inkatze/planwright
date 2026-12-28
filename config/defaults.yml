@@ -11,6 +11,14 @@
 # cell carries the unset mark (its form is in that reference's format
 # constraints), and the same check fails on a row for an absent key without
 # that mark.
+#
+# A setting that decides what a session costs (the model and effort tiers, the
+# usage ladder, a tower's and mission control's handover threshold, how long a
+# worker may idle or run, the hosted-review rule, whether sessions spend credits
+# past the usage limit) changes its shipped value only with the measured cost
+# and what was still caught, in a committed file named beside it:
+#   # Measured <key>[, <key>]...: <file>
+# `mise run check:measured-defaults` holds it.
 
 # Auto-commit toggles for completed state transitions (D-41). Commit only,
 # never push: the push is a composition contract and sign-off and merge
@@ -115,6 +123,15 @@ fleet_max_parallel_units: 3
 # never here. An operator-asked launch (--operator-asked) goes past it, with a
 # host-cap-bypass event recorded first.
 fleet_host_max_live_workers: 6
+
+# How many of a program's open pull requests may be not ready before a launch
+# that would open another is held, so finished work lands before more starts.
+# Read by the core's launch check once that is switched on
+# (docs/core-rewrite/launch-check.md); until then nothing reads it. A positive
+# integer, `off` for no hold, or `fleet_max_parallel_units` for that setting's
+# number. A launch onto an open pull request is never held by it, and an
+# operator-asked launch passes it, with a landing-bypass event recorded first.
+launch_landing_hold: fleet_max_parallel_units
 
 # How /execute-task sequences a unit's steps (D-5, REQ-C1.3). `per-step` runs
 # implementation and each step the convergence point runs in its own fresh

@@ -1,7 +1,7 @@
 # Fleet Hardening — Tasks
 
 **Status:** Ready
-**Last reviewed:** 2026-11-08
+**Last reviewed:** 2026-12-26
 **Format-version:** 2
 **Execution:** derived — see the status render
 
@@ -121,6 +121,9 @@ the same launch function, so it waits for Task 12 rather than running beside it.
   tests/CI pass.
 - **Dependencies:** 1
 - **Citations:** D-5 · REQ-B1.1, REQ-B1.2, REQ-E1.3
+  *(Amended at amendment 2026-12-26: D-21 and REQ-B1.6 supersede D-5's auto-approved launch shape
+  and REQ-B1.2; the command guards leave the printed launch line unapproved. The task stays
+  completed.)*
 - **Estimated effort:** 2 days
 
 ### Task 6 — Correct-glob allow-rule discipline & check

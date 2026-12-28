@@ -44,12 +44,18 @@ type layers struct {
 }
 
 func resolveAt(ctx context.Context, root string, at layers, key, kind string, typeArgs ...string) (string, error) {
+	v, _, err := ask(ctx, root, at, key, kind, append(typeArgs, "--no-degrade")...)
+	return v, err
+}
+
+// ask runs the resolver, giving the value and what it said beside it.
+func ask(ctx context.Context, root string, at layers, key, kind string, typeArgs ...string) (value, said string, err error) {
 	if !keyShape.MatchString(key) {
-		return "", fmt.Errorf("setting name %q is malformed", key)
+		return "", "", fmt.Errorf("setting name %q is malformed", key)
 	}
 	args := append([]string{filepath.Join(root, "scripts", "resolve-config-knob.sh"), "--key", key, "--type", kind}, typeArgs...)
 	//nolint:gosec // G204: the resolver under the root the operator named, with a key checked against keyShape and type arguments its caller checked.
-	cmd := exec.CommandContext(ctx, "/bin/sh", append(args, "--no-degrade")...)
+	cmd := exec.CommandContext(ctx, "/bin/sh", args...)
 	cmd.Env = environment(root)
 	switch {
 	case at.none:
@@ -60,20 +66,24 @@ func resolveAt(ctx context.Context, root string, at layers, key, kind string, ty
 		cmd.Dir = at.repo
 		cmd.Env = append(cmd.Env, "PLANWRIGHT_REPO_ROOT="+at.repo, "PLANWRIGHT_REPO_ROOT_CHECKED="+at.repo, "PLANWRIGHT_LOCAL_CONFIG=")
 	}
-	// The resolver runs in its own process group, which a cancel kills whole,
-	// so nothing it started outlives a cancelled lookup, and a terminal's Ctrl-C
-	// reaches only this process, which decides what an interrupt means. A
-	// child that left the group can still hold the output pipes open, and Run
-	// would wait on it without the bound.
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
-	cmd.WaitDelay = time.Second
+	alone(cmd)
 	var out, errw bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &errw
 	if err := cmd.Run(); err != nil {
-		return "", fmt.Errorf("setting %s: %w: %s", key, err, strings.TrimSpace(errw.String()))
+		return "", "", fmt.Errorf("setting %s: %w: %s", key, err, strings.TrimSpace(errw.String()))
 	}
-	return strings.TrimSpace(out.String()), nil
+	return strings.TrimSpace(out.String()), errw.String(), nil
+}
+
+// alone runs a resolver in its own process group, which a cancel kills whole,
+// so nothing it started outlives a cancelled lookup, and a terminal's Ctrl-C
+// reaches only this process, which decides what an interrupt means. A child
+// that left the group can still hold the output pipes open, and Run would wait
+// on it without the bound.
+func alone(cmd *exec.Cmd) {
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
+	cmd.WaitDelay = time.Second
 }
 
 // environment pins the resolver to root and to the personal layer this
@@ -109,6 +119,50 @@ func environment(root string) []string {
 	// installed plugin's data overlay, or writer mode's). A path under a
 	// regular file can never exist, so the layer stays absent.
 	return append(env, "PLANWRIGHT_ADOPTER_OVERLAY="+filepath.Join(root, "scripts", "resolve-config-knob.sh", "no-personal-layer"))
+}
+
+// Overridden lists the variables of the caller's environment that name
+// settings files and that this package drops: planwright's scripts follow
+// them. One naming the personal layer the core reads itself changes nothing and
+// is left out, as is an empty one, which the scripts read as unset.
+func Overridden(root string) []string {
+	own := map[string]string{}
+	for _, v := range environment(root) {
+		name, value, _ := strings.Cut(v, "=")
+		own[name] = value
+	}
+	var names []string
+	for _, name := range []string{"PLANWRIGHT_LOCAL_CONFIG", "PLANWRIGHT_CONFIG_DEFAULTS", "PLANWRIGHT_ADOPTER_OVERLAY"} {
+		if v := os.Getenv(name); v != "" && v != own[name] {
+			names = append(names, name)
+		}
+	}
+	return names
+}
+
+// OtherRepository says whether the caller's environment names a repository
+// other than the one this package reads settings from, the primary tree of the
+// working directory's: planwright's scripts read the one named. A name that
+// cannot be shown to be the same repository is of another.
+func OtherRepository(ctx context.Context, root string) bool {
+	named := os.Getenv("PLANWRIGHT_REPO_ROOT")
+	if named == "" {
+		return false
+	}
+	//nolint:gosec // G204: the resolver under the root the operator named, with fixed arguments.
+	cmd := exec.CommandContext(ctx, "/bin/sh", filepath.Join(root, "scripts", "resolve-root.sh"), "repo", "--primary")
+	cmd.Env = environment(root)
+	alone(cmd)
+	out, err := cmd.Output()
+	if err != nil || !filepath.IsAbs(named) {
+		return true
+	}
+	own, err := os.Stat(strings.TrimSuffix(string(out), "\n"))
+	if err != nil {
+		return true
+	}
+	other, err := os.Stat(named) //nolint:gosec // G703: only which directory it is, is read.
+	return err != nil || !os.SameFile(own, other)
 }
 
 // Value returns override when it is given, else the setting as the resolver
@@ -207,12 +261,31 @@ func BaseList(ctx context.Context, root, key string) ([]string, error) {
 
 // Choice reads a setting that takes one of values.
 func Choice(ctx context.Context, root, key string, values ...string) (string, error) {
-	for _, v := range values {
-		if !choiceShape.MatchString(v) {
-			return "", fmt.Errorf("setting %s: %q cannot be a value", key, v)
-		}
+	if err := choices(key, values); err != nil {
+		return "", err
 	}
 	return resolve(ctx, root, key, "enum", "--values", strings.Join(values, " "))
+}
+
+// ChoiceOr reads a setting that takes one of values the way the shell scripts
+// do: a malformed value in a personal layer degrades to what ships, a setting
+// no layer sets is fallback, and said is the resolver's warning of either. A
+// malformed value the repository tracks is still an error, which carries the
+// resolver's exit code as an *exec.ExitError.
+func ChoiceOr(ctx context.Context, root, key, fallback string, values ...string) (value, said string, err error) {
+	if err := choices(key, append([]string{fallback}, values...)); err != nil {
+		return "", "", err
+	}
+	return ask(ctx, root, layers{}, key, "enum", "--values", strings.Join(values, " "), "--fallback", fallback)
+}
+
+func choices(key string, values []string) error {
+	for _, v := range values {
+		if !choiceShape.MatchString(v) {
+			return fmt.Errorf("setting %s: %q cannot be a value", key, v)
+		}
+	}
+	return nil
 }
 
 // installedExecutable is the running executable's path, links resolved.

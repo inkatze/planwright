@@ -1,7 +1,7 @@
 # Fleet Hardening — Test Spec
 
 **Status:** Ready
-**Last reviewed:** 2026-11-08
+**Last reviewed:** 2026-12-26
 **Format-version:** 2
 **Execution:** derived — see the status render
 
@@ -68,7 +68,7 @@ A launched-worker fixture asserts `CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION=false` i
 worker process environment, set by the dispatch primitive's own construction (asserted without any
 SKILL-prose step in the path).
 
-### REQ-B1.2 — Pinned launch shape is auto-approved (no flood, no bare fallback) [test]
+### REQ-B1.2 — Pinned launch shape is auto-approved (no flood, no bare fallback) [test] (superseded by REQ-B1.6)
 
 A fixture feeds the wrapped launch command through the `worker-command-guard` decision path and
 asserts it is auto-approved (no permission prompt), so the pin-carrying launch never falls back to a
@@ -119,6 +119,20 @@ profiles and docs carry no wildcard command path, and the settings guidance name
 the doc-presence check confirms that guidance stays cross-referenced from the ghost-text (D-5) and
 tower-guard (D-8) docs. Runs under `mise run check`.
 
+### REQ-B1.6 — The command guards leave the printed launch line unapproved [test]
+
+A fixture feeds the line `--emit-launch` prints through the `worker-command-guard` decision path and
+asserts it is left unapproved, whichever checkout the session record names; the wrapper's `--print`
+is approved under the same records, so the answer rests on the command the line names. A second
+fixture asserts for both the worker and the tower guard that a wrapper call naming a command is left
+unapproved and that `--print`, `--check` and `--emit-launch` are approved. An edited wrapper's
+`--print`, which the worker guard does not trust, is left unapproved. A regression fixture asserts
+the worker guard leaves the 2026-07-19 bare-launch shape unapproved. The approval of a declared check
+command is `worker-permission-ergonomics` REQ-A1.18's to test, that of a declared command step
+`custom-steps` REQ-G1.3's, and the list of script calls mission control's profile approves
+`mission-control` REQ-G1.5's. What follows an unapproved line is Claude Code's own behaviour under
+the mode each profile sets, which no fixture here asserts.
+
 ## REQ-C — Tower self-governance
 
 ### REQ-C1.1 — Tower profile wires a deterministic guard over the tower safe set [test]
@@ -126,6 +140,8 @@ tower-guard (D-8) docs. Runs under `mise run check`.
 A fixture asserts the tower-settings profile wires the tower command-guard as a PreToolUse hook and
 that a representative tower orchestration command (a tmux relay, a `claude --worktree` launch, a
 planwright script by literal path) is deterministically allowed by the guard.
+*(Amended at amendment 2026-12-26: a wrapper call that names a command to run is left unapproved,
+tested under REQ-B1.6.)*
 
 ### REQ-C1.2 — Distinct safe set; dangerous ops denied regardless of guard [test]
 

@@ -88,6 +88,15 @@ whole transcript is what the two sides must agree on. The driver itself exits
 0 once every call was made. Its header lists the placeholder words a call may
 use; `--repo` makes the working directory a git repository first.
 
+### A case in a repository
+
+A command that reads settings reads them from the repository it runs in. Such
+a slice names `scripts/core-compare-repo.sh` on both sides, with the side under
+test as its fixed argument. It makes the working directory a git repository
+whose tracked and machine-local settings are the case's `planwright.yml` and
+`planwright.local.yml`, and whose fleet home is the case's `fleet/`, handed to
+the side as `--fleet` when the slice asks for it.
+
 ## What is compared
 
 For each case, both sides' exit code, error kind and stdout bytes. The error

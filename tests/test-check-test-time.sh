@@ -698,6 +698,89 @@ fi
 assert_contains "the ranking states the per-file budget" "$out" "per-file budget 10"
 assert_contains "the ranking states the mean-per-file budget" "$out" "mean-per-file budget 30s"
 
+# ---------------------------------------------------------------------------
+# A slow file the pull request does not change (core-rewrite REQ-G1.4,
+# REQ-G1.19): scripts/retry-slow-tests.sh ran it once more and added what came
+# of it to the report as a `retry` row. It is reported with its first time and
+# that, and fails nothing; a slow file with no such row fails as ever.
+# ---------------------------------------------------------------------------
+retried="$tmp/retried.tsv"
+# write_retried <name>=<first>... -- <name>=<second>...
+write_retried() {
+  rt_first=()
+  while [ "$1" != -- ]; do
+    rt_first+=("$1")
+    shift
+  done
+  shift
+  write_report "$retried" 12 "${rt_first[@]}"
+  for rt_entry in "$@"; do
+    printf 'retry\t%s\t%s\n' "${rt_entry%%=*}" "${rt_entry#*=}" >>"$retried"
+  done
+}
+run_retried() {
+  /bin/bash "$CHECKER" --mode ci --suite "$suite" --budget "$tmp/budget.yml" --report "$retried" 2>&1
+}
+printf 'an earlier step\n' >"$tmp/summary"
+write_retried test-alpha.sh=12 test-beta.sh=1 test-gamma.sh=1 -- test-alpha.sh=4
+out="$(GITHUB_STEP_SUMMARY="$tmp/summary" run_retried)"
+assert "a slow file that ran again does not fail" 0 $?
+assert_contains "both its times are reported" "$out" "test-alpha.sh (12s, then 4s)"
+assert_contains "the run summary has both times" "$(cat "$tmp/summary")" "test-alpha.sh (12s, then 4s)"
+assert_contains "the clean line does not hide it" "$out" "1 over it, not changed by the pull request"
+assert_contains "its second time does not enter the mean" "$out" "mean file time 4.667s over 3 files"
+
+write_retried test-alpha.sh=12 test-beta.sh=1 test-gamma.sh=1 -- test-alpha.sh=13.5
+out="$(run_retried)"
+assert "a second time over the budget does not fail either" 0 $?
+assert_contains "the second slow time is reported" "$out" "test-alpha.sh (12s, then 13.5s)"
+
+# A retry that failed, or could not be run, is named and fails nothing.
+write_retried test-alpha.sh=12 test-beta.sh=11 test-gamma.sh=1 -- test-alpha.sh=failed test-beta.sh=not-run
+: >"$tmp/summary"
+out="$(GITHUB_STEP_SUMMARY="$tmp/summary" run_retried)"
+assert "a retry that failed and one that could not be run fail nothing" 0 $?
+assert_contains "the report names both" "$out" "test-alpha.sh (12s, then failed) test-beta.sh (11s, could not be run again)"
+assert_contains "so does the run summary" "$(cat "$tmp/summary")" "test-alpha.sh (12s, then failed) test-beta.sh (11s, could not be run again)"
+assert_contains "the table marks the one that failed" "$out" "test-alpha.sh  >= per-file budget, failed when run again"
+assert_contains "and the one that could not be run" "$out" "test-beta.sh  >= per-file budget, could not be run again"
+
+write_retried test-alpha.sh=12 test-beta.sh=11 test-gamma.sh=1 -- test-alpha.sh=4
+out="$(run_retried)"
+assert "a slow file that did not run again fails beside one that did" 1 $?
+assert_contains "the failure names the file that did not run again" "$out" "per-file budget of 10s: test-beta.sh (11s)"
+assert_not_contains "the failure does not name the one that did" "$out" "FAIL: file(s) at or over the per-file budget of 10s: test-alpha.sh"
+assert_contains "the one that did is still reported" "$out" "test-alpha.sh (12s, then 4s)"
+
+write_budget "$tmp/budget.yml" 10 4
+write_retried test-alpha.sh=12 test-beta.sh=1 test-gamma.sh=1 -- test-alpha.sh=4
+out="$(run_retried)"
+assert "the mean still fails beside a file that ran again" 1 $?
+write_budget "$tmp/budget.yml" 10 30
+write_report "$tmp/r1.tsv" 20 test-alpha.sh=12 test-beta.sh=2
+printf 'retry\ttest-alpha.sh\t4\n' >>"$tmp/r1.tsv"
+write_report "$tmp/r2.tsv" 8 test-gamma.sh=3
+out="$(run_multi --report "$tmp/r1.tsv" --report "$tmp/r2.tsv")"
+assert "so does the slowest shard" 1 $?
+assert_contains "the failure names the shard alone" "$out" "FAIL: slowest shard wall-clock 20s"
+
+# A retry row the gate cannot place is a report it cannot trust.
+write_retried test-alpha.sh=12 test-beta.sh=1 test-gamma.sh=1 -- test-delta.sh=4
+out="$(run_retried)"
+assert "a retry of a file the report does not hold fails closed" 2 $?
+assert_contains "the message names that file" "$out" "test-delta.sh"
+write_retried test-alpha.sh=12 test-beta.sh=1 test-gamma.sh=1 -- test-alpha.sh=4 test-alpha.sh=5
+run_retried >/dev/null
+assert "a file retried twice fails closed" 2 $?
+write_retried test-alpha.sh=12 test-beta.sh=1 test-gamma.sh=1 -- test-alpha.sh=soon
+run_retried >/dev/null
+assert "a retry with neither a number nor a known word fails closed" 2 $?
+write_report "$tmp/r1.tsv" 5 test-alpha.sh=12 test-beta.sh=2
+write_report "$tmp/r2.tsv" 8 test-gamma.sh=3
+printf 'retry\ttest-alpha.sh\t4\n' >>"$tmp/r2.tsv"
+run_multi --report "$tmp/r1.tsv" --report "$tmp/r2.tsv" >/dev/null
+assert "a retry in another shard's report fails closed" 2 $?
+
 # Argument handling.
 out="$(run_check --mode ci --bogus)"
 assert "an unknown option fails closed" 2 $?
@@ -844,6 +927,10 @@ gate_script="$(cat "$REPO_ROOT/scripts/ci-check-gate.sh")"
   assert_contains "the check job passes each report as --report" "$check_block" 'set -- "$@" --report "$r"'
   assert_contains "the test job runs one shard of the suite" "$test_block" 'mise run test -- --shard "$SHARD/$SHARDS"'
   assert_contains "the shard count comes from the matrix" "$test_block" 'SHARDS: ${{ strategy.job-total }}'
+  assert_contains "each shard runs slow files the pull request does not change once more" "$test_block" \
+    '/bin/bash scripts/retry-slow-tests.sh --base "origin/$BASE_REF"'
+  assert_contains "the second times join the shard's own report" "$test_block" '--report "$RUNNER_TEMP/timing-report.tsv"'
+  assert_contains "a push to main runs no file again" "$test_block" "if: github.event_name == 'pull_request'"
   assert_contains "each shard logs its runner's speed" "$test_block" 'run: /bin/sh scripts/ci-runner-speed.sh'
   assert_contains "each shard uploads its timing report" "$test_block" 'name: timing-report-${{ matrix.shard }}'
   assert_contains "the lint job runs every gate but the suite and the core jobs' gates" "$lint_block" "mise run check:non-test"

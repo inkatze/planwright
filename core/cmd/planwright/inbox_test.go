@@ -10,8 +10,10 @@ import (
 // REQ-E1.13: the doctor prints a raised failure until its verb next succeeds
 // for the session kind it was refused for.
 func TestTheDoctorPrintsARefusedVerbUntilItSucceeds(t *testing.T) {
+	t.Parallel()
 	root := settingsRoot(t)
 	dir := filepath.Join(t.TempDir(), "core")
+	freshStore(t, dir, fixed, 1)
 	s, err := openStore(t.Context(), fixed, root, dir)
 	if err != nil {
 		t.Fatal(err)

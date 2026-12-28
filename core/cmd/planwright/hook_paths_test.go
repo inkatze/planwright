@@ -105,6 +105,7 @@ func TestAWritePathIsFollowedToWhereItLands(t *testing.T) {
 // logged as the floor judges where it lands, and a plain file's links are
 // resolved, so the engine does not ask about them.
 func TestTheHookJudgesAWriteWhereItLands(t *testing.T) {
+	t.Parallel()
 	dir := resolved(t, t.TempDir())
 	if err := os.Mkdir(filepath.Join(dir, ".claude"), 0o700); err != nil {
 		t.Fatal(err)
@@ -117,6 +118,7 @@ func TestTheHookJudgesAWriteWhereItLands(t *testing.T) {
 		t.Fatal(err)
 	}
 	store := filepath.Join(t.TempDir(), "store")
+	freshStore(t, store, fixed, 1)
 	root := settingsRoot(t)
 	write := func(file string) string {
 		return `{"session_id":"0ad12689-b3de-45f7-9020-92a59831d172","tool_name":"Write","cwd":"` + dir +

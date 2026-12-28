@@ -15,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/inkatze/planwright/core/internal/admission"
 	"github.com/inkatze/planwright/core/internal/call"
 	"github.com/inkatze/planwright/core/internal/clock"
 	"github.com/inkatze/planwright/core/internal/corpus"
@@ -35,6 +36,7 @@ import (
 	"github.com/inkatze/planwright/core/internal/shadow"
 	stepmachine "github.com/inkatze/planwright/core/internal/steps"
 	"github.com/inkatze/planwright/core/internal/store"
+	"github.com/inkatze/planwright/core/internal/tiers"
 )
 
 // stdin and executablePath are seams a test stands in for.
@@ -303,7 +305,7 @@ func rulesInForce(root string) func(ctx context.Context, slice, judged string) (
 				return "", err
 			}
 			return r.Digest, nil
-		case sandbox.Slice.Name, service.Slice.Name, stepmachine.Slice.Name, readiness.Slice.Name, reviewloop.Slice.Name, sessions.Slice.Name, records.Slice.Name:
+		case sandbox.Slice.Name, service.Slice.Name, stepmachine.Slice.Name, readiness.Slice.Name, reviewloop.Slice.Name, sessions.Slice.Name, admission.Slice.Name, tiers.Slice.Name, records.Slice.Name:
 			return "", nil
 		}
 		return "", fmt.Errorf("no rules are known for slice %s", slice)

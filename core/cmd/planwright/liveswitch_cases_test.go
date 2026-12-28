@@ -72,6 +72,7 @@ func TestAnEarlyGoLiveRefusedByItsSettingNamesNoRecord(t *testing.T) {
 
 // Each usage error says what was wrong as well as the usage.
 func TestEachUsageErrorSaysWhy(t *testing.T) {
+	t.Parallel()
 	dir, _ := switchStore(t, newClock())
 	for _, c := range []struct {
 		args []string

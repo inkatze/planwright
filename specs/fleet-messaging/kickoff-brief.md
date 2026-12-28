@@ -2008,3 +2008,47 @@ REQ, D-ID, or `Done when:` condition changes meaning.
 Class: expression-only
 Anchor: `e12059fc38a9bd26c2286929c62f775c9d2e7a56` — computed as
 `scripts/spec-anchor.sh specs/fleet-messaging`
+
+### Amendment 2 (drafted and signed off 2026-12-26, expression-only) — what the tower command-guard sees of a seam's launch
+
+Anchor re-review: pending
+
+**Trigger.** The command guards read the session options of some launch calls
+before they approve them, so D-19 states its own ground: what the tower
+guard sees of a seam's launch, when it approves the call, and when the call
+can go to the permission prompt.
+
+**Delta.** D-19's guard sentences; what the guard sees, in the same words,
+in Tasks 3 and 4 and the REQ-F1.1 test-spec entry. D-19's decision,
+REQ-B1.1's and Task 4's wholesale approval of the tower launchers, and every
+`Done when:` condition stand. Section 8 above and the changelog's earlier
+entries stay as the record of their time.
+
+**The operator's answer (2026-12-26, relayed through mission control).** The
+note goes with fleet-hardening's launch-line sentence, in the same walk, in
+this wording: "A tower still starts workers and its own replacement the
+normal way without asking; the plan now also says that a launch with other
+extra options can ask first." That is an answer on the wording and no
+sign-off; the text above is not signed.
+
+**Sign-off** (2026-12-26, the operator's own pick, relayed through mission
+control). Answer: "Sign it", for commit
+`ecf83b3449698136fdc15451bbb63af2f2a247de`. It came after the answer on the
+wording above, and signs the text of that commit and nothing else.
+
+The class is the one the question prepared for the operator stated: a change
+of wording only, with no decision, requirement or task changed. An
+expression-only change needs no lens review; the diff was read once in full
+and nothing in it was changed.
+
+Recording the sign-off moved `Last reviewed:` to 2026-12-26 on the four spec
+files, each touched by this amendment, and changed no other text in them. The
+question did not mention the dates; the signed commit's entry listed them as
+part of the sign-off.
+
+**Cites the changelog line:** the 2026-12-26 `## Changelog` entry in
+`specs/fleet-messaging/requirements.md` ("Amendment 2").
+
+Class: expression-only
+Anchor: `098f14d2d14c7a33ebb3da91acd80cbddb1a76b0` — computed as
+`scripts/spec-anchor.sh specs/fleet-messaging`

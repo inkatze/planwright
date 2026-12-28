@@ -10,6 +10,7 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -71,12 +72,16 @@ exec '`+toolchain+`' "$@"
 	return filepath.Join(out, "planwright-"+version+"-"+host)
 }
 
-// put appends text to the file at path, creating it and its directory.
+// put appends text to the file at path, creating it and its directory. No
+// process starts while the file is open: one that inherited it would keep an
+// executable written here busy.
 func put(t *testing.T, path, text string) {
 	t.Helper()
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		t.Fatal(err)
 	}
+	syscall.ForkLock.RLock()
+	defer syscall.ForkLock.RUnlock()
 	f, err := os.OpenFile(path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
 	if err != nil {
 		t.Fatal(err)
@@ -127,12 +132,18 @@ func (tr trial) call(t *testing.T, bin, payload string) string {
 // an hour's window.
 func (tr trial) with(t *testing.T, now time.Time, f func(*store.Store, *liveswitch.Mechanism) error) {
 	t.Helper()
+	tr.over(t, registered, now, f)
+}
+
+// over is with over the slices given.
+func (tr trial) over(t *testing.T, own []liveswitch.Slice, now time.Time, f func(*store.Store, *liveswitch.Mechanism) error) {
+	t.Helper()
 	s, err := store.Open(t.Context(), store.Options{Dir: tr.dir, BusyTimeout: 5 * time.Second, Snapshots: 1, Clock: clock.NewFake(now)})
 	if err != nil {
 		t.Fatal(err)
 	}
 	m, err := liveswitch.New(s, liveswitch.Options{
-		Slices:      registered,
+		Slices:      own,
 		Window:      func(context.Context, string) (time.Duration, error) { return time.Hour, nil },
 		EarlyGoLive: func(context.Context) (string, error) { return liveswitch.EarlyOff, nil },
 		MustAllow:   func() (string, error) { return "", nil },
@@ -170,15 +181,13 @@ func (tr trial) goLive(t *testing.T) {
 	t.Helper()
 	sw := tr.read(t, question.Slice)
 	code, _, _ := strings.Cut(strings.TrimPrefix(sw.Version, "code "), ";")
-	old := registered
-	defer func() { registered = old }()
-	registered = slices.Clone(old)
-	for i := range registered {
-		if registered[i].Name == question.Slice {
-			registered[i].Code = code
+	own := slices.Clone(registered)
+	for i := range own {
+		if own[i].Name == question.Slice {
+			own[i].Code = code
 		}
 	}
-	tr.with(t, sw.Window.Opened.Add(time.Hour), func(_ *store.Store, m *liveswitch.Mechanism) error {
+	tr.over(t, own, sw.Window.Opened.Add(time.Hour), func(_ *store.Store, m *liveswitch.Mechanism) error {
 		out, err := m.Evaluate(t.Context(), question.Slice)
 		if err == nil && len(out.Flips) != 1 {
 			err = fmt.Errorf("the closed clean window turned nothing on: %+v", out)
@@ -208,11 +217,13 @@ const shellCall = `{"session_id":"0ad12689-b3de-45f7-9020-92a59831d172","hook_ev
 // source tree by the release's build, and the question check's sessions run
 // it over one store.
 func TestAWindowFollowsItsSlicesOwnCode(t *testing.T) {
+	t.Parallel()
 	const pkg = "core/internal/question/"
 	trees := t.TempDir()
 	base := released(t, filepath.Join(trees, "a"), "1.2.3", nil)
 
 	t.Run("a release that leaves the check alone", func(t *testing.T) {
+		t.Parallel()
 		other := released(t, filepath.Join(trees, "elsewhere", "b"), "2.0.0", map[string]string{
 			"core/internal/shadow/shadow.go":   "\n// Another release changed this package.\nvar _ = \"changed\"\n",
 			"core/internal/floor/more_test.go": "package floor\n",
@@ -260,6 +271,7 @@ func TestAWindowFollowsItsSlicesOwnCode(t *testing.T) {
 	})
 
 	t.Run("a development build of the same tree", func(t *testing.T) {
+		t.Parallel()
 		dev, rel := newTrial(t), newTrial(t)
 		dev.call(t, compile(t, ""), twoAsks)
 		rel.call(t, base, twoAsks)
@@ -269,6 +281,7 @@ func TestAWindowFollowsItsSlicesOwnCode(t *testing.T) {
 	})
 
 	t.Run("a release that changes only a judging package", func(t *testing.T) {
+		t.Parallel()
 		judge := released(t, filepath.Join(trees, "j"), "1.2.3", map[string]string{"core/internal/floor/floor.go": "\n// A comment.\n"})
 		tr := newTrial(t)
 		tr.call(t, base, twoAsks)
@@ -326,6 +339,7 @@ func TestAWindowFollowsItsSlicesOwnCode(t *testing.T) {
 			}
 		}
 		t.Run(change.name, func(t *testing.T) {
+			t.Parallel()
 			t.Run("restarts an open clean window", func(t *testing.T) {
 				tr, then := begin(t)
 				tr.call(t, change.before, twoAsks)

@@ -580,6 +580,27 @@ docs — `https://code.claude.com/docs/en/hooks.md` — not model memory).
 
 Signed off: 2026-07-14
 
+### Task 16 execution research notes (2026-12-26)
+
+Appended by `/execute-task` per REQ-D1.5/REQ-E1.3. Research scoping, declared
+light per `proportionality`: the reader only reads and nothing acts on it yet.
+Sources: Claude Code's documentation (environment variables, network
+configuration), proc(5), the macOS `ps`, and readings of real sessions. The
+figures stand in `docs/fleet.md`, "Processor time of a session".
+
+- **The longest model request has no single figure.** The documentation bounds
+  the wait for an answer to begin and the silence inside one, not the length of
+  a started streaming answer. The span outlasts both bounds. Left open: whether
+  a session that receives a long answer uses processor time in every span.
+- **States not seen on macOS.** Only idle sessions ran there, so the waits on a
+  prompt and on a command are measured on Linux alone.
+- **"No processor time" from a process that wants to run.** A runnable process
+  that shows no rise is starved, not silent, so it answers `unknown`
+  (REQ-H1.5's cause the mechanism can see), as does any state the reader does
+  not know.
+- **Exit codes.** Read strictly, "no exit code equals `dead`" leaves no use for
+  0, so a printed reading exits non-zero too.
+
 ### Task 17 execution research notes (2026-12-26)
 
 Appended by `/execute-task` per REQ-D1.5/REQ-E1.3. Depth: measured, since the

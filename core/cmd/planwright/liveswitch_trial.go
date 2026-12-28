@@ -33,10 +33,12 @@ const rulingsLimit = time.Minute
 // rulingsForge is the forge the rulings are read from; a test stands in for
 // it.
 var rulingsForge = func() rulings.Forge {
-	//nolint:gocritic // unlambda: gh is given other arguments, with the host named
-	return forge.NewGH(func(ctx context.Context, stdin []byte, args ...string) ([]byte, error) {
-		return gh(ctx, stdin, onHost(args)...)
-	})
+	return forge.NewGH(ghOnHost)
+}
+
+// ghOnHost runs gh with the forge's host named.
+func ghOnHost(ctx context.Context, stdin []byte, args ...string) ([]byte, error) {
+	return gh(ctx, stdin, onHost(args)...)
 }
 
 // onHost names the forge's host on an API request, so the environment picks
