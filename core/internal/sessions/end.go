@@ -238,6 +238,31 @@ func shared(all []proc.Info, children map[int][]proc.Info, carries, anothers fun
 	return out
 }
 
+// handlesOf are the handles the worker's processes carry. A process that is no
+// session's carries the handle of whichever session started it, and so does
+// what it started.
+func handlesOf(host proc.Host, byPID map[int]proc.Info, handle string, recorded []store.Process) []string {
+	handles := []string{"", handle}
+	for _, r := range recorded {
+		if p, there := byPID[r.PID]; there && p.Start == r.Start {
+			marker, _ := host.Env(p.PID, HandleVar)
+			handles = append(handles, marker)
+		}
+	}
+	return handles
+}
+
+// mayBeShared says whether a process of the worker's is left once another's
+// runs under it: one that carries the worker's handle, or was told to end, and
+// is not a recorded process the worker is known by.
+func mayBeShared(host proc.Host, p proc.Info, handle string, recorded []store.Process) bool {
+	if i := slices.IndexFunc(recorded, func(r store.Process) bool { return r.ID == p.ID }); i >= 0 {
+		return recorded[i].Kind == store.ProcessTold
+	}
+	marker, _ := host.Env(p.PID, HandleVar)
+	return handle != "" && marker == handle
+}
+
 // belonging sorts out whose each process is. A worker's are the recorded
 // ones, the ones in a group a recorded one leads, the ones carrying the
 // worker's handle, the ones already known as its, and whatever any of these
@@ -252,29 +277,14 @@ func belonging(host proc.Host, all []proc.Info, handle string, recorded []store.
 		children[p.PPID] = append(children[p.PPID], p)
 	}
 	var b belongings
-	// A process that is no session's carries the handle of whichever session
-	// started it, and so does what it started.
-	handles := []string{"", handle}
-	for _, r := range recorded {
-		if p, there := byPID[r.PID]; there && p.Start == r.Start {
-			marker, _ := host.Env(p.PID, HandleVar)
-			handles = append(handles, marker)
-		}
-	}
+	handles := handlesOf(host, byPID, handle, recorded)
 	kept := spared(all, children, keep, recorded)
 	anothers := func(p proc.Info) bool {
 		marker, _ := host.Env(p.PID, HandleVar)
 		return kept[p.PID] || !slices.Contains(handles, marker)
 	}
 	left := shared(all, children, func(p proc.Info) bool {
-		if kept[p.PID] {
-			return false
-		}
-		if i := slices.IndexFunc(recorded, func(r store.Process) bool { return r.ID == p.ID }); i >= 0 {
-			return recorded[i].Kind == store.ProcessTold
-		}
-		marker, _ := host.Env(p.PID, HandleVar)
-		return handle != "" && marker == handle
+		return !kept[p.PID] && mayBeShared(host, p, handle, recorded)
 	}, func(p proc.Info) bool {
 		marker, _ := host.Env(p.PID, HandleVar)
 		return !slices.Contains(handles, marker)
