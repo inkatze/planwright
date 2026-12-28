@@ -127,6 +127,11 @@ plans_ref() {
   git -C "$top" symbolic-ref --quiet HEAD 2>/dev/null
 }
 
+# absent <spec>: whether the default branch can be listed and holds no such plan.
+absent() {
+  listed=$(git -C "$top" ls-tree "$ref" -- "$rel$1/requirements.md" 2>/dev/null) && [ -z "$listed" ]
+}
+
 # plan_status <spec>: set status to what the default branch says; empty for a
 # plan it does not hold.
 plan_status() {
@@ -146,7 +151,7 @@ plan_status() {
       # No anchor: the plan is not there, or whether it is cannot be told.
       if [ "$posture" = plain ]; then
         [ -e "$root/$1/requirements.md" ] || return 0
-      elif ref=$(plans_ref) && listed=$(git -C "$top" ls-tree "$ref" -- "$rel$1/requirements.md" 2>/dev/null) && [ -z "$listed" ]; then
+      elif ref=$(plans_ref) && absent "$1"; then
         return 0
       fi
       unread "the default branch could not be read for $1 ($(tail -n 1 "$tmp/err" | cut -c1-200))"
@@ -157,7 +162,10 @@ plan_status() {
   if [ "$posture" != plain ]; then
     case $ref in '' | -* | *[!A-Za-z0-9._/-]*) unread "the default branch has a name that cannot be used" ;; esac
     requirements=$tmp/requirements.md
-    git -C "$top" show "$ref:$rel$1/requirements.md" >"$requirements" 2>/dev/null || return 0
+    git -C "$top" show "$ref:$rel$1/requirements.md" >"$requirements" 2>/dev/null || {
+      ! absent "$1" || return 0
+      unread "the default branch could not be read for $1"
+    }
   fi
   status=$(spec_parse_header_value "$requirements" Status 2>/dev/null) || status=''
   case $status in
