@@ -38,6 +38,8 @@ cleanup() {
         stop "$(basename "$d")" --grace 1 >/dev/null 2>&1 || :
     done
   done
+  # A case may have been stopped with a directory of its own made read-only.
+  chmod -R u+rwX "$tmp" 2>/dev/null || :
   rm -rf "$tmp"
 }
 trap cleanup EXIT

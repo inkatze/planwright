@@ -154,6 +154,7 @@ wait_done "$NAME"
 sent worker docs:reason --reason "zebra crossing"
 [ "$RC" = 0 ] && grep -qx "reason-held$TAB$NAME" "$reg/$NAME" && grep -qx "reason${TAB}-" "$reg/$NAME" \
   && ok "of a reason, its row there says which launch holds it" || fail "a reason sent: exit $RC: $ERR"
+grep -q zebra "$tmp/sent" && fail "the reason's words were sent" || ok "and its words are not sent"
 wait_done "$NAME"
 ml retire "$NAME"
 [ "$RC" = 0 ] || fail "fixture: the retire failed: $ERR"
@@ -161,15 +162,16 @@ sent worker docs:reason
 [ "$RC" = 0 ] && grep -qx "reason-held$TAB$NAME" "$reg/$NAME" && ok "and so does its relaunch's" || fail "a relaunch of it: exit $RC: $ERR"
 wait_done "$NAME"
 # Regular files alone: a grep over the fleet home would wait on a session's pipe.
-[ -z "$(find "$fleet" "$tmp/far-store" "$tmp/sent" -type f -exec grep -l zebra {} +)" ] && ok "with none of its words there" \
+[ -z "$(find "$fleet" "$tmp/far-store" -type f -exec grep -l zebra {} +)" ] && ok "with none of its words there" \
   || fail "the reason's words reached the other host"
 grep -q "zebra crossing" "$tmp/near-store/decisions.jsonl" && ok "which stay readable here" || fail "the words are not in this host's log"
 
 # A record that cannot be read here is said, and no word is sent.
 mv "$tmp/near-store" "$tmp/near-store.away" && : >"$tmp/near-store"
+rm -f "$tmp/sent"
 sent worker demo:task-1
 case $ERR in *"could not read whether it dispatched demo:task-1"*) ok "a record this host cannot read is said" ;; *) fail "an unreadable record: exit $RC: $ERR" ;; esac
-grep -q -- --dispatched "$tmp/sent" && fail "a word was sent without a record" || ok "and no word is sent for it"
+[ -s "$tmp/sent" ] && ! grep -q -- --dispatched "$tmp/sent" && ok "and the launch is sent with no word" || fail "without a record: $(cat "$tmp/sent" 2>&1)"
 rm "$tmp/near-store" && mv "$tmp/near-store.away" "$tmp/near-store"
 # With no core to ask, nothing has read the scope yet.
 c1=$(printf '\233')
