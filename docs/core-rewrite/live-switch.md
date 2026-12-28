@@ -280,12 +280,12 @@ the hook, it migrates an older store and keeps its settings snapshot there.
   turn, over the one slice named, and prints one line for it: what it did and
   why (`turned on everywhere: ...`, `turned on for program <p> only: ...`,
   `raised for Task <t>'s Awaiting input: ...`, `no change: <why>`), or
-  `not judged this turn` when the window's setting or the opened store could not
-  be read or its switch could not be written, the error on stderr saying why. A
-  store that cannot be opened prints only the error, as does a turn over the
-  launch rules whose switch, window's setting or tasks in flight could not be
-  read. A turn naming no slice is refused. A window already raised
-  is said again at every turn while it stays open; the `operator-report` event
+  `not judged this turn` when the window's setting could not be read or its
+  switch could not be written, the error on stderr saying why. A store that
+  cannot be opened, or a slice's switch that cannot be read, prints only the
+  error, as does a turn over the launch rules whose window's setting or tasks in
+  flight could not be read. A turn naming no slice is refused. A window already
+  raised is said again at every turn while it stays open; the `operator-report` event
   is the durable copy, and the session running the go-live task records the
   entry.
 - `planwright live-switch on|off|trial <slice> --approval <id>` runs `Act`:
