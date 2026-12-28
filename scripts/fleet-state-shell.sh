@@ -256,6 +256,13 @@ fi
 # shellcheck source=scripts/lock-lib.sh
 . "$script_dir/lock-lib.sh"
 
+if [ ! -r "$script_dir/registry-row-lib.sh" ]; then
+  printf '%s\n' "fleet-state.sh: registry-row-lib.sh is missing or unreadable (broken install)" >&2
+  exit 2
+fi
+# shellcheck source=scripts/registry-row-lib.sh
+. "$script_dir/registry-row-lib.sh"
+
 # The overlay identifier charset (REQ-E1.2, REQ-A1.8), matching
 # resolve-overlay-root.sh: a kebab token, no uppercase, no traversal segments,
 # no leading dash, at most 64 chars. Used for the plugin-namespace `name` that
@@ -546,19 +553,6 @@ latest_record() {
   [ -f "$1" ] || return 0
   awk -F'\t' -v w="$2" '($2 "") == (w "") { l = $0 } END { if (l != "") print l }' "$1"
 }
-
-# ROW_KIND: the awk function kind(), what a worker's last row is: `absent`,
-# `live`, `closed`, or `torn` for one with no time or scope or of a width the
-# store never wrote.
-# shellcheck disable=SC2016 # an awk program: the $ names are awk's
-ROW_KIND='
-  function kind() {
-    if (NF == 0) return "absent"
-    if ($1 !~ /^[0-9]+$/ || length($1) > 18) return "torn"
-    if ($3 !~ /^[A-Za-z0-9._=@:-]+$/ || $3 == "." || $3 == ".." || length($3) > 128) return "torn"
-    if (NF == 8 && $8 == "closed") return "closed"
-    return (NF == 3 || NF == 7 || NF == 9) ? "live" : "torn"
-  }'
 
 # record_state <row> <fields> — how a worker's last row stands against the
 # six fields a caller would write: `absent`, `torn`, `live-same`, `live-other`,

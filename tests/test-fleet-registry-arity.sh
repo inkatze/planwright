@@ -21,6 +21,9 @@
 #   a6  fleet-messaging.sh: notice-read matches the nine-column row by its
 #       name column, finds no name in the shorter rows, and binds the last
 #       record (send --to-worker's inbox column: tests/test-fleet-messaging.sh)
+#   a7  the status, the reconcile and the stuck detector over a last row that
+#       cannot be read: listed, left as it is with the pass degraded, and
+#       reported as malformed; never taken for a retirement
 #
 # Runs standalone under /bin/bash (the bash 3.2 floor).
 set -u
@@ -223,6 +226,44 @@ rc=0
 run "$h" /bin/sh "$SC/fleet-messaging.sh" notice-read n9 >/dev/null 2>&1 || rc=$?
 [ "$rc" = 2 ] || fail "a6: notice-read matched a name only an older record carries (exit $rc)"
 [ "$fails" = "$f0" ] && ok "a6 fleet-messaging.sh reads the name column by position"
+
+# --- a7 -----------------------------------------------------------------------
+f0=$fails
+h=$tmp/fleet-a7
+mkdir -p "$h/dispatch-markers"
+chmod 700 "$h"
+tail7="-${TAB}headless-oneshot${TAB}$tmp/sd${TAB}process $dead"
+for torn in "x${TAB}w${TAB}s$TAB$tail7${TAB}closed" \
+  "1234567890123456789${TAB}w${TAB}s$TAB$tail7${TAB}closed" \
+  "10${TAB}w${TAB}..$TAB$tail7${TAB}closed" \
+  "x${TAB}w${TAB}s$TAB$tail7" \
+  "10${TAB}w${TAB}s$TAB$tail7${TAB}open" \
+  "10${TAB}w${TAB}s$TAB$tail7$TAB-$TAB-${TAB}closed"; do
+  printf '%s\n' "$torn" >"$h/registry"
+  printf 'w\ts\t%s\n' "$tail7" >"$h/dispatch-markers/w"
+  cp "$h/dispatch-markers/w" "$tmp/marker"
+  out=$(run "$h" /bin/sh "$SC/fleet-status.sh" merge 2>/dev/null) || fail "a7: fleet-status merge exited non-zero"
+  [ -n "$(line "$out" worker w)" ] || fail "a7: the status does not list the worker of the row '$torn'"
+  out=$(run "$h" /bin/sh "$SC/fleet-stuck-detector.sh" scan 2>/dev/null) || fail "a7: the scan exited non-zero"
+  [ -n "$(line "$out" worker w)" ] || fail "a7: the scan does not name the worker of the row '$torn'"
+  printf '%s\n' "$out" | grep -q "^anomaly${TAB}w${TAB}registry-malformed\$" \
+    || fail "a7: the scan does not report the row '$torn': $out"
+  out=$(run "$h" /bin/sh "$SC/fleet-registry-reconcile.sh" 2>"$tmp/err") || fail "a7: the reconcile exited non-zero"
+  case $out in
+    *"${TAB}healed=0${TAB}retired=0$TAB"*"${TAB}status=degraded") ;;
+    *) fail "a7: the reconcile over the row '$torn' said: $out" ;;
+  esac
+  grep -q "row of 'w' cannot be read" "$tmp/err" || fail "a7: the reconcile gave no reason: $(cat "$tmp/err")"
+  [ "$(cat "$h/registry")" = "$torn" ] || fail "a7: the reconcile left: $(cat "$h/registry")"
+  cmp -s "$h/dispatch-markers/w" "$tmp/marker" || fail "a7: the reconcile did not leave the marker as it was"
+done
+# A retirement that can be read still takes the worker off both lists.
+printf '10\tw\ts\t%s\tclosed\n' "$tail7" >"$h/registry"
+out=$(run "$h" /bin/sh "$SC/fleet-status.sh" merge 2>/dev/null) || fail "a7: fleet-status merge exited non-zero"
+[ -z "$(line "$out" worker w)" ] || fail "a7: the status lists a retired worker"
+out=$(run "$h" /bin/sh "$SC/fleet-stuck-detector.sh" scan 2>/dev/null) || fail "a7: the scan exited non-zero"
+[ -z "$(line "$out" worker w)" ] || fail "a7: the scan names a retired worker"
+[ "$fails" = "$f0" ] && ok "a7 no reader takes a row it cannot read for a retirement"
 
 if [ "$fails" -ne 0 ]; then
   echo "FAIL: test-fleet-registry-arity.sh ($fails)" >&2
