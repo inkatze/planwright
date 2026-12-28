@@ -72,6 +72,8 @@ type rulesCall struct {
 	dry   bool
 	// launched says the launcher judged this launch already and hands it on.
 	launched bool
+	// handed says that given is what the launcher's row says of it.
+	handed bool
 	// started says the launch is made, and is only watched.
 	started bool
 	// queuedAs is the launch its queue entry must be of.
@@ -238,6 +240,7 @@ func (r *rulesCall) handedOn() {
 	r.launched = true
 	if p := rowPurpose(row); r.given.None() && p.Check() == nil {
 		r.given = stated(p)
+		r.handed = !r.given.None()
 	}
 	if launchProgram.MatchString(row["program"]) {
 		r.ask.Program = row["program"]
@@ -443,9 +446,16 @@ func (r *rulesCall) read(ctx context.Context, st *store.Store, serr error) launc
 		a.Queued = true
 	}
 	a.Given = r.given
+	recorded := !a.Queued && serr == nil && r.recorded(ctx, st)
+	if recorded {
+		a.Given = launchrules.Purpose{}
+	}
 	j := launchrules.Judge(ctx, a, launchrules.Reads{
 		List: r.listing,
 		Taken: func(ctx context.Context) (launchrules.Purpose, error) {
+			if recorded {
+				return r.given, nil
+			}
 			if serr != nil {
 				return launchrules.Purpose{}, serr
 			}
@@ -461,6 +471,16 @@ func (r *rulesCall) read(ctx context.Context, st *store.Store, serr error) launc
 	})
 	r.judgeTask(ctx, &j, st, serr)
 	return j
+}
+
+// recorded says that what the launcher's row says this launch is for is what is
+// on record for it, so it is taken and not checked again.
+func (r *rulesCall) recorded(ctx context.Context, st *store.Store) bool {
+	if !r.handed {
+		return false
+	}
+	p, err := launchrules.RecordedPurpose(ctx, st, launchrules.Launch{Name: r.ask.Name})
+	return err == nil && p == r.given
 }
 
 // raise raises an event for each input that could not be read. A launch of no

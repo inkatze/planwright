@@ -43,8 +43,9 @@ plain text, at most 1000 bytes; one without a letter or a digit is none.
 
 A relaunch, or a launch onto a branch or an open pull request, takes the
 purpose last recorded for that work, and a session started by another takes its
-starter's. What is so taken is not checked against the list again, and stands
-where the list cannot be read. A mission control has no purpose of its own to
+starter's. So does the script a launcher hands its launch on to, where its row
+says what is on record for it. What is so taken is not checked against the list
+again, and stands where the list cannot be read. A mission control has no purpose of its own to
 hand on, so what it starts says one.
 
 ### The goals list
