@@ -770,7 +770,7 @@ func TestALateMessageFollowsTheProgramsName(t *testing.T) {
 // does any other.
 func TestAQuestionOutlivesARetiredRegistryRow(t *testing.T) {
 	s, ctx, rt := desk(t), t.Context(), routing("hub")
-	people{t, s}.registered("rw", "mc", process(100, "a"))
+	people{t, s}.registered("rw", process(100, "a"))
 	q := s.types(t, "rw", "Which port is it?")
 	if err := errors.Join(s.CloseQuestion(ctx, rt, q.ID, "rw"), s.EndTurn(ctx, rt, ledgerOf, "rw", 10, "transcript:7"),
 		s.Mirror(ctx, table{}, Mirrored{ID: "rw", Closed: true})); err != nil {
