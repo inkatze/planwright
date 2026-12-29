@@ -226,3 +226,45 @@ func TestALaunchIsBriefedByTheLiveLedger(t *testing.T) {
 		t.Errorf("with the ledger off: %q, %v", got, err)
 	}
 }
+
+// REQ-E1.19, REQ-E1.18, REQ-H1.5: while the ledger is off, the core's turn
+// raises neither an open request past its window nor a follow-up that is due,
+// with the session path in its trial or on. The same rows are raised once the
+// ledger is on.
+func TestATurnRaisesNothingWhileTheLedgerIsOff(t *testing.T) {
+	h := newHost(t)
+	ctx, s := t.Context(), h.open()
+	h.must(s.RegisterSelf(ctx, store.Session{ID: "mc", Type: "mission-control", Program: "alpha"}))
+	_, err := s.Capture(ctx, store.Routing{}, store.Ledger{Mode: store.LedgerLive},
+		store.Arrival{Session: "mc", Sender: store.Operator, Kind: store.FromOperator, Words: "Move the card."})
+	h.must(err)
+	h.must(s.OpenProduct(ctx, store.WorkProduct{Kind: store.FollowUp, ID: "f-1", Program: "alpha", Text: "Look again.", Day: h.clock.Now().Add(time.Minute)}))
+	h.clock.Advance(time.Hour)
+	db := storeDB(t, h.dir)
+	ledgerIs := func(state string) {
+		t.Helper()
+		_, err := db.ExecContext(ctx, `INSERT INTO live_switches (slice, state, at, version) VALUES (?,?,0,?)
+			ON CONFLICT(slice) DO UPDATE SET state=excluded.state`, ledger.Slice.Name, state, "code "+ledger.Code)
+		h.must(err)
+	}
+	raised := func() (n int) {
+		t.Helper()
+		h.want(h.clock, "sessions", "turn")
+		h.must(db.QueryRowContext(ctx, "SELECT count(*) FROM inbox_items WHERE kind IN ('request','follow-up')").Scan(&n))
+		return n
+	}
+	ledgerIs("off")
+	for _, path := range []string{"in its trial", "on"} {
+		if path == "on" {
+			h.turnOn()
+		}
+		if n := raised(); n != 0 || h.pushes() != nil {
+			t.Errorf("the session path %s: a turn with the ledger off raised %d items and pushed %q", path, n, h.pushes())
+		}
+		h.clock.Advance(time.Hour)
+	}
+	ledgerIs("on")
+	if n := raised(); n < 2 {
+		t.Errorf("a turn with the ledger on raised %d items, want the request and the follow-up", n)
+	}
+}

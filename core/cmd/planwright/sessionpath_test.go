@@ -53,7 +53,7 @@ func newHost(t *testing.T) *fleetHost {
 	stubs := map[string]string{
 		"resolve-config-knob.sh": `case "$*" in
 *core_collection_interval*) echo 15m ;; *core_collection_raise_after*) echo 16 ;; *core_collection_idle*) echo 1d ;;
-*core_redelivery_interval*) echo 5m ;; *escalation_window*) echo 15m ;; *escalation_hub*) echo none ;; *duration*) echo 5s ;; *) echo 7 ;; esac`,
+*request_*hold*|*request_handover_refusal*) echo shadow ;; *core_redelivery_interval*) echo 5m ;; *escalation_window*) echo 15m ;; *escalation_hub*) echo none ;; *duration*) echo 5s ;; *) echo 7 ;; esac`,
 		"mc-program.sh":              `case "$1" in list) printf 'alpha\nbeta\n' ;; get) echo '` + base + `/home' ;; esac`,
 		"resolve-installed-roots.sh": `echo "$2"`,
 		"fleet-attention.sh":         `[ ! -e '` + h.pushed + `.refuse' ] || exit 1; printf '%s\n' "$*" >>'` + h.pushed + `'`,
