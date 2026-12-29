@@ -355,9 +355,10 @@ func TestACheckoutsRulesDoNotEnterTheStore(t *testing.T) {
 // The shell and the core take the same handles for a session.
 func TestASessionIsNamedAsTheShellNamesIt(t *testing.T) {
 	d, _ := newSuccession(t)
-	for name, want := range map[string]int{"mc@host:2": exitOK, "_mc=2": exitOK, "-": exitOK, "-mc": exitUsage, "a b": exitUsage} {
-		if rc, _, errw := d.handover("brief", "--program", "alpha", "--session="+name); rc != want {
-			t.Errorf("%q: exit %d, %q; want %d", name, rc, errw, want)
+	for name, want := range map[string]int{"mc@host:2": exitOK, "_mc=2": exitOK, "-": exitOK, "mc-": exitOK, "-mc": exitUsage, "a b": exitUsage, ".": exitUsage, "..": exitUsage} {
+		rc, out, errw := d.handover("brief", "--program", "alpha", "--session="+name)
+		if rc != want || rc == exitOK && name != "-" && !strings.Contains(out, "You are "+name+",") {
+			t.Errorf("%q: exit %d, %q, %q; want %d", name, rc, out, errw, want)
 		}
 	}
 }

@@ -11,7 +11,6 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
-	"strings"
 
 	"github.com/inkatze/planwright/core/internal/clock"
 	"github.com/inkatze/planwright/core/internal/ledger"
@@ -33,6 +32,17 @@ var errSessionBrief = errors.New("the brief of a mission control's successor is 
 // sessionName is a session's handle as scripts/mc-lib.sh takes one, or - for
 // none.
 var sessionName = regexp.MustCompile(`^[A-Za-z0-9._=@:][A-Za-z0-9._=@:-]{0,127}$|^-?$`)
+
+func namesSession(name string) bool {
+	return sessionName.MatchString(name) && name != "." && name != ".."
+}
+
+func handleOf(name string) string {
+	if name == "-" {
+		return ""
+	}
+	return name
+}
 
 // succession is one call of the handover command over the live ledger.
 type succession struct {
@@ -77,7 +87,7 @@ func handoverCmd(ctx context.Context, args []string, clk clock.Clock, out, errw 
 		known = known && (slices.Contains([]string{"root", "store", "program"}, f.Name) || slices.Contains(takes, f.Name))
 	})
 	if !known || *program == "" || (verb == "ack") != (len(names) > 0) || (verb == "is-brief") != (*given != "") ||
-		!sessionName.MatchString(*to) || !sessionName.MatchString(*from) {
+		!namesSession(*to) || !namesSession(*from) {
 		return usage()
 	}
 	err := func() (err error) {
@@ -91,7 +101,7 @@ func handoverCmd(ctx context.Context, args []string, clk clock.Clock, out, errw 
 			_, err := fmt.Fprintln(out, "live")
 			return err
 		case "brief":
-			return c.brief(ctx, ledger.Succession{Program: *program, Successor: strings.Trim(*to, "-"), Predecessor: strings.Trim(*from, "-")}, *file)
+			return c.brief(ctx, ledger.Succession{Program: *program, Successor: handleOf(*to), Predecessor: handleOf(*from)}, *file)
 		case "is-brief":
 			return c.isBrief(ctx, *given)
 		case "ack":
