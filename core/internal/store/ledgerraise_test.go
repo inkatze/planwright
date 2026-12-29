@@ -671,3 +671,25 @@ func TestAThreadIsWhole(t *testing.T) {
 		t.Errorf("the other session on it was given %q, %v", it.Body, err)
 	}
 }
+
+// control-plane REQ-J1.5: an answer is one to the message's sender, sent to it
+// by its session or by the name it holds.
+func TestAnAnswerMayGoToTheNameItsSenderHolds(t *testing.T) {
+	s, ctx, rt := desk(t), t.Context(), routing("hub")
+	people{t, s}.mc("hubmc", "hub")
+	r, err := s.Capture(ctx, rt, ledgerOf, Arrival{Session: "w", Sender: "mc", Kind: FromSession, Words: "Is it done?"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, to := range []string{"hub", "alpha"} {
+		if _, err := s.Send(ctx, "to-"+to, "w", RoleOwner(to), "It is."); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := s.CloseAnswered(ctx, rt, r.ID, "w", "to-hub"); err == nil {
+		t.Error("closed on a message to another")
+	}
+	if err := s.CloseAnswered(ctx, rt, r.ID, "w", "to-alpha"); err != nil {
+		t.Error(err)
+	}
+}

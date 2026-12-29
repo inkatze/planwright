@@ -406,7 +406,13 @@ func (s *Store) CloseAnswered(ctx context.Context, rt Routing, id, by, message s
 		if err != nil {
 			return err
 		}
-		if it == nil || it.Kind != KindMessage || it.Source != by || it.Owner != SessionOwner(r.Sender) || it.At.Before(r.At) {
+		to := ""
+		if it != nil {
+			if to, err = holder(ctx, tx, it.Owner); err != nil {
+				return err
+			}
+		}
+		if it == nil || it.Kind != KindMessage || it.Source != by || it.Owner != SessionOwner(r.Sender) && to != r.Sender || it.At.Before(r.At) {
 			return fmt.Errorf("store: %q is no answer to %s sent after it to %s", message, id, r.Sender)
 		}
 		return s.closeRequest(ctx, tx, id, "answered", message)
