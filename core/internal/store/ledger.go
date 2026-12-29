@@ -463,7 +463,7 @@ func heldBy(ctx context.Context, tx *sql.Tx, rt Routing, id, by string) (Row, er
 // after, that are open and neither attached nor marked an ask of their own.
 func unsorted(ctx context.Context, q querier, session string, after int64) ([]string, error) {
 	return texts(ctx, q, `SELECT id FROM requests WHERE session=? AND kind='operator' AND seq>? AND state='open' AND thread IS NULL
-		AND own=0 ORDER BY seq`, session, after)
+		AND own=0 AND trial=0 ORDER BY seq`, session, after)
 }
 
 // Unsorted names the messages a session has yet to sort.

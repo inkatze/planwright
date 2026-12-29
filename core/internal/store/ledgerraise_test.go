@@ -628,3 +628,17 @@ func TestARestoredRequestCanClose(t *testing.T) {
 		t.Error(err)
 	}
 }
+
+// REQ-E1.19: a message a trial kept refuses nothing once the ledger is live.
+func TestATrialsMessageHoldsNoClose(t *testing.T) {
+	s := desk(t)
+	r := s.types(t, "mc", "Show the total.")
+	trial := ledgerOf
+	trial.Mode = LedgerTrial
+	if _, err := s.Capture(t.Context(), routing("hub"), trial, Arrival{Session: "mc", Sender: Operator, Kind: FromOperator, Words: "Thanks."}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.closes(t, done(r.ID, "mc")); err != nil {
+		t.Error(err)
+	}
+}
