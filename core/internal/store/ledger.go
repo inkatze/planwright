@@ -402,7 +402,7 @@ func settleHolders(ctx context.Context, tx *sql.Tx, rt Routing) error {
 			continue
 		}
 		if m == nil || m.typ == missionControl {
-			if err := toPrograms(ctx, tx, rt, o); err != nil {
+			if err := toPrograms(ctx, tx, rt, o, m); err != nil {
 				return err
 			}
 			continue
@@ -419,15 +419,19 @@ func settleHolders(ctx context.Context, tx *sql.Tx, rt Routing) error {
 }
 
 // toPrograms gives the requests of an owner that is no session the store knows,
-// the operator among them, or a mission control that ended, to the one the owner order names by now for each
-// one's own program.
-func toPrograms(ctx context.Context, tx *sql.Tx, rt Routing, owner string) error {
+// the operator among them, or of ended, a mission control that ended, to the
+// one the owner order names by now for each one's own program. While nobody
+// holds that program's name, a mission control's go as any other session's do.
+func toPrograms(ctx context.Context, tx *sql.Tx, rt Routing, owner string, ended *member) error {
 	programs, err := texts(ctx, tx, "SELECT DISTINCT program FROM requests WHERE state='open' AND owner=?", owner)
 	if err != nil {
 		return err
 	}
 	for _, p := range programs {
 		next, err := fallback(ctx, tx, rt, p, "")
+		if err == nil && ended != nil && next != RoleOwner(p) {
+			next, err = ownerFor(ctx, tx, rt, ended)
+		}
 		if err != nil {
 			return err
 		}
