@@ -320,14 +320,15 @@ func TestTheCheckReturnsNoMustAllowQuestion(t *testing.T) {
 func TestTheLargestCallsReasonsFitTheAnswer(t *testing.T) {
 	a := newAsked(t, nil, rulesOf(t, allRules...), false)
 	a.sw.live = true
-	var options, questions []any
+	var options []map[string]any
+	var questions []any
 	for range 4 {
 		options = append(options, map[string]any{"label": "Move", "description": "It moves."})
 	}
 	for range 4 {
 		questions = append(questions, map[string]any{"question": goodQuestion, "options": options})
 	}
-	call := func() string {
+	answer := func() string {
 		in := payload(t, map[string]any{"session_id": sid, "tool_name": question.Tool, "tool_input": map[string]any{"questions": questions}})
 		a.out.Reset()
 		if err := a.PreToolUse(context.Background(), in); err != nil {
@@ -335,7 +336,7 @@ func TestTheLargestCallsReasonsFitTheAnswer(t *testing.T) {
 		}
 		return a.out.String()
 	}
-	out := call()
+	out := answer()
 	if n := strings.Count(out, "option 1, option 2, option 3, option 4; "); n != 4 || strings.Count(out, "or a contraction in n't") != 1 {
 		t.Errorf("the answer names the options of %d questions: %q", n, out)
 	}
@@ -344,9 +345,9 @@ func TestTheLargestCallsReasonsFitTheAnswer(t *testing.T) {
 	}
 	// With more reasons than the answer holds, its end is cut and the words stay.
 	for _, o := range options {
-		o.(map[string]any)["label"] = strings.Repeat("D-33 ", 20)
+		o["label"] = strings.Repeat("D-33 ", 20)
 	}
-	if out := call(); strings.Contains(out, "question 4: ") || !strings.Contains(out, "or a contraction in n't") {
+	if out := answer(); strings.Contains(out, "question 4: ") || !strings.Contains(out, "or a contraction in n't") {
 		t.Errorf("the cut answer lost the words, or was not cut: %q", out)
 	}
 }

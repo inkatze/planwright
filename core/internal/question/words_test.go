@@ -442,7 +442,7 @@ func TestATasksNumberAndATasksAmount(t *testing.T) {
 
 // Every spelling of a unit makes the number before it an amount.
 func TestEachUnitMakesAnAmount(t *testing.T) {
-	for _, unit := range strings.Fields("times veces attempts tries retries intentos kb mb gb tb KB GB ms mins milliseconds seconds minutes hours " +
+	for unit := range strings.FieldsSeq("times veces attempts tries retries intentos kb mb gb tb KB GB ms mins milliseconds seconds minutes hours " +
 		"days weeks months years milisegundos segundos minutos horas dias días semanas meses años percent %") {
 		for _, q := range []string{"Should each task 2 " + unit + " long be split?", "Should tasks 2 or 3 " + unit + " long be split?"} {
 			if v := every(t).Check(ask(q, keep, move)); v.Refused() {
@@ -450,7 +450,7 @@ func TestEachUnitMakesAnAmount(t *testing.T) {
 			}
 		}
 	}
-	for _, unit := range strings.Fields("time vez attempt try retry intento min millisecond second minute hour day week month year milisegundo segundo minuto hora dia día semana mes año") {
+	for unit := range strings.FieldsSeq("time vez attempt try retry intento min millisecond second minute hour day week month year milisegundo segundo minuto hora dia día semana mes año") {
 		if q := "Is each task 5 " + unit + " report in?"; !every(t).Check(ask(q, keep, move)).Refused() {
 			t.Errorf("%q passed", q)
 		}
@@ -520,7 +520,7 @@ func TestAQuotedTitleIsNoSecondAsk(t *testing.T) {
 		"実行しますか？「あとで」は明日です。それとも待ちますか？", `**"Should it run first?"** Or should it wait?`, `"Should it run first?" **Or** should it wait?`,
 		"Ship it now??Or hold it??", "Ship it now?& Or hold it?", "Ship it now?% Or hold it?", "Ship it now?= Or hold it?", "Ship it now?=Or hold it?",
 		"Merge (https://example.com/a)?**Now**?", `Open https://example.com/a?"Now"?`, "Open https://example.com/a?'Now'?", "Open https://example.com/a?_Now_?",
-		"Open https://example.com/a?b=1?'Now'?", "Is a/b?&Or c?", "Drop /?= or keep it?", "Which page?/list?page=2 or /new?", "Ready?./list?page=2 and then go on?", "Ship it now?' or hold it?", `Ship it now?", or hold it?`, `Is the "Ready" page done?" or not?`,
+		"Open https://example.com/a?b=1?'Now'?", "Is a/b?&Or c?", "Drop /?= or keep it?", "Which page?/list?page=2 or /new?", "Ready?./list?page=2 and then go on?", "Ship it now?' or hold it?", `Ship it now?", or hold it?`, `Is the "Ready" page done?" or not?`, `Is the "Ready"page done?" or not?`,
 		"Don't ship it now?' or hold it?", "Pick one](ship-it?,hold-it?) now?", "Pick [](ship-it?,hold-it?) now?", "Is it \"ready?\"\n\nor should it wait?",
 		"Ship it now?» or hold it?", "Ship it now?” or hold it?", "準備しますか？」と待ちますか？",
 		`"Should it run first?" - Or should it wait?`, `Is the title "Ready?"; should it go?`, "« On le lance ? »\u00a0Ou on attend ?"} {
