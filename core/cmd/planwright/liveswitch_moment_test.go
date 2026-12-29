@@ -190,8 +190,9 @@ func TestTheOperatorsReturnToTheTrialStartsItOver(t *testing.T) {
 	g := newGoLive(t)
 	g.live()
 	g.act("trial", liveswitch.ActTrial, "question-check: now off: the operator's return to its trial")
+	g.clk.Advance(time.Hour)
 	g.shown("the new trial's first question", running, twoAsks)
-	g.turn("evaluate", "question-check: no change: its shadow window, opened 2026-12-21T12:00:00Z")
+	g.turn("evaluate", "question-check: no change: its shadow window, opened 2026-12-21T13:00:00Z")
 }
 
 // REQ-H1.13: one question asked under another build's check turns the live
@@ -205,11 +206,12 @@ func TestAnotherBuildsQuestionTurnsTheCheckOffForAll(t *testing.T) {
 	releasing(t, question.Slice)
 	g.shown("the older build's session", fresh, twoAsks)
 	registered = own
+	g.clk.Advance(time.Hour)
 	g.shown("this build's running session", running, twoAsks)
 	if got := switchState(t, g.dir); got != store.SwitchOff {
 		t.Errorf("the switch is %s", got)
 	}
-	g.turn("evaluate", "question-check: no change: its shadow window, opened 2026-12-21T12:00:00Z")
+	g.turn("evaluate", "question-check: no change: its shadow window, opened 2026-12-21T13:00:00Z")
 }
 
 // An executable older than the store's schema cannot read the switch, so it

@@ -238,6 +238,11 @@ func TestTheWordsAreListedOnceACall(t *testing.T) {
 		t.Fatalf("reasons %q, want one a question", v.Reasons)
 	}
 	printedWords(t, Verdict{Reasons: v.Reasons[:1]})
+	if first := every(t).Check(json.RawMessage(strings.Replace(string(call), "first tonight?", "first? And last?", 1))); len(first.Reasons) != 3 {
+		t.Errorf("reasons %q, want three", first.Reasons)
+	} else {
+		printedWords(t, Verdict{Reasons: first.Reasons[:1]})
+	}
 	if want := OptionConsequence + ": question 2: no word stating a limit in option 2; say it with one of the words listed above"; v.Reasons[1] != want {
 		t.Errorf("the second reason is %q, want %q", v.Reasons[1], want)
 	}

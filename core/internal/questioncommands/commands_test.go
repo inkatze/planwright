@@ -39,6 +39,7 @@ func TestTheCommandsAQuestionHolds(t *testing.T) {
 			[]string{"git push origin main"}},
 		{"a block in another language", asked(t, "Is this right?\n```go\nfmt.Println(x)\n```\n```json\n{\"a\": 1}\n```"), nil},
 		{"a console block", asked(t, "Run this?\n```console\n$ git push origin x\n```"), []string{"$ git push origin x\n"}},
+		{"a block tagged shell", asked(t, "Run this?\n```shell\ngit push origin x\n```"), []string{"git push origin x\n"}},
 		{"a shell tag in capitals", asked(t, "Run this?\n```Bash\ngit push origin x\n```"), []string{"git push origin x\n"}},
 		{"an inline triple-backtick span", asked(t, "May I run ```git push origin x``` now?"), []string{"git push origin x"}},
 		{"a triple-backtick span opening a line", asked(t, "```git push origin x``` now?"), []string{"git push origin x"}},
