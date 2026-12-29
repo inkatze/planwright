@@ -63,3 +63,28 @@ func TestNoFolderHoldsNothing(t *testing.T) {
 		t.Errorf("%+v, %v", got, err)
 	}
 }
+
+// Two calls may take the same message in: the one that comes second finds it
+// gone, which is no error.
+func TestAMessageAnotherTookInIsGone(t *testing.T) {
+	a := Aside{Dir: t.TempDir()}
+	if err := a.Keep(store.Arrival{Session: "mc", Sender: store.Operator, Kind: store.FromOperator, Words: "Go."}, epoch); err != nil {
+		t.Fatal(err)
+	}
+	got, err := a.Waiting()
+	if err != nil || len(got) != 1 {
+		t.Fatalf("%+v, %v", got, err)
+	}
+	for range 2 {
+		if err := a.Done(got[0].ID); err != nil {
+			t.Error(err)
+		}
+	}
+	// A name in the listing whose file went before it was read.
+	if err := os.Symlink("gone", filepath.Join(a.Dir, "req-2.json")); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := a.Waiting(); err != nil || len(got) != 0 {
+		t.Errorf("%+v, %v", got, err)
+	}
+}

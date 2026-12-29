@@ -76,6 +76,10 @@ func (a Aside) Waiting() ([]store.Arrival, error) {
 		}
 		var in store.Arrival
 		body, err := os.ReadFile(filepath.Join(a.Dir, e.Name()))
+		if errors.Is(err, fs.ErrNotExist) {
+			// Another call took it in since the folder was listed.
+			continue
+		}
 		if err == nil {
 			err = json.Unmarshal(body, &in)
 		}
@@ -91,7 +95,12 @@ func (a Aside) Waiting() ([]store.Arrival, error) {
 	return out, errors.Join(errs...)
 }
 
-// Done removes a message the store has taken.
-func (a Aside) Done(id string) error { return os.Remove(a.file(id)) }
+// Done removes a message the store has taken, which another call may have done.
+func (a Aside) Done(id string) error {
+	if err := os.Remove(a.file(id)); !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	return nil
+}
 
 func (a Aside) file(id string) string { return filepath.Join(a.Dir, id+".json") }
