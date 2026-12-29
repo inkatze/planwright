@@ -191,7 +191,8 @@ func (s *Store) replaceExport(name string, b []byte) error {
 
 // Restore fills an empty store with the work products and decisions another
 // store directory exported. An approval comes back used and expired, and a host
-// capability disabled, each for the operator to give again.
+// capability disabled, each for the operator to give again. What waited for
+// them to see an outcome or an answer is open again, as no item is restored.
 func (s *Store) Restore(ctx context.Context, from string) error {
 	old, err := os.Stat(from)
 	if err != nil {
@@ -241,6 +242,9 @@ func (s *Store) Restore(ctx context.Context, from string) error {
 				}
 			}
 		}
+		if err := reopenWaiting(ctx, tx, now); err != nil {
+			return err
+		}
 		for _, l := range log {
 			var d DecisionEntry
 			// A part line a crash left is no entry and was never indexed.
@@ -257,6 +261,23 @@ func (s *Store) Restore(ctx context.Context, from string) error {
 		}
 		return nil
 	})
+}
+
+// reopenWaiting opens again what a restored ledger had waiting on an item.
+func reopenWaiting(ctx context.Context, tx *sql.Tx, now time.Time) error {
+	if _, err := tx.ExecContext(ctx, "UPDATE evidence SET withdrawn=? WHERE withdrawn IS NULL AND ask IN (SELECT id FROM request_asks WHERE state='evidenced')",
+		now.Unix()); err != nil {
+		return err
+	}
+	for _, q := range []string{
+		"UPDATE request_asks SET state='open', problem=0, fix=NULL WHERE state='evidenced'",
+		"UPDATE requests SET nature=NULL, answered=NULL, replied=0, reply=NULL WHERE state='open' AND nature IS NOT NULL",
+	} {
+		if _, err := tx.ExecContext(ctx, q); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func restoreRow(ctx context.Context, tx *sql.Tx, table string, row map[string]any, now time.Time) error {

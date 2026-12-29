@@ -606,3 +606,25 @@ func TestARestoredRequestStaysInItsProgram(t *testing.T) {
 		t.Errorf("it is with %s", got.Owner)
 	}
 }
+
+// REQ-E1.19: an outcome or an answer that waited for the operator is not
+// restored, so what it was for is open again, its evidence withdrawn.
+func TestARestoredRequestCanClose(t *testing.T) {
+	s, ctx, rt := desk(t), t.Context(), routing("hub")
+	ask, question := s.types(t, "mc", "Show the total."), s.types(t, "mc", "Which port is it?")
+	s.sorted(t, "mc")
+	if err := errors.Join(s.closes(t, done(ask.ID, "mc")), s.CloseQuestion(ctx, rt, question.ID, "mc"),
+		s.EndTurn(ctx, rt, ledgerOf, "mc", 10, "transcript:1")); err != nil {
+		t.Fatal(err)
+	}
+	next := s.refilled(t)
+	if n := next.one(t, "SELECT count(*) FROM evidence WHERE withdrawn IS NULL"); n != "0" {
+		t.Errorf("%s evidence rows still stand for an outcome nobody was shown", n)
+	}
+	if err := next.closes(t, done(ask.ID, "mc2")); err != nil {
+		t.Error(err)
+	}
+	if err := next.CloseQuestion(ctx, rt, question.ID, "mc2"); err != nil {
+		t.Error(err)
+	}
+}
