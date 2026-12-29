@@ -322,10 +322,11 @@ func (s *Store) arrive(ctx context.Context, tx *sql.Tx, l Ledger, in *member, r 
 	return r, nil
 }
 
-// servedRequest is the request a session was launched for, "" for none.
+// servedRequest is the first message of the thread a session was launched for,
+// "" for none.
 func servedRequest(ctx context.Context, q querier, session string) (string, error) {
 	var id string
-	err := q.QueryRowContext(ctx, "SELECT r.id FROM sessions s JOIN requests r ON s.serves='request:'||r.id WHERE s.id=?", session).Scan(&id)
+	err := q.QueryRowContext(ctx, "SELECT coalesce(r.thread, r.id) FROM sessions s JOIN requests r ON s.serves='request:'||r.id WHERE s.id=?", session).Scan(&id)
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", nil
 	}
@@ -333,9 +334,12 @@ func servedRequest(ctx context.Context, q querier, session string) (string, erro
 }
 
 // deliverThread queues an attached message, its words whole, for every live
-// session launched for its request but the one it was typed into.
+// session launched for any message of its thread, but the one that sorts
+// it, the one it was typed into and those that have it already.
 func (s *Store) deliverThread(ctx context.Context, tx *sql.Tx, r Row, but string) error {
-	to, err := texts(ctx, tx, "SELECT id FROM sessions WHERE serves=? AND state='live' AND id<>? ORDER BY id", "request:"+r.Thread, but)
+	to, err := texts(ctx, tx, `SELECT id FROM sessions s WHERE state='live' AND id NOT IN (?1,?4) AND serves<>'request:'||?2
+		AND serves IN (SELECT 'request:'||id FROM requests WHERE id=?3 OR thread=?3)
+		AND NOT EXISTS (SELECT 1 FROM inbox_items WHERE id='thread:'||?2||':'||s.id) ORDER BY id`, but, r.ID, r.Thread, r.Session)
 	if err != nil {
 		return err
 	}
@@ -472,7 +476,8 @@ func (s *Store) Unsorted(ctx context.Context, session string) ([]string, error) 
 }
 
 // Attach makes a message part of an earlier request's thread. It stays a row
-// of its own, and reaches every live session launched for that request.
+// of its own, brings with it what was attached to it before, and reaches every
+// live session launched for that thread.
 func (s *Store) Attach(ctx context.Context, rt Routing, id, to, by string) error {
 	return s.write(ctx, func(tx *sql.Tx) error {
 		r, err := heldBy(ctx, tx, rt, id, by)
@@ -491,11 +496,22 @@ func (s *Store) Attach(ctx context.Context, rt Routing, id, to, by string) error
 		if r.Thread != "" || root.Seq >= r.Seq || root.Program != r.Program {
 			return fmt.Errorf("store: %s is not a later message of %s's program with no thread yet", id, to)
 		}
-		if _, err := tx.ExecContext(ctx, "UPDATE requests SET thread=? WHERE id=?", root.ID, id); err != nil || r.Trial {
+		moved, err := requests(ctx, tx, "id=?1 OR thread=?1", id)
+		if err != nil {
 			return err
 		}
-		r.Thread = root.ID
-		return s.deliverThread(ctx, tx, r, by)
+		for _, m := range moved {
+			if _, err := tx.ExecContext(ctx, "UPDATE requests SET thread=? WHERE id=?", root.ID, m.ID); err != nil {
+				return err
+			}
+			if m.Thread = root.ID; m.Trial {
+				continue
+			}
+			if err := s.deliverThread(ctx, tx, m, by); err != nil {
+				return err
+			}
+		}
+		return nil
 	})
 }
 

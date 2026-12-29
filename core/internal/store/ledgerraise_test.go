@@ -642,3 +642,32 @@ func TestATrialsMessageHoldsNoClose(t *testing.T) {
 		t.Error(err)
 	}
 }
+
+// REQ-E1.19: a request's whole thread is one, whichever of its messages a
+// session was launched for or a later one was attached to.
+func TestAThreadIsWhole(t *testing.T) {
+	s, ctx, rt := desk(t), t.Context(), routing("hub")
+	attach := func(r Row, to string) {
+		t.Helper()
+		if err := s.Attach(ctx, rt, r.ID, to, "mc"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	root := s.types(t, "mc", "Move the card.")
+	second := s.types(t, "mc", "The blue one.")
+	third := s.types(t, "mc", "By Friday.")
+	attach(third, second.ID)
+	attach(second, root.ID)
+	s.served(t, "s-1", second.ID)
+	s.served(t, "s-2", second.ID)
+	s.types(t, "s-1", "To the left.")
+	whole, err := s.SetWords(ctx, "alpha", "See "+root.ID)
+	for _, want := range []string{"Move the card.", "The blue one.", "By Friday.", "To the left."} {
+		if err != nil || !strings.Contains(whole, want) {
+			t.Errorf("the thread lacks %q: %v", want, err)
+		}
+	}
+	if it, err := s.Item(ctx, "thread:req-4:s-2"); err != nil || !strings.Contains(it.Body, "To the left.") {
+		t.Errorf("the other session on it was given %q, %v", it.Body, err)
+	}
+}
