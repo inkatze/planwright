@@ -190,7 +190,7 @@ func Load(ctx context.Context, root string) (Rules, error) {
 
 // Check judges one call's input. Input the check cannot parse is refused.
 func (r Rules) Check(input json.RawMessage) Verdict {
-	qs, err := parse(input)
+	qs, err := Parse(input)
 	if err != nil {
 		return Verdict{Reasons: []string{"the check cannot parse the question: " + err.Error()}}
 	}
@@ -218,7 +218,9 @@ func (r Rules) Check(input json.RawMessage) Verdict {
 	return v
 }
 
-func parse(input json.RawMessage) ([]Question, error) {
+// Parse reads the questions of a call's input. An input that is no question
+// call, holds no question, or holds one with no text or no option is an error.
+func Parse(input json.RawMessage) ([]Question, error) {
 	var in struct {
 		Questions []Question `json:"questions"`
 	}
@@ -239,8 +241,8 @@ func parse(input json.RawMessage) ([]Question, error) {
 	return in.Questions, nil
 }
 
-// texts are the places of a question the operator reads, each named.
-func texts(q Question) [][2]string {
+// Texts are the places of a question the operator reads, each named.
+func Texts(q Question) [][2]string {
 	out := [][2]string{{"the question", q.Question}}
 	for i, o := range q.Options {
 		n := i + 1
@@ -252,7 +254,7 @@ func texts(q Question) [][2]string {
 
 func noIdentifiers(q Question, at string) []string {
 	var out []string
-	for _, t := range texts(q) {
+	for _, t := range Texts(q) {
 		for _, m := range identifier.FindAllStringSubmatch(t[1], -1) {
 			counted, of := m[1]+m[2]+m[4]+m[5], m[3]+m[6]
 			if thousands.MatchString(m[0]) || share.MatchString(of) || of != "" && counted != "" {
@@ -266,7 +268,7 @@ func noIdentifiers(q Question, at string) []string {
 
 func noSectionTags(q Question, at string) []string {
 	var out []string
-	for _, t := range texts(q) {
+	for _, t := range Texts(q) {
 		// Code within a tag is a part of its text.
 		read := strings.ReplaceAll(masked(t[1]), "\x00", "x")
 		for _, m := range tag.FindAllStringSubmatchIndex(read, -1) {

@@ -50,7 +50,7 @@ func masked(s string) string {
 	for i, at := 0, 0; i < len(lines); i++ {
 		start := at
 		at += len(lines[i])
-		ticks, _, opens := fenceOpen(strings.TrimSuffix(lines[i], "\n"))
+		ticks, opens := fenceOpen(strings.TrimSuffix(lines[i], "\n"))
 		if !opens || !fences {
 			for _, span := range spansOf(lines[i]) {
 				hide(start+span[0], start+span[1])
@@ -69,6 +69,24 @@ func masked(s string) string {
 		}
 	}
 	return string(out)
+}
+
+// fenceOpen reads line as a fence's opening, as Markdown does: at most three
+// spaces in, three or more backticks, and nothing after them holding one. It
+// gives the fence's backticks. The engine reads a question's commands with a
+// copy of its own (package questioncommands), so that a change there leaves
+// this check's trial alone.
+func fenceOpen(line string) (ticks string, ok bool) {
+	t := strings.TrimLeft(line, " ")
+	info := strings.TrimLeft(t, "`")
+	ticks = t[:len(t)-len(info)]
+	return ticks, len(line)-len(t) <= 3 && len(ticks) >= 3 && !strings.Contains(info, "`")
+}
+
+// fenceCloses reports whether line closes a fence opened with ticks.
+func fenceCloses(line, ticks string) bool {
+	t := strings.TrimLeft(line, " ")
+	return len(line)-len(t) <= 3 && strings.HasPrefix(t, ticks) && strings.TrimSpace(strings.TrimLeft(t, "`")) == ""
 }
 
 // spansOf gives where the code of each code span of a line starts and ends: a

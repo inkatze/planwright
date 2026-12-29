@@ -11,6 +11,7 @@ import (
 	"github.com/inkatze/planwright/core/internal/floor"
 	"github.com/inkatze/planwright/core/internal/policy"
 	"github.com/inkatze/planwright/core/internal/question"
+	"github.com/inkatze/planwright/core/internal/questioncommands"
 	"github.com/inkatze/planwright/core/internal/verb"
 )
 
@@ -49,7 +50,7 @@ func (t parserTier) question(row *call.Session, c call.Call) *Verdict {
 		return &Verdict{Outcome: Deny, Class: ClassQuestionCommand, Reason: fmt.Sprintf(format, args...),
 			Path: &verb.Path{Kind: verb.BySession, Name: row.Type}}
 	}
-	cmds, err := question.Commands(c.Input)
+	cmds, err := questioncommands.Commands(c.Input)
 	if err != nil {
 		return back("the commands this question holds cannot be worked out (%v), so it does not reach the operator", err)
 	}

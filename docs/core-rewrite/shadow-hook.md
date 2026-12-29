@@ -244,6 +244,8 @@ an argument) the floor does not hold for the asking session: the session can
 run it itself. A question whose commands cannot be worked out, a code span past
 a parsing limit included, is returned too. The refusal carries its path,
 `session:<kind>`, as every engine refusal outside the floor does (core-rewrite REQ-D1.16).
+The commands are read in `core/internal/questioncommands`, apart from the
+question check, so a change there leaves that check's trial as it was.
 
 ## The engine's switch and the kill switch
 
