@@ -74,7 +74,7 @@ var (
 	lone = regexp.MustCompile(pattern.Replace(`(?i)^(?:(?:task|tarea)(?:_(?:vez|attempt|intento|(?:milli)?second|minute|hour|day|week|month|year|` +
 		`(?:mili)?segundo|minuto|hora|d[ií]a|semana|mes|año)|-(?:attempt|intento))|task_min)$`))
 	// What follows a unit that is a part of a longer word.
-	joined = regexp.MustCompile(`^-?[\p{L}\p{M}]`)
+	joined = regexp.MustCompile(`^[-\x{2010}\x{2011}]?[\p{L}\p{M}]`)
 	// What follows a match that a unit with no space cut at its decimal sign.
 	glued = regexp.MustCompile(pattern.Replace(`^[.,][0-9]+(?i:` + units + `)\b`))
 	// A tag is bracketed text holding a letter or digit and not opening a

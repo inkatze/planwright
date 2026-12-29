@@ -427,6 +427,9 @@ func TestATasksNumberAndATasksAmount(t *testing.T) {
 		"Is task 5th in line?":                                      false,
 		"Should I give the task 100,000 rows?":                      false,
 		"Each task 10 minutes long: split it?":                      false,
+		"Is every task 5 days\u2011old report in?":                  true,
+		"Is every task 5 days\u2010old report in?":                  true,
+		"Is task 5 percent\u2011encoded?":                           true,
 	} {
 		v := every(t).Check(ask(q, keep, move))
 		if v.Refused() != refused {
