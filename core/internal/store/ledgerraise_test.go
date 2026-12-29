@@ -580,3 +580,29 @@ func TestAMessageKeptAsideOutlivesItsSession(t *testing.T) {
 		}
 	}
 }
+
+// refilled is the store another's exports fill, with a mission control of its
+// own and none of the sessions that were there.
+func (s *Store) refilled(t *testing.T) *Store {
+	t.Helper()
+	next := openFresh(t, options(t))
+	if err := next.Restore(t.Context(), s.opts.Dir); err != nil {
+		t.Fatal(err)
+	}
+	p := people{t, next}
+	p.attended("mc2", "mission-control")
+	p.mc("hubmc", "hub")
+	return next
+}
+
+// REQ-E1.14: a request whose session the store does not know goes to its own
+// program's mission control.
+func TestARestoredRequestStaysInItsProgram(t *testing.T) {
+	s := desk(t)
+	r := s.types(t, "w", "Rename it.")
+	next := s.refilled(t)
+	next.raises(t)
+	if got := next.request(t, r.ID); got.Owner != "role:alpha" {
+		t.Errorf("it is with %s", got.Owner)
+	}
+}

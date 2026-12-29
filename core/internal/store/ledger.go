@@ -384,13 +384,6 @@ func settleHolders(ctx context.Context, tx *sql.Tx, rt Routing) error {
 		return err
 	}
 	for _, o := range owners {
-		if o == Operator {
-			if err := fromOperator(ctx, tx, rt); err != nil {
-				return err
-			}
-			continue
-		}
-		var next string
 		m, err := memberOf(ctx, tx, strings.TrimPrefix(o, sessionPrefix))
 		if err != nil {
 			return err
@@ -399,9 +392,13 @@ func settleHolders(ctx context.Context, tx *sql.Tx, rt Routing) error {
 			continue
 		}
 		if m == nil {
-			m = &member{}
+			if err := toPrograms(ctx, tx, rt, o); err != nil {
+				return err
+			}
+			continue
 		}
-		if next, err = ownerFor(ctx, tx, rt, m); err != nil {
+		next, err := ownerFor(ctx, tx, rt, m)
+		if err != nil {
 			return err
 		}
 		if err := passOn(ctx, tx, o, next); err != nil {
@@ -411,10 +408,11 @@ func settleHolders(ctx context.Context, tx *sql.Tx, rt Routing) error {
 	return nil
 }
 
-// fromOperator gives a request that had no session to hold it to the one the
-// owner order names by now.
-func fromOperator(ctx context.Context, tx *sql.Tx, rt Routing) error {
-	programs, err := texts(ctx, tx, "SELECT DISTINCT program FROM requests WHERE state='open' AND owner='operator'")
+// toPrograms gives the requests of an owner that is no session the store knows,
+// the operator among them, to the one the owner order names by now for each
+// one's own program.
+func toPrograms(ctx context.Context, tx *sql.Tx, rt Routing, owner string) error {
+	programs, err := texts(ctx, tx, "SELECT DISTINCT program FROM requests WHERE state='open' AND owner=?", owner)
 	if err != nil {
 		return err
 	}
@@ -423,11 +421,11 @@ func fromOperator(ctx context.Context, tx *sql.Tx, rt Routing) error {
 		if err != nil {
 			return err
 		}
-		if next == Operator {
+		if next == owner {
 			continue
 		}
 		if _, err := tx.ExecContext(ctx, `UPDATE requests SET owner=?, held=(SELECT max(seq) FROM requests)
-			WHERE state='open' AND owner='operator' AND program=?`, next, p); err != nil {
+			WHERE state='open' AND owner=? AND program=?`, next, owner, p); err != nil {
 			return err
 		}
 	}
