@@ -310,7 +310,7 @@ func amount(m []string, rest string) bool {
 	case unit != "" && !strings.Contains(unit, "%") && joined.MatchString(rest):
 		return false
 	case strings.EqualFold(noun, "task") && strings.ContainsAny(number+strings.TrimRightFunc(unit, unicode.IsSpace), "\n\v\f\r\u0085\u2028\u2029"):
-		return false // The number ends its line, and the unit begins another.
+		return false // A line ends within the amount, so its parts are read apart.
 	case share.MatchString(unit):
 		return true
 	case counts == "":

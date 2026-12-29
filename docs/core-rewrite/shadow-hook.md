@@ -130,25 +130,29 @@ What each rule reads:
   `through` or `or` are a range; those joined by a comma, `and` or `&` are a
   list. Three kinds of number are amounts and name no task:
   - A percentage, where the sign or the word ends its word.
-  - A number of thousands, `10,000`; in a range after `tasks` or `tareas`, at
-    either end. A dot marks thousands only after `tasks`, `tarea` and `tareas`.
+  - A number of thousands, `10,000`; in a range after `tasks`, `tareas` or
+    `cada tarea`, at either end. A dot marks thousands only after `tasks`,
+    `tarea` and `tareas`, and at a range's second end only after `tareas` or
+    `cada tarea` and a whole number.
   - A number before a unit: a range or a decimal number after `tasks`, a number
     or a range after `each task`, `every task` or `cada tarea`, a number after
     `la tarea` or `esta tarea`. The units are those of time (`ms`, `min`, `mins`
     or a whole word), `KB`, `MB`, `GB` and `TB`, `times`, `attempts`, `tries` and
     `retries`; after `tasks`, `at a time` too. After one task a unit in the
     singular counts after the number 1 or a hyphen, `each task 10-minute`;
-    `attempt` counts after 1 alone, and `min` after a space needs `tarea` or 1.
-    After the English `task` the unit stands on the number's own line.
-  The Spanish words for these count alike.
-- *Section tags*: bracketed text, save a markdown link's text, a checkbox and
+    `attempt` counts after 1 alone, `min` after a space needs `tarea` or 1, and
+    the English `time`, `try` and `retry` never count.
+  The Spanish words for these count alike. After the English `task`, an amount
+  that a line break cuts is none, a percentage too.
+- *Section tags*: bracketed text holding a letter or a digit, save a markdown link's text, a checkbox and
   brackets in code. Brackets around a code span are a tag; those inside one are code.
 - *Asks*: question marks that end a sentence, save those in a link's address, in
   code or closing a quoted title. A markdown link's address is one, and so is a
   path holding a slash whose question mark opens a query with an equals sign,
-  `/list?&page=2`. A quoted title has its opening quote before it. Its question
+  `/list?&page=2`; an ASCII question mark right before a letter or a digit is
+  read as a link's too. A quoted title has its opening quote before it. Its question
   mark closes it only where the sentence plainly goes on after the quote on the
-  same line, with a small letter, a comma, a question mark or a letter that joins
+  same line, with a small letter after a space, a comma, a question mark or a letter that joins
   a Japanese quote; anywhere else it is an ask.
 - *Consequences and limits*: every option has a description, which, in any
   language, states what it does not
