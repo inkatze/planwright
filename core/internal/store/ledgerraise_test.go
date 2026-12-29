@@ -807,3 +807,32 @@ func TestAnAnswerCountsAfterItsAskerHandsOver(t *testing.T) {
 		t.Error(err)
 	}
 }
+
+// REQ-E1.19: a message kept aside says nothing of what was shown after it was
+// typed.
+func TestAMessageKeptAsideSawOnlyWhatCameBefore(t *testing.T) {
+	s, ctx, rt := desk(t), t.Context(), routing("hub")
+	ask, question := s.types(t, "mc", "Show the total."), s.types(t, "mc", "Which port is it?")
+	s.sorted(t)
+	late := Arrival{ID: "req-99", At: s.clock.Now(), Session: "mc", Sender: Operator, Kind: FromOperator, Words: "And the date."}
+	fake(s).Advance(time.Minute)
+	if err := errors.Join(s.closes(t, done(ask.ID, "mc")), s.CloseQuestion(ctx, rt, question.ID, "mc"),
+		s.EndTurn(ctx, rt, ledgerOf, "mc", 10, "transcript:1")); err != nil {
+		t.Fatal(err)
+	}
+	s.shows(t, "mc")
+	open := func(want string) {
+		t.Helper()
+		for _, id := range []string{ask.ID, question.ID} {
+			if got := s.request(t, id); got.State != want {
+				t.Errorf("%s is %s, want %s", id, got.State, want)
+			}
+		}
+	}
+	if _, err := s.Capture(ctx, rt, ledgerOf, late); err != nil {
+		t.Fatal(err)
+	}
+	open("open")
+	s.types(t, "mc", "ok")
+	open("closed")
+}

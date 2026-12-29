@@ -198,7 +198,11 @@ func (s *Store) Capture(ctx context.Context, rt Routing, l Ledger, a Arrival) (R
 			return err
 		}
 		if a.Kind == FromOperator && l.Mode == LedgerLive {
-			if err := s.sawOutcomes(ctx, tx, a.Session); err != nil {
+			at := a.At
+			if at.IsZero() {
+				at = s.clock.Now()
+			}
+			if err := s.sawOutcomes(ctx, tx, a.Session, at); err != nil {
 				return err
 			}
 		}
@@ -245,7 +249,7 @@ func (s *Store) CaptureSelection(ctx context.Context, rt Routing, l Ledger, a An
 			return err
 		}
 		if l.Mode == LedgerLive {
-			if err := s.sawOutcomes(ctx, tx, session); err != nil {
+			if err := s.sawOutcomes(ctx, tx, session, s.clock.Now()); err != nil {
 				return err
 			}
 		}
@@ -865,15 +869,16 @@ func outcomeRequest(ctx context.Context, q querier, it Item) (string, error) {
 }
 
 // sawOutcomes takes a message of the operator's in a session as their having
-// seen what was shown there, and closes the asks and questions that settles.
-func (s *Store) sawOutcomes(ctx context.Context, tx *sql.Tx, session string) error {
-	now := s.clock.Now().Unix()
+// seen what was shown there before it, and closes the asks and questions that
+// settles.
+func (s *Store) sawOutcomes(ctx context.Context, tx *sql.Tx, session string, message time.Time) error {
+	now, at := s.clock.Now().Unix(), message.Unix()
 	shown, err := items(ctx, tx, `kind='outcome' AND state='delivered' AND EXISTS
-		(SELECT 1 FROM outcomes_shown w WHERE w.item=inbox_items.id AND w.session=? AND w.seen IS NULL)`, session)
+		(SELECT 1 FROM outcomes_shown w WHERE w.item=inbox_items.id AND w.session=? AND w.seen IS NULL AND w.at<=?)`, session, at)
 	if err != nil {
 		return err
 	}
-	if _, err := tx.ExecContext(ctx, "UPDATE outcomes_shown SET seen=? WHERE session=? AND seen IS NULL", now, session); err != nil {
+	if _, err := tx.ExecContext(ctx, "UPDATE outcomes_shown SET seen=? WHERE session=? AND seen IS NULL AND at<=?", now, session, at); err != nil {
 		return err
 	}
 	for _, it := range shown {
@@ -884,7 +889,8 @@ func (s *Store) sawOutcomes(ctx context.Context, tx *sql.Tx, session string) err
 			return err
 		}
 	}
-	replied, err := requests(ctx, tx, "state='open' AND nature='question' AND replied=1 AND session=?", session)
+	replied, err := requests(ctx, tx, `state='open' AND nature='question' AND replied=1 AND session=?1
+		AND EXISTS (SELECT 1 FROM turns WHERE turns.session=?1 AND turns.at<=?2)`, session, at)
 	if err != nil {
 		return err
 	}
