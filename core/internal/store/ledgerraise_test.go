@@ -745,3 +745,23 @@ func TestAJoinedThreadIsGivenOnce(t *testing.T) {
 		t.Errorf("given %q, %v; want %q", got, err, want)
 	}
 }
+
+// REQ-E1.14: a message a mission control received goes to whoever holds its
+// program's name now, not to the one that launched it.
+func TestALateMessageFollowsTheProgramsName(t *testing.T) {
+	s, ctx := desk(t), t.Context()
+	p := people{t, s}
+	p.mc("hubmc", "hub")
+	if err := errors.Join(s.LaunchSession(ctx, Session{ID: "mc2", Type: missionControl, Program: "alpha"}, Launch{Launcher: "hubmc"}),
+		s.Handover(ctx, "mc", "mc2")); err != nil {
+		t.Fatal(err)
+	}
+	p.attended("mc3", missionControl)
+	if err := s.Handover(ctx, "mc2", "mc3"); err != nil {
+		t.Fatal(err)
+	}
+	r, err := s.Capture(ctx, routing("hub"), ledgerOf, Arrival{ID: "req-99", At: s.clock.Now(), Session: "mc2", Sender: Operator, Kind: FromOperator, Words: "Rename it."})
+	if err != nil || r.Owner != RoleOwner("alpha") {
+		t.Errorf("it is with %q, %v", r.Owner, err)
+	}
+}

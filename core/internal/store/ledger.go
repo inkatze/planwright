@@ -397,7 +397,7 @@ func settleHolders(ctx context.Context, tx *sql.Tx, rt Routing) error {
 		if m.live() {
 			continue
 		}
-		if m == nil {
+		if m == nil || m.typ == missionControl {
 			if err := toPrograms(ctx, tx, rt, o); err != nil {
 				return err
 			}
@@ -415,7 +415,7 @@ func settleHolders(ctx context.Context, tx *sql.Tx, rt Routing) error {
 }
 
 // toPrograms gives the requests of an owner that is no session the store knows,
-// the operator among them, to the one the owner order names by now for each
+// the operator among them, or a mission control that ended, to the one the owner order names by now for each
 // one's own program.
 func toPrograms(ctx context.Context, tx *sql.Tx, rt Routing, owner string) error {
 	programs, err := texts(ctx, tx, "SELECT DISTINCT program FROM requests WHERE state='open' AND owner=?", owner)
