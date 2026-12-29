@@ -146,9 +146,22 @@ one shows the id and date of the rule that withdrew it.
   asks for that act yet either. The name, the
   open requests, the unanswered questions and the unread inbox move together.
 
-A session the store cannot judge is held up only where takes are refused. A
-store that is there and cannot be read refuses the launch, since the ledger may
-be on.
+A session the store cannot judge is held up only where takes are refused.
+
+A store that is there and cannot be opened refuses a mission control's launch,
+its take and its resume, with the switch off as well, since the ledger may be
+on and only the store says so. Nothing moves, and the refusal ends with the
+reason. What to do goes by it:
+
+- **The store is newer than the executable, or the two hold other
+  migrations:** install the core this tree names with `scripts/core-fetch.sh`,
+  run without arguments.
+- **The store is open to other users, or is no regular file:** give its folder
+  and its database back to their owner alone, or put the file itself in place
+  of the link.
+- **The store was busy:** try again.
+- **The store is damaged:** the operator restores it from its last export
+  ([rebuilding a lost store](sessions.md#rebuilding-a-lost-store)).
 
 ## Waits
 
