@@ -88,6 +88,8 @@ type Row struct {
 	Turn, replied, held           int64
 	At, Due, since                time.Time
 	reply                         string
+	// answered is the turn of the holder's that answers a question.
+	answered int64
 }
 
 // Evidence is what the core read of an ask's outcome at its source: Found is
@@ -115,13 +117,13 @@ type Outcome struct {
 }
 
 const requestColumns = `seq,id,program,kind,sender,session,words,owner,coalesce(thread,''),state,coalesce(nature,''),coalesce(reason,''),
-	own,trial,replied,turn,held,at,coalesce(due,0),since,coalesce(reply,'')`
+	own,trial,replied,turn,held,at,coalesce(due,0),since,coalesce(reply,''),coalesce(answered,0)`
 
 func scanRequest(sc interface{ Scan(...any) error }) (Row, error) {
 	var r Row
 	var at, due, since int64
 	err := sc.Scan(&r.Seq, &r.ID, &r.Program, &r.Kind, &r.Sender, &r.Session, &r.Words, &r.Owner, &r.Thread, &r.State, &r.Nature,
-		&r.Reason, &r.Own, &r.Trial, &r.replied, &r.Turn, &r.held, &at, &due, &since, &r.reply)
+		&r.Reason, &r.Own, &r.Trial, &r.replied, &r.Turn, &r.held, &at, &due, &since, &r.reply, &r.answered)
 	r.At, r.since = time.Unix(at, 0).UTC(), time.Unix(since, 0).UTC()
 	if due != 0 {
 		r.Due = time.Unix(due, 0).UTC()
@@ -721,7 +723,7 @@ func (s *Store) EndTurn(ctx context.Context, _ Routing, l Ledger, session string
 			replied := 1
 			if r.Session != session || r.Turn != turn || reply > l.MaxChars {
 				replied = 2
-				if err := s.putOutcome(ctx, tx, r, "answer:"+r.ID, answerBody(r, pointer, l.MaxChars), r.ID); err != nil {
+				if err := s.putOutcome(ctx, tx, r, answerItem(r, session), answerBody(r, pointer, l.MaxChars), r.ID); err != nil {
 					return err
 				}
 			}
@@ -731,6 +733,12 @@ func (s *Store) EndTurn(ctx context.Context, _ Routing, l Ledger, session string
 		}
 		return nil
 	})
+}
+
+// answerItem names the item that shows an answer by the turn that gave it: a
+// question opened again is answered in another.
+func answerItem(r Row, session string) string {
+	return fmt.Sprintf("answer:%s:%s:%d", r.ID, session, r.answered)
 }
 
 func answerBody(r Row, pointer string, most int) string {

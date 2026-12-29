@@ -566,7 +566,7 @@ func (s *Store) handLedger(ctx context.Context, tx *sql.Tx, from *member, to, ho
 		return err
 	}
 	for _, r := range had {
-		if err := s.putOutcome(ctx, tx, r, "answer:"+r.ID, answerBody(r, r.reply, handedChars), r.ID); err != nil {
+		if err := s.putOutcome(ctx, tx, r, answerItem(r, from.id), answerBody(r, r.reply, handedChars), r.ID); err != nil {
 			return err
 		}
 		if _, err := tx.ExecContext(ctx, "UPDATE requests SET replied=2 WHERE id=?", r.ID); err != nil {

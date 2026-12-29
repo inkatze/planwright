@@ -417,3 +417,32 @@ func TestAReopenedRequestIsEscalatedAgain(t *testing.T) {
 		}
 	}
 }
+
+// REQ-E1.19: a question reopened after its answer was shown is answered again,
+// and its session's turns go on ending.
+func TestAReopenedQuestionIsAnsweredAgain(t *testing.T) {
+	s, ctx, rt := desk(t), t.Context(), routing("hub")
+	turn := func() {
+		t.Helper()
+		if err := s.EndTurn(ctx, rt, ledgerOf, "mc", 10, "transcript:1"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	q := s.types(t, "mc", "Which port is it?")
+	for range 2 {
+		turn()
+		if err := s.CloseQuestion(ctx, rt, q.ID, "mc"); err != nil {
+			t.Fatal(err)
+		}
+		turn()
+		if got := s.shows(t, "mc"); len(got) != 1 || !strings.Contains(got[0], "transcript:1") {
+			t.Fatalf("shown %q", got)
+		}
+		s.types(t, "mc", "ok")
+		if err := s.Reopen(ctx, rt, q.ID, "mc", "It was another port."); err != nil {
+			t.Fatal(err)
+		}
+		s.shows(t, "mc")
+		s.types(t, "mc", "I see")
+	}
+}
