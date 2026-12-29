@@ -907,9 +907,9 @@ what_changed() {
 }
 
 # core_handover <verb> <args...>: the core's handover command for this program,
-# its output in CORE_OUT. Status 0 with nothing printed while the program's
-# request ledger is off, which a core that is not here or does not know the
-# command counts as. Any other failure is said with the core's reason, status 1.
+# its output in CORE_OUT once the program's request ledger is on. The core
+# reads the store and its switch first, and prints nothing while the ledger is
+# off. A failure is said with the core's reason, status 1.
 core_handover() {
   CORE_OUT=''
   ch_core="$script_dir/../libexec/planwright"

@@ -123,7 +123,7 @@ verify() {
   [ "$RC" = 0 ] || fail "the self-check of $1 exited $RC: $OUT $ERR"
 }
 
-echo "# the ledger off, or no core that knows it: a handover is as before"
+echo "# the ledger off: a handover is as before"
 for how in off 69 2; do
   rm -f "$CORE_STUB/on"
   case $how in

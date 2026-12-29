@@ -199,8 +199,8 @@ func TestAHandoverIsAsBeforeWhileTheLedgerIsOff(t *testing.T) {
 	}
 }
 
-// Only a store that is not there is a ledger that is off: over a database that
-// is no regular file, every verb refuses.
+// The store is read before the switch: over a database that is no regular
+// file, every verb refuses.
 func TestAHandoverRefusesOverADatabaseItCannotRead(t *testing.T) {
 	d, _ := newSuccession(t)
 	file := filepath.Join(t.TempDir(), "brief.md")
@@ -222,7 +222,7 @@ func TestAHandoverRefusesOverADatabaseItCannotRead(t *testing.T) {
 		}
 		d.dir = none
 		if rc, out, errw := d.handover(args...); rc != exitOK || out+errw != "" {
-			t.Errorf("%q with no store: exit %d, %q, %q", args, rc, out, errw)
+			t.Errorf("%q over a new folder: exit %d, %q, %q", args, rc, out, errw)
 		}
 	}
 }

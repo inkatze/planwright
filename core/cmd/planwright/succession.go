@@ -117,8 +117,8 @@ func handoverCmd(ctx context.Context, args []string, clk clock.Clock, out, errw 
 }
 
 // liveSuccession is the command over the ledger once it is on for a program,
-// nil while it is off or there is no store it could be on in. A store that is
-// there and cannot be read is an error: the ledger may be on.
+// nil while it is off. The store and then its switch are read first, and a
+// store that cannot be read is an error: the ledger may be on.
 func liveSuccession(ctx context.Context, clk clock.Clock, root, dir, program string, out, errw io.Writer) (*succession, func() error, error) {
 	if dir == "" {
 		dir, _ = installedStore()

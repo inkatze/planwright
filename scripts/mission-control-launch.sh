@@ -1060,8 +1060,8 @@ worker_posture() {
 # --------------------------------------------------------------------------
 
 # generated_brief: refuse a mission control's brief that is not the one the
-# core generated for its program, once that program's request ledger is on. A
-# core that is not here, or does not know the command, judges nothing.
+# core generated for its program, once that program's request ledger is on. The
+# core reads the store and its switch first.
 generated_brief() {
   gb_core="$script_dir/../libexec/planwright"
   [ -x "$gb_core" ] || return 0
