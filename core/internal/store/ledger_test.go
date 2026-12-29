@@ -474,3 +474,64 @@ func TestTheLedgersMigrationKeepsTheInbox(t *testing.T) {
 		t.Errorf("a push already made is owed again: %q", ps)
 	}
 }
+
+// REQ-B1.10: a store that already has rows keeps each of them, value for
+// value, through the ledger's later migrations, whichever it opens at. A
+// follow-up from before has no trigger, so it is not due until it is given one.
+func TestTheLedgersLaterMigrationsKeepEveryRow(t *testing.T) {
+	seeds := []string{
+		"INSERT INTO sessions (id,type,program,state,created,updated) VALUES ('w','headless-worker','alpha','live',1,2)",
+		"INSERT INTO decisions (id,session,outcome,tier,class,digest,call,log_offset,at) VALUES (7,'w','deny','parser','c','sha256:r','sha256:c',0,3), (8,NULL,'allow','rule',NULL,'sha256:r',NULL,9,4)",
+		"INSERT INTO work_products (kind,id,program,text,state,evidence,at) VALUES ('follow-up','f-1','alpha','Look again.','open',NULL,5), ('follow-up','f-2',NULL,'Done.','closed','pull:a/b#1',6), ('request','old','alpha','Asked.','open',NULL,7)",
+		"INSERT INTO inbox_items (id,kind,program,source,owner,state,at,body) VALUES ('p1','prompt','alpha','w','operator','queued',5,'Which one?')",
+		`INSERT INTO requests (id,program,kind,sender,session,words,text_sha,trial,owner,held,turn,since,at) VALUES
+			('req-1','alpha','operator','operator','w','Move it.','sha256:m',0,'session:w',8,1,8,8), ('req-2','alpha','operator','operator','w','And this.','sha256:n',1,'session:w',9,1,9,9)`,
+		"INSERT INTO commitments (id,program,request,text,at) VALUES ('c-1','alpha','req-1','Ship it.',10)",
+	}
+	tables := []string{"sessions", "decisions", "work_products", "inbox_items", "requests", "commitments"}
+	for _, adds := range []string{"CREATE TABLE ledger_holds (", "CREATE TABLE opened_over (", "CREATE TABLE briefs ("} {
+		t.Run(adds, func(t *testing.T) {
+			o, ctx := options(t), t.Context()
+			s := openBefore(t, o, adds)
+			for _, q := range seeds {
+				if err := s.exec(ctx, q); err != nil {
+					t.Fatal(err)
+				}
+			}
+			reads, before := map[string]string{}, map[string][]string{}
+			rows := func(table string) []string {
+				t.Helper()
+				got, err := texts(ctx, s.db, reads[table])
+				if err != nil || len(got) == 0 {
+					t.Fatalf("%s holds %q, %v", table, got, err)
+				}
+				return got
+			}
+			for _, table := range tables {
+				reads[table] = "SELECT json_array(" + s.one(t, "SELECT group_concat(name) FROM pragma_table_info(?)", table) + ") FROM " + table + " ORDER BY rowid"
+				before[table] = rows(table)
+			}
+			if err := s.Close(); err != nil {
+				t.Fatal(err)
+			}
+			s = openFresh(t, o)
+			for _, table := range tables {
+				if after := rows(table); !slices.Equal(after, before[table]) {
+					t.Errorf("%s holds %q, held %q", table, after, before[table])
+				}
+			}
+			s.falls(t)
+			if n := s.one(t, followItems); n != "0" {
+				t.Fatalf("%s follow-ups with no trigger were raised", n)
+			}
+			if err := s.SetTrigger(ctx, "f-1", s.clock.Now().Add(time.Hour), ""); err != nil {
+				t.Fatal(err)
+			}
+			fake(s).Advance(2 * time.Hour)
+			s.falls(t)
+			if n := s.one(t, followItems); n != "1" {
+				t.Errorf("a follow-up given a day raised %s items once it came", n)
+			}
+		})
+	}
+}
