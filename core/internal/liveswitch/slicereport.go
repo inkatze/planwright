@@ -239,7 +239,7 @@ func (m *Mechanism) RecordSliceReport(ctx context.Context, slice, form string) (
 		return "", fmt.Errorf("liveswitch: the report does not start %q", heading(slice))
 	case !slices.Contains(lines, since):
 		return "", fmt.Errorf("liveswitch: the report does not say %q, the switch's present turn as the log holds it: print the form again", since)
-	case slices.ContainsFunc(lines[max(0, slices.Index(lines, measuresHeading)):], unfilled):
+	case slices.ContainsFunc(lines[max(0, slices.IndexFunc(lines, toBeFilled)):], unfilled):
 		return "", errors.New("liveswitch: the report still has a field marked " + ToFill)
 	case !raised(lines, s.GoLive):
 		return "", fmt.Errorf("liveswitch: the report says nothing under %q", raisedHeading)
@@ -252,6 +252,13 @@ func (m *Mechanism) RecordSliceReport(ctx context.Context, slice, form string) (
 	sum := sha256.Sum256([]byte(form))
 	digest := "sha256:" + hex.EncodeToString(sum[:])
 	return digest, m.RecordReport(ctx, slice, digest)
+}
+
+// toBeFilled reports whether line belongs to a part a person fills: its
+// heading or a measure's row. The parts can stand in any order.
+func toBeFilled(line string) bool {
+	c := cells(line)
+	return line == measuresHeading || line == raisedHeading || len(c) > 1 && slices.Contains(measures, c[1])
 }
 
 // unfilled reports whether a line of the parts a person fills still holds the

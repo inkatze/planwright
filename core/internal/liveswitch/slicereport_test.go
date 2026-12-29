@@ -150,6 +150,23 @@ func TestOnlyAFilledReportOfThisGoLiveIsRecorded(t *testing.T) {
 	cut, _, _ := strings.Cut(form, "\n## Raised")
 	refused(cut, `says nothing under "## Raised to the operator"`)
 
+	// Every field counts, in whatever order the parts stand.
+	fill := func(s string) string { return strings.ReplaceAll(s, ToFill, "not taken") }
+	copied, rest, _ := strings.Cut(f.report(question), measuresHeading+"\n")
+	table, last, _ := strings.Cut(rest, raisedHeading+"\n")
+	raisedFirst := func(last, table string) string {
+		return copied + raisedHeading + "\n" + last + "\n" + table + measuresHeading + "\n"
+	}
+	for _, form := range []string{
+		raisedFirst(last, table), raisedFirst(last, fill(table)), raisedFirst(fill(last), table),
+		copied + table + measuresHeading + "\n\n" + raisedHeading + "\n" + fill(last),
+	} {
+		refused(form, "still has a field marked TO FILL")
+	}
+	if _, err := f.RecordSliceReport(context.Background(), question.Name, raisedFirst(fill(last), fill(table))); err != nil {
+		t.Errorf("a filled report with its parts in another order: %v", err)
+	}
+
 	// The answer may stand on the form's own last line.
 	if _, err := f.RecordSliceReport(context.Background(), question.Name, strings.Replace(form, `or "none":`+"\n\nnone\n", `or "none": none`+"\n", 1)); err != nil {
 		t.Error(err)
