@@ -24,7 +24,8 @@ kept once those records are live too.
 - Nothing is kept from a hook the harness did not start.
 - A message the store cannot take goes, masked, to the folder `aside/` beside
   the store under an id of its own. The next message, turn's end or core turn
-  takes it in, and its owner is told.
+  takes it in, and its owner is told. One whose session the store does not know
+  yet waits there until the session registers, or until it would be overdue.
 
 The words stay in the store. A row names its session and that session's
 program, and belongs to whoever holds the program's name.
@@ -36,8 +37,9 @@ verbs. It acts as the session the harness runs it in, and refuses while the
 ledger is off.
 
 - **Sort.** A message is attached to an earlier request, marked an ask of its
-  own, or closed. An attached message reaches every live session launched for
-  that request. An ask cannot close while a later message of the operator's in
+  own, or closed. An attached message brings what was attached to it, and
+  reaches every other live session launched for a message of the thread it
+  joins. An ask cannot close while a later message of the operator's in
   the session holding it is unsorted.
 - **Split.** A message with more than one ask has each recorded, a span of its
   words, and each closes on its own.
@@ -104,8 +106,8 @@ over a refusal as such a request does.
 ## Rules
 
 `scripts/mc-rules.sh` writes the program's rule file as before. Once the
-ledger is live for a program, the store also keeps every entry, and a write
-carries two things more:
+ledger is live for a program, the store also keeps every entry, read with no
+checkout's settings, and a write carries two things more:
 
 - **Its mark:** `--review <date>` for a rule to look at again, or
   `--standing` for one that stays.
@@ -150,9 +152,10 @@ one shows the id and date of the rule that withdrew it.
 A session the store cannot judge is held up only where takes are refused.
 
 A store that is there and cannot be opened refuses a mission control's launch
-on a brief, its take and its resume, with the switch off as well, since the ledger may be
-on and only the store says so. Nothing moves, and the refusal ends with the
-reason. What to do goes by it:
+on a brief, its take and its resume, with the switch off as well, since the
+ledger may be on and only the store says so. Nothing moves, and the refusal
+gives the reason, on the line before its last where `mc-handover.sh` refuses.
+What to do goes by it:
 
 - **The store is newer than the executable, or the two hold other
   migrations:** install the core this tree names with `scripts/core-fetch.sh`,

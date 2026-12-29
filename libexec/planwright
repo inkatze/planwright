@@ -8,7 +8,7 @@
 # served beside it, and passed the release's attestation check. While this
 # version's copy is missing the last verified older copy runs; a hook call
 # with none blocks or skips by config/defaults.yml's safety-hook list, and the
-# registry and lock scripts run their shell code (stand_in). Other
+# registry, lock and rule scripts run their shell code (stand_in). Other
 # failures exit 69, the shims' reserved code (a hook call: 2, a deny), leaving
 # nothing unverified to run; docs/core-rewrite/delivery.md has the details.
 set -u
