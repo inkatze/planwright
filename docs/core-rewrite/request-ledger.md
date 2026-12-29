@@ -106,8 +106,8 @@ over a refusal as such a request does.
 ## Rules
 
 `scripts/mc-rules.sh` writes the program's rule file as before. Once the
-ledger is live for a program, the store also keeps every entry, read with no
-checkout's settings, and a write carries two things more:
+ledger is live for a program, the store also keeps every entry, listed from
+outside every checkout, and a write carries two things more:
 
 - **Its mark:** `--review <date>` for a rule to look at again, or
   `--standing` for one that stays.

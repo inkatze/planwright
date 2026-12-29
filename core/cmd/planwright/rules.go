@@ -151,9 +151,9 @@ func listRules(ctx context.Context, clk clock.Clock, dir, root, program string) 
 
 // takeRules takes a program's rule file into the store, the entry id with the
 // mark and the declaration it was written with. What is listed is kept for the
-// whole host, so no checkout's settings choose the file. The script writes in
-// the caller's directory, so an entry id that is not the one written there
-// takes no mark.
+// whole host, so the listing runs from outside every checkout. The script
+// writes in the caller's directory, so an entry id that is not the one written
+// there takes no mark.
 func takeRules(ctx context.Context, clk clock.Clock, s *store.Store, root, program string, w ledger.RuleWrite, id string) error {
 	entries, err := listRules(ctx, clk, "/", root, program)
 	if err != nil {
