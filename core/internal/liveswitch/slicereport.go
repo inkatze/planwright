@@ -300,16 +300,17 @@ func cells(line string) []string {
 	return out
 }
 
-// measuresRow reports whether line is a measure's row, filled or not.
+// measuresRow reports whether line is a measure's row, filled or not. A row
+// opens with its bar: a line with words before one is text that holds a bar.
 func measuresRow(line string) bool {
 	c := cells(line)
-	return len(c) > 1 && slices.Contains(measures, c[1])
+	return len(c) > 1 && c[0] == "" && slices.Contains(measures, c[1])
 }
 
 // measured reports whether line is the measure's row with every cell filled.
 func measured(line, name string) bool {
 	c := cells(line)
-	return len(c) >= 5 && c[1] == name && !slices.Contains(c[2:5], "")
+	return measuresRow(line) && len(c) >= 5 && c[1] == name && !slices.Contains(c[2:5], "")
 }
 
 // raised reports whether the report says anything of its own on what it raised

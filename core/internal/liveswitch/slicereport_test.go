@@ -217,6 +217,33 @@ func TestTheMeasuresAreNoAnswerOnWhatWasRaised(t *testing.T) {
 	}
 }
 
+// REQ-G1.9: a bar in the text the report copies makes no measure's row of it.
+func TestABarInCopiedTextMakesNoMeasuresRow(t *testing.T) {
+	f := build(t, question)
+	f.see(question, "")
+	f.clk.Advance(2 * day)
+	f.eval()
+	filled := func(reason string) string {
+		t.Helper()
+		if err := f.st.LogDecision(t.Context(), store.DecisionEntry{Outcome: store.SwitchOn, Tier: Tier, Class: question.Name, Reason: reason, Digest: "sha256:q"}); err != nil {
+			t.Fatal(err)
+		}
+		form := strings.NewReplacer("| "+ToFill, "| not taken", "\n"+ToFill+"\n", "\nnone\n").Replace(f.report(question))
+		if !strings.Contains(form, ": "+reason+"\n") {
+			t.Fatalf("the report does not copy %q:\n%s", reason, form)
+		}
+		return form
+	}
+	const row = "| Prompt wait | not taken | not taken | not taken |\n"
+	gone := strings.Replace(filled("x|Prompt wait|1|2|3"), row, "", 1)
+	if _, err := f.RecordSliceReport(t.Context(), question.Name, gone); err == nil || !strings.Contains(err.Error(), `does not fill the row of "Prompt wait"`) {
+		t.Errorf("with the measure's own row gone: %v", err)
+	}
+	if _, err := f.RecordSliceReport(t.Context(), question.Name, filled("x|Prompt wait|TO FILL")); err != nil {
+		t.Errorf("with the mark in the copied text: %v", err)
+	}
+}
+
 // REQ-G1.9: an input the trial did not compare is no judgement of the slice,
 // and the report shows it with the window that holds it.
 func TestASliceReportSetsUncomparedInputsApart(t *testing.T) {
