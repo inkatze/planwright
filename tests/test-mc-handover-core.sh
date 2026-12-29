@@ -65,6 +65,7 @@ case $verb in
   brief)
     printf '# The generated brief\n' >"$out"
     cp "$out" "$CORE_STUB/generated"
+    printf '## Rules in force\n+ r-2: One\033[2J gate.\n'
     ;;
   is-brief)
     cmp -s "$file" "$CORE_STUB/generated" || {
@@ -163,6 +164,8 @@ next --handover
 [ "$RC" = 0 ] && ok "a refused brief leaves no successor pending" || fail "the launch exited $RC: $ERR"
 head -n 1 "$(brief_of "$N")" | grep -qx '# The generated brief' && ok "the successor starts on the generated brief" \
   || fail "the brief is not the generated one: $(head -n 3 "$(brief_of "$N")")"
+[ "$(printf '%s\n' "$OUT" | grep "^brief$tab")" = "brief$tab## Rules in force
+brief$tab+ r-2: One[2J gate." ] && ok "and what changed since the last is printed" || fail "the brief's changes: $OUT"
 grep -qF '## Succession' "$(brief_of "$N")" && fail "the shell added its own words to the brief" || ok "and nothing of the shell's is added to it"
 grep -qF -- "--session $N --predecessor $last" "$CORE_STUB/log" && ok "the core is told who follows whom" || fail "the brief's call: $(cat "$CORE_STUB/log")"
 [ -s "$CORE_STUB/nofetch" ] || fail "no call was logged"

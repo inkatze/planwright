@@ -125,7 +125,8 @@ Usage:
       stream-json rung ignores the knob. --brief is required until the
       program's request ledger is on; from then on the core generates the
       brief from its records, and a given one is refused (exit 2). Prints
-      successor<TAB><name>
+      successor<TAB><name>, then for a generated brief one
+      brief<TAB><line> for each line of what changed since the last one
   mc-handover.sh verify --program <p> --session <name> --picture <file>
       --digest <hex> --ledger <id|-> [--durable <file>]
       the successor's self-check: its held picture, rules digest and
@@ -1261,8 +1262,9 @@ case $verb in
       drop_reservation
       mc_fail "cannot compose the successor's brief"
     }
+    brief_changes=''
     if [ -n "$core_live" ]; then
-      core_handover brief --session "$name" --predecessor "$pred" --out "$scratch" && [ -s "$scratch" ]
+      core_handover brief --session "$name" --predecessor "$pred" --out "$scratch" && [ -s "$scratch" ] && brief_changes=$CORE_OUT
     else
       compose_brief "$brief" "$name" "$pred"
     fi || {
@@ -1290,6 +1292,7 @@ case $verb in
       mc_fail "the launcher named the successor '$(sanitize_printable "$got")', not $name"
     fi
     printf 'successor\t%s\n' "$name"
+    [ -z "$brief_changes" ] || printf '%s\n' "$brief_changes" | mc_clean_text | awk '{ print "brief\t" $0 }'
     ;;
   verify)
     need session "$session"
