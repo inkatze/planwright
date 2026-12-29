@@ -72,9 +72,9 @@ var (
 	share = regexp.MustCompile(`(?i)%|percent|ciento`)
 	// A noun and a unit in the singular: "every task 5 week report" names a task.
 	lone = regexp.MustCompile(pattern.Replace(`(?i)^(?:(?:task|tarea)(?:_(?:vez|attempt|intento|(?:milli)?second|minute|hour|day|week|month|year|` +
-		`(?:mili)?segundo|minuto|hora|d[ií]a|semana|mes|año)|-attempt)|task_min)$`))
-	// A unit that a hyphen joins to a word is a part of that word.
-	joined = regexp.MustCompile(`^-\p{L}`)
+		`(?:mili)?segundo|minuto|hora|d[ií]a|semana|mes|año)|-(?:attempt|intento))|task_min)$`))
+	// What follows a unit that is a part of a longer word.
+	joined = regexp.MustCompile(`^-?[\p{L}\p{M}]`)
 	// What follows a match that a unit with no space cut at its decimal sign.
 	glued = regexp.MustCompile(pattern.Replace(`^[.,][0-9]+(?i:` + units + `)\b`))
 	// A tag is bracketed text holding a letter or digit and not opening a
@@ -95,7 +95,7 @@ var (
 	linkAddress = regexp.MustCompile(`(\[[^\[\]\n]*[^\[\]\s][^\[\]\n]*\])\([^()\s]*\)`)
 	// A bare address whose question mark opens a query: a path holding a slash,
 	// the mark, and a query holding a word and an equals sign.
-	query = regexp.MustCompile(inAddress + `/` + inAddress + `\?(?:` + inAddress + `=` + inAddress + `\w` + inAddress + `|` + inAddress + `\w` + inAddress + `=` + inAddress + `)`)
+	query = regexp.MustCompile(`(` + inAddress + `/` + inAddress + `)\?(` + inAddress + `=` + inAddress + `\w` + inAddress + `|` + inAddress + `\w` + inAddress + `=` + inAddress + `)`)
 )
 
 // pattern writes out the signs the patterns on tasks share: "_" is a space, "#"
@@ -307,8 +307,10 @@ func amount(m []string, rest string) bool {
 	switch {
 	case thousands.MatchString(m[0]):
 		return true
-	case unit != "" && joined.MatchString(rest):
+	case unit != "" && !strings.Contains(unit, "%") && joined.MatchString(rest):
 		return false
+	case strings.EqualFold(noun, "task") && strings.ContainsAny(number+strings.TrimRightFunc(unit, unicode.IsSpace), "\n\v\f\r\u0085\u2028\u2029"):
+		return false // The number ends its line, and the unit begins another.
 	case share.MatchString(unit):
 		return true
 	case counts == "":
@@ -337,7 +339,7 @@ func noSectionTags(q Question, at string) []string {
 
 func oneAsk(q Question, at string) []string {
 	read := linkAddress.ReplaceAllString(masked(q.Question), "$1")
-	read = untitled(query.ReplaceAllString(read, "link"))
+	read = untitled(query.ReplaceAllString(read, "$1$2"))
 	if n := len(asks.FindAllString(read, -1)); n > 1 {
 		return []string{fmt.Sprintf("%sthe question holds %d asks; ask one", at, n)}
 	}

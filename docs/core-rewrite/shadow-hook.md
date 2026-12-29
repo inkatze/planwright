@@ -139,6 +139,7 @@ What each rule reads:
     `retries`; after `tasks`, `at a time` too. After one task a unit in the
     singular counts after the number 1 or a hyphen, `each task 10-minute`;
     `attempt` counts after 1 alone, and `min` after a space needs `tarea` or 1.
+    After the English `task` the unit stands on the number's own line.
   The Spanish words for these count alike.
 - *Section tags*: bracketed text, save a markdown link's text, a checkbox and
   brackets in code. Brackets around a code span are a tag; those inside one are code.
