@@ -343,6 +343,9 @@ func dispatchCmd(ctx context.Context, args []string, clk clock.Clock, out, errw 
 		return d.stopped(exitTaskUnrecorded, err.Error())
 	}
 	if !live && !marked(filepath.Join(d.fleet, rulesMark)) {
+		if args[0] == "record" {
+			d.keepUnit(ctx)
+		}
 		fmt.Fprintln(out, "off")
 		return exitOK
 	}
@@ -354,6 +357,7 @@ func dispatchCmd(ctx context.Context, args []string, clk clock.Clock, out, errw 
 	code, why := d.checks(ctx)
 	if code == exitOK {
 		if err = d.record(ctx); err == nil {
+			d.keepUnit(ctx)
 			return exitOK
 		}
 		code, why = exitTaskUnrecorded, "the dispatch could not be recorded: "+err.Error()
@@ -361,10 +365,26 @@ func dispatchCmd(ctx context.Context, args []string, clk clock.Clock, out, errw 
 	if !live {
 		// The rules were lifted, and hold nothing for want of a record.
 		fmt.Fprintln(errw, "planwright: launch-rules: the dispatch was not recorded:", flat(errors.New(why)))
+		d.keepUnit(ctx)
 		fmt.Fprintln(out, "off")
 		return exitOK
 	}
 	return d.stopped(code, why)
+}
+
+// keepUnit writes the unit's own record as a launch, which waits on no switch:
+// no worker of /orchestrate's asks these rules itself.
+func (d *dispatchCall) keepUnit(ctx context.Context) {
+	j := launchrules.Judgement{Purpose: d.given}
+	for _, id := range d.ids {
+		j.Tasks = append(j.Tasks, launchrules.Task{Spec: d.spec, ID: id})
+	}
+	d.ask.Name = d.spec + "-task-" + strings.Join(d.ids, "-")
+	st, err := openRecorderStore(ctx, d.clk)
+	if err == nil {
+		defer func() { _ = st.Close() }()
+	}
+	d.keepStart(ctx, st, err, j)
 }
 
 func (d *dispatchCall) stopped(code int, why string) int {
@@ -448,6 +468,7 @@ func (d *dispatchCall) record(ctx context.Context) error {
 	if err := recordDispatched(ctx, st, p, ds...); err != nil {
 		return err
 	}
+	d.given = p
 	fmt.Fprintln(d.out, "recorded")
 	d.tell(p)
 	return nil

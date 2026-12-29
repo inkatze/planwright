@@ -1,8 +1,11 @@
 package launchrules
 
 import (
+	"bytes"
 	"context"
+	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -117,6 +120,197 @@ func TestNothingIsRecordedOfNoPurposeOrNoLaunch(t *testing.T) {
 	}
 	if got := recordedFor(t, st, Launch{Name: "one"}); !got.None() {
 		t.Errorf("%+v stands", got)
+	}
+}
+
+func started(t *testing.T, st *store.Store) []Start {
+	t.Helper()
+	all, err := Starts(t.Context(), st, time.Date(2026, 12, 25, 12, 0, 0, 0, time.UTC))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return all
+}
+
+// core-rewrite REQ-G1.18: each launch has a line of its own, one like the last
+// and one that says nothing of what it is for among them.
+func TestEachLaunchIsOnRecordByItself(t *testing.T) {
+	st, dir := newStore(t)
+	at := time.Date(2026, 12, 25, 12, 0, 0, 0, time.UTC)
+	want := []Start{
+		{Program: "alpha", Name: "one", Kind: "worker", Purpose: Purpose{Goal: "fast-ci"}},
+		{Program: "alpha", Name: "one", Kind: "worker", Purpose: Purpose{Goal: "fast-ci"}},
+		{Name: "two"},
+		{Program: "alpha", Name: "three", Tasks: []Task{{"demo", "3"}, {"demo", "4.1"}}, Purpose: Purpose{Reason: "the disk is full"}},
+		{Program: "alpha", Name: "four", Kind: "reviewer", Purpose: Purpose{HeldBy: "far"}},
+	}
+	for i := range want {
+		if err := RecordStart(t.Context(), st, want[i]); err != nil {
+			t.Fatal(err)
+		}
+		want[i].At = at
+	}
+	// What a launch is for is no launch, and a launch is no purpose to take.
+	if err := RecordPurpose(t.Context(), st, Launch{Program: "alpha", Name: "five"}, Purpose{Goal: "fast-ci"}); err != nil {
+		t.Fatal(err)
+	}
+	if got := recordedFor(t, st, Launch{Name: "one"}); !got.None() {
+		t.Errorf("a launch's own line is read as its purpose: %+v", got)
+	}
+	if got := started(t, st); !reflect.DeepEqual(got, want) {
+		t.Errorf("got  %+v\nwant %+v", got, want)
+	}
+	rebuilt, _ := newStore(t)
+	if err := rebuilt.Restore(t.Context(), dir); err != nil {
+		t.Fatal(err)
+	}
+	if got := started(t, rebuilt); !reflect.DeepEqual(got, want) {
+		t.Errorf("rebuilt: %+v", got)
+	}
+	if later, err := Starts(t.Context(), st, at.Add(time.Second)); err != nil || len(later) != 0 {
+		t.Errorf("since later: %+v, %v", later, err)
+	}
+	for _, bad := range []Start{{}, {Name: "x", Tasks: []Task{{"../demo", "3"}}}, {Name: "x", Purpose: Purpose{Reason: "a\nb"}}} {
+		if RecordStart(t.Context(), st, bad) == nil {
+			t.Errorf("%+v was recorded", bad)
+		}
+	}
+	if got := started(t, st); !reflect.DeepEqual(got, want) {
+		t.Errorf("after those: %+v", got)
+	}
+}
+
+// A purpose recorded before launches had lines of their own is one, of which
+// neither the kind nor the tasks are known.
+func TestAPurposeFromBeforeIsALaunchKnownInPart(t *testing.T) {
+	st, _ := newStore(t)
+	old := Launch{Program: "alpha", Name: "old", Repo: "acme/widgets", Branch: unitBranch}
+	log := func(detail string, digests ...string) {
+		t.Helper()
+		for _, d := range digests {
+			if err := st.LogLaunch(t.Context(), store.DecisionEntry{Session: old.Name, Program: old.Program, Outcome: forReason, Tier: tier,
+				Class: store.LaunchPurpose, Reason: "why", Detail: detail, Digest: d}); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	log("{}", old.keys()...)
+	want := []Start{{Program: "alpha", Name: "old", Purpose: Purpose{Reason: "why"}, At: time.Date(2026, 12, 25, 12, 0, 0, 0, time.UTC), Partial: true}}
+	if got := started(t, st); !reflect.DeepEqual(got, want) {
+		t.Errorf("%+v", got)
+	}
+	if got := recordedFor(t, st, old); got != want[0].Purpose {
+		t.Errorf("its purpose: %+v", got)
+	}
+}
+
+// core-rewrite REQ-G1.18: what a launch's record does not tell is said of that
+// launch alone.
+func TestALaunchNotOnRecordWholeIsSaidBesideTheOthers(t *testing.T) {
+	st, dir := newStore(t)
+	masked := "sk-learn-upgrade-and-cleanup"
+	for _, s := range []Start{
+		{Program: "alpha", Name: "lost", Purpose: Purpose{Goal: "fast-ci"}},
+		{Program: "alpha", Name: "one", Purpose: Purpose{Goal: "fast-ci"}},
+		{Program: "alpha", Name: "masked", Kind: "worker", Tasks: []Task{{masked, "3"}, {"demo", "4"}}},
+	} {
+		if err := RecordStart(t.Context(), st, s); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, odd := range [][2]string{{"start", "no such form"}, {"launch", `{"listed":1}`}} {
+		if err := st.LogLaunch(t.Context(), store.DecisionEntry{Session: "odd", Program: "alpha", Outcome: forNothing, Tier: tier,
+			Class: store.LaunchPurpose, Detail: odd[1], Digest: digest(odd[0], "odd")}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := RecordStart(t.Context(), st, Start{Name: "last"}); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(dir, "decisions.jsonl")
+	log, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if bytes.Contains(log, []byte(masked)) {
+		t.Errorf("the log holds %s", log)
+	}
+	copy(log, bytes.Repeat([]byte("#"), bytes.IndexByte(log, '\n')))
+	if err := os.WriteFile(path, log, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	at := time.Date(2026, 12, 25, 12, 0, 0, 0, time.UTC)
+	got := started(t, st)
+	if want := []Start{
+		{Name: "lost", At: at, Lost: true, Unread: noRecord},
+		{Program: "alpha", Name: "one", Purpose: Purpose{Goal: "fast-ci"}, At: at},
+		{Program: "alpha", Name: "masked", Kind: "worker", Tasks: []Task{{"demo", "4"}}, At: at, Unread: noTask},
+		{Program: "alpha", Name: "odd", At: at, Unread: noRecord},
+		{Program: "alpha", Name: "odd", At: at, Partial: true, Unread: noPurpose},
+		{Name: "last", At: at},
+	}; !reflect.DeepEqual(got, want) {
+		t.Errorf("got  %+v\nwant %+v", got, want)
+	}
+}
+
+// core-rewrite REQ-G1.18.
+func TestADispatchIsPlacedOnlyInARepositoryItsRecordProves(t *testing.T) {
+	st, dir := newStore(t)
+	other := dispatchOf("3", "planwright/demo/task-3-4")
+	gone := dispatchOf("3", "planwright/demo/task-3-5")
+	away := Dispatch{Repo: "acme/tools", Task: Task{"demo", "3"}, Branch: "planwright/demo/task-3-6"}
+	if err := RecordDispatch(t.Context(), st, dispatchOf("3", unitBranch), other, gone, away, dispatchOf("4", unitBranch)); err != nil {
+		t.Fatal(err)
+	}
+	if err := EndDispatch(t.Context(), st, gone); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		repos []string
+		want  []Dispatch
+	}{
+		{[]string{"acme/widgets", "Acme/Widgets"}, []Dispatch{
+			{Repo: "acme/widgets", Task: Task{"demo", "3"}, Branch: unitBranch}, {Repo: "acme/widgets", Task: Task{"demo", "3"}, Branch: other.Branch}}},
+		{[]string{"", "acme/tools"}, []Dispatch{away}},
+		{[]string{"octocat/widgets"}, nil},
+		{nil, nil},
+	} {
+		if got, err := Standing(t.Context(), st, Task{"demo", "3"}, tc.repos...); err != nil || !reflect.DeepEqual(got, tc.want) {
+			t.Errorf("%q: %+v, %v, want %+v", tc.repos, got, err, tc.want)
+		}
+	}
+	path := filepath.Join(dir, "decisions.jsonl")
+	log, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	copy(log, bytes.Repeat([]byte("#"), bytes.IndexByte(log, '\n')))
+	if err := os.WriteFile(path, log, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := Standing(t.Context(), st, Task{"demo", "3"}, "acme/widgets"); err == nil || len(got) != 1 || got[0].Branch != other.Branch {
+		t.Errorf("with one of its records not read: %+v, %v", got, err)
+	}
+	masked := Dispatch{Repo: "acme/widgets", Task: Task{"sk-learn-upgrade-and-cleanup", "3"}, Branch: "planwright/sk-learn-upgrade-and-cleanup/task-3"}
+	for _, stands := range []bool{true, false} {
+		write := RecordDispatch
+		if !stands {
+			write = EndDispatch
+		}
+		if err := write(t.Context(), st, masked); err != nil {
+			t.Fatal(err)
+		}
+		if got, err := Standing(t.Context(), st, masked.Task, "acme/widgets"); len(got) != 0 || (err != nil) != stands {
+			t.Errorf("on a branch the log masks, standing %v: %+v, %v", stands, got, err)
+		}
+	}
+	if got, err := Standing(t.Context(), st, Task{"demo", "4"}, "acme/widgets"); err != nil || len(got) != 1 {
+		t.Errorf("with one of another task not read: %+v, %v", got, err)
+	}
+	stopped, cancel := context.WithCancel(t.Context())
+	cancel()
+	if got, err := Standing(stopped, st, Task{"demo", "3"}, "acme/widgets"); err == nil {
+		t.Errorf("a reading that was stopped gave %+v", got)
 	}
 }
 

@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -412,7 +413,7 @@ func TestADispatchCallIsChecked(t *testing.T) {
 	}
 }
 
-// Off and never live here, the verb asks nothing and writes nothing.
+// Off and never live here, the verb asks nothing and records no dispatch.
 func TestADispatchWhereTheRulesNeverDecidedIsLeftAlone(t *testing.T) {
 	d := newTaskDesk(t)
 	d.turnSlice(launchrules.Slice, store.SwitchOff)
@@ -438,6 +439,99 @@ func TestADispatchWhereTheRulesNeverDecidedIsLeftAlone(t *testing.T) {
 	d.dispatched("3")
 	d.turnSlice(launchrules.Slice, store.SwitchOn)
 	d.starts(started, d.task()...)
+}
+
+// launches is those the desk's store has on record, the time left out.
+func (d *rulesDesk) launches() string {
+	d.t.Helper()
+	var said []string
+	d.withStore(func(st *store.Store) error {
+		all, err := launchrules.Starts(d.t.Context(), st, deskDay)
+		for _, s := range all {
+			said = append(said, fmt.Sprintf("%s %s %q %v %+v", s.Program, s.Name, s.Kind, s.Tasks, s.Purpose))
+		}
+		return err
+	})
+	return strings.Join(said, "\n")
+}
+
+// core-rewrite REQ-G1.18: every launch let start is on record once, whatever
+// the switch, with what it was for or that nothing was given.
+func TestEveryLaunchIsOnRecordOnce(t *testing.T) {
+	d := newTaskDesk(t)
+	const onto = "alpha " + launchName + ` "worker" `
+	holds := func(what string, want ...string) {
+		t.Helper()
+		if got := d.launches(); got != strings.Join(want, "\n") {
+			t.Errorf("%s: on record\n%s\nwant\n%s", what, got, strings.Join(want, "\n"))
+		}
+	}
+	d.refuses(noPurpose)
+	d.starts(started, d.task("--scope", "docs:fix", "--by", "queue")...)
+	d.starts(started, d.task("--scope", "docs:fix", "--dry-run")...)
+	holds("a refusal, a launch queued and a dry run")
+	want := []string{onto + "[] {Goal: Reason:why HeldBy:}", onto + "[] {Goal: Reason:why HeldBy:}"}
+	d.starts(started, "--reason", "why")
+	d.starts(started, "--reason", "why")
+	holds("the same launch made again", want...)
+	d.session(launchName, "format\t1", "name\t"+launchName, "state\tlaunching", "program\talpha", "kind\tworker")
+	d.starts(started, "--by", "offload", "--reason", "why")
+	holds("one the launcher hands on", want...)
+	d.dispatched("3", "4")
+	want = append(want, ` demo-task-3-4 "" [{demo 3} {demo 4}] {Goal:fast-ci Reason: HeldBy:}`)
+	holds("a dispatch", want...)
+	d.starts("admitted\ngoal\tfast-ci\n", "--scope", "demo:task-3-4", "--branch", "planwright/demo/task-3-4", "--dir", d.repo)
+	want = append(want, onto+"[{demo 3} {demo 4}] {Goal:fast-ci Reason: HeldBy:}")
+	holds("a launch for a dispatched task", want...)
+	d.noList()
+	d.starts("admitted\n", "--name", "nothing")
+	d.script("launch-task-read.sh", `printf 'signed\tyes\ntask\t%s\tfinished\n' "$3"`)
+	d.starts(started, d.task("--name", "after")...)
+	want = append(want, `alpha nothing "worker" [] {Goal: Reason: HeldBy:}`, `alpha after "worker" [] {Goal: Reason:why HeldBy:}`)
+	holds("nothing given, and a finished task", want...)
+
+	if err := os.Remove(filepath.Join(d.fleet, rulesMark)); err != nil {
+		t.Fatal(err)
+	}
+	d.turnSlice(launchrules.Slice, store.SwitchOff)
+	d.script("launch-task-read.sh", `printf 'signed\tyes\ntask\t%s\tunfinished\n' "$3"`)
+	d.watches("--name", "off", "--kind", "")
+	d.watches(d.task("--name", "off-task")...)
+	d.watches("--by", "queue", "--name", "later")
+	d.session("picker", "format\t1", "name\tpicker", "state\tlaunched", "program\tbeta", "kind\torchestrator")
+	t.Setenv("PLANWRIGHT_SESSION_HANDLE", "picker")
+	for _, act := range []string{"record", "end"} {
+		if rc, out, errw := d.dispatch(act, "5"); rc != exitOK || out != "off\n" || errw != "" {
+			t.Errorf("%s: exit %d, %q, %q", act, rc, out, errw)
+		}
+	}
+	want = append(want, `alpha off "" [] {Goal: Reason: HeldBy:}`, `alpha off-task "worker" [{demo 3}] {Goal: Reason:why HeldBy:}`,
+		`beta demo-task-5 "" [{demo 5}] {Goal: Reason: HeldBy:}`)
+	holds("with the switch off", want...)
+
+	d.turnSlice(launchrules.Slice, store.SwitchOn)
+	d.watches("--name", "between", "--reason", "let go before")
+	want = append(want, `alpha between "worker" [] {Goal: Reason:let go before HeldBy:}`)
+	holds("one that started as the rules came on", want...)
+}
+
+// Only what a launch is for must be on record before it starts.
+func TestALaunchWithNoRecordOfItsOwnStarts(t *testing.T) {
+	d := newTaskDesk(t)
+	d.noList()
+	d.keepsNo(store.LaunchPurpose)
+	for _, spoil := range []func(){func() {}, func() { t.Setenv(storeOverride, "") }} {
+		spoil()
+		if rc, out, errw := d.judge(); rc != exitOK || out != "admitted\n" || !strings.Contains(errw, "the launch has no record of its own: ") {
+			t.Errorf("exit %d, %q, %q", rc, out, errw)
+		}
+	}
+	if err := os.Remove(filepath.Join(d.fleet, rulesMark)); err != nil {
+		t.Fatal(err)
+	}
+	if rc, out, errw := d.dispatch("record", "3"); rc != exitOK || out != "off\n" || !strings.Contains(errw, "the launch has no record of its own: ") {
+		t.Errorf("a unit, never live here: exit %d, %q, %q", rc, out, errw)
+	}
 }
 
 func TestTheTaskRuleHoldsNothingInABrokenBuild(t *testing.T) {

@@ -90,7 +90,7 @@ rules_installed "$tmp/install" || fail "fixture: the core was not installed"
 export PLANWRIGHT_CORE_STORE="$tmp/store-off"
 mkdir -m 700 "$PLANWRIGHT_CORE_STORE"
 record record 1
-[ "$RC:$OUT" = 0:off ] && ok "never live here: nothing is asked or recorded" || fail "off: exit $RC, '$OUT', $ERR"
+[ "$RC:$OUT" = 0:off ] && ok "never live here: nothing is asked and no dispatch recorded" || fail "off: exit $RC, '$OUT', $ERR"
 
 rules_live "$fleet" "$tmp/store"
 judged

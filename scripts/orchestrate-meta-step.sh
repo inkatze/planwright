@@ -17,8 +17,8 @@
 #      as committed at the ref the fetch resolved, compared against the
 #      fetch's recomputed anchor;
 #   3. write the dispatch record: the core's
-#      (scripts/orchestrate-dispatch-record.sh, nothing until its launch rules
-#      are switched on), then scripts/fleet-dispatch-worktree.sh creates
+#      (scripts/orchestrate-dispatch-record.sh, no dispatch until its launch
+#      rules are switched on), then scripts/fleet-dispatch-worktree.sh creates
 #      the task branch (the first durable act) and its worktree in the task's
 #      work repository, then stamps the runtime marker in the bundle's home;
 #   4. release the lock;

@@ -10,6 +10,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"time"
 
 	"github.com/inkatze/planwright/core/internal/redact"
 )
@@ -52,6 +53,42 @@ func (s *Store) LatestLaunch(ctx context.Context, class, digest string) (*Decisi
 	return d, busy(err)
 }
 
+// LaunchRecords are the records of a class logged since a time, oldest first.
+// One whose line cannot be read has its time, session, class and digest alone,
+// and so no outcome.
+func (s *Store) LaunchRecords(ctx context.Context, class string, since time.Time) ([]DecisionEntry, error) {
+	rows, err := s.db.QueryContext(ctx, "SELECT log_offset,coalesce(session,''),digest,at FROM decisions WHERE class=? AND at >= ? ORDER BY id", class, since.Unix())
+	if err != nil {
+		return nil, busy(err)
+	}
+	defer rows.Close()
+	var records []DecisionEntry
+	var offsets []int64
+	for rows.Next() {
+		d := DecisionEntry{Class: class}
+		var off, at int64
+		if err := rows.Scan(&off, &d.Session, &d.Digest, &at); err != nil {
+			return nil, err
+		}
+		d.At = time.Unix(at, 0).UTC().Format(time.RFC3339)
+		records, offsets = append(records, d), append(offsets, off)
+	}
+	if err := rows.Err(); err != nil || len(records) == 0 {
+		return nil, busy(err)
+	}
+	f, err := os.Open(filepath.Join(s.opts.Dir, logName))
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	for i, d := range records {
+		if whole, err := launchAt(f, offsets[i], class, d.Digest); err == nil {
+			records[i], records[i].At = *whole, d.At
+		}
+	}
+	return records, nil
+}
+
 type rowQuerier interface {
 	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
 }
@@ -70,6 +107,11 @@ func (s *Store) latestLaunch(ctx context.Context, q rowQuerier, class, digest st
 		return nil, err
 	}
 	defer f.Close()
+	return launchAt(f, off, class, digest)
+}
+
+// launchAt reads the record of a class and digest at an offset of the log.
+func launchAt(f io.ReaderAt, off int64, class, digest string) (*DecisionEntry, error) {
 	line, err := bufio.NewReader(io.NewSectionReader(f, off, 1<<62)).ReadBytes('\n')
 	if err != nil {
 		return nil, fmt.Errorf("store: the decision log at offset %d: %w", off, err)

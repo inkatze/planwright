@@ -39,13 +39,13 @@ mkdir -p "$tmp/bin" "$tmp/work" "$tmp/adopter" "$reg"
 cp "$repo_root/config/defaults.yml" "$tmp/defaults.yml" || exit 1
 printf 'Summarize the release notes\n' >"$tmp/petition.txt"
 
-# The window's stub notes whether the purpose was recorded when it opened.
+# The window's stub keeps the records of launches there are when it opens.
 cat >"$tmp/bin/tmux" <<'STUB'
 #!/bin/sh
 case $1 in
   new-window)
     echo opened >>"$TMUX_LOG"
-    grep -c launch-purpose "$PLANWRIGHT_CORE_STORE/decisions.jsonl" >"$TMUX_LOG.recorded" 2>/dev/null
+    grep launch-purpose "$PLANWRIGHT_CORE_STORE/decisions.jsonl" >"$TMUX_LOG.recorded" 2>/dev/null
     echo '@7'
     ;;
   *) exit 1 ;;
@@ -99,7 +99,11 @@ offload print
 
 offload tmux --profile worker --name mc-alpha-worker-1 --goal fast-ci
 opened && ok "a worker that names a goal is dispatched" || fail "a goal: exit $RC: $ERR"
-[ "$(cat "$TMUX_LOG.recorded")" = 1 ] && ok "its purpose recorded first" || fail "the window opened with $(cat "$TMUX_LOG.recorded") purposes recorded"
+# A purpose's record says that the launch has one of its own.
+purposes=$(grep -c '\\"listed\\":true' "$TMUX_LOG.recorded")
+launches=$(grep -vc '\\"listed\\":true' "$TMUX_LOG.recorded")
+[ "$purposes" = 1 ] && ok "its purpose recorded first" || fail "the window opened with $purposes purposes recorded: $(cat "$TMUX_LOG.recorded")"
+[ "$launches" = 1 ] && ok "and the launch itself, once" || fail "the window opened with $launches launches recorded: $(cat "$TMUX_LOG.recorded")"
 for kind in tower mission-control; do
   offload tmux --profile "$kind"
   opened && ok "a $kind is not asked" || fail "$kind: exit $RC: $ERR"

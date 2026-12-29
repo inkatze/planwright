@@ -90,6 +90,21 @@ row as `goal`, `reason` or `reason-held`, with `queued` for one replayed. A
 launch whose purpose cannot be recorded is refused. A secret in a reason is
 masked there.
 
+Each launch has a record of its own there too (REQ-G1.18), one more every time
+it is made: its program, name and kind, the tasks of signed plans it names, but
+for those known to be finished, and what it is for, or that it gave nothing.
+They are written with the switch on, when the rules let the launch through, and
+with it off, once it has started; for a unit `/orchestrate` dispatches, with its
+dispatch. A launch these rules refuse, a dry run and one that is only queued
+have none. One they let through keeps its record where something after them
+refuses it or it fails, and one whose watching is cut short has none. No launch
+fails for want of this record; the core names one it could not write on its own
+stderr. A purpose recorded without one, by a core that wrote none, still counts
+as a launch, of which neither the kind nor the tasks are known. Where a record
+cannot be read whole, that is said of its launch, and the others are still read.
+What looks like a secret in its tasks is masked, a plan's name included, and
+such a task counts as not read.
+
 A launch queued under the usage hold (`scripts/mc-usage.sh enqueue`) is judged
 for its purpose when it is queued, and replayed with what it was queued with;
 whether it would start a signed task is judged at the replay. Its entry, which
@@ -179,6 +194,7 @@ session there has the same scope. It cannot check the word: it rests on whoever 
 start workers in that account.
 
 Where the rules have never decided in a fleet home, the record's script answers
-`off` and checks nothing. Where they were switched off after, it still runs the
-checks and records what passes, so that switching on again finds it; a check
-that fails then stops nothing and answers `off`.
+`off`, checks nothing and records no dispatch, only the launch. Where they were
+switched off after, it still runs the checks and records what passes, so that
+switching on again finds it; a check that fails then stops nothing and answers
+`off`.

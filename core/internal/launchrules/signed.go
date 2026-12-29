@@ -152,6 +152,7 @@ func (j *Judgement) JudgeTask(ctx context.Context, w Work, r TaskReads) {
 		why := ""
 		recorded, err := r.Dispatched(ctx, t)
 		if err == nil && recorded {
+			j.Tasks = append(j.Tasks, t)
 			j.task(Dispatched, "")
 			continue
 		}
@@ -160,6 +161,7 @@ func (j *Judgement) JudgeTask(ctx context.Context, w Work, r TaskReads) {
 			j.task(NotHeld, "")
 			continue
 		}
+		j.Tasks = append(j.Tasks, t)
 		if !asked {
 			asked = true
 			open, openErr = r.OpenPull(ctx)

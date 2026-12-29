@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"sync"
 	"testing"
@@ -131,6 +132,13 @@ func TestADamagedLogLineSpoilsItsOwnRecordAlone(t *testing.T) {
 		}
 		if a, b := latest(t, s, "sha256:a"), latest(t, s, "sha256:b"); a != "unreadable" || b != "goal x" {
 			t.Errorf("read %q and %q", a, b)
+		}
+		at := fake(s).Now().UTC().Format(time.RFC3339)
+		whole := launched("sha256:b", "goal", "x")
+		whole.At = at
+		want := []DecisionEntry{{At: at, Session: whole.Session, Class: LaunchPurpose, Digest: "sha256:a"}, whole}
+		if got, err := s.LaunchRecords(t.Context(), LaunchPurpose, time.Time{}); err != nil || !reflect.DeepEqual(got, want) {
+			t.Errorf("read %+v, %v", got, err)
 		}
 	}
 	if err := s.LogLaunch(t.Context(), launched("sha256:a", "goal", "x")); err != nil {

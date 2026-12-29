@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"flag"
@@ -437,8 +438,8 @@ func (r *rulesCall) inForce(ctx context.Context) (bool, error) {
 
 // watch records what a launch the rules did not decide is for, and judges it
 // for the trial. The launch has started by then, so whatever fails here is only
-// said. One that started as the rules came into force is recorded and not
-// judged.
+// said. One that started as the rules came into force is recorded and not in the
+// trial.
 func (r *rulesCall) watch(ctx context.Context) int {
 	r.started = true
 	live, unmarked := r.inForce(ctx)
@@ -458,10 +459,15 @@ func (r *rulesCall) watch(ctx context.Context) int {
 		}
 	}
 	r.settle(ctx, st, nil, &was)
+	j := r.read(ctx, st, nil)
+	seen := j
+	if !was.Purpose.None() {
+		seen.Purpose = was.Purpose
+	}
+	r.keepStart(ctx, st, nil, seen)
 	if live || unmarked != nil {
 		return exitOK
 	}
-	j := r.read(ctx, st, nil)
 	var err error
 	if len(j.Holds) > 0 {
 		o := liveswitch.Observation{}
@@ -641,6 +647,25 @@ func (r *rulesCall) settle(ctx context.Context, st *store.Store, serr error, j *
 	}
 	if err := r.keepTaken(ctx, st); err != nil {
 		j.Holds = append(j.Holds, launchrules.Hold{Input: launchrules.TaskInput, Why: fmt.Sprintf("its dispatch could not be recorded: %v", err)})
+		return
+	}
+	r.keepStart(ctx, st, serr, *j)
+}
+
+// keepStart writes the launch's own record (REQ-G1.18). The launcher's own call
+// wrote that of one it hands the offload's script, and one put in the queue is
+// written when it is replayed. No launch fails for want of it.
+func (r *rulesCall) keepStart(ctx context.Context, st *store.Store, err error, j launchrules.Judgement) {
+	if r.by == "queue" || r.dry || r.launched {
+		return
+	}
+	if err == nil {
+		err = launchrules.RecordStart(context.WithoutCancel(ctx), st, launchrules.Start{
+			Program: cmp.Or(r.ask.Program, r.startersProgram()), Name: r.ask.Name, Kind: r.ask.Kind, Tasks: j.Tasks, Purpose: j.Purpose,
+		})
+	}
+	if err != nil {
+		fmt.Fprintln(r.errw, "planwright: launch-rules: the launch has no record of its own:", admission.Printable(err.Error()))
 	}
 }
 

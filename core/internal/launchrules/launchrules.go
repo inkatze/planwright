@@ -74,6 +74,9 @@ type Judgement struct {
 	Taken   bool
 	// Dropped is a goal the launch gave that is not kept.
 	Dropped string
+	// Tasks are those the launch names that are dispatched, or not known to be
+	// finished or of a plan that is not signed.
+	Tasks []Task
 }
 
 // Case is a launch the rules let through.

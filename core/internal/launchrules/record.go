@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/inkatze/planwright/core/internal/store"
 )
@@ -18,9 +19,10 @@ const tier = "launch"
 
 // The outcomes of a purpose record, by what it holds.
 const (
-	forGoal   = "goal"
-	forReason = "reason"
-	forHeld   = "reason-held"
+	forGoal    = "goal"
+	forReason  = "reason"
+	forHeld    = "reason-held"
+	forNothing = "none"
 )
 
 // Launch names a launch and the work it is for.
@@ -48,10 +50,28 @@ func digest(parts ...string) string {
 	return "sha256:" + hex.EncodeToString(sum[:])
 }
 
-// purposeDetail is what a purpose record holds beside the reason's words.
+// purposeDetail is what a purpose record, and a launch's own, holds beside the
+// reason's words.
 type purposeDetail struct {
 	Goal   string `json:"goal,omitempty"`
 	HeldBy string `json:"held_by,omitempty"`
+	// Listed says that any launch made here for this purpose has a record of its
+	// own.
+	Listed bool `json:"listed,omitempty"`
+	// Tasks are a launch's own, as <plan>/<id>.
+	Tasks []string `json:"tasks,omitempty"`
+}
+
+func (p Purpose) outcome() string {
+	switch {
+	case p.HeldBy != "":
+		return forHeld
+	case p.Reason != "":
+		return forReason
+	case p.Goal != "":
+		return forGoal
+	}
+	return forNothing
 }
 
 // RecordPurpose writes what a launch is for under its name and its work, both
@@ -64,20 +84,13 @@ func RecordPurpose(ctx context.Context, st *store.Store, l Launch, p Purpose) er
 	if p = p.Worded(); p.None() || len(keys) == 0 {
 		return errors.New("a purpose record needs a purpose and a launch")
 	}
-	detail, err := json.Marshal(purposeDetail{Goal: p.Goal, HeldBy: p.HeldBy})
+	detail, err := json.Marshal(purposeDetail{Goal: p.Goal, HeldBy: p.HeldBy, Listed: true})
 	if err != nil {
 		return err
 	}
-	outcome := forGoal
-	switch {
-	case p.HeldBy != "":
-		outcome = forHeld
-	case p.Reason != "":
-		outcome = forReason
-	}
 	records := make([]store.DecisionEntry, 0, len(keys))
 	for _, key := range keys {
-		records = append(records, store.DecisionEntry{Session: l.Name, Program: l.Program, Outcome: outcome, Tier: tier,
+		records = append(records, store.DecisionEntry{Session: l.Name, Program: l.Program, Outcome: p.outcome(), Tier: tier,
 			Class: store.LaunchPurpose, Reason: p.Reason, Detail: string(detail), Digest: key})
 	}
 	return st.LogLaunch(ctx, records...)
@@ -107,6 +120,102 @@ func RecordedPurpose(ctx context.Context, st *store.Store, l Launch) (Purpose, e
 	return Purpose{}, nil
 }
 
+// Start is one launch, whether or not it says what it is for.
+type Start struct {
+	Program, Name string
+	// Kind is the launch's kind or settings profile, empty for none.
+	Kind string
+	// Tasks are the tasks of signed plans it is for, but for those known to be
+	// finished. One whose dispatch is on record is not looked up.
+	Tasks []Task
+	Purpose
+	At time.Time
+	// Partial says that only its purpose is on record, from before launches had
+	// records of their own: its kind and its tasks are not known.
+	Partial bool
+	// Unread says what of its record could not be read, empty for nothing. Lost
+	// says that this is all but its name and time.
+	Unread string
+	Lost   bool
+}
+
+// What of a launch's record may not be read. The log masks what looks like a
+// secret, a plan's name included.
+const (
+	noRecord  = "its record cannot be read"
+	noTask    = "its record does not name every task it was for"
+	noPurpose = "a purpose recorded under its name cannot be read, so it may be no launch or one with a record of its own"
+)
+
+// RecordStart writes a launch's own record, one more each time it is made. No
+// relaunch takes a purpose from it.
+func RecordStart(ctx context.Context, st *store.Store, s Start) error {
+	if err := s.Check(); err != nil {
+		return err
+	}
+	if s.Name == "" {
+		return errors.New("a launch's record needs its name")
+	}
+	p := s.Worded()
+	more := purposeDetail{Goal: p.Goal, HeldBy: p.HeldBy}
+	for _, t := range s.Tasks {
+		if !ValidTask(t) {
+			return errors.New("a launch's record needs its tasks by plan and id")
+		}
+		more.Tasks = append(more.Tasks, t.Spec+"/"+t.ID)
+	}
+	detail, err := json.Marshal(more)
+	if err != nil {
+		return err
+	}
+	return st.LogDecision(ctx, store.DecisionEntry{Session: s.Name, Kind: s.Kind, Program: s.Program, Outcome: p.outcome(), Tier: tier,
+		Class: store.LaunchPurpose, Reason: p.Reason, Detail: string(detail), Digest: digest("start", s.Name)})
+}
+
+// Starts are the launches on record since a time, oldest first, each with what
+// of it cannot be read.
+func Starts(ctx context.Context, st *store.Store, since time.Time) ([]Start, error) {
+	records, err := st.LaunchRecords(ctx, store.LaunchPurpose, since)
+	if err != nil {
+		return nil, fmt.Errorf("the records of launches: %w", err)
+	}
+	var starts []Start
+	for _, r := range records {
+		whole := r.Digest == digest("start", r.Session)
+		if !whole && r.Digest != digest("launch", r.Session) {
+			continue
+		}
+		at, err := time.Parse(time.RFC3339, r.At)
+		if err != nil {
+			return nil, fmt.Errorf("the record of the launch %s: %w", r.Session, err)
+		}
+		s := Start{Program: r.Program, Name: r.Session, Kind: r.Kind, At: at, Partial: !whole, Lost: r.Outcome == ""}
+		var more purposeDetail
+		if json.Unmarshal([]byte(r.Detail), &more) != nil {
+			if s.Unread = noRecord; !whole {
+				s.Unread = noPurpose
+			}
+			starts = append(starts, s)
+			continue
+		}
+		if !whole && more.Listed {
+			continue
+		}
+		s.Purpose = Purpose{Goal: more.Goal, Reason: r.Reason, HeldBy: more.HeldBy}
+		for _, name := range more.Tasks {
+			plan, id, _ := strings.Cut(name, "/")
+			t := Task{plan, id}
+			if !ValidTask(t) {
+				s.Unread = noTask
+				continue
+			}
+			s.Tasks = append(s.Tasks, t)
+		}
+		starts = append(starts, s)
+	}
+	return starts, nil
+}
+
 // The outcomes of a dispatch record.
 const (
 	dispatched = "dispatched"
@@ -123,6 +232,9 @@ type Dispatch struct {
 	From string
 }
 
+// session is what a task's dispatch records are logged under.
+func (t Task) session() string { return t.Spec + ":task-" + t.ID }
+
 func (d Dispatch) entry(outcome string) (store.DecisionEntry, error) {
 	if d.Repo == "" || d.Branch == "" || !ValidTask(d.Task) {
 		return store.DecisionEntry{}, errors.New("a dispatch record needs a repository, a plan's task and a branch")
@@ -131,7 +243,7 @@ func (d Dispatch) entry(outcome string) (store.DecisionEntry, error) {
 	if d.From != "" {
 		detail = "by " + d.From
 	}
-	return store.DecisionEntry{Detail: detail, Session: d.Spec + ":task-" + d.ID, Program: d.Program, Outcome: outcome, Tier: tier,
+	return store.DecisionEntry{Detail: detail, Session: d.session(), Program: d.Program, Outcome: outcome, Tier: tier,
 		Class: store.LaunchDispatch, Reason: outcome + " for " + d.Branch, Digest: digest("dispatch", strings.ToLower(d.Repo), d.Spec, d.ID, d.Branch)}, nil
 }
 
@@ -185,6 +297,41 @@ func EndTaken(ctx context.Context, st *store.Store, d Dispatch) (bool, error) {
 	}
 	d.From = from
 	return true, EndDispatch(ctx, st, d)
+}
+
+// Standing are a task's dispatches that stand in any of the repositories named.
+// A record holds its repository as a digest alone, so one made in another is not
+// among them. Where the record of one that may stand does not tell its branch, it
+// fails and gives the others.
+func Standing(ctx context.Context, st *store.Store, t Task, repos ...string) ([]Dispatch, error) {
+	records, err := st.LaunchRecords(ctx, store.LaunchDispatch, time.Time{})
+	if err != nil {
+		return nil, fmt.Errorf("the dispatch records: %w", err)
+	}
+	latest := map[string]int{}
+	for i, r := range records {
+		latest[r.Digest] = i
+	}
+	var ds []Dispatch
+	for i, r := range records {
+		if r.Session != t.session() || latest[r.Digest] != i || r.Outcome == ended {
+			continue
+		}
+		branch, ok := strings.CutPrefix(r.Reason, dispatched+" for ")
+		// No branch's name has a bracket, and what the log puts for a secret does.
+		if !ok || strings.Contains(branch, "[") {
+			err = fmt.Errorf("a dispatch record of %s does not tell its branch", r.Session)
+			continue
+		}
+		for _, repo := range repos {
+			d := Dispatch{Repo: strings.ToLower(repo), Task: t, Branch: branch}
+			if e, err := d.entry(dispatched); err == nil && e.Digest == r.Digest {
+				ds = append(ds, d)
+				break
+			}
+		}
+	}
+	return ds, err
 }
 
 // OnRecord says whether a task's dispatch for a branch stands.

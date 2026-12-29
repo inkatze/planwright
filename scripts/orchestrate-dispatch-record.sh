@@ -8,13 +8,14 @@
 #            [--repo-root <dir>]
 #   record  before the unit's branch is created, under the per-spec lock. The
 #           core has each task selected (orchestrate-select.sh --task) and gated
-#           (orchestrate-meta-step.sh gate) first, and writes nothing otherwise.
+#           (orchestrate-meta-step.sh gate) first, and records no dispatch
+#           otherwise.
 #   end     after a launch that failed and left no worker.
 #   <id>    the unit's tasks, in the order its branch names them.
 #   --repo-root  the primary checkout the step runs from, passed to the gate.
 #
 # Output: the core's answer: `off` where no core answers and its rules never
-# decided, or where they do not decide now and nothing was recorded, `recorded`
+# decided, or where they do not decide now and no dispatch was recorded, `recorded`
 # and a line saying what the unit is for (`goal<TAB><goal>` or
 # `reason<TAB><words>`), `ended`, or `refused<TAB><why>`.
 #
