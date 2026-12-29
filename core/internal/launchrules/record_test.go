@@ -138,11 +138,11 @@ func TestEachLaunchIsOnRecordByItself(t *testing.T) {
 	st, dir := newStore(t)
 	at := time.Date(2026, 12, 25, 12, 0, 0, 0, time.UTC)
 	want := []Start{
-		{Program: "alpha", Name: "one", Kind: "worker", Purpose: Purpose{Goal: "fast-ci"}},
-		{Program: "alpha", Name: "one", Kind: "worker", Purpose: Purpose{Goal: "fast-ci"}},
+		{Program: "alpha", Name: "one", Kind: "worker", Goal: "fast-ci"},
+		{Program: "alpha", Name: "one", Kind: "worker", Goal: "fast-ci"},
 		{Name: "two"},
-		{Program: "alpha", Name: "three", Tasks: []Task{{"demo", "3"}, {"demo", "4.1"}}, Purpose: Purpose{Reason: "the disk is full"}},
-		{Program: "alpha", Name: "four", Kind: "reviewer", Purpose: Purpose{HeldBy: "far"}},
+		{Program: "alpha", Name: "three", Tasks: []Task{{"demo", "3"}, {"demo", "4.1"}}, Reason: "the disk is full"},
+		{Program: "alpha", Name: "four", Kind: "reviewer", HeldBy: "far"},
 	}
 	for i := range want {
 		if err := RecordStart(t.Context(), st, want[i]); err != nil {
@@ -170,7 +170,7 @@ func TestEachLaunchIsOnRecordByItself(t *testing.T) {
 	if later, err := Starts(t.Context(), st, at.Add(time.Second)); err != nil || len(later) != 0 {
 		t.Errorf("since later: %+v, %v", later, err)
 	}
-	for _, bad := range []Start{{}, {Name: "x", Tasks: []Task{{"../demo", "3"}}}, {Name: "x", Purpose: Purpose{Reason: "a\nb"}}} {
+	for _, bad := range []Start{{}, {Name: "x", Tasks: []Task{{"../demo", "3"}}}, {Name: "x", Reason: "a\nb"}} {
 		if RecordStart(t.Context(), st, bad) == nil {
 			t.Errorf("%+v was recorded", bad)
 		}
@@ -195,7 +195,7 @@ func TestAPurposeFromBeforeIsALaunchKnownInPart(t *testing.T) {
 		}
 	}
 	log("{}", old.keys()...)
-	want := []Start{{Program: "alpha", Name: "old", Purpose: Purpose{Reason: "why"}, At: time.Date(2026, 12, 25, 12, 0, 0, 0, time.UTC), Partial: true}}
+	want := []Start{{Program: "alpha", Name: "old", Reason: "why", At: time.Date(2026, 12, 25, 12, 0, 0, 0, time.UTC), Partial: true}}
 	if got := started(t, st); !reflect.DeepEqual(got, want) {
 		t.Errorf("%+v", got)
 	}
@@ -210,8 +210,8 @@ func TestALaunchNotOnRecordWholeIsSaidBesideTheOthers(t *testing.T) {
 	st, dir := newStore(t)
 	masked := "sk-learn-upgrade-and-cleanup"
 	for _, s := range []Start{
-		{Program: "alpha", Name: "lost", Purpose: Purpose{Goal: "fast-ci"}},
-		{Program: "alpha", Name: "one", Purpose: Purpose{Goal: "fast-ci"}},
+		{Program: "alpha", Name: "lost", Goal: "fast-ci"},
+		{Program: "alpha", Name: "one", Goal: "fast-ci"},
 		{Program: "alpha", Name: "masked", Kind: "worker", Tasks: []Task{{masked, "3"}, {"demo", "4"}}},
 	} {
 		if err := RecordStart(t.Context(), st, s); err != nil {
@@ -243,7 +243,7 @@ func TestALaunchNotOnRecordWholeIsSaidBesideTheOthers(t *testing.T) {
 	got := started(t, st)
 	if want := []Start{
 		{Name: "lost", At: at, Lost: true, Unread: noRecord},
-		{Program: "alpha", Name: "one", Purpose: Purpose{Goal: "fast-ci"}, At: at},
+		{Program: "alpha", Name: "one", Goal: "fast-ci", At: at},
 		{Program: "alpha", Name: "masked", Kind: "worker", Tasks: []Task{{"demo", "4"}}, At: at, Unread: noTask},
 		{Program: "alpha", Name: "odd", At: at, Unread: noRecord},
 		{Program: "alpha", Name: "odd", At: at, Partial: true, Unread: noPurpose},

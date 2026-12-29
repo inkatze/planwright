@@ -1,15 +1,14 @@
 #!/bin/sh
 # orchestrate-dispatch-record.sh: the core's own record that /orchestrate
-# dispatched a unit (docs/core-rewrite/launch-rules.md). A launch of a signed
-# spec's task that has none is refused once the core's launch rules are switched
-# on.
+# dispatched a unit (docs/core-rewrite/launch-rules.md). With the core's launch
+# rules on, a launch of a signed spec's task that has none is refused.
 #
 # Usage: orchestrate-dispatch-record.sh record|end <spec-dir> <id>...
 #            [--repo-root <dir>]
 #   record  before the unit's branch is created, under the per-spec lock. The
-#           core has each task selected (orchestrate-select.sh --task) and gated
-#           (orchestrate-meta-step.sh gate) first, and records no dispatch
-#           otherwise.
+#           core records no dispatch unless each task is selected
+#           (orchestrate-select.sh --task) and passes the gate
+#           (orchestrate-meta-step.sh gate).
 #   end     after a launch that failed and left no worker.
 #   <id>    the unit's tasks, in the order its branch names them.
 #   --repo-root  the primary checkout the step runs from, passed to the gate.
