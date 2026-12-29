@@ -775,20 +775,26 @@ func TestALateMessageFollowsTheProgramsName(t *testing.T) {
 // REQ-E1.14: a request typed into a mission control that never took its
 // program's name waits for whoever takes it next, the hub's there or not.
 func TestARequestWaitsForTheNextOnItsProgramsName(t *testing.T) {
-	s, ctx := desk(t), t.Context()
-	p := people{t, s}
-	p.mc("hubmc", "hub")
-	if err := s.LaunchSession(ctx, Session{ID: "mc2", Type: missionControl, Program: "alpha"}, Launch{Launcher: "mc"}); err != nil {
-		t.Fatal(err)
-	}
-	r := s.types(t, "mc2", "Rename it.")
-	if err := errors.Join(s.Collect(ctx, "mc"), s.Collect(ctx, "mc2")); err != nil {
-		t.Fatal(err)
-	}
-	s.raises(t)
-	p.attended("mc3", missionControl)
-	if err := s.CloseNothing(ctx, routing("hub"), r.ID, "mc3", "done already"); err != nil {
-		t.Errorf("it is with %q: %v", s.request(t, r.ID).Owner, err)
+	for _, launcher := range []string{"mc", "hubmc", "a person"} {
+		t.Run(launcher, func(t *testing.T) {
+			s, ctx := desk(t), t.Context()
+			p := people{t, s}
+			p.mc("hubmc", "hub")
+			if launcher == "a person" {
+				p.attended("mc2", missionControl)
+			} else if err := s.LaunchSession(ctx, Session{ID: "mc2", Type: missionControl, Program: "alpha"}, Launch{Launcher: launcher}); err != nil {
+				t.Fatal(err)
+			}
+			r := s.types(t, "mc2", "Rename it.")
+			if err := errors.Join(s.Collect(ctx, "mc"), s.Collect(ctx, "mc2")); err != nil {
+				t.Fatal(err)
+			}
+			s.raises(t)
+			p.attended("mc3", missionControl)
+			if err := s.CloseNothing(ctx, routing("hub"), r.ID, "mc3", "done already"); err != nil {
+				t.Errorf("it is with %q: %v", s.request(t, r.ID).Owner, err)
+			}
+		})
 	}
 }
 
