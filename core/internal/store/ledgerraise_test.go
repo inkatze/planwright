@@ -392,3 +392,28 @@ func TestARequestsWordsAreSetInByTheCore(t *testing.T) {
 		t.Errorf("the words themselves: %v", err)
 	}
 }
+
+// REQ-E1.15, REQ-E1.19: a request closed and opened again is raised and
+// escalated again as any is, and no other item's escalation waits on it.
+func TestAReopenedRequestIsEscalatedAgain(t *testing.T) {
+	s, ctx, rt := desk(t), t.Context(), routing("hub")
+	people{t, s}.mc("hubmc", "hub")
+	r := s.types(t, "mc", "Show the total.")
+	for range 2 {
+		fake(s).Advance(timer)
+		s.raises(t)
+		fake(s).Advance(timer)
+		if _, err := s.Escalate(ctx, rt); err != nil {
+			t.Fatal(err)
+		}
+		if n := s.one(t, "SELECT count(*) FROM inbox_items WHERE kind='escalation' AND refers=?", "request:"+r.ID); n != "1" {
+			t.Fatalf("%s escalations", n)
+		}
+		if err := s.CloseNothing(ctx, rt, r.ID, "mc", "taken back"); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.Reopen(ctx, rt, r.ID, "mc", "It was not."); err != nil {
+			t.Fatal(err)
+		}
+	}
+}

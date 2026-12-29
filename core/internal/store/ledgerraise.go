@@ -339,9 +339,9 @@ func (s *Store) reopen(ctx context.Context, tx *sql.Tx, id, changed string) (Row
 	if _, err := tx.ExecContext(ctx, "UPDATE request_asks SET state='open', problem=0, fix=NULL WHERE request=?", id); err != nil {
 		return r, err
 	}
-	// The raise of its earlier opening is over; one more is due only after
-	// the timer runs again.
-	if _, err := tx.ExecContext(ctx, "DELETE FROM inbox_items WHERE id=?", "request:"+id); err != nil {
+	// The raise of its earlier opening is over, its escalation with it; one
+	// more is due only after the timer runs again.
+	if _, err := tx.ExecContext(ctx, "DELETE FROM inbox_items WHERE id IN ('request:'||?1, 'escalation:request:'||?1)", id); err != nil {
 		return r, err
 	}
 	var n int
