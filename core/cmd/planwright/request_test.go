@@ -126,6 +126,7 @@ func TestASessionClosesAnAskOnEvidence(t *testing.T) {
 	d.refuses("shown with an image", "close", "req-1", "--outcome", "Done.", "--evidence", pull, "--visible")
 	d.refuses("names no pull request, rule or follow-up", "close", "req-1", "--outcome", "Done.", "--evidence", pull, "--problem")
 	d.refuses("holds no rule:r-1", "close", "req-1", "--outcome", "Done.", "--evidence", pull, "--problem", "--fix", "rule:r-1")
+	d.refuses("holds no rule:r-1", "close", "req-1", "--outcome", "Done.", "--evidence", pull, "--fix", "rule:r-1")
 	if out := d.does("asks", "req-1", "--ask", "The card is wrong.", "--ask", "Move it."); out != "req-1.1\nreq-1.2\n" {
 		t.Errorf("recorded %q", out)
 	}

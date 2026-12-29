@@ -284,7 +284,7 @@ func closeAsk(ctx context.Context, c requestCall, a requestArgs) error {
 	if err != nil {
 		return err
 	}
-	if a.problem {
+	if a.problem || a.fix != "" {
 		if err := p.Fix(ctx, c.program, a.fix); err != nil {
 			return err
 		}
