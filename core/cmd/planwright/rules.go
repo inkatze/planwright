@@ -11,6 +11,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -118,7 +119,7 @@ func (d ruleDesk) write(ctx context.Context, s *store.Store, w ledger.RuleWrite,
 	id := ledger.WrittenRule(said.String())
 	if err := takeRules(ctx, d.clk, s, d.root, w.Program, w, id); err != nil {
 		// The entry is written, and a second try would write it twice.
-		return fail(fmt.Errorf("warning: %s is written, but not its mark: %w", id, err), exitOK)
+		return fail(fmt.Errorf("warning: %s is written, but the store has not taken it: %w", id, err), exitOK)
 	}
 	return exitOK
 }
@@ -138,21 +139,37 @@ func (d ruleDesk) body(ctx context.Context, out io.Writer, args ...string) int {
 	return exitOK
 }
 
+// listRules reads the rule file a program has for a call made in dir, "" for
+// the caller's own directory.
+func listRules(ctx context.Context, clk clock.Clock, dir, root, program string) ([]store.Rule, error) {
+	listed, err := pathScriptIn(ctx, clk, dir, root, mcRules+"-shell.sh", "list", program)
+	if err != nil {
+		return nil, err
+	}
+	return ledger.ReadRules(listed)
+}
+
 // takeRules takes a program's rule file into the store, the entry id with the
 // mark and the declaration it was written with. What is listed is kept for the
-// whole host, so no checkout's settings choose the file.
+// whole host, so no checkout's settings choose the file. The script writes in
+// the caller's directory, so an entry id that is not the one written there
+// takes no mark.
 func takeRules(ctx context.Context, clk clock.Clock, s *store.Store, root, program string, w ledger.RuleWrite, id string) error {
-	listed, err := pathScript(ctx, clk, root, mcRules+"-shell.sh", "list", program)
+	entries, err := listRules(ctx, clk, "/", root, program)
 	if err != nil {
 		return err
 	}
-	entries, err := ledger.ReadRules(listed)
-	if err != nil {
-		return err
-	}
-	for i := range entries {
-		if entries[i].ID == id && !w.Withdraw {
-			entries[i].Standing, entries[i].Review, entries[i].Declares = w.Standing, w.Review, w.Replaces
+	if id != "" {
+		written, err := listRules(ctx, clk, "", root, program)
+		if err != nil {
+			return err
+		}
+		at := slices.IndexFunc(entries, func(r store.Rule) bool { return r.ID == id })
+		if at < 0 || !slices.Contains(written, entries[at]) {
+			return fmt.Errorf("the store reads the rules of %s from another file, which does not hold it", program)
+		}
+		if !w.Withdraw {
+			entries[at].Standing, entries[at].Review, entries[at].Declares = w.Standing, w.Review, w.Replaces
 		}
 	}
 	return s.PutRules(ctx, program, entries)

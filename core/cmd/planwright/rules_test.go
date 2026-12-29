@@ -109,6 +109,28 @@ func TestARuleIsHeldToItsMarkAndDeclaration(t *testing.T) {
 	}
 }
 
+// A rule written to a file the store does not read is not in the store, and
+// marks no rule there that has its id.
+func TestARuleWrittenElsewhereMarksNoOther(t *testing.T) {
+	dir, root := liveLedger(t)
+	b := newRuleBook(t, dir, root)
+	host := ruleDesk{clk: fixed, root: b.root, in: strings.NewReader(""), out: &bytes.Buffer{}, errw: &bytes.Buffer{}}
+	if rc := host.run(t.Context(), added("alpha", "The host's.")); rc != exitOK {
+		t.Fatalf("the body alone: exit %d", rc)
+	}
+	script(t, filepath.Join(root, "scripts", "mc-program.sh"),
+		"#!/bin/sh\nhome='"+t.TempDir()+"'\n[ \"$(pwd)\" != / ] || home='"+b.home+"'\n[ \"$3\" = home ] && echo \"$home/$2\"\n")
+	for _, id := range []string{"r-1", "r-2"} {
+		rc, out, errw := b.call(added("alpha", "The checkout's.", "--standing", "--replaces", "nothing")...)
+		if rc != exitOK || !strings.HasPrefix(out, "rule "+id+" added") || !strings.Contains(errw, "from another file") {
+			t.Errorf("%s: exit %d, %q, %q", id, rc, out, errw)
+		}
+	}
+	if got := b.doctor(); got != "rule\talpha\tr-1\tundeclared\tits mark, what it replaces\nrules\talpha\t1 in force\t0 declare nothing\n" {
+		t.Errorf("the doctor printed %q", got)
+	}
+}
+
 // Each write's own reversal is one the store takes.
 func TestARulesReversalIsTaken(t *testing.T) {
 	dir, root := liveLedger(t)

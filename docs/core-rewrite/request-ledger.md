@@ -122,7 +122,9 @@ each program, the rules past their review date, the undeclared ones with what
 each lacks, and how many declare that they replace nothing.
 
 If the file was written but the store could not be, the call warns and
-succeeds; the next one takes the entry in, undeclared.
+succeeds; the next one takes the entry in, undeclared. The call warns as well
+where the store reads the program's rules from another file than the one it
+wrote, and the store then takes nothing of that entry.
 
 ## Handovers
 
