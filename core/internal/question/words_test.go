@@ -430,6 +430,7 @@ func TestATasksNumberAndATasksAmount(t *testing.T) {
 		"Is every task 5 days\u2011old report in?":                  true,
 		"Is every task 5 days\u2010old report in?":                  true,
 		"Is task 5 percent\u2011encoded?":                           true,
+		"Are tasks #5.2 done?":                                      true,
 	} {
 		v := every(t).Check(ask(q, keep, move))
 		if v.Refused() != refused {

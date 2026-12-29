@@ -63,7 +63,7 @@ var (
 	// "the" is no such word.
 	identifier = regexp.MustCompile(pattern.Replace(
 		`\bREQ-[A-Z]+[0-9]*(?:\.[0-9]+)*\b|\bD-[0-9]+\b|\bT-[0-9]+\b|` +
-			`\b(?i:tasks|tareas)_+(?:#(~)#|#(?:_*&_*|,_+(?:(?:and|y)_+)?|_+(?:and|y)_+)#|([0-9]+[.,][0-9]+))\b((?:_|-)(?i:at a time|a la vez|` + units + `)\b|` + percent + `)?|` +
+			`\b(?i:tasks|tareas)_+(?:#(~)#|#(?:_*&_*|,_+(?:(?:and|y)_+)?|_+(?:and|y)_+)#|(\x23?[0-9]+[.,][0-9]+))\b((?:_|-)(?i:at a time|a la vez|` + units + `)\b|` + percent + `)?|` +
 			`\b(?:((?i:each|every|cada)_+)((?i:task|tarea))_+(#(?:(?:~)#)?)|((?i:la|esta)_+)?((?i:task|tarea))_+(#))\b((?:_|-)(?i:` + units + `)\b|` + percent + `)?`))
 	// A number of thousands after a task is an amount, and so is a share. An
 	// English "task 5.100" is a task's number, never thousands.
