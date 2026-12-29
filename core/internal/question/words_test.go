@@ -7,7 +7,6 @@ import (
 	"slices"
 	"strings"
 	"testing"
-	"time"
 )
 
 const (
@@ -154,7 +153,7 @@ func TestAFlagInACodeSpanIsNoLimit(t *testing.T) {
 	for _, d := range []string{
 		"It runs `git push` but checks no other branch.", "It drops the ` sign but keeps the ` key.", "It drops the ` sign, not the word.",
 		"It runs this:\n```\ngit push\n```\nIt checks no other branch.", "It runs this:\n```\ngit push\nIt checks no other branch.",
-		"A menos\nque falle, corre antes.", "It runs `go`,not`rm`.",
+		"A menos\nque falle, corre antes.", "It runs `go`,not`rm`.", "It runs this:\n````\n```\nIt does not stop.\n```",
 	} {
 		if v := described(t, d); v.Refused() {
 			t.Errorf("%q: a limit outside code was missed: %v", d, v.Reasons)
@@ -162,16 +161,61 @@ func TestAFlagInACodeSpanIsNoLimit(t *testing.T) {
 	}
 }
 
-// Fences that open and never close are looked through once, so a long text of
-// them is read in a moment.
-func TestManyOpenFencesAreReadInAMoment(t *testing.T) {
-	text := strings.Repeat("```a\n", 256<<10/5)
-	start := time.Now()
+func TestAFenceThatNeverClosesHidesNothing(t *testing.T) {
+	text := strings.Repeat("```a\n", 1000)
 	if got := masked(text); got != text {
 		t.Error("a fence that never closes hid text")
 	}
-	if took := time.Since(start); took > 2*time.Second {
-		t.Errorf("reading %d bytes took %s", len(text), took)
+}
+
+// Each run of backticks is paired by looking at it once, so the work grows
+// with the text and no faster.
+func TestPairingBackticksLooksAtEachRunOnce(t *testing.T) {
+	const runs = 1000
+	for name, length := range map[string]func(i int) int{
+		"no two alike": func(i int) int { return i + 1 },
+		"all alike":    func(int) int { return 1 },
+		"two lengths":  func(i int) int { return 1 + i%2 },
+	} {
+		looks := 0
+		next := partners(runs, func(i int) int { looks++; return length(i) })
+		if looks > runs {
+			t.Errorf("%s: %d looks at %d runs", name, looks, runs)
+		}
+		for i, got := range next {
+			want := 0
+			for j := i + 1; j < runs; j++ {
+				if length(j) == length(i) {
+					want = j
+					break
+				}
+			}
+			if got != want {
+				t.Fatalf("%s: run %d is paired with %d, want %d", name, i, got, want)
+			}
+		}
+	}
+}
+
+func TestTheCodeSpansOfALine(t *testing.T) {
+	for line, want := range map[string][]string{
+		"no code here":              nil,
+		"`a` and `b`":               {"a", "b"},
+		"``a `b` c`` d":             {"a `b` c"},
+		"` a` b`":                   nil,
+		"a ` sign and a ` key":      nil,
+		"```a`` b` c```":            {"a`` b` c"},
+		"`a``b`":                    {"a``b"},
+		"`` `a`":                    {"a"},
+		"an open `run and ``more``": {"more"},
+	} {
+		var got []string
+		for _, s := range spansOf(line) {
+			got = append(got, line[s[0]:s[1]])
+		}
+		if !slices.Equal(got, want) {
+			t.Errorf("%q holds the spans %q, want %q", line, got, want)
+		}
 	}
 }
 

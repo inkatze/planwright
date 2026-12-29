@@ -128,18 +128,27 @@ What each rule reads:
   `tarea 5.2` alike, in code as well. Several tasks are named by a decimal
   number, a range or a list, `tasks 5 and 6`. Numbers joined by a dash, `to`,
   `through` or `or` are a range; those joined by a comma, `and` or `&` are a
-  list. A percentage and a number of thousands, `10,000`, are amounts. So is a
-  range or a decimal number after `tasks`, a number or a range after `each task`,
-  `every task` or `cada tarea`, or a number after `la tarea` or `esta tarea`,
-  before a unit of time (`ms`, `min`, `mins` or a whole word), a size in `KB`,
-  `MB`, `GB` or `TB`, `times`, `attempts`, `tries` or `retries`; after `tasks`,
-  before `at a time` too. The Spanish words for these count alike.
+  list. Three kinds of number are amounts and name no task:
+  - A percentage, where the sign or the word ends its word.
+  - A number of thousands, `10,000`; in a range after `tasks` or `tareas`, at
+    either end. A dot marks thousands only after `tasks`, `tarea` and `tareas`.
+  - A number before a unit: a range or a decimal number after `tasks`, a number
+    or a range after `each task`, `every task` or `cada tarea`, a number after
+    `la tarea` or `esta tarea`. The units are those of time (`ms`, `min`, `mins`
+    or a whole word), `KB`, `MB`, `GB` and `TB`, `times`, `attempts`, `tries` and
+    `retries`; after `tasks`, `at a time` too. After one task a unit in the
+    singular counts after the number 1 or a hyphen, `each task 10-minute`;
+    `attempt` counts after 1 alone, and `min` after a space needs `tarea` or 1.
+  The Spanish words for these count alike.
 - *Section tags*: bracketed text, save a markdown link's text, a checkbox and
   brackets in code. Brackets around a code span are a tag; those inside one are code.
 - *Asks*: question marks that end a sentence, save those in a link's address, in
-  code or closing a quoted title. They close a title only where the sentence
-  plainly goes on after the quote, with a small letter, a comma, a question mark
-  or a letter that joins a Japanese quote; anywhere else they are an ask.
+  code or closing a quoted title. A markdown link's address is one, and so is a
+  path holding a slash whose question mark opens a query with an equals sign,
+  `/list?&page=2`. A quoted title has its opening quote before it. Its question
+  mark closes it only where the sentence plainly goes on after the quote on the
+  same line, with a small letter, a comma, a question mark or a letter that joins
+  a Japanese quote; anywhere else it is an ask.
 - *Consequences and limits*: every option has a description, which, in any
   language, states what it does not
   do or protect against with one of these words, or a contraction in `n't`: not,

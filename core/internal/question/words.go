@@ -93,36 +93,35 @@ func fenceCloses(line, ticks string) bool {
 // run of backticks up to the next as long, with no space inside either end, so
 // that two backticks a sentence names are no span.
 func spansOf(line string) [][2]int {
+	var runs [][2]int
+	for at := 0; at < len(line); at++ {
+		if line[at] == '`' {
+			from := at
+			for at < len(line) && line[at] == '`' {
+				at++
+			}
+			runs = append(runs, [2]int{from, at})
+		}
+	}
+	next := partners(len(runs), func(i int) int { return runs[i][1] - runs[i][0] })
 	var out [][2]int
-	for at := 0; at < len(line); {
-		if line[at] != '`' {
-			at++
-			continue
-		}
-		from := at
-		for from < len(line) && line[from] == '`' {
-			from++
-		}
-		ticks := from - at
-		at = from
-		for i := from; i < len(line); {
-			if line[i] != '`' {
-				i++
-				continue
+	for i := 0; i < len(runs); i++ {
+		if j := next[i]; j > 0 {
+			if held := line[runs[i][1]:runs[j][0]]; strings.TrimSpace(held) == held {
+				out = append(out, [2]int{runs[i][1], runs[j][0]})
+				i = j
 			}
-			to := i
-			for i < len(line) && line[i] == '`' {
-				i++
-			}
-			if i-to != ticks {
-				continue
-			}
-			if held := line[from:to]; strings.TrimSpace(held) == held {
-				out = append(out, [2]int{from, to})
-				at = i
-			}
-			break
 		}
 	}
 	return out
+}
+
+// partners gives each of n runs the next one as long, 0 where there is none.
+func partners(n int, length func(i int) int) []int {
+	next, last := make([]int, n), map[int]int{}
+	for i := n - 1; i >= 0; i-- {
+		long := length(i)
+		next[i], last[long] = last[long], i
+	}
+	return next
 }

@@ -20,6 +20,8 @@ import (
 	"strings"
 	"syscall"
 	"time"
+	"unicode"
+	"unicode/utf8"
 )
 
 const (
@@ -55,43 +57,71 @@ var judges = map[string]func(q Question, at string) []string{
 
 var (
 	// A task is named by its number, in English or Spanish, and several by a
-	// decimal one, a range or a list. The groups tell a number that is an
-	// amount: a range's sign, a decimal, a word before the task, and the unit
-	// after each. "The task 5 attempt" names a task, so "the" is no such word.
-	identifier = regexp.MustCompile(strings.NewReplacer("_", `[\s\p{Z}]`, "#", `\x23?[0-9]+(?:[.,][0-9]+)?`,
-		"~", `[\s\p{Z}]*[–-][\s\p{Z}]*|[\s\p{Z}]+(?:or|to|through|o|a)[\s\p{Z}]+`).Replace(
+	// decimal one, a range or a list. The groups are what amount reads: a range's
+	// sign, a decimal and the unit after several; then a word before one task,
+	// its noun, its number and the unit. "The task 5 attempts" names a task, so
+	// "the" is no such word.
+	identifier = regexp.MustCompile(pattern.Replace(
 		`\bREQ-[A-Z]+[0-9]*(?:\.[0-9]+)*\b|\bD-[0-9]+\b|\bT-[0-9]+\b|` +
-			`\b(?i:tasks|tareas)_+(?:#(~)#|#(?:_*&_*|,_+(?:(?:and|y)_+)?|_+(?:and|y)_+)#|([0-9]+[.,][0-9]+))\b((?:_|-)(?i:at a time|a la vez|` + unit + `|` +
-			`\b(?:((?i:each|every|cada)_+)(?i:task|tarea)_+#(?:(?:~)#)?|((?i:la|esta)_+)?(?i:task|tarea)_+#)\b((?:_|-)(?i:` + unit))
-	// A number of thousands after a task is an amount, and so is a share.
-	thousands = regexp.MustCompile(`^\D+[\s\p{Z}][0-9]{1,3}(?:[.,][0-9]{3})+(?:\D|$)`)
-	share     = regexp.MustCompile(`(?i)(?:%|percent|ciento)$`)
+			`\b(?i:tasks|tareas)_+(?:#(~)#|#(?:_*&_*|,_+(?:(?:and|y)_+)?|_+(?:and|y)_+)#|([0-9]+[.,][0-9]+))\b((?:_|-)(?i:at a time|a la vez|` + units + `)\b|` + percent + `)?|` +
+			`\b(?:((?i:each|every|cada)_+)((?i:task|tarea))_+(#(?:(?:~)#)?)|((?i:la|esta)_+)?((?i:task|tarea))_+(#))\b((?:_|-)(?i:` + units + `)\b|` + percent + `)?`))
+	// A number of thousands after a task is an amount, and so is a share. An
+	// English "task 5.100" is a task's number, never thousands.
+	thousands = regexp.MustCompile(pattern.Replace(`(?i)^(?:\D+_[0-9]{1,3}(?:,[0-9]{3})+|\D*(?:tasks|tareas?)_+(?:[0-9]{1,3}(?:\.[0-9]{3})+|[0-9.]+(?:~)[0-9]{1,3}(?:,[0-9]{3})+)|` +
+		`\D*tareas?_+[0-9]+(?:~)[0-9]{1,3}(?:\.[0-9]{3})+)(?:\D|$)`))
+	share = regexp.MustCompile(`(?i)%|percent|ciento`)
+	// A noun and a unit in the singular: "every task 5 week report" names a task.
+	lone = regexp.MustCompile(pattern.Replace(`(?i)^(?:(?:task|tarea)(?:_(?:vez|attempt|intento|(?:milli)?second|minute|hour|day|week|month|year|` +
+		`(?:mili)?segundo|minuto|hora|d[ií]a|semana|mes|año)|-attempt)|task_min)$`))
+	// A unit that a hyphen joins to a word is a part of that word.
+	joined = regexp.MustCompile(`^-\p{L}`)
+	// What follows a match that a unit with no space cut at its decimal sign.
+	glued = regexp.MustCompile(pattern.Replace(`^[.,][0-9]+(?i:` + units + `)\b`))
 	// A tag is bracketed text holding a letter or digit and not opening a
 	// markdown link; a checkbox, empty or ticked, is none.
 	tag      = regexp.MustCompile(`\[[^\[\]\n]*[\p{L}\p{N}][^\[\]\n]*\](\()?`)
 	checkbox = regexp.MustCompile(`^\[[xX]\]$`)
-	// An ask ends a sentence. An ASCII question mark run before a letter, a
-	// digit or a query's own sign is a link's; a full-width or an Arabic one is
-	// an ask whatever follows it, as the next sentence often does with no space.
-	asks = regexp.MustCompile(`[?？؟]*[？؟][?？؟]*|\?+(?:$|[^\p{L}\p{N}?%&=])`)
+	// An ask ends a sentence. An ASCII question mark run before a letter or a
+	// digit is a link's; a full-width or an Arabic one is an ask whatever follows
+	// it, as the next sentence often does with no space.
+	asks = regexp.MustCompile(`[?？؟]*[？؟][?？؟]*|\?+(?:$|[^\p{L}\p{N}])`)
 	// A quoted title's own question mark is no ask where the sentence plainly goes
 	// on after the quote: at a small letter after a space, a comma, a question
 	// mark, or a letter that joins a Japanese quote. Anywhere else it is one. Only
 	// a » may stand apart from its mark, and a quote before a letter opens.
-	titleMark = regexp.MustCompile(`[?？؟]+((?:[\s\p{Z}]*»|[` + closing + `])[` + closing + `]*[)\]*_]*` +
-		`(?:[\s\p{Z}]+\p{Ll}|[\s\p{Z}]*[,，、?？؟])|[」』]\p{Lo})`)
-	// A link's address, up to the last sign that is no punctuation, or the whole
-	// of a markdown link's, whose text stays: its question marks open a query.
-	address = regexp.MustCompile(`https?://[[:graph:]]*[\w/=&%-]|\]\([^()\s]*\)`)
+	titleMark = regexp.MustCompile(`[?？؟]+((?:[\t\p{Zs}]*»|[` + closing + `])[` + closing + `]*[)\]*_]*` +
+		`(?:[\t\p{Zs}]+\p{Ll}|[\t\p{Zs}]*[,，、،?？؟])|[」』]\p{Lo})`)
+	// A markdown link's address is no part of the sentence; its text is.
+	linkAddress = regexp.MustCompile(`(\[[^\[\]\n]*[^\[\]\s][^\[\]\n]*\])\([^()\s]*\)`)
+	// A bare address whose question mark opens a query: a path holding a slash,
+	// the mark, and a query holding a word and an equals sign.
+	query = regexp.MustCompile(inAddress + `/` + inAddress + `\?(?:` + inAddress + `=` + inAddress + `\w` + inAddress + `|` + inAddress + `\w` + inAddress + `=` + inAddress + `)`)
 )
 
-// unit is what can make the number before it an amount, a "_" any space. It is the
-// end of a group its user opens, which may hold units of its own.
-const unit = `(?:more_)?times|vez|veces|percent|por_ciento|attempts?|tries|retries|intentos?|[kmgt]b|ms|` +
-	`(?:milli)?seconds?|min|mins|minutes?|hours?|days?|weeks?|months?|years?|` +
-	`(?:mili)?segundos?|minutos?|horas?|d[ií]as?|semanas?|mes(?:es)?|años?)\b|_?%)?`
+// pattern writes out the signs the patterns on tasks share: "_" is a space, "#"
+// a task's number and "~" what joins a range.
+var pattern = strings.NewReplacer("_", `[\s\p{Z}]`, "#", `\x23?[0-9]+(?:[.,][0-9]+)?`,
+	"~", `[\s\p{Z}]*[–-][\s\p{Z}]*|[\s\p{Z}]+(?:or|to|through|o|a)[\s\p{Z}]+`)
 
-// closing are the quotes that close a title, as each language writes them.
+// units can make the number before them an amount.
+const units = `(?:more_)?times|vez|veces|percent|por_ciento|attempts?|tries|retries|intentos?|[kmgt]b|ms|` +
+	`(?:milli)?seconds?|min|mins|minutes?|hours?|days?|weeks?|months?|years?|` +
+	`(?:mili)?segundos?|minutos?|horas?|d[ií]as?|semanas?|mes(?:es)?|años?`
+
+// percent is a percent sign that ends its word. One that text follows is a
+// format's or an address's.
+const percent = `_?%(?:[\s\p{Z};:!?)\]"'”’»*\x60—]|[.,](?:[^\p{L}\p{N}]|$)|[–-][0-9]+_?%|$)`
+
+// inAddress is what a link's address is made of, save its question mark.
+const inAddress = `[\w.~:/%!$&+,;=@#-]*`
+
+// openers are the quotes that open a title each closing quote ends, as each
+// language writes them.
+var openers = map[rune]string{
+	'"': `"`, '”': `“„”`, '“': `„`, '»': `«»`, '«': `»`, '\'': `'`, '’': `‘‚’`, '‘': `‚`, '」': `「`, '』': `『`,
+}
+
+// closing are the quotes that close a title.
 const closing = `"”“»«'’‘」』`
 
 // Question is one question of a call, as far as the check reads it.
@@ -255,15 +285,38 @@ func Texts(q Question) [][2]string {
 func noIdentifiers(q Question, at string) []string {
 	var out []string
 	for _, t := range Texts(q) {
-		for _, m := range identifier.FindAllStringSubmatch(t[1], -1) {
-			counted, of := m[1]+m[2]+m[4]+m[5], m[3]+m[6]
-			if thousands.MatchString(m[0]) || share.MatchString(of) || of != "" && counted != "" {
-				continue
+		for _, held := range identifier.FindAllStringSubmatchIndex(t[1], -1) {
+			m := make([]string, len(held)/2)
+			for i := range m {
+				if held[2*i] >= 0 {
+					m[i] = t[1][held[2*i]:held[2*i+1]]
+				}
 			}
-			out = append(out, fmt.Sprintf("%s%s holds the identifier %q; say what it means instead", at, t[0], m[0]))
+			if !amount(m, t[1][held[1]:]) {
+				out = append(out, fmt.Sprintf("%s%s holds the identifier %q; say what it means instead", at, t[0], m[0]))
+			}
 		}
 	}
 	return out
+}
+
+// amount reports whether m, a match of identifier that rest follows, counts
+// something for a task and names none.
+func amount(m []string, rest string) bool {
+	counts, noun, number, unit := m[1]+m[2]+m[4]+m[7], m[5]+m[8], m[6]+m[9], m[3]+m[10]
+	switch {
+	case thousands.MatchString(m[0]):
+		return true
+	case unit != "" && joined.MatchString(rest):
+		return false
+	case share.MatchString(unit):
+		return true
+	case counts == "":
+		return false
+	case unit == "":
+		return !strings.EqualFold(noun, "task") && glued.MatchString(rest)
+	}
+	return number == "1" || !lone.MatchString(noun+unit)
 }
 
 func noSectionTags(q Question, at string) []string {
@@ -283,17 +336,53 @@ func noSectionTags(q Question, at string) []string {
 }
 
 func oneAsk(q Question, at string) []string {
-	read := address.ReplaceAllStringFunc(masked(q.Question), func(link string) string {
-		if link[0] == ']' {
-			return "]"
-		}
-		return "link"
-	})
-	read = titleMark.ReplaceAllString(read, "$1")
+	read := linkAddress.ReplaceAllString(masked(q.Question), "$1")
+	read = untitled(query.ReplaceAllString(read, "link"))
 	if n := len(asks.FindAllString(read, -1)); n > 1 {
 		return []string{fmt.Sprintf("%sthe question holds %d asks; ask one", at, n)}
 	}
 	return nil
+}
+
+// untitled is s with no question mark that closes a quoted title.
+func untitled(s string) string {
+	var out strings.Builder
+	at := 0
+	for _, m := range titleMark.FindAllStringSubmatchIndex(s, -1) {
+		quote, _ := utf8.DecodeRuneInString(strings.TrimLeftFunc(s[m[2]:], unicode.IsSpace))
+		if opened(s[:m[0]], quote) {
+			out.WriteString(s[at:m[0]])
+			at = m[2]
+		}
+	}
+	out.WriteString(s[at:])
+	return out.String()
+}
+
+// opened reports whether the last quote in s that the closing one could belong
+// with opens a title. A sign that both opens and closes opens where a word
+// follows it and none stands before it; within a word it is an apostrophe.
+func opened(s string, closes rune) bool {
+	next := ' '
+	for s != "" {
+		r, size := utf8.DecodeLastRuneInString(s)
+		s = s[:len(s)-size]
+		before, _ := utf8.DecodeLastRuneInString(s)
+		if s == "" {
+			before = ' '
+		}
+		inWord := unicode.IsLetter(before) && unicode.IsLetter(next)
+		switch {
+		case r != closes && strings.ContainsRune(openers[closes], r):
+			return true
+		case r == closes && !(inWord && strings.ContainsRune(`'’`, r)):
+			return strings.ContainsRune(openers[closes], r) &&
+				!unicode.IsLetter(before) && !unicode.IsDigit(before) && !strings.ContainsRune(".,;:!?)]%…؟？", before) &&
+				(unicode.IsLetter(next) || unicode.IsDigit(next) || strings.ContainsRune("¿¡*_`([/$\"'“‘«\x00", next))
+		}
+		next = r
+	}
+	return false
 }
 
 func optionConsequence(q Question, at string) []string {
