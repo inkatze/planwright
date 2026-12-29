@@ -72,7 +72,7 @@ var (
 	checkbox = regexp.MustCompile(`^\[[xX]\]$`)
 	// An ask ends a sentence. An ASCII question mark run before a letter, a
 	// digit or a query's own sign is a link's; a full-width or an Arabic one is
-	// always an ask, and the next sentence often follows it with no space.
+	// an ask whatever follows it, as the next sentence often does with no space.
 	asks = regexp.MustCompile(`[?？؟]*[？؟][?？؟]*|\?+(?:$|[^\p{L}\p{N}?%&=])`)
 	// A quoted title's own question mark is no ask where the sentence plainly goes
 	// on after the quote: at a small letter after a space, a comma, a question
