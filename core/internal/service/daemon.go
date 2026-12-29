@@ -36,8 +36,8 @@ type Settings struct {
 	Retention map[string]store.Limit
 }
 
-// Options are what a daemon runs with. Each is required but Scope and
-// Claude; with no Claude the daemon launches no worker.
+// Options are what a daemon runs with. Each is required but Scope, Brief, Waits
+// and Claude; with no Claude the daemon launches no worker.
 type Options struct {
 	Store *store.Store
 	Clock clock.Clock
@@ -58,6 +58,11 @@ type Options struct {
 	// Checkout is a daemon run from a checkout: no session is stale for being
 	// on an install instead.
 	Checkout bool
+	// Brief gives a launch's prompt as its worker is to read it, or refuses
+	// the launch; nil gives every prompt as it is.
+	Brief func(ctx context.Context, l Launch) (string, error)
+	// Waits ends the workers that wait, and starts those that go on; nil does neither.
+	Waits *Waits
 	// Claude is the installed claude's absolute path.
 	Claude string
 	// Scope is the control group scope a session's worker runs in; nil on a
@@ -234,6 +239,7 @@ func (d *Daemon) turn(ctx context.Context, set Settings) (End, Install, bool) {
 	d.report("inbox", Pass(ctx, d.o.Store, rt, d.deliver))
 	d.beside("pushes", func() { d.note(ctx, "pushes", Push(ctx, d.o.Store, rt, d.o.Notify)) })
 	d.answerWorkers()
+	d.waits(ctx)
 	if live && installed != "" && !d.o.Checkout {
 		_, err := d.o.Store.RaiseStaleRoots(ctx, rt, installed)
 		d.report("stale-roots", err)

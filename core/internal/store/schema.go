@@ -287,6 +287,146 @@ CREATE INDEX answers_pending ON answers(session) WHERE delivered IS NULL;
 ALTER TABLE approvals ADD COLUMN ask TEXT;
 ALTER TABLE decisions ADD COLUMN call TEXT;
 CREATE INDEX decisions_call ON decisions(call) WHERE call IS NOT NULL;
+`, `
+CREATE TABLE inbox_notices_kept AS SELECT item, tried, at FROM inbox_notices;
+DROP TABLE inbox_notices;
+CREATE TABLE inbox_items_new (
+  id TEXT PRIMARY KEY,
+  kind TEXT NOT NULL CHECK (kind IN ('prompt','result','message','question','answer','escalation','failure','readiness',
+    'thread','follow-up','request','outcome')),
+  program TEXT, source TEXT NOT NULL, owner TEXT NOT NULL,
+  state TEXT NOT NULL DEFAULT 'queued' CHECK (state IN ('queued','delivered','undeliverable','read','answered')),
+  attempts INTEGER NOT NULL DEFAULT 0, delivered_to TEXT, at INTEGER NOT NULL, delivered INTEGER,
+  done INTEGER, sent INTEGER, raised_to TEXT, raised INTEGER, pushed INTEGER, refers TEXT,
+  answer TEXT, body TEXT NOT NULL
+) STRICT;
+INSERT INTO inbox_items_new SELECT id,kind,program,source,owner,state,attempts,delivered_to,at,delivered,done,sent,
+  raised_to,raised,pushed,refers,answer,body FROM inbox_items;
+DROP TABLE inbox_items;
+ALTER TABLE inbox_items_new RENAME TO inbox_items;
+CREATE INDEX inbox_items_open ON inbox_items(state, owner);
+CREATE INDEX inbox_items_source ON inbox_items(source);
+CREATE INDEX inbox_items_program ON inbox_items(program);
+CREATE INDEX inbox_items_at ON inbox_items(at, id);
+CREATE INDEX inbox_items_refers ON inbox_items(refers) WHERE refers IS NOT NULL;
+CREATE TABLE inbox_notices (
+  item TEXT PRIMARY KEY REFERENCES inbox_items(id) ON DELETE CASCADE, tried INTEGER NOT NULL,
+  at INTEGER
+) STRICT;
+INSERT INTO inbox_notices SELECT item, tried, at FROM inbox_notices_kept;
+DROP TABLE inbox_notices_kept;
+ALTER TABLE sessions ADD COLUMN serves TEXT;
+CREATE INDEX sessions_serves ON sessions(serves) WHERE serves IS NOT NULL;
+ALTER TABLE asks ADD COLUMN serves TEXT;
+CREATE TABLE turns (session TEXT PRIMARY KEY, n INTEGER NOT NULL, at INTEGER NOT NULL) STRICT;
+CREATE TABLE requests (
+  seq INTEGER PRIMARY KEY, id TEXT NOT NULL UNIQUE, program TEXT NOT NULL,
+  kind TEXT NOT NULL CHECK (kind IN ('operator','selection','session')), sender TEXT NOT NULL, session TEXT NOT NULL,
+  words TEXT NOT NULL, text_sha TEXT NOT NULL, trial INTEGER NOT NULL CHECK (trial IN (0,1)), owner TEXT NOT NULL,
+  held INTEGER NOT NULL, thread TEXT, own INTEGER NOT NULL DEFAULT 0, turn INTEGER NOT NULL,
+  state TEXT NOT NULL DEFAULT 'open' CHECK (state IN ('open','closed')),
+  nature TEXT CHECK (nature IN ('ask','question','nothing','answered')), reason TEXT, answered INTEGER,
+  replied INTEGER NOT NULL DEFAULT 0, reply TEXT, answer TEXT, since INTEGER NOT NULL, listed INTEGER NOT NULL DEFAULT 0, due INTEGER, missed INTEGER, overdue INTEGER,
+  at INTEGER NOT NULL, closed INTEGER, CHECK (state='open' OR nature IS NOT NULL)
+) STRICT;
+CREATE INDEX requests_open ON requests(owner) WHERE state='open';
+CREATE INDEX requests_session ON requests(session, seq);
+CREATE INDEX requests_thread ON requests(thread) WHERE thread IS NOT NULL;
+CREATE TABLE request_asks (
+  id TEXT PRIMARY KEY, request TEXT NOT NULL, n INTEGER NOT NULL, span TEXT NOT NULL,
+  state TEXT NOT NULL DEFAULT 'open' CHECK (state IN ('open','evidenced','closed')),
+  problem INTEGER NOT NULL DEFAULT 0, fix TEXT, UNIQUE (request, n), CHECK (problem=0 OR fix IS NOT NULL)
+) STRICT;
+CREATE TABLE evidence (
+  id INTEGER PRIMARY KEY, ask TEXT NOT NULL, kind TEXT NOT NULL, ref TEXT NOT NULL, found TEXT NOT NULL, image TEXT,
+  outcome TEXT NOT NULL, session TEXT NOT NULL, withdrawn INTEGER, at INTEGER NOT NULL
+) STRICT;
+CREATE INDEX evidence_ask ON evidence(ask);
+CREATE TABLE commitments (
+  id TEXT PRIMARY KEY, program TEXT NOT NULL, request TEXT, text TEXT NOT NULL, due INTEGER, missed INTEGER,
+  state TEXT NOT NULL DEFAULT 'open' CHECK (state IN ('open','closed')), evidence TEXT, at INTEGER NOT NULL,
+  CHECK (due IS NULL OR request IS NOT NULL), CHECK (state='open' OR evidence IS NOT NULL)
+) STRICT;
+CREATE TABLE request_relays (request TEXT NOT NULL, item TEXT NOT NULL, PRIMARY KEY (request, item)) STRICT;
+CREATE TABLE ledger_overdue (program TEXT PRIMARY KEY, next INTEGER NOT NULL) STRICT;
+CREATE TRIGGER commitments_added AFTER INSERT ON commitments BEGIN
+  INSERT INTO exports_due (name) SELECT 'commitments' WHERE NOT EXISTS (SELECT 1 FROM exports_due WHERE name='commitments'); END;
+CREATE TRIGGER commitments_changed AFTER UPDATE ON commitments BEGIN
+  INSERT INTO exports_due (name) SELECT 'commitments' WHERE NOT EXISTS (SELECT 1 FROM exports_due WHERE name='commitments'); END;
+CREATE TRIGGER commitments_removed AFTER DELETE ON commitments BEGIN
+  INSERT INTO exports_due (name) SELECT 'commitments' WHERE NOT EXISTS (SELECT 1 FROM exports_due WHERE name='commitments'); END;
+CREATE TABLE outcomes_shown (
+  item TEXT NOT NULL REFERENCES inbox_items(id) ON DELETE CASCADE, session TEXT NOT NULL, seen INTEGER, at INTEGER NOT NULL,
+  PRIMARY KEY (item, session)
+) STRICT;
+CREATE TRIGGER requests_added AFTER INSERT ON requests BEGIN
+  INSERT INTO exports_due (name) SELECT 'ledger' WHERE NOT EXISTS (SELECT 1 FROM exports_due WHERE name='ledger'); END;
+CREATE TRIGGER requests_changed AFTER UPDATE ON requests BEGIN
+  INSERT INTO exports_due (name) SELECT 'ledger' WHERE NOT EXISTS (SELECT 1 FROM exports_due WHERE name='ledger'); END;
+CREATE TRIGGER requests_removed AFTER DELETE ON requests BEGIN
+  INSERT INTO exports_due (name) SELECT 'ledger' WHERE NOT EXISTS (SELECT 1 FROM exports_due WHERE name='ledger'); END;
+CREATE TRIGGER request_asks_added AFTER INSERT ON request_asks BEGIN
+  INSERT INTO exports_due (name) SELECT 'ledger-asks' WHERE NOT EXISTS (SELECT 1 FROM exports_due WHERE name='ledger-asks'); END;
+CREATE TRIGGER request_asks_changed AFTER UPDATE ON request_asks BEGIN
+  INSERT INTO exports_due (name) SELECT 'ledger-asks' WHERE NOT EXISTS (SELECT 1 FROM exports_due WHERE name='ledger-asks'); END;
+CREATE TRIGGER request_asks_removed AFTER DELETE ON request_asks BEGIN
+  INSERT INTO exports_due (name) SELECT 'ledger-asks' WHERE NOT EXISTS (SELECT 1 FROM exports_due WHERE name='ledger-asks'); END;
+CREATE TRIGGER evidence_added AFTER INSERT ON evidence BEGIN
+  INSERT INTO exports_due (name) SELECT 'ledger-evidence' WHERE NOT EXISTS (SELECT 1 FROM exports_due WHERE name='ledger-evidence'); END;
+CREATE TRIGGER evidence_changed AFTER UPDATE ON evidence BEGIN
+  INSERT INTO exports_due (name) SELECT 'ledger-evidence' WHERE NOT EXISTS (SELECT 1 FROM exports_due WHERE name='ledger-evidence'); END;
+CREATE TRIGGER evidence_removed AFTER DELETE ON evidence BEGIN
+  INSERT INTO exports_due (name) SELECT 'ledger-evidence' WHERE NOT EXISTS (SELECT 1 FROM exports_due WHERE name='ledger-evidence'); END;
+`, `
+CREATE TABLE ledger_holds (
+  session TEXT NOT NULL, turn INTEGER NOT NULL, mode TEXT NOT NULL CHECK (mode IN ('shadow','enforce')), requests TEXT NOT NULL,
+  at INTEGER NOT NULL, PRIMARY KEY (session, turn)
+) STRICT;
+`, `
+ALTER TABLE decisions ADD COLUMN tool_use TEXT;
+CREATE INDEX decisions_tool_use ON decisions(tool_use) WHERE tool_use IS NOT NULL;
+ALTER TABLE work_products ADD COLUMN day INTEGER;
+ALTER TABLE work_products ADD COLUMN event TEXT;
+ALTER TABLE work_products ADD COLUMN trigger_n INTEGER NOT NULL DEFAULT 1;
+ALTER TABLE work_products ADD COLUMN since INTEGER;
+CREATE TABLE host (id TEXT NOT NULL) STRICT;
+INSERT INTO host (id) VALUES (lower(hex(randomblob(16))));
+CREATE TABLE opened_over (
+  subject TEXT PRIMARY KEY, host TEXT NOT NULL, entry INTEGER NOT NULL, call TEXT NOT NULL, at INTEGER NOT NULL
+) STRICT;
+CREATE TRIGGER opened_over_added AFTER INSERT ON opened_over BEGIN
+  INSERT INTO exports_due (name) SELECT 'opened-over' WHERE NOT EXISTS (SELECT 1 FROM exports_due WHERE name='opened-over'); END;
+CREATE TRIGGER opened_over_changed AFTER UPDATE ON opened_over BEGIN
+  INSERT INTO exports_due (name) SELECT 'opened-over' WHERE NOT EXISTS (SELECT 1 FROM exports_due WHERE name='opened-over'); END;
+CREATE TRIGGER opened_over_removed AFTER DELETE ON opened_over BEGIN
+  INSERT INTO exports_due (name) SELECT 'opened-over' WHERE NOT EXISTS (SELECT 1 FROM exports_due WHERE name='opened-over'); END;
+`, `
+CREATE TABLE rules_new (
+  program TEXT NOT NULL DEFAULT '', id TEXT NOT NULL, text TEXT NOT NULL, subject TEXT, source TEXT, day TEXT, scope TEXT,
+  supersedes TEXT, withdrawn INTEGER NOT NULL DEFAULT 0 CHECK (withdrawn IN (0,1)),
+  standing INTEGER NOT NULL DEFAULT 0 CHECK (standing IN (0,1)), review TEXT, declares TEXT, at INTEGER NOT NULL,
+  PRIMARY KEY (program, id), CHECK (standing=0 OR review IS NULL)
+) STRICT;
+INSERT INTO rules_new (program,id,text,at) SELECT coalesce(program,''), id, text, at FROM rules;
+DROP TABLE rules;
+ALTER TABLE rules_new RENAME TO rules;
+CREATE TRIGGER rules_added AFTER INSERT ON rules BEGIN
+  INSERT INTO exports_due (name) SELECT 'rules' WHERE NOT EXISTS (SELECT 1 FROM exports_due WHERE name='rules'); END;
+CREATE TRIGGER rules_changed AFTER UPDATE ON rules BEGIN
+  INSERT INTO exports_due (name) SELECT 'rules' WHERE NOT EXISTS (SELECT 1 FROM exports_due WHERE name='rules'); END;
+CREATE TRIGGER rules_removed AFTER DELETE ON rules BEGIN
+  INSERT INTO exports_due (name) SELECT 'rules' WHERE NOT EXISTS (SELECT 1 FROM exports_due WHERE name='rules'); END;
+`, `
+CREATE TABLE briefs (subject TEXT PRIMARY KEY, text TEXT NOT NULL, at INTEGER NOT NULL) STRICT;
+CREATE TABLE acknowledged (record TEXT NOT NULL, session TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (record, session)) STRICT;
+CREATE TABLE takes_refused (
+  program TEXT NOT NULL, session TEXT NOT NULL, records TEXT NOT NULL, mode TEXT NOT NULL, at INTEGER NOT NULL,
+  PRIMARY KEY (program, session, records)
+) STRICT;
+CREATE TABLE waits (
+  session TEXT PRIMARY KEY, until INTEGER, event TEXT, reason TEXT NOT NULL, turn INTEGER NOT NULL, at INTEGER NOT NULL,
+  CHECK ((until IS NULL) <> (event IS NULL))
+) STRICT;
 `}
 
 // prunable are the tables retention may trim. Work products and approval

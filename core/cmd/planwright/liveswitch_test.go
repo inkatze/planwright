@@ -43,6 +43,10 @@ func switchRootWith(t *testing.T, cases string) string {
 ` + cases + `*core_store_busy_timeout*) echo 100ms ;;
 *core_shadow_window*) echo 1h ;;
 *core_early_go_live*) echo approval-record ;;
+*mission_control_escalation_hub*) echo hub ;;
+*request_turn_end_hold* | *request_handover_refusal*) echo shadow ;;
+*prompt_cache_lifetime*) echo 1h ;;
+*outcome_item_max_chars*) echo 600 ;;
 *duration*) echo 5s ;;
 *) echo 7 ;;
 esac

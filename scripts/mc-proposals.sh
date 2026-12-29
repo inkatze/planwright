@@ -320,7 +320,7 @@ accept_rule() {
   RID=$(printf '%s\n' "$ar_list" | S=$ar_src awk -F '\t' '$7 == ENVIRON["S"] { print $1; exit }')
   if [ -z "$RID" ]; then
     ar_out=$(/bin/bash "$script_dir/mc-rules.sh" add "$PROGRAM" --text "$(col 12)" --subject "$(col 5)" \
-      --source "$ar_src" --date today) || mc_fail "the rule was not added; proposal $1 stays open"
+      --source "$ar_src" --date today --standing --replaces nothing) || mc_fail "the rule was not added; proposal $1 stays open"
     RID=$(printf '%s\n' "$ar_out" | sed -n '1s/^rule \(r-[0-9][0-9]*\) .*/\1/p')
     [ -n "$RID" ] || mc_fail "the rule store did not report the rule it added; proposal $1 stays open"
   fi

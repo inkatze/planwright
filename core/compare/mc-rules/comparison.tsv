@@ -1,0 +1,5 @@
+case	shell-exit	shell-error-kind	shell-stdout	core-exit	core-error-kind	core-stdout	verdict
+entries	0	none	cksum:1384839962:2957	0	none	cksum:1384839962:2957	same
+marks	0	other	cksum:1604926801:1700	0	other	cksum:1604926801:1700	same
+refusals	0	other	cksum:1541575127:830	0	other	cksum:1541575127:830	same
+selfcheck	0	other	cksum:3419497664:742	0	other	cksum:3419497664:742	same

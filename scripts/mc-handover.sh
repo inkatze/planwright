@@ -96,7 +96,7 @@ Usage:
       (`item <id>` and `session <handle>` lines, mc-rules.sh selfcheck's
       grammar) and its loaded rules' digest; the ledger is the newest
       decisions-log entry. Prints handover<TAB><path><TAB><ledger>
-  mc-handover.sh launch --program <p> --brief <file> [--handover | --asked]
+  mc-handover.sh launch --program <p> [--brief <file>] [--handover | --asked]
       [--backend stream-json|tmux] [--cwd <abs-dir>] [--now <epoch>]
       launch the successor through the launcher (kind mission-control,
       scope gen-<generation>-<epoch>-<nonce>), its brief carrying the handover file's
@@ -122,7 +122,10 @@ Usage:
       flag gives none and a malformed name gives none, an unreadable
       predecessor gives on (it may have had it); each is said on stderr,
       in the successor's brief and on the take line. The
-      stream-json rung ignores the knob. Prints successor<TAB><name>
+      stream-json rung ignores the knob. --brief is required until the
+      program's request ledger is on; from then on the core generates the
+      brief from its records, and a given one is refused (exit 2). Prints
+      successor<TAB><name>
   mc-handover.sh verify --program <p> --session <name> --picture <file>
       --digest <hex> --ledger <id|-> [--durable <file>]
       the successor's self-check: its held picture, rules digest and
@@ -187,6 +190,13 @@ Usage:
   never the taking session's own process or one of its ancestors; a
   holder record naming none (written by an earlier planwright, or by a
   session that could not tell) leaves nothing to wait for.
+
+Once the program's request ledger is on, take and resume first ask the core
+whether the calling session has acknowledged every open request and
+commitment (planwright handover ack); a take the core refuses moves nothing
+(exit 1). After the took line they print left<TAB><record> for each one not
+acknowledged and unread<TAB><id><TAB><item> for each item the predecessor
+never read.
 
 resume first prints every line mc-config.sh doctor makes (as verify does),
 then take and resume print, in order:
@@ -894,6 +904,46 @@ what_changed() {
   [ -n "$decisions$events" ] || [ "$wc_said" -eq 1 ] || printf 'changed\tnone\n'
 }
 
+# core_handover <verb> <args...>: the core's handover command for this program,
+# its output in CORE_OUT. Status 0 with nothing printed while the program's
+# request ledger is off, which a core that is not here or does not know the
+# command counts as. Any other failure is said with the core's reason, status 1.
+core_handover() {
+  CORE_OUT=''
+  ch_core="$script_dir/../libexec/planwright"
+  [ -x "$ch_core" ] || return 0
+  ch_verb=$1
+  shift
+  ch_rc=0
+  CORE_OUT=$(PLANWRIGHT_CORE_NO_FETCH=1 "$ch_core" handover "$ch_verb" --program "$program" "$@" 2>"$RUNTIME/core.log" </dev/null) || ch_rc=$?
+  case $ch_rc in
+    0) return 0 ;;
+    2 | 69)
+      CORE_OUT=''
+      return 0
+      ;;
+  esac
+  say "$(tail -n 1 "$RUNTIME/core.log" 2>/dev/null)"
+  return 1
+}
+
+# judge_take: the core's word on the calling session taking the name, before
+# anything moves.
+judge_take() {
+  core_handover take --check \
+    || mc_fail "the take is refused, and the program name $program has not moved"
+}
+
+# record_take: the move in the core's own records, once the name has moved,
+# and the lines the taker reads there.
+record_take() {
+  if core_handover take; then
+    [ -z "$CORE_OUT" ] || printf '%s\n' "$CORE_OUT" | awk -F '\t' '$1 != "took"' | mc_clean_text
+  else
+    say "warning: the name has moved, but the core's records still give it to the predecessor"
+  fi
+}
+
 # compose_brief <brief> <name> <predecessor>: the successor's brief, into
 # $scratch.
 compose_brief() {
@@ -1081,9 +1131,15 @@ case $verb in
     printf 'handover\t%s\t%s\n' "$(sanitize_printable "$HANDOVER")" "$led"
     ;;
   launch)
-    need brief "$brief"
-    [ -f "$brief" ] && [ -r "$brief" ] && [ -s "$brief" ] || mc_usage_fail "--brief must name a readable, non-empty regular file"
     runtime_paths
+    core_handover live || mc_fail "whether the request ledger of program $program is on cannot be told, so no successor is launched"
+    core_live=$CORE_OUT
+    if [ -n "$core_live" ]; then
+      [ -z "$brief" ] || mc_usage_fail "the successor's brief is generated from the records of program $program, so launch takes no --brief: record what it should carry"
+    else
+      need brief "$brief"
+      [ -f "$brief" ] && [ -r "$brief" ] && [ -s "$brief" ] || mc_usage_fail "--brief must name a readable, non-empty regular file"
+    fi
     home_path
     lock
     read_holder
@@ -1205,7 +1261,11 @@ case $verb in
       drop_reservation
       mc_fail "cannot compose the successor's brief"
     }
-    compose_brief "$brief" "$name" "$pred" || {
+    if [ -n "$core_live" ]; then
+      core_handover brief --session "$name" --predecessor "$pred" --out "$scratch" && [ -s "$scratch" ]
+    else
+      compose_brief "$brief" "$name" "$pred"
+    fi || {
       drop_reservation
       mc_fail "cannot compose the successor's brief"
     }
@@ -1300,6 +1360,7 @@ case $verb in
     home_path
     require_successor refuse
     [ "$(mc_kv "$SUCC" verified)" != - ] || mc_fail "$session has not passed its self-check against the handover file"
+    judge_take
     expect=''
     [ "$S_PRED" = - ] || expect=$S_PRED
     take_note=$(mc_kv "$SUCC" remote-control-note)
@@ -1314,6 +1375,7 @@ case $verb in
       raise handover-requested "$S_PRED" "$session passed its self-check for program $program; release the name"
     fi
     succeed "$session" registry "$S_PRED" "$S_PRED_KIND" "$expect" "$secs" "$cutoff"
+    record_take
     close_pred_pane "$S_PANE" "$S_TMUX" "$S_TSRV" "$S_TWIN"
     announce "$session" "$S_PRED"
     [ -z "$take_note" ] || [ "$take_note" = - ] || printf 'line\tRemote Control: %s\n' "$(printf '%s\n' "$take_note" | mc_clean)"
@@ -1336,6 +1398,7 @@ case $verb in
     home_path
     [ "$kind" = attended ] || row_exists "$session" || mc_fail "$session has no registry row, so it cannot resume as a registry session"
     selfcheck "$digest" "$picture" "$durable"
+    judge_take
     rs_hf=''
     if [ -f "$HANDOVER" ] && mc_format_ok "$HANDOVER"; then rs_hf=$HANDOVER; fi
     stage_keep "$rs_hf" "$durable"
@@ -1358,6 +1421,7 @@ case $verb in
     # before this run; an event raised in between comes after the operator's
     # last prompt, so the changed lines below still name it.
     succeed "$session" "$kind" "$from" "$from_kind" "$H_SESSION" "$secs" "$NOW"
+    record_take
     own_request=''
     what_changed "${since:-0}"
     announce "$session" "$from"

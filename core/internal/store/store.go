@@ -689,9 +689,9 @@ func harnessSession(b []byte) (string, error) {
 	return id, nil
 }
 
-// PutRule writes a standing rule.
+// PutRule writes a rule of no program.
 func (s *Store) PutRule(ctx context.Context, id, text string) error {
-	return s.exec(ctx, "INSERT INTO rules (id,text,at) VALUES (?,?,?) ON CONFLICT(id) DO UPDATE SET text=excluded.text, at=excluded.at",
+	return s.exec(ctx, "INSERT INTO rules (id,text,at) VALUES (?,?,?) ON CONFLICT(program,id) DO UPDATE SET text=excluded.text, at=excluded.at",
 		id, redact.Text(text), s.clock.Now().Unix())
 }
 
@@ -860,8 +860,8 @@ func (s *Store) appendDecision(ctx context.Context, tx *sql.Tx, d DecisionEntry,
 	// stops the decision. A failed INSERT leaves the line unindexed too;
 	// trimming it back could cut a line another writer appended once SQLite
 	// had rolled this transaction back itself.
-	_, err = tx.ExecContext(context.WithoutCancel(ctx), "INSERT INTO decisions (session,outcome,tier,class,digest,call,log_offset,at) VALUES (?,?,?,?,?,nullif(?,''),?,?)",
-		d.Session, d.Outcome, d.Tier, d.Class, d.Digest, d.Call, off, at.Unix())
+	_, err = tx.ExecContext(context.WithoutCancel(ctx), "INSERT INTO decisions (session,outcome,tier,class,digest,call,tool_use,log_offset,at) VALUES (?,?,?,?,?,nullif(?,''),nullif(?,''),?,?)",
+		d.Session, d.Outcome, d.Tier, d.Class, d.Digest, d.Call, d.ToolUse, off, at.Unix())
 	return err
 }
 

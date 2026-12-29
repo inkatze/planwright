@@ -92,7 +92,9 @@ at most 128. --rules adds a rule-store scope (duty:<id> or repo:<name>);
 program rules ride every launch. The rung is --backend, else the
 mission_control_launch_backend knob; a --backend other than the knob's
 value, or given while the knob cannot be resolved, launches, warned on
-stderr naming the knob. A mission-control launch with no --brief opens on
+stderr naming the knob. Once a program's request ledger is on, a
+mission-control --brief must be the one the core generated (mc-handover.sh
+launch passes it). A mission-control launch with no --brief opens on
 `/planwright:mission-control <p>`; `--backend tmux` makes it an attended
 one, in a tmux window. `--remote-control <name>` (mission-control only)
 starts that window with Remote Control under the name; the stream-json
@@ -1057,6 +1059,20 @@ worker_posture() {
 
 # --------------------------------------------------------------------------
 
+# generated_brief: refuse a mission control's brief that is not the one the
+# core generated for its program, once that program's request ledger is on. A
+# core that is not here, or does not know the command, judges nothing.
+generated_brief() {
+  gb_core="$script_dir/../libexec/planwright"
+  [ -x "$gb_core" ] || return 0
+  gb_rc=0
+  gb_said=$(PLANWRIGHT_CORE_NO_FETCH=1 "$gb_core" handover is-brief --program "$program" --file "$brief" 2>&1 </dev/null) || gb_rc=$?
+  case $gb_rc in
+    0 | 2 | 69) ;;
+    *) die "refusing the --brief: $(sanitize_printable "$(printf '%s\n' "$gb_said" | tail -n 1)")" ;;
+  esac
+}
+
 cmd_launch() {
   program='' kind='' scope='' brief='' backend='' cwd='' rules='' repo='' task='' operator_asked=0
   remote_control='' rc_given=0 mise_edit=0 lefthook_edit=0 spec_branch='' ovr_model='' ovr_effort='' ovr_reserved=0 keep_env=''
@@ -1159,6 +1175,7 @@ cmd_launch() {
     [ -n "$brief" ] && [ -f "$brief" ] && [ -r "$brief" ] && [ -s "$brief" ] \
       || die "--brief must name a readable, non-empty regular file"
   fi
+  if [ -n "$brief" ] && [ "$kind" = mission-control ]; then generated_brief; fi
   case $backend in
     '' | stream-json | tmux) ;;
     *) die "--backend is stream-json or tmux" ;;

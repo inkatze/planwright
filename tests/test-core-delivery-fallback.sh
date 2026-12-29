@@ -118,7 +118,7 @@ case \${PW_TEST_MODE-} in
   panic) printf '%s\n' "fatal error: failed to create new OS thread" >&2; exit 2 ;;
 esac
 case "\$#\${1-}" in
-  1fleet-state | 1orchestrate-lock) printf '%s\n' "usage: \$1.sh" >&2; exit 2 ;;
+  1fleet-state | 1orchestrate-lock | 1mc-rules) printf '%s\n' "usage: \$1.sh" >&2; exit 2 ;;
 esac
 input=\$(cat)
 printf '%s\n' "core $v ran: \$* [\$input]"
@@ -820,12 +820,12 @@ rc=0
 [ "$rc" = 0 ] && grep -q '^release download v1.2.3 --repo example/planwright ' "$tmp/g9.log" \
   || fail "a machine-local file behind a redirected .claude was honoured: exit $rc: $(cat "$tmp/g9.log") $(cat "$tmp/err")"
 
-# --- REQ-H1.5: until a core that knows them is installed, the registry and
-# lock scripts run the shell code they held, at once and with no fetch: over an
+# --- REQ-H1.5: until a core that knows them is installed, the registry,
+# lock and rule scripts run the shell code they held, at once and with no fetch: over an
 # older copy that does not know them, with no copy at all, and over this
 # version's own copy when the tree is newer than its release. A retire is
 # refused where the core has decided before.
-# run_s <tree> <home> <release> <script> <args...>: run one of the two.
+# run_s <tree> <home> <release> <script> <args...>: run one of them.
 run_s() {
   t=$1 h=$2 rel=$3 s=$4
   shift 4
@@ -833,12 +833,12 @@ run_s() {
   PLANWRIGHT_CORE_HOME=$h PLANWRIGHT_CORE_FIXTURE_RELEASE=$rel PLANWRIGHT_FLEET_STATE_DIR=$fleet \
     "$t/scripts/$s.sh" "$@" </dev/null >"$tmp/out" 2>"$tmp/err" || rc=$?
 }
-both='fleet-state | orchestrate-lock'
+known='fleet-state | orchestrate-lock | mc-rules'
 new_tree "$tmp/t10o" 1.2.2
-new_release "$tmp/r10o" 1.2.2 "$both"
+new_release "$tmp/r10o" 1.2.2 "$known"
 new_tree "$tmp/t10" 1.2.3
 new_release "$tmp/r10" 1.2.3
-new_release "$tmp/r10u" 1.2.3 "$both"
+new_release "$tmp/r10u" 1.2.3 "$known"
 new_tree "$tmp/t10f" 1.2.3
 set_key "$tmp/t10f" core_offline '"true"'
 spec10=$tmp/lock-repo/specs/demo
@@ -863,6 +863,9 @@ for have in older none offline same; do
   [ "$rc" = 0 ] || fail "no matching core ($have): a lock exited $rc: $(cat "$tmp/err")"
   run_s "$tree" "$h" "$rel10" orchestrate-lock release "$spec10" --owner-pid "$$"
   [ "$rc" = 0 ] || fail "no matching core ($have): the lock was not given back ($rc): $(cat "$tmp/err")"
+  run_s "$tree" "$h" "$rel10" mc-rules nonesuch demo
+  [ "$rc" = 2 ] && grep -q '^usage: mc-rules.sh add|supersede|' "$tmp/err" \
+    || fail "no matching core ($have): the rule script exited $rc: $(cat "$tmp/err")"
   : >"$fleet/.core-live"
   run_s "$tree" "$h" "$rel10" fleet-state retire w alpha
   [ "$rc" = 2 ] && grep -q 'nothing was retired' "$tmp/err" \
@@ -896,6 +899,9 @@ for n in 1 2; do
   [ "$rc" = 0 ] && grep -q '^core 1.2.3 ran: fleet-state register w alpha' "$tmp/out" \
     || fail "a core that knows the registry, call $n: exit $rc: $(cat "$tmp/out" "$tmp/err")"
 done
+run_s "$tmp/t10" "$tmp/h10-knows" "$tmp/r10" mc-rules list demo
+[ "$rc" = 0 ] && grep -q '^core 1.2.3 ran: mc-rules list demo' "$tmp/out" \
+  || fail "a core that knows the rules: exit $rc: $(cat "$tmp/out" "$tmp/err")"
 # A copy that failed when it was asked is asked again.
 PW_TEST_MODE=crash run_s "$tmp/t10" "$tmp/h10-knows" "$tmp/r10" orchestrate-lock acquire "$spec10"
 [ ! -e "$tmp/h10-knows/1.2.3/$plat/planwright.knows-orchestrate-lock" ] || fail "a copy that crashed was taken to have answered"

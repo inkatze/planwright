@@ -1186,6 +1186,26 @@ mission_control_escalation_window: 15m
 # none to go straight to the operator. A program never escalates to itself,
 # and a hub whose holder does not read live counts as none.
 mission_control_escalation_hub: hub
+# What the request ledger shows the operator of an ask's outcome: the longest
+# item, in characters, and how many between two of their messages. The core
+# reads these and the four below from the core and adopter layers alone.
+outcome_item_max_chars: 600
+outcome_items_per_message: 3
+# How long a request may stay open before it is raised and pushed to the
+# operator, whatever its work; while any stays overdue, one push for its
+# program follows each further window.
+request_overdue_window: 1d
+# What the core does at the end of a turn that leaves a request it received
+# open: shadow records it, enforce holds the turn's end once, naming them.
+request_turn_end_hold: shadow
+# What the core does when a program's next mission control takes its name
+# with an open request or commitment it has not acknowledged: shadow records
+# it, enforce refuses the take, naming them.
+request_handover_refusal: shadow
+# How long a session's prompt cache lives: a worker that would wait longer
+# ends, and another goes on from a generated brief. Measured in
+# docs/research/token-spend-2026-11.md.
+prompt_cache_lifetime: 1h
 # The ignored audit files scripts/mc-reclaim.sh copies into the program
 # home's reclaim folder before a worktree goes: worktree-relative paths, a
 # `*` allowed in the last component, a directory taken whole.
@@ -1211,7 +1231,9 @@ mission_control_panel_mascot: animated
 # raises its handover, the completed-wake count that stands in where the
 # harness measures no context (a wake is one duty trigger or one operator
 # turn), and the compaction count that raises it whichever of the two
-# applies.
+# applies. What a turn costs at each context size, and what a handover costs,
+# are measured in docs/research/token-spend-2026-11.md, which finds 20 percent
+# of a 1M window the cheaper trigger.
 mission_control_handover_context: 40
 mission_control_handover_wakes: 150
 mission_control_handover_compactions: 2

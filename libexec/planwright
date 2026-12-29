@@ -767,11 +767,12 @@ run_copy() {
   exec "$rc_exe" "$@"
 }
 
-# The two scripts whose shell code stands in for a core that is not here yet:
-# sessions register and lock through them, and an update must not stop that.
+# The scripts whose shell code stands in for a core that is not here yet:
+# sessions register, lock and load their rules through them, and an update must
+# not stop that.
 stand_in=''
 case ${1-} in
-  fleet-state | orchestrate-lock)
+  fleet-state | orchestrate-lock | mc-rules)
     stand_in=$root/scripts/$1-shell.sh
     [ -x "$stand_in" ] || stand_in=''
     ;;

@@ -209,7 +209,7 @@ func takeTurn(ctx context.Context, clk clock.Clock, s *store.Store, root, dir st
 	if err != nil {
 		return err
 	}
-	errs := []error{unset}
+	errs := []error{unset, raiseRequests(ctx, clk, s, root, dir)}
 	if live {
 		// No delivery: a daemon serving writes one to its worker, and a turn
 		// that took it would leave the worker without.

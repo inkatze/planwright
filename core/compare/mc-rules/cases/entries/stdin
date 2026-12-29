@@ -1,0 +1,13 @@
+list alpha
+load alpha
+add alpha --text one-gate --subject gates --source operator --date 2026-11-30
+add alpha --text ask-first --subject asking --source operator --date 2026-11-29
+supersede alpha r-1 --text two-gates --source operator --date 2026-11-30
+add alpha --text three --subject gates --source operator --date 2026-11-30
+list alpha
+active alpha
+conflicts alpha
+supersede alpha r-2 --withdraw --source operator --date 2026-11-30
+list alpha
+render alpha --scope program
+load alpha
