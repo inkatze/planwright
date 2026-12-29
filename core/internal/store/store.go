@@ -901,8 +901,11 @@ func (s *Store) Prune(ctx context.Context, table string, l Limit) (int64, error)
 			keep = "state<>'pending' AND id NOT IN (SELECT prompt FROM inbox) AND "
 		case "inbox_items":
 			// Only what its owner has read, and an answer once its asking
-			// session has it.
-			keep = "(state='read' OR (state='answered' AND sent IS NOT NULL)) AND "
+			// session has it. What raised a thing still open stays, or the
+			// thing would be raised again.
+			keep = `(state='read' OR (state='answered' AND sent IS NOT NULL))
+				AND NOT (kind='follow-up' AND coalesce(refers,'') IN (SELECT id FROM work_products WHERE kind='follow-up' AND state='open'))
+				AND NOT (kind='request' AND coalesce(refers,'') IN (SELECT id FROM requests WHERE state='open')) AND `
 		}
 		if l.MaxAge > 0 {
 			if err := del("DELETE FROM "+table+" WHERE "+keep+"at < ?", now.Add(-l.MaxAge).Unix()); err != nil {

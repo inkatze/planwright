@@ -335,3 +335,41 @@ func TestARestoredRefusalIsAnotherHosts(t *testing.T) {
 		}
 	}
 }
+
+// REQ-E1.18, REQ-E1.19: a follow-up is one item for each trigger and a request
+// one for each opening, however long it stays open after the item was read.
+func TestWhatIsOpenIsNotRaisedAgain(t *testing.T) {
+	s, ctx := desk(t), t.Context()
+	s.follows(t, WorkProduct{ID: "f-1", Day: s.clock.Now().Add(time.Hour)})
+	r := s.types(t, "mc", "Show the total.")
+	fake(s).Advance(time.Hour)
+	s.falls(t)
+	s.raises(t)
+	s.delivers(t)
+	if err := errors.Join(s.MarkRead(ctx, "follow-up:f-1:1", "mc"), s.MarkRead(ctx, "request:"+r.ID, "mc")); err != nil {
+		t.Fatal(err)
+	}
+	const month = 30 * 24 * time.Hour
+	fake(s).Advance(month + time.Hour)
+	prune := func() {
+		t.Helper()
+		if _, err := s.Prune(ctx, "inbox_items", Limit{MaxAge: month}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	prune()
+	s.falls(t)
+	s.raises(t)
+	for _, id := range []string{"follow-up:f-1:1", "request:" + r.ID} {
+		if it, err := s.Item(ctx, id); err != nil || it.State != "read" {
+			t.Errorf("%s is %q, %v", id, it.State, err)
+		}
+	}
+	if err := s.CloseProduct(ctx, FollowUp, "f-1", "pull:acme/widgets#7"); err != nil {
+		t.Fatal(err)
+	}
+	prune()
+	if n := s.one(t, followItems); n != "0" {
+		t.Errorf("%s items kept once it closed", n)
+	}
+}
