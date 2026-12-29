@@ -720,3 +720,22 @@ func TestAThreadsWorkIsEachMessages(t *testing.T) {
 		}
 	}
 }
+
+// REQ-E1.19: a thread that joins another is given to the sessions on that
+// one, and nothing of its own again to those already on it.
+func TestAJoinedThreadIsGivenOnce(t *testing.T) {
+	s, ctx, rt := desk(t), t.Context(), routing("hub")
+	root, second, third := s.types(t, "mc", "Move the card."), s.types(t, "mc", "The blue one."), s.types(t, "mc", "By Friday.")
+	if err := s.Attach(ctx, rt, third.ID, second.ID, "mc"); err != nil {
+		t.Fatal(err)
+	}
+	s.served(t, "s-root", root.ID)
+	s.served(t, "s-second", second.ID)
+	if err := s.Attach(ctx, rt, second.ID, root.ID, "mc"); err != nil {
+		t.Fatal(err)
+	}
+	got, err := texts(ctx, s.db, "SELECT id FROM inbox_items WHERE kind='thread' ORDER BY id")
+	if want := []string{"thread:" + second.ID + ":s-root", "thread:" + third.ID + ":s-root"}; err != nil || !slices.Equal(got, want) {
+		t.Errorf("given %q, %v; want %q", got, err, want)
+	}
+}

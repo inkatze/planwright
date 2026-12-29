@@ -500,10 +500,9 @@ func (s *Store) Attach(ctx context.Context, rt Routing, id, to, by string) error
 		if err != nil {
 			return err
 		}
+		// Given while the threads are still two: those on the one that moves
+		// have its messages already.
 		for _, m := range moved {
-			if _, err := tx.ExecContext(ctx, "UPDATE requests SET thread=? WHERE id=?", root.ID, m.ID); err != nil {
-				return err
-			}
 			if m.Thread = root.ID; m.Trial {
 				continue
 			}
@@ -511,7 +510,8 @@ func (s *Store) Attach(ctx context.Context, rt Routing, id, to, by string) error
 				return err
 			}
 		}
-		return nil
+		_, err = tx.ExecContext(ctx, "UPDATE requests SET thread=?1 WHERE id=?2 OR thread=?2", root.ID, id)
+		return err
 	})
 }
 
