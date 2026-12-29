@@ -83,6 +83,9 @@ func (d ruleDesk) write(ctx context.Context, s *store.Store, w ledger.RuleWrite,
 	if err != nil {
 		return fail(err, exitUsage)
 	}
+	if w.Review == "today" {
+		w.Review = d.clk.Now().UTC().Format(time.DateOnly)
+	}
 	var was *store.Rule
 	for i, r := range inForce {
 		if r.ID == w.Target || r.ID == declares {

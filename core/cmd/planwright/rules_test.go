@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/inkatze/planwright/core/internal/store"
 )
@@ -152,5 +153,20 @@ func TestTheRulesScriptIsItsBodyWhileTheLedgerIsOff(t *testing.T) {
 	}
 	if rc, _, errw := b.call(); rc != exitUsage || !strings.Contains(errw, "usage: mc-rules.sh") {
 		t.Errorf("exit %d, %q", rc, errw)
+	}
+}
+
+// The script takes today for a date, and the store keeps the day.
+func TestAReviewTodayIsKeptAsItsDay(t *testing.T) {
+	dir, root := liveLedger(t)
+	newRuleBook(t, dir, root).does(added("alpha", "One gate.", "--review", "today", "--replaces", "nothing")...)
+	s, err := openStore(t.Context(), fixed, root, dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	got, err := s.RulesInForce(t.Context(), "alpha")
+	if want := fixed.Now().UTC().Format(time.DateOnly); err != nil || len(got) != 1 || got[0].Review != want {
+		t.Errorf("in force %+v, %v; want a review on %s", got, err, want)
 	}
 }
