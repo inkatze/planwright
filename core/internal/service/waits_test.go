@@ -283,7 +283,7 @@ func TestABriefNobodyReadLeavesItsItems(t *testing.T) {
 	w.set(func(w *waiter) { w.ended, w.given = true, []string{"m-1"} })
 	r.over(id)
 	r.step(bound)
-	if _, err := r.s.Send(t.Context(), "m-1", "mc", store.SessionOwner(id), "Use blue."); err != nil {
+	if _, err := r.s.Send(t.Context(), "m-1", "mc", id, "Use blue."); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.Remove(dir); err != nil {
