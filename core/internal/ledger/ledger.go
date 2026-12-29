@@ -184,12 +184,16 @@ func (k *Keeper) keep(ctx context.Context, a *store.Arrival) error {
 }
 
 // TakeIn stores the messages kept aside, and tells their sessions' owner that
-// the store had refused them.
+// the store had refused them. One that waits for its session to register is no
+// failure of the call that finds it.
 func (k *Keeper) TakeIn(ctx context.Context, set Settings) error {
 	waiting, err := k.Aside.Waiting()
 	errs := []error{err}
 	for _, a := range waiting {
 		r, err := k.Store.Capture(ctx, set.Routing, set.Ledger, a)
+		if errors.Is(err, store.ErrMayRegister) {
+			continue
+		}
 		if err == nil {
 			_, err = k.Store.Record(ctx, "kept-aside:"+r.ID, store.KindFailure, r.Owner, "", r.Program,
 				fmt.Sprintf("The store could not take the message %s when it arrived at %s; it has it now.", r.ID, r.At.Format(time.RFC3339)), r.ID)

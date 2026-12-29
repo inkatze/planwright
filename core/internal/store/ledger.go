@@ -62,6 +62,8 @@ var (
 	ErrUnsorted = errors.New("store: a later message of the operator's is not sorted yet")
 	// ErrNotHolder is an act on a request by a session that does not hold it.
 	ErrNotHolder = errors.New("store: another session holds the request")
+	// ErrMayRegister is a message kept aside whose session has no row yet.
+	ErrMayRegister = errors.New("store: the receiving session may still register")
 	// ErrNoEvidence is a close with no evidence the core read.
 	ErrNoEvidence = errors.New("store: an ask closes on evidence the core read")
 )
@@ -188,7 +190,10 @@ func (s *Store) Capture(ctx context.Context, rt Routing, l Ledger, a Arrival) (R
 		// One kept aside was received, whatever became of its session since. A
 		// session with no row may still register and sort it, until it is
 		// overdue.
-		if !in.live() && (a.ID == "" || in == nil && s.clock.Now().Sub(a.At) < l.Overdue) {
+		if in == nil && a.ID != "" && s.clock.Now().Sub(a.At) < l.Overdue {
+			return fmt.Errorf("%w: %q", ErrMayRegister, a.Session)
+		}
+		if !in.live() && a.ID == "" {
 			return fmt.Errorf("store: the receiving session %q has no live row", a.Session)
 		}
 		if in == nil {

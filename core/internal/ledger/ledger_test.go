@@ -206,6 +206,28 @@ func TestAMessageKeptAsideComesInAtTheNext(t *testing.T) {
 	}
 }
 
+// A message that waits for its session to register fails no other session's
+// call, and is that session's own once it has.
+func TestAWaitingMessageFailsNoOtherCall(t *testing.T) {
+	b := keeper(t, true)
+	if err := errors.Join(b.Aside.Begin(), b.Aside.Keep(store.Arrival{Session: "new", Sender: store.Operator, Kind: store.FromOperator, Words: "First."}, b.clk.Now())); err != nil {
+		t.Fatal(err)
+	}
+	b.types("mc", "Hello.")
+	b.stop("mc", "Done.", false)
+	if waiting, err := b.Aside.Waiting(); err != nil || len(waiting) != 1 {
+		t.Fatalf("aside %+v, %v", waiting, err)
+	}
+	b.types("new", "Second.")
+	waiting, err := b.Aside.Waiting()
+	if err != nil || len(waiting) != 0 {
+		t.Errorf("still aside: %+v, %v", waiting, err)
+	}
+	if ids, err := b.Store.Unsorted(t.Context(), "new"); err != nil || len(ids) != 2 {
+		t.Errorf("the session has %q to sort, %v", ids, err)
+	}
+}
+
 func TestAMessageWithNoStoreIsKeptAsideOnceLive(t *testing.T) {
 	b := keeper(t, true)
 	input := []byte(`{"session_id":"mc","hook_event_name":"UserPromptSubmit","prompt":"Look."}`)
