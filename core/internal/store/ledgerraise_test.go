@@ -528,3 +528,35 @@ func TestACommitmentsDateIsToCome(t *testing.T) {
 	}
 	s.raises(t)
 }
+
+// REQ-E1.19: each change of a request is shown, one like an earlier one too.
+func TestALikeChangeIsShownAgain(t *testing.T) {
+	s, ctx, rt := desk(t), t.Context(), routing("hub")
+	r := s.types(t, "mc", "Send the list.")
+	last := s.clock.Now().Add(24 * time.Hour)
+	for i := range 2 {
+		id := []string{"c-1", "c-2"}[i]
+		if err := s.Commit(ctx, Commitment{ID: id, Program: "alpha", Request: r.ID, Text: "Soon.", Due: s.clock.Now().Add(time.Hour)}); err != nil {
+			t.Fatal(err)
+		}
+		fake(s).Advance(2 * time.Hour)
+		s.raises(t)
+		if err := s.SetDue(ctx, rt, r.ID, "mc", last); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for i := range 3 {
+		if err := s.CloseNothing(ctx, rt, r.ID, "mc", "taken back"); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.Reopen(ctx, rt, r.ID, "mc", "It was not."); err != nil {
+			t.Fatal(err)
+		}
+		if i == 1 {
+			// What retention does with the first, once it is read.
+			if err := s.exec(ctx, "DELETE FROM inbox_items WHERE id=?", "reopened:"+r.ID+":1"); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+}

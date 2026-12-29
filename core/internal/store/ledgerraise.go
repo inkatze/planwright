@@ -299,7 +299,7 @@ func (s *Store) SetDue(ctx context.Context, rt Routing, id, by string, due time.
 			s.clock.Now().Unix(), id); err != nil {
 			return err
 		}
-		return s.putOutcome(ctx, tx, r, fmt.Sprintf("date-new:%s:%d", id, due.Unix()),
+		return s.putOutcome(ctx, tx, r, fmt.Sprintf("date-new:%s:%d:%d", id, due.Unix(), s.clock.Now().Unix()),
 			fmt.Sprintf("Request %s has a new date: %s.", id, due.UTC().Format("2006-01-02 15:04 UTC")), id)
 	})
 }
@@ -348,7 +348,9 @@ func (s *Store) reopen(ctx context.Context, tx *sql.Tx, id, changed string) (Row
 		return r, err
 	}
 	var n int
-	if err := tx.QueryRowContext(ctx, "SELECT count(*) FROM inbox_items WHERE id LIKE 'reopened:'||?||':%'", id).Scan(&n); err != nil {
+	// The highest still there, not how many: retention may have taken one.
+	if err := tx.QueryRowContext(ctx, `SELECT coalesce(max(CAST(substr(id, length('reopened:'||?1||':')+1) AS INTEGER)),0)
+		FROM inbox_items WHERE id LIKE 'reopened:'||?1||':%'`, id).Scan(&n); err != nil {
 		return r, err
 	}
 	return r, s.putOutcome(ctx, tx, r, fmt.Sprintf("reopened:%s:%d", id, n+1), fmt.Sprintf("Request %s is open again: %s", id, mask.Text(changed)), id)
