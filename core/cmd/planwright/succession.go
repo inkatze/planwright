@@ -30,8 +30,9 @@ Each says nothing and passes while the request ledger is off.`
 
 var errSessionBrief = errors.New("the brief of a mission control's successor is generated from the store, and takes no text of a session's: record what it should carry (planwright request)")
 
-// sessionName is a session's handle, or - for none.
-var sessionName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$|^-?$`)
+// sessionName is a session's handle as scripts/mc-lib.sh takes one, or - for
+// none.
+var sessionName = regexp.MustCompile(`^[A-Za-z0-9._=@:][A-Za-z0-9._=@:-]{0,127}$|^-?$`)
 
 // succession is one call of the handover command over the live ledger.
 type succession struct {

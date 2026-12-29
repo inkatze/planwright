@@ -343,3 +343,13 @@ func TestRulesAreReadWhereTheyAreWritten(t *testing.T) {
 		t.Errorf("exit %d, %q, %q", rc, out, errw)
 	}
 }
+
+// The shell and the core take the same handles for a session.
+func TestASessionIsNamedAsTheShellNamesIt(t *testing.T) {
+	d, _ := newSuccession(t)
+	for name, want := range map[string]int{"mc@host:2": exitOK, "_mc=2": exitOK, "-": exitOK, "-mc": exitUsage, "a b": exitUsage} {
+		if rc, _, errw := d.handover("brief", "--program", "alpha", "--session="+name); rc != want {
+			t.Errorf("%q: exit %d, %q; want %d", name, rc, errw, want)
+		}
+	}
+}
