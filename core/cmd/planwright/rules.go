@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"time"
 
@@ -20,6 +21,9 @@ import (
 
 // mcRules is the rule store's script, whose shell body is kept beside it.
 const mcRules = "mc-rules"
+
+// ruleID is a rule's id as the script takes one.
+var ruleID = regexp.MustCompile(`^r-[1-9][0-9]{0,8}$`)
 
 // ruleDesk answers the calls of scripts/mc-rules.sh. The body writes and reads
 // the program's rule file. Once the request ledger is on, a write is held to
@@ -88,7 +92,7 @@ func (d ruleDesk) write(ctx context.Context, s *store.Store, w ledger.RuleWrite,
 	declares, err := w.Check(inForce)
 	if err != nil {
 		rc := exitUsage
-		if w.Verb == "supersede" && errors.Is(err, ledger.ErrNotInForce) {
+		if w.Verb == "supersede" && ruleID.MatchString(w.Target) && errors.Is(err, ledger.ErrNotInForce) {
 			rc = exitFailed
 		}
 		return fail(err, rc)

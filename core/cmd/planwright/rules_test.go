@@ -178,8 +178,10 @@ func TestARefusedRuleKeepsTheScriptsExitCode(t *testing.T) {
 	dir, root := liveLedger(t)
 	b := newRuleBook(t, dir, root)
 	b.does(added("alpha", "One gate.", "--standing", "--replaces", "nothing")...)
-	if rc, _, errw := b.call("supersede", "alpha", "r-9", "--text", "x", "--standing", "--source", "s", "--date", "today"); rc != exitFailed {
-		t.Errorf("no such rule: exit %d, %q", rc, errw)
+	for id, want := range map[string]int{"r-9": exitFailed, "r-0": exitUsage, "r-1234567890": exitUsage} {
+		if rc, _, errw := b.call("supersede", "alpha", id, "--text", "x", "--standing", "--source", "s", "--date", "today"); rc != want {
+			t.Errorf("%s: exit %d, %q; want %d", id, rc, errw, want)
+		}
 	}
 	for _, want := range []int{exitUsage, 3} {
 		script(t, filepath.Join(root, "scripts", "mc-program.sh"), "#!/bin/sh\nexit "+strconv.Itoa(want)+"\n")
