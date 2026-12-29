@@ -241,7 +241,7 @@ func firstStep(t *testing.T) *fixture {
 // as any other: judging code leaves the program live, a version does not.
 func TestAChangeOnTheFirstStepEndsTheWindow(t *testing.T) {
 	f := firstStep(t)
-	if err := f.RecordReport(t.Context(), profile.Name); err != nil {
+	if err := f.RecordReport(t.Context(), profile.Name, "sha256:r"); err != nil {
 		t.Fatal(err)
 	}
 	later := f.release(judged(profile, "sha256:k"))

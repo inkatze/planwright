@@ -23,6 +23,8 @@ const liveSwitchUsage = "usage: planwright live-switch evaluate <slice> [--store
 	"       planwright live-switch on|off|trial <slice> --approval <id> [--store <dir>] [--root <dir>]\n" +
 	"       planwright live-switch report|sample|unjudged <slice> [--store <dir>] [--root <dir>]\n" +
 	"       planwright live-switch review <slice> <id>=harmless|floor|unsure ... [--store <dir>] [--root <dir>]\n" +
+	"       planwright live-switch slice-report <slice> [--store <dir>] [--root <dir>]\n" +
+	"       planwright live-switch record-report <slice> --report <file> [--store <dir>] [--root <dir>]\n" +
 	"       planwright live-switch checks [--root <dir>]"
 
 // mustAllowCheck is the must-allow check a live switch's turn runs, and
@@ -37,8 +39,9 @@ var (
 // each.
 var operatorActs = map[string]string{"on": liveswitch.ActOn, "off": liveswitch.ActOff, "trial": liveswitch.ActTrial}
 
-// trialVerbs are the words that read a slice's trial or record its review.
-var trialVerbs = []string{"report", "sample", "review", "unjudged"}
+// trialVerbs are the words that read a slice's trial or record its review, and
+// those that print its slice report's form and record the filled one.
+var trialVerbs = []string{"report", "sample", "review", "unjudged", "slice-report", "record-report"}
 
 // liveSwitchCmd runs the live switch over the store. evaluate is the core's
 // own turn over the slice it names: it turns the switch on once the slice's
@@ -48,7 +51,9 @@ var trialVerbs = []string{"report", "sample", "review", "unjudged"}
 // acts, each on an approval record. Nothing else here moves a switch: report
 // prints where the slice's trial stands, sample and review are the reader's of
 // its drawn calls, unjudged shows the operator those the reader could not
-// judge, and checks prints what this build judges each trial by.
+// judge, slice-report prints the slice report's form as the store fills it,
+// record-report records the filled one, and checks prints what this build
+// judges each trial by.
 func liveSwitchCmd(ctx context.Context, args []string, clk clock.Clock, out, errw io.Writer) int {
 	usage := func(why string) int {
 		if why != "" {
@@ -64,18 +69,23 @@ func liveSwitchCmd(ctx context.Context, args []string, clk clock.Clock, out, err
 	act, isAct := operatorActs[verb]
 	isTrial := slices.Contains(trialVerbs, verb)
 	if verb != "evaluate" && verb != "checks" && !isAct && !isTrial {
-		return usage(fmt.Sprintf("%q is not evaluate, on, off, trial, report, sample, review, unjudged or checks", verb))
+		return usage(fmt.Sprintf("%q is not evaluate, on, off, trial, report, sample, review, unjudged, slice-report, record-report or checks", verb))
 	}
 	fs := flag.NewFlagSet("live-switch", flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
 	root := fs.String("root", os.Getenv("PLANWRIGHT_ROOT"), "planwright root")
 	dir := fs.String("store", "", "the store's directory; default the installed executable's")
 	approval := fs.String("approval", "", "the operator's approval record")
+	filled := fs.String("report", "", "the filled slice report")
 	named, err := positionals(fs, args[1:])
 	var given map[string]string
 	switch {
 	case err != nil:
 		return usage(err.Error())
+	case verb == "record-report" && *filled == "":
+		return usage("record-report names the filled report's file with --report")
+	case verb != "record-report" && *filled != "":
+		return usage("--report goes with record-report")
 	case verb == "checks" && len(named) == 0 && *approval == "" && *dir == "":
 		if err := printChecks(ctx, *root, out); err != nil {
 			fmt.Fprintln(errw, "planwright: live-switch:", err)
@@ -119,6 +129,12 @@ func liveSwitchCmd(ctx context.Context, args []string, clk clock.Clock, out, err
 			return
 		case "unjudged":
 			err = showUnjudged(c, clk, *root, *dir, slice, out)
+			return
+		case "slice-report":
+			err = printSliceReport(c, clk, *root, *dir, slice, out)
+			return
+		case "record-report":
+			err = recordSliceReport(c, clk, *root, *dir, slice, *filled, out)
 			return
 		}
 		if isAct {

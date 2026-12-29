@@ -350,7 +350,7 @@ func TestSwitchTurnsOnOnceTheMustAllowCheckPasses(t *testing.T) {
 func TestTwoStepSwitch(t *testing.T) {
 	f := build(t, profile)
 	ctx := context.Background()
-	if err := f.RecordReport(ctx, profile.Name); err == nil {
+	if err := f.RecordReport(ctx, profile.Name, "sha256:r"); err == nil {
 		t.Error("a report was recorded before the first step")
 	}
 	f.see(profile, "", sessionTypes...)
@@ -366,7 +366,7 @@ func TestTwoStepSwitch(t *testing.T) {
 	if out := f.eval(); len(out.Flips) != 0 || f.live(profile, "dotfiles") {
 		t.Fatalf("the second step ran with no report: %+v", out.Flips)
 	}
-	if err := f.RecordReport(ctx, profile.Name); err != nil {
+	if err := f.RecordReport(ctx, profile.Name, "sha256:r"); err != nil {
 		t.Fatal(err)
 	}
 	out = f.eval()
@@ -383,7 +383,7 @@ func TestSecondStepNeedsTheWindowStillClean(t *testing.T) {
 	f.clk.Advance(4 * day)
 	f.eval()
 	f.see(profile, FloorDisagreement, call.Subagent)
-	if err := f.RecordReport(context.Background(), profile.Name); err != nil {
+	if err := f.RecordReport(context.Background(), profile.Name, "sha256:r"); err != nil {
 		t.Fatal(err)
 	}
 	if out := f.eval(); len(out.Flips) != 0 || f.live(profile, "dotfiles") {
@@ -655,7 +655,7 @@ func TestEarlyGoLiveTakesOneStep(t *testing.T) {
 	if _, err := f.act(ActOn, profile, "a-2"); !errors.Is(err, ErrRefused) {
 		t.Fatalf("the second step ran with no report: %v", err)
 	}
-	if err := f.RecordReport(context.Background(), profile.Name); err != nil {
+	if err := f.RecordReport(context.Background(), profile.Name, "sha256:r"); err != nil {
 		t.Fatal(err)
 	}
 	if flip, err := f.act(ActOn, profile, "a-2"); err != nil || flip.Program != "" || !f.live(profile, "dotfiles") {
@@ -816,7 +816,7 @@ func TestSwitchOffForgetsTheFirstStepsReport(t *testing.T) {
 	f.see(profile, "", sessionTypes...)
 	f.clk.Advance(4 * day)
 	f.eval()
-	if err := f.RecordReport(context.Background(), profile.Name); err != nil {
+	if err := f.RecordReport(context.Background(), profile.Name, "sha256:r"); err != nil {
 		t.Fatal(err)
 	}
 	for id, act := range map[string]string{"a-off": ActOff, "a-on-1": ActOn, "a-on-2": ActOn} {
@@ -832,7 +832,7 @@ func TestSwitchOffForgetsTheFirstStepsReport(t *testing.T) {
 	if _, err := f.act(ActOn, profile, "a-on-2"); !errors.Is(err, ErrRefused) || f.live(profile, "dotfiles") {
 		t.Fatalf("the second step ran on the report from before the switch off: %v", err)
 	}
-	if err := f.RecordReport(context.Background(), profile.Name); err != nil {
+	if err := f.RecordReport(context.Background(), profile.Name, "sha256:r"); err != nil {
 		t.Fatal(err)
 	}
 	if flip, err := f.act(ActOn, profile, "a-on-2"); err != nil || flip.Program != "" || !f.live(profile, "dotfiles") {
@@ -936,7 +936,7 @@ func TestSwitchBackForgetsTheFirstStepsReport(t *testing.T) {
 	f.see(profile, "", sessionTypes...)
 	f.clk.Advance(4 * day)
 	f.eval()
-	if err := f.RecordReport(ctx, profile.Name); err != nil {
+	if err := f.RecordReport(ctx, profile.Name, "sha256:r"); err != nil {
 		t.Fatal(err)
 	}
 	f.approve("a-1", ActTrial, profile.Name)
@@ -951,7 +951,7 @@ func TestSwitchBackForgetsTheFirstStepsReport(t *testing.T) {
 	if out := f.eval(); len(out.Flips) != 0 || f.live(profile, "dotfiles") {
 		t.Fatalf("the second step ran on the report of the trial before: %+v", out.Flips)
 	}
-	if err := f.RecordReport(ctx, profile.Name); err != nil {
+	if err := f.RecordReport(ctx, profile.Name, "sha256:r"); err != nil {
 		t.Fatal(err)
 	}
 	if out := f.eval(); len(out.Flips) != 1 || !f.live(profile, "dotfiles") {
@@ -959,16 +959,22 @@ func TestSwitchBackForgetsTheFirstStepsReport(t *testing.T) {
 	}
 }
 
-// REQ-H1.5: a slice report is recorded only while a first step is on: a
-// slice on everywhere has none to report, with two steps or one.
-func TestReportNeedsAFirstStepOn(t *testing.T) {
+// REQ-G1.9: a live slice's report is recorded, logged by its digest and told
+// to the operator, on its first step and everywhere alike, and moves no
+// switch. Only a first step's is one a second step waits for.
+func TestALiveSlicesReportIsRecorded(t *testing.T) {
 	f := build(t, profile, engine)
 	ctx := context.Background()
 	f.see(profile, "", sessionTypes...)
 	f.see(engine, "", sessionTypes...)
+	for _, s := range []Slice{profile, engine} {
+		if err := f.RecordReport(ctx, s.Name, "sha256:r"); err == nil {
+			t.Errorf("%s took a report while off", s.Name)
+		}
+	}
 	f.clk.Advance(4 * day)
 	f.eval()
-	if err := f.RecordReport(ctx, profile.Name); err != nil {
+	if err := f.RecordReport(ctx, profile.Name, "sha256:r"); err != nil {
 		t.Fatal(err)
 	}
 	f.eval()
@@ -976,12 +982,20 @@ func TestReportNeedsAFirstStepOn(t *testing.T) {
 		if !f.live(s, "any") {
 			t.Fatalf("%s is not on everywhere", s.Name)
 		}
-		if err := f.RecordReport(ctx, s.Name); err == nil {
-			t.Errorf("%s took a report while on everywhere", s.Name)
+		if err := f.RecordReport(ctx, s.Name, "sha256:every"); err != nil {
+			t.Errorf("%s: %v", s.Name, err)
 		}
 		if !f.live(s, "any") {
-			t.Errorf("the refused report moved %s", s.Name)
+			t.Errorf("the report moved %s", s.Name)
 		}
+		log := f.logged()
+		last := log[len(log)-1]
+		if want := "slice " + s.Name + "'s slice report recorded, with the switch on everywhere"; last.Class != s.Name || last.Digest != "sha256:every" || last.Reason != want {
+			t.Errorf("the report logged %+v, want %q", last, want)
+		}
+	}
+	if n := f.one("SELECT count(*) FROM events WHERE body LIKE '%slice report recorded%'"); n != "3" {
+		t.Errorf("%s reports told to the operator, want 3", n)
 	}
 	if f.one("SELECT reported FROM live_switches WHERE slice='engine'") != "0" {
 		t.Error("a one-step slice holds a report")

@@ -91,6 +91,9 @@ func TestEachUsageErrorSaysWhy(t *testing.T) {
 		{[]string{"review", question.Slice, "a=floor", "a=harmless"}, "call a is given twice"},
 		{[]string{"unjudged", question.Slice, "--approval", "a-1"}, "--approval goes with on, off or trial"},
 		{[]string{"checks", question.Slice}, "checks takes only --root"},
+		{[]string{"slice-report"}, "name one slice"},
+		{[]string{"record-report", question.Slice}, "names the filled report's file with --report"},
+		{[]string{"evaluate", question.Slice, "--report", "f"}, "--report goes with record-report"},
 		{[]string{"evaluate", "no-such-slice"}, `no slice "no-such-slice" is registered`},
 		{[]string{"evaluate", "--bogus"}, "flag provided but not defined"},
 	} {

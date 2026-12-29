@@ -408,18 +408,23 @@ func (m *Mechanism) Rebase(ctx context.Context, slice, rules string) error {
 	})
 }
 
-// RecordReport records the slice report of a two-step switch's first step,
-// which its second step waits for.
-func (m *Mechanism) RecordReport(ctx context.Context, slice string) error {
+// RecordReport logs the slice report of a live slice, known by its digest. The
+// second step of a two-step switch waits for the first step's.
+func (m *Mechanism) RecordReport(ctx context.Context, slice, digest string) error {
 	s, err := m.slice(slice)
 	if err != nil {
 		return err
 	}
 	return m.st.UpdateSwitch(ctx, s.Name, nil, func(sw store.Switch, _ time.Time) (*store.SwitchWrite, error) {
-		if sw.State != store.SwitchProgram {
-			return nil, fmt.Errorf("liveswitch: slice %s has no first step on to report", s.Name)
+		if sw.State == store.SwitchOff || s.Hold != "" {
+			return nil, s.notLive()
 		}
-		return &store.SwitchWrite{State: sw.State, Held: sw.Held, Reported: true}, nil
+		text := fmt.Sprintf("slice %s's slice report recorded, with the switch on everywhere", s.Name)
+		if sw.State == store.SwitchProgram {
+			text = fmt.Sprintf("slice %s's slice report recorded, with the switch on for program %s only", s.Name, s.Program)
+		}
+		return &store.SwitchWrite{State: sw.State, Held: sw.Held, Reported: sw.Reported || sw.State == store.SwitchProgram,
+			Report: text, Log: &store.DecisionEntry{Outcome: sw.State, Tier: Tier, Class: s.Name, Reason: text, Digest: digest}}, nil
 	})
 }
 
@@ -681,7 +686,7 @@ func written(state string, reported bool, f Flip) (*store.SwitchWrite, *Flip) {
 	if f.Program != "" {
 		scope = " for program " + f.Program + " only"
 	}
-	text := fmt.Sprintf("live switch %s turned %s%s: %s", f.Slice, f.To, scope, f.Cause)
+	text := turnText(f.Slice, f.To) + scope + ": " + f.Cause
 	sum := sha256.Sum256([]byte(f.Slice + "\x00" + f.To + "\x00" + f.Program))
 	return &store.SwitchWrite{State: state, Reported: reported, Report: text, Log: &store.DecisionEntry{
 		Outcome: f.To, Tier: Tier, Class: f.Slice, Reason: text, Digest: "sha256:" + hex.EncodeToString(sum[:]),
