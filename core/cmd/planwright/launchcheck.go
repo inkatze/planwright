@@ -188,6 +188,7 @@ func (c *launchCall) fail(err error) int {
 // gives them back to the script.
 func (c *launchCall) deciding(ctx context.Context) int {
 	live, err := c.live(ctx)
+	said := err == nil
 	if err != nil {
 		fmt.Fprintln(c.errw, "planwright: launch-check:", err)
 		live = marked(filepath.Join(c.fleet, launchMark))
@@ -196,7 +197,7 @@ func (c *launchCall) deciding(ctx context.Context) int {
 		fmt.Fprintln(c.out, "switch\toff")
 		return exitOK
 	}
-	if err := c.leaveMarks(); err != nil {
+	if err := c.leaveMarks(said); err != nil {
 		// The launch script shows the last line alone.
 		fmt.Fprintln(c.errw, "planwright: launch-check: the live mark could not be left, so a later failure here may read as off:", admission.Printable(err.Error()))
 	}
@@ -205,10 +206,11 @@ func (c *launchCall) deciding(ctx context.Context) int {
 }
 
 // leaveMarks marks the fleet home and the store as ones the check has decided
-// in, each whatever became of the other.
-func (c *launchCall) leaveMarks() error {
+// in. The store's mark speaks for every home, so unless each is asked for, it is
+// left only where the home's was.
+func (c *launchCall) leaveMarks(each bool) error {
 	err := leaveMark(filepath.Join(c.fleet, launchMark))
-	if mark, ok := storeMark(); ok {
+	if mark, ok := storeMark(); ok && (each || err == nil) {
 		err = errors.Join(err, leaveMark(mark))
 	}
 	return err
@@ -332,7 +334,7 @@ func (c *launchCall) event(ctx context.Context, a admission.Ask, kind, text stri
 // admit judges the launch: `admitted`, or `refused<TAB><message>`. It judges
 // none where the live mark cannot be left.
 func (c *launchCall) admit(ctx context.Context) int {
-	if err := c.leaveMarks(); err != nil {
+	if err := c.leaveMarks(true); err != nil {
 		fmt.Fprintf(c.out, "refused\t%s\n", admission.Printable(fmt.Sprintf(
 			"refusing to launch %s: the launch check's live mark could not be left: %v", c.ask.Name, err)))
 		return exitHeld

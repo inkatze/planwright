@@ -839,6 +839,31 @@ func TestTheStoresMarkIsLeftWhereTheHomesCannotBe(t *testing.T) {
 	}
 }
 
+// A home that cannot be read is judged as live, which says nothing of the store
+// the other homes share.
+func TestAnUnreadableHomeLeavesTheStoreUnmarked(t *testing.T) {
+	d := newLaunchDesk(t)
+	home := filepath.Join(d.fleet, "mission-control")
+	if err := os.RemoveAll(home); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(home, home); err != nil {
+		t.Fatal(err)
+	}
+	if rc, out, errw := d.run("deciding"); rc != exitOK || out != "switch\tlive\n" || !strings.Contains(errw, home+" is not a directory") {
+		t.Errorf("exit %d, %q, %q", rc, out, errw)
+	}
+	if _, err := os.Lstat(filepath.Join(filepath.Dir(d.storeDir), filepath.Base(launchMark))); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("the store's mark: %v", err)
+	}
+	if err := os.Remove(home); err != nil {
+		t.Fatal(err)
+	}
+	if rc, out, errw := d.run("deciding"); rc != exitOK || out != "switch\toff\n" || errw != "" {
+		t.Errorf("once it can be read: exit %d, %q, %q", rc, out, errw)
+	}
+}
+
 func TestALaunchIsRefusedWhereTheStoresMarkCannotBeLeft(t *testing.T) {
 	d := newLaunchDesk(t)
 	link := filepath.Join(t.TempDir(), "link")
