@@ -165,6 +165,10 @@ func OtherRepository(ctx context.Context, root string) bool {
 	return err != nil || !os.SameFile(own, other)
 }
 
+// Environment is what a script reading settings for the core runs with, so the
+// layers it reads are the ones this package reads.
+func Environment(root string) []string { return environment(root) }
+
 // Value returns override when it is given, else the setting as the resolver
 // reads it, and says which of the two it is: "flag" or "config".
 func Value(ctx context.Context, root, key, kind, override string) (value, from string, err error) {

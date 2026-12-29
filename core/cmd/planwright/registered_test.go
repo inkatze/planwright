@@ -309,8 +309,8 @@ func mechanism(t *testing.T) []string {
 
 // REQ-H1.13: only the operator merges what judges a trial: each package a
 // registration names, tests included, its rules, the registrations, the
-// mechanism with every package it is built on, and the rulings file. A path no
-// automatic class refuses fails.
+// mechanism with every package it is built on, the rulings file, and what hands
+// a trial its two sides. A path no automatic class refuses fails.
 func TestNoAutomaticMergeClassAdmitsWhatJudgesATrial(t *testing.T) {
 	t.Parallel()
 	refused := zoned(t)
@@ -324,6 +324,13 @@ func TestNoAutomaticMergeClassAdmitsWhatJudgesATrial(t *testing.T) {
 		"scripts/rule-block.sh", "scripts/spec-parse.sh",
 		"tests/fixtures/reserved-control-spellings", "tests/fixtures/tower-deny-acts.tsv",
 		"tests/fixtures/worker-guard-corpus.tsv", "tests/fixtures/mission-control-guard-acts.tsv",
+		// What opens the store and builds the mechanism over it.
+		"core/cmd/planwright/recorder.go",
+		// What hands the launch check's and the model tiers' trials the two
+		// sides they compare.
+		"core/cmd/planwright/launchcheck.go", "core/cmd/planwright/launchcheck_test.go",
+		"core/cmd/planwright/tiers.go", "core/cmd/planwright/tiers_test.go",
+		"scripts/launch-holds-lib.sh", "scripts/launch-holds.sh", "scripts/mission-control-launch.sh", "scripts/allocation-select.sh", "scripts/allocation-ladder.sh",
 	}
 	built := mechanism(t)
 	for _, p := range []string{"liveswitch", "store", "rulings", "forge", "mustallow", "policy", "knobs"} {

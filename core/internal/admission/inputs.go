@@ -227,7 +227,8 @@ const (
 type LandingReads struct {
 	// Limit is the setting: a positive number or off.
 	Limit func(ctx context.Context) (string, error)
-	// Repos are the program's repositories, owner/name.
+	// Repos are the program's repositories, owner/name; beside an error, those
+	// that could be named.
 	Repos func(ctx context.Context, program string) ([]string, error)
 	Open  func(ctx context.Context, repo string) ([]forge.OpenPull, error)
 	// Ready is what readiness says of an open pull request.
@@ -237,13 +238,17 @@ type LandingReads struct {
 type unit struct{ repo, n string }
 
 // openUnits lists the units' open pull requests in the program's
-// repositories, or says that the launch's own branch heads one.
+// repositories, or says that the launch's own branch heads one. The error is
+// the first repository's that could not be read, and only where none heads one.
 func openUnits(ctx context.Context, from LandingReads, repos []string, a Ask) (units []unit, own bool, err error) {
 	seen := map[string]bool{}
 	for _, repo := range repos {
-		pulls, err := from.Open(ctx, repo)
-		if err != nil {
-			return nil, false, fmt.Errorf("the open pull requests of %s: %w", repo, err)
+		pulls, oerr := from.Open(ctx, repo)
+		if oerr != nil {
+			if err == nil {
+				err = fmt.Errorf("the open pull requests of %s: %w", repo, oerr)
+			}
+			continue
 		}
 		for _, p := range pulls {
 			if !strings.EqualFold(p.HeadRepo, p.BaseRepo) {
@@ -259,7 +264,7 @@ func openUnits(ctx context.Context, from LandingReads, repos []string, a Ask) (u
 			}
 		}
 	}
-	return units, false, nil
+	return units, false, err
 }
 
 // ReadLanding reads the landing hold: whether the program has as many open
@@ -280,16 +285,15 @@ func ReadLanding(from LandingReads) func(context.Context, Ask) Reading {
 		if off {
 			return Reading{State: Off}
 		}
-		repos, err := from.Repos(ctx, a.Program)
-		if err != nil {
-			return unreadable("the program's repositories: %v", err)
-		}
+		repos, unnamed := from.Repos(ctx, a.Program)
 		units, own, err := openUnits(ctx, from, repos, a)
-		if err != nil {
-			return unreadable("%v", err)
-		}
-		if own {
+		switch {
+		case own:
 			return Reading{State: Clear}
+		case unnamed != nil:
+			return unreadable("the program's repositories: %v", unnamed)
+		case err != nil:
+			return unreadable("%v", err)
 		}
 		var waiting []string
 		for i, u := range units {

@@ -413,11 +413,13 @@ emit_step_row() {
   printf '%s\t%s\n' "$esr_model" "$esr_effort"
 }
 
-# answer <verb> [<arg>...]: one call, answered from the table. Exits.
+# answer <verb> [<arg>...]: one call, answered from the table. Exits, with
+# $malformed where the call is.
+malformed=2
 answer() {
   [ "$#" -ge 1 ] || {
     usage
-    exit 2
+    exit "$malformed"
   }
   cmd=$1
   shift
@@ -426,20 +428,20 @@ answer() {
     resolve)
       if [ "$#" -ne 2 ]; then
         usage
-        exit 2
+        exit "$malformed"
       fi
       if ! key_row "$1"; then
         printf '%s\n' "allocation-select: unknown selection key '$(sanitize_printable "$1" "(unprintable key)")' ($KEYS)" >&2
-        exit 2
+        exit "$malformed"
       fi
       cs_rc=0
       col_spec "$2" || cs_rc=$?
       if [ "$cs_rc" -eq 2 ]; then
         printf '%s\n' "allocation-select: unknown column '$(sanitize_printable "$2" "(unprintable column)")' (model | effort | command)" >&2
-        exit 2
+        exit "$malformed"
       elif [ "$cs_rc" -ne 0 ]; then
         printf '%s\n' "allocation-select: key '$(sanitize_printable "$1" "(unprintable key)")' does not carry column '$(sanitize_printable "$2" "(unprintable column)")' (command is fleet-only)" >&2
-        exit 2
+        exit "$malformed"
       fi
       resolve_col "$1" "$2" || exit $?
       printf '\n'
@@ -447,18 +449,18 @@ answer() {
     select)
       if [ "$#" -ne 1 ]; then
         usage
-        exit 2
+        exit "$malformed"
       fi
       if ! key_row "$1"; then
         printf '%s\n' "allocation-select: unknown selection key '$(sanitize_printable "$1" "(unprintable key)")' ($KEYS)" >&2
-        exit 2
+        exit "$malformed"
       fi
       emit_row "$1"
       ;;
     list)
       if [ "$#" -ne 0 ]; then
         usage
-        exit 2
+        exit "$malformed"
       fi
       # Resolve every row before emitting any: a later-row resolver hard-fail
       # must not leave partial output on stdout (the fail-before-emitting
@@ -475,19 +477,19 @@ answer() {
     step-tier)
       if [ "$#" -ne 1 ]; then
         usage
-        exit 2
+        exit "$malformed"
       fi
       if ! valid_step_type "$1"; then
         printf 'allocation-select: refusing malformed step type %s (must match ^[a-z][a-z0-9-]*$, at most 64 bytes)\n' \
           "'$(sanitize_printable "$1" "(unprintable step type)")'" >&2
-        exit 2
+        exit "$malformed"
       fi
       emit_step_row "$1"
       ;;
     list-steps)
       if [ "$#" -ne 0 ]; then
         usage
-        exit 2
+        exit "$malformed"
       fi
       # Same all-or-nothing posture as `list`: a later-row resolver hard-fail
       # must not leave partial output on stdout.
@@ -501,7 +503,7 @@ answer() {
       ;;
     *)
       usage
-      exit 2
+      exit "$malformed"
       ;;
   esac
   exit 0
@@ -514,14 +516,23 @@ fi
 core="$script_dir/../libexec/planwright"
 [ -x "$core" ] || answer "$@"
 rc=0
+# Told apart from a settings reader that exits 2, which is no malformed call.
+malformed=64
 said=$(answer "$@") || rc=$?
 # A malformed call is no resolution, so there is nothing to compare.
-[ "$rc" -ne 2 ] || exit 2
+[ "$rc" -ne "$malformed" ] || exit 2
 # The core compares this answer with its own, and gives its own once its switch
 # is on (docs/core-rewrite/model-tiers.md). Whatever fails in asking, this
-# answer stands.
-core_said=$(PLANWRIGHT_CORE_NO_FETCH=1 && export PLANWRIGHT_CORE_NO_FETCH \
-  && "$core" tiers judge --shell-exit "$rc" --shell-out "$said" -- "$@" 2>/dev/null </dev/null) || core_said=''
+# answer stands. The core closes its output when it has said whose answer
+# counts, and compares after that: in the background, so that the substitution
+# ends with the output and not with the core, and in the primary checkout, whose
+# settings both sides read. A process left in the caller's worktree would pass
+# for a session there.
+core_dir=$(PLANWRIGHT_REPO_ROOT='' /bin/sh "$script_dir/resolve-root.sh" repo --primary 2>/dev/null </dev/null) || core_dir=/
+core_said=$(
+  cd "$core_dir" || exit
+  PLANWRIGHT_CORE_NO_FETCH=1 "$core" tiers judge --shell-exit "$rc" --shell-out "$said" -- "$@" 2>/dev/null </dev/null &
+)
 TAB=$(printf '\t')
 case $core_said in
   "switch${TAB}live
@@ -529,9 +540,10 @@ case $core_said in
     core_rc=${core_said##*"exit$TAB"}
     core_out=$(printf '%s\n' "$core_said" | sed -n "s/^out$TAB//p")
     # Only a whole answer counts: an exit code of this script's own as its last
-    # line, with a value beside 0 and none beside a refusal.
+    # line, with a value beside 0 and none beside a refusal. A 2 is the core not
+    # knowing a call this script knows.
     case $core_rc:$core_out in
-      0:?* | [245]:)
+      0:?* | [45]:)
         [ "$core_rc" = "$rc" ] || printf '%s\n' "$core_said" | sed -n "s/^err$TAB//p" >&2
         [ -z "$core_out" ] || printf '%s\n' "$core_out"
         exit "$core_rc"

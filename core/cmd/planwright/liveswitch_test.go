@@ -420,6 +420,31 @@ func TestAnActOnASliceWithNoCheckRefuses(t *testing.T) {
 	}
 }
 
+// A switch off needs no check to have been recorded: it is how the operator
+// answers for a store whose record of the slice was lost.
+func TestASliceWithNoCheckCanBeSwitchedOff(t *testing.T) {
+	passing(t, nil)
+	clk := newClock()
+	dir, _ := switchStore(t, clk)
+	root := switchRoot(t)
+	rc, _, errw := liveSwitch(t.Context(), t, clk, "off", question.Slice, "--approval", "a-1", "--store", dir, "--root", root)
+	if hint := "target " + question.Slice + " and commit " + noCheck; rc != exitFailed || !strings.Contains(errw, hint) {
+		t.Errorf("with no record: exit %d, stderr %q; want a refusal saying %q", rc, errw, hint)
+	}
+	approval(t, dir, "a-1", liveswitch.ActOff, question.Slice, noCheck, clk.Now())
+	if rc, out, errw := liveSwitch(t.Context(), t, clk, "off", question.Slice, "--approval", "a-1", "--store", dir, "--root", root); rc != exitOK || !strings.Contains(out, "now off") {
+		t.Errorf("exit %d, stdout %q, stderr %q", rc, out, errw)
+	}
+	s, err := store.Open(t.Context(), store.Options{Dir: dir, BusyTimeout: time.Second, Snapshots: 1, Clock: clk})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	if sw, err := s.ReadSwitch(t.Context(), question.Slice); err != nil || !sw.Held {
+		t.Errorf("the store holds %+v, %v; want the operator's hold on it", sw, err)
+	}
+}
+
 // A turn stopped part-way says it was stopped, whatever error shape the
 // store's write came back with.
 func TestAStoppedTurnSaysSo(t *testing.T) {

@@ -145,13 +145,20 @@ type land struct {
 	pullsErr, readErr  error
 	read               []string
 	repos              []string
+	// gone is a repository whose pull requests cannot be read.
+	gone string
 }
 
 func (l *land) landing() func(context.Context, Ask) Reading {
 	return ReadLanding(LandingReads{
 		Limit: func(context.Context) (string, error) { return l.limit, l.limitErr },
 		Repos: func(context.Context, string) ([]string, error) { return l.repos, l.reposErr },
-		Open:  func(context.Context, string) ([]forge.OpenPull, error) { return l.pulls, l.pullsErr },
+		Open: func(_ context.Context, repo string) ([]forge.OpenPull, error) {
+			if repo == l.gone {
+				return nil, errors.New("not read")
+			}
+			return l.pulls, l.pullsErr
+		},
 		Ready: func(_ context.Context, _ string, n string) (bool, error) {
 			l.read = append(l.read, n)
 			return !l.notReady[n], l.readErr
@@ -239,6 +246,23 @@ func TestALandingInputThatCannotBeReadIsUnreadable(t *testing.T) {
 		spoil(l)
 		if r := l.landing()(t.Context(), worker()); r.State != Unreadable || !strings.Contains(r.Why, "gone") {
 			t.Errorf("%s: %+v", what, r)
+		}
+	}
+}
+
+// A launch onto its own pull request opens no new one, whichever of the
+// program's repositories cannot be read.
+func TestALaunchsOwnPullIsFoundBesideAnUnreadableRepository(t *testing.T) {
+	for _, repos := range [][]string{{"example/alpha", "example/gone"}, {"example/gone", "example/alpha"}} {
+		l := landing()
+		l.repos, l.gone = repos, "example/gone"
+		a := worker()
+		a.Repo, a.Branch = "example/alpha", "planwright/demo/task-1"
+		if r := l.landing()(t.Context(), a); r.State != Clear {
+			t.Errorf("%q, onto its own pull request: %+v", repos, r)
+		}
+		if r := l.landing()(t.Context(), worker()); r.State != Unreadable || !strings.Contains(r.Why, "example/gone") {
+			t.Errorf("%q, onto none: %+v", repos, r)
 		}
 	}
 }

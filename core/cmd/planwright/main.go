@@ -60,6 +60,15 @@ func (r *recorded) Write(p []byte) (int, error) {
 	return n, err
 }
 
+// Close closes the report under a command that has said everything and goes on,
+// so a caller reading it to its end goes on too.
+func (r *recorded) Close() error {
+	if c, ok := r.w.(io.Closer); ok {
+		return c.Close()
+	}
+	return nil
+}
+
 func run(ctx context.Context, args []string, clk clock.Clock, out, errw io.Writer) int {
 	// A recorder hands its streams to the script body it runs, so it gets
 	// them as they are.

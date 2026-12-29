@@ -292,10 +292,10 @@ the hook, it migrates an older store and keeps its settings snapshot there.
   version its shadow run last recorded), read from the store and never taken
   from the caller; a refusal because no record matches prints the act, target
   and commit a matching record names. A slice whose shadow run has recorded
-  no check yet cannot be acted on. An act that ran prints one line for the
-  slice: `turned on everywhere: ...`, `turned on for program <p> only: ...`,
-  or `now off: ...`, since a switch back off or a return to the trial can
-  leave a switch that was already off.
+  no check can only be switched off, on a record that names the commit `none`.
+  An act that ran prints one line for the slice: `turned on everywhere: ...`,
+  `turned on for program <p> only: ...`, or `now off: ...`, since a switch back
+  off or a return to the trial can leave a switch that was already off.
 - `planwright live-switch report <slice>` prints where the slice's trial stands,
   for its slice report: the switch, the present window with what it counted,
   the unread share by session type, the sample, each window ended since the

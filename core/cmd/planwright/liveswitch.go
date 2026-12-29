@@ -253,8 +253,16 @@ func flipped(f liveswitch.Flip) string {
 // its commit: the check the slice's shadow record judges, as the slice's own
 // shadow run recorded it. It comes from the store, never from the caller, so
 // a record answers only for the check it was given for, whatever the window
-// keys that check on.
-func approvedCheck(sw store.Switch) string { return sw.Version }
+// keys that check on. A switch with no check recorded can still be turned off,
+// on a record naming noCheck.
+func approvedCheck(sw store.Switch, act string) string {
+	if sw.Version == "" && act == liveswitch.ActOff {
+		return noCheck
+	}
+	return sw.Version
+}
+
+const noCheck = "none"
 
 // operatorAct performs one of the operator's acts on its approval record.
 func operatorAct(ctx context.Context, clk clock.Clock, root, dir string, r liveswitch.Request, out io.Writer) (err error) {
@@ -267,8 +275,9 @@ func operatorAct(ctx context.Context, clk clock.Clock, root, dir string, r lives
 	if err != nil {
 		return err
 	}
-	if r.Commit = approvedCheck(sw); r.Commit == "" {
-		return fmt.Errorf("slice %s has no check recorded yet, so no approval record can name one; its shadow run records one with its next input", r.Slice)
+	if r.Commit = approvedCheck(sw, r.Act); r.Commit == "" {
+		return fmt.Errorf("slice %s has no check recorded yet, so no approval record can name one; its shadow run records one with its next input, "+
+			"or, where a live switch's record was lost, once the switch was turned off", r.Slice)
 	}
 	f, err := m.Act(ctx, r)
 	if errors.Is(err, store.ErrNoApproval) {

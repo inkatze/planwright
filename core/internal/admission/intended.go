@@ -1,6 +1,7 @@
 package admission
 
 import (
+	"context"
 	"strconv"
 
 	"github.com/inkatze/planwright/core/internal/liveswitch"
@@ -39,6 +40,53 @@ func (r Reading) byTheRest() State {
 		return r.Rest
 	}
 	return r.State
+}
+
+// Why CompareSettled compared nothing.
+const (
+	NoReading  = "one side gave no reading"
+	HoldsMoved = "its holds moved while they were read"
+)
+
+// CompareSettled compares the readings the script took with the core's own,
+// which read takes after them, for the trial. A session or a usage window that
+// moved between the two would read as a difference, so one stands only where
+// both sides, read again, say what they said before. A launch that could not be
+// compared is given with why, beside the error behind it. counted is false for
+// one the core reads nothing of, which is no launch of the trial.
+func CompareSettled(ctx context.Context, script map[string]State, read func(context.Context) ([]Reading, error),
+	scriptAgain func(context.Context) (map[string]State, error),
+) (seen liveswitch.Observation, counted bool, err error) {
+	apart := func(why string, err error) (liveswitch.Observation, bool, error) {
+		return liveswitch.Observation{Skipped: why}, true, err
+	}
+	core, err := read(ctx)
+	if err != nil {
+		return apart(NoReading, err)
+	}
+	if len(core) == 0 {
+		return liveswitch.Observation{}, false, nil
+	}
+	found := Compare(script, core)
+	if first := found; first.Differs != "" {
+		again, err := scriptAgain(ctx)
+		if err != nil {
+			return apart(NoReading, err)
+		}
+		for input := range script {
+			if _, said := again[input]; !said {
+				return apart(NoReading, nil)
+			}
+		}
+		if core, err = read(ctx); err != nil {
+			return apart(NoReading, err)
+		}
+		found = Compare(again, core)
+		if found.Differs != "" && (found.Differs != first.Differs || again[first.Differs] != first.Script || !first.Core.Same(found.Core)) {
+			return apart(HoldsMoved, nil)
+		}
+	}
+	return liveswitch.Observation{Differs: found.Differs, Case: found, Detail: found.Detail()}, true, nil
 }
 
 func (r Reading) refuses() bool { return r.State != Off && r.State != Clear }

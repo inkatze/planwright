@@ -161,6 +161,30 @@ func TestTheLaunchKindsAreTheLaunchScripts(t *testing.T) {
 	}
 }
 
+func TestTheScriptsAnswerIsCompared(t *testing.T) {
+	const tier = "opus\thigh\tdrain"
+	for _, tc := range []struct {
+		what         string
+		script, core Side
+		differs      string
+		compared     bool
+	}{
+		{"the same tier, its last newline dropped", Side{0, tier}, Side{0, tier + "\n"}, "", true},
+		{"another effort", Side{0, "opus\tlow\tdrain"}, Side{0, tier + "\n"}, effort, true},
+		{"both refuse", Side{4, ""}, Side{4, ""}, "", true},
+		{"each refuses its own way", Side{4, ""}, Side{5, ""}, model, true},
+		{"a key only the script knows", Side{0, tier}, Side{2, ""}, model, true},
+		{"a column empty", Side{0, "opus\t\tdrain"}, Side{0, tier + "\n"}, "", false},
+		{"nothing printed", Side{0, ""}, Side{0, tier + "\n"}, "", false},
+		{"its reader exited 2", Side{2, ""}, Side{0, tier + "\n"}, "", false},
+		{"killed", Side{137, ""}, Side{0, tier + "\n"}, "", false},
+	} {
+		if differs, compared := Compare([]string{"select", "execution"}, tc.script, tc.core); differs != tc.differs || compared != tc.compared {
+			t.Errorf("%s: differs on %q, compared %v", tc.what, differs, compared)
+		}
+	}
+}
+
 func TestTheDifferingFieldIsNamed(t *testing.T) {
 	for _, tc := range []struct {
 		args        string
