@@ -204,15 +204,13 @@ func (c *launchCall) deciding(ctx context.Context) int {
 }
 
 // leaveMarks marks the fleet home and the store as ones the check has decided
-// in.
+// in, each whatever became of the other.
 func (c *launchCall) leaveMarks() error {
-	if err := leaveMark(filepath.Join(c.fleet, launchMark)); err != nil {
-		return err
-	}
+	err := leaveMark(filepath.Join(c.fleet, launchMark))
 	if mark, ok := storeMark(); ok {
-		return leaveMark(mark)
+		err = errors.Join(err, leaveMark(mark))
 	}
-	return nil
+	return err
 }
 
 // marked says whether the check has decided here before, or that this cannot

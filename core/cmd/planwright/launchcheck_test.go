@@ -822,6 +822,38 @@ func TestALaunchIsRefusedWhereTheLiveMarkCannotBeLeft(t *testing.T) {
 	}
 }
 
+func TestTheStoresMarkIsLeftWhereTheHomesCannotBe(t *testing.T) {
+	d := newLaunchDesk(t)
+	d.turn(store.SwitchOn)
+	home := filepath.Join(d.fleet, "mission-control")
+	if err := os.RemoveAll(home); err != nil {
+		t.Fatal(err)
+	}
+	d.write(home, "")
+	if rc, out, errw := d.run("deciding"); rc != exitOK || out != "switch\tlive\n" || !strings.Contains(errw, home+" is not a directory") {
+		t.Errorf("exit %d, %q, %q", rc, out, errw)
+	}
+	if _, err := os.Lstat(filepath.Join(filepath.Dir(d.storeDir), filepath.Base(launchMark))); err != nil {
+		t.Errorf("the store has no mark: %v", err)
+	}
+}
+
+func TestALaunchIsRefusedWhereTheStoresMarkCannotBeLeft(t *testing.T) {
+	d := newLaunchDesk(t)
+	link := filepath.Join(t.TempDir(), "link")
+	if err := os.Symlink(filepath.Dir(d.storeDir), link); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv(storeOverride, filepath.Join(link, filepath.Base(d.storeDir)))
+	if rc, out, errw := d.launch("admit"); rc != exitHeld || !strings.Contains(out, "live mark could not be left: "+link+" is not a directory") {
+		t.Errorf("exit %d, %q, %q", rc, out, errw)
+	}
+	t.Setenv(storeOverride, d.storeDir)
+	if rc, out, errw := d.launch("admit"); rc != exitOK {
+		t.Errorf("once it can: exit %d, %q, %q", rc, out, errw)
+	}
+}
+
 func TestAReadingIsPrintedWithoutControlCharacters(t *testing.T) {
 	d := newLaunchDesk(t)
 	d.setting(admission.BoundKey, "1")
