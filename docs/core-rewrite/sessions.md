@@ -39,7 +39,7 @@ through the core; any other goes to the shell body whole.
   switch is still on or not.
 - **No core that knows the two is installed**, as after an update whose core
   is still to come. The launcher runs the body, with the same refusal
-  ([delivery](delivery.md#the-registry-and-lock-scripts-before-their-core-is-here)).
+  ([delivery](delivery.md#the-registry-lock-and-rule-scripts-before-their-core-is-here)).
 - **The kill switch** ([the shadow hook](shadow-hook.md)) gives every call
   back to the bodies while it is thrown.
 

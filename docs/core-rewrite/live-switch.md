@@ -337,7 +337,7 @@ slice's `Live`; the step recorders ([the step machine](step-machine.md));
 loop](review-loop.md)); `planwright readiness judge`
 ([readiness](readiness.md)); `planwright launch-check` ([the launch
 check](launch-check.md)); `planwright tiers judge` ([model
-tiers](model-tiers.md)); the registry and lock calls, the session
+tiers](model-tiers.md)); the registry, lock and rule calls, the session
 path's turn and `planwright sessions move` ([sessions](sessions.md));
 `planwright hook userpromptsubmit` and `planwright hook stop`, `planwright
 request`, `planwright handover` and `planwright mc-rules` ([the request

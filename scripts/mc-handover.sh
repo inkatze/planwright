@@ -121,7 +121,7 @@ Usage:
       show Remote Control turned on in-session, so a predecessor with no
       flag gives none and a malformed name gives none, an unreadable
       predecessor gives on (it may have had it); each is said on stderr,
-      in the successor's brief and on the take line. The
+      on the take line and in a brief the core did not generate. The
       stream-json rung ignores the knob. --brief is required until the
       program's request ledger is on; from then on the core generates the
       brief from its records, and a given one is refused (exit 2). Prints

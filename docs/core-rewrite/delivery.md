@@ -117,7 +117,7 @@ fetches nothing anywhere. Neither falls back to the shell scripts, but for
 the scripts below: shell otherwise returns only through the kill switch. The
 options reference has a row for each setting.
 
-## The registry and lock scripts before their core is here
+## The registry, lock and rule scripts before their core is here
 
 `scripts/fleet-state.sh`, `scripts/orchestrate-lock.sh` and
 `scripts/mc-rules.sh` keep working after
@@ -216,8 +216,8 @@ overrides all three.
 
 A version whose pin says `version none`, or whose release has no assets, fails
 closed at first use when no older verified copy runs in its place (a hook off
-the safety list skips instead, and the registry and lock scripts run their
-shell code). For a marketplace install that includes the time between
+the safety list skips instead, and the registry, lock and rule scripts run
+their shell code). For a marketplace install that includes the time between
 the publish step moving the `release` branch, once the GitHub Release exists,
 and the assets' upload, when a plugin update already carries the new version;
 for a writer install from a checkout of `main` it starts at the release PR's
@@ -230,8 +230,8 @@ the workflow rebuilds the same tag; the way out is the next patch release.
 A hook runs inside a tool call, which must never wait on a download. With
 `PLANWRIGHT_CORE_NO_FETCH` set to anything, the launcher fetches nothing: a
 verified copy, this version's or the last verified older one, runs as on any
-other call, and with none any call but one of the registry and lock scripts is
-a refusal (exit 69, or 2 on a hook call, saying it is not installed and naming
+other call, and with none any call but one of the registry, lock and rule
+scripts is a refusal (exit 69, or 2 on a hook call, saying it is not installed and naming
 the command that installs it), taken ahead of a hook's handling under *Hooks
 with no verified copy*. The shadow hook's entry sets it, so that warning
 reaches stderr rather than a `systemMessage` the entry drops, and lets the tool

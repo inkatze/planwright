@@ -247,8 +247,8 @@ target `core` and the commit; `status`
 prints it. Each needs a store that already exists: none makes one, and each
 exits 1 without it. Thrown, the engine stays in shadow whatever its switch
 says and the floor still denies in the log. A kill switch that cannot be read
-counts as thrown. The registry and lock calls go back to their shell bodies, and no
-call sets off the core's turn ([sessions](sessions.md)).
+counts as thrown. The registry, lock and rule calls go back to their shell bodies, and
+no call sets off the core's turn ([sessions](sessions.md)).
 
 `planwright guard <name> -- <command>` runs a shell guard on the hook payload
 and logs its answer beside the engine's for the same call, at event and tier

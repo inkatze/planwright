@@ -63,7 +63,8 @@ ledger is off.
 A session's launch through the daemon ([service mode](service-mode.md)) names
 the record it serves: a request, a follow-up, a duty, a spec or a unit of one,
 a release's pull request, or the program whose mission control it starts. One
-that names none, or one that is not there, is refused. A launch for a request
+that names none, or one that is not there, is refused. No planwright script
+launches through the daemon yet. A launch for a request
 names it in the brief, and the core sets the request's words and thread in.
 
 The words of a request never leave this host: a verb that would send a text
@@ -148,8 +149,8 @@ one shows the id and date of the rule that withdrew it.
 
 A session the store cannot judge is held up only where takes are refused.
 
-A store that is there and cannot be opened refuses a mission control's launch,
-its take and its resume, with the switch off as well, since the ledger may be
+A store that is there and cannot be opened refuses a mission control's launch
+on a brief, its take and its resume, with the switch off as well, since the ledger may be
 on and only the store says so. Nothing moves, and the refusal ends with the
 reason. What to do goes by it:
 
@@ -161,7 +162,8 @@ reason. What to do goes by it:
   of the link.
 - **The store was busy:** try again.
 - **The store is damaged:** the operator restores it from its last export
-  ([rebuilding a lost store](sessions.md#rebuilding-a-lost-store)).
+  ([rebuilding a lost store](sessions.md#rebuilding-a-lost-store)). An ask or
+  a question that waited for the operator to see its outcome is open again.
 
 ## Waits
 

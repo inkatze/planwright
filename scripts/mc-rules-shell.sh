@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# The shell body of mc-rules.sh, which the core runs: a mission-control program's rule store: the ground rules and
-# standing decisions, kept in rules.yaml in the program home
+# The shell body of mc-rules.sh, which the core runs: a mission-control
+# program's rule store, the ground rules and standing decisions, kept in rules.yaml in the program home
 # (scripts/mc-program.sh resolves the home). `--help` prints the contract:
 # the entry grammar, verbs, outputs, store format and exit codes.
 #

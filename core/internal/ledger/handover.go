@@ -116,7 +116,7 @@ you have it:
 
     planwright handover ack --program %s request:<id> commitment:<id> ...
 
-The take is refused over one neither acknowledged nor waived by the operator.
+One neither acknowledged nor waived by the operator can refuse the take.
 Then run `+"`mc-handover.sh verify`"+` and, on a pass, `+"`mc-handover.sh take`"+`, each with
 `+"`--program %s --session %s`"+` (`+"`mc-handover.sh --help`"+` for the rest).
 
