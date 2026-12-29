@@ -240,7 +240,16 @@ func (s *Store) Mirror(ctx context.Context, host proc.Reader, m Mirrored) error 
 		case !registered && !m.Live:
 			return nil
 		case m.Closed:
-			_, err := tx.ExecContext(ctx, "UPDATE sessions SET state='retired', holds=NULL, updated=? WHERE id=? AND state<>'retired'", at, m.ID)
+			was, err := memberOf(ctx, tx, m.ID)
+			if err != nil {
+				return err
+			}
+			if was.live() {
+				if err := s.leaveAnswers(ctx, tx, was); err != nil {
+					return err
+				}
+			}
+			_, err = tx.ExecContext(ctx, "UPDATE sessions SET state='retired', holds=NULL, updated=? WHERE id=? AND state<>'retired'", at, m.ID)
 			return err
 		case state == RetiredState:
 			if _, err := tx.ExecContext(ctx, `UPDATE sessions SET state=?1, completed=NULL, updated=?2,

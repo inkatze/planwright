@@ -765,3 +765,22 @@ func TestALateMessageFollowsTheProgramsName(t *testing.T) {
 		t.Errorf("it is with %q, %v", r.Owner, err)
 	}
 }
+
+// REQ-E1.19: an answer outlives a worker the shell's registry retired, as it
+// does any other.
+func TestAQuestionOutlivesARetiredRegistryRow(t *testing.T) {
+	s, ctx, rt := desk(t), t.Context(), routing("hub")
+	people{t, s}.registered("rw", "alpha", "mc", process(100, "a"))
+	q := s.types(t, "rw", "Which port is it?")
+	if err := errors.Join(s.CloseQuestion(ctx, rt, q.ID, "rw"), s.EndTurn(ctx, rt, ledgerOf, "rw", 10, "transcript:7"),
+		s.Mirror(ctx, table{}, Mirrored{ID: "rw", Closed: true})); err != nil {
+		t.Fatal(err)
+	}
+	if got := s.shows(t, "mc"); len(got) != 1 || !strings.Contains(got[0], "transcript:7") {
+		t.Errorf("shown %q", got)
+	}
+	s.types(t, "mc", "thanks")
+	if got := s.request(t, q.ID); got.State != "closed" {
+		t.Error("its answer was seen and it is open")
+	}
+}
