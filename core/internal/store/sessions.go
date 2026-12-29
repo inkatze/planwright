@@ -272,6 +272,15 @@ func (s *Store) retire(ctx context.Context, tx *sql.Tx, id string) error {
 	if err := s.leaveRequests(ctx, tx, id); err != nil {
 		return err
 	}
+	m, err := memberOf(ctx, tx, id)
+	if err != nil {
+		return err
+	}
+	if m.live() {
+		if err := s.leaveAnswers(ctx, tx, m); err != nil {
+			return err
+		}
+	}
 	r, err := tx.ExecContext(ctx, "UPDATE sessions SET state='retired', holds=NULL, updated=? WHERE id=? AND state<>'retired'",
 		s.clock.Now().Unix(), id)
 	if err != nil {

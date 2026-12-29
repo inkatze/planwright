@@ -446,3 +446,67 @@ func TestAReopenedQuestionIsAnsweredAgain(t *testing.T) {
 		s.types(t, "mc", "I see")
 	}
 }
+
+// REQ-E1.19: a question whose session ends stays one that can close: an answer
+// the operator was not seen to have is shown where the question goes, and one
+// the session ended in the middle of is the next holder's to answer.
+func TestAQuestionOutlivesItsSession(t *testing.T) {
+	ends := map[string]func(t *testing.T, s *Store, session string) error{
+		"retired": func(t *testing.T, s *Store, session string) error { return s.Collect(t.Context(), session) },
+		"handed over": func(t *testing.T, s *Store, session string) error {
+			people{t, s}.attended("next", "headless-worker")
+			return s.Handover(t.Context(), session, "next")
+		},
+	}
+	for name, end := range ends {
+		t.Run(name, func(t *testing.T) {
+			s, ctx, rt := desk(t), t.Context(), routing("hub")
+			holds := func(id string) string {
+				t.Helper()
+				h, err := holder(ctx, s.db, s.request(t, id).Owner)
+				if err != nil || h == "" || h == "w" {
+					t.Fatalf("%s is held by %q, %v", id, h, err)
+				}
+				return h
+			}
+			had := s.types(t, "w", "Which port is it?")
+			if err := s.CloseQuestion(ctx, rt, had.ID, "w"); err != nil {
+				t.Fatal(err)
+			}
+			if err := s.EndTurn(ctx, rt, ledgerOf, "w", 10, "transcript:7"); err != nil {
+				t.Fatal(err)
+			}
+			cut := s.askedIn(t, "w", "And the host?")
+			if err := end(t, s, "w"); err != nil {
+				t.Fatal(err)
+			}
+			by := holds(had.ID)
+			if got := s.shows(t, by); len(got) != 1 || !strings.Contains(got[0], "transcript:7") {
+				t.Errorf("shown %q", got)
+			}
+			s.types(t, by, "thanks")
+			if got := s.request(t, had.ID); got.State != "closed" {
+				t.Error("its answer was seen and it is open")
+			}
+			if err := s.CloseNothing(ctx, rt, cut, holds(cut), "answered elsewhere"); err != nil {
+				t.Error(err)
+			}
+		})
+	}
+}
+
+// askedIn is a question of the operator's a session is answering, which came
+// as a selection does: with no word that what was shown before it was seen.
+func (s *Store) askedIn(t *testing.T, session, words string) string {
+	t.Helper()
+	unseen := ledgerOf
+	unseen.Mode = LedgerTrial
+	r, err := s.Capture(t.Context(), routing("hub"), unseen, Arrival{Session: session, Sender: Operator, Kind: FromOperator, Words: words})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := errors.Join(s.exec(t.Context(), "UPDATE requests SET trial=0 WHERE id=?", r.ID), s.CloseQuestion(t.Context(), routing("hub"), r.ID, session)); err != nil {
+		t.Fatal(err)
+	}
+	return r.ID
+}

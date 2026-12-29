@@ -549,9 +549,11 @@ func unreadThere(ctx context.Context, tx *sql.Tx, id string) error {
 	return err
 }
 
-// handLedger gives the successor of a session what it held. An answer the
-// operator has not yet been seen to have is shown again there.
+// handLedger gives the successor of a session what it held.
 func (s *Store) handLedger(ctx context.Context, tx *sql.Tx, from *member, to, holds string) error {
+	if err := s.leaveAnswers(ctx, tx, from); err != nil {
+		return err
+	}
 	owner := SessionOwner(to)
 	if holds != "" {
 		owner = RoleOwner(holds)
@@ -561,6 +563,13 @@ func (s *Store) handLedger(ctx context.Context, tx *sql.Tx, from *member, to, ho
 			return err
 		}
 	}
+	return nil
+}
+
+// leaveAnswers keeps the questions of a session that ends ones that can
+// close: an answer the operator has not been seen to have is shown again
+// wherever its request goes, and one still being given is the next holder's.
+func (s *Store) leaveAnswers(ctx context.Context, tx *sql.Tx, from *member) error {
 	had, err := requests(ctx, tx, "state='open' AND nature='question' AND replied=1 AND session=?", from.id)
 	if err != nil {
 		return err
@@ -573,8 +582,10 @@ func (s *Store) handLedger(ctx context.Context, tx *sql.Tx, from *member, to, ho
 			return err
 		}
 	}
-	return nil
+	_, err = tx.ExecContext(ctx, "UPDATE requests SET nature=NULL, answered=NULL WHERE state='open' AND nature='question' AND replied=0 AND owner IN (?,?)",
+		SessionOwner(from.id), RoleOwner(from.holds))
+	return err
 }
 
-// handedChars bounds an answer shown again after a handover.
+// handedChars bounds an answer shown again after its session ended.
 const handedChars = 600
