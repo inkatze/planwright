@@ -578,6 +578,12 @@ func TestAMessageKeptAsideOutlivesItsSession(t *testing.T) {
 			t.Errorf("%s: a session with no live row received a message now", session)
 		}
 		a.ID, a.At = "req-9"+session, s.clock.Now()
+		if session == "never" {
+			if _, err := s.Capture(ctx, routing("hub"), ledgerOf, a); err == nil {
+				t.Error("taken from a session that may still register")
+			}
+			fake(s).Advance(ledgerOf.Overdue)
+		}
 		r, err := s.Capture(ctx, routing("hub"), ledgerOf, a)
 		if err != nil || r.Owner != owner || s.request(t, a.ID).Owner != owner {
 			t.Errorf("%s: taken in as %+v, %v; want it with %s", session, r, err, owner)

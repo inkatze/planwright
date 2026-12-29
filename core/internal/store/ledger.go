@@ -185,8 +185,10 @@ func (s *Store) Capture(ctx context.Context, rt Routing, l Ledger, a Arrival) (R
 		if err != nil {
 			return err
 		}
-		// One kept aside was received, whatever became of its session since.
-		if !in.live() && a.ID == "" {
+		// One kept aside was received, whatever became of its session since. A
+		// session with no row may still register and sort it, until it is
+		// overdue.
+		if !in.live() && (a.ID == "" || in == nil && s.clock.Now().Sub(a.At) < l.Overdue) {
 			return fmt.Errorf("store: the receiving session %q has no live row", a.Session)
 		}
 		if in == nil {
