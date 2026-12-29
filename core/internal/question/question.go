@@ -85,7 +85,7 @@ var (
 	address = regexp.MustCompile(`https?://[[:graph:]]*[\w/=&%-]|\]\([^()\s]*\)`)
 )
 
-// unit is what makes the number before it an amount, a "_" any space. It is the
+// unit is what can make the number before it an amount, a "_" any space. It is the
 // end of a group its user opens, which may hold units of its own.
 const unit = `(?:more_)?times|vez|veces|percent|por_ciento|attempts?|tries|retries|intentos?|[kmgt]b|ms|` +
 	`(?:milli)?seconds?|min|mins|minutes?|hours?|days?|weeks?|months?|years?|` +
