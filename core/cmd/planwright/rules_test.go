@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -168,5 +169,22 @@ func TestAReviewTodayIsKeptAsItsDay(t *testing.T) {
 	got, err := s.RulesInForce(t.Context(), "alpha")
 	if want := fixed.Now().UTC().Format(time.DateOnly); err != nil || len(got) != 1 || got[0].Review != want {
 		t.Errorf("in force %+v, %v; want a review on %s", got, err, want)
+	}
+}
+
+// A caller of the script tells a program that is not configured, and a rule
+// that cannot be superseded, by its exit code.
+func TestARefusedRuleKeepsTheScriptsExitCode(t *testing.T) {
+	dir, root := liveLedger(t)
+	b := newRuleBook(t, dir, root)
+	b.does(added("alpha", "One gate.", "--standing", "--replaces", "nothing")...)
+	if rc, _, errw := b.call("supersede", "alpha", "r-9", "--text", "x", "--standing", "--source", "s", "--date", "today"); rc != exitFailed {
+		t.Errorf("no such rule: exit %d, %q", rc, errw)
+	}
+	for _, want := range []int{exitUsage, 3} {
+		script(t, filepath.Join(root, "scripts", "mc-program.sh"), "#!/bin/sh\nexit "+strconv.Itoa(want)+"\n")
+		if rc, _, errw := b.call(added("alpha", "x", "--standing", "--replaces", "nothing")...); rc != want {
+			t.Errorf("exit %d, %q; want the script's own %d", rc, errw, want)
+		}
 	}
 }

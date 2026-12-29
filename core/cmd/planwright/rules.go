@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -73,7 +74,12 @@ func (d ruleDesk) write(ctx context.Context, s *store.Store, w ledger.RuleWrite,
 		return rc
 	}
 	if err := takeRules(ctx, d.clk, s, d.root, w.Program, ledger.RuleWrite{}, ""); err != nil {
-		return fail(err, exitFailed)
+		rc := exitFailed
+		var refused *exec.ExitError
+		if errors.As(err, &refused) && refused.Exited() {
+			rc = refused.ExitCode()
+		}
+		return fail(err, rc)
 	}
 	inForce, err := s.RulesInForce(ctx, w.Program)
 	if err != nil {
@@ -81,7 +87,11 @@ func (d ruleDesk) write(ctx context.Context, s *store.Store, w ledger.RuleWrite,
 	}
 	declares, err := w.Check(inForce)
 	if err != nil {
-		return fail(err, exitUsage)
+		rc := exitUsage
+		if w.Verb == "supersede" && errors.Is(err, ledger.ErrNotInForce) {
+			rc = exitFailed
+		}
+		return fail(err, rc)
 	}
 	if w.Review == "today" {
 		w.Review = d.clk.Now().UTC().Format(time.DateOnly)
