@@ -21,6 +21,14 @@ const ToFill = "TO FILL"
 // liveSince opens the report's line saying which turn it reports on.
 const liveSince = "Live since: "
 
+// The headings of the parts copied from the store.
+const (
+	trialHeading  = "## The switch and its trial"
+	turnsHeading  = "## Turns"
+	judgedHeading = "## What it judged"
+	deniedHeading = "## What it did not allow"
+)
+
 // The headings of the parts a person fills, and what the form prints in the last.
 const (
 	measuresHeading = "## The measures"
@@ -64,11 +72,11 @@ func (m *Mechanism) SliceReport(ctx context.Context, slice, executable string, a
 	var b strings.Builder
 	fmt.Fprintf(&b, "%s\n\nGo-live task: %s\nExecutable: %s\nPrinted: %s\n%s\n",
 		heading(slice), s.GoLive, plain(executable), at.UTC().Format(time.RFC3339), sinceLine(s, state.State, logged))
-	b.WriteString("\n## The switch and its trial\n\n")
+	b.WriteString("\n" + trialHeading + "\n\n")
 	for l := range strings.Lines(stands) {
 		b.WriteString("    " + l)
 	}
-	b.WriteString("\n## Turns\n\n0. Before the first turn the log holds\n")
+	b.WriteString("\n" + turnsHeading + "\n\n0. Before the first turn the log holds\n")
 	n := 0
 	for _, e := range logged {
 		// An entry about one input the trial counted is no change of the switch
@@ -169,7 +177,7 @@ func judgements(b *strings.Builder, slice string, logged []store.DecisionEntry) 
 		refused[r].times++
 		refused[r].last = e.At
 	}
-	b.WriteString("\n## What it judged\n\nThe judgements the decision log still holds under the slice's name, by the number of the turn they follow.\n\n")
+	b.WriteString("\n" + judgedHeading + "\n\nThe judgements the decision log still holds under the slice's name, by the number of the turn they follow.\n\n")
 	if len(counted) == 0 {
 		b.WriteString("The log holds no judgement under its name. What its trial set apart is counted with the windows above.\n")
 		return
@@ -185,7 +193,7 @@ func judgements(b *strings.Builder, slice string, logged []store.DecisionEntry) 
 	if len(refused) == 0 {
 		return
 	}
-	b.WriteString("\n## What it did not allow\n\n| After turn | Event | Outcome | Times | First | Last | Reason |\n" +
+	b.WriteString("\n" + deniedHeading + "\n\n| After turn | Event | Outcome | Times | First | Last | Reason |\n" +
 		"| --- | --- | --- | --- | --- | --- | --- |\n")
 	keys := slices.SortedFunc(maps.Keys(refused), func(x, y refusal) int {
 		return cmp.Or(cmp.Compare(refused[y].times, refused[x].times), cmp.Compare(x.turn, y.turn), cmp.Compare(x.event, y.event),
@@ -239,7 +247,7 @@ func (m *Mechanism) RecordSliceReport(ctx context.Context, slice, form string) (
 		return "", fmt.Errorf("liveswitch: the report does not start %q", heading(slice))
 	case !slices.Contains(lines, since):
 		return "", fmt.Errorf("liveswitch: the report does not say %q, the switch's present turn as the log holds it: print the form again", since)
-	case slices.ContainsFunc(lines[max(0, slices.IndexFunc(lines, toBeFilled)):], unfilled):
+	case unfilled(lines):
 		return "", errors.New("liveswitch: the report still has a field marked " + ToFill)
 	case !raised(lines, s.GoLive):
 		return "", fmt.Errorf("liveswitch: the report says nothing under %q", raisedHeading)
@@ -254,16 +262,26 @@ func (m *Mechanism) RecordSliceReport(ctx context.Context, slice, form string) (
 	return digest, m.RecordReport(ctx, slice, digest)
 }
 
-// toBeFilled reports whether line belongs to a part a person fills: its
-// heading or a measure's row. The parts can stand in any order.
-func toBeFilled(line string) bool {
-	c := cells(line)
-	return line == measuresHeading || line == raisedHeading || len(c) > 1 && slices.Contains(measures, c[1])
+// unfilled reports whether the report still holds the mark outside the parts
+// copied from the store, whose reasons may quote it. The parts can stand in any
+// order, and a measure's row counts wherever it stands.
+func unfilled(lines []string) bool {
+	copied := true
+	for _, l := range lines {
+		if strings.HasPrefix(l, "## ") {
+			copied = slices.Contains([]string{trialHeading, turnsHeading, judgedHeading, deniedHeading}, l)
+		} else if c := cells(l); len(c) > 1 && slices.Contains(measures, c[1]) {
+			copied = false
+		}
+		if !copied && marked(l) {
+			return true
+		}
+	}
+	return false
 }
 
-// unfilled reports whether a line of the parts a person fills still holds the
-// mark. The parts before them copy the log, whose reasons may quote it.
-func unfilled(line string) bool {
+// marked reports whether a line holds the mark, a cell of its own in any case.
+func marked(line string) bool {
 	return strings.Contains(line, ToFill) || slices.ContainsFunc(cells(line), func(c string) bool {
 		return strings.EqualFold(strings.Trim(c, "*_`>-.:()[] "), ToFill)
 	})

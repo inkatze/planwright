@@ -157,14 +157,23 @@ func TestOnlyAFilledReportOfThisGoLiveIsRecorded(t *testing.T) {
 	raisedFirst := func(last, table string) string {
 		return copied + raisedHeading + "\n" + last + "\n" + table + measuresHeading + "\n"
 	}
+	above, reasons, _ := strings.Cut(copied, "## What it did not allow\n")
+	raisedAbove := func(last string) string {
+		return above + raisedHeading + "\n" + last + "\n## What it did not allow\n" + reasons + measuresHeading + "\n" + fill(table)
+	}
+	if !strings.Contains(reasons, "[TO FILL]") {
+		t.Errorf("the copied reasons do not quote the mark:\n%s", reasons)
+	}
 	for _, form := range []string{
-		raisedFirst(last, table), raisedFirst(last, fill(table)), raisedFirst(fill(last), table),
+		raisedAbove(last), raisedFirst(last, table), raisedFirst(last, fill(table)), raisedFirst(fill(last), table),
 		copied + table + measuresHeading + "\n\n" + raisedHeading + "\n" + fill(last),
 	} {
 		refused(form, "still has a field marked TO FILL")
 	}
-	if _, err := f.RecordSliceReport(context.Background(), question.Name, raisedFirst(fill(last), fill(table))); err != nil {
-		t.Errorf("a filled report with its parts in another order: %v", err)
+	for _, form := range []string{raisedFirst(fill(last), fill(table)), raisedAbove(fill(last))} {
+		if _, err := f.RecordSliceReport(context.Background(), question.Name, form); err != nil {
+			t.Errorf("a filled report with its parts in another order: %v", err)
+		}
 	}
 
 	// The answer may stand on the form's own last line.
