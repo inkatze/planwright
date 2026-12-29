@@ -143,12 +143,9 @@ What each rule reads:
 - *Section tags*: bracketed text, save a markdown link's text, a checkbox and
   brackets in code. Brackets around a code span are a tag; those inside one are code.
 - *Asks*: question marks that end a sentence, save those in a link's address, in
-  code or closing a quoted title. A markdown link's address is one, and so is a
-  path holding a slash whose question mark opens a query with an equals sign,
-  `/list?&page=2`. A quoted title has its opening quote before it. Its question
-  mark closes it only where the sentence plainly goes on after the quote on the
-  same line, with a small letter, a comma, a question mark or a letter that joins
-  a Japanese quote; anywhere else it is an ask.
+  code or closing a quoted title. They close a title only where the sentence
+  plainly goes on after the quote, with a small letter, a comma, a question mark
+  or a letter that joins a Japanese quote; anywhere else they are an ask.
 - *Consequences and limits*: every option has a description, which, in any
   language, states what it does not
   do or protect against with one of these words, or a contraction in `n't`: not,

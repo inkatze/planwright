@@ -360,9 +360,87 @@ func TestATasksNumberAndATasksAmount(t *testing.T) {
 		"Is task #5 done?":                                     true,
 		"Are tasks #5 and #6 done?":                            true,
 		"Is each task 5 or 6 done?":                            true,
+		"Should every task 5 attempt be discarded?":            true,
+		"Is every task 5.2 attempt logged?":                    true,
+		"Is every task 5-attempt run done?":                    true,
+		"Should each task 1 attempt be logged?":                false,
+		"Is every task 5 week two report in?":                  true,
+		"Is every task 5 min check done?":                      true,
+		"Is every task 5 or 6 week report in?":                 true,
+		"Is esta task 5 week report in?":                       true,
+		"Should each task 1 hour long be split?":               false,
+		"Should each task 10-minute long be split?":            false,
+		"¿Le doy a cada tarea 5 min?":                          false,
+		"¿Le doy a la tarea 1 hora?":                           false,
+		"¿Sigue cada tarea 5 semana a semana?":                 true,
+		"Is task 5.100 done?":                                  true,
+		"Is task 0.100 done?":                                  true,
+		"Is task 5.100.2 done?":                                true,
+		"Is each task 5.100 step done?":                        true,
+		"¿Doy a la tarea 1.000 filas?":                         false,
+		"Is task 5%20 done?":                                   true,
+		"Is task 5 %s done?":                                   true,
+		"Is task 5 %.2f done?":                                 true,
+		"Is task 5 %-encoded?":                                 true,
+		"Is task 5 %(name)s done?":                             true,
+		"Is task 5 percent-encoded?":                           true,
+		"Is every task 5 days-old report in?":                  true,
+		"Do I keep the review task (now the task 50%)?":        false,
+		"Should the review task 50%-60% of the day stay?":      false,
+		"Do I give the review task 50%, as agreed?":            false,
+		"Do I give the review task 50%":                        false,
+		"Should I give the tasks 500 to 1,000 rows each?":      false,
+		"Should tasks 5 to 1,000 wait?":                        false,
+		"¿Doy a las tareas 500 a 1.000 filas?":                 false,
+		"¿Cierro las tareas 5.98 a 5.100?":                     true,
+		"Is every task 5 to 1,000 done?":                       true,
+		"¿Le doy a la tarea 1.5GB?":                            false,
+		"¿Le doy a cada tarea 1.5GB?":                          false,
+		"Should I give the tasks 1.5-2.5GB each?":              false,
+		"¿Cierro la tarea 1.5bis?":                             true,
+		"Is every task 5.2ms done?":                            true,
+		"Is task 5.12 done?":                                   true,
+		"Is task 5.1234 done?":                                 true,
+		"Are tasks 5.2 done?":                                  true,
+		"Are TASKS 5 and 6 done?":                              true,
+		"Should tasks 5 - 7 wait?":                             true,
+		"Should tasks 5&6 wait?":                               true,
+		"¿Cierro las tareas 5, y 6?":                           true,
+		"Should each task 5 minor check run?":                  true,
+		"Is subtask 5 done?":                                   false,
+		"Should the GPT-4 run go first?":                       false,
+		"Is task 5th in line?":                                 false,
+		"Should I give the task 100,000 rows?":                 false,
+		"Each task 10 minutes long: split it?":                 false,
 	} {
-		if v := every(t).Check(ask(q, keep, move)); v.Refused() != refused {
+		v := every(t).Check(ask(q, keep, move))
+		if v.Refused() != refused {
 			t.Errorf("%q: reasons %q, want refused %v", q, v.Reasons, refused)
+		}
+		for _, why := range v.Reasons {
+			if !strings.HasPrefix(why, NoIdentifiers) {
+				t.Errorf("%q was refused for another rule: %q", q, why)
+			}
+		}
+	}
+}
+
+// Every spelling of a unit makes the number before it an amount.
+func TestEachUnitMakesAnAmount(t *testing.T) {
+	for _, unit := range strings.Fields("times veces attempts tries retries intentos kb mb gb tb KB GB ms mins milliseconds seconds minutes hours " +
+		"days weeks months years milisegundos segundos minutos horas dias días semanas meses años percent %") {
+		for _, q := range []string{"Should each task 2 " + unit + " long be split?", "Should tasks 2 or 3 " + unit + " long be split?"} {
+			if v := every(t).Check(ask(q, keep, move)); v.Refused() {
+				t.Errorf("%q was refused: %q", q, v.Reasons)
+			}
+		}
+	}
+	for _, unit := range strings.Fields("time vez attempt try retry intento min millisecond second minute hour day week month year milisegundo segundo minuto hora dia día semana mes año") {
+		if q := "Is each task 5 " + unit + " report in?"; !every(t).Check(ask(q, keep, move)).Refused() {
+			t.Errorf("%q passed", q)
+		}
+		if q := "Is each task 1 " + unit + " long?"; every(t).Check(ask(q, keep, move)).Refused() && unit != "time" && unit != "try" && unit != "retry" {
+			t.Errorf("%q was refused", q)
 		}
 	}
 }
