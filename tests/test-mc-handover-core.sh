@@ -160,6 +160,10 @@ ho launch --program alpha --handover
 [ "$RC" = 1 ] && ok "a brief that cannot be made refuses the launch" || fail "a refused brief exited $RC: $ERR"
 case $ERR in *'the stub refuses'*) ok "with the core's reason" ;; *) fail "the reason is missing: $ERR" ;; esac
 core
+ho launch --program alpha --handover --cwd "$tmp/absent"
+[ "$RC" != 0 ] || fail "a launch into no directory passed: $OUT"
+case $OUT in *"brief$tab## Rules in force"*) ok "a launch that fails has said what changed" ;; *) fail "the changes are lost: $OUT $ERR" ;; esac
+core
 next --handover
 [ "$RC" = 0 ] && ok "a refused brief leaves no successor pending" || fail "the launch exited $RC: $ERR"
 head -n 1 "$(brief_of "$N")" | grep -qx '# The generated brief' && ok "the successor starts on the generated brief" \

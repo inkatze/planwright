@@ -125,8 +125,9 @@ Usage:
       stream-json rung ignores the knob. --brief is required until the
       program's request ledger is on; from then on the core generates the
       brief from its records, and a given one is refused (exit 2). Prints
-      successor<TAB><name>, then for a generated brief one
-      brief<TAB><line> for each line of what changed since the last one
+      successor<TAB><name>, after one brief<TAB><line> for each line of
+      what changed in a generated brief, printed even if the launch then
+      fails
   mc-handover.sh verify --program <p> --session <name> --picture <file>
       --digest <hex> --ledger <id|-> [--durable <file>]
       the successor's self-check: its held picture, rules digest and
@@ -1271,6 +1272,9 @@ case $verb in
       drop_reservation
       mc_fail "cannot compose the successor's brief"
     }
+    # Said before the launch: the core compares its next brief with this one,
+    # whether or not a successor starts on it.
+    [ -z "$brief_changes" ] || printf '%s\n' "$brief_changes" | mc_clean_text | awk '{ print "brief\t" $0 }'
     # The program block may live only in the caller's config overlays
     # (PLANWRIGHT_ADOPTER_OVERLAY and the rest), so the successor keeps them.
     set -- launch --program "$program" --kind mission-control --scope "$scope" --brief "$scratch" \
@@ -1292,7 +1296,6 @@ case $verb in
       mc_fail "the launcher named the successor '$(sanitize_printable "$got")', not $name"
     fi
     printf 'successor\t%s\n' "$name"
-    [ -z "$brief_changes" ] || printf '%s\n' "$brief_changes" | mc_clean_text | awk '{ print "brief\t" $0 }'
     ;;
   verify)
     need session "$session"
