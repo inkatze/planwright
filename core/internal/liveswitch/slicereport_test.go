@@ -165,6 +165,7 @@ func TestOnlyAFilledReportOfThisGoLiveIsRecorded(t *testing.T) {
 		t.Errorf("the copied reasons do not quote the mark:\n%s", reasons)
 	}
 	for _, form := range []string{
+		strings.Replace(raisedAbove(fill(last)), measuresHeading, ToFill+"\n\n"+measuresHeading, 1),
 		raisedAbove(last), raisedFirst(last, table), raisedFirst(last, fill(table)), raisedFirst(fill(last), table),
 		copied + table + measuresHeading + "\n\n" + raisedHeading + "\n" + fill(last),
 	} {

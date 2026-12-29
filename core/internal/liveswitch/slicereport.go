@@ -264,7 +264,8 @@ func (m *Mechanism) RecordSliceReport(ctx context.Context, slice, form string) (
 
 // unfilled reports whether the report still holds the mark outside the parts
 // copied from the store, whose reasons may quote it. The parts can stand in any
-// order, and a measure's row counts wherever it stands.
+// order: a measure's row, and a line that is the mark alone, count wherever they
+// stand.
 func unfilled(lines []string) bool {
 	copied := true
 	for _, l := range lines {
@@ -273,7 +274,7 @@ func unfilled(lines []string) bool {
 		} else if c := cells(l); len(c) > 1 && slices.Contains(measures, c[1]) {
 			copied = false
 		}
-		if !copied && marked(l) {
+		if isMark(l) || !copied && marked(l) {
 			return true
 		}
 	}
@@ -282,10 +283,10 @@ func unfilled(lines []string) bool {
 
 // marked reports whether a line holds the mark, a cell of its own in any case.
 func marked(line string) bool {
-	return strings.Contains(line, ToFill) || slices.ContainsFunc(cells(line), func(c string) bool {
-		return strings.EqualFold(strings.Trim(c, "*_`>-.:()[] "), ToFill)
-	})
+	return strings.Contains(line, ToFill) || slices.ContainsFunc(cells(line), isMark)
 }
+
+func isMark(s string) bool { return strings.EqualFold(strings.Trim(s, "*_`>-.:()[] "), ToFill) }
 
 // cells splits a line at the bars of a table, each cell trimmed.
 func cells(line string) []string {
