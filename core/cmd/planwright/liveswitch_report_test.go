@@ -14,7 +14,7 @@ import (
 // in the rest and records it; a form with a field left, one from the trial and
 // a file that is not there are each refused.
 func TestTheGoLiveTaskRecordsItsSliceReport(t *testing.T) {
-	g := newGoLive(t)
+	g := newReportDesk(t)
 	file := filepath.Join(t.TempDir(), "report.md")
 	record := func(form, want string) {
 		t.Helper()
@@ -26,10 +26,10 @@ func TestTheGoLiveTaskRecordsItsSliceReport(t *testing.T) {
 			t.Errorf("exit %d, stdout %q, stderr %q; want a refusal saying %q", rc, out, errw, want)
 		}
 	}
-	g.live()
-	g.returned("the live check", running)
-	g.shown("a question that passes", fresh, oneAsk)
-	form := g.turn("slice-report", "# Slice report: question-check\n")
+	g.goesLive()
+	g.asks("the live check", twoAsks, true)
+	g.asks("a question that passes", oneQuestion(), false)
+	form := g.says("slice-report", "# Slice report: question-check\n")
 	for _, want := range []string{"Executable: planwright " + version + " (", "Live since: 2026-12-21T12:00:00Z, everywhere\n",
 		"| 0 | question | headless-worker | none | 0 | 1 | 0 |\n", "| 1 | question | headless-worker | none | 1 | 1 | 0 |\n",
 		"| 1 | question | deny | 1 | 2026-12-21T12:00:00Z | 2026-12-21T12:00:00Z | " + question.OneAsk} {
@@ -43,9 +43,9 @@ func TestTheGoLiveTaskRecordsItsSliceReport(t *testing.T) {
 	if err := os.WriteFile(file, []byte(filled), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	g.turn("record-report", "question-check: its slice report is recorded, sha256:", "--report", file)
-	g.turn("slice-report", "slice question-check's slice report recorded, with the switch on everywhere")
-	g.returned("the check once reported", running)
+	g.says("record-report", "question-check: its slice report is recorded, sha256:", "--report", file)
+	g.says("slice-report", "slice question-check's slice report recorded, with the switch on everywhere")
+	g.asks("the check once reported", twoAsks, true)
 	if err := os.Remove(file); err != nil {
 		t.Fatal(err)
 	}
@@ -57,11 +57,11 @@ func TestTheGoLiveTaskRecordsItsSliceReport(t *testing.T) {
 // A report printed after another build's question says the switch is off and
 // what turned it off.
 func TestASliceReportSaysWhyTheSwitchIsOff(t *testing.T) {
-	g := newGoLive(t)
-	g.live()
-	releasing(t, question.Slice)
-	g.shown("the other build's session", fresh, twoAsks)
-	if out := g.turn("slice-report", "Live since: not live\n"); !strings.Contains(out, "live switch question-check turned off: its check changed, its own code") {
+	g := newReportDesk(t)
+	g.goesLive()
+	otherBuild(t)
+	g.asks("the other build's session", twoAsks, false)
+	if out := g.says("slice-report", "Live since: not live\n"); !strings.Contains(out, "live switch question-check turned off: its check changed, its own code") {
 		t.Errorf("the report does not say why the switch is off:\n%s", out)
 	}
 }
