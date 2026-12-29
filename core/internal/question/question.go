@@ -20,6 +20,8 @@ import (
 	"strings"
 	"syscall"
 	"time"
+	"unicode"
+	"unicode/utf8"
 )
 
 const (
@@ -79,19 +81,21 @@ var (
 	// markdown link; a checkbox, empty or ticked, is none.
 	tag      = regexp.MustCompile(`\[[^\[\]\n]*[\p{L}\p{N}][^\[\]\n]*\](\()?`)
 	checkbox = regexp.MustCompile(`^\[[xX]\]$`)
-	// An ask ends a sentence. An ASCII question mark run before a letter, a
-	// digit or a query's own sign is a link's; a full-width or an Arabic one is
-	// an ask whatever follows it, as the next sentence often does with no space.
-	asks = regexp.MustCompile(`[?？؟]*[？؟][?？؟]*|\?+(?:$|[^\p{L}\p{N}?%&=])`)
+	// An ask ends a sentence. An ASCII question mark run before a letter or a
+	// digit is a link's; a full-width or an Arabic one is an ask whatever follows
+	// it, as the next sentence often does with no space.
+	asks = regexp.MustCompile(`[?？؟]*[？؟][?？؟]*|\?+(?:$|[^\p{L}\p{N}])`)
 	// A quoted title's own question mark is no ask where the sentence plainly goes
 	// on after the quote: at a small letter after a space, a comma, a question
 	// mark, or a letter that joins a Japanese quote. Anywhere else it is one. Only
 	// a » may stand apart from its mark, and a quote before a letter opens.
-	titleMark = regexp.MustCompile(`[?？؟]+((?:[\s\p{Z}]*»|[` + closing + `])[` + closing + `]*[)\]*_]*` +
-		`(?:[\s\p{Z}]+\p{Ll}|[\s\p{Z}]*[,，、?？؟])|[」』]\p{Lo})`)
-	// A link's address, up to the last sign that is no punctuation, or the whole
-	// of a markdown link's, whose text stays: its question marks open a query.
-	address = regexp.MustCompile(`https?://[[:graph:]]*[\w/=&%-]|\]\([^()\s]*\)`)
+	titleMark = regexp.MustCompile(`[?？؟]+((?:[\t\p{Zs}]*»|[` + closing + `])[` + closing + `]*[)\]*_]*` +
+		`(?:[\t\p{Zs}]+\p{Ll}|[\t\p{Zs}]*[,，、،?？؟])|[」』]\p{Lo})`)
+	// A markdown link's address is no part of the sentence; its text is.
+	linkAddress = regexp.MustCompile(`(\[[^\[\]\n]*[^\[\]\s][^\[\]\n]*\])\([^()\s]*\)`)
+	// A bare address whose question mark opens a query: a path holding a slash,
+	// the mark, and a query holding a word and an equals sign.
+	query = regexp.MustCompile(inAddress + `/` + inAddress + `\?(?:` + inAddress + `=` + inAddress + `\w` + inAddress + `|` + inAddress + `\w` + inAddress + `=` + inAddress + `)`)
 )
 
 // pattern writes out the signs the patterns on tasks share: "_" is a space, "#"
@@ -108,7 +112,16 @@ const units = `(?:more_)?times|vez|veces|percent|por_ciento|attempts?|tries|retr
 // format's or an address's.
 const percent = `_?%(?:[\s\p{Z};:!?)\]"'”’»*\x60—]|[.,](?:[^\p{L}\p{N}]|$)|[–-][0-9]+_?%|$)`
 
-// closing are the quotes that close a title, as each language writes them.
+// inAddress is what a link's address is made of, save its question mark.
+const inAddress = `[\w.~:/%!$&+,;=@#-]*`
+
+// openers are the quotes that open a title each closing quote ends, as each
+// language writes them.
+var openers = map[rune]string{
+	'"': `"`, '”': `“„”`, '“': `„`, '»': `«»`, '«': `»`, '\'': `'`, '’': `‘‚’`, '‘': `‚`, '」': `「`, '』': `『`,
+}
+
+// closing are the quotes that close a title.
 const closing = `"”“»«'’‘」』`
 
 // Question is one question of a call, as far as the check reads it.
@@ -323,17 +336,53 @@ func noSectionTags(q Question, at string) []string {
 }
 
 func oneAsk(q Question, at string) []string {
-	read := address.ReplaceAllStringFunc(masked(q.Question), func(link string) string {
-		if link[0] == ']' {
-			return "]"
-		}
-		return "link"
-	})
-	read = titleMark.ReplaceAllString(read, "$1")
+	read := linkAddress.ReplaceAllString(masked(q.Question), "$1")
+	read = untitled(query.ReplaceAllString(read, "link"))
 	if n := len(asks.FindAllString(read, -1)); n > 1 {
 		return []string{fmt.Sprintf("%sthe question holds %d asks; ask one", at, n)}
 	}
 	return nil
+}
+
+// untitled is s with no question mark that closes a quoted title.
+func untitled(s string) string {
+	var out strings.Builder
+	at := 0
+	for _, m := range titleMark.FindAllStringSubmatchIndex(s, -1) {
+		quote, _ := utf8.DecodeRuneInString(strings.TrimLeftFunc(s[m[2]:], unicode.IsSpace))
+		if opened(s[:m[0]], quote) {
+			out.WriteString(s[at:m[0]])
+			at = m[2]
+		}
+	}
+	out.WriteString(s[at:])
+	return out.String()
+}
+
+// opened reports whether the last quote in s that the closing one could belong
+// with opens a title. A sign that both opens and closes opens where a word
+// follows it and none stands before it; within a word it is an apostrophe.
+func opened(s string, closes rune) bool {
+	next := ' '
+	for s != "" {
+		r, size := utf8.DecodeLastRuneInString(s)
+		s = s[:len(s)-size]
+		before, _ := utf8.DecodeLastRuneInString(s)
+		if s == "" {
+			before = ' '
+		}
+		inWord := unicode.IsLetter(before) && unicode.IsLetter(next)
+		switch {
+		case r != closes && strings.ContainsRune(openers[closes], r):
+			return true
+		case r == closes && !(inWord && strings.ContainsRune(`'’`, r)):
+			return strings.ContainsRune(openers[closes], r) &&
+				!unicode.IsLetter(before) && !unicode.IsDigit(before) && !strings.ContainsRune(".,;:!?)]%…؟？", before) &&
+				(unicode.IsLetter(next) || unicode.IsDigit(next) || strings.ContainsRune("¿¡*_`([/$\"'“‘«\x00", next))
+		}
+		next = r
+	}
+	return false
 }
 
 func optionConsequence(q Question, at string) []string {

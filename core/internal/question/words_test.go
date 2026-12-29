@@ -487,6 +487,8 @@ func TestAQuotedTitleIsNoSecondAsk(t *testing.T) {
 		"Should I open [the page](https://example.com/list?) first?", "Should I open [the page](/list?-x) first?",
 		"Je garde le titre « Prêt ? » ?", "「準備？」という題のままにしますか？", "Behalten wir den Titel »Fertig?« so?",
 		`Should the page **"Ready?"** stay?`, `Is it "Delete?", "Keep?" or "Drop"?`, "Should I open /login?https://example.com/a first?",
+		"هل نبقي العنوان «جاهز؟»، كما هو؟", "Should the page 'Don't go?' stay?", "Behalten wir „Fertig?“ so?", `Is it ("Ready?") for now?`,
+		"Should I open <https://example.com/a?&b=1> first?", "Should I open [`the page`](/list?-x) first?",
 	} {
 		if v := r.Check(ask(q, keep, move)); v.Refused() {
 			t.Errorf("%q was refused: %v", q, v.Reasons)
@@ -501,6 +503,11 @@ func TestAQuotedTitleIsNoSecondAsk(t *testing.T) {
 		"Soll es jetzt laufen? »Später« heißt morgen. Oder warten wir?", "Heißt der Knopf »Fertig«? »Los« ist kürzer. Nehmen wir das?",
 		"Soll es jetzt laufen? »später« heißt morgen. Oder warten wir?", "「先に実行しますか？」。それとも待ちますか？", "「先に実行しますか？」\nそれとも待ちますか？",
 		"実行しますか？「あとで」は明日です。それとも待ちますか？", `**"Should it run first?"** Or should it wait?`, `"Should it run first?" **Or** should it wait?`,
+		"Ship it now??Or hold it??", "Ship it now?& Or hold it?", "Ship it now?% Or hold it?", "Ship it now?= Or hold it?", "Ship it now?=Or hold it?",
+		"Merge (https://example.com/a)?**Now**?", `Open https://example.com/a?"Now"?`, "Open https://example.com/a?'Now'?", "Open https://example.com/a?_Now_?",
+		"Open https://example.com/a?b=1?'Now'?", "Is a/b?&Or c?", "Drop /?= or keep it?", "Ship it now?' or hold it?", `Ship it now?", or hold it?`, `Is the "Ready" page done?" or not?`,
+		"Don't ship it now?' or hold it?", "Pick one](ship-it?,hold-it?) now?", "Pick [](ship-it?,hold-it?) now?", "Is it \"ready?\"\n\nor should it wait?",
+		"Ship it now?» or hold it?", "Ship it now?” or hold it?", "準備しますか？」と待ちますか？",
 		`"Should it run first?" - Or should it wait?`, `Is the title "Ready?"; should it go?`, "« On le lance ? »\u00a0Ou on attend ?"} {
 		if v := r.Check(ask(q, keep, move)); len(v.Reasons) != 1 || !strings.HasPrefix(v.Reasons[0], OneAsk) {
 			t.Errorf("%q gave %q, want one reason of %s", q, v.Reasons, OneAsk)
