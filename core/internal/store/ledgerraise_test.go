@@ -456,6 +456,12 @@ func TestAQuestionOutlivesItsSession(t *testing.T) {
 			t.Helper()
 			return s.Collect(t.Context(), session)
 		},
+		"retired by the registry": func(t *testing.T, s *Store, session string) error {
+			t.Helper()
+			err := s.Mirror(t.Context(), table{}, Mirrored{ID: session, Closed: true, Live: true})
+			s.raises(t)
+			return err
+		},
 		"handed over": func(t *testing.T, s *Store, session string) error {
 			t.Helper()
 			people{t, s}.attended("next", "headless-worker")
@@ -815,13 +821,19 @@ func TestAnAnswerCountsAfterItsAskerHandsOver(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.Send(ctx, "m-1", "w", RoleOwner("hub"), "It is."); err != nil {
-		t.Fatal(err)
+	p.worker("other", "alpha", "mc")
+	for id, to := range map[string]string{"m-1": RoleOwner("hub"), "m-2": "other"} {
+		if _, err := s.Send(ctx, id, "w", to, "It is."); err != nil {
+			t.Fatal(err)
+		}
 	}
 	s.delivers(t)
 	p.attended("next", missionControl)
 	if err := s.Handover(ctx, "hubmc", "next"); err != nil {
 		t.Fatal(err)
+	}
+	if err := s.CloseAnswered(ctx, rt, r.ID, "w", "m-2"); err == nil {
+		t.Error("closed on a message another session was given")
 	}
 	if err := s.CloseAnswered(ctx, rt, r.ID, "w", "m-1"); err != nil {
 		t.Error(err)
@@ -853,6 +865,11 @@ func TestAMessageKeptAsideSawOnlyWhatCameBefore(t *testing.T) {
 		t.Fatal(err)
 	}
 	open("open")
-	s.types(t, "mc", "ok")
+	fake(s).Advance(time.Minute)
+	late.ID, late.At = "req-98", s.clock.Now()
+	fake(s).Advance(time.Minute)
+	if _, err := s.Capture(ctx, rt, ledgerOf, late); err != nil {
+		t.Fatal(err)
+	}
 	open("closed")
 }

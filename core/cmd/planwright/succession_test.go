@@ -360,5 +360,9 @@ func TestASessionIsNamedAsTheShellNamesIt(t *testing.T) {
 		if rc != want || rc == exitOK && name != "-" && !strings.Contains(out, "You are "+name+",") {
 			t.Errorf("%q: exit %d, %q, %q; want %d", name, rc, out, errw, want)
 		}
+		rc, out, errw = d.handover("brief", "--program", "alpha", "--session=mc-next", "--predecessor="+name)
+		if rc != want || rc == exitOK && name != "-" && !strings.Contains(out, "predecessor "+name+")") {
+			t.Errorf("predecessor %q: exit %d, %q, %q; want %d", name, rc, out, errw, want)
+		}
 	}
 }
