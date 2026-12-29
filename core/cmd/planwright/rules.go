@@ -73,7 +73,7 @@ func (d ruleDesk) write(ctx context.Context, s *store.Store, w ledger.RuleWrite,
 		fmt.Fprintf(d.errw, "%s: %v\n", mcRules, err)
 		return rc
 	}
-	if err := takeRules(ctx, d.clk, s, d.root, w.Program, ledger.RuleWrite{}, ""); err != nil {
+	if err := takeRules(ctx, d.clk, s, "", d.root, w.Program, ledger.RuleWrite{}, ""); err != nil {
 		rc := exitFailed
 		var refused *exec.ExitError
 		if errors.As(err, &refused) && refused.Exited() {
@@ -112,7 +112,7 @@ func (d ruleDesk) write(ctx context.Context, s *store.Store, w ledger.RuleWrite,
 		return fail(err, exitFailed)
 	}
 	id := ledger.WrittenRule(said.String())
-	if err := takeRules(ctx, d.clk, s, d.root, w.Program, w, id); err != nil {
+	if err := takeRules(ctx, d.clk, s, "", d.root, w.Program, w, id); err != nil {
 		// The entry is written, and a second try would write it twice.
 		return fail(fmt.Errorf("warning: %s is written, but not its mark: %w", id, err), exitOK)
 	}
@@ -135,9 +135,10 @@ func (d ruleDesk) body(ctx context.Context, out io.Writer, args ...string) int {
 }
 
 // takeRules takes a program's rule file into the store, the entry id with the
-// mark and the declaration it was written with.
-func takeRules(ctx context.Context, clk clock.Clock, s *store.Store, root, program string, w ledger.RuleWrite, id string) error {
-	listed, err := pathScript(ctx, clk, root, mcRules+"-shell.sh", "list", program)
+// mark and the declaration it was written with. The list runs in dir, "" for
+// the caller's own directory, whose settings may be the program's.
+func takeRules(ctx context.Context, clk clock.Clock, s *store.Store, dir, root, program string, w ledger.RuleWrite, id string) error {
+	listed, err := pathScriptIn(ctx, clk, dir, root, mcRules+"-shell.sh", "list", program)
 	if err != nil {
 		return err
 	}

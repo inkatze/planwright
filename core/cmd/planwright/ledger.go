@@ -255,7 +255,7 @@ func briefOf(ctx context.Context, clk clock.Clock, s *store.Store, m *liveswitch
 	if _, err := launches.Brief(ctx, l.Launcher, l.Row.Program, l.Serves, ""); err != nil {
 		return "", err
 	}
-	text, _, err := programBrief(ctx, clk, s, root, ledger.Succession{Program: l.Row.Program, Successor: l.Row.ID, Predecessor: l.Launcher})
+	text, _, err := programBrief(ctx, clk, s, "/", root, ledger.Succession{Program: l.Row.Program, Successor: l.Row.ID, Predecessor: l.Launcher})
 	return text, err
 }
 

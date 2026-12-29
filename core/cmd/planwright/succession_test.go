@@ -331,3 +331,15 @@ func TestTheDoctorNamesWhatTheLedgerPassesOver(t *testing.T) {
 		t.Errorf("%q", out)
 	}
 }
+
+// A program may be configured where its session works, so its rules are read
+// from there as they are written.
+func TestRulesAreReadWhereTheyAreWritten(t *testing.T) {
+	d, b := newSuccession(t)
+	script(t, filepath.Join(b.root, "scripts", "mc-program.sh"),
+		"#!/bin/sh\n[ \"$(pwd)\" != / ] || exit 3\n[ \"$3\" = home ] && echo '"+b.home+"'/\"$2\"\n")
+	b.does(added("alpha", "One gate.", "--standing", "--replaces", "nothing")...)
+	if rc, out, errw := d.handover("brief", "--program", "alpha"); rc != exitOK || !strings.Contains(out, "One gate.") {
+		t.Errorf("exit %d, %q, %q", rc, out, errw)
+	}
+}
