@@ -560,3 +560,23 @@ func TestALikeChangeIsShownAgain(t *testing.T) {
 		}
 	}
 }
+
+// control-plane REQ-J1.3: a message kept aside is no message lost, its session
+// ended or never given a row by the time it comes in.
+func TestAMessageKeptAsideOutlivesItsSession(t *testing.T) {
+	s, ctx := desk(t), t.Context()
+	if err := s.Collect(ctx, "w"); err != nil {
+		t.Fatal(err)
+	}
+	for session, owner := range map[string]string{"w": "role:alpha", "never": Operator} {
+		a := Arrival{Session: session, Sender: Operator, Kind: FromOperator, Words: "Rename it."}
+		if _, err := s.Capture(ctx, routing("hub"), ledgerOf, a); err == nil {
+			t.Errorf("%s: a session with no live row received a message now", session)
+		}
+		a.ID, a.At = "req-9"+session, s.clock.Now()
+		r, err := s.Capture(ctx, routing("hub"), ledgerOf, a)
+		if err != nil || r.Owner != owner || s.request(t, a.ID).Owner != owner {
+			t.Errorf("%s: taken in as %+v, %v; want it with %s", session, r, err, owner)
+		}
+	}
+}

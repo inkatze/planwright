@@ -185,8 +185,12 @@ func (s *Store) Capture(ctx context.Context, rt Routing, l Ledger, a Arrival) (R
 		if err != nil {
 			return err
 		}
-		if !in.live() {
+		// One kept aside was received, whatever became of its session since.
+		if !in.live() && a.ID == "" {
 			return fmt.Errorf("store: the receiving session %q has no live row", a.Session)
+		}
+		if in == nil {
+			in = &member{id: a.Session}
 		}
 		if err := settleHolders(ctx, tx, rt); err != nil {
 			return err
@@ -196,7 +200,13 @@ func (s *Store) Capture(ctx context.Context, rt Routing, l Ledger, a Arrival) (R
 				return err
 			}
 		}
-		out, err = s.arrive(ctx, tx, l, in, Row{ID: a.ID, At: a.At, Kind: a.Kind, Sender: a.Sender, Words: a.Words})
+		if out, err = s.arrive(ctx, tx, l, in, Row{ID: a.ID, At: a.At, Kind: a.Kind, Sender: a.Sender, Words: a.Words}); err != nil || in.live() {
+			return err
+		}
+		if err := settleHolders(ctx, tx, rt); err != nil {
+			return err
+		}
+		out, err = requestOf(ctx, tx, out.ID)
 		return err
 	})
 	return out, err
