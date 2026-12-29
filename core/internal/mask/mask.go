@@ -14,8 +14,9 @@ var (
 	email = regexp.MustCompile(`[\p{L}\p{N}._%+-]+@[\p{L}\p{N}-]+(\.[\p{L}\p{N}-]+)+`)
 	// digits is a run a phone number could be written as, with what stands
 	// before it, so one inside a longer word is left alone.
-	digits = regexp.MustCompile(`(^|[^\p{L}\p{N}_#./:-])(\+?\(?[0-9][0-9 ().\-]*[0-9])`)
+	digits = regexp.MustCompile(`(^|[^\p{L}\p{N}_#./-])(\+?\(?[0-9][0-9 ().\-]*[0-9])`)
 	day    = regexp.MustCompile(`^[0-9]{4}-[0-9]{2}-[0-9]{2}`)
+	apart  = regexp.MustCompile(day.String() + `( +|$)`)
 )
 
 // Text is s with those values masked.
@@ -31,6 +32,14 @@ func phones(s string) string {
 	last := 0
 	for _, m := range digits.FindAllStringSubmatchIndex(s, -1) {
 		from, to := m[4], m[5]
+		// A day before a number, or a word that begins with a digit after it,
+		// is no part of the number.
+		for d := apart.FindString(s[from:to]); d != ""; d = apart.FindString(s[from:to]) {
+			from += len(d)
+		}
+		if to < len(s) && wordy(s[to]) {
+			to = from + max(0, strings.LastIndexByte(s[from:to], ' '))
+		}
 		run := s[from:to]
 		n := 0
 		for _, r := range run {
@@ -39,8 +48,9 @@ func phones(s string) string {
 			}
 		}
 		// The shortest number a country writes in full with its area has nine
-		// digits; a day followed by more digits is no number.
-		if n < 9 || n > 15 || day.MatchString(run) || to < len(s) && wordy(s[to]) {
+		// digits and the longest fifteen: more, with a space, are several. A day
+		// followed by more digits is no number.
+		if n < 9 || n > 15 && !strings.Contains(run, " ") || day.MatchString(run) {
 			continue
 		}
 		b.WriteString(s[last:from])
