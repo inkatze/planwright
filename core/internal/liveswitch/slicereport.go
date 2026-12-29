@@ -36,7 +36,7 @@ func raisedOn(goLive string) string {
 // calls still prints a form a person can read.
 const refusalsShown = 100
 
-// measures are what every slice reports against the baseline (REQ-G1.9).
+// measures are what every slice reports against the baseline.
 var measures = []string{"Prompts per unit", "Prompt wait", "Mission-control turns per day", "Review time",
 	"CI rounds per pull request", "Handovers per day"}
 

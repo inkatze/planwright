@@ -28,7 +28,8 @@ REQ-H1.12).
   the version recorded still the one tested, as on the core's own turn),
   `live-switch-off` (off, where it stays) and `live-switch-trial` (off, with a
   new window opening at the slice's next input). Each act, a switch off
-  included, needs a record naming the version recorded when it is asked for.
+  included, needs a record naming the version recorded when it is asked for,
+  or `none` for a switch off where none is recorded.
   When another version is recorded after that and before the act takes the
   store's write lock, a go-live or a return to the trial is refused, its
   record left unused, while a switch off goes through, since refusing it could
@@ -48,9 +49,9 @@ REQ-H1.12).
   judging code alone leaves a live switch on. A switch the operator turned off
   stays off.
 - **No session.** There is no call that turns a switch on without one of the
-  first two above. Besides the three, only a hold (below) writes one off. The executable's `planwright live-switch` command runs only
-  `Evaluate` and `Act` (below), so it turns a switch on only on the core's
-  own checks or the operator's approval record.
+  first two above. Besides the three, only a hold (below) writes one off. The executable's `planwright live-switch` command turns a switch
+  only through `Evaluate` and `Act` (below), so it turns one on only on the
+  core's own checks or the operator's approval record.
 
 Every turn on or off is written to the decision log under the `live-switch`
 tier and to the store as an `operator-report` event; the decision's index
@@ -188,7 +189,9 @@ Only the operator merges a change to any of these, since
   rulings among them;
 - the tables the must-allow check judges by;
 - the rulings file;
-- the script that names the trials a merge restarts.
+- the script that names the trials a merge restarts;
+- the calls and scripts that hand the launch check's and the model tiers'
+  trials what they compare, and `recorder.go`, which opens the store.
 
 Where the merge restarts a slice's trial, CI names the slice on the pull
 request, in the name of a check.
@@ -226,9 +229,9 @@ slice-report <slice>` prints the report's form as the store's records fill it:
 - each turn of the switch the decision log holds, numbered, with every trial
   restarted and report recorded between them;
 - the judgements logged under the slice's own name, counted by the turn they
-  follow, the event, the session type, the program and the outcome. The engine
-  logs under each act's class instead, and the launch check and the model tiers
-  log none, so their forms count none;
+  follow, the event, the session type, the program and the outcome. Only the
+  question check and the sandbox profile log there: the engine logs under each
+  act's class instead, and the other slices log none, so their forms count none;
 - each reason among them for not allowing something, with how often and when first
   and last, the 100 most frequent.
 
@@ -240,7 +243,9 @@ returns too. The sandbox profile's `sandbox` entries say what the profile would 
 with a call, before and after its switch turns; its `launch` entries are the
 logged admissions, given or refused, and a launch refused before its admission
 leaves none. The decision log drops its oldest entries at its limits, so print the
-form while the trial is still in it.
+form while the trial is still in it, and record it while the switch's last turn
+is: once that entry is dropped, a form printed before is refused, and one printed
+again counts only what the log still holds.
 
 What the store does not hold is marked `TO FILL`: each of the six measures at the
 baseline, while live and whether it moved, and the entries raised for a measure

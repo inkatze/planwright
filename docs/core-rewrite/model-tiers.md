@@ -71,7 +71,7 @@ A call that finds no value, or takes longer than 20 seconds, fails.
 - **Switch off.** The script's answer stands, and the core records whether its
   own differs, and on which column. The core says first that the switch is off,
   and compares behind the call, which does not wait for it, in the repository's
-  primary checkout.
+  primary checkout, or `/` where there is none.
 - **Switch on.** The core's answer, its exit code included, is the script's.
 - **The core cannot answer within 20 seconds, does not know the key, or there is
   none.** The script's answer stands. A tier is a cost choice, so nothing is
