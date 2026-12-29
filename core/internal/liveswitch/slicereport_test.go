@@ -196,6 +196,27 @@ func TestOnlyAFilledReportOfThisGoLiveIsRecorded(t *testing.T) {
 		"   - 2026-12-03T12:00:00Z: slice question-check's slice report recorded, with the switch on everywhere")
 }
 
+// REQ-G1.9: only words of the report's own say what it raised to the operator.
+func TestTheMeasuresAreNoAnswerOnWhatWasRaised(t *testing.T) {
+	f := build(t, question)
+	f.see(question, "")
+	f.clk.Advance(2 * day)
+	f.eval()
+	copied, rest, _ := strings.Cut(strings.ReplaceAll(f.report(question), ToFill, "not taken"), measuresHeading+"\n")
+	table, _, _ := strings.Cut(rest, raisedHeading+"\n")
+	form := func(answer string) string {
+		return copied + raisedHeading + "\n\n" + raisedAsk + "\n" + raisedOn(question.GoLive) + "\n" + answer + table + measuresHeading + "\n"
+	}
+	if _, err := f.RecordSliceReport(t.Context(), question.Name, form("")); err == nil || !strings.Contains(err.Error(), "says nothing under") {
+		t.Errorf("the measures alone: %v", err)
+	}
+	for _, answer := range []string{"\nnone\n", "\n| Raised | Task |\n| --- | --- |\n| Review time | 5.2 |\n"} {
+		if _, err := f.RecordSliceReport(t.Context(), question.Name, form(answer)); err != nil {
+			t.Errorf("the answer %q: %v", answer, err)
+		}
+	}
+}
+
 // REQ-G1.9: an input the trial did not compare is no judgement of the slice,
 // and the report shows it with the window that holds it.
 func TestASliceReportSetsUncomparedInputsApart(t *testing.T) {

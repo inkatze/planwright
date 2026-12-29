@@ -36,6 +36,11 @@ const (
 	raisedAsk       = "Each measure that did not move, with the Awaiting-input entry written on each go-live task"
 )
 
+// measuresForm is what the form prints between the measures' heading and rows.
+const measuresForm = "Each is taken as docs/core-rewrite/baseline.md says, over a window as long as the baseline's\n" +
+	"that starts after the switch turned on. A source that was not read is \"not taken\", never zero.\n\n" +
+	"| Measure | Baseline | While live | Moved: better, worse or no |\n| --- | --- | --- | --- |"
+
 func raisedOn(goLive string) string {
 	return "whose Dependencies line names Task " + goLive + `, or "none":`
 }
@@ -92,9 +97,7 @@ func (m *Mechanism) SliceReport(ctx context.Context, slice, executable string, a
 		fmt.Fprintf(&b, "   - %s: %s\n", plain(e.At), plain(e.Reason))
 	}
 	judgements(&b, slice, logged)
-	b.WriteString("\n" + measuresHeading + "\n\nEach is taken as docs/core-rewrite/baseline.md says, over a window as long as the baseline's\n" +
-		"that starts after the switch turned on. A source that was not read is \"not taken\", never zero.\n\n" +
-		"| Measure | Baseline | While live | Moved: better, worse or no |\n| --- | --- | --- | --- |\n")
+	b.WriteString("\n" + measuresHeading + "\n\n" + measuresForm + "\n")
 	for _, name := range measures {
 		fmt.Fprintf(&b, "| %s | %s | %s | %s |\n", name, ToFill, ToFill, ToFill)
 	}
@@ -271,7 +274,7 @@ func unfilled(lines []string) bool {
 	for _, l := range lines {
 		if strings.HasPrefix(l, "## ") {
 			copied = slices.Contains([]string{trialHeading, turnsHeading, judgedHeading, deniedHeading}, l)
-		} else if c := cells(l); len(c) > 1 && slices.Contains(measures, c[1]) {
+		} else if measuresRow(l) {
 			copied = false
 		}
 		if isMark(l) || !copied && marked(l) {
@@ -297,6 +300,12 @@ func cells(line string) []string {
 	return out
 }
 
+// measuresRow reports whether line is a measure's row, filled or not.
+func measuresRow(line string) bool {
+	c := cells(line)
+	return len(c) > 1 && slices.Contains(measures, c[1])
+}
+
 // measured reports whether line is the measure's row with every cell filled.
 func measured(line, name string) bool {
 	c := cells(line)
@@ -304,17 +313,19 @@ func measured(line, name string) bool {
 }
 
 // raised reports whether the report says anything of its own on what it raised
-// to the operator, below the words the form prints there.
+// to the operator. The words the form prints there, and the measures' own text
+// and rows, are no answer.
 func raised(lines []string, goLive string) bool {
 	at := slices.Index(lines, raisedHeading)
 	if at < 0 {
 		return false
 	}
+	printed := append(strings.Split(measuresForm, "\n"), raisedAsk, raisedOn(goLive))
 	for _, l := range lines[at+1:] {
 		if strings.HasPrefix(l, "## ") {
 			return false
 		}
-		if l != "" && l != raisedAsk && l != raisedOn(goLive) {
+		if l != "" && !slices.Contains(printed, l) && !measuresRow(l) {
 			return true
 		}
 	}
