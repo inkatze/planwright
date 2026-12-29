@@ -240,17 +240,7 @@ func (s *Store) Mirror(ctx context.Context, host proc.Reader, m Mirrored) error 
 		case !registered && !m.Live:
 			return nil
 		case m.Closed:
-			was, err := memberOf(ctx, tx, m.ID)
-			if err != nil {
-				return err
-			}
-			if was.live() {
-				if err := s.leaveAnswers(ctx, tx, was); err != nil {
-					return err
-				}
-			}
-			_, err = tx.ExecContext(ctx, "UPDATE sessions SET state='retired', holds=NULL, updated=? WHERE id=? AND state<>'retired'", at, m.ID)
-			return err
+			return s.mirrorClosed(ctx, tx, m.ID)
 		case state == RetiredState:
 			if _, err := tx.ExecContext(ctx, `UPDATE sessions SET state=?1, completed=NULL, updated=?2,
 				owner=CASE WHEN ?3||?4='' THEN owner ELSE nullif(?3,'') END,
@@ -291,6 +281,21 @@ func (s *Store) Mirror(ctx context.Context, host proc.Reader, m Mirrored) error 
 		_, err = s.putProcess(ctx, tx, p)
 		return err
 	})
+}
+
+// mirrorClosed retires the row of a worker the registry retired.
+func (s *Store) mirrorClosed(ctx context.Context, tx *sql.Tx, id string) error {
+	was, err := memberOf(ctx, tx, id)
+	if err != nil {
+		return err
+	}
+	if was.live() {
+		if err := s.leaveAnswers(ctx, tx, was); err != nil {
+			return err
+		}
+	}
+	_, err = tx.ExecContext(ctx, "UPDATE sessions SET state='retired', holds=NULL, updated=? WHERE id=? AND state<>'retired'", s.clock.Now().Unix(), id)
+	return err
 }
 
 // mirrors says whether the store already has what the registry says, so a row

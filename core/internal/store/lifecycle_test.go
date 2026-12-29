@@ -29,9 +29,9 @@ func process(pid int, start string) Process {
 	return Process{Kind: ProcessSession, Root: "/plugin/1", PID: pid, Start: start, PGID: pid}
 }
 
-func (p people) registered(id, program, launcher string, pr Process) {
+func (p people) registered(id, launcher string, pr Process) {
 	p.t.Helper()
-	err := p.s.Register(p.t.Context(), Session{ID: id, Type: "headless-worker", Program: program}, Launch{Launcher: launcher},
+	err := p.s.Register(p.t.Context(), Session{ID: id, Type: "headless-worker", Program: "alpha"}, Launch{Launcher: launcher},
 		Registration{Scope: "alpha:task-1", Backend: "stream-json"}, &pr)
 	if err != nil {
 		p.t.Fatal(err)
@@ -53,7 +53,7 @@ func TestRecoverAndRelaunchKeepTheOwner(t *testing.T) {
 	s := open(t, options(t))
 	p := people{t, s}
 	p.mc("mc", "alpha")
-	p.registered("w", "alpha", "mc", process(100, "a"))
+	p.registered("w", "mc", process(100, "a"))
 	host := table{100: "a"}
 
 	next := process(200, "b")
@@ -99,7 +99,7 @@ func TestACrashMidTransitionLeavesThePriorState(t *testing.T) {
 	s := open(t, options(t))
 	p := people{t, s}
 	p.mc("mc", "alpha")
-	p.registered("w", "alpha", "mc", process(100, "a"))
+	p.registered("w", "mc", process(100, "a"))
 	state := func() string {
 		return s.one(t, `SELECT group_concat(id||state||coalesce(scope,'')||updated, ',') FROM (SELECT * FROM sessions ORDER BY id)`) +
 			"|" + s.one(t, "SELECT group_concat(session||pid||state, ',') FROM processes")
@@ -192,7 +192,7 @@ func TestCollectionReadsItsEvidenceInTheTransaction(t *testing.T) {
 	s := open(t, options(t))
 	p := people{t, s}
 	p.mc("mc", "alpha")
-	p.registered("w", "alpha", "mc", process(100, "a"))
+	p.registered("w", "mc", process(100, "a"))
 	if err := s.Complete(t.Context(), "w"); err != nil {
 		t.Fatal(err)
 	}
