@@ -71,7 +71,7 @@ func TestTheDocListsTheWords(t *testing.T) {
 	}
 }
 
-// Every option with no limit is named, the words listed once a question.
+// Every option with no limit is named, the words listed once.
 func TestEveryOptionWithNoLimitIsNamed(t *testing.T) {
 	v := every(t).Check(ask(goodAsk, opt{"Keep", noLimit}, move, opt{"Swap", noLimit}))
 	printedWords(t, v)
