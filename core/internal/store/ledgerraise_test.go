@@ -510,3 +510,21 @@ func (s *Store) askedIn(t *testing.T, session, words string) string {
 	}
 	return r.ID
 }
+
+// REQ-E1.19: a commitment's date is one to come, as a request's is: one
+// already past would be missed at once, beside the miss already shown.
+func TestACommitmentsDateIsToCome(t *testing.T) {
+	s, ctx := desk(t), t.Context()
+	r := s.types(t, "mc", "Send the list.")
+	c := Commitment{ID: "c-1", Program: "alpha", Request: r.ID, Text: "By noon.", Due: s.clock.Now().Add(time.Hour)}
+	if err := s.Commit(ctx, c); err != nil {
+		t.Fatal(err)
+	}
+	fake(s).Advance(2 * time.Hour)
+	s.raises(t)
+	c.ID = "c-2"
+	if err := s.Commit(ctx, c); err == nil {
+		t.Error("a commitment for a day gone by was taken")
+	}
+	s.raises(t)
+}

@@ -230,6 +230,9 @@ func (s *Store) Commit(ctx context.Context, c Commitment) error {
 	if !c.Due.IsZero() && c.Request == "" {
 		return errors.New("store: a commitment with a date names the request it serves")
 	}
+	if !c.Due.IsZero() && !c.Due.After(s.clock.Now()) {
+		return errors.New("store: a commitment's date is one to come")
+	}
 	return s.write(ctx, func(tx *sql.Tx) error {
 		if c.Request != "" {
 			r, err := requestOf(ctx, tx, c.Request)
