@@ -803,6 +803,7 @@ func TestALaunchIsRefusedWhereTheLiveMarkCannotBeLeft(t *testing.T) {
 	was := afterMarkDirCheck
 	t.Cleanup(func() { afterMarkDirCheck = was })
 	afterMarkDirCheck = func() {
+		afterMarkDirCheck = was
 		if err := os.Rename(home, home+".was"); err != nil {
 			t.Error(err)
 		}
