@@ -855,6 +855,30 @@ func TestALaunchIsRefusedWhereTheStoresMarkCannotBeLeft(t *testing.T) {
 	}
 }
 
+func TestTheWarningOfBothLiveMarksIsOneLine(t *testing.T) {
+	d := newLaunchDesk(t)
+	d.turn(store.SwitchOn)
+	home := filepath.Join(d.fleet, "mission-control")
+	if err := os.RemoveAll(home); err != nil {
+		t.Fatal(err)
+	}
+	d.write(home, "")
+	link := filepath.Join(t.TempDir(), "link")
+	if err := os.Symlink(filepath.Dir(d.storeDir), link); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv(storeOverride, filepath.Join(link, filepath.Base(d.storeDir)))
+	rc, out, errw := d.run("deciding")
+	if rc != exitOK || out != "switch\tlive\n" || strings.Count(errw, "\n") != 1 {
+		t.Errorf("exit %d, %q, %q", rc, out, errw)
+	}
+	for _, want := range []string{"live mark could not be left", home + " is not a directory", link + " is not a directory"} {
+		if !strings.Contains(errw, want) {
+			t.Errorf("no %q in %q", want, errw)
+		}
+	}
+}
+
 func TestAReadingIsPrintedWithoutControlCharacters(t *testing.T) {
 	d := newLaunchDesk(t)
 	d.setting(admission.BoundKey, "1")

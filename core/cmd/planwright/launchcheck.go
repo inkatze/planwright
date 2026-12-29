@@ -197,7 +197,8 @@ func (c *launchCall) deciding(ctx context.Context) int {
 		return exitOK
 	}
 	if err := c.leaveMarks(); err != nil {
-		fmt.Fprintln(c.errw, "planwright: launch-check: the live mark could not be left, so a later failure here may read as off:", err)
+		// The launch script shows the last line alone.
+		fmt.Fprintln(c.errw, "planwright: launch-check: the live mark could not be left, so a later failure here may read as off:", admission.Printable(err.Error()))
 	}
 	fmt.Fprintln(c.out, "switch\tlive")
 	return exitOK
