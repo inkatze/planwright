@@ -139,8 +139,8 @@ func liveSuccession(ctx context.Context, clk clock.Clock, root, dir, program str
 // programBrief writes a program's brief once its rule file is taken in, and
 // gives what changed since the last. A brief that cannot be made is raised to
 // whoever holds the program's name.
-func programBrief(ctx context.Context, clk clock.Clock, s *store.Store, dir, root string, to ledger.Succession) (text, changed string, err error) {
-	err = takeRules(ctx, clk, s, dir, root, to.Program, ledger.RuleWrite{}, "")
+func programBrief(ctx context.Context, clk clock.Clock, s *store.Store, root string, to ledger.Succession) (text, changed string, err error) {
+	err = takeRules(ctx, clk, s, root, to.Program, ledger.RuleWrite{}, "")
 	if err != nil {
 		err = fmt.Errorf("the rules of %s cannot be read, and no brief goes without them: %w", to.Program, err)
 	} else if text, err = (&ledger.Briefs{Store: s, Clock: clk}).Program(ctx, to); err == nil {
@@ -170,7 +170,7 @@ func (c *succession) brief(ctx context.Context, to ledger.Succession, file strin
 			return err
 		}
 	}
-	text, changed, err := programBrief(ctx, c.clk, c.s, "", c.root, to)
+	text, changed, err := programBrief(ctx, c.clk, c.s, c.root, to)
 	if err != nil {
 		return err
 	}

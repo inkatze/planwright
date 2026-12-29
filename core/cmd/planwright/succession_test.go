@@ -332,14 +332,22 @@ func TestTheDoctorNamesWhatTheLedgerPassesOver(t *testing.T) {
 	}
 }
 
-// A program may be configured where its session works, so its rules are read
-// from there as they are written.
-func TestRulesAreReadWhereTheyAreWritten(t *testing.T) {
+// The store keeps a program's rules for the whole host, so the settings of the
+// checkout a brief is asked for in name no other rule file.
+func TestACheckoutsRulesDoNotEnterTheStore(t *testing.T) {
 	d, b := newSuccession(t)
+	rules, err := os.ReadFile(filepath.Join(b.home, "alpha", "rules.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	other := t.TempDir()
+	if err := os.Mkdir(filepath.Join(other, "alpha"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	put(t, filepath.Join(other, "alpha", "rules.yaml"), strings.Replace(string(rules), "Tests first.", "Tests never.", 1))
 	script(t, filepath.Join(b.root, "scripts", "mc-program.sh"),
-		"#!/bin/sh\n[ \"$(pwd)\" != / ] || exit 3\n[ \"$3\" = home ] && echo '"+b.home+"'/\"$2\"\n")
-	b.does(added("alpha", "One gate.", "--standing", "--replaces", "nothing")...)
-	if rc, out, errw := d.handover("brief", "--program", "alpha"); rc != exitOK || !strings.Contains(out, "One gate.") {
+		"#!/bin/sh\nhome='"+other+"'\n[ \"$(pwd)\" != / ] || home='"+b.home+"'\n[ \"$3\" = home ] && echo \"$home/$2\"\n")
+	if rc, out, errw := d.handover("brief", "--program", "alpha"); rc != exitOK || !strings.Contains(out, "Tests first.") || strings.Contains(out, "Tests never.") {
 		t.Errorf("exit %d, %q, %q", rc, out, errw)
 	}
 }
