@@ -697,3 +697,26 @@ func TestAnAnswerMayGoToTheNameItsSenderHolds(t *testing.T) {
 		t.Error(err)
 	}
 }
+
+// REQ-E1.19: the work on any message of a thread is work on each of them.
+func TestAThreadsWorkIsEachMessages(t *testing.T) {
+	s, ctx, rt := desk(t), t.Context(), routing("hub")
+	root, second := s.types(t, "mc", "Move the card."), s.types(t, "mc", "The blue one.")
+	if err := s.Attach(ctx, rt, second.ID, root.ID, "mc"); err != nil {
+		t.Fatal(err)
+	}
+	s.served(t, "s-1", second.ID)
+	if err := s.EndTurn(ctx, rt, ledgerOf, "s-1", 1, "x"); err != nil {
+		t.Fatal(err)
+	}
+	s.types(t, "s-1", "To the left.")
+	open, err := s.OpenRequests(ctx, "alpha")
+	if err != nil || len(open) != 3 {
+		t.Fatalf("%d open, %v", len(open), err)
+	}
+	for _, o := range open {
+		if o.Work != WorkRunning {
+			t.Errorf("%s: work %q", o.ID, o.Work)
+		}
+	}
+}

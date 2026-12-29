@@ -65,14 +65,14 @@ func (s *Store) OpenRequests(ctx context.Context, program string) ([]OpenRequest
 
 func workOn(ctx context.Context, q querier, r Row) (string, error) {
 	var work string
-	err := q.QueryRowContext(ctx, `SELECT work FROM (
-		SELECT i.at AS at, 1 AS rank, CASE WHEN i.state IN ('read','answered') THEN ? ELSE ? END AS work
-			FROM request_relays l JOIN inbox_items i ON i.id=l.item WHERE l.request IN (?,?)
-		UNION ALL SELECT s.created, 2, CASE WHEN EXISTS (SELECT 1 FROM turns t WHERE t.session=s.id) THEN ? ELSE ? END
-			FROM sessions s WHERE s.serves IN ('request:'||?,'request:'||?)
-		UNION ALL SELECT s.updated, 3, ? FROM sessions s WHERE s.serves IN ('request:'||?,'request:'||?) AND coalesce(s.pr,'')<>'')
-		ORDER BY at DESC, rank DESC LIMIT 1`, WorkRelayRead, WorkRelayed, r.ID, r.Thread, WorkRunning, WorkLaunched, r.ID, r.Thread,
-		WorkPull, r.ID, r.Thread).Scan(&work)
+	err := q.QueryRowContext(ctx, `WITH thread AS (SELECT id FROM requests WHERE id=?1 OR thread=?1)
+		SELECT work FROM (
+		SELECT i.at AS at, 1 AS rank, CASE WHEN i.state IN ('read','answered') THEN ?2 ELSE ?3 END AS work
+			FROM request_relays l JOIN inbox_items i ON i.id=l.item WHERE l.request IN (SELECT id FROM thread)
+		UNION ALL SELECT s.created, 2, CASE WHEN EXISTS (SELECT 1 FROM turns t WHERE t.session=s.id) THEN ?4 ELSE ?5 END
+			FROM sessions s WHERE s.serves IN (SELECT 'request:'||id FROM thread)
+		UNION ALL SELECT s.updated, 3, ?6 FROM sessions s WHERE s.serves IN (SELECT 'request:'||id FROM thread) AND coalesce(s.pr,'')<>'')
+		ORDER BY at DESC, rank DESC LIMIT 1`, cmp.Or(r.Thread, r.ID), WorkRelayRead, WorkRelayed, WorkRunning, WorkLaunched, WorkPull).Scan(&work)
 	if errors.Is(err, sql.ErrNoRows) {
 		return WorkNone, nil
 	}
