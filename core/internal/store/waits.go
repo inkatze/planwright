@@ -152,6 +152,19 @@ func (s *Store) TakePlace(ctx context.Context, waited, next string, l Launch, gi
 	})
 }
 
+// Unbriefed queues again the items a brief gave a worker that did not start.
+func (s *Store) Unbriefed(ctx context.Context, session string, given []string) error {
+	return s.write(ctx, func(tx *sql.Tx) error {
+		for _, id := range given {
+			if _, err := tx.ExecContext(ctx, `UPDATE inbox_items SET owner=?, state='queued', done=NULL, delivered_to=NULL, delivered=NULL
+				WHERE id=? AND state='read'`, SessionOwner(session), id); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}
+
 // passAsks gives a session's successor the questions it asked that are not
 // answered, or whose answer it was not given.
 func passAsks(ctx context.Context, tx *sql.Tx, from, to string) error {

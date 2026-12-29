@@ -194,7 +194,7 @@ func (d *Daemon) goOn(ctx context.Context, w store.Wait, how Started) error {
 	d.o.Waits.forget(w.Session)
 	if err := d.startWorker(ctx, next, root, how, text); err != nil {
 		ctx := context.WithoutCancel(ctx)
-		return errors.Join(err, d.unstarted(ctx, next, w.Reason, err.Error()), d.o.Store.Collect(ctx, next))
+		return errors.Join(err, d.o.Store.Unbriefed(ctx, next, given), d.unstarted(ctx, next, w.Reason, err.Error()), d.o.Store.Collect(ctx, next))
 	}
 	return nil
 }

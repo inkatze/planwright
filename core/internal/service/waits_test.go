@@ -4,12 +4,15 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
+	"github.com/inkatze/planwright/core/internal/call"
 	"github.com/inkatze/planwright/core/internal/store"
 )
 
@@ -21,6 +24,7 @@ type waiter struct {
 	over    string
 	off     bool
 	refused error
+	given   []string
 }
 
 func (w *waiter) set(f func(w *waiter)) {
@@ -45,7 +49,7 @@ func (w *waiter) Waiting(ctx context.Context) ([]store.Wait, error) {
 func (w *waiter) Brief(_ context.Context, wait store.Wait) (string, []string, error) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	return "after " + wait.Session, nil, w.refused
+	return "after " + wait.Session, w.given, w.refused
 }
 
 // waits gives a rig's daemon the waits of its store.
@@ -257,4 +261,37 @@ func TestAWaitNobodyIsStartedForIsRaised(t *testing.T) {
 			t.Errorf("raised %q", got)
 		}
 	})
+}
+
+// REQ-G1.7: what a brief gave a worker that then did not start was read by
+// nobody.
+func TestABriefNobodyReadLeavesItsItems(t *testing.T) {
+	r := newRig(t)
+	w := r.waits()
+	r.start()
+	dir := filepath.Join(t.TempDir(), "worktree")
+	if err := os.Mkdir(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	id, err := r.d.Launch(t.Context(), Launch{Row: store.Session{Type: call.HeadlessWorker, Program: "alpha"}, Launcher: "mc", Dir: dir,
+		Env: append(os.Environ(), fixtureEnv+"=tell"), Prompt: "go"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.result(id, "told go")
+	r.begin(id)
+	w.set(func(w *waiter) { w.ended, w.given = true, []string{"m-1"} })
+	r.over(id)
+	r.step(bound)
+	if _, err := r.s.Send(t.Context(), "m-1", "mc", store.SessionOwner(id), "Use blue."); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(dir); err != nil {
+		t.Fatal(err)
+	}
+	w.set(func(w *waiter) { w.over = "ci-done" })
+	r.until(func() bool { return len(r.lost()) == 1 })
+	if it, err := r.s.Item(t.Context(), "m-1"); err != nil || it.State == "read" {
+		t.Errorf("the message is %q, %v", it.State, err)
+	}
 }
