@@ -250,7 +250,7 @@ func TestATurnRaisesNothingWhileTheLedgerIsOff(t *testing.T) {
 	raised := func() (n int) {
 		t.Helper()
 		h.want(h.clock, "sessions", "turn")
-		h.must(db.QueryRowContext(ctx, "SELECT count(*) FROM inbox_items WHERE kind IN ('request','follow-up')").Scan(&n))
+		h.must(db.QueryRowContext(t.Context(), "SELECT count(*) FROM inbox_items WHERE kind IN ('request','follow-up')").Scan(&n))
 		return n
 	}
 	ledgerIs("off")

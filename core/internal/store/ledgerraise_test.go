@@ -220,7 +220,7 @@ func TestAClosedRequestReopens(t *testing.T) {
 	if s.request(t, r.ID).State != "open" {
 		t.Error("seeing the change closed the request")
 	}
-	s.sorted(t, "mc")
+	s.sorted(t)
 	if err := s.closes(t, done(r.ID, "mc")); err != nil {
 		t.Error(err)
 	}
@@ -452,8 +452,12 @@ func TestAReopenedQuestionIsAnsweredAgain(t *testing.T) {
 // the session ended in the middle of is the next holder's to answer.
 func TestAQuestionOutlivesItsSession(t *testing.T) {
 	ends := map[string]func(t *testing.T, s *Store, session string) error{
-		"retired": func(t *testing.T, s *Store, session string) error { return s.Collect(t.Context(), session) },
+		"retired": func(t *testing.T, s *Store, session string) error {
+			t.Helper()
+			return s.Collect(t.Context(), session)
+		},
 		"handed over": func(t *testing.T, s *Store, session string) error {
+			t.Helper()
 			people{t, s}.attended("next", "headless-worker")
 			return s.Handover(t.Context(), session, "next")
 		},
@@ -463,7 +467,7 @@ func TestAQuestionOutlivesItsSession(t *testing.T) {
 			s, ctx, rt := desk(t), t.Context(), routing("hub")
 			holds := func(id string) string {
 				t.Helper()
-				h, err := holder(ctx, s.db, s.request(t, id).Owner)
+				h, err := holder(t.Context(), s.db, s.request(t, id).Owner)
 				if err != nil || h == "" || h == "w" {
 					t.Fatalf("%s is held by %q, %v", id, h, err)
 				}
@@ -612,7 +616,7 @@ func TestARestoredRequestStaysInItsProgram(t *testing.T) {
 func TestARestoredRequestCanClose(t *testing.T) {
 	s, ctx, rt := desk(t), t.Context(), routing("hub")
 	ask, question := s.types(t, "mc", "Show the total."), s.types(t, "mc", "Which port is it?")
-	s.sorted(t, "mc")
+	s.sorted(t)
 	if err := errors.Join(s.closes(t, done(ask.ID, "mc")), s.CloseQuestion(ctx, rt, question.ID, "mc"),
 		s.EndTurn(ctx, rt, ledgerOf, "mc", 10, "transcript:1")); err != nil {
 		t.Fatal(err)

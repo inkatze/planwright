@@ -175,19 +175,19 @@ func TestEachAskOfAMessageClosesOnItsOwn(t *testing.T) {
 			t.Errorf("after %d asks the message is %s, want %s", i+1, got, want)
 		}
 		// The message that marked it seen is no part of the next close.
-		s.sorted(t, "mc")
+		s.sorted(t)
 	}
 }
 
-// sorted marks every message in a session an ask of its own.
-func (s *Store) sorted(t *testing.T, session string) {
+// sorted marks every message in the mission control's session an ask of its own.
+func (s *Store) sorted(t *testing.T) {
 	t.Helper()
-	rs, err := s.Unsorted(t.Context(), session)
+	rs, err := s.Unsorted(t.Context(), "mc")
 	if err != nil {
 		t.Fatal(err)
 	}
 	for _, r := range rs {
-		if err := s.MarkOwn(t.Context(), routing("hub"), r, session); err != nil {
+		if err := s.MarkOwn(t.Context(), routing("hub"), r, "mc"); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -232,7 +232,7 @@ func TestOutcomesAreShownAFewAtATime(t *testing.T) {
 	for range 5 {
 		ids = append(ids, s.types(t, "mc", "One more.").ID)
 	}
-	s.sorted(t, "mc")
+	s.sorted(t)
 	for _, id := range ids {
 		if err := s.closes(t, done(id, "mc")); err != nil {
 			t.Fatal(err)
