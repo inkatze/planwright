@@ -12,7 +12,7 @@ import (
 
 // The refusals of a rule's write.
 var (
-	ErrUnmarked   = errors.New("ledger: a rule carries --review <date> or --standing")
+	ErrUnmarked   = errors.New("ledger: a rule carries --review <date> or --standing, not both")
 	ErrUndeclared = errors.New("ledger: an added rule says what it replaces: --replaces <id> of a rule in force, or --replaces nothing")
 	// ErrNotInForce is a declaration that names no rule in force there.
 	ErrNotInForce = errors.New("ledger: no such rule is in force in this program's store")

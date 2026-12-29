@@ -86,7 +86,7 @@ func TestARuleIsHeldToItsMarkAndDeclaration(t *testing.T) {
 		"not a YYYY-MM-DD":              added("alpha", "x", "--review", "2027-02-30", "--replaces", "nothing"),
 		"not both":                      added("alpha", "x", "--review", "2027-01-01", "--standing", "--replaces", "nothing"),
 	} {
-		if rc, out, errw := b.call(args...); rc == exitOK || out != "" || !strings.Contains(errw, why) && why != "not both" {
+		if rc, out, errw := b.call(args...); rc == exitOK || out != "" || !strings.Contains(errw, why) {
 			t.Errorf("%q: exit %d, %q, %q; want a refusal saying %q", args, rc, out, errw, why)
 		}
 	}
