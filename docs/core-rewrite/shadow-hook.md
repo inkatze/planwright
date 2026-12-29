@@ -122,6 +122,35 @@ over a fixed size, which could use up the hook's time limit to redact, is
 replaced whole by a note of its length. The report does not count these
 entries.
 
+What each rule reads:
+
+- *Identifiers*: a requirement's, a decision's or a task's, `task 5.2` and
+  `tarea 5.2` alike, in code as well. Several tasks are named by a decimal
+  number, a range or a list, `tasks 5 and 6`. A percentage and a number of
+  thousands, `10,000`, are amounts. So is a range or a decimal number after
+  `tasks`, a number or a range after `each task`, `every task` or `cada tarea`,
+  or a number after `la tarea` or `esta tarea`, before a unit of time or size,
+  `times`, `attempts`, `tries` or `retries`; after `tasks`, before `at a time`
+  too.
+- *Section tags*: bracketed text, save a link's, a checkbox and brackets in
+  code. Brackets around a code span are a tag; those inside one are code.
+- *Asks*: question marks that end a sentence, save those in a link's address, in
+  code or closing a quoted title. They close a title only where the sentence
+  plainly goes on after the quote, with a small letter, a comma, a question mark
+  or a letter that joins a Japanese quote; anywhere else they are an ask.
+- *Limits*: every option's description, in any language, states what it does not
+  do or protect against with one of these words, or a contraction in `n't`: not,
+  no, never, none, nothing, nobody, neither, nor, only, unless, except, without,
+  cannot, but, until, still, limit, limits, limited; nunca, jamás, nada, nadie,
+  ni, ningún, ninguno, ninguna, tampoco, solo, sólo, solamente, únicamente, sin,
+  salvo, excepto, hasta, pero, a menos que, todavía, límite, límites, limita,
+  limitan, limitado, limitada, limitados, limitadas. They count as whole words,
+  with or without their accents, and not inside code. A limit in other words
+  comes back once: the reason names the options and lists the words.
+
+Code is a span within one line, with no space just inside its backticks, or a block
+between two fences of backticks set at most three spaces in.
+
 The check is logged always and holds a question only while its live switch is
 on. Each question records the digest of the check's own package and of the
 rules it was judged by as the switch's version; a different version, a changed

@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"path/filepath"
 	"runtime"
 	"slices"
 	"strings"
@@ -16,6 +17,7 @@ import (
 	"github.com/inkatze/planwright/core/internal/call"
 	"github.com/inkatze/planwright/core/internal/clock"
 	"github.com/inkatze/planwright/core/internal/liveswitch"
+	"github.com/inkatze/planwright/core/internal/mustallow"
 	"github.com/inkatze/planwright/core/internal/question"
 	"github.com/inkatze/planwright/core/internal/store"
 )
@@ -235,6 +237,106 @@ func TestARefusedMustAllowQuestionIsUnclean(t *testing.T) {
 	}
 	if len(b.sw.seen) != 1 || b.sw.seen[0].Differs != "" {
 		t.Errorf("a passing question the set holds was unclean: %+v", b.sw.seen)
+	}
+}
+
+// REQ-H1.14: over the real switch, one refused question the must-allow set
+// holds leaves the trial unclean, and the turn at its close says on what.
+func TestAMustAllowRefusalSpoilsTheTrial(t *testing.T) {
+	clk := clock.NewFake(epoch)
+	dir := t.TempDir() + "/core"
+	copyStore(t, dir, 1)
+	s, err := store.Open(context.Background(), store.Options{Dir: dir, BusyTimeout: 100 * time.Millisecond, Snapshots: 1, Clock: clk})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { s.Close() })
+	rules := rulesOf(t, allRules...)
+	m := mechanism(t, s, func() question.Rules { return rules })
+	h := &Hook{Store: s, Decide: floorOnly(), Getenv: env(nil), Out: &bytes.Buffer{}, Questions: &Questions{
+		Rules:     func(context.Context) (question.Rules, error) { return rules, nil },
+		Switch:    m,
+		MustAllow: func(call.Call) bool { return true },
+	}}
+	for _, q := range []string{goodQuestion, "Is D-33 settled?", goodQuestion} {
+		if err := h.PreToolUse(context.Background(), questionCall(t, q)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	clk.Advance(72 * time.Hour)
+	out, err := m.Evaluate(context.Background(), question.Slice)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(out.Flips) != 0 || len(out.Waiting) != 1 || !strings.Contains(out.Waiting[0].Why, "unclean (an input differed on "+liveswitch.MustAllowRefusal) {
+		t.Errorf("the turn gave %+v, want the switch off and what spoiled the trial", out)
+	}
+	if m.Live(context.Background(), question.Slice, "") {
+		t.Error("an unclean trial went live")
+	}
+}
+
+// refusedCases names each question of the must-allow set the check returns.
+func refusedCases(r question.Rules, cases []mustallow.Case) []string {
+	var refused []string
+	for _, c := range cases {
+		if c.Call.Tool == question.Tool && r.Check(c.Call.Input).Refused() {
+			refused = append(refused, c.ID)
+		}
+	}
+	return refused
+}
+
+// REQ-H1.6: the check, on the shipped rules, returns no question the shipped
+// must-allow set holds, and one it would return is named. The set may hold
+// none: the two questions added here show that the check reads them.
+func TestTheCheckReturnsNoMustAllowQuestion(t *testing.T) {
+	_, here, _, ok := runtime.Caller(0)
+	if !ok {
+		t.Fatal("cannot locate this test file")
+	}
+	rules, err := question.Load(context.Background(), filepath.Join(filepath.Dir(here), "..", "..", ".."))
+	if err != nil {
+		t.Fatal(err)
+	}
+	cases, _, err := mustallow.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if refused := refusedCases(rules, cases); len(refused) > 0 {
+		t.Errorf("the check returns the must-allow questions %v", refused)
+	}
+	added := []mustallow.Case{
+		{ID: "q-passes", Call: call.Call{Tool: question.Tool, Input: json.RawMessage(`{"questions":[{"question":"Which job first?","options":[{"label":"Keep","description":"Nothing moves."}]}]}`)}},
+		{ID: "q-returned", Call: call.Call{Tool: question.Tool, Input: json.RawMessage(`{"questions":[{"question":"Is D-33 settled?","options":[{"label":"Keep","description":"Nothing moves."}]}]}`)}},
+	}
+	if refused := refusedCases(rules, append(cases, added...)); !slices.Equal(refused, []string{"q-returned"}) {
+		t.Errorf("the set with one question the check returns gave %v", refused)
+	}
+}
+
+// Four questions of four options, none with a limit stated, still give one
+// answer that names every option and holds the words whole.
+func TestTheLargestCallsReasonsFitTheAnswer(t *testing.T) {
+	a := newAsked(t, nil, rulesOf(t, allRules...), false)
+	a.sw.live = true
+	var options, questions []any
+	for range 4 {
+		options = append(options, map[string]any{"label": "Move", "description": "It moves."})
+	}
+	for range 4 {
+		questions = append(questions, map[string]any{"question": goodQuestion, "options": options})
+	}
+	in := payload(t, map[string]any{"session_id": sid, "tool_name": question.Tool, "tool_input": map[string]any{"questions": questions}})
+	if err := a.PreToolUse(context.Background(), in); err != nil {
+		t.Fatal(err)
+	}
+	out := a.out.String()
+	if n := strings.Count(out, "option 1, option 2, option 3, option 4; "); n != 4 || strings.Count(out, "or a contraction in n't") != 1 {
+		t.Errorf("the answer names the options of %d questions: %q", n, out)
+	}
+	if !strings.Contains(out, "question 4: ") || !strings.Contains(out, "say it with one of the words listed above") {
+		t.Errorf("the last question's reason is cut: %q", out)
 	}
 }
 

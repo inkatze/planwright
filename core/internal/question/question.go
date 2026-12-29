@@ -54,19 +54,45 @@ var judges = map[string]func(q Question, at string) []string{
 }
 
 var (
-	identifier = regexp.MustCompile(`\bREQ-[A-Z]+[0-9]*(?:\.[0-9]+)*\b|\bD-[0-9]+\b|\b[Tt]ask [0-9]+(?:\.[0-9]+)?\b|\bT-[0-9]+\b`)
+	// A task is named by its number, in English or Spanish, and several by a
+	// decimal one, a range or a list. The groups tell a number that is an
+	// amount: a range's sign, a decimal, a word before the task, and the unit
+	// after each. "The task 5 attempt" names a task, so "the" is no such word.
+	identifier = regexp.MustCompile(strings.NewReplacer("_", `[\s\p{Z}]`, "#", `\x23?[0-9]+(?:[.,][0-9]+)?`,
+		"~", `[\s\p{Z}]*[–-][\s\p{Z}]*|[\s\p{Z}]+(?:or|to|through|o|a)[\s\p{Z}]+`).Replace(
+		`\bREQ-[A-Z]+[0-9]*(?:\.[0-9]+)*\b|\bD-[0-9]+\b|\bT-[0-9]+\b|` +
+			`\b(?i:tasks|tareas)_+(?:#(~)#|#(?:_*&_*|,_+(?:(?:and|y)_+)?|_+(?:and|y)_+)#|([0-9]+[.,][0-9]+))\b((?:_|-)(?i:at a time|a la vez|` + unit + `|` +
+			`\b(?:((?i:each|every|cada)_+)(?i:task|tarea)_+#(?:(?:~)#)?|((?i:la|esta)_+)?(?i:task|tarea)_+#)\b((?:_|-)(?i:` + unit))
+	// A number of thousands after a task is an amount, and so is a share.
+	thousands = regexp.MustCompile(`^\D+[\s\p{Z}][0-9]{1,3}(?:[.,][0-9]{3})+(?:\D|$)`)
+	share     = regexp.MustCompile(`(?i)(?:%|percent|ciento)$`)
 	// A tag is bracketed text holding a letter or digit and not opening a
 	// markdown link; a checkbox, empty or ticked, is none.
-	tag      = regexp.MustCompile(`\[[^\[\]\n]*[A-Za-z0-9][^\[\]\n]*\](\()?`)
+	tag      = regexp.MustCompile(`\[[^\[\]\n]*[\p{L}\p{N}][^\[\]\n]*\](\()?`)
 	checkbox = regexp.MustCompile(`^\[[xX]\]$`)
-	// A limit is what an option does not do or protect against, or where it
-	// stops: a negation or a bound.
-	limit = regexp.MustCompile(`(?i)\b(?:not|no|never|none|nothing|only|unless|except|without|cannot|but|until|still|limit|limits|limited)\b|n['’]t\b`)
-	// An ask ends a sentence: an ASCII question mark run a letter or digit
-	// follows is a link's query. A full-width one never is, and the next
-	// sentence often follows it with no space.
-	asks = regexp.MustCompile(`[?？]*？[?？]*|\?+(?:$|[^\p{L}\p{N}])`)
+	// An ask ends a sentence. An ASCII question mark run before a letter, a
+	// digit or a query's own sign is a link's; a full-width or an Arabic one is
+	// always an ask, and the next sentence often follows it with no space.
+	asks = regexp.MustCompile(`[?？؟]*[？؟][?？؟]*|\?+(?:$|[^\p{L}\p{N}?%&=])`)
+	// A quoted title's own question mark is no ask where the sentence plainly goes
+	// on after the quote: at a small letter after a space, a comma, a question
+	// mark, or a letter that joins a Japanese quote. Anywhere else it is one. Only
+	// a » may stand apart from its mark, and a quote before a letter opens.
+	titleMark = regexp.MustCompile(`[?？؟]+((?:[\s\p{Z}]*»|[` + closing + `])[` + closing + `]*[)\]*_]*` +
+		`(?:[\s\p{Z}]+\p{Ll}|[\s\p{Z}]*[,，、?？؟])|[」』]\p{Lo})`)
+	// A link's address, up to the last sign that is no punctuation, or the whole
+	// of a markdown link's, whose text stays: its question marks open a query.
+	address = regexp.MustCompile(`https?://[[:graph:]]*[\w/=&%-]|\]\([^()\s]*\)`)
 )
+
+// unit is what makes the number before it an amount, a "_" any space. It is the
+// end of a group its user opens, which may hold units of its own.
+const unit = `(?:more_)?times|vez|veces|percent|por_ciento|attempts?|tries|retries|intentos?|[kmgt]b|ms|` +
+	`(?:milli)?seconds?|min|mins|minutes?|hours?|days?|weeks?|months?|years?|` +
+	`(?:mili)?segundos?|minutos?|horas?|d[ií]as?|semanas?|mes(?:es)?|años?)\b|_?%)?`
+
+// closing are the quotes that close a title, as each language writes them.
+const closing = `"”“»«'’‘」』`
 
 // Question is one question of a call, as far as the check reads it.
 type Question struct {
@@ -169,6 +195,7 @@ func (r Rules) Check(input json.RawMessage) Verdict {
 		return Verdict{Reasons: []string{"the check cannot parse the question: " + err.Error()}}
 	}
 	var v Verdict
+	listed := false
 	for i, q := range qs {
 		at := ""
 		if len(qs) > 1 {
@@ -176,7 +203,15 @@ func (r Rules) Check(input json.RawMessage) Verdict {
 		}
 		for _, id := range r.ids {
 			for _, why := range judges[id](q, at) {
-				v.Reasons = append(v.Reasons, id+": "+why)
+				// The words are listed once a call and first, so that a long
+				// answer cut at its end still holds them.
+				place := len(v.Reasons)
+				if short, asked := strings.CutSuffix(why, limitAsk); asked && listed {
+					why = short + "say it with one of the words listed above"
+				} else if asked {
+					listed, place = true, 0
+				}
+				v.Reasons = slices.Insert(v.Reasons, place, id+": "+why)
 			}
 		}
 	}
@@ -218,8 +253,12 @@ func texts(q Question) [][2]string {
 func noIdentifiers(q Question, at string) []string {
 	var out []string
 	for _, t := range texts(q) {
-		for _, m := range identifier.FindAllString(t[1], -1) {
-			out = append(out, fmt.Sprintf("%s%s holds the identifier %q; say what it means instead", at, t[0], m))
+		for _, m := range identifier.FindAllStringSubmatch(t[1], -1) {
+			counted, of := m[1]+m[2]+m[4]+m[5], m[3]+m[6]
+			if thousands.MatchString(m[0]) || share.MatchString(of) || of != "" && counted != "" {
+				continue
+			}
+			out = append(out, fmt.Sprintf("%s%s holds the identifier %q; say what it means instead", at, t[0], m[0]))
 		}
 	}
 	return out
@@ -228,32 +267,45 @@ func noIdentifiers(q Question, at string) []string {
 func noSectionTags(q Question, at string) []string {
 	var out []string
 	for _, t := range texts(q) {
-		for _, m := range tag.FindAllStringSubmatch(t[1], -1) {
-			if m[1] != "" || checkbox.MatchString(m[0]) {
+		// Code within a tag is a part of its text.
+		read := strings.ReplaceAll(masked(t[1]), "\x00", "x")
+		for _, m := range tag.FindAllStringSubmatchIndex(read, -1) {
+			held := t[1][m[0]:m[1]]
+			if m[2] >= 0 || checkbox.MatchString(held) {
 				continue
 			}
-			out = append(out, fmt.Sprintf("%s%s holds the bracketed tag %q; drop it", at, t[0], m[0]))
+			out = append(out, fmt.Sprintf("%s%s holds the bracketed tag %q; drop it", at, t[0], held))
 		}
 	}
 	return out
 }
 
 func oneAsk(q Question, at string) []string {
-	if n := len(asks.FindAllString(q.Question, -1)); n > 1 {
+	read := address.ReplaceAllStringFunc(masked(q.Question), func(link string) string {
+		if link[0] == ']' {
+			return "]"
+		}
+		return "link"
+	})
+	read = titleMark.ReplaceAllString(read, "$1")
+	if n := len(asks.FindAllString(read, -1)); n > 1 {
 		return []string{fmt.Sprintf("%sthe question holds %d asks; ask one", at, n)}
 	}
 	return nil
 }
 
 func optionConsequence(q Question, at string) []string {
-	var out []string
+	var out, unlimited []string
 	for i, o := range q.Options {
 		switch d := strings.TrimSpace(o.Description); {
 		case d == "":
 			out = append(out, fmt.Sprintf("%soption %d has no consequence; say what choosing it does", at, i+1))
-		case !limit.MatchString(d):
-			out = append(out, fmt.Sprintf("%soption %d has no stated limit; say what it does not protect against", at, i+1))
+		case !statesLimit(d):
+			unlimited = append(unlimited, fmt.Sprintf("option %d", i+1))
 		}
+	}
+	if len(unlimited) > 0 {
+		out = append(out, fmt.Sprintf("%sno word stating a limit in %s; %s", at, strings.Join(unlimited, ", "), limitAsk))
 	}
 	return out
 }
