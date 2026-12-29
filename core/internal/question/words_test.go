@@ -145,7 +145,10 @@ func TestAFlagInACodeSpanIsNoLimit(t *testing.T) {
 	if v := described(t, "It runs `git push --no-verify` tonight."); !v.Refused() {
 		t.Error("a flag was read as a limit")
 	}
-	for _, d := range []string{"It runs ``git log `x` --no-merges`` tonight.", "It runs this tonight:\n````\n```\ngit push --no-verify\n````"} {
+	for _, d := range []string{"It runs ``git log `x` --no-merges`` tonight.", "It runs this tonight:\n````\n```\ngit push --no-verify\n````",
+		"It runs this tonight:\n   ```\ngit push --no-verify\n   ```", "It runs this tonight:\n```\ngo\n    ```\ngit push --no-verify\n```",
+		"It runs this tonight:\n```\ngo\n```sh\ngit push --no-verify\n```", "It runs this tonight:\n```\ngit push --no-verify\n````",
+	} {
 		if v := described(t, d); !v.Refused() {
 			t.Errorf("%q: a flag was read as a limit", d)
 		}
@@ -154,6 +157,8 @@ func TestAFlagInACodeSpanIsNoLimit(t *testing.T) {
 		"It runs `git push` but checks no other branch.", "It drops the ` sign but keeps the ` key.", "It drops the ` sign, not the word.",
 		"It runs this:\n```\ngit push\n```\nIt checks no other branch.", "It runs this:\n```\ngit push\nIt checks no other branch.",
 		"A menos\nque falle, corre antes.", "It runs `go`,not`rm`.", "It runs this:\n````\n```\nIt does not stop.\n```",
+		"It runs this:\n    ```\nIt checks no other branch.\n    ```", "It runs this:\n``\nIt checks no other branch.\n``",
+		"```go``` runs it.\nIt checks no other branch.\n```", "It keeps the `old\nand no other` one.",
 	} {
 		if v := described(t, d); v.Refused() {
 			t.Errorf("%q: a limit outside code was missed: %v", d, v.Reasons)
@@ -203,6 +208,7 @@ func TestTheCodeSpansOfALine(t *testing.T) {
 		"`a` and `b`":               {"a", "b"},
 		"``a `b` c`` d":             {"a `b` c"},
 		"` a` b`":                   nil,
+		"`a ` b":                    nil,
 		"a ` sign and a ` key":      nil,
 		"```a`` b` c```":            {"a`` b` c"},
 		"`a``b`":                    {"a``b"},
@@ -431,6 +437,23 @@ func TestATasksNumberAndATasksAmount(t *testing.T) {
 		"Is every task 5 days\u2010old report in?":                  true,
 		"Is task 5 percent\u2011encoded?":                           true,
 		"Are tasks #5.2 done?":                                      true,
+		"Do I give the review task 50%?":                            false,
+		"The review task 50%. Go on?":                               false,
+		"Should the review task 50%–60 % of the day stay?":          false,
+		"Should I give the review task 50 PERCENT of the day?":      false,
+		"Should each TASK 10 minutes long be split?":                false,
+		"Is every TASK 5 WEEK report in?":                           true,
+		"Retry TASK 5\n% done so far: 40. Go on?":                   true,
+		"Retry task 5\r% done so far: 40. Go on?":                   true,
+		"Retry task 5\u2028% done so far: 40. Go on?":               true,
+		"Should I give the tasks 1.000 rows each?":                  false,
+		"¿Doy a las tareas 10.000 filas?":                           false,
+		"¿Doy a las tareas 500 a 1,000 filas?":                      false,
+		"¿Cierro la tarea 5.1234?":                                  true,
+		"¿Cierro la tarea 1.5mesa?":                                 true,
+		"¿Le doy a la tarea 1,25GB?":                                false,
+		"La tarea 10 minutos, ¿la parto?":                           false,
+		"Are tasks  5 and 6 done?":                                  true,
 	} {
 		v := every(t).Check(ask(q, keep, move))
 		if v.Refused() != refused {
@@ -452,6 +475,11 @@ func TestEachUnitMakesAnAmount(t *testing.T) {
 			if v := every(t).Check(ask(q, keep, move)); v.Refused() {
 				t.Errorf("%q was refused: %q", q, v.Reasons)
 			}
+		}
+	}
+	for _, end := range ";:!]\"'”’»*`—" {
+		if q := "Is the review task 50%" + string(end); every(t).Check(ask(q, keep, move)).Refused() {
+			t.Errorf("%q was refused", q)
 		}
 	}
 	for unit := range strings.FieldsSeq("time vez attempt try retry intento min millisecond second minute hour day week month year milisegundo segundo minuto hora dia día semana mes año") {
@@ -491,6 +519,9 @@ func TestCodeHoldsNoTagAndNoAsk(t *testing.T) {
 			t.Errorf("%q gave %q, want one reason of %s", q, v.Reasons, rule)
 		}
 	}
+	if v := r.Check(ask("[`Risks`] Which job should run first?", keep, move)); !strings.Contains(strings.Join(v.Reasons, ""), "[`Risks`]") {
+		t.Errorf("the reason %q does not quote the tag as written", v.Reasons)
+	}
 }
 
 // A title quoted with its question mark, and a link's escaped query, are no
@@ -508,6 +539,10 @@ func TestAQuotedTitleIsNoSecondAsk(t *testing.T) {
 		`Should the page **"Ready?"** stay?`, `Is it "Delete?", "Keep?" or "Drop"?`, "Should I open /login?https://example.com/a first?",
 		"هل نبقي العنوان «جاهز؟»، كما هو؟", "Should the page 'Don't go?' stay?", "Behalten wir „Fertig?“ so?", `Is it ("Ready?") for now?`,
 		"Should I open <https://example.com/a?&b=1> first?", "Should I open [`the page`](/list?-x) first?",
+		"Should I open /list?&page= first?", `Should the title "5 jobs?" stay?`, `¿Dejo el título "¿Listo?" en la página?`, `Should the button say "Really??" from now on?`,
+		"『準備？』という題のままにしますか？", "Behalten wir ‚Fertig?‘ so?", "Zostawiamy „Gotowe?” na stronie?", "Behåller vi ”Klar?” som titel?",
+		"Behåller vi »Klar?» som titel?", "Houden we ‚Klaar?’ als titel?", "Behåller vi ’Klar?’ som titel?", "Should the page ‘Don’t go?’ stay?",
+		"标题用“准备好了？”，还是别的？", "「準備？」、「完了？」のどちらにしますか？", "هل العنوان «جاهز؟»؟", "今すぐ進めますか？？", "Merge it now???",
 	} {
 		if v := r.Check(ask(q, keep, move)); v.Refused() {
 			t.Errorf("%q was refused: %v", q, v.Reasons)
@@ -527,7 +562,8 @@ func TestAQuotedTitleIsNoSecondAsk(t *testing.T) {
 		"Open https://example.com/a?b=1?'Now'?", "Is a/b?&Or c?", "Drop /?= or keep it?", "Which page?/list?page=2 or /new?", "Ready?./list?page=2 and then go on?", "Ship it now?' or hold it?", `Ship it now?", or hold it?`, `Is the "Ready" page done?" or not?`, `Is the "Ready"page done?" or not?`,
 		"Don't ship it now?' or hold it?", "Pick one](ship-it?,hold-it?) now?", "Pick [](ship-it?,hold-it?) now?", "Is it \"ready?\"\n\nor should it wait?",
 		"Ship it now?» or hold it?", "Ship it now?” or hold it?", "準備しますか？」と待ちますか？",
-		`"Should it run first?" - Or should it wait?`, `Is the title "Ready?"; should it go?`, "« On le lance ? »\u00a0Ou on attend ?"} {
+		`"Should it run first?" - Or should it wait?`, `Is the title "Ready?"; should it go?`, `Do I drop the " sign now?" or not?`, `Is the 5"x page done?" or not?`,
+		`Is it "done."then ready?" or not?`, `Is it "done,"then ready?" or not?`, `Is it "done)"then ready?" or not?`, `Is it "done…"then ready?" or not?`, "« On le lance ? »\u00a0Ou on attend ?"} {
 		if v := r.Check(ask(q, keep, move)); len(v.Reasons) != 1 || !strings.HasPrefix(v.Reasons[0], OneAsk) {
 			t.Errorf("%q gave %q, want one reason of %s", q, v.Reasons, OneAsk)
 		}
