@@ -126,19 +126,22 @@ What each rule reads:
 
 - *Identifiers*: a requirement's, a decision's or a task's, `task 5.2` and
   `tarea 5.2` alike, in code as well. Several tasks are named by a decimal
-  number, a range or a list, `tasks 5 and 6`. A percentage and a number of
-  thousands, `10,000`, are amounts. So is a range or a decimal number after
-  `tasks`, a number or a range after `each task`, `every task` or `cada tarea`,
-  or a number after `la tarea` or `esta tarea`, before a unit of time or size,
-  `times`, `attempts`, `tries` or `retries`; after `tasks`, before `at a time`
-  too.
-- *Section tags*: bracketed text, save a link's, a checkbox and brackets in
-  code. Brackets around a code span are a tag; those inside one are code.
+  number, a range or a list, `tasks 5 and 6`. Numbers joined by a dash, `to`,
+  `through` or `or` are a range; those joined by a comma, `and` or `&` are a
+  list. A percentage and a number of thousands, `10,000`, are amounts. So is a
+  range or a decimal number after `tasks`, a number or a range after `each task`,
+  `every task` or `cada tarea`, or a number after `la tarea` or `esta tarea`,
+  before a unit of time (`ms`, `min`, `mins` or a whole word), a size in `KB`,
+  `MB`, `GB` or `TB`, `times`, `attempts`, `tries` or `retries`; after `tasks`,
+  before `at a time` too. The Spanish words for these count alike.
+- *Section tags*: bracketed text, save a markdown link's text, a checkbox and
+  brackets in code. Brackets around a code span are a tag; those inside one are code.
 - *Asks*: question marks that end a sentence, save those in a link's address, in
   code or closing a quoted title. They close a title only where the sentence
   plainly goes on after the quote, with a small letter, a comma, a question mark
   or a letter that joins a Japanese quote; anywhere else they are an ask.
-- *Limits*: every option's description, in any language, states what it does not
+- *Consequences and limits*: every option has a description, which, in any
+  language, states what it does not
   do or protect against with one of these words, or a contraction in `n't`: not,
   no, never, none, nothing, nobody, neither, nor, only, unless, except, without,
   cannot, but, until, still, limit, limits, limited; nunca, jamás, nada, nadie,
@@ -146,7 +149,8 @@ What each rule reads:
   salvo, excepto, hasta, pero, a menos que, todavía, límite, límites, limita,
   limitan, limitado, limitada, limitados, limitadas. They count as whole words,
   with or without their accents, and not inside code. A limit in other words
-  comes back once: the reason names the options and lists the words.
+  is returned as a missing one: the reason names the options and lists the words,
+  so one rewrite is enough.
 
 Code is a span within one line, with no space just inside its backticks, or a block
 between two fences of backticks set at most three spaces in.
@@ -256,8 +260,8 @@ marking the window unclean, and the version it records is the digest of the
 engine's own package and of the routine policy, so a change to either returns
 the engine to shadow. A change to the floor, to this hook or to what the floor
 reads a call with restarts its trial and would leave a live switch on; the
-rest of what it decides through (the parser and the routine classes' matcher)
-is not counted ([live-switch.md](live-switch.md#what-a-changed-check-is)). A call
+rest of what it decides through (the parser, the routine classes' matcher and
+the reader of a question's commands) is not counted ([live-switch.md](live-switch.md#what-a-changed-check-is)). A call
 that could read no policy records nothing there, and its engine is not live.
 Once the switch is on for a session's program the hook answers the harness
 with the engine's decision, allow, deny or ask; a question the question check
