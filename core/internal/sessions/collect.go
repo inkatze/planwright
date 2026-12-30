@@ -31,6 +31,14 @@ type Worktrees interface {
 
 var errUnread = errors.New("its line of the registry cannot be taken in, so nothing is judged of it")
 
+// lineLost is why a finished worker is left whose line cannot be taken in. The
+// looks at one are counted under its id after lineLooks, apart from the others:
+// no worker's id holds a space.
+const (
+	lineLost  = "its line of the registry is missing or cannot be read"
+	lineLooks = "line "
+)
+
 // Collector retires the workers whose work is proven dead, on an interval.
 type Collector struct {
 	Store   *store.Store
@@ -95,7 +103,9 @@ func (c *Collector) Pass(ctx context.Context) (err error) {
 				return errors.Join(err, stop)
 			}
 			one := errUnread
-			if !slices.Contains(unread, w.ID) {
+			if slices.Contains(unread, w.ID) {
+				one = errors.Join(one, c.lost(ctx, w))
+			} else if one = c.Store.ForgetCandidate(ctx, lineLooks+w.ID); one == nil {
 				one = c.consider(ctx, w)
 			}
 			if one != nil {
@@ -104,6 +114,24 @@ func (c *Collector) Pass(ctx context.Context) (err error) {
 		}
 	}
 	return err
+}
+
+// lost logs a worker whose line of the registry is not taken in and whose
+// recorded process has exited, and reports it to its owner after every
+// RaiseAfter looks: a registry just being written is read again by then. Its
+// line may name a process that runs, so nothing is ended or removed.
+func (c *Collector) lost(ctx context.Context, w store.Worker) error {
+	if state, err := c.process(ctx, w); err != nil || state != proc.Exited {
+		return err
+	}
+	if err := c.Store.LogCollection(ctx, w.ID, store.LeftAlone, lineLost); err != nil || !c.Live {
+		return err
+	}
+	n, err := c.Store.CountCandidate(ctx, lineLooks+w.ID, lineLost)
+	if err != nil || n%max(1, c.RaiseAfter) != 0 {
+		return err
+	}
+	return c.report(ctx, w, lineLost)
 }
 
 // consider judges one worker and does what the judgement calls for.
@@ -577,7 +605,12 @@ func (c *Collector) leave(ctx context.Context, w store.Worker, reason string) er
 	if err != nil || (n-1)%max(1, c.RaiseAfter) != 0 {
 		return err
 	}
-	_, err = c.Store.RaiseAbout(ctx, c.Routing, collection+":"+w.ID+":"+rand.Text(), w.ID,
+	return c.report(ctx, w, reason)
+}
+
+// report tells a worker's owner why it was left.
+func (c *Collector) report(ctx context.Context, w store.Worker, reason string) error {
+	_, err := c.Store.RaiseAbout(ctx, c.Routing, collection+":"+w.ID+":"+rand.Text(), w.ID,
 		fmt.Sprintf("The worker %s was left alone by the collection of dead work: %s.", w.ID, reason))
 	return err
 }

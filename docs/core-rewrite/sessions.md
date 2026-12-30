@@ -94,7 +94,9 @@ gone owner.
 
 A registered worker whose line of the registry is missing or cannot be read is
 not judged in that look. As an owner it is unclear, not gone, and a worktree it
-works in is held.
+works in is held. Where its recorded process has exited, each such look is
+logged, and its owner is told after every `core_collection_raise_after` of them.
+It is never ended for that: its line may name a process that runs.
 
 Age, silence and a loaded host are not evidence. A worker something speaks
 against but nothing proves dead is reported to its owner with the reason, left

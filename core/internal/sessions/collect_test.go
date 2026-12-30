@@ -722,7 +722,7 @@ func TestAWorkerWithNoLineIsNotJudged(t *testing.T) {
 		if err := y.c.Pass(t.Context()); !errors.Is(err, errUnread) {
 			t.Errorf("live %t: the pass ended with %v", live, err)
 		}
-		if got, err := y.s.Collections(t.Context(), y.clock.Now()); err != nil || len(got) != 0 {
+		if got, err := y.s.Collections(t.Context(), y.clock.Now()); err != nil || len(got) != 1 || got[0].Outcome != store.LeftAlone || got[0].Reason != lineLost {
 			t.Errorf("live %t: logged %+v, %v", live, got, err)
 		}
 	}
@@ -732,6 +732,57 @@ func TestAWorkerWithNoLineIsNotJudged(t *testing.T) {
 	y.must(y.s.Retire(t.Context(), "w"))
 	if got, err := b.shim.Sync(t.Context(), y.s, true); err != nil || len(got) != 0 {
 		t.Errorf("a retired worker with no line is unread: %v, %v", got, err)
+	}
+}
+
+// REQ-F1.5: a finished worker whose line stays unread is reported to its owner
+// after the configured number of looks, and again after as many, and is never
+// ended. One that runs, or whose process is not known, is not. These looks are
+// counted apart from those at a worker that is judged.
+func TestAFinishedWorkerWhoseLineIsLostIsReported(t *testing.T) {
+	r := newRepo(t)
+	r.write("tracked", "changed")
+	s, runs := start(t, r.worktree, "w", "stray"), start(t, t.TempDir(), "v", alone)
+	y := newYard(t, &r, s, runs)
+	y.worker("w", "mc", r.worktree, s)
+	y.worker("v", "mc", "", runs)
+	y.worker("bare", "mc", "", nil)
+	s.exit(t)
+	unread := true
+	y.c.Sync = func(context.Context, ...string) ([]string, error) {
+		if unread {
+			return []string{"w", "v", "bare"}, nil
+		}
+		return nil, nil
+	}
+	told := 0
+	look := func(want int, why string) {
+		t.Helper()
+		y.clock.Advance(y.c.Interval)
+		if err := y.c.Pass(t.Context()); errors.Is(err, errUnread) != unread || (!unread && err != nil) {
+			t.Errorf("the pass ended with %v", err)
+		}
+		if got, err := y.s.Collections(t.Context(), y.clock.Now()); err != nil || len(got) != 1 || got[0].Session != "w" ||
+			got[0].Outcome != store.LeftAlone || !strings.Contains(got[0].Reason, why) {
+			t.Errorf("logged %+v, %v, want %q", got, err, why)
+		}
+		got := y.reports()
+		if len(got) != want || (want > told && !strings.Contains(got[want-1].Item.Body, why)) {
+			t.Errorf("reported %+v, want %d, a new one of %q", got, want, why)
+		}
+		told = want
+	}
+	for _, want := range []int{0, 0, 1, 1, 1, 2, 2} {
+		look(want, "its line of the registry is missing or cannot be read")
+	}
+	unread = false
+	look(3, "uncommitted changes")
+	unread = true
+	for _, want := range []int{3, 3, 4} {
+		look(want, "its line of the registry is missing or cannot be read")
+	}
+	if !alive(s.ids[1]) || !alive(runs.ids[0]) || len(y.host.sent) != 0 || !present(r.worktree) || y.state("w") != store.LiveState {
+		t.Error("a worker whose line is lost was touched")
 	}
 }
 
