@@ -342,8 +342,10 @@ func panelRun(ctx context.Context, tx *sql.Tx, w *PanelWorker) error {
 }
 
 func (p *panelRead) readItems(ctx context.Context) error {
-	// A prompt read and not answered still holds its worker.
-	waiting, err := items(ctx, p.tx, `(state IN ('queued','delivered') AND kind IN ('prompt','question','result','failure'))
+	// A prompt read and not answered still holds its worker. An outcome is shown
+	// in sessions, its request's holder first, until a push is owed for it.
+	waiting, err := items(ctx, p.tx, `(state IN ('queued','delivered') AND (kind IN ('prompt','question','result','failure','request','follow-up','thread')
+		OR (kind='outcome' AND pushed IS NOT NULL)))
 		OR (state='read' AND kind='prompt')`)
 	if err != nil {
 		return err

@@ -3,9 +3,13 @@ package panel
 import (
 	"bytes"
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"go/ast"
+	"go/parser"
+	"go/token"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -554,6 +558,130 @@ func TestEveryItemWaitingOnTheOperatorHasALine(t *testing.T) {
 		"waiting|A report for you to read, from Add the widget|",
 		"waiting|Something stopped before it was done, and needs a look: Add the widget|",
 		"waiting|Something stopped before it was done, and needs a look: Add the widget|")
+}
+
+// neverTheOperators are the kinds of inbox item that do not wait on the
+// operator, and why. Every other kind has a line.
+var neverTheOperators = map[store.Kind]string{
+	store.KindMessage:    "a session's message reaches the operator only when they ask for it",
+	store.KindAnswer:     "an answer is for the session that asked",
+	store.KindEscalation: "the escalation hub's; the item it raises is pushed to the operator itself",
+}
+
+// kindsOf are the kinds of inbox item package store declares, read from its
+// source so that one added there is held to a line too.
+func kindsOf(t *testing.T) []store.Kind {
+	t.Helper()
+	files, err := filepath.Glob("../store/*.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var kinds []store.Kind
+	for _, file := range files {
+		if strings.HasSuffix(file, "_test.go") {
+			continue
+		}
+		parsed, err := parser.ParseFile(token.NewFileSet(), file, nil, parser.SkipObjectResolution)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ast.Inspect(parsed, func(n ast.Node) bool {
+			spec, is := n.(*ast.ValueSpec)
+			if !is {
+				return true
+			}
+			isKind := func(e ast.Expr) bool {
+				id, named := e.(*ast.Ident)
+				return named && id.Name == "Kind"
+			}
+			for _, v := range spec.Values {
+				if c, called := v.(*ast.CallExpr); called && isKind(c.Fun) {
+					v = c.Args[0]
+				} else if !isKind(spec.Type) {
+					continue
+				}
+				lit, is := v.(*ast.BasicLit)
+				if !is {
+					t.Fatalf("%s declares a kind that is no literal", file)
+				}
+				text, err := strconv.Unquote(lit.Value)
+				if err != nil {
+					t.Fatal(err)
+				}
+				kinds = append(kinds, store.Kind(text))
+			}
+			return true
+		})
+	}
+	for _, k := range []store.Kind{store.KindPrompt, store.KindRequest} {
+		if !slices.Contains(kinds, k) {
+			t.Fatalf("the kinds read from the store's source are %q", kinds)
+		}
+	}
+	return kinds
+}
+
+// REQ-C1.9: whatever kind of item the operator is left with has a line, and
+// only a prompt's asks for a yes.
+func TestEveryKindOfItemTheOperatorCanOwnHasALine(t *testing.T) {
+	t.Parallel()
+	for _, kind := range kindsOf(t) {
+		t.Run(string(kind), func(t *testing.T) {
+			t.Parallel()
+			f := newFixture(t)
+			db, err := sql.Open("sqlite", filepath.Join(f.dir, "core.db"))
+			f.must(err)
+			defer db.Close()
+			_, err = db.ExecContext(t.Context(), `INSERT INTO inbox_items (id,kind,program,source,owner,body,at,pushed,refers)
+				VALUES ('it',?,'alpha','core',?,'{}',1,1,?)`, kind, store.Operator, "acme/widgets#7"+head)
+			f.must(err)
+			got := f.lines(unjoined{})
+			if why, never := neverTheOperators[kind]; never {
+				if len(got) != 0 {
+					t.Errorf("%s, and has the lines %q", why, got)
+				}
+				return
+			}
+			if len(got) != 1 {
+				t.Fatalf("the operator's item of kind %s has the lines %q", kind, got)
+			}
+			if strings.Contains(got[0], "Your yes is needed") != (kind == store.KindPrompt) {
+				t.Errorf("an item of kind %s reads %q", kind, got[0])
+			}
+		})
+	}
+}
+
+// REQ-E1.19: the request items raised about one request share a line, and the
+// repeated reminder of all that are overdue has its own.
+func TestARequestThatWaitsHasOneLine(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	rt, l := store.Routing{Timer: 10 * time.Minute}, store.Ledger{Mode: store.LedgerLive, MaxChars: 600, PerMessage: 3, Overdue: 24 * time.Hour}
+	f.must(f.RegisterSelf(t.Context(), store.Session{ID: "mc", Type: call.MissionControl, Program: "alpha"}))
+	f.runs("mc")
+	for _, words := range []string{"Rename the widget.", "Drop the old page."} {
+		_, err := f.Capture(t.Context(), rt, l, store.Arrival{Session: "mc", Sender: store.Operator, Kind: store.FromOperator, Words: words})
+		f.must(err)
+	}
+	raise := func(after time.Duration) {
+		t.Helper()
+		f.clk.Advance(after)
+		f.must(f.RaiseRequests(t.Context(), rt, l))
+		_, err := f.Escalate(t.Context(), rt)
+		f.must(err)
+	}
+	at := f.clk.Now()
+	raise(l.Overdue)
+	raise(rt.Timer)
+	want := []string{
+		"waiting|A request is still open and needs a look: req-1|",
+		"waiting|A request is still open and needs a look: req-2|",
+	}
+	equal(t, f.lines(unjoined{}), want...)
+	f.clk.Set(at.Add(l.Overdue))
+	raise(l.Overdue)
+	equal(t, f.lines(unjoined{}), append(want, "waiting|One or more requests are open past their time, and need a look|")...)
 }
 
 func TestAnItemIsTheOperatorsOnceItsHolderNoLongerRuns(t *testing.T) {

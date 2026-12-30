@@ -149,7 +149,15 @@ func (l *Lines) Read(ctx context.Context, program string) ([]Line, error) {
 	for _, q := range r.Questions {
 		add(Line{Kind: Waiting, Text: say.question(q.Text, asker(q, units))})
 	}
+	raised := map[string]bool{}
 	for _, it := range r.Waiting {
+		// One request can be raised, overdue and past its date.
+		if it.Kind == store.KindRequest && it.Refers != "" {
+			if raised[it.Refers] {
+				continue
+			}
+			raised[it.Refers] = true
+		}
 		for _, text := range say.waiting(it, units) {
 			add(Line{Kind: Waiting, Text: text})
 		}
@@ -564,6 +572,17 @@ func (say speaker) waiting(it store.Item, units []*unit) []string {
 			return []string{"Something stopped before it was done, and needs a look: " + who}
 		}
 		return []string{"A report for you to read, from " + who}
+	case store.KindRequest:
+		if id := say.plain(it.Refers, titleMax); id != "" {
+			return []string{"A request is still open and needs a look: " + id}
+		}
+		return []string{"One or more requests are open past their time, and need a look"}
+	case store.KindFollowUp:
+		return []string{"A follow-up is due and needs a look"}
+	case store.KindOutcome:
+		return []string{"There is news of a request for you to see"}
+	case store.KindThread:
+		return []string{"A message about a request is there for you to read"}
 	}
 	return say.asks(it, who, units)
 }
