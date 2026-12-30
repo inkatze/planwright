@@ -55,7 +55,7 @@ type Collector struct {
 	// never evidence.
 	Idle time.Duration
 	// Live is the session path's switch. Off, a pass touches no worker and tells
-	// no owner. It takes the registry in, keeps its counts and its log, and
+	// no owner. It takes the registry in, keeps its log, counts no look, and
 	// records when it saw a worker's process run.
 	Live bool
 	// Home gives a program's home, which keeps the files of a removed
@@ -451,9 +451,9 @@ func (c *Collector) collect(ctx context.Context, id string) error {
 	}
 	ender.Told = func(ctx context.Context, running []proc.Info) error { return c.told(ctx, *w, running) }
 	left, err := ender.End(ctx, w.ID, w.Processes)
-	// Whatever comes now, the pass's time running out included, the log says
-	// what still runs of a retired worker, and where the files of a removed
-	// worktree are.
+	// Once a worker is found retired, the line that says so is written also when
+	// the pass's time has run out. So is the one that says where the files of a
+	// removed worktree are.
 	logs := context.WithoutCancel(ctx)
 	if moved != "" {
 		// No later pass looks at a retired worker.
@@ -566,8 +566,8 @@ func (c *Collector) takenIn(ctx context.Context, id string) error {
 // moved takes the worker's line of the registry in again, and says why the
 // worker is no longer the one that was judged, "" when it is. A kill switch
 // thrown since the pass began ends it here. A worker on record as retired is
-// said to be, whatever else fails: no later pass looks at it. What failed comes
-// with that.
+// said to be, whatever else fails but the store's own answer: no later pass
+// looks at it. What failed comes with that.
 func (c *Collector) moved(ctx context.Context, was store.Worker) (string, error) {
 	unknown := c.takenIn(ctx, was.ID)
 	now, err := c.Store.Worker(ctx, was.ID)

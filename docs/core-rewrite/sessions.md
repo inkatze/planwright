@@ -117,16 +117,18 @@ stops when it no longer holds:
    under a terminal multiplexer, and another session's own process that carries
    the worker's handle or none. Each is left with all below it but the worker's
    recorded process: it is named, as one that will not end is, and the
-   collection stops there. Of one that has exited meanwhile, what still runs
-   below it is named.
+   collection stops there. Of one left for what runs under it that has exited
+   meanwhile, what still runs below it is named.
 
    Some processes only their handle shows to be the worker's: they are neither
    in the recorded process's group from while it ran nor below that process or
-   one of that group. Such a process is left the same way while anything below it
-   leads a process group of its own, does not carry that handle, cannot be read,
-   is a program's runner or loop, or is left itself: a server hands its handle to
-   every session opened in it. One below it that an earlier pass told to end does
-   not count. Nor does one that cannot be read, is no runner or loop and no other
+   one of that group. Such a process, and one only an earlier pass's telling shows
+   to be the worker's, is left the same way while anything below it leads a
+   process group of its own, does not carry that handle, cannot be read, is a
+   program's runner or loop, or is itself left for what runs under it: a server
+   hands its handle to every session opened in it. One below it that an earlier
+   pass told to end does not count, unless it is itself left for what runs under
+   it. Nor does one that cannot be read, is no runner or loop and no other
    session's own process, and is in the group of the process that started it: a
    session opened in a server leads a group of its own, so this one is taken for
    a part of the process that started it and ended with that.

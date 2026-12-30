@@ -21,7 +21,7 @@ import (
 const HandleVar = "PLANWRIGHT_WORKER_HANDLE"
 
 // ErrOwnProcess is a request to end processes the caller is one of, or runs
-// under one that would be left.
+// under one that would be ended or left.
 var ErrOwnProcess = errors.New("sessions: the processes to end or to leave include the caller's own")
 
 // poll is how often processes told to end are read again.
@@ -344,9 +344,9 @@ func spared(all []proc.Info, children map[int][]proc.Info, keep map[proc.ID]bool
 
 // shared are the pids of the processes that may be shared and have one under
 // them that is foreign there, with what foreign says of it, or one that is held
-// itself. A server many share,
-// a terminal multiplexer say, carries the handle of the worker that happened to
-// start it, and what others run in it may carry that handle too.
+// itself. A server many share, a terminal multiplexer say, carries the handle of
+// the worker that happened to start it, and what others run in it may carry that
+// handle too.
 func shared(all []proc.Info, children map[int][]proc.Info, may func(proc.Info) bool, foreign func(under, p proc.Info) string) map[int]string {
 	out, asked := map[int]string{}, map[int]bool{}
 	var holds func(top, p proc.Info) string
@@ -380,7 +380,7 @@ func shared(all []proc.Info, children map[int][]proc.Info, may func(proc.Info) b
 		}
 		under := within(all, children, nil, func(q proc.Info) bool { return q.PID == p.PID })
 		if i := slices.IndexFunc(all, func(q proc.Info) bool { return under[q.PID] && out[q.PID] != "" }); i >= 0 {
-			out[p.PID] = fmt.Sprintf("pid %d under it is left", all[i].PID)
+			out[p.PID] = fmt.Sprintf("pid %d under it has something under it that is not known to be the worker's alone", all[i].PID)
 		}
 	}
 	return out
@@ -412,8 +412,8 @@ func within(all []proc.Info, children map[int][]proc.Info, recorded []store.Proc
 }
 
 // belowExited gives the topmost running processes that are left below one of
-// holding that has exited, each with what that one was left for: nothing else
-// would name them.
+// holding that has exited, each with what that one was left for: otherwise most
+// would be named by nothing.
 func belowExited(all []proc.Info, byPID map[int]proc.Info, holding map[int]string, left map[int]bool) map[int]string {
 	out := map[int]string{}
 	for _, p := range all {
