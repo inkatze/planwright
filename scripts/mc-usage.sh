@@ -13,7 +13,7 @@ unset CDPATH
 
 prog=mc-usage
 script_dir=$(cd "$(dirname "$0")" && pwd) || exit 2
-for lib in echo-safety.sh mc-lib.sh lock-lib.sh; do
+for lib in echo-safety.sh mc-lib.sh lock-lib.sh launch-rules-lib.sh; do
   if [ ! -r "$script_dir/$lib" ]; then
     printf '%s\n' "$prog: $lib is missing or unreadable (broken install)" >&2
     exit 2
@@ -25,6 +25,8 @@ done
 . "$script_dir/mc-lib.sh" || exit 2
 # shellcheck source=scripts/lock-lib.sh
 . "$script_dir/lock-lib.sh" || exit 2
+# shellcheck source=scripts/launch-rules-lib.sh
+. "$script_dir/launch-rules-lib.sh" || exit 2
 
 # A queued launch the launcher refuses for a reason that may pass (a held
 # name, the admission gate), or a queued resume that fails, is tried at this
@@ -33,7 +35,7 @@ done
 MAX_ATTEMPTS=3
 
 usage() {
-  mc_usage_fail "usage: mc-usage.sh [watch] [--program <p>] [--now <epoch>] | held --program <p> [--now <epoch>] | list|report --program <p> | drain --program <p> [--now <epoch>] | enqueue --program <p> (--kind <k> --scope <s> --brief <file> [--backend <b>] [--cwd <dir>] [--repo <dir>] [--rules <scope>]... | --resume <session> [--brief <file>]) | drop --program <p> <id> (mc-usage.sh --help)"
+  mc_usage_fail "usage: mc-usage.sh [watch] [--program <p>] [--now <epoch>] | held --program <p> [--now <epoch>] | list|report --program <p> | drain --program <p> [--now <epoch>] | enqueue --program <p> (--kind <k> --scope <s> --brief <file> [--backend <b>] [--cwd <dir>] [--repo <dir>] [--rules <scope>]... [--goal <goal>] [--reason <words>] | --resume <session> [--brief <file>]) | drop --program <p> <id> (mc-usage.sh --help)"
 }
 
 help_text() {
@@ -158,10 +160,14 @@ Usage:
       1 printing `clear` when none is left
   mc-usage.sh enqueue --program <p> --kind <k> --scope <s> --brief <file>
                       [--backend <b>] [--cwd <dir>] [--repo <dir>] [--rules <scope>]...
+                      [--goal <goal>] [--reason <words>]
   mc-usage.sh enqueue --program <p> --resume <session> [--brief <file>]
       queue a launch (the launcher's own arguments) or a resume (of a
       stream-json session the program launched, its brief at most 64 KiB);
-      prints queued<TAB><id>
+      prints queued<TAB><id>. Once the core's launch rules are switched on
+      (docs/core-rewrite/launch-rules.md) a launch they would refuse for its
+      purpose is not queued; one that is queued is replayed with the goal or
+      reason it was queued with and not asked for one again
   mc-usage.sh list --program <p>
       entry<TAB><id><TAB>launch|resume<TAB><trigger><TAB><scope|session>
   mc-usage.sh drop --program <p> <id>
@@ -189,7 +195,8 @@ before releasing one, so launches stay held past the reset, and with no
 hold before it drains), a drain
 refused under a hold, or a
 blocked daemon gate (watch, drain); 2 usage, or a broken install; 3 the
-program is not configured, or no such entry (drop). Exit 1 is both clear
+program is not configured, or no such entry (drop); 4 the core's launch
+rules hold the launch, so it is not queued (enqueue). Exit 1 is both clear
 and a failure, so a caller reads clear only from the printed `clear`.
 
 Portable bash 3.2 / BSD tooling.
@@ -231,6 +238,11 @@ while [ $# -gt 0 ]; do
       esac
       shift 2
       ;;
+    --goal | --reason)
+      [ $# -ge 2 ] || usage
+      launch_purpose_arg "$1" "$2" || mc_usage_fail "$lr_why"
+      shift 2
+      ;;
     *)
       args+=("$1")
       shift
@@ -238,6 +250,9 @@ while [ $# -gt 0 ]; do
   esac
 done
 [ -n "$program" ] || usage
+if launch_purpose_given; then
+  [ "$verb" = enqueue ] && [ -z "$resume" ] || usage
+fi
 mc_now_arg "$now"
 mc_require_program "$program"
 runtime=$(mc_runtime "$program") || mc_fail "cannot create the runtime directory for '$program'"
@@ -932,6 +947,11 @@ drain() {
         for r in $(field "$e/entry" rules); do
           [ "$r" = - ] || set -- "$@" --rules "$r"
         done
+        for k in goal reason reason-held; do
+          v=$(field "$e/entry" "$k")
+          [ "$v" = - ] || [ -z "$v" ] || set -- "$@" "--$k" "$v"
+        done
+        set -- "$@" --queued "$id"
         origin=$(field "$e/entry" origin)
         dr_errf=$(mktemp "$udir/.launch.err.XXXXXX") || {
           noted kept "$id" "cannot stage the launch"
@@ -1196,13 +1216,45 @@ case $verb in
         case $r in duty:* | repo:*) valid_scope "$r" && continue ;; esac
         mc_usage_fail "--rules takes a duty:<id> or repo:<name> rule scope"
       done
+      FH=$(mc_fleet_home) || mc_fail "cannot resolve the fleet home"
+      # One the launcher has no name for is refused by its replay.
+      eq_name=$(/bin/sh "$script_dir/mission-control-launch.sh" name --program "$program" --kind "$kind" --scope "$scope" 2>/dev/null </dev/null) || {
+        lr_mark="$FH/mission-control/launch-rules-live"
+        ! launch_rules_marked || mc_fail "cannot name the launch, which the core's launch rules would judge"
+        eq_name=''
+      }
+      set -- --program "$program" --kind "$kind" --scope "$scope"
+      # Where the launcher places it (launch_place, mission-control-launch.sh).
+      eq_branch=''
+      if [ -n "$cwd" ]; then
+        eq_branch=$(git -C "$cwd" symbolic-ref -q --short HEAD 2>/dev/null </dev/null) || eq_branch=''
+      else
+        case $scope in
+          *:*:*) ;;
+          *:task-*) eq_branch="planwright/${scope%:task-*}/task-${scope##*:task-}" ;;
+        esac
+      fi
+      [ -z "$eq_branch" ] || set -- "$@" --branch "$eq_branch" --dir "${cwd:-${repo:-$(pwd -P)}}"
+      [ -z "$eq_name" ] || launch_rules_judge queue "$FH" "$eq_name" "$@" || {
+        printf '%s\n' "$prog: $lr_why; nothing was queued" >&2
+        exit 4
+      }
+      # Its own words as they were given, else what it takes from its work. A
+      # goal the core judged is the one it keeps.
+      if launch_purpose_given; then
+        [ "${lr_first:-}" = admitted ] || lr_goal=$LP_GOAL
+        lr_reason=$LP_REASON lr_held=''
+      fi
     fi
     if [ -n "$brief" ]; then
       [ -f "$brief" ] && [ -r "$brief" ] && [ -s "$brief" ] || mc_usage_fail "--brief must name a readable, non-empty regular file"
     fi
     origin=$(pwd -P) || mc_fail "cannot resolve the current directory"
     case $origin in *[[:cntrl:]]*) mc_usage_fail "the current directory holds a control character" ;; esac
-    id=$(new_entry "$action" "$brief" "$kind" "$scope" "$backend" "$cwd" "$repo" "${rules# }" "$resume" "$origin") || exit 1
+    id=$(new_entry "$action" "$brief" "$kind" "$scope" "$backend" "$cwd" "$repo" "${rules# }" "$resume" "$origin" \
+      "goal${TAB}${lr_goal:--}
+reason${TAB}${lr_reason:--}
+reason-held${TAB}${lr_held:--}") || exit 1
     printf 'queued\t%s\n' "$id"
     ;;
   list)

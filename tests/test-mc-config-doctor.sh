@@ -37,9 +37,14 @@ tmp=$(cd "$tmp" && pwd -P) || exit 1
 
 # shellcheck source=tests/lib/mission-control-fixture.sh
 . "$here/lib/mission-control-fixture.sh"
+# shellcheck source=tests/lib/launch-rules-fixture.sh
+. "$here/lib/launch-rules-fixture.sh"
 
 tab=$(printf '\t')
 cfg() { mc_run mc-config.sh "$@"; }
+# besides_goals: what the last doctor run reported beside the goals list, which
+# the core reads and has cases of its own below.
+besides_goals() { printf '%s\n' "$OUT" | grep -v "^goals-list$tab\|^unknown${tab}goals-list$tab"; }
 layer="$adopter/planwright.yml"
 sum() { if [ -e "$1" ]; then cksum <"$1"; else echo absent; fi; }
 reset_mc_fixture
@@ -70,7 +75,8 @@ export PATH CRON_FIXTURE
 
 cfg doctor --program alpha
 expect_rc "doctor runs on a program on the shipped defaults" 0
-expect_eq "a program on the shipped defaults with no crontab is clean" "clean"
+# shellcheck disable=SC2015 # ok only prints
+[ -z "$(besides_goals)" ] && ok "a program on the shipped defaults with no crontab has nothing else to report" || fail "the shipped defaults report $(besides_goals)"
 
 sessions="$fleet/mission-control/sessions"
 mkdir -p "$sessions"
@@ -327,7 +333,8 @@ mlocal="$tmp/absent.yml"
 printf 'mission_control_programs: [drift]\nprogram_drift_repositories: [%s]\nprogram_drift_spec_root: %s/specs\nprogram_drift_home: %s\n' "$repo" "$repo" "$drift_home" >"$tracked"
 rm -f "$mlocal"
 cfg doctor --program drift
-expect_eq "REQ-A1.9: drift: no rules and no local layer is clean" "clean"
+# shellcheck disable=SC2015 # ok only prints
+[ -z "$(besides_goals)" ] && ok "REQ-A1.9: drift: no rules and no local layer reports no drift" || fail "drift: no rules and no local layer report $(besides_goals)"
 
 mc_run mc-rules.sh add drift --text "Mission control hands over to a fresh successor every time its context passes 50%." --subject handover --source "operator, fixture" --date 2026-01-01
 mc_run mc-rules.sh add drift --text "Keep mission_control_stall_window at 10m." --subject stall --source "operator, fixture" --date 2026-01-01
@@ -478,6 +485,25 @@ if [ "$sums_after" = "$sums_before" ]; then
   ok "REQ-A1.9: drift: the rule file and every layer are unchanged after the audit"
 else fail "drift: the audit changed a layer or the rules file; before: $sums_before; after: $sums_after"; fi
 rm -f "$mlocal" "$adopter/planwright.yml"
+
+# The goals list the launch rules read (core-rewrite REQ-G1.16).
+if rules_core; then
+  rules_installed "$tmp/install" || fail "fixture: the core was not installed"
+  cfg doctor --program drift
+  expect_rc "the doctor runs with no goals list" 0
+  expect_out "with no goals list the doctor says so" "goals-list${tab}none configured"
+  rules_goals "$tmp/goals" 'no such form'
+  cfg doctor --program drift
+  expect_rc "the doctor runs with a list that cannot be read" 0
+  expect_out "a list that cannot be read is unknown" "unknown${tab}goals-list${tab}the goals list: "
+  expect_no_out "and never none" "none configured"
+  rules_goals "$tmp/goals" fast-ci
+  cfg doctor --program drift
+  expect_rc "the doctor runs with a list that can be read" 0
+  expect_no_out "a list that can be read is no finding" "goals-list"
+else
+  printf '%s\n' "SKIP: no core built from this tree is staged (scripts/run-tests.sh stages one); the goals list was not read"
+fi
 
 cfg doctor --program gamma
 expect_rc "doctor on a program that is not configured" 3

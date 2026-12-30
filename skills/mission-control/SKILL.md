@@ -271,7 +271,11 @@ Launch, message, answer, retire; never hand the operator a per-session step.
   (a repository-changing one with the verification cadence),
   the rules in scope, the profile, the model tier and a deterministic name
   (work on an open PR takes `--pr <n>`, reusing the worktree holding its
-  branch); **retire** through its `retire`.
+  branch); **retire** through its `retire`. A worker, reviewer or ad-hoc
+  launch names the goal it moves (`--goal`, one on the operator's list) or
+  says why it moves none (`--reason`; their ask is one), once its work has none
+  recorded: never a goal it does not move. A signed spec's task starts through
+  an orchestrator, its brief naming the task, never by a launch of its own.
 - **Report** a PR as done, or its unit as finished, only once
   `scripts/mc-readiness.sh`'s `check` passes on its head; until then report
   what it names (a cadence gap or an unaudited cadence among them), never done.
@@ -358,7 +362,8 @@ the operator asks for runs by `scripts/mc-config.sh`'s `mode kickoff`:
 - `relay` — launch the kickoff session through the launcher (kind
   `ad-hoc`, scope `kickoff-<spec>`, or `kickoff-<spec>-a<n>[<letter>|-<word>]`
   for amendment `<n>`, its suffix lowercase, `--repo` the spec root's repository)
-  with the kickoff command for the spec as its brief, and relay each question it
+  with the kickoff command for the spec as its brief and their ask, in one
+  plain line, as its `--reason`, and relay each question it
   raises to the operator as an item. Every kickoff question is
   operator-only: answer it with the operator's own words, quoted, and never
   settle it from the record, a rule or the knowledge base, however sure the

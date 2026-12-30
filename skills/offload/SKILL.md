@@ -129,7 +129,11 @@ By the selected rung:
   `scripts/offload-dispatch.sh dispatch <backend> <file> --unit <id>`. The
   primitive resolves the launch tier, spawns the worker (tmux; a detached
   window, no impersonation path) or prints the exact launch command (print;
-  spawn deferred to the human) and emits the report.
+  spawn deferred to the human) and emits the report. Pass `--goal <name>`, a
+  goal on the operator's list the petition moves, or `--reason "<words>"`, why
+  it moves none (the operator's ask is one), in one line of your own plain
+  words, at most 1000 bytes, never pasted from the petition. Exit 7
+  is the launch rules' refusal, for want of either or of a signed task's dispatch: relay it.
 - **in-session** — there is no worker: the petition runs inline in this
   session, which step 2 should normally have caught. Confirm with the
   operator before treating an offload petition as inline work. This rung
@@ -139,16 +143,17 @@ By the selected rung:
   yourself if you want the inheritance on the record.
 - **A flight petition** on the tmux or print rung — run
   `scripts/flight-dispatch.sh dispatch <slug> --backend <rung> --ask-file
-  <file> --grounds-file <file> [--public-summary-file <file>] --home <home>`
+  <file> --grounds-file <file> [--public-summary-file <file>] --home <home>`,
+  with `--goal` or `--reason` as above,
   instead of `offload-dispatch.sh`, the files being the tower's own temp
   files, removed after it returns; the summary file goes in only when the
   petition carries one, and the ask is then kept private to the brief: it
-  counts live flights, mints the id, writes the worker brief, places the
+  mints the id, counts live flights, writes the worker brief, places the
   worktree, and emits the report, whose keys are its own (no `status` row;
   the script header lists them). Exit 3 with a `declined` line is the
   concurrency bound's decline: relay its re-ask line and dispatch nothing
   else. Exit 3 without one is the allocation admission gate withholding the
-  flight, named on stderr. Exits 2 and 4 placed nothing. A `failed` report
+  flight, named on stderr. Exits 2, 4 and 6 (the launch rules') placed nothing. A `failed` report
   naming a `worktree` left one holding a slot: relay it, and never re-dispatch
   the ask, which would place a second flight. The inputs are bounded: a slug
   matching `^[a-z0-9][a-z0-9-]*$` of at most 55 characters, grounds of one line

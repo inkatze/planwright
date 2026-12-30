@@ -81,8 +81,8 @@ A visual flight is one unit of repository-changing work with no spec bundle.
 The tower hands `/offload` a flight petition (the ask, the grounds line it
 stated, a slug, and the record's home), and `/offload` picks the smallest
 sufficient execution rung and places the flight through
-`scripts/flight-dispatch.sh`: it checks live flights against
-`max_parallel_units`, mints the flight id, writes the worker brief, and places
+`scripts/flight-dispatch.sh`: it mints the flight id, checks live flights
+against `max_parallel_units`, writes the worker brief, and places
 an isolated worktree on a `planwright/flight/<flight-id>` branch
 ([Conventions](conventions.md#flight-branches-tower-front-door-d-11)). The
 worker loads full doctrine, fires every in-run point a task does (its

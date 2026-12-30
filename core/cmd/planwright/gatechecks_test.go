@@ -99,7 +99,7 @@ func TestTheTwoGateChecksHaveNoSwitch(t *testing.T) {
 		}
 	}
 	slices.Sort(names)
-	if want := []string{"launch-check", "model-tiers"}; !slices.Equal(names, want) {
+	if want := []string{"launch-check", "launch-rules", "model-tiers"}; !slices.Equal(names, want) {
 		t.Errorf("the task registers %q, want %q", names, want)
 	}
 }

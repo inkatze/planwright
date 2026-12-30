@@ -19,13 +19,14 @@ import (
 // closedWindows is a store whose registered slices each recorded this
 // executable's own check, on the rules under the root returned, over a window
 // that has closed clean. The must-allow check passes and gives the digest of
-// the policy it was handed.
+// the policy it was handed, and no task is in flight.
 func closedWindows(t *testing.T, clk *clock.Fake) (dir, root string) {
 	t.Helper()
 	unheld(t)
 	old := mustAllowCheck
 	mustAllowCheck = func(_ string, routine *policy.Policy) (string, error) { return routine.Digest, nil }
 	t.Cleanup(func() { mustAllowCheck = old })
+	standsIn(t, nil, nil)
 	dir, m := switchStore(t, clk)
 	root = switchRoot(t)
 	for _, d := range []string{"config", "tests", "doctrine", "scripts/rule-block.sh", "scripts/spec-parse.sh"} {

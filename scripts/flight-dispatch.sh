@@ -64,10 +64,10 @@
 #       sweep stops the dispatch with exit 4 before anything is placed.
 #   flight-dispatch.sh dispatch <slug> --backend <tmux|print> --ask-file <file>
 #       --grounds-file <file> [--public-summary-file <file>] [--home pr|file]
-#       [--repo-root <dir>] [--attach-dry-run]
-#       Count the checkout's live flights against `max_parallel_units` under
-#       the checkout's flight lock, and in the same act mint the id, write the
-#       worker brief under the fleet home, and place the flight. At or over
+#       [--repo-root <dir>] [--attach-dry-run] [--goal <goal>] [--reason <words>]
+#       Mint the id, count the checkout's live flights against
+#       `max_parallel_units` under the checkout's flight lock, and in the same
+#       act write the worker brief under the fleet home and place the flight. At or over
 #       the bound nothing is placed: the decline and its re-ask path are
 #       reported and the exit is 3; there is no queue. `0` pauses flights, as
 #       it pauses a spec.
@@ -97,6 +97,14 @@
 #       (`--record-path`), which composes none of its own.
 #       --attach-dry-run (tmux) places the flight but prints the attach plan
 #       instead of launching; the placed worktree holds a slot like any other.
+#       --goal names the goal on the operator's list the flight moves and
+#       --reason why it moves none. Once the core's launch rules are switched
+#       on (docs/core-rewrite/launch-rules.md) and a goals list is set, a
+#       flight gives one, or takes that of the session dispatching it, and is
+#       refused with neither (exit 6). It is kept in the decision log, never
+#       in the brief, the worktree or the pull request. Under the same switch
+#       an ask that opens with an /execute-task line naming a signed spec's
+#       unfinished task is refused: /orchestrate starts it.
 #
 # A live flight is a registered, non-prunable flight worktree, known by its
 # `.claude/worktrees/flight-<id>` path or its `planwright/flight/*` branch (so a
@@ -165,7 +173,8 @@
 # with a `failed` and a `reask` line, and the stderr line names the placed
 # worktree, which holds a slot), or the tmux worker died at startup (the full
 # report, outcome failed-at-startup, then a `failed` line with the cause and a
-# `reask` line naming the `git worktree remove` that frees its slot).
+# `reask` line naming the `git worktree remove` that frees its slot); 6 the
+# core's launch rules hold it (nothing placed).
 #
 # Portable POSIX sh (the bash 3.2 floor); no eval; pathname expansion off.
 set -uf
@@ -196,6 +205,8 @@ ENVWRAP="$script_dir/fleet-dispatch-env.sh"
 MANIFEST_SKILL="$root_dir/skills/execute-task/SKILL.md"
 TEXT="$script_dir/flight-text.sh"
 COMMON="$script_dir/flight-common.sh"
+ECHO_SAFETY="$script_dir/echo-safety.sh"
+RULES="$script_dir/launch-rules-lib.sh"
 
 # The public summary's cap: a statement of the ask, never a second copy of it.
 PUBLIC_MAX=4096
@@ -220,13 +231,14 @@ usage: flight-dispatch.sh home [--repo-root <dir>]
        flight-dispatch.sh dispatch <slug> --backend <tmux|print> --ask-file <file>
            --grounds-file <file> [--public-summary-file <file>] [--home pr|file]
            [--repo-root <dir>] [--attach-dry-run]
+           [--goal <goal>] [--reason <words>]
 EOF
   exit 2
 }
 
 for _h in "$FLIGHT_ID" "$WORKTREE" "$STATE" "$CONFIG" "$ROOTS" \
   "$ALLOC" "$LADDER" "$FETCH" "$REGISTER" "$LIFECYCLE" "$ATTN" "$ENVWRAP" "$MANIFEST_SKILL" \
-  "$TEXT" "$COMMON"; do
+  "$TEXT" "$COMMON" "$RULES"; do
   [ -r "$_h" ] || die 2 "required helper missing: $_h"
 done
 # shellcheck source=scripts/flight-text.sh
@@ -235,6 +247,11 @@ done
 . "$LADDER"
 # shellcheck source=scripts/flight-common.sh
 . "$COMMON"
+[ -r "$ECHO_SAFETY" ] || die 2 "required helper missing: $ECHO_SAFETY"
+# shellcheck source=scripts/echo-safety.sh
+. "$ECHO_SAFETY"
+# shellcheck source=scripts/launch-rules-lib.sh
+. "$RULES"
 
 resolve_repo() {
   if [ -z "$repo_root" ]; then
@@ -1299,6 +1316,11 @@ cmd_dispatch() {
         dry=1
         shift
         ;;
+      --goal | --reason)
+        [ $# -ge 2 ] || usage
+        launch_purpose_arg "$1" "$2" || die 2 "$lr_why"
+        shift 2
+        ;;
       *) usage ;;
     esac
   done
@@ -1422,13 +1444,39 @@ cmd_dispatch() {
   # round trip. Its verdict is the placement's to act on.
   /bin/sh "$FETCH" "$repo_root" >/dev/null 2>&1 </dev/null || :
 
-  # The count and the placement are one act: the lock spans both so two
-  # concurrent dispatches cannot each see a free slot. The trap goes in first
-  # so a signal after the acquire still releases it.
+  # The traps go in before the lock, so a signal after the acquire still
+  # releases it.
   trap cleanup EXIT
   trap 'exit 130' INT
   trap 'exit 143' TERM
   trap 'exit 129' HUP
+
+  # Named and judged before the lock too, for the core may read the forge.
+  # What either refuses is said once the count has let the flight through. A
+  # flight the count would decline now is not judged for it.
+  _mrc=0
+  flight_id=$(/bin/sh "$FLIGHT_ID" new "$slug" --repo-root "$repo_root" 2>"$work/mint.err" </dev/null) || _mrc=$?
+  branch=planwright/flight/$flight_id
+  if [ "$backend" = tmux ]; then
+    brief_handle="tmux-flight-$flight_id"
+  else
+    brief_handle="print-flight-$flight_id"
+  fi
+  # judge_flight: set _judged to 0 when the core's rules let it go, else 1.
+  _judged=''
+  judge_flight() {
+    set -- --kind worker --branch "$branch" --dir "$repo_root" --brief "$ask_file"
+    [ "$dry" -eq 0 ] || set -- "$@" --dry-run
+    _judged=0
+    launch_rules_judge flight "$fleet_home" "$brief_handle" "$@" || _judged=1
+  }
+  if [ "$_mrc" -eq 0 ] && /bin/sh "$FLIGHT_ID" check "$flight_id" 2>/dev/null \
+    && (read_bound && count_live && [ "$live" -lt "$bound" ]) >/dev/null 2>&1; then
+    judge_flight
+  fi
+
+  # The count and the placement are one act: the lock spans both so two
+  # concurrent dispatches cannot each see a free slot.
   take_lock
 
   read_bound
@@ -1444,27 +1492,22 @@ cmd_dispatch() {
     exit 3
   fi
 
-  flight_id=$(/bin/sh "$FLIGHT_ID" new "$slug" --repo-root "$repo_root" 2>"$work/mint.err" </dev/null)
-  _rc=$?
-  if [ "$_rc" -ne 0 ]; then
+  if [ "$_mrc" -ne 0 ]; then
     cat "$work/mint.err" >&2
-    case $_rc in
+    case $_mrc in
       2) die 2 "the slug was refused by the flight-id grammar" ;;
-      *) die 5 "could not mint a flight id (flight-id exit $_rc); nothing was placed" ;;
+      *) die 5 "could not mint a flight id (flight-id exit $_mrc); nothing was placed" ;;
     esac
   fi
   /bin/sh "$FLIGHT_ID" check "$flight_id" 2>/dev/null || die 5 "the minted flight id failed its own grammar check"
-  branch=planwright/flight/$flight_id
+  # A slot came free since the count above.
+  [ -n "$_judged" ] || judge_flight
+  [ "$_judged" -eq 0 ] || die 6 "$lr_why; nothing was placed"
   suffix=flight-$flight_id
   if [ "$home" = pr ]; then
     record="draft PR body"
   else
     record="$spec_rel/_flights/$flight_id.md"
-  fi
-  if [ "$backend" = tmux ]; then
-    brief_handle="tmux-flight-$flight_id"
-  else
-    brief_handle="print-flight-$flight_id"
   fi
 
   resolve_tier
@@ -1640,6 +1683,9 @@ cmd_dispatch() {
     fi
   fi
   print_root_pair "$root_dir" "$_wr"
+  [ "$dry" -eq 1 ] || [ "$outcome" = failed-at-startup ] \
+    || launch_rules_watch "$ask_file" flight "$fleet_home" "$brief_handle" \
+      --kind worker --branch "$branch" --dir "$repo_root"
   if [ "$outcome" = failed-at-startup ]; then
     # The flight stays registered, so the crash policy owns it; dispatching
     # the ask again would start a second flight beside its relaunch. The

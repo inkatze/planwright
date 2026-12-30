@@ -150,15 +150,43 @@ launch_core_decides() {
 }
 
 # launch_core_admits <arg>...: 0 when the core admits the launch the
-# arguments describe, else 1 with lc_why its refusal.
+# arguments describe, else 1 with lc_why its refusal. lc_said is its answer,
+# whose later lines say what the launch is recorded for. A core older than the
+# launch rules takes none of their arguments (launch-rules-lib.sh, sourced by a
+# caller that passes --scope): it is asked once more without them, and must
+# still be that core afterwards.
 launch_core_admits() {
   lc_rc=0
   launch_core_listen
   lc_said=$(unset PLANWRIGHT_CORE_NO_FETCH && launch_core admit "$@") || lc_rc=$?
+  case $lc_rc:" $* " in 2:*" --scope "*) lc_older=1 ;; *) lc_older=0 ;; esac
+  if [ "$lc_older" = 1 ] && launch_rules_unknown "$FH"; then
+    lc_left=$#
+    while [ "$lc_left" -gt 0 ]; do
+      case $1 in
+        --scope | --placed | --brief | --goal | --reason | --reason-held | --queued | --dispatched) ;;
+        --operator-asked | --carried)
+          [ "$1" = --carried ] || set -- "$@" "$1"
+          shift
+          lc_left=$((lc_left - 1))
+          continue
+          ;;
+        *) set -- "$@" "$1" "$2" ;;
+      esac
+      shift 2
+      lc_left=$((lc_left - 2))
+    done
+    launch_core_tell 1
+    launch_core_listen
+    lc_rc=0
+    lc_said=$(unset PLANWRIGHT_CORE_NO_FETCH && launch_core admit "$@") || lc_rc=$?
+    launch_rules_unknown "$FH" || lc_rc=1 lc_said=''
+  fi
   launch_core_tell 0
   lc_why=''
   case $lc_rc:$lc_said in
-    0:admitted) return 0 ;;
+    0:admitted | "0:admitted
+"*) return 0 ;;
     4:"refused$(printf '\t')"?*) lc_why=${lc_said#"refused$(printf '\t')"} ;;
     *) lc_why="refusing to launch $name: the core's launch check decides launches here and could not judge this one (exit $lc_rc)" ;;
   esac

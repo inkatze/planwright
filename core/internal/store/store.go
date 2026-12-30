@@ -896,7 +896,7 @@ func (s *Store) Prune(ctx context.Context, table string, l Limit) (int64, error)
 		case "decisions":
 			// A slice's go-live report shows those that say what they held,
 			// however late it comes; no column here tells them from the rest.
-			keep = "outcome<>'" + Excused + "' AND "
+			keep = "outcome<>'" + Excused + "' AND coalesce(class,'') NOT IN ('" + LaunchPurpose + "','" + LaunchDispatch + "') AND "
 		case "prompts":
 			keep = "state<>'pending' AND id NOT IN (SELECT prompt FROM inbox) AND "
 		case "inbox_items":

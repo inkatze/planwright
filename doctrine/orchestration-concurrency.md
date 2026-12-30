@@ -30,8 +30,10 @@ reconcile alone (D-3), never at dispatch.
 ## The dispatch record and the locked window (D-10)
 
 The dispatch record is the **task branch** (the first durable act) plus the
-**timestamped runtime marker** — never a `tasks.md` write. The **per-spec
-advisory lock** is not part of the record; it is the mechanism that serializes
+**timestamped runtime marker** — never a `tasks.md` write. The core's own
+record of the dispatch (`scripts/orchestrate-dispatch-record.sh`), written
+before both, is what its launch rules read, never evidence of state.
+The **per-spec advisory lock** is not part of the record; it is the mechanism that serializes
 the freshness-gate-plus-branch-create-plus-marker-write window so that window
 is atomic against a concurrent tower or the `tasks-pr-sync` hook. The lock path
 and protocol are shared with `tasks-pr-sync.sh` so the two exclude each other:

@@ -90,7 +90,8 @@ reuse its literal path in every call.
      only the bundle files the brief's input subscription names. Save each
      final answer as `<seat-id>.md` in the run directory.
    - **`tmux`**: write each `brief --deliver-file` to a brief file and launch
-     it with `scripts/offload-dispatch.sh dispatch tmux <brief-file>`; each
+     it with `scripts/offload-dispatch.sh dispatch tmux <brief-file> --reason
+     "<the panel the operator asked for>"`; each
      seat writes its artifact into its drop directory under a `.partial` name
      and renames it when done. Wait in-turn, running
      `collect --run <dir> <seat-id>.md` for each seat every 15 seconds
@@ -101,7 +102,8 @@ reuse its literal path in every call.
      `stray` line means the session wrote a file it was not asked for: tell
      the operator.
    - **`print`**: the same briefs, through
-     `scripts/offload-dispatch.sh dispatch print <brief-file>`; hand the
+     `scripts/offload-dispatch.sh dispatch print <brief-file>` and the same
+     `--reason`; hand the
      operator the printed launch commands, and resume when `collect` finds
      every artifact.
    - **`in-session`**: run the seats one after another in this session, each

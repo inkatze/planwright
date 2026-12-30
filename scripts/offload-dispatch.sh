@@ -17,6 +17,7 @@
 #   offload-dispatch.sh dispatch <backend> <prompt-file> [--unit <id>]
 #       [--key <selection-key>] [--strict-tier] [--profile <kind>]
 #       [--name <name>] [--scope <scope>] [--keep-config-env]
+#       [--goal <goal>] [--reason <words>]
 #       Dispatch the petition in <prompt-file> to <backend> and emit the
 #       report. Drivable rungs:
 #         tmux   — `tmux new-window -d` running an interactive `claude` worker
@@ -43,6 +44,14 @@
 #       `/offload` drives the tmux and print rungs; the session-grade backends
 #       have their own dispatch primitives, driven through `/orchestrate`
 #       (fleet-dispatch-headless.sh, fleet-streamjson.sh), not this skill.
+#
+#       --goal names the goal on the operator's list the work moves and
+#       --reason why it moves none. Once the core's launch rules are switched
+#       on (docs/core-rewrite/launch-rules.md) and a goals list is set, a
+#       dispatch under the worker profile, or under none, gives one or takes that of its work or of the
+#       session dispatching it, and is refused with neither (exit 7). Under
+#       the same switch a task of a signed spec, named by --scope or by the
+#       petition's opening /execute-task line, starts only through /orchestrate.
 #
 #       Options, for a caller that launches a session kind rather than a
 #       petition (scripts/mission-control-launch.sh):
@@ -126,7 +135,8 @@
 # prompt file / a working directory the tmux rung refuses / a missing or
 # unreadable sibling helper, or for print a launch wrapper that is not
 # executable / internal resolution failure; 6 the allocation store is
-# unreachable under --strict-tier.
+# unreachable under --strict-tier; 7 the core's launch rules hold it (nothing
+# dispatched).
 #
 # Portable POSIX sh + coreutils (bash 3.2 / BSD compatible): no eval, input
 # treated as data only (REQ-K1.5). Pathname expansion is disabled (set -f) so
@@ -172,6 +182,13 @@ if [ ! -r "$tmux_identity" ]; then
 fi
 # shellcheck source=scripts/tmux-identity-lib.sh
 . "$tmux_identity"
+launch_rules="$script_dir/launch-rules-lib.sh"
+if [ ! -r "$launch_rules" ]; then
+  printf '%s\n' "$me: required helper $launch_rules missing or not readable" >&2
+  exit 2
+fi
+# shellcheck source=scripts/launch-rules-lib.sh
+. "$launch_rules"
 
 # od_in_roster <value> <space-separated roster>: 0 when the value is a member,
 # or the `inherit` sentinel — which is not a tier but a legal plan row meaning
@@ -202,7 +219,7 @@ trap 'exit 130' INT
 trap 'exit 143' TERM
 
 usage() {
-  printf '%s\n' "$me: usage: $me <dispatch <backend> <prompt-file> [--unit <id>] [--key <selection-key>] [--strict-tier] [--profile <kind>] [--mc-token <token>] [--name <name>] [--scope <scope>] [--keep-config-env] | report <backend> <handle> | launch-backend>" >&2
+  printf '%s\n' "$me: usage: $me <dispatch <backend> <prompt-file> [--unit <id>] [--key <selection-key>] [--strict-tier] [--profile <kind>] [--mc-token <token>] [--name <name>] [--scope <scope>] [--keep-config-env] [--goal <goal>] [--reason <words>] | report <backend> <handle> | launch-backend>" >&2
 }
 
 # --------------------------------------------------------------------------
@@ -467,6 +484,23 @@ cmd_launch_backend() {
   esac
 }
 
+# on_rules judge|watch: ask the core's launch rules about this dispatch.
+on_rules() {
+  case $1 in
+    judge)
+      set -- offload "$or_home" "$or_name" --kind "$D_PROFILE" --scope "$D_SCOPE" --brief "$promptfile" --dir "$(pwd -P)"
+      [ -z "$or_branch" ] || set -- "$@" --branch "$or_branch"
+      launch_rules_judge "$@"
+      ;;
+    watch)
+      [ "$lr_off" = 1 ] || return 0
+      set -- "$promptfile" offload "$or_home" "$or_name" --kind "$D_PROFILE" --scope "$D_SCOPE" --dir "$(pwd -P)"
+      [ -z "$or_branch" ] || set -- "$@" --branch "$or_branch"
+      launch_rules_watch "$@"
+      ;;
+  esac
+}
+
 cmd_dispatch() {
   backend=$1
   promptfile=$2
@@ -573,6 +607,19 @@ cmd_dispatch() {
     launch_settings=$(/bin/sh "$script_dir/fleet-launch-profile.sh" "$D_PROFILE" --root "$launch_root" </dev/null) || exit 2
   fi
 
+  # The launcher asks nothing of a mission control it is given no purpose for.
+  if [ "$D_PROFILE" != mission-control ] || launch_purpose_given; then
+    # With no fleet home nothing says the rules were ever live here, and the
+    # core answers for them.
+    or_home=$(/bin/sh "$script_dir/fleet-state.sh" root 2>/dev/null </dev/null) || or_home=/
+    or_name=${D_NAME:-$(offload_handle offload)}
+    or_branch=$(git symbolic-ref -q --short HEAD 2>/dev/null </dev/null) || or_branch=''
+    on_rules judge || {
+      printf '%s\n' "$me: dispatch: $lr_why" >&2
+      exit 7
+    }
+  fi
+
   [ -n "$unit" ] || unit=$(derive_unit "$promptfile")
   resolve_tier "$backend" "$unit"
 
@@ -601,6 +648,7 @@ cmd_dispatch() {
       printf "launch\t%s%s -- \"\$(cat -- '%s')\"\n" "$pf_launch" "$pf_tier" "$promptfile"
       printf 'observe\tnone: spawn deferred to the human\n'
       printf 'attach\trun the launch command in your own terminal\n'
+      on_rules watch
       return 0
       ;;
   esac
@@ -740,6 +788,7 @@ cmd_dispatch() {
   printf 'handle\t%s\n' "$handle"
   [ -z "$server" ] || printf 'server\t%s\n' "$server"
   emit_hints tmux "$handle"
+  on_rules watch
 }
 
 [ "$#" -ge 1 ] || {
@@ -789,6 +838,17 @@ case "$sub" in
         --keep-config-env)
           D_KEEP_ENV=1
           shift
+          ;;
+        --goal | --reason)
+          [ "$#" -ge 2 ] || {
+            usage
+            exit 2
+          }
+          launch_purpose_arg "$1" "$2" || {
+            printf '%s\n' "$me: dispatch: $lr_why" >&2
+            exit 2
+          }
+          shift 2
           ;;
         --mc-token)
           [ "$#" -ge 2 ] || {

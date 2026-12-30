@@ -219,7 +219,20 @@ func coreTurn(ctx context.Context, clk clock.Clock, root, dir, slice string, out
 		return err
 	}
 	defer func() { err = errors.Join(err, s.Close()) }()
+	sw, err := s.ReadSwitch(ctx, slice)
+	if err != nil {
+		return err
+	}
+	could, err := couldTurnOn(ctx, clk, root, slice, sw)
+	if err != nil {
+		return fmt.Errorf("%s: %w", slice, err)
+	}
+	turned, err := turningOn(ctx, clk, s, root, slice, could)
+	if err != nil {
+		return fmt.Errorf("%s: %w", slice, err)
+	}
 	o, err := m.Evaluate(ctx, slice)
+	err = errors.Join(err, turned(ctx, len(o.Flips) > 0 && o.Flips[0].To == store.SwitchOn))
 	line := "not judged this turn"
 	switch {
 	case len(o.Flips) > 0:
@@ -270,7 +283,14 @@ func operatorAct(ctx context.Context, clk clock.Clock, root, dir string, r lives
 	if r.Commit = approvedCheck(sw); r.Commit == "" {
 		return fmt.Errorf("slice %s has no check recorded yet, so no approval record can name one; its shadow run records one with its next input", r.Slice)
 	}
+	turned, err := turningOn(ctx, clk, s, root, r.Slice, r.Act == liveswitch.ActOn && sw.State != store.SwitchOn)
+	if err != nil {
+		return fmt.Errorf("%s: %w", r.Slice, err)
+	}
 	f, err := m.Act(ctx, r)
+	if err != nil {
+		err = errors.Join(err, turned(ctx, false))
+	}
 	if errors.Is(err, store.ErrNoApproval) {
 		return fmt.Errorf("%w\nan approval record for this act names act %s, target %s and commit %s", err, r.Act, r.Slice, r.Commit)
 	}
@@ -278,5 +298,5 @@ func operatorAct(ctx context.Context, clk clock.Clock, root, dir string, r lives
 		return err
 	}
 	fmt.Fprintf(out, "%s: %s\n", f.Slice, flipped(f))
-	return nil
+	return turned(ctx, f.To == store.SwitchOn)
 }

@@ -83,6 +83,13 @@ if [ "$RC" = 0 ] && [ "$(af name)" = "$want" ] && [ "$(af owner)" = mission-cont
 else
   fail "--plan exited $RC and printed: $OUT $ERR"
 fi
+ml adopt "$orch" --scope demo:task-2 --reason "signed spec demo" --plan
+[ "$RC" = 0 ] && [ "$(af name)" = "$want" ] && ok "--plan takes the reason a dispatch is recorded for" || fail "--plan with a dispatch's reason exited $RC: $ERR"
+for bad in "tidy the docs" "signed spec" "signed spec Demo" "signed spec demo, and more" "a signed spec demo"; do
+  ml adopt "$orch" --scope demo:task-2 --reason "$bad" --plan
+  [ "$RC" = 2 ] && [ -z "$OUT" ] && case $ERR in *"adopt takes --reason as a dispatch is recorded"*) true ;; *) false ;; esac \
+    && ok "and no other: $bad" || fail "--plan with the reason '$bad' exited $RC: $OUT $ERR"
+done
 ml adopt mc-alpha-orchestrator-9999999999 --scope demo:task-2 --plan
 [ "$RC" = 3 ] && ok "--plan for a session with no row is refused (exit 3)" || fail "--plan for an unknown session exited $RC"
 rec_w="$tmp/rec-worker"
@@ -119,7 +126,7 @@ wait_for "$rec_c/towerid" || fail "the dispatched worker never started"
 
 ml adopt "$orch" --scope demo:task-3
 [ "$RC" = 4 ] && ok "a worker that is not running under the planned name is not adopted (exit 4)" || fail "adopting an absent worker exited $RC: $ERR"
-ml adopt "$orch" --scope demo:task-2
+ml adopt "$orch" --scope demo:task-2 --goal fast-ci
 if [ "$RC" = 0 ] && [ "$OUT" = "adopt${TAB}$want${TAB}adopted${TAB}alpha" ]; then
   ok "the record adopts the dispatched worker"
 else
@@ -127,7 +134,7 @@ else
 fi
 row="$reg/$want"
 for kv in "program${TAB}alpha" "owner${TAB}mission-control:alpha" "kind${TAB}worker" "scope${TAB}demo:task-2" \
-  "backend${TAB}stream-json" "handle${TAB}$want" "state${TAB}launched" "cwd${TAB}$(cd "$wt" && pwd -P)"; do
+  "backend${TAB}stream-json" "handle${TAB}$want" "state${TAB}launched" "cwd${TAB}$(cd "$wt" && pwd -P)" "goal${TAB}fast-ci" "reason${TAB}-"; do
   grep -qx "$kv" "$row" 2>/dev/null || fail "the adopted row lacks '$kv': $(cat "$row" 2>&1)"
 done
 cmp -s "$row" "$fleet/streamjson/$want/launcher-row" && ok "the adoption keeps a copy of the row for a recover" \

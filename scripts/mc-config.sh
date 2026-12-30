@@ -119,7 +119,8 @@ Usage:
       change a session makes
   mc-config.sh doctor --program <p>
       the bring-up audit, read-only: what the program runs on that is not
-      planwright's default, one finding per line, or clean with none:
+      planwright's default, one finding per line, or clean with none
+      (which takes a goals list, as planwright ships none):
         override<TAB><key><TAB><layer><TAB><value><TAB><shipped value>
             a mission_control_* knob a layer sets away from the shipped
             value (the program list aside)
@@ -156,11 +157,15 @@ Usage:
             knob-shaped word in it. The operator reviews it; doctor never
             edits the file. Ordinary values and comments are not listed
         unknown<TAB><check><TAB><why>   a check (overrides, duties,
-            launches, cron, rules or temporary) whose read failed; for launches, also a
+            launches, cron, rules, temporary or goals-list) whose read failed; for launches, also a
             session whose row names no known rung; for overrides, also a
             layer that is malformed or sets a knob twice or as key : v,
             the override lines a plain read finds still following, and a
-            knob a layer sets that the shipped defaults read give no value
+            knob a layer sets that the shipped defaults read give no value;
+            for goals-list, a setting or a list no launch could be judged by
+        goals-list<TAB>none configured   launch_goals_file is not set, so no
+            launch is asked which goal it moves
+            (docs/core-rewrite/launch-rules.md)
 
 Exit codes: 0 done; 1 refused (a write that would not land as written, a
 malformed or redirected layer, a program already configured or with a
@@ -1090,6 +1095,17 @@ doctor_temporary() {
   done
 }
 
+# The core judges launches by the list, so it says whether it can be read.
+doctor_goals() {
+  dg_said=$(PLANWRIGHT_CORE_NO_FETCH=1 "$script_dir/../libexec/planwright" launch-rules goals 2>/dev/null </dev/null) || dg_said=''
+  case $dg_said in
+    none) printf 'goals-list\tnone configured\n' ;;
+    read) ;;
+    "unreadable$tab"?*) printf 'unknown\tgoals-list\t%s\n' "${dg_said#"unreadable$tab"}" ;;
+    *) printf 'unknown\tgoals-list\tthe core could not say whether a goals list is configured\n' ;;
+  esac
+}
+
 v_doctor() {
   [ $# -eq 2 ] && [ "$1" = --program ] || usage
   mc_require_program "$2"
@@ -1100,6 +1116,7 @@ v_doctor() {
     doctor_cron "$2"
     doctor_rules "$2"
     doctor_temporary
+    doctor_goals
   )
   if [ -n "$dr_out" ]; then
     printf '%s\n' "$dr_out" | mc_clean_text

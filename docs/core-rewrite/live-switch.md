@@ -82,7 +82,7 @@ window. How a window closes clean depends on the slice's kind:
 | --- | --- | --- |
 | `permission` (it decides permissions) | at its length, once it holds a decision from every session type | the new path allowed a floor act, or a call recorded as refused by the replaced path on a floor ground |
 | `replaces` (it replaces a path) | at its length | a result differed on a field the slice names |
-| `no-path` (it replaces nothing) | at its length | it would have refused a case the must-allow set holds |
+| `no-path` (it replaces nothing) | at its length | it would have refused a case the must-allow set holds; for the launch rules, a launch on their own must-pass list |
 
 A window opens only with an input, so one that saw nothing never closes. An
 unclean window stays unclean until a changed check ends it or the operator
@@ -280,10 +280,12 @@ the hook, it migrates an older store and keeps its settings snapshot there.
   turn, over the one slice named, and prints one line for it: what it did and
   why (`turned on everywhere: ...`, `turned on for program <p> only: ...`,
   `raised for Task <t>'s Awaiting input: ...`, `no change: <why>`), or
-  `not judged this turn` when the window's setting or the opened store could not
-  be read or its switch could not be written, the error on stderr saying why. A
-  store that cannot be opened prints only the error. A turn naming no slice is refused. A window already raised
-  is said again at every turn while it stays open; the `operator-report` event
+  `not judged this turn` when the window's setting could not be read or its
+  switch could not be written, the error on stderr saying why. A store that
+  cannot be opened, or a slice's switch that cannot be read, prints only the
+  error, as does a turn over the launch rules whose window's setting or tasks in
+  flight could not be read. A turn naming no slice is refused. A window already
+  raised is said again at every turn while it stays open; the `operator-report` event
   is the durable copy, and the session running the go-live task records the
   entry.
 - `planwright live-switch on|off|trial <slice> --approval <id>` runs `Act`:
@@ -295,7 +297,10 @@ the hook, it migrates an older store and keeps its settings snapshot there.
   no check yet cannot be acted on. An act that ran prints one line for the
   slice: `turned on everywhere: ...`, `turned on for program <p> only: ...`,
   or `now off: ...`, since a switch back off or a return to the trial can
-  leave a switch that was already off.
+  leave a switch that was already off. Turning on the launch rules, here or by a
+  turn, first records the tasks in flight ([launch
+  rules](launch-rules.md#the-dispatch-record)), and is refused where one cannot
+  be told.
 - `planwright live-switch report <slice>` prints where the slice's trial stands,
   for its slice report: the switch, the present window with what it counted,
   the unread share by session type, the sample, each window ended since the
@@ -321,8 +326,9 @@ out.
 
 The command exits 0 when what was asked ran, whether or not a switch moved; 1
 when a slice could not be judged, or an act, a review or a showing was refused (no
-sample drawn included), a busy store named on stderr; 2 on a usage error; and the shell's status on an
-interrupt or hangup.
+sample drawn included), a busy store named on stderr, or when the launch rules
+turned on but a task in flight could not then be recorded, which leaves
+them on; 2 on a usage error; and the shell's status on an interrupt or hangup.
 
 ## What it does not do yet
 
@@ -336,7 +342,8 @@ slice's `Live`; the step recorders ([the step machine](step-machine.md));
 ([sandbox.md](sandbox.md)); `planwright review-loop` ([the review
 loop](review-loop.md)); `planwright readiness judge`
 ([readiness](readiness.md)); `planwright launch-check` ([the launch
-check](launch-check.md)); `planwright tiers judge` ([model
+check](launch-check.md)); `planwright launch-rules` ([the launch
+rules](launch-rules.md)); `planwright tiers judge` ([model
 tiers](model-tiers.md)); the registry and lock calls, the session
 path's turn and `planwright sessions move` ([sessions](sessions.md)); and the
 operator's answers ([shadow-hook.md](shadow-hook.md#the-operators-answers)),

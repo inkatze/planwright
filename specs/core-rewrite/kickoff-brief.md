@@ -653,6 +653,34 @@ Recorded while building; not part of the signed register above.
   an approval could name, so its timers stay off: the operator's early go-live
   is refused there until a daemon has served a call.
 
+### Execution findings (Task 15.2)
+
+Recorded while building; not part of the signed register above.
+
+- **Research.** From this repository's own scripts, the standard library's text
+  and git's, no web page: a file the operator or a launch names is opened
+  without waiting and read only when it is a plain one; every branch asked of
+  git is given with its full `refs/` prefix, or first held to a grammar no
+  option fits. No dependency was added.
+- **Security pass** (untrusted input, subprocesses, paths, authorization). A
+  goal, a launch's name, a queue entry and another host's word are each held to
+  a grammar before they are used, in the scripts and again in the core; a reason
+  is one line, masked before it is kept, and leaves the arguments of a remote
+  launch before anything is sent. A plan's status and a task's state come from
+  the default branch, never from the branch the launch stands on. What cannot be
+  read holds the launch, and once the rules have decided on a host so does a
+  core that cannot answer. A repository's settings cannot name the goals list.
+  A dry run wrote down a dispatch it took another host's word for; a test holds
+  that it does not.
+- **Accepted: another host's word is not checked.** It counts only in a launch
+  that comes from another host to an account that opted in to such launches, for
+  the one task the launch names, on that task's own branch and in the same
+  repository. It rests on whoever may already start workers in that account.
+- **Risk: the record a launch serves waits for Task 13.** REQ-E1.19 has every
+  launch name one, and the test entry of REQ-G1.17 a launch outside the signed
+  plans that names one beside its reason. That part of the entry is not covered
+  here: the store holds no such record yet.
+
 ## Sign-off
 
 ### Lens review

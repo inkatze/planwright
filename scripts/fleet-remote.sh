@@ -16,6 +16,16 @@ unset CDPATH
 
 prog=fleet-remote
 script_dir=$(cd "$(dirname "$0")" && pwd -P) || exit 2
+for lib in echo-safety.sh launch-rules-lib.sh; do
+  if [ ! -r "$script_dir/$lib" ]; then
+    printf '%s\n' "$prog: $lib is missing or unreadable (broken install)" >&2
+    exit 2
+  fi
+done
+# shellcheck source=scripts/echo-safety.sh
+. "$script_dir/echo-safety.sh"
+# shellcheck source=scripts/launch-rules-lib.sh
+. "$script_dir/launch-rules-lib.sh"
 ssh_opts='-T -o ConnectTimeout=15 -o BatchMode=yes -o ForwardAgent=no -o ForwardX11=no -o ClearAllForwardings=yes'
 
 help_text() {
@@ -39,7 +49,20 @@ Verbs (each runs on the remote host, through its own planwright and tools):
                                 worker it starts is recorded on this host, so
                                 its prompts raise events here (mc-remote.sh);
                                 one that cannot be recorded is a warning on
-                                stderr, never a failure
+                                stderr, never a failure. --goal travels; the
+                                words of a --reason stay on this host, written
+                                to its decision log before anything is sent,
+                                and the remote is told only which launch holds
+                                them. Once the launch rules have decided here,
+                                a goal is written down here first too, if this
+                                host's list holds it, and a launch given neither
+                                nor a --pr is sent with what this host has on
+                                record for its work, which the remote takes where
+                                it has none. A launch whose --scope names a signed
+                                task that this host dispatched, by the record of
+                                the repository the current directory is in,
+                                tells the remote so (--dispatched). The brief
+                                travels as it is given
   pending [<worker>...]         fleet-streamjson.sh pending
   answer <worker> <request-id> (--allow | --deny [--message <text>])
   steer <worker>                fleet-streamjson.sh steer, the message read
@@ -111,7 +134,8 @@ Exit codes: 2 usage error or a refused argument; 3 the remote is not set up
 perl, no mise or /bin/bash for the chosen command, no such test file, or a
 core that did not build or install for one); 4 compute could not
 ship HEAD (no clone there, or SSH failed), or a launch this host's posture check
-refused; 255 SSH could not connect;
+refused, whose reason this host could not write down, or that has a reason but
+not its --program, --kind and --scope; 255 SSH could not connect;
 otherwise the remote verb's own exit. compute exits with the command's own
 status, 143 when the timeout stopped it, 129 when the caller went away (this
 side was killed or the connection dropped) and the command was stopped, and says on stderr which happened; a
@@ -206,9 +230,13 @@ case $verb in
     ;;
   launch)
     [ $# -ge 1 ] || usage
-    launch_kind='' launch_program='' prev=''
+    launch_kind='' launch_program='' launch_scope='' launch_pr='' rules_here='' prev=''
     for a in "$@"; do
       case $a in --brief | --brief=*) die "launch takes the brief on stdin, never --brief" ;; esac
+      case $a in
+        --reason=* | --goal=*) die "launch takes ${a%%=*} and its value as two arguments" ;;
+        --reason-held | --reason-held=* | --queued | --queued=* | --dispatched | --dispatched=* | --carried | --carried=*) die "launch sets ${a%%=*} itself, never from its caller" ;;
+      esac
       if [ "$prev" = --kind ]; then
         launch_kind=$a
         case $a in
@@ -217,8 +245,27 @@ case $verb in
           -*) die "refusing a --kind followed by an option" ;;
         esac
       fi
-      [ "$prev" != --program ] || launch_program=$a
+      case $prev in
+        --program) launch_program=$a ;;
+        --scope) launch_scope=$a ;;
+        --pr) launch_pr=$a ;;
+        --reason | --goal) launch_purpose_arg "$prev" "$a" || die "$lr_why" ;;
+      esac
       prev=$a
+    done
+    case $prev in --reason | --goal) die "$prev takes a value" ;; esac
+    # The words leave the arguments here, before any of them can be sent.
+    n=$#
+    while [ "$n" -gt 0 ]; do
+      a=$1
+      shift
+      n=$((n - 1))
+      if [ "$a" = --reason ]; then
+        shift
+        n=$((n - 1))
+        continue
+      fi
+      set -- "$@" "$a"
     done
     stdin_verb=1
     ;;
@@ -344,6 +391,48 @@ if [ "$verb" = launch ]; then
       *) die "refusing to launch: this session's posture check did not run: $(printf '%s' "$posture" | tr -d '\000-\037\177'); nothing was sent" 4 ;;
     esac
     set -- "$@" --from-remote
+    fleet_home=$(/bin/sh "$script_dir/fleet-state.sh" root 2>/dev/null </dev/null) || fleet_home=/
+    lr_mark="$fleet_home/mission-control/launch-rules-live"
+    case $launch_scope in
+      *:task-*)
+        launch_rules_core vouch --scope "$launch_scope" --dir "$(pwd -P)"
+        case $lr_rc:$lr_first in
+          0:none) ;;
+          "0:dispatched	"?*) set -- "$@" --dispatched "${lr_first#"dispatched	"}" ;;
+          *)
+            ! launch_rules_marked \
+              || printf '%s\n' "$prog: warning: this host could not read whether it dispatched $(sanitize_printable "$launch_scope") (exit $lr_rc${lr_err:+: $lr_err}), so the remote is not told, and refuses the launch where its own launch rules are on" >&2
+            ;;
+        esac
+        ;;
+    esac
+    ! launch_rules_marked || rules_here=1
+    # Given nothing, it is for what this host has on record for its work. Only
+    # the other host reads which branch a pull request is of.
+    if [ -n "$rules_here" ] && [ -z "$LP_GOAL$LP_REASON$launch_pr" ]; then
+      lr_rc=1 lr_err=''
+      ! carried=$(/bin/sh "$script_dir/mission-control-launch.sh" name --program "$launch_program" --kind "$launch_kind" --scope "$launch_scope" 2>/dev/null </dev/null) \
+        || launch_rules_core carry --fleet "$fleet_home" --name "$carried" --program "$launch_program" --scope "$launch_scope" --dir "$(pwd -P)"
+      case $lr_rc:$lr_first in
+        0:carried)
+          launch_rules_told "$lr_said"
+          set -- "$@" ${lr_goal:+--goal "$lr_goal"} ${lr_held:+--reason-held "$lr_held"} --carried
+          ;;
+        0:*) ;;
+        4:"refused	"?*) die "$(sanitize_printable "${lr_first#"refused	"}"), so nothing was sent" 4 ;;
+        *) printf '%s\n' "$prog: warning: this host could not read what the launch is for${lr_err:+ ($lr_err)}, so the remote is not told" >&2 ;;
+      esac
+    fi
+  fi
+  if [ -n "$LP_REASON" ] || { [ -n "$LP_GOAL" ] && [ -n "$rules_here" ]; }; then
+    # The brief is a file only there; the name is this launch's on either host.
+    held=$(/bin/sh "$script_dir/mission-control-launch.sh" name --program "$launch_program" --kind "$launch_kind" --scope "$launch_scope" 2>/dev/null </dev/null) \
+      || die "refusing to launch: a launch with a goal or a reason needs its --program, --kind and --scope, so nothing was sent" 4
+    held_why=$("$script_dir/../libexec/planwright" launch-rules hold --name "$held" --program "$launch_program" --scope "$launch_scope" --dir "$(pwd -P)" \
+      ${LP_GOAL:+--goal "$LP_GOAL"} ${LP_REASON:+--reason "$LP_REASON"} 2>&1 </dev/null) \
+      || die "refusing to launch: this host could not write down what the launch is for ($(printf '%s' "$held_why" | tr -d '\000-\037\177' | cut -c1-300)), so nothing was sent" 4
+    # A reason without a letter or a digit is none, and there is nothing to hold.
+    printf '%s\n' "$held_why" | grep -qx none || set -- "$@" --reason-held "$held"
   fi
 fi
 
