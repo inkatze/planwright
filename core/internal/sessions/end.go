@@ -35,9 +35,13 @@ type Ender struct {
 	// the session that started them, whose handle they carry, so they are
 	// ended only when asked for by name.
 	Kept func(ctx context.Context) ([]store.Process, error)
-	// Stopped is asked before what was told to end is killed, and an error from
-	// it kills nothing. Nil never stops it.
-	Stopped func(ctx context.Context) error
+	// Stopped is asked before each round of signals. One it stops, or that it
+	// has no answer for, is not sent, and none after it. Nil never stops one.
+	Stopped func(ctx context.Context) (bool, error)
+	// Judged are the processes that ran when the worker was judged. One not
+	// among them started later and may be the worker started again, so it is
+	// left, and named. Nil leaves none for that.
+	Judged map[proc.ID]bool
 	// Told is given what was told to end and still runs, before End returns:
 	// what showed it to be the worker's may be gone by the next time. Nil
 	// keeps none of it.
@@ -47,7 +51,8 @@ type Ender struct {
 // End ends the recorded processes, their groups and everything they started,
 // and gives what it could not end or could not show to be theirs. Each
 // process is signalled by its own identity, never a group by its number.
-// handle is the worker's own, "" for a process that is no session's.
+// handle is the worker's own, "" for a process that is no session's. Stopped,
+// it gives nothing of what is left.
 func (e *Ender) End(ctx context.Context, handle string, recorded []store.Process) (left []proc.Info, err error) {
 	known, keep := map[proc.ID]bool{}, map[proc.ID]bool{}
 	if e.Kept != nil {
@@ -68,7 +73,7 @@ func (e *Ender) End(ctx context.Context, handle string, recorded []store.Process
 		if err != nil {
 			return nil, err
 		}
-		b = belonging(e.Host, all, handle, recorded, known, keep)
+		b = belonging(e.Host, all, handle, recorded, known, keep, e.Judged)
 		if b.own {
 			return nil, fmt.Errorf("%w: pid %d", ErrOwnProcess, os.Getpid())
 		}
@@ -80,9 +85,6 @@ func (e *Ender) End(ctx context.Context, handle string, recorded []store.Process
 	signalled := map[proc.ID]proc.Info{}
 	defer func() { err = errors.Join(err, e.keep(ctx, signalled)) }()
 	for _, sig := range []syscall.Signal{syscall.SIGTERM, syscall.SIGKILL} {
-		if err := e.stopped(ctx, sig); err != nil {
-			return nil, err
-		}
 		told := map[proc.ID]bool{}
 		for range max(1, e.Grace/poll) {
 			// The whole table is read again only once the ones told are gone:
@@ -92,6 +94,9 @@ func (e *Ender) End(ctx context.Context, handle string, recorded []store.Process
 					return nil, err
 				}
 				continue
+			}
+			if stop, err := e.stopped(ctx); err != nil || stop {
+				return nil, err
 			}
 			running, err := scan()
 			if err != nil {
@@ -135,9 +140,9 @@ func (e *Ender) keep(ctx context.Context, signalled map[proc.ID]proc.Info) error
 	return e.Told(context.WithoutCancel(ctx), running)
 }
 
-func (e *Ender) stopped(ctx context.Context, sig syscall.Signal) error {
-	if sig != syscall.SIGKILL || e.Stopped == nil {
-		return nil
+func (e *Ender) stopped(ctx context.Context) (bool, error) {
+	if e.Stopped == nil {
+		return false, nil
 	}
 	return e.Stopped(ctx)
 }
@@ -161,8 +166,8 @@ func (e *Ender) wait(ctx context.Context) error {
 }
 
 // belongings are the running processes shown to be a worker's, and the ones
-// in its group that cannot be shown to be. own says the caller, or a process
-// it runs under, is among the first.
+// that may be and are left. own says the caller, or a process it runs under, is
+// among either.
 type belongings struct {
 	ours, unsure []proc.Info
 	own          bool
@@ -263,14 +268,24 @@ func mayBeShared(host proc.Host, p proc.Info, handle string, recorded []store.Pr
 	return handle != "" && marker == handle
 }
 
+// runsUnder says whether a process, or one it runs under, is in one of the sets.
+func runsUnder(pid int, byPID map[int]proc.Info, sets ...map[int]bool) bool {
+	for ; pid > 1; pid = byPID[pid].PPID {
+		if slices.ContainsFunc(sets, func(in map[int]bool) bool { return in[pid] }) {
+			return true
+		}
+	}
+	return false
+}
+
 // belonging sorts out whose each process is. A worker's are the recorded
 // ones, the ones in a group a recorded one leads, the ones carrying the
 // worker's handle, the ones already known as its, and whatever any of these
 // started. One carrying another worker's handle is that worker's, with all it
 // started, unless it is the recorded process itself, one of keep is nobody's,
 // with its group and all it started, and one that another's runs under is left
-// with all it started.
-func belonging(host proc.Host, all []proc.Info, handle string, recorded []store.Process, known, keep map[proc.ID]bool) belongings {
+// with all it started. So is one that is not among judged, when that is given.
+func belonging(host proc.Host, all []proc.Info, handle string, recorded []store.Process, known, keep, judged map[proc.ID]bool) belongings {
 	byPID, children := map[int]proc.Info{}, map[int][]proc.Info{}
 	for _, p := range all {
 		byPID[p.PID] = p
@@ -289,15 +304,26 @@ func belonging(host proc.Host, all []proc.Info, handle string, recorded []store.
 		marker, _ := host.Env(p.PID, HandleVar)
 		return !slices.Contains(handles, marker)
 	})
-	for _, p := range all {
-		if left[p.PID] == sharedItself && !p.Zombie {
+	named := map[int]bool{}
+	leave := func(p proc.Info) {
+		if !named[p.PID] && !p.Zombie {
 			b.unsure = append(b.unsure, p)
+		}
+		named[p.PID] = true
+	}
+	for _, p := range all {
+		if left[p.PID] == sharedItself {
+			leave(p)
 		}
 	}
 	taken := map[int]bool{}
 	var take func(p proc.Info, recorded bool)
 	take = func(p proc.Info, recorded bool) {
 		if taken[p.PID] || p.PID <= 1 || (!recorded && (anothers(p) || left[p.PID] != 0)) {
+			return
+		}
+		if judged != nil && !judged[p.ID] {
+			leave(p)
 			return
 		}
 		taken[p.PID] = true
@@ -333,7 +359,7 @@ func belonging(host proc.Host, all []proc.Info, handle string, recorded []store.
 				// The number leads another's group now.
 			case r.Kind == store.ProcessTold:
 				// It says nothing of what else was in its group.
-				b.unsure = append(b.unsure, p)
+				leave(p)
 			case led:
 				take(p, false)
 			// The group was the recorded process's own when that was last
@@ -341,12 +367,10 @@ func belonging(host proc.Host, all []proc.Info, handle string, recorded []store.
 			case p.Started.Before(r.Seen):
 				take(p, false)
 			default:
-				b.unsure = append(b.unsure, p)
+				leave(p)
 			}
 		}
 	}
-	for pid := os.Getpid(); pid > 1 && !b.own; pid = byPID[pid].PPID {
-		b.own = taken[pid]
-	}
+	b.own = runsUnder(os.Getpid(), byPID, taken, named)
 	return b
 }

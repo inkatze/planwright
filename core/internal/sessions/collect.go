@@ -344,6 +344,16 @@ func launchedIn(stateDir string) string {
 // that is taken up by the next one. The evidence is read again before each
 // step.
 func (c *Collector) collect(ctx context.Context, id string) error {
+	// Read before the evidence is, so whatever starts from here on is known for
+	// later than the judgement, by no clock.
+	all, err := c.Host.List()
+	if err != nil {
+		return err
+	}
+	judged := make(map[proc.ID]bool, len(all))
+	for _, p := range all {
+		judged[p.ID] = true
+	}
 	unread, err := c.Sync(ctx, id)
 	if err != nil {
 		return err
@@ -371,15 +381,19 @@ func (c *Collector) collect(ctx context.Context, id string) error {
 			return c.leave(ctx, *w, "its owner is no longer shown to be gone")
 		}
 	}
-	if moved, err := c.moved(ctx, *w); err != nil {
-		return err
-	} else if moved != "" {
-		return c.leave(ctx, *w, moved)
-	}
+	moved := ""
 	ender := *c.Ender
-	ender.Stopped = c.thrown
+	ender.Judged = judged
+	ender.Stopped = func(ctx context.Context) (bool, error) {
+		var err error
+		moved, err = c.moved(ctx, *w)
+		return moved != "", err
+	}
 	ender.Told = func(ctx context.Context, running []proc.Info) error { return c.told(ctx, *w, running) }
 	left, err := ender.End(ctx, w.ID, w.Processes)
+	if moved != "" {
+		return errors.Join(err, c.leave(ctx, *w, moved))
+	}
 	if errors.Is(err, ErrOwnProcess) {
 		return c.leave(ctx, *w, why+", but this pass runs under it")
 	}

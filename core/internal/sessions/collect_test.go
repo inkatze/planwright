@@ -383,6 +383,62 @@ func TestTheKillSwitchSparesWhatWasOnlyToldToEnd(t *testing.T) {
 	}
 }
 
+// REQ-F1.5: a worker started again under its handle while what is left of it is
+// ended gets no signal. Once it is registered, or that cannot be told, nothing
+// else does either.
+func TestAWorkerStartedAgainWhileItIsEndedRuns(t *testing.T) {
+	for name, c := range map[string]struct {
+		then func(y *yard, next *started)
+		// stops is that what was told to end before is not killed.
+		stops bool
+		why   string
+	}{
+		"registered": {func(y *yard, next *started) {
+			y.must(y.s.Relaunch(y.t.Context(), y.host, "w", next.record))
+		}, true, errBack.Error()},
+		"its line unread": {func(y *yard, _ *started) {
+			y.c.Sync = func(_ context.Context, only ...string) ([]string, error) { return only, nil }
+		}, true, ""},
+		"not registered yet": {func(*yard, *started) {}, false, "not known to be its own: pid "},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newRepo(t)
+			s := start(t, t.TempDir(), "w", "stray")
+			y := newYard(t, &r, s)
+			y.worker("w", "mc", r.worktree, s)
+			s.exit(t)
+			var next *started
+			y.c.Ender.Host = &told{y.host, func() {
+				next = start(t, t.TempDir(), "w", alone)
+				y.host.allow = append(y.host.allow, next.ids...)
+				c.then(y, next)
+			}}
+			y.clock.Advance(y.c.Interval)
+			if err := y.c.Pass(t.Context()); (c.why == "") != errors.Is(err, errUnread) || (c.why != "" && err != nil) {
+				t.Errorf("the pass ended with %v", err)
+			}
+			if !alive(next.ids[0]) || len(y.host.sent[next.ids[0]]) != 0 {
+				t.Errorf("the worker started again was sent %v", y.host.sent[next.ids[0]])
+			}
+			if got := alive(s.ids[1]); got != c.stops {
+				t.Errorf("what was told to end before runs on: %t, want %t", got, c.stops)
+			}
+			if !present(r.worktree) || y.state("w") != store.LiveState {
+				t.Error("the worker was collected")
+			}
+			got, err := y.s.Collections(t.Context(), y.clock.Now())
+			y.must(err)
+			if c.why == "" {
+				if len(got) != 0 {
+					t.Errorf("logged %+v", got)
+				}
+			} else if len(got) != 1 || got[0].Outcome != store.LeftAlone || !strings.Contains(got[0].Reason, c.why) {
+				t.Errorf("logged %+v, want %q", got, c.why)
+			}
+		})
+	}
+}
+
 // REQ-H1.3, REQ-F1.5: what a pass told to end and left running is the next
 // pass's to end, though nothing but the pass before shows it to be the worker's.
 func TestWhatWasToldToEndIsEndedByTheNextPass(t *testing.T) {

@@ -332,6 +332,60 @@ func (s scripted) Env(pid int, name string) (string, bool) {
 	return v, ok
 }
 
+// staged is a written process table that no signal changes but by then.
+type staged struct {
+	scripted
+	sent []string
+	then func(h *staged, id proc.ID)
+}
+
+func (h *staged) List() ([]proc.Info, error) { return slices.Clone(h.all), nil }
+
+func (h *staged) Read(pid int) (proc.Info, error) {
+	if i := slices.IndexFunc(h.all, func(p proc.Info) bool { return p.PID == pid }); i >= 0 {
+		return h.all[i], nil
+	}
+	return proc.Info{}, proc.ErrGone
+}
+
+func (h *staged) Signal(id proc.ID, sig syscall.Signal) error {
+	h.sent = append(h.sent, fmt.Sprintf("%d %v", id.PID, sig))
+	h.then(h, id)
+	return nil
+}
+
+func (h *staged) ends(id proc.ID) {
+	h.all = slices.DeleteFunc(h.all, func(p proc.Info) bool { return p.ID == id })
+}
+
+// REQ-F1.5: whether to go on is asked before each round of signals, one for
+// what an ended process left behind included.
+func TestEachRoundOfSignalsIsAskedFor(t *testing.T) {
+	for name, c := range map[string]struct {
+		stop bool
+		err  error
+	}{"stopped": {stop: true}, "no answer": {err: errors.New("not known")}} {
+		h := &staged{}
+		h.all, h.markers = []proc.Info{{PID: 100, Start: "a", PPID: 1, PGID: 100}}, map[int]string{101: "w1"}
+		h.then = func(h *staged, id proc.ID) {
+			h.ends(id)
+			h.all = append(h.all, proc.Info{PID: 101, Start: "a", PPID: 1, PGID: 101})
+		}
+		asked := 0
+		e := &Ender{Host: h, Clock: at0{clock.NewFake(epoch)}, Grace: time.Second, Stopped: func(context.Context) (bool, error) {
+			asked++
+			if asked == 1 {
+				return false, nil
+			}
+			return c.stop, c.err
+		}}
+		left, err := e.End(t.Context(), "w1", []store.Process{{PID: 100, Start: "a", PGID: 100}})
+		if !errors.Is(err, c.err) || len(left) != 0 || !slices.Equal(h.sent, []string{"100 terminated"}) {
+			t.Errorf("%s: sent %v, left %v, %v", name, h.sent, left, err)
+		}
+	}
+}
+
 // Whose a process is, where the table alone would mislead.
 func TestWhoseAProcessIs(t *testing.T) {
 	const me = 900
@@ -344,8 +398,16 @@ func TestWhoseAProcessIs(t *testing.T) {
 	for name, c := range map[string]struct {
 		all          []proc.Info
 		markers      map[int]string
+		judged       map[proc.ID]bool
 		ours, unsure []int
 	}{
+		"one started since the worker was judged, and what it started": {
+			all:     []proc.Info{info(100, 1, 100, time.Hour), info(101, 1, 101, time.Minute), info(102, 101, 102, time.Minute)},
+			markers: map[int]string{101: "w1", 102: "w1"}, judged: map[proc.ID]bool{{PID: 100, Start: "s100"}: true}, ours: []int{100}, unsure: []int{101, 102},
+		},
+		"the recorded process itself, started since": {
+			all: []proc.Info{info(100, 1, 100, time.Hour), info(101, 100, 100, time.Minute)}, judged: map[proc.ID]bool{}, unsure: []int{100, 101},
+		},
 		"the group of a live leader": {
 			all: []proc.Info{info(100, 1, 100, time.Hour), info(101, 1, 100, time.Minute)}, ours: []int{100, 101},
 		},
@@ -407,7 +469,7 @@ func TestWhoseAProcessIs(t *testing.T) {
 		},
 		"nothing of it left": {all: []proc.Info{info(300, 1, 300, time.Hour)}},
 	} {
-		got := belonging(scripted{markers: c.markers}, append(c.all, self), "w1", []store.Process{record, told}, nil, map[proc.ID]bool{{PID: 400, Start: "s400"}: true})
+		got := belonging(scripted{markers: c.markers}, append(c.all, self), "w1", []store.Process{record, told}, nil, map[proc.ID]bool{{PID: 400, Start: "s400"}: true}, c.judged)
 		for what, pair := range map[string][2][]int{"ours": {pidsOf(got.ours), c.ours}, "unsure": {pidsOf(got.unsure), c.unsure}} {
 			slices.Sort(pair[0])
 			if !slices.Equal(pair[0], pair[1]) {

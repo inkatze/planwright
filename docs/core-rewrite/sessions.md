@@ -112,7 +112,10 @@ stops when it no longer holds:
    a terminal multiplexer, with all below it: it is named, as one that will
    not end is, and the collection stops there. A process that was told to end
    and still runs when the pass stops is recorded as the worker's, and the next
-   pass ends it by the same rules.
+   pass ends it by the same rules. Before each round of signals the core asks
+   again whether the worker is the one it judged, and sends none when it is not
+   or that cannot be told. A process that started since the judgement is left
+   and named: it may be the worker started again under its handle.
 2. It copies the worktree's untracked and ignored files to
    `reclaimed/<repository>/<branch>` in the program's home, or in the store's
    directory for a worker of no configured program, then removes the worktree.
