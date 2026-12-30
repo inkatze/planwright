@@ -44,12 +44,13 @@ named() {
   ' "$1"
 }
 
-# flowed <file>: whether a line of the file opens a flow mapping or list. The
-# config reader takes each of its lines alone, so a value in it may be cut.
+# flowed <file>: whether a line of the file opens with a flow mapping or list.
+# The config reader takes each of its lines alone, so a value in it may be cut,
+# and calls a layer with an indented line malformed.
 flowed() {
   awk -v bom="$bom" '
     index($0, bom) == 1 { $0 = substr($0, length(bom) + 1) }
-    /^(---)?[ \t]*[[{]/ { found = 1; exit }
+    /^(---[ \t]+)?[[{]/ { found = 1; exit }
     END { exit !found }
   ' "$1"
 }
