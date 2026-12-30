@@ -45,11 +45,12 @@ named() {
 }
 
 # flowed <file>: whether a line of the file opens with a flow mapping or list.
-# The config reader takes each of its lines alone, so a value in it may be cut,
-# and calls a layer with an indented line malformed.
+# The config reader takes each of its lines alone, so a value in it may be cut.
+# It calls a layer malformed for an indented line that is neither blank nor a
+# comment, but keeps a byte order mark, so blanks behind one are taken off here.
 flowed() {
   awk -v bom="$bom" '
-    index($0, bom) == 1 { $0 = substr($0, length(bom) + 1) }
+    index($0, bom) == 1 { $0 = substr($0, length(bom) + 1); sub(/^[ \t]+/, "") }
     /^(---[ \t]+)?[[{]/ { found = 1; exit }
     END { exit !found }
   ' "$1"
@@ -130,7 +131,9 @@ if [ -n "$primary" ]; then
   [ ! -d "$found" ] || [ -x "$found" ] || unread "a layer directory cannot be searched"
 fi
 # A folder below one that cannot be searched looks absent, so the nearest one
-# that is there answers.
+# that is there answers. That holds for a folder given by its own path: one
+# reached through a link into such a folder, or derived from the installed
+# plugin, still looks absent, as does any where unread answered above.
 dir=$adopter
 while [ -n "$dir" ] && [ ! -d "$dir" ]; do
   case $dir in
