@@ -24,7 +24,9 @@ through the core; any other goes to the shell body whole.
   read it. A line that could not be written is owed, and written by the next
   call that names the worker or the next look at the workers, unless the body
   has registered the worker since: that later line is taken in instead. A later
-  line that only repeats the row is an export cut short, and is finished.
+  line that only repeats the row is an export cut short, and is finished. After
+  a last row of the worker's that cannot be read only a register writes a line,
+  so a `register` that could not write its own says to register it again.
 - **A changed session path.** Each call that goes through the core first
   records this build's version of the session path. One that differs from the
   version on record ends the trial's window and turns a live switch off. The
@@ -34,11 +36,13 @@ through the core; any other goes to the shell body whole.
   collection before its next step.
 - **The store cannot be read, or the version cannot be recorded in it.** The
   body answers, a `retire` included where the core only ever ran in its trial.
-  Once the core, with its switch on, has decided a registry call in that fleet
-  home, or taken in a worker's line there, a `retire` is refused, whether the
-  switch is still on or not.
+  Once the core, with its switch on, has begun to decide a registry call in
+  that fleet home, or to take in or write a worker's line there, a `retire` is
+  refused, whether the switch is still on or not. So is one whose fleet home
+  cannot be named or looked into.
 - **No core that knows the two is installed**, as after an update whose core
-  is still to come. The launcher runs the body, with the same refusal
+  is still to come. The launcher runs the body, and refuses a `retire` where
+  it finds that the core has begun to decide
   ([delivery](delivery.md#the-registry-lock-and-rule-scripts-before-their-core-is-here)).
 - **The kill switch** ([the shadow hook](shadow-hook.md)) gives every call
   back to the bodies while it is thrown.
@@ -90,6 +94,12 @@ on credentials are unclear, and nothing is collected on what is unclear. A
 program's mission control is a role another session can take, so it is never a
 gone owner.
 
+A registered worker whose line of the registry is missing or cannot be taken in
+is not judged in that look. As an owner it is unclear, not gone, and a worktree
+it works in is held. Where its recorded process has exited, each such look is
+logged, and its owner is told after every `core_collection_raise_after` of them.
+It is never ended for that: its line may name a process that runs.
+
 Age, silence and a loaded host are not evidence. A worker something speaks
 against but nothing proves dead is reported to its owner with the reason, left
 running, and reported again after `core_collection_raise_after` looks.
@@ -102,9 +112,41 @@ stops when it no longer holds:
 
 1. It ends what is left of the worker's process group and every process that
    carries the worker's handle in its environment. A runner or loop recorded
-   for a program is left. So is a process another worker's runs under, such as
-   a terminal multiplexer, with all below it: it is named, as one that will
-   not end is, and the collection stops there.
+   for a program is left. So is a process that carries the worker's handle, or
+   that an earlier pass told to end, while another worker's runs under it, as
+   under a terminal multiplexer, and another session's own process that carries
+   the worker's handle or none. Each is left with all below it but the worker's
+   recorded process: it is named, as one that will not end is, and the
+   collection stops there. Of one left for what runs under it that has exited
+   meanwhile, what still runs below it is named.
+
+   Some processes only their handle shows to be the worker's: they are neither
+   in the recorded process's group from while it ran nor below that process or
+   one of that group. Such a process, and one only an earlier pass's telling shows
+   to be the worker's, is left the same way while anything below it leads a
+   process group of its own, does not carry that handle, cannot be read while
+   nothing else shows it to be the worker's, is a program's runner or loop, or is
+   itself left for what runs under it: a server hands its handle to every session
+   opened in it. One below it that an earlier pass told to end does not count,
+   unless it is itself left for what runs under it. macOS does not show the
+   environment of the system's own programs, a shell or a `sleep` say, so there
+   such a process is left while one of those runs below it that nothing else
+   shows to be the worker's.
+
+   While any process is left for what runs under it, so is each one that only
+   its handle shows to be the worker's and that started after the recorded
+   process was last seen running, or up to two seconds before that, since times
+   are kept in whole seconds, or when no such time is on record. That holds for
+   one an earlier pass told to end too: it may be what someone left running from
+   a session in that server. It is named too, and stands for all below it.
+
+   A process that was told to end and still runs when the pass stops is recorded
+   as the worker's, and the next pass ends it by the same rules. Before each
+   round of signals the core asks again whether the worker is the one it judged,
+   and sends none when it is not or that cannot be told. When another call has
+   retired it meanwhile, the log names what still runs, where one left with all
+   below it stands for that. A process that started since the judgement is left
+   and named: it may be the worker started again under its handle.
 2. It copies the worktree's untracked and ignored files to
    `reclaimed/<repository>/<branch>` in the program's home, or in the store's
    directory for a worker of no configured program, then removes the worktree.
@@ -120,8 +162,13 @@ Each collection and each worker left running is a line in the store's
 collection log. With the switch off the looks are made all the same, so the
 trial shows what the collection would do: each worker it would collect is
 logged as `would-collect`, and no process is ended, no worktree removed, no
-line closed and no owner told. A look asks the remotes of the worktrees it
-judges, in the trial too. One can be made by hand with
+line closed and no owner told. Where processes of that worker would be left,
+and the worker with them, the same line names them and says why, sorted as the
+collection itself sorts them; one left with all below it stands for that. Each
+look, in the trial too, records in the store when it saw a worker's recorded
+process run, so the trial counts from the same time as the collection, and the
+first look after the switch turns on goes on from there. A look asks the remotes
+of the worktrees it judges, in the trial too. One can be made by hand with
 `planwright sessions turn`.
 
 ## Long-lived processes

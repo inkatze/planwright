@@ -207,6 +207,26 @@ func TestFilesAreUserOnlyAndOutsideRepositories(t *testing.T) {
 	}
 }
 
+func TestNoStoreOpensThroughALinkHoweverItIsWritten(t *testing.T) {
+	stamp(t, "true")
+	o := options(t)
+	openFresh(t, o)
+	link := filepath.Join(t.TempDir(), "link")
+	if err := os.Symlink(o.Dir, link); err != nil {
+		t.Fatal(err)
+	}
+	for _, dir := range []string{link, link + "/", link + "/."} {
+		o.Dir = dir
+		s, err := Open(t.Context(), o)
+		if err == nil {
+			s.Close()
+		}
+		if !errors.Is(err, ErrPermissions) {
+			t.Errorf("the store at %q opens with %v", dir, err)
+		}
+	}
+}
+
 // REQ-B1.9: a snapshot precedes each migration, and an executable older than
 // the store refuses to write it, naming both versions.
 func TestMigrationSnapshotsFirstAndOlderExecutableRefuses(t *testing.T) {

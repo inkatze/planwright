@@ -1,4 +1,8 @@
-package question
+// Package questioncommands reads the commands a question bound for the operator
+// holds, for the engine, which returns a question whose command its session may
+// run itself. It is no part of the question check, whose trial is keyed on that
+// check's own package.
+package questioncommands
 
 import (
 	"encoding/json"
@@ -9,6 +13,7 @@ import (
 
 	"mvdan.cc/sh/v3/syntax"
 
+	"github.com/inkatze/planwright/core/internal/question"
 	"github.com/inkatze/planwright/core/internal/shellparse"
 )
 
@@ -21,13 +26,13 @@ const fence = "```"
 // parsed, holds a fence that never closes, or a span past the parsing limit,
 // is an error: what it holds cannot be worked out.
 func Commands(input json.RawMessage) ([]string, error) {
-	qs, err := parse(input)
+	qs, err := question.Parse(input)
 	if err != nil {
 		return nil, err
 	}
 	var out []string
 	for _, q := range qs {
-		for _, t := range texts(q) {
+		for _, t := range question.Texts(q) {
 			cmds, err := commandsIn(t[1])
 			if err != nil {
 				return nil, fmt.Errorf("%s: %w", t[0], err)

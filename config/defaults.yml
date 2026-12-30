@@ -168,6 +168,8 @@ context_budget_threshold: 50
 # treated as stale: the task-state derivation reverts the task to Ready, so a
 # dispatch that crashed before its first commit cannot wedge the task In
 # progress. Safe to revert because dispatch writes no authoritative state (D-1).
+# A marker holds a task whose branch only parks it for as long; after that the
+# task derives `parked`.
 stale_marker_threshold: 15m
 
 # Bounded-fetch TTL for the fetch-before-gate dispatch primitive

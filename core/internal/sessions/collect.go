@@ -31,6 +31,14 @@ type Worktrees interface {
 
 var errUnread = errors.New("its line of the registry cannot be taken in, so nothing is judged of it")
 
+// lineLost is why a finished worker is left whose line cannot be taken in. The
+// looks at one are counted under its id after lineLooks, apart from the others:
+// no worker's id holds a space.
+const (
+	lineLost  = "its line of the registry is missing or cannot be taken in"
+	lineLooks = "line "
+)
+
 // Collector retires the workers whose work is proven dead, on an interval.
 type Collector struct {
 	Store   *store.Store
@@ -46,7 +54,9 @@ type Collector struct {
 	// Idle is how long a worker is unheard of before it is reported. It is
 	// never evidence.
 	Idle time.Duration
-	// Live is the session path's switch. Off, a pass only logs.
+	// Live is the session path's switch. Off, a pass touches no worker and tells
+	// no owner. It takes the registry in, keeps its log, counts no look, and
+	// records when it saw a worker's process run.
 	Live bool
 	// Home gives a program's home, which keeps the files of a removed
 	// worktree. A worker of no program is asked for with "".
@@ -91,13 +101,13 @@ func (c *Collector) Pass(ctx context.Context) (err error) {
 		workers, listed := c.Store.Workers(ctx, state)
 		err = errors.Join(err, listed)
 		for _, w := range workers {
-			if thrown, asked := c.Store.KillSwitchThrown(ctx); asked != nil {
-				return errors.Join(err, asked)
-			} else if thrown {
-				return errors.Join(err, errThrown)
+			if stop := c.thrown(ctx); stop != nil {
+				return errors.Join(err, stop)
 			}
 			one := errUnread
-			if !slices.Contains(unread, w.ID) {
+			if slices.Contains(unread, w.ID) {
+				one = errors.Join(one, c.lost(ctx, w))
+			} else if one = c.Store.ForgetCandidate(ctx, lineLooks+w.ID); one == nil {
 				one = c.consider(ctx, w)
 			}
 			if one != nil {
@@ -108,6 +118,24 @@ func (c *Collector) Pass(ctx context.Context) (err error) {
 	return err
 }
 
+// lost logs a worker whose line of the registry is not taken in and whose
+// recorded process has exited, and reports it to its owner after every
+// RaiseAfter looks: a registry just being written is read again by then. Its
+// line may name a process that runs, so nothing is ended or removed.
+func (c *Collector) lost(ctx context.Context, w store.Worker) error {
+	if state, err := c.process(ctx, w); err != nil || state != proc.Exited {
+		return err
+	}
+	if err := c.Store.LogCollection(ctx, w.ID, store.LeftAlone, lineLost); err != nil || !c.Live {
+		return err
+	}
+	n, err := c.Store.CountCandidate(ctx, lineLooks+w.ID, lineLost)
+	if err != nil || n%max(1, c.RaiseAfter) != 0 {
+		return err
+	}
+	return c.report(ctx, w, lineLost)
+}
+
 // consider judges one worker and does what the judgement calls for.
 func (c *Collector) consider(ctx context.Context, w store.Worker) error {
 	found, err := c.judge(ctx, w)
@@ -116,7 +144,14 @@ func (c *Collector) consider(ctx context.Context, w store.Worker) error {
 	}
 	if found.verdict.Verdict == Dead {
 		if !c.Live {
-			return c.Store.LogCollection(ctx, w.ID, store.WouldCollect, found.verdict.Reason)
+			// The judgement recorded when it saw the worker's process run, and
+			// the collection counts from that. It says nothing of a worker that
+			// is no longer the one read before it.
+			now, err := c.Store.Worker(ctx, w.ID)
+			if err != nil || now == nil || !sameLife(w, *now) {
+				return err
+			}
+			return c.Store.LogCollection(ctx, w.ID, store.WouldCollect, found.verdict.Reason+c.wouldLeave(ctx, *now))
 		}
 		return c.collect(ctx, w.ID)
 	}
@@ -124,6 +159,25 @@ func (c *Collector) consider(ctx context.Context, w store.Worker) error {
 		return c.Store.ForgetCandidate(ctx, w.ID)
 	}
 	return c.leave(ctx, w, found.verdict.Reason)
+}
+
+// wouldLeave says for the log what the collection would leave of a worker, and
+// so leave the worker for: "" when nothing. It ends nothing.
+func (c *Collector) wouldLeave(ctx context.Context, w store.Worker) string {
+	left, why, err := c.Ender.Would(ctx, w.ID, w.Processes)
+	switch {
+	case errors.Is(err, ErrOwnProcess):
+		return "; it would be left, as this pass runs under it or under a process that would be left"
+	case err != nil:
+		return "; what would be left of it is not known: " + err.Error()
+	case len(left) == 0:
+		return ""
+	}
+	named := make([]string, 0, len(left))
+	for _, p := range left {
+		named = append(named, list([]proc.Info{p})+": "+why[p.PID])
+	}
+	return "; it would be left with these processes: " + strings.Join(named, "; ")
 }
 
 // finding is what is known of a worker now.
@@ -152,11 +206,16 @@ func (c *Collector) judge(ctx context.Context, w store.Worker) (finding, error) 
 		}
 	}
 	f.verdict = Judge(f.evidence)
-	// A mission control waits by design.
-	heard := heardOf(w)
-	idle := w.Type != "mission-control" && c.Clock.Now().Sub(heard) >= c.Idle
-	f.candidate = f.evidence.Process == proc.Exited || f.evidence.Owner == OwnerGone || w.Completed || idle ||
-		(f.evidence.Process == proc.Unclear && len(w.Processes) > 0 && !namesNone(w))
+	// Processes on record that say nothing of the worker speak against it,
+	// unless its registration names none and they are an earlier life's.
+	unclear := f.evidence.Process == proc.Unclear &&
+		slices.ContainsFunc(w.Processes, func(p store.Process) bool { return p.Kind != store.ProcessTold })
+	excused := unclear && namesNone(w)
+	// A mission control waits by design, but nothing else would ever report one
+	// that is excused.
+	heard := c.heardOf(w)
+	idle := (w.Type != "mission-control" || excused) && c.Clock.Now().Sub(heard) >= c.Idle
+	f.candidate = f.evidence.Process == proc.Exited || f.evidence.Owner == OwnerGone || w.Completed || idle || (unclear && !excused)
 	if idle && f.verdict.Verdict == Left {
 		f.verdict.Reason += ", and it was last heard of at " + heard.Format(time.RFC3339)
 	}
@@ -164,20 +223,22 @@ func (c *Collector) judge(ctx context.Context, w store.Worker) (finding, error) 
 }
 
 // heardOf is when the worker's row last changed or, if later, a file of its
-// state directory did.
-func heardOf(w store.Worker) time.Time {
+// state directory did. A file dated later than now does not say when.
+func (c *Collector) heardOf(w store.Worker) time.Time {
 	heard := w.Heard
 	files, _ := os.ReadDir(w.StateDir)
 	for _, f := range files {
-		if in, err := f.Info(); err == nil && in.ModTime().After(heard) {
+		// Now is read after the file's time: one written meanwhile counts.
+		if in, err := f.Info(); err == nil && in.ModTime().After(heard) && !in.ModTime().After(c.Clock.Now()) {
 			heard = in.ModTime().UTC()
 		}
 	}
 	return heard
 }
 
-// process says whether the worker's own process runs. A worker no process was
-// ever recorded for is unclear.
+// process says whether the worker's own process runs, and records when it was
+// seen to, in the trial too: what started later is told apart by that. A worker
+// no process was ever recorded for is unclear.
 func (c *Collector) process(ctx context.Context, w store.Worker) (proc.State, error) {
 	state := proc.Unclear
 	for _, p := range w.Processes {
@@ -189,7 +250,7 @@ func (c *Collector) process(ctx context.Context, w store.Worker) (proc.State, er
 			continue
 		}
 		if state = proc.Check(c.Host, p.ID); state != proc.Exited {
-			if state == proc.Alive && c.Live {
+			if state == proc.Alive {
 				return state, c.Store.SeenProcess(ctx, p.Number)
 			}
 			return state, nil
@@ -224,7 +285,20 @@ func (c *Collector) owner(ctx context.Context, w store.Worker) (Owner, error) {
 	if w.Owner == "" {
 		return OwnerUnclear, nil
 	}
-	by, err := c.Store.Worker(ctx, w.Owner)
+	state, err := c.ownerOnRecord(ctx, w.Owner)
+	if err != nil || state != OwnerGone {
+		return state, err
+	}
+	// Its line may say otherwise than its row, or nothing that can be read.
+	if unread, err := c.Sync(ctx, w.Owner); err != nil || len(unread) > 0 {
+		return OwnerUnclear, err
+	}
+	return c.ownerOnRecord(ctx, w.Owner)
+}
+
+// ownerOnRecord is what the store alone says of an owner.
+func (c *Collector) ownerOnRecord(ctx context.Context, id string) (Owner, error) {
+	by, err := c.Store.Worker(ctx, id)
 	if err != nil || by == nil {
 		return OwnerUnclear, err
 	}
@@ -257,14 +331,31 @@ func (c *Collector) tree(ctx context.Context, w store.Worker, dir string) (*Tree
 			if o.ID == w.ID || worktreeOf(o) != dir {
 				continue
 			}
-			if runs, err := c.process(ctx, o); err != nil {
+			if gone, err := c.exited(ctx, o); err != nil {
 				return nil, err
-			} else if runs != proc.Exited {
+			} else if !gone {
 				t.Free = No
 			}
 		}
 	}
 	return t, nil
+}
+
+// exited says whether a worker is shown to have exited, by its row as its line
+// of the registry now leaves it.
+func (c *Collector) exited(ctx context.Context, w store.Worker) (bool, error) {
+	if state, err := c.process(ctx, w); err != nil || state != proc.Exited {
+		return false, err
+	}
+	if unread, err := c.Sync(ctx, w.ID); err != nil || len(unread) > 0 {
+		return false, err
+	}
+	now, err := c.Store.Worker(ctx, w.ID)
+	if err != nil || now == nil {
+		return false, err
+	}
+	state, err := c.process(ctx, *now)
+	return state == proc.Exited, err
 }
 
 // worktreeOf is the directory the worker works in, "" for one not known: the
@@ -310,6 +401,16 @@ func launchedIn(stateDir string) string {
 // that is taken up by the next one. The evidence is read again before each
 // step.
 func (c *Collector) collect(ctx context.Context, id string) error {
+	// Read before the evidence is, so whatever starts from here on is known for
+	// later than the judgement, by no clock.
+	all, err := c.Host.List()
+	if err != nil {
+		return err
+	}
+	judged := make(map[proc.ID]bool, len(all))
+	for _, p := range all {
+		judged[p.ID] = true
+	}
 	unread, err := c.Sync(ctx, id)
 	if err != nil {
 		return err
@@ -330,20 +431,45 @@ func (c *Collector) collect(ctx context.Context, id string) error {
 	}
 	why := f.verdict.Reason
 	// The remote was asked meanwhile, and that can take a while.
-	if moved, err := c.moved(ctx, *w); err != nil {
-		return err
-	} else if moved != "" {
-		return c.leave(ctx, *w, moved)
+	if f.evidence.Process != proc.Exited {
+		if owner, err := c.owner(ctx, *w); err != nil {
+			return err
+		} else if owner != OwnerGone {
+			return c.leave(ctx, *w, "its owner is no longer shown to be gone")
+		}
 	}
-	left, err := c.Ender.End(ctx, w.ID, w.Processes)
+	moved := ""
+	var unknown error
+	ender := *c.Ender
+	ender.Judged = judged
+	ender.Stopped = func(ctx context.Context) (bool, error) {
+		// An error here would end the ender's work before it says what still runs.
+		if moved, unknown = c.moved(ctx, *w); moved != "" {
+			return true, nil
+		}
+		return false, unknown
+	}
+	ender.Told = func(ctx context.Context, running []proc.Info) error { return c.told(ctx, *w, running) }
+	left, err := ender.End(ctx, w.ID, w.Processes)
+	// Once a worker is found retired, the line that says so is written also when
+	// the pass's time has run out. So is the one that says where the files of a
+	// removed worktree are.
+	logs := context.WithoutCancel(ctx)
+	if moved != "" {
+		// No later pass looks at a retired worker.
+		if moved == retiredMeanwhile && len(left) > 0 {
+			moved += "; these processes still run, and are its own or not known to be: " + list(left)
+		}
+		return errors.Join(err, c.leaveFor(logs, *w, moved, unknown))
+	}
 	if errors.Is(err, ErrOwnProcess) {
-		return c.leave(ctx, *w, why+", but this pass runs under it")
+		return c.leave(ctx, *w, why+", but this pass runs under it or under a process that is left")
+	}
+	if len(left) > 0 {
+		return errors.Join(err, c.stuck(ctx, *w, left))
 	}
 	if err != nil {
 		return err
-	}
-	if len(left) > 0 {
-		return c.stuck(ctx, *w, left)
 	}
 	for _, p := range w.Processes {
 		if err := c.Store.EndProcess(ctx, p.Number, store.ProcessEnded); err != nil {
@@ -351,11 +477,8 @@ func (c *Collector) collect(ctx context.Context, id string) error {
 		}
 	}
 	kept, against, err := c.clear(ctx, *w, f)
-	// Whatever comes now, the pass's time running out included, the log says
-	// where the files of a removed worktree are.
-	logs := context.WithoutCancel(ctx)
 	if against != "" {
-		return errors.Join(err, c.leave(logs, *w, "it has ended, but "+against))
+		return c.leaveFor(logs, *w, "it has ended, but "+against, err)
 	}
 	if err != nil {
 		return err
@@ -364,14 +487,14 @@ func (c *Collector) collect(ctx context.Context, id string) error {
 	if kept != "" {
 		where = "; the files git did not track are in " + kept
 	}
-	if moved, err := c.moved(ctx, *w); err != nil {
+	if moved, err := c.moved(ctx, *w); moved != "" {
+		return c.leaveFor(logs, *w, moved+where, err)
+	} else if err != nil {
 		err = fmt.Errorf("%w%s", err, where)
 		if where == "" {
 			return err
 		}
 		return errors.Join(err, c.Store.LogCollection(logs, id, store.LeftAlone, "it has ended and its worktree is removed, but "+err.Error()))
-	} else if moved != "" {
-		return c.leave(logs, *w, moved+where)
 	}
 	if err := c.Store.CollectProven(ctx, id, func(now store.Worker) error { return c.stillDead(*w, now) }); err != nil {
 		return errors.Join(fmt.Errorf("%w%s", err, where), c.leave(logs, *w, err.Error()+where))
@@ -390,6 +513,12 @@ func (c *Collector) clear(ctx context.Context, w store.Worker, f finding) (kept,
 	if f.evidence.Tree == nil || f.evidence.Tree.Gone {
 		return "", "", nil
 	}
+	// Asking for the home runs a script, which can take a while, so it comes
+	// before the evidence is read.
+	home, err := c.Home(ctx, w.Program)
+	if err != nil {
+		return "", "", err
+	}
 	t, err := c.tree(ctx, w, f.dir)
 	if err != nil {
 		return "", "", err
@@ -403,10 +532,6 @@ func (c *Collector) clear(ctx context.Context, w store.Worker, f finding) (kept,
 	if against := cmp.Or(t.loses(), t.held()); against != "" {
 		return "", against, nil
 	}
-	home, err := c.Home(ctx, w.Program)
-	if err != nil {
-		return "", "", err
-	}
 	if moved, err := c.moved(ctx, w); err != nil || moved != "" {
 		return "", moved, err
 	}
@@ -416,34 +541,51 @@ func (c *Collector) clear(ctx context.Context, w store.Worker, f finding) (kept,
 	return kept, "", nil
 }
 
+// thrown is an error once the kill switch is thrown, or cannot be read.
+func (c *Collector) thrown(ctx context.Context) error {
+	thrown, err := c.Store.KillSwitchThrown(ctx)
+	if err == nil && thrown {
+		err = errThrown
+	}
+	return err
+}
+
+// takenIn takes a worker's line of the registry in again. It is an error when
+// that cannot be done, or once the kill switch is thrown.
+func (c *Collector) takenIn(ctx context.Context, id string) error {
+	if err := c.thrown(ctx); err != nil {
+		return err
+	}
+	unread, err := c.Sync(ctx, id)
+	if err == nil && len(unread) > 0 {
+		err = errUnread
+	}
+	return err
+}
+
 // moved takes the worker's line of the registry in again, and says why the
 // worker is no longer the one that was judged, "" when it is. A kill switch
-// thrown since the pass began ends it here.
+// thrown since the pass began ends it here. A worker on record as retired is
+// said to be, whatever else fails but the store's own answer: no later pass
+// looks at it. What failed comes with that.
 func (c *Collector) moved(ctx context.Context, was store.Worker) (string, error) {
-	if thrown, err := c.Store.KillSwitchThrown(ctx); err != nil {
-		return "", err
-	} else if thrown {
-		return "", errThrown
-	}
-	unread, err := c.Sync(ctx, was.ID)
-	if err != nil {
-		return "", err
-	}
-	if len(unread) > 0 {
-		return "", errUnread
-	}
+	unknown := c.takenIn(ctx, was.ID)
 	now, err := c.Store.Worker(ctx, was.ID)
-	if err != nil {
-		return "", err
-	}
 	switch {
+	case err != nil:
+		return "", errors.Join(unknown, err)
 	case now != nil && now.State == store.RetiredState:
-		return "another call retired it while it was collected", nil
+		return retiredMeanwhile, unknown
+	case unknown != nil:
+		return "", unknown
 	case now == nil || !sameLife(was, *now):
 		return errBack.Error(), nil
 	}
 	return "", nil
 }
+
+// retiredMeanwhile is why a worker is left that another call retired.
+const retiredMeanwhile = "another call retired it while it was collected"
 
 var (
 	errThrown = errors.New("the kill switch was thrown")
@@ -464,18 +606,31 @@ func (c *Collector) stillDead(was, now store.Worker) error {
 	return nil
 }
 
+// told records what of the worker was told to end and still runs, so that the
+// next pass knows it for the worker's.
+func (c *Collector) told(ctx context.Context, w store.Worker, running []proc.Info) error {
+	root := "/"
+	if len(w.Processes) > 0 {
+		root = w.Processes[0].Root
+	}
+	ps := make([]store.Process, 0, len(running))
+	for _, p := range running {
+		ps = append(ps, store.Process{ID: p.ID, PGID: p.PGID, Root: root})
+	}
+	return c.Store.RecordTold(ctx, w.ID, ps)
+}
+
 // stuck records and reports what of a dead worker could not be ended.
 func (c *Collector) stuck(ctx context.Context, w store.Worker, left []proc.Info) error {
+	var err error
 	for _, p := range left {
 		for _, r := range w.Processes {
 			if r.ID == p.ID {
-				if err := c.Store.EndProcess(ctx, r.Number, store.ProcessStuck); err != nil {
-					return err
-				}
+				err = errors.Join(err, c.Store.EndProcess(ctx, r.Number, store.ProcessStuck))
 			}
 		}
 	}
-	return c.leave(ctx, w, "its work is dead, but these processes could not be ended or are not known to be its own: "+list(left))
+	return errors.Join(err, c.leave(ctx, w, "its work is dead, but these processes could not be ended or are not known to be its own: "+list(left)))
 }
 
 // list names processes for a report.
@@ -497,7 +652,21 @@ func (c *Collector) leave(ctx context.Context, w store.Worker, reason string) er
 	if err != nil || (n-1)%max(1, c.RaiseAfter) != 0 {
 		return err
 	}
-	_, err = c.Store.RaiseAbout(ctx, c.Routing, collection+":"+w.ID+":"+rand.Text(), w.ID,
+	return c.report(ctx, w, reason)
+}
+
+// leaveFor leaves a worker after something failed, nil when nothing did, and
+// gives that too. When that is the error of a thrown kill switch it only logs.
+func (c *Collector) leaveFor(ctx context.Context, w store.Worker, reason string, failed error) error {
+	if errors.Is(failed, errThrown) {
+		return errors.Join(failed, c.Store.LogCollection(ctx, w.ID, store.LeftAlone, reason))
+	}
+	return errors.Join(failed, c.leave(ctx, w, reason))
+}
+
+// report tells a worker's owner why it was left.
+func (c *Collector) report(ctx context.Context, w store.Worker, reason string) error {
+	_, err := c.Store.RaiseAbout(ctx, c.Routing, collection+":"+w.ID+":"+rand.Text(), w.ID,
 		fmt.Sprintf("The worker %s was left alone by the collection of dead work: %s.", w.ID, reason))
 	return err
 }

@@ -107,6 +107,38 @@ func TestAnAppendedEntryMigrates(t *testing.T) {
 	}
 }
 
+// REQ-F1.1: a store from before the registry line's time was kept opens with
+// every row, and a line still due stays due, its time not known.
+func TestALineDueStaysDueThroughTheUpgrade(t *testing.T) {
+	o := options(t)
+	s, err := openWith(t.Context(), o, migrations[:12])
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, q := range []string{
+		"INSERT INTO sessions (id,type,protected,policy,attended,state,created,updated,registered,scope) VALUES ('w','headless-worker','[]','',0,'live',10,10,10,'alpha')",
+		"INSERT INTO registry_exports_due (session) VALUES ('w')",
+	} {
+		if _, err := s.db.ExecContext(t.Context(), q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	s = openFresh(t, o)
+	defer s.Close()
+	if due, err := s.RegistryDue(t.Context()); err != nil || !slices.Equal(due, []string{"w"}) {
+		t.Errorf("lines due after the upgrade: %v, %v", due, err)
+	}
+	if line, err := s.RegistryLine(t.Context(), "w"); err != nil || line != 0 {
+		t.Errorf("the line's time is %d, %v, want none known", line, err)
+	}
+	if w, err := s.Worker(t.Context(), "w"); err != nil || w == nil || w.State != LiveState || w.Scope != "alpha" || w.Registered.Unix() != 10 {
+		t.Errorf("the worker's row is %+v, %v", w, err)
+	}
+}
+
 // REQ-B1.10, REQ-A1.3: a store whose applied migrations carry no digest
 // cannot be shown to match, and refuses.
 func TestAStoreWithoutDigestsRefuses(t *testing.T) {

@@ -521,8 +521,9 @@ other two sections may also hold plain non-task bullets as in version 1,
 which never count in the derivation. Every reference bullet names an
 existing task id; at most one per task across the three sections. A live bullet on the derivation's
 read surface (the primary checkout's main view) outranks git evidence; a
-bullet only on an unmerged branch takes effect when it lands. Bullet
-free text is committed, remotely visible content: no secrets, credentials,
+bullet only on an unmerged branch takes effect when it lands, except that a
+task's own Awaiting input bullet parks it while that bullet is all its branch
+changes. Bullet free text is committed, remotely visible content: no secrets, credentials,
 internal hostnames, or sensitive operational detail.
 
 **Two readers of "completed", deliberately asymmetric.** Reference-bullet

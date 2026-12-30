@@ -11,11 +11,14 @@ import (
 	"os/signal"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"sync"
 	"syscall"
 	"testing"
 	"time"
+
+	"golang.org/x/sys/unix"
 
 	"github.com/inkatze/planwright/core/internal/call"
 	"github.com/inkatze/planwright/core/internal/clock"
@@ -171,8 +174,41 @@ func fixture(mode string) int {
 		}
 		emit(frame{Type: "system", Subtype: "fixture", PIDs: []int{child.Process.Pid}})
 		hang()
+	case "reach":
+		f, _ := next()
+		if f.Message == nil {
+			return 6
+		}
+		answer := "refused"
+		if err := join(context.Background(), f.Message.Content); err != nil {
+			answer = err.Error()
+		}
+		emit(frame{Type: "result", Subtype: "success", Result: answer})
+		next()
+	case "join":
+		group, err := strconv.Atoi(os.Args[1])
+		// A process that may lead a group of its own leads no session, which
+		// would be refused any other group.
+		if err != nil || syscall.Setpgid(0, 0) != nil {
+			return 4
+		}
+		if !errors.Is(syscall.Setpgid(0, group), syscall.EPERM) {
+			return 3
+		}
 	}
 	return 0
+}
+
+// join has a child of this process try to put itself into a group, and gives
+// no error when it was refused.
+func join(ctx context.Context, group string) error {
+	self, err := os.Executable()
+	if err != nil {
+		return err
+	}
+	child := exec.CommandContext(ctx, self, group)
+	child.Env = append(os.Environ(), fixtureEnv+"=join")
+	return child.Run()
 }
 
 // hang blocks until a signal ends the process. A bare select {} would not:
@@ -274,6 +310,46 @@ func TestALargeFrameWriteDoesNotInterleave(t *testing.T) {
 	}
 	if len(seen) != len(letters) {
 		t.Errorf("frames reached the worker as %v", seen)
+	}
+}
+
+// A worker leads a session and a group of its own, both named by its process.
+func TestAWorkerLeadsItsOwnSession(t *testing.T) {
+	w, _ := start(t, launched(t), "echo", nil)
+	session, err := unix.Getsid(w.PID())
+	if err != nil {
+		t.Fatal(err)
+	}
+	group, err := syscall.Getpgid(w.PID())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if session != w.PID() || group != w.PID() {
+		t.Errorf("worker %d is in session %d and group %d", w.PID(), session, group)
+	}
+}
+
+// A worker's group holds its own processes alone: neither another process of
+// its user nor one of another worker can join it.
+func TestNoOtherProcessJoinsAWorkersGroup(t *testing.T) {
+	w, answers := start(t, launched(t), "echo", nil)
+	group := strconv.Itoa(w.PID())
+	if err := join(t.Context(), group); err != nil {
+		t.Errorf("a process of no worker was not refused: %v", err)
+	}
+	other, items := start(t, launched(t), "reach", nil)
+	if err := other.Say(group); err != nil {
+		t.Fatal(err)
+	}
+	if it := <-items; it.Body != "refused" {
+		t.Errorf("another worker's process was not refused: %s", it.Body)
+	}
+	// A group that is gone refuses too, so its leader is shown to run still.
+	if err := w.Say("aa"); err != nil {
+		t.Fatal(err)
+	}
+	if it := <-answers; it.Body != "intact a 2" {
+		t.Errorf("the worker no longer ran: %s", it.Body)
 	}
 }
 
@@ -387,6 +463,9 @@ func TestATurnsResultIsInItsOwnersInboxWhole(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if CutShort(stored.Body) {
+		t.Error("a finished turn's report reads as one cut short")
+	}
 	if stored.Kind != store.KindResult || stored.Owner != store.RoleOwner("alpha") || stored.Source != "w1" {
 		t.Errorf("the item: %+v", stored)
 	}
@@ -403,7 +482,7 @@ func TestATurnEndedByAnErrorOrTheProcessLeavesAnItem(t *testing.T) {
 		if err := w.Say("go"); err != nil {
 			t.Fatal(err)
 		}
-		if it := <-items; it.Kind != store.KindResult || !strings.Contains(it.Body, want) {
+		if it := <-items; it.Kind != store.KindResult || !strings.Contains(it.Body, want) || !CutShort(it.Body) {
 			t.Errorf("%s: the item: %+v", mode, it)
 		}
 	}

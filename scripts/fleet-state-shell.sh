@@ -256,6 +256,13 @@ fi
 # shellcheck source=scripts/lock-lib.sh
 . "$script_dir/lock-lib.sh"
 
+if [ ! -r "$script_dir/registry-row-lib.sh" ]; then
+  printf '%s\n' "fleet-state.sh: registry-row-lib.sh is missing or unreadable (broken install)" >&2
+  exit 2
+fi
+# shellcheck source=scripts/registry-row-lib.sh
+. "$script_dir/registry-row-lib.sh"
+
 # The overlay identifier charset (REQ-E1.2, REQ-A1.8), matching
 # resolve-overlay-root.sh: a kebab token, no uppercase, no traversal segments,
 # no leading dash, at most 64 chars. Used for the plugin-namespace `name` that
@@ -526,6 +533,8 @@ atomic_write() {
 
 # append_registry_row <row> — copy-append-rename one row onto the registry
 # under the caller's hold, so a concurrent reader sees only a complete file.
+# A last row with no newline gets one, so the new row is a line of its own. The
+# newline is counted: a command substitution drops a NUL byte as it does one.
 # Returns 0 or 2; the temp is left in reg_tmp for the exit trap to clear.
 append_registry_row() {
   arr_rc=0
@@ -533,6 +542,7 @@ append_registry_row() {
   if [ -f "$registry" ]; then
     cat "$registry" >"$reg_tmp" || arr_rc=2
   fi
+  [ ! -s "$reg_tmp" ] || [ "$(tail -c 1 "$reg_tmp" | wc -l)" -eq 1 ] || printf '\n' >>"$reg_tmp" || arr_rc=2
   [ "$arr_rc" != 0 ] || printf '%s\n' "$1" >>"$reg_tmp" || arr_rc=2
   [ "$arr_rc" != 0 ] || mv -f "$reg_tmp" "$registry" || arr_rc=2
   [ "$arr_rc" = 0 ] || rm -f "$reg_tmp" 2>/dev/null
@@ -548,7 +558,7 @@ latest_record() {
 }
 
 # record_state <row> <fields> — how a worker's last row stands against the
-# six fields a caller would write: `absent`, `live-same`, `live-other`,
+# six fields a caller would write: `absent`, `torn`, `live-same`, `live-other`,
 # `closed-same` or `closed-other`. A three-column row predates the owner
 # column and is never the same as anything written now.
 record_state() {
@@ -558,11 +568,11 @@ record_state() {
   fi
   # The fields arrive through the environment, not `-v`: awk processes escapes
   # in a -v value, and a state directory may carry a literal backslash.
-  printf '%s\n' "$1" | RS_WANT=$2 awk -F'\t' '{
+  printf '%s\n' "$1" | RS_WANT=$2 awk -F'\t' "$ROW_KIND"'{
+    if (kind() == "torn") { print "torn"; exit }
     have = $2
     for (i = 3; i <= 7; i++) have = have "\t" $i
-    same = (NF >= 7 && have == ENVIRON["RS_WANT"]) ? "same" : "other"
-    print ((NF == 8 && $8 == "closed") ? "closed-" : "live-") same
+    print kind() ((NF >= 7 && have == ENVIRON["RS_WANT"]) ? "-same" : "-other")
   }'
 }
 
@@ -905,7 +915,7 @@ case $cmd in
         # A heal rebuilds a record that is missing, or a re-dispatch after a
         # retirement; it never overwrites a live one, whose own writer knows
         # more than the marker the heal read before taking this lock.
-        register/--heal/live-* | register/--heal/closed-same) skip=1 ;;
+        register/--heal/live-* | register/--heal/closed-same | register/--heal/torn) skip=1 ;;
         # A retirement closes exactly the record its caller judged dead.
         retire//live-same) closing="$(printf '\t')closed" ;;
         retire//*) skip=1 ;;
@@ -1009,10 +1019,7 @@ case $cmd in
       printf '%s\n' "fleet-state: could not read the registry" >&2
       exit 2
     fi
-    case $(printf '%s\n' "$cur" | awk -F'\t' 'NF == 0 { print "absent"; exit }
-      NF == 8 && $8 == "closed" { print "closed"; exit }
-      NF == 3 || NF == 7 || NF == 9 { print "live"; exit }
-      { print "torn" }') in
+    case $(printf '%s\n' "$cur" | awk -F'\t' "$ROW_KIND"'{ print kind() }') in
       absent | closed)
         pw_lock_release "$lock"
         exit 3

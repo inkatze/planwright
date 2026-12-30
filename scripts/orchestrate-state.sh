@@ -10,8 +10,8 @@
 # structural-corruption guards (T7) all read through, so the derivation lives in
 # exactly one place.
 #
-# For each task defined in <spec-dir>/tasks.md it derives one of four states
-# (a fifth, repository-unresolved, on a version 3 bundle; see below)
+# For each task defined in <spec-dir>/tasks.md it derives one of five states
+# (a sixth, repository-unresolved, on a version 3 bundle; see below)
 # from the authoritative evidence set, applying the REQ-C1.2 precedence (git
 # ground truth wins):
 #
@@ -32,6 +32,17 @@
 #               its origin remote-tracking ref carries commits beyond both
 #               base and base's remote counterpart (work pushed from another
 #               checkout).
+#   parked      a branch that would read as in progress, whose only change
+#               against its merge base with base is its own task's entry under
+#               `## Awaiting input` in this bundle's tasks.md (evidence
+#               `awaiting-input`; branch_parked). It holds no place, and a
+#               dep-hold record keeps it from being picked. Completion and a
+#               fresh marker outrank it. A branch with a copy that cannot be
+#               read or is a symbolic ref, with no single merge base, with
+#               commits under a remote other than origin, or whose pull
+#               request is closed or merged into another branch never reads as
+#               parked, and none does while base is HEAD; with an open one, or
+#               when the gh query failed, its origin ref must be here too.
 #   ready       no in-progress/completed evidence and every dependency is
 #               completed. A STALE marker (older than the staleness threshold,
 #               branch carrying no commits) no longer holds the task: a crashed
@@ -69,8 +80,13 @@
 #                                          blocked, deps-unreadable), or
 #                                          other-plan (another plan's task is
 #                                          not completed; blocked,
-#                                          deps-unmet). <why> quotes the line
-#                                          raw: callers sanitize.
+#                                          deps-unmet). Class parked is a
+#                                          parked task: <line> is `-`, and
+#                                          <why> says so and ends with its
+#                                          entry's text, cut when long and
+#                                          without control bytes. In the other
+#                                          classes <why> quotes the text raw:
+#                                          callers sanitize.
 #   closed-pr<TAB><id><TAB><number>        the task is in progress only by a
 #                                          branch whose latest PR was closed
 #                                          unmerged.
@@ -350,12 +366,20 @@ now=$(date +%s)
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/orchestrate-state.XXXXXX") || exit 2
 trap 'rm -rf "$scratch"' EXIT
 : >"$scratch/held-prs"
+: >"$scratch/parked"
 
 # Where the pull requests read from gh are kept, and the directory another
 # plan is looked up in. A run deriving another plan for this one is handed
 # this one's evidence (far_task), so one derivation reads GitHub once.
 pr_reads=${for_plan:-$scratch}
 spec_home=$(cd "$spec_dir" && cd .. && pwd) || exit 2
+
+# git_common <dir>: the canonical git directory a checkout shares with its
+# worktrees.
+git_common() { (cd -- "$1" 2>/dev/null && gc_dir=$(git rev-parse --git-common-dir 2>/dev/null) && cd -- "$gc_dir" 2>/dev/null && pwd -P); }
+# The bundle's own repository: a task branch of any other one cannot carry an
+# entry.
+bundle_common=$(git_common "$spec_dir") || bundle_common=""
 
 # load_repo <root> [<name>] — point every evidence helper below at one
 # repository: its base ref, the refs the trailer scan reads, this spec's
@@ -371,14 +395,21 @@ load_repo() {
   # (the integration line), then a tracked origin/main, then HEAD as a last
   # resort. A worktree sitting on a task branch still measures against main, not
   # its own tip.
+  # base_rev is what git is given: the default by its full name, since a tag of
+  # the same name wins over a short one. A base the operator names is read as git
+  # reads it.
   base=$base_override
+  base_rev=$base
   if [ -z "$base" ]; then
     if git -C "$repo_root" show-ref --verify --quiet refs/heads/main; then
       base=main
+      base_rev=refs/heads/main
     elif git -C "$repo_root" show-ref --verify --quiet refs/remotes/origin/main; then
       base=origin/main
+      base_rev=refs/remotes/origin/main
     else
       base=HEAD
+      base_rev=HEAD
     fi
   fi
   # The base must also resolve to a commit. A charset-valid but non-existent ref
@@ -386,7 +417,7 @@ load_repo() {
   # later rev-list/rev-parse degrade silently to ahead=0/empty, mis-deriving a
   # merged task as ready instead of failing closed (REQ-F1.1; same
   # `rev-parse --verify <ref>^{commit}` resolution guard spec-validate.sh uses).
-  if ! git -C "$repo_root" rev-parse --verify --quiet "$base^{commit}" >/dev/null 2>&1; then
+  if ! git -C "$repo_root" rev-parse --verify --quiet "$base_rev^{commit}" >/dev/null 2>&1; then
     printf '%s\n' "orchestrate-state: base ref '$base' does not resolve to a commit$lr_name" >&2
     return 2
   fi
@@ -406,16 +437,21 @@ load_repo() {
   # they reason about LOCAL task branches, whereas a merged PR's completion anchor
   # (the trailer) is what can lag the base. The remote-tracking in-progress arm
   # reads this union too, for the opposite reason: its branch lives on the remote.
-  scan_refs="$base"
+  scan_refs="$base_rev"
+  park_refs=$base_rev
   # Prefer the configured upstream (correct when tracking is set); fall back to a
   # conventional origin/<base> when base is a local branch with no tracking config
   # (git does not require `main` to track `origin/main`, yet the merged trailer may
   # still sit there — exactly the untracked-local-main acme-billing case).
-  remote_base=$(git -C "$repo_root" rev-parse --abbrev-ref --symbolic-full-name \
-    "$base@{upstream}" 2>/dev/null || true)
-  if [ -z "$remote_base" ] && git -C "$repo_root" show-ref --verify --quiet "refs/heads/$base" \
-    && git -C "$repo_root" rev-parse --verify --quiet "refs/remotes/origin/$base^{commit}" >/dev/null 2>&1; then
-    remote_base="origin/$base"
+  # origin's main has none: git would look for a local branch called origin/main.
+  remote_base=""
+  if [ "$base_rev" != refs/remotes/origin/main ]; then
+    remote_base=$(git -C "$repo_root" rev-parse --symbolic-full-name \
+      "$base@{upstream}" 2>/dev/null || true)
+    if [ -z "$remote_base" ] && git -C "$repo_root" show-ref --verify --quiet "refs/heads/$base" \
+      && git -C "$repo_root" rev-parse --verify --quiet "refs/remotes/origin/$base^{commit}" >/dev/null 2>&1; then
+      remote_base="refs/remotes/origin/$base"
+    fi
   fi
   # The remote ref reaches git as a log argument, so validate it against the same
   # conservative charset base itself passes (REQ-F1.1), require it to be a genuine
@@ -437,14 +473,17 @@ load_repo() {
   # probe miss, so the union silently narrows to base only — a graceful
   # degradation to the pre-union behavior, not a regression. base defaults to a
   # short name; a full-ref value is an unusual operator override.)
-  if [ -n "$remote_base" ] && [ "$remote_base" != "$base" ]; then
+  if [ -n "$remote_base" ] && [ "$remote_base" != "$base_rev" ]; then
     case "$remote_base" in
-      -* | *[!a-zA-Z0-9/._-]*) remote_base="" ;;
+      *[!a-zA-Z0-9/._-]*) remote_base="" ;;
+      refs/remotes/*) ;;
+      *) remote_base="" ;;
     esac
     if [ -n "$remote_base" ] \
-      && git -C "$repo_root" show-ref --verify --quiet "refs/remotes/$remote_base" \
       && git -C "$repo_root" rev-parse --verify --quiet "$remote_base^{commit}" >/dev/null 2>&1; then
-      scan_refs="$base $remote_base"
+      scan_refs="$base_rev $remote_base"
+      # An upstream of another name may hold a task's work that base has not.
+      [ "$(branch_of "$remote_base")" != "$(base_branch_name)" ] || park_refs=$scan_refs
     fi
   fi
 
@@ -471,7 +510,7 @@ load_repo() {
   # writes that line.
   reachable_ours=" "
   body_ours=" "
-  if git -C "$repo_root" rev-parse --verify --quiet "$base" >/dev/null 2>&1; then
+  if git -C "$repo_root" rev-parse --verify --quiet "$base_rev" >/dev/null 2>&1; then
     # awk (not sed) so the key can match case-insensitively via tolower() without
     # relying on a non-portable sed `I` flag; `sub(/^[^:]*:[[:space:]]*/,"")` strips
     # the key and its trailing space, leaving the value untouched (neither the key
@@ -491,7 +530,9 @@ load_repo() {
   # (remote present, gh on PATH, query errors) is a degradation.
   gh_lines=""
   have_remote=0
-  [ -n "$(git -C "$repo_root" remote 2>/dev/null)" ] && have_remote=1
+  remotes_unread=0
+  lr_remotes=$(git -C "$repo_root" remote 2>/dev/null) || remotes_unread=1
+  [ -n "$lr_remotes" ] && have_remote=1
   if [ "$have_remote" -eq 1 ] && command -v gh >/dev/null 2>&1; then
     # gh stops at --limit, 30 when none is given, and says nothing about what
     # it left out, so the limit is one no repository reaches: gh then pages to
@@ -586,7 +627,7 @@ base_ref() {
     git -C "$repo_root" symbolic-ref --quiet HEAD 2>/dev/null
     return 0
   fi
-  for br_ref in "$base" "refs/$base" "refs/tags/$base" "refs/heads/$base" "refs/remotes/$base" "refs/remotes/$base/HEAD"; do
+  for br_ref in "$base_rev" "refs/$base" "refs/tags/$base" "refs/heads/$base" "refs/remotes/$base" "refs/remotes/$base/HEAD"; do
     git -C "$repo_root" show-ref --verify --quiet "$br_ref" 2>/dev/null || continue
     git -C "$repo_root" symbolic-ref --quiet "$br_ref" 2>/dev/null || printf '%s\n' "$br_ref"
     return 0
@@ -597,8 +638,11 @@ base_ref() {
 # baseRefName: the name of the local or remote-tracking branch base names, empty
 # (no PR matches) when it names none. A branch `release/1.0` stays whole beside
 # a remote named `release`.
-base_branch_name() {
-  bb=$(base_ref)
+base_branch_name() { branch_of "$(base_ref)"; }
+
+# branch_of <full ref name>: the branch it names, without its remote.
+branch_of() {
+  bb=$1
   case "$bb" in
     refs/heads/*) printf '%s' "${bb#refs/heads/}" ;;
     refs/remotes/*)
@@ -674,8 +718,8 @@ gh_prinfo_for() {
 # is NOT consulted — state is derived, not read (D-1). The work file lines are
 #   <order><TAB><id><TAB><evstate><TAB><evidence><TAB><contra><TAB><pr><TAB><date><TAB><key><TAB><deps>
 # where order is the task's place in the file, evstate is completed |
-# in-progress | unresolved | repository-unresolved, contra is 0|1, pr and date
-# are the completion stamp (`-` when absent), key is the task's repository
+# in-progress | parked | unresolved | repository-unresolved, contra is 0|1, pr
+# and date are the completion stamp (`-` when absent), key is the task's repository
 # index in the repos file (`u` when it does not resolve), and deps is a
 # space-separated id list (kept last so embedded spaces are harmless).
 work="$scratch/work"
@@ -748,6 +792,99 @@ remote_branch_ahead() {
   [ "$rb_count" -gt 0 ]
 }
 
+# ref_parked <ref> <id>: print the entry's text when the task's own Awaiting
+# input entry is the ref's only change against its merge base. The merge base
+# is taken against park_refs, base and its own copy on a remote, so a local base
+# behind its remote does not count the remote's commits as the branch's.
+ref_parked() {
+  rp_tip=$(git -C "$repo_root" rev-parse --verify --quiet "$1^{commit}" 2>/dev/null) || return 1
+  # shellcheck disable=SC2086
+  rp_base=$(git -C "$repo_root" merge-base --all "$rp_tip" $park_refs 2>/dev/null) || return 1
+  # Two merge bases are two lines, which no commit id holds.
+  case $rp_base in '' | *[!0-9a-f]*) return 1 ;; esac
+  rp_diff=$(git -C "$repo_root" -c core.quotePath=false -c core.fsmonitor=false diff-tree -r --no-renames --ignore-submodules=none "$rp_base" "$rp_tip" 2>/dev/null) || return 1
+  case $rp_diff in
+    *"
+"*) return 1 ;;
+    ":100644 100644 "*" M$TAB$bundle_path") ;;
+    *) return 1 ;;
+  esac
+  git -C "$repo_root" cat-file blob "$rp_base:$bundle_path" >"$scratch/entry-old" 2>/dev/null \
+    && git -C "$repo_root" cat-file blob "$rp_tip:$bundle_path" >"$scratch/entry-new" 2>/dev/null \
+    && spec_parse_entry_change "$scratch/entry-old" "$scratch/entry-new" "$2" 2>/dev/null
+}
+
+# branch_parked <branch> <id>: print the entry's text, and succeed, when every
+# copy of the branch, local and origin's, can be read and each with commits
+# beyond base reads as parked. Work may also sit in a copy that is not here: a
+# pull request, when there is one, must be open, and with one, or while pull
+# requests cannot be read, origin's copy must be here. A git call that fails
+# parks nothing, and neither does a branch with commits under another remote.
+branch_parked() (
+  # A variable from a hook or an outer git command can move the repository or
+  # the root its paths are read from. What it named above must be the same one.
+  bp_vars=$(git rev-parse --local-env-vars 2>/dev/null) || return 1
+  # shellcheck disable=SC2086 # a list of names
+  unset $bp_vars
+  # Nor is an object that a partial clone lacks fetched here, so it parks
+  # nothing. A git too old to know the variable still fetches it.
+  export GIT_NO_LAZY_FETCH=1
+  [ -n "$bundle_common" ] && [ "$(git_common "$spec_dir")" = "$bundle_common" ] \
+    && [ "$(git_common "$repo_root")" = "$bundle_common" ] || return 1
+  # Where the bundle's tasks.md sits in that repository's trees.
+  bundle_path=$(git -C "$spec_dir" rev-parse --show-prefix 2>/dev/null) || return 1
+  bundle_path=${bundle_path}tasks.md
+  parked_why=""
+  # Asking for the type reads each tip, so a lost commit or a broken ref is an
+  # error or a line of its own. A symbolic ref that leads to no commit is left
+  # out, so only 1 passes here: not symbolic, or no such ref.
+  for bp_ref in "refs/heads/$1" "refs/remotes/origin/$1"; do
+    bp_rc=0
+    git -C "$repo_root" symbolic-ref --quiet "$bp_ref" >/dev/null 2>&1 || bp_rc=$?
+    [ "$bp_rc" -eq 1 ] || return 1
+  done
+  bp_refs=$(git -C "$repo_root" for-each-ref --format='%(objecttype) %(refname)' \
+    "refs/heads/$1" "refs/remotes/origin/$1" 2>&1) || return 1
+  case $bp_refs in
+    "commit refs/heads/$1") [ -z "$gh_state" ] && [ "$pr_unread$remotes_unread" = 00 ] || return 1 ;;
+    "commit refs/remotes/origin/$1" | "commit refs/heads/$1
+commit refs/remotes/origin/$1") ;;
+    *) return 1 ;;
+  esac
+  case $gh_state in '' | OPEN) ;; *) return 1 ;; esac
+  # HEAD stands in for a main that is not here, and may hold the task's work. A
+  # base that is no commit id and that git finds no ref for is no answer either.
+  [ "$base" != HEAD ] || return 1
+  case $(base_ref) in
+    "refs/heads/$1" | refs/remotes/*"/$1") return 1 ;;
+    '') case $base in *[!0-9a-f]*) return 1 ;; esac ;;
+  esac
+  for bp_ref in $bp_refs; do
+    case $bp_ref in
+      commit) continue ;;
+      refs/heads/*) bp_base=$base_rev ;;
+      *) bp_base=$park_refs ;;
+    esac
+    # shellcheck disable=SC2086 # a list of refs
+    bp_count=$(git -C "$repo_root" rev-list --count "$bp_ref" --not $bp_base 2>/dev/null) || return 1
+    case $bp_count in 0) continue ;; '' | *[!0-9]*) return 1 ;; esac
+    bp_why=$(ref_parked "$bp_ref" "$2") || return 1
+    parked_why=${parked_why:-$bp_why}
+  done
+  [ -n "$parked_why" ] || return 1
+  # Any other remote's copy with commits is work this checkout does not follow.
+  # A ref git warns about ends its warning's line with the name, and counts too.
+  bp_refs=$(git -C "$repo_root" for-each-ref --format='%(refname)' refs/remotes 2>&1) || return 1
+  bp_refs=$(printf '%s\n' "$bp_refs" | awk -v s="/$1" -v o="refs/remotes/origin/$1" \
+    '$NF != o && substr($NF, length($NF) - length(s) + 1) == s { print $NF }')
+  for bp_ref in $bp_refs; do
+    # shellcheck disable=SC2086 # a list of refs
+    bp_count=$(git -C "$repo_root" rev-list --count "$bp_ref" --not $park_refs 2>/dev/null) || return 1
+    [ "$bp_count" = 0 ] || return 1
+  done
+  printf '%s\n' "$parked_why"
+)
+
 # Membership test: is commit $1 on base's first-parent mainline? Used by the
 # branch-merged check below to tell a stale zero-commit fork (tip ON the line)
 # from genuinely merged work (tip OFF it). The first-parent commit list is
@@ -756,7 +893,7 @@ remote_branch_ahead() {
 # branch reachable from base, making the check O(tasks × history).
 tip_on_first_parent() {
   if [ "$fp_loaded" -eq 0 ]; then
-    fp_commits=$(git -C "$repo_root" rev-list --first-parent "$base" 2>/dev/null)
+    fp_commits=$(git -C "$repo_root" rev-list --first-parent "$base_rev" 2>/dev/null)
     fp_loaded=1
   fi
   printf '%s\n' "$fp_commits" | grep -qx "$1"
@@ -921,7 +1058,7 @@ derive_task() {
   br_merged=0
   br_commits=0
   if branch_exists "$branch"; then
-    ahead=$(git -C "$repo_root" rev-list --count "$base..$branch" 2>/dev/null || echo 0)
+    ahead=$(git -C "$repo_root" rev-list --count "$base_rev..refs/heads/$branch" 2>/dev/null || echo 0)
     if [ "$ahead" -gt 0 ]; then
       # Unique commits not yet in base → in-flight work.
       br_commits=1
@@ -932,8 +1069,8 @@ derive_task() {
       # so the marker/trailer/deps decide. (A reachable tip equal to base is
       # also how a fast-forward merge looks; the trailer carries completion
       # there, REQ-C1.1.)
-      btip=$(git -C "$repo_root" rev-parse --verify --quiet "$branch" 2>/dev/null || echo "")
-      basetip=$(git -C "$repo_root" rev-parse --verify --quiet "$base" 2>/dev/null || echo "")
+      btip=$(git -C "$repo_root" rev-parse --verify --quiet "refs/heads/$branch" 2>/dev/null || echo "")
+      basetip=$(git -C "$repo_root" rev-parse --verify --quiet "$base_rev" 2>/dev/null || echo "")
       # A tip strictly behind base is merged work ONLY if it entered base through
       # a merge — i.e. it sits OFF base's first-parent mainline. A tip that is
       # itself a commit on base's first-parent line is a zero-commit dispatch
@@ -970,8 +1107,9 @@ derive_task() {
   esac
 
   # Fresh runtime marker: only consulted as in-progress evidence, and only
-  # meaningful while the branch carries no commits (branch evidence supersedes
-  # it). A stale or malformed marker holds nothing — the task reverts to ready.
+  # meaningful while the branch carries no commits, or only a parked entry;
+  # other branch evidence supersedes it. A stale or malformed marker holds
+  # nothing: the task derives from its other evidence.
   marker_fresh=0
   while IFS= read -r marker_dir; do
     [ -n "$marker_dir" ] || continue
@@ -1041,6 +1179,11 @@ EOF
   elif [ "$body_done" -eq 1 ]; then
     evstate=completed
     evidence="pr-body"
+  elif [ "$marker_fresh" -eq 0 ] && [ "$br_commits$rbr_commits$pr_open$pr_elsewhere" != 0000 ] \
+    && parked_why=$(branch_parked "$branch" "$id"); then
+    evstate=parked
+    evidence="awaiting-input"
+    printf '%s\t%s\n' "$id" "$(spec_parse_printable "$parked_why" '(unprintable)')" >>"$scratch/parked"
   elif [ "$br_commits" -eq 1 ]; then
     evstate=in-progress
     evidence="branch-commits"
@@ -1107,7 +1250,7 @@ EOF
       # would make git read the branch name as a path and find nothing). Safe
       # unquoted-of-options: the name is grammar-validated (planwright/<spec>/
       # task-<id>) so it can neither begin with `-` nor carry a metacharacter.
-      c_bd=$(git -C "$repo_root" log -1 --format=%cs "$c_branch" 2>/dev/null) || c_bd=""
+      c_bd=$(git -C "$repo_root" log -1 --format=%cs "refs/heads/$c_branch" 2>/dev/null) || c_bd=""
       if printf '%s\n' "$c_bd" | grep -Eq '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'; then
         c_date=$c_bd
       fi
@@ -1145,6 +1288,8 @@ for key in $(awk -F"$TAB" '$3 != "u" && !seen[$3]++ { print $3 }' "$list"); do
   else
     load_repo "$root" "repository $(label_of_key "$key")" || lr=$?
   fi
+  pr_unread=0
+  [ "$lr" -ne 3 ] || pr_unread=1
   if [ "$lr" -eq 2 ] && [ "$per_task" -eq 1 ] && [ "$key" != 0 ]; then
     unreadable="$unreadable$key "
     continue
@@ -1163,7 +1308,8 @@ for key in $(awk -F"$TAB" '$3 != "u" && !seen[$3]++ { print $3 }' "$list"); do
     id=$t_id
     deps=$t_deps
     note_malformed
-    derive_task "$t_order" "$t_key"
+    # Its git calls, and what they start, must not read the list.
+    derive_task "$t_order" "$t_key" </dev/null
   done <"$list"
 done
 while IFS="$TAB" read -r t_order t_id t_key t_deps; do
@@ -1200,7 +1346,7 @@ failed_ids=$(awk -F"$TAB" -v f="$failed" 'index(f, " " $8 " ") { print $2 }' "$w
 while IFS="$TAB" read -r _ id evstate evidence contra c_pr c_date key deps; do
   [ -n "$id" ] || continue
   case "$evstate" in
-    completed | in-progress | repository-unresolved)
+    completed | in-progress | parked | repository-unresolved)
       st=$evstate
       ev=$evidence
       ;;
@@ -1276,6 +1422,10 @@ while IFS="$TAB" read -r _ id evstate evidence contra c_pr c_date key deps; do
   printf 'task%s%s%s%s%s%s\n' "$TAB" "$id" "$TAB" "$st" "$TAB" "$ev"
   case "$st:$ev" in
     blocked:*) cat "$scratch/holds" ;;
+    parked:*)
+      printf 'dep-hold%s%s%sparked%s-%sit is parked under Awaiting input on its branch: %s\n' "$TAB" "$id" "$TAB" "$TAB" "$TAB" \
+        "$(OS_ID=$id awk -F"$TAB" '($1 "") == ENVIRON["OS_ID"] "" { print $2; exit }' "$scratch/parked")"
+      ;;
     in-progress:branch-commits | in-progress:remote-branch-commits | in-progress:pr-merged-elsewhere)
       awk -F"$TAB" -v i="$id" '($1 "") == i "" { print $2 "\t" i "\t" $3; exit }' "$scratch/held-prs"
       ;;

@@ -499,13 +499,17 @@ handover_text() {
 
 last_line() { sanitize_printable "$(printf '%s\n' "$1" | tail -n 1)" - | cut -c1-200; }
 
-# detached <command...>: run it in a session of its own where setsid exists.
-# The runner's watcher loop leads a process group it stops whole
-# (scripts/mc-watch.sh), and a session the drain starts or recovers must
+# detached <command...>: run it in a session of its own where setsid or perl
+# can give it one. The runner's watcher loop leads a process group it stops
+# whole (scripts/mc-watch.sh), and a session the drain starts or recovers must
 # outlive the loop.
 detached() {
   if command -v setsid >/dev/null 2>&1; then
     setsid "$@"
+  elif command -v perl >/dev/null 2>&1; then
+    # macOS has no setsid command.
+    # shellcheck disable=SC2016 # perl's variables, not the shell's
+    perl -e 'use POSIX "setsid"; setsid(); exec { $ARGV[0] } @ARGV; exit 127' "$@"
   else
     "$@"
   fi

@@ -288,6 +288,9 @@ ALTER TABLE approvals ADD COLUMN ask TEXT;
 ALTER TABLE decisions ADD COLUMN call TEXT;
 CREATE INDEX decisions_call ON decisions(call) WHERE call IS NOT NULL;
 `, `
+ALTER TABLE registry_exports_due ADD COLUMN line INTEGER;
+ALTER TABLE registry_exports_due ADD COLUMN written INTEGER NOT NULL DEFAULT 0 CHECK (written IN (0,1));
+`, `
 CREATE TABLE inbox_notices_kept AS SELECT item, tried, at FROM inbox_notices;
 DROP TABLE inbox_notices;
 CREATE TABLE inbox_items_new (
