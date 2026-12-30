@@ -136,6 +136,9 @@ func openWith(ctx context.Context, o Options, steps []string) (*Store, error) {
 	if err := Admits(o.Dir); err != nil {
 		return nil, err
 	}
+	// The directory checked below is the one opened. Not before Admits, which
+	// a build that is not a release needs to see the path as given.
+	o.Dir = filepath.Clean(o.Dir)
 	if err := os.MkdirAll(o.Dir, 0o700); err != nil {
 		return nil, err
 	}
