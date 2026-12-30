@@ -160,6 +160,10 @@ func (h *fleetHost) pushes() []string {
 	return strings.Split(strings.TrimSpace(string(b)), "\n")
 }
 
+// exitedID is a handle no other package's test processes carry: a turn looks at
+// every process of the user, those of tests run beside it included.
+const exitedID = "exited-before-the-turn"
+
 // exited registers a worker whose process was the test's own and has exited.
 func (h *fleetHost) exited(id string) {
 	h.t.Helper()
@@ -308,7 +312,7 @@ func TestTheLogsOfTheSessionPathAreTrimmed(t *testing.T) {
 // included, and with the kill switch thrown no call sets one off.
 func TestATrialsCallSetsOffALookThatOnlyLogs(t *testing.T) {
 	h := newHost(t)
-	h.exited("w")
+	h.exited(exitedID)
 	h.ask()
 	s := h.open()
 	turns := h.turns()
@@ -324,7 +328,7 @@ func TestATrialsCallSetsOffALookThatOnlyLogs(t *testing.T) {
 			if c.Outcome == store.Collected {
 				t.Errorf("%s: logged %+v", when, c)
 			}
-			if c.Session == "w" && c.Outcome == store.WouldCollect {
+			if c.Session == exitedID && c.Outcome == store.WouldCollect {
 				n++
 			}
 		}
@@ -511,15 +515,15 @@ func TestALoopIsRecordedPrintedAndMoved(t *testing.T) {
 // whose process exited, closing its line; in its trial it logs that alone.
 func TestATurnCollectsAWorkerWhoseProcessExited(t *testing.T) {
 	h := newHost(t)
-	h.exited("w")
+	h.exited(exitedID)
 	s := h.open()
 	logged := func(want string) {
 		t.Helper()
 		h.want(h.clock, "sessions", "turn")
 		got, err := s.Collections(t.Context(), h.clock.Now())
 		h.must(err)
-		if len(got) != 1 || got[0].Session != "w" || got[0].Outcome != want {
-			t.Errorf("logged %+v, want w %s", got, want)
+		if len(got) != 1 || got[0].Session != exitedID || got[0].Outcome != want {
+			t.Errorf("logged %+v, want %s %s", got, exitedID, want)
 		}
 		h.clock.Advance(15 * time.Minute)
 	}
