@@ -193,8 +193,9 @@ ARM_ACT=0
 BM_TEST=0
 # How many declared lines line_names_starter picks matched (main reads it).
 RUN_STARTED=0
-# 1 once a script other than the detached starter, a gate or mix task, or a
-# declared line that is no start ran (main reads it beside RUN_STARTED alone).
+# 1 once a script other than the detached starter, a gate or mix task, a mise
+# call that runs no task (but --version), or a declared line that is no start
+# ran (main reads it beside RUN_STARTED alone).
 SCRIPT_RAN=0
 # 1 while the segment being verified is an own-unit partner: git add or
 # commit through the own-branch arm, or a gate task (fin reads it).
@@ -10058,7 +10059,8 @@ main() {
   } || return 0
   # A started run is still going when the start returns, so nothing in its
   # command waits for its result: it stands alone, or beside what passes as
-  # read-only and the starter's own calls that start nothing.
+  # read-only (of mise, --version alone) and the starter's own calls that start
+  # nothing.
   [ "$RUN_STARTED" = 0 ] || {
     [ "$RUN_STARTED" = 1 ] && [ "$SCRIPT_RAN" = 0 ] && [ "$ARM_ACT" != 1 ] \
       && [ "$AUDIT_OB" = 0 ] && [ "$AUDIT_OU" = 0 ] && [ "$AUDIT_BM" = 0 ]
