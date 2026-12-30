@@ -441,12 +441,15 @@ func shown(host proc.Host, all []proc.Info, handle string, recorded []store.Proc
 	return out
 }
 
-// foreign says what is against a process under one that may be shared, "" for
-// nothing. handles are the ones the worker's carry, and its says that something
-// shows the process to be the worker's.
-func foreign(host proc.Host, p proc.Info, handle string, handles []string, others map[proc.ID]bool, kept map[int]bool, its bool) string {
+// foreign says what is against ending under, which may be a server, because of p
+// below it, "" for nothing. parent started p, handles are the ones the worker's
+// carry, and its says that something shows p to be the worker's. A session
+// opened in a server leads a group, so what cannot be read and is in its
+// parent's is taken for no session, whatever handle it carries.
+func foreign(host proc.Host, under, parent, p proc.Info, handle string, handles []string, others map[proc.ID]bool, kept map[int]bool, its bool) string {
 	leads := "leads a process group of its own"
 	marker, read := host.Env(p.PID, HandleVar)
+	top, _ := host.Env(under.PID, HandleVar)
 	switch {
 	case !slices.Contains(handles, marker):
 		return "carries another worker's handle"
@@ -458,6 +461,8 @@ func foreign(host proc.Host, p proc.Info, handle string, handles []string, other
 		return "is a program's runner or loop, or belongs to one"
 	case !read && p.PGID == p.PID:
 		return "cannot be read and " + leads
+	case !read && p.PGID == parent.PGID && handle != "" && top == handle:
+		return ""
 	case !read:
 		return "cannot be read"
 	case marker != handle:
@@ -529,9 +534,9 @@ func runsUnder(pid int, byPID map[int]proc.Info, sets ...map[int]bool) bool {
 // started, unless it is the recorded process itself, one of keep is nobody's,
 // with its group and all it started, and one that another's runs under is left
 // with all it started. So is one of others, one that is not among judged, when
-// that is given, and one the handle alone speaks for while anything under it
-// is not among shown. While one is left for what runs under it, so are the late
-// ones. known has true for the ones lineage gave.
+// that is given, and one the handle alone speaks for while foreign has something
+// against anything under it. While one is left for what runs under it, so are
+// the late ones. known has true for the ones lineage gave.
 func belonging(host proc.Host, all []proc.Info, handle string, recorded []store.Process, known, keep, others, judged map[proc.ID]bool) belongings {
 	byPID, children := family(all)
 	b := belongings{line: lineage(all, byPID, children, recorded, known), why: map[int]string{}}
@@ -545,7 +550,7 @@ func belonging(host proc.Host, all []proc.Info, handle string, recorded []store.
 	holding := shared(all, children, func(p proc.Info) bool {
 		return !kept[p.PID] && mayBeShared(host, p, handle, recorded)
 	}, func(under, p proc.Info) string {
-		return foreign(host, p, handle, handles, others, kept, b.line[under.PID] || p.Zombie || its[p.PID])
+		return foreign(host, under, byPID[p.PPID], p, handle, handles, others, kept, b.line[under.PID] || p.Zombie || its[p.PID])
 	})
 	left := within(all, children, recorded, func(p proc.Info) bool { return holding[p.PID] != "" })
 	aside := within(all, children, recorded, func(p proc.Info) bool { return apart(p.ID, others, judged) })

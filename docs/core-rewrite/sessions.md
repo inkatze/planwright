@@ -121,7 +121,11 @@ stops when it no longer holds:
    anything below it leads a process group of its own, does not carry that
    handle, cannot be read, or is a program's runner or loop: a server hands its
    handle to every session opened in it. One below it that an earlier pass told
-   to end does not count. While any process is left for what runs under it, so
+   to end does not count. Nor does one that cannot be read, is no runner or loop
+   and is in the group of the process that started it: a session opened in a
+   server leads a group of its own, so this one is taken for a part of that
+   process and ended with it, whatever handle it carries. While any process is
+   left for what runs under it, so
    is each one that carries the handle, is neither below the recorded process
    nor in its group from while it ran, and started after it was last seen
    running or when no such time is on record, also one an earlier pass told to
