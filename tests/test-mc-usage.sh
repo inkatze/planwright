@@ -141,10 +141,13 @@ mc_run mc-event.sh list --program alpha
 expect_out "a launch past the hold is recorded as a usage-bypass event" "${tab}usage-bypass${tab}${limited}${tab}"
 sjdir="$fleet/streamjson/$limited"
 pf_i=0
-while [ "$pf_i" -lt 100 ] && { [ -e "$sjdir/supervisor.pid" ] || [ -e "$sjdir/worker.pid" ]; }; do
+# This session's stream ends with no result, so its supervisor writes one last,
+# after its pid files are gone.
+while [ "$pf_i" -lt 100 ] && { [ ! -s "$sjdir/result" ] || [ -e "$sjdir/supervisor.pid" ] || [ -e "$sjdir/worker.pid" ]; }; do
   sleep 0.1
   pf_i=$((pf_i + 1))
 done
+[ "$pf_i" -lt 100 ] || fail "the fixture session did not settle before its result was written"
 [ -s "$sjdir/session" ] || fail "the fixture session recorded no session id"
 # The run died on the limit, as the supervisor records a rate-limit death.
 printf 'result\tsuccess\t%s\ttrue\tlimited=claude\n' "$now" >"$sjdir/result"
@@ -385,7 +388,7 @@ for n in 1 2 3; do
   stagger="$stagger $sname"
   sdir="$fleet/streamjson/$sname"
   pf_i=0
-  while [ "$pf_i" -lt 100 ] && { [ ! -s "$sdir/session" ] || [ -e "$sdir/supervisor.pid" ] || [ -e "$sdir/worker.pid" ]; }; do
+  while [ "$pf_i" -lt 100 ] && { [ ! -s "$sdir/session" ] || [ ! -s "$sdir/result" ] || [ -e "$sdir/supervisor.pid" ] || [ -e "$sdir/worker.pid" ]; }; do
     sleep 0.1
     pf_i=$((pf_i + 1))
   done
