@@ -125,7 +125,8 @@ stops when it no longer holds:
    the process that started it, unless it is a runner or loop or another
    session's own process: a session opened in a server leads a group of its own,
    so this one is taken for a part of the process that started it and ended with
-   that. While any process is left for what runs under it, so is each one that
+   that. Such a process is also left while one below it is. While any process is
+   left for what runs under it, so is each one that
    carries the handle, is neither below the recorded process nor in its group
    from while it ran, and started after it was last seen running or when no such
    time is on record, also one an earlier pass told to end: it may be what

@@ -341,7 +341,8 @@ func spared(all []proc.Info, children map[int][]proc.Info, keep map[proc.ID]bool
 }
 
 // shared are the pids of the processes that may be shared and have one under
-// them that is foreign there, with what foreign says of it. A server many share,
+// them that is foreign there, with what foreign says of it, or one that is held
+// itself. A server many share,
 // a terminal multiplexer say, carries the handle of the worker that happened to
 // start it, and what others run in it may carry that handle too.
 func shared(all []proc.Info, children map[int][]proc.Info, may func(proc.Info) bool, foreign func(under, p proc.Info) string) map[int]string {
@@ -369,6 +370,15 @@ func shared(all []proc.Info, children map[int][]proc.Info, may func(proc.Info) b
 		}
 		if why := holds(p, p); why != "" {
 			out[p.PID] = why
+		}
+	}
+	for _, p := range all {
+		if out[p.PID] != "" || !may(p) {
+			continue
+		}
+		under := within(all, children, nil, func(q proc.Info) bool { return q.PID == p.PID })
+		if i := slices.IndexFunc(all, func(q proc.Info) bool { return under[q.PID] && out[q.PID] != "" }); i >= 0 {
+			out[p.PID] = fmt.Sprintf("pid %d under it is left", all[i].PID)
 		}
 	}
 	return out

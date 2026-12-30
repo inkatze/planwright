@@ -603,6 +603,15 @@ func TestWhoseAProcessIs(t *testing.T) {
 			all:     []proc.Info{info(300, 1, 300, time.Hour), info(200, 300, 200, time.Minute), info(201, 200, 200, time.Minute)},
 			markers: map[int]string{200: "w1", 300: "w1"}, ours: []int{200, 201, 300},
 		},
+		"one it started, above one told to end that is left for one nobody can read": {
+			all:     []proc.Info{info(300, 1, 300, time.Hour), info(200, 300, 200, time.Minute), info(201, 200, 200, time.Minute)},
+			markers: map[int]string{200: "", 300: "w1"}, unsure: []int{200, 300},
+		},
+		"the same, with one in its own group between them": {
+			all: []proc.Info{info(300, 1, 300, time.Hour), info(301, 300, 300, time.Minute), info(200, 301, 200, time.Minute),
+				info(201, 200, 200, time.Minute)},
+			markers: map[int]string{200: "", 300: "w1"}, unsure: []int{200, 300},
+		},
 		"one told to end that carries the handle, with one in its group nobody can read": {
 			all: []proc.Info{info(200, 1, 200, time.Hour), info(201, 200, 200, time.Minute)}, markers: map[int]string{200: "w1"}, ours: []int{200, 201},
 		},
