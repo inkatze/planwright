@@ -191,8 +191,11 @@ OU_SEG=0
 ARM_ACT=0
 # 1 once bound_call_ok passed a base-merge-test.sh call (main reads it).
 BM_TEST=0
-# 1 once a declared line that starts a detached run matched (main reads it).
+# How many declared lines that start a detached run matched (main reads it).
 RUN_STARTED=0
+# 1 once one of them starts it through another program or file, which may do
+# more than start it (main reads it beside a second start alone).
+START_VIA=0
 # 1 once a planwright or repository script other than a detached run's status
 # passed, or a declared line that may run a file (main reads it beside
 # RUN_STARTED alone).
@@ -7779,29 +7782,39 @@ check_literals_committed() {
   return 0
 }
 
-# line_may_run_file: 0 unless the declared line in `sw` surely runs no file of
-# the checkout: it names an interpreter or another program check_may_partner
-# refuses, a word ending in .sh, or anything that exists. Read by name alone,
-# since is_trusted_script marks the approval as leaning on a committed file.
+# line_may_run_file: 0 when the declared line in `sw` names a file it may run:
+# an interpreter or another program check_may_partner refuses, a word ending
+# in .sh, or anything that exists, each word read whole, after its last `=` and
+# before its first `:`. A runner that finds its own files (`make check`) names
+# none. Read by name alone, since is_trusted_script marks the approval as
+# leaning on a committed file.
 line_may_run_file() {
   local i w p
   check_may_partner || return 0
   for ((i = 0; i < swn; i++)); do
     for w in "${sw[i]}" "${sw[i]##*=}"; do
-      p=${w%%:*}
-      [ -n "$p" ] || continue
-      lower "$p"
-      case $LOWER in
-        *.sh) return 0 ;;
-      esac
-      case $p in
-        /*) ;;
-        *) p=$HOOK_CWD/$p ;;
-      esac
-      [ ! -e "$p" ] || return 0
+      for p in "$w" "${w%%:*}"; do
+        [ -n "$p" ] || continue
+        lower "$p"
+        case $LOWER in
+          *.sh) return 0 ;;
+        esac
+        case $p in
+          /*) ;;
+          *) p=$HOOK_CWD/$p ;;
+        esac
+        [ ! -e "$p" ] || return 0
+      done
     done
   done
   return 1
+}
+
+# line_starts_run <index>: whether the declared line in `sw` calls the
+# detached starter's `start` at that word. The starter's name as an argument
+# starts nothing.
+line_starts_run() {
+  [ "${sw[$1 + 1]-}" = start ] && ci_has "${sw[$1]##*/}" detached-run.sh
 }
 
 # check_may_partner: 0 when the matched check command (`sw` / `swn`) may be a
@@ -8437,14 +8450,19 @@ verify_simple() {
   # is read only after a match, so a command no declaration names never pays
   # for the root lookup.
   ! names_step_script || return 1
-  local starts=0
-  for ((i = 0; i < swn; i++)); do
-    ! ci_has "${sw[i]##*/}" detached-run.sh || starts=1
-  done
-  if [ "$starts" = 1 ]; then
-    RUN_STARTED=1
+  if line_starts_run 0; then
+    RUN_STARTED=$((RUN_STARTED + 1))
   else
-    ! line_may_run_file || SCRIPT_RAN=1
+    local starts=0
+    for ((i = 1; i < swn; i++)); do
+      ! line_starts_run "$i" || starts=1
+    done
+    if [ "$starts" = 1 ]; then
+      RUN_STARTED=$((RUN_STARTED + 1))
+      START_VIA=1
+    else
+      ! line_may_run_file || SCRIPT_RAN=1
+    fi
   fi
   [ "$partner" = 1 ] || {
     ARM_ACT=1
@@ -9349,7 +9367,7 @@ ou_script_kind() {
     return 0
   fi
   case $1 in
-    */detached-run.sh) ;; # handed_call passed its status read alone
+    */detached-run.sh) ;; # handed_call lets no other call but its help through
     *) SCRIPT_RAN=1 ;;
   esac
   if is_repo_script "$1" "$HOOK_CWD"; then
@@ -10052,6 +10070,7 @@ main() {
   SCANNED=0
   BM_TEST=0
   RUN_STARTED=0
+  START_VIA=0
   SCRIPT_RAN=0
 
   analyze_command "$cmd" 0 || return 0
@@ -10068,7 +10087,8 @@ main() {
   # command waits for its result: no act on the worktree, its branch or its
   # pull request shares the command, nor any script that may make one.
   [ "$RUN_STARTED" = 0 ] || {
-    [ "$SCRIPT_RAN" = 0 ] && [ "$AUDIT_OB" = 0 ] && [ "$AUDIT_OU" = 0 ] && [ "$AUDIT_BM" = 0 ]
+    [ "$SCRIPT_RAN" = 0 ] && [ "$AUDIT_OB" = 0 ] && [ "$AUDIT_OU" = 0 ] && [ "$AUDIT_BM" = 0 ] \
+      && { [ "$START_VIA" = 0 ] || [ "$RUN_STARTED" = 1 ]; }
   } || return 0
   # An own-unit act shares its command only with a cd into the worktree,
   # read-only segments, a step-context export, an installed step script or
