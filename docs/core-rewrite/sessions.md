@@ -130,7 +130,8 @@ stops when it no longer holds:
    from while it ran, and started after it was last seen running or when no such
    time is on record, also one an earlier pass told to end: it may be what
    someone left running from a session in that server. It is named too, and
-   stands for all below it. A process that was told to end and
+   stands for all below it. Of one that has exited meanwhile, what still runs
+   below it is named. A process that was told to end and
    still runs when the pass stops is recorded as the worker's, and the next pass
    ends it by the same rules. Before each round of signals the core asks again
    whether the worker is the one it judged, and sends none when it is not or that

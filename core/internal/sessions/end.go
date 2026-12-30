@@ -399,6 +399,30 @@ func within(all []proc.Info, children map[int][]proc.Info, recorded []store.Proc
 	return out
 }
 
+// belowExited gives the topmost running processes that are left below one of
+// holding that has exited, each with what that one was left for: nothing else
+// would name them.
+func belowExited(all []proc.Info, byPID map[int]proc.Info, holding map[int]string, left map[int]bool) map[int]string {
+	out := map[int]string{}
+	for _, p := range all {
+		if p.Zombie || !left[p.PID] {
+			continue
+		}
+		up := byPID[p.PPID]
+		for range all {
+			if !up.Zombie {
+				break
+			}
+			if why := holding[up.PID]; why != "" {
+				out[p.PID] = fmt.Sprintf("it runs under pid %d, which has exited, and %s", up.PID, why)
+				break
+			}
+			up = byPID[up.PPID]
+		}
+	}
+	return out
+}
+
 // handlesOf are the handles the worker's processes carry. A process that is no
 // session's carries the handle of whichever session started it, and so does
 // what it started.
@@ -553,6 +577,7 @@ func belonging(host proc.Host, all []proc.Info, handle string, recorded []store.
 		return foreign(host, under, byPID[p.PPID], p, handle, handles, others, kept, b.line[under.PID] || p.Zombie || its[p.PID])
 	})
 	left := within(all, children, recorded, func(p proc.Info) bool { return holding[p.PID] != "" })
+	maps.Copy(holding, belowExited(all, byPID, holding, left))
 	aside := within(all, children, recorded, func(p proc.Info) bool { return apart(p.ID, others, judged) })
 	named := map[int]bool{}
 	leave := func(p proc.Info, why string) {

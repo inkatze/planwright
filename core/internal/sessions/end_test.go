@@ -660,7 +660,12 @@ func TestWhoseAProcessIs(t *testing.T) {
 		},
 		"one told to end that has exited, read with a child it had": {
 			all:     []proc.Info{{PID: 200, Start: "s200", PPID: 1, PGID: 200, Zombie: true}, info(201, 200, 201, -time.Minute), info(303, 1, 303, -time.Minute)},
-			markers: map[int]string{201: "w1", 303: "w1"}, ours: []int{303},
+			markers: map[int]string{201: "w1", 303: "w1"}, unsure: []int{201, 303},
+		},
+		"the same, where what it started has exited too": {
+			all: []proc.Info{{PID: 200, Start: "s200", PPID: 1, PGID: 200, Zombie: true}, {PID: 202, Start: "s202", PPID: 200, PGID: 200, Zombie: true},
+				info(201, 202, 201, time.Minute), info(203, 201, 201, time.Minute)},
+			markers: map[int]string{201: "w1", 203: "w1"}, unsure: []int{201},
 		},
 		"while a server is left, what more than the handle speaks for": {
 			all: []proc.Info{info(300, 1, 300, time.Hour), info(301, 300, 301, time.Minute), info(100, 1, 100, time.Hour), info(101, 100, 101, -time.Minute),
