@@ -225,12 +225,13 @@ func TestAWindowFollowsItsSlicesOwnCode(t *testing.T) {
 	t.Run("a release that leaves the check alone", func(t *testing.T) {
 		t.Parallel()
 		other := released(t, filepath.Join(trees, "elsewhere", "b"), "2.0.0", map[string]string{
-			"core/internal/shadow/shadow.go":   "\n// Another release changed this package.\nvar _ = \"changed\"\n",
-			"core/internal/floor/more_test.go": "package floor\n",
-			"core/cmd/planwright/new.go":       "package main\n",
-			pkg + "question_test.go":           "\n// Another release changed this test.\n",
-			pkg + "more_test.go":               "package question\n",
-			pkg + "testdata/case.txt":          "a fixture\n",
+			"core/internal/shadow/shadow.go":             "\n// Another release changed this package.\nvar _ = \"changed\"\n",
+			"core/internal/floor/more_test.go":           "package floor\n",
+			"core/internal/questioncommands/commands.go": "\n// Another release changed how the engine reads a question's commands.\n",
+			"core/cmd/planwright/new.go":                 "package main\n",
+			pkg + "question_test.go":                     "\n// Another release changed this test.\n",
+			pkg + "more_test.go":                         "package question\n",
+			pkg + "testdata/case.txt":                    "a fixture\n",
 		})
 		tr := newTrial(t)
 		tr.call(t, base, twoAsks)

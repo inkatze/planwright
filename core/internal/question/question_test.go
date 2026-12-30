@@ -89,7 +89,7 @@ func TestEachFaultIsRefusedWithItsReason(t *testing.T) {
 		{"bracketed tag in a label", ask("Which job should run first tonight?", opt{"[2/5] Keep", "Nothing moves; it does not shorten the wait."}, move), NoSectionTags, "[2/5]"},
 		{"two asks", ask("Should the slow job run first? Or should it wait for the release?", keep, move), OneAsk, "2 asks"},
 		{"no consequence", ask("Which job should run first tonight?", keep, opt{"Run the slow job first", ""}), OptionConsequence, "no consequence"},
-		{"no limit", ask("Which job should run first tonight?", keep, opt{"Run the slow job first", "The release starts an hour sooner."}), OptionConsequence, "no stated limit"},
+		{"no limit", ask("Which job should run first tonight?", keep, opt{"Run the slow job first", "The release starts an hour sooner."}), OptionConsequence, "no word stating a limit"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {

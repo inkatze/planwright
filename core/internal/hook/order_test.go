@@ -78,12 +78,16 @@ func TestAFailedTrialRecordKeepsTheLogEntry(t *testing.T) {
 	}
 }
 
-// A question's failed trial record is the hook's own error.
+// A question's failed trial record is the hook's own error. In shadow a question
+// the check would return is still shown.
 func TestAQuestionsFailedTrialRecordIsReported(t *testing.T) {
 	a := newAsked(t, nil, rulesOf(t, allRules...), false)
 	a.Questions.Switch = failingSwitch{a.sw}
-	if err := a.PreToolUse(context.Background(), questionCall(t, goodQuestion)); !errors.Is(err, errTrial) {
+	if err := a.PreToolUse(context.Background(), questionCall(t, "Is D-33 settled?")); !errors.Is(err, errTrial) {
 		t.Errorf("the hook returned %v", err)
+	}
+	if n := len(questionEntries(t, a.Store)); n != 1 || a.out.Len() != 0 {
+		t.Errorf("%d entries, the answer %q; want the entry kept and the question shown", n, a.out)
 	}
 }
 
