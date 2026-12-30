@@ -22,8 +22,8 @@ type tally struct {
 	reads, holdings int
 	// unclear are the times it cannot tell who holds a directory for.
 	unclear map[time.Time]bool
-	// fades is a pid that is read twice, as a look at its worktree reads it, and
-	// is unclear from then on.
+	// fades is a pid that is read twice, as when its worker is asked for on
+	// behalf of another, and is unclear from then on.
 	fades, faded int
 }
 
@@ -192,7 +192,7 @@ func TestAWorktreeFreeForOneWorkerMayBeUnclearForAnother(t *testing.T) {
 }
 
 // Who holds a worktree is asked for a worker by how its process reads when it
-// is judged, though it read as exited when the worktree was looked at.
+// is judged, though it read as exited when another in the worktree was judged.
 func TestAWorkerThatReadAsExitedIsAskedForOnceUnclear(t *testing.T) {
 	r := newRepo(t)
 	y := newYard(t, &r)
@@ -237,6 +237,44 @@ func TestTwoWorkersHoldAWorktreeForEachOther(t *testing.T) {
 		if l.Outcome != store.LeftAlone || !strings.Contains(l.Reason, "but a process holds its worktree open") {
 			t.Errorf("logged %+v", l)
 		}
+	}
+}
+
+// relisting is a host that does something once, before its processes are listed.
+type relisting struct {
+	proc.Host
+	then func()
+}
+
+func (h *relisting) List() ([]proc.Info, error) {
+	if then := h.then; then != nil {
+		h.then = nil
+		then()
+	}
+	return h.Host.List()
+}
+
+// In the trial too, a worker launched again after its worktree was looked at
+// holds it for the next one judged: whether it has exited is asked when that
+// first matters to another, not at the look.
+func TestAWorkerLaunchedAgainHoldsItsWorktreeInTheTrial(t *testing.T) {
+	r := newRepo(t)
+	runs, next := start(t, t.TempDir(), "b", alone), start(t, t.TempDir(), "a", alone)
+	y := newYard(t, &r, runs, next)
+	y.c.Live = false
+	y.worker("boss", "mc", "", nil)
+	y.worker("a", "mc", r.worktree, gone(0))
+	y.worker("b", "boss", r.worktree, runs)
+	y.must(y.s.Retire(t.Context(), "boss"))
+	// The trial lists the processes for a, once it has judged it.
+	y.c.Ender.Host = &relisting{y.host, func() { y.must(y.s.Relaunch(t.Context(), y.host, "a", next.record)) }}
+	got := y.pass()
+	if len(got) != 2 || got[0].Session != "a" || got[0].Outcome != store.WouldCollect ||
+		got[1].Session != "b" || got[1].Outcome != store.LeftAlone || !strings.Contains(got[1].Reason, "but a process holds its worktree open") {
+		t.Errorf("logged %+v", got)
+	}
+	if y.trees.looks != 1 {
+		t.Errorf("%d looks", y.trees.looks)
 	}
 }
 

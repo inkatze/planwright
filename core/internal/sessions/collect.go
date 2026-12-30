@@ -329,14 +329,15 @@ type survey struct {
 	// places are the workers by the directory each works in, nil until read.
 	places map[string][]store.Worker
 	sights map[string]sight
+	// exited has an answer for each worker asked for on behalf of another in
+	// its worktree.
+	exited map[string]bool
 }
 
-// sight is what a look at a worktree found, for a worker registered at since,
-// with the workers in it that are not known to have exited.
+// sight is what a look at a worktree found, for a worker registered at since.
 type sight struct {
 	tree  *Tree
 	since time.Time
-	in    []string
 }
 
 // tree gives the worktree's evidence, from the survey when it has it. One that
@@ -346,9 +347,10 @@ func (c *Collector) tree(ctx context.Context, w store.Worker, dir string, runs p
 	s, known := seen.sights[dir]
 	if !known {
 		var err error
-		if s, err = c.see(ctx, w, dir, seen); err != nil {
+		if s.tree, err = c.Trees.Look(ctx, dir, w.Created); err != nil {
 			return nil, err
 		}
+		s.since = w.Created
 		if seen.sights == nil {
 			seen.sights = map[string]sight{}
 		}
@@ -358,7 +360,9 @@ func (c *Collector) tree(ctx context.Context, w store.Worker, dir string, runs p
 		return s.tree, nil
 	}
 	t := *s.tree
-	if slices.ContainsFunc(s.in, func(id string) bool { return id != w.ID }) {
+	if shared, err := c.shared(ctx, w, dir, seen); err != nil {
+		return nil, err
+	} else if shared {
 		t.Free = No
 		return &t, nil
 	}
@@ -372,26 +376,36 @@ func (c *Collector) tree(ctx context.Context, w store.Worker, dir string, runs p
 	return &t, nil
 }
 
-// see looks at a worktree and at who works in it.
-func (c *Collector) see(ctx context.Context, w store.Worker, dir string, seen *survey) (sight, error) {
-	s := sight{since: w.Created}
-	var err error
-	if s.tree, err = c.Trees.Look(ctx, dir, w.Created); err != nil || s.tree == nil || s.tree.Gone {
-		return s, err
-	}
+// shared says whether another worker not known to have exited works in w's
+// worktree. w itself is not asked for: its own line is taken in by who acts on
+// it.
+func (c *Collector) shared(ctx context.Context, w store.Worker, dir string, seen *survey) (bool, error) {
 	if seen.places == nil {
+		var err error
 		if seen.places, err = c.places(ctx); err != nil {
-			return s, err
+			return false, err
 		}
 	}
 	for _, o := range seen.places[dir] {
-		if gone, err := c.exited(ctx, o); err != nil {
-			return s, err
-		} else if !gone {
-			s.in = append(s.in, o.ID)
+		if o.ID == w.ID {
+			continue
+		}
+		gone, asked := seen.exited[o.ID]
+		if !asked {
+			var err error
+			if gone, err = c.exited(ctx, o); err != nil {
+				return false, err
+			}
+			if seen.exited == nil {
+				seen.exited = map[string]bool{}
+			}
+			seen.exited[o.ID] = gone
+		}
+		if !gone {
+			return true, nil
 		}
 	}
-	return s, nil
+	return false, nil
 }
 
 // places lists the workers by the directory each works in.
