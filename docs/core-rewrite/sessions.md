@@ -128,10 +128,11 @@ stops when it no longer holds:
    program's runner or loop, or is itself left for what runs under it: a server
    hands its handle to every session opened in it. One below it that an earlier
    pass told to end does not count, unless it is itself left for what runs under
-   it. Nor does one that cannot be read, is no runner or loop and no other
-   session's own process, and is in the group of the process that started it: a
-   session opened in a server leads a group of its own, so this one is taken for
-   a part of the process that started it and ended with that.
+   it. Nor, below one that carries the handle, does one that cannot be read, is
+   no runner or loop and no other session's own process, and is in the group of
+   the process that started it: a session opened in a server leads a group of its
+   own, so this one is taken for a part of the process that started it and ended
+   with that.
 
    While any process is left for what runs under it, so is each one that only
    its handle shows to be the worker's and that started after the recorded

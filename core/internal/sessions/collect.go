@@ -656,7 +656,7 @@ func (c *Collector) leave(ctx context.Context, w store.Worker, reason string) er
 }
 
 // leaveFor leaves a worker after something failed, nil when nothing did, and
-// gives that too. Once the kill switch is thrown it only logs.
+// gives that too. When what failed is the kill switch it only logs.
 func (c *Collector) leaveFor(ctx context.Context, w store.Worker, reason string, failed error) error {
 	if errors.Is(failed, errThrown) {
 		return errors.Join(failed, c.Store.LogCollection(ctx, w.ID, store.LeftAlone, reason))

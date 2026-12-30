@@ -914,8 +914,8 @@ func TestAPassWithTheSwitchOffCountsFromItsOwnLookAtAWorkerThatRuns(t *testing.T
 	}
 }
 
-// REQ-H1.7: of a worker retired or registered again while it was judged the
-// trial logs nothing: the judgement was of the one before.
+// REQ-H1.7: of a worker retired or registered again while it was judged dead the
+// trial logs no would-collect line: the judgement was of the one before.
 func TestAPassWithTheSwitchOffLogsNoWorkerThatMovedMeanwhile(t *testing.T) {
 	for name, then := range map[string]func(y *yard, next *started){
 		"retired":          func(y *yard, _ *started) { y.must(y.s.Retire(t.Context(), "w")) },
