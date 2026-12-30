@@ -197,8 +197,8 @@ RUN_STARTED=0
 # more than start it (main reads it beside a second start alone).
 START_VIA=0
 # 1 once a planwright or repository script other than a detached run's status
-# passed, or a declared line that may run a file (main reads it beside
-# RUN_STARTED alone).
+# passed, a mix run, or a declared line that may run a file (main reads it
+# beside RUN_STARTED alone).
 SCRIPT_RAN=0
 # 1 while the segment being verified is an own-unit partner: git add or
 # commit through the own-branch arm, or a gate task (fin reads it).
@@ -9341,6 +9341,7 @@ verify_known_simple() {
     # The run fetches, compiles and writes build output, so a later mix
     # segment would load what this one left, never what the check read.
     RUN_SEEN=1
+    SCRIPT_RAN=1
     return 0
   fi
   classify_verb "$verb" || return 1
