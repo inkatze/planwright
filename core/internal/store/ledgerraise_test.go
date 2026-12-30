@@ -906,6 +906,26 @@ func TestAnEndedMissionControlLeavesEachProgramItsOwn(t *testing.T) {
 	}
 }
 
+// REQ-E1.14: what an ended mission control of no program held goes to the name
+// its launch answers to.
+func TestARequestOfNoProgramFollowsTheLaunch(t *testing.T) {
+	s, ctx := desk(t), t.Context()
+	people{t, s}.mc("hubmc", "hub")
+	if err := s.LaunchSession(ctx, Session{ID: "mc2", Type: missionControl}, Launch{Launcher: "hubmc"}); err != nil {
+		t.Fatal(err)
+	}
+	r := s.types(t, "mc2", "Rename it.")
+	if err := s.Collect(ctx, "mc2"); err != nil {
+		t.Fatal(err)
+	}
+	if got := s.request(t, r.ID).Owner; got != RoleOwner("hub") {
+		t.Errorf("it is with %q", got)
+	}
+	if err := s.CloseNothing(ctx, routing("hub"), r.ID, "hubmc", "done already"); err != nil {
+		t.Error(err)
+	}
+}
+
 // REQ-E1.19: an answer outlives a worker the shell's registry retired, as it
 // does any other.
 func TestAQuestionOutlivesARetiredRegistryRow(t *testing.T) {
