@@ -20,8 +20,9 @@ import (
 // worker starts, its own handle in.
 const HandleVar = "PLANWRIGHT_WORKER_HANDLE"
 
-// ErrOwnProcess is a request to end processes the caller is one of.
-var ErrOwnProcess = errors.New("sessions: the processes to end include the caller's own")
+// ErrOwnProcess is a request to end processes the caller is one of, or runs
+// under one that would be left.
+var ErrOwnProcess = errors.New("sessions: the processes to end or to leave include the caller's own")
 
 // poll is how often processes told to end are read again.
 const poll = 100 * time.Millisecond
@@ -277,9 +278,9 @@ func among[V any](all []proc.Info, set map[int]V) []proc.Info {
 	})
 }
 
-// lineage are the pids shown to be the worker's by where they come from: its
-// recorded processes, the groups they lead or led, the known ones shown so
-// before, and all that any of these started.
+// lineage are the pids shown to be the worker's by where they come from: the
+// recorded processes it is known by, the groups they lead or led, the known ones
+// shown so before, and all that any of these started.
 func lineage(all []proc.Info, byPID map[int]proc.Info, children map[int][]proc.Info, recorded []store.Process, known map[proc.ID]bool) map[int]bool {
 	line := map[int]bool{}
 	var add func(p proc.Info)
@@ -478,9 +479,10 @@ func shown(host proc.Host, all []proc.Info, handle string, recorded []store.Proc
 
 // foreign says what is against ending under, which may be a server, because of p
 // below it, "" for nothing. parent started p, handles are the ones the worker's
-// carry, and its says that something shows p to be the worker's. A session
-// opened in a server leads a group, so what cannot be read and is in its
-// parent's is taken for a part of that one.
+// carry, and its says that something shows p to be the worker's, or that p has
+// exited. A session opened in a server leads a group, so where under carries the
+// worker's handle, what cannot be read and is in its parent's group is taken for
+// a part of that one.
 func foreign(host proc.Host, under, parent, p proc.Info, handle string, handles []string, others map[proc.ID]bool, kept map[int]bool, its bool) string {
 	leads := "leads a process group of its own"
 	marker, read := host.Env(p.PID, HandleVar)
@@ -489,7 +491,7 @@ func foreign(host proc.Host, under, parent, p proc.Info, handle string, handles 
 	case !slices.Contains(handles, marker):
 		return "carries another worker's handle"
 	case others[p.ID]:
-		return "is another session's own process"
+		return "is on record as another session's"
 	case its:
 		return ""
 	case kept[p.PID]:
@@ -507,7 +509,7 @@ func foreign(host proc.Host, under, parent, p proc.Info, handle string, handles 
 }
 
 // lastSeen is when a process the worker is known by was last recorded as
-// running, zero for never.
+// running, zero or the Unix epoch for never.
 func lastSeen(recorded []store.Process) time.Time {
 	var seen time.Time
 	for _, r := range recorded {
@@ -616,7 +618,7 @@ func belonging(host proc.Host, all []proc.Info, handle string, recorded []store.
 			return
 		}
 		if aside[p.PID] {
-			leave(p, "it is another session's own process, or runs under one")
+			leave(p, "it is on record as another session's, or runs under one that is")
 			return
 		}
 		taken[p.PID] = true

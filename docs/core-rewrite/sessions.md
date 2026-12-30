@@ -94,9 +94,9 @@ on credentials are unclear, and nothing is collected on what is unclear. A
 program's mission control is a role another session can take, so it is never a
 gone owner.
 
-A registered worker whose line of the registry is missing or cannot be read is
-not judged in that look. As an owner it is unclear, not gone, and a worktree it
-works in is held. Where its recorded process has exited, each such look is
+A registered worker whose line of the registry is missing or cannot be taken in
+is not judged in that look. As an owner it is unclear, not gone, and a worktree
+it works in is held. Where its recorded process has exited, each such look is
 logged, and its owner is told after every `core_collection_raise_after` of them.
 It is never ended for that: its line may name a process that runs.
 
@@ -112,35 +112,39 @@ stops when it no longer holds:
 
 1. It ends what is left of the worker's process group and every process that
    carries the worker's handle in its environment. A runner or loop recorded
-   for a program is left. So is a process another worker's runs under, such as
-   a terminal multiplexer, and another session's own process that carries the
-   worker's handle or none, each with all below it but the worker's recorded
-   process: it is named, as one that will not end is, and the collection stops
-   there. A process that only its handle shows to be the worker's, being neither
-   below the recorded process nor in its group, is left the same way while
-   anything below it leads a process group of its own, does not carry that
-   handle, cannot be read, or is a program's runner or loop: a server hands its
-   handle to every session opened in it. One below it that an earlier pass told
-   to end does not count. Nor does one that cannot be read and is in the group of
-   the process that started it, unless it is a runner or loop or another
-   session's own process: a session opened in a server leads a group of its own,
-   so this one is taken for a part of the process that started it and ended with
-   that. Such a process is also left while one below it is. While any process is
-   left for what runs under it, so is each one that
-   carries the handle, is neither below the recorded process nor in its group
-   from while it ran, and started after it was last seen running, or up to two
-   seconds before that, since times are kept in whole seconds, or when no such
-   time is on record, also one an earlier pass told to end: it may be what
-   someone left running from a session in that server. It is named too, and
-   stands for all below it. Of one that has exited meanwhile, what still runs
-   below it is named. A process that was told to end and
-   still runs when the pass stops is recorded as the worker's, and the next pass
-   ends it by the same rules. Before each round of signals the core asks again
-   whether the worker is the one it judged, and sends none when it is not or that
-   cannot be told. When another call has retired it meanwhile, the log names what
-   still runs, where one left with all below it stands for that. A process that
-   started since the judgement is left and named: it may be the worker started
-   again under its handle.
+   for a program is left. So is a process that carries the worker's handle, or
+   that an earlier pass told to end, while another worker's runs under it, as
+   under a terminal multiplexer, and another session's own process that carries
+   the worker's handle or none. Each is left with all below it but the worker's
+   recorded process: it is named, as one that will not end is, and the
+   collection stops there. Of one that has exited meanwhile, what still runs
+   below it is named.
+
+   Some processes only their handle shows to be the worker's: they are neither
+   in the recorded process's group from while it ran nor below that process or
+   one of that group. Such a process is left the same way while anything below it
+   leads a process group of its own, does not carry that handle, cannot be read,
+   is a program's runner or loop, or is left itself: a server hands its handle to
+   every session opened in it. One below it that an earlier pass told to end does
+   not count. Nor does one that cannot be read, is no runner or loop and no other
+   session's own process, and is in the group of the process that started it: a
+   session opened in a server leads a group of its own, so this one is taken for
+   a part of the process that started it and ended with that.
+
+   While any process is left for what runs under it, so is each one that only
+   its handle shows to be the worker's and that started after the recorded
+   process was last seen running, or up to two seconds before that, since times
+   are kept in whole seconds, or when no such time is on record. That holds for
+   one an earlier pass told to end too: it may be what someone left running from
+   a session in that server. It is named too, and stands for all below it.
+
+   A process that was told to end and still runs when the pass stops is recorded
+   as the worker's, and the next pass ends it by the same rules. Before each
+   round of signals the core asks again whether the worker is the one it judged,
+   and sends none when it is not or that cannot be told. When another call has
+   retired it meanwhile, the log names what still runs, where one left with all
+   below it stands for that. A process that started since the judgement is left
+   and named: it may be the worker started again under its handle.
 2. It copies the worktree's untracked and ignored files to
    `reclaimed/<repository>/<branch>` in the program's home, or in the store's
    directory for a worker of no configured program, then removes the worktree.

@@ -979,13 +979,13 @@ func TestAFinishedWorkerWhoseLineIsLostIsReported(t *testing.T) {
 		told = want
 	}
 	for _, want := range []int{0, 0, 1, 1, 1, 2, 2} {
-		look(want, "its line of the registry is missing or cannot be read")
+		look(want, "its line of the registry is missing or cannot be taken in")
 	}
 	unread = false
 	look(3, "uncommitted changes")
 	unread = true
 	for _, want := range []int{3, 3, 4} {
-		look(want, "its line of the registry is missing or cannot be read")
+		look(want, "its line of the registry is missing or cannot be taken in")
 	}
 	if !alive(s.ids[1]) || !alive(runs.ids[0]) || len(y.host.sent) != 0 || !present(r.worktree) || y.state("w") != store.LiveState {
 		t.Error("a worker whose line is lost was touched")

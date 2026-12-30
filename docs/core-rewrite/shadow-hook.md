@@ -263,8 +263,8 @@ hook routes a guard through it yet.
 Once a `PreToolUse` call has its answer, it may set off the core's turn, a
 detached process the call does not wait for, when one is due and the kill
 switch is not thrown ([sessions](sessions.md#the-cores-turn)). While the session
-path is in its trial that turn only logs. A turn that cannot start is named on
-stderr and changes no answer.
+path is in its trial that turn touches no worker: it looks, and logs what it
+would collect. A turn that cannot start is named on stderr and changes no answer.
 
 ## Service mode
 

@@ -35,7 +35,7 @@ var errUnread = errors.New("its line of the registry cannot be taken in, so noth
 // looks at one are counted under its id after lineLooks, apart from the others:
 // no worker's id holds a space.
 const (
-	lineLost  = "its line of the registry is missing or cannot be read"
+	lineLost  = "its line of the registry is missing or cannot be taken in"
 	lineLooks = "line "
 )
 
@@ -54,8 +54,9 @@ type Collector struct {
 	// Idle is how long a worker is unheard of before it is reported. It is
 	// never evidence.
 	Idle time.Duration
-	// Live is the session path's switch. Off, a pass only logs, and records when
-	// it saw a worker's process run.
+	// Live is the session path's switch. Off, a pass touches no worker and tells
+	// no owner. It takes the registry in, keeps its counts and its log, and
+	// records when it saw a worker's process run.
 	Live bool
 	// Home gives a program's home, which keeps the files of a removed
 	// worktree. A worker of no program is asked for with "".
@@ -165,7 +166,7 @@ func (c *Collector) wouldLeave(ctx context.Context, w store.Worker) string {
 	left, why, err := c.Ender.Would(ctx, w.ID, w.Processes)
 	switch {
 	case errors.Is(err, ErrOwnProcess):
-		return "; it would be left, as this pass runs under it"
+		return "; it would be left, as this pass runs under it or under a process that would be left"
 	case err != nil:
 		return "; what would be left of it is not known: " + err.Error()
 	case len(left) == 0:
@@ -453,12 +454,12 @@ func (c *Collector) collect(ctx context.Context, id string) error {
 	if moved != "" {
 		// No later pass looks at a retired worker.
 		if moved == retiredMeanwhile && len(left) > 0 {
-			moved += "; these processes still run and are its own or may be: " + list(left)
+			moved += "; these processes still run, and are its own or not known to be: " + list(left)
 		}
 		return errors.Join(err, c.leave(logs, *w, moved))
 	}
 	if errors.Is(err, ErrOwnProcess) {
-		return c.leave(ctx, *w, why+", but this pass runs under it")
+		return c.leave(ctx, *w, why+", but this pass runs under it or under a process that is left")
 	}
 	if len(left) > 0 {
 		return errors.Join(err, c.stuck(ctx, *w, left))
