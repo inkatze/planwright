@@ -214,6 +214,7 @@ a leading option|starts with an option or an assignment|--check
 a second command by ;|not one plain command|make check; make lint
 a second command by &&|not one plain command|make check && make lint
 a pipe|not one plain command|make check | tee log
+a comma at its end|ends in a comma|make check,
 a glob|not one plain command|make *
 a tab|holds a control character|make${tab}check
 more words than a declaration holds|has more than 25 words|$words one
@@ -243,10 +244,11 @@ quiet() {
   [ "$RC" = 0 ] && [ -z "$OUT$ERR" ]
   verdict $? "$1" "rc=$RC out=$OUT err=$ERR"
 }
-# warned <name> [<reason>]: the last read named no command, and the option
-# once, for that reason.
+# warned <name> <reason>: the last read named no command, and said so in one
+# line that names the option and gives <reason>.
 warned() {
-  [ "$RC" = 1 ] && [ -z "$OUT" ] && [ "$(printf '%s\n' "$ERR" | grep full_suite_command | grep -cF -- "${2-}")" = 1 ]
+  [ "$RC" = 1 ] && [ -z "$OUT" ] && [ "$(printf '%s\n' "$ERR" | wc -l)" -eq 1 ] \
+    && [ "$(printf '%s\n' "$ERR" | grep full_suite_command | grep -cF -- "$2")" = 1 ]
   verdict $? "$1" "rc=$RC out=$OUT err=$ERR"
 }
 KEEP_READER=$READER
@@ -256,14 +258,14 @@ READER=$T/partial/scripts/full-suite-command.sh
 chmod -x "$T/partial/scripts/resolve-overlay-root.sh"
 layer repo-tracked 'full_suite_command: make check'
 read_in "$WT"
-warned "an install whose layer lookup does not run: a set option is named"
+warned "an install whose layer lookup does not run: a set option is named" 'do not resolve'
 layer repo-tracked "worker_check_commands: $OWN"
 read_in "$WT"
 quiet "an install whose layer lookup does not run: an option never set is not"
 rm "$T/partial/scripts/resolve-overlay-root.sh"
 layer repo-tracked 'full_suite_command: make check'
 read_in "$WT"
-warned "an install without the layer lookup: a set option is named"
+warned "an install without the layer lookup: a set option is named" 'do not resolve'
 READER=$KEEP_READER
 mv "$MAIN/.claude/planwright.yml" "$T/held.yml"
 mkdir "$T/shut"
@@ -273,7 +275,7 @@ cp "$T/held.yml" "$T/shut/.claude/planwright.yml"
 chmod 000 "$T/shut/.claude"
 if hermetic_access_denied r "$T/shut/.claude"; then
   read_in "$T/shut"
-  warned "a layer directory that cannot be searched is named"
+  warned "a layer directory that cannot be searched is named" 'cannot be searched'
 else
   echo "skip: a layer directory that cannot be searched needs an unprivileged user"
 fi
@@ -281,9 +283,7 @@ chmod 700 "$T/shut/.claude"
 chmod 000 "$T/shut/.claude/planwright.yml"
 if hermetic_access_denied r "$T/shut/.claude/planwright.yml"; then
   read_in "$T/shut"
-  warned "a layer file that cannot be read is named"
-  [ "$(printf '%s\n' "$ERR" | wc -l)" -eq 1 ]
-  verdict $? "by the one line alone" "$ERR"
+  warned "a layer file that cannot be read is named" 'a layer is malformed'
 else
   echo "skip: a layer file that cannot be read needs an unprivileged user"
 fi
@@ -296,12 +296,12 @@ layer machine-local ''
 layer adopter 'full_suite_command: make everywhere'
 layer machine-local 'not flat'
 read_in "$WT"
-warned "an adopter value beside a malformed layer is named"
+warned "an adopter value beside a malformed layer is named" 'a layer is malformed'
 layer machine-local ''
 layer adopter 'full_suite_command: make everywhere
 not flat'
 read_in "$WT"
-warned "an adopter value in a malformed layer is named"
+warned "an adopter value in a malformed layer is named" 'a layer is malformed'
 layer adopter ''
 layer repo-tracked 'my_full_suite_command_note: x
 not flat'
@@ -314,38 +314,55 @@ quiet "nor is one that names it in a comment"
 layer adopter 'not flat'
 layer repo-tracked 'full_suite_command: make check'
 read_in "$WT"
-warned "a repository's value beside a malformed adopter layer is named" 'cannot be read'
+warned "a repository's value beside a malformed adopter layer is named" 'a layer is malformed'
 layer adopter ''
+chmod 000 "$T/adopter"
+if hermetic_access_denied r "$T/adopter"; then
+  read_in "$WT"
+  warned "a repository's value beside an adopter folder that cannot be searched is named" "the adopter layer's directory"
+else
+  echo "skip: an adopter folder that cannot be searched needs an unprivileged user"
+fi
+chmod 700 "$T/adopter"
 layer repo-tracked ''
 
 echo "### a layer that names the option and gives the config reader no value"
 bom=$(printf '\357\273\277')
-while IFS= read -r spelled; do
+while IFS='|' read -r reason spelled; do
   layer repo-tracked "$(printf '%b' "$spelled")"
   read_in "$WT"
-  warned "is named: ${spelled#"$bom"}"
+  warned "is named: ${spelled#"$bom"}" "$reason"
 done <<EOF
-"full_suite_command": make check
-{full_suite_command: make check}
-${bom}full_suite_command: make check
-{worker_stack_checks: false,\\n  worker_base_merge: allow, full_suite_command: make check}
-{worker_stack_checks: false,\\nworker_base_merge: allow, full_suite_command: make check}
-{worker_check_commands: "a # b", full_suite_command: make check}
-{worker_check_commands: "a \\\\" # b", full_suite_command: make check}
+plain|"full_suite_command": make check
+plain|{full_suite_command: make check}
+plain|${bom}full_suite_command: make check
+malformed|{worker_stack_checks: false,\\n  worker_base_merge: allow, full_suite_command: make check}
+plain|{worker_stack_checks: false,\\nworker_base_merge: allow, full_suite_command: make check}
+comma|{worker_stack_checks: false,\\nfull_suite_command: make check,\\nworker_base_merge: allow}
+plain|{a: 5", b: "x # y", full_suite_command: make check}
+plain|worker_stack_checks: false # full_suite_command
+plain|{worker_stack_checks: false} # full_suite_command unset
 EOF
 while IFS= read -r spelled; do
   layer repo-tracked "$spelled"
   read_in "$WT"
-  quiet "is not named: $spelled"
-done <<'EOF'
-"worker_check_commands": "make \w"
-{worker_stack_checks: false} # full_suite_command unset
-worker_stack_checks: false # one # full_suite_command
-worker_check_commands: "make a" # full_suite_command
+  quiet "is not named: ${spelled#"$bom"}"
+done <<EOF
+# full_suite_command: make check
+  # full_suite_command: make check
+${bom}# full_suite_command: make check
+"worker_check_commands": "make \\w"
 my_full_suite_command: make check
+other.full_suite_command: make check
 full_suite_command_note: make check
-"full_suite\u005fcommand": make check
+"full_suite\\u005fcommand": make check
 EOF
+layer repo-tracked "\"full_suite_command\": make check
+$(awk 'BEGIN { for (i = 0; i < 20000; i++) print "# a long comment line" }')"
+OUT=$(trap '' PIPE && cd "$WT" && /bin/sh "$READER" 2>"$T/rerr")
+RC=$?
+ERR=$(cat "$T/rerr")
+warned "is named by one line alone in a long layer, the pipe's signal ignored" 'plain'
 layer repo-tracked 'full_suite_command: make check
 worker_check_commands: "make full_suite_command"'
 read_in "$WT"
@@ -354,10 +371,10 @@ verdict $? "a layer's plain value stands where another line names the option" "r
 layer repo-tracked 'full_suite_command: make check'
 layer machine-local '"full_suite_command":'
 read_in "$WT"
-warned "is named where it was to turn the option off"
+warned "is named where it was to turn the option off" 'in the machine-local layer'
 layer machine-local '--- {a: 1, full_suite_command: ""}'
 read_in "$WT"
-warned "nor is it lost in a flow mapping behind a document marker"
+warned "nor is it lost in a flow mapping behind a document marker" 'in the machine-local layer'
 layer machine-local ''
 layer adopter '"full_suite_command": make everywhere'
 read_in "$WT"
@@ -365,7 +382,7 @@ read_in "$WT"
 verdict $? "a repository's value stands beside an adopter's odd spelling" "rc=$RC out=$OUT err=$ERR"
 layer repo-tracked ''
 read_in "$WT"
-warned "is named in the adopter layer where no repository layer sets the option"
+warned "is named in the adopter layer where no repository layer sets the option" 'in the adopter layer'
 layer adopter ''
 
 echo "### the primary checkout is the recorder's"
@@ -377,7 +394,7 @@ read_in "$WT"
 quiet "a value in a configured other working tree is not read"
 layer repo-tracked 'full_suite_command: make check'
 read_in "$WT"
-warned "a value the layer lookup does not reach is named"
+warned "a value the layer lookup does not reach is named" 'do not resolve'
 git -C "$MAIN" config --unset core.worktree
 layer repo-tracked ''
 
@@ -396,11 +413,11 @@ verdict $? "its launch warns of nothing" "out=$(cat "$T/o") fd3=$(cat "$T/w") er
 mkdir -p "$T/bare-wt/.claude"
 printf 'full_suite_command: make check\n' >"$T/bare-wt/.claude/planwright.yml"
 read_in "$T/bare-wt"
-warned "a value its worktree carries is named"
+warned "a value its worktree carries is named" 'no primary checkout resolves'
 rm -r "$T/bare-wt/.claude"
 layer adopter 'full_suite_command: make everywhere'
 read_in "$T/bare-wt"
-warned "an adopter value there is named"
+warned "an adopter value there is named" 'only in the adopter layer'
 layer adopter ''
 
 echo "### a repository whose git directory is not in its checkout"
