@@ -204,10 +204,13 @@ grep -q -- "--resume 0b6f0c1e-1111-4222-8333-444455556666" "$tmp/shim/argv" \
 # The runner's watcher loop leads its own process group and stops with it,
 # so a session the drain starts or recovers must not join that group.
 # BusyBox ps takes no -p, so the check runs only where ps can name a group.
-if { command -v setsid || command -v perl; } >/dev/null 2>&1 && [ -n "$(ps -o pgid= -p $$ 2>/dev/null | tr -d ' ')" ]; then
+our_pg=""
+if { command -v setsid || command -v perl; } >/dev/null 2>&1; then
+  our_pg=$(ps -o pgid= -p $$ 2>/dev/null | tr -d ' ')
+fi
+if [ -n "$our_pg" ]; then
   sup=$(head -n 1 "$sjdir/supervisor.pid" 2>/dev/null)
   sup_pg=$(ps -o pgid= -p "${sup:-0}" 2>/dev/null | tr -d ' ')
-  our_pg=$(ps -o pgid= -p $$ 2>/dev/null | tr -d ' ')
   if [ -z "$sup_pg" ] || [ "$sup_pg" = "$our_pg" ]; then
     fail "the recovered session runs in the watcher's process group (supervisor ${sup:-none}, group ${sup_pg:-none})"
   else
@@ -245,6 +248,14 @@ expect_no_out "the drained entry has left the queue" "$qid"
 mc_run mission-control-launch.sh list
 expect_out "the queued unit is a registered session" "${tab}next-one${tab}"
 poll_for "$tmp/shim/first-stdin" "the next unit's brief" || fail "the queued session never read the brief queued for it"
+if [ -n "$our_pg" ]; then
+  first_pg=$(tr -d ' \n' <"$tmp/shim/first-pgid")
+  if [ -z "$first_pg" ] || [ "$first_pg" = "$our_pg" ]; then
+    fail "the launched session runs in the watcher's process group (${first_pg:-none})"
+  else
+    ok "a launched session is detached from the watcher's process group"
+  fi
+fi
 mc_run quota-hold.sh status --vendor claude
 expect_out "the quota store reads clear" "vendor${tab}claude${tab}clear"
 mc_run mc-budget.sh rung --program alpha --now "$((after + 120))" --load 0
