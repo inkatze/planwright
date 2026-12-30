@@ -121,14 +121,19 @@ stops when it no longer holds:
    anything below it leads a process group of its own, does not carry that
    handle, cannot be read, or is a program's runner or loop: a server hands its
    handle to every session opened in it. One below it that an earlier pass told
-   to end does not count. A process that was told to end and still runs when
-   the pass stops is recorded as the worker's, and the next pass ends it by the
-   same rules. Before each round of signals the core asks
-   again whether the worker is the one it judged, and sends none when it is not
-   or that cannot be told. When another call has retired it meanwhile, the log
-   names what still runs, where one left with all below it stands for that.
-   A process that started since the judgement is left
-   and named: it may be the worker started again under its handle.
+   to end does not count. While any process is left for what runs under it, so
+   is each one that carries the handle, is neither below the recorded process
+   nor in its group from while it ran, and started after it was last seen
+   running or when no such time is on record, also one an earlier pass told to
+   end: it may be what someone left running from a session in that server. It is
+   named too, and stands for all below it. A process that was told to end and
+   still runs when the pass stops is recorded as the worker's, and the next pass
+   ends it by the same rules. Before each round of signals the core asks again
+   whether the worker is the one it judged, and sends none when it is not or that
+   cannot be told. When another call has retired it meanwhile, the log names what
+   still runs, where one left with all below it stands for that. A process that
+   started since the judgement is left and named: it may be the worker started
+   again under its handle.
 2. It copies the worktree's untracked and ignored files to
    `reclaimed/<repository>/<branch>` in the program's home, or in the store's
    directory for a worker of no configured program, then removes the worktree.

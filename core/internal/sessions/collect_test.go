@@ -497,6 +497,8 @@ func TestAWorkerRetiredMeanwhileIsNotSaidToBeBack(t *testing.T) {
 func TestWhatStillRunsOfAWorkerRetiredMeanwhileIsNamed(t *testing.T) {
 	s, server := start(t, t.TempDir(), "w", "stray"), start(t, t.TempDir(), "w", "stray")
 	y := newYard(t, nil, s, server)
+	// Last seen after all of these started.
+	s.record.Seen = epoch.AddDate(100, 0, 0)
 	y.worker("w", "mc", "", s)
 	s.exit(t)
 	y.c.Ender.Host = &told{y.host, func() { y.must(y.s.Retire(t.Context(), "w")) }}

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"slices"
 	"syscall"
@@ -211,6 +212,14 @@ func family(all []proc.Info) (byPID map[int]proc.Info, children map[int][]proc.I
 	return byPID, children
 }
 
+// among are the processes of a table whose pids are in a set.
+func among[V any](all []proc.Info, set map[int]V) []proc.Info {
+	return slices.DeleteFunc(slices.Clone(all), func(p proc.Info) bool {
+		_, in := set[p.PID]
+		return !in
+	})
+}
+
 // lineage are the pids shown to be the worker's by where they come from: its
 // recorded processes, the groups they lead or led, the known ones shown so
 // before, and all that any of these started.
@@ -365,6 +374,37 @@ func shown(host proc.Host, all []proc.Info, handle string, recorded []store.Proc
 	return out
 }
 
+// lastSeen is when a process the worker is known by was last recorded as
+// running, zero for never.
+func lastSeen(recorded []store.Process) time.Time {
+	var seen time.Time
+	for _, r := range recorded {
+		if r.Kind != store.ProcessTold && r.Seen.After(seen) {
+			seen = r.Seen
+		}
+	}
+	return seen
+}
+
+// late gives the processes only the worker's handle speaks for that started
+// after a recorded process of it was last seen, all of them when it has none, and
+// adds them to left with all they started. While one of servers is left these may
+// be what someone left running from a session in it, which carries its handle.
+// One left with all below it stands for that. shown are the pids more speaks for.
+func late(host proc.Host, all []proc.Info, children map[int][]proc.Info, handle string, recorded []store.Process, servers []proc.Info, left map[int]bool, shown ...map[int]bool) []proc.Info {
+	if len(servers) == 0 {
+		return nil
+	}
+	seen := lastSeen(recorded)
+	since := within(all, children, recorded, func(p proc.Info) bool {
+		marker, _ := host.Env(p.PID, HandleVar)
+		return handle != "" && marker == handle && !p.Started.Before(seen) && !left[p.PID] &&
+			!slices.ContainsFunc(shown, func(in map[int]bool) bool { return in[p.PID] })
+	})
+	maps.Copy(left, since)
+	return slices.DeleteFunc(among(all, since), func(p proc.Info) bool { return since[p.PPID] })
+}
+
 // apart says whether a process is left whatever it carries, with all it
 // started: another session's recorded one, or one that is not among judged,
 // when that is given.
@@ -390,7 +430,8 @@ func runsUnder(pid int, byPID map[int]proc.Info, sets ...map[int]bool) bool {
 // with its group and all it started, and one that another's runs under is left
 // with all it started. So is one of others, one that is not among judged, when
 // that is given, and one the handle alone speaks for while anything under it
-// is not among shown. known has true for the ones lineage gave.
+// is not among shown. While one is left for what runs under it, so are the late
+// ones. known has true for the ones lineage gave.
 func belonging(host proc.Host, all []proc.Info, handle string, recorded []store.Process, known, keep, others, judged map[proc.ID]bool) belongings {
 	byPID, children := family(all)
 	b := belongings{line: lineage(all, byPID, children, recorded, known)}
@@ -416,10 +457,11 @@ func belonging(host proc.Host, all []proc.Info, handle string, recorded []store.
 		}
 		named[p.PID] = true
 	}
-	for _, p := range all {
-		if holding[p.PID] {
-			leave(p)
-		}
+	for _, p := range among(all, holding) {
+		leave(p)
+	}
+	for _, p := range late(host, all, children, handle, recorded, b.unsure, left, b.line, kept) {
+		leave(p)
 	}
 	taken := map[int]bool{}
 	var take func(p proc.Info, recorded bool)

@@ -438,6 +438,31 @@ func TestAServerIsEndedAfterTheWorkerInIt(t *testing.T) {
 	}
 }
 
+// REQ-F1.5: what someone left running from a session in a server outlives that
+// session for as long as the server is left, and is ended with it after.
+func TestWhatASessionInAServerLeftRunningStays(t *testing.T) {
+	const handle = "w1"
+	at := func(pid, ppid int, age time.Duration) proc.Info {
+		return proc.Info{PID: pid, Start: "a", PPID: ppid, PGID: pid, Started: epoch.Add(-age)}
+	}
+	h := &staged{}
+	h.all = []proc.Info{at(300, 1, time.Hour), at(301, 300, -time.Minute), at(302, 1, -time.Minute)}
+	h.markers = map[int]string{300: handle, 301: handle, 302: handle}
+	h.then = func(h *staged, id proc.ID) { h.ends(id) }
+	e := &Ender{Host: h, Clock: at0{clock.NewFake(epoch)}, Grace: time.Second}
+	for name, recorded := range map[string][]store.Process{"seen": {{PID: 100, Start: "a", PGID: 100, Seen: epoch}}, "never recorded": nil} {
+		left, err := e.End(t.Context(), handle, recorded)
+		if err != nil || !slices.Equal(pidsOf(left), []int{300, 302}) || len(h.sent) != 0 {
+			t.Errorf("%s: sent %v, left %v, %v", name, h.sent, pidsOf(left), err)
+		}
+	}
+	h.ends(proc.ID{PID: 301, Start: "a"})
+	left, err := e.End(t.Context(), handle, nil)
+	if err != nil || len(left) != 0 || !slices.Equal(h.sent, []string{"300 terminated", "302 terminated"}) {
+		t.Errorf("with the session closed: sent %v, left %v, %v", h.sent, pidsOf(left), err)
+	}
+}
+
 // Whose a process is, where the table alone would mislead.
 func TestWhoseAProcessIs(t *testing.T) {
 	const me = 900
@@ -550,6 +575,33 @@ func TestWhoseAProcessIs(t *testing.T) {
 		"such a server, and what it runs under": {
 			all:     []proc.Info{info(300, 1, 300, time.Hour), info(301, 300, 300, time.Minute), info(302, 301, 302, time.Minute)},
 			markers: map[int]string{300: "w1", 301: "w1", 302: "w1"}, unsure: []int{300, 301},
+		},
+		"while a server is left, what carries the handle and started after the worker was last seen": {
+			all: []proc.Info{info(300, 1, 300, time.Hour), info(301, 300, 301, time.Minute), info(303, 1, 303, -time.Minute), info(304, 303, 303, -time.Minute),
+				info(305, 1, 305, time.Minute), info(306, 305, 305, -time.Minute), info(307, 1, 307, 0)},
+			markers: map[int]string{300: "w1", 301: "w1", 303: "w1", 304: "w1", 305: "w1", 306: "w1", 307: "w1"}, ours: []int{305}, unsure: []int{300, 303, 306, 307},
+		},
+		"the same with no server left": {
+			all: []proc.Info{info(303, 1, 303, -time.Minute), info(304, 303, 303, -time.Minute),
+				info(305, 1, 305, time.Minute), info(306, 305, 305, -time.Minute), info(307, 1, 307, 0)},
+			markers: map[int]string{303: "w1", 304: "w1", 305: "w1", 306: "w1", 307: "w1"}, ours: []int{303, 304, 305, 306, 307},
+		},
+		"one told to end that has exited, read with a child it had": {
+			all:     []proc.Info{{PID: 200, Start: "s200", PPID: 1, PGID: 200, Zombie: true}, info(201, 200, 201, -time.Minute), info(303, 1, 303, -time.Minute)},
+			markers: map[int]string{201: "w1", 303: "w1"}, ours: []int{303},
+		},
+		"while a server is left, what more than the handle speaks for": {
+			all: []proc.Info{info(300, 1, 300, time.Hour), info(301, 300, 301, time.Minute), info(100, 1, 100, time.Hour), info(101, 100, 101, -time.Minute),
+				info(102, 1, 100, -time.Minute), info(400, 1, 400, -time.Minute)},
+			markers: map[int]string{300: "w1", 301: "w1", 101: "w1", 102: "w1", 400: "w1"}, ours: []int{100, 101, 102}, unsure: []int{300},
+		},
+		"while a server is left, one told to end and one in the worker's old group, from after": {
+			all:     []proc.Info{info(300, 1, 300, time.Hour), info(301, 300, 301, time.Minute), info(200, 1, 200, -time.Minute), info(102, 1, 100, -time.Minute)},
+			markers: map[int]string{300: "w1", 301: "w1", 200: "w1", 102: "w1"}, unsure: []int{102, 200, 300},
+		},
+		"while a server is left, one told to end from before": {
+			all:     []proc.Info{info(300, 1, 300, time.Hour), info(301, 300, 301, time.Minute), info(200, 1, 200, time.Minute)},
+			markers: map[int]string{300: "w1", 301: "w1", 200: "w1"}, ours: []int{200}, unsure: []int{300},
 		},
 		"what runs under the worker's own process, or in its group, with no handle": {
 			all: []proc.Info{info(100, 1, 100, time.Hour), info(101, 100, 101, time.Minute), info(102, 101, 102, time.Minute),
