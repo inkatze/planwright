@@ -124,13 +124,14 @@ stops when it no longer holds:
    in the recorded process's group from while it ran nor below that process or
    one of that group. Such a process, and one only an earlier pass's telling shows
    to be the worker's, is left the same way while anything below it leads a
-   process group of its own, does not carry that handle, cannot be read, is a
-   program's runner or loop, or is itself left for what runs under it: a server
-   hands its handle to every session opened in it. One below it that an earlier
-   pass told to end does not count, unless it is itself left for what runs under
-   it. macOS does not show the environment of the system's own programs, a shell
-   or a `sleep` say, so there such a process is left while one of those runs
-   below it.
+   process group of its own, does not carry that handle, cannot be read while
+   nothing else shows it to be the worker's, is a program's runner or loop, or is
+   itself left for what runs under it: a server hands its handle to every session
+   opened in it. One below it that an earlier pass told to end does not count,
+   unless it is itself left for what runs under it. macOS does not show the
+   environment of the system's own programs, a shell or a `sleep` say, so there
+   such a process is left while one of those runs below it that nothing else
+   shows to be the worker's.
 
    While any process is left for what runs under it, so is each one that only
    its handle shows to be the worker's and that started after the recorded
