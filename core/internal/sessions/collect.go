@@ -438,12 +438,15 @@ func (c *Collector) collect(ctx context.Context, id string) error {
 		}
 	}
 	moved := ""
+	var unknown error
 	ender := *c.Ender
 	ender.Judged = judged
 	ender.Stopped = func(ctx context.Context) (bool, error) {
-		var err error
-		moved, err = c.moved(ctx, *w)
-		return moved != "", err
+		// An error here would end the ender's work before it says what still runs.
+		if moved, unknown = c.moved(ctx, *w); moved != "" {
+			return true, nil
+		}
+		return false, unknown
 	}
 	ender.Told = func(ctx context.Context, running []proc.Info) error { return c.told(ctx, *w, running) }
 	left, err := ender.End(ctx, w.ID, w.Processes)
@@ -456,7 +459,7 @@ func (c *Collector) collect(ctx context.Context, id string) error {
 		if moved == retiredMeanwhile && len(left) > 0 {
 			moved += "; these processes still run, and are its own or not known to be: " + list(left)
 		}
-		return errors.Join(err, c.leave(logs, *w, moved))
+		return errors.Join(err, c.leaveFor(logs, *w, moved, unknown))
 	}
 	if errors.Is(err, ErrOwnProcess) {
 		return c.leave(ctx, *w, why+", but this pass runs under it or under a process that is left")
@@ -474,7 +477,7 @@ func (c *Collector) collect(ctx context.Context, id string) error {
 	}
 	kept, against, err := c.clear(ctx, *w, f)
 	if against != "" {
-		return errors.Join(err, c.leave(logs, *w, "it has ended, but "+against))
+		return c.leaveFor(logs, *w, "it has ended, but "+against, err)
 	}
 	if err != nil {
 		return err
@@ -483,14 +486,14 @@ func (c *Collector) collect(ctx context.Context, id string) error {
 	if kept != "" {
 		where = "; the files git did not track are in " + kept
 	}
-	if moved, err := c.moved(ctx, *w); err != nil {
+	if moved, err := c.moved(ctx, *w); moved != "" {
+		return c.leaveFor(logs, *w, moved+where, err)
+	} else if err != nil {
 		err = fmt.Errorf("%w%s", err, where)
 		if where == "" {
 			return err
 		}
 		return errors.Join(err, c.Store.LogCollection(logs, id, store.LeftAlone, "it has ended and its worktree is removed, but "+err.Error()))
-	} else if moved != "" {
-		return c.leave(logs, *w, moved+where)
 	}
 	if err := c.Store.CollectProven(ctx, id, func(now store.Worker) error { return c.stillDead(*w, now) }); err != nil {
 		return errors.Join(fmt.Errorf("%w%s", err, where), c.leave(logs, *w, err.Error()+where))
@@ -562,7 +565,8 @@ func (c *Collector) takenIn(ctx context.Context, id string) error {
 // moved takes the worker's line of the registry in again, and says why the
 // worker is no longer the one that was judged, "" when it is. A kill switch
 // thrown since the pass began ends it here. A worker on record as retired is
-// said to be, whatever else fails: no later pass looks at it.
+// said to be, whatever else fails: no later pass looks at it. What failed comes
+// with that.
 func (c *Collector) moved(ctx context.Context, was store.Worker) (string, error) {
 	unknown := c.takenIn(ctx, was.ID)
 	now, err := c.Store.Worker(ctx, was.ID)
@@ -570,7 +574,7 @@ func (c *Collector) moved(ctx context.Context, was store.Worker) (string, error)
 	case err != nil:
 		return "", errors.Join(unknown, err)
 	case now != nil && now.State == store.RetiredState:
-		return retiredMeanwhile, nil
+		return retiredMeanwhile, unknown
 	case unknown != nil:
 		return "", unknown
 	case now == nil || !sameLife(was, *now):
@@ -648,6 +652,15 @@ func (c *Collector) leave(ctx context.Context, w store.Worker, reason string) er
 		return err
 	}
 	return c.report(ctx, w, reason)
+}
+
+// leaveFor leaves a worker after something failed, nil when nothing did, and
+// gives that too. Once the kill switch is thrown it only logs.
+func (c *Collector) leaveFor(ctx context.Context, w store.Worker, reason string, failed error) error {
+	if errors.Is(failed, errThrown) {
+		return errors.Join(failed, c.Store.LogCollection(ctx, w.ID, store.LeftAlone, reason))
+	}
+	return errors.Join(failed, c.leave(ctx, w, reason))
 }
 
 // report tells a worker's owner why it was left.

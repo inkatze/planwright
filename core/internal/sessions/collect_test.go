@@ -517,17 +517,23 @@ func TestWhatStillRunsOfAWorkerRetiredMeanwhileIsNamed(t *testing.T) {
 	}
 }
 
-// REQ-F1.5: also when its line cannot be taken in by then, or the kill switch
-// was thrown after the retire.
+// REQ-F1.5, REQ-H1.3: also when its line cannot be taken in by then, or the kill
+// switch was thrown after the retire. The pass ends with that, and once the
+// switch is thrown its owner is told nothing.
 func TestAWorkerRetiredMeanwhileIsNamedWhateverElseFails(t *testing.T) {
-	for name, then := range map[string]func(y *yard){
-		"its line unread": func(y *yard) {
+	noRegistry := errors.New("no registry")
+	for name, c := range map[string]struct {
+		then  func(y *yard)
+		ends  error
+		tells int
+	}{
+		"its line unread": {func(y *yard) {
 			y.c.Sync = func(_ context.Context, only ...string) ([]string, error) { return only, nil }
-		},
-		"the registry unread": func(y *yard) {
-			y.c.Sync = func(context.Context, ...string) ([]string, error) { return nil, errors.New("no registry") }
-		},
-		"the kill switch thrown": func(y *yard) { (&booth{t: t, dir: y.dir}).throwKillSwitch() },
+		}, errUnread, 1},
+		"the registry unread": {func(y *yard) {
+			y.c.Sync = func(context.Context, ...string) ([]string, error) { return nil, noRegistry }
+		}, noRegistry, 1},
+		"the kill switch thrown": {func(y *yard) { (&booth{t: t, dir: y.dir}).throwKillSwitch() }, errThrown, 0},
 	} {
 		t.Run(name, func(t *testing.T) {
 			s := start(t, t.TempDir(), "w", "stray")
@@ -536,10 +542,12 @@ func TestAWorkerRetiredMeanwhileIsNamedWhateverElseFails(t *testing.T) {
 			s.exit(t)
 			y.c.Ender.Host = &told{y.host, func() {
 				y.must(y.s.Retire(t.Context(), "w"))
-				then(y)
+				c.then(y)
 			}}
 			y.clock.Advance(y.c.Interval)
-			_ = y.c.Pass(t.Context())
+			if err := y.c.Pass(t.Context()); !errors.Is(err, c.ends) {
+				t.Errorf("the pass ended with %v, want %v", err, c.ends)
+			}
 			got, err := y.s.Collections(t.Context(), y.clock.Now())
 			if err != nil || len(got) != 1 || got[0].Outcome != store.LeftAlone || !strings.Contains(got[0].Reason, retiredMeanwhile) ||
 				!strings.Contains(got[0].Reason, "pid "+strconv.Itoa(s.pids[1])+" ") {
@@ -547,6 +555,64 @@ func TestAWorkerRetiredMeanwhileIsNamedWhateverElseFails(t *testing.T) {
 			}
 			if sent := y.host.sent[s.ids[1]]; !alive(s.ids[1]) || !slices.Equal(sent, []syscall.Signal{syscall.SIGTERM}) {
 				t.Errorf("sent %v", sent)
+			}
+			if told := y.reports(); len(told) != c.tells {
+				t.Errorf("its owner was told %+v, want %d", told, c.tells)
+			}
+		})
+	}
+}
+
+// REQ-F1.5, REQ-H1.3: so it is before the worktree is removed, and before the
+// row is retired.
+func TestAWorkerRetiredBeforeALaterStepLosesNoError(t *testing.T) {
+	for name, c := range map[string]struct {
+		tree, thrown bool
+		at           int
+		ends         error
+		tells        int
+	}{
+		"its worktree still there":              {tree: true, at: 3, ends: errUnread, tells: 1},
+		"the same, with the kill switch thrown": {tree: true, thrown: true, ends: errThrown},
+		"its row alone left":                    {at: 3, ends: errUnread, tells: 1},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newRepo(t)
+			s := start(t, t.TempDir(), "w", alone)
+			y := newYard(t, &r, s)
+			dir := ""
+			if c.tree {
+				dir = r.worktree
+			}
+			y.worker("w", "mc", dir, s)
+			s.exit(t)
+			n := 0
+			y.c.Sync = func(_ context.Context, only ...string) ([]string, error) {
+				if len(only) == 0 {
+					return nil, nil
+				}
+				if n++; n != c.at {
+					return nil, nil
+				}
+				y.must(y.s.Retire(t.Context(), "w"))
+				return only, nil
+			}
+			y.trees.then = func(n int, _ *Tree) {
+				if c.thrown && n == 3 {
+					y.must(y.s.Retire(t.Context(), "w"))
+					(&booth{t: t, dir: y.dir}).throwKillSwitch()
+				}
+			}
+			y.clock.Advance(y.c.Interval)
+			if err := y.c.Pass(t.Context()); !errors.Is(err, c.ends) {
+				t.Errorf("the pass ended with %v, want %v", err, c.ends)
+			}
+			got, err := y.s.Collections(t.Context(), y.clock.Now())
+			if err != nil || len(got) != 1 || got[0].Outcome != store.LeftAlone || !strings.Contains(got[0].Reason, retiredMeanwhile) {
+				t.Errorf("logged %+v, %v", got, err)
+			}
+			if told := y.reports(); len(told) != c.tells || !present(r.worktree) || len(y.closed) != 0 {
+				t.Errorf("its owner was told %+v, want %d; closed %v", told, c.tells, y.closed)
 			}
 		})
 	}
