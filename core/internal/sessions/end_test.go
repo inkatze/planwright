@@ -390,19 +390,35 @@ func TestEachRoundOfSignalsIsAskedFor(t *testing.T) {
 	}
 }
 
-// REQ-F1.5: a server told to end is not killed once a session of another's was
-// opened in it.
+// REQ-F1.5: a server told to end is not killed once a session was opened in it,
+// with the server's own handle or none.
 func TestAServerIsNotKilledForASessionOpenedMeanwhile(t *testing.T) {
-	h := &staged{}
-	h.all, h.markers = []proc.Info{{PID: 200, Start: "a", PPID: 1, PGID: 200}}, map[int]string{200: "w1", 201: ""}
-	h.then = func(h *staged, _ proc.ID) {
-		if len(h.sent) == 1 {
-			h.all = append(h.all, proc.Info{PID: 201, Start: "a", PPID: 200, PGID: 201})
+	for _, handle := range []string{"", "w1"} {
+		h := &staged{}
+		h.all, h.markers = []proc.Info{{PID: 200, Start: "a", PPID: 1, PGID: 200}}, map[int]string{200: "w1", 201: handle}
+		h.then = func(h *staged, _ proc.ID) {
+			if len(h.sent) == 1 {
+				h.all = append(h.all, proc.Info{PID: 201, Start: "a", PPID: 200, PGID: 201})
+			}
+		}
+		e := &Ender{Host: h, Clock: at0{clock.NewFake(epoch)}, Grace: time.Second}
+		left, err := e.End(t.Context(), "w1", nil)
+		if err != nil || !slices.Equal(pidsOf(left), []int{200}) || !slices.Equal(h.sent, []string{"200 terminated"}) {
+			t.Errorf("with the handle %q: sent %v, left %v, %v", handle, h.sent, pidsOf(left), err)
 		}
 	}
+}
+
+// REQ-F1.5: a server that only the worker's own process runs in is ended once
+// that process is gone.
+func TestAServerIsEndedAfterTheWorkerInIt(t *testing.T) {
+	h := &staged{}
+	h.all = []proc.Info{{PID: 300, Start: "a", PPID: 1, PGID: 300}, {PID: 100, Start: "a", PPID: 300, PGID: 100}, {PID: 101, Start: "a", PPID: 100, PGID: 101}}
+	h.markers = map[int]string{100: "w1", 101: "w1", 300: "w1"}
+	h.then = func(h *staged, id proc.ID) { h.ends(id) }
 	e := &Ender{Host: h, Clock: at0{clock.NewFake(epoch)}, Grace: time.Second}
-	left, err := e.End(t.Context(), "w1", nil)
-	if err != nil || !slices.Equal(pidsOf(left), []int{200}) || !slices.Equal(h.sent, []string{"200 terminated"}) {
+	left, err := e.End(t.Context(), "w1", []store.Process{{PID: 100, Start: "a", PGID: 100}})
+	if err != nil || len(left) != 0 || !slices.Equal(h.sent, []string{"100 terminated", "101 terminated", "300 terminated"}) {
 		t.Errorf("sent %v, left %v, %v", h.sent, pidsOf(left), err)
 	}
 }
@@ -423,8 +439,12 @@ func TestWhoseAProcessIs(t *testing.T) {
 		ours, unsure []int
 	}{
 		"one started since the worker was judged, and what it started": {
-			all:     []proc.Info{info(100, 1, 100, time.Hour), info(101, 1, 101, time.Minute), info(102, 101, 102, time.Minute)},
+			all:     []proc.Info{info(100, 1, 100, time.Hour), info(101, 1, 101, time.Minute), info(102, 101, 101, time.Minute)},
 			markers: map[int]string{101: "w1", 102: "w1"}, judged: map[proc.ID]bool{{PID: 100, Start: "s100"}: true}, ours: []int{100}, unsure: []int{101, 102},
+		},
+		"the same, where what it started leads a group": {
+			all:     []proc.Info{info(100, 1, 100, time.Hour), info(101, 1, 101, time.Minute), info(102, 101, 102, time.Minute)},
+			markers: map[int]string{101: "w1", 102: "w1"}, judged: map[proc.ID]bool{{PID: 100, Start: "s100"}: true}, ours: []int{100}, unsure: []int{101},
 		},
 		"the recorded process itself, started since": {
 			all: []proc.Info{info(100, 1, 100, time.Hour), info(101, 100, 100, time.Minute)}, judged: map[proc.ID]bool{}, unsure: []int{100, 101},
@@ -493,16 +513,28 @@ func TestWhoseAProcessIs(t *testing.T) {
 			markers: map[int]string{501: ""}, ours: []int{100}, unsure: []int{500},
 		},
 		"what another session's own process started, by the handle or in the worker's group": {
-			all:     []proc.Info{info(100, 1, 100, time.Hour), info(500, 1, 500, time.Minute), info(501, 500, 501, time.Minute), info(502, 500, 100, time.Minute)},
+			all:     []proc.Info{info(100, 1, 100, time.Hour), info(500, 1, 500, time.Minute), info(501, 500, 500, time.Minute), info(502, 500, 100, time.Minute)},
 			markers: map[int]string{500: "w1", 501: "w1"}, ours: []int{100}, unsure: []int{500, 501, 502},
+		},
+		"the same, where one of them leads a group": {
+			all:     []proc.Info{info(100, 1, 100, time.Hour), info(500, 1, 500, time.Minute), info(501, 500, 501, time.Minute), info(502, 500, 100, time.Minute)},
+			markers: map[int]string{500: "w1", 501: "w1"}, ours: []int{100}, unsure: []int{500},
 		},
 		"the worker itself, started by another session's own process": {
 			all:     []proc.Info{info(500, 1, 500, time.Hour), info(100, 500, 100, time.Minute), info(101, 100, 101, time.Minute)},
 			markers: map[int]string{101: "w1"}, ours: []int{100, 101},
 		},
-		"a server only its own run in, and one that has exited": {
-			all:     []proc.Info{info(300, 1, 300, time.Hour), info(301, 300, 301, time.Minute), {PID: 302, Start: "s302", PPID: 300, PGID: 302, Zombie: true}},
+		"one with only its own group below it, and one that has exited": {
+			all:     []proc.Info{info(300, 1, 300, time.Hour), info(301, 300, 300, time.Minute), {PID: 302, Start: "s302", PPID: 300, PGID: 302, Zombie: true}},
 			markers: map[int]string{300: "w1", 301: "w1"}, ours: []int{300, 301},
+		},
+		"a server it started, where all that runs carries its handle": {
+			all:     []proc.Info{info(300, 1, 300, time.Hour), info(301, 300, 301, time.Minute), info(302, 301, 301, time.Minute), info(303, 1, 303, time.Minute)},
+			markers: map[int]string{300: "w1", 301: "w1", 302: "w1", 303: "w1"}, ours: []int{303}, unsure: []int{300},
+		},
+		"such a server, and what it runs under": {
+			all:     []proc.Info{info(300, 1, 300, time.Hour), info(301, 300, 300, time.Minute), info(302, 301, 302, time.Minute)},
+			markers: map[int]string{300: "w1", 301: "w1", 302: "w1"}, unsure: []int{300, 301},
 		},
 		"what runs under the worker's own process, or in its group, with no handle": {
 			all: []proc.Info{info(100, 1, 100, time.Hour), info(101, 100, 101, time.Minute), info(102, 101, 102, time.Minute),
@@ -513,7 +545,13 @@ func TestWhoseAProcessIs(t *testing.T) {
 			all: []proc.Info{info(103, 1, 100, time.Minute), info(104, 103, 104, time.Minute)}, markers: map[int]string{103: "w1"}, ours: []int{103, 104},
 		},
 		"what was told to end, and its child": {
-			all: []proc.Info{info(200, 1, 200, time.Hour), info(201, 200, 201, time.Minute)}, markers: map[int]string{201: "w1"}, ours: []int{200, 201},
+			all: []proc.Info{info(200, 1, 200, time.Hour), info(201, 200, 200, time.Minute)}, markers: map[int]string{201: "w1"}, ours: []int{200, 201},
+		},
+		"one told to end that leads a group, and what started it": {
+			all: []proc.Info{info(101, 1, 90, time.Hour), info(200, 101, 200, time.Minute)}, markers: map[int]string{101: "w1", 200: "w1"}, ours: []int{101, 200},
+		},
+		"one told to end, that a session carrying the handle runs in since": {
+			all: []proc.Info{info(200, 1, 200, time.Hour), info(201, 200, 201, time.Minute)}, markers: map[int]string{200: "w1", 201: "w1"}, unsure: []int{200},
 		},
 		"one told to end, that a session with no handle runs in since": {
 			all: []proc.Info{info(200, 1, 200, time.Hour), info(201, 200, 201, time.Minute)}, markers: map[int]string{201: ""}, unsure: []int{200},

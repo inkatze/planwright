@@ -118,8 +118,10 @@ stops when it no longer holds:
    process: it is named, as one that will not end is, and the collection stops
    there. A process that only its handle shows to be the worker's, being neither
    below the recorded process nor in its group, is left the same way while
-   anything below it does not carry that handle, cannot be read, or is a
-   program's runner or loop. A process that was told to end and still runs when
+   anything below it leads a process group of its own, does not carry that
+   handle, cannot be read, or is a program's runner or loop: a server hands its
+   handle to every session opened in it. One below it that an earlier pass told
+   to end does not count. A process that was told to end and still runs when
    the pass stops is recorded as the worker's, and the next pass ends it by the
    same rules. Before each round of signals the core asks
    again whether the worker is the one it judged, and sends none when it is not

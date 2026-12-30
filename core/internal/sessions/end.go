@@ -336,15 +336,19 @@ func mayBeShared(host proc.Host, p proc.Info, handle string, recorded []store.Pr
 	return handle != "" && marker == handle
 }
 
-// shown are the pids shown to be the worker's: the ones lineage gives, the
-// recorded and the known ones and the ones that carry its handle, less the kept.
+// shown are the pids that, below one only the handle speaks for, are shown to be
+// the worker's: the ones lineage gives, the recorded and the known ones and the
+// ones that carry its handle, less the kept and each that leads a group of its
+// own. A server gives its handle to every session opened in it, and such a
+// session leads one. One that was told to end is the worker's all the same.
 func shown(host proc.Host, all []proc.Info, handle string, recorded []store.Process, known map[proc.ID]bool, line, kept map[int]bool) map[int]bool {
 	out := map[int]bool{}
 	for _, p := range all {
 		_, was := known[p.ID]
 		marker, _ := host.Env(p.PID, HandleVar)
-		out[p.PID] = !kept[p.PID] && (was || marker == handle || line[p.PID] ||
-			slices.ContainsFunc(recorded, func(r store.Process) bool { return r.ID == p.ID }))
+		at := slices.IndexFunc(recorded, func(r store.Process) bool { return r.ID == p.ID })
+		told := at >= 0 && recorded[at].Kind == store.ProcessTold
+		out[p.PID] = !kept[p.PID] && (told || (p.PGID != p.PID && (at >= 0 || was || marker == handle || line[p.PID])))
 	}
 	return out
 }
@@ -374,7 +378,7 @@ func runsUnder(pid int, byPID map[int]proc.Info, sets ...map[int]bool) bool {
 // with its group and all it started, and one that another's runs under is left
 // with all it started. So is one of others, one that is not among judged, when
 // that is given, and one the handle alone speaks for while anything under it
-// is not shown to be the worker's. known has true for the ones lineage gave.
+// is not among shown. known has true for the ones lineage gave.
 func belonging(host proc.Host, all []proc.Info, handle string, recorded []store.Process, known, keep, others, judged map[proc.ID]bool) belongings {
 	byPID, children := family(all)
 	b := belongings{line: lineage(all, byPID, children, recorded, known)}
