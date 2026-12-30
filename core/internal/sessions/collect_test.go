@@ -552,6 +552,37 @@ func TestAWorkerRetiredMeanwhileIsNamedWhateverElseFails(t *testing.T) {
 	}
 }
 
+// lastLook is a host on which the pass's time runs out at the first reading of
+// the process table after a signal.
+type lastLook struct {
+	*told
+	out func()
+}
+
+func (h *lastLook) List() ([]proc.Info, error) {
+	if h.then == nil {
+		h.out()
+	}
+	return h.told.List()
+}
+
+// REQ-F1.5: nor does the pass's time running out lose the line that names it.
+func TestAWorkerRetiredMeanwhileIsNamedAsTheTimeRunsOut(t *testing.T) {
+	s := start(t, t.TempDir(), "w", "stray")
+	y := newYard(t, nil, s)
+	y.worker("w", "mc", "", s)
+	s.exit(t)
+	ctx, out := context.WithCancel(t.Context())
+	defer out()
+	y.c.Ender.Host = &lastLook{&told{y.host, func() { y.must(y.s.Retire(t.Context(), "w")) }}, out}
+	y.clock.Advance(y.c.Interval)
+	_ = y.c.Pass(ctx)
+	got, err := y.s.Collections(t.Context(), y.clock.Now())
+	if ctx.Err() == nil || err != nil || len(got) != 1 || !strings.Contains(got[0].Reason, "pid "+strconv.Itoa(s.pids[1])+" ") {
+		t.Errorf("logged %+v, %v", got, err)
+	}
+}
+
 // REQ-F1.5: what could not be stopped is named, and its worker stays.
 func TestAWorkerThatWillNotEndIsNamedAndKept(t *testing.T) {
 	s := start(t, t.TempDir(), "w", "stray")

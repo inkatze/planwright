@@ -446,12 +446,16 @@ func (c *Collector) collect(ctx context.Context, id string) error {
 	}
 	ender.Told = func(ctx context.Context, running []proc.Info) error { return c.told(ctx, *w, running) }
 	left, err := ender.End(ctx, w.ID, w.Processes)
+	// Whatever comes now, the pass's time running out included, the log says
+	// what still runs of a retired worker, and where the files of a removed
+	// worktree are.
+	logs := context.WithoutCancel(ctx)
 	if moved != "" {
 		// No later pass looks at a retired worker.
 		if moved == retiredMeanwhile && len(left) > 0 {
 			moved += "; these processes still run and are its own or may be: " + list(left)
 		}
-		return errors.Join(err, c.leave(ctx, *w, moved))
+		return errors.Join(err, c.leave(logs, *w, moved))
 	}
 	if errors.Is(err, ErrOwnProcess) {
 		return c.leave(ctx, *w, why+", but this pass runs under it")
@@ -468,9 +472,6 @@ func (c *Collector) collect(ctx context.Context, id string) error {
 		}
 	}
 	kept, against, err := c.clear(ctx, *w, f)
-	// Whatever comes now, the pass's time running out included, the log says
-	// where the files of a removed worktree are.
-	logs := context.WithoutCancel(ctx)
 	if against != "" {
 		return errors.Join(err, c.leave(logs, *w, "it has ended, but "+against))
 	}
