@@ -153,7 +153,7 @@ for p in hooks/hooks.json config/worker-settings.json scripts/policy-guard.sh sc
   package-lock.json web/yarn.lock .claude/planwright.yml mise.toml config/defaults.yml scripts/resolve-root.sh \
   skills/execute-task/SKILL.md bin/planwright libexec/planwright core/release.sha256 .github/actions/core-pin-commit/action.yml \
   scripts/ci-core.sh scripts/ci-check-gate.sh core/.golangci.yml \
-  core/internal/floor/floor.go core/internal/sandbox/slice_test.go core/internal/liveswitch/window.go core/internal/store/schema.go core/cmd/planwright/registered.go \
+  core/internal/questioncommands/commands.go core/internal/floor/floor.go core/internal/sandbox/slice_test.go core/internal/liveswitch/window.go core/internal/store/schema.go core/cmd/planwright/registered.go \
   config/routine-classes.json doctrine/interaction-style.rules config/live-switch-rulings scripts/trial-restarts.sh \
   scripts/rule-block.sh tests/fixtures/worker-guard-corpus.tsv; do
   admitted_fixture

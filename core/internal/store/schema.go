@@ -287,6 +287,9 @@ CREATE INDEX answers_pending ON answers(session) WHERE delivered IS NULL;
 ALTER TABLE approvals ADD COLUMN ask TEXT;
 ALTER TABLE decisions ADD COLUMN call TEXT;
 CREATE INDEX decisions_call ON decisions(call) WHERE call IS NOT NULL;
+`, `
+ALTER TABLE registry_exports_due ADD COLUMN line INTEGER;
+ALTER TABLE registry_exports_due ADD COLUMN written INTEGER NOT NULL DEFAULT 0 CHECK (written IN (0,1));
 `}
 
 // prunable are the tables retention may trim. Work products and approval

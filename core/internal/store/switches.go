@@ -375,6 +375,8 @@ func (s *Store) SandboxProven(ctx context.Context, host, slice, version string) 
 // write lock, and writes what it returns; nil leaves the switch as it is.
 // With use, the write happens only on an approval record that matches it,
 // unused and unexpired, and a record with no scope is used up by it.
+// The switch's time stays the one it took its state at for its recorded check:
+// a write that changes neither, such as another trial's, does not move it.
 func (s *Store) UpdateSwitch(ctx context.Context, slice string, use *ApprovalUse, decide func(Switch, time.Time) (*SwitchWrite, error)) error {
 	now := s.clock.Now().UTC()
 	return s.write(ctx, func(tx *sql.Tx) error {
@@ -397,7 +399,9 @@ func (s *Store) UpdateSwitch(ctx context.Context, slice string, use *ApprovalUse
 		if _, err := tx.ExecContext(ctx, `INSERT INTO live_switches (slice, state, held, reported, version, judging, at) VALUES (?,?,?,?,?,?,?)
 			ON CONFLICT (slice) DO UPDATE SET state=excluded.state, held=excluded.held, reported=excluded.reported,
 			judging=CASE WHEN excluded.version IS NULL THEN live_switches.judging ELSE excluded.judging END,
-			version=coalesce(excluded.version, live_switches.version), at=excluded.at`,
+			version=coalesce(excluded.version, live_switches.version),
+			at=CASE WHEN excluded.state=live_switches.state AND coalesce(excluded.version, live_switches.version) IS live_switches.version
+				THEN live_switches.at ELSE excluded.at END`,
 			slice, w.State, w.Held, w.Reported, version, w.Judging, now.Unix()); err != nil {
 			return err
 		}

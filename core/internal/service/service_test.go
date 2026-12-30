@@ -251,13 +251,18 @@ func fixture(mode string) {
 
 // cue is a fake clock that says when the daemon's loop has begun a wait: its
 // turn is over then, and the wait is on the clock. backoff says the same of
-// the socket's wait after a call it could not take.
+// the socket's wait after a call it could not take. The limit of one call never
+// passes on it: a test moves it far faster than a worker's process gets to
+// write, and the daemon would hang up on the worker.
 type cue struct {
 	*clock.Fake
 	waiting, backoff chan struct{}
 }
 
 func (c cue) After(d time.Duration) <-chan time.Time {
+	if d == requestLimit {
+		return nil
+	}
 	w := c.Fake.After(d)
 	if d == bound/2 {
 		c.waiting <- struct{}{}

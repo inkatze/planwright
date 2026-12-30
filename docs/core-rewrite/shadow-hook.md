@@ -122,6 +122,54 @@ over a fixed size, which could use up the hook's time limit to redact, is
 replaced whole by a note of its length. The report does not count these
 entries.
 
+What each rule reads:
+
+- *Identifiers*: a requirement's, a decision's or a task's, `task 5.2` and
+  `tarea 5.2` alike, in code as well. Several tasks are named by a decimal
+  number, a range or a list, `tasks 5 and 6`. Numbers joined by a dash, `to`,
+  `through` or `or` are a range; those joined by a comma, `and` or `&` are a
+  list. Three kinds of number are amounts and name no task:
+  - A percentage, where the sign or the word ends its word.
+  - A number of thousands, `10,000`; in a range after `tasks`, `tareas` or
+    `cada tarea`, at either end. A dot marks thousands only after `tasks`,
+    `tarea` and `tareas`, and at a range's second end only after `tareas` or
+    `cada tarea` and a whole number.
+  - A number before a unit: a range or a decimal number after `tasks`, a number
+    or a range after `each task`, `every task` or `cada tarea`, a number after
+    `la tarea` or `esta tarea`. The units are those of time (`ms`, `min`, `mins`
+    or a whole word), `KB`, `MB`, `GB` and `TB`, `times`, `attempts`, `tries` and
+    `retries`; after `tasks`, `at a time` too. After one task a unit in the
+    singular counts after the number 1 or a hyphen, `each task 10-minute`;
+    `attempt` counts after 1 alone, `min` after a space needs `tarea` or 1, and
+    the English `time`, `try` and `retry` never count.
+  The Spanish words for these count alike. After the English `task`, an amount
+  that a line break cuts is none, a percentage too.
+- *Section tags*: bracketed text holding a letter or a digit, save a markdown
+  link's text, a checkbox and brackets in code. Brackets around a code span are
+  a tag; those inside one are code.
+- *Asks*: question marks that end a sentence, save those in a link's address, in
+  code or closing a quoted title. A markdown link's address is one, and so is a
+  path holding a slash whose question mark opens a query with an equals sign,
+  `/list?&page=2`; an ASCII question mark right before a letter or a digit is
+  read as a link's too. A quoted title has its opening quote before it. Its
+  question mark closes it only where the sentence plainly goes on after the quote
+  on the same line, with a small letter after a space, a comma, a question mark
+  or a letter that joins a Japanese quote; anywhere else it is an ask.
+- *Consequences and limits*: every option has a description, which, in any
+  language, states what it does not
+  do or protect against with one of these words, or a contraction in `n't`: not,
+  no, never, none, nothing, nobody, neither, nor, only, unless, except, without,
+  cannot, but, until, still, limit, limits, limited; nunca, jamás, nada, nadie,
+  ni, ningún, ninguno, ninguna, tampoco, solo, sólo, solamente, únicamente, sin,
+  salvo, excepto, hasta, pero, a menos que, todavía, límite, límites, limita,
+  limitan, limitado, limitada, limitados, limitadas. They count as whole words,
+  with or without their accents, and not inside code. A limit in other words
+  is returned as a missing one: the reason names the options and lists the words,
+  so one rewrite is enough.
+
+Code is a span within one line, with no space just inside its backticks, or a block
+between two fences of backticks set at most three spaces in.
+
 The check is logged always and holds a question only while its live switch is
 on. Each question records the digest of the check's own package and of the
 rules it was judged by as the switch's version; a different version, a changed
@@ -215,6 +263,8 @@ an argument) the floor does not hold for the asking session: the session can
 run it itself. A question whose commands cannot be worked out, a code span past
 a parsing limit included, is returned too. The refusal carries its path,
 `session:<kind>`, as every engine refusal outside the floor does (core-rewrite REQ-D1.16).
+The commands are read in `core/internal/questioncommands`, apart from the
+question check, so a change there leaves that check's trial as it was.
 
 ## The engine's switch and the kill switch
 
@@ -225,8 +275,8 @@ marking the window unclean, and the version it records is the digest of the
 engine's own package and of the routine policy, so a change to either returns
 the engine to shadow. A change to the floor, to this hook or to what the floor
 reads a call with restarts its trial and would leave a live switch on; the
-rest of what it decides through (the parser and the routine classes' matcher)
-is not counted ([live-switch.md](live-switch.md#what-a-changed-check-is)). A call
+rest of what it decides through (the parser, the routine classes' matcher and
+the reader of a question's commands) is not counted ([live-switch.md](live-switch.md#what-a-changed-check-is)). A call
 that could read no policy records nothing there, and its engine is not live.
 Once the switch is on for a session's program the hook answers the harness
 with the engine's decision, allow, deny or ask; a question the question check
@@ -263,8 +313,8 @@ hook routes a guard through it yet.
 Once a `PreToolUse` call has its answer, it may set off the core's turn, a
 detached process the call does not wait for, when one is due and the kill
 switch is not thrown ([sessions](sessions.md#the-cores-turn)). While the session
-path is in its trial that turn only logs. A turn that cannot start is named on
-stderr and changes no answer.
+path is in its trial that turn touches no worker: it looks, and logs what it
+would collect. A turn that cannot start is named on stderr and changes no answer.
 
 ## Service mode
 

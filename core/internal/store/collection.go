@@ -66,7 +66,8 @@ func setPass(ctx context.Context, tx *sql.Tx, name string, at time.Time) error {
 }
 
 // CountCandidate counts one more interval in which a session was a candidate
-// for collection and was left running, and gives how many that makes.
+// for collection and was left running, and gives how many that makes. The caller
+// may give a key of its own in place of the session, for a count apart.
 func (s *Store) CountCandidate(ctx context.Context, session, reason string) (int, error) {
 	var n int
 	err := s.write(ctx, func(tx *sql.Tx) error {
@@ -77,7 +78,8 @@ func (s *Store) CountCandidate(ctx context.Context, session, reason string) (int
 	return n, err
 }
 
-// ForgetCandidate drops the count of a session that is no candidate now.
+// ForgetCandidate drops the count of a session that is no candidate now, or the
+// one under a key of the caller's.
 func (s *Store) ForgetCandidate(ctx context.Context, session string) error {
 	var known bool
 	if err := s.db.QueryRowContext(ctx, "SELECT EXISTS (SELECT 1 FROM collection_candidates WHERE session=?)", session).Scan(&known); err != nil || !known {

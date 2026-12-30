@@ -1,4 +1,4 @@
-package question
+package questioncommands
 
 import (
 	"errors"

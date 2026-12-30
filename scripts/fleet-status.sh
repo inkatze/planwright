@@ -87,6 +87,12 @@ if [ ! -f "$echo_safety" ] || [ ! -r "$echo_safety" ]; then
 fi
 # shellcheck source=scripts/echo-safety.sh
 . "$echo_safety"
+if [ ! -r "$script_dir/registry-row-lib.sh" ]; then
+  printf '%s\n' "$me: registry-row-lib.sh is missing or unreadable (broken install)" >&2
+  exit 2
+fi
+# shellcheck source=scripts/registry-row-lib.sh
+. "$script_dir/registry-row-lib.sh"
 
 FS="$script_dir/fleet-state.sh"
 SJ="$script_dir/fleet-streamjson.sh"
@@ -307,10 +313,14 @@ read_registry() {
     return 0
   fi
   # A worker whose last row is a retirement (an eighth `closed` column) is no
-  # longer in the inventory; its rows stay in the store, unrendered.
-  awk -F'\t' '
-    NR == FNR { last[$2] = (NF == 8 && $8 == "closed"); next }
-    !last[$2]' "$WS/reg.all" "$WS/reg.all" >"$WS/reg.raw" || {
+  # longer in the inventory; its rows stay in the store, unrendered. One whose
+  # last row cannot be read is not known to be retired, and stays listed, with
+  # nobody named as its owner.
+  awk -F'\t' "$ROW_KIND"'
+    NR == FNR { last[$2] = (kind() == "closed"); next }
+    last[$2] || $2 == "" { next }
+    kind() == "torn" { print "-\t" $2 "\t" ($3 == "" ? "-" : $3) "\t-"; next }
+    { print }' "$WS/reg.all" "$WS/reg.all" >"$WS/reg.raw" || {
     printf 'source\tregistry\tunavailable\tread-failed\n' >>"$WS/sources"
     return 0
   }

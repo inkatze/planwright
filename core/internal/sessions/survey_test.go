@@ -22,18 +22,18 @@ type tally struct {
 	reads, holdings int
 	// unclear are the times it cannot tell who holds a directory for.
 	unclear map[time.Time]bool
-	// fades is a pid that is read once, and is unclear from then on.
-	fades int
-	faded bool
+	// fades is a pid that is read twice, as a look at its worktree reads it, and
+	// is unclear from then on.
+	fades, faded int
 }
 
 func (h *tally) Read(pid int) (proc.Info, error) {
 	h.reads++
 	if pid == h.fades {
-		if h.faded {
+		if h.faded == 2 {
 			return proc.Info{}, proc.ErrUnclear
 		}
-		h.faded = true
+		h.faded++
 	}
 	return h.watched.Read(pid)
 }
@@ -93,9 +93,10 @@ func (r repo) second() string {
 }
 
 // A pass judges every worker by one look at each worktree, however many
-// workers name it: where all have exited, the git commands and the searches of
-// the process table do not grow with them, and the process of each is read
-// twice at most.
+// workers name it: where all have exited, the git commands and the searches for
+// who holds it do not grow with them, and the process of each is read three
+// times at most: to judge it, and before and after its line of the registry is
+// taken in again.
 func TestAPassLooksAtAWorktreeOnce(t *testing.T) {
 	asked := map[int]int{}
 	for _, workers := range []int{1, 8} {
@@ -117,7 +118,7 @@ func TestAPassLooksAtAWorktreeOnce(t *testing.T) {
 			}
 		}
 		// The one read more is the pass's own process, for its lease.
-		if asked[workers] = git(); h.holdings != 1 || y.trees.looks != 1 || h.reads > 2*workers+1 {
+		if asked[workers] = git(); h.holdings != 1 || y.trees.looks != 1 || h.reads > 3*workers+1 {
 			t.Errorf("%d workers: %d looks, %d searches, %d processes read", workers, y.trees.looks, h.holdings, h.reads)
 		}
 	}
@@ -383,7 +384,7 @@ func TestAnActThatFailsLeavesNoLookBehind(t *testing.T) {
 	}{
 		{"before the worktree is removed", func(y *yard, once func() error) {
 			y.c.Home = func(context.Context, string) (string, error) { return y.home, once() }
-		}, []bool{false, false, false, false, false, false}},
+		}, []bool{false, false, false, false, false}},
 		{"after it is removed", func(y *yard, once func() error) {
 			y.c.Close = func(context.Context, string) error { return once() }
 		}, []bool{false, false, false, true, true}},
@@ -419,9 +420,10 @@ func TestAnActLeavesNoLookAtAnotherWorktree(t *testing.T) {
 	for _, c := range []struct {
 		home  error
 		acted []string
+		looks int
 	}{
-		{nil, []string{"a " + store.LeftAlone, "b " + store.Collected, "c " + store.LeftAlone}},
-		{refused, []string{"a " + store.LeftAlone, "c " + store.LeftAlone}},
+		{nil, []string{"a " + store.LeftAlone, "b " + store.Collected, "c " + store.LeftAlone}, 5},
+		{refused, []string{"a " + store.LeftAlone, "c " + store.LeftAlone}, 4},
 	} {
 		r := newRepo(t)
 		other := r.second()
@@ -459,9 +461,10 @@ func TestAnActLeavesNoLookAtAnotherWorktree(t *testing.T) {
 		if !slices.Equal(acted, c.acted) || !strings.Contains(got[len(got)-1].Reason, "but a process holds its worktree open") {
 			t.Errorf("home %v: logged %+v", c.home, got)
 		}
-		// The act looks twice, and c is judged by a look of its own.
-		if y.trees.looks != 5 {
-			t.Errorf("home %v: %d looks", c.home, y.trees.looks)
+		// The act looks twice, or once when no home is given for the files, and
+		// c is judged by a look of its own.
+		if y.trees.looks != c.looks {
+			t.Errorf("home %v: %d looks, want %d", c.home, y.trees.looks, c.looks)
 		}
 	}
 }

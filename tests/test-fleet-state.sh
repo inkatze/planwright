@@ -709,7 +709,7 @@ echo "ok: a live owner's lock is never broken by age, and an absent owner's is b
 shim2="$tmp/shim-term"
 mkdir -p "$shim2"
 cp "$here/../scripts/echo-safety.sh" "$here/../scripts/config-get.sh" \
-  "$here/../scripts/lock-lib.sh" "$shim2/"
+  "$here/../scripts/lock-lib.sh" "$here/../scripts/registry-row-lib.sh" "$shim2/"
 sed 's/^  sa_rc=\$?$/  sa_rc=$?\
   sleep 3/' "$here/../scripts/fleet-state-shell.sh" >"$shim2/fleet-state.sh"
 chmod +x "$shim2/fleet-state.sh"
