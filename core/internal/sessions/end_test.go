@@ -477,9 +477,9 @@ func TestWhatASessionInAServerLeftRunningStays(t *testing.T) {
 	h.then = func(h *staged, id proc.ID) { h.ends(id) }
 	e := &Ender{Host: h, Clock: at0{clock.NewFake(epoch)}, Grace: time.Second}
 	for since, recorded := range map[string][]store.Process{
-		"it started at or after 2026-12-01T12:00:00Z": {{PID: 100, Start: "a", PGID: 100, Seen: epoch}},
-		"no time is on record":                        nil,
-		"no time is on record at which":               {{PID: 100, Start: "a", PGID: 100, Seen: time.Unix(0, 0)}},
+		"it started at or after 2026-12-01T11:59:58Z, which is 2s before the last time": {{PID: 100, Start: "a", PGID: 100, Seen: epoch}},
+		"no time is on record":          nil,
+		"no time is on record at which": {{PID: 100, Start: "a", PGID: 100, Seen: time.Unix(0, 0)}},
 	} {
 		_, why, err := e.Would(t.Context(), handle, recorded)
 		if err != nil || !strings.Contains(why[302], since) {
@@ -661,6 +661,11 @@ func TestWhoseAProcessIs(t *testing.T) {
 			all: []proc.Info{info(300, 1, 300, time.Hour), info(301, 300, 301, time.Minute), info(303, 1, 303, -time.Minute), info(304, 303, 303, -time.Minute),
 				info(305, 1, 305, time.Minute), info(306, 305, 305, -time.Minute), info(307, 1, 307, 0)},
 			markers: map[int]string{300: "w1", 301: "w1", 303: "w1", 304: "w1", 305: "w1", 306: "w1", 307: "w1"}, ours: []int{305}, unsure: []int{300, 303, 306, 307},
+		},
+		"the same, where the start reads a little earlier than it was": {
+			all: []proc.Info{info(300, 1, 300, time.Hour), info(301, 300, 301, time.Minute), info(303, 1, 303, time.Second), info(304, 1, 304, 2*time.Second),
+				info(305, 1, 305, 3*time.Second)},
+			markers: map[int]string{300: "w1", 301: "w1", 303: "w1", 304: "w1", 305: "w1"}, ours: []int{305}, unsure: []int{300, 303, 304},
 		},
 		"the same with no server left": {
 			all: []proc.Info{info(303, 1, 303, -time.Minute), info(304, 303, 303, -time.Minute),

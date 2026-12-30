@@ -128,7 +128,8 @@ stops when it no longer holds:
    that. Such a process is also left while one below it is. While any process is
    left for what runs under it, so is each one that
    carries the handle, is neither below the recorded process nor in its group
-   from while it ran, and started after it was last seen running or when no such
+   from while it ran, and started after it was last seen running, or up to two
+   seconds before that, since times are kept in whole seconds, or when no such
    time is on record, also one an earlier pass told to end: it may be what
    someone left running from a session in that server. It is named too, and
    stands for all below it. Of one that has exited meanwhile, what still runs

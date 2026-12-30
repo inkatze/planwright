@@ -7,6 +7,7 @@ import (
 	"maps"
 	"os"
 	"slices"
+	"strings"
 	"syscall"
 	"time"
 
@@ -518,30 +519,34 @@ func lastSeen(recorded []store.Process) time.Time {
 }
 
 // late gives the processes only the worker's handle speaks for that started
-// after a recorded process of it was last seen, all of them when it has none, and
-// adds them to left with all they started. While one of servers is left these may
+// after a recorded process of it was last seen, less startSlack, or all of them
+// when it has none, and adds them to left with all they started. While one of servers is left these may
 // be what someone left running from a session in it, which carries its handle.
 // One left with all below it stands for that. shown are the pids more speaks for.
 func late(host proc.Host, all []proc.Info, children map[int][]proc.Info, handle string, recorded []store.Process, servers []proc.Info, left map[int]bool, shown ...map[int]bool) []proc.Info {
 	if len(servers) == 0 {
 		return nil
 	}
-	seen := lastSeen(recorded)
+	from := lastSeen(recorded).Add(-startSlack)
 	since := within(all, children, recorded, func(p proc.Info) bool {
 		marker, _ := host.Env(p.PID, HandleVar)
-		return handle != "" && marker == handle && !p.Started.Before(seen) && !left[p.PID] &&
+		return handle != "" && marker == handle && !p.Started.Before(from) && !left[p.PID] &&
 			!slices.ContainsFunc(shown, func(in map[int]bool) bool { return in[p.PID] })
 	})
 	maps.Copy(left, since)
 	return slices.DeleteFunc(among(all, since), func(p proc.Info) bool { return since[p.PPID] })
 }
 
-// after says that a process did not start before who was last seen.
-func after(seen time.Time, who string) string {
+// after says that a process did not start before who was last seen, less slack.
+func after(seen time.Time, slack time.Duration, who string) string {
 	if seen.Unix() <= 0 {
 		return "no time is on record at which " + who + " ran"
 	}
-	return "it started at or after " + seen.UTC().Format(time.RFC3339) + ", the last time on record at which " + who + " ran"
+	last := ", the last time on record at which " + who + " ran"
+	if slack > 0 {
+		last = ", which is " + slack.String() + " before" + strings.TrimPrefix(last, ",")
+	}
+	return "it started at or after " + seen.Add(-slack).UTC().Format(time.RFC3339) + last
 }
 
 // apart says whether a process is left whatever it carries, with all it
@@ -601,7 +606,7 @@ func belonging(host proc.Host, all []proc.Info, handle string, recorded []store.
 		leave(p, holding[p.PID])
 	}
 	for _, p := range late(host, all, children, handle, recorded, b.unsure, left, b.line, kept) {
-		leave(p, after(lastSeen(recorded), "the worker")+", and it may come from a session in a server that is left")
+		leave(p, after(lastSeen(recorded), startSlack, "the worker")+", and it may come from a session in a server that is left")
 	}
 	taken := map[int]bool{}
 	var take func(p proc.Info, recorded bool)
@@ -655,7 +660,7 @@ func belonging(host proc.Host, all []proc.Info, handle string, recorded []store.
 			case p.Started.Before(r.Seen):
 				take(p, false)
 			default:
-				leave(p, "only its process group speaks for it, and "+after(r.Seen, "the process that led it"))
+				leave(p, "only its process group speaks for it, and "+after(r.Seen, 0, "the process that led it"))
 			}
 		}
 	}
