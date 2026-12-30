@@ -142,7 +142,7 @@ func (c *Collector) consider(ctx context.Context, w store.Worker) error {
 	}
 	if found.verdict.Verdict == Dead {
 		if !c.Live {
-			return c.Store.LogCollection(ctx, w.ID, store.WouldCollect, found.verdict.Reason)
+			return c.Store.LogCollection(ctx, w.ID, store.WouldCollect, found.verdict.Reason+c.wouldLeave(ctx, w))
 		}
 		return c.collect(ctx, w.ID)
 	}
@@ -150,6 +150,25 @@ func (c *Collector) consider(ctx context.Context, w store.Worker) error {
 		return c.Store.ForgetCandidate(ctx, w.ID)
 	}
 	return c.leave(ctx, w, found.verdict.Reason)
+}
+
+// wouldLeave says for the log what the collection would leave of a worker, and
+// so leave the worker for: "" when nothing. It ends nothing.
+func (c *Collector) wouldLeave(ctx context.Context, w store.Worker) string {
+	left, why, err := c.Ender.Would(ctx, w.ID, w.Processes)
+	switch {
+	case errors.Is(err, ErrOwnProcess):
+		return "; it would be left, as this pass runs under it"
+	case err != nil:
+		return "; what would be left of it is not known: " + err.Error()
+	case len(left) == 0:
+		return ""
+	}
+	named := make([]string, 0, len(left))
+	for _, p := range left {
+		named = append(named, list([]proc.Info{p})+": "+why[p.PID])
+	}
+	return "; it would be left with these processes: " + strings.Join(named, "; ")
 }
 
 // finding is what is known of a worker now.

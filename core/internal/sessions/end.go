@@ -59,12 +59,7 @@ type Ender struct {
 // it sends no more and gives what still runs. One left with all below it stands
 // for that.
 func (e *Ender) End(ctx context.Context, handle string, recorded []store.Process) (left []proc.Info, err error) {
-	known := map[proc.ID]bool{}
-	keep, err := but(ctx, e.Kept, recorded)
-	if err != nil {
-		return nil, err
-	}
-	others, err := but(ctx, e.Sessions, recorded)
+	sort, err := e.sorter(ctx, handle, recorded)
 	if err != nil {
 		return nil, err
 	}
@@ -74,12 +69,8 @@ func (e *Ender) End(ctx context.Context, handle string, recorded []store.Process
 		if err != nil {
 			return nil, err
 		}
-		b = belonging(e.Host, all, handle, recorded, known, keep, others, e.Judged)
-		if b.own {
+		if b = sort(all); b.own {
 			return nil, fmt.Errorf("%w: pid %d", ErrOwnProcess, os.Getpid())
-		}
-		for _, p := range b.ours {
-			known[p.ID] = known[p.ID] || b.line[p.PID]
 		}
 		return b.ours, nil
 	}
@@ -123,6 +114,69 @@ func (e *Ender) End(ctx context.Context, handle string, recorded []store.Process
 		return nil, err
 	}
 	return append(b.ours, b.unsure...), nil
+}
+
+// sorter gives what sorts out whose the processes of one table are, by what
+// the tables before it showed too.
+func (e *Ender) sorter(ctx context.Context, handle string, recorded []store.Process) (func([]proc.Info) belongings, error) {
+	keep, err := but(ctx, e.Kept, recorded)
+	if err != nil {
+		return nil, err
+	}
+	others, err := but(ctx, e.Sessions, recorded)
+	if err != nil {
+		return nil, err
+	}
+	known := map[proc.ID]bool{}
+	return func(all []proc.Info) belongings {
+		b := belonging(e.Host, all, handle, recorded, known, keep, others, e.Judged)
+		for _, p := range b.ours {
+			known[p.ID] = known[p.ID] || b.line[p.PID]
+		}
+		return b
+	}, nil
+}
+
+// Would gives what End would leave of what runs now, each with why by its pid,
+// were every process it signals to end. It signals none.
+func (e *Ender) Would(ctx context.Context, handle string, recorded []store.Process) (left []proc.Info, why map[int]string, err error) {
+	sort, err := e.sorter(ctx, handle, recorded)
+	if err != nil {
+		return nil, nil, err
+	}
+	all, err := e.Host.List()
+	if err != nil {
+		return nil, nil, err
+	}
+	for {
+		b := sort(all)
+		if b.own {
+			return nil, nil, fmt.Errorf("%w: pid %d", ErrOwnProcess, os.Getpid())
+		}
+		if len(b.ours) == 0 {
+			return b.unsure, b.why, nil
+		}
+		all = without(all, b.ours)
+	}
+}
+
+// without is a table once the processes gone have ended.
+func without(all, gone []proc.Info) []proc.Info {
+	ended := map[int]bool{}
+	for _, p := range gone {
+		ended[p.PID] = true
+	}
+	var out []proc.Info
+	for _, p := range all {
+		if ended[p.PID] {
+			continue
+		}
+		if ended[p.PPID] {
+			p.PPID = 1
+		}
+		out = append(out, p)
+	}
+	return out
 }
 
 // still gives what one more scan finds, only to be named, so the caller may be
@@ -195,9 +249,11 @@ func (e *Ender) wait(ctx context.Context) error {
 
 // belongings are the running processes shown to be a worker's, and the ones
 // that may be and are left. own says the caller, or a process it runs under, is
-// among either. line are the pids lineage gives.
+// among either. line are the pids lineage gives, and why says of each pid in
+// unsure what it is left for where no judgement came before.
 type belongings struct {
 	ours, unsure []proc.Info
+	why          map[int]string
 	own          bool
 	line         map[int]bool
 }
@@ -285,23 +341,34 @@ func spared(all []proc.Info, children map[int][]proc.Info, keep map[proc.ID]bool
 }
 
 // shared are the pids of the processes that may be shared and have one under
-// them that is foreign there. A server many share, a terminal
-// multiplexer say, carries the handle of the worker that happened to start it,
-// and what others run in it may carry that handle too.
-func shared(all []proc.Info, children map[int][]proc.Info, may func(proc.Info) bool, foreign func(under, p proc.Info) bool) map[int]bool {
-	out, asked := map[int]bool{}, map[int]bool{}
-	var holds func(top, p proc.Info) bool
-	holds = func(top, p proc.Info) bool {
+// them that is foreign there, with what foreign says of it. A server many share,
+// a terminal multiplexer say, carries the handle of the worker that happened to
+// start it, and what others run in it may carry that handle too.
+func shared(all []proc.Info, children map[int][]proc.Info, may func(proc.Info) bool, foreign func(under, p proc.Info) string) map[int]string {
+	out, asked := map[int]string{}, map[int]bool{}
+	var holds func(top, p proc.Info) string
+	holds = func(top, p proc.Info) string {
 		if asked[p.PID] {
-			return false
+			return ""
 		}
 		asked[p.PID] = true
 		defer delete(asked, p.PID)
-		return slices.ContainsFunc(children[p.PID], func(c proc.Info) bool { return foreign(top, c) || holds(top, c) })
+		for _, c := range children[p.PID] {
+			if why := foreign(top, c); why != "" {
+				return fmt.Sprintf("pid %d under it %s", c.PID, why)
+			}
+			if why := holds(top, c); why != "" {
+				return why
+			}
+		}
+		return ""
 	}
 	for _, p := range all {
-		if may(p) && holds(p, p) {
-			out[p.PID] = true
+		if !may(p) {
+			continue
+		}
+		if why := holds(p, p); why != "" {
+			out[p.PID] = why
 		}
 	}
 	return out
@@ -374,6 +441,31 @@ func shown(host proc.Host, all []proc.Info, handle string, recorded []store.Proc
 	return out
 }
 
+// foreign says what is against a process under one that may be shared, "" for
+// nothing. handles are the ones the worker's carry, and its says that something
+// shows the process to be the worker's.
+func foreign(host proc.Host, p proc.Info, handle string, handles []string, others map[proc.ID]bool, kept map[int]bool, its bool) string {
+	leads := "leads a process group of its own"
+	marker, read := host.Env(p.PID, HandleVar)
+	switch {
+	case !slices.Contains(handles, marker):
+		return "carries another worker's handle"
+	case others[p.ID]:
+		return "is another session's own process"
+	case its:
+		return ""
+	case kept[p.PID]:
+		return "is a program's runner or loop, or belongs to one"
+	case !read && p.PGID == p.PID:
+		return "cannot be read and " + leads
+	case !read:
+		return "cannot be read"
+	case marker != handle:
+		return "does not carry the worker's handle"
+	}
+	return leads
+}
+
 // lastSeen is when a process the worker is known by was last recorded as
 // running, zero for never.
 func lastSeen(recorded []store.Process) time.Time {
@@ -405,6 +497,14 @@ func late(host proc.Host, all []proc.Info, children map[int][]proc.Info, handle 
 	return slices.DeleteFunc(among(all, since), func(p proc.Info) bool { return since[p.PPID] })
 }
 
+// after says that a process did not start before who was last seen.
+func after(seen time.Time, who string) string {
+	if seen.Unix() <= 0 {
+		return "no time is on record at which " + who + " ran"
+	}
+	return "it started at or after " + seen.UTC().Format(time.RFC3339) + ", the last time on record at which " + who + " ran"
+}
+
 // apart says whether a process is left whatever it carries, with all it
 // started: another session's recorded one, or one that is not among judged,
 // when that is given.
@@ -434,7 +534,7 @@ func runsUnder(pid int, byPID map[int]proc.Info, sets ...map[int]bool) bool {
 // ones. known has true for the ones lineage gave.
 func belonging(host proc.Host, all []proc.Info, handle string, recorded []store.Process, known, keep, others, judged map[proc.ID]bool) belongings {
 	byPID, children := family(all)
-	b := belongings{line: lineage(all, byPID, children, recorded, known)}
+	b := belongings{line: lineage(all, byPID, children, recorded, known), why: map[int]string{}}
 	handles := handlesOf(host, byPID, handle, recorded)
 	kept := spared(all, children, keep, recorded)
 	anothers := func(p proc.Info) bool {
@@ -444,24 +544,24 @@ func belonging(host proc.Host, all []proc.Info, handle string, recorded []store.
 	its := shown(host, all, handle, recorded, known, b.line, kept)
 	holding := shared(all, children, func(p proc.Info) bool {
 		return !kept[p.PID] && mayBeShared(host, p, handle, recorded)
-	}, func(under, p proc.Info) bool {
-		marker, _ := host.Env(p.PID, HandleVar)
-		return !slices.Contains(handles, marker) || others[p.ID] || (!b.line[under.PID] && !p.Zombie && !its[p.PID])
+	}, func(under, p proc.Info) string {
+		return foreign(host, p, handle, handles, others, kept, b.line[under.PID] || p.Zombie || its[p.PID])
 	})
-	left := within(all, children, recorded, func(p proc.Info) bool { return holding[p.PID] })
+	left := within(all, children, recorded, func(p proc.Info) bool { return holding[p.PID] != "" })
 	aside := within(all, children, recorded, func(p proc.Info) bool { return apart(p.ID, others, judged) })
 	named := map[int]bool{}
-	leave := func(p proc.Info) {
+	leave := func(p proc.Info, why string) {
 		if !named[p.PID] && !p.Zombie {
 			b.unsure = append(b.unsure, p)
+			b.why[p.PID] = why
 		}
 		named[p.PID] = true
 	}
 	for _, p := range among(all, holding) {
-		leave(p)
+		leave(p, holding[p.PID])
 	}
 	for _, p := range late(host, all, children, handle, recorded, b.unsure, left, b.line, kept) {
-		leave(p)
+		leave(p, after(lastSeen(recorded), "the worker")+", and it may come from a session in a server that is left")
 	}
 	taken := map[int]bool{}
 	var take func(p proc.Info, recorded bool)
@@ -471,7 +571,7 @@ func belonging(host proc.Host, all []proc.Info, handle string, recorded []store.
 			return
 		}
 		if aside[p.PID] {
-			leave(p)
+			leave(p, "it is another session's own process, or runs under one")
 			return
 		}
 		taken[p.PID] = true
@@ -507,7 +607,7 @@ func belonging(host proc.Host, all []proc.Info, handle string, recorded []store.
 				// The number leads another's group now.
 			case r.Kind == store.ProcessTold:
 				// It says nothing of what else was in its group.
-				leave(p)
+				leave(p, "only its process group speaks for it, that of one told to end")
 			case led:
 				take(p, false)
 			// The group was the recorded process's own when that was last
@@ -515,7 +615,7 @@ func belonging(host proc.Host, all []proc.Info, handle string, recorded []store.
 			case p.Started.Before(r.Seen):
 				take(p, false)
 			default:
-				leave(p)
+				leave(p, "only its process group speaks for it, and "+after(r.Seen, "the process that led it"))
 			}
 		}
 	}

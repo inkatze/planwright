@@ -661,6 +661,43 @@ func TestAPassWithTheSwitchOffOnlyLogs(t *testing.T) {
 	}
 }
 
+// REQ-H1.7: with the switch off a pass also logs what the collection would
+// leave of a worker, and why, in the line that says it would collect it.
+func TestAPassWithTheSwitchOffNamesWhatWouldBeLeft(t *testing.T) {
+	s, server := start(t, t.TempDir(), "v", "group stray"), start(t, t.TempDir(), "v", "stray")
+	y := newYard(t, nil, s, server)
+	y.c.Live = false
+	// Last seen after all of these started.
+	s.record.Seen = epoch.AddDate(100, 0, 0)
+	y.worker("v", "mc", "", s)
+	s.exit(t)
+	was := y.processes("v")
+	got := y.pass()
+	if len(got) != 1 || got[0].Outcome != store.WouldCollect || !strings.Contains(got[0].Reason, "exited") {
+		t.Fatalf("logged %+v", got)
+	}
+	for _, pid := range slices.Concat(s.pids, server.pids) {
+		if named := strings.Contains(got[0].Reason, "pid "+strconv.Itoa(pid)+" (group"); named != (pid == server.pids[0]) {
+			t.Errorf("pid %d is named as left: %t: %s", pid, named, got[0].Reason)
+		}
+	}
+	if why := "pid " + strconv.Itoa(server.pids[1]) + " under it leads a process group of its own"; !strings.Contains(got[0].Reason, why) {
+		t.Errorf("logged %q, want %q", got[0].Reason, why)
+	}
+	if len(y.host.sent)+len(y.host.foul)+len(y.reports()) != 0 || y.state("v") != store.LiveState || !slices.Equal(y.processes("v"), was) {
+		t.Errorf("a pass with the switch off acted: sent %v, reports %v, processes %+v", y.host.sent, y.reports(), y.processes("v"))
+	}
+	server.exit(t)
+	if got = y.pass(); len(got) != 1 || strings.Contains(got[0].Reason, "pid ") {
+		t.Errorf("with no server left it logged %+v", got)
+	}
+	self, err := proc.System{}.Read(os.Getpid())
+	y.must(err)
+	if own := y.c.wouldLeave(t.Context(), store.Worker{ID: "v", Processes: []store.Process{{ID: self.ID, PGID: self.PGID}}}); !strings.Contains(own, "this pass runs under it") {
+		t.Errorf("of the worker this pass runs under it says %q", own)
+	}
+}
+
 // One pass is made at a time, and only when it is due. A lease lost while
 // the pass ran is an error of the pass.
 func TestOnePassAtATime(t *testing.T) {

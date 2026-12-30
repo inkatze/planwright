@@ -450,10 +450,18 @@ func TestWhatASessionInAServerLeftRunningStays(t *testing.T) {
 	h.markers = map[int]string{300: handle, 301: handle, 302: handle}
 	h.then = func(h *staged, id proc.ID) { h.ends(id) }
 	e := &Ender{Host: h, Clock: at0{clock.NewFake(epoch)}, Grace: time.Second}
-	for name, recorded := range map[string][]store.Process{"seen": {{PID: 100, Start: "a", PGID: 100, Seen: epoch}}, "never recorded": nil} {
+	for since, recorded := range map[string][]store.Process{
+		"it started at or after 2026-12-01T12:00:00Z": {{PID: 100, Start: "a", PGID: 100, Seen: epoch}},
+		"no time is on record":                        nil,
+		"no time is on record at which":               {{PID: 100, Start: "a", PGID: 100, Seen: time.Unix(0, 0)}},
+	} {
+		_, why, err := e.Would(t.Context(), handle, recorded)
+		if err != nil || !strings.Contains(why[302], since) {
+			t.Errorf("why it would be left: %q, want %q, %v", why[302], since, err)
+		}
 		left, err := e.End(t.Context(), handle, recorded)
 		if err != nil || !slices.Equal(pidsOf(left), []int{300, 302}) || len(h.sent) != 0 {
-			t.Errorf("%s: sent %v, left %v, %v", name, h.sent, pidsOf(left), err)
+			t.Errorf("%s: sent %v, left %v, %v", since, h.sent, pidsOf(left), err)
 		}
 	}
 	h.ends(proc.ID{PID: 301, Start: "a"})
@@ -649,6 +657,27 @@ func TestWhoseAProcessIs(t *testing.T) {
 			if !slices.Equal(pair[0], pair[1]) {
 				t.Errorf("%s: %s are %v, want %v", name, what, pair[0], pair[1])
 			}
+		}
+		for _, p := range got.unsure {
+			if got.why[p.PID] == "" {
+				t.Errorf("%s: nothing says why pid %d is left", name, p.PID)
+			}
+		}
+		// What Would says is left is what End leaves once all it signals ends.
+		h := &staged{}
+		h.all, h.markers = append(slices.Clone(c.all), self), c.markers
+		h.then = func(h *staged, id proc.ID) {
+			h.all = without(h.all, []proc.Info{{PID: id.PID, Start: id.Start}})
+		}
+		e := &Ender{Host: h, Clock: at0{clock.NewFake(epoch)}, Grace: time.Second, Judged: c.judged,
+			Kept:     func(context.Context) ([]store.Process, error) { return []store.Process{{PID: 400, Start: "s400"}}, nil },
+			Sessions: func(context.Context) ([]store.Process, error) { return []store.Process{{PID: 500, Start: "s500"}}, nil }}
+		would, _, err := e.Would(t.Context(), "w1", []store.Process{record, told})
+		if err != nil || len(h.sent) != 0 {
+			t.Errorf("%s: asked what would be left: %v, sent %v", name, err, h.sent)
+		}
+		if left, err := e.End(t.Context(), "w1", []store.Process{record, told}); err != nil || !slices.Equal(pidsOf(would), pidsOf(left)) {
+			t.Errorf("%s: %v would be left, and %v were, %v", name, pidsOf(would), pidsOf(left), err)
 		}
 	}
 }

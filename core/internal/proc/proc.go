@@ -57,8 +57,8 @@ type Reader interface {
 // Host is the machine's processes.
 type Host interface {
 	Reader
-	// List reads this user's processes. Only ending a session's processes
-	// asks for it; liveness never does.
+	// List reads this user's processes. Only ending a session's processes, or
+	// saying what of them would be left, asks for it; liveness never does.
 	List() ([]Info, error)
 	// Env reads one variable from a process's starting environment. known is
 	// false when the system does not show it.
