@@ -366,19 +366,19 @@ func mirrored(t *testing.T) (*yard, *staged, func(worker, scope string)) {
 	}
 }
 
-// aged is a process of a written table that started a minute before epoch.
-func aged(pid, pgid int, start string, exited bool) proc.Info {
-	return proc.Info{PID: pid, Start: start, PPID: 1, PGID: pgid, Zombie: exited, Started: epoch.Add(-time.Minute)}
+// aged is a process of group 100 that started a minute before epoch.
+func aged(pid int, start string, exited bool) proc.Info {
+	return proc.Info{PID: pid, Start: start, PPID: 1, PGID: 100, Zombie: exited, Started: epoch.Add(-time.Minute)}
 }
 
 // REQ-F1.5: an exited process that has the pid of the one on record and another
 // start time is not taken for the worker's, and what it left is named.
 func TestAnExitedStrangerIsNotTakenIn(t *testing.T) {
 	y, h, mirror := mirrored(t)
-	h.all = []proc.Info{aged(100, 100, "s100", false)}
+	h.all = []proc.Info{aged(100, "s100", false)}
 	mirror("w", "alpha:task-1")
 	was := y.processes("w")
-	h.all = []proc.Info{aged(100, 100, "later", true), aged(101, 100, "s101", false)}
+	h.all = []proc.Info{aged(100, "later", true), aged(101, "s101", false)}
 	mirror("w", "alpha:task-2")
 	if now := y.processes("w"); len(was) != 1 || !slices.Equal(now, was) {
 		t.Errorf("the record is %+v, want %+v", now, was)
@@ -393,7 +393,7 @@ func TestAnExitedStrangerIsNotTakenIn(t *testing.T) {
 func TestAnExitedProcessIsRecordedBesideOneThatWasGone(t *testing.T) {
 	y, h, mirror := mirrored(t)
 	mirror("w", "alpha:task-1")
-	h.all = []proc.Info{aged(100, 100, "s100", true)}
+	h.all = []proc.Info{aged(100, "s100", true)}
 	mirror("w", "alpha:task-2")
 	ps := y.processes("w")
 	if len(ps) != 2 || ps[0].Start != unrecorded+"w" || ps[1].Start != "s100" || ps[1].Seen.Unix() != 0 {
@@ -419,7 +419,7 @@ func TestAnExitedProcessOnRecordStaysAsItIs(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			y, h, mirror := mirrored(t)
-			h.all = []proc.Info{aged(100, 100, "s100", true), aged(101, 100, "s101", false)}
+			h.all = []proc.Info{aged(100, "s100", true), aged(101, "s101", false)}
 			put(y, h, mirror)
 			on := func() store.Process {
 				all, err := y.s.Processes(t.Context(), store.ProcessQuery{})
