@@ -155,6 +155,47 @@ func TestAnOverdueRequestIsPushed(t *testing.T) {
 	}
 }
 
+// REQ-E1.19: the reminder of a program's overdue requests ends with the last
+// of them, before any further turn.
+func TestTheLastOverdueRequestEndsTheReminder(t *testing.T) {
+	o := options(t)
+	s := open(t, o)
+	p := people{t, s}
+	p.mc("mc", "alpha")
+	p.mc("betamc", "beta")
+	first, last := s.types(t, "mc", "Rename the page."), s.types(t, "mc", "Drop the old one.")
+	s.types(t, "betamc", "Send the list.")
+	for range 2 {
+		fake(s).Advance(ledgerOf.Overdue)
+		s.raises(t)
+	}
+	reminded := func() (of []string) {
+		for _, program := range []string{"alpha", "beta"} {
+			r, err := ReadPanel(t.Context(), o.Dir, panelBusy, program)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, it := range r.Waiting {
+				if strings.HasPrefix(it.ID, "overdue-all:") {
+					of = append(of, it.Program)
+				}
+			}
+		}
+		return of
+	}
+	for _, c := range []struct {
+		close string
+		left  []string
+	}{{first.ID, []string{"alpha", "beta"}}, {last.ID, []string{"beta"}}} {
+		if err := s.CloseNothing(t.Context(), routing("hub"), c.close, "mc", "taken back"); err != nil {
+			t.Fatal(err)
+		}
+		if got := reminded(); !slices.Equal(got, c.left) {
+			t.Errorf("with %s closed the reminders are of %q, not %q", c.close, got, c.left)
+		}
+	}
+}
+
 // REQ-E1.19: a missed date is raised and shown, and so is the new one.
 func TestAMissedDateIsShown(t *testing.T) {
 	s, ctx, rt := desk(t), t.Context(), routing("hub")

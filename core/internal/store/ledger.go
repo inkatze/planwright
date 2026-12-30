@@ -702,7 +702,20 @@ func (s *Store) closeRequest(ctx context.Context, tx *sql.Tx, id, nature, reason
 	if _, err := tx.ExecContext(ctx, "UPDATE request_asks SET state='closed' WHERE request=?", id); err != nil {
 		return err
 	}
-	return s.unraise(ctx, tx, id)
+	if err := s.unraise(ctx, tx, id); err != nil {
+		return err
+	}
+	done, err := texts(ctx, tx, `SELECT program FROM requests r WHERE id=? AND NOT EXISTS (SELECT 1 FROM requests
+		WHERE program=r.program AND state='open' AND trial=0 AND overdue IS NOT NULL)`, id)
+	if err != nil {
+		return err
+	}
+	for _, program := range done {
+		if err := s.endReminder(ctx, tx, program); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // unraise ends the items that raised a request.

@@ -165,11 +165,6 @@ func (s *Store) repeatOverdue(ctx context.Context, tx *sql.Tx, l Ledger) error {
 	if err != nil {
 		return err
 	}
-	last := func(program string) error {
-		_, err := tx.ExecContext(ctx, "UPDATE inbox_items SET state='read', done=? WHERE id LIKE 'overdue-all:%' AND program=? AND state IN ('queued','delivered')",
-			now.Unix(), program)
-		return err
-	}
 	for _, program := range known {
 		if len(by[program]) > 0 {
 			continue
@@ -177,7 +172,7 @@ func (s *Store) repeatOverdue(ctx context.Context, tx *sql.Tx, l Ledger) error {
 		if _, err := tx.ExecContext(ctx, "DELETE FROM ledger_overdue WHERE program=?", program); err != nil {
 			return err
 		}
-		if err := last(program); err != nil {
+		if err := s.endReminder(ctx, tx, program); err != nil {
 			return err
 		}
 	}
@@ -196,7 +191,7 @@ func (s *Store) repeatOverdue(ctx context.Context, tx *sql.Tx, l Ledger) error {
 		if now.Before(next) {
 			continue
 		}
-		if err := last(program); err != nil {
+		if err := s.endReminder(ctx, tx, program); err != nil {
 			return err
 		}
 		oldest := slices.MinFunc(rs, func(a, b Row) int { return a.since.Compare(b.since) })
@@ -213,6 +208,13 @@ func (s *Store) repeatOverdue(ctx context.Context, tx *sql.Tx, l Ledger) error {
 		}
 	}
 	return nil
+}
+
+// endReminder ends the last push about all the overdue requests of a program.
+func (s *Store) endReminder(ctx context.Context, tx *sql.Tx, program string) error {
+	_, err := tx.ExecContext(ctx, "UPDATE inbox_items SET state='read', done=? WHERE id LIKE 'overdue-all:%' AND program=? AND state IN ('queued','delivered')",
+		s.clock.Now().Unix(), program)
+	return err
 }
 
 // Commitment is something promised to the operator. One with a date names
