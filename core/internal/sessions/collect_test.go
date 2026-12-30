@@ -372,6 +372,8 @@ func (h *told) Signal(id proc.ID, sig syscall.Signal) error {
 func TestTheKillSwitchSparesWhatWasOnlyToldToEnd(t *testing.T) {
 	s := start(t, t.TempDir(), "w", "stray")
 	y := newYard(t, nil, s)
+	// Last seen after all of these started.
+	s.record.Seen = epoch.AddDate(100, 0, 0)
 	y.worker("w", "mc", "", s)
 	s.exit(t)
 	y.c.Ender.Host = &told{y.host, func() { (&booth{t: t, dir: y.dir}).throwKillSwitch() }}
@@ -406,6 +408,8 @@ func TestAWorkerStartedAgainWhileItIsEndedRuns(t *testing.T) {
 			r := newRepo(t)
 			s := start(t, t.TempDir(), "w", "stray")
 			y := newYard(t, &r, s)
+			// Last seen after all of these started.
+			s.record.Seen = epoch.AddDate(100, 0, 0)
 			y.worker("w", "mc", r.worktree, s)
 			s.exit(t)
 			var next *started
@@ -538,6 +542,8 @@ func TestAWorkerRetiredMeanwhileIsNamedWhateverElseFails(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			s := start(t, t.TempDir(), "w", "stray")
 			y := newYard(t, nil, s)
+			// Last seen after all of these started.
+			s.record.Seen = epoch.AddDate(100, 0, 0)
 			y.worker("w", "mc", "", s)
 			s.exit(t)
 			y.c.Ender.Host = &told{y.host, func() {
@@ -636,6 +642,8 @@ func (h *lastLook) List() ([]proc.Info, error) {
 func TestAWorkerRetiredMeanwhileIsNamedAsTheTimeRunsOut(t *testing.T) {
 	s := start(t, t.TempDir(), "w", "stray")
 	y := newYard(t, nil, s)
+	// Last seen after all of these started.
+	s.record.Seen = epoch.AddDate(100, 0, 0)
 	y.worker("w", "mc", "", s)
 	s.exit(t)
 	ctx, out := context.WithCancel(t.Context())

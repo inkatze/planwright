@@ -511,6 +511,8 @@ func TestWhoseAProcessIs(t *testing.T) {
 		markers      map[int]string
 		judged       map[proc.ID]bool
 		ours, unsure []int
+		// why holds a part of what is said of some of unsure.
+		why map[int]string
 	}{
 		"one started since the worker was judged, and what it started": {
 			all:     []proc.Info{info(100, 1, 100, time.Hour), info(101, 1, 101, time.Minute), info(102, 101, 101, time.Minute)},
@@ -543,6 +545,7 @@ func TestWhoseAProcessIs(t *testing.T) {
 		},
 		"the same, where that leader has exited": {
 			all: []proc.Info{{PID: 100, Start: "later", PPID: 1, PGID: 100, Zombie: true}, info(101, 1, 100, -time.Minute)}, unsure: []int{101},
+			why: map[int]string{101: "pid 100, which leads that, has exited"},
 		},
 		"a grandchild that left the group": {
 			all: []proc.Info{info(100, 1, 100, time.Hour), info(101, 100, 101, time.Minute), info(102, 101, 102, time.Minute)}, ours: []int{100, 101, 102},
@@ -609,11 +612,13 @@ func TestWhoseAProcessIs(t *testing.T) {
 		"one it started, above one told to end that is left for one nobody can read": {
 			all:     []proc.Info{info(300, 1, 300, time.Hour), info(200, 300, 200, time.Minute), info(201, 200, 200, time.Minute)},
 			markers: map[int]string{200: "", 300: "w1"}, unsure: []int{200, 300},
+			why: map[int]string{200: "pid 201 under it ", 300: "pid 200 under it "},
 		},
 		"the same, with one in its own group between them": {
 			all: []proc.Info{info(300, 1, 300, time.Hour), info(301, 300, 300, time.Minute), info(200, 301, 200, time.Minute),
 				info(201, 200, 200, time.Minute)},
 			markers: map[int]string{200: "", 300: "w1"}, unsure: []int{200, 300},
+			why: map[int]string{200: "pid 201 under it ", 300: "pid 200 under it "},
 		},
 		"one told to end that carries the handle, with one in its group nobody can read": {
 			all: []proc.Info{info(200, 1, 200, time.Hour), info(201, 200, 200, time.Minute)}, markers: map[int]string{200: "w1"}, ours: []int{200, 201},
@@ -678,11 +683,13 @@ func TestWhoseAProcessIs(t *testing.T) {
 		"one told to end that has exited, read with a child it had": {
 			all:     []proc.Info{{PID: 200, Start: "s200", PPID: 1, PGID: 200, Zombie: true}, info(201, 200, 201, -time.Minute), info(303, 1, 303, -time.Minute)},
 			markers: map[int]string{201: "w1", 303: "w1"}, unsure: []int{201, 303},
+			why: map[int]string{201: "it runs under pid 200, which has exited, and pid 201 under it "},
 		},
 		"the same, where what it started has exited too": {
 			all: []proc.Info{{PID: 200, Start: "s200", PPID: 1, PGID: 200, Zombie: true}, {PID: 202, Start: "s202", PPID: 200, PGID: 200, Zombie: true},
 				info(201, 202, 201, time.Minute), info(203, 201, 201, time.Minute)},
 			markers: map[int]string{201: "w1", 203: "w1"}, unsure: []int{201},
+			why: map[int]string{201: "it runs under pid 200, which has exited, and pid 201 under it "},
 		},
 		"while a server is left, what more than the handle speaks for": {
 			all: []proc.Info{info(300, 1, 300, time.Hour), info(301, 300, 301, time.Minute), info(100, 1, 100, time.Hour), info(101, 100, 101, -time.Minute),
@@ -747,6 +754,11 @@ func TestWhoseAProcessIs(t *testing.T) {
 		for _, p := range got.unsure {
 			if got.why[p.PID] == "" {
 				t.Errorf("%s: nothing says why pid %d is left", name, p.PID)
+			}
+		}
+		for pid, want := range c.why {
+			if !strings.Contains(got.why[pid], want) {
+				t.Errorf("%s: of pid %d it says %q, want %q", name, pid, got.why[pid], want)
 			}
 		}
 		// What Would says is left is what End leaves once all it signals ends.
