@@ -608,6 +608,8 @@ func TestWhatIsNotTheWorkersAloneIsLeft(t *testing.T) {
 	s, runner := start(t, t.TempDir(), "w", alone), start(t, t.TempDir(), "w", alone)
 	server, full := start(t, t.TempDir(), "w", "bare"), start(t, t.TempDir(), "w", "stray")
 	y := newYard(t, &r, s, server, full, runner)
+	// Last seen after all of these started.
+	s.record.Seen = epoch.AddDate(100, 0, 0)
 	y.worker("w", "mc", r.worktree, s)
 	y.worker("v", "mc", "", runner)
 	s.exit(t)
