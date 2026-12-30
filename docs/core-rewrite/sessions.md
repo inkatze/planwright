@@ -203,10 +203,11 @@ directory. A notification that could not be sent is tried again after
 [service mode](service-mode.md); the turn delivers nothing to an inbox, which
 is service mode's to do. A `core_collection_*` setting that cannot be read
 stops the collection alone. While [the request ledger](request-ledger.md) is
-on, every turn also takes in the messages kept aside and raises open requests
-and due follow-ups. With the switch off the turn is that and the logging look,
-and one is started every ten minutes at the most, so a look can come that much
-after its interval. With the kill switch thrown no call sets one off.
+on, every turn also takes in the messages kept aside and, unless the kill
+switch is thrown, raises open requests and due follow-ups. With the switch off
+the turn is that and the logging look, and one is started every ten minutes at
+the most, so a look can come that much after its interval. With the kill switch
+thrown no call sets one off.
 
 ## Rebuilding a lost store
 

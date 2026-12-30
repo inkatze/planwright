@@ -392,8 +392,8 @@ func holder(ctx context.Context, q querier, owner string) (string, error) {
 
 // settleHolders passes the open requests of a session that has ended, or that
 // no session holds yet, to the next of the owner order. A mission control's go
-// to the name of each one's own program, held or not. The new holder sorts only
-// what arrives there from now on.
+// to the name of each one's own program, held or not, where it has one. The new
+// holder sorts only what arrives there from now on.
 func settleHolders(ctx context.Context, tx *sql.Tx, rt Routing) error {
 	owners, err := texts(ctx, tx, "SELECT DISTINCT owner FROM requests WHERE state='open' AND owner NOT LIKE 'role:%'")
 	if err != nil {

@@ -906,8 +906,8 @@ func TestAnEndedMissionControlLeavesEachProgramItsOwn(t *testing.T) {
 	}
 }
 
-// REQ-E1.14: what an ended mission control of no program held goes to the name
-// its launch answers to.
+// REQ-E1.14: a request of no program, held by a mission control of none that
+// ended, goes to the name its launch answers to.
 func TestARequestOfNoProgramFollowsTheLaunch(t *testing.T) {
 	s, ctx := desk(t), t.Context()
 	people{t, s}.mc("hubmc", "hub")
