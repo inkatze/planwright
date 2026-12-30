@@ -35,6 +35,7 @@ const (
 )
 
 var (
+	timeGrammar    = regexp.MustCompile(`^[0-9]{1,18}$`)
 	fieldGrammar   = regexp.MustCompile(`^[A-Za-z0-9._=@:-]{1,128}$`)
 	ownerGrammar   = regexp.MustCompile(`^[A-Za-z0-9._:][A-Za-z0-9._:-]{0,127}$`)
 	backendGrammar = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,63}$`)
@@ -102,7 +103,7 @@ func ParseRow(line string) (*Row, error) {
 		return nil, torn
 	}
 	at, err := strconv.ParseInt(f[0], 10, 64)
-	if err != nil || !validField(f[1]) || !validField(f[2]) || (n == closedWidth && f[7] != closed) {
+	if err != nil || !timeGrammar.MatchString(f[0]) || !validField(f[1]) || !validField(f[2]) || (n == closedWidth && f[7] != closed) {
 		return nil, torn
 	}
 	for len(f) < openWidth {
@@ -139,16 +140,23 @@ func (r *Row) Same(o *Row) bool {
 // Last is a worker's row in force in a registry's text, nil when it has none
 // that can be read.
 func Last(registry, worker string) *Row {
-	var last *Row
+	last, _ := lastOf(registry, worker)
+	return last
+}
+
+// lastOf is Last, and whether the worker's last row is one that cannot be read.
+func lastOf(registry, worker string) (last *Row, torn bool) {
 	for line := range strings.Lines(registry) {
 		line = strings.TrimSuffix(line, "\n")
 		if f := strings.SplitN(line, "\t", 3); len(f) < 2 || f[1] != worker {
 			continue
 		}
 		// A torn last row hides the one before it, as it does from the script.
-		last, _ = ParseRow(line)
+		var err error
+		last, err = ParseRow(line)
+		torn = err != nil
 	}
-	return last
+	return last, torn
 }
 
 // Outcome is what a registry call comes to: its exit code, and the row it
@@ -175,6 +183,24 @@ const (
 	verbRetire   = "retire"
 	verbAmend    = "amend"
 )
+
+// Answer answers one registry call against a registry's text. A last row that
+// cannot be read is not a missing one: an amend of it is refused, and a heal
+// leaves it as it is.
+func Answer(registry, worker, verb string, args []string) Outcome {
+	was, torn := lastOf(registry, worker)
+	want := Decide(was, verb, args)
+	if !torn {
+		return want
+	}
+	if verb == verbAmend {
+		return Outcome{Exit: exitRefused}
+	}
+	if _, condition, ok := registration(verb, args); ok && condition == "--heal" {
+		return Outcome{Exit: exitNothing}
+	}
+	return want
+}
 
 // Decide answers one registry call against the worker's row in force.
 func Decide(before *Row, verb string, args []string) Outcome {

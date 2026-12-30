@@ -361,7 +361,7 @@ func TestTheLogsOfTheSessionPathAreTrimmed(t *testing.T) {
 }
 
 // REQ-H1.5, REQ-H1.7: in the session path's trial a call sets off a look that
-// logs what it would collect and does nothing else, an overdue escalation
+// logs what it would collect and acts on nothing, an overdue escalation
 // included, and with the kill switch thrown no call sets one off.
 func TestATrialsCallSetsOffALookThatOnlyLogs(t *testing.T) {
 	h := newHost(t)

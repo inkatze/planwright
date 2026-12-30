@@ -71,8 +71,8 @@ func detachTurn(root, dir string) error {
 
 // afterAnswer starts the core's turn from a session's call when it is due and
 // the kill switch is not thrown. The turn itself asks whether the session path
-// decides, and in its trial only logs. It acts on every program and answers to
-// none, so nothing of it reaches the session that set it off.
+// decides, and in its trial touches no worker. It acts on every program and
+// answers to none, so nothing of it reaches the session that set it off.
 func afterAnswer(ctx context.Context, s *store.Store, root, dir string) error {
 	thrown, err := s.KillSwitchThrown(ctx)
 	if err != nil || thrown {
@@ -177,7 +177,7 @@ func loopsOf(clk clock.Clock, s *store.Store) *sessions.Loops {
 }
 
 func enderOf(clk clock.Clock, s *store.Store) *sessions.Ender {
-	return &sessions.Ender{Host: proc.System{}, Clock: clk, Grace: endGrace, Kept: sessions.Kept(s)}
+	return &sessions.Ender{Host: proc.System{}, Clock: clk, Grace: endGrace, Kept: sessions.Kept(s), Sessions: sessions.Recorded(s)}
 }
 
 // moveLoops ends a program's processes of other installs, once the session
@@ -198,8 +198,9 @@ func moveLoops(ctx context.Context, clk clock.Clock, s *store.Store, program, ro
 // takeTurn makes the core's turn: every program's timers due, the pushes they
 // owe the operator, a look for processes of another install, and the
 // collection of dead work when its interval is up. With the session path in
-// its trial it makes the collection alone, which then only logs. A setting of
-// the collection's that cannot be read holds up nothing else.
+// its trial it makes the collection alone, which then touches no worker and
+// tells no owner. A setting of the collection's that cannot be read holds up
+// nothing else.
 func takeTurn(ctx context.Context, clk clock.Clock, s *store.Store, root, dir string) error {
 	live, err := sessionsLive(ctx, s, root)
 	if err != nil {
