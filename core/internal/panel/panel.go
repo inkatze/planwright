@@ -581,8 +581,6 @@ func (say speaker) waiting(it store.Item, units []*unit) []string {
 		return []string{"A follow-up is due and needs a look"}
 	case store.KindOutcome:
 		return []string{"There is news of a request for you to see"}
-	case store.KindThread:
-		return []string{"A message about a request is there for you to read"}
 	}
 	return say.asks(it, who, units)
 }

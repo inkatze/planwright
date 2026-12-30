@@ -566,6 +566,7 @@ var neverTheOperators = map[store.Kind]string{
 	store.KindMessage:    "a session's message reaches the operator only when they ask for it",
 	store.KindAnswer:     "an answer is for the session that asked",
 	store.KindEscalation: "the escalation hub's; the item it raises is pushed to the operator itself",
+	store.KindThread:     "a copy for a session at work on the request, which is raised by itself",
 }
 
 // kindsOf are the kinds of inbox item package store declares, read from its
