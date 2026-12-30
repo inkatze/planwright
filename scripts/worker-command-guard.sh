@@ -186,17 +186,15 @@ OU_EXP_NAMES=''
 OU_SEG=0
 # 1 once the own-branch or scratch arm or the spec-root zone approved a write
 # or a git act other than add and commit, a plain fetch was approved, or a
-# plugin script other than an installed step script or the step resolver ran
-# (main reads it). 2 while a detached run's calls alone set it.
+# plugin script other than an installed step script, the step resolver or the
+# merge test ran (main reads it). 2 while a detached run's calls alone set it.
 ARM_ACT=0
 # 1 once bound_call_ok passed a base-merge-test.sh call (main reads it).
 BM_TEST=0
-# How many declared lines that name the detached starter matched (main reads
-# it).
+# How many declared lines line_names_starter picks matched (main reads it).
 RUN_STARTED=0
-# 1 once anything else that is no plain read ran and left no other mark: a
-# script but a detached run's calls, a gate or mix task, a declared line (main
-# reads it beside RUN_STARTED alone).
+# 1 once a script other than the detached starter, a gate or mix task, or a
+# declared line that is no start ran (main reads it beside RUN_STARTED alone).
 SCRIPT_RAN=0
 # 1 while the segment being verified is an own-unit partner: git add or
 # commit through the own-branch arm, or a gate task (fin reads it).
@@ -7780,9 +7778,10 @@ check_literals_committed() {
   return 0
 }
 
-# line_names_starter: whether any word of the declared line in `sw` names the
-# detached starter. What another program does with that word cannot be told, so
-# a linter given the starter's path counts as a start too.
+# line_names_starter: whether a word of the declared line in `sw` has
+# `detached-run.sh` as its last path part. What another program does with that
+# word cannot be told, so a linter given the starter's path counts as a start
+# too, unless the guard passes the linter without its declaration.
 line_names_starter() {
   local i
   for ((i = 0; i < swn; i++)); do
@@ -10058,8 +10057,8 @@ main() {
       && [ "$AUDIT_SC" = 0 ] && [ "$AUDIT_OU" = 0 ] && [ "$AUDIT_BM" = 0 ]
   } || return 0
   # A started run is still going when the start returns, so nothing in its
-  # command waits for its result: it stands alone, or beside reads and a
-  # detached run's status.
+  # command waits for its result: it stands alone, or beside what passes as
+  # read-only and the starter's own calls that start nothing.
   [ "$RUN_STARTED" = 0 ] || {
     [ "$RUN_STARTED" = 1 ] && [ "$SCRIPT_RAN" = 0 ] && [ "$ARM_ACT" != 1 ] \
       && [ "$AUDIT_OB" = 0 ] && [ "$AUDIT_OU" = 0 ] && [ "$AUDIT_BM" = 0 ]
