@@ -3308,11 +3308,10 @@ just changed too.** **The worker profile's `deny` block is matched against the
 started line, not against the command named inside it**, so name a suite and
 nothing else. Everything said of a declared check command holds for this one,
 with one stricter rule: a started run is still going when the start returns, so
-a command that starts it and also writes in the worktree, commits, merges,
-pushes, edits the pull request, or runs any other planwright or repository
-script but the read of a run's status goes to the prompt. So does one that
-holds another declared check command which names an interpreter or a file or
-directory that exists, since that command may run it.
+a command that starts it and also acts on the worktree, its branch or its pull
+request, or may run another script or file, goes to the prompt. The
+`full_suite_command` row of [the options reference](options-reference.md) says
+what counts.
 `/execute-task` reads the option afresh: after a change, a worker already
 running is prompted for the new line, and keeps its permission for the old one
 even where the option was emptied, until it is relaunched. The value is read at

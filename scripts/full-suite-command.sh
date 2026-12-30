@@ -30,49 +30,45 @@ refuse() {
   exit 1
 }
 
-# NAMED matches a line whose key is the option in any spelling YAML reads so
-# (quoted, indented, in a flow mapping, behind a byte order mark); a comment
-# or another key holding the name is no match.
-bom=$(printf '\357\273\277')
-NAMED="^($bom)?[[:space:]{,?\"'-]*full_suite_command([]}[:space:]\"':,]|\$)|^($bom)?(---[[:space:]]+)?[[:space:]]*[{].*full_suite_command"
-# UNCLEAR matches a line that may name any key: one led by a tag, an anchor, an
-# alias, a `?` or a merge, or a quoted key or flow mapping holding an escape.
-UNCLEAR="^($bom)?(---[[:space:]]+)?[[:space:]]*([!&*?<]|[\"{].*\\\\)"
+# COMMENTED matches a line up to a comment: a `#` at its start or behind a
+# space, with every quote before it closed.
+COMMENTED='^((([^"'\'']|"([^"\\]|\\.)*"|'\''[^'\'']*'\'')*[[:space:]])?)#.*'
 
-# may_name <layer directory>: 0 unless its layer files can be read and none
-# names the option.
-may_name() {
-  [ -d "$1" ] || return 1
-  [ -x "$1" ] || return 0
-  for f in "$1/planwright.yml" "$1/planwright.local.yml"; do
-    [ -e "$f" ] || continue
-    [ -f "$f" ] && [ -r "$f" ] || return 0
-    ! grep -Eq "$NAMED|$UNCLEAR" "$f" || return 0
-  done
-  return 1
+# named <file>: whether the file names the option outside a comment, or cannot
+# be read.
+named() {
+  [ -e "$1" ] || return 1
+  [ -f "$1" ] && [ -r "$1" ] || return 0
+  sed -E -e ':a' -e "s/$COMMENTED/\\1/" -e 'ta' "$1" \
+    | grep -Eq '(^|[^[:alnum:]_-])full_suite_command([^[:alnum:]_-]|$)'
 }
 
 # unread <reason>: the layers cannot be read. The option is refused only where
-# it may be set: the primary checkout, this one, or the adopter layer.
+# a layer file of the primary checkout, this one or the adopter names it, or
+# cannot be read itself.
 unread() {
   for dir in "${primary:+$primary/.claude}" "${top:+$top/.claude}" "$adopter"; do
-    [ -z "$dir" ] || ! may_name "$dir" || refuse "cannot be read: $1"
+    [ -n "$dir" ] && [ -d "$dir" ] || continue
+    if [ ! -x "$dir" ] || named "$dir/planwright.yml" || named "$dir/planwright.local.yml"; then
+      refuse "cannot be read: $1"
+    fi
   done
   exit 0
 }
 
-# misspelled <layer> <file>: refuse where the file names the option in a
-# spelling the config reader takes for no option at all.
-misspelled() {
-  [ -f "$2" ] && [ -r "$2" ] || return 0
-  ! grep -v '^full_suite_command:' "$2" | grep -Eq "$NAMED" \
-    || refuse "in the $1 layer is not written as a plain \`full_suite_command:\` line"
-  ! grep -Eq "$UNCLEAR" "$2" \
-    || refuse "may be set in the $1 layer by a line that is not a plain \`key: value\`"
+# valued <layer> <file>: refuse where the file names the option and the config
+# reader found no value for it in that layer, not even an empty one.
+valued() {
+  case $NL$layers in
+    *"$NL$1$TAB"*) return 0 ;;
+  esac
+  ! named "$2" || refuse "is not set by a plain \`full_suite_command:\` line in the $1 layer, which names the option"
 }
 
 script_dir=$(cd -- "$(dirname -- "$0")" && pwd -P) || exit 2
 TAB=$(printf '\t')
+NL='
+'
 
 # The repository's own files alone answer, never a checkout or a config file
 # the environment names.
@@ -117,8 +113,6 @@ found=''
 if [ -n "$primary" ]; then
   [ "$found" = "$primary/.claude" ] || unread "the repository's layers do not resolve"
   [ ! -d "$found" ] || [ -x "$found" ] || unread "a layer directory cannot be searched"
-  misspelled repo-tracked "$found/planwright.yml"
-  misspelled machine-local "$found/planwright.local.yml"
 fi
 
 # Without a primary checkout (a worktree of a bare repository) no repository
@@ -130,15 +124,18 @@ case $rc in
   0 | 3) ;; # 3: no layer sets it
   *) unread "a layer is malformed, or the config reader failed" ;;
 esac
+if [ -n "$primary" ]; then
+  valued repo-tracked "$found/planwright.yml"
+  valued machine-local "$found/planwright.local.yml"
+fi
 case $layers in
   *repo-tracked"$TAB"* | *machine-local"$TAB"*) ;;
-  *) [ -z "$adopter" ] || misspelled adopter "$adopter/planwright.yml" ;;
+  *) [ -z "$adopter" ] || valued adopter "$adopter/planwright.yml" ;;
 esac
 [ "$rc" = 0 ] || exit 0
 
 # The last line is the winning layer's, whose empty value turns the option off.
-line=${layers##*'
-'}
+line=${layers##*"$NL"}
 layer=${line%%"$TAB"*}
 value=${line#*"$TAB"}
 [ -n "$value" ] || [ -n "$primary" ] || unread "no primary checkout resolves from here"

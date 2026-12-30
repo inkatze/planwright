@@ -331,13 +331,7 @@ ${bom}full_suite_command: make check
 {worker_stack_checks: false,\\n  worker_base_merge: allow, full_suite_command: make check}
 {worker_stack_checks: false,\\nworker_base_merge: allow, full_suite_command: make check}
 {worker_check_commands: "a # b", full_suite_command: make check}
-'full_suite_command': make check
-{worker_stack_checks: false, "full_suite_command": make check}
---- {a: 1, full_suite_command: make check}
-${bom}{a: 1, full_suite_command: make check}
-!!str full_suite_command: make check
-&a full_suite_command: make check
-{!!str full_suite_command: make check}
+{worker_check_commands: "a \\\\" # b", full_suite_command: make check}
 EOF
 while IFS= read -r spelled; do
   layer repo-tracked "$spelled"
@@ -347,16 +341,10 @@ done <<'EOF'
 "worker_check_commands": "make \w"
 {worker_stack_checks: false} # full_suite_command unset
 worker_stack_checks: false # one # full_suite_command
+worker_check_commands: "make a" # full_suite_command
 my_full_suite_command: make check
 full_suite_command_note: make check
-EOF
-while IFS= read -r spelled; do
-  layer repo-tracked "$spelled"
-  read_in "$WT"
-  warned "is named: $spelled"
-done <<'EOF'
 "full_suite\u005fcommand": make check
-{"full_suite\u005fcommand": make check}
 EOF
 layer repo-tracked 'full_suite_command: make check
 worker_check_commands: "make full_suite_command"'
