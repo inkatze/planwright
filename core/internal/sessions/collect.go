@@ -368,8 +368,8 @@ func (c *Collector) tree(ctx context.Context, w store.Worker, dir string, runs p
 	}
 	// Which processes are unclear depends on when the worker was registered.
 	// Judge reads who holds a worktree only where nothing in it would be lost
-	// and the worker has not exited. How the worker was judged decides, not the
-	// look's own reading of it, which may be another.
+	// and the worker has not exited. How the worker was judged decides, not how
+	// it read when it was asked for on behalf of another.
 	if runs != proc.Exited && !w.Created.Equal(s.since) && t.loses() == "" {
 		t.Free = c.Trees.Free(ctx, dir, w.Created)
 	}
