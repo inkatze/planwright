@@ -906,6 +906,33 @@ func TestAPassWithTheSwitchOffCountsFromItsOwnLookAtAWorkerThatRuns(t *testing.T
 	}
 }
 
+// REQ-H1.7: of a worker retired or registered again while it was judged the
+// trial logs nothing: the judgement was of the one before.
+func TestAPassWithTheSwitchOffLogsNoWorkerThatMovedMeanwhile(t *testing.T) {
+	for name, then := range map[string]func(y *yard, next *started){
+		"retired":          func(y *yard, _ *started) { y.must(y.s.Retire(t.Context(), "w")) },
+		"registered again": func(y *yard, next *started) { y.must(y.s.Relaunch(y.t.Context(), y.host, "w", next.record)) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newRepo(t)
+			s, next := start(t, t.TempDir(), "w", alone), start(t, t.TempDir(), "w", alone)
+			y := newYard(t, &r, s, next)
+			y.c.Live = false
+			y.worker("w", "mc", r.worktree, s)
+			s.exit(t)
+			asked := 0
+			y.trees.then = func(n int, _ *Tree) {
+				if asked = n; n == 1 {
+					then(y, next)
+				}
+			}
+			if got := y.pass(); len(got) != 0 || asked != 1 {
+				t.Errorf("asked %d times, logged %+v", asked, got)
+			}
+		})
+	}
+}
+
 // One pass is made at a time, and only when it is due. A lease lost while
 // the pass ran is an error of the pass.
 func TestOnePassAtATime(t *testing.T) {

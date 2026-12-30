@@ -145,9 +145,10 @@ func (c *Collector) consider(ctx context.Context, w store.Worker) error {
 	if found.verdict.Verdict == Dead {
 		if !c.Live {
 			// The judgement recorded when it saw the worker's process run, and
-			// the collection counts from that.
+			// the collection counts from that. It says nothing of a worker that
+			// is no longer the one read before it.
 			now, err := c.Store.Worker(ctx, w.ID)
-			if err != nil || now == nil {
+			if err != nil || now == nil || !sameLife(w, *now) {
 				return err
 			}
 			return c.Store.LogCollection(ctx, w.ID, store.WouldCollect, found.verdict.Reason+c.wouldLeave(ctx, *now))
