@@ -10,6 +10,7 @@ import (
 	"strings"
 	"syscall"
 	"testing"
+	"time"
 
 	"github.com/inkatze/planwright/core/internal/proc"
 	"github.com/inkatze/planwright/core/internal/store"
@@ -286,9 +287,9 @@ func TestARegisterAfterARowWithNoNewline(t *testing.T) {
 	}
 }
 
-// REQ-F1.5: a process that has exited and is not reaped yet is recorded as one
-// that is gone, and as never seen to run.
-func TestAnExitedProcessIsRecordedAsGone(t *testing.T) {
+// REQ-F1.5: a process that has exited and is not reaped yet is recorded as the
+// one it is, and as never seen to run. One already on record keeps its time.
+func TestAnExitedProcessIsRecordedAsItself(t *testing.T) {
 	b := newBooth(t)
 	b.turnOn()
 	s := start(t, t.TempDir(), "w", alone)
@@ -298,8 +299,56 @@ func TestAnExitedProcessIsRecordedAsGone(t *testing.T) {
 	}
 	b.want(0, "register", "w", "alpha", "--death-handle", process(s.pids[0]))
 	ps := b.worker("w").Processes
-	if len(ps) != 1 || ps[0].ID == s.ids[0] || ps[0].Seen.Unix() > 0 {
-		t.Errorf("recorded %+v", ps)
+	if len(ps) != 1 || ps[0].ID != s.ids[0] || ps[0].Seen.Unix() != 0 {
+		t.Fatalf("recorded %+v", ps)
+	}
+	if err := b.st.SeenProcess(t.Context(), ps[0].Number); err != nil {
+		t.Fatal(err)
+	}
+	seen := b.worker("w").Processes[0].Seen
+	b.want(0, "amend", "w", "--name", "one")
+	if ps = b.worker("w").Processes; len(ps) != 1 || seen.Unix() == 0 || !ps[0].Seen.Equal(seen) {
+		t.Errorf("then recorded %+v, want it seen at %s", ps, seen)
+	}
+}
+
+// REQ-F1.5: what a row's process that has exited and is not reaped yet says of
+// others: its group is the worker's, what another session runs under stays
+// left, and one that started after the row was written says nothing.
+func TestWhatAnExitedProcessOfARowSpeaksFor(t *testing.T) {
+	exited := proc.Info{PID: 100, Start: "s100", PPID: 1, PGID: 100, Zombie: true, Started: epoch.Add(-time.Minute)}
+	under := exited
+	under.PPID = 300
+	at := func(pid, pgid int) proc.Info {
+		return proc.Info{PID: pid, Start: "a", PPID: 1, PGID: pgid, Started: epoch.Add(-time.Minute)}
+	}
+	h := &staged{}
+	read := func(row time.Time) *store.Process {
+		t.Helper()
+		p, err := (&desk{Shim: &Shim{Host: h}}).recorded("w", 100, row)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	h.all = []proc.Info{exited, at(101, 100)}
+	if p := read(epoch.Add(-time.Hour)); p != nil {
+		t.Errorf("one that started after its row was written is recorded as %+v", p)
+	}
+	p := read(epoch)
+	if p == nil {
+		t.Fatal("the exited process is not recorded")
+	}
+	earlier := store.Process{PID: 100, Start: "earlier", PGID: 100, Seen: epoch.Add(-time.Hour)}
+	for name, recorded := range map[string][]store.Process{"alone": {*p}, "after an earlier life's": {earlier, *p}, "before it": {*p, earlier}} {
+		if b := belonging(h, h.all, "w", recorded, nil, nil, nil, nil); !slices.Equal(pidsOf(b.ours), []int{101}) || len(b.unsure) != 0 {
+			t.Errorf("%s: ours are %v, unsure %v", name, pidsOf(b.ours), pidsOf(b.unsure))
+		}
+	}
+	h.all, h.markers = []proc.Info{at(300, 300), under}, map[int]string{300: "v"}
+	b := belonging(h, h.all, "v", nil, nil, nil, map[proc.ID]bool{read(epoch).ID: true}, nil)
+	if len(b.ours) != 0 || !slices.Equal(pidsOf(b.unsure), []int{300}) {
+		t.Errorf("what another session's runs under: ours are %v, unsure %v", pidsOf(b.ours), pidsOf(b.unsure))
 	}
 }
 

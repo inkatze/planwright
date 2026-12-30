@@ -651,7 +651,11 @@ func belonging(host proc.Host, all []proc.Info, handle string, recorded []store.
 			switch {
 			case p.PGID != r.PGID || taken[p.PID] || p.Zombie || anothers(p) || left[p.PID]:
 			case led && head.Start != r.Start:
-				// The number leads another's group now.
+				// The number leads another's group now. Once that leader has
+				// exited too, nothing else would name what runs in it.
+				if head.Zombie && !slices.ContainsFunc(recorded, func(r store.Process) bool { return r.ID == head.ID }) {
+					leave(p, fmt.Sprintf("only its process group speaks for it, and pid %d, which leads that, has exited and is not the one on record", head.PID))
+				}
 			case r.Kind == store.ProcessTold:
 				// It says nothing of what else was in its group.
 				leave(p, "only its process group speaks for it, that of one told to end")

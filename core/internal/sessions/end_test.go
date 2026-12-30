@@ -541,6 +541,9 @@ func TestWhoseAProcessIs(t *testing.T) {
 		"a group whose number is reused": {
 			all: []proc.Info{{PID: 100, Start: "later", PPID: 1, PGID: 100, Started: epoch.Add(time.Minute)}, info(101, 100, 100, -2*time.Minute)},
 		},
+		"the same, where that leader has exited": {
+			all: []proc.Info{{PID: 100, Start: "later", PPID: 1, PGID: 100, Zombie: true}, info(101, 1, 100, -time.Minute)}, unsure: []int{101},
+		},
 		"a grandchild that left the group": {
 			all: []proc.Info{info(100, 1, 100, time.Hour), info(101, 100, 101, time.Minute), info(102, 101, 102, time.Minute)}, ours: []int{100, 101, 102},
 		},

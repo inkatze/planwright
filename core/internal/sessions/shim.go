@@ -402,14 +402,20 @@ func (d *desk) mirror(ctx context.Context, r *Row) error {
 		if m.Process, err = d.recorded(r.Worker, pid, at); err != nil {
 			return err
 		}
-		if m.Process != nil && m.Process.Start == unrecorded+r.Worker {
+		if m.Process != nil && m.Process.Seen.Equal(neverSeen) {
 			w, err := d.st.Worker(ctx, r.Worker)
 			if err != nil {
 				return err
 			}
-			// The process on record with that pid is the one that has gone.
 			if w != nil && records(w, pid) {
-				m.Process = nil
+				i := slices.IndexFunc(w.Processes, func(p store.Process) bool { return p.ID == m.Process.ID })
+				switch {
+				case i >= 0:
+					m.Process.Seen = w.Processes[i].Seen
+				case m.Process.Start == unrecorded+r.Worker:
+					// The process on record with that pid is the one that has gone.
+					m.Process = nil
+				}
 			}
 		}
 	}
@@ -421,18 +427,23 @@ func (d *desk) mirror(ctx context.Context, r *Row) error {
 // has it.
 const unrecorded = "unrecorded:"
 
+// neverSeen is when a process that had exited before the core first read it was
+// last seen to run.
+var neverSeen = time.Unix(0, 0)
+
 // startSlack absorbs the whole seconds a row's time is written in.
 const startSlack = 2 * time.Second
 
 // recorded is the process a worker's registry row names, written at the time
 // given, zero for one being written now. The row has a pid alone. One that is
-// gone, reaped or not, is recorded as a process that no longer runs. One that started after
-// the row was written, and does not carry the worker's handle, is another
-// process or a clock was set: which cannot be told, and nil says so.
+// gone is recorded as a process that no longer runs, and one that has exited and
+// is not reaped yet as itself, never seen. One that started after the row was
+// written, and does not carry the worker's handle, is another process or a
+// clock was set: which cannot be told, and nil says so.
 func (d *desk) recorded(worker string, pid int, at time.Time) (*store.Process, error) {
 	in, err := d.Host.Read(pid)
-	if errors.Is(err, proc.ErrGone) || (err == nil && in.Zombie) {
-		return &store.Process{PID: pid, Start: unrecorded + worker, PGID: pid, Root: d.Root, Seen: time.Unix(0, 0)}, nil
+	if errors.Is(err, proc.ErrGone) {
+		return &store.Process{PID: pid, Start: unrecorded + worker, PGID: pid, Root: d.Root, Seen: neverSeen}, nil
 	}
 	if err != nil {
 		return nil, err
@@ -442,7 +453,11 @@ func (d *desk) recorded(worker string, pid int, at time.Time) (*store.Process, e
 			return nil, nil //nolint:nilnil // a process nobody can name is an answer, not a failure
 		}
 	}
-	return &store.Process{ID: in.ID, PGID: in.PGID, Root: d.Root}, nil
+	p := &store.Process{ID: in.ID, PGID: in.PGID, Root: d.Root}
+	if in.Zombie {
+		p.Seen = neverSeen
+	}
+	return p, nil
 }
 
 // records says whether a worker's own process was ever recorded with a pid.
