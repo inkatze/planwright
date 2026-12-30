@@ -491,6 +491,29 @@ func TestAWorkerRetiredMeanwhileIsNotSaidToBeBack(t *testing.T) {
 	y.one(store.LeftAlone, "another call retired it")
 }
 
+// REQ-F1.5: a worker another call retires while what is left of it is told to
+// end gets no more signals, and what still runs is named: no later pass looks at
+// it.
+func TestWhatStillRunsOfAWorkerRetiredMeanwhileIsNamed(t *testing.T) {
+	s, server := start(t, t.TempDir(), "w", "stray"), start(t, t.TempDir(), "w", "stray")
+	y := newYard(t, nil, s, server)
+	y.worker("w", "mc", "", s)
+	s.exit(t)
+	y.c.Ender.Host = &told{y.host, func() { y.must(y.s.Retire(t.Context(), "w")) }}
+	got := y.pass()
+	if len(got) != 1 || got[0].Outcome != store.LeftAlone || !strings.Contains(got[0].Reason, "another call retired it") {
+		t.Fatalf("logged %+v", got)
+	}
+	if sent := y.host.sent[s.ids[1]]; !alive(s.ids[1]) || !slices.Equal(sent, []syscall.Signal{syscall.SIGTERM}) || !alive(server.ids[0]) || len(y.host.sent) != 1 {
+		t.Errorf("sent %v", y.host.sent)
+	}
+	for pid, want := range map[int]bool{s.pids[0]: false, s.pids[1]: true, server.pids[0]: true} {
+		if strings.Contains(got[0].Reason, "pid "+strconv.Itoa(pid)+" ") != want {
+			t.Errorf("pid %d is named: %t, want %t: %s", pid, !want, want, got[0].Reason)
+		}
+	}
+}
+
 // REQ-F1.5: what could not be stopped is named, and its worker stays.
 func TestAWorkerThatWillNotEndIsNamedAndKept(t *testing.T) {
 	s := start(t, t.TempDir(), "w", "stray")

@@ -55,7 +55,8 @@ type Ender struct {
 // and gives what it could not end or could not show to be theirs. Each
 // process is signalled by its own identity, never a group by its number.
 // handle is the worker's own, "" for a process that is no session's. Stopped,
-// it gives nothing of what is left.
+// it sends no more and gives what still runs. One left with all below it stands
+// for that.
 func (e *Ender) End(ctx context.Context, handle string, recorded []store.Process) (left []proc.Info, err error) {
 	known := map[proc.ID]bool{}
 	keep, err := but(ctx, e.Kept, recorded)
@@ -94,8 +95,10 @@ func (e *Ender) End(ctx context.Context, handle string, recorded []store.Process
 				}
 				continue
 			}
-			if stop, err := e.stopped(ctx); err != nil || stop {
+			if stop, err := e.stopped(ctx); err != nil {
 				return nil, err
+			} else if stop {
+				return still(scan, &b)
 			}
 			running, err := scan()
 			if err != nil {
@@ -116,6 +119,15 @@ func (e *Ender) End(ctx context.Context, handle string, recorded []store.Process
 		}
 	}
 	if _, err := scan(); err != nil {
+		return nil, err
+	}
+	return append(b.ours, b.unsure...), nil
+}
+
+// still gives what one more scan finds, only to be named, so the caller may be
+// among it.
+func still(scan func() ([]proc.Info, error), b *belongings) ([]proc.Info, error) {
+	if _, err := scan(); err != nil && !b.own {
 		return nil, err
 	}
 	return append(b.ours, b.unsure...), nil

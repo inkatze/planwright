@@ -420,6 +420,10 @@ func (c *Collector) collect(ctx context.Context, id string) error {
 	ender.Told = func(ctx context.Context, running []proc.Info) error { return c.told(ctx, *w, running) }
 	left, err := ender.End(ctx, w.ID, w.Processes)
 	if moved != "" {
+		// No later pass looks at a retired worker.
+		if moved == retiredMeanwhile && len(left) > 0 {
+			moved += "; these processes still run and are its own or may be: " + list(left)
+		}
 		return errors.Join(err, c.leave(ctx, *w, moved))
 	}
 	if errors.Is(err, ErrOwnProcess) {
@@ -533,12 +537,15 @@ func (c *Collector) moved(ctx context.Context, was store.Worker) (string, error)
 	}
 	switch {
 	case now != nil && now.State == store.RetiredState:
-		return "another call retired it while it was collected", nil
+		return retiredMeanwhile, nil
 	case now == nil || !sameLife(was, *now):
 		return errBack.Error(), nil
 	}
 	return "", nil
 }
+
+// retiredMeanwhile is why a worker is left that another call retired.
+const retiredMeanwhile = "another call retired it while it was collected"
 
 var (
 	errThrown = errors.New("the kill switch was thrown")

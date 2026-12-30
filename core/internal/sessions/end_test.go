@@ -311,6 +311,20 @@ func TestTheCallerIsNeverEnded(t *testing.T) {
 	}
 }
 
+// Stopped before the first signal, what still runs is given with the caller in it.
+func TestACallerIsNamedOnceStopped(t *testing.T) {
+	in, err := proc.System{}.Read(os.Getpid())
+	if err != nil {
+		t.Fatal(err)
+	}
+	e, w := ender()
+	e.Stopped = func(context.Context) (bool, error) { return true, nil }
+	left, err := e.End(t.Context(), "w1", []store.Process{{ID: in.ID, PGID: in.PGID}})
+	if err != nil || !slices.Contains(pidsOf(left), in.PID) || len(w.sent)+len(w.foul) != 0 {
+		t.Errorf("left %v, %v, signalled %v and %v", pidsOf(left), err, w.sent, w.foul)
+	}
+}
+
 func pidsOf(ps []proc.Info) []int {
 	var out []int
 	for _, p := range ps {
@@ -363,12 +377,13 @@ func (h *staged) ends(id proc.ID) {
 }
 
 // REQ-F1.5: whether to go on is asked before each round of signals, one for
-// what an ended process left behind included.
+// what an ended process left behind included. Stopped, what still runs is given.
 func TestEachRoundOfSignalsIsAskedFor(t *testing.T) {
 	for name, c := range map[string]struct {
 		stop bool
 		err  error
-	}{"stopped": {stop: true}, "no answer": {err: errors.New("not known")}} {
+		left []int
+	}{"stopped": {stop: true, left: []int{101}}, "no answer": {err: errors.New("not known")}} {
 		h := &staged{}
 		h.all, h.markers = []proc.Info{{PID: 100, Start: "a", PPID: 1, PGID: 100}}, map[int]string{101: "w1"}
 		h.then = func(h *staged, id proc.ID) {
@@ -384,8 +399,8 @@ func TestEachRoundOfSignalsIsAskedFor(t *testing.T) {
 			return c.stop, c.err
 		}}
 		left, err := e.End(t.Context(), "w1", []store.Process{{PID: 100, Start: "a", PGID: 100}})
-		if !errors.Is(err, c.err) || len(left) != 0 || !slices.Equal(h.sent, []string{"100 terminated"}) {
-			t.Errorf("%s: sent %v, left %v, %v", name, h.sent, left, err)
+		if !errors.Is(err, c.err) || !slices.Equal(pidsOf(left), c.left) || !slices.Equal(h.sent, []string{"100 terminated"}) {
+			t.Errorf("%s: sent %v, left %v, want %v, %v", name, h.sent, pidsOf(left), c.left, err)
 		}
 	}
 }

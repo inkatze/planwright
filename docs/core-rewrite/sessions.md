@@ -125,7 +125,9 @@ stops when it no longer holds:
    the pass stops is recorded as the worker's, and the next pass ends it by the
    same rules. Before each round of signals the core asks
    again whether the worker is the one it judged, and sends none when it is not
-   or that cannot be told. A process that started since the judgement is left
+   or that cannot be told. When another call has retired it meanwhile, the log
+   names what still runs, where one left with all below it stands for that.
+   A process that started since the judgement is left
    and named: it may be the worker started again under its handle.
 2. It copies the worktree's untracked and ignored files to
    `reclaimed/<repository>/<branch>` in the program's home, or in the store's
