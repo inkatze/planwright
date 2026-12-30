@@ -30,17 +30,18 @@ refuse() {
   exit 1
 }
 
-# COMMENTED matches a line up to a comment: a `#` at its start or behind a
-# space, with every quote before it closed.
-COMMENTED='^((([^"'\'']|"([^"\\]|\\.)*"|'\''[^'\'']*'\'')*[[:space:]])?)#.*'
-
-# named <file>: whether the file names the option outside a comment, or cannot
-# be read.
+# named <file>: whether a line of the file that is not wholly a comment holds
+# the option's name, or the file cannot be read. Nothing else of the line is
+# read, so a comment behind a value counts.
+bom=$(printf '\357\273\277')
 named() {
   [ -e "$1" ] || return 1
   [ -f "$1" ] && [ -r "$1" ] || return 0
-  sed -E -e ':a' -e "s/$COMMENTED/\\1/" -e 'ta' "$1" \
-    | grep -Eq '(^|[^[:alnum:]_-])full_suite_command([^[:alnum:]_-]|$)'
+  awk -v bom="$bom" '
+    index($0, bom) == 1 { $0 = substr($0, length(bom) + 1) }
+    !/^[ \t]*#/ && /(^|[^A-Za-z0-9_.-])full_suite_command([^A-Za-z0-9_.-]|$)/ { found = 1; exit }
+    END { exit !found }
+  ' "$1"
 }
 
 # unread <reason>: the layers cannot be read. The option is refused only where
@@ -62,7 +63,7 @@ valued() {
   case $NL$layers in
     *"$NL$1$TAB"*) return 0 ;;
   esac
-  ! named "$2" || refuse "is not set by a plain \`full_suite_command:\` line in the $1 layer, which names the option"
+  ! named "$2" || refuse "is not set by a plain \`full_suite_command:\` line in the $1 layer, which names it (a comment may, on a line of its own)"
 }
 
 script_dir=$(cd -- "$(dirname -- "$0")" && pwd -P) || exit 2
@@ -114,6 +115,7 @@ if [ -n "$primary" ]; then
   [ "$found" = "$primary/.claude" ] || unread "the repository's layers do not resolve"
   [ ! -d "$found" ] || [ -x "$found" ] || unread "a layer directory cannot be searched"
 fi
+[ ! -d "$adopter" ] || [ -x "$adopter" ] || unread "the adopter layer's directory cannot be searched"
 
 # Without a primary checkout (a worktree of a bare repository) no repository
 # layer exists, and an adopter value is refused below as anywhere.
@@ -146,6 +148,7 @@ case $layer in
 esac
 case $value in
   *[[:cntrl:]]*) refuse "in the $layer layer holds a control character" ;;
+  *,) refuse "in the $layer layer ends in a comma, as a line of a flow mapping does" ;;
 esac
 
 n=0

@@ -3307,11 +3307,8 @@ repository's workers then run that command without a prompt, on code they have
 just changed too.** **The worker profile's `deny` block is matched against the
 started line, not against the command named inside it**, so name a suite and
 nothing else. Everything said of a declared check command holds for this one,
-with one stricter rule: a started run is still going when the start returns, so
-a command that starts it and also acts on the worktree, its branch or its pull
-request, or may run another script or file, goes to the prompt. The
-`full_suite_command` row of [the options reference](options-reference.md) says
-what counts.
+with one stricter rule for what may share a command with the start, in the
+`full_suite_command` row of [the options reference](options-reference.md).
 `/execute-task` reads the option afresh: after a change, a worker already
 running is prompted for the new line, and keeps its permission for the old one
 even where the option was emptied, until it is relaunched. The value is read at
