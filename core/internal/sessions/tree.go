@@ -110,10 +110,17 @@ func (t *Trees) Look(ctx context.Context, dir string, since time.Time) (*Tree, e
 	if t.plain(ctx, p.dir) {
 		out.Clean, out.Pushed = t.clean(ctx, p.dir), t.pushed(ctx, p.dir)
 	}
-	if holders, err := t.Host.Holding(ctx, p.dir, since); err == nil {
-		out.Free = fact(len(holders) == 0)
-	}
+	out.Free = t.Free(ctx, p.dir, since)
 	return out, nil
+}
+
+// Free says whether no process holds dir open. since is as Look has it.
+func (t *Trees) Free(ctx context.Context, dir string, since time.Time) Fact {
+	holders, err := t.Host.Holding(ctx, dir, since)
+	if err != nil {
+		return Unknown
+	}
+	return fact(len(holders) == 0)
 }
 
 // commands are the settings that have git run a command, or go through a
