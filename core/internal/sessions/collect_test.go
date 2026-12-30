@@ -517,6 +517,41 @@ func TestWhatStillRunsOfAWorkerRetiredMeanwhileIsNamed(t *testing.T) {
 	}
 }
 
+// REQ-F1.5: also when its line cannot be taken in by then, or the kill switch
+// was thrown after the retire.
+func TestAWorkerRetiredMeanwhileIsNamedWhateverElseFails(t *testing.T) {
+	for name, then := range map[string]func(y *yard){
+		"its line unread": func(y *yard) {
+			y.c.Sync = func(_ context.Context, only ...string) ([]string, error) { return only, nil }
+		},
+		"the registry unread": func(y *yard) {
+			y.c.Sync = func(context.Context, ...string) ([]string, error) { return nil, errors.New("no registry") }
+		},
+		"the kill switch thrown": func(y *yard) { (&booth{t: t, dir: y.dir}).throwKillSwitch() },
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := start(t, t.TempDir(), "w", "stray")
+			y := newYard(t, nil, s)
+			y.worker("w", "mc", "", s)
+			s.exit(t)
+			y.c.Ender.Host = &told{y.host, func() {
+				y.must(y.s.Retire(t.Context(), "w"))
+				then(y)
+			}}
+			y.clock.Advance(y.c.Interval)
+			_ = y.c.Pass(t.Context())
+			got, err := y.s.Collections(t.Context(), y.clock.Now())
+			if err != nil || len(got) != 1 || got[0].Outcome != store.LeftAlone || !strings.Contains(got[0].Reason, retiredMeanwhile) ||
+				!strings.Contains(got[0].Reason, "pid "+strconv.Itoa(s.pids[1])+" ") {
+				t.Errorf("logged %+v, %v", got, err)
+			}
+			if sent := y.host.sent[s.ids[1]]; !alive(s.ids[1]) || !slices.Equal(sent, []syscall.Signal{syscall.SIGTERM}) {
+				t.Errorf("sent %v", sent)
+			}
+		})
+	}
+}
+
 // REQ-F1.5: what could not be stopped is named, and its worker stays.
 func TestAWorkerThatWillNotEndIsNamedAndKept(t *testing.T) {
 	s := start(t, t.TempDir(), "w", "stray")

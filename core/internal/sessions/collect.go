@@ -544,27 +544,33 @@ func (c *Collector) thrown(ctx context.Context) error {
 	return err
 }
 
+// takenIn takes a worker's line of the registry in again. It is an error when
+// that cannot be done, or once the kill switch is thrown.
+func (c *Collector) takenIn(ctx context.Context, id string) error {
+	if err := c.thrown(ctx); err != nil {
+		return err
+	}
+	unread, err := c.Sync(ctx, id)
+	if err == nil && len(unread) > 0 {
+		err = errUnread
+	}
+	return err
+}
+
 // moved takes the worker's line of the registry in again, and says why the
 // worker is no longer the one that was judged, "" when it is. A kill switch
-// thrown since the pass began ends it here.
+// thrown since the pass began ends it here. A worker on record as retired is
+// said to be, whatever else fails: no later pass looks at it.
 func (c *Collector) moved(ctx context.Context, was store.Worker) (string, error) {
-	if err := c.thrown(ctx); err != nil {
-		return "", err
-	}
-	unread, err := c.Sync(ctx, was.ID)
-	if err != nil {
-		return "", err
-	}
-	if len(unread) > 0 {
-		return "", errUnread
-	}
+	unknown := c.takenIn(ctx, was.ID)
 	now, err := c.Store.Worker(ctx, was.ID)
-	if err != nil {
-		return "", err
-	}
 	switch {
+	case err != nil:
+		return "", errors.Join(unknown, err)
 	case now != nil && now.State == store.RetiredState:
 		return retiredMeanwhile, nil
+	case unknown != nil:
+		return "", unknown
 	case now == nil || !sameLife(was, *now):
 		return errBack.Error(), nil
 	}
