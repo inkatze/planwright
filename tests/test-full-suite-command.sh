@@ -70,6 +70,7 @@ layer() {
 }
 # read_in <dir>: run the reader from <dir>, into OUT, ERR and RC.
 read_in() {
+  : >"$T/rerr"
   OUT=$(cd "$1" && /bin/sh "$READER" 2>"$T/rerr")
   RC=$?
   ERR=$(cat "$T/rerr")
@@ -242,9 +243,10 @@ quiet() {
   [ "$RC" = 0 ] && [ -z "$OUT$ERR" ]
   verdict $? "$1" "rc=$RC out=$OUT err=$ERR"
 }
-# warned <name>: the last read named no command, and the option once.
+# warned <name> [<reason>]: the last read named no command, and the option
+# once, for that reason.
 warned() {
-  [ "$RC" = 1 ] && [ -z "$OUT" ] && [ "$(printf '%s\n' "$ERR" | grep -c full_suite_command)" = 1 ]
+  [ "$RC" = 1 ] && [ -z "$OUT" ] && [ "$(printf '%s\n' "$ERR" | grep full_suite_command | grep -cF -- "${2-}")" = 1 ]
   verdict $? "$1" "rc=$RC out=$OUT err=$ERR"
 }
 KEEP_READER=$READER
@@ -309,33 +311,58 @@ layer repo-tracked '# full_suite_command: make check
 not flat'
 read_in "$WT"
 quiet "nor is one that names it in a comment"
+layer adopter 'not flat'
+layer repo-tracked 'full_suite_command: make check'
+read_in "$WT"
+warned "a repository's value beside a malformed adopter layer is named" 'cannot be read'
+layer adopter ''
 layer repo-tracked ''
 
-echo "### a spelling of the option the config reader does not read"
+echo "### a layer that names the option and gives the config reader no value"
 bom=$(printf '\357\273\277')
 while IFS= read -r spelled; do
-  layer repo-tracked "$spelled"
+  layer repo-tracked "$(printf '%b' "$spelled")"
   read_in "$WT"
   warned "is named: ${spelled#"$bom"}"
 done <<EOF
 "full_suite_command": make check
-'full_suite_command': make check
 {full_suite_command: make check}
-{worker_stack_checks: false, "full_suite_command": make check}
 ${bom}full_suite_command: make check
+{worker_stack_checks: false,\\n  worker_base_merge: allow, full_suite_command: make check}
+{worker_stack_checks: false,\\nworker_base_merge: allow, full_suite_command: make check}
+{worker_check_commands: "a # b", full_suite_command: make check}
+'full_suite_command': make check
+{worker_stack_checks: false, "full_suite_command": make check}
 --- {a: 1, full_suite_command: make check}
 ${bom}{a: 1, full_suite_command: make check}
 !!str full_suite_command: make check
 &a full_suite_command: make check
 {!!str full_suite_command: make check}
+EOF
+while IFS= read -r spelled; do
+  layer repo-tracked "$spelled"
+  read_in "$WT"
+  quiet "is not named: $spelled"
+done <<'EOF'
+"worker_check_commands": "make \w"
+{worker_stack_checks: false} # full_suite_command unset
+worker_stack_checks: false # one # full_suite_command
+my_full_suite_command: make check
+full_suite_command_note: make check
+EOF
+while IFS= read -r spelled; do
+  layer repo-tracked "$spelled"
+  read_in "$WT"
+  warned "is named: $spelled"
+done <<'EOF'
 "full_suite\u005fcommand": make check
 {"full_suite\u005fcommand": make check}
 EOF
-layer repo-tracked 'worker_check_commands: "make \w"
---- # a note
-"worker_stack_checks": false'
+layer repo-tracked 'full_suite_command: make check
+worker_check_commands: "make full_suite_command"'
 read_in "$WT"
-quiet "a quoted other key, a marker and a backslash in a value are not named for it"
+[ "$RC" = 0 ] && [ "$OUT" = "make check" ] && [ -z "$ERR" ]
+verdict $? "a layer's plain value stands where another line names the option" "rc=$RC out=$OUT err=$ERR"
 layer repo-tracked 'full_suite_command: make check'
 layer machine-local '"full_suite_command":'
 read_in "$WT"
@@ -369,6 +396,10 @@ layer repo-tracked ''
 echo "### a repository without a primary checkout"
 git clone -q --bare "$MAIN" "$T/bare.git"
 git -C "$T/bare.git" worktree add -q -b planwright/demo/task-2 "$T/bare-wt"
+[ -e "$T/bare-wt/.git" ] || {
+  echo "FAIL: fixture: $T/bare-wt was not built" >&2
+  exit 1
+}
 read_in "$T/bare-wt"
 quiet "a worktree of a bare repository, the option never set"
 /bin/sh "$WRITER" write "$T/bare-wt" --quiet >"$T/o" 2>"$T/e" 3>"$T/w"
@@ -385,33 +416,48 @@ warned "an adopter value there is named"
 layer adopter ''
 
 echo "### a repository whose git directory is not in its checkout"
+# built <path>...: end the suite where a fixture's file is missing.
+built() {
+  local f
+  for f in "$@"; do
+    [ -e "$f" ] || {
+      echo "FAIL: fixture: $f was not built" >&2
+      exit 1
+    }
+  done
+}
 commit_in() { git -C "$1" -c user.name=t -c user.email=t@example.invalid -c commit.gpgsign=false commit -q --allow-empty -m init; }
 git init -q --separate-git-dir "$T/apart-git" "$T/apart"
 commit_in "$T/apart"
 git -C "$T/apart" worktree add -q -b planwright/demo/task-3 "$T/apart-wt"
+built "$T/apart-git/HEAD" "$T/apart/.git" "$T/apart-wt/.git"
+read_in "$T/apart"
+quiet "a separate git directory, from the checkout, the option never set"
 mkdir "$T/apart/.claude"
 printf 'full_suite_command: make apart\n' >"$T/apart/.claude/planwright.yml"
 read_in "$T/apart-wt"
-warned "a separate git directory, from a linked worktree"
+warned "a separate git directory, from a linked worktree" 'does not name its primary checkout'
 read_in "$T/apart"
-warned "a separate git directory, from the checkout"
+warned "a separate git directory, from the checkout" 'the session recorder finds no primary checkout'
 git init -q "$T/lib"
 commit_in "$T/lib"
 git -C "$MAIN" -c protocol.file.allow=always submodule --quiet add "$T/lib" lib
 git -C "$MAIN/lib" worktree add -q -b planwright/demo/task-4 "$T/lib-wt"
+built "$MAIN/lib/.git" "$T/lib-wt/.git"
 read_in "$T/lib-wt"
 quiet "a submodule's linked worktree, the option never set"
 mkdir "$MAIN/lib/.claude"
 printf 'full_suite_command: make lib\n' >"$MAIN/lib/.claude/planwright.yml"
 read_in "$T/lib-wt"
-warned "a submodule's linked worktree, the option set in the submodule"
+warned "a submodule's linked worktree, the option set in the submodule" 'the session recorder finds no primary checkout'
 mkdir -p "$T/other/.claude"
 printf 'full_suite_command: make other\n' >"$T/other/.claude/planwright.yml"
 git init -q --separate-git-dir "$T/other/.git" "$T/placed"
+built "$T/other/.git/HEAD" "$T/placed/.git"
 mkdir "$T/placed/.claude"
 printf 'full_suite_command: make placed\n' >"$T/placed/.claude/planwright.yml"
 read_in "$T/placed"
-warned "a git directory placed in another folder, whose value is not read"
+warned "a git directory placed in another folder, whose value is not read" 'lies in another folder'
 
 echo "### the record's bounds"
 suite_len=$(line_for "$REPO_ROOT" "make check" | wc -c)
