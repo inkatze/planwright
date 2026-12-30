@@ -4,10 +4,14 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"crypto/rand"
+	"fmt"
 	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -30,7 +34,52 @@ type fleetHost struct {
 	root, dir, fleet string
 	// pushed is where the notification seam writes what it is given.
 	pushed string
-	clock  *clock.Fake
+	clock  still
+	// worker is the handle of the last worker made by exited, pid the number of
+	// its process, and found what there was of it when the last call began.
+	worker string
+	pid    int
+	found  string
+}
+
+// still is a clock only the test moves, which it never does while a call runs.
+// A call that waits for a process to end, in steps no longer than step, fails
+// the test there; the bounds a call sets are longer, and never pass.
+type still struct {
+	*clock.Fake
+	// fail does not return.
+	fail func()
+}
+
+// step is no shorter than the sessions package's poll: a longer poll would hang
+// a test here instead of failing it.
+const step = 100 * time.Millisecond
+
+func (s still) After(d time.Duration) <-chan time.Time {
+	if d <= step {
+		s.fail()
+	}
+	return s.Fake.After(d)
+}
+
+// look notes the processes in the group of the worker made by exited or with
+// its handle. A call signals them before it waits, so they are read before it.
+func (h *fleetHost) look() {
+	h.t.Helper()
+	if h.worker == "" {
+		return
+	}
+	all, err := proc.System{}.List()
+	h.must(err)
+	h.found = fmt.Sprintf("%+v", slices.DeleteFunc(all, func(p proc.Info) bool {
+		marker, _ := proc.System{}.Env(p.PID, sessions.HandleVar)
+		return p.PGID != h.pid && marker != h.worker
+	}))
+}
+
+// waits is what a call that waits fails with.
+func (h *fleetHost) waits() string {
+	return fmt.Sprintf("a call waits for a process to end; of the worker %q (pid %d) it began with %s", h.worker, h.pid, h.found)
 }
 
 func newHost(t *testing.T) *fleetHost {
@@ -40,7 +89,8 @@ func newHost(t *testing.T) *fleetHost {
 		t.Fatal(err)
 	}
 	h := &fleetHost{t: t, root: filepath.Join(base, "install"), dir: filepath.Join(base, "store"), fleet: filepath.Join(base, "fleet"),
-		pushed: filepath.Join(base, "pushed"), clock: clock.NewFake(fixed.Now())}
+		pushed: filepath.Join(base, "pushed")}
+	h.clock = still{clock.NewFake(fixed.Now()), func() { t.Fatal(h.waits()) }}
 	for _, d := range []string{filepath.Join(h.root, "scripts"), h.fleet} {
 		if err := os.MkdirAll(d, 0o700); err != nil {
 			t.Fatal(err)
@@ -104,6 +154,7 @@ func (h *fleetHost) turnOn() {
 
 func (h *fleetHost) run(clk clock.Clock, args ...string) (rc int, out, errw string) {
 	h.t.Helper()
+	h.look()
 	var o, e bytes.Buffer
 	rc = run(h.t.Context(), append(args, "--store", h.dir, "--root", h.root), clk, &o, &e)
 	return rc, o.String(), e.String()
@@ -160,14 +211,15 @@ func (h *fleetHost) pushes() []string {
 	return strings.Split(strings.TrimSpace(string(b)), "\n")
 }
 
-// exitedID is a handle no other package's test processes carry: a turn looks at
-// every process of the user, those of tests run beside it included.
-const exitedID = "exited-before-the-turn"
-
-// exited registers a worker whose process was the test's own and has exited.
-func (h *fleetHost) exited(id string) {
+// exited registers a worker whose process was the test's own and has exited,
+// and gives its handle. A collection ends processes of this user by the handle
+// they carry, whoever started them, so it is one no other process has, those of
+// another package's tests included.
+func (h *fleetHost) exited() string {
 	h.t.Helper()
+	id := "w-" + rand.Text()
 	l := startLoop(h.t)
+	h.worker, h.pid = id, l.pid
 	register := exec.CommandContext(h.t.Context(), filepath.Join(h.root, "scripts", "fleet-state-shell.sh"),
 		"register", id, "alpha", "--backend", "stream-json", "--death-handle", "process "+strconv.Itoa(l.pid))
 	if out, err := register.CombinedOutput(); err != nil {
@@ -175,6 +227,7 @@ func (h *fleetHost) exited(id string) {
 	}
 	h.must((proc.System{}).Signal(identity(h.t, l.pid), syscall.SIGKILL))
 	<-l.ended
+	return id
 }
 
 // closed says whether the registry's last line is a closed one.
@@ -312,7 +365,7 @@ func TestTheLogsOfTheSessionPathAreTrimmed(t *testing.T) {
 // included, and with the kill switch thrown no call sets one off.
 func TestATrialsCallSetsOffALookThatOnlyLogs(t *testing.T) {
 	h := newHost(t)
-	h.exited(exitedID)
+	id := h.exited()
 	h.ask()
 	s := h.open()
 	turns := h.turns()
@@ -328,7 +381,7 @@ func TestATrialsCallSetsOffALookThatOnlyLogs(t *testing.T) {
 			if c.Outcome == store.Collected {
 				t.Errorf("%s: logged %+v", when, c)
 			}
-			if c.Session == exitedID && c.Outcome == store.WouldCollect {
+			if c.Session == id && c.Outcome == store.WouldCollect {
 				n++
 			}
 		}
@@ -424,7 +477,22 @@ type loop struct {
 
 func startLoop(t *testing.T) *loop {
 	t.Helper()
-	c := exec.CommandContext(t.Context(), "/bin/sh", "-c", "echo up; read -r _")
+	return lead(t, exec.CommandContext(t.Context(), "/bin/sh", "-c", "echo up; read -r _"))
+}
+
+// lingerFixture is the variable that makes this test binary linger.
+const lingerFixture = "PLANWRIGHT_CMD_FIXTURE_LINGER"
+
+// linger is a process that ends with its input.
+func linger() {
+	fmt.Println("up")
+	_, _ = io.Copy(io.Discard, os.Stdin)
+}
+
+// lead starts a command that says when it is up and ends with its input, in a
+// process group of its own.
+func lead(t *testing.T, c *exec.Cmd) *loop {
+	t.Helper()
 	c.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	in, err := c.StdinPipe()
 	if err != nil {
@@ -495,7 +563,7 @@ func TestALoopIsRecordedPrintedAndMoved(t *testing.T) {
 	if got := h.want(h.clock, "doctor", "processes"); got != want {
 		t.Errorf("the doctor printed %q, want %q", got, want)
 	}
-	clk := until{h.clock, l}
+	clk := until{h.clock.Fake, l}
 	if out := h.want(clk, "sessions", "move", "--program", "alpha"); out != "" || !l.runs() {
 		t.Fatalf("with the switch off the move printed %q; the loop runs: %t", out, l.runs())
 	}
@@ -515,15 +583,15 @@ func TestALoopIsRecordedPrintedAndMoved(t *testing.T) {
 // whose process exited, closing its line; in its trial it logs that alone.
 func TestATurnCollectsAWorkerWhoseProcessExited(t *testing.T) {
 	h := newHost(t)
-	h.exited(exitedID)
+	id := h.exited()
 	s := h.open()
 	logged := func(want string) {
 		t.Helper()
 		h.want(h.clock, "sessions", "turn")
 		got, err := s.Collections(t.Context(), h.clock.Now())
 		h.must(err)
-		if len(got) != 1 || got[0].Session != exitedID || got[0].Outcome != want {
-			t.Errorf("logged %+v, want %s %s", got, exitedID, want)
+		if len(got) != 1 || got[0].Session != id || got[0].Outcome != want {
+			t.Errorf("logged %+v, want %s %s", got, id, want)
 		}
 		h.clock.Advance(15 * time.Minute)
 	}
@@ -536,6 +604,32 @@ func TestATurnCollectsAWorkerWhoseProcessExited(t *testing.T) {
 	if !h.closed() {
 		t.Error("the collected worker's line is still open")
 	}
+}
+
+// A turn that finds a process of the worker's still running waits for its end,
+// which fails the test with that process named.
+func TestATurnThatWaitsForAProcessNamesIt(t *testing.T) {
+	h := newHost(t)
+	h.turnOn()
+	id := h.exited()
+	self, err := os.Executable()
+	h.must(err)
+	// Not startLoop's shell: macOS does not show the environment of its own.
+	c := exec.CommandContext(t.Context(), self)
+	c.Env = append(os.Environ(), lingerFixture+"=1", sessions.HandleVar+"="+id)
+	l := lead(t, c)
+	said := make(chan string, 1)
+	h.clock.fail = func() { said <- h.waits(); runtime.Goexit() }
+	go func() {
+		defer close(said)
+		h.run(h.clock, "sessions", "turn")
+	}()
+	why := <-said
+	if !strings.Contains(why, fmt.Sprintf("{PID:%d ", l.pid)) {
+		t.Errorf("the wait was said to be %q, want pid %d", why, l.pid)
+	}
+	// Closed once the turn has let go of the store.
+	<-said
 }
 
 // REQ-F1.7: a turn raises a recorded process that runs from a root other than

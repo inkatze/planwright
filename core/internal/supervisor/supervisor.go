@@ -228,7 +228,7 @@ func (w *Worker) read(ctx context.Context, rest []byte) {
 		if exit != nil {
 			status = exit.Error()
 		}
-		w.endTurn(ctx, "the worker's process ended ("+status+") before its turn ended, with no result")
+		w.endTurn(ctx, workerEnded+status+") before its turn ended, with no result")
 	}
 }
 
@@ -258,7 +258,7 @@ func (w *Worker) line(ctx context.Context, line []byte) {
 			if why == "" {
 				why = f.Result
 			}
-			body = fmt.Sprintf("the turn ended with an error (%s): %s", f.Subtype, why)
+			body = fmt.Sprintf("%s%s): %s", turnFailed, f.Subtype, why)
 		}
 		w.endTurn(ctx, body)
 	case "control_request":
@@ -269,6 +269,18 @@ func (w *Worker) line(ctx context.Context, line []byte) {
 			w.raise(ctx, w.o.Session+":"+f.RequestID, store.KindPrompt, string(line))
 		}
 	}
+}
+
+// How the item of a turn that did not finish its work begins.
+const (
+	workerEnded = "the worker's process ended ("
+	turnFailed  = "the turn ended with an error ("
+)
+
+// CutShort reports whether a result item's body says that its turn ended with
+// the process or with an error, rather than with a report.
+func CutShort(body string) bool {
+	return strings.HasPrefix(body, workerEnded) || strings.HasPrefix(body, turnFailed)
 }
 
 func (w *Worker) endTurn(ctx context.Context, body string) {

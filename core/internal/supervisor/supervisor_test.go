@@ -463,6 +463,9 @@ func TestATurnsResultIsInItsOwnersInboxWhole(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if CutShort(stored.Body) {
+		t.Error("a finished turn's report reads as one cut short")
+	}
 	if stored.Kind != store.KindResult || stored.Owner != store.RoleOwner("alpha") || stored.Source != "w1" {
 		t.Errorf("the item: %+v", stored)
 	}
@@ -479,7 +482,7 @@ func TestATurnEndedByAnErrorOrTheProcessLeavesAnItem(t *testing.T) {
 		if err := w.Say("go"); err != nil {
 			t.Fatal(err)
 		}
-		if it := <-items; it.Kind != store.KindResult || !strings.Contains(it.Body, want) {
+		if it := <-items; it.Kind != store.KindResult || !strings.Contains(it.Body, want) || !CutShort(it.Body) {
 			t.Errorf("%s: the item: %+v", mode, it)
 		}
 	}
