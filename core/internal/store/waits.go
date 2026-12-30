@@ -172,5 +172,8 @@ func passAsks(ctx context.Context, tx *sql.Tx, from, to string) error {
 	if err == nil {
 		_, err = tx.ExecContext(ctx, "UPDATE answers SET session=? WHERE session=? AND delivered IS NULL", to, from)
 	}
+	if err == nil {
+		_, err = tx.ExecContext(ctx, "UPDATE inbox_items SET owner=? WHERE owner=? AND kind='answer' AND state='queued'", SessionOwner(to), SessionOwner(from))
+	}
 	return err
 }

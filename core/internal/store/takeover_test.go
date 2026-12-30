@@ -1,6 +1,7 @@
 package store
 
 import (
+	"encoding/json"
 	"errors"
 	"slices"
 	"strings"
@@ -144,6 +145,47 @@ func TestATakeHandsOverTheUnreadInbox(t *testing.T) {
 	taken, err := s.takes(t, TakeShadow)
 	if err != nil || len(taken.Unread) != 1 || taken.Unread[0].Body != "The branch is up." {
 		t.Fatalf("handed over %+v, %v", taken.Unread, err)
+	}
+}
+
+// REQ-E1.10, REQ-C1.10: an answer that comes after the successor's brief and
+// is still queued at its take reaches the successor, once; one the predecessor
+// was given stays its own.
+func TestAnAnswerBetweenBriefAndTakeReachesTheSuccessor(t *testing.T) {
+	s, ctx, rt := succession(t), t.Context(), routing("hub")
+	s.records(t, SwitchOn)
+	people{t, s}.attended("front", "tower")
+	answered := func(id, use, question string) string {
+		t.Helper()
+		a := mergeAsk(id)
+		a.Session, a.Question = "mc", json.RawMessage(strings.Replace(approvalQuestion, "Merge the widget change?", question, 1))
+		s.ask(t, a)
+		s.show(t, "front", use, string(a.Question))
+		got, err := s.GiveAnswers(t.Context(), Given{Session: "front", ToolUse: use, Answers: map[string]string{question: "Not now"}})
+		if err != nil || len(got) != 1 {
+			t.Fatalf("answers %+v, %v", got, err)
+		}
+		return got[0].ID
+	}
+	had := answered("ap-1", "use-1", "Merge the first change?")
+	if got := s.delivered(t, rt); got[had] != "mc" {
+		t.Fatalf("delivered to %v", got)
+	}
+	late := answered("ap-2", "use-2", "Merge the second change?")
+	if taken, err := s.takes(t, TakeShadow); err != nil || !taken.Moved {
+		t.Fatalf("not taken: %+v, %v", taken, err)
+	}
+	if got := s.delivered(t, rt); got[late] != "next" || got[had] != "" {
+		t.Errorf("delivered to %v, want %s to next alone", got, late)
+	}
+	if p, err := s.PendingAnswers(ctx, "next"); err != nil || len(p) != 0 {
+		t.Errorf("pending after its delivery: %+v, %v", p, err)
+	}
+	if it, err := s.Item(ctx, had); err != nil || it.Owner != SessionOwner("mc") {
+		t.Errorf("the answer the predecessor had: %+v, %v", it, err)
+	}
+	if got := s.delivered(t, rt); got[late] != "" {
+		t.Errorf("delivered again: %v", got)
 	}
 }
 
