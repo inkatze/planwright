@@ -202,9 +202,11 @@ directory. A notification that could not be sent is tried again after
 `core_redelivery_interval`. One is made once, whether by this turn or by
 [service mode](service-mode.md); the turn delivers nothing to an inbox, which
 is service mode's to do. A `core_collection_*` setting that cannot be read
-stops the collection alone. With the switch off the turn is the logging look
-alone, and one is started every ten minutes at the most, so a look can come
-that much after its interval. With the kill switch thrown no call sets one off.
+stops the collection alone. With the switch off the turn is the logging look,
+and raises open requests and due follow-ups while
+[the request ledger](request-ledger.md) is on. One is then started every ten
+minutes at the most, so a look can come that much after its interval. With the
+kill switch thrown no call sets one off.
 
 ## Rebuilding a lost store
 

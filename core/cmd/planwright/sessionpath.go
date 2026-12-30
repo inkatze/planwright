@@ -197,10 +197,11 @@ func moveLoops(ctx context.Context, clk clock.Clock, s *store.Store, program, ro
 
 // takeTurn makes the core's turn: every program's timers due, the pushes they
 // owe the operator, a look for processes of another install, and the
-// collection of dead work when its interval is up. With the session path in
-// its trial it makes the collection alone, which then touches no worker and
-// tells no owner. A setting of the collection's that cannot be read holds up
-// nothing else.
+// collection of dead work when its interval is up. Open requests and due
+// follow-ups are raised whenever the request ledger is on. With the session
+// path in its trial the turn makes the collection and those raises alone, and
+// the collection then touches no worker and tells no owner. A setting of the
+// collection's that cannot be read holds up nothing else.
 func takeTurn(ctx context.Context, clk clock.Clock, s *store.Store, root, dir string) error {
 	live, err := sessionsLive(ctx, s, root)
 	if err != nil {

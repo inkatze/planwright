@@ -150,6 +150,8 @@ one shows the id and date of the rule that withdrew it.
   refuses them; as shipped it is recorded, and the take goes on. No question
   asks for that act yet either. The name, the
   open requests, the unanswered questions and the unread inbox move together.
+  An answer still queued for a session when its successor takes over is
+  delivered to the successor. One that is in the brief too is seen twice.
 
 A session the store cannot judge is held up only where takes are refused.
 
@@ -206,7 +208,7 @@ REQ-E1.19. Each entry is checked by the tests named:
 | REQ-J1.5, close on checked evidence | `TestEvidenceIsReadAtItsSource`, `TestACloseIsRefusedWithoutItsEvidence`, `TestASessionClosesAnAskOnEvidence`, `TestASessionsMessageClosesOnAnAnswer`, `TestNothingAndQuestionsCloseWithNoItem` |
 | REQ-J1.6, the turn-end hold | `TestATurnEndingOverAnOpenRequestIsRecorded`, `TestATurnsEndIsHeldOnlyWhereTheOperatorSaysSo` |
 | REQ-J1.7, the handover reads the ledger | `TestATakeWaitsForEachRecordToBeAcknowledged`, `TestATakeIsHeldToItsAcknowledgements`, `TestAHandoverRefusesOverADatabaseItCannotRead`, `tests/test-mc-handover-core.sh` |
-| REQ-J1.8, every wake reads the ledger | `TestAWakeCarriesTheOpenRequests`, `TestTheListSaysWhatWorkNamesARequest`. The panel's line is not drawn yet |
+| REQ-J1.8, every wake reads the ledger | `TestAWakeCarriesTheOpenRequests`, `TestTheListSaysWhatWorkNamesARequest`. The panel does not draw the count of open requests yet |
 | REQ-J1.9, an unanswered request is raised | `TestAnOverdueRequestIsPushed`, `TestAMissedDateIsShown`, `TestTheShippedLedgerSettingsAreRead`, `TestTheDoctorNamesWhatTheLedgerPassesOver` |
 | REQ-J1.10, the kill switch | `TestAThrownKillSwitchKeepsTheRecordAndHoldsNothing`, `TestTheKillSwitchStandsTheTakesRefusalDown`, `TestAWakeCarriesTheOpenRequests` |
 | REQ-J1.11, the counts | `TestTheLedgersDaysAreCounted`, `TestTheLedgersDaysArePrinted`. The comparison with the baseline is manual |
