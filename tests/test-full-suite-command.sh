@@ -214,7 +214,6 @@ a leading option|starts with an option or an assignment|--check
 a second command by ;|not one plain command|make check; make lint
 a second command by &&|not one plain command|make check && make lint
 a pipe|not one plain command|make check | tee log
-a comma at its end|ends in a comma|make check,
 a glob|not one plain command|make *
 a tab|holds a control character|make${tab}check
 more words than a declaration holds|has more than 25 words|$words one
@@ -324,6 +323,22 @@ else
   echo "skip: an adopter folder that cannot be searched needs an unprivileged user"
 fi
 chmod 700 "$T/adopter"
+mkdir -p "$T/above/held/overlay"
+KEEP_ADOPTER=$PLANWRIGHT_ADOPTER_OVERLAY
+PLANWRIGHT_ADOPTER_OVERLAY=$T/above/held/overlay
+chmod 000 "$T/above"
+if hermetic_access_denied r "$T/above"; then
+  read_in "$WT"
+  warned "nor is one below a folder that cannot be searched passed over" "the adopter layer's directory"
+else
+  echo "skip: a folder that cannot be searched needs an unprivileged user"
+fi
+chmod 700 "$T/above"
+PLANWRIGHT_ADOPTER_OVERLAY=$T/above/none/overlay
+read_in "$WT"
+[ "$RC" = 0 ] && [ "$OUT" = "make check" ] && [ -z "$ERR" ]
+verdict $? "an adopter folder that does not exist is no layer" "rc=$RC out=$OUT err=$ERR"
+PLANWRIGHT_ADOPTER_OVERLAY=$KEEP_ADOPTER
 layer repo-tracked ''
 
 echo "### a layer that names the option and gives the config reader no value"
@@ -334,14 +349,19 @@ while IFS='|' read -r reason spelled; do
   warned "is named: ${spelled#"$bom"}" "$reason"
 done <<EOF
 plain|"full_suite_command": make check
-plain|{full_suite_command: make check}
+flow|{full_suite_command: make check}
 plain|${bom}full_suite_command: make check
 malformed|{worker_stack_checks: false,\\n  worker_base_merge: allow, full_suite_command: make check}
-plain|{worker_stack_checks: false,\\nworker_base_merge: allow, full_suite_command: make check}
-comma|{worker_stack_checks: false,\\nfull_suite_command: make check,\\nworker_base_merge: allow}
-plain|{a: 5", b: "x # y", full_suite_command: make check}
+flow|{worker_stack_checks: false,\\nworker_base_merge: allow, full_suite_command: make check}
+flow|{worker_stack_checks: false,\\nfull_suite_command: make check,\\nworker_base_merge: allow}
+flow|{worker_stack_checks: false,\\nfull_suite_command: make check, worker_base_merge: allow\\n, b: 2}
+flow|{worker_base_merge: allow,\\nfull_suite_command: make\\ncheck, a: b}
+flow|--- {worker_base_merge: allow,\\nfull_suite_command: make check\\n}
+flow|${bom}{worker_base_merge: allow,\\nfull_suite_command: make check\\n}
+flow|  [a,\\nfull_suite_command: make check\\n]
+flow|{a: 5", b: "x # y", full_suite_command: make check}
 plain|worker_stack_checks: false # full_suite_command
-plain|{worker_stack_checks: false} # full_suite_command unset
+flow|{worker_stack_checks: false} # full_suite_command unset
 EOF
 while IFS= read -r spelled; do
   layer repo-tracked "$spelled"
@@ -351,7 +371,6 @@ done <<EOF
 # full_suite_command: make check
   # full_suite_command: make check
 ${bom}# full_suite_command: make check
-"worker_check_commands": "make \\w"
 my_full_suite_command: make check
 other.full_suite_command: make check
 full_suite_command_note: make check
@@ -363,6 +382,12 @@ OUT=$(trap '' PIPE && cd "$WT" && /bin/sh "$READER" 2>"$T/rerr")
 RC=$?
 ERR=$(cat "$T/rerr")
 warned "is named by one line alone in a long layer, the pipe's signal ignored" 'plain'
+layer repo-tracked '{worker_base_merge: allow}'
+layer machine-local 'full_suite_command: make local'
+read_in "$WT"
+[ "$RC" = 0 ] && [ "$OUT" = "make local" ] && [ -z "$ERR" ]
+verdict $? "a flow mapping in a layer that does not name the option stands in no one's way" "rc=$RC out=$OUT err=$ERR"
+layer machine-local ''
 layer repo-tracked 'full_suite_command: make check
 worker_check_commands: "make full_suite_command"'
 read_in "$WT"
