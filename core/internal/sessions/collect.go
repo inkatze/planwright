@@ -143,7 +143,13 @@ func (c *Collector) consider(ctx context.Context, w store.Worker) error {
 	}
 	if found.verdict.Verdict == Dead {
 		if !c.Live {
-			return c.Store.LogCollection(ctx, w.ID, store.WouldCollect, found.verdict.Reason+c.wouldLeave(ctx, w))
+			// The judgement recorded when it saw the worker's process run, and
+			// the collection counts from that.
+			now, err := c.Store.Worker(ctx, w.ID)
+			if err != nil || now == nil {
+				return err
+			}
+			return c.Store.LogCollection(ctx, w.ID, store.WouldCollect, found.verdict.Reason+c.wouldLeave(ctx, *now))
 		}
 		return c.collect(ctx, w.ID)
 	}

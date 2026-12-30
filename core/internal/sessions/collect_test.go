@@ -743,6 +743,35 @@ func TestAPassWithTheSwitchOffCountsFromWhenTheWorkerWasSeen(t *testing.T) {
 	}
 }
 
+// REQ-H1.7, REQ-F1.5: of a worker that runs and whose owner is gone the trial
+// names what the collection leaves in that pass, counted from that pass too.
+func TestAPassWithTheSwitchOffCountsFromItsOwnLookAtAWorkerThatRuns(t *testing.T) {
+	r := newRepo(t)
+	s, server, later := start(t, t.TempDir(), "w", "group"), start(t, t.TempDir(), "w", "stray"), start(t, t.TempDir(), "w", alone)
+	y := newYard(t, &r, s, server, later)
+	y.c.Live = false
+	y.worker("boss", "mc", "", nil)
+	y.worker("w", "boss", r.worktree, s)
+	y.must(y.s.Retire(t.Context(), "boss"))
+	// All of these started after the time on record, and before the pass.
+	y.clock.Advance(100 * 365 * 24 * time.Hour)
+	for _, outcome := range []string{store.WouldCollect, store.LeftAlone} {
+		got := y.pass()
+		if len(got) != 1 || got[0].Outcome != outcome {
+			t.Fatalf("logged %+v, want one %s", got, outcome)
+		}
+		for _, pid := range slices.Concat(s.pids, server.pids, later.pids) {
+			if named := strings.Contains(got[0].Reason, "pid "+strconv.Itoa(pid)+" (group"); named != (pid == server.pids[0]) {
+				t.Errorf("%s: pid %d is named as left: %t: %s", outcome, pid, named, got[0].Reason)
+			}
+		}
+		if on := y.c.Live; alive(later.ids[0]) == on || alive(s.ids[0]) == on || !alive(server.ids[0]) {
+			t.Errorf("with the switch on: %t, it sent %v", on, y.host.sent)
+		}
+		y.c.Live = true
+	}
+}
+
 // One pass is made at a time, and only when it is due. A lease lost while
 // the pass ran is an error of the pass.
 func TestOnePassAtATime(t *testing.T) {

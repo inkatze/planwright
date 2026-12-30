@@ -574,6 +574,9 @@ func TestWhoseAProcessIs(t *testing.T) {
 		"one it started, with others in its group nobody can read": {
 			all: []proc.Info{info(300, 1, 300, time.Hour), info(301, 300, 300, time.Minute), info(302, 301, 300, time.Minute)}, markers: map[int]string{300: "w1"}, ours: []int{300, 301, 302},
 		},
+		"the same, and what started after the worker was last seen": {
+			all: []proc.Info{info(300, 1, 300, time.Hour), info(301, 300, 300, time.Minute), info(303, 1, 303, -time.Minute)}, markers: map[int]string{300: "w1", 303: "w1"}, ours: []int{300, 301, 303},
+		},
 		"the same, where a session runs under one of them": {
 			all:     []proc.Info{info(300, 1, 300, time.Hour), info(301, 300, 300, time.Minute), info(302, 301, 302, time.Minute)},
 			markers: map[int]string{300: "w1", 302: "w1"}, unsure: []int{300},
@@ -595,6 +598,10 @@ func TestWhoseAProcessIs(t *testing.T) {
 		},
 		"one it started, with another session's own in its group nobody can read": {
 			all: []proc.Info{info(300, 1, 300, time.Hour), info(500, 300, 300, time.Minute)}, markers: map[int]string{300: "w1"}, unsure: []int{300},
+		},
+		"one it started, above one told to end with one in that one's group nobody can read": {
+			all:     []proc.Info{info(300, 1, 300, time.Hour), info(200, 300, 200, time.Minute), info(201, 200, 200, time.Minute)},
+			markers: map[int]string{200: "w1", 300: "w1"}, ours: []int{200, 201, 300},
 		},
 		"one told to end that carries the handle, with one in its group nobody can read": {
 			all: []proc.Info{info(200, 1, 200, time.Hour), info(201, 200, 200, time.Minute)}, markers: map[int]string{200: "w1"}, ours: []int{200, 201},

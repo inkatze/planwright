@@ -121,16 +121,16 @@ stops when it no longer holds:
    anything below it leads a process group of its own, does not carry that
    handle, cannot be read, or is a program's runner or loop: a server hands its
    handle to every session opened in it. One below it that an earlier pass told
-   to end does not count. Nor does one that cannot be read, is no runner or loop
-   and is in the group of the process that started it: a session opened in a
-   server leads a group of its own, so this one is taken for a part of that
-   process and ended with it, whatever handle it carries. While any process is
-   left for what runs under it, so
-   is each one that carries the handle, is neither below the recorded process
-   nor in its group from while it ran, and started after it was last seen
-   running or when no such time is on record, also one an earlier pass told to
-   end: it may be what someone left running from a session in that server. It is
-   named too, and stands for all below it. A process that was told to end and
+   to end does not count. Nor does one that cannot be read and is in the group of
+   the process that started it, unless it is a runner or loop or another
+   session's own process: a session opened in a server leads a group of its own,
+   so this one is taken for a part of the process that started it and ended with
+   that. While any process is left for what runs under it, so is each one that
+   carries the handle, is neither below the recorded process nor in its group
+   from while it ran, and started after it was last seen running or when no such
+   time is on record, also one an earlier pass told to end: it may be what
+   someone left running from a session in that server. It is named too, and
+   stands for all below it. A process that was told to end and
    still runs when the pass stops is recorded as the worker's, and the next pass
    ends it by the same rules. Before each round of signals the core asks again
    whether the worker is the one it judged, and sends none when it is not or that

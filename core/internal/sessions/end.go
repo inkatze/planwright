@@ -445,7 +445,7 @@ func shown(host proc.Host, all []proc.Info, handle string, recorded []store.Proc
 // below it, "" for nothing. parent started p, handles are the ones the worker's
 // carry, and its says that something shows p to be the worker's. A session
 // opened in a server leads a group, so what cannot be read and is in its
-// parent's is taken for no session, whatever handle it carries.
+// parent's is taken for a part of that one.
 func foreign(host proc.Host, under, parent, p proc.Info, handle string, handles []string, others map[proc.ID]bool, kept map[int]bool, its bool) string {
 	leads := "leads a process group of its own"
 	marker, read := host.Env(p.PID, HandleVar)
