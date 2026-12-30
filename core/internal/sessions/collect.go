@@ -378,7 +378,8 @@ func (c *Collector) tree(ctx context.Context, w store.Worker, dir string, runs p
 
 // shared says whether another worker not known to have exited works in w's
 // worktree. w itself is not asked for: its own line is taken in by who acts on
-// it.
+// it. All the others are, also once one is found to hold it: where one cannot be
+// asked for, nothing is judged of w.
 func (c *Collector) shared(ctx context.Context, w store.Worker, dir string, seen *survey) (bool, error) {
 	if seen.places == nil {
 		var err error
@@ -386,6 +387,7 @@ func (c *Collector) shared(ctx context.Context, w store.Worker, dir string, seen
 			return false, err
 		}
 	}
+	held := false
 	for _, o := range seen.places[dir] {
 		if o.ID == w.ID {
 			continue
@@ -401,11 +403,9 @@ func (c *Collector) shared(ctx context.Context, w store.Worker, dir string, seen
 			}
 			seen.exited[o.ID] = gone
 		}
-		if !gone {
-			return true, nil
-		}
+		held = held || !gone
 	}
-	return false, nil
+	return held, nil
 }
 
 // places lists the workers by the directory each works in.

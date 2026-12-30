@@ -278,6 +278,68 @@ func TestAWorkerLaunchedAgainHoldsItsWorktreeInTheTrial(t *testing.T) {
 	}
 }
 
+// failsFor has every look at the registry for the worker given alone fail while
+// again says so.
+func (y *yard) failsFor(id string, failed error, again func() bool) {
+	y.c.Sync = func(_ context.Context, only ...string) ([]string, error) {
+		if slices.Equal(only, []string{id}) && again() {
+			return nil, failed
+		}
+		return nil, nil
+	}
+}
+
+// Where another worker of the worktree cannot be asked for, nothing is judged of
+// the one it was asked for on behalf of. That is no answer: it is asked for
+// again for the next one, by the same look.
+func TestAWorkerThatCannotBeAskedForIsAskedForAgain(t *testing.T) {
+	r := newRepo(t)
+	runs, refuse := start(t, t.TempDir(), "c", alone), errors.New("refused once")
+	y := newYard(t, &r, runs)
+	y.c.Live = false
+	y.worker("boss", "mc", "", nil)
+	y.worker("a", "mc", r.worktree, gone(0))
+	y.worker("b", "mc", r.worktree, gone(1))
+	y.worker("c", "boss", r.worktree, runs)
+	y.must(y.s.Retire(t.Context(), "boss"))
+	asked := 0
+	y.failsFor("b", refuse, func() bool { asked++; return asked == 1 })
+	y.clock.Advance(y.c.Interval)
+	if err := y.c.Pass(t.Context()); !errors.Is(err, refuse) || !strings.Contains(err.Error(), "sessions: a: ") {
+		t.Errorf("the pass ended with %v", err)
+	}
+	got, err := y.s.Collections(t.Context(), y.clock.Now())
+	y.must(err)
+	if len(got) != 2 || got[0].Session != "b" || got[0].Outcome != store.WouldCollect || got[1].Session != "c" || got[1].Outcome != store.WouldCollect {
+		t.Errorf("logged %+v", got)
+	}
+	if asked != 2 || y.trees.looks != 1 {
+		t.Errorf("asked for %d times, by %d looks", asked, y.trees.looks)
+	}
+}
+
+// Every other worker of a worktree is asked for, also once one is found to hold
+// it: where one cannot be, nothing of the worker judged is ended.
+func TestNothingIsEndedWhereAnotherWorkerCannotBeAskedFor(t *testing.T) {
+	r := newRepo(t)
+	s, refuse := start(t, t.TempDir(), "a", "stray"), errors.New("refused")
+	y := newYard(t, &r, s)
+	// Last seen after all of these started.
+	s.record.Seen = epoch.AddDate(100, 0, 0)
+	y.worker("a", "mc", r.worktree, s)
+	y.worker("b", "mc", r.worktree, nil)
+	y.worker("c", "mc", r.worktree, gone(0))
+	s.exit(t)
+	y.failsFor("c", refuse, func() bool { return true })
+	y.clock.Advance(y.c.Interval)
+	if err := y.c.Pass(t.Context()); !errors.Is(err, refuse) || !strings.Contains(err.Error(), "sessions: a: ") {
+		t.Errorf("the pass ended with %v", err)
+	}
+	if !alive(s.ids[1]) || len(y.host.sent) != 0 || y.state("a") != store.LiveState || !present(r.worktree) {
+		t.Errorf("what is left of it runs: %t; signals sent: %v; it is %s; the worktree is there: %t", alive(s.ids[1]), y.host.sent, y.state("a"), present(r.worktree))
+	}
+}
+
 // A look that failed is made again for the next worker. That a directory is no
 // worktree is an answer, and serves them all.
 func TestAFailedLookIsNotKept(t *testing.T) {
