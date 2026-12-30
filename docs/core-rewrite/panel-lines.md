@@ -74,8 +74,9 @@ cannot be told from words.
 - **A ready pull request** is one whose newest `readiness` inbox item is open
   and names the commit found ready. One that names no commit is not known to be
   ready, nor is one whose repository's name reads as a credential, which is not
-  shown. Of another program's records only a closed one counts here: a newer open
-  one leaves this program's line as its own record gives it.
+  shown. Another program's record counts here only when it is closed and the
+  newest of all: an open one of another program, also one opened again since,
+  leaves this program's line as its own record gives it.
 - **An unknown line** stands where the session path or the question records do
   not decide on this machine or the kill switch is thrown, where a worker's row
   is one a trial kept, where an item is with a session not known to run, where
