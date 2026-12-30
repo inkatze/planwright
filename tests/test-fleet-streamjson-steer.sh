@@ -388,7 +388,7 @@ frame_copy "$sv_init" >&3 &
 fifo_send_bounded "$1/in.fifo" "$2" "$3"
 [ -p "$1/in.fifo" ] && [ "$1/events.jsonl" -nt "$1/supervisor.pid" ] || return 1
 (fifo_send_bounded "$1/in.fifo" '' "$2" >/dev/null)
-scratch_patterns='in.fifo out.fifo .init.* .frame.* .journal.* .session.* .pid.* .ratelimit.* .deferred.* *.lock#* *.broken.*'
+scratch_patterns='in.fifo out.fifo .init.* .frame.* .journal.* .session.* .pid.* .ratelimit.* .deferred.* .launch-args.* .launch-record.* .restart.* *.lock#* *.broken.*'
 LINES
 )
 [ "$(printf '%s\n' "$fifo_lines" | sort)" = "$(printf '%s\n' "$want_lines" | sort)" ] || fail "s4: an unlisted line names the worker's stdin fifo: $fifo_lines"

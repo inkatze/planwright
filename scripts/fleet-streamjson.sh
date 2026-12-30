@@ -110,6 +110,9 @@
 #   tier_model / tier_effort / tier_reserved  a launch's per-launch tier
 #                    choice, which `relaunch` hands back as an override
 #   relaunch.lock    a relaunch's election, outside the release set
+#   launch-record / launch-message / runs / kept/ / steers-read /
+#   steers-settled / restart / restart.d/  what a session can be brought back
+#                    by as it was launched (scripts/fleet-relaunch-lib.sh)
 #   scratch-root     the scratch root the launch handed the worker as its
 #                    TMPDIR: its own (scripts/fleet-scratch.sh), or for a
 #                    worker launched before roots were per session the
@@ -134,8 +137,9 @@
 #                    program's arrivals lock (scripts/mc-keeper.sh arrival)
 #   supervisor.log   the detached supervisor's own stderr, and that of the
 #                    prompt arrivals it starts
-#   .init.?????? / .frame.* / .journal.* / .session.* / .pid.* / .ratelimit.*
-#                    mktemp-beside-target staging
+#   .init.?????? / .frame.* / .journal.* / .session.* / .pid.* / .ratelimit.* /
+#   .launch-args.* / .launch-record.* / .restart.*
+#                    staging beside the target
 #   .init.sending    the launch message is still being written into in.fifo;
 #                    an answer or a steer waits for it. A worker launched
 #                    before this record existed has none, which reads as written
@@ -428,7 +432,8 @@
 #       to inherit passing nothing; no other launch-time extra arg is
 #       carried over, and a tier that does not resolve is refused (exit 3). Single-initiator on <dir>/relaunch.lock, which no stop
 #       breaks. Refused before the stop, with the worker left running: bare
-#       or safe mode asked for in the environment (exit 2); a
+#       or safe mode asked for in the environment, or a next start that could
+#       not be recorded (exit 2); a
 #       relaunch already in flight, a worker that is not running (that is
 #       `recover`'s case), a lock of the release set held by a live process
 #       other than the worker's own, or no recorded launch directory (exit
@@ -437,6 +442,27 @@
 #       a failed resume after the stop exit 5, each naming the recover to
 #       run; any other stop failure passes its exit code through. Prints
 #       `relaunched <worker> session <id>` after the two verbs' own lines.
+#   fleet-streamjson.sh relaunch <worker> --as-launched [--grace <secs>]
+#       Bring a live session back once what launch-record compares is the same
+#       as at its launch, with every instruction it had not read, or leave it
+#       running (exit 3; 2 when the restart or its next start cannot be
+#       recorded, or --grace or PLANWRIGHT_RESTART_READ_SECONDS is no whole
+#       number in its range; or the code of a check the plain form shares).
+#       After the resume it sends one fixed message and, once the conversation file
+#       holds it, the unread steers again, whole and in order. Exit 5 after the
+#       stop: something differs and every message is held for `release`, or the
+#       restart stands half-way; 6 a partial stop. A stop that ended nothing
+#       gives its own code, 6 among them, which stderr tells apart. While a restart is open, a
+#       steer, launch, recover or relaunch of anyone else is exit 3 with nothing
+#       written. docs/fleet.md, "Bringing a session back as it was launched",
+#       says what is compared and what each end means. Prints `relaunched
+#       <worker> session <id> as-launched sent-again=<n>`.
+#   fleet-streamjson.sh release <worker>
+#       Send what an as-launched relaunch holds back: the fixed message, then
+#       each unread instruction once and in order. A person's call, so it is
+#       refused (exit 3) inside a session or without a terminal, and when
+#       nothing is held. Exit 5 when they could not all be delivered, the
+#       restart then half-way or held as stderr says. Prints `released <worker> sent-again=<n>`.
 #   fleet-streamjson.sh alarm-scan [--now <epoch>] [--threshold <secs>] [--once]
 #       [--waiting <secs>]
 #       Scan every worker journal for pending items older than the
@@ -548,13 +574,15 @@
 #   not orphaned / a close asked for from inside the worker's own process tree /
 #   the answer does not apply — the undeliverable-answer arms
 #   exit 3 AFTER surfacing the attention item / a relaunch refused before its
-#   stop); 4 recovery halt: no usable session to resume (for a relaunch, a
+#   stop / a verb refused while a restart of the worker is not over / a release
+#   that is not a person's or finds nothing held); 4 recovery halt: no usable session to resume (for a relaunch, a
 #   refusal before the stop with the worker left running; for an answer or a
 #   steer, instead, a worker input that can take no frame now: no reader, a
 #   launch message still being written, a start being retried, or a channel an
 #   earlier cut frame lost,
 #   nothing written and the request left pending); 5 recovery halt:
-#   the `--resume` relaunch failed (for a relaunch, after the stop); for a
+#   the `--resume` relaunch failed (for a relaunch, after the stop; for an
+#   as-launched one or a release, also messages held or not delivered); for a
 #   steer, 5 is instead a message shaped like a new unit of work, refused
 #   with nothing written; 6 a
 #   partial close: some class of the release set is still held; 7 the
@@ -703,7 +731,8 @@ usage() {
     echo "         the --response-file body is {\"behavior\":\"allow\",\"updatedInput\":{...the tool input...}} or {\"behavior\":\"deny\",\"message\":\"...\"}, on one line"
     echo "       fleet-streamjson.sh steer <worker> --message-file <file> [--retask <reason>]"
     echo "       fleet-streamjson.sh recover <worker> [--cwd <dir>] [--foreground] [-- <extra args>...]"
-    echo "       fleet-streamjson.sh relaunch <worker> [--grace <secs>]"
+    echo "       fleet-streamjson.sh relaunch <worker> [--as-launched] [--grace <secs>]"
+    echo "       fleet-streamjson.sh release <worker>"
     echo "       fleet-streamjson.sh alarm-scan [--now <epoch>] [--threshold <secs>] [--once] [--waiting <secs>]"
     echo "       fleet-streamjson.sh stop <worker> [--grace <secs>] [--observe] [--final]"
     echo "       fleet-streamjson.sh status <worker>"
@@ -718,7 +747,7 @@ usage() {
 # can keep it from printing the usage at once. A verb added to the dispatch at
 # the end of this file must be added here too, or it is refused as unknown.
 case ${1:-} in
-  launch | answer | steer | recover | relaunch | alarm-scan | _tick | _end-attempt | stop | status | pending | _supervise | _frame-check) ;;
+  launch | answer | steer | recover | relaunch | release | alarm-scan | _tick | _end-attempt | stop | status | pending | _supervise | _frame-check) ;;
   *) usage ;;
 esac
 
@@ -758,6 +787,14 @@ if [ ! -r "$uuid_lib" ]; then
 fi
 # shellcheck source=scripts/uuid-lib.sh
 . "$uuid_lib"
+# What a launch and a steer keep for a restart, and the as-launched relaunch.
+relaunch_lib="$script_dir/fleet-relaunch-lib.sh"
+if [ ! -r "$relaunch_lib" ]; then
+  printf '%s\n' "$me: required helper $relaunch_lib missing or not readable" >&2
+  exit 2
+fi
+# shellcheck source=scripts/fleet-relaunch-lib.sh
+. "$relaunch_lib"
 
 FS="$script_dir/fleet-state.sh"
 FA="$script_dir/fleet-attention.sh"
@@ -2306,6 +2343,7 @@ handle_line() {
       if valid_reqid "$hl_sid" && hl_tmp=$(mktemp "$hl_dir/.session.XXXXXX"); then
         printf '%s\n' "$hl_sid" >"$hl_tmp" && mv "$hl_tmp" "$hl_dir/session"
       fi
+      run_versions "$hl_dir" "$hl_line"
       init_check "$hl_worker" "$hl_dir" "$hl_line"
       ;;
     '{"type":"system",'*'"subtype":"init"'*)
@@ -2508,6 +2546,7 @@ attempt_retry() {
     cat -- "$1/.init.queue" >>"$2" || return 2
   fi
   attempt_open "$1" "$2" || return 2
+  run_record "$1" launch "$(sed -n "s/^field${TAB}planwright${TAB}//p" "$1/launch-record" 2>/dev/null)" || return 2
   sv_steered=$(steers_kept "$1")
   rm -f -- "$1/.init.queue"
 }
@@ -2812,10 +2851,15 @@ attempt_run() {
 # The frame is checked here, before any worker exists, rather than in
 # supervise: a refusal there would come after the dispatch was registered, and
 # the detached launch's startup window would have to cover a second parse.
+# Its id, in bi_id, is how the conversation file is known to hold it.
 build_initial_msg() {
   bi_body=$(json_escape_file "$1") || return 2
-  printf '{"type":"user","message":{"role":"user","content":[{"type":"text","text":"%s"}]}}\n' \
-    "$bi_body" >"$2" || return 2
+  bi_id=$(uuid_v4) || {
+    printf '%s\n' "$me: no id could be drawn for the launch message" >&2
+    return 2
+  }
+  printf '{"type":"user","uuid":"%s","message":{"role":"user","content":[{"type":"text","text":"%s"}]}}\n' \
+    "$bi_id" "$bi_body" >"$2" || return 2
   bi_why=$(frame_check "$2") || {
     printf '%s\n' "$me: launch frame refused: $bi_why" >&2
     return 2
@@ -3234,7 +3278,7 @@ stop_pidfiles='supervisor.pid worker.pid'
 # worker's scratch root is not here: it belongs to the worktree, outlives a
 # plain stop for the recover that may follow, and goes with a final close or
 # the worktree's reclaim (scripts/worker-session-record.sh).
-scratch_patterns='in.fifo out.fifo .init.* .frame.* .journal.* .session.* .pid.* .ratelimit.* .deferred.* *.lock#* *.broken.*'
+scratch_patterns='in.fifo out.fifo .init.* .frame.* .journal.* .session.* .pid.* .ratelimit.* .deferred.* .launch-args.* .launch-record.* .restart.* *.lock#* *.broken.*'
 
 # stop_match <worker> <dir> — the argv the supervisor re-execs itself with.
 # The handle and the directory together are what keep a sibling whose handle
@@ -3893,6 +3937,9 @@ cmd_launch() {
     printf '%s\n' "$me: a launch is already in flight for $worker (refused: single initiator)" >&2
     exit 3
   fi
+  restart_gate "$dir" "$worker" launch || exit 3
+  # The session's own: nothing it starts may pass for the restart.
+  unset PLANWRIGHT_RESTART_TOKEN
 
   # The election ends when the first launch releases its lock, so a launch
   # arriving after that against a supervisor already up needs its own refusal:
@@ -4046,6 +4093,26 @@ cmd_launch() {
   # keys its refusal on, and drops any mark it inherits.
   PLANWRIGHT_LAUNCH_BACKEND=stream-json
   export PLANWRIGHT_LAUNCH_BACKEND
+  # What the launch was given after `--`, for its record: the arguments are
+  # wrapped from here on.
+  lr_model='' lr_effort='' lr_prev=''
+  for lr_a in "$@"; do
+    case $lr_prev in
+      --model) lr_model=$lr_a ;;
+      --effort) lr_effort=$lr_a ;;
+    esac
+    case $lr_a in
+      --model=*) lr_model=${lr_a#--model=} ;;
+      --effort=*) lr_effort=${lr_a#--effort=} ;;
+    esac
+    lr_prev=$lr_a
+  done
+  lr_args=$dir/.launch-args.$$
+  (umask 077 && /bin/sh "$LAUNCH_RECORD" encode "$@" >"$lr_args" </dev/null) || {
+    rm -f "$init_msg" "$lr_args"
+    printf '%s\n' "$me: refusing to launch $worker: its launch record cannot be written" >&2
+    exit 2
+  }
   # The worker has no pane: the starter's tmux context (a tower or mission
   # control running in tmux) would read, in its own per-step launches, as an
   # opt-in to tmux windows. Every start, recover and relaunch passes here.
@@ -4067,7 +4134,7 @@ cmd_launch() {
 
   if [ -n "$run_cwd" ]; then
     cd "$run_cwd" || {
-      rm -f "$init_msg"
+      rm -f "$init_msg" "$lr_args"
       printf '%s\n' "$me: --cwd not accessible" >&2
       exit 2
     }
@@ -4130,6 +4197,7 @@ cmd_launch() {
   # records its sandbox denies it. A spool inherited from a launching session
   # is never this one's.
   unset PLANWRIGHT_RECORD_SPOOL
+  sbx_settings=''
   case $profile in
     worker | mission-control)
       sbx_rc=0
@@ -4178,13 +4246,40 @@ exec "$@"' record-broker "$script_dir/../libexec/planwright" "$sbx_spool" "$PWD"
           ;;
         3) ;;
         *)
-          rm -f "$init_msg"
+          rm -f "$init_msg" "$lr_args"
           printf '%s\n' "$me: refusing to launch $worker: the sandbox profile applies to it and its launch under the profile was refused" >&2
           exit 7
           ;;
       esac
       ;;
   esac
+
+  # What this start gives the session, which an as-launched relaunch resumes it
+  # under or refuses by (scripts/fleet-relaunch-lib.sh). Written before the
+  # session is there: one that ran without it could not be told apart from one
+  # launched before the record existed.
+  lr_root=$(hook_root_of "$dispatch_env" "$PWD") || lr_root=$script_dir/..
+  lr_version=$(planwright_version "$lr_root")
+  lr_owner=${PLANWRIGHT_TOWER_ID:-}
+  case $lr_owner in *[!A-Za-z0-9._:-]*) lr_owner='' ;; esac
+  lr_kind=launch
+  [ -z "$resume_sid" ] || lr_kind=resume
+  lr_rc=0
+  /bin/sh "$LAUNCH_RECORD" write "$dir" --cwd "$PWD" --settings "$launch_settings" --root "$lr_root" \
+    --policy "${session_record:-$dir/no-session-record}" --sandbox "$([ -n "$sbx_settings" ] && echo on || echo off)" \
+    --sandbox-settings "$sbx_settings" --owner "$lr_owner" --model "$lr_model" --effort "$lr_effort" \
+    --planwright "$lr_version" --args-file "$lr_args" </dev/null || lr_rc=$?
+  rm -f "$lr_args"
+  # What was kept of an earlier session goes last, after every refusal: until
+  # then a recover can still bring that session back.
+  if [ "$lr_rc" -eq 0 ] && [ -z "$resume_sid" ]; then
+    { record_tier_field "$dir" launch-message "$bi_id" && kept_reset "$dir"; } || lr_rc=3
+  fi
+  if [ "$lr_rc" -ne 0 ] || ! run_record "$dir" "$lr_kind" "$lr_version"; then
+    rm -f "$init_msg"
+    printf '%s\n' "$me: refusing to launch $worker: its launch record cannot be written" >&2
+    exit 2
+  fi
 
   if [ "$foreground" = 1 ]; then
     # This process becomes the supervisor, so it is its own death handle; the
@@ -4549,7 +4644,7 @@ cmd_answer() {
 # Raised once per steer (its steer-lost-<id> mark) as a high-priority
 # attention item with a push, printing `steer-lost <worker> <id>`. A runtime
 # with no replay-since record predates the replay, and steers older than it
-# are never judged.
+# are never judged, nor are those a restart answered for (steers-settled).
 steer_scan() {
   ss_w=$1 ss_dir=$2 ss_now=$3 ss_grace=$4
   # Only regular files are read: opening a fifo would block the scan.
@@ -4574,9 +4669,10 @@ steer_scan() {
   # that ended past it, result or exit; idle, on its own age; or later, when a
   # steer sent after it was judged unread, since the session reads frames in
   # order), and the age that judgement counts.
-  ss_lost=$(awk -F'\t' -v acks="$ss_dir/steer-acks" -v since="$ss_since" -v end="$ss_end" \
+  ss_lost=$(awk -F'\t' -v acks="$ss_dir/steer-acks" -v settled="$ss_dir/steers-settled" -v since="$ss_since" -v end="$ss_end" \
     -v now="$ss_now" -v grace="$ss_grace" -v kind="$ss_kind" '
-    BEGIN { while ((getline l < acks) > 0) { split(l, f, "\t"); seen[f[2]] = 1 } }
+    BEGIN { while ((getline l < acks) > 0) { split(l, f, "\t"); seen[f[2]] = 1 }
+      while ((getline l < settled) > 0) seen[l] = 1 }
     NF >= 4 && $1 ~ /^[0-9]+$/ && $1 + 0 >= since + 0 && !($4 in seen) {
       n++; id[n] = $4; file[n] = $3; sent[n] = $1 + 0; turn[n] = $5
     }
@@ -4734,9 +4830,17 @@ cmd_steer() {
   esac
 
   st_bound=$(input_write_bound)
+  # Before the lock, whose hold is short: a conversation that grows meanwhile
+  # only makes this place too early.
+  st_from=$(steer_from "$dir")
   journal_lock "$dir" || {
     rm -f "$st_snap"
     exit 2
+  }
+  restart_gate "$dir" "$worker" steer || {
+    rm -f "$st_snap"
+    journal_unlock "$dir"
+    exit 3
   }
   now=$(now_epoch) || now=0
   st_body=$(json_escape_file "$st_snap")
@@ -4814,8 +4918,11 @@ cmd_steer() {
   # takes the mark with it.
   st_wait=0
   [ ! -e "$dir/.init.waiting" ] || st_wait=1
+  steer_store "$dir" "$st_id" "$st_frame" "$st_from" "$([ "$st_override" = 0 ] || printf '%s' "$st_retask")" \
+    || printf '%s\n' "$me: this steer cannot be kept: unless a line below says otherwise, relaunch --as-launched will refuse worker $worker until its conversation shows the message as read" >&2
   st_why=$(frame_send "$dir" "$st_frame" "$st_bound")
   st_sent=$?
+  [ "$st_sent" = 0 ] || steer_drop "$dir" "$st_id"
   if [ "$st_sent" = 0 ] && { [ "$st_wait" = 1 ] || [ -e "$dir/.init.waiting" ] || [ -e "$dir/.init.expired" ]; }; then
     steer_keep "$dir" "$st_frame" \
       || printf '%s\n' "$me: the steer was delivered, but it could not be kept for a retry: if worker $worker has to be started again, send it again" >&2
@@ -4863,8 +4970,16 @@ cmd_steer() {
       ;;
   esac
   if [ "$st_sent" = 0 ]; then
-    printf '%s\t%s\t%s\t%s\t%s\n' "$now" "$st_bytes" "$st_row_file" "$st_id" "$st_turn" >>"$dir/steers" \
-      || printf '%s\n' "$me: the steer was delivered, but its receipt could not be written, so it will not be reported if it goes unread" >&2
+    if ! end_row "$dir/steers" \
+      || ! printf '%s\t%s\t%s\t%s\t%s\n' "$now" "$st_bytes" "$st_row_file" "$st_id" "$st_turn" >>"$dir/steers"; then
+      # Without kept/since an as-launched relaunch is certain of no steer.
+      if rm -f -- "$dir/kept/since"; then
+        st_then="relaunch --as-launched refuses worker $worker until it is launched afresh"
+      else
+        st_then="that could not be noted either: relaunch --as-launched may lose this message without naming it, so do not use it on worker $worker before its conversation shows the message as read"
+      fi
+      printf '%s\n' "$me: the steer was delivered, but its receipt could not be written, so it will not be reported if it goes unread; $st_then" >&2
+    fi
     journal_unlock "$dir"
     [ "$st_override" = 0 ] || /bin/sh "$script_dir/retask-guard.sh" log --via steer --to "$worker" --reason "$st_retask" \
       || printf '%s\n' "$me: the steer was delivered, but its re-task override could not be logged" >&2
@@ -4985,6 +5100,7 @@ cmd_recover() {
   # its receipts as they were. A missing wrapper is said first, as itself.
   dispatch_env_path >/dev/null || exit 8
   refuse_bare "$@" || exit 2
+  restart_gate "$dir" "$worker" recover || exit 3
 
   # `recover` is the verb an operator reaches for when a worker is stuck, so it
   # is where a fleet home predating the symlink primitive gets its in-place
@@ -5020,6 +5136,7 @@ cmd_recover() {
     printf '%s\n' "$me: recovery already in progress for $worker (refused: single initiator)" >&2
     exit 3
   fi
+  restart_gate "$dir" "$worker" recover || exit 3
 
   # Orphan liveness BEFORE --resume (REQ-E1.5): a still-alive worker or
   # supervisor is not orphaned; resuming over it would fork the session.
@@ -5107,8 +5224,14 @@ cmd_relaunch() {
   }
   rx_grace=''
   rx_has_grace=0
+  rx_as=0
+  rx_opt=''
   while [ $# -gt 0 ]; do
     case $1 in
+      --as-launched)
+        rx_as=1
+        shift
+        ;;
       --grace)
         [ $# -ge 2 ] || usage
         rx_grace=$2
@@ -5120,6 +5243,14 @@ cmd_relaunch() {
         ;;
     esac
   done
+  # The stop refuses it too, but only once the restart has begun.
+  if [ "$rx_as$rx_has_grace" = 11 ]; then
+    load_stop_lib
+    stop_grace_ok "$rx_grace" || {
+      stop_grace_refusal
+      exit 2
+    }
+  fi
   dir=$(worker_dir "$worker") || exit 2
   [ -d "$dir" ] || {
     printf '%s\n' "$me: unknown worker $worker" >&2
@@ -5149,6 +5280,8 @@ cmd_relaunch() {
       exit 2
       ;;
   esac
+  restart_gate "$dir" "$worker" relaunch || exit 3
+  [ "$rx_as" = 0 ] || restart_begin "$dir"
   worker_alive "$dir" || {
     printf '%s\n' "$me: worker $worker is not running; relaunch refused (a stopped worker is resumed with recover)" >&2
     exit 3
@@ -5235,6 +5368,16 @@ cmd_relaunch() {
   rx_gp=0
   [ "$rx_profile" != worker ] || guard_preflight "$rx_env" "$rx_cwd" || rx_gp=$?
   [ "$rx_gp" -eq 0 ] || exit "$rx_gp"
+  if [ "$rx_as" = 1 ]; then
+    set --
+    [ "$rx_has_grace" = 0 ] || set -- --grace "$rx_grace"
+    relaunch_as_launched "$@"
+    return
+  fi
+  start_recordable "$dir" || {
+    printf '%s\n' "$me: relaunch refused for $worker, which was left running: its next start could not be recorded" >&2
+    exit 2
+  }
   # The tier is re-resolved from current allocation config at the key and unit
   # the launch recorded, else at the single-spec dispatch surface's key under
   # the worker's handle, and resolved in the launch directory, whose config the
@@ -5464,6 +5607,7 @@ cmd__tick() {
     tk_i=0
     if [ -f "$tk_dir/steers" ] && tk_now=$(now_epoch); then
       steer_scan "$tk_worker" "$tk_dir" "$tk_now" "$tk_grace" >/dev/null || :
+      kept_prune "$tk_dir"
     fi
     [ -f "$tk_dir/journal" ] || continue
     alarm_scan_worker "$tk_worker" "$tk_dir" '' "$tk_thr" "$tk_tick" >/dev/null || :
@@ -6426,6 +6570,7 @@ case $cmd in
   steer) cmd_steer "$@" ;;
   recover) cmd_recover "$@" ;;
   relaunch) cmd_relaunch "$@" ;;
+  release) cmd_release "$@" ;;
   alarm-scan) cmd_alarm_scan "$@" ;;
   _tick) cmd__tick "$@" ;;
   _end-attempt) cmd__end_attempt "$@" ;;

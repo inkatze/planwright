@@ -1548,6 +1548,7 @@ The two session-grade rungs, verb by verb:
 | Close | `stop <worker> [--grace <secs>] [--observe]` | `stop <worker> [--repo-root <dir>] [--grace <secs>] [--expect-dir <dir>] [--observe]` |
 | Resume a crashed worker | `recover <worker> [--cwd <dir>]` | none: a one-shot is re-dispatched, not resumed |
 | Relaunch a live worker under the current profile | `relaunch <worker> [--grace <secs>]` | none: a one-shot is re-dispatched, not resumed |
+| Bring a live worker back as it was launched | `relaunch <worker> --as-launched [--grace <secs>]`, then `release <worker>` for messages it held back | none: a one-shot is re-dispatched, not resumed |
 | Read a pending prompt | `pending [<worker>...]` | none: a one-shot has no pend path |
 | Answer a pending prompt | `answer <worker> <request-id>` | none: a one-shot has no pend path |
 | Steer in flight | `steer <worker>` | none: the rung advertises no steer |
@@ -1590,8 +1591,9 @@ launched before the directory was recorded; stop it and run `recover --cwd`
 from its worktree), or a tier that does not resolve; exit `4` for no usable
 session id; exit `7`, `8` or `9`
 for the profile, wrapper, and preflight checks `launch` makes; exit `2` for an
-unknown handle, as for `stop`. After the stop, a partial close is exit `6` and
-a failed resume exit `5`, each naming the `recover` to run.
+unknown handle, as for `stop`, and for a next start that cannot be recorded.
+After the stop, a partial close is exit `6` and a failed resume exit `5`, each
+naming the `recover` to run.
 
 `steer` is the primary steer on the stream-json rung: a tower message becomes a
 user turn on the worker's own stdin, under the same `[planwright tower relay ->
@@ -1617,7 +1619,8 @@ or after it, or, when none has been written and the worker was idle as it was
 sent, since it was sent. The session reads frames in order, so an unread steer
 sent before one so judged is reported with it. A runtime with no replay record
 (a worker an older planwright launched) is never judged, nor is a steer sent
-before that record.
+before that record, nor one sent before the stop of an as-launched relaunch,
+which answers for it.
 
 Never write a frame into a worker's `in.fifo` by hand. The
 worker reads one JSON line at a time, so a frame missing its newline runs into
@@ -1638,8 +1641,9 @@ as for `answer`.
 
 **Where the capture lives, and the secret-scan surface.** Each worker's
 event-stream capture (`events.jsonl`, plus its stderr log, the logs kept from a
-failed start, session id, receipt journal, request envelopes, and newest rate-limit reading, which
-[docs/quota.md](quota.md) describes) is written under the cross-spec
+failed start, session id, receipt journal, request envelopes, newest rate-limit reading, which
+[docs/quota.md](quota.md) describes, the launch arguments in `launch-record`, and the text of
+steers in `kept/` and `restart.d/`) is written under the cross-spec
 fleet home at `<fleet-home>/streamjson/<worker>/` — outside every checkout,
 so it can never be committed, force-added, or pushed. The capture holds
 worker-authored conversation content and tool traffic: treat it as
@@ -1665,6 +1669,207 @@ included — and fails closed to Awaiting input when the host does not advertise
 it. Because `full-session` is the shipped default, that standing answer always
 exists, so attended runs do not re-present the backend choice; `detect |
 present` stays available to inspect the advertised set on demand.
+
+### Bringing a session back as it was launched
+
+`relaunch` moves a live worker onto what is installed now. `relaunch <worker>
+--as-launched` is for a session that hangs: it stops the session and resumes it
+with every instruction it had not read, once the parts listed below are the same
+as at its launch. When one differs or cannot be read, it leaves the session
+running and says why. Nothing starts it by itself.
+
+**What a launch records.** Every launch and resume writes `launch-record` in
+the worker's state directory, and one that cannot be written fails the launch.
+An as-launched relaunch works the same facts out again and refuses when one
+differs, naming it. The owner the launch recorded has to be the one the
+registry names, so a session launched by a caller that gave its tower's session
+id or process id, and no `PLANWRIGHT_TOWER_ID`, is refused. It compares:
+
+- the settings profile and the permission policy of the session record, by
+  content, whether the session runs in the sandbox, and the settings that gives
+  the sandbox;
+- the permissions, hooks, sandbox, plugins and other keys of the user's, the
+  project's and the local Claude settings, except the keys that only change the
+  display, each with the file it comes from, and the managed settings files
+  whole;
+- the scripts that the hooks in those files and in the profile name, the files
+  given to them as arguments, and the interpreters: one in the system's own
+  folders by its path, and by the place a link outside of them leads to, any
+  other by content;
+- the `.mcp.json` files from the launch folder up, and out of the user's
+  `.claude.json` the tool servers, what its entries for the launch folder and
+  the main checkout say about tool servers and allowed tools, and whether either
+  folder or one above it is trusted. A `.claude.json`, or an entry in it, that
+  sets nothing equals none;
+- what the launch arguments after `--` name: a tool server, agents or prompt
+  file, a plugin, and of an added folder the settings and the frontmatter of
+  its skills, commands and agents;
+- every plugin a settings file does not switch off, the synced ones and those
+  `CLAUDE_CODE_PLUGIN_DIRS` names among them: the whole of one that has `hooks`,
+  `.mcp.json`, `.lsp.json`, `settings.json`, `bin`, `monitors` or a `SKILL.md`
+  at its root, or whose manifest does more than describe it, else the
+  frontmatter of its skills, commands and agents. The planwright in use counts
+  by its hook registry, the scripts that judge a permission, its tool servers,
+  its manifest without the version, the description and the keywords, and that
+  frontmatter, any other installed planwright as every plugin does;
+- the frontmatter of the user's, the project's and the managed skills and
+  commands, the user's and the project's agents whole, and a skill folder of the
+  user or the project with a plugin manifest whole. The project's are looked for
+  from the launch folder up to the top of its repository, and in the main
+  checkout;
+- the Claude configuration folder, the variables that decide the model's
+  address, provider and names, those of Claude Code and planwright that change
+  what a session may do, and of the shells, Python, Perl, Ruby, Node and the
+  loader `ENV`, `SHELLOPTS`, `POSIXLY_CORRECT`, `ZDOTDIR` and every name that
+  starts with `BASH`, `PYTHON`, `PERL`, `RUBY`, `GEM_`, `NODE_`, `LD_` or
+  `DYLD_`, exported functions of bash included. The files that
+  `CLAUDE_ENV_FILE`, `CLAUDE_CODE_SHELL` and `BASH_ENV` name count by content.
+
+A change to anything that is not on this list is not noticed. `PATH` is not
+compared.
+
+A file that counts by its content counts by whether it can be run too, but for
+the settings profile, the permission policy, the sandbox's settings, the user's,
+the project's and the local settings, those of an added folder, `.claude.json`,
+planwright's manifest and `.mcp.json`, and a file that counts by its
+frontmatter. That starts at the line that opens it.
+
+What cannot be read, or does not say clearly what it names, counts as a
+difference, so the restart is refused. That holds for:
+
+- the name of a file, a folder or a plugin, a link's target, a hook command, or
+  a path in a variable or an argument, with a control character in it, such as a
+  line end or a tab;
+- a settings file, or the manifest of an installed, synced or named plugin, that
+  is not one JSON object;
+- a link in a folder that counts whole that leaves the folder on its way, or
+  leads into what is left out of it (below);
+- an added folder with a skill folder that is a plugin, `--plugin-url` and
+  `--settings` after `--`, and an option this list does not know with a path
+  after it;
+- `CLAUDE_CODE_SHELL_PREFIX` or `CLAUDE_CODE_PROCESS_WRAPPER` set, one of the
+  three variables above that holds no plain whole path, and `NODE_OPTIONS` with
+  anything but options without a value and a number for an option whose name
+  says `max`, `size`, `limit` or `timeout`. An option that loads a module,
+  or whose name says `config`, refuses in every form;
+- a settings file, the profile and the managed ones included, whose `env` sets
+  one of those five variables, `NODE_OPTIONS`, `HOME`, `CLAUDE_PLUGIN_ROOT`,
+  `CLAUDE_PROJECT_DIR`, `CLAUDE_CODE_PLUGIN_DIRS`,
+  `CLAUDE_CODE_PLUGIN_CACHE_DIR` or `CLAUDE_CONFIG_DIR`;
+- an installed plugin that no settings file switches off and whose entry names
+  no `installPath`;
+- a hook command in any but a plain form.
+
+Plain is a script by its whole path outside of the system's own folders, or
+`sh`, `bash`, `dash`, `zsh`, `node`, `ruby`, `perl` or `python` (which may carry
+a version, as in `python3`) with a script by its whole path and no option before
+it, each with plain arguments; quotes; `$HOME`, `$CLAUDE_PROJECT_DIR` and
+`$CLAUDE_PLUGIN_ROOT`; several of those joined by `;`, `|`, `||` or `&&`, or
+held together by `{ ...; }`, unless another command reads what the group prints;
+and `echo`, `true`, `exit` and `>&2`, unless another command reads what they
+print. A path that does not start at the root moves with the session's folder,
+so it is not plain, and neither is an argument that names a program found
+through `PATH`, a file in the launch folder by its bare name, a folder other
+than the launch folder and the top of its repository, or a path that is not
+there, or a program with arguments that is no script. The words given to a guard in the script
+folder of the planwright in use are plain. A hook that needs more can put it in
+a script of its own.
+
+A plugin whose hooks write into its own folder, as Python does with
+`__pycache__`, differs once they have run for the first time.
+
+A file of planwright or of a plugin counts by its path from the root it belongs
+to, so the same content installed at another path is no difference. Any other
+path counts whole. Left out of a plugin are a `.git` in it and what Claude Code
+marks at its root while a session uses it (`.in_use`, `.orphaned_at`). A path
+in a variable that does not start at the root is taken from the launch folder.
+
+Working this out is given `PLANWRIGHT_LAUNCH_RECORD_SECONDS` (default 120).
+Past that a launch is refused, as for any record that cannot be written, and so
+is a restart.
+
+The list is wide on purpose: a wider one only refuses more. A session whose
+worktree changed to another task branch since its launch has another permission
+policy, so it is refused too, and so is one launched before an update that
+touched any of the above. The versions of Claude Code and planwright are
+recorded at each start (`runs`) and do not refuse.
+
+Each of these is kept as a digest under a private key made on that machine, so
+the record shows no settings and no address, and no notice prints a digest. The
+name of a part is in clear, in the record and in a refusal, and can hold the
+name of a plugin, a skill or a folder. The owner, the model, the effort and the
+arguments given after `--` are kept as they were given, a path among them
+included, because the resume needs them back. The state directory is readable by
+its owner only. The key is `launch-record.key` in the fleet home, made by the
+first launch, recover or relaunch that needs it; without it no session launched
+before can be brought back this way. A managed settings folder in another place
+than Claude Code's own is named by `PLANWRIGHT_MANAGED_SETTINGS_DIR`, which adds
+that folder to the comparison.
+
+**What it checks before the stop.** The conversation file has to hold the
+launch message and has to show, for each steer, whether the session read it. A
+message from another session that waits unread, one the session holds back for
+approval, a prompt nobody answered, an event stream that cannot be read, or a
+steer that was not kept and that the conversation file does not show as read
+refuses the restart (exit `3`). After a steer whose receipt could not be
+written, every such restart is refused until the worker is launched afresh;
+where even that could not be noted, `steer` says so. What the restart must leave
+as it was (the head, the branch, the index, every changed or untracked file, the
+start of the conversation file) is recorded first, within
+`PLANWRIGHT_RESTART_RECORD_SECONDS` (default 60), or the session is not
+stopped.
+
+One case it cannot see. When the whole process is suspended, a message another
+session sends it waits in a socket and shows in neither file. The restart then
+goes ahead and that message is lost. Measured on Linux with Claude Code
+2.1.358: the sending session was told "Failed to send", with the delivery
+unconfirmed. A sender may ignore that.
+
+**What it sends.** After the resume it compares the record again. If nothing
+differs it sends one fixed message (the session was restarted, no new work is
+asked, a last action whose outcome is unknown is checked before it is repeated,
+an open question is asked again), waits up to `PLANWRIGHT_RESTART_READ_SECONDS`
+(default 180) until the conversation file holds it, and then sends each unread
+instruction again, whole, once and in order, under the `--retask` it was first
+sent with. A steer is kept under `kept/` until the conversation file holds it;
+a receipt alone does not count.
+
+**When it does not get to its end.** Each of these is said on stderr and as an
+item in the decision queue, but for a stop that ended nothing, which is said on
+stderr only, and an earlier restart that was cut off, which is an item only.
+Instructions are named by their id and never by their text. A relaunch killed
+outright says nothing: the next verb that is refused does.
+
+- Something differs after the resume (exit `5`): nothing is repaired, and every
+  message is held. When the session names itself by another id, the fixed
+  message has gone out already and the instructions are held. Look at what is
+  named, then send them with `fleet-streamjson.sh release <worker>`, typed in a
+  terminal of your own. It refuses a session and an unattended pass, and does
+  nothing when no message is held. Once the session has ended they cannot be
+  released; give the restart up as below.
+- The stop ended nothing: its own exit code comes back, `6` among them, the
+  session runs on and no restart is open.
+- The stop ended only part of the session (exit `6`), the resume failed or the
+  session did not read the fixed message (exit `5`), or a signal cut the
+  restart off (the signal's own exit code): the restart stands half-way, and
+  nothing retries it. To give it up, remove the `restart` file in the worker's
+  state directory; then `stop`, `recover` and `relaunch` work as usual. An
+  instruction the report names may have been read all the same, so look before
+  you send it again.
+- An earlier restart was cut off while it sent an instruction: nobody can tell
+  whether that one went, so it is never sent again, and you are told once.
+
+While the session runs on, a restart is refused with exit `2` when it, or the
+start that would follow it, cannot be recorded, and when `--grace` or
+`PLANWRIGHT_RESTART_READ_SECONDS` is no whole number in its range. A settings
+profile that cannot be read or generated gives exit `7`, and the checks the plain
+form makes too keep their codes. Anything else that is compared or taken before
+the stop gives exit `3`, a wrong value of the other two limits included, which
+take six digits at most.
+
+From its start until its last instruction is sent, and while it is held or
+half-way, a `steer`, `launch`, `recover` or `relaunch` from anyone else is
+refused with exit `3` and nothing written.
 
 ## The degradation ladder: quality degrades, safety never
 

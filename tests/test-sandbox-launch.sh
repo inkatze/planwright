@@ -134,6 +134,21 @@ grep -qx -- planwright "$SANDBOX_TEST_ARGS" || fail "covered: the program was no
 grep -qx -- worker "$SANDBOX_TEST_ARGS" || fail "covered: the kind was not passed"
 echo "ok: a covered launch gets the merged settings and a fresh spool"
 
+# Asked about a session that still runs: the same answer, its spool untouched,
+# whatever the core says.
+mkdir -p "$tmp/aside"
+: >"$tmp/scratch/record-spool/live.req"
+for core in 0 3 1; do
+  rc=0
+  SANDBOX_TEST_CORE=$core "$tree/scripts/sandbox-launch.sh" --kind worker --worktree "$tmp/wt" --scratch "$tmp/scratch" \
+    --settings "$tmp/base.json" --state "$tmp/aside" --probe yes >"$tmp/out" 2>"$tmp/err" </dev/null || rc=$?
+  [ "$rc" = "$core" ] || fail "probe: exit $rc with the core at $core: $(cat "$tmp/err")"
+  [ -e "$tmp/scratch/record-spool/live.req" ] || fail "probe: the live session's spool was touched with the core at $core"
+  [ "$core" != 0 ] || grep -qx "settings	$tmp/aside/sandbox-settings.json" "$tmp/out" || fail "probe: no settings line in $(cat "$tmp/out")"
+done
+rm -f "$tmp/scratch/record-spool/live.req"
+echo "ok: a probe answers as the launch would and leaves the spool alone"
+
 # A launch no mission control made names no program.
 SANDBOX_TEST_CORE=0 run_l
 [ "$rc" = 0 ] || fail "no program: exit $rc"

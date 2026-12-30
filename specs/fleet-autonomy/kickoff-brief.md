@@ -601,6 +601,41 @@ figures stand in `docs/fleet.md`, "Processor time of a session".
 - **Exit codes.** Read strictly, "no exit code equals `dead`" leaves no use for
   0, so a printed reading exits non-zero too.
 
+### Task 17 execution research notes (2026-12-26)
+
+Appended by `/execute-task` per REQ-D1.5/REQ-E1.3. Depth: measured, since the
+task turns on how Claude Code holds a message it has not read. Sources: made-up
+sessions on Claude Code 2.1.358 on Linux, started and ended for this, and the
+vendor's documentation of the settings and environment variables.
+
+- **How the conversation file shows a message.** Read in its own turn: a user
+  record under the message's own id. Read in the middle of a turn: an
+  attachment that names the id. Several read together at a turn's end: one user
+  record under the last one's id, each message a text block of its own, so the
+  others can only be told by their text. A repeated text is therefore counted,
+  and an uncertain count refuses the restart.
+- **A receipt comes before the file.** The session answers for a message a
+  moment before it writes it down and can stop between the two, so a receipt
+  alone never drops a kept instruction.
+- **Messages from other sessions.** One not read yet leaves an entry with no
+  text and no id in the conversation file's queue; one held back for approval
+  shows in the event stream only. Both can be seen, so the harness gives the
+  sign the plan asks for, and either one refuses the restart.
+- **The limit found.** A message sent while the process is frozen waits in its
+  socket and shows in neither file. A restart then goes on. The sender is told
+  the send failed with delivery unconfirmed (seen on this version on Linux; a
+  sender may not act on it). Whether that should refuse the restart is a
+  question for the operator, carried in the pull request.
+- **Digests.** A plain digest of an address or a path can be guessed offline,
+  so each is keyed with a random key made on that machine and readable by its
+  owner alone. The arguments and the owner are kept as given, in the session's
+  own private folder.
+- **Portability.** BSD `od` pads its last line with blanks where GNU `od` does
+  not; the encoding of recorded arguments drops every blank. The conversation
+  file's form was measured on Linux only: a form the reader does not know
+  refuses the restart.
+- **Cost.** The launch record adds about a second to a launch.
+
 ## 8. Sign-off
 
 **Lens review pass.** First activation — full-bundle scope. Fanned out one

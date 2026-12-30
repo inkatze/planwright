@@ -213,7 +213,9 @@ control-plane-baseline  a git command the script builds
 core-fetch              the installed core, on a fixed argument
 fleet-cleanup           its sibling script
 fleet-dispatch-worktree a tmux command the script builds
+fleet-launch-record     the checksum command the script picks
 fleet-presence          its sibling script
+fleet-restart-check     the checksum command the script picks
 fleet-state             the installed core, on one verb of its own
 fleet-stuck-detector    its sibling script
 fleet-sweep             its sibling scripts

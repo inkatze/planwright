@@ -31,6 +31,8 @@ unset CDPATH
 here=$(cd "$(dirname "$0")" && pwd)
 SJ="$here/../scripts/fleet-streamjson.sh"
 POLL_UNTIL_DEFAULT_DEADLINE=${POLL_UNTIL_DEFAULT_DEADLINE:-300}
+# shellcheck source=tests/lib/hermetic-env.sh
+. "$here/lib/hermetic-env.sh"
 # shellcheck source=tests/lib/fixture-procs.sh
 . "$here/lib/fixture-procs.sh"
 # shellcheck source=tests/lib/core-shims.sh
@@ -233,6 +235,22 @@ grep -q "^[0-9]*${tab}[0-9]*${tab}$tmp/steer2${tab}$a2_id${tab}idle\$" "$wdir/st
   || fail "a2: the receipt row must carry the steer's uuid and that the worker was idle: $(cat "$wdir/steers")"
 poll_until --what 'the acknowledgement' -- grep -q "$tab$a2_id\$" "$wdir/steer-acks" \
   || fail "a2: the session's replay must be recorded as the steer's acknowledgement: $(cat "$wdir/steer-acks" 2>&1)"
+senv "$home" "$rec" -- steer sja2 --message-file "$tmp/steer2" >/dev/null || fail "a2: the second steer exited non-zero"
+[ "$(lines_of "$wdir/steers")" = 2 ] || fail "a2: a receipt after a whole one takes one line: $(cat "$wdir/steers")"
+printf '1766' >>"$wdir/steers"
+chmod 400 "$wdir/steers"
+if hermetic_access_denied w "$wdir/steers"; then
+  senv "$home" "$rec" -- steer sja2 --message-file "$tmp/steer2" >/dev/null 2>"$tmp/a2.err" || fail "a2: a steer without a receipt exited non-zero"
+  grep -q 'its receipt could not be written' "$tmp/a2.err" || fail "a2: the steer does not say that it has no receipt: $(cat "$tmp/a2.err")"
+else
+  echo 'skip: a2 receipts that cannot be written: the running user writes them anyway'
+fi
+chmod 600 "$wdir/steers"
+senv "$home" "$rec" -- steer sja2 --message-file "$tmp/steer2" >/dev/null || fail "a2: the steer after a cut-off receipt exited non-zero"
+{ [ "$(lines_of "$wdir/steers")" = 4 ] && [ "$(sed -n 3p "$wdir/steers")" = 1766 ]; } \
+  || fail "a2: a receipt after a cut-off one stands on a line of its own: $(cat "$wdir/steers")"
+tail -n 1 "$wdir/steers" | grep -Eq "^[0-9]{10}${tab}[0-9]+${tab}$tmp/steer2${tab}[0-9a-f-]{36}${tab}" \
+  || fail "a2: the receipt after a cut-off one is not whole: $(cat "$wdir/steers")"
 
 # ---------------------------------------------------------------------------
 # a3: the reported shape — the turn ends and the steer was never read.

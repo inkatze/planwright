@@ -143,7 +143,10 @@
 # without a launch id, a new one with. `fleet-cleanup.sh worktree` removes
 # every record for a worktree it reclaims.
 #
-# Exit: 0 written; 1 the record could not be resolved or written; 2 usage.
+# `print` takes the arguments of `write` and prints the record a launch would
+# write now, writing none: how a restart asks whether the policy is the same.
+#
+# Exit: 0 written or printed; 1 the record could not be resolved or written; 2 usage.
 set -uf
 LC_ALL=C
 export LC_ALL
@@ -175,11 +178,11 @@ branch_grammar_ok() {
   [ "${#1}" -le 255 ]
 }
 
-usage="usage: $me write <worktree> [<launch-id> | --session <handle>] [--base <branch> | --base-from-pr] [--scratch | --fresh-scratch] [--mise-task-edit] [--lefthook-edit] [--spec-branch <branch>] [--launcher mission-control] | path <worktree>"
+usage="usage: $me write|print <worktree> [<launch-id> | --session <handle>] [--base <branch> | --base-from-pr] [--scratch | --fresh-scratch] [--mise-task-edit] [--lefthook-edit] [--spec-branch <branch>] [--launcher mission-control] | path <worktree>"
 [ "$#" -ge 2 ] || die "$usage" 2
 verb=$1
 case $verb in
-  write) ;;
+  write | print) ;;
   path) [ "$#" = 2 ] || die "$usage" 2 ;;
   *) die "$usage" 2 ;;
 esac
@@ -638,6 +641,13 @@ record_lines() {
   esac
   printf 'record_key=%s\n' "$key"
 }
+if [ "$verb" = print ]; then
+  body=$(record_lines)
+  # The same rule as below, on the same size: the body and its last newline.
+  [ "$((${#body} + 1))" -le "$MAX_RECORD_SIZE" ] || [ -z "$check_commands" ] || check_commands=''
+  record_lines
+  exit 0
+fi
 # An earlier launch's copy at the worktree's own path goes first, so a write
 # that fails part way leaves no stale authority behind. Where the record is
 # that path itself, the atomic move below replaces it instead: a live
