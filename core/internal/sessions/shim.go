@@ -413,9 +413,10 @@ func (d *desk) mirror(ctx context.Context, r *Row) error {
 
 // exited is what is recorded of a row's process that runs no more. One on record
 // as the worker's own keeps the time it was seen. One on record as another's, or
-// as told to end, stays there as it is, and the worker gets one that was gone.
-// Where the worker's own with that pid is another one, nil says that this one is
-// not known for its.
+// as told to end, stays there as it is, and the worker gets what gone gives. One
+// on record nowhere is given as it came. But where another of the worker's own is
+// on record with that pid, and is not what gone gives, nil says of either that it
+// is not known for the worker's.
 func (d *desk) exited(ctx context.Context, worker string, p store.Process) (*store.Process, error) {
 	all, err := d.st.Processes(ctx, store.ProcessQuery{})
 	if err != nil {
@@ -437,14 +438,14 @@ func (d *desk) exited(ctx context.Context, worker string, p store.Process) (*sto
 	return &p, nil
 }
 
-// gone is what stands for a row's process nothing can be read of.
+// gone is what a worker gets for a row's process that was gone when it was read,
+// or that is on record as something else than the worker's own.
 func (d *desk) gone(worker string, pid int) store.Process {
 	return store.Process{PID: pid, Start: unrecorded + worker, PGID: pid, Root: d.Root, Seen: neverSeen}
 }
 
-// unrecorded begins the start time that stands for a process which was gone,
-// reaped too, before the core first read its registry row, or is on record as
-// another's. The row's worker ends it. No process has it.
+// unrecorded begins the start time that gone gives, and the row's worker ends it.
+// No process has it.
 const unrecorded = "unrecorded:"
 
 // neverSeen is when a process that had exited before the core first read it was
