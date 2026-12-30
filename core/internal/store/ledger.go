@@ -412,19 +412,28 @@ func settleHolders(ctx context.Context, tx *sql.Tx, rt Routing) error {
 			}
 			continue
 		}
-		// A mission control's are its program's, and wait for whoever takes the
-		// name while nobody holds it.
-		next := RoleOwner(m.program)
-		if m.typ != missionControl || m.program == "" {
-			if next, err = ownerFor(ctx, tx, rt, m); err != nil {
+		if m.typ == missionControl {
+			if err := toNames(ctx, tx, o); err != nil {
 				return err
 			}
+		}
+		next, err := ownerFor(ctx, tx, rt, m)
+		if err != nil {
+			return err
 		}
 		if err := passOn(ctx, tx, o, next); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+// toNames gives each request of an owner to the name of the request's own
+// program, where it waits for whoever takes that name while nobody holds it.
+func toNames(ctx context.Context, tx *sql.Tx, owner string) error {
+	_, err := tx.ExecContext(ctx, `UPDATE requests SET owner=?||program, held=(SELECT max(seq) FROM requests)
+		WHERE state='open' AND owner=? AND program<>''`, rolePrefix, owner)
+	return err
 }
 
 // toPrograms gives the requests of an owner that is no session the store knows,

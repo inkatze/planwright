@@ -2,6 +2,7 @@ package store
 
 import (
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -795,6 +796,44 @@ func TestARequestWaitsForTheNextOnItsProgramsName(t *testing.T) {
 				t.Errorf("it is with %q: %v", s.request(t, r.ID).Owner, err)
 			}
 		})
+	}
+}
+
+// REQ-E1.14: what an ended mission control held of another program is with that
+// program's name, held or not, whichever program the mission control was of.
+func TestAnEndedMissionControlLeavesEachProgramItsOwn(t *testing.T) {
+	for _, program := range []string{"alpha", ""} {
+		for _, held := range []bool{true, false} {
+			t.Run(fmt.Sprintf("of %q, held %t", program, held), func(t *testing.T) {
+				s, ctx := desk(t), t.Context()
+				p := people{t, s}
+				p.mc("hubmc", "hub")
+				if held {
+					p.mc("betamc", "beta")
+				}
+				if err := s.LaunchSession(ctx, Session{ID: "mc2", Type: missionControl, Program: program}, Launch{Launcher: "hubmc"}); err != nil {
+					t.Fatal(err)
+				}
+				p.attended("bw", "headless-worker")
+				if err := s.exec(ctx, "UPDATE sessions SET program='beta', owner='mc2' WHERE id='bw'"); err != nil {
+					t.Fatal(err)
+				}
+				r := s.types(t, "bw", "Rename it.")
+				if err := errors.Join(s.Collect(ctx, "bw"), s.Collect(ctx, "mc2")); err != nil {
+					t.Fatal(err)
+				}
+				s.raises(t)
+				if !held {
+					p.mc("betamc", "beta")
+				}
+				if err := s.CloseNothing(ctx, routing("hub"), r.ID, "mc", "done already"); !errors.Is(err, ErrNotHolder) {
+					t.Errorf("another program's mission control closed it: %v", err)
+				}
+				if err := s.CloseNothing(ctx, routing("hub"), r.ID, "betamc", "done already"); err != nil {
+					t.Errorf("it is with %q: %v", s.request(t, r.ID).Owner, err)
+				}
+			})
+		}
 	}
 }
 
