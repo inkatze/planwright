@@ -403,28 +403,48 @@ func (d *desk) mirror(ctx context.Context, r *Row) error {
 			return err
 		}
 		if m.Process != nil && m.Process.Seen.Equal(neverSeen) {
-			w, err := d.st.Worker(ctx, r.Worker)
-			if err != nil {
+			if m.Process, err = d.exited(ctx, r.Worker, *m.Process); err != nil {
 				return err
-			}
-			if w != nil && records(w, pid) {
-				i := slices.IndexFunc(w.Processes, func(p store.Process) bool { return p.ID == m.Process.ID })
-				switch {
-				case i >= 0:
-					m.Process.Seen = w.Processes[i].Seen
-				case m.Process.Start == unrecorded+r.Worker:
-					// The process on record with that pid is the one that has gone.
-					m.Process = nil
-				}
 			}
 		}
 	}
 	return d.st.Mirror(ctx, d.Host, m)
 }
 
-// unrecorded begins the start time of a process that had exited before the
-// core first read its registry row, and the row's worker ends it. No process
-// has it.
+// exited is what is recorded of a row's process that runs no more. One on record
+// as the worker's own keeps the time it was seen. One on record as another's, or
+// as told to end, stays there as it is, and the worker gets one that was gone.
+// Where the worker's own with that pid is another one, nil says that this one is
+// not known for its.
+func (d *desk) exited(ctx context.Context, worker string, p store.Process) (*store.Process, error) {
+	all, err := d.st.Processes(ctx, store.ProcessQuery{})
+	if err != nil {
+		return nil, err
+	}
+	own := func(q store.Process) bool {
+		return q.Session == worker && q.Kind == store.ProcessSession && q.PID == p.PID
+	}
+	if i := slices.IndexFunc(all, func(q store.Process) bool { return q.ID == p.ID }); i >= 0 {
+		if own(all[i]) {
+			p.Seen = all[i].Seen
+			return &p, nil
+		}
+		p = d.gone(worker, p.PID)
+	}
+	if slices.ContainsFunc(all, func(q store.Process) bool { return own(q) && q.Start != unrecorded+worker }) {
+		return nil, nil //nolint:nilnil // a process nobody can name is an answer, not a failure
+	}
+	return &p, nil
+}
+
+// gone is what stands for a row's process nothing can be read of.
+func (d *desk) gone(worker string, pid int) store.Process {
+	return store.Process{PID: pid, Start: unrecorded + worker, PGID: pid, Root: d.Root, Seen: neverSeen}
+}
+
+// unrecorded begins the start time that stands for a process which was gone,
+// reaped too, before the core first read its registry row, or is on record as
+// another's. The row's worker ends it. No process has it.
 const unrecorded = "unrecorded:"
 
 // neverSeen is when a process that had exited before the core first read it was
@@ -443,7 +463,8 @@ const startSlack = 2 * time.Second
 func (d *desk) recorded(worker string, pid int, at time.Time) (*store.Process, error) {
 	in, err := d.Host.Read(pid)
 	if errors.Is(err, proc.ErrGone) {
-		return &store.Process{PID: pid, Start: unrecorded + worker, PGID: pid, Root: d.Root, Seen: neverSeen}, nil
+		p := d.gone(worker, pid)
+		return &p, nil
 	}
 	if err != nil {
 		return nil, err
