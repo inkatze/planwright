@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -695,6 +696,50 @@ func TestAPassWithTheSwitchOffNamesWhatWouldBeLeft(t *testing.T) {
 	y.must(err)
 	if own := y.c.wouldLeave(t.Context(), store.Worker{ID: "v", Processes: []store.Process{{ID: self.ID, PGID: self.PGID}}}); !strings.Contains(own, "this pass runs under it") {
 		t.Errorf("of the worker this pass runs under it says %q", own)
+	}
+}
+
+// REQ-H1.12, REQ-F1.5: a pass with the switch off records of a worker that runs
+// when that was seen, and nothing else. What it later says of the worker counts
+// from then, and so does the first pass with the switch on.
+func TestAPassWithTheSwitchOffCountsFromWhenTheWorkerWasSeen(t *testing.T) {
+	s, server := start(t, t.TempDir(), "w", "stray"), start(t, t.TempDir(), "w", "stray")
+	y := newYard(t, nil, s, server)
+	y.c.Live = false
+	m := store.Mirrored{ID: "w", Owner: "mc", Scope: "alpha", Death: "process " + strconv.Itoa(s.pids[0]), Process: &s.record}
+	y.must(y.s.Mirror(t.Context(), y.host, m))
+	worker := func() store.Worker {
+		w, err := y.s.Worker(t.Context(), "w")
+		y.must(err)
+		return *w
+	}
+	// These processes started after the time on record, and before the pass.
+	want := worker()
+	y.clock.Advance(100 * 365 * 24 * time.Hour)
+	y.pass()
+	want.Processes[0].Seen = y.clock.Now().UTC()
+	if got := worker(); got.State != store.ShadowState || !reflect.DeepEqual(got, want) {
+		t.Errorf("after a pass the row is %+v, want %+v", got, want)
+	}
+	s.exit(t)
+	got := y.pass()
+	if len(got) != 1 || got[0].Outcome != store.WouldCollect {
+		t.Fatalf("logged %+v", got)
+	}
+	named := func(pid int) bool { return strings.Contains(got[0].Reason, "pid "+strconv.Itoa(pid)+" (group") }
+	if !named(server.pids[0]) || named(s.pids[1]) {
+		t.Errorf("logged %q, want pid %d alone named as left", got[0].Reason, server.pids[0])
+	}
+	if now := worker(); !reflect.DeepEqual(now, want) || len(y.host.sent)+len(y.host.foul)+len(y.reports()) != 0 {
+		t.Errorf("a pass with the switch off acted: the row is %+v, sent %v, reports %v", now, y.host.sent, y.reports())
+	}
+	y.c.Live, m.Live, m.Process = true, true, nil
+	y.must(y.s.Mirror(t.Context(), y.host, m))
+	if got = y.pass(); len(got) != 1 || got[0].Outcome != store.LeftAlone || !named(server.pids[0]) || named(s.pids[1]) {
+		t.Errorf("with the switch on it logged %+v", got)
+	}
+	if alive(s.ids[1]) || !alive(server.ids[0]) || !alive(server.ids[1]) || len(y.host.foul) != 0 {
+		t.Errorf("with the switch on it sent %v and %v", y.host.sent, y.host.foul)
 	}
 }
 

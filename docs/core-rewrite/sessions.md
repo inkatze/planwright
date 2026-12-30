@@ -151,12 +151,11 @@ trial shows what the collection would do: each worker it would collect is
 logged as `would-collect`, and no process is ended, no worktree removed, no
 line closed and no owner told. Where processes of that worker would be left,
 and the worker with them, the same line names them and says why, sorted as the
-collection itself sorts them; one left with all below it stands for that. The
-trial does not record each time it sees a worker run, so it counts from the time
-at which the worker was recorded: it may name a process that started between that
-and the worker's end, and say the worker would be left, where the collection
-would end the one and collect the other. A look asks the remotes of the
-worktrees it judges, in the trial too. One can be made by hand with
+collection itself sorts them; one left with all below it stands for that. Each
+look, in the trial too, records in the store when it saw a worker's recorded
+process run, so the trial counts from the same time as the collection, and the
+first look after the switch turns on goes on from there. A look asks the remotes
+of the worktrees it judges, in the trial too. One can be made by hand with
 `planwright sessions turn`.
 
 ## Long-lived processes

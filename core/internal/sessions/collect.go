@@ -54,7 +54,8 @@ type Collector struct {
 	// Idle is how long a worker is unheard of before it is reported. It is
 	// never evidence.
 	Idle time.Duration
-	// Live is the session path's switch. Off, a pass only logs.
+	// Live is the session path's switch. Off, a pass only logs, and records when
+	// it saw a worker's process run.
 	Live bool
 	// Home gives a program's home, which keeps the files of a removed
 	// worktree. A worker of no program is asked for with "".
@@ -227,8 +228,9 @@ func (c *Collector) heardOf(w store.Worker) time.Time {
 	return heard
 }
 
-// process says whether the worker's own process runs. A worker no process was
-// ever recorded for is unclear.
+// process says whether the worker's own process runs, and records when it was
+// seen to, in the trial too: what started later is told apart by that. A worker
+// no process was ever recorded for is unclear.
 func (c *Collector) process(ctx context.Context, w store.Worker) (proc.State, error) {
 	state := proc.Unclear
 	for _, p := range w.Processes {
@@ -240,7 +242,7 @@ func (c *Collector) process(ctx context.Context, w store.Worker) (proc.State, er
 			continue
 		}
 		if state = proc.Check(c.Host, p.ID); state != proc.Exited {
-			if state == proc.Alive && c.Live {
+			if state == proc.Alive {
 				return state, c.Store.SeenProcess(ctx, p.Number)
 			}
 			return state, nil
