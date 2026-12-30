@@ -177,6 +177,16 @@ func (w *watched) Holding(ctx context.Context, dir string, _ time.Time) ([]int, 
 	return w.System.Holding(ctx, dir, epoch.AddDate(100, 0, 0))
 }
 
+// Env gives no value for a process this host was not given: what else runs on
+// the machine, another run of these tests included, may carry the same handles.
+func (w *watched) Env(pid int, name string) (string, bool) {
+	v, known := w.System.Env(pid, name)
+	if !slices.ContainsFunc(w.allow, func(id proc.ID) bool { return id.PID == pid }) {
+		return "", known
+	}
+	return v, known
+}
+
 func (w *watched) Signal(id proc.ID, sig syscall.Signal) error {
 	w.mu.Lock()
 	defer w.mu.Unlock()
@@ -291,6 +301,17 @@ func TestAReusedPidIsNeverEnded(t *testing.T) {
 	left, err := e.End(t.Context(), "w1", []store.Process{was})
 	if err != nil || len(left) != 0 || len(w.sent) != 0 || len(w.foul) != 0 {
 		t.Errorf("left %v, signalled %v and %v, %v", left, w.sent, w.foul, err)
+	}
+}
+
+// A worker of another run of these tests, under the same handle, is no part of
+// this one.
+func TestAnotherRunsWorkerIsNoPartOfATest(t *testing.T) {
+	s, other := start(t, t.TempDir(), "w1", alone), start(t, t.TempDir(), "w1", alone)
+	e, w := ender(s)
+	left, err := e.End(t.Context(), "w1", []store.Process{s.record})
+	if err != nil || len(left) != 0 || len(w.foul) != 0 || !alive(other.ids[0]) {
+		t.Errorf("left %v, signalled %v, %v; the other runs: %t", left, w.foul, err, alive(other.ids[0]))
 	}
 }
 
