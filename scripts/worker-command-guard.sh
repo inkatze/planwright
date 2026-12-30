@@ -187,18 +187,16 @@ OU_SEG=0
 # 1 once the own-branch or scratch arm or the spec-root zone approved a write
 # or a git act other than add and commit, a plain fetch was approved, or a
 # plugin script other than an installed step script or the step resolver ran
-# (main reads it).
+# (main reads it). 2 while a detached run's calls alone set it.
 ARM_ACT=0
 # 1 once bound_call_ok passed a base-merge-test.sh call (main reads it).
 BM_TEST=0
-# How many declared lines that start a detached run matched (main reads it).
+# How many declared lines that name the detached starter matched (main reads
+# it).
 RUN_STARTED=0
-# 1 once one of them starts it through another program or file, which may do
-# more than start it (main reads it beside a second start alone).
-START_VIA=0
-# 1 once a planwright or repository script other than a detached run's status
-# passed, a mix run, or a declared line that may run a file (main reads it
-# beside RUN_STARTED alone).
+# 1 once anything else that is no plain read ran and left no other mark: a
+# script but a detached run's calls, a gate or mix task, a declared line (main
+# reads it beside RUN_STARTED alone).
 SCRIPT_RAN=0
 # 1 while the segment being verified is an own-unit partner: git add or
 # commit through the own-branch arm, or a gate task (fin reads it).
@@ -7782,39 +7780,15 @@ check_literals_committed() {
   return 0
 }
 
-# line_may_run_file: 0 when the declared line in `sw` names a file it may run:
-# an interpreter or another program check_may_partner refuses, a word ending
-# in .sh, or anything that exists, each word read whole, after its last `=` and
-# before its first `:`. A runner that finds its own files (`make check`) names
-# none. Read by name alone, since is_trusted_script marks the approval as
-# leaning on a committed file.
-line_may_run_file() {
-  local i w p
-  check_may_partner || return 0
+# line_names_starter: whether any word of the declared line in `sw` names the
+# detached starter. What another program does with that word cannot be told, so
+# a linter given the starter's path counts as a start too.
+line_names_starter() {
+  local i
   for ((i = 0; i < swn; i++)); do
-    for w in "${sw[i]}" "${sw[i]##*=}"; do
-      for p in "$w" "${w%%:*}"; do
-        [ -n "$p" ] || continue
-        lower "$p"
-        case $LOWER in
-          *.sh) return 0 ;;
-        esac
-        case $p in
-          /*) ;;
-          *) p=$HOOK_CWD/$p ;;
-        esac
-        [ ! -e "$p" ] || return 0
-      done
-    done
+    ! ci_has "${sw[i]##*/}" detached-run.sh || return 0
   done
   return 1
-}
-
-# line_starts_run <index>: whether the declared line in `sw` calls the
-# detached starter's `start` at that word. The starter's name as an argument
-# starts nothing.
-line_starts_run() {
-  [ "${sw[$1 + 1]-}" = start ] && ci_has "${sw[$1]##*/}" detached-run.sh
 }
 
 # check_may_partner: 0 when the matched check command (`sw` / `swn`) may be a
@@ -8425,6 +8399,7 @@ verify_simple() {
     own_unit_candidate || return 1
     own_cand=1
   fi
+  local ran=$SCRIPT_RAN arm=$ARM_ACT
   verify_known_simple && return 0
   # A step-script call step_call_ok refused is never a declared line's.
   [ "$own_cand" = 0 ] && [ "$STEP_CALL" = 0 ] || return 1
@@ -8450,20 +8425,16 @@ verify_simple() {
   # is read only after a match, so a command no declaration names never pays
   # for the root lookup.
   ! names_step_script || return 1
-  if line_starts_run 0; then
+  # A start is judged by what stands beside it, never by its own router or
+  # output file.
+  if line_names_starter; then
     RUN_STARTED=$((RUN_STARTED + 1))
-  else
-    local starts=0
-    for ((i = 1; i < swn; i++)); do
-      ! line_starts_run "$i" || starts=1
-    done
-    if [ "$starts" = 1 ]; then
-      RUN_STARTED=$((RUN_STARTED + 1))
-      START_VIA=1
-    else
-      ! line_may_run_file || SCRIPT_RAN=1
-    fi
+    SCRIPT_RAN=$ran
+    ARM_ACT=$arm
+    RUN_SEEN=1
+    return 0
   fi
+  SCRIPT_RAN=1
   [ "$partner" = 1 ] || {
     ARM_ACT=1
     return 0
@@ -9315,6 +9286,7 @@ verify_known_simple() {
   case $verb in
     */*)
       if review_state_call_ok; then
+        SCRIPT_RAN=1
         return 0
       fi
       is_trusted_script "$verb" "$HOOK_CWD" || return 1
@@ -9349,6 +9321,7 @@ verify_known_simple() {
     mise | lefthook | bats)
       OU_PARTNER=1
       RUN_SEEN=1
+      SCRIPT_RAN=1
       ;;
     bash | sh) ou_script_kind "${cw[1]}" ;;
   esac
@@ -9361,16 +9334,16 @@ verify_known_simple() {
 # scratch), is neither; any other plugin script keeps the act from being
 # approved, since it may write.
 ou_script_kind() {
+  case $1 in
+    */detached-run.sh) ;; # handed_call lets none that starts a run through
+    *) SCRIPT_RAN=1 ;;
+  esac
   # The merge test moves no branch the guard reads; main keeps it from sharing
   # a command with any act (BM_TEST). Checked first: the repository's own copy
   # is the same approved call, not a gate task that acts.
   if bound_script_kind "$1" && [ "$BOUND_KIND" = test ]; then
     return 0
   fi
-  case $1 in
-    */detached-run.sh) ;; # handed_call lets no other call but its help through
-    *) SCRIPT_RAN=1 ;;
-  esac
   if is_repo_script "$1" "$HOOK_CWD"; then
     OU_PARTNER=1
     RUN_SEEN=1
@@ -9378,8 +9351,9 @@ ou_script_kind() {
   fi
   case $1 in
     */step-run.sh | */step-record.sh | */resolve-steps.sh) return 0 ;;
+    */detached-run.sh) [ "$ARM_ACT" = 1 ] || ARM_ACT=2 ;;
+    *) ARM_ACT=1 ;;
   esac
-  ARM_ACT=1
 }
 
 # --------------------------------------------------------------------------
@@ -10071,7 +10045,6 @@ main() {
   SCANNED=0
   BM_TEST=0
   RUN_STARTED=0
-  START_VIA=0
   SCRIPT_RAN=0
 
   analyze_command "$cmd" 0 || return 0
@@ -10085,11 +10058,11 @@ main() {
       && [ "$AUDIT_SC" = 0 ] && [ "$AUDIT_OU" = 0 ] && [ "$AUDIT_BM" = 0 ]
   } || return 0
   # A started run is still going when the start returns, so nothing in its
-  # command waits for its result: no act on the worktree, its branch or its
-  # pull request shares the command, nor any script that may make one.
+  # command waits for its result: it stands alone, or beside reads and a
+  # detached run's status.
   [ "$RUN_STARTED" = 0 ] || {
-    [ "$SCRIPT_RAN" = 0 ] && [ "$AUDIT_OB" = 0 ] && [ "$AUDIT_OU" = 0 ] && [ "$AUDIT_BM" = 0 ] \
-      && { [ "$START_VIA" = 0 ] || [ "$RUN_STARTED" = 1 ]; }
+    [ "$RUN_STARTED" = 1 ] && [ "$SCRIPT_RAN" = 0 ] && [ "$ARM_ACT" != 1 ] \
+      && [ "$AUDIT_OB" = 0 ] && [ "$AUDIT_OU" = 0 ] && [ "$AUDIT_BM" = 0 ]
   } || return 0
   # An own-unit act shares its command only with a cd into the worktree,
   # read-only segments, a step-context export, an installed step script or
