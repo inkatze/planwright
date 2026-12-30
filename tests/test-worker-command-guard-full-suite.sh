@@ -178,7 +178,7 @@ under "$REC"
 assert_defer "mise with a directory option alone" "mise run --cd sub check" Bash "$WT"
 assert_defer "mise with a directory option as the suite" "$(started "$INST" "mise run --cd sub check")" Bash "$WT"
 
-echo "### a started suite shares its command with no act"
+echo "### beside a started suite only a run's status and plain reads pass"
 # acting <name> <declarations>: the own-branch record with these declarations.
 acting() {
   {
@@ -187,90 +187,99 @@ acting() {
   } >"$STATE/$1.record"
   printf '%s\n' "$STATE/$1.record"
 }
-under "$(acting acts "make check;$DECL")"
+# alone_only: each call on stdin passes alone and prompts beside the start, in
+# either order.
+alone_only() {
+  local call name
+  while IFS= read -r call; do
+    name=${call//"$CACHE"/<cache>}
+    name=${name//"$CORPUS_BOX"/<box>}
+    assert_allow "alone: $name" "$call" Bash "$WT"
+    assert_defer "the start, then $name" "$LINE && $call" Bash "$WT"
+    assert_defer "$name, then the start" "$call && $LINE" Bash "$WT"
+  done
+}
+STATUS="$INST/scripts/detached-run.sh status $CORPUS_SCRATCH/detached-run.abc123"
 PUSH="git push origin $CORPUS_UNIT_BRANCH"
 COMMIT="git commit -m wip"
-assert_allow "the push alone" "$PUSH" Bash "$WT"
-assert_allow "the commit alone" "$COMMIT" Bash "$WT"
-assert_allow "a check that ends before the push" "make check && $PUSH" Bash "$WT"
-assert_allow "the start line alone" "$LINE" Bash "$WT"
-assert_defer "a started suite, then the push" "$LINE && $PUSH" Bash "$WT"
-assert_defer "a started suite, then the commit" "$LINE && $COMMIT" Bash "$WT"
-assert_defer "a started suite, then the commit and the push" "$LINE && $COMMIT && $PUSH" Bash "$WT"
-STATUS="$INST/scripts/detached-run.sh status $CORPUS_SCRATCH/detached-run.abc123"
-assert_allow "a started suite, then a run's status" "$LINE && $STATUS" Bash "$WT"
-assert_allow "a started suite, then a read" "$LINE && git log -1" Bash "$WT"
-assert_allow "a cd into the worktree, then the start" "cd $WT && $LINE" Bash "$WT"
-assert_allow "a step-context export, then a step script" \
-  "export PLANWRIGHT_STEP_POINT=pre-ci && $INST/scripts/step-record.sh new-run" Bash "$WT"
-assert_defer "a step-context export, then the start" "export PLANWRIGHT_STEP_POINT=pre-ci && $LINE" Bash "$WT"
-while IFS= read -r call; do
-  name=${call%% *}
-  assert_allow "alone: $name" "$INST/scripts/$call" Bash "$WT"
-  assert_defer "a started suite, then $name" "$LINE && $INST/scripts/$call" Bash "$WT"
-  assert_defer "$name, then the start" "$INST/scripts/$call && $LINE" Bash "$WT"
-  assert_defer "a started suite, then $name through sh" "$LINE; sh $INST/scripts/$call" Bash "$WT"
-done <<EOF
-converge-sync-main.sh
-worker-branch-sync.sh push --force-with-lease=$CORPUS_UNIT_BRANCH:0123456789012345678901234567890123456789 --force-if-includes
-worker-branch-sync.sh reset origin/$CORPUS_UNIT_BRANCH
-ready-flip.sh flip --flight
-request-reviewer.sh --copilot 5
-tasks-pr-sync.sh demo
-step-record.sh new-run
-resolve-steps.sh pre-ci
-EOF
-
-echo "### a declared line beside a started suite runs no script"
-printf 'x\n' >"$WT/scripts/mine.sh"
-printf 'x\n' >"$WT/scripts/MINE.SH"
+VIA="launchit $INST/scripts/detached-run.sh start -- make lint"
+ROUTED="$INST/scripts/compute-route.sh -- $INST/scripts/detached-run.sh start -- make lint"
 printf 'x\n' >"$WT/build/job"
-printf 'x\n' >"$WT/build/c:d"
 printf 'x\n' >"$WT/build/detached-run.sh"
 printf 'x\n' >"$WT/scripts/detached-run.sh"
-under "$(acting beside "bash <path>;python3 <path>;python3 -m <word>;runit <path>;make <word>;$DECL")"
-assert_allow "a check that names no file, then the start" "make check && $LINE" Bash "$WT"
-assert_allow "the start, then a check that names no file" "$LINE && make check" Bash "$WT"
+under "$(acting beside "make check;runit <path>;bash <path>;launchit <word>;$VIA;$ROUTED;$DECL")"
 while IFS= read -r call; do
-  assert_allow "alone: $call" "$call" Bash "$WT"
-  assert_defer "a started suite, then $call" "$LINE && $call" Bash "$WT"
-  assert_defer "$call, then the start" "$call && $LINE" Bash "$WT"
+  name=${call//"$CACHE"/<cache>}
+  assert_allow "passes: ${name//"$CORPUS_BOX"/<box>}" "$call" Bash "$WT"
 done <<EOF
-bash scripts/ok.sh
-bash scripts/mine.sh
-bash scripts/MINE.SH
-bash build/job
-python3 build/job
-python3 build/job:3
-python3 -m job
+$LINE
+$LINE 2>&1
+$LINE && $STATUS
+$STATUS && $LINE
+$LINE && sh $STATUS
+$LINE && git log -1
+git status && $LINE
+cd $WT && $LINE
+make check && $PUSH
+make check && $COMMIT
+EOF
+alone_only <<EOF
+$PUSH
+$COMMIT
+git add f
+git fetch origin
+mkdir build/n
+make check
+launchit word
 runit build/job
-make S=ready-flip.sh
-make S=READY-FLIP.SH
-make S=a:ready-flip.sh
-make S=f
-runit build/job:3
-runit build/c:d
-runit build/detached-run.sh
-bash build/detached-run.sh
+bash build/job
+bash scripts/ok.sh
+bats tests/ok.bats
+mise run check
+$INST/scripts/converge-sync-main.sh
+$INST/scripts/worker-branch-sync.sh push --force-with-lease=$CORPUS_UNIT_BRANCH:0123456789012345678901234567890123456789 --force-if-includes
+$INST/scripts/worker-branch-sync.sh reset origin/$CORPUS_UNIT_BRANCH
+$INST/scripts/ready-flip.sh flip --flight
+$INST/scripts/request-reviewer.sh --copilot 5
+$INST/scripts/tasks-pr-sync.sh demo
+$INST/scripts/step-record.sh new-run
+sh $INST/scripts/step-record.sh new-run
+$INST/scripts/resolve-steps.sh pre-ci
+$INST/scripts/base-merge-test.sh --help
 $INST/scripts/compute-route.sh -- git status
 EOF
+assert_defer "two starts" "$LINE && $LINE" Bash "$WT"
+assert_allow "a check, then a step-context export" "make check && export PLANWRIGHT_STEP_POINT=pre-ci" Bash "$WT"
+assert_defer "the start, then a step-context export" "$LINE && export PLANWRIGHT_STEP_POINT=pre-ci" Bash "$WT"
 
-echo "### a declared line that starts a run through another program"
-VIA="launchit $INST/scripts/detached-run.sh start -- make lint"
-under "$(acting via "$VIA;runit <path> <word>;make <word>;$DECL")"
+echo "### a declared line that names the detached starter in any word is a start"
 while IFS= read -r call; do
   name=${call//"$CACHE"/<cache>}
   assert_allow "alone: $name" "$call" Bash "$WT"
-  assert_allow "with a check that names no file: $name" "make check && $call" Bash "$WT"
+  assert_allow "with a read: $name" "$call && git log -1" Bash "$WT"
   assert_defer "with the commit: $name" "$call && $COMMIT" Bash "$WT"
-  assert_defer "a started suite, then $name" "$LINE && $call" Bash "$WT"
-  assert_defer "$name, then the start" "$call && $LINE" Bash "$WT"
+  assert_defer "with a check: $name" "$call && make check" Bash "$WT"
+  assert_defer "with a repository script: $name" "bash scripts/ok.sh && $call" Bash "$WT"
+  assert_defer "with the start: $name" "$LINE && $call" Bash "$WT"
 done <<EOF
 $VIA
-runit build/detached-run.sh start
+$ROUTED
+runit scripts/detached-run.sh
+bash build/detached-run.sh
+EOF
+
+echo "### the review state's calls beside a started suite"
+mkdir -p "$CORPUS_BOX/home/.claude/scripts"
+STATE_CALL=$CORPUS_BOX/home/.claude/scripts/review-state.sh
+printf '#!/bin/sh\n' >"$STATE_CALL"
+chmod +x "$STATE_CALL"
+HOOK_ENV+=("HOME=$CORPUS_BOX/home")
+alone_only <<EOF
+$STATE_CALL sessions
 EOF
 
 echo "### without a start, a declared line keeps its verdict"
+printf 'x\n' >"$WT/scripts/mine.sh"
 under "$(acting nostart "mylint <path>;runit <path>;bash <path>;make <word>;$DECL")"
 while IFS='|' read -r want call; do
   "assert_$want" "$call" "$call" Bash "$WT"
@@ -284,9 +293,8 @@ allow|mylint scripts/mine.sh && make check
 allow|runit build/job && $COMMIT
 allow|make S=other.sh && $COMMIT
 allow|bash scripts/ok.sh && $PUSH
-allow|mylint scripts/detached-run.sh && bash scripts/ok.sh
-allow|bash scripts/ok.sh && mylint scripts/detached-run.sh
-allow|mylint scripts/detached-run.sh && $COMMIT
+allow|make check && bash scripts/ok.sh && $COMMIT
+allow|$STATUS && make check
 defer|bash build/job && $PUSH
 defer|mylint ../x
 defer|mylint .claude/planwright.yml
@@ -331,12 +339,30 @@ fixture_git -C "$MIX" update-ref refs/remotes/origin/main HEAD
 fixture_git -C "$MIX" checkout -q -b planwright/demo/task-9
 MIX=$(cd "$MIX" && pwd -P)
 printf '%s\n' "policy=own-branch" "unit_branch=planwright/demo/task-9" "worktree_root=$MIX" "pr_base=origin/main" \
-  "check_commands=$DECL" "audit_log_home=$(cd -P -- "$STATE/mix.audit" && pwd -P)" >"$STATE/mix.record"
-under "$STATE/mix.record"
-assert_allow "the start line in a mix worktree" "$LINE" Bash "$MIX"
-assert_allow "mix format alone" "mix format" Bash "$MIX"
-assert_defer "mix format, then the start" "mix format && $LINE" Bash "$MIX"
-assert_defer "the start, then mix format" "$LINE && mix format" Bash "$MIX"
+  "audit_log_home=$(cd -P -- "$STATE/mix.audit" && pwd -P)" >"$STATE/mix.base"
+# mix_rows <tree> <declarations> <call>...
+mix_rows() {
+  local tree=$1 call
+  {
+    cat "$STATE/mix.base"
+    printf 'check_commands=%s\n' "$2"
+  } >"$STATE/mix.record"
+  shift 2
+  under "$STATE/mix.record"
+  assert_allow "$tree: the start line" "$LINE" Bash "$MIX"
+  for call in "$@"; do
+    assert_allow "$tree: $call alone" "$call" Bash "$MIX"
+    assert_defer "$tree: the start, then $call" "$LINE && $call" Bash "$MIX"
+    assert_defer "$tree: $call, then the start" "$call && $LINE" Bash "$MIX"
+  done
+}
+# The stack's own declarations, as the guard catalog ships them.
+STACK=$(sed -n 's/^ *worker_checks: "\(mix test;.*\)"$/\1/p' "$REPO_ROOT/config/guard-catalog.yaml")
+[ -n "$STACK" ] || fail "fixture: the catalog declares no mix checks"
+mix_rows "the base's tree, nothing else declared" "$DECL" "mix format" "mix test" "mix deps.get"
+mix_rows "the base's tree, the stack declared" "$STACK;$DECL" "mix test" "mix test test/a_test.exs" "mix deps.get"
+printf 'defmodule A do\nend\n' >"$MIX/a.ex"
+mix_rows "a changed tree, the stack declared" "$STACK;$DECL" "mix test" "mix test test/a_test.exs" "mix deps.get"
 
 echo "### the profile's deny block is read first"
 REAL_HOOK=$HOOK
