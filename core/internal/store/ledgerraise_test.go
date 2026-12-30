@@ -840,6 +840,34 @@ func TestARequestWaitsForTheNextOnItsProgramsName(t *testing.T) {
 	}
 }
 
+// REQ-E1.14: the item that raised a request to a mission control now ended
+// waits with the request, and reaches the next one to take the program's name.
+func TestWhatRaisedARequestWaitsWithIt(t *testing.T) {
+	s, ctx, rt := desk(t), t.Context(), routing("hub")
+	p := people{t, s}
+	p.mc("hubmc", "hub")
+	if err := s.LaunchSession(ctx, Session{ID: "mc2", Type: missionControl, Program: "alpha"}, Launch{Launcher: "hubmc"}); err != nil {
+		t.Fatal(err)
+	}
+	raised := "request:" + s.types(t, "mc2", "Rename it.").ID
+	fake(s).Advance(timer)
+	s.raises(t)
+	reaches := func(session string) {
+		t.Helper()
+		fake(s).Advance(redeliver)
+		if to := s.delivered(t, rt)[raised]; to != session {
+			t.Errorf("what raised the request goes to %q, not %q", to, session)
+		}
+	}
+	reaches("mc2")
+	if err := errors.Join(s.Collect(ctx, "mc"), s.Collect(ctx, "mc2")); err != nil {
+		t.Fatal(err)
+	}
+	reaches("")
+	p.attended("mc3", missionControl)
+	reaches("mc3")
+}
+
 // REQ-E1.14: what an ended mission control held of another program is with that
 // program's name, held or not, whichever program the mission control was of.
 func TestAnEndedMissionControlLeavesEachProgramItsOwn(t *testing.T) {
