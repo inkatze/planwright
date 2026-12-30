@@ -44,6 +44,16 @@ named() {
   ' "$1"
 }
 
+# flowed <file>: whether a line of the file opens a flow mapping or list. The
+# config reader takes each of its lines alone, so a value in it may be cut.
+flowed() {
+  awk -v bom="$bom" '
+    index($0, bom) == 1 { $0 = substr($0, length(bom) + 1) }
+    /^(---)?[ \t]*[[{]/ { found = 1; exit }
+    END { exit !found }
+  ' "$1"
+}
+
 # unread <reason>: the layers cannot be read. The option is refused only where
 # a layer file of the primary checkout, this one or the adopter names it, or
 # cannot be read itself.
@@ -57,13 +67,16 @@ unread() {
   exit 0
 }
 
-# valued <layer> <file>: refuse where the file names the option and the config
-# reader found no value for it in that layer, not even an empty one.
+# valued <layer> <file>: refuse where the file names the option and holds a
+# flow mapping or list, or the config reader found no value for the option in
+# that layer, not even an empty one.
 valued() {
+  named "$2" || return 0
+  ! flowed "$2" || refuse "is named in the $1 layer beside a flow mapping or list, which is not read"
   case $NL$layers in
     *"$NL$1$TAB"*) return 0 ;;
   esac
-  ! named "$2" || refuse "is not set by a plain \`full_suite_command:\` line in the $1 layer, which names it (a comment may, on a line of its own)"
+  refuse "is not set by a plain \`full_suite_command:\` line in the $1 layer, which names it (a comment may, on a line of its own)"
 }
 
 script_dir=$(cd -- "$(dirname -- "$0")" && pwd -P) || exit 2
@@ -115,7 +128,16 @@ if [ -n "$primary" ]; then
   [ "$found" = "$primary/.claude" ] || unread "the repository's layers do not resolve"
   [ ! -d "$found" ] || [ -x "$found" ] || unread "a layer directory cannot be searched"
 fi
-[ ! -d "$adopter" ] || [ -x "$adopter" ] || unread "the adopter layer's directory cannot be searched"
+# A folder below one that cannot be searched looks absent, so the nearest one
+# that is there answers.
+dir=$adopter
+while [ -n "$dir" ] && [ ! -d "$dir" ]; do
+  case $dir in
+    */*) dir=${dir%/*} ;;
+    *) dir='' ;;
+  esac
+done
+[ -z "$dir" ] || [ -x "$dir" ] || refuse "cannot be read: the adopter layer's directory cannot be searched"
 
 # Without a primary checkout (a worktree of a bare repository) no repository
 # layer exists, and an adopter value is refused below as anywhere.
@@ -148,7 +170,6 @@ case $layer in
 esac
 case $value in
   *[[:cntrl:]]*) refuse "in the $layer layer holds a control character" ;;
-  *,) refuse "in the $layer layer ends in a comma, as a line of a flow mapping does" ;;
 esac
 
 n=0

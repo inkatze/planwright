@@ -356,9 +356,9 @@ flow|{worker_stack_checks: false,\\nworker_base_merge: allow, full_suite_command
 flow|{worker_stack_checks: false,\\nfull_suite_command: make check,\\nworker_base_merge: allow}
 flow|{worker_stack_checks: false,\\nfull_suite_command: make check, worker_base_merge: allow\\n, b: 2}
 flow|{worker_base_merge: allow,\\nfull_suite_command: make\\ncheck, a: b}
-flow|--- {worker_base_merge: allow,\\nfull_suite_command: make check\\n}
-flow|${bom}{worker_base_merge: allow,\\nfull_suite_command: make check\\n}
-flow|  [a,\\nfull_suite_command: make check\\n]
+flow|--- {worker_base_merge: allow,\\nfull_suite_command: make check\\n, b: 2}
+flow|${bom}{worker_base_merge: allow,\\nfull_suite_command: make check\\n, b: 2}
+flow|  [a,\\nfull_suite_command: make check\\n, b: 2]
 flow|{a: 5", b: "x # y", full_suite_command: make check}
 plain|worker_stack_checks: false # full_suite_command
 flow|{worker_stack_checks: false} # full_suite_command unset
