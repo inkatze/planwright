@@ -291,18 +291,23 @@ func TestWhatADeadWorkerStartedIsEnded(t *testing.T) {
 }
 
 // REQ-F1.5: what a dead worker left running is ended with the system's own
-// program in its group, whose environment macOS does not show.
+// program below it. macOS does not show that one's environment, so there it may
+// be another worker's, and the leftover is named and runs on.
 func TestALeftoverIsEndedWithTheSystemProgramItRuns(t *testing.T) {
 	s, over := start(t, t.TempDir(), "w1", alone), start(t, t.TempDir(), "w1", "system")
 	s.exit(t)
 	e, w := ender(s, over)
+	var want []int
+	if runtime.GOOS == "darwin" {
+		want = over.pids[:1]
+	}
 	left, err := e.End(t.Context(), "w1", []store.Process{s.record})
-	if err != nil || len(left) != 0 || len(w.foul) != 0 {
-		t.Errorf("left %v, signalled %v too, %v", left, w.foul, err)
+	if err != nil || !slices.Equal(pidsOf(left), want) || len(w.foul) != 0 {
+		t.Errorf("left %v, want %v, signalled %v too, %v", pidsOf(left), want, w.foul, err)
 	}
 	for _, id := range over.ids {
-		if alive(id) {
-			t.Errorf("%d outlived the collection", id.PID)
+		if alive(id) != (want != nil) {
+			t.Errorf("%d runs: %t, want %t", id.PID, alive(id), want != nil)
 		}
 	}
 }
@@ -598,11 +603,11 @@ func TestWhoseAProcessIs(t *testing.T) {
 		"what carries its handle in such a server, under one nobody can read": {
 			all: []proc.Info{info(300, 1, 300, time.Hour), info(301, 300, 301, time.Minute), info(302, 301, 302, time.Minute)}, markers: map[int]string{300: "w1", 302: "w1"}, unsure: []int{300},
 		},
-		"one it started, with others in its group nobody can read": {
-			all: []proc.Info{info(300, 1, 300, time.Hour), info(301, 300, 300, time.Minute), info(302, 301, 300, time.Minute)}, markers: map[int]string{300: "w1"}, ours: []int{300, 301, 302},
+		"one it started, with others in its group nobody can read, which may be another worker's": {
+			all: []proc.Info{info(300, 1, 300, time.Hour), info(301, 300, 300, time.Minute), info(302, 301, 300, time.Minute)}, markers: map[int]string{300: "w1"}, unsure: []int{300},
 		},
 		"the same, and what started after the worker was last seen": {
-			all: []proc.Info{info(300, 1, 300, time.Hour), info(301, 300, 300, time.Minute), info(303, 1, 303, -time.Minute)}, markers: map[int]string{300: "w1", 303: "w1"}, ours: []int{300, 301, 303},
+			all: []proc.Info{info(300, 1, 300, time.Hour), info(301, 300, 300, time.Minute), info(303, 1, 303, -time.Minute)}, markers: map[int]string{300: "w1", 303: "w1"}, unsure: []int{300, 303},
 		},
 		"the same, where a session runs under one of them": {
 			all:     []proc.Info{info(300, 1, 300, time.Hour), info(301, 300, 300, time.Minute), info(302, 301, 302, time.Minute)},
@@ -617,6 +622,10 @@ func TestWhoseAProcessIs(t *testing.T) {
 		"the same, where one with no handle does": {
 			all: []proc.Info{info(300, 1, 300, time.Hour), info(301, 300, 300, time.Minute), info(302, 301, 300, time.Minute)}, markers: map[int]string{300: "w1", 302: ""}, unsure: []int{300},
 		},
+		"one it started, with one nobody can read in the group of a leader that has exited": {
+			all:     []proc.Info{info(300, 1, 300, time.Hour), {PID: 301, Start: "s301", PPID: 300, PGID: 301, Zombie: true}, info(302, 301, 301, time.Minute)},
+			markers: map[int]string{300: "w1"}, unsure: []int{300},
+		},
 		"one it started, with one in a third group nobody can read": {
 			all: []proc.Info{info(300, 1, 300, time.Hour), info(301, 300, 90, time.Minute)}, markers: map[int]string{300: "w1"}, unsure: []int{300},
 		},
@@ -628,21 +637,21 @@ func TestWhoseAProcessIs(t *testing.T) {
 		},
 		"one it started, above one told to end with one in that one's group nobody can read": {
 			all:     []proc.Info{info(300, 1, 300, time.Hour), info(200, 300, 200, time.Minute), info(201, 200, 200, time.Minute)},
-			markers: map[int]string{200: "w1", 300: "w1"}, ours: []int{200, 201, 300},
+			markers: map[int]string{200: "w1", 300: "w1"}, unsure: []int{200, 300},
 		},
 		"one it started, above one told to end that is left for one nobody can read": {
 			all:     []proc.Info{info(300, 1, 300, time.Hour), info(200, 300, 200, time.Minute), info(201, 200, 200, time.Minute)},
 			markers: map[int]string{200: "", 300: "w1"}, unsure: []int{200, 300},
-			why: map[int]string{200: "pid 201 under it ", 300: "pid 200 under it "},
+			why: map[int]string{200: "pid 201 under it ", 300: "pid 201 under it "},
 		},
 		"the same, with one in its own group between them": {
 			all: []proc.Info{info(300, 1, 300, time.Hour), info(301, 300, 300, time.Minute), info(200, 301, 200, time.Minute),
 				info(201, 200, 200, time.Minute)},
 			markers: map[int]string{200: "", 300: "w1"}, unsure: []int{200, 300},
-			why: map[int]string{200: "pid 201 under it ", 300: "pid 200 under it "},
+			why: map[int]string{200: "pid 201 under it ", 300: "pid 301 under it "},
 		},
 		"one told to end that carries the handle, with one in its group nobody can read": {
-			all: []proc.Info{info(200, 1, 200, time.Hour), info(201, 200, 200, time.Minute)}, markers: map[int]string{200: "w1"}, ours: []int{200, 201},
+			all: []proc.Info{info(200, 1, 200, time.Hour), info(201, 200, 200, time.Minute)}, markers: map[int]string{200: "w1"}, unsure: []int{200},
 		},
 		"the same, where it does not carry the handle": {
 			all: []proc.Info{info(200, 1, 200, time.Hour), info(201, 200, 200, time.Minute)}, unsure: []int{200},

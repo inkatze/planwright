@@ -477,16 +477,14 @@ func shown(host proc.Host, all []proc.Info, handle string, recorded []store.Proc
 	return out
 }
 
-// foreign says what is against ending under, which may be a server, because of p
-// below it, "" for nothing. parent started p, handles are the ones the worker's
-// carry, and its says that something shows p to be the worker's, or that p has
-// exited. A session opened in a server leads a group, so where under carries the
-// worker's handle, what cannot be read and is in its parent's group is taken for
-// a part of that one.
-func foreign(host proc.Host, under, parent, p proc.Info, handle string, handles []string, others map[proc.ID]bool, kept map[int]bool, its bool) string {
+// foreign says what is against ending a process that may be a server because of p
+// below it, "" for nothing. handles are the ones the worker's carry, and its says
+// that something shows p to be the worker's, or that p has exited. The group of
+// one that cannot be read shows nothing: a worker may be started in the group of
+// the process that starts it.
+func foreign(host proc.Host, p proc.Info, handle string, handles []string, others map[proc.ID]bool, kept map[int]bool, its bool) string {
 	leads := "leads a process group of its own"
 	marker, read := host.Env(p.PID, HandleVar)
-	top, _ := host.Env(under.PID, HandleVar)
 	switch {
 	case !slices.Contains(handles, marker):
 		return "carries another worker's handle"
@@ -498,8 +496,6 @@ func foreign(host proc.Host, under, parent, p proc.Info, handle string, handles 
 		return "is a program's runner or loop, or belongs to one"
 	case !read && p.PGID == p.PID:
 		return "cannot be read and " + leads
-	case !read && p.PGID == parent.PGID && handle != "" && top == handle:
-		return ""
 	case !read:
 		return "cannot be read"
 	case marker != handle:
@@ -596,7 +592,7 @@ func belonging(host proc.Host, all []proc.Info, handle string, recorded []store.
 	holding := shared(all, children, func(p proc.Info) bool {
 		return !kept[p.PID] && mayBeShared(host, p, handle, recorded)
 	}, func(under, p proc.Info) string {
-		return foreign(host, under, byPID[p.PPID], p, handle, handles, others, kept, b.line[under.PID] || p.Zombie || its[p.PID])
+		return foreign(host, p, handle, handles, others, kept, b.line[under.PID] || p.Zombie || its[p.PID])
 	})
 	left := within(all, children, recorded, func(p proc.Info) bool { return holding[p.PID] != "" })
 	maps.Copy(holding, belowExited(all, byPID, holding, left))
