@@ -201,6 +201,8 @@ STATUS="$INST/scripts/detached-run.sh status $CORPUS_SCRATCH/detached-run.abc123
 assert_allow "a started suite, then a run's status" "$LINE && $STATUS" Bash "$WT"
 assert_allow "a started suite, then a read" "$LINE && git log -1" Bash "$WT"
 assert_allow "a cd into the worktree, then the start" "cd $WT && $LINE" Bash "$WT"
+assert_allow "a step-context export, then a step script" \
+  "export PLANWRIGHT_STEP_POINT=pre-ci && $INST/scripts/step-record.sh new-run" Bash "$WT"
 assert_defer "a step-context export, then the start" "export PLANWRIGHT_STEP_POINT=pre-ci && $LINE" Bash "$WT"
 while IFS= read -r call; do
   name=${call%% *}
@@ -215,12 +217,17 @@ worker-branch-sync.sh reset origin/$CORPUS_UNIT_BRANCH
 ready-flip.sh flip --flight
 request-reviewer.sh --copilot 5
 tasks-pr-sync.sh demo
+step-record.sh new-run
+resolve-steps.sh pre-ci
 EOF
 
 echo "### a declared line beside a started suite runs no script"
 printf 'x\n' >"$WT/scripts/mine.sh"
 printf 'x\n' >"$WT/scripts/MINE.SH"
 printf 'x\n' >"$WT/build/job"
+printf 'x\n' >"$WT/build/c:d"
+printf 'x\n' >"$WT/build/detached-run.sh"
+printf 'x\n' >"$WT/scripts/detached-run.sh"
 under "$(acting beside "bash <path>;python3 <path>;python3 -m <word>;runit <path>;make <word>;$DECL")"
 assert_allow "a check that names no file, then the start" "make check && $LINE" Bash "$WT"
 assert_allow "the start, then a check that names no file" "$LINE && make check" Bash "$WT"
@@ -239,7 +246,28 @@ python3 -m job
 runit build/job
 make S=ready-flip.sh
 make S=READY-FLIP.SH
+make S=a:ready-flip.sh
+make S=f
+runit build/job:3
+runit build/c:d
+runit build/detached-run.sh
+bash build/detached-run.sh
 $INST/scripts/compute-route.sh -- git status
+EOF
+
+echo "### a declared line that starts a run through another program"
+VIA="launchit $INST/scripts/detached-run.sh start -- make lint"
+under "$(acting via "$VIA;runit <path> <word>;make <word>;$DECL")"
+while IFS= read -r call; do
+  name=${call//"$CACHE"/<cache>}
+  assert_allow "alone: $name" "$call" Bash "$WT"
+  assert_allow "with a check that names no file: $name" "make check && $call" Bash "$WT"
+  assert_defer "with the commit: $name" "$call && $COMMIT" Bash "$WT"
+  assert_defer "a started suite, then $name" "$LINE && $call" Bash "$WT"
+  assert_defer "$name, then the start" "$call && $LINE" Bash "$WT"
+done <<EOF
+$VIA
+runit build/detached-run.sh start
 EOF
 
 echo "### without a start, a declared line keeps its verdict"
@@ -256,6 +284,9 @@ allow|mylint scripts/mine.sh && make check
 allow|runit build/job && $COMMIT
 allow|make S=other.sh && $COMMIT
 allow|bash scripts/ok.sh && $PUSH
+allow|mylint scripts/detached-run.sh && bash scripts/ok.sh
+allow|bash scripts/ok.sh && mylint scripts/detached-run.sh
+allow|mylint scripts/detached-run.sh && $COMMIT
 defer|bash build/job && $PUSH
 defer|mylint ../x
 defer|mylint .claude/planwright.yml
@@ -267,6 +298,7 @@ RECORDER=$INST/scripts/worker-session-record.sh
 ln "$RECORDER" "$INST/scripts/linked.sh" || exit 1
 under "$(acting recorder 'mise exec -- <word>...;make <word>')"
 assert_allow "a declared line that names no recorder" "make S=other.sh" Bash "$WT"
+assert_allow "the runner line with another program" "mise exec -- other-tool.sh write x" Bash "$WT"
 assert_allow "path" "$RECORDER path $WT" Bash "$WT"
 assert_allow "path through sh" "sh $RECORDER path $WT" Bash "$WT"
 while IFS= read -r call; do
@@ -288,6 +320,23 @@ $INST/scripts/linked.sh write $WT
 mise exec -- worker-session-record.sh write x
 make S=worker-session-record.sh
 EOF
+
+echo "### a mix run beside a started suite"
+MIX=$CORPUS_BOX/mix
+mkdir -p "$MIX" "$STATE/mix.audit"
+fixture_git init -q -b main "$MIX"
+printf 'defmodule M.MixProject do\nend\n' >"$MIX/mix.exs"
+fixture_git -C "$MIX" add -A && fixture_git -C "$MIX" commit -q -m base || exit 1
+fixture_git -C "$MIX" update-ref refs/remotes/origin/main HEAD
+fixture_git -C "$MIX" checkout -q -b planwright/demo/task-9
+MIX=$(cd "$MIX" && pwd -P)
+printf '%s\n' "policy=own-branch" "unit_branch=planwright/demo/task-9" "worktree_root=$MIX" "pr_base=origin/main" \
+  "check_commands=$DECL" "audit_log_home=$(cd -P -- "$STATE/mix.audit" && pwd -P)" >"$STATE/mix.record"
+under "$STATE/mix.record"
+assert_allow "the start line in a mix worktree" "$LINE" Bash "$MIX"
+assert_allow "mix format alone" "mix format" Bash "$MIX"
+assert_defer "mix format, then the start" "mix format && $LINE" Bash "$MIX"
+assert_defer "the start, then mix format" "$LINE && mix format" Bash "$MIX"
 
 echo "### the profile's deny block is read first"
 REAL_HOOK=$HOOK
