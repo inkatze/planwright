@@ -109,10 +109,15 @@ stops when it no longer holds:
 1. It ends what is left of the worker's process group and every process that
    carries the worker's handle in its environment. A runner or loop recorded
    for a program is left. So is a process another worker's runs under, such as
-   a terminal multiplexer, with all below it: it is named, as one that will
-   not end is, and the collection stops there. A process that was told to end
-   and still runs when the pass stops is recorded as the worker's, and the next
-   pass ends it by the same rules. Before each round of signals the core asks
+   a terminal multiplexer, and another session's own process that carries the
+   worker's handle or none, each with all below it but the worker's recorded
+   process: it is named, as one that will not end is, and the collection stops
+   there. A process that only its handle shows to be the worker's, being neither
+   below the recorded process nor in its group, is left the same way while
+   anything below it does not carry that handle, cannot be read, or is a
+   program's runner or loop. A process that was told to end and still runs when
+   the pass stops is recorded as the worker's, and the next pass ends it by the
+   same rules. Before each round of signals the core asks
    again whether the worker is the one it judged, and sends none when it is not
    or that cannot be told. A process that started since the judgement is left
    and named: it may be the worker started again under its handle.

@@ -61,7 +61,7 @@ func newYard(t *testing.T, r *repo, ws ...*started) *yard {
 		}
 	})
 	e, w := ender(ws...)
-	e.Kept = Kept(s)
+	e.Kept, e.Sessions = Kept(s), Recorded(s)
 	y := &yard{t: t, s: s, host: w, clock: at, home: t.TempDir(), dir: dir}
 	y.trees = &looked{Trees: &Trees{Host: w, Clock: at, Limit: time.Minute}}
 	if r != nil {
@@ -505,6 +505,35 @@ func TestAWorkerThatWillNotEndIsNamedAndKept(t *testing.T) {
 	}
 	y.host.refuse[s.pids[1]] = false
 	y.one(store.Collected, "exited")
+}
+
+// REQ-F1.5: what carries a finished worker's handle and is not shown to be its
+// alone is named and left: a server sessions of others run in, and another
+// session's own process, which carries the handle of the worker that launched it.
+func TestWhatIsNotTheWorkersAloneIsLeft(t *testing.T) {
+	r := newRepo(t)
+	s, server, runner := start(t, t.TempDir(), "w", alone), start(t, t.TempDir(), "w", "bare"), start(t, t.TempDir(), "w", alone)
+	y := newYard(t, &r, s, server, runner)
+	y.worker("w", "mc", r.worktree, s)
+	y.worker("v", "mc", "", runner)
+	s.exit(t)
+	got := y.pass()
+	if len(got) != 1 || got[0].Outcome != store.LeftAlone {
+		t.Fatalf("logged %+v", got)
+	}
+	for _, id := range slices.Concat(server.ids, runner.ids) {
+		if !alive(id) || len(y.host.sent[id]) != 0 {
+			t.Errorf("pid %d was sent %v", id.PID, y.host.sent[id])
+		}
+	}
+	for _, pid := range []int{server.pids[0], runner.pids[0]} {
+		if !strings.Contains(got[0].Reason, "pid "+strconv.Itoa(pid)+" ") {
+			t.Errorf("pid %d is not named: %s", pid, got[0].Reason)
+		}
+	}
+	if !present(r.worktree) || y.state("w") != store.LiveState || y.state("v") != store.LiveState {
+		t.Error("the worker was collected")
+	}
 }
 
 // REQ-F1.5: also when the store takes no record of it.

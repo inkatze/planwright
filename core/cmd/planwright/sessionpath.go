@@ -177,7 +177,7 @@ func loopsOf(clk clock.Clock, s *store.Store) *sessions.Loops {
 }
 
 func enderOf(clk clock.Clock, s *store.Store) *sessions.Ender {
-	return &sessions.Ender{Host: proc.System{}, Clock: clk, Grace: endGrace, Kept: sessions.Kept(s)}
+	return &sessions.Ender{Host: proc.System{}, Clock: clk, Grace: endGrace, Kept: sessions.Kept(s), Sessions: sessions.Recorded(s)}
 }
 
 // moveLoops ends a program's processes of other installs, once the session

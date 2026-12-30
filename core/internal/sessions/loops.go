@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"slices"
 
 	"github.com/inkatze/planwright/core/internal/proc"
 	"github.com/inkatze/planwright/core/internal/store"
@@ -23,6 +24,16 @@ type Loops struct {
 func Kept(st *store.Store) func(context.Context) ([]store.Process, error) {
 	return func(ctx context.Context) ([]store.Process, error) {
 		return long(ctx, st, "")
+	}
+}
+
+// Recorded lists a store's running processes of sessions, for an Ender.
+func Recorded(st *store.Store) func(context.Context) ([]store.Process, error) {
+	return func(ctx context.Context) ([]store.Process, error) {
+		ps, err := st.Processes(ctx, store.ProcessQuery{Running: true})
+		return slices.DeleteFunc(ps, func(p store.Process) bool {
+			return p.Kind != store.ProcessSession && p.Kind != store.ProcessTold
+		}), err
 	}
 }
 
