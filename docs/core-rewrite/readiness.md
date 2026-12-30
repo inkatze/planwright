@@ -138,7 +138,7 @@ A core released before the offer and the range refuses a call carrying either
 as a usage error (exit 2), before it reads its switch. On that exit status the
 caller asks once more, without the offer and with a moved cadence as
 `cadence=fail`, and judges the answer as it would a first one, a live verdict
-included. No other exit status is asked again.
+included. No other failing exit status is asked again.
 
 While the switch is off, `judge` records whether the core agreed with the
 shell on each field it was given, prints `switch<TAB>off` and changes
