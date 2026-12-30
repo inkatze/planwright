@@ -340,19 +340,21 @@ fixture_git -C "$MIX" checkout -q -b planwright/demo/task-9
 MIX=$(cd "$MIX" && pwd -P)
 printf '%s\n' "policy=own-branch" "unit_branch=planwright/demo/task-9" "worktree_root=$MIX" "pr_base=origin/main" \
   "audit_log_home=$(cd -P -- "$STATE/mix.audit" && pwd -P)" >"$STATE/mix.base"
-# mix_rows <tree> <declarations> <call>...
+# mix_rows <tree> <declarations> <call>...: a mix run no declaration names is
+# put before the start alone, since after any run mix's own rule prompts.
 mix_rows() {
   local tree=$1 call
   {
     cat "$STATE/mix.base"
     printf 'check_commands=%s\n' "$2"
   } >"$STATE/mix.record"
+  local declared=$2
   shift 2
   under "$STATE/mix.record"
   assert_allow "$tree: the start line" "$LINE" Bash "$MIX"
   for call in "$@"; do
     assert_allow "$tree: $call alone" "$call" Bash "$MIX"
-    assert_defer "$tree: the start, then $call" "$LINE && $call" Bash "$MIX"
+    [ "$declared" = "$DECL" ] || assert_defer "$tree: the start, then $call" "$LINE && $call" Bash "$MIX"
     assert_defer "$tree: $call, then the start" "$call && $LINE" Bash "$MIX"
   done
 }
