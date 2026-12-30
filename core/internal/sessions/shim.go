@@ -517,6 +517,10 @@ func (d *desk) decide(ctx context.Context, home, registry, verb string, args []s
 		return d.refuse(err)
 	}
 	if err := d.export(ctx, home, worker, verb == verbRegister); err != nil {
+		if verb == verbRegister {
+			// No later look writes it after a last row that cannot be read.
+			return d.refuse(fmt.Errorf("the store has the worker %s, but the registry may have no line of this call, so register it again: %w", worker, err))
+		}
 		return d.refuse(fmt.Errorf("the store has the change, and the registry's line is written at a later call: %w", err))
 	}
 	return exitDone

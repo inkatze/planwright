@@ -24,7 +24,9 @@ through the core; any other goes to the shell body whole.
   read it. A line that could not be written is owed, and written by the next
   call that names the worker or the next look at the workers, unless the body
   has registered the worker since: that later line is taken in instead. A later
-  line that only repeats the row is an export cut short, and is finished.
+  line that only repeats the row is an export cut short, and is finished. After
+  a last row of the worker's that cannot be read only a register writes a line,
+  so a `register` that could not write its own says to register it again.
 - **A changed session path.** Each call that goes through the core first
   records this build's version of the session path. One that differs from the
   version on record ends the trial's window and turns a live switch off. The

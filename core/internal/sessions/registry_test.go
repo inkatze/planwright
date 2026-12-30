@@ -226,6 +226,45 @@ func TestATornRowKeepsTheLineDue(t *testing.T) {
 	}
 }
 
+// REQ-F1.1: a register whose line could not be written says to register the
+// worker again, which writes it also after a row that cannot be read. Any other
+// call's line is written at a later one, and it says so.
+func TestARegisterThatCouldNotFinishSaysToRegisterAgain(t *testing.T) {
+	b := newBooth(t)
+	b.turnOn()
+	b.want(0, "register", "w", "alpha")
+	root, only := b.shim.Root, t.TempDir()
+	body := fmt.Sprintf("#!/bin/sh\n[ \"$1\" = root ] || exit 2\nexec '%s' \"$@\"\n", filepath.Join(root, "scripts", FleetState+"-shell.sh"))
+	if err := errors.Join(os.Mkdir(filepath.Join(only, "scripts"), 0o700),
+		os.WriteFile(filepath.Join(only, "scripts", FleetState+"-shell.sh"), []byte(body), 0o700)); err != nil {
+		t.Fatal(err)
+	}
+	const again, later = "register it again", "written at a later call"
+	b.shim.Root = only
+	b.want(2, "amend", "w", "--name", "one")
+	if said := b.errs.String(); !strings.Contains(said, later) || strings.Contains(said, again) {
+		t.Errorf("an amend said %q", said)
+	}
+	b.shim.Root = root
+	b.sync()
+	if r := b.line(); r == nil || r.Name != "one" {
+		t.Errorf("after a later look the line is %+v", r)
+	}
+	b.put("10\tw\talpha\t-")
+	b.shim.Root = only
+	b.want(2, "register", "w", "alpha")
+	if said := b.errs.String(); !strings.Contains(said, again) || strings.Contains(said, later) {
+		t.Errorf("a register said %q", said)
+	}
+	b.shim.Root = root
+	b.sync("w")
+	b.want(0, "register", "w", "alpha")
+	b.sync()
+	if r := b.line(); r == nil || r.Closed {
+		t.Errorf("registered again, the line is %+v", r)
+	}
+}
+
 // REQ-F1.1: a register writes a line of its own also after a last row with no
 // newline, and leaves that row as it was.
 func TestARegisterAfterARowWithNoNewline(t *testing.T) {
