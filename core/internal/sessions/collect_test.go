@@ -593,14 +593,14 @@ func TestAWorkerRetiredBeforeALaterStepLosesNoError(t *testing.T) {
 			y.worker("w", "mc", dir, s)
 			s.exit(t)
 			n := 0
-			y.c.Sync = func(_ context.Context, only ...string) ([]string, error) {
-				if len(only) == 0 {
+			y.c.Sync = func(ctx context.Context, only ...string) ([]string, error) {
+				if len(only) > 0 {
+					n++
+				}
+				if len(only) == 0 || n != c.at {
 					return nil, nil
 				}
-				if n++; n != c.at {
-					return nil, nil
-				}
-				y.must(y.s.Retire(t.Context(), "w"))
+				y.must(y.s.Retire(ctx, "w"))
 				return only, nil
 			}
 			y.trees.then = func(n int, _ *Tree) {

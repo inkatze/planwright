@@ -568,6 +568,11 @@ func runsUnder(pid int, byPID map[int]proc.Info, sets ...map[int]bool) bool {
 	return false
 }
 
+// exitedUnknown says whether a process has exited and is none of the recorded.
+func exitedUnknown(p proc.Info, recorded []store.Process) bool {
+	return p.Zombie && !slices.ContainsFunc(recorded, func(r store.Process) bool { return r.ID == p.ID })
+}
+
 // belonging sorts out whose each process is. A worker's are the recorded
 // ones, the ones in a group a recorded one leads, the ones carrying the
 // worker's handle, the ones already known as its, and whatever any of these
@@ -650,12 +655,11 @@ func belonging(host proc.Host, all []proc.Info, handle string, recorded []store.
 		for _, p := range all {
 			switch {
 			case p.PGID != r.PGID || taken[p.PID] || p.Zombie || anothers(p) || left[p.PID]:
+			case led && head.Start != r.Start && !exitedUnknown(head, recorded):
+				// The number leads another's group now.
 			case led && head.Start != r.Start:
-				// The number leads another's group now. Once that leader has
-				// exited too, nothing else would name what runs in it.
-				if head.Zombie && !slices.ContainsFunc(recorded, func(r store.Process) bool { return r.ID == head.ID }) {
-					leave(p, fmt.Sprintf("only its process group speaks for it, and pid %d, which leads that, has exited and is not the one on record", head.PID))
-				}
+				// Nothing else would name what runs in it.
+				leave(p, fmt.Sprintf("only its process group speaks for it, and pid %d, which leads that, has exited and is not the one on record", head.PID))
 			case r.Kind == store.ProcessTold:
 				// It says nothing of what else was in its group.
 				leave(p, "only its process group speaks for it, that of one told to end")
