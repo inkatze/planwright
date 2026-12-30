@@ -622,34 +622,41 @@ func kindsOf(t *testing.T) []store.Kind {
 	return kinds
 }
 
-// REQ-C1.9: whatever kind of item the operator is left with has a line, and
-// only a prompt's asks for a yes.
+// REQ-C1.9: whatever kind of item the operator is left with has a line, pushed
+// to them or not, save news of a request, which waits for its push. Only a
+// prompt's asks for a yes.
 func TestEveryKindOfItemTheOperatorCanOwnHasALine(t *testing.T) {
 	t.Parallel()
 	for _, kind := range kindsOf(t) {
-		t.Run(string(kind), func(t *testing.T) {
-			t.Parallel()
-			f := newFixture(t)
-			db, err := sql.Open("sqlite", filepath.Join(f.dir, "core.db"))
-			f.must(err)
-			defer db.Close()
-			_, err = db.ExecContext(t.Context(), `INSERT INTO inbox_items (id,kind,program,source,owner,body,at,pushed,refers)
-				VALUES ('it',?,'alpha','core',?,'{}',1,1,?)`, kind, store.Operator, "acme/widgets#7"+head)
-			f.must(err)
-			got := f.lines(unjoined{})
-			if why, never := neverTheOperators[kind]; never {
-				if len(got) != 0 {
-					t.Errorf("%s, and has the lines %q", why, got)
+		for _, pushed := range []sql.NullInt64{{}, {Int64: 1, Valid: true}} {
+			t.Run(fmt.Sprintf("%s, pushed %t", kind, pushed.Valid), func(t *testing.T) {
+				t.Parallel()
+				f := newFixture(t)
+				db, err := sql.Open("sqlite", filepath.Join(f.dir, "core.db"))
+				f.must(err)
+				defer db.Close()
+				_, err = db.ExecContext(t.Context(), `INSERT INTO inbox_items (id,kind,program,source,owner,body,at,pushed,refers)
+					VALUES ('it',?,'alpha','core',?,'{}',1,?,?)`, kind, store.Operator, pushed, "acme/widgets#7"+head)
+				f.must(err)
+				got := f.lines(unjoined{})
+				why, never := neverTheOperators[kind]
+				if kind == store.KindOutcome && !pushed.Valid {
+					why, never = "a session is still to show it", true
 				}
-				return
-			}
-			if len(got) != 1 {
-				t.Fatalf("the operator's item of kind %s has the lines %q", kind, got)
-			}
-			if strings.Contains(got[0], "Your yes is needed") != (kind == store.KindPrompt) {
-				t.Errorf("an item of kind %s reads %q", kind, got[0])
-			}
-		})
+				if never {
+					if len(got) != 0 {
+						t.Errorf("%s, and has the lines %q", why, got)
+					}
+					return
+				}
+				if len(got) != 1 {
+					t.Fatalf("the operator's item of kind %s has the lines %q", kind, got)
+				}
+				if strings.Contains(got[0], "Your yes is needed") != (kind == store.KindPrompt) {
+					t.Errorf("an item of kind %s reads %q", kind, got[0])
+				}
+			})
+		}
 	}
 }
 
