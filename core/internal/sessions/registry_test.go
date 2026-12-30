@@ -269,7 +269,7 @@ func TestARegisterThatCouldNotFinishSaysToRegisterAgain(t *testing.T) {
 // newline, and leaves that row as it was.
 func TestARegisterAfterARowWithNoNewline(t *testing.T) {
 	for _, live := range []bool{false, true} {
-		for _, last := range []string{"10\tw\talpha\t-", "10\tv\talpha"} {
+		for _, last := range []string{"10\tw\talpha\t-", "10\tv\talpha", "10\tv\talpha\t-\x00\x00"} {
 			b := newBooth(t)
 			if live {
 				b.turnOn()

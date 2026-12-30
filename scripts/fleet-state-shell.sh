@@ -533,7 +533,8 @@ atomic_write() {
 
 # append_registry_row <row> — copy-append-rename one row onto the registry
 # under the caller's hold, so a concurrent reader sees only a complete file.
-# A last row with no newline gets one, so the new row is a line of its own.
+# A last row with no newline gets one, so the new row is a line of its own. The
+# newline is counted: a command substitution drops a NUL byte as it does one.
 # Returns 0 or 2; the temp is left in reg_tmp for the exit trap to clear.
 append_registry_row() {
   arr_rc=0
@@ -541,7 +542,7 @@ append_registry_row() {
   if [ -f "$registry" ]; then
     cat "$registry" >"$reg_tmp" || arr_rc=2
   fi
-  [ -z "$(tail -c 1 "$reg_tmp")" ] || printf '\n' >>"$reg_tmp" || arr_rc=2
+  [ ! -s "$reg_tmp" ] || [ "$(tail -c 1 "$reg_tmp" | wc -l)" -eq 1 ] || printf '\n' >>"$reg_tmp" || arr_rc=2
   [ "$arr_rc" != 0 ] || printf '%s\n' "$1" >>"$reg_tmp" || arr_rc=2
   [ "$arr_rc" != 0 ] || mv -f "$reg_tmp" "$registry" || arr_rc=2
   [ "$arr_rc" = 0 ] || rm -f "$reg_tmp" 2>/dev/null
