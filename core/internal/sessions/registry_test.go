@@ -226,6 +226,26 @@ func TestATornRowKeepsTheLineDue(t *testing.T) {
 	}
 }
 
+// REQ-F1.1: a register writes a line of its own also after a last row with no
+// newline, and leaves that row as it was.
+func TestARegisterAfterARowWithNoNewline(t *testing.T) {
+	for _, live := range []bool{false, true} {
+		for _, last := range []string{"10\tw\talpha\t-", "10\tv\talpha"} {
+			b := newBooth(t)
+			if live {
+				b.turnOn()
+			}
+			if err := os.WriteFile(filepath.Join(b.home, "registry"), []byte(last), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			b.want(0, "register", "w", "alpha")
+			if r := b.line(); r == nil || r.Closed || !strings.HasPrefix(b.text(), last+"\n") {
+				t.Errorf("live %t: the line is %+v, the registry:\n%s", live, r, b.text())
+			}
+		}
+	}
+}
+
 // REQ-H1.7: the body and the core give one answer over a row that cannot be
 // read, whichever of them decides.
 func TestATornRowIsAnsweredAlike(t *testing.T) {
