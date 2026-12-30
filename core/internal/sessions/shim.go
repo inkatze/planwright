@@ -426,12 +426,12 @@ const startSlack = 2 * time.Second
 
 // recorded is the process a worker's registry row names, written at the time
 // given, zero for one being written now. The row has a pid alone. One that is
-// gone is recorded as a process that no longer runs. One that started after
+// gone, reaped or not, is recorded as a process that no longer runs. One that started after
 // the row was written, and does not carry the worker's handle, is another
 // process or a clock was set: which cannot be told, and nil says so.
 func (d *desk) recorded(worker string, pid int, at time.Time) (*store.Process, error) {
 	in, err := d.Host.Read(pid)
-	if errors.Is(err, proc.ErrGone) {
+	if errors.Is(err, proc.ErrGone) || (err == nil && in.Zombie) {
 		return &store.Process{PID: pid, Start: unrecorded + worker, PGID: pid, Root: d.Root, Seen: time.Unix(0, 0)}, nil
 	}
 	if err != nil {

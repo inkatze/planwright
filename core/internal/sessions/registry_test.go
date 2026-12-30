@@ -11,6 +11,7 @@ import (
 	"syscall"
 	"testing"
 
+	"github.com/inkatze/planwright/core/internal/proc"
 	"github.com/inkatze/planwright/core/internal/store"
 )
 
@@ -282,6 +283,23 @@ func TestARegisterAfterARowWithNoNewline(t *testing.T) {
 				t.Errorf("live %t: the line is %+v, the registry:\n%s", live, r, b.text())
 			}
 		}
+	}
+}
+
+// REQ-F1.5: a process that has exited and is not reaped yet is recorded as one
+// that is gone, and as never seen to run.
+func TestAnExitedProcessIsRecordedAsGone(t *testing.T) {
+	b := newBooth(t)
+	b.turnOn()
+	s := start(t, t.TempDir(), "w", alone)
+	s.exit(t)
+	if in, err := (proc.System{}).Read(s.pids[0]); err != nil || !in.Zombie {
+		t.Fatalf("the process is %+v, %v", in, err)
+	}
+	b.want(0, "register", "w", "alpha", "--death-handle", process(s.pids[0]))
+	ps := b.worker("w").Processes
+	if len(ps) != 1 || ps[0].ID == s.ids[0] || ps[0].Seen.Unix() > 0 {
+		t.Errorf("recorded %+v", ps)
 	}
 }
 
