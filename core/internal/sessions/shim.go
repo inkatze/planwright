@@ -438,8 +438,8 @@ func (d *desk) exited(ctx context.Context, worker string, p store.Process) (*sto
 	return &p, nil
 }
 
-// gone is what a worker gets for a row's process that was gone when it was read,
-// or that is on record as something else than the worker's own.
+// gone makes the process that stands for one the row named. recorded and exited
+// say when it is given.
 func (d *desk) gone(worker string, pid int) store.Process {
 	return store.Process{PID: pid, Start: unrecorded + worker, PGID: pid, Root: d.Root, Seen: neverSeen}
 }
