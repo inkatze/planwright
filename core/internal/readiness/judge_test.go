@@ -26,6 +26,17 @@ type forgeFixture struct {
 	defaultErr error
 	heads      map[string]string
 	headErr    error
+	// files are the ledgers, by <commit>:<path>; one with no entry cannot be
+	// read, and a nil one is not there.
+	files map[string][]byte
+}
+
+func (f *forgeFixture) File(_ context.Context, repo, path, ref string) ([]byte, error) {
+	b, ok := f.files[ref+":"+path]
+	if repo != "acme/widgets" || !ok {
+		return nil, errors.New("unread")
+	}
+	return b, nil
 }
 
 // BranchHead names a branch's head commit, "head-of-<branch>" unless heads
@@ -143,7 +154,7 @@ func fixtures(branch string) (*forgeFixture, *storeFixture, *switchFixture, *Jud
 		approvals: map[string][]store.FlipApproval{},
 	}
 	sw := &switchFixture{}
-	j := &Judge{Forge: f, Store: s, Switch: sw, Settings: func(context.Context, *call.Session, Layer) (Config, error) { return Config{}, nil }}
+	j := &Judge{Forge: f, Store: s, Switch: sw, Settings: func(context.Context, *call.Session, Layer) (Config, error) { return Config{SpecRoot: "specs"}, nil }}
 	return f, s, sw, j
 }
 
@@ -238,6 +249,10 @@ func (countingReader) State(context.Context, string, string) (forge.State, error
 	return forge.State{}, nil
 }
 
+func (countingReader) File(context.Context, string, string, string) ([]byte, error) {
+	return nil, nil
+}
+
 func (countingReader) BranchHead(context.Context, string, string) (string, error) {
 	return "", nil
 }
@@ -281,7 +296,7 @@ func TestOffTheShadowObservesAndDecidesNothing(t *testing.T) {
 	if err != nil || live != SwitchOff || v.Conditions != nil {
 		t.Errorf("off: live %v, %+v, %v", live, v, err)
 	}
-	want := []liveswitch.Observation{{SessionType: call.HeadlessWorker, Differs: "cadence"}}
+	want := []liveswitch.Observation{{SessionType: call.HeadlessWorker, Differs: "cadence", Case: Comparison{Differs: "cadence", Kind: Flight, Since: headC + ".." + headC}}}
 	if !reflect.DeepEqual(sw.observed, want) || sw.program != "planwright" {
 		t.Errorf("observed %+v for program %q", sw.observed, sw.program)
 	}

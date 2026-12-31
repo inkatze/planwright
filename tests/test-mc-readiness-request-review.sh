@@ -95,7 +95,7 @@ READY_SPEC="state,ready flip,$FLIP_T require,pr-agent"
 POST_PR_GAP="cadence,gap,post-pr,incomplete,-"
 
 BOT_DUE="pending${tab}bot-review${tab}no PR-Agent run at 111111111111; request a review (scripts/request-reviewer.sh) on the draft, then wait for the run it fires"
-POST_PR_WAITS="; pending the bot review (PR-Agent) a review request fires, which a post-pr step may wait on"
+POST_PR_WAITS="; pending the bot review (PR-Agent), which a post-pr step may wait on"
 GREEN_RUN="check,PR-Agent,SUCCESS"
 
 # ---------------------------------------------------------------------------
@@ -152,6 +152,7 @@ walk_rows "draft, PR-Agent run pending" $DRAFT "$POST_PR_GAP" "check,PR-Agent,PE
 expect_rc "a draft whose PR-Agent run is still going is not flip-ready" 4
 case $(first_line) in "not-ready${tab}$H") ok "a running draft review opens not-ready" ;; *) fail "a running draft review opens '$(first_line)'" ;; esac
 expect_out "the running run is named" "fail${tab}check${tab}PR-Agent is PENDING"
+expect_out "the post-pr gap waits on no request" "fail${tab}cadence${tab}post-pr: no completion record"
 lacks "and no request token: one was made" "request-review${tab}"
 # shellcheck disable=SC2086
 walk_rows "draft, PR-Agent run in progress, nothing else owing" $DRAFT "check,PR-Agent,IN_PROGRESS"
@@ -254,6 +255,7 @@ expect_out "named a too-early flip" "fail${tab}flip${tab}PR-Agent was still runn
 walk_rows "ready, hand flip, run still running" $READY "check,PR-Agent,IN_PROGRESS" "born,PR-Agent,2026-11-18T00:42:23Z"
 expect_rc "a run a hand flip fired, still running, is not merge-ready" 4
 expect_out "named as the flip's own run" "fail${tab}check${tab}PR-Agent is IN_PROGRESS (run created 2026-11-18T00:42:23Z, after the flip"
+lacks "and as no missing review" "fail${tab}bot-review${tab}"
 # shellcheck disable=SC2086
 walk_rows "ready, no run yet" $READY
 expect_rc "a ready pull request with no PR-Agent run yet is not merge-ready" 4
@@ -291,12 +293,15 @@ walk_rows "ready, opt-out" $READY "check,PR-Agent,SKIPPED" "born,PR-Agent,2026-1
 expect_rc "a skipped run (the skip-pr-agent label) is the opt-out" 0
 
 # ---------------------------------------------------------------------------
-# A re-run after a fix round reviews the current head, but its check stays on
-# the commit the run was first fired at, so no PR-Agent check reaches the head.
+# A run a comment starts reviews the current head, but its check sits on another
+# commit, so no PR-Agent check reaches the head.
 # The run's own marker comment names the head instead.
 # ---------------------------------------------------------------------------
-MARK="botmark,github-actions[bot],4475.3,$H,success,2026-11-18T01:00:00Z"
-ATT="botattempt,4475.3,PR-Agent,2026-11-18T00:50:00Z,SUCCESS"
+# The run's marker with the review comment it posted, a row each.
+MARK_ROW="botmark,github-actions[bot],4475.3,$H,success,2026-11-18T01:00:00Z"
+MARK="$MARK_ROW
+botreview,github-actions[bot],2026-11-18T00:59:00Z"
+ATT="botattempt,4475.3,PR-Agent,2026-11-18T00:50:00Z,SUCCESS,issue_comment"
 NO_RUN="fail${tab}bot-review${tab}no PR-Agent run at 111111111111"
 marker_refused() { # marker_refused <label> <why> <row>...
   label=$1 why=$2
@@ -308,19 +313,19 @@ marker_refused() { # marker_refused <label> <why> <row>...
   expect_out "$label: the marker's refusal named" "$why"
 }
 # shellcheck disable=SC2086
-walk_rows "ready, re-run marker names the head" $READY "$MARK" "$ATT"
-expect_rc "a re-run whose marker names the current head is the bot review" 0
+walk_rows "ready, comment run's marker names the head" $READY "$MARK" "$ATT"
+expect_rc "a comment's run whose marker names the current head is the bot review" 0
 expect_eq "and reads ready" "ready${tab}$H"
 # shellcheck disable=SC2086
-walk_rows "ready, re-run marker beside a pre-flip check at the head" $READY "$MARK" "$ATT" "check,PR-Agent,SUCCESS" "born,PR-Agent,2026-11-18T00:40:10Z"
-expect_rc "a re-run's marker counts beside an older check at the head" 0
+walk_rows "ready, comment run's marker beside a pre-flip check at the head" $READY "$MARK" "$ATT" "check,PR-Agent,SUCCESS" "born,PR-Agent,2026-11-18T00:40:10Z"
+expect_rc "a comment run's marker counts beside an older check at the head" 0
 marker_refused "marker names an older head" "run marker 4475.3 names 222222222222, not the head" \
   "botmark,github-actions[bot],4475.3,2222222222222222222222222222222222222222,success,2026-11-18T01:00:00Z" "$ATT"
 marker_refused "marker names a prefix of the head" "run marker 4475.3 names 111111111111, not the head" \
   "botmark,github-actions[bot],4475.3,111111111111,success,2026-11-18T01:00:00Z" "$ATT"
-marker_refused "marker posted by a person" "run marker 4475.3 was posted by alice, not the PR-Agent workflow" \
+marker_refused "marker posted by a person" "run marker 4475.3 was last written by alice, not the PR-Agent workflow" \
   "botmark,alice,4475.3,$H,success,2026-11-18T01:00:00Z" "$ATT"
-marker_refused "marker posted by another bot" "run marker 4475.3 was posted by cubic-dev-ai[bot], not the PR-Agent workflow" \
+marker_refused "marker posted by another bot" "run marker 4475.3 was last written by cubic-dev-ai[bot], not the PR-Agent workflow" \
   "botmark,cubic-dev-ai[bot],4475.3,$H,success,2026-11-18T01:00:00Z" "$ATT"
 marker_refused "marker status failure" "run marker 4475.3 reports failure" \
   "botmark,github-actions[bot],4475.3,$H,failure,2026-11-18T01:00:00Z" "$ATT"
@@ -337,7 +342,7 @@ marker_refused "marker names no commit" "run marker 4475.3 names no commit, not 
 walk_rows "ready, a person's later failing marker for the same attempt" $READY "$MARK" "botmark,alice,4475.3,$H,failure,2026-11-18T01:10:00Z" "$ATT"
 expect_rc "a person's marker never overrides the workflow's for the same attempt" 0
 # shellcheck disable=SC2086
-walk_rows "ready, attempt started at the flip" $READY "$MARK" "botattempt,4475.3,PR-Agent,$FLIP_T,SUCCESS"
+walk_rows "ready, attempt started at the flip" $READY "$MARK" "botattempt,4475.3,PR-Agent,$FLIP_T,SUCCESS,issue_comment"
 expect_rc "an attempt that started at the flip counts" 0
 # shellcheck disable=SC2086
 walk_rows "ready, good marker beside a red PR-Agent check" $READY "$MARK" "$ATT" "check,PR-Agent,FAILURE" "born,PR-Agent,2026-11-18T00:40:10Z"
@@ -347,22 +352,29 @@ expect_out "the red check is still named" "fail${tab}check${tab}PR-Agent is FAIL
 walk_rows "ready, green check beside a refused marker" $READY "check,PR-Agent,SUCCESS" "born,PR-Agent,2026-11-18T00:40:10Z" "botmark,alice,4475.3,$H,success,2026-11-18T01:00:00Z" "$ATT"
 expect_rc "a green check at the head is the bot review whatever a refused marker says" 0
 # shellcheck disable=SC2086
-walk_rows "ready, attempt started before the flip" $READY "$MARK" "botattempt,4475.3,PR-Agent,2026-11-18T00:40:00Z,SUCCESS"
+walk_rows "ready, attempt started before the flip" $READY "$MARK" "botattempt,4475.3,PR-Agent,2026-11-18T00:40:00Z,SUCCESS,issue_comment"
 expect_rc "a draft run's marker, from before the flip, is the bot review" 0
 marker_refused "attempt start unread" "run attempt 4475.3 has no start time read" \
-  "$MARK" "botattempt,4475.3,PR-Agent,,SUCCESS"
+  "$MARK" "botattempt,4475.3,PR-Agent,,SUCCESS,issue_comment"
+marker_refused "attempt posted no review" "run 4475.3 posted no review" "$MARK_ROW" "$ATT"
+marker_refused "attempt skipped" "run attempt 4475.3 is SKIPPED" \
+  "$MARK" "botattempt,4475.3,PR-Agent,2026-11-18T00:50:00Z,SKIPPED,issue_comment"
+marker_refused "attempt a push of the pull request started" "run attempt 4475.3 was started by pull_request, not by a comment" \
+  "$MARK" "botattempt,4475.3,PR-Agent,2026-11-18T00:50:00Z,SUCCESS,pull_request"
+marker_refused "attempt whose event was not read" "run attempt 4475.3 was started by no event read, not by a comment" \
+  "$MARK" "botattempt,4475.3,PR-Agent,2026-11-18T00:50:00Z,SUCCESS"
 marker_refused "attempt not read" "run attempt 4475.3 was not read" "$MARK"
 marker_refused "attempt still running" "run attempt 4475.3 is IN_PROGRESS" \
-  "$MARK" "botattempt,4475.3,PR-Agent,2026-11-18T00:50:00Z,IN_PROGRESS"
+  "$MARK" "botattempt,4475.3,PR-Agent,2026-11-18T00:50:00Z,IN_PROGRESS,issue_comment"
 marker_refused "attempt of another workflow" "run attempt 4475.3 belongs to ci, not PR-Agent" \
-  "$MARK" "botattempt,4475.3,ci,2026-11-18T00:50:00Z,SUCCESS"
+  "$MARK" "botattempt,4475.3,ci,2026-11-18T00:50:00Z,SUCCESS,issue_comment"
 # shellcheck disable=SC2086
 walk_rows "ready, a refused marker beside a good one" $READY "botmark,alice,9.1,$H,success,2026-11-18T01:10:00Z" "$MARK" "$ATT"
 expect_rc "one good marker is enough" 0
-walk_rows "ready, no flip time, re-run marker" "state,ready" "require,pr-agent" "$MARK" "$ATT"
-expect_rc "a pull request opened ready has no flip to date the re-run against" 0
+walk_rows "ready, no flip time, comment run's marker" "state,ready" "require,pr-agent" "$MARK" "$ATT"
+expect_rc "a pull request opened ready has no flip to date the run against" 0
 # shellcheck disable=SC2086
-walk_rows "draft, re-run marker" $DRAFT "$MARK" "$ATT"
+walk_rows "draft, comment run's marker" $DRAFT "$MARK" "$ATT"
 expect_eq "a draft's marker naming its head is its bot review" "ready${tab}$H"
 # shellcheck disable=SC2086
 walk_rows "draft, good marker beside a red PR-Agent check" $DRAFT "$MARK" "$ATT" "check,PR-Agent,FAILURE"
@@ -372,7 +384,7 @@ lacks "and no request token" "request-review${tab}"
 # shellcheck disable=SC2086
 walk_rows "draft, refused marker" $DRAFT "botmark,alice,4475.3,$H,success,2026-11-18T01:00:00Z" "$ATT"
 expect_rc "a draft whose only marker is refused still needs the review" 4
-expect_out "it is told to request it, naming the refused marker" "$BOT_DUE; run marker 4475.3 was posted by alice, not the PR-Agent workflow"
+expect_out "it is told to request it, naming the refused marker" "$BOT_DUE; run marker 4475.3 was last written by alice, not the PR-Agent workflow"
 
 # ---------------------------------------------------------------------------
 # A head cubic reviewed needs no PR-Agent run (PR-Agent stands in for cubic
