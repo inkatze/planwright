@@ -1298,9 +1298,10 @@ session record: one the repository declares (`worker_check_commands` in
 `docs/options-reference.md`), for example
 `mise exec -- mix test <path>...;mise exec -- mix test;mise exec -- mix deps.get`,
 or a detected stack's routine command, which `worker_stack_checks` adds by
-default. Either way the worker runs its own code through the runner: a
+default, or the full suite the repository names in `full_suite_command`.
+In each case the worker runs its own code through the runner: a
 repository that wants those runs to prompt sets `worker_stack_checks` to
-`false` and declares none.
+`false`, declares none and leaves `full_suite_command` empty.
 
 Every rule reads a command with its routine wrappers taken off: leading
 locale and test-partition assignments in any order (`LANG`, `LC_ALL`,
@@ -2076,8 +2077,8 @@ own `--print`, `--check` and `--emit-launch` calls. A call that gives another
 script in the guards' `HANDED_SCRIPTS` a command to run, such as
 `scripts/full-suite-run.sh` or `scripts/detached-run.sh start`, is left to the
 prompt too, unless a guard has rules of its own for that script; a repository
-whose workers run one fixed line declares it in `worker_check_commands`. An
-allow rule you add follows one discipline: see the
+whose workers run one fixed line declares it in `worker_check_commands`, and
+names its full suite in `full_suite_command`. An allow rule you add follows one discipline: see the
 [glob discipline](overlays.md#path-scoped-allow-rules-name-exact-paths).
 
 A **backspace-probe** disambiguation check — send a backspace to the pane and
@@ -3275,8 +3276,11 @@ is dropped alone. A declared check command that names git, a file writer, a
 wrapper or an interpreter (`git commit`, `rm`, `env`, `python`) still runs
 alone, but never in the same command as a worker's own push or pull request
 body edit. A command naming a planwright step script (`step-record.sh`,
-`step-run.sh`) is never approved by a declaration at all: the step-script rules
-judge it as if undeclared, so a hand-timed step record still prompts. The
+`step-run.sh`) or the session recorder (`worker-session-record.sh`) is never
+approved by a declaration at all: the step-script rules judge a step script as
+if undeclared, so a hand-timed step record still prompts, and of the recorder's
+calls only `path <worktree>`, which prints where a record is, runs without a
+prompt. The
 launcher reads the knob at the primary checkout into the session record, so
 an edit inside the worker's own worktree changes nothing and a change reaches
 a worker only by relaunch. Running a declared command runs the repository's
@@ -3284,6 +3288,34 @@ own code, the trust the guard already gives its `scripts/`, except that a
 declared markdownlint or `mise run` still passes the config-loader screen the
 undeclared command does. The full rules are in
 [the options reference](options-reference.md).
+
+**A repository's one full suite command.** `/execute-task` starts the full
+suite detached, by a line that holds the installed planwright path, so a
+declaration written by hand would need an edit after every release. Name the
+command in `full_suite_command` instead, in the repository's own
+`.claude/planwright.yml` or the machine-local overlay:
+
+```yaml
+full_suite_command: make check
+```
+
+The launcher then declares that one line for each worker, with the paths the
+worker uses, after the check commands above, and `/execute-task` starts
+exactly it. The option is empty, and so off, by default. **Setting it is a new
+permission wherever the suite command goes to the prompt without it: the
+repository's workers then run that command without a prompt, on code they have
+just changed too.** **The worker profile's `deny` block is matched against the
+started line, not against the command named inside it**, so name a suite and
+nothing else. Everything said of a declared check command holds for this one,
+with one stricter rule for what may share a command with the start, in the
+`full_suite_command` row of [the options reference](options-reference.md).
+`/execute-task` reads the option afresh: after a change, a worker already
+running is prompted for the new line, and keeps its permission for the old one
+even where the option was emptied, until it is relaunched. The value is read at
+the primary checkout and never from the adopter overlay, which spans every
+repository. One that cannot be used declares nothing, and the launch says why on
+its standard error; `/execute-task` then starts the command it derives, as with
+the option empty.
 
 The launcher's `retire <name>` closes what it launched from its registry row.
 A worker an orchestrator or tower mission control launched dispatches on the
