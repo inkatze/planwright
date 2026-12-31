@@ -1546,4 +1546,26 @@ marked ready themselves can be turned back; the host's timeline shows it and
 marking it ready again restores it. (2) Until Task 24 ships, the guards keep
 refusing the act and the operator turns such a pull request back.
 
-Anchor re-review: pending
+**Pre-flip verification.** The signed text is unchanged since the commit
+named below; the validator reports 0 errors with the anchor recorded, and
+the Markdown lint passes on the edited files.
+
+**Sign-off.** Signed off 2026-12-30 by the operator, by picklist relayed by
+the hub through mission control. Asked "Sign it?", the operator answered
+"Sign it (Recommended)", described as "Commit 57ccdbc3. The branch is pushed
+and its draft PR opened; you merge it." The signature covers
+`57ccdbc3eb1b2559e02ea49f38f058968b1cc3bf` alone. The operator saw REQ-C1.10
+word for word and was told what it replaces; that it is a little wider than
+"own PRs only", because a mission control can also turn back its workers'
+pull requests; the shared login; that the signature also covers the
+reasoning, its test entry, a one-line note and one build task; and that three
+reviewers read it and the last small fixes had no further review. Not told
+separately, because the sentence itself says it: that a pull request with
+auto-merge on is left alone, and that kickoff, drafting and release sessions
+cannot do this themselves. No status flip (the bundle is already signed).
+
+Class: meaning
+Lens-pass: the delta-scoped lens review recorded in this entry (three-agent
+fan-out and one recheck over the spec artifact class, dispositions above)
+Anchor: `5ece6218b2258f0547e7db0a9eed438af2f1a756` — computed as
+`scripts/spec-anchor.sh specs/human-gates`
