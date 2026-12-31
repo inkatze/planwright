@@ -453,6 +453,12 @@ wake_text() {
     printf 'A usage window reset: tell the operator only what %s report --program %s prints (landings, decisions, failures).\n' \
       "$wt_usage" "$program"
   fi
+  # The program's open requests, which the core prints once its ledger is on.
+  # A core that is not here, or does not know the verb, adds nothing.
+  wt_core="$script_dir/../libexec/planwright"
+  if [ -x "$wt_core" ]; then
+    PLANWRIGHT_CORE_NO_FETCH=1 "$wt_core" request wake --program "$program" 2>"$runtime/core.log" || :
+  fi
   if [ "$4" = staged ]; then
     printf 'Then acknowledge them with: %s mark --program %s --target %s submitted %s\n' \
       "$wt_cmd" "$program" "$5" "$3"

@@ -610,6 +610,8 @@ func newDaemon(clk clock.Clock, p place, s *store.Store, root, given string, err
 		Notify:    notifier(clk, root, filepath.Dir(p.dir)),
 		Installed: func(ctx context.Context) (service.Install, error) { return installedNow(ctx, clk, root) },
 		Verify:    func(ctx context.Context, at service.Install) error { return verifyInstall(ctx, clk, at, given) },
+		Brief:     func(ctx context.Context, l service.Launch) (string, error) { return briefOf(ctx, clk, s, m, root, l) },
+		Waits:     service.NewWaits(ledgerWaits{s, clk, m}),
 		Claude:    claude, Scope: scope, Grace: workerGrace, Log: log,
 	})
 }

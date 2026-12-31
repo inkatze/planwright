@@ -223,6 +223,15 @@
             "timeout": 90
           }
         ]
+      },
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"${CLAUDE_PLUGIN_ROOT}\"/scripts/core-shadow-hook.sh userpromptsubmit",
+            "timeout": 30
+          }
+        ]
       }
     ],
     "WorktreeRemove": [
@@ -241,6 +250,15 @@
           {
             "type": "command",
             "command": "\"${CLAUDE_PLUGIN_ROOT}\"/scripts/fleet-liveness.sh hook stop"
+          }
+        ]
+      },
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"${CLAUDE_PLUGIN_ROOT}\"/scripts/core-shadow-hook.sh stop",
+            "timeout": 30
           }
         ]
       }

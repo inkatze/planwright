@@ -1,0 +1,3 @@
+add alpha --text one-gate --subject gates --source operator --date 2026-11-30
+selfcheck alpha --digest 00 --held held --durable durable
+selfcheck alpha --digest 00 --held held

@@ -23,6 +23,7 @@ import (
 	"github.com/inkatze/planwright/core/internal/floor"
 	corehook "github.com/inkatze/planwright/core/internal/hook"
 	"github.com/inkatze/planwright/core/internal/knobs"
+	"github.com/inkatze/planwright/core/internal/ledger"
 	"github.com/inkatze/planwright/core/internal/liveswitch"
 	"github.com/inkatze/planwright/core/internal/mustallow"
 	"github.com/inkatze/planwright/core/internal/policy"
@@ -66,7 +67,7 @@ const (
 	callMargin = time.Second
 )
 
-const hookUsage = "usage: planwright hook pretooluse|posttooluse|permissiondenied [--store <dir>] [--root <dir>]"
+const hookUsage = "usage: planwright hook pretooluse|posttooluse|permissiondenied|userpromptsubmit|stop [--store <dir>] [--root <dir>]"
 
 // hookCmd runs one harness hook event: it decides and logs, save at
 // posttooluse, which only hands over the operator's answer, and prints no
@@ -121,7 +122,7 @@ func runHook(ctx context.Context, args []string, clk clock.Clock, out, errw io.W
 		return errors.New(hookUsage)
 	}
 	event := args[0]
-	if event != "pretooluse" && event != "posttooluse" && event != "permissiondenied" {
+	if event != "pretooluse" && event != "posttooluse" && event != "permissiondenied" && !ledgerEvents[event] {
 		return fmt.Errorf("unknown event %s; %s", strconv.Quote(event), hookUsage)
 	}
 	flags := flag.NewFlagSet("hook", flag.ContinueOnError)
@@ -138,6 +139,9 @@ func runHook(ctx context.Context, args []string, clk clock.Clock, out, errw io.W
 	if err != nil {
 		return err
 	}
+	if ledgerEvents[event] {
+		return ledgerHook(ctx, clk, *root, *dir, event, input, out)
+	}
 	p, err := readPlace(ctx, clk, *root, *dir)
 	if err != nil {
 		return err
@@ -152,7 +156,7 @@ func runHook(ctx context.Context, args []string, clk clock.Clock, out, errw io.W
 		return err
 	}
 	if event == "posttooluse" {
-		return errors.Join(recordAnswers(ctx, s, *root, input), s.Close())
+		return errors.Join(recordAnswers(ctx, clk, s, *root, p.dir, input), s.Close())
 	}
 	// A policy that does not load leaves the last one kept in force, and its
 	// error is the hook's.
@@ -305,7 +309,7 @@ func rulesInForce(root string) func(ctx context.Context, slice, judged string) (
 				return "", err
 			}
 			return r.Digest, nil
-		case sandbox.Slice.Name, service.Slice.Name, stepmachine.Slice.Name, readiness.Slice.Name, reviewloop.Slice.Name, sessions.Slice.Name, admission.Slice.Name, tiers.Slice.Name, records.Slice.Name:
+		case sandbox.Slice.Name, service.Slice.Name, stepmachine.Slice.Name, readiness.Slice.Name, reviewloop.Slice.Name, sessions.Slice.Name, admission.Slice.Name, tiers.Slice.Name, records.Slice.Name, ledger.Slice.Name:
 			return "", nil
 		}
 		return "", fmt.Errorf("no rules are known for slice %s", slice)

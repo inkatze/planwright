@@ -322,7 +322,8 @@ or an override.
 ## Standing decisions and proposals
 
 A standing decision the operator states is added at once with
-`scripts/mc-rules.sh`'s `add`, echoed in one line; log the `undo` line it
+`scripts/mc-rules.sh`'s `add` (`--standing` or `--review <date>`, and
+`--replaces <id>` or `nothing`), echoed in one line; log the `undo` line it
 prints with `scripts/mc-kb.sh`'s `append undo`, so it is undone on request
 (REQ-B1.1). Repeats the operator would rather not repeat become
 **mechanization proposals** (`autopilot-reflex`, D-14): run

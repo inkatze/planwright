@@ -43,7 +43,7 @@ through the core; any other goes to the shell body whole.
 - **No core that knows the two is installed**, as after an update whose core
   is still to come. The launcher runs the body, and refuses a `retire` where
   it finds that the core has begun to decide
-  ([delivery](delivery.md#the-registry-and-lock-scripts-before-their-core-is-here)).
+  ([delivery](delivery.md#the-registry-lock-and-rule-scripts-before-their-core-is-here)).
 - **The kill switch** ([the shadow hook](shadow-hook.md)) gives every call
   back to the bodies while it is thrown.
 
@@ -202,9 +202,12 @@ directory. A notification that could not be sent is tried again after
 `core_redelivery_interval`. One is made once, whether by this turn or by
 [service mode](service-mode.md); the turn delivers nothing to an inbox, which
 is service mode's to do. A `core_collection_*` setting that cannot be read
-stops the collection alone. With the switch off the turn is the logging look
-alone, and one is started every ten minutes at the most, so a look can come
-that much after its interval. With the kill switch thrown no call sets one off.
+stops the collection alone. While [the request ledger](request-ledger.md) is
+on, every turn also takes in the messages kept aside and, unless the kill
+switch is thrown, raises open requests and due follow-ups. With the switch off
+the turn is that and the logging look, and one is started every ten minutes at
+the most, so a look can come that much after its interval. With the kill switch
+thrown no call sets one off.
 
 ## Rebuilding a lost store
 

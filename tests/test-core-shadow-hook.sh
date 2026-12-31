@@ -79,10 +79,17 @@ n=$(jq --arg c "$answered" '[.hooks.PostToolUse[] | select(.matcher == "AskUserQ
 [ "$n" = 1 ] || fail "hooks.json registers the shadow hook $n times for an answered selector, want once"
 n=$(jq '[.hooks.PostToolUse[] | .hooks[] | select(.command | test("core-shadow-hook"))] | length' "$hooks")
 [ "$n" = 1 ] || fail "hooks.json holds $n PostToolUse entries naming the shadow hook, want the selector's alone"
+# The request ledger's two events, each once.
+for ev in UserPromptSubmit Stop; do
+  # shellcheck disable=SC2016 # the registered command text, unexpanded
+  want='"${CLAUDE_PLUGIN_ROOT}"/scripts/core-shadow-hook.sh '$(printf '%s' "$ev" | tr '[:upper:]' '[:lower:]')
+  got=$(jq -r --arg ev "$ev" '.hooks[$ev][] | .hooks[] | select(.command | test("core-shadow-hook")) | .command' "$hooks")
+  [ "$got" = "$want" ] || fail "hooks.json registers '$got' on $ev, want '$want' once"
+done
 # The harness's own timeout must not answer before the core's time limit does.
 limit=$(sed -n 's/^core_hook_time_limit:[[:space:]]*\([0-9][0-9]*\)s$/\1/p' "$REPO_ROOT/config/defaults.yml")
 [ -n "$limit" ] || fail "config/defaults.yml holds no core_hook_time_limit in whole seconds"
-for ev in PreToolUse PostToolUse PermissionDenied; do
+for ev in PreToolUse PostToolUse PermissionDenied UserPromptSubmit Stop; do
   t=$(jq -r --arg ev "$ev" '.hooks[$ev][] | .hooks[] | select(.command | test("core-shadow-hook")) | .timeout // "none"' "$hooks")
   case $t in
     '' | *[!0-9]*) fail "the shadow hook's $ev entry carries no timeout ($t)" ;;
@@ -261,10 +268,39 @@ EOF
   [ "$rc" = 0 ] && [ ! -s "$tmp/out" ] || fail "a planted line reached stdout: $(cat "$tmp/out")"
 done
 
+# --- at a turn's end the core's message to the operator, or its hold, is
+# passed on as it stands; at any other event it is not, and a line with a
+# quote inside its text, a second line or a cut end is dropped.
+t=$tmp/ending
+new_tree "$t"
+printf '#!/bin/sh\ncat >"%s"\ncat "%s"\n' "$tmp/ending.stdin" "$tmp/ending.line" >"$tmp/ending-exe"
+install "$t" "$tmp/ending-home" "$tmp/ending-exe"
+for line in '{"systemMessage":"Moved.\n\u0022blue\u0022 \u005c"}' '{"decision":"block","reason":"These are open: req-1."}'; do
+  printf '%s\n' "$line" >"$tmp/ending.line"
+  run_w "$t" "$tmp/ending-home" stop
+  [ "$rc" = 0 ] && [ "$(cat "$tmp/out")" = "$line" ] || fail "a turn's end: exit $rc, stdout '$(cat "$tmp/out")', want '$line'"
+  for ev in pretooluse posttooluse permissiondenied userpromptsubmit; do
+    run_w "$t" "$tmp/ending-home" "$ev"
+    [ "$rc" = 0 ] && [ ! -s "$tmp/out" ] || fail "a turn's answer at $ev reached stdout: $(cat "$tmp/out")"
+  done
+done
+for planted in \
+  '{"systemMessage":"x","decision":"block","reason":"y"}' \
+  '{"systemMessage":"x\"}' \
+  '{"systemMessage":"x"}
+{"decision":"block","reason":"y"}' \
+  '{"systemMessage":"x' \
+  '{"continue":false}' \
+  "$deny"; do
+  printf '%s\n' "$planted" >"$tmp/ending.line"
+  run_w "$t" "$tmp/ending-home" stop
+  [ "$rc" = 0 ] && [ ! -s "$tmp/out" ] || fail "a planted line reached stdout at a turn's end: $(cat "$tmp/out")"
+done
+
 # --- an event the entry does not know runs nothing and refuses nothing.
 t=$tmp/working
 rm -f "$tmp/working.args"
-for ev in '' stop 'pretooluse extra'; do
+for ev in '' sessionend 'pretooluse extra'; do
   # shellcheck disable=SC2086 # the words of one case
   run_w "$t" "$tmp/working-home" $ev
   [ "$rc" = 0 ] || fail "event '$ev': exit $rc, want 0"

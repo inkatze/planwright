@@ -47,6 +47,10 @@ type Handover struct {
 	supervisor.State
 	Queue []string `json:"queue,omitempty"`
 	Sent  []string `json:"sent,omitempty"`
+	// Started is how it was started, and Waiting that it waits with no
+	// process.
+	Started *Started `json:"started,omitempty"`
+	Waiting bool     `json:"waiting,omitempty"`
 }
 
 // Launch is a worker to start.
@@ -62,6 +66,8 @@ type Launch struct {
 	Args   []string
 	Env    []string
 	Prompt string
+	// Serves is the record the worker is launched for, as kind:id.
+	Serves string
 }
 
 // protocol is how the supervisor talks to a worker: whole JSON lines both
@@ -94,23 +100,19 @@ func (d *Daemon) Launch(ctx context.Context, l Launch) (string, error) {
 	if !sessionShape.MatchString(l.Row.ID) || l.Row.ID == store.Operator {
 		return "", fmt.Errorf("service: %q is not a session id", l.Row.ID)
 	}
+	if d.o.Brief != nil {
+		var err error
+		if l.Prompt, err = d.o.Brief(ctx, l); err != nil {
+			return "", err
+		}
+	}
 	root := d.install().Root
-	if err := d.o.Store.LaunchSession(ctx, l.Row, store.Launch{Launcher: l.Launcher, Scratch: l.Scratch, Root: root}); err != nil {
+	if err := d.o.Store.LaunchSession(ctx, l.Row, store.Launch{Launcher: l.Launcher, Scratch: l.Scratch, Root: root, Serves: l.Serves}); err != nil {
 		return "", err
 	}
-	o := d.supervised(l.Row.ID)
-	o.Claude = d.o.Claude
-	o.Args = append(append(slices.Clone(protocol), "--session-id", l.Row.ID), l.Args...)
-	o.Dir, o.Env = l.Dir, onRoot(l.Env, root)
-	w, err := supervisor.Start(ctx, o)
-	if err != nil {
+	if err := d.startWorker(ctx, l.Row.ID, root, Started{Scratch: l.Scratch, Dir: l.Dir, Args: l.Args, Env: l.Env}, l.Prompt); err != nil {
 		return "", errors.Join(err, d.o.Store.Collect(context.WithoutCancel(ctx), l.Row.ID))
 	}
-	var first []string
-	if l.Prompt != "" {
-		first = []string{l.Prompt}
-	}
-	d.own(ctx, w, first, nil)
 	return l.Row.ID, nil
 }
 
@@ -216,15 +218,19 @@ func (d *Daemon) begin(ctx context.Context, o *owned, before <-chan struct{}) {
 }
 
 // ended drops a worker whose process the daemon saw end, with whatever is left
-// in its scope, and retires its row. Its items outlive all three.
+// in its scope, and retires its row, which one that waits keeps. Its items
+// outlive all three.
 func (d *Daemon) ended(ctx context.Context, o *owned) {
 	o.over.Do(func() {
 		if err := o.w.Stop(); err != nil {
 			d.o.Log("ending what " + o.session + " left: " + err.Error())
 		}
-		d.mu.Lock()
-		d.unretired[o.session] = true
-		d.mu.Unlock()
+		if !d.o.Waits.isParked(o.session) {
+			d.o.Waits.forget(o.session)
+			d.mu.Lock()
+			d.unretired[o.session] = true
+			d.mu.Unlock()
+		}
 		d.retire(ctx)
 		d.report("message to "+o.session, nil)
 		d.report("answer to "+o.session, nil)
@@ -392,7 +398,11 @@ func (d *Daemon) Suspend(ctx context.Context) ([]Handover, error) {
 			d.mu.Lock()
 			delete(d.workers, o.session)
 			d.mu.Unlock()
-			out = append(out, Handover{State: st, Queue: o.queued(), Sent: slices.Sorted(maps.Keys(o.sent))})
+			h := Handover{State: st, Queue: o.queued(), Sent: slices.Sorted(maps.Keys(o.sent))}
+			if how, ok := d.o.Waits.how(o.session); ok {
+				h.Started = &how
+			}
+			out = append(out, h)
 		case errors.Is(err, supervisor.ErrEnded):
 			d.ended(ctx, o)
 		default:
@@ -400,7 +410,7 @@ func (d *Daemon) Suspend(ctx context.Context) ([]Handover, error) {
 			return nil, errors.Join(err, d.Adopt(ctx, out))
 		}
 	}
-	return out, nil
+	return append(out, d.o.Waits.waiting()...), nil
 }
 
 // queued takes the messages not yet written to the worker.
@@ -430,6 +440,9 @@ func (d *Daemon) Adopt(ctx context.Context, given []Handover) error {
 	defer d.shut(false)
 	var errs []error
 	for _, h := range given {
+		if d.o.Waits.takeBack(h) {
+			continue
+		}
 		o := d.supervised(h.Session)
 		w, err := supervisor.Adopt(ctx, o, h.State)
 		if err != nil {
@@ -448,6 +461,9 @@ func (d *Daemon) Adopt(ctx context.Context, given []Handover) error {
 func Abandon(given []Handover, grace time.Duration, clk clock.Clock, scope func(session string) supervisor.Scope) error {
 	var errs []error
 	for _, h := range given {
+		if h.Waiting {
+			continue
+		}
 		var s supervisor.Scope
 		if scope != nil {
 			s = scope(h.Session)
@@ -472,6 +488,7 @@ func (d *Daemon) StopWorkers(ctx context.Context) error {
 		})
 	}
 	wg.Wait()
-	d.retire(context.WithoutCancel(ctx))
-	return errors.Join(errs...)
+	ctx = context.WithoutCancel(ctx)
+	d.retire(ctx)
+	return errors.Join(errors.Join(errs...), d.giveUpAll(ctx))
 }

@@ -27,6 +27,13 @@ const (
 // WorkProduct is a follow-up or a request-ledger row.
 type WorkProduct struct {
 	Kind, ID, Program, Text string
+	// Day and Event are a follow-up's trigger: it is due once the day has come,
+	// or an event of that kind, or kind and subject, is recorded after this.
+	Day   time.Time
+	Event string
+	// Over is the decision log's entry of the refusal it was opened over, 0 for
+	// none.
+	Over int64
 }
 
 // exportsDir holds the text exports, beside the store's database.
@@ -36,11 +43,16 @@ const exportsDir = "exports"
 // written one JSON object a row in the order given. The decision log is the
 // decisions' own text form and needs none.
 var exported = map[string]struct{ table, where, order string }{
-	"rules":        {"rules", "1", "id"},
-	"approvals":    {"approvals", "1", "at, id"},
-	"capabilities": {"capabilities", "1", "name"},
-	"follow-ups":   {"work_products", "kind='follow-up'", "at, id"},
-	"requests":     {"work_products", "kind='request'", "at, id"},
+	"rules":           {"rules", "1", "id"},
+	"approvals":       {"approvals", "1", "at, id"},
+	"capabilities":    {"capabilities", "1", "name"},
+	"follow-ups":      {"work_products", "kind='follow-up'", "at, id"},
+	"requests":        {"work_products", "kind='request'", "at, id"},
+	"ledger":          {"requests", "trial=0", "seq"},
+	"ledger-asks":     {"request_asks", "request IN (SELECT id FROM requests WHERE trial=0)", "id"},
+	"ledger-evidence": {"evidence", "1", "id"},
+	"commitments":     {"commitments", "1", "at, id"},
+	"opened-over":     {"opened_over", "1", "subject"},
 }
 
 // OpenProduct records a new follow-up or request.
@@ -48,16 +60,31 @@ func (s *Store) OpenProduct(ctx context.Context, p WorkProduct) error {
 	if p.ID == "" || p.Text == "" {
 		return errors.New("store: a work product needs an id and a text")
 	}
-	return s.exec(ctx, "INSERT INTO work_products (kind,id,program,text,at) VALUES (?,?,?,?,?)",
-		p.Kind, p.ID, p.Program, redact.Text(p.Text), s.clock.Now().Unix())
+	if p.Kind != FollowUp && (!p.Day.IsZero() || p.Event != "") {
+		return errors.New("store: only a follow-up has a trigger")
+	}
+	return s.write(ctx, func(tx *sql.Tx) error {
+		now := s.clock.Now().Unix()
+		if _, err := tx.ExecContext(ctx, "INSERT INTO work_products (kind,id,program,text,at,day,event,since) VALUES (?,?,?,?,?,?,nullif(?,''),?)",
+			p.Kind, p.ID, p.Program, redact.Text(p.Text), now, dayOf(p.Day), p.Event, now); err != nil || p.Over == 0 {
+			return err
+		}
+		return s.openOver(ctx, tx, p.Kind+":"+p.ID, p.Over)
+	})
 }
 
-// CloseProduct closes a follow-up or a request on the evidence given.
+func dayOf(t time.Time) sql.NullInt64 { return sql.NullInt64{Int64: t.Unix(), Valid: !t.IsZero()} }
+
+// CloseProduct closes a follow-up or a request on the evidence given: one
+// opened over a refusal only on what shows that refusal gone.
 func (s *Store) CloseProduct(ctx context.Context, kind, id, evidence string) error {
 	if evidence == "" {
 		return fmt.Errorf("store: the %s %s closes on evidence", kind, id)
 	}
 	return s.write(ctx, func(tx *sql.Tx) error {
+		if err := s.replayed(ctx, tx, kind+":"+id, evidence); err != nil {
+			return err
+		}
 		r, err := tx.ExecContext(ctx, "UPDATE work_products SET state='closed', evidence=? WHERE kind=? AND id=?", redact.Text(evidence), kind, id)
 		if err != nil {
 			return err
@@ -65,7 +92,7 @@ func (s *Store) CloseProduct(ctx context.Context, kind, id, evidence string) err
 		if n, err := r.RowsAffected(); err != nil || n == 0 {
 			return errors.Join(err, fmt.Errorf("store: no %s %q", kind, id))
 		}
-		return nil
+		return s.endRaise(ctx, tx, id)
 	})
 }
 
@@ -164,7 +191,8 @@ func (s *Store) replaceExport(name string, b []byte) error {
 
 // Restore fills an empty store with the work products and decisions another
 // store directory exported. An approval comes back used and expired, and a host
-// capability disabled, each for the operator to give again.
+// capability disabled, each for the operator to give again. What waited for
+// them to see an outcome or an answer is open again, as no item is restored.
 func (s *Store) Restore(ctx context.Context, from string) error {
 	old, err := os.Stat(from)
 	if err != nil {
@@ -214,6 +242,9 @@ func (s *Store) Restore(ctx context.Context, from string) error {
 				}
 			}
 		}
+		if err := reopenWaiting(ctx, tx, now); err != nil {
+			return err
+		}
 		for _, l := range log {
 			var d DecisionEntry
 			// A part line a crash left is no entry and was never indexed.
@@ -230,6 +261,23 @@ func (s *Store) Restore(ctx context.Context, from string) error {
 		}
 		return nil
 	})
+}
+
+// reopenWaiting opens again what a restored ledger had waiting on an item.
+func reopenWaiting(ctx context.Context, tx *sql.Tx, now time.Time) error {
+	if _, err := tx.ExecContext(ctx, "UPDATE evidence SET withdrawn=? WHERE withdrawn IS NULL AND ask IN (SELECT id FROM request_asks WHERE state='evidenced')",
+		now.Unix()); err != nil {
+		return err
+	}
+	for _, q := range []string{
+		"UPDATE request_asks SET state='open', problem=0, fix=NULL WHERE state='evidenced'",
+		"UPDATE requests SET nature=NULL, answered=NULL, replied=0, reply=NULL WHERE state='open' AND nature IS NOT NULL",
+	} {
+		if _, err := tx.ExecContext(ctx, q); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func restoreRow(ctx context.Context, tx *sql.Tx, table string, row map[string]any, now time.Time) error {

@@ -11,7 +11,7 @@
 # pass-through attestation check, then exports
 # PLANWRIGHT_CORE_FIXTURE_OPT_IN=test-only, PLANWRIGHT_CORE_FIXTURE_RELEASE
 # and PLANWRIGHT_CORE_HOME (<dir>/home) and has the launcher install it there,
-# since with none installed the registry and lock shims run their shell code.
+# since with none installed the registry, lock and rule shims run their shell code.
 # Returns non-zero, naming the step on stderr, when go is missing
 # or any step fails.
 stage_core_fixture() {

@@ -117,6 +117,24 @@ func TestAnEventsRequestsAreReadFromTheLedger(t *testing.T) {
 	}
 }
 
+// control-plane REQ-D1.6 over core-rewrite REQ-E1.19: a message the ledger
+// closed is a closed request of the event that carries it.
+func TestAnEventsRequestsAreTheLedgersMessages(t *testing.T) {
+	s := open(t, options(t))
+	for _, id := range []string{"req-1", "req-2"} {
+		if err := s.exec(t.Context(), `INSERT INTO requests (id,program,kind,sender,session,words,text_sha,trial,owner,held,turn,since,at,state,nature)
+			VALUES (?1,'alpha','operator','operator','m','Look.','x',0,'role:alpha',0,0,0,0,
+			CASE ?1 WHEN 'req-1' THEN 'closed' ELSE 'open' END, CASE ?1 WHEN 'req-1' THEN 'nothing' END)`, id); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ev := prEvent("w", "aaa", 1)
+	ev.Requests = []string{"req-1", "req-2"}
+	if prior := s.gate(t, ev, deliver); !slices.Equal(prior.OpenRequests, []string{"req-2"}) {
+		t.Errorf("open: %v, want req-2 alone", prior.OpenRequests)
+	}
+}
+
 // control-plane REQ-D1.5, REQ-D1.6: routine events inside one window wake a
 // session once, with every request they carry, and are counted as coalesced,
 // not dropped; a session with nothing waiting is not woken.

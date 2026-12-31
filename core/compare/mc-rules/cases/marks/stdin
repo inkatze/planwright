@@ -1,0 +1,10 @@
+add alpha --text one-gate --subject gates --source operator --date 2026-11-30 --standing --replaces nothing
+add alpha --text two-gates --subject gates --source operator --date 2026-11-30 --review 2027-01-01 --replaces r-1
+add alpha --text x --subject gates --source operator --date 2026-11-30 --review 2027-02-30 --replaces nothing
+add alpha --text x --subject gates --source operator --date 2026-11-30 --review 2027-01-01 --standing
+add alpha --text x --subject gates --source operator --date 2026-11-30 --standing --replaces r-1
+add alpha --text x --subject gates --source operator --date 2026-11-30 --standing --replaces first
+supersede alpha r-2 --text three --standing --replaces r-2 --source o --date 2026-11-30
+supersede alpha r-2 --text three --standing --source o --date 2026-11-30
+supersede alpha r-3 --withdraw --standing --source o --date 2026-11-30
+list alpha

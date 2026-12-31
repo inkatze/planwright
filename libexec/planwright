@@ -8,7 +8,7 @@
 # served beside it, and passed the release's attestation check. While this
 # version's copy is missing the last verified older copy runs; a hook call
 # with none blocks or skips by config/defaults.yml's safety-hook list, and the
-# registry and lock scripts run their shell code (stand_in). Other
+# registry, lock and rule scripts run their shell code (stand_in). Other
 # failures exit 69, the shims' reserved code (a hook call: 2, a deny), leaving
 # nothing unverified to run; docs/core-rewrite/delivery.md has the details.
 set -u
@@ -767,11 +767,12 @@ run_copy() {
   exec "$rc_exe" "$@"
 }
 
-# The two scripts whose shell code stands in for a core that is not here yet:
-# sessions register and lock through them, and an update must not stop that.
+# The scripts whose shell code stands in for a core that is not here yet:
+# sessions register, lock and load their rules through them, and an update must
+# not stop that.
 stand_in=''
 case ${1-} in
-  fleet-state | orchestrate-lock)
+  fleet-state | orchestrate-lock | mc-rules)
     stand_in=$root/scripts/$1-shell.sh
     [ -x "$stand_in" ] || stand_in=''
     ;;

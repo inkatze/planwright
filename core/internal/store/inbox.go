@@ -386,7 +386,7 @@ func (s *Store) Deliveries(ctx context.Context, rt Routing) ([]Delivery, error) 
 	err := s.write(ctx, func(tx *sql.Tx) error {
 		out = nil
 		now := s.clock.Now()
-		due, err := scan(ctx, tx, "state='queued' OR (state='delivered' AND kind<>'answer' AND delivered <= ?)", now.Add(-rt.Redeliver).Unix())
+		due, err := scan(ctx, tx, "kind<>'outcome' AND (state='queued' OR (state='delivered' AND kind<>'answer' AND delivered <= ?))", now.Add(-rt.Redeliver).Unix())
 		if err != nil {
 			return err
 		}
@@ -480,6 +480,9 @@ func (s *Store) MarkRead(ctx context.Context, id, by string) error {
 		if it.State == "read" || it.State == "answered" {
 			return nil
 		}
+		if it.Kind == KindOutcome {
+			return fmt.Errorf("store: only the operator's next message marks %s seen", id)
+		}
 		ok, err := acknowledger(ctx, tx, it, by)
 		if err != nil || !ok {
 			return errors.Join(err, fmt.Errorf("store: %q is not the owner of %s", by, id))
@@ -551,11 +554,14 @@ func summary(it Item, wait time.Duration) string {
 	if program == "" {
 		program = "no program"
 	}
+	if it.Kind == KindRequest || it.Kind == KindFollowUp {
+		return fmt.Sprintf("a %s in %s has waited %s", it.Kind, program, wait)
+	}
 	return fmt.Sprintf("a %s from session %s in %s has waited %s unacknowledged", it.Kind, it.Source, program, wait)
 }
 
 // openTimers picks the items whose escalation timer still runs.
-const openTimers = "kind IN ('prompt','result') AND state IN ('queued','delivered') AND pushed IS NULL"
+const openTimers = "kind IN ('prompt','result','request','follow-up') AND state IN ('queued','delivered') AND pushed IS NULL"
 
 // Escalate fires every timer due now. A prompt or result still unacknowledged
 // at its timer is raised to the escalation hub's mission control, unless the
@@ -606,9 +612,37 @@ func (s *Store) Escalate(ctx context.Context, rt Routing) ([]Push, error) {
 			}
 			out = append(out, Push{Item: it, Text: text})
 		}
-		return nil
+		unseen, err := s.pushUnseen(ctx, tx, rt)
+		out = append(out, unseen...)
+		return err
 	})
 	return out, err
+}
+
+// pushUnseen owes the operator a push for each outcome they have not seen
+// once the last session it is shown in has had it for a timer.
+func (s *Store) pushUnseen(ctx context.Context, tx *sql.Tx, rt Routing) ([]Push, error) {
+	now := s.clock.Now()
+	open, err := scan(ctx, tx, "kind='outcome' AND state IN ('queued','delivered') AND pushed IS NULL AND at<=?", now.Add(-rt.Timer).Unix())
+	if err != nil {
+		return nil, err
+	}
+	var out []Push
+	for _, it := range open {
+		steps, err := outcomeSteps(ctx, tx, rt, it)
+		if err != nil {
+			return nil, err
+		}
+		wait := now.Sub(it.At)
+		if wait < time.Duration(max(1, len(steps)))*rt.Timer || !rt.moves(&it) {
+			continue
+		}
+		if _, err := tx.ExecContext(ctx, "UPDATE inbox_items SET pushed=? WHERE id=?", now.Unix(), it.ID); err != nil {
+			return nil, err
+		}
+		out = append(out, Push{Item: it, Text: summary(it, wait)})
+	}
+	return out, nil
 }
 
 // Listing is what a session sees when it asks: every item of its own
@@ -660,26 +694,36 @@ func (s *Store) Listing(ctx context.Context, rt Routing, viewer string) ([]Liste
 // in its brief once.
 func (s *Store) TakeBrief(ctx context.Context, successor string) ([]Item, error) {
 	var out []Item
-	err := s.write(ctx, func(tx *sql.Tx) error {
-		m, err := memberOf(ctx, tx, successor)
-		if err != nil {
-			return err
-		}
-		if !m.live() || m.holds == "" {
-			return fmt.Errorf("store: %q holds no mission-control name", successor)
-		}
-		out, err = items(ctx, tx, "owner=? AND state='delivered' AND delivered_to<>?", RoleOwner(m.holds), successor)
-		if err != nil {
-			return err
-		}
-		now := s.clock.Now().Unix()
-		for i := range out {
-			if _, err := tx.ExecContext(ctx, "UPDATE inbox_items SET state='read', done=? WHERE id=?", now, out[i].ID); err != nil {
-				return err
-			}
-			out[i].State = "read"
-		}
-		return nil
+	err := s.write(ctx, func(tx *sql.Tx) (err error) {
+		out, err = s.takeUnread(ctx, tx, successor)
+		return err
 	})
 	return out, err
+}
+
+func (s *Store) takeUnread(ctx context.Context, tx *sql.Tx, successor string) ([]Item, error) {
+	m, err := memberOf(ctx, tx, successor)
+	if err != nil {
+		return nil, err
+	}
+	if !m.live() || m.holds == "" {
+		return nil, fmt.Errorf("store: %q holds no mission-control name", successor)
+	}
+	out, err := items(ctx, tx, "owner=? AND state='delivered' AND delivered_to<>?", RoleOwner(m.holds), successor)
+	if err != nil {
+		return nil, err
+	}
+	return out, s.markTaken(ctx, tx, out)
+}
+
+// markTaken marks as read the items a successor is given whole.
+func (s *Store) markTaken(ctx context.Context, tx *sql.Tx, its []Item) error {
+	now := s.clock.Now().Unix()
+	for i := range its {
+		if _, err := tx.ExecContext(ctx, "UPDATE inbox_items SET state='read', done=? WHERE id=?", now, its[i].ID); err != nil {
+			return err
+		}
+		its[i].State = "read"
+	}
+	return nil
 }

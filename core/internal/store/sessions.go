@@ -17,6 +17,8 @@ type Launch struct {
 	Launcher string
 	Scratch  string
 	Root     string
+	// Serves is the record the session is launched for, as kind:id.
+	Serves string
 }
 
 // querier is what a read inside or outside a transaction needs.
@@ -113,10 +115,10 @@ func (s *Store) launch(ctx context.Context, r Session, l Launch, more func(*sql.
 		}
 		at := s.clock.Now().Unix()
 		_, err = tx.ExecContext(ctx, `INSERT INTO sessions (id,type,program,owner,owner_role,unit,branch,pr,worktree,
-			protected,policy,repo,release,launcher,attended,holds,scratch,root,created,updated)
-			VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,0,?,?,nullif(?,''),?,?)`,
+			protected,policy,repo,release,launcher,attended,holds,scratch,root,serves,created,updated)
+			VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,0,?,?,nullif(?,''),nullif(?,''),?,?)`,
 			r.ID, r.Type, program, owner, ownerRole, r.Unit, r.Branch, r.PR, r.Worktree, protected, policy,
-			r.Repo, r.Release, l.Launcher, holds, l.Scratch, l.Root, at, at)
+			r.Repo, r.Release, l.Launcher, holds, l.Scratch, l.Root, l.Serves, at, at)
 		if err != nil {
 			return err
 		}
@@ -160,36 +162,44 @@ func (s *Store) RegisterSelf(ctx context.Context, r Session) error {
 // the mission-control name it holds and its attended mark go to the
 // successor, and the predecessor's row is retired.
 func (s *Store) Handover(ctx context.Context, predecessor, successor string) error {
-	return s.write(ctx, func(tx *sql.Tx) error {
-		pred, err := memberOf(ctx, tx, predecessor)
-		if err != nil {
-			return err
-		}
-		succ, err := memberOf(ctx, tx, successor)
-		if err != nil {
-			return err
-		}
-		if !pred.live() || !succ.live() || predecessor == successor {
-			return fmt.Errorf("store: a handover needs two live sessions, %q and %q", predecessor, successor)
-		}
-		if pred.holds != "" && succ.holds != "" && pred.holds != succ.holds {
-			return fmt.Errorf("store: %q holds %s's mission-control name and %q holds %s's; a session holds one", predecessor, pred.holds, successor, succ.holds)
-		}
-		at := s.clock.Now().Unix()
-		if _, err := tx.ExecContext(ctx, "UPDATE sessions SET state='retired', holds=NULL, updated=? WHERE id=?", at, predecessor); err != nil {
-			return err
-		}
-		if err := oweRegistry(ctx, tx, predecessor); err != nil {
-			return err
-		}
-		holds := sql.NullString{String: pred.holds, Valid: pred.holds != ""}
-		if !holds.Valid && succ.holds != "" {
-			holds = sql.NullString{String: succ.holds, Valid: true}
-		}
-		_, err = tx.ExecContext(ctx, "UPDATE sessions SET holds=?, attended=max(attended,?), updated=? WHERE id=?",
-			holds, boolInt(pred.attended), at, successor)
+	return s.write(ctx, func(tx *sql.Tx) error { return s.handover(ctx, tx, predecessor, successor) })
+}
+
+func (s *Store) handover(ctx context.Context, tx *sql.Tx, predecessor, successor string) error {
+	pred, err := memberOf(ctx, tx, predecessor)
+	if err != nil {
 		return err
-	})
+	}
+	succ, err := memberOf(ctx, tx, successor)
+	if err != nil {
+		return err
+	}
+	if !pred.live() || !succ.live() || predecessor == successor {
+		return fmt.Errorf("store: a handover needs two live sessions, %q and %q", predecessor, successor)
+	}
+	if pred.holds != "" && succ.holds != "" && pred.holds != succ.holds {
+		return fmt.Errorf("store: %q holds %s's mission-control name and %q holds %s's; a session holds one", predecessor, pred.holds, successor, succ.holds)
+	}
+	at := s.clock.Now().Unix()
+	if _, err := tx.ExecContext(ctx, "UPDATE sessions SET state='retired', holds=NULL, updated=? WHERE id=?", at, predecessor); err != nil {
+		return err
+	}
+	if err := oweRegistry(ctx, tx, predecessor); err != nil {
+		return err
+	}
+	holds := sql.NullString{String: pred.holds, Valid: pred.holds != ""}
+	if !holds.Valid && succ.holds != "" {
+		holds = sql.NullString{String: succ.holds, Valid: true}
+	}
+	_, err = tx.ExecContext(ctx, "UPDATE sessions SET holds=?, attended=max(attended,?), updated=? WHERE id=?",
+		holds, boolInt(pred.attended), at, successor)
+	if err != nil {
+		return err
+	}
+	if err := passAsks(ctx, tx, predecessor, successor); err != nil {
+		return err
+	}
+	return s.handLedger(ctx, tx, pred, successor, holds.String)
 }
 
 func boolInt(b bool) int {
@@ -221,6 +231,11 @@ func (s *Store) Retire(ctx context.Context, id string) error {
 // RetireIf is Retire of the row the caller judged: still reads it again inside
 // the transaction, and an error from it retires nothing.
 func (s *Store) RetireIf(ctx context.Context, id string, still func(Worker) error) error {
+	// Kept whatever the retire comes to: the items are what its owner reads
+	// before the next try.
+	if err := s.write(ctx, func(tx *sql.Tx) error { return s.leaveRequests(ctx, tx, id) }); err != nil {
+		return err
+	}
 	return s.write(ctx, func(tx *sql.Tx) error {
 		var item string
 		err := tx.QueryRowContext(ctx, `SELECT id FROM inbox_items WHERE source=? AND kind IN ('prompt','result')
@@ -229,6 +244,9 @@ func (s *Store) RetireIf(ctx context.Context, id string, still func(Worker) erro
 		case err == nil:
 			return fmt.Errorf("%w: the worker %s has an unread item, %s", ErrUnreadItem, id, item)
 		case !errors.Is(err, sql.ErrNoRows):
+			return err
+		}
+		if err := unreadThere(ctx, tx, id); err != nil {
 			return err
 		}
 		w, err := workerOf(ctx, tx, id)
@@ -251,6 +269,18 @@ func (s *Store) Collect(ctx context.Context, id string) error {
 }
 
 func (s *Store) retire(ctx context.Context, tx *sql.Tx, id string) error {
+	if err := s.leaveRequests(ctx, tx, id); err != nil {
+		return err
+	}
+	m, err := memberOf(ctx, tx, id)
+	if err != nil {
+		return err
+	}
+	if m.live() {
+		if err := s.leaveAnswers(ctx, tx, m); err != nil {
+			return err
+		}
+	}
 	r, err := tx.ExecContext(ctx, "UPDATE sessions SET state='retired', holds=NULL, updated=? WHERE id=? AND state<>'retired'",
 		s.clock.Now().Unix(), id)
 	if err != nil {
@@ -258,6 +288,9 @@ func (s *Store) retire(ctx context.Context, tx *sql.Tx, id string) error {
 	}
 	if n, err := r.RowsAffected(); err != nil || n == 0 {
 		return errors.Join(err, fmt.Errorf("store: session %q has no row to retire", id))
+	}
+	if err := settleHolders(ctx, tx, Routing{}); err != nil {
+		return err
 	}
 	return oweRegistry(ctx, tx, id)
 }

@@ -127,7 +127,8 @@ func priorOf(ctx context.Context, tx *sql.Tx, ev Event, now time.Time) (EventPri
 	}
 	for _, r := range ev.Requests {
 		var closed bool
-		if err := tx.QueryRowContext(ctx, "SELECT EXISTS (SELECT 1 FROM work_products WHERE kind='request' AND id=? AND state='closed')", r).
+		if err := tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM requests WHERE id=?1 AND state='closed')
+			OR EXISTS (SELECT 1 FROM work_products WHERE kind='request' AND id=?1 AND state='closed')`, r).
 			Scan(&closed); err != nil {
 			return p, err
 		}

@@ -226,8 +226,8 @@ func (p *panelRead) programOf(id string) string {
 // itemProgram is the program an item names, itself, by its source or by the
 // session that owns it; "" when none does. The role that owns it names none: an
 // item that finds no owner goes to the escalation hub's. Nor does the core as
-// the source, but of a prompt or a result: a session can have that id, and of
-// the kinds read here only those two always come from one.
+// the source, but of a prompt or a result: a session can have that id, and
+// those two always come from one.
 func (p *panelRead) itemProgram(it Item) string {
 	named := it.Program
 	if it.Source != CoreSource || it.Kind == KindPrompt || it.Kind == KindResult {
@@ -342,8 +342,11 @@ func panelRun(ctx context.Context, tx *sql.Tx, w *PanelWorker) error {
 }
 
 func (p *panelRead) readItems(ctx context.Context) error {
-	// A prompt read and not answered still holds its worker.
-	waiting, err := items(ctx, p.tx, `(state IN ('queued','delivered') AND kind IN ('prompt','question','result','failure'))
+	// A prompt read and not answered still holds its worker. An outcome is for
+	// sessions to show, and waits on the operator once a push is owed for it. A
+	// thread's message waits on no one here: its request is raised by itself.
+	waiting, err := items(ctx, p.tx, `(state IN ('queued','delivered') AND (kind IN ('prompt','question','result','failure','request','follow-up')
+		OR (kind='outcome' AND pushed IS NOT NULL)))
 		OR (state='read' AND kind='prompt')`)
 	if err != nil {
 		return err
