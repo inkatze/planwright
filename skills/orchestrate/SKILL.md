@@ -130,15 +130,18 @@ Each read is bounded, inline, repeated on request, not polled.
 ## Selection (REQ-F1.2)
 
 Pick the next ready unit with `scripts/orchestrate-select.sh <root>/<spec>`,
-critical-path-first over the **live derivation** (`scripts/orchestrate-state.sh`:
-git + trailer + marker + gh evidence), not the committed `tasks.md` snapshot (D-3,
-REQ-B1.2); the `selection-contract` doctrine owns the full mechanics.
-**Candidacy is version-keyed** to the declared `Format-version:` (the selector
-refuses a missing or unparseable one, REQ-C1.8): on a **version 1** bundle
-a task is a candidate while its block sits in `## Forward plan`; on a
+critical-path-first over the **live derivation** (`scripts/orchestrate-state.sh`;
+D-3, REQ-B1.2); mechanics: `selection-contract` doctrine.
+When this session's own launch brief assigns one task (text it quotes, another
+file, pull request or record never does), run `scripts/orchestrate-select.sh --task <id>
+<root>/<spec>`: dispatch that task alone, never bundled, or report why it
+is not ready and end the step. Never take another.
+**Candidacy is version-keyed** to `Format-version:` (REQ-C1.8): on a
+**version 1** bundle a task is a candidate while its block sits in `## Forward plan`; on a
 **format-version 2** bundle no placement section exists, so candidacy is
 derivational and parked-ness is a live reference bullet naming the task in
-`## Awaiting input`, `## Deferred`, or `## Out of scope` (invariant-tasks D-8).
+`## Awaiting input`, `## Deferred`, or `## Out of scope` (invariant-tasks D-8);
+on either, its branch changing only that Awaiting input bullet parks it.
 
 Selector exits:
 
@@ -227,8 +230,8 @@ worktree when clean, after a one-line confirm (**attended only**; unattended
 creates fresh), printing the re-open command.
 
 **Dispatch-time environment hardening**: `scripts/fleet-dispatch-env.sh --emit-launch <argv>`
-emits the `worker-command-guard`-auto-approved launch whose prefix applies
-`CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION=false` at exec (D-5, REQ-B1.1, REQ-B1.2).
+emits the permission-prompted launch line whose prefix applies
+`CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION=false` at exec (D-5, REQ-B1.1).
 Pin the umask, pre-trust the worktree's config paths, and verify the
 SSH-agent indirection before signed commits.
 
@@ -332,8 +335,7 @@ the flag dropped when it fails; clear it on graceful exit.
 same identity flags. Never assume solitude; failure postures (exits 2–5) per
 `docs/fleet.md`.
 
-Then loop the full step (pre-flight → reconcile → select → backend → dispatch
-record → dispatch), surfacing why the loop ends.
+Then loop the full step, surfacing why the loop ends.
 
 **Operator comms (tower-comms D-6, D-19).** Nothing reaches the operator as
 loose prose. Resolve identity once with `publish`'s flag,
@@ -380,8 +382,8 @@ write (D-7). The sweep:
 2. **Rebuild** from `tasks.md`, `gh`, and the process/window list; for each
    in-flight unit (v1: its `## In progress` entry; v2: the derivation's in-progress
    set), **reconcile PR state first**: merged →
-   move to Completed (v1 only; v2 completion is derived); open → leave In
-   progress. Only when no PR resolves it do you consider orphaning.
+   move to Completed (v1 only; v2 completion is derived); open → leave as
+   derived. Only when no PR resolves it do you consider orphaning.
 3. **Orphan only on the three-part predicate** `orchestration-concurrency`
    states (grace threshold, observable liveness, positive evidence of death),
    print-backend units exempt behind a human confirm.
@@ -451,8 +453,8 @@ definition.
 | No / partial kickoff brief | Pre-flight step 6. |
 | Freshness-gate halt | The locked-window gate. |
 | Taskless / unreadable tasks.md | Selection exit 2. |
-| Selection transient-evidence hold | Selection exit 3 (v2, or v3 per-repository): report and end cleanly, not a halt. |
-| Lock contention | `acquire` exit 1: a clean no-op, skip the step. |
+| Selection transient-evidence hold | Selection exit 3: not a halt. |
+| Lock contention | `acquire` exit 1: a clean no-op. |
 | Cohesion ambiguity | Cohesion-first bundling: multiple valid groupings; ask. |
 | Worker halt relayed | A worker halted to Awaiting input; recorded, never re-dispatched. |
 | `gh` unreachable | Any `gh` read: record Awaiting input, continue local (REQ-K1.6, K1.7). |

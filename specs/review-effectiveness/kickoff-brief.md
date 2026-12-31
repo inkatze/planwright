@@ -1039,3 +1039,146 @@ Lens-pass: the stale-reference sweep recorded above (operator-classified
 meaning-class, one Done-when clause relaxed)
 Anchor: `d97887b3dbda30ff844b48ab939cb733f4383d1d` — computed as
 `scripts/spec-anchor.sh specs/review-effectiveness`
+
+### 2026-12-22 — Amendment 3: the settled ending
+
+Anchor re-review: pending
+
+#### Mode and scope (settled ending)
+
+- **Mode:** amendment of an Active bundle (status render: Active, derived);
+  no status flip. Relayed walk: each question goes to the operator through
+  mission control, their words quoted here when they answer.
+- **Direction already given:** the operator answered "Yes, count it" on
+  2026-12-22 to whether a review whose last pass only declines findings or
+  files follow-ups counts as finished. That settles the direction, not this
+  text.
+- **Scope:** REQ-D1.7 (supersedes REQ-D1.5), D-23, D-5's annotation, Tasks 4, 9, 10 and 14, the
+  REQ-D1.7 test-spec entry (replaces REQ-D1.5's), and one line each in the
+  scope list, the REQ-E1.2 entry and the coverage mix; one new Deferred entry.
+- **Spec commit at walkthrough start:** `69930ca8b`
+- **Validator outcome (pre-flight):** 0 errors, 0 warnings; the recorded
+  anchor matched.
+- **Decision/transcript log:** no harness-provided log path; the mirror is
+  skipped, as in section 1.
+
+#### Lens pass on the draft (settled ending)
+
+Spec lens set, delta-scoped, four read-only reviewers in the foreground,
+before the walk. Counts are per lens, a finding raised by several reviewers
+counted once under its first lens.
+
+| Lens (spec set) | Findings | Notes |
+| --- | --- | --- |
+| Contract correctness, internal consistency | 6 | three blocking items cleared by one more quiet pass; the interim rule only in the design; a quiet pass met the settled condition too; a failed lens; the blind-pass scenario; no place for the blind pass after the stop |
+| Ambiguity, interpretation forks | 6 | "behaviour fault", "recorded", the range, a refuted fault, a standing rule's decline, fragment corrections |
+| Procedure tracing | 2 | no named ending with an item open; the time budget |
+| Citation and coverage integrity | 3 | two sources missing, dropped citations, a quotation with no origin |
+| Dead verification paths | 4 | no task delivered the core, ready-flip, or step-outcome half; both loop rules |
+| Decision-domain gaps | 2 | the outcome's readers (domain 4); wrong declines in settled loops unmeasured (domain 17) |
+| Testability | 2 | Task 4's word bound on `gate-wiring.md`; the same bound on `validation-rigor.md` |
+| Cross-file consistency | 3 | human-gates REQ-C1.2; the queued-fork exit in two skills; the miss definition |
+| Glossary drift | 1 | `settled` already names other things |
+| Evasion (security, reframed) | 5 | self-declined pauses, out-of-range claims, unproven operator declines, a fresh loop, the unreserved name |
+| Rendered-content safety, data hygiene | none | nothing private, no product name |
+
+Check items: **altitude** — D-23 places the rule in doctrine and the
+mechanism in the core, the helper and the skills. **Ship-gate** — no fix is
+named in prose alone; Task 9 owns the whole mechanism. **Enforcement** —
+`scripts/enforcement-lens.sh` flags nothing on REQ-D1.7.
+
+Every finding is folded into the draft except these:
+
+- **Declined: a fresh loop forgets an unfinished one.** A new loop starts
+  with no ledger and reviews the whole branch, so an open fault is raised
+  afresh.
+- **Declined: a blind pass that only declines should end the loop as
+  settled.** That a blind finding dispositioned without a change counts as
+  nothing new was decided at the first kickoff (section 3, REQ-D).
+- **Declined: extend Task 9's replay to the `declined` class.** Task 8's
+  replay targets it, and REQ-E1.5's miss ledger records a wrong decline that
+  escapes.
+- **Taken to the operator: Task 4's word bound on `gate-wiring.md`.** The
+  bound leaves no room for the settled text on top of Task 4's unmerged work;
+  answer 7 of the walk below settles it.
+- **Outside this amendment: the same bound on `validation-rigor.md`,** which
+  Task 4's unmerged work already exceeds.
+
+#### The walk (settled ending)
+
+Each answer is the operator's own words, relayed by mission control.
+
+1. **The name.** Offered: `settled`, another name, or no separate name.
+   Answer (2026-12-22): "“Settled” (Recommended)". The name stands.
+2. **A confirmed fault.** Offered: it keeps the review open until fixed,
+   disproved with recorded evidence, or turned down by the operator; or strike
+   the rule. Answer (2026-12-22): "No, it stays open (Recommended)". The rule
+   stands.
+3. **The other open items** (a question for the operator, a paused security
+   point, a follow-up nobody wrote down). Offered: they block both endings,
+   only `settled`, or neither. Answer (2026-12-22): "Yes, always
+   (Recommended)". They block both. The text the operator saw named the wait
+   for their answer as the downside, not that the review step then has to be
+   completed again; the approval summary states that cost.
+4. **Saved notes.** Offered: a commit that only adds observation notes is not
+   a fix; or strike the rule, so any commit counts. Answer (2026-12-22): "No
+   (Recommended)". The rule stands.
+5. **The last allowed pass.** Offered: a review that meets every condition on
+   it finished; or strike the rule, so it hit its limit. Answer (2026-12-22):
+   "Yes, finished (Recommended)". The rule stands.
+6. **Measurement.** Offered: settled reviews measured together with converged
+   ones, the report stating how many ended settled; measured separately; or
+   strike the rule. Answer (2026-12-22): "Together, with counts
+   (Recommended)". The rule stands.
+7. **Where the ending rules go.** Offered: the document on independent
+   reviews, with a pointer from the main rule document; a higher word limit
+   for the main document; or shortening it. Answer (2026-12-22): "Separate
+   document (Recommended)". D-23, D-5's annotation, Tasks 4 and 9 and the
+   REQ-D1.7 test-spec entry changed to match.
+
+#### Lens pass on the text answer 7 changed
+
+Spec lens set, delta-scoped, two read-only reviewers in the foreground.
+
+| Lens | Findings | Notes |
+| --- | --- | --- |
+| Contract correctness, cross-file consistency | 5 | the ending rules lose the warning an overlay's replacement of `gate-wiring` prints; who loads the doc; D-23's stated reason; the changelog and scope; Task 4's missing edge to Task 5 |
+| Testability, dead verification paths | 7 | the miss definition, loop detection, the angles record and self-declined pauses unchecked; the range check half stated; Task 10's scenario needs Task 9; Task 14's Done-when |
+
+The other lenses are `n/a` here: the delta moves rules between two docs and
+adds none. All twelve findings are folded into the text. The lost warning is
+deferred with a gate, since the protected set belongs to another spec.
+Task 10 now waits for Task 9.
+
+#### Pre-flip verification (settled ending)
+
+- **Stale references:** nothing live still cites REQ-D1.5; its own record, the
+  changelog's history and the signed sections above are frozen.
+- **Enumerations:** the amendment's added text states rules, not counts of
+  outside surfaces; the counts in the lens tables above are their own rows'.
+- **Lint and validator:** Markdown lint 0 errors; `scripts/spec-validate.sh`
+  re-run on the signed text.
+
+#### Sign-off record (settled ending)
+
+Signed off 2026-12-23 by the operator, for the text at commit `77d81a009`,
+relayed by mission control from the hub's picklist. The question they were
+shown: "planwright: sign the new rules for when a code review counts as
+finished? A review could also finish when its last pass fixed nothing and only
+turned points down. It can't finish while a real fault, a paused security
+point, a question for you or an unsaved follow-up is open. Costs: a point
+wrongly turned down in that last pass gets no second look for now; after you
+answer an open question, the review step runs again; a project that replaces
+the rules document gets no warning that it replaced these rules." Their
+answer: "Sign (Recommended)". That option read: "Signs the current text for
+every project that uses planwright, once built. Also confirms that this
+changes what the rules mean."
+
+`Last reviewed:` 2026-12-23 on all four spec files; no status flip.
+
+Class: meaning
+Lens-pass: the two delta-scoped lens passes recorded in this entry (spec lens
+set, four reviewers on the draft and two on the text answer 7 changed, every
+finding dispositioned)
+Anchor: `d4950a6a8f193f8d6800db0248d2ca82675fe3a8` — computed as
+`scripts/spec-anchor.sh specs/review-effectiveness`

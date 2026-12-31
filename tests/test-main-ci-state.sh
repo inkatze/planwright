@@ -49,6 +49,8 @@ case $1 in
   repos/*/actions/runs/*/jobs\?per_page=100)
     id=${1%/jobs*}; id=${id##*/}
     [ -z "${GH_FIXTURE_JOBS_FAIL:-}" ] || exit 1
+    # A run with no jobs fixture is one whose jobs all passed.
+    [ -f "$GH_FIXTURE_DIR/jobs-$id.json" ] || { printf '{"jobs":[{"name":"check","conclusion":"success","steps":[]}]}\n'; exit 0; }
     cat "$GH_FIXTURE_DIR/jobs-$id.json" || exit 1
     if [ "$pages" = all ] && [ -f "$GH_FIXTURE_DIR/jobs-$id-2.json" ]; then cat "$GH_FIXTURE_DIR/jobs-$id-2.json"; fi ;;
   *) exit 1 ;;
@@ -118,7 +120,44 @@ runs "$(run_json 42 '"success"' 2026-12-05T11:00:00Z)" "$(run_json 41 '"failure"
 state --repo acme/widgets
 expect_rc "REQ-B1.8: a later successful main run ends the red" 0
 expect_eq "a green main names its run" "green${tab}42${tab}success${tab}$S1"
-if grep -q '/jobs' "$tmp/gh/calls"; then fail "a green main read a run's jobs"; else ok "a green main reads no jobs"; fi
+
+# A run a newer push superseded passes without its macOS jobs, marked by a step
+# named `superseded`: like a cancelled run, it decides nothing.
+marked_jobs() { # marked_jobs <run id> <step conclusion>
+  printf '{"jobs":[{"name":"macos-suite","conclusion":"skipped","steps":[]},{"name":"check","conclusion":"success","steps":[{"name":"macOS results","conclusion":"success"},{"name":"superseded","conclusion":"%s"}]}]}\n' \
+    "$2" >"$tmp/gh/jobs-$1.json"
+}
+marked_jobs 43 success
+runs "$(run_json 44 null 2026-12-05T13:00:00Z push main in_progress)" "$(run_json 43 '"success"' 2026-12-05T12:00:00Z)" \
+  "$(run_json 41 '"failure"' 2026-12-05T10:00:00Z)"
+state --repo acme/widgets
+expect_rc "a superseded run's success does not end a red main" 4
+case $OUT in "red${tab}41${tab}"*) ok "the red run before a superseded one still decides" ;; *) fail "a superseded success hid the red run: $OUT" ;; esac
+marked_jobs 45 success
+runs "$(run_json 45 '"success"' 2026-12-05T12:30:00Z)" "$(run_json 43 '"success"' 2026-12-05T12:00:00Z)" \
+  "$(run_json 42 '"success"' 2026-12-05T11:00:00Z)"
+state --repo acme/widgets
+expect_eq "every superseded run is passed over, to the newest one that decides" "green${tab}42${tab}success${tab}$S1"
+runs "$(run_json 43 '"success"' 2026-12-05T12:00:00Z)"
+state --repo acme/widgets
+expect_eq "superseded runs alone decide nothing" "none"
+marked_jobs 43 skipped
+runs "$(run_json 43 '"success"' 2026-12-05T12:00:00Z)" "$(run_json 41 '"failure"' 2026-12-05T10:00:00Z)"
+state --repo acme/widgets
+expect_rc "a run whose superseded step was skipped decides, another skipped job or not" 0
+printf '{"jobs":[{"name":"check","conclusion":"success"}]}\n' >"$tmp/gh/jobs-43.json"
+state --repo acme/widgets
+expect_rc "a run whose jobs list no steps decides" 0
+printf '{"jobs":[{"name":"lint","conclusion":"success","steps":[]}]}\n' >"$tmp/gh/jobs-43.json"
+printf '{"jobs":[{"name":"check","conclusion":"success","steps":[{"name":"superseded","conclusion":"success"}]}]}\n' >"$tmp/gh/jobs-43-2.json"
+state --repo acme/widgets
+expect_rc "the superseded mark is found on a later page of jobs" 4
+rm -f "$tmp/gh/jobs-43-2.json"
+GH_FIXTURE_JOBS_FAIL=1 state --repo acme/widgets
+expect_rc "a success whose jobs cannot be read is not taken for green" 1
+printf 'not json\n' >"$tmp/gh/jobs-43.json"
+state --repo acme/widgets
+expect_rc "a success whose jobs are malformed is not taken for green" 1
 
 # The newest decided run decides, whatever order the forge lists them in.
 runs "$(run_json 41 '"failure"' 2026-12-05T10:00:00Z)" "$(run_json 42 '"success"' 2026-12-05T11:00:00Z)"

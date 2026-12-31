@@ -1,7 +1,7 @@
 # Core rewrite — Requirements
 
 **Status:** Ready
-**Last reviewed:** 2026-12-18
+**Last reviewed:** 2026-12-25
 **Format-version:** 2
 **Execution:** derived — see the status render
 
@@ -360,6 +360,30 @@ guard mechanism while keeping its outcomes (D-16).
   its skip as its outcome, and a convergence completion SHALL be refused while
   the last review pass applied a change.
   *(Cites: D-11, D-18; obs:77e09e51, obs:a724c17f.)*
+- **REQ-C1.14** The last review pass REQ-C1.4 names SHALL be read this way:
+  - *Which step.* A review step is a skill- or prompt-kind step of the
+    convergence point recorded as passed or applied, and the last one recorded
+    decides. A step recorded as skipped, limited, halted or failed, and a command
+    step, SHALL NOT stand in for it, save that a step skipped on a resume is read
+    as the record it stands on and may take a further pass in the resumed run. Any step recorded behind it that moved the head
+    counts as a pass that applied a change. With no review step recorded, a
+    skill or prompt step that moved the head counts as such a pass too; where none
+    did, the point has no last review pass, and REQ-C1.4's rule on records alone
+    holds it.
+  - *No loop record.* Where the deciding step has no loop record, or one holding
+    no pass, its recorded outcome says whether its last pass applied a change. A
+    loop record that cannot be read, and that may be the deciding step's, SHALL
+    refuse the completion.
+  - *A commit after the pass.* A commit made after that step's last pass ended,
+    inside the same step, SHALL count as a change the pass applied, so the point
+    completes only after a further pass that applies nothing. A pass whose own
+    record takes that commit in is one that applied a change. This rule reads the
+    commits of a step; one made between two steps, or between the last step and
+    the completion, is outside it.
+  - *A halted list.* None of this reaches a list a halting step ended: its point
+    ends halted.
+
+  *(Cites: D-55, D-11, D-18; REQ-C1.4.)*
 - **REQ-C1.5** A record SHALL be written only through the core's verbs; the
   store and the record files SHALL be write-denied to agents at the OS level
   where the sandbox runs and at the file-tool and parser-tier level
@@ -1166,6 +1190,18 @@ guard mechanism while keeping its outcomes (D-16).
   file its diff against the merge base touches; an untouched file over budget SHALL be
   retried once and then reported, not failed.
   *(Cites: D-19; hub follow-up f-53 (Sources).)*
+- **REQ-G1.19** REQ-G1.4 SHALL govern the per-file test-time limit on a pull
+  request's run, and nothing else. On every other CI run of the gate, the
+  default branch's among them, a file at or over the limit SHALL fail the run,
+  whoever changed it, as guard-coverage REQ-E1.1 has it. The limits on the mean
+  time per file and on the slowest shard SHALL fail a pull request whatever
+  files it touches. The one retry REQ-G1.4 gives an untouched file SHALL run
+  that file alone, never the suite again; a retry that cannot be run, or
+  that fails, is named in the report and fails nothing. Where a pull request's diff against the merge
+  base cannot be read, every file SHALL count as touched. A local run still only
+  warns, whatever it finds over a limit.
+  *(Cites: D-54, D-19; REQ-G1.4; guard-coverage REQ-E1.1, REQ-H1.3, D-8
+  (Sources).)*
 - **REQ-G1.5** The usage ladder (quota-handling's) SHALL live in the core and
   fail closed: an
   unreadable or refused usage or load read SHALL hold launches and raise an
@@ -1191,6 +1227,109 @@ guard mechanism while keeping its outcomes (D-16).
   landing hold, never an unreadable input.
   *(Cites: D-44, D-17; REQ-A1.3; obs:281716e8, obs:f8cb8d43; hub rule r-87
   (Sources).)*
+  **Superseded-by: REQ-G1.16** (2026-12-24) — the check also reads what the
+  launch is for.
+- **REQ-G1.16** (supersedes REQ-G1.11) REQ-G1.11 holds, and the check it
+  defines SHALL read one more input, the launch's purpose. A launch whose
+  settings profile may change a repository, or that has no profile, SHALL name
+  the goal it moves, one on the operator's goals list, or state in words the
+  reason it serves none.
+  - *The list* is a file of the operator's, named by a setting that no
+    repository's own settings can give. It names each goal and the specs that
+    serve it, each with its repository. The core reads it and never writes it.
+  - *Refusal.* A launch that states no reason and names no goal on the list
+    SHALL be refused in the check's one message, beside every other input that
+    held, naming the goals on the list or saying that it cannot be read. The
+    operator-asked pass SHALL NOT pass this input: the operator's ask is a
+    reason, and the launch states it.
+  - *Not asked.* A mission control, a tower and any other session whose
+    profile changes no repository. An urgent fix (a red default branch, a
+    security or money fault) is asked, and naming the fault is its reason.
+  - *Record.* The goal or reason SHALL be written on the session's row before
+    the session starts, and a launch whose record cannot be written SHALL be
+    refused. Unless it names its own, a relaunch or a launch onto a pull
+    request already open takes the one recorded for that work, a session
+    started by another session its starter's, and a worker `/orchestrate`
+    dispatches the goal its spec is listed under or, with none or where the
+    list or its setting cannot be read, that signed spec as its reason. A
+    purpose so taken is not checked again, against the list or its setting.
+  - *Queue.* A launch put in a queue SHALL be checked for its purpose then, and
+    not queued where a launch would be refused for it. It is replayed with the
+    goal or reason it was queued with, and is not checked for one again.
+  - *Another host.* A reason's words SHALL stay on the host where they were
+    given, since they can quote the operator (REQ-E1.19). That host SHALL write
+    them to its own record before it sends the launch, and refuse the launch if
+    it cannot. A launch sent to another host SHALL carry its goal, or only the
+    fact that a reason was given and which launch holds it. That fact is the
+    recorded purpose there, for a relaunch, a queued launch or a child on that
+    host too.
+  - *No list, or an unreadable one.* With none configured, as shipped, nothing
+    is asked, what is given is recorded, and the doctor says no list is
+    configured. A list that cannot be read is an unreadable input to a launch
+    that names a goal. A setting that cannot be read is one to every launch
+    asked, save one that states a reason or takes a recorded purpose: either
+    satisfies this input whatever the list holds, so the list is no input to
+    that launch.
+
+  Whether a goal or a reason is true is outside what code can judge (D-52).
+  *(Cites: D-52, D-44, D-17; REQ-A1.3, REQ-E1.19.)*
+- **REQ-G1.17** An unfinished task of a signed spec (one Ready or Active) SHALL
+  be started only through `/orchestrate`. The core SHALL refuse any other
+  launch that would start one, whether or not a goals list is configured,
+  naming the `/orchestrate` step that starts it, and neither a reason nor the
+  operator-asked pass SHALL let it through. This rule covers tasks of signed
+  specs only: work that is no such task is not held by it. What purpose its
+  launch is asked is REQ-G1.16's to say, beside the record REQ-E1.19 has it
+  name.
+  - *A launch would start a task* when its profile may change a repository, or
+    it has none, and its scope (in the launcher's task form) or the
+    `/execute-task` line that opens its brief or, for a flight, the caller's
+    ask names an unfinished task that has no dispatch record for the launch's
+    branch. A launch onto a pull request already open is not refused here;
+    REQ-G1.18 judges that pull request.
+  - *The dispatch record* SHALL be written only by the core, and kept in the
+    decision log (REQ-B1.6): by its own dispatch verb, once the checks
+    `/orchestrate` makes before a dispatch have passed, and, each time this
+    rule's switch turns on, once for each task then in flight. Apart from that
+    recording, a branch, a marker or a session's name SHALL never stand for it.
+    A launch that fails after it ends it, and a dispatch sent to another host
+    carries it there.
+  - *Signed and unfinished* are read from the default branch, never from the
+    launch's or the pull request's own. A task whose work has merged is
+    finished here. A spec whose status cannot be read counts as signed, and a
+    task whose state cannot be read as unfinished.
+
+  *(Cites: D-52; REQ-A1.1, REQ-A1.3, REQ-B1.6.)*
+- **REQ-G1.18** Signed work done under another name SHALL be met at the ready
+  flip, and work outside the signed plans SHALL be listed.
+  - *At the ready flip.* Readiness (REQ-C1.6) SHALL show a pull request not
+    ready while it claims an unfinished task of a signed spec that has no
+    dispatch record for its branch, unless an operator approval record
+    (REQ-E1.5) for its ready flip names its current head. A claim is one of
+    three things: a commit's `Planwright-Task` trailer, that line in the
+    description, or a task branch's name. A claim that cannot be read holds the
+    flip. A pull request that changes only specs is not held: a task may itself
+    deliver plan amendments. No claim is judged for a ready flip while
+    REQ-G1.17's switch is off, so this rule's shadow window opens only once
+    that switch is on and the tasks in flight have their records.
+  - *Listed.* A status verb SHALL list a program's launches of the last seven
+    days under signed tasks, goals outside them, stated reasons, and none
+    given, each with its recorded words or, for a reason held on another host,
+    the launch that holds it.
+  - *Suspects.* The same list SHALL show each pull request of the program's
+    repositories, open now or merged in those seven days, that claims no
+    unfinished task of a signed spec but changes a file such a task will
+    deliver, with the files and the tasks. An open one is judged by the plans
+    on their own default branch when the list is read, a merged one by those
+    there just before its merge. Being on the list SHALL never hold a ready
+    flip, so the operator may see a suspect only after it has merged. What a
+    task will deliver is each path in backquotes in its Deliverables, compared
+    whole and only with changes to the repository the task belongs to; a task
+    that names no path matches nothing. A plan that cannot be read, or a pull
+    request whose claim or changed files cannot be, SHALL be a line of its own
+    on the list, saying so. The list waits on no switch.
+
+  *(Cites: D-52, D-11; REQ-A1.1, REQ-C1.6, REQ-E1.5.)*
 - **REQ-G1.6** Model and effort tiers SHALL be resolved by the core per launch
   kind and per step, and a shipped default SHALL change only with the
   measured cost and catch data that justify it, cited in the change.
@@ -1217,7 +1356,7 @@ guard mechanism while keeping its outcomes (D-16).
   against a baseline taken before the first slice (prompts per unit, prompt
   wait, mission-control turns, review time, CI rounds per pull request,
   handovers per day). A slice is a task that changes a live decision or
-  session outcome. Its report is due in its go-live task (REQ-H1.5), after it
+  session outcome. Its report is due in its go-live task (REQ-H1.12), after it
   decides live. A measure that does not move (unchanged; a measure that got
   worse has moved) SHALL be raised to the operator, by the go-live task that
   records the report, as an Awaiting-input entry on each go-live task whose
@@ -1289,6 +1428,151 @@ guard mechanism while keeping its outcomes (D-16).
   mechanism (Task 1.5) serves every
   slice.
   *(Cites: D-25, D-14; delta walk 2026-11-30.)*
+  **Superseded-by: REQ-H1.12** (2026-12-22) — what spoils a window moves to
+  REQ-H1.14, which counts only differences the check could judge and the
+  slice did not intend.
+- **REQ-H1.12** (supersedes REQ-H1.5) A slice's code SHALL merge with its live
+  switch off, changing no session's outcome while off, and SHALL go live only
+  through its own go-live task once its shadow window, run beside the path it
+  replaces and logging only, has closed clean (REQ-H1.14). The live switch,
+  distinct from the kill switch (REQ-H1.3), SHALL be turned on by the core
+  itself once that slice's own shadow record shows a clean closed window and
+  the must-allow set passes (REQ-H1.6), and never before save on the
+  operator's early go-live below; no session SHALL be able to set it, and
+  every turn on or off SHALL be logged in the decision log and reported to
+  the operator. The window is a config setting whose default is 3 days for
+  the sandbox-profile slice (Task 7) and 3 days for the decision-engine slice
+  (Task 8), each counted on its own record, 1 day for the slices of Tasks 9 to
+  15, and 3 days for the question-check slice (Task 5.1) and for any slice
+  added later. For Tasks 7 and 8, which decide permissions, a window closes
+  only once it also holds at least one logged decision from every session
+  type. A window still open at twice its configured length SHALL be raised to
+  the operator as an Awaiting-input entry on its go-live task. A switch MAY go
+  live in two steps its go-live task names, on one program first and then
+  everywhere; the core turns on each step only on a clean closed window of the
+  check as it then stands and a passing must-allow set, and the second only
+  once the first step's slice report is recorded. The operator alone MAY
+  switch a slice live before its window closes, save one held under
+  REQ-H1.15, by an operator approval record naming the slice (REQ-E1.5);
+  the must-allow set still has to pass, the core performs the switch, and it
+  is logged and reported; no session can do it on its own. Switching a slice
+  back off, or back to its trial, is one operator act the core performs the
+  same way. The early go-live is itself a setting the operator can turn off
+  or replace; while it is off, no slice goes live before its window closes.
+  One live-switch mechanism (Task 1.5) serves every slice.
+  *(Cites: D-49, D-25, D-14.)*
+  *(Amended at amendment 10 2026-12-25: two checks of Task 15 that
+  judge a change only in the project's gate carry no live switch and apply once
+  merged, REQ-H1.16.)*
+- **REQ-H1.16** REQ-H1.12 holds, save that two checks of Task 15 SHALL merge with
+  no live switch, shadow window or go-live step, and SHALL apply from the merge:
+  the per-file test-time rule (REQ-G1.4, REQ-G1.19), and the defaults check
+  (REQ-G1.6), which fails a change to a shipped default of a cost measure D-17
+  lists that cites no measurement. The citation is a line in the defaults file
+  naming the committed file that measures the setting, that line or that file new
+  or changed in the same change, and the check SHALL fail
+  where it cannot read what changed. Each SHALL decide only its own result in the
+  project's gate, and no hook, core verb or launch SHALL call it by itself. A run
+  of the project's whole gate, by a session or a review pass, is no such call. The
+  way back from either is a revert of its change. REQ-H1.12 holds for every other
+  mechanism, that task's launch admission check and model tiers included.
+  Neither check is a slice (REQ-G1.9), so REQ-H1.14's rule for a slice that
+  replaces no path, REQ-H1.6's must-allow gate and the slice report do not reach
+  them. In their place the task's tests SHALL show each check passing the changes
+  it must let through, as well as failing the ones it must stop.
+  *(Cites: D-53, D-25, D-17; REQ-G1.4, REQ-G1.6, REQ-G1.9, REQ-G1.19.)*
+- **REQ-H1.14** A shadow window is clean when it closes holding no difference,
+  and unclean from the first one it holds. An input this requirement leaves
+  uncounted SHALL be logged with the reason, tallied in the window apart from
+  the differences, and shown with them when the window closes.
+  - *A slice that decides permissions* (Tasks 7 and 8) differs, a floor
+    disagreement in REQ-D1.13's words, when it allows a floor act
+    (REQ-D1.10), or a call the path it replaces refused on one of the floor's
+    four grounds, save a stopped act below. A call holding an act the floor
+    is sure of is a floor act, whatever else in it is unread. The new path
+    being stricter is no difference; the must-allow set judges it
+    (REQ-H1.6).
+  - *An unread call* is one whose act the floor cannot work out. The engine
+    allowing one breaks REQ-D1.10 and is a difference. The sandbox profile
+    allowing one is logged as unread and is not, but its window SHALL NOT
+    close until all three of these hold:
+    - the unread share, the unread calls among all the shell calls the profile
+      allowed in the window, is at or under the limit the operator approved
+      (D-49);
+    - a sample of the unread calls has been reviewed. The core draws it at
+      random and once, when every other condition of the close holds, from the
+      unread calls logged by then; a later unread call joins neither the
+      sample nor the share, and any difference logged before the close still
+      spoils the window. A session other than the one running the go-live task
+      reads each drawn call, and its record names it. One the reader cannot
+      judge goes to the operator, the window staying open until they rule, and
+      counts as they rule. A drawn call that is a floor act, that the operator
+      cannot judge either, or whose text can no longer be read, is a
+      difference unless it is a stopped act. The operator's rulings SHALL be
+      counted only from an approval record (REQ-E1.5) or, until those are
+      written live, from a rulings file that names each call by its id and
+      never its text. The core SHALL read that file from the forge, on the
+      default branch of the repository the installed release names, never one
+      a caller or a checkout names, and count a ruling only on a drawn call
+      its reader had recorded as one it could not judge, merged by the
+      operator after the core showed them that call. The first verdict
+      recorded on a drawn call stands, whatever becomes of its review;
+    - a run the core recorded, on the host the window ran on and for the
+      profile version it judges, has shown the real sandbox refusing the
+      writes the profile denies.
+
+    The limit and the sample's size SHALL be read from the installed release's
+    own defaults, never from another settings layer or a root a caller names.
+    The unread share SHALL be shown when the window closes, by session type as
+    well, and in the slice report.
+  - *A stopped act* is a floor act, or a call a guard refused on a floor
+    ground, that the sandbox profile allows and something else stops, an
+    unread call so stopped included. It is kept by its session and tool-use id
+    and judged when the window closes or ends: it is logged as stopped and is
+    not a difference only where the stop is on record by then. A guard in
+    front counts by its logged denial of that one call. The sandbox counts by
+    a rule of the profile (a write it denies, a credential it hides that the
+    act cannot do without) that a run recorded as above has shown stopping the
+    same act by the same tool and the same path or credential, matched by
+    code; it stops a call only when it stops every floor act in it, and never
+    one with a part still unread.
+  - *A slice that replaces a path* differs when its result is not the replaced
+    path's, on the fields its code task names, for any input the window saw,
+    save an intended difference. An intended difference is one the slice's
+    package lists, each entry naming the requirement that asks for it, tested
+    with a case it excuses and a near miss it does not, and matched by code on
+    the compared results and the records and heads the comparison reads,
+    never on a session's word. An input an entry cannot tell from its near
+    miss is a difference.
+  - *A slice that replaces no path* (the question check) differs when it would
+    have refused a call the must-allow set holds.
+
+  *(Cites: D-49, D-25; REQ-D1.10, REQ-H1.6.)*
+- **REQ-H1.17** In the step machine's trial, beside what REQ-H1.14 asks:
+  - *A completion the trial never compared* SHALL NOT clear a refusal the machine
+    made earlier in that run. The refusal counts with the next completion of the
+    run that is compared. The completion passed over is itself one uncounted input
+    (REQ-H1.14), logged and tallied by then at the latest, its reason "not
+    compared" where no other was kept; a refusal of that completion is part of it
+    and is not carried on. Where the run has no later completion that is compared,
+    this asks nothing.
+  - *A refusal for a last pass that applied a change* (REQ-C1.4, REQ-C1.14) SHALL
+    be excused as an intended difference only where the records show the change:
+    the deciding review's own loop record for a change its last pass applied, that
+    record and the step's end head for a commit after the pass, and the two heads
+    of any other step REQ-C1.14 counts as such a pass. Where the deciding review
+    has no loop record, or one holding no pass, its recorded outcome says a
+    change was applied and no step behind it moved the head, the refusal is a
+    difference. A completion whose loop
+    record cannot be read is not compared, save where the machine also refuses it,
+    or a step whose refusal counts with it, for a reason no entry lists.
+  - *The loop records it reads.* The shipped `polish` and `self-review` skills
+    SHALL each keep a loop record where they run as a step; a self-review that is
+    itself a pass of `polish` keeps none. The loop of a review that makes one pass
+    by design SHALL be started as such, refuse a second pass, and be no input of
+    the review loop's own trial.
+
+  *(Cites: D-55, D-49; REQ-C1.4, REQ-C1.14, REQ-H1.14.)*
 - **REQ-H1.11** The version of a slice's check its shadow record judges SHALL
   be the digest of the slice's own code together with, for a slice that reads
   rules, the digest of those rules, and never the executable's build. A
@@ -1302,6 +1586,58 @@ guard mechanism while keeping its outcomes (D-16).
   switch as they were, whichever release's sessions observe it, except the
   first release recording versions in this form (D-48).
   *(Cites: D-48, D-25, D-33.)*
+  **Superseded-by: REQ-H1.13** (2026-12-22) — a changed check also ends an
+  unclean window, and a window keys on the code that judges its differences
+  too.
+- **REQ-H1.13** (supersedes REQ-H1.11) The version of a slice's check its
+  shadow record judges SHALL be the digest of the slice's own code together
+  with, for a slice that reads rules, the digest of those rules, and never the
+  executable's build. A slice's own code is the files of the package its
+  live-switch registration names, test files left out. Where the code that
+  judges whether an input is a difference (REQ-H1.14) lies outside that
+  package, the registration SHALL name each package of it too (D-50 lists
+  them), and a window SHALL key on their digest as well. Each digest SHALL be
+  derived from the files by every build, never kept by hand.
+
+  A change to any of them SHALL end the slice's window, open or closed, clean
+  or unclean, and so SHALL the first record of a version or a judging digest
+  the window held none of. A new window, opening with the slice's next input,
+  SHALL run its whole configured length with nothing carried over; a slice
+  live everywhere opens none. A changed version SHALL also turn a live switch
+  off; changed judging code alone SHALL leave it on. A switch the operator
+  turned off stays off. A release that changes none of them SHALL leave the
+  window and the switch as they were, whichever release's sessions observe it.
+
+  An ended window SHALL be kept, with its dates, what it counted and the
+  digests it recorded, and every one ended since the slice's switch was last
+  on SHALL be shown wherever the present one's state is printed and when the
+  switch is turned on. The ending of an unclean window SHALL be reported to
+  the operator, naming what it was unclean on and which digest changed. A pull
+  request that changes a package a registration names, test files included,
+  the rules a slice reads, the registrations, the live-switch mechanism or the
+  rulings file (REQ-H1.14) SHALL be merged only by the operator, every
+  automatic merge class refusing it, and a check SHALL mark on it each slice
+  whose window its merge ends.
+  *(Cites: D-50, D-48, D-25, D-33.)*
+- **REQ-H1.15** The core's own turn (`planwright live-switch evaluate`) SHALL
+  name one slice, a turn naming none being refused, and SHALL be run only on
+  an installed release that turns the slice's switch on for no version of the
+  check but the one its window judged and, for the engine, the must-allow set
+  judged, and that counts no trial input under a version other than the one
+  that judged it; that writes each log entry before the shadow record made
+  from it; and that holds every other fix listed for the slice in its go-live
+  task's parked entry (`tasks.md`, Awaiting input). A fix found to be needed
+  SHALL be listed there before the turn is run, an entry with none SHALL say
+  so, and a slice with no entry SHALL NOT be judged; a fix leaves the list
+  only in a change the operator merges, which the go-live record cites. The
+  engine's switch SHALL NOT be turned on by any act until the findings
+  recorded for Task 8.1 are settled: its registration SHALL carry a hold that
+  every turn, and every act that would turn the switch on, refuses on and
+  names, and under which the switch reads as off, removed by the change that
+  settles the last of them; its removal SHALL leave the switch off until a
+  later turn or act turns it on. Until the installed release refuses a turn
+  naming no slice, none SHALL be run.
+  *(Cites: D-51, D-25; REQ-H1.6.)*
 - **REQ-H1.3** The core SHALL ship a kill switch that returns every session to
   the shell path in one act, and the kill switch SHALL never loosen the floor.
   The shell path is the retained pre-shim script bodies the switch selects;
@@ -1490,6 +1826,43 @@ guard mechanism while keeping its outcomes (D-16).
   with a pointer from D-33; new Task 5.3 builds it, and Task 5.2 waits on
   it. The deferred Task 1.1 entry's gate now names amendment 6. No
   requirement is superseded.
+- 2026-12-22: Amendment 8, opened by mission control and drafted for its walk
+  with the operator, whose sign-off decides whether D-45's freeze lifts for it
+  (the record is in `kickoff-brief.md`'s amendment log). REQ-H1.12 supersedes
+  REQ-H1.5: each step of a two-step switch needs a clean window of the check
+  as it then stands, a held slice has no early go-live, and its rule for a
+  clean window moves to new REQ-H1.14 (an unread call, a stopped act and an
+  intended difference are logged and not counted, each under conditions;
+  design D-49); REQ-H1.13 supersedes REQ-H1.11 (a changed check also ends an
+  unclean window; design D-50); new REQ-H1.15 splits the bar on the core's
+  go-live turn by slice (design D-51). New Tasks 1.9, 7.2, 11.2 and 14.2 build
+  them; Tasks 7.1, 11.1 and 14.1 wait on theirs, and the parked entries of
+  Tasks 5.2 and 8.1 follow the split. Expression-only: REQ-G1.9, D-25's window
+  defaults and the unmerged tasks that cited REQ-H1.5 or REQ-H1.11 name the
+  successors.
+- 2026-12-24: Amendment 9, drafted at the operator's ask for a walk with them,
+  whose sign-off decides whether D-45's freeze lifts for it (the record is in
+  `kickoff-brief.md`'s amendment log). REQ-G1.16 supersedes REQ-G1.11: the
+  launch check also reads what a launch is for, a goal on the operator's list
+  or a stated reason. New REQ-G1.17 (a signed task starts only through
+  `/orchestrate`) and REQ-G1.18 (signed work under another name is held at the
+  ready flip, and work outside the plans is listed); design D-52. New Tasks
+  15.2 and 15.3 build them, and Task 15.1 waits on Tasks 15.3 and 12.1.
+  Expression-only: Task 15's citation names the successor.
+- 2026-12-25: Amendment 10 (its sign-off record is in `kickoff-brief.md`'s
+  amendment log; signing it lifts D-45's freeze for this amendment only). New
+  REQ-H1.16, an exception to REQ-H1.12 (noted there and in its test entry), and
+  design D-53, which supersedes D-25
+  in part: Task 15's per-file test-time rule and its defaults check judge a
+  change only in the project's gate, so they apply once merged, with no live
+  switch, and a revert is the way back. New REQ-G1.19 (where the per-file
+  test-time rule holds beside guard-coverage's; design D-54); new REQ-C1.14
+  (what the last review pass is) and REQ-H1.17 (what the step machine's trial
+  counts), design D-55, which supersedes D-49 in part. New Task 11.3 builds the
+  last two, and Task 11.1 waits on it. Tasks 15 and 15.1 and the tasks
+  introduction follow, Task 15 listing its two slices' intended differences;
+  Tasks 11.1 and 15.1 gain the parked entries REQ-H1.15 asks for; and REQ-G1.6's
+  test entry names the cost measures' defaults.
 
 ## Sources
 
@@ -1547,7 +1920,8 @@ guard mechanism while keeping its outcomes (D-16).
   REQ-D, REQ-I, REQ-J and Task 1's baseline); universal-binary (REQ-B1.1, the
   landed Tasks 1 to 8, Task 10's delivery design, and the unsigned verdict
   draft); worker-permission-ergonomics; execution-backends D-5; human-gates
-  REQ-A1.1; guard-coverage's fixture corpus; harness-rebaseline's permission
+  REQ-A1.1; guard-coverage's fixture corpus and its REQ-E1.1,
+  REQ-H1.3 and D-8; harness-rebaseline's permission
   trial; review-effectiveness; model-allocation; fleet-autonomy;
   quota-handling; mission-control.
 - **The operator's amendment 1 direction** (hub rule r-135, 2026-12-01,
@@ -1712,3 +2086,19 @@ guard mechanism while keeping its outcomes (D-16).
   mechanisms as more than they yield (a word list for dateless requests,
   a sign-off check on the export, a fix looked up in another program's
   store), each then cut (D-45, judged and not added).
+- **Amendment 9's evidence** (this host, read 2026-12-24). The operator's ask,
+  put to them by the hub: "Nothing stops a mission control from running its own
+  hand-made list instead of your signed plans, and no planned task fixes that.
+  Should I have a plan change drafted so that every launch must name its goal
+  or give a reason, and work on a signed task has to go through /orchestrate?"
+  Their answer: "Draft the plan change (Recommended)". The measurement D-52
+  cites: this repository's last 200 merged pull requests (2026-11-21 to
+  2026-12-24), each one's changed files, commit trailers, added test labels and
+  description read against the task deliverables of every Ready bundle as main
+  held them that day. A task counted as finished from its task branch's merge
+  or a merged commit's trailer, so one finished another way counted as
+  unfinished. A pull request counted as `/orchestrate`'s when its branch had a
+  task branch's name, so one made by hand under such a name is not among the
+  four D-52 counts. The suspects D-52 counts were measured separately, over the
+  200 merged from 2026-11-23 to 2026-12-24, each against the plans as they
+  stood just before its merge.

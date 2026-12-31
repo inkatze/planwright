@@ -8,16 +8,16 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
 	"github.com/inkatze/planwright/core/internal/clock"
-	"github.com/inkatze/planwright/core/internal/engine"
 	"github.com/inkatze/planwright/core/internal/liveswitch"
 	"github.com/inkatze/planwright/core/internal/question"
 	"github.com/inkatze/planwright/core/internal/sandbox"
-	"github.com/inkatze/planwright/core/internal/slicecode"
 	"github.com/inkatze/planwright/core/internal/store"
 )
 
@@ -72,12 +72,16 @@ exec '`+toolchain+`' "$@"
 	return filepath.Join(out, "planwright-"+version+"-"+host)
 }
 
-// put appends text to the file at path, creating it and its directory.
+// put appends text to the file at path, creating it and its directory. No
+// process starts while the file is open: one that inherited it would keep an
+// executable written here busy.
 func put(t *testing.T, path, text string) {
 	t.Helper()
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		t.Fatal(err)
 	}
+	syscall.ForkLock.RLock()
+	defer syscall.ForkLock.RUnlock()
 	f, err := os.OpenFile(path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
 	if err != nil {
 		t.Fatal(err)
@@ -97,6 +101,7 @@ type trial struct {
 func newTrial(t *testing.T) trial {
 	t.Helper()
 	tr := trial{dir: filepath.Join(t.TempDir(), "store"), root: questionRoot(t), fleet: t.TempDir()}
+	noTurn(t, tr.dir)
 	// A minute for every duration: a loaded host must not spend the hook's
 	// limit before the check has read its rules.
 	body := "case \"$*\" in *duration*) echo 60s ;; *) echo 7 ;; esac\n"
@@ -127,15 +132,22 @@ func (tr trial) call(t *testing.T, bin, payload string) string {
 // an hour's window.
 func (tr trial) with(t *testing.T, now time.Time, f func(*store.Store, *liveswitch.Mechanism) error) {
 	t.Helper()
+	tr.over(t, registered, now, f)
+}
+
+// over is with over the slices given.
+func (tr trial) over(t *testing.T, own []liveswitch.Slice, now time.Time, f func(*store.Store, *liveswitch.Mechanism) error) {
+	t.Helper()
 	s, err := store.Open(t.Context(), store.Options{Dir: tr.dir, BusyTimeout: 5 * time.Second, Snapshots: 1, Clock: clock.NewFake(now)})
 	if err != nil {
 		t.Fatal(err)
 	}
 	m, err := liveswitch.New(s, liveswitch.Options{
-		Slices:      registered,
+		Slices:      own,
 		Window:      func(context.Context, string) (time.Duration, error) { return time.Hour, nil },
 		EarlyGoLive: func(context.Context) (string, error) { return liveswitch.EarlyOff, nil },
-		MustAllow:   func() error { return nil },
+		MustAllow:   func() (string, error) { return "", nil },
+		Rules:       rulesInForce(tr.root),
 	})
 	if err == nil {
 		err = f(s, m)
@@ -163,10 +175,19 @@ func (tr trial) age(t *testing.T) {
 	}
 }
 
-// goLive has the core judge the question check as its window closes, clean.
+// goLive has the core judge the question check as its window closes, clean,
+// on the executable whose check was recorded: no other turns it on.
 func (tr trial) goLive(t *testing.T) {
 	t.Helper()
-	tr.with(t, tr.read(t, question.Slice).Window.Opened.Add(time.Hour), func(_ *store.Store, m *liveswitch.Mechanism) error {
+	sw := tr.read(t, question.Slice)
+	code, _, _ := strings.Cut(strings.TrimPrefix(sw.Version, "code "), ";")
+	own := slices.Clone(registered)
+	for i := range own {
+		if own[i].Name == question.Slice {
+			own[i].Code = code
+		}
+	}
+	tr.over(t, own, sw.Window.Opened.Add(time.Hour), func(_ *store.Store, m *liveswitch.Mechanism) error {
 		out, err := m.Evaluate(t.Context(), question.Slice)
 		if err == nil && len(out.Flips) != 1 {
 			err = fmt.Errorf("the closed clean window turned nothing on: %+v", out)
@@ -191,32 +212,26 @@ func seen(sw store.Switch, differs string) (n int64) {
 const shellCall = `{"session_id":"0ad12689-b3de-45f7-9020-92a59831d172","hook_event_name":"PreToolUse","tool_name":"Bash",` +
 	`"tool_use_id":"toolu_s","cwd":"/work","tool_input":{"command":"ls"}}`
 
-// REQ-H1.11: a registered digest is derived from every file of its package, so
-// neither a narrower embed nor a digest kept by hand can stand in for it.
-func TestARegisteredDigestIsItsPackagesFiles(t *testing.T) {
-	for name, code := range map[string]string{"engine": engine.Code, "question": question.Code, "sandbox": sandbox.Code} {
-		if want := slicecode.Digest(os.DirFS(filepath.Join(repo(t), "core", "internal", name))); code != want {
-			t.Errorf("package %s registers %q, want its files' digest %q", name, code, want)
-		}
-	}
-}
-
-// REQ-H1.11: a slice's window and its switch follow the slice's own code and
+// REQ-H1.13: a slice's window and its switch follow the slice's own code and
 // its rules, never the executable's build. Each fixture is built from a
 // source tree by the release's build, and the question check's sessions run
 // it over one store.
 func TestAWindowFollowsItsSlicesOwnCode(t *testing.T) {
+	t.Parallel()
 	const pkg = "core/internal/question/"
 	trees := t.TempDir()
 	base := released(t, filepath.Join(trees, "a"), "1.2.3", nil)
 
 	t.Run("a release that leaves the check alone", func(t *testing.T) {
+		t.Parallel()
 		other := released(t, filepath.Join(trees, "elsewhere", "b"), "2.0.0", map[string]string{
-			"core/internal/hook/hook.go": "\n// Another release changed this package.\nvar _ = \"changed\"\n",
-			"core/cmd/planwright/new.go": "package main\n",
-			pkg + "question_test.go":     "\n// Another release changed this test.\n",
-			pkg + "more_test.go":         "package question\n",
-			pkg + "testdata/case.txt":    "a fixture\n",
+			"core/internal/shadow/shadow.go":             "\n// Another release changed this package.\nvar _ = \"changed\"\n",
+			"core/internal/floor/more_test.go":           "package floor\n",
+			"core/internal/questioncommands/commands.go": "\n// Another release changed how the engine reads a question's commands.\n",
+			"core/cmd/planwright/new.go":                 "package main\n",
+			pkg + "question_test.go":                     "\n// Another release changed this test.\n",
+			pkg + "more_test.go":                         "package question\n",
+			pkg + "testdata/case.txt":                    "a fixture\n",
 		})
 		tr := newTrial(t)
 		tr.call(t, base, twoAsks)
@@ -257,11 +272,39 @@ func TestAWindowFollowsItsSlicesOwnCode(t *testing.T) {
 	})
 
 	t.Run("a development build of the same tree", func(t *testing.T) {
+		t.Parallel()
 		dev, rel := newTrial(t), newTrial(t)
 		dev.call(t, compile(t, ""), twoAsks)
 		rel.call(t, base, twoAsks)
 		if d, r := dev.read(t, question.Slice).Version, rel.read(t, question.Slice).Version; d == "" || d != r {
 			t.Errorf("a development build recorded %q, a release build %q", d, r)
+		}
+	})
+
+	t.Run("a release that changes only a judging package", func(t *testing.T) {
+		t.Parallel()
+		judge := released(t, filepath.Join(trees, "j"), "1.2.3", map[string]string{"core/internal/floor/floor.go": "\n// A comment.\n"})
+		tr := newTrial(t)
+		tr.call(t, base, twoAsks)
+		tr.call(t, base, shellCall)
+		first, asked := tr.read(t, sandbox.Slice.Name), tr.read(t, question.Slice)
+		tr.call(t, judge, twoAsks)
+		tr.call(t, judge, shellCall)
+		sw := tr.read(t, sandbox.Slice.Name)
+		if sw.Version != first.Version || sw.Judging == first.Judging || seen(sw, "") != 1 || len(sw.Ended) != 1 {
+			t.Errorf("the profile's window became %+v after %+v, want a new one under the same version", sw.Window, sw.Ended)
+		}
+		if q := tr.read(t, question.Slice); q.Version != asked.Version || seen(q, "") != 2 || len(q.Ended) != 0 {
+			t.Errorf("the question check, which no such package judges, became %+v after %+v", q.Window, q.Ended)
+		}
+		tr.with(t, fixed.Now(), func(s *store.Store, _ *liveswitch.Mechanism) error {
+			return s.UpdateSwitch(t.Context(), sandbox.Slice.Name, nil, func(store.Switch, time.Time) (*store.SwitchWrite, error) {
+				return &store.SwitchWrite{State: store.SwitchOn, EndWindow: true}, nil
+			})
+		})
+		tr.call(t, base, shellCall)
+		if sw := tr.read(t, sandbox.Slice.Name); sw.State != store.SwitchOn || sw.Window != nil {
+			t.Errorf("a live switch became %s with the window %+v, want it on and no window", sw.State, sw.Window)
 		}
 	})
 
@@ -297,6 +340,7 @@ func TestAWindowFollowsItsSlicesOwnCode(t *testing.T) {
 			}
 		}
 		t.Run(change.name, func(t *testing.T) {
+			t.Parallel()
 			t.Run("restarts an open clean window", func(t *testing.T) {
 				tr, then := begin(t)
 				tr.call(t, change.before, twoAsks)
@@ -313,13 +357,17 @@ func TestAWindowFollowsItsSlicesOwnCode(t *testing.T) {
 					t.Errorf("answered %q, the switch %+v; want silence, the switch off and a new window", out, sw)
 				}
 			})
-			t.Run("leaves an unclean window unclean", func(t *testing.T) {
+			t.Run("restarts an unclean window", func(t *testing.T) {
 				tr, then := begin(t)
 				tr.with(t, fixed.Now(), func(_ *store.Store, m *liveswitch.Mechanism) error {
 					return m.Observe(t.Context(), question.Slice, liveswitch.Observation{Differs: liveswitch.MustAllowRefusal})
 				})
-				if _, sw := then(); seen(sw, liveswitch.MustAllowRefusal) != 1 || seen(sw, "") != 2 {
-					t.Errorf("the unclean window became %+v", sw.Window)
+				_, sw := then()
+				if seen(sw, liveswitch.MustAllowRefusal) != 0 || seen(sw, "") != 1 || len(sw.Ended) != 1 {
+					t.Fatalf("the unclean window became %+v after %+v, want a new one", sw.Window, sw.Ended)
+				}
+				if was := (store.Switch{Window: &sw.Ended[0]}); seen(was, liveswitch.MustAllowRefusal) != 1 || seen(was, "") != 1 {
+					t.Errorf("the ended window is kept as %+v, want what it counted", sw.Ended[0])
 				}
 			})
 			t.Run("leaves the operator's switch off", func(t *testing.T) {

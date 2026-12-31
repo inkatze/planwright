@@ -3,10 +3,12 @@ package knobs
 import (
 	"bytes"
 	"context"
+	"errors"
 	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"syscall"
@@ -425,5 +427,94 @@ func TestADevBuildFallsBackOnce(t *testing.T) {
 	}
 	if n := strings.Count(b.String(), "\n"); n != 1 || !strings.Contains(b.String(), "personal") {
 		t.Errorf("want one notice naming the personal layer, got %q", b.String())
+	}
+}
+
+// ChoiceOr keeps the resolver's own policy for a malformed or missing value:
+// its warning beside the value, and its exit code on a refusal.
+func TestChoiceOrGivesTheResolversWarningAndExit(t *testing.T) {
+	v, said, err := ChoiceOr(t.Context(), root(t, `echo "$*" >&2; echo low`), "allocation_effort_drain", "unset", "low", "high")
+	if err != nil || v != "low" || !strings.Contains(said, "--type enum --values low high --fallback unset") || strings.Contains(said, "--no-degrade") {
+		t.Errorf("%q, %q, %v", v, said, err)
+	}
+	_, _, err = ChoiceOr(t.Context(), root(t, "echo torn >&2; exit 4"), "allocation_effort_drain", "unset", "low")
+	var exit *exec.ExitError
+	if !errors.As(err, &exit) || exit.ExitCode() != 4 || !strings.Contains(err.Error(), "torn") {
+		t.Errorf("a refusal: %v", err)
+	}
+	if _, _, err := ChoiceOr(t.Context(), root(t, "echo low"), "allocation_effort_drain", "a b", "low"); err == nil {
+		t.Error("a fallback of two words reached the resolver")
+	}
+}
+
+func TestTheSettingsFilesTheEnvironmentNamesAreListed(t *testing.T) {
+	root := t.TempDir()
+	names := []string{"PLANWRIGHT_LOCAL_CONFIG", "PLANWRIGHT_CONFIG_DEFAULTS", "PLANWRIGHT_ADOPTER_OVERLAY"}
+	// The resolver sets this one itself on every read that is compared.
+	t.Setenv("PLANWRIGHT_CONFIG_STRICT_OVERLAYS", "1")
+	for _, name := range names {
+		t.Setenv(name, "")
+		if err := os.Unsetenv(name); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := Overridden(root); len(got) != 0 {
+		t.Errorf("none named: %q", got)
+	}
+	for _, name := range names {
+		t.Setenv(name, "")
+	}
+	if got := Overridden(root); len(got) != 0 {
+		t.Errorf("each empty, which the scripts read as unset: %q", got)
+	}
+	for _, name := range names {
+		t.Setenv(name, "/elsewhere")
+	}
+	if got := Overridden(root); !slices.Equal(got, names) {
+		t.Errorf("listed %q, want %q", got, names)
+	}
+	for _, v := range environment(root) {
+		if own, ok := strings.CutPrefix(v, "PLANWRIGHT_ADOPTER_OVERLAY="); ok {
+			t.Setenv("PLANWRIGHT_ADOPTER_OVERLAY", own)
+		}
+	}
+	if got := Overridden(root); slices.Contains(got, "PLANWRIGHT_ADOPTER_OVERLAY") {
+		t.Errorf("the layer the core reads itself is listed: %q", got)
+	}
+}
+
+// The core reads the settings of the repository it runs in, so a caller that
+// names another one is answered from other settings by the scripts.
+func TestAnotherRepositoryIsTold(t *testing.T) {
+	here, other, link := t.TempDir(), t.TempDir(), filepath.Join(t.TempDir(), "link")
+	if err := os.Symlink(here, link); err != nil {
+		t.Fatal(err)
+	}
+	install := t.TempDir()
+	resolver := filepath.Join(install, "scripts", "resolve-root.sh")
+	if err := os.Mkdir(filepath.Dir(resolver), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	says := func(text string) {
+		t.Helper()
+		if err := os.WriteFile(resolver, []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	says(`[ "$*" = "repo --primary" ] && [ -z "$PLANWRIGHT_REPO_ROOT" ] || exit 3; echo "` + here + `"`)
+	for named, want := range map[string]bool{"": false, here: false, link: false, other: true, "none": true, "relative": true, filepath.Join(other, "gone"): true} {
+		t.Setenv("PLANWRIGHT_REPO_ROOT", named)
+		if got := OtherRepository(t.Context(), install); got != want {
+			t.Errorf("%q: %v", named, got)
+		}
+	}
+	t.Setenv("PLANWRIGHT_REPO_ROOT", here)
+	says("exit 3")
+	if !OtherRepository(t.Context(), install) {
+		t.Error("a caller in no repository names none of its own")
+	}
+	t.Setenv("PLANWRIGHT_REPO_ROOT", "")
+	if OtherRepository(t.Context(), install) {
+		t.Error("nothing is named, and the resolver was asked")
 	}
 }

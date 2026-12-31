@@ -38,6 +38,12 @@ func (r *run) begin(head string, files ...string) Decision {
 // dispositions the replaced rule counts and the files the pass changed.
 func (r *run) end(head string, newFound int, changed ...string) {
 	r.t.Helper()
+	r.leave(Tree{Clean: true}, head, newFound, changed...)
+}
+
+// leave is end with the work tree the pass leaves.
+func (r *run) leave(left Tree, head string, newFound int, changed ...string) {
+	r.t.Helper()
 	a, err := Next(r.l, head)
 	if err != nil {
 		r.t.Fatalf("end at %s: %v", head, err)
@@ -45,7 +51,7 @@ func (r *run) end(head string, newFound int, changed ...string) {
 	if a != Close {
 		r.t.Fatalf("end at %s: action %v, want close", head, a)
 	}
-	if err := End(r.l, r.now, head, newFound, changed); err != nil {
+	if err := End(r.l, r.now, head, newFound, changed, left); err != nil {
 		r.t.Fatalf("end at %s: %v", head, err)
 	}
 }
@@ -71,6 +77,89 @@ func TestTheLoopStopsOnTheFirstPassThatAppliesNothing(t *testing.T) {
 	}
 	if _, err := Begin(r.l, cfg, r.now, "h1", nil); !errors.Is(err, ErrRefused) {
 		t.Errorf("a pass after the loop ended: %v", err)
+	}
+}
+
+// REQ-G1.1, REQ-H1.14: a pass that ends with uncommitted changes, or on a work
+// tree the core could not read, ends no loop as converged: another pass runs,
+// over the files left uncommitted, until one ends clean or the cap is reached.
+func TestAPassEndingWithUncommittedChangesConvergesNoLoop(t *testing.T) {
+	for name, left := range map[string]Tree{"uncommitted": {Uncommitted: []string{"b.go", "new.md"}}, "unread": {}} {
+		r := start(t, true)
+		r.begin("h0", "a.go", "b.go")
+		r.leave(left, "h0", 0)
+		d := r.begin("h0")
+		if d.Stop || d.Pass != 2 || !slices.Equal(d.Files, left.Uncommitted) {
+			t.Fatalf("%s: after a pass that moved no head: %+v, want a pass over %v", name, d, left.Uncommitted)
+		}
+		r.end("h0", 0)
+		if d := r.begin("h0"); !d.Stop || d.Outcome != OutcomeConverged {
+			t.Errorf("%s: after a clean pass that applied nothing: %+v", name, d)
+		}
+
+		// Commits that cancel out leave no file to review, and still no
+		// converged loop over a tree that is not clean.
+		q := start(t, true)
+		q.begin("h0", "a.go")
+		q.leave(left, "h1", 0)
+		if d := q.begin("h1"); d.Stop {
+			t.Errorf("%s: after commits that cancel out: %+v", name, d)
+		}
+
+		capped := start(t, true)
+		for range cfg.Cap {
+			capped.begin("h0", "a.go")
+			capped.leave(left, "h0", 0)
+		}
+		if d := capped.begin("h0"); !d.Stop || d.Outcome != OutcomeCap {
+			t.Errorf("%s: at the cap: %+v", name, d)
+		}
+
+		// The replaced rule counts new dispositions alone, as before.
+		old := start(t, false)
+		old.begin("h0", "a.go")
+		old.leave(left, "h0", 0)
+		if d := old.begin("h0", "a.go"); !d.Stop || d.Outcome != OutcomeConverged {
+			t.Errorf("%s: under the replaced rule: %+v", name, d)
+		}
+	}
+}
+
+// REQ-H1.14: the comparison reads a pass that ended with uncommitted changes
+// as one that applied something: the fix the next pass commits is one the new
+// rule would have reached, in a file it would have reviewed.
+func TestTheShadowReadsUncommittedChangesAsApplied(t *testing.T) {
+	loop := func(left Tree) Loop {
+		r := start(t, false)
+		r.begin("h0", "a.go", "b.go")
+		r.leave(left, "h0", 1)
+		r.begin("h0", "a.go", "b.go")
+		r.end("h1", 1, "b.go")
+		r.begin("h1", "a.go", "b.go")
+		r.end("h1", 0)
+		r.begin("h1", "a.go", "b.go")
+		return *r.l
+	}
+	if c, judged := Shadow(loop(Tree{Uncommitted: []string{"b.go"}}), cfg); !judged || c.Differs != "" {
+		t.Errorf("a fix committed a pass later: %q, %v", c.Differs, judged)
+	}
+	if c, judged := Shadow(loop(Tree{Uncommitted: []string{"c.go"}}), cfg); !judged || c.Differs != FieldScope {
+		t.Errorf("a fix outside the uncommitted files: %q, %v", c.Differs, judged)
+	}
+	if c, judged := Shadow(loop(Tree{Clean: true}), cfg); !judged || c.Differs != FieldEndHead {
+		t.Errorf("a fix after a clean pass that applied nothing: %q, %v", c.Differs, judged)
+	}
+	// Live, the rule would have gone on over a tree it could not read, with no
+	// file to review.
+	unread := loop(Tree{})
+	unread.StartHead = "h0"
+	if c, judged := Shadow(unread, cfg); !judged || c.Differs != FieldScope {
+		t.Errorf("a fix after a pass whose tree was not read: %q, %v", c.Differs, judged)
+	}
+	// A loop stored before trees were read had none to fail on, and takes the
+	// reading that hides no difference.
+	if c, judged := Shadow(loop(Tree{}), cfg); !judged || c.Differs != FieldEndHead {
+		t.Errorf("the same in a loop stored before trees were read: %q, %v", c.Differs, judged)
 	}
 }
 
@@ -170,7 +259,7 @@ func TestAPassRunsItsGatesOnceAfterItsFixes(t *testing.T) {
 	if _, err := Next(r.l, "h3"); !errors.Is(err, ErrGateFailed) {
 		t.Errorf("ending on the head its gate failed at: %v", err)
 	}
-	if err := End(r.l, r.now, "h3", 1, []string{"a.go"}); !errors.Is(err, ErrGateFailed) {
+	if err := End(r.l, r.now, "h3", 1, []string{"a.go"}, Tree{Clean: true}); !errors.Is(err, ErrGateFailed) {
 		t.Errorf("closing over a failed gate: %v", err)
 	}
 	a, err = Next(r.l, "h4")
@@ -183,7 +272,7 @@ func TestAPassRunsItsGatesOnceAfterItsFixes(t *testing.T) {
 	if a, err = Next(r.l, "h4"); err != nil || a != Close {
 		t.Fatalf("ending once the gate passed: %v, %v", a, err)
 	}
-	if err := End(r.l, r.now, "h4", 1, []string{"a.go"}); err != nil {
+	if err := End(r.l, r.now, "h4", 1, []string{"a.go"}, Tree{Clean: true}); err != nil {
 		t.Fatal(err)
 	}
 	p := r.l.Passes[0]
@@ -278,7 +367,7 @@ func TestTheReplacedRuleDecidesAsTheSkillDoes(t *testing.T) {
 			t.Fatalf("pass %d's end: %v, %v; the replaced rule runs no gate", i+1, a, err)
 		}
 		// A pass that declines without applying still goes on.
-		if err := End(r.l, at, head, 1, nil); err != nil {
+		if err := End(r.l, at, head, 1, nil, Tree{Clean: true}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -311,8 +400,8 @@ func TestTheShadowJudgesWhereTheNewRuleWouldHaveStopped(t *testing.T) {
 	same.begin("h2", "a.go")
 	same.end("h2", 0)
 	same.begin("h2", "a.go")
-	if differs, judged := Shadow(*same.l, cfg); !judged || differs != "" {
-		t.Errorf("a loop whose extra passes applied nothing: %q, %v", differs, judged)
+	if c, judged := Shadow(*same.l, cfg); !judged || c.Differs != "" {
+		t.Errorf("a loop whose extra passes applied nothing: %q, %v", c.Differs, judged)
 	}
 
 	lost := start(t, false)
@@ -323,8 +412,8 @@ func TestTheShadowJudgesWhereTheNewRuleWouldHaveStopped(t *testing.T) {
 	lost.begin("h1", "a.go")
 	lost.end("h1", 0)
 	lost.begin("h1", "a.go")
-	if differs, judged := Shadow(*lost.l, cfg); !judged || differs != FieldEndHead {
-		t.Errorf("a loop that applied after a pass applying nothing: %q, %v", differs, judged)
+	if c, judged := Shadow(*lost.l, cfg); !judged || c.Differs != FieldEndHead {
+		t.Errorf("a loop that applied after a pass applying nothing: %q, %v", c.Differs, judged)
 	}
 
 	wide := start(t, false)
@@ -335,8 +424,8 @@ func TestTheShadowJudgesWhereTheNewRuleWouldHaveStopped(t *testing.T) {
 	wide.begin("h2", "a.go", "b.go")
 	wide.end("h2", 0)
 	wide.begin("h2", "a.go", "b.go")
-	if differs, judged := Shadow(*wide.l, cfg); !judged || differs != FieldScope {
-		t.Errorf("a later fix outside the previous pass's files: %q, %v", differs, judged)
+	if c, judged := Shadow(*wide.l, cfg); !judged || c.Differs != FieldScope {
+		t.Errorf("a later fix outside the previous pass's files: %q, %v", c.Differs, judged)
 	}
 
 	capped := start(t, false)
@@ -345,11 +434,11 @@ func TestTheShadowJudgesWhereTheNewRuleWouldHaveStopped(t *testing.T) {
 		capped.end([]string{"h1", "h2", "h3", "h4", "h5"}[i], 1, "a.go")
 	}
 	capped.begin("h5", "a.go")
-	if err := Finish(capped.l, capped.now, "h5", "self-regression", nil); err != nil {
+	if err := Finish(capped.l, capped.now, "h5", "self-regression", nil, Tree{Clean: true}); err != nil {
 		t.Fatal(err)
 	}
-	if differs, judged := Shadow(*capped.l, cfg); !judged || differs != FieldEndHead {
-		t.Errorf("a loop that ran past the cap the new rule holds: %q, %v", differs, judged)
+	if c, judged := Shadow(*capped.l, cfg); !judged || c.Differs != FieldEndHead {
+		t.Errorf("a loop that ran past the cap the new rule holds: %q, %v", c.Differs, judged)
 	}
 
 	late := start(t, false)
@@ -361,8 +450,8 @@ func TestTheShadowJudgesWhereTheNewRuleWouldHaveStopped(t *testing.T) {
 	late.begin("h2", "a.go")
 	late.end("h2", 0)
 	late.begin("h2", "a.go")
-	if differs, judged := Shadow(*late.l, cfg); !judged || differs != FieldEndHead {
-		t.Errorf("a loop that applied past the budget: %q, %v", differs, judged)
+	if c, judged := Shadow(*late.l, cfg); !judged || c.Differs != FieldEndHead {
+		t.Errorf("a loop that applied past the budget: %q, %v", c.Differs, judged)
 	}
 
 	blind := start(t, false)
@@ -373,8 +462,8 @@ func TestTheShadowJudgesWhereTheNewRuleWouldHaveStopped(t *testing.T) {
 	blind.begin("h2", "a.go")
 	blind.end("h2", 0)
 	blind.begin("h2", "a.go")
-	if differs, judged := Shadow(*blind.l, cfg); !judged || differs != FieldEndHead {
-		t.Errorf("a loop that applied after a pass changing no file: %q, %v", differs, judged)
+	if c, judged := Shadow(*blind.l, cfg); !judged || c.Differs != FieldEndHead {
+		t.Errorf("a loop that applied after a pass changing no file: %q, %v", c.Differs, judged)
 	}
 
 	// A commit between passes is the next pass's under the new rule, so a
@@ -387,8 +476,8 @@ func TestTheShadowJudgesWhereTheNewRuleWouldHaveStopped(t *testing.T) {
 	between.l.Passes[1].Between = []string{"obs.md"}
 	between.end("h1", 0)
 	between.begin("h1", "a.go", "obs.md")
-	if differs, judged := Shadow(*between.l, cfg); !judged || differs != "" {
-		t.Errorf("a loop with a commit between a no-op pass and the next: %q, %v", differs, judged)
+	if c, judged := Shadow(*between.l, cfg); !judged || c.Differs != "" {
+		t.Errorf("a loop with a commit between a no-op pass and the next: %q, %v", c.Differs, judged)
 	}
 	fixed := start(t, false)
 	fixed.begin("h0", "a.go")
@@ -399,8 +488,8 @@ func TestTheShadowJudgesWhereTheNewRuleWouldHaveStopped(t *testing.T) {
 	fixed.begin("h3", "a.go", "b.go")
 	fixed.end("h3", 0)
 	fixed.begin("h3", "a.go", "b.go")
-	if differs, judged := Shadow(*fixed.l, cfg); !judged || differs != "" {
-		t.Errorf("a later fix in a commit made between passes: %q, %v", differs, judged)
+	if c, judged := Shadow(*fixed.l, cfg); !judged || c.Differs != "" {
+		t.Errorf("a later fix in a commit made between passes: %q, %v", c.Differs, judged)
 	}
 	// The new rule starts a pass where the one before ended, so a pass
 	// following a commit between passes moved the head even when it applied
@@ -416,8 +505,8 @@ func TestTheShadowJudgesWhereTheNewRuleWouldHaveStopped(t *testing.T) {
 	after.begin("h3", "a.go", "b.go")
 	after.end("h3", 0)
 	after.begin("h3", "a.go", "b.go")
-	if differs, judged := Shadow(*after.l, cfg); !judged || differs != "" {
-		t.Errorf("a fix a pass after the commit made between passes: %q, %v", differs, judged)
+	if c, judged := Shadow(*after.l, cfg); !judged || c.Differs != "" {
+		t.Errorf("a fix a pass after the commit made between passes: %q, %v", c.Differs, judged)
 	}
 
 	open := start(t, false)
@@ -439,18 +528,18 @@ func TestTheShadowJudgesWhereTheNewRuleWouldHaveStopped(t *testing.T) {
 func TestFinishRecordsTheSkillsOwnStop(t *testing.T) {
 	r := start(t, true)
 	r.begin("h0", "a.go")
-	if err := Finish(r.l, r.now, "h1", "loop-detection", []string{"b.go"}); err != nil {
+	if err := Finish(r.l, r.now, "h1", "loop-detection", []string{"b.go"}, Tree{Clean: true}); err != nil {
 		t.Fatal(err)
 	}
 	if p := r.l.Passes[0]; r.l.Outcome != "loop-detection" || p.EndHead != "h1" || p.Ended.IsZero() || !slices.Equal(p.Changed, []string{"b.go"}) {
 		t.Errorf("finished: %q, pass %+v", r.l.Outcome, p)
 	}
-	if err := Finish(r.l, r.now, "h1", "again", nil); !errors.Is(err, ErrRefused) {
+	if err := Finish(r.l, r.now, "h1", "again", nil, Tree{Clean: true}); !errors.Is(err, ErrRefused) {
 		t.Errorf("a second finish: %v", err)
 	}
 	q := start(t, true)
 	for _, w := range []string{"Not a word", "", "-x", OutcomeConverged} {
-		if err := Finish(q.l, q.now, "h0", w, nil); !errors.Is(err, ErrRefused) {
+		if err := Finish(q.l, q.now, "h0", w, nil, Tree{Clean: true}); !errors.Is(err, ErrRefused) {
 			t.Errorf("finishing with %q: %v", w, err)
 		}
 	}

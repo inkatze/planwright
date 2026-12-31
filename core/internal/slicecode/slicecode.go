@@ -1,6 +1,7 @@
-// Package slicecode digests a live-switch slice's own code: the files of the
-// slice's package, which that package embeds, so every build of one source
-// tree carries one digest and nothing is kept by hand.
+// Package slicecode digests the code a live switch's trial is keyed on: the
+// files of a slice's own package, or of one that judges its differences, which
+// that package embeds, so every build of one source tree carries one digest and
+// nothing is kept by hand.
 package slicecode
 
 import (

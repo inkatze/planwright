@@ -92,7 +92,10 @@ env_scrub=(
 
 it="$tmp/int"
 mkdir -p "$it"
+# shellcheck source=tests/lib/core-shims.sh
+. "$here/lib/core-shims.sh"
 cp -R "$here/../scripts" "$here/../config" "$here/../hooks" "$it/"
+stage_shell_bodies "$it"
 IS="$it/scripts"
 # Presence answers the owning tower's liveness from a fixture file; the word
 # ERRORED makes the surface itself fail, the way an unreadable store does.

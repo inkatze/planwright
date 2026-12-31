@@ -39,7 +39,7 @@ good() {
   cat >"$1/scripts/thing.sh" <<'EOF'
 #!/bin/sh
 # planwright-core-shim: thing
-libexec=$(CDPATH='' cd -- "$(dirname -- "$0")/../libexec" && pwd -P) || exit 69
+libexec=$(CDPATH='' cd -P -- "$(dirname -- "$0")/../libexec" && pwd -P) || exit 69
 exec "$libexec/planwright" thing "$@"
 EOF
   chmod +x "$1/scripts/thing.sh"
@@ -104,7 +104,7 @@ good "$tmp/outside"
 cat >"$tmp/outside/scripts/thing.sh" <<'EOF'
 #!/bin/sh
 # planwright-core-shim: thing
-libexec=$(CDPATH='' cd -- "$(dirname -- "$0")/../libexec" && pwd -P) || exit 69
+libexec=$(CDPATH='' cd -P -- "$(dirname -- "$0")/../libexec" && pwd -P) || exit 69
 exec "$libexec/planwright-linux-amd64" thing "$@"
 EOF
 printf '\177ELF\002\001\001\000' >"$tmp/outside/libexec/planwright-linux-amd64"

@@ -6,21 +6,26 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"maps"
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/inkatze/planwright/core/internal/call"
 	"github.com/inkatze/planwright/core/internal/clock"
+	"github.com/inkatze/planwright/core/internal/prepared"
 	"github.com/inkatze/planwright/core/internal/store"
 )
 
 const (
-	day    = 24 * time.Hour
-	commit = "0123abc"
+	day = 24 * time.Hour
+	// commit is the version a fixture's slices record, as an approval record
+	// names it.
+	commit = "code sha256:c; rules sha256:a"
 )
 
 var (
@@ -28,10 +33,10 @@ var (
 
 	sessionTypes = call.Types()
 
-	engine   = Slice{Name: "engine", GoLive: "8.1", Kind: Permission, WindowKey: WindowEngine}
-	sessions = Slice{Name: "session-path", GoLive: "10.1", Kind: Replaces, Fields: []string{"state", "owner"}, WindowKey: WindowAfterEngine}
+	engine   = Slice{Name: "engine", GoLive: "8.1", Kind: Permission, WindowKey: WindowEngine, Code: "sha256:c"}
+	sessions = Slice{Name: "session-path", GoLive: "10.1", Kind: Replaces, Fields: []string{"state", "owner"}, WindowKey: WindowAfterEngine, Code: "sha256:c"}
 	question = Slice{Name: "question-check", GoLive: "5.2", Kind: NoPath, Code: "sha256:c"}
-	profile  = Slice{Name: "sandbox-profile", GoLive: "7.1", Kind: Permission, Program: "planwright", WindowKey: WindowSandboxProfile}
+	profile  = Slice{Name: "sandbox-profile", GoLive: "7.1", Kind: Permission, Program: "planwright", WindowKey: WindowSandboxProfile, Code: "sha256:c"}
 
 	// No two settings share a length, so a mix-up between two keys shows.
 	windows = map[string]time.Duration{WindowDefault: 2 * day, WindowSandboxProfile: 4 * day, WindowEngine: 3 * day, WindowAfterEngine: day}
@@ -46,21 +51,32 @@ type fixture struct {
 	dir       string
 	mustAllow error
 	early     string
+	// rules is the digest every slice's check reads now.
+	rules string
 }
 
-func build(t *testing.T, slices ...Slice) *fixture {
+func build(t *testing.T, registered ...Slice) *fixture {
 	t.Helper()
-	f := &fixture{t: t, clk: clock.NewFake(epoch), dir: filepath.Join(t.TempDir(), "core"), early: EarlyByRecord}
+	f := &fixture{t: t, clk: clock.NewFake(epoch), dir: filepath.Join(t.TempDir(), "core"), early: EarlyByRecord, rules: "sha256:a"}
+	// Migrating an empty store costs a test more than all else it does.
+	prepared.Dir(t, "store", f.dir, func(at string) error {
+		s, err := store.Open(context.Background(), store.Options{Dir: at, BusyTimeout: time.Second, Snapshots: 1, Clock: clock.NewFake(epoch)})
+		if err != nil {
+			return err
+		}
+		return s.Close()
+	})
 	st, err := store.Open(context.Background(), store.Options{Dir: f.dir, BusyTimeout: 100 * time.Millisecond, Snapshots: 1, Clock: f.clk})
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { st.Close() })
 	f.Mechanism, err = New(st, Options{
-		Slices:      slices,
+		Slices:      registered,
 		Window:      func(_ context.Context, key string) (time.Duration, error) { return windows[key], nil },
 		EarlyGoLive: func(context.Context) (string, error) { return f.early, nil },
-		MustAllow:   func() error { return f.mustAllow },
+		MustAllow:   func() (string, error) { return f.rules, f.mustAllow },
+		Rules:       func(_ context.Context, _, judged string) (string, error) { return judged, nil },
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -68,9 +84,23 @@ func build(t *testing.T, slices ...Slice) *fixture {
 	return f
 }
 
+// recorded records the current version of a slice's check when the store holds
+// none.
+func (f *fixture) recorded(s Slice) {
+	f.t.Helper()
+	v, err := f.st.SwitchVersion(context.Background(), s.Name)
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	if v == "" {
+		f.rebase(s, f.rules)
+	}
+}
+
 // see records one observation per session type given, or one with no type.
 func (f *fixture) see(s Slice, differs string, types ...string) {
 	f.t.Helper()
+	f.recorded(s)
 	if len(types) == 0 {
 		types = []string{""}
 	}
@@ -81,13 +111,21 @@ func (f *fixture) see(s Slice, differs string, types ...string) {
 	}
 }
 
+// eval runs one turn for each of the fixture's slices, in name order, and
+// gives what they did together.
 func (f *fixture) eval() Outcome {
 	f.t.Helper()
-	out, err := f.Evaluate(context.Background())
-	if err != nil {
-		f.t.Fatal(err)
+	var all Outcome
+	for _, name := range slices.Sorted(maps.Keys(f.slices)) {
+		out, err := f.Evaluate(context.Background(), name)
+		if err != nil {
+			f.t.Fatal(err)
+		}
+		all.Flips = append(all.Flips, out.Flips...)
+		all.Raised = append(all.Raised, out.Raised...)
+		all.Waiting = append(all.Waiting, out.Waiting...)
 	}
-	return out
+	return all
 }
 
 func (f *fixture) live(s Slice, program string) bool {
@@ -127,9 +165,11 @@ func (f *fixture) hold() func() {
 	}
 }
 
-// approve writes a fixture approval record naming an act and a slice.
+// approve writes a fixture approval record naming an act and a slice, whose
+// check is recorded by then.
 func (f *fixture) approve(id, act, target string) {
 	f.t.Helper()
+	f.recorded(f.slices[target])
 	if _, err := f.db().ExecContext(context.Background(), `INSERT INTO approvals (id,act,target,commit_sha,words,source,at) VALUES (?,?,?,?,?,?,?)`,
 		id, act, target, commit, "yes", "selector", f.clk.Now().Unix()); err != nil {
 		f.t.Fatal(err)
@@ -979,59 +1019,44 @@ func TestEachSliceClosesAtItsOwnWindowLength(t *testing.T) {
 	}
 }
 
-// REQ-H1.5: a slice whose switch cannot be written holds only itself; the
-// slices after it are still evaluated, and every failure is returned naming
-// its slice.
-func TestEvaluateCarriesOnPastASliceThatFails(t *testing.T) {
-	f := build(t, engine, question, sessions)
+// REQ-H1.12: a slice whose switch cannot be written stays off, the error
+// naming it, and holds no other slice's turn.
+func TestASwitchThatCannotBeWrittenStaysOff(t *testing.T) {
+	f := build(t, engine, question)
 	f.see(engine, "", sessionTypes...)
 	f.see(question, "")
-	f.see(sessions, "")
 	f.clk.Advance(3 * day)
 	if _, err := f.db().ExecContext(context.Background(), `CREATE TRIGGER unwritable BEFORE INSERT ON live_switches
-		WHEN NEW.slice IN ('engine', 'session-path') BEGIN SELECT RAISE(ABORT, 'the row is unwritable'); END`); err != nil {
+		WHEN NEW.slice='engine' BEGIN SELECT RAISE(ABORT, 'the row is unwritable'); END`); err != nil {
 		t.Fatal(err)
 	}
-	out, err := f.Evaluate(context.Background())
-	for _, failing := range []Slice{engine, sessions} {
-		if err == nil || !strings.Contains(err.Error(), "slice "+failing.Name+":") {
-			t.Errorf("the failing slice %s is not named: %v", failing.Name, err)
-		}
-		if f.live(failing, "any") {
-			t.Errorf("the failing slice %s is on", failing.Name)
-		}
+	out, err := f.Evaluate(context.Background(), engine.Name)
+	if err == nil || !strings.Contains(err.Error(), "slice "+engine.Name+":") || len(out.Flips) != 0 || f.live(engine, "any") {
+		t.Errorf("the slice that cannot be written: %+v, %v", out, err)
 	}
-	if len(out.Flips) != 1 || out.Flips[0].Slice != question.Name || !f.live(question, "any") {
-		t.Errorf("the slice between the failing ones was not evaluated: %+v", out.Flips)
+	if out, err := f.Evaluate(context.Background(), question.Name); err != nil || len(out.Flips) != 1 || !f.live(question, "any") {
+		t.Errorf("the other slice's turn: %+v, %v", out, err)
 	}
 }
 
-// REQ-H1.5: a store no slice can write ends the core's turn at the first
-// slice: it does not wait out the write lock once per slice, nor go on once
-// its turn is cancelled.
-func TestEvaluateStopsWhenNoSliceCanBeWritten(t *testing.T) {
-	f := build(t, engine, sessions)
+// REQ-H1.12: a store that is busy, or a turn cancelled, moves nothing, and
+// the next turn does.
+func TestATurnThatCannotWriteMovesNothing(t *testing.T) {
+	f := build(t, engine)
 	f.see(engine, "", sessionTypes...)
-	f.see(sessions, "")
 	f.clk.Advance(3 * day)
-	tried := func(err error) int { return strings.Count(err.Error(), "liveswitch: slice ") }
-
 	free := f.hold()
-	out, err := f.Evaluate(context.Background())
-	if !errors.Is(err, store.ErrBusy) || tried(err) != 1 || len(out.Flips) != 0 {
-		t.Errorf("with the write lock held: flips %+v, %v", out.Flips, err)
+	if out, err := f.Evaluate(context.Background(), engine.Name); !errors.Is(err, store.ErrBusy) || len(out.Flips) != 0 {
+		t.Errorf("with the write lock held: %+v, %v", out, err)
 	}
 	free()
-
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	out, err = f.Evaluate(ctx)
-	if !errors.Is(err, context.Canceled) || tried(err) != 1 || len(out.Flips) != 0 {
-		t.Errorf("with its turn cancelled: flips %+v, %v", out.Flips, err)
+	if out, err := f.Evaluate(ctx, engine.Name); !errors.Is(err, context.Canceled) || len(out.Flips) != 0 {
+		t.Errorf("with its turn cancelled: %+v, %v", out, err)
 	}
-
-	if out := f.eval(); len(out.Flips) != 2 {
-		t.Errorf("the next turn did not turn both on: %+v", out.Flips)
+	if out := f.eval(); len(out.Flips) != 1 {
+		t.Errorf("the next turn did not turn it on: %+v", out)
 	}
 }
 
@@ -1047,7 +1072,7 @@ func TestAFlipThatCannotBeLoggedDoesNotHappen(t *testing.T) {
 		BEGIN SELECT RAISE(ABORT, 'the decision is unloggable'); END`); err != nil {
 		t.Fatal(err)
 	}
-	out, err := f.Evaluate(context.Background())
+	out, err := f.Evaluate(context.Background(), engine.Name)
 	if err == nil || len(out.Flips) != 0 || f.live(engine, "any") {
 		t.Errorf("flipped with no log line: %+v, %v", out.Flips, err)
 	}
@@ -1098,7 +1123,8 @@ func TestRegistrationRefusesMalformed(t *testing.T) {
 	ok := Options{
 		Window:      func(context.Context, string) (time.Duration, error) { return day, nil },
 		EarlyGoLive: func(context.Context) (string, error) { return EarlyOff, nil },
-		MustAllow:   func() error { return nil },
+		MustAllow:   func() (string, error) { return "", nil },
+		Rules:       NoRules,
 	}
 	with := func(edit func(o *Options)) Options {
 		o := ok
@@ -1122,9 +1148,32 @@ func TestRegistrationRefusesMalformed(t *testing.T) {
 		"a malformed window setting": with(func(o *Options) {
 			o.Slices = []Slice{{Name: "engine", GoLive: "8.1", Kind: Permission, WindowKey: "Window"}}
 		}),
+		"a judging package with no digest": with(func(o *Options) {
+			o.Slices = []Slice{judged(engine, "")}
+		}),
+		"unread calls left out by a slice deciding no permission": with(func(o *Options) {
+			o.Slices = []Slice{{Name: "s", GoLive: "5.2", Kind: NoPath, Unread: true}}
+		}),
+		"an intended difference of a slice replacing no path": with(func(o *Options) {
+			s := engine
+			s.Intended = []Intended{{Name: "a", Excuses: func(any) bool { return false }}}
+			o.Slices = []Slice{s}
+		}),
+		"an intended difference with no code to match with": with(func(o *Options) {
+			s := sessions
+			s.Intended = []Intended{{Name: "a"}}
+			o.Slices = []Slice{s}
+		}),
+		"an intended difference listed twice": with(func(o *Options) {
+			s := sessions
+			one := Intended{Name: "a", Excuses: func(any) bool { return false }}
+			s.Intended = []Intended{one, one}
+			o.Slices = []Slice{s}
+		}),
 		"no window reader":        with(func(o *Options) { o.Window = nil }),
 		"no early go-live reader": with(func(o *Options) { o.EarlyGoLive = nil }),
 		"no must-allow check":     with(func(o *Options) { o.MustAllow = nil }),
+		"no rules reader":         with(func(o *Options) { o.Rules = nil }),
 	} {
 		if _, err := New(f.st, o); err == nil {
 			t.Errorf("%s: registered", name)
@@ -1142,7 +1191,7 @@ func TestUnreadableWindowSettingHoldsTheSwitch(t *testing.T) {
 	f.clk.Advance(30 * day)
 	read := f.opts.Window
 	f.opts.Window = func(context.Context, string) (time.Duration, error) { return 0, errors.New("malformed") }
-	if _, err := f.Evaluate(context.Background()); err == nil || f.live(engine, "any") {
+	if _, err := f.Evaluate(context.Background(), engine.Name); err == nil || f.live(engine, "any") {
 		t.Errorf("evaluated with no window length: %v", err)
 	}
 	f.opts.Window = read
@@ -1159,34 +1208,11 @@ func TestWindowLengthMustBePositive(t *testing.T) {
 			f := build(t, engine)
 			f.see(engine, "", sessionTypes...)
 			f.opts.Window = func(context.Context, string) (time.Duration, error) { return length, nil }
-			out, err := f.Evaluate(context.Background())
+			out, err := f.Evaluate(context.Background(), engine.Name)
 			if err == nil || !strings.Contains(err.Error(), WindowEngine) || len(out.Flips) != 0 || f.live(engine, "any") {
 				t.Errorf("evaluated on a window length of %v: %+v, %v", length, out.Flips, err)
 			}
 		})
-	}
-}
-
-// One setting that cannot be read holds every switch, a slice reading
-// another setting included.
-func TestOneUnreadableWindowSettingHoldsEverySwitch(t *testing.T) {
-	f := build(t, engine, sessions)
-	f.see(engine, "", sessionTypes...)
-	f.see(sessions, "")
-	f.clk.Advance(30 * day)
-	read := f.opts.Window
-	f.opts.Window = func(ctx context.Context, key string) (time.Duration, error) {
-		if key == WindowAfterEngine {
-			return 0, errors.New("malformed")
-		}
-		return read(ctx, key)
-	}
-	out, err := f.Evaluate(context.Background())
-	if err == nil || !strings.Contains(err.Error(), WindowAfterEngine) || len(out.Flips) != 0 {
-		t.Errorf("evaluated with a window length unread: %+v, %v", out.Flips, err)
-	}
-	if f.live(engine, "any") || f.live(sessions, "any") {
-		t.Error("a switch is on")
 	}
 }
 
@@ -1208,7 +1234,7 @@ func TestSettingsReadersGetTheCallersContext(t *testing.T) {
 		early = c.Value(turnKey{}) == "turn"
 		return EarlyOff, nil
 	}
-	if _, err := f.Evaluate(ctx); err != nil {
+	if _, err := f.Evaluate(ctx, engine.Name); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := f.Act(ctx, Request{Act: ActOn, Slice: engine.Name, Approval: "a-1", Commit: commit}); !errors.Is(err, ErrRefused) {

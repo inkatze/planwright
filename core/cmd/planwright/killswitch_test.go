@@ -18,6 +18,7 @@ import (
 	"github.com/inkatze/planwright/core/internal/engine"
 	corehook "github.com/inkatze/planwright/core/internal/hook"
 	"github.com/inkatze/planwright/core/internal/liveswitch"
+	"github.com/inkatze/planwright/core/internal/sessions"
 	"github.com/inkatze/planwright/core/internal/store"
 )
 
@@ -50,11 +51,10 @@ func killSwitch(t *testing.T, args ...string) (rc int, out, errw string) {
 
 func guardRun(t *testing.T, input, dir, root, script string) (rc int, out, errw string) {
 	t.Helper()
-	old := stdin
-	stdin = strings.NewReader(input)
-	defer func() { stdin = old }()
 	var o, e bytes.Buffer
-	rc = run(t.Context(), []string{"guard", "ready-guard", "--store", dir, "--root", root, "--", "/bin/sh", script}, fixed, &o, &e)
+	feed(strings.NewReader(input), func() {
+		rc = run(t.Context(), []string{"guard", "ready-guard", "--store", dir, "--root", root, "--", "/bin/sh", script}, fixed, &o, &e)
+	})
 	return rc, o.String(), e.String()
 }
 
@@ -64,6 +64,7 @@ func guardRun(t *testing.T, input, dir, root, script string) (rc int, out, errw 
 // the log. With the engine live and the switch at rest, a guard's refusal is
 // logged beside the engine's decision and blocks nothing.
 func TestTheKillSwitchReturnsTheShellPath(t *testing.T) {
+	unheld(t)
 	dir := filepath.Join(t.TempDir(), "store")
 	root := settingsRoot(t)
 	worker(t, dir)
@@ -120,10 +121,18 @@ func TestTheKillSwitchReturnsTheShellPath(t *testing.T) {
 	}
 }
 
-// D-25: the engine's switch does not turn on with no clean closed window,
-// on the core's own turn or on an operator's early go-live the settings do
-// not allow.
-func TestTheEngineSwitchRefusesToTurnOnWithoutACleanWindow(t *testing.T) {
+// D-25, REQ-H1.7: neither the engine's switch nor the session path's turns on
+// with no clean closed window, on the core's own turn or on an operator's early
+// go-live the settings do not allow.
+func TestASwitchRefusesToTurnOnWithoutACleanWindow(t *testing.T) {
+	t.Parallel()
+	for _, slice := range []string{"engine", sessions.Slice.Name} {
+		t.Run(slice, func(t *testing.T) { refusesWithoutAWindow(t, slice) })
+	}
+}
+
+func refusesWithoutAWindow(t *testing.T, slice string) {
+	t.Helper()
 	dir := filepath.Join(t.TempDir(), "store")
 	root := settingsRoot(t)
 	worker(t, dir)
@@ -136,22 +145,23 @@ func TestTheEngineSwitchRefusesToTurnOnWithoutACleanWindow(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	out, err := m.Evaluate(t.Context())
+	out, err := m.Evaluate(t.Context(), slice)
 	if err != nil || len(out.Flips) != 0 {
 		t.Errorf("the core's turn: %+v, %v", out, err)
 	}
 	approve(t, dir, "rec-on", liveswitch.ActOn)
-	if _, err := m.Act(t.Context(), liveswitch.Request{Act: liveswitch.ActOn, Slice: "engine", Approval: "rec-on", Commit: "c0ffee"}); !errors.Is(err, liveswitch.ErrRefused) {
+	if _, err := m.Act(t.Context(), liveswitch.Request{Act: liveswitch.ActOn, Slice: slice, Approval: "rec-on", Commit: "c0ffee"}); !errors.Is(err, liveswitch.ErrRefused) {
 		t.Errorf("an early go-live: %v", err)
 	}
-	if m.Live(t.Context(), "engine", "alpha") {
-		t.Error("the engine's switch is on")
+	if m.Live(t.Context(), slice, "alpha") {
+		t.Error("the switch is on")
 	}
 }
 
 // Reading or moving the kill switch of a store that is not there fails, and
 // makes no store.
 func TestTheKillSwitchNeedsAStore(t *testing.T) {
+	t.Parallel()
 	for _, act := range [][]string{{"status"}, {"throw", "--approval", "rec-1", "--commit", "c0ffee"}} {
 		dir := filepath.Join(t.TempDir(), "store")
 		rc, out, errw := killSwitch(t, append(act, "--store", dir, "--root", settingsRoot(t))...)
@@ -196,6 +206,7 @@ func TestAPolicyLoadErrorIsNeverDropped(t *testing.T) {
 // A shell guard's entry is logged at an event of its own: the shadow report
 // counts the engine's decisions, never the guard's answer beside one.
 func TestAGuardsEntryIsNoEngineDecision(t *testing.T) {
+	t.Parallel()
 	dir := filepath.Join(t.TempDir(), "store")
 	root := settingsRoot(t)
 	worker(t, dir)
@@ -223,6 +234,7 @@ func TestAGuardsEntryIsNoEngineDecision(t *testing.T) {
 // engine does not answer for it and a guard beside it is not silenced, so a
 // changed engine whose switch is not yet rebased leaves the guards holding.
 func TestASwitchOnForAnotherEngineLeavesTheGuardHolding(t *testing.T) {
+	unheld(t)
 	dir := filepath.Join(t.TempDir(), "store")
 	root := settingsRoot(t)
 	worker(t, dir)
@@ -243,6 +255,7 @@ func TestASwitchOnForAnotherEngineLeavesTheGuardHolding(t *testing.T) {
 // guard beside a switch turned for the old classes holds, and the next hook
 // call answers nothing and turns the switch off under a new version.
 func TestAChangedPolicyIsAChangedEngine(t *testing.T) {
+	unheld(t)
 	dir := filepath.Join(t.TempDir(), "store")
 	root := settingsRoot(t)
 	worker(t, dir)
@@ -289,10 +302,11 @@ func TestAChangedPolicyIsAChangedEngine(t *testing.T) {
 // REQ-H1.11: the engine's slice is registered under its own package's digest,
 // so a change to another slice's package is not taken for a changed engine.
 func TestTheEngineIsRegistered(t *testing.T) {
-	want := liveswitch.Slice{Name: corehook.EngineSlice, GoLive: engineGoLive, Kind: liveswitch.Permission, WindowKey: liveswitch.WindowEngine, Code: engine.Code}
+	t.Parallel()
+	want := liveswitch.Slice{Hold: engineHold, Name: corehook.EngineSlice, GoLive: engineGoLive, Kind: liveswitch.Permission, WindowKey: liveswitch.WindowEngine, Code: engine.Code}
 	for _, s := range registered {
 		if s.Name == want.Name {
-			if s.GoLive != want.GoLive || s.Kind != want.Kind || s.WindowKey != want.WindowKey || s.Program != "" || s.Code != want.Code {
+			if s.GoLive != want.GoLive || s.Kind != want.Kind || s.WindowKey != want.WindowKey || s.Program != "" || s.Code != want.Code || s.Hold != want.Hold {
 				t.Errorf("registered %+v, want %+v", s, want)
 			}
 			return
@@ -303,11 +317,10 @@ func TestTheEngineIsRegistered(t *testing.T) {
 
 func guardWith(t *testing.T, in io.Reader, clk clock.Clock, errw io.Writer, dir, root, script string) (rc int, out string) {
 	t.Helper()
-	old := stdin
-	stdin = in
-	defer func() { stdin = old }()
 	var o bytes.Buffer
-	rc = run(t.Context(), []string{"guard", "a-guard", "--store", dir, "--root", root, "--", "/bin/sh", script}, clk, &o, errw)
+	feed(in, func() {
+		rc = run(t.Context(), []string{"guard", "a-guard", "--store", dir, "--root", root, "--", "/bin/sh", script}, clk, &o, errw)
+	})
 	return rc, o.String()
 }
 
@@ -322,6 +335,7 @@ func guardScript(t *testing.T, body string) string {
 
 // A guard reads the whole payload, however far past the hook's own bound.
 func TestAGuardReadsAPayloadPastTheHookBound(t *testing.T) {
+	t.Parallel()
 	dir := filepath.Join(t.TempDir(), "store")
 	root := settingsRoot(t)
 	worker(t, dir)
@@ -336,6 +350,7 @@ func TestAGuardReadsAPayloadPastTheHookBound(t *testing.T) {
 // A payload that cannot be read whole still reaches the guard, which
 // answers; the read error is reported beside its answer.
 func TestAGuardRunsOnAReadError(t *testing.T) {
+	t.Parallel()
 	dir := filepath.Join(t.TempDir(), "store")
 	root := settingsRoot(t)
 	worker(t, dir)
@@ -365,6 +380,7 @@ func (w *answerWatch) Write(p []byte) (int, error) {
 
 // The guard's answer is passed on before it is logged.
 func TestAGuardAnswersBeforeItLogs(t *testing.T) {
+	t.Parallel()
 	dir := filepath.Join(t.TempDir(), "store")
 	root := settingsRoot(t)
 	worker(t, dir)
@@ -381,6 +397,7 @@ func TestAGuardAnswersBeforeItLogs(t *testing.T) {
 // Logging a guard's answer keeps to the hook's time limit from the call's
 // start: a call that spent it answers with the guard's own and logs nothing.
 func TestAGuardsLoggingKeepsToTheHookLimit(t *testing.T) {
+	t.Parallel()
 	dir := filepath.Join(t.TempDir(), "store")
 	root := settingsRoot(t)
 	worker(t, dir)
@@ -401,6 +418,7 @@ func TestAGuardsLoggingKeepsToTheHookLimit(t *testing.T) {
 // changed engine: the engine's trial window and version stay as they were,
 // and a live switch stays on.
 func TestAnUnreadPolicyIsNoChangedEngine(t *testing.T) {
+	unheld(t)
 	for _, state := range []string{"off", "on"} {
 		dir := filepath.Join(t.TempDir(), "store")
 		root := settingsRoot(t)

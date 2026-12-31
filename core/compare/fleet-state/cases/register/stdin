@@ -1,0 +1,2 @@
+register w1 demo:1 --owner tower-a --backend tmux --state-dir /srv/w1 --death-handle none
+registry

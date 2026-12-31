@@ -16,7 +16,9 @@ var Slice = liveswitch.Slice{
 	Kind:      liveswitch.Permission,
 	Program:   "planwright",
 	WindowKey: liveswitch.WindowSandboxProfile,
+	Package:   "core/internal/sandbox",
 	Code:      Code,
+	Unread:    true,
 }
 
 // ForLaunch is the profile a launch of program runs under, or none while the

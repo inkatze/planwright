@@ -64,6 +64,8 @@ usage-reset	act
 watcher-stopped	routine
 usage-drained	routine
 usage-bypass	routine
+landing-bypass	routine
+launch-input-unreadable	act
 session-reparented	routine
 worker-handover-due	routine
 worker-retired-idle	routine

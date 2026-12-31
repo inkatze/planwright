@@ -223,7 +223,10 @@ func (c *call) write(ctx context.Context) int {
 	switch {
 	case suite:
 	case completion:
-		if _, err := steps.CompletePoint(sr, f["--point"], now); err != nil {
+		if c.last, err = c.lastPass(ctx, f["--point"]); err != nil {
+			return c.decided(err)
+		}
+		if _, err := steps.CompletePoint(sr, f["--point"], c.last, now); err != nil {
 			return c.decided(err)
 		}
 		args = append(args, "--head", end)
@@ -256,7 +259,7 @@ func (c *call) judge(sr *store.StepRun, f map[string]string, now time.Time) (ste
 			}
 		}
 	}
-	return apply(sr, rec, false, time.Time{}, "", now)
+	return apply(sr, rec, nil, false, time.Time{}, "", now)
 }
 
 // passable is a start the retained body lets through. That body judges a
@@ -272,7 +275,9 @@ func (c *call) passable() string {
 }
 
 // stampsOf is the lines of a record the core stamps: a step's times and
-// heads, and a completion's head. end is the head git holds now.
+// heads, the source of a session step's start, and a completion's head. end
+// is the head git holds now. The truth check over stored records reads a
+// start with no source as a caller's claim.
 func stampsOf(rec record, st steps.Stamps, end string) map[string]string {
 	set := map[string]string{}
 	switch rec.Type {
@@ -283,6 +288,9 @@ func stampsOf(rec record, st steps.Stamps, end string) map[string]string {
 		set["head"], set["end-head"] = st.StartHead, end
 		if st.StartHead == "" {
 			set["head"] = end
+		}
+		if (rec.Kind == steps.KindSkill || rec.Kind == steps.KindPrompt) && rec.Outcome != steps.OutcomeSkipped {
+			set["start-source"] = "begin"
 		}
 	}
 	if end == "" {
@@ -381,7 +389,7 @@ func (c *call) take(ctx context.Context, out []byte, begins bool, began time.Tim
 				if err := rec.named(); err != nil {
 					return err
 				}
-				st, err := apply(sr, rec, begins, began, head, now)
+				st, err := apply(sr, rec, c.last, begins, began, head, now)
 				if err != nil {
 					return err
 				}
@@ -473,7 +481,9 @@ func (c *call) runnerBegin(ctx context.Context) int {
 
 // observe adds a completion the retained body accepted to the slice's shadow
 // record: whether the machine, walked through the same run, agrees. A
-// failure here changes nothing the caller sees.
+// completion is observed once, as it is written, so a failure here leaves it
+// uncompared for good, with whatever step the machine refused before it, and
+// changes nothing the caller sees.
 func (c *call) observe(ctx context.Context, mech *liveswitch.Mechanism) {
 	f, ok := flags(c.rest)
 	if !ok || !runID.MatchString(f["--run"]) || c.locate(ctx) != nil {
@@ -483,10 +493,19 @@ func (c *call) observe(ctx context.Context, mech *liveswitch.Mechanism) {
 	if err != nil {
 		return
 	}
-	differs, judged := replay(r, f["--run"])
-	if judged {
-		_ = mech.Observe(ctx, steps.Slice.Name, liveswitch.Observation{Differs: differs})
+	last, err := c.lastPass(ctx, f["--point"])
+	if err != nil {
+		last = func(store.StepRecord) (applied, known bool, _ error) { return false, false, err }
 	}
+	refused, judged := replay(r, f["--run"], f["--point"], last)
+	if !judged {
+		return
+	}
+	o := liveswitch.Observation{}
+	if len(refused) > 0 {
+		o.Differs, o.Case = steps.Verdict, refused
+	}
+	_ = mech.Trial(ctx, steps.Slice.Name, "", o)
 }
 
 // offBegin is begin while the machine does not decide: the core's reading of
@@ -546,7 +565,7 @@ func (c *call) offWrite(ctx context.Context) int {
 	now := c.Clock.Now()
 	st := steps.Stamps{Start: now, End: now, StartHead: end}
 	began := false
-	if value(c.rest, "--outcome") != steps.OutcomeSkipped {
+	if f["--outcome"] != steps.OutcomeSkipped {
 		at, head, ok, err := c.st.StepBegin(ctx, c.worktree, f["--run"], f["--point"], f["--step"])
 		if err != nil {
 			return c.fail(exitFailed, err)
@@ -566,7 +585,7 @@ func (c *call) offWrite(ctx context.Context) int {
 	if err := c.sameCache(); err != nil {
 		return c.fail(exitFailed, err)
 	}
-	if err := c.stampWritten(strings.TrimSuffix(out.String(), "\n"), f["--run"], st, end); err != nil {
+	if err := c.stampWritten(strings.TrimSuffix(out.String(), "\n"), f["--run"], st, end, began); err != nil {
 		return c.fail(exitFailed, err)
 	}
 	if began {
@@ -586,8 +605,8 @@ func (c *call) offWrite(ctx context.Context) int {
 
 // stampWritten puts the core's stamps in the record an off write's body
 // printed, or sets that record aside: unstamped, it carries the start the
-// body was handed.
-func (c *call) stampWritten(path, run string, st steps.Stamps, end string) error {
+// body was handed. began says the start was read at a begin.
+func (c *call) stampWritten(path, run string, st steps.Stamps, end string, began bool) error {
 	name := filepath.Base(path)
 	if filepath.Dir(path) != filepath.Join(c.cache(), run) || !recordName.MatchString(name) {
 		err := fmt.Errorf("the shell body printed %q, no record of run %s", path, run)
@@ -598,8 +617,22 @@ func (c *call) stampWritten(path, run string, st steps.Stamps, end string) error
 		return err
 	}
 	body, err := c.dir.ReadFile(filepath.Join(run, name))
+	var rec record
 	if err == nil {
-		err = c.put(filepath.Join(run, name), restamp(body, stampsOf(record{Type: "step"}, st, end)))
+		rec, err = parseRecord(name, body)
+	}
+	if err == nil {
+		err = rec.named()
+	}
+	if err == nil && rec.Type != "step" {
+		err = fmt.Errorf("%w: the shell body printed a %s record, not a step's", steps.ErrUnreadable, rec.Type)
+	}
+	if err == nil {
+		set := stampsOf(rec, st, end)
+		if !began {
+			delete(set, "start-source")
+		}
+		err = c.put(filepath.Join(run, name), restamp(body, set))
 	}
 	if err != nil {
 		if linkErr := unlinked(c.dir, run); linkErr != nil {

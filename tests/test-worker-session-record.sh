@@ -575,12 +575,22 @@ else
 fi
 set_layer repo-tracked 'worker_self_approval: scratch'
 REC=$(/bin/sh "$WRITER" write "$WT" --scratch 2>/dev/null)
-out=$(jq -cn --arg c 'touch $TMPDIR/x && mktemp -d' --arg w "$WT" '{tool_name:"Bash",tool_input:{command:$c},cwd:$w}' \
-  | (cd "$WT" && TMPDIR=$root PLANWRIGHT_WORKER_SESSION_RECORD=$REC /bin/bash "$GUARD" 2>/dev/null))
+# scratch_verdict <command>: the guard's output for it under the launched record.
+scratch_verdict() {
+  jq -cn --arg c "$1" --arg w "$WT" '{tool_name:"Bash",tool_input:{command:$c},cwd:$w}' \
+    | (cd "$WT" && TMPDIR=$root PLANWRIGHT_WORKER_SESSION_RECORD=$REC /bin/bash "$GUARD" 2>/dev/null)
+}
+out=$(scratch_verdict "touch $root/x && mktemp -d")
 if [ "$(printf '%s' "$out" | jq -r '.hookSpecificOutput.permissionDecision // empty' 2>/dev/null)" = allow ]; then
   pass "G1.2: the guard takes the launched record's scratch root"
 else
   fail "G1.2: the guard did not approve a scratch write under the launched record"
+fi
+# shellcheck disable=SC2016 # the unexpanded spelling is what is judged
+if out=$(scratch_verdict 'touch $TMPDIR/x && mktemp -d') && [ -z "$out" ]; then
+  pass "G1.2: a scratch write spelled through the variable goes to the prompt"
+else
+  fail "G1.2: a scratch write spelled through the variable did not go to the prompt: $out"
 fi
 if /bin/sh "$REPO_ROOT/scripts/fleet-scratch.sh" reclaim "$FLEET" "$wt_key" && [ ! -e "$root" ] && [ ! -e "$sess" ] \
   && [ -z "$(ls -A "$FLEET/scratch")" ]; then

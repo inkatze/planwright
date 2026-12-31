@@ -12,7 +12,12 @@ export LC_ALL
 unset CDPATH
 
 prog=mc-merge-ready
-script_dir=$(cd "$(dirname "$0")" && pwd) || exit 2
+# The directory part of $0 without forking dirname: this script is on hot paths.
+case $0 in
+  */*) script_dir=${0%/*}/ ;;
+  *) script_dir=./ ;;
+esac
+script_dir=$(cd "$script_dir" && pwd) || exit 2
 for lib in echo-safety.sh mc-lib.sh; do
   if [ ! -r "$script_dir/$lib" ]; then
     printf '%s\n' "$prog: $lib is missing or unreadable (broken install)" >&2
@@ -90,12 +95,14 @@ Usage:
         decision<TAB>Could not tell which pull requests are ready to merge: <why>
       A program with no code-state snapshot source lists nothing. --now
       sets the clock for the snapshot's age, the verdicts' and the hold.
-  mc-merge-ready.sh count --program <p>
+  mc-merge-ready.sh count --program <p> [--commands [--now <epoch>]]
       <n><TAB>all|partial: the ready verdicts the last judgment kept, with
       no forge read (the panel's count); partial when that judgment left a
       pull request or the snapshot unknown, or is over an hour old or
       stamped later than now; `0 all`
-      before any judgment or with no code-state source
+      before any judgment or with no code-state source. With --commands,
+      the lines `commands` prints follow it, --now setting the clock for
+      them alone; a failure after the count is theirs
   mc-merge-ready.sh commands --program <p> [--now <epoch>]
       ready<TAB><owner/name>#<n><TAB><merge command> for each ready verdict the
       last judgment kept, with no forge read (the panel's rows): only while
@@ -146,7 +153,7 @@ HELP
 }
 
 usage() {
-  mc_usage_fail "usage: mc-merge-ready.sh list --program <p> [--as-status] [--now <epoch>] | count --program <p> | commands --program <p> [--now <epoch>] | watch [--program <p>] [--now <epoch>] | fresh --program <p> --repo <owner/name> --pr <n> --head <sha>"
+  mc_usage_fail "usage: mc-merge-ready.sh list --program <p> [--as-status] [--now <epoch>] | count --program <p> [--commands [--now <epoch>]] | commands --program <p> [--now <epoch>] | watch [--program <p>] [--now <epoch>] | fresh --program <p> --repo <owner/name> --pr <n> --head <sha>"
 }
 
 case ${1:-} in
@@ -163,6 +170,7 @@ verb=$1
 shift
 program=""
 as_status=0
+with_commands=0
 now_raw=""
 f_repo="" f_pr="" f_head=""
 while [ $# -gt 0 ]; do
@@ -183,12 +191,20 @@ while [ $# -gt 0 ]; do
       as_status=1
       shift
       ;;
+    --commands)
+      with_commands=1
+      shift
+      ;;
     *) usage ;;
   esac
 done
+[ "$with_commands" -eq 0 ] || [ "$verb" = count ] || usage
 case $verb in
   list) ;;
-  count) [ "$as_status" -eq 0 ] && [ -z "$now_raw" ] || usage ;;
+  count)
+    [ "$as_status" -eq 0 ] || usage
+    [ -z "$now_raw" ] || [ "$with_commands" -eq 1 ] || usage
+    ;;
   fresh)
     [ "$as_status" -eq 0 ] && [ -z "$now_raw" ] || usage
     if ! mc_valid_slug "$f_repo" || ! mc_valid_uint "$f_pr" || ! mc_valid_sha "$f_head"; then usage; fi
@@ -342,10 +358,21 @@ if [ "$verb" = fresh ]; then
   exit $?
 fi
 
+# snapshot_mapped: the program's source map, read here, takes code-state from
+# a snapshot.
+snapshot_mapped() {
+  sm_map=$(/bin/bash "$script_dir/mc-program.sh" get "$program" sources) || mc_fail "the source map of program $program does not resolve"
+  while IFS='	' read -r sm_class _ sm_mode; do
+    [ "$sm_class:$sm_mode" != code-state:snapshot ] || return 0
+  done <<EOF
+$sm_map
+EOF
+  return 1
+}
+
 if [ "$verb" = count ]; then
-  cn_map=$(/bin/bash "$script_dir/mc-program.sh" get "$program" sources) || mc_fail "the source map of program $program does not resolve"
   # A store left from before the source was removed counts nothing.
-  if ! printf '%s\n' "$cn_map" | awk -F '\t' '$1 == "code-state" && $3 == "snapshot" { f = 1 } END { exit !f }'; then
+  if ! snapshot_mapped; then
     printf '0\tall\n'
     exit 0
   fi
@@ -354,18 +381,20 @@ if [ "$verb" = count ]; then
     exit 0
   }
   [ -f "$store" ] && [ -r "$store" ] || mc_fail "the merge-ready store cannot be read"
-  N=$NOW F=$COUNT_FRESH awk -F '\t' '
+  # The count's freshness is the clock's, whatever --now the commands take.
+  cn_now=$NOW
+  [ -z "$now_raw" ] || cn_now=$(mc_now)
+  N=$cn_now F=$COUNT_FRESH awk -F '\t' '
     $1 == "state" { s = 1; age = ENVIRON["N"] - $3; if ($2 != "ok" || $3 !~ /^[0-9]+$/ || age < 0 || age > ENVIRON["F"] + 0) part = 1 }
     $3 == "unknown" || $3 == "moved" { part = 1 }
     $3 == "ready" { n++ }
     END { if (!s) part = 1; print (n + 0) "\t" (part ? "partial" : "all") }' "$store" \
     || mc_fail "the merge-ready store cannot be read"
-  exit 0
+  [ "$with_commands" -eq 1 ] || exit 0
 fi
 
-if [ "$verb" = commands ]; then
-  cm_map=$(/bin/bash "$script_dir/mc-program.sh" get "$program" sources) || mc_fail "the source map of program $program does not resolve"
-  printf '%s\n' "$cm_map" | awk -F '\t' '$1 == "code-state" && $3 == "snapshot" { f = 1 } END { exit !f }' || exit 0
+if [ "$verb" = commands ] || [ "$verb" = count ]; then
+  [ "$verb" = count ] || snapshot_mapped || exit 0
   [ -e "$store" ] || exit 0
   [ -f "$store" ] && [ -r "$store" ] && [ ! -L "$store" ] || mc_fail "the merge-ready store cannot be read"
   # <slug> <number> <method> <head> <tasks> per ready row of a store that is

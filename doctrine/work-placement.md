@@ -72,10 +72,10 @@ Both axioms have an ask-not-guess edge, owned by `/offload` (REQ-C1.4):
 - A petition that **under-determines** the escalation predicates is asked
   about, never guessed at. Rung choice encodes what the work must survive;
   guessing wrong strands or overpays silently.
-- A determined sufficient rung that is **not advertised present** on the host
-  is surfaced, never silently substituted: dispatch to an insufficient rung is
-  never silent. The operator chooses — degrade knowingly, pick another rung, or
-  abort.
+- A determined sufficient rung that is **not advertised present** on the host,
+  or that `/offload` does not dispatch, is surfaced, never silently
+  substituted: dispatch to an insufficient rung is never silent. The operator
+  chooses — degrade knowingly, pick another rung, or abort.
 
 And every dispatch reports: the worker's handle plus how to observe or attach
 to it as the selected backend advertises (a rung with no observe surface
@@ -88,6 +88,5 @@ These axioms govern *placement* of a given piece of work. They do not choose
 the fleet's configured `dispatch_backend` (operator policy, resolved through
 the config overlays), do not reorder the degradation ladder, and do not touch
 the unattended-selection safety rules — an unattended tower still never
-silently selects an interactive backend, and degradation degrades capability,
-never safety. Where the axioms and a safety rule would conflict, the safety
-rule wins.
+silently selects an interactive backend. Where the axioms and a safety rule
+would conflict, the safety rule wins.

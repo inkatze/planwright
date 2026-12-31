@@ -29,8 +29,12 @@ func mechanism(t *testing.T) (*liveswitch.Mechanism, *store.Store, *clock.Fake) 
 			return 24 * time.Hour, nil
 		},
 		EarlyGoLive: func(context.Context) (string, error) { return liveswitch.EarlyByRecord, nil },
-		MustAllow:   func() error { return nil },
+		MustAllow:   func() (string, error) { return "", nil },
+		Rules:       liveswitch.NoRules,
 	})
+	if err == nil {
+		err = m.Rebase(context.Background(), Slice.Name, "")
+	}
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -48,7 +52,7 @@ func TestTheSwitchTurnsOnOnlyAfterACleanClosedWindow(t *testing.T) {
 	}
 	evaluate := func() {
 		t.Helper()
-		if _, err := m.Evaluate(ctx); err != nil {
+		if _, err := m.Evaluate(ctx, Slice.Name); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -90,7 +94,7 @@ func TestACleanClosedWindowTurnsItOn(t *testing.T) {
 		t.Fatal(err)
 	}
 	clk.Advance(25 * time.Hour)
-	if _, err := m.Evaluate(ctx); err != nil {
+	if _, err := m.Evaluate(ctx, Slice.Name); err != nil {
 		t.Fatal(err)
 	}
 	if !m.Live(ctx, Slice.Name, "planwright") {

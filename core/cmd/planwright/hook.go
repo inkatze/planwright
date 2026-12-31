@@ -1,6 +1,8 @@
 package main
 
 import (
+	"bytes"
+	"cmp"
 	"context"
 	"errors"
 	"flag"
@@ -13,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/inkatze/planwright/core/internal/admission"
 	"github.com/inkatze/planwright/core/internal/call"
 	"github.com/inkatze/planwright/core/internal/clock"
 	"github.com/inkatze/planwright/core/internal/corpus"
@@ -24,9 +27,16 @@ import (
 	"github.com/inkatze/planwright/core/internal/mustallow"
 	"github.com/inkatze/planwright/core/internal/policy"
 	"github.com/inkatze/planwright/core/internal/question"
+	"github.com/inkatze/planwright/core/internal/readiness"
+	"github.com/inkatze/planwright/core/internal/records"
+	"github.com/inkatze/planwright/core/internal/reviewloop"
 	"github.com/inkatze/planwright/core/internal/sandbox"
+	"github.com/inkatze/planwright/core/internal/service"
+	"github.com/inkatze/planwright/core/internal/sessions"
 	"github.com/inkatze/planwright/core/internal/shadow"
+	stepmachine "github.com/inkatze/planwright/core/internal/steps"
 	"github.com/inkatze/planwright/core/internal/store"
+	"github.com/inkatze/planwright/core/internal/tiers"
 )
 
 // stdin and executablePath are seams a test stands in for.
@@ -56,20 +66,10 @@ const (
 	callMargin = time.Second
 )
 
-const hookUsage = "usage: planwright hook pretooluse|permissiondenied [--store <dir>] [--root <dir>]"
+const hookUsage = "usage: planwright hook pretooluse|posttooluse|permissiondenied [--store <dir>] [--root <dir>]"
 
-// registered are the slices whose live switches the mechanism holds. The
-// hook runs the sandbox profile in shadow only: nothing here asks its switch.
-var registered = []liveswitch.Slice{
-	{Name: question.Slice, GoLive: question.GoLive, Kind: liveswitch.NoPath, Code: question.Code},
-	{Name: corehook.EngineSlice, GoLive: engineGoLive, Kind: liveswitch.Permission, WindowKey: liveswitch.WindowEngine, Code: engine.Code},
-	sandbox.Slice,
-}
-
-// engineGoLive is the task that turns the engine's switch on.
-const engineGoLive = "8.1"
-
-// hookCmd runs one harness hook event: it decides and logs, and prints no
+// hookCmd runs one harness hook event: it decides and logs, save at
+// posttooluse, which only hands over the operator's answer, and prints no
 // decision but the live question check's return of a question or the live
 // engine's answer. A failure must refuse nothing, so it exits exitFailed,
 // usage errors included, never the 2 the harness reads as a refusal. Once an
@@ -78,7 +78,7 @@ const engineGoLive = "8.1"
 // did not exit cleanly, and the call would go on without it.
 func hookCmd(ctx context.Context, args []string, clk clock.Clock, out, errw io.Writer) int {
 	answer := &counted{w: out}
-	if err := runHook(ctx, args, clk, answer); err != nil {
+	if err := runHook(ctx, args, clk, answer, errw); err != nil {
 		fmt.Fprintln(errw, "planwright: hook:", err)
 		if answer.n == 0 {
 			return exitFailed
@@ -115,13 +115,13 @@ func (b budget) left() time.Duration { return b.end.Sub(b.clk.Now()) }
 // time.
 func writeReserve(p place) time.Duration { return min(p.busy, p.limit/2) }
 
-func runHook(ctx context.Context, args []string, clk clock.Clock, out io.Writer) error {
+func runHook(ctx context.Context, args []string, clk clock.Clock, out, errw io.Writer) error {
 	start := clk.Now()
 	if len(args) == 0 {
 		return errors.New(hookUsage)
 	}
 	event := args[0]
-	if event != "pretooluse" && event != "permissiondenied" {
+	if event != "pretooluse" && event != "posttooluse" && event != "permissiondenied" {
 		return fmt.Errorf("unknown event %s; %s", strconv.Quote(event), hookUsage)
 	}
 	flags := flag.NewFlagSet("hook", flag.ContinueOnError)
@@ -151,16 +151,13 @@ func runHook(ctx context.Context, args []string, clk clock.Clock, out io.Writer)
 	if err != nil {
 		return err
 	}
+	if event == "posttooluse" {
+		return errors.Join(recordAnswers(ctx, s, *root, input), s.Close())
+	}
 	// A policy that does not load leaves the last one kept in force, and its
 	// error is the hook's.
 	routine, loadErr := policy.Load(ctx, floor.New(), s, *root, policy.File(*root, filepath.Dir(p.dir)))
-	e := engine.New(engine.FloorTier(floor.New()), engine.ParserTier(routine, floor.New()))
-	h := &corehook.Hook{
-		Store: s, Verbs: e.Verbs(), Getenv: os.Getenv, Resolve: landing,
-		Decide: func(row *call.Session, c call.Call) engine.Decision {
-			return e.DecideWithin(ctx, clk, b.left(), row, c)
-		},
-	}
+	h := decider(ctx, b, s, routine)
 	if event == "pretooluse" {
 		var m *liveswitch.Mechanism
 		if m, err = hookSwitches(*root, s, routine); err != nil {
@@ -169,23 +166,44 @@ func runHook(ctx context.Context, args []string, clk clock.Clock, out io.Writer)
 		h.Questions = questions(b, *root, m)
 		h.Live = engineLive(s, m, routine)
 		h.Profile = &corehook.Profile{Switch: m, Layout: profileLayout(p.dir, os.UserHomeDir)}
-		h.Out = out
+		var said bytes.Buffer
+		h.Out = io.MultiWriter(out, &said)
+		inbox := afterCall{b: b, p: p, root: *root, s: s, m: m, rules: routine.Digest, input: input, note: func(err error) {
+			if err != nil {
+				fmt.Fprintln(errw, "planwright: hook: service mode, which changes no answer:", oneLine(err.Error()))
+			}
+		}}
+		kind := ""
+		h.After = func(ctx context.Context, e store.DecisionEntry) {
+			kind = e.Kind
+			inbox.run(ctx, e)
+		}
 		err = h.PreToolUse(ctx, input)
+		if !refuses(said.Bytes()) {
+			if unkept := recordShown(ctx, s, m, *root, kind, input); unkept != nil {
+				fmt.Fprintln(errw, "planwright: hook: the answer records, which change no answer:", oneLine(unkept.Error()))
+			}
+		}
+		if after := afterAnswer(ctx, s, *root, p.dir); after != nil {
+			fmt.Fprintln(errw, "planwright: hook: the core's turn, which changes no answer:", oneLine(after.Error()))
+		}
 	} else {
 		err = h.PermissionDenied(ctx, input)
 	}
 	return errors.Join(err, loadErr, routine.Keep(ctx, s), s.Close())
 }
 
-// hookSwitches is the live-switch mechanism over the store with every slice
-// the hook holds. Its must-allow check judges the engine with the routine
+// hookSwitches is the live-switch mechanism over the store with every
+// registered slice. Its must-allow check judges the engine with the routine
 // classes given; nil suits a caller that turns no switch.
 func hookSwitches(root string, s *store.Store, routine *policy.Policy) (*liveswitch.Mechanism, error) {
 	return liveswitch.New(s, liveswitch.Options{
 		Slices:      registered,
 		Window:      liveswitch.ConfigWindow(root),
 		EarlyGoLive: liveswitch.ConfigEarlyGoLive(root),
-		MustAllow:   func() error { return mustAllowPasses(root, routine) },
+		MustAllow:   func() (string, error) { return mustAllowPasses(root, routine) },
+		Rules:       rulesInForce(root),
+		Host:        hostName(),
 	})
 }
 
@@ -239,29 +257,59 @@ func questions(b budget, root string, m *liveswitch.Mechanism) *corehook.Questio
 }
 
 // mustAllowPasses runs the must-allow check over the engine the hook runs:
-// its routine classes the policy in force, not the shipped file. A failure
-// names the policy it judged.
-func mustAllowPasses(root string, routine *policy.Policy) error {
+// its routine classes the policy in force, not the shipped file. It returns
+// the digest of the policy it judged, which a failure names.
+func mustAllowPasses(root string, routine *policy.Policy) (string, error) {
+	judged := ""
+	if routine != nil {
+		judged = routine.Digest
+	}
 	if root == "" {
-		return errNoRoot
+		return judged, errNoRoot
 	}
 	fixtures, err := corpus.Load(root)
 	if err != nil {
-		return err
+		return judged, err
 	}
 	cases, _, err := mustallow.Load()
 	if err != nil {
-		return err
+		return judged, err
 	}
 	e := engine.New(engine.FloorTier(floor.New()), engine.ParserTier(routine, floor.New()))
 	if why := mustallow.Check(e, cases, fixtures).Failure(); why != "" {
-		digest := "none"
-		if routine != nil && routine.Digest != "" {
-			digest = routine.Digest
-		}
-		return fmt.Errorf("%s (routine classes %s)", why, digest)
+		return judged, fmt.Errorf("%s (routine classes %s)", why, cmp.Or(judged, "none"))
 	}
-	return nil
+	return judged, nil
+}
+
+// rulesInForce gives the digest of the rules each registered slice's check
+// reads, as the hook rebases that slice: the engine's is the policy the
+// must-allow check judged, the question check's is read under root, and the
+// others read none. A rule block naming a rule this build has no judge
+// for is an error, though the hook rebases on it: the hook keeps that check in
+// shadow.
+func rulesInForce(root string) func(ctx context.Context, slice, judged string) (string, error) {
+	return func(ctx context.Context, slice, judged string) (string, error) {
+		switch slice {
+		case corehook.EngineSlice:
+			if judged == "" {
+				return "", errors.New("the must-allow check judged no routine policy")
+			}
+			return judged, nil
+		case question.Slice:
+			r, err := question.Load(ctx, root)
+			if err == nil && len(r.Unknown) > 0 {
+				err = fmt.Errorf("this build cannot judge the rules %s", strings.Join(r.Unknown, ", "))
+			}
+			if err != nil {
+				return "", err
+			}
+			return r.Digest, nil
+		case sandbox.Slice.Name, service.Slice.Name, stepmachine.Slice.Name, readiness.Slice.Name, reviewloop.Slice.Name, sessions.Slice.Name, admission.Slice.Name, tiers.Slice.Name, records.Slice.Name:
+			return "", nil
+		}
+		return "", fmt.Errorf("no rules are known for slice %s", slice)
+	}
 }
 
 // place is a store's directory and the settings root's layers give it, the
@@ -445,15 +493,15 @@ func shadowCmd(ctx context.Context, args []string, clk clock.Clock, out, errw io
 	}
 	// With no events home every decision is unrecorded: the report still
 	// names an allowed floor act, which needs no record to be wrong.
-	records := map[string]shadow.Record{}
+	logged := map[string]shadow.Record{}
 	if *events != "" {
-		if records, err = shadow.ReadRecords(*events); err != nil {
+		if logged, err = shadow.ReadRecords(*events); err != nil {
 			return fail(err)
 		}
 	}
 	fmt.Fprintf(out, "code\t%s\t%s\n", version, revision())
 	fmt.Fprint(out, rows)
-	r := shadow.Run(entries, records)
+	r := shadow.Run(entries, logged)
 	r.Print(out)
 	if why := r.Failure(); why != "" {
 		return fail(errors.New(why))

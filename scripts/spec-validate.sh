@@ -570,6 +570,7 @@ parse_tasks() {
   awk -v fv="$2" "$spec_parse_awk_fence$spec_parse_awk_grammar"'
     function flush() {
       if (cur == "") return
+      flush_deps()
       if (!fdel) printf "F\tgap\tTask %s missing field: Deliverables\n", cur
       if (!fdw) printf "F\tgap\tTask %s missing field: Done when\n", cur
       if (!fdep) printf "F\tgap\tTask %s missing field: Dependencies\n", cur
@@ -577,36 +578,21 @@ parse_tasks() {
       if (!feff) printf "F\tgap\tTask %s missing field: Estimated effort\n", cur
       cur = ""
     }
-    # Name a dependency written PAST a parenthetical. The shared extraction
-    # drops the parenthetical and everything after it — deliberately, so a
-    # trailing cross-spec clause cannot contribute a phantom edge — which
-    # silently costs a real dep authored past it, and a lost edge makes an
-    # unready task look ready. Applies the same tokenize-then-validate-whole
-    # rule the extraction uses to the discarded tail, so the shapes the in-repo
-    # bundles use (a qualifier or cross-spec clause LAST, naming only REQ- and
-    # D- ids) stay quiet: none of those tokens passes the task-id grammar.
-    function dep_after_paren(s,   tail, n, a, i, tok) {
-      tail = s
+    # Name a dependency an unclosed parenthetical swallows. The shared
+    # extraction cannot read past one, and a lost edge makes an unready task
+    # look ready; an id after a closed one is an ordinary edge.
+    function flush_deps(   tail, n, a, i, tok) {
+      tail = depbuf
+      depbuf = ""
       if (!sub(/^[^(]*\(/, "", tail)) return
-      # Step past the qualifier before scanning. An id INSIDE it is dropped on
-      # purpose — carrying a cross-spec reference there is what the
-      # parenthetical is for — so only what follows the close is a lost local
-      # dep. An unclosed qualifier has no interior to protect (the sub finds no
-      # close and leaves the tail whole), so everything after the open counts.
-      #
-      # Known bound, deliberate: one step, not a depth scan. A second or nested
-      # qualifier can still put an id in scanning range and draw a spurious
-      # warning. No in-repo bundle carries either shape, and this is a warning
-      # over a line the extraction has already truncated, so the depth counter
-      # that would close the gap costs more than the gap does (pinned below).
-      sub(/^[^)]*\)/, "", tail)
+      if (tail ~ /\)/) return
       gsub(/[,;]/, " ", tail)
       n = split(tail, a, " ")
       for (i = 1; i <= n; i++) {
         tok = a[i]
         sub(/\.+$/, "", tok)
         if (spec_parse_is_task_id(tok)) {
-          printf "F\tgap\tTask %s dependency %s at tasks.md:%d falls after a parenthetical, which swallows the rest of the line: the edge is dropped from the task graph\n", cur, tok, NR
+          printf "F\tgap\tTask %s dependency %s at tasks.md:%d falls after a parenthetical that never closes, which swallows the rest of the line: the edge is dropped from the task graph\n", cur, tok, depline
           return
         }
       }
@@ -634,6 +620,7 @@ parse_tasks() {
     }
     /^### / { flush(); next }
     cur == "" { next }
+    depbuf != "" { if (spec_parse_is_continuation($0)) depbuf = depbuf " " $0; else flush_deps() }
     !/^[ \t]+[^ \t]/ { inrepo = 0 }
     inrepo && /^[ \t]+\r$/ { next }   # a CRLF blank line, not a continuation
     inrepo {
@@ -665,7 +652,7 @@ parse_tasks() {
       fld = spec_parse_task_field($0)
       if (fld == "deliverables") fdel = 1
       else if (fld == "donewhen") fdw = 1
-      else if (fld == "dependencies") { fdep = 1; dep_after_paren($0) }
+      else if (fld == "dependencies") { fdep = 1; depbuf = $0; depline = NR }
       else if (fld == "citations") fcit = 1
       else if (fld == "effort") feff = 1
     }

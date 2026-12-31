@@ -85,6 +85,10 @@
 # only, its header naming the shard; scripts/check-test-time.sh takes every
 # shard's report at once and requires the union to cover the suite.
 #
+# Named files: --only <name>, repeatable, runs just those files of the suite.
+# Its report holds their rows alone, so scripts/check-test-time.sh refuses it
+# as the suite's.
+#
 # Planning: --plan-shards runs nothing. It predicts the suite's time from the
 # same table (an untimed file again weighing the mean), divides it by this
 # machine's parallelism times shard_target_seconds from the budget file, and
@@ -92,7 +96,8 @@
 # capped at shard_count_max. Run it on the runner type the shards use, since
 # the parallelism is this machine's.
 #
-# Usage: run-tests.sh [--shard <i>/<N> | --plan-shards] [suite-dir]
+# Usage: run-tests.sh [--shard <i>/<N> | --only <name>... | --plan-shards]
+#          [suite-dir]
 #        (default suite: <repo-root>/tests)
 # Exit:  0 all pass · 1 any test failed or lost · 2 usage or environment
 #        error (bad suite dir, mktemp or self-path resolution failure, a
@@ -311,35 +316,45 @@ take_slot() {
 # its ticket is not handed on while it still runs, release every ticket, then
 # die by <SIG> itself.
 worker_signal() {
-  # $! covers a signal landing between the launch and child_pid's assignment;
-  # a repeated signal reuses what the first one resolved, since $! may by
-  # then name that handler's killer.
-  ws_pid=${child_pid:-$ws_target}
+  # The run is ending whichever signal came first, so a later one has nothing
+  # to add. Ignored rather than handled again: a handler re-entered mid-release
+  # races itself, and the helpers the release forks inherit the ignore, so a
+  # signal to the whole tree cannot kill them halfway.
+  trap '' INT TERM HUP
+  # $! covers a signal landing between the launch and child_pid's assignment.
+  ws_pid=$child_pid
   [ -n "$ws_pid" ] || [ "$bounding" -eq 0 ] || ws_pid=$!
-  ws_target=$ws_pid
   if [ -n "$ws_pid" ]; then
     # TERM whatever arrived: uutils' timeout answers a HUP by killing the file
     # outright, with no chance to clean up. The group is timeout's own; the
     # pid alone is the file under busybox, which makes no group.
     kill -s TERM -- "-$ws_pid" 2>/dev/null || kill -s TERM "$ws_pid" 2>/dev/null
-    # busybox's timeout grants no grace for a TERM it did not send. One killer
-    # at a time: a repeated signal re-enters here and the first handler never
-    # resumes to cancel its own. It is cancelled by USR1, which the worker does
-    # not trap (for an instant after the fork the subshell still runs the
-    # worker's TERM trap), takes its sleep with it, and stays off the run's
-    # output, which the sleep would otherwise hold open.
-    [ -z "$ws_killer" ] || kill -s USR1 "$ws_killer" 2>/dev/null
+    # busybox's timeout grants no grace for a TERM it did not send. The killer
+    # is cancelled by USR1, takes its sleep with it (by KILL, since both ignore
+    # TERM), and stays off the run's output, which the sleep would otherwise
+    # hold open. The exit trap is off across the fork: a subshell killed before
+    # it sets a trap of its own runs the worker's, and a killer cancelled that
+    # early would release the ticket beside the worker, then die partway.
+    trap - EXIT
     (
-      trap 'kill "$wk_sleep" 2>/dev/null; exit 0' USR1
+      # A USR1 landing before the sleep's pid is known only leaves word.
+      wk_sleep=""
+      wk_done=0
+      trap 'wk_done=1; [ -z "$wk_sleep" ] || { kill -s KILL "$wk_sleep" 2>/dev/null; exit 0; }' USR1
       sleep "$ws_grace" &
       wk_sleep=$!
+      [ "$wk_done" -eq 0 ] || {
+        kill -s KILL "$wk_sleep" 2>/dev/null
+        exit 0
+      }
       wait "$wk_sleep" || {
-        kill "$wk_sleep" 2>/dev/null
+        kill -s KILL "$wk_sleep" 2>/dev/null
         exit 0
       }
       kill -s KILL -- "-$ws_pid" 2>/dev/null || kill -s KILL "$ws_pid" 2>/dev/null
     ) >/dev/null 2>&1 </dev/null &
     ws_killer=$!
+    [ "$lock_loaded" -eq 0 ] || trap 'pw_lock_release_all' EXIT
     wait "$ws_pid" 2>/dev/null
     kill -s USR1 "$ws_killer" 2>/dev/null
   fi
@@ -405,8 +420,6 @@ if [ "${1:-}" = "--run-one" ]; then
   slot_path=""
   child_pid=""
   bounding=0
-  ws_target=""
-  ws_killer=""
   ws_grace=10
   lock_loaded=0
   # The parent hands over a normalized value; anything else runs unbounded.
@@ -752,11 +765,27 @@ cancel_run() {
   exit "$((128 + $1))"
 }
 
+# Display sanitizer for the caller-supplied paths, names and values a message
+# quotes. The inline fallback keeps the message safe when the shared helper
+# cannot be sourced.
+sanitize_printable() {
+  _sp=$(printf '%s' "$1" | tr -d '\000-\037\177\200-\237' 2>/dev/null) || _sp=''
+  if [ -z "$_sp" ] && [ $# -ge 2 ]; then
+    _sp=$2
+  fi
+  printf '%s' "$_sp"
+}
+if [ -r "$self_dir/echo-safety.sh" ]; then
+  # shellcheck source=scripts/echo-safety.sh
+  . "$self_dir/echo-safety.sh"
+fi
+
 usage_error() {
-  echo "run-tests: $1 (usage: run-tests.sh [--shard <i>/<N> | --plan-shards] [suite-dir])" >&2
+  echo "run-tests: $1 (usage: run-tests.sh [--shard <i>/<N> | --only <name>... | --plan-shards] [suite-dir])" >&2
   exit 2
 }
 shard=""
+only=()
 plan=0
 suite_arg=""
 have_suite=0
@@ -784,6 +813,12 @@ while [ "$#" -gt 0 ]; do
         shift
         continue
         ;;
+      --only)
+        [ "$#" -ge 2 ] || usage_error "--only needs the name of a test file"
+        only+=("$2")
+        shift 2
+        continue
+        ;;
       --plan-shards)
         plan=1
         shift
@@ -798,6 +833,7 @@ while [ "$#" -gt 0 ]; do
   shift
 done
 [ "$plan" -eq 0 ] || [ -z "$shard" ] || usage_error "--plan-shards and --shard do not combine"
+[ "${#only[@]}" -eq 0 ] || [ "$plan$shard" = 0 ] || usage_error "--only does not combine with --shard or --plan-shards"
 shard_i=""
 shard_n=""
 if [ -n "$shard" ]; then
@@ -830,6 +866,24 @@ if [ "${#files[@]}" -eq 0 ] || [ ! -e "${files[0]}" ]; then
   echo "run-tests: no *.sh test files in $suite_dir" >&2
   exit 2
 fi
+if [ "${#only[@]}" -gt 0 ]; then
+  named=()
+  for t in "${files[@]}"; do
+    for name in "${only[@]}"; do
+      [ "${t##*/}" != "$name" ] || {
+        named+=("$t")
+        break
+      }
+    done
+  done
+  for name in "${only[@]}"; do
+    for t in ${named[@]+"${named[@]}"}; do
+      [ "${t##*/}" != "$name" ] || continue 2
+    done
+    usage_error "--only names no test file of the suite: '$(sanitize_printable "$name" "(unprintable)")'"
+  done
+  files=("${named[@]}")
+fi
 
 # Job count: explicit override wins; else the machine's core count
 # (sysctl on darwin, nproc on GNU); a missing or garbage value degrades
@@ -844,20 +898,6 @@ esac
 pool_warn() {
   echo "run-tests: WARNING test pool $1; running unpooled" >&2
 }
-# Display sanitizer for the caller-supplied paths and values a pool warning
-# quotes. The inline fallback keeps the warning safe when the shared helper
-# cannot be sourced.
-sanitize_printable() {
-  _sp=$(printf '%s' "$1" | tr -d '\000-\037\177\200-\237' 2>/dev/null) || _sp=''
-  if [ -z "$_sp" ] && [ $# -ge 2 ]; then
-    _sp=$2
-  fi
-  printf '%s' "$_sp"
-}
-if [ -r "$self_dir/echo-safety.sh" ]; then
-  # shellcheck source=scripts/echo-safety.sh
-  . "$self_dir/echo-safety.sh"
-fi
 
 # Pool capacity: the same fallback and clamp as the job count, but a value
 # that needed either is a misconfiguration worth one warning. Five digits is
@@ -994,6 +1034,13 @@ if [ -z "${PLANWRIGHT_TEST_CORE_RELEASE:-}" ]; then
     exit 2
   fi
   mkdir "$log_dir/core-home" || exit 2 # not-a-lock: a fresh per-run directory
+  # Installed here: with none installed the registry and lock shims run their
+  # shell code, and a suite would pass without the core.
+  if ! PLANWRIGHT_CORE_FIXTURE_RELEASE="$log_dir/core-release" PLANWRIGHT_CORE_FIXTURE_OPT_IN=test-only \
+    PLANWRIGHT_CORE_HOME="$log_dir/core-home" "$repo_root/libexec/planwright" --core-fetch >>"$log_dir/core-release.log" 2>&1; then
+    echo "run-tests: the core did not install, so no shim can run: $(tail -n 5 "$log_dir/core-release.log")" >&2
+    exit 2
+  fi
   export PLANWRIGHT_TEST_CORE_RELEASE="$log_dir/core-release" PLANWRIGHT_TEST_CORE_HOME="$log_dir/core-home"
 fi
 

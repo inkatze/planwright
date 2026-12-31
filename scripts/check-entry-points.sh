@@ -176,7 +176,13 @@ while IFS= read -r ep; do
       || fail_closed "the core did not build for the core shims: $(tail -n 3 "$work/core-release.log")"
     core_release=$work/core-release
   fi
-  [ -z "$core_release" ] || core_home=$work/core-home core_opt_in=test-only
+  if [ -n "$core_release" ]; then
+    core_home=$work/core-home core_opt_in=test-only
+    # The registry and lock shims run their shell code while none is installed.
+    PLANWRIGHT_CORE_FIXTURE_RELEASE="$core_release" PLANWRIGHT_CORE_FIXTURE_OPT_IN=test-only \
+      PLANWRIGHT_CORE_HOME="$core_home" "$repo_root/libexec/planwright" --core-fetch >"$work/core-install.log" 2>&1 \
+      || fail_closed "the core did not install for the core shims: $(tail -n 3 "$work/core-install.log")"
+  fi
   break
 done <"$work/entry-points"
 

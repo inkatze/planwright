@@ -91,6 +91,16 @@
             "command": "\"${CLAUDE_PLUGIN_ROOT}\"/scripts/fleet-liveness.sh hook post-tool-use"
           }
         ]
+      },
+      {
+        "matcher": "AskUserQuestion",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"${CLAUDE_PLUGIN_ROOT}\"/scripts/core-shadow-hook.sh posttooluse",
+            "timeout": 30
+          }
+        ]
       }
     ],
     "SessionStart": [

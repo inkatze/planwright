@@ -20,7 +20,9 @@
 #
 # Resolution stays DETERMINISTIC table lookup plus config-file reads: no
 # network, no LLM call, no subprocess beyond the shared knob resolver chain
-# (REQ-A1.1; the D-18 no-LLM-daemon-mechanics floor it inherits).
+# (REQ-A1.1; the D-18 no-LLM-daemon-mechanics floor it inherits). Without --own
+# the answer is then handed to the core (`planwright tiers judge`), which
+# compares it or, once its switch is on, gives its own.
 #
 # THE TABLE. One row per selection key:
 #
@@ -97,9 +99,8 @@
 # axes separate means adding a step cannot widen the command enum
 # — the enum is untouched by construction, not merely by convention.
 #
-# THE SHIPPED DEFAULT IS `inherit` for every step type, so a step resolves to
-# the unit's own tier and per-step keys change runtime behavior by exactly
-# nothing until an operator configures one (D-13).
+# A STEP TYPE NO LAYER SETS IS `inherit`, so it resolves to the unit's own tier
+# (D-13). config/defaults.yml holds what ships for the ones it names.
 #
 # APPLICATION IS ONE-DIRECTIONAL, and this script does NOT perform it: it only
 # resolves the configured cell. allocation-adapt.sh owns the comparison — a
@@ -125,10 +126,13 @@
 #   allocation-select.sh list-steps
 #       Print the shipped step types, one TSV row each:
 #       <step-type>TAB<model>TAB<effort>.
+#   allocation-select.sh --own <a call above>
+#       Answer from this script alone, without asking the core.
 #
 # Environment: honors every override the shared knob resolver honors
 # (PLANWRIGHT_CONFIG_DEFAULTS, PLANWRIGHT_ADOPTER_OVERLAY,
-# PLANWRIGHT_REPO_ROOT, PLANWRIGHT_LOCAL_CONFIG, CLAUDE_PLUGIN_ROOT/DATA).
+# PLANWRIGHT_REPO_ROOT, PLANWRIGHT_LOCAL_CONFIG, CLAUDE_PLUGIN_ROOT/DATA). The
+# core's answer, given once its switch is on, honors none of them.
 #
 # Exit codes: 0 value/row(s) printed; 2 usage error, unknown/hostile key or
 # column, or a column the key does not carry (fail closed, never a silent
@@ -409,92 +413,131 @@ emit_step_row() {
   printf '%s\t%s\n' "$esr_model" "$esr_effort"
 }
 
-[ "$#" -ge 1 ] || {
-  usage
-  exit 2
-}
-cmd=$1
-shift
-
-case "$cmd" in
-  resolve)
-    if [ "$#" -ne 2 ]; then
-      usage
-      exit 2
-    fi
-    if ! key_row "$1"; then
-      printf '%s\n' "allocation-select: unknown selection key '$(sanitize_printable "$1" "(unprintable key)")' ($KEYS)" >&2
-      exit 2
-    fi
-    cs_rc=0
-    col_spec "$2" || cs_rc=$?
-    if [ "$cs_rc" -eq 2 ]; then
-      printf '%s\n' "allocation-select: unknown column '$(sanitize_printable "$2" "(unprintable column)")' (model | effort | command)" >&2
-      exit 2
-    elif [ "$cs_rc" -ne 0 ]; then
-      printf '%s\n' "allocation-select: key '$(sanitize_printable "$1" "(unprintable key)")' does not carry column '$(sanitize_printable "$2" "(unprintable column)")' (command is fleet-only)" >&2
-      exit 2
-    fi
-    resolve_col "$1" "$2" || exit $?
-    printf '\n'
-    ;;
-  select)
-    if [ "$#" -ne 1 ]; then
-      usage
-      exit 2
-    fi
-    if ! key_row "$1"; then
-      printf '%s\n' "allocation-select: unknown selection key '$(sanitize_printable "$1" "(unprintable key)")' ($KEYS)" >&2
-      exit 2
-    fi
-    emit_row "$1"
-    ;;
-  list)
-    if [ "$#" -ne 0 ]; then
-      usage
-      exit 2
-    fi
-    # Resolve every row before emitting any: a later-row resolver hard-fail
-    # must not leave partial output on stdout (the fail-before-emitting
-    # posture the audit query path holds).
-    rows=""
-    for lt_key in $KEYS; do
-      key_row "$lt_key" || exit 5 # unreachable: the loop names table rows
-      lt_row=$(emit_row "$lt_key") || exit $?
-      rows="$rows$lt_key	$lt_row
-"
-    done
-    printf '%s' "$rows"
-    ;;
-  step-tier)
-    if [ "$#" -ne 1 ]; then
-      usage
-      exit 2
-    fi
-    if ! valid_step_type "$1"; then
-      printf 'allocation-select: refusing malformed step type %s (must match ^[a-z][a-z0-9-]*$, at most 64 bytes)\n' \
-        "'$(sanitize_printable "$1" "(unprintable step type)")'" >&2
-      exit 2
-    fi
-    emit_step_row "$1"
-    ;;
-  list-steps)
-    if [ "$#" -ne 0 ]; then
-      usage
-      exit 2
-    fi
-    # Same all-or-nothing posture as `list`: a later-row resolver hard-fail
-    # must not leave partial output on stdout.
-    st_rows=""
-    for st_key in $STEP_KEYS; do
-      st_row=$(emit_step_row "$st_key") || exit $?
-      st_rows="$st_rows$st_key	$st_row
-"
-    done
-    printf '%s' "$st_rows"
-    ;;
-  *)
+# answer <verb> [<arg>...]: one call, answered from the table. Exits.
+answer() {
+  [ "$#" -ge 1 ] || {
     usage
     exit 2
+  }
+  cmd=$1
+  shift
+
+  case "$cmd" in
+    resolve)
+      if [ "$#" -ne 2 ]; then
+        usage
+        exit 2
+      fi
+      if ! key_row "$1"; then
+        printf '%s\n' "allocation-select: unknown selection key '$(sanitize_printable "$1" "(unprintable key)")' ($KEYS)" >&2
+        exit 2
+      fi
+      cs_rc=0
+      col_spec "$2" || cs_rc=$?
+      if [ "$cs_rc" -eq 2 ]; then
+        printf '%s\n' "allocation-select: unknown column '$(sanitize_printable "$2" "(unprintable column)")' (model | effort | command)" >&2
+        exit 2
+      elif [ "$cs_rc" -ne 0 ]; then
+        printf '%s\n' "allocation-select: key '$(sanitize_printable "$1" "(unprintable key)")' does not carry column '$(sanitize_printable "$2" "(unprintable column)")' (command is fleet-only)" >&2
+        exit 2
+      fi
+      resolve_col "$1" "$2" || exit $?
+      printf '\n'
+      ;;
+    select)
+      if [ "$#" -ne 1 ]; then
+        usage
+        exit 2
+      fi
+      if ! key_row "$1"; then
+        printf '%s\n' "allocation-select: unknown selection key '$(sanitize_printable "$1" "(unprintable key)")' ($KEYS)" >&2
+        exit 2
+      fi
+      emit_row "$1"
+      ;;
+    list)
+      if [ "$#" -ne 0 ]; then
+        usage
+        exit 2
+      fi
+      # Resolve every row before emitting any: a later-row resolver hard-fail
+      # must not leave partial output on stdout (the fail-before-emitting
+      # posture the audit query path holds).
+      rows=""
+      for lt_key in $KEYS; do
+        key_row "$lt_key" || exit 5 # unreachable: the loop names table rows
+        lt_row=$(emit_row "$lt_key") || exit $?
+        rows="$rows$lt_key	$lt_row
+"
+      done
+      printf '%s' "$rows"
+      ;;
+    step-tier)
+      if [ "$#" -ne 1 ]; then
+        usage
+        exit 2
+      fi
+      if ! valid_step_type "$1"; then
+        printf 'allocation-select: refusing malformed step type %s (must match ^[a-z][a-z0-9-]*$, at most 64 bytes)\n' \
+          "'$(sanitize_printable "$1" "(unprintable step type)")'" >&2
+        exit 2
+      fi
+      emit_step_row "$1"
+      ;;
+    list-steps)
+      if [ "$#" -ne 0 ]; then
+        usage
+        exit 2
+      fi
+      # Same all-or-nothing posture as `list`: a later-row resolver hard-fail
+      # must not leave partial output on stdout.
+      st_rows=""
+      for st_key in $STEP_KEYS; do
+        st_row=$(emit_step_row "$st_key") || exit $?
+        st_rows="$st_rows$st_key	$st_row
+"
+      done
+      printf '%s' "$st_rows"
+      ;;
+    *)
+      usage
+      exit 2
+      ;;
+  esac
+  exit 0
+}
+
+if [ "${1:-}" = --own ]; then
+  shift
+  answer "$@"
+fi
+core="$script_dir/../libexec/planwright"
+[ -x "$core" ] || answer "$@"
+rc=0
+said=$(answer "$@") || rc=$?
+# A malformed call is no resolution, so there is nothing to compare.
+[ "$rc" -ne 2 ] || exit 2
+# The core compares this answer with its own, and gives its own once its switch
+# is on (docs/core-rewrite/model-tiers.md). Whatever fails in asking, this
+# answer stands.
+core_said=$(PLANWRIGHT_CORE_NO_FETCH=1 && export PLANWRIGHT_CORE_NO_FETCH \
+  && "$core" tiers judge --shell-exit "$rc" --shell-out "$said" -- "$@" 2>/dev/null </dev/null) || core_said=''
+TAB=$(printf '\t')
+case $core_said in
+  "switch${TAB}live
+"*"exit$TAB"[0-9]*)
+    core_rc=${core_said##*"exit$TAB"}
+    core_out=$(printf '%s\n' "$core_said" | sed -n "s/^out$TAB//p")
+    # Only a whole answer counts: an exit code of this script's own as its last
+    # line, with a value beside 0 and none beside a refusal.
+    case $core_rc:$core_out in
+      0:?* | [245]:)
+        [ "$core_rc" = "$rc" ] || printf '%s\n' "$core_said" | sed -n "s/^err$TAB//p" >&2
+        [ -z "$core_out" ] || printf '%s\n' "$core_out"
+        exit "$core_rc"
+        ;;
+    esac
     ;;
 esac
+[ -z "$said" ] || printf '%s\n' "$said"
+exit "$rc"

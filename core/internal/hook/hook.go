@@ -10,6 +10,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -67,6 +68,10 @@ const (
 	maxReason = 4096
 )
 
+// maxRedacted bounds the refusal reasons redacted for a question's entry: at
+// this size redaction takes a small part of the hook's time limit.
+const maxRedacted = 64 << 10
+
 // Hook decides and logs for one store.
 type Hook struct {
 	Store *store.Store
@@ -92,6 +97,9 @@ type Hook struct {
 	Live *Live
 	// Profile is the sandbox profile's shadow run; nil runs none.
 	Profile *Profile
+	// After runs last at a tool call, once it is answered and logged, with
+	// the engine's entry; nil runs nothing.
+	After func(ctx context.Context, e store.DecisionEntry)
 }
 
 // Profile is the sandbox profile's shadow run: it logs what the profile
@@ -143,6 +151,19 @@ type judged struct {
 	// reason is what the harness gave for refusing the call, on its denial
 	// event.
 	reason string
+	// hits is the floor asked apart from the engine, once classified says it
+	// was.
+	hits       []floor.Hit
+	classified bool
+}
+
+// floorHits is what the floor finds in the call, asked at most once: it
+// depends on the call alone.
+func (j *judged) floorHits() []floor.Hit {
+	if !j.classified {
+		j.hits, j.classified = floor.New().Classify(j.row, j.call), true
+	}
+	return j.hits
 }
 
 // judge reads the payload, finds the session's row and decides the call. A
@@ -175,6 +196,7 @@ func (h *Hook) judge(ctx context.Context, input []byte) judged {
 		Outcome: string(j.decision.Outcome), Tier: string(j.decision.Tier), Class: j.decision.Class,
 		Reason: j.decision.Reason, Digest: j.decision.Digest,
 	}
+	j.entry.Call = call.Digest(j.entry.Kind, c)
 	if row != nil {
 		j.entry.Program = row.Program
 	}
@@ -197,24 +219,40 @@ func (h *Hook) place(ctx context.Context, input json.RawMessage) map[string]stri
 	return targets
 }
 
+// Judge decides one tool call as PreToolUse does and gives the entry it would
+// log, writing nothing.
+func (h *Hook) Judge(ctx context.Context, input []byte) store.DecisionEntry {
+	j := h.judge(ctx, input)
+	j.entry.Event = EventPreToolUse
+	return j.entry
+}
+
 // PreToolUse decides one tool call and logs the decision.
 func (h *Hook) PreToolUse(ctx context.Context, input []byte) error {
 	j := h.judge(ctx, input)
 	j.entry.Event = EventPreToolUse
+	err := h.preToolUse(ctx, j)
+	if h.After != nil {
+		h.After(ctx, j.entry)
+	}
+	return err
+}
+
+func (h *Hook) preToolUse(ctx context.Context, j judged) error {
 	if j.decision.Outcome == engine.Allow {
 		// The floor is asked apart from the engine, so an engine that allows
 		// a floor act (the failure a shadow window must show) is marked even
 		// when its own floor tier is what broke.
-		j.entry.Floor = held(floor.New().Classify(j.row, j.call))
+		j.entry.Floor = held(j.floorHits())
 	}
 	// Whether the engine answers is read first and the answer written before
 	// the decision or its shadow record is: a write a busy store holds up
 	// cannot cost the call its answer, and a log write that outlives the
 	// call's bound cannot either. The decision is logged before the engine's
 	// shadow record is written, so a slow shadow write cannot cost the log
-	// its entry. On a question the check's own shadow record is written before
-	// both the answer and the log, since its return goes in place of the
-	// engine's answer.
+	// its entry. The question check and the sandbox profile each log before
+	// their own trial record too. Only a new or changed question check is
+	// recorded on its switch before the answer, which that switch decides.
 	live, liveErr := h.guardLive(ctx, j)
 	answer := func() error {
 		if !live || h.Out == nil {
@@ -232,18 +270,19 @@ func (h *Hook) PreToolUse(ctx context.Context, input []byte) error {
 	}
 	// A question's return, the stricter answer, goes in place of the
 	// engine's.
-	asked, returned, err := h.ask(ctx, j)
+	asked, returned, observe, err := h.ask(ctx, j)
 	if !returned {
 		err = errors.Join(err, answer())
 	}
-	return errors.Join(liveErr, err, h.Store.LogDecision(ctx, j.entry), h.Store.LogDecision(ctx, asked), h.shadowRecord(ctx, j))
+	return errors.Join(liveErr, err, h.Store.LogDecision(ctx, j.entry), h.Store.LogDecision(ctx, asked), observe(), h.shadowRecord(ctx, j))
 }
 
 // shadowProfile logs what the sandbox profile would do with the call and
-// adds it to the profile's window. The profile running a shell call the
-// floor holds is a floor disagreement, though its hidden credentials would
-// make an outward act fail: the window judges the profile's decision, not
-// what the OS would leave of the act.
+// adds it to the profile's window. The profile running a call the floor is
+// sure holds a floor act is a floor disagreement, though its hidden
+// credentials would make an outward act fail: the window judges the profile's
+// decision, not what the OS would leave of the act. One whose act the floor
+// cannot work out is logged and kept as unread, the call's own text beside it.
 func (h *Hook) shadowProfile(ctx context.Context, j judged) error {
 	p := h.Profile
 	e := j.entry
@@ -255,32 +294,53 @@ func (h *Hook) shadowProfile(ctx context.Context, j judged) error {
 	}
 	v := sandbox.Judge(s, j.call)
 	e.Outcome, e.Reason = string(v.Outcome), clip(redact.Text(v.Reason), maxReason)
-	differs := ""
+	o := liveswitch.Observation{SessionType: e.Kind}
 	if v.Outcome == sandbox.Allow {
-		// PreToolUse asked the floor already when the engine allowed the
-		// call; the answer depends on the call alone.
-		if j.decision.Outcome == engine.Allow {
-			e.Floor = j.entry.Floor
-		} else {
-			e.Floor = held(floor.New().Classify(j.row, j.call))
-		}
-		if e.Floor != "" {
-			differs = liveswitch.FloorDisagreement
-		}
-	}
-	var err error
-	if call.KnownType(e.Kind) {
-		if err = p.Switch.Rebase(ctx, sandbox.Slice.Name, ""); err == nil {
-			err = p.Switch.Observe(ctx, sandbox.Slice.Name, liveswitch.Observation{SessionType: e.Kind, Differs: differs})
+		o.Shell = j.call.Tool == "Bash"
+		hits := j.floorHits()
+		switch {
+		case slices.ContainsFunc(hits, func(hit floor.Hit) bool { return hit.Certain }):
+			e.Floor, o.Differs = held(hits), liveswitch.FloorDisagreement
+		case len(hits) > 0:
+			e.Uncounted = "unread: " + held(hits)
+			o.Unread = &liveswitch.Call{Session: e.Session, ToolUse: e.ToolUse, Text: spelled(j.call)}
 		}
 	}
-	return errors.Join(err, h.Store.LogDecision(ctx, e))
+	logErr := h.Store.LogDecision(ctx, e)
+	if !call.KnownType(e.Kind) {
+		return logErr
+	}
+	err := p.Switch.Rebase(ctx, sandbox.Slice.Name, "")
+	if err == nil {
+		err = p.Switch.Observe(ctx, sandbox.Slice.Name, o)
+	}
+	return errors.Join(logErr, err)
+}
+
+// spelled is a call as the reader of an unread one needs it: the tool, where
+// it runs, and the command, or the whole input of any other tool and of a
+// command that cannot be read. It is "" for a call with no input, which leaves
+// nothing to judge. The harness gives every session type's calls to the hook
+// in one shape, so it is read from the call for each.
+func spelled(c call.Call) string {
+	if len(c.Input) == 0 {
+		return ""
+	}
+	text := string(c.Input)
+	var in struct {
+		Command string `json:"command"`
+	}
+	if c.Tool == "Bash" && json.Unmarshal(c.Input, &in) == nil && in.Command != "" {
+		text = in.Command
+	}
+	return c.Tool + " in " + c.Cwd + "\n" + text
 }
 
 // ask runs the question check on a question bound for the operator, held
 // only while the check's switch is live and then returned to its session
-// with the reasons, and gives the entry that logs it.
-func (h *Hook) ask(ctx context.Context, j judged) (store.DecisionEntry, bool, error) {
+// with the reasons, and gives the entry that logs it and the call that adds
+// it to the check's shadow record, to run once the entry is logged.
+func (h *Hook) ask(ctx context.Context, j judged) (store.DecisionEntry, bool, func() error, error) {
 	q := h.Questions
 	e := j.entry
 	e.Event, e.Tier, e.Class, e.Floor = EventQuestion, TierQuestion, question.Slice, ""
@@ -294,6 +354,7 @@ func (h *Hook) ask(ctx context.Context, j judged) (store.DecisionEntry, bool, er
 	// read, save that a live check that cannot read its rules shows no
 	// question unchecked.
 	var holds bool
+	observe := func() error { return nil }
 	rules, unread := q.Rules(ctx)
 	switch {
 	case unread != nil:
@@ -313,7 +374,7 @@ func (h *Hook) ask(ctx context.Context, j judged) (store.DecisionEntry, bool, er
 		known := len(rules.Unknown) == 0
 		holds = err == nil && known
 		if holds {
-			err = q.observe(ctx, j.call, e.Kind, v)
+			observe = func() error { return q.observe(ctx, j.call, e.Kind, v) }
 		}
 		errs = append(errs, err)
 		if !known {
@@ -321,12 +382,12 @@ func (h *Hook) ask(ctx context.Context, j judged) (store.DecisionEntry, bool, er
 				strings.Join(rules.Unknown, ", ")}, v.Reasons...)
 		}
 	}
-	e.Reason = clip(redact.Text(strings.Join(v.Reasons, "; ")), maxReason)
+	e.Reason = loggedReasons(v.Reasons)
 	back := v.Refused() && holds && h.Out != nil && q.Switch.Live(ctx, question.Slice, program)
 	if back {
 		errs = append(errs, returned(h.Out, v.Reasons))
 	}
-	return e, back, errors.Join(errs...)
+	return e, back, observe, errors.Join(errs...)
 }
 
 // observe adds the verdict to the check's shadow record: unclean only when it
@@ -340,6 +401,22 @@ func (q *Questions) observe(ctx context.Context, c call.Call, kind string, v que
 		kind = ""
 	}
 	return q.Switch.Observe(ctx, question.Slice, liveswitch.Observation{SessionType: kind, Differs: differs})
+}
+
+// loggedReasons is the reasons as a question's entry holds them: redacted and
+// then cut, or, past maxRedacted, a note of their size alone, summed so that
+// the text is never built. Cutting first instead could split a credential into
+// a part the redaction does not recognise.
+func loggedReasons(reasons []string) string {
+	const sep = "; "
+	size := len(sep) * max(0, len(reasons)-1)
+	for _, r := range reasons {
+		size += len(r)
+	}
+	if size > maxRedacted {
+		return fmt.Sprintf("the reasons are too large to log: %d bytes", size)
+	}
+	return clip(redact.Text(strings.Join(reasons, sep)), maxReason)
 }
 
 // returned answers the harness with the question refused, the reasons going

@@ -31,7 +31,9 @@ The newest decided run decides: of main's completed push runs of the
 workflow, the one created last whose conclusion is success (green) or
 failure, timed_out or startup_failure (red). A cancelled, skipped or
 neutral run decides nothing, and neither does a run still in progress, so
-main stays red while the run of the fixing push is still running. A run
+main stays red while the run of the fixing push is still running. Nor does
+a success in which a step named `superseded` ran: the workflow's way to say
+that it left part of the run's work to a newer push's. A run
 that was run again is the exception: until the new attempt ends in one of
 those conclusions the run has no result (being run again, or run again and
 ended cancelled, skipped or neutral), and the run before it would decide in
@@ -52,7 +54,7 @@ Usage:
       red<TAB><run id><TAB><conclusion><TAB><head sha>
       failed<TAB><job><TAB><conclusion>
       rerunning<TAB><run id><TAB><head sha>
-      none                    no decided run among the last hundred
+      none                    no run among the last hundred decides
       absent                  the repository has no such workflow: the runs
                               read failed and its list of workflows, read
                               whole, does not hold the file
@@ -67,6 +69,8 @@ Portable bash 3.2 / BSD tooling.
 HELP
 }
 
+NL='
+'
 slug=""
 workflow=ci.yml
 branch=main
@@ -132,37 +136,54 @@ fi
 # The selection is repeated here, so an answer wider than the query asked for
 # cannot let a pull-request run or another branch's run decide.
 # shellcheck disable=SC2016 # a jq program
-row=$(printf '%s\n' "$runs" | B=$branch jq -r "$JQ_CLEAN"'
+rows=$(printf '%s\n' "$runs" | B=$branch jq -r "$JQ_CLEAN"'
   [.workflow_runs[]
     | select(.event == "push" and .head_branch == env.B)
     | if .status == "completed" and (.conclusion == "success" or .conclusion == "failure" or .conclusion == "timed_out" or .conclusion == "startup_failure") then .
       else select((.run_attempt // 1) > 1) | .conclusion = "rerunning" end]
   | if length == 0 then "none"
-    else max_by([.created_at, .id]) | [(.id | clean), (.conclusion | clean), (.head_sha | clean)] | join("\t") end' 2>/dev/null) \
+    else sort_by([.created_at, .id]) | reverse[] | [(.id | clean), (.conclusion | clean), (.head_sha | clean)] | join("\t") end' 2>/dev/null) \
   || fail "the $workflow runs on $branch cannot be read (malformed answer)"
 
-if [ "$row" = none ]; then
+if [ "$rows" = none ]; then
   printf 'none\n'
   exit 0
 fi
-IFS='	' read -r run_id conclusion head_sha <<EOF
-$row
+read_jobs() {
+  jobs=$(bounded gh api --paginate "repos/$slug/actions/runs/$run_id/jobs?per_page=100" 2>/dev/null </dev/null) \
+    || fail "the jobs of $workflow run $run_id cannot be read"
+}
+# Newest first: the first run that decides, passing over each superseded one.
+while :; do
+  IFS='	' read -r run_id conclusion head_sha <<EOF
+$rows
 EOF
-case $run_id in "" | 0* | *[!0-9]*) fail "a $workflow run id is malformed" ;; esac
-case $head_sha in *[!0-9a-f]*) fail "the head of $workflow run $run_id is malformed" ;; esac
-case ${#head_sha} in 40 | 64) ;; *) fail "the head of $workflow run $run_id is malformed" ;; esac
-
-if [ "$conclusion" = success ]; then
-  printf 'green\t%s\t%s\t%s\n' "$run_id" "$conclusion" "$head_sha"
-  exit 0
-fi
+  case $run_id in "" | 0* | *[!0-9]*) fail "a $workflow run id is malformed" ;; esac
+  case $head_sha in *[!0-9a-f]*) fail "the head of $workflow run $run_id is malformed" ;; esac
+  case ${#head_sha} in 40 | 64) ;; *) fail "the head of $workflow run $run_id is malformed" ;; esac
+  [ "$conclusion" = success ] || break
+  read_jobs
+  superseded=$(printf '%s\n' "$jobs" | jq -rs 'if length == 0 then error("no page") else
+    any(.[].jobs[] | .steps // [] | .[]; .name == "superseded" and .conclusion == "success") end' 2>/dev/null) \
+    || fail "the jobs of $workflow run $run_id cannot be read (malformed answer)"
+  if [ "$superseded" != true ]; then
+    printf 'green\t%s\t%s\t%s\n' "$run_id" "$conclusion" "$head_sha"
+    exit 0
+  fi
+  case $rows in
+    *"$NL"*) rows=${rows#*"$NL"} ;;
+    *)
+      printf 'none\n'
+      exit 0
+      ;;
+  esac
+done
 if [ "$conclusion" = rerunning ]; then
   printf 'rerunning\t%s\t%s\n' "$run_id" "$head_sha"
   exit 5
 fi
 
-jobs=$(bounded gh api --paginate "repos/$slug/actions/runs/$run_id/jobs?per_page=100" 2>/dev/null </dev/null) \
-  || fail "the jobs of $workflow run $run_id cannot be read"
+read_jobs
 # shellcheck disable=SC2016 # a jq program
 failed=$(printf '%s\n' "$jobs" | jq -rs "$JQ_CLEAN"' [.[].jobs[]]
   | map(select(.conclusion == "failure" or .conclusion == "timed_out")) as $failed

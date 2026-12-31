@@ -51,8 +51,9 @@ Licences were read from the text each module ships, not from an index.
 ## Risks accepted
 
 - **Untrusted input.** The shell parser reads command text a model wrote. Text
-  it cannot parse is treated as unresolved and asks; a parser defect that
-  misreads text is what the must-never-allow set exists to catch.
+  it cannot parse, or that passes a parsing limit, is treated as unresolved and
+  asks; a parser defect that misreads text is what the must-never-allow set
+  exists to catch.
 - **A large translated dependency.** `modernc.org/sqlite` is too big to review
   by hand. It runs only against the core's own store file, with values bound
   as parameters.

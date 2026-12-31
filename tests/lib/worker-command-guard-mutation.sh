@@ -12,13 +12,16 @@
 LC_ALL=C
 export LC_ALL
 
+# shellcheck source=tests/lib/guard-analysis-copy.sh
+. "$(dirname "${BASH_SOURCE[0]}")/guard-analysis-copy.sh"
+
 M=$(mktemp -d "${TMPDIR:-/tmp}/guard-mutants.XXXXXX") || exit 1
 trap 'kill $(jobs -p) 2>/dev/null; rm -rf "$M"' EXIT
 names=()
 
 # mutant <name> <sed expression> [<suite>]: a copy of the guard with the
-# expression applied, the rest of the tree linked in so the copy finds its
-# sibling scripts, run under <suite> (the routine suite by default), its
+# expression applied and its shape check off, as the suites run the guard, the
+# rest of the tree linked in so the copy finds its sibling scripts, run under <suite> (the routine suite by default), its
 # verdict left in <dir>/verdict. A mutant that does not change the guard, or
 # no longer parses, is a failure of this proof, not a pass of the suite.
 mutant() {
@@ -35,6 +38,11 @@ mutant() {
   }
   if cmp -s "$ROOT/scripts/worker-command-guard.sh" "$d/scripts/worker-command-guard.sh"; then
     printf '%s\n' "FAIL: mutant $name did not change the guard" >"$d/verdict"
+    return
+  fi
+  if ! guard_without_plain "$d/scripts/worker-command-guard.sh" "$d/guard" \
+    || ! mv "$d/guard" "$d/scripts/worker-command-guard.sh"; then
+    printf '%s\n' "FAIL: mutant $name: its shape check could not be turned off" >"$d/verdict"
     return
   fi
   if ! bash -n "$d/scripts/worker-command-guard.sh"; then

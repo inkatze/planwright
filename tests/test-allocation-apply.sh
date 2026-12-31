@@ -403,6 +403,7 @@ echo "ok: a withheld admission is refused rather than applied as a tier"
 skew="$tmp/skew-install"
 mkdir -p "$skew"
 cp "$AP" "$REPO_ROOT/scripts/echo-safety.sh" "$REPO_ROOT/scripts/lock-lib.sh" "$REPO_ROOT/scripts/allocation-adapt.sh" \
+  "$REPO_ROOT/scripts/registry-row-lib.sh" \
   "$REPO_ROOT/scripts/allocation-ledger.sh" "$REPO_ROOT/scripts/allocation-ladder.sh" \
   "$REPO_ROOT/scripts/allocation-select.sh" "$REPO_ROOT/scripts/fleet-resource-select.sh" \
   "$REPO_ROOT/scripts/resolve-config-knob.sh" "$REPO_ROOT/scripts/config-get.sh" \
@@ -410,6 +411,7 @@ cp "$AP" "$REPO_ROOT/scripts/echo-safety.sh" "$REPO_ROOT/scripts/lock-lib.sh" "$
   "$REPO_ROOT/scripts/fleet-daemon-gate.sh" "$REPO_ROOT/scripts/fleet-audit.sh" \
   "$REPO_ROOT/scripts/fleet-allocate.sh" "$REPO_ROOT/scripts/resolve-overlay-root.sh" \
   "$skew/" 2>/dev/null || true
+cp "$REPO_ROOT/scripts/fleet-state-shell.sh" "$skew/fleet-state.sh"
 cat >"$skew/orchestrate-backends.sh" <<'SKEW'
 #!/bin/sh
 # A stale sibling: the pre-extension eight-field answer.
@@ -439,6 +441,7 @@ echo "ok: a version-skewed capability accessor is a broken install, not a silent
 noadmit="$tmp/noadmit-install"
 mkdir -p "$noadmit"
 cp "$AP" "$REPO_ROOT/scripts/echo-safety.sh" "$REPO_ROOT/scripts/lock-lib.sh" "$REPO_ROOT/scripts/allocation-ledger.sh" \
+  "$REPO_ROOT/scripts/registry-row-lib.sh" \
   "$REPO_ROOT/scripts/orchestrate-backends.sh" "$REPO_ROOT/scripts/allocation-ladder.sh" \
   "$REPO_ROOT/scripts/allocation-select.sh" "$REPO_ROOT/scripts/fleet-resource-select.sh" \
   "$REPO_ROOT/scripts/resolve-config-knob.sh" "$REPO_ROOT/scripts/config-get.sh" \
@@ -446,6 +449,7 @@ cp "$AP" "$REPO_ROOT/scripts/echo-safety.sh" "$REPO_ROOT/scripts/lock-lib.sh" "$
   "$REPO_ROOT/scripts/fleet-daemon-gate.sh" "$REPO_ROOT/scripts/fleet-audit.sh" \
   "$REPO_ROOT/scripts/fleet-allocate.sh" "$REPO_ROOT/scripts/resolve-overlay-root.sh" \
   "$noadmit/" 2>/dev/null || true
+cp "$REPO_ROOT/scripts/fleet-state-shell.sh" "$noadmit/fleet-state.sh"
 # A pre-admission-gate engine: it resolves a tier, and never answers `admit`.
 cat >"$noadmit/allocation-adapt.sh" <<'NOADMIT'
 #!/bin/sh

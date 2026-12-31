@@ -11,10 +11,12 @@ export LC_ALL
 help_text() {
   cat <<'HELP'
 usage: mc-posture.sh check [--settings <file>]... [--project <dir>]
-                           [--managed <file>]
+                           [--managed <file>] [--floor <profile>]
 
 The floor is config/mission-control-settings.json under this script's own
-root (never an overlay). Every entry of its .permissions.deny must be in the
+root (never an overlay), or, with --floor worker, config/worker-settings.json
+there: the check a launch arriving from another host makes of the worker it
+starts. Every entry of its .permissions.deny must be in the
 union of the loaded layers' deny lists, and every guard hook its
 .hooks.PreToolUse wires (each `scripts/<guard>.sh <args>` under its matcher)
 must be wired under the same matcher in some layer, its path resolving to an
@@ -31,13 +33,18 @@ passed it. An absent layer is empty; one that cannot be read or parsed,
 or carries a control character in a deny entry, hook or hook switch, fails
 the check. Under the managed layer's allowManagedHooksOnly only its hooks
 count, and under its allowManagedPermissionRulesOnly only its deny entries;
-either set in another layer changes nothing.
+either set in another layer changes nothing. With --floor worker a layer
+also fails when its env block sets CLAUDE_CODE_SIMPLE or CLAUDE_CODE_SAFE_MODE
+to a true value, which skips every hook, or sets CLAUDE_PLUGIN_ROOT, which
+could move the guards to another root than the one checked.
 
   --project  the project root (default: with PLANWRIGHT_MC_TOKEN, the
              directory the launcher started the session in; else
              CLAUDE_PROJECT_DIR; else the current directory, never a git
              top level above it)
   --managed  the managed settings file (default: the platform's path)
+  --floor    mission-control (the default) or worker: the shipped profile
+             the layers are held to
 
 Output, tab separated, one line:
   posture  pass
@@ -54,11 +61,11 @@ HELP
 me=mc-posture
 script_dir=$(cd "$(dirname "$0")" && pwd -P) || exit 2
 root=$(cd "$script_dir/.." && pwd -P) || exit 2
-floor=$root/config/mission-control-settings.json
+floor_kind=mission-control
 TAB=$(printf '\t')
 
 usage() {
-  printf '%s\n' "usage: $me check [--settings <file>]... [--project <dir>] [--managed <file>]" >&2
+  printf '%s\n' "usage: $me check [--settings <file>]... [--project <dir>] [--managed <file>] [--floor <profile>]" >&2
   exit 2
 }
 
@@ -96,18 +103,25 @@ layers=()
 project='' managed=''
 while [ "$#" -gt 0 ]; do
   case $1 in
-    --settings | --project | --managed)
+    --settings | --project | --managed | --floor)
       [ "$#" -ge 2 ] && [ -n "$2" ] || usage
       case $1 in
         --settings) layers+=("$2") ;;
         --project) project=$2 ;;
         --managed) managed=$2 ;;
+        --floor)
+          case $2 in
+            mission-control | worker) floor_kind=$2 ;;
+            *) usage ;;
+          esac
+          ;;
       esac
       shift 2
       ;;
     *) usage ;;
   esac
 done
+floor=$root/config/$floor_kind-settings.json
 if [ -z "$managed" ]; then
   case $(uname -s 2>/dev/null) in
     Darwin) managed='/Library/Application Support/ClaudeCode/managed-settings.json' ;;
@@ -154,7 +168,7 @@ fi
 layers+=("$user_dir/settings.json" "$project/.claude/settings.json" "$project/.claude/settings.local.json")
 [ -z "$launched" ] || layers+=("$launched")
 
-[ -f "$floor" ] && [ -r "$floor" ] || fail "the shipped mission-control profile ${floor#"$root"/} cannot be read"
+[ -f "$floor" ] && [ -r "$floor" ] || fail "the shipped $floor_kind profile ${floor#"$root"/} cannot be read"
 
 US=$(printf '\037')
 NL='
@@ -163,16 +177,23 @@ tmpd=$(mktemp -d "${TMPDIR:-/tmp}/mc-posture.XXXXXX") || fail "a scratch directo
 trap 'rm -rf "$tmpd"' EXIT
 # One jq run per layer, one line per fact: `F <disableAllHooks>
 # <allowManagedHooksOnly> <allowManagedPermissionRulesOnly>`, `D <deny
-# entry>`, `H <matcher>US<command>`, and `X` for a value carrying a control
+# entry>`, `H <matcher>US<command>`, `E <variable>` for an env entry that can
+# switch the hooks off or move their root (truth read as env_truthy in
+# fleet-dispatch-env.sh reads it), and `X` for a value carrying a control
 # character, which would forge a fact.
 # shellcheck disable=SC2016 # a jq program, not shell expansions
 project_facts='
   def list(x; what): if x == null then [] elif (x | type) == "array" then x else error(what + " is not a list") end;
   def ctl: type == "string" and (explode | any(. < 32 or . == 127));
   def flag(x): if x == null or x == false then "false" else "true" end;
+  def truthy: (if type == "number" then . + 0 else . end) | tostring | ascii_downcase | explode | map(select((. >= 48 and . <= 57) or (. >= 97 and . <= 122))) | implode
+    | . == "1" or . == "true" or . == "yes" or . == "on";
   if type != "object" then error("not an object") else . end
   | (if [.disableAllHooks, .allowManagedHooksOnly, .allowManagedPermissionRulesOnly] | any(ctl) then "X"
      else "F " + flag(.disableAllHooks) + " " + flag(.allowManagedHooksOnly) + " " + flag(.allowManagedPermissionRulesOnly) end),
+    (.env | objects
+      | (("CLAUDE_CODE_SIMPLE", "CLAUDE_CODE_SAFE_MODE") as $k | select(.[$k] | truthy) | "E " + $k),
+        (select(has("CLAUDE_PLUGIN_ROOT")) | "E CLAUDE_PLUGIN_ROOT")),
     (list(.permissions.deny; "deny")[] | strings | if ctl then "X" else "D " + . end),
     (list(.hooks.PreToolUse; "PreToolUse")[]
       | (.matcher // "") as $m | list(.hooks; "hooks")[] | select(.type == "command")
@@ -223,6 +244,10 @@ for l in ${layers[@]+"${layers[@]}"} "$managed"; do
   printf '%s\n' "$lf" | grep -qx X && fail "the settings layer $l carries a control character in a deny entry, hook or hook switch"
   read -r f_off f_hooks f_rules <<<"$(printf '%s\n' "$lf" | sed -n 's/^F //p')"
   [ "$f_off" != true ] || fail "every hook is turned off (disableAllHooks) in the settings layer $l"
+  if [ "$floor_kind" = worker ]; then
+    f_env=$(printf '%s\n' "$lf" | sed -n 's/^E //p' | head -n 1)
+    [ -z "$f_env" ] || fail "the settings layer $l sets $f_env in its env block, so the guard hooks may not run"
+  fi
   if [ "$l" = "$managed" ]; then
     [ "$f_hooks" != true ] || managed_only=1
     [ "$f_rules" != true ] || managed_rules=1

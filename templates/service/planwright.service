@@ -1,0 +1,24 @@
+# The systemd user unit for planwright's service mode. README.md beside this
+# file says how to install it; planwright never does.
+[Unit]
+Description=planwright service mode
+# The link exists only while service mode is enabled on this host.
+ConditionPathExists=%h/.claude/plugins/data/planwright-planwright/core/current/libexec/planwright
+StartLimitIntervalSec=10min
+StartLimitBurst=5
+
+[Service]
+Type=exec
+ExecStart=%h/.claude/plugins/data/planwright-planwright/core/current/libexec/planwright service run
+WorkingDirectory=/
+Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
+Restart=on-failure
+RestartSec=10
+# The operator has not enabled service mode, or withdrew it.
+RestartPreventExitStatus=3
+# The daemon ends its workers itself, so only it is told to stop.
+KillMode=mixed
+TimeoutStopSec=60
+
+[Install]
+WantedBy=default.target

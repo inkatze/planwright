@@ -64,7 +64,10 @@ trap 'rm -rf "$tmp"' EXIT
 # so fresh temp-dir scripts never hit the Gatekeeper first-exec stall.
 stubbin="$tmp/stub-scripts"
 mkdir -p "$stubbin"
+# shellcheck source=tests/lib/core-shims.sh
+. "$here/lib/core-shims.sh"
 cp "$here/../scripts/"*.sh "$stubbin/"
+stage_shell_bodies "$stubbin/"
 cat >"$stubbin/fleet-death-evidence.sh" <<EOF
 #!/bin/sh
 printf '%s\n' "\$*" >>"$tmp/evidence-calls"

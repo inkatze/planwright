@@ -296,7 +296,10 @@ plant_opt_in lefthook_edit=1
 # A relaunch whose hook root's file-tool hook ignores the lefthook argument is
 # refused before it regenerates the profile the running worker reads.
 mkdir -p "$tmp/oldeh"
+# shellcheck source=tests/lib/core-shims.sh
+. "$here/lib/core-shims.sh"
 cp -R "$here/../scripts" "$tmp/oldeh/scripts"
+stage_shell_bodies "$tmp/oldeh/scripts"
 cp -R "$here/../config" "$tmp/oldeh/config"
 mv "$tmp/oldeh/scripts/worker-mise-edit-guard.sh" "$tmp/oldeh/scripts/worker-mise-edit-guard.real.sh"
 # shellcheck disable=SC2016 # expanded by the stub when it runs
@@ -322,6 +325,7 @@ cmp -s "$tmp/settings-before" "$wdir/worker-settings.json" \
 # guard gone) leaves the running worker's profile as it was too.
 mkdir -p "$tmp/nowg"
 cp -R "$here/../scripts" "$tmp/nowg/scripts"
+stage_shell_bodies "$tmp/nowg/scripts"
 cp -R "$here/../config" "$tmp/nowg/config"
 rm -f "$tmp/nowg/scripts/worker-command-guard.sh"
 # The generator stub records where the relaunch asks for its check profile.

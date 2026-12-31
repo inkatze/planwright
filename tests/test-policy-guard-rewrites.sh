@@ -902,11 +902,30 @@ fi
 # --- static properties -------------------------------------------------------
 
 echo "# static properties"
-if grep -Eq '(^|[^[:alnum:]_-])(claude|anthropic|curl|wget)([^[:alnum:]_-]|$)' <(grep -v '^[[:space:]]*#' "$REAL_SCRIPTS/policy-guard.sh"); then
+# The one line that compares a launch's command word with a client's name, and
+# runs none; it stands in the guard exactly once.
+LAUNCH_WORD='  mc_one_word "$k" && [[ ${SW[$k]} =~ ^(/(.*/)?)?claude$ ]]'
+names_client() { # <file> — 0 when its code names a client on any other line
+  [ "$(grep -cxF -- "$LAUNCH_WORD" "$1")" = 1 ] || return 0
+  grep -Eq '(^|[^[:alnum:]_-])(claude|anthropic|curl|wget)([^[:alnum:]_-]|$)' \
+    <(grep -v '^[[:space:]]*#' "$1" | grep -vxF -- "$LAUNCH_WORD")
+}
+if names_client "$REAL_SCRIPTS/policy-guard.sh"; then
   fail "the guard's code names a model or network client"
 else
-  pass "the guard's code names no model or network client"
+  pass "the guard's code names no model or network client, one compared word aside"
 fi
+for line in "$LAUNCH_WORD" "$LAUNCH_WORD || claude -p x" 'claude -p x' 'x=anthropic' 'curl x' 'wget x'; do
+  {
+    cat "$REAL_SCRIPTS/policy-guard.sh"
+    printf '%s\n' "$line"
+  } >"$SANDBOX/named.sh"
+  if names_client "$SANDBOX/named.sh"; then
+    pass "the check fails on a copy with one more line: $line"
+  else
+    fail "the check misses one more line in a copy: $line"
+  fi
+done
 if grep -Eq '^[[:space:]]*\.[[:space:]]+"[^"]*/echo-safety\.sh"' "$REAL_SCRIPTS/policy-guard.sh"; then
   pass "the guard sources scripts/echo-safety.sh"
 else

@@ -11,6 +11,10 @@
 #   DEFER  <=> exit 0 AND stdout is empty/whitespace (no decision).
 #   The hook NEVER exits non-zero and NEVER emits deny/ask (REQ-A1.2, B1.7).
 #
+# HOOK is the guard's analysis alone (guard-analysis-copy.sh), unless WCG_HOOK
+#   names a guard to run as it is. GUARD_ROOT is the root it runs from, a
+#   checkout committing the scripts the guard trusts as its own.
+#
 # Hermetic: sourcing pins TMPDIR to /tmp, builds the sandbox there and drops
 #   an inherited PLANWRIGHT_WORKER_SESSION_RECORD, so a suite run inside a
 #   worker session does not have its fixtures approved by the scratch arm.
@@ -24,6 +28,8 @@ export LC_ALL
 
 REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 HOOK="${WCG_HOOK:-$REPO_ROOT/scripts/worker-command-guard.sh}"
+# shellcheck source=tests/lib/guard-analysis-copy.sh
+. "$REPO_ROOT/tests/lib/guard-analysis-copy.sh"
 
 failures=0
 passes=0
@@ -62,6 +68,13 @@ SANDBOX="$(mktemp -d /tmp/worker-command-guard-harness.XXXXXX)" || exit 1
 trap 'rm -rf "$SANDBOX"' EXIT
 # shellcheck source=tests/lib/committed-fixture.sh
 . "$REPO_ROOT/tests/lib/committed-fixture.sh"
+if [ -z "${WCG_HOOK:-}" ]; then
+  guard_analysis_copy "$REPO_ROOT" "$SANDBOX/analysis" \
+    && fixture_commit "$SANDBOX/analysis" . || exit 1
+  HOOK="$SANDBOX/analysis/scripts/worker-command-guard.sh"
+fi
+# shellcheck disable=SC2034 # the suites read it
+GUARD_ROOT=${HOOK%/scripts/*}
 
 mkdir -p "$SANDBOX/scripts" "$SANDBOX/tests" "$SANDBOX/sub"
 : >"$SANDBOX/scripts/ok.sh"

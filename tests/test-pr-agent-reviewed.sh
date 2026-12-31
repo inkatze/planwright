@@ -35,10 +35,12 @@ mkdir -p "$tmp/bin"
 # The gh stub runs the --jq program over $GHS_COMMENTS, or $GHS_REVIEWS for
 # the review list, as gh would over the API's answer; $GHS_FAIL, or
 # $GHS_REVIEWS_FAIL for the review list alone, makes the read fail the way an
-# API error does.
+# API error does. $GHS_HINT goes to stderr first, as a gh notice does, with no
+# newline after it, so a merged stream would join it to the answer.
 cat >"$tmp/bin/gh" <<'STUB'
 #!/bin/sh
 printf '%s\n' "$*" >>"$GHS_LOG"
+printf '%s' "${GHS_HINT:-}" >&2
 [ -z "${GHS_FAIL:-}" ] || { echo '{"message":"Bad credentials"}'; exit 1; }
 src=$GHS_COMMENTS
 case $* in
@@ -71,6 +73,7 @@ run() { # run <comments json> [args...]; the review list is $REVIEWS, default no
   : >"$tmp/log"
   OUT=$(env PATH="$tmp/bin:$PATH" GHS_COMMENTS="$tmp/comments.json" GHS_REVIEWS="$tmp/reviews.json" GHS_LOG="$tmp/log" \
     GITHUB_REPOSITORY=acme/widgets GITHUB_OUTPUT="$tmp/out" GHS_FAIL="${GHS_FAIL:-}" GHS_REVIEWS_FAIL="${GHS_REVIEWS_FAIL:-}" \
+    GHS_HINT="${GHS_HINT:-}" \
     /bin/bash "$SCRIPT" "$@" 2>&1)
   CODE=$?
 }
@@ -105,6 +108,23 @@ want "and decides the other way round too" true
 GHS_FAIL=1 run "[$(marker 'github-actions[bot]' "$H" success)]" --pr 42 --head "$H"
 want "a failed read reviews the head rather than skip it" false
 case $OUT in *'::warning'*) ok "the failed read is named" ;; *) fail "the failed read is silent: $OUT" ;; esac
+case $OUT in *'(stderr: no error text)'*) ok "a failure with nothing on stderr says so" ;; *) fail "the silent failure reads: $OUT" ;; esac
+HINT='A new release of gh is available'
+GHS_HINT=$HINT run "[$(marker 'github-actions[bot]' "$H" success)]" --pr 42 --head "$H"
+want "a hint gh prints on stderr leaves the run marker readable" true
+GHS_HINT=$(printf 'HTTP 401: 100%% bad\n::error::forged') GHS_FAIL=1 run "[]" --pr 42 --head "$H"
+want "a failed read with text on stderr reviews the head" false
+case $OUT in
+  *'so this head is reviewed (stderr: HTTP 401: 100%25 bad ::error::forged).'*) ok "the warning carries gh's stderr, kept to its own line" ;;
+  *) fail "the warning lacks gh's stderr: $OUT" ;;
+esac
+GHS_HINT=$(printf 'bad\033[2J\2332J\302\2332Jend') GHS_FAIL=1 run "[]" --pr 42 --head "$H"
+want "a failed read with control bytes on stderr reviews the head" false
+if [ "$(printf '%s' "$OUT" | LC_ALL=C tr -cd '\000-\010\013-\037\177\200-\237' | wc -c)" -eq 0 ]; then
+  case $OUT in *'(stderr: bad'*'end)'*) ok "the warning carries no control byte, C1 included" ;; *) fail "the control-byte warning reads: $OUT" ;; esac
+else
+  fail "the warning carries a control byte from gh's stderr"
+fi
 
 run "[$(marker 'github-actions[bot]' 111111111111 success)]" --pr 42 --head "$H"
 want "a marker naming a prefix of the head is not the head" false
@@ -190,6 +210,8 @@ printf '[]\n' >"$tmp/comments.json"
 OUT=$(env PATH="$tmp/bin:$PATH" GHS_COMMENTS="$tmp/comments.json" GHS_REVIEWS="$tmp/review-pages.json" GHS_LOG="$tmp/log" \
   GITHUB_REPOSITORY=acme/widgets GITHUB_OUTPUT="$tmp/out3" /bin/bash "$SCRIPT" --pr 42 --head "$H" --event ready_for_review 2>&1)
 if [ "$(cat "$tmp/out3")" = "reviewed=true" ]; then ok "a cubic review of the head on any page counts"; else fail "a paged review list reads '$(cat "$tmp/out3")': $OUT"; fi
+GHS_HINT=$HINT REVIEWS="[$(cubic_review "$CUBIC" "$H" "$FOUND")]" run "[]" --pr 42 --head "$H" --event ready_for_review
+want "a hint gh prints on stderr leaves cubic's review readable" true
 for ev in review_requested labeled; do
   REVIEWS="[$(cubic_review "$CUBIC" "$H" "$FOUND")]" run "[]" --pr 42 --head "$H" --event "$ev"
   want "a $ev event reviews a head cubic reviewed, as before" false
@@ -197,9 +219,9 @@ for ev in review_requested labeled; do
 done
 REVIEWS="[$(cubic_review "$CUBIC" "$H" "$FOUND")]" run "[]" --pr 42 --head "$H"
 want "with no event named the check is the once-per-head one alone" false
-GHS_REVIEWS_FAIL=1 REVIEWS="[$(cubic_review "$CUBIC" "$H" "$FOUND")]" run "[]" --pr 42 --head "$H" --event ready_for_review
+GHS_HINT=$HINT GHS_REVIEWS_FAIL=1 REVIEWS="[$(cubic_review "$CUBIC" "$H" "$FOUND")]" run "[]" --pr 42 --head "$H" --event ready_for_review
 want "a failed review read reviews the head rather than skip it" false
-case $OUT in *'::warning title=cubic reviews unread::'*) ok "the failed review read is named" ;; *) fail "the failed review read is silent: $OUT" ;; esac
+case $OUT in *'::warning title=cubic reviews unread::'*"(stderr: $HINT)"*) ok "the failed review read is named, with gh's stderr" ;; *) fail "the failed review read is silent: $OUT" ;; esac
 run "[]" --pr 42 --head "$H" --event 'ready for review'
 if [ "$CODE" = 2 ]; then ok "an event that is no action name is a usage error"; else fail "a bad --event exits $CODE"; fi
 

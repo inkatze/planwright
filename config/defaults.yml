@@ -11,6 +11,14 @@
 # cell carries the unset mark (its form is in that reference's format
 # constraints), and the same check fails on a row for an absent key without
 # that mark.
+#
+# A setting that decides what a session costs (the model and effort tiers, the
+# usage ladder, a tower's and mission control's handover threshold, how long a
+# worker may idle or run, the hosted-review rule, whether sessions spend credits
+# past the usage limit) changes its shipped value only with the measured cost
+# and what was still caught, in a committed file named beside it:
+#   # Measured <key>[, <key>]...: <file>
+# `mise run check:measured-defaults` holds it.
 
 # Auto-commit toggles for completed state transitions (D-41). Commit only,
 # never push: the push is a composition contract and sign-off and merge
@@ -116,6 +124,15 @@ fleet_max_parallel_units: 3
 # host-cap-bypass event recorded first.
 fleet_host_max_live_workers: 6
 
+# How many of a program's open pull requests may be not ready before a launch
+# that would open another is held, so finished work lands before more starts.
+# Read by the core's launch check once that is switched on
+# (docs/core-rewrite/launch-check.md); until then nothing reads it. A positive
+# integer, `off` for no hold, or `fleet_max_parallel_units` for that setting's
+# number. A launch onto an open pull request is never held by it, and an
+# operator-asked launch passes it, with a landing-bypass event recorded first.
+launch_landing_hold: fleet_max_parallel_units
+
 # How /execute-task sequences a unit's steps (D-5, REQ-C1.3). `per-step` runs
 # implementation and each step the convergence point runs in its own fresh
 # /resume-seeded session, so context stays bounded and each review's perspective
@@ -151,6 +168,8 @@ context_budget_threshold: 50
 # treated as stale: the task-state derivation reverts the task to Ready, so a
 # dispatch that crashed before its first commit cannot wedge the task In
 # progress. Safe to revert because dispatch writes no authoritative state (D-1).
+# A marker holds a task whose branch only parks it for as long; after that the
+# task derives `parked`.
 stale_marker_threshold: 15m
 
 # Bounded-fetch TTL for the fetch-before-gate dispatch primitive
@@ -352,10 +371,13 @@ fleet_hung_heartbeat_seconds: 900
 
 # Seconds the open of a stream-json worker's input pipe for a frame (an
 # answer or a steer) may take before it is given up: a pipe nothing reads
-# blocks its opener, which holds the worker's journal lock. Once open, the
-# frame is written whole. A healthy worker's pipe opens at once, so the bound
-# only decides how soon a readerless pipe is reported; `pending` probes every
-# worker at once, waiting at most the same bound in all.
+# blocks its opener, which holds the worker's journal lock. A frame sent while
+# the launch message is still being written waits for it as long. Once open,
+# the frame is written whole and has a fixed 60 seconds past this bound,
+# after which the worker counts as no longer reading. A healthy worker's pipe
+# opens at once, so the bound only decides how soon a readerless pipe is
+# reported; `pending` probes every worker at once, waiting at most the same
+# bound in all.
 fleet_input_write_timeout_seconds: 10
 
 # Crash-loop backoff (REQ-A1.4, D-3): the first relaunch delay in seconds;
@@ -982,8 +1004,9 @@ messaging_heal_cadence_seconds: 300
 # merge_class_max_lines         the class's changed-line bound; 0 admits
 #                               nothing, so the class stays closed until set.
 # merge_class_exclude_paths     globs (whole path, `*` spans `/`) the class
-#                               never admits, added to the core zone; every
-#                               layer's list joins, none replaces another's.
+#                               never admits, added to the core and trial
+#                               zones; every layer's list joins, none
+#                               replaces another's.
 # merge_class_strategy          the class's merge method: sole-allowed (the one
 #                               method the host allows), squash, merge, rebase.
 # worker_base_merge             whether a worker may merge its PR base (or its
@@ -1387,14 +1410,36 @@ core_snapshot_keep: 7
 # How long decisions, answered prompts and events stay in the store (for
 # decisions, its index: the decision log file is not trimmed). The first two
 # match worker_audit_log_retention_days, the last
-# mission_control_event_retention.
+# mission_control_event_retention. The last also keeps the record of dropped
+# events and the collection log.
 core_decision_log_max_age: 30d
 core_prompts_max_age: 30d
 core_events_max_age: 7d
 # The most rows each of those tables keeps, whatever their age, except a
 # pending prompt or one still in an inbox: about twice the prompts one busy
-# host had recorded when this was set.
+# host had recorded when this was set. A difference a live switch's trial
+# excused is kept past this limit and the first one.
 core_retention_max_rows: 200000
+# The collection of dead work (docs/core-rewrite/sessions.md): how often the
+# core looks for workers whose work is proven dead, after how many looks a
+# worker it still leaves running is reported to its owner again, and how long
+# a worker nothing else speaks against is unheard of before it is reported,
+# which never counts against it. They rule the whole host, so the core reads
+# them from this file and the adopter overlay alone.
+core_collection_interval: 15m
+core_collection_raise_after: 16
+core_collection_idle: 1d
+# Service mode (docs/core-rewrite/service-mode.md): how long an owner may wait
+# for a prompt, answer or report the core delivers; how long one, other than
+# an operator's answer, stays unacknowledged before it is delivered again; how
+# often the daemon runs the store's upkeep; and how often it looks for a new
+# install. These, the store's limits above but core_snapshot_keep and the two
+# mission_control_escalation settings rule the whole host, so the core reads
+# them from this file and the adopter overlay alone.
+core_delivery_bound: 5s
+core_redelivery_interval: 5m
+core_service_duty_interval: 1h
+core_service_update_interval: 1m
 # How long a slice's shadow window runs beside the path it replaces before
 # the core may turn its live switch on: the sandbox profile's, the decision
 # engine's, that of each slice built after the engine, and that of the
@@ -1403,6 +1448,12 @@ core_shadow_window_sandbox_profile: 3d
 core_shadow_window_engine: 3d
 core_shadow_window_after_engine: 1d
 core_shadow_window: 3d
+# The bounds a trial holds the calls it could not work out to: the most of
+# them in 100 of the shell calls allowed, and how many of them, drawn at
+# random, another session reads before the trial closes. These two lines say
+# what the release was built with: no layer and no root changes it.
+core_shadow_unread_limit: 5
+core_shadow_unread_sample: 60
 # How the operator may switch a slice live before its window closes:
 # approval-record (on a record naming the slice) or off (never).
 core_early_go_live: approval-record

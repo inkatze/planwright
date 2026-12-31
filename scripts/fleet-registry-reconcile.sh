@@ -37,6 +37,9 @@
 #   and delete), so it is reported once rather than every cycle; it is never
 #   stored. A marker directory that is itself a link refuses the whole pass.
 #
+# A RECORD THAT CANNOT BE READ IS LEFT AS IT IS, its marker with it: the pass
+# says so and reports itself degraded.
+#
 # A RECORD WITH NO MARKER IS NEVER TOUCHED: one written before markers existed
 # is neither altered nor retired for lacking one.
 #
@@ -94,6 +97,12 @@ if [ ! -r "$script_dir/tmux-identity-lib.sh" ]; then
 fi
 # shellcheck source=scripts/tmux-identity-lib.sh
 . "$script_dir/tmux-identity-lib.sh"
+if [ ! -r "$script_dir/registry-row-lib.sh" ]; then
+  printf '%s\n' "fleet-registry-reconcile.sh: registry-row-lib.sh is missing or unreadable (broken install)" >&2
+  exit 2
+fi
+# shellcheck source=scripts/registry-row-lib.sh
+. "$script_dir/registry-row-lib.sh"
 
 FS="$script_dir/fleet-state.sh"
 REGISTER="$script_dir/fleet-register.sh"
@@ -344,7 +353,9 @@ for path in "$dir"/*; do
   name=${path##*/}
   shown=$(sanitize_printable "$name" "(unprintable name)")
   row=$(latest "$name")
-  closed=$(printf '%s\n' "$row" | awk -F'\t' '{ print (NF == 8 && $8 == "closed") ? 1 : 0 }')
+  kind=$(printf '%s\n' "$row" | awk -F'\t' "$ROW_KIND"'{ print kind() }')
+  closed=0
+  [ "$kind" != closed ] || closed=1
 
   # A marker that is a link, not a regular file, or not named as a handle goes
   # through the heal, which refuses it, whatever record its name finds.
@@ -355,6 +366,11 @@ for path in "$dir"/*; do
     case $name in
       "" | . | .. | -* | *[!A-Za-z0-9._=@:-]*) badpath=1 ;;
     esac
+  fi
+  if [ "$badpath" = 0 ] && { [ "$kind" = torn ] || [ -z "$kind" ]; }; then
+    warn "the last registry row of '$shown' cannot be read; nothing was healed or retired for it"
+    status=degraded
+    continue
   fi
   # Missing or retired: the marker may be all that is left of a live worker.
   # A live record needs no heal, and the store would refuse to touch it.

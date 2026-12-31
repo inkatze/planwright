@@ -255,11 +255,12 @@ case $OUT in *warning:*) fail "the wrapper with no command warned about settings
 # --- --emit-launch refuses before it constructs a bare launch line -----------
 run_wrapper --emit-launch - claude --bare
 [ "$RC" -eq 2 ] || fail "--emit-launch claude --bare: expected exit 2, got $RC ($OUT)"
-case $OUT in *"'claude'"*) fail "--emit-launch printed a bare launch line ($OUT)" ;; esac
+case $OUT in *"fleet-dispatch-env.sh claude"* | *"'claude'"*) fail "--emit-launch printed a bare launch line ($OUT)" ;; esac
 run_wrapper --emit-launch - claude -p -- --bare
 [ "$RC" -eq 2 ] || fail "--emit-launch with --bare after a --: expected exit 2, got $RC ($OUT)"
 run_wrapper --emit-launch - claude -p -- "explain what --bare does"
 [ "$RC" -eq 0 ] || fail "--emit-launch with a prompt that mentions --bare must emit, got $RC ($OUT)"
+[ "$OUT" = "$FDE claude -p -- 'explain what --bare does'" ] || fail "--emit-launch printed another line than the exact one ($OUT)"
 for f in -b --bare=1 --safe-mode --safe-mode=1; do
   run_wrapper --emit-launch - claude "$f"
   [ "$RC" -eq 2 ] || fail "--emit-launch claude $f: expected exit 2, got $RC ($OUT)"
@@ -269,7 +270,7 @@ done
 for envset in CLAUDE_CODE_SIMPLE=1 CLAUDE_CODE_SAFE_MODE=on; do
   run_wrapper --emit-launch "$envset" claude -p -- hello
   [ "$RC" -eq 2 ] || fail "--emit-launch under $envset: expected exit 2, got $RC ($OUT)"
-  case $OUT in *"'claude'"*) fail "--emit-launch under $envset printed a launch line ($OUT)" ;; esac
+  case $OUT in *"fleet-dispatch-env.sh claude"* | *"'claude'"*) fail "--emit-launch under $envset printed a launch line ($OUT)" ;; esac
 done
 
 # --- the stream-json launcher refuses before it registers a dispatch ---------

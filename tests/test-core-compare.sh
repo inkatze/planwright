@@ -924,4 +924,35 @@ run_h --help
 [ "$rc" = 0 ] || fail "--help: exit $rc, want 0"
 grep -q '^usage: core-compare.sh record' "$tmp/out" || fail "--help: no usage on stdout: $(cat "$tmp/out")"
 
+# --- a case of several calls: the transcript names each call and its exit,
+# hands a lock token on, and holds no time or token of the run.
+calls="$tmp/calls"
+mkdir -p "$calls/root/scripts" "$calls/cwd"
+cat >"$calls/root/scripts/side.sh" <<'EOF'
+#!/bin/sh
+mkdir -p "$PLANWRIGHT_FLEET_STATE_DIR"
+case $1 in
+  lock) echo detached-77-1 ;;
+  unlock) [ "$2" = detached-77-1 ] ;;
+  add) printf '%s\t%s\n' "$(date +%s)" "$2" >>"$PLANWRIGHT_FLEET_STATE_DIR/registry" ;;
+  count) echo $# ;;
+esac
+EOF
+chmod +x "$calls/root/scripts/side.sh"
+printf '# a comment\nlock\nunlock @TOKEN@\nunlock other\nadd w1\ncount @EMPTY@ *\n' >"$calls/stdin"
+rc=0
+(cd "$calls/cwd" && PLANWRIGHT_ROOT="$calls/root" "$REPO_ROOT/scripts/core-compare-calls.sh" scripts/side.sh) \
+  <"$calls/stdin" >"$tmp/out" 2>"$tmp/err" || rc=$?
+[ "$rc" = 0 ] || fail "a case of several calls: exit $rc: $(cat "$tmp/err")"
+printf '%s\n' '> lock' '@TOKEN@' 'exit 0' '> unlock @TOKEN@' 'exit 0' '> unlock other' 'exit 1' \
+  '> add w1' 'exit 0' '> count @EMPTY@ *' '3' 'exit 0' '-- registry' '@TIME@	w1' >"$tmp/want"
+cmp -s "$tmp/want" "$tmp/out" || fail "a case of several calls: $(diff "$tmp/want" "$tmp/out")"
+for bad in '' '--repo' 'scripts/absent.sh' 'scripts/side.sh extra'; do
+  rc=0
+  # shellcheck disable=SC2086 # the words are the arguments
+  (cd "$calls/cwd" && PLANWRIGHT_ROOT="$calls/root" "$REPO_ROOT/scripts/core-compare-calls.sh" $bad) \
+    <"$calls/stdin" >"$tmp/out" 2>"$tmp/err" || rc=$?
+  [ "$rc" = 2 ] || fail "the call driver given '$bad': exit $rc, want 2"
+done
+
 echo "PASS: test-core-compare"

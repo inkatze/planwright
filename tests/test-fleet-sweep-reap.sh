@@ -92,7 +92,10 @@ env_scrub=(
 
 it="$tmp/int"
 mkdir -p "$it"
+# shellcheck source=tests/lib/core-shims.sh
+. "$here/lib/core-shims.sh"
 cp -R "$here/../scripts" "$here/../config" "$here/../hooks" "$it/"
+stage_shell_bodies "$it/"
 IS="$it/scripts"
 answers="$tmp/presence-answers"
 : >"$answers"

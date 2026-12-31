@@ -1,0 +1,3 @@
+mission_control_programs: [alpha]
+program_alpha_repositories: [/srv/alpha]
+fleet_host_max_live_workers: 2

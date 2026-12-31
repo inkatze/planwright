@@ -566,6 +566,9 @@ case "$out" in
 esac
 # The anomaly records must render positively, not merely sanitized away.
 assert_has "$out" "malformed Dependencies" "C1.9 malformed-deps record renders as a note"
+case "$out" in
+  *"is held at"*) fail "dep-hold: an unreadable line is reported twice" ;;
+esac
 assert_has "$out" "note: refused" "C1.9 refused-trailer record renders as a note"
 echo "ok: REQ-C1.9 escape bytes in bullet text and stream fields are stripped"
 
@@ -585,6 +588,54 @@ case "$out" in
   *"malformed Dependencies"*) fail "dep-prefix: 'Task 4' was flagged as malformed" ;;
 esac
 echo "ok: a 'Task <id>' Dependencies item raises no malformed note"
+
+# A task held for a dependency that does not exist says which line holds it.
+sed 's/^- \*\*Dependencies:\*\* Task 4$/- **Dependencies:** Task 99/' "$spec9b/tasks.md" \
+  >"$spec9b/tasks.md.new" && mv "$spec9b/tasks.md.new" "$spec9b/tasks.md"
+out=$("$RENDER" "$spec9b" 2>&1) || fail "dep-hold: render exited non-zero"
+held_line=$(grep -n 'Task 99' "$spec9b/tasks.md" | cut -d: -f1)
+assert_has "$out" "is held at tasks.md:$held_line: its dependency line names Task 99" "a held task's line and reason render as a note"
+echo "ok: a held task names its line and reason"
+
+# A task with no dependency line says so; a parked one is not called held.
+grep -v 'Dependencies:\*\* Task 99' "$spec9b/tasks.md" >"$spec9b/tasks.md.new" && mv "$spec9b/tasks.md.new" "$spec9b/tasks.md"
+out=$("$RENDER" "$spec9b" 2>&1) || fail "no-line: render exited non-zero"
+assert_has "$out" "it has no dependency line" "a task with no dependency line says why it is held"
+held_id=$(printf '%s\n' "$out" | sed -n 's/^note: task \([0-9.]*\) is held at.*/\1/p')
+awk -v id="$held_id" '/^\(none yet\)$/ && !done { print "- **Task " id "** waits for a decision"; done = 1; next } { print }' \
+  "$spec9b/tasks.md" >"$spec9b/tasks.md.new" && mv "$spec9b/tasks.md.new" "$spec9b/tasks.md"
+out=$("$RENDER" "$spec9b" 2>&1) || fail "parked-hold: render exited non-zero"
+case "$out" in
+  *"is held at"*) fail "parked-hold: a parked task is called held" ;;
+esac
+echo "ok: a task with no dependency line says so, and a parked one is not called held"
+
+# A task that its own branch only parks is work to do, and no progress yet.
+repo9c="$tmp/branchparked"
+spec9c="$repo9c/specs/demo"
+mkdir -p "$repo9c"
+gitc_init "$repo9c"
+write_v2_spec "$spec9c" Ready
+awk '/^### Task 3 / { skip = 1 } /^## Awaiting input$/ { skip = 0 } !skip { print }' \
+  "$spec9c/tasks.md" >"$spec9c/tasks.md.new" && mv "$spec9c/tasks.md.new" "$spec9c/tasks.md"
+gitc "$repo9c" add -A
+gitc "$repo9c" commit -q -m "base"
+for id in 1 2; do
+  gitc "$repo9c" checkout -q -b "planwright/demo/task-$id" main
+  awk -v id="$id" '/^\(none yet\)$/ && !done { print "- **Task " id "** — which way?"; done = 1; next } { print }' \
+    "$spec9c/tasks.md" >"$spec9c/tasks.md.new" && mv "$spec9c/tasks.md.new" "$spec9c/tasks.md"
+  gitc "$repo9c" commit -q -a -m "park"
+done
+gitc "$repo9c" checkout -q main
+out=$("$RENDER" "$spec9c" 2>&1) || fail "branch-parked: render exited non-zero"
+[ "$(task_line "$out" 1)" = "task 1 parked (awaiting-input)" ] || fail "a task its branch parks renders '$(task_line "$out" 1)'"
+assert_has "$out" "note: task 1 is held: it is parked under Awaiting input on its branch: which way?" "a task its branch parks"
+assert_has "$out" "bundle status: Ready (derived)" "tasks parked on their branches are no progress"
+gitc "$repo9c" commit -q --allow-empty -m "task 2" -m "Planwright-Task: demo/2"
+out=$("$RENDER" "$spec9c" 2>&1) || fail "branch-parked: render exited non-zero"
+assert_has "$(task_line "$out" 2)" completed "a completed task beside a parked one"
+assert_has "$out" "bundle status: Active (derived)" "a parked task keeps the bundle from Done"
+echo "ok: a task its branch parks counts as pending, not as progress"
 
 repo10="$tmp/hostilehdr"
 spec10="$repo10/specs/demo"

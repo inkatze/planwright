@@ -63,6 +63,8 @@ REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd -P)"
 S="$REPO_ROOT/scripts"
 # shellcheck source=tests/lib/poll-until.sh
 . "$REPO_ROOT/tests/lib/poll-until.sh"
+# shellcheck source=tests/lib/core-shims.sh
+. "$REPO_ROOT/tests/lib/core-shims.sh"
 BUNDLE_SRC="$REPO_ROOT/tests/fixtures/lifecycle-rehearsal/bundle"
 SPEC=rehearsal-wedge
 UNIT=1
@@ -1053,6 +1055,7 @@ rehearse() {
   wt_before=$(worktree_state)
   stop_rc=0
   stop_out=$(rung_stop "$r" --grace 5 2>&1) || stop_rc=$?
+  stop_out=$(printf '%s\n' "$stop_out" | without_core_notice)
   case $stop_rc:$stop_out in
     "0:stop $w stopped released="*) pass "$r" "stop closes the worker ($(clip "${stop_out#stop "$w" }"))" ;;
     *) flunk "$r" "stop exited $stop_rc: $(clip "$stop_out")" ;;
@@ -1076,6 +1079,7 @@ rehearse() {
   fi
   again_rc=0
   again=$(rung_stop "$r" 2>&1) || again_rc=$?
+  again=$(printf '%s\n' "$again" | without_core_notice)
   if [ "$again_rc" = 0 ] && [ "$again" = "stop $w already-closed" ]; then
     pass "$r" "a repeat stop answers already-closed"
   else
@@ -1085,7 +1089,7 @@ rehearse() {
   # 6. post-close: a sweep and an observing stop find nothing held
   sweep
   took=$(sweep_took "$w")
-  obs=$(rung_stop "$r" --observe 2>&1)
+  obs=$(rung_stop "$r" --observe 2>&1 | without_core_notice)
   if [ "$sw_rc" = 0 ] && sweep_scanned && [ -z "$took" ] && [ "$obs" = "stop $w already-closed" ] \
     && [ -z "$(held_classes "$r" "$tree")" ]; then
     pass "$r" "a post-close sweep finds nothing held"

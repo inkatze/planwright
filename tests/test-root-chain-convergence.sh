@@ -33,7 +33,9 @@ inception-scaffold.sh	the venture hook it emits runs outside planwright and must
 # may make, every other read in it still failing. The row fails unless the
 # script makes that read exactly once.
 # shellcheck disable=SC2016 # the reads are literal shell text
-line_allowlist='worker-command-guard.sh	local r=${CLAUDE_PLUGIN_ROOT:-}	trust policy: it withholds a symlinked plugin-delivery arm from the resolver, which would canonicalize it into trusting the link target; the resolver still picks the roots
+line_allowlist='core-compare-calls.sh	[ -n "${PLANWRIGHT_ROOT:-}" ] || die "PLANWRIGHT_ROOT is not set"	the side under test runs from the root the comparison hands it; it picks no root
+core-compare-calls.sh	side=$PLANWRIGHT_ROOT/$1	the side under test runs from the root the comparison hands it; it picks no root
+worker-command-guard.sh	local r=${CLAUDE_PLUGIN_ROOT:-}	trust policy: it withholds a symlinked plugin-delivery arm from the resolver, which would canonicalize it into trusting the link target; the resolver still picks the roots
 tower-command-guard.sh	local r=${CLAUDE_PLUGIN_ROOT:-}	trust policy: it withholds a symlinked plugin-delivery arm from the resolver, which would canonicalize it into trusting the link target; the resolver still picks the root
 mc-posture.sh	'"'"'$CLAUDE_PLUGIN_ROOT'"'"' | '"'"'${CLAUDE_PLUGIN_ROOT}'"'"') printf '"'"'%s\n'"'"' "${CLAUDE_PLUGIN_ROOT:-}" ;;	hook-text substitution: it expands a guard hook command'"'"'s literal CLAUDE_PLUGIN_ROOT token as the session running the hook will, to check the wired guard exists; it picks no root
 resolve-overlay-root.sh	pd_writer=$(cd -- "$claude_dir/planwright" 2>/dev/null && pwd -P) || pd_writer='"'"''"'"'	classification: it tells whether the copy that runs is the writer-delivery copy, to skip the plugin-data arm; it picks no root

@@ -15,6 +15,14 @@ unset CDPATH
 prog=mc-watch
 FLAP_STOPS=3
 FLAP_WINDOW=3600
+# How long one pass waits for the wake relay, and again for the tick, and how
+# long one cut short there may take to finish the wake it is sending before it
+# is killed. Well over what a relay takes on a store of thousands of events: a
+# bound it cannot meet would cut it at every pass and deliver nothing.
+WAKE_SECONDS=120
+WAKE_GRACE=15
+# A step of a pass that takes longer than this has its time logged.
+SLOW_SECONDS=5
 script_dir=$(cd "$(dirname "$0")" && pwd) || exit 2
 for lib in echo-safety.sh mc-lib.sh lock-lib.sh; do
   if [ ! -r "$script_dir/$lib" ]; then
@@ -54,7 +62,16 @@ A loop re-checks the fleet daemon gate before each run and skips the run
 while the gate is closed, doubles its cadence at any budget rung above
 normal (and when the budget file cannot be read), and exits once its
 record is gone. Stopping a loop stops the watcher run it is waiting on,
-with that run's own children where setsid is available.
+with that run's own children where setsid or perl can give the loop a
+session of its own.
+
+THE CORE keeps a record of the runner and of each loop with the install it
+runs from (`planwright sessions record`; `planwright doctor processes`
+prints them). Before a runner takes its lock it has the core end this
+program's runner and loops of any other install, with all they started, and
+does not start beside one that would not end (exit 1). The core does that
+only once its session path is live; until then, and with no core installed,
+the runner starts as it always did.
 
 THE RECORD of an armed watcher is <runtime>/watchers/<slot>.rec, the slot
 derived from the duty and the script:
@@ -90,7 +107,14 @@ scripts/lock-lib.sh), so two runners never interleave, and in order:
   4. old events pruned (scripts/mc-event.sh prune), the snapshots
      (scripts/mc-snapshot.sh refresh), the due follow-ups raised as events
      (scripts/mc-followups.sh raise), the wake relay and the tick
-     (scripts/mc-wake.sh relay, tick).
+     (scripts/mc-wake.sh relay, tick), each of these two stopped after two
+     minutes, and killed 15 seconds later if still running, so a hung one
+     cannot hold up the next pass: that prints
+     `wake<TAB>cut<TAB>relay|tick<TAB><seconds>` and fails the pass, and
+     what was not delivered stays pending for the next one.
+A step that took over five seconds adds `slow<TAB><step><TAB><seconds>`, the
+step being duties, budget, watchers (when it did not fail), prune, snapshot,
+followups, relay or tick.
 One line per act: armed, rearmed, updated, running (with `unverified` when the
 process table could not be read for its pid, and nothing is re-armed),
 paused (with the rung or the spend class), unresolvable, disarmed, stopped
@@ -123,8 +147,8 @@ Usage:
 
 Exit codes: 0 done; 1 a catalog, budget or store failure, an unresolvable
 watcher, a blocked daemon gate, an event, snapshot or wake step that
-failed, or stop beside a live runner; 2 usage; 3 the program is not
-configured.
+failed, a process of another install that would not end, or stop beside a
+live runner; 2 usage; 3 the program is not configured.
 
 Portable bash 3.2 / BSD tooling.
 HELP
@@ -238,6 +262,24 @@ ours() {
   esac
 }
 
+# runs_loop <pid> <slot>: the 0 of ours for a loop started as this script
+# starts one, from procfs with no process started, for a reader that asks about
+# every watcher at once. A failure says only that ours has to be asked.
+runs_loop() {
+  mc_valid_uint "$1" && kill -0 "$1" 2>/dev/null && [ -r "/proc/$1/cmdline" ] || return 1
+  {
+    IFS= read -r -d '' rl_shell && IFS= read -r -d '' rl_path && IFS= read -r -d '' rl_verb \
+      && IFS= read -r -d '' rl_p && IFS= read -r -d '' rl_program \
+      && IFS= read -r -d '' rl_s && IFS= read -r -d '' rl_slot || return 1
+    ! IFS= read -r -d '' rl_more && [ -z "$rl_more" ] || return 1
+  } 2>/dev/null <"/proc/$1/cmdline" || return 1
+  [ "$rl_shell $rl_verb $rl_p $rl_program $rl_s $rl_slot" = "/bin/bash loop --program $program --slot $2" ] || return 1
+  case $rl_path in
+    /*/mc-watch.sh) [ -f "$rl_path" ] ;;
+    *) return 1 ;;
+  esac
+}
+
 record_pid() { [ -f "$wdir/$1.rec" ] && cut -f1 "$wdir/$1.rec" | head -n 1; }
 
 stop_slot() {
@@ -285,11 +327,46 @@ flapping() {
   printf '%s\n' "$fl_kept" | mc_write "$fl_file"
 }
 
+# core_sessions <args...>: one `planwright sessions` call, never waiting on a
+# download. Its status is the core's, or the launcher's with none to run.
+core_sessions() {
+  cs_exe="$script_dir/../libexec/planwright"
+  [ -x "$cs_exe" ] || return 1
+  PLANWRIGHT_CORE_NO_FETCH=1 "$cs_exe" sessions "$@" 2>"$runtime/core.log"
+}
+
+# record_self <kind> <name>: have the core record this process. Nothing here
+# depends on the record, so a core that cannot write one stops nothing.
+record_self() {
+  core_sessions record --program "$program" --kind "$1" --name "$2" --pid "$$" >/dev/null || :
+}
+
+# end_other_installs: have the core end this program's runner and loops of
+# another install, and drop the record of each loop that ended, which is no
+# stop to report. 1 when one would not end.
+end_other_installs() {
+  eo_out=$(core_sessions move --program "$program")
+  eo_rc=$?
+  while IFS='	' read -r eo_state eo_kind eo_name eo_pid; do
+    case $eo_state/$eo_kind/$eo_name in
+      */*/*[!a-z0-9.-]*) continue ;;
+      ended/loop/?*) [ "$(record_pid "$eo_name")" != "$eo_pid" ] || rm -f "$wdir/$eo_name.rec" ;;
+    esac
+  done <<EOF
+$eo_out
+EOF
+  [ "$eo_rc" -ne 3 ]
+}
+
 # arm <slot> <duty> <script> <cadence> <cost>: start the loop and record it.
 arm() {
   rm -f "$wdir/$1.last"
   if command -v setsid >/dev/null 2>&1; then
     ar_detach=(setsid)
+  elif command -v perl >/dev/null 2>&1; then
+    # macOS has no setsid command. The exec keeps the pid the record holds.
+    # shellcheck disable=SC2016 # perl's variables, not the shell's
+    ar_detach=(perl -e 'use POSIX "setsid"; setsid(); exec { $ARGV[0] } @ARGV; exit 127')
   else
     ar_detach=(nohup)
   fi
@@ -304,15 +381,35 @@ arm() {
   }
 }
 
-# step <prefix> <command...>: run a sub-step, its lines prefixed, its exit
-# status kept.
+# took <step> <from>: log how long a step took since $SECONDS read <from>,
+# when that is over SLOW_SECONDS.
+took() {
+  tk_secs=$((SECONDS - $2))
+  [ "$tk_secs" -le "$SLOW_SECONDS" ] || printf 'slow\t%s\t%s\n' "$1" "$tk_secs"
+}
+
+# step <prefix> <name> <command...>: run a sub-step, its lines prefixed, its
+# exit status kept.
 step() {
   st_prefix=$1
-  shift
+  st_name=$2
+  shift 2
+  st_from=$SECONDS
   st_out=$("$@")
   st_rc=$?
   [ -z "$st_out" ] || printf '%s\n' "$st_out" | sed "s/^/$st_prefix	/"
+  took "$st_name" "$st_from"
   return "$st_rc"
+}
+
+# wake_step relay|tick [<argument>...]: the wake script's verb as a step, cut
+# short at WAKE_SECONDS.
+wake_step() {
+  step wake "$1" /bin/sh "$script_dir/bounded-run.sh" -k "$WAKE_GRACE" "$WAKE_SECONDS" \
+    /bin/bash "$script_dir/mc-wake.sh" "$@" --program "$program"
+  ws_rc=$?
+  [ "$ws_rc" -ne 124 ] || printf 'wake\tcut\t%s\t%s\n' "$1" "$WAKE_SECONDS"
+  return "$ws_rc"
 }
 
 pass() {
@@ -324,8 +421,16 @@ pass() {
     printf 'blocked\t%s\n' "$MC_GATE_RC"
     return 1
   fi
-  rows=$(/bin/bash "$script_dir/mc-duties.sh" watchers --program "$program") || return 1
-  budget=$(/bin/bash "$script_dir/mc-budget.sh" report --program "$program" ${now_args[@]+"${now_args[@]}"}) || return 1
+  from=$SECONDS
+  rows=$(/bin/bash "$script_dir/mc-duties.sh" watchers --program "$program")
+  rc=$?
+  took duties "$from"
+  [ "$rc" -eq 0 ] || return 1
+  from=$SECONDS
+  budget=$(/bin/bash "$script_dir/mc-budget.sh" report --program "$program" ${now_args[@]+"${now_args[@]}"})
+  rc=$?
+  took budget "$from"
+  [ "$rc" -eq 0 ] || return 1
   rung=$(printf '%s\n' "$budget" | awk -F '\t' '$1 == "rung" { print $2 }')
   ceiling=$(printf '%s\n' "$budget" | awk -F '\t' '$1 == "spend" && $2 == "ceiling" { print $3 }')
   allowed=3
@@ -337,6 +442,7 @@ pass() {
   esac
   wanted=""
   status=0
+  from=$SECONDS
   while IFS='	' read -r duty script cadence cost; do
     [ -n "$duty" ] || continue
     s=$(slot_of "$duty" "$script")
@@ -416,12 +522,13 @@ EOF
         ;;
     esac
   done
-  step event mc_event prune --program "$program" ${now_args[@]+"${now_args[@]}"} || status=1
-  step snapshot /bin/bash "$script_dir/mc-snapshot.sh" refresh --program "$program" \
+  took watchers "$from"
+  step event prune mc_event prune --program "$program" ${now_args[@]+"${now_args[@]}"} || status=1
+  step snapshot snapshot /bin/bash "$script_dir/mc-snapshot.sh" refresh --program "$program" \
     --rung "$rung" ${now_args[@]+"${now_args[@]}"} || status=1
-  step followup /bin/bash "$script_dir/mc-followups.sh" raise --program "$program" ${now_args[@]+"${now_args[@]}"} || status=1
-  step wake /bin/bash "$script_dir/mc-wake.sh" relay --program "$program" || status=1
-  step wake /bin/bash "$script_dir/mc-wake.sh" tick --program "$program" ${now_args[@]+"${now_args[@]}"} || status=1
+  step followup followups /bin/bash "$script_dir/mc-followups.sh" raise --program "$program" ${now_args[@]+"${now_args[@]}"} || status=1
+  wake_step relay || status=1
+  wake_step tick ${now_args[@]+"${now_args[@]}"} || status=1
   return "$status"
 }
 
@@ -446,7 +553,7 @@ runner_exit() {
     # Every child: a pass started a moment ago may not be recorded yet. The
     # pass runs in a subshell, so the watcher loops it arms are that
     # subshell's children, never this shell's, and this wait ends with it.
-    wait
+    mc_wait_children
   fi
   pw_lock_release_all
   exit "$1"
@@ -481,6 +588,7 @@ loop() {
   done
   IFS='	' read -r _ _ duty script cadence _ <"$wdir/$slot.rec" || exit 1
   secs=$(mc_seconds "$cadence") || exit 1
+  record_self loop "$slot"
   path=$(mc_resolve_script "$script" "$program") || {
     printf '%s\n' "$prog: watcher script '$script' not found" >&2
     exit 1
@@ -537,7 +645,10 @@ case $verb in
   run)
     interval=$(mc_knob mission_control_runner_interval mc_parse_cadence) || exit 1
     secs=$(mc_seconds "$interval")
+    # Ahead of the lock, which the runner of the other install holds.
+    end_other_installs || mc_fail "a runner or watcher of another planwright install could not be ended, so this one does not start beside it (planwright doctor processes names it)"
     take_runner_lock
+    record_self runner runner
     while :; do
       # A subshell, so a failure that exits inside the pass ends the pass,
       # not the daemon; in the background and waited for, so a TERM is
@@ -564,7 +675,7 @@ case $verb in
     mc_now_arg "$now"
     for s in $(slots); do
       IFS='	' read -r pid _ duty script cadence cost <"$wdir/$s.rec" || continue
-      ours "$pid" "$s"
+      runs_loop "$pid" "$s" || ours "$pid" "$s"
       case $? in
         0) state=running ;;
         2) state=unverified ;;

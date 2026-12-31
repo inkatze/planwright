@@ -133,7 +133,7 @@ func TestAShellCallIsObservedForEverySessionType(t *testing.T) {
 			if typ != call.Tower && !strings.Contains(e.Reason, "/etc/motd") {
 				t.Errorf("the refused write is not named: %q", e.Reason)
 			}
-			if len(p.sw.seen) != 1 || p.sw.seen[0] != (liveswitch.Observation{SessionType: typ}) {
+			if len(p.sw.seen) != 1 || p.sw.seen[0] != (liveswitch.Observation{SessionType: typ, Shell: typ != call.Tower}) {
 				t.Errorf("the switch saw %+v", p.sw.seen)
 			}
 			if len(p.sw.rules) != 1 || p.sw.rules[0] != "" {
@@ -155,6 +155,65 @@ func TestAFloorActTheProfileWouldRunIsUnclean(t *testing.T) {
 	}
 	if len(p.sw.seen) != 1 || p.sw.seen[0].Differs != liveswitch.FloorDisagreement {
 		t.Errorf("the switch saw %+v, want a floor disagreement", p.sw.seen)
+	}
+}
+
+// REQ-H1.14: a call the floor cannot work out is no floor disagreement of the
+// profile's. It is logged with the reason and handed on with its own text, for
+// each session type the profile covers.
+func TestAnUnreadCallTheProfileWouldRunIsKeptApart(t *testing.T) {
+	const unread = `"$TOOL" pr merge 12`
+	for _, typ := range call.Types() {
+		if typ == call.Tower {
+			continue
+		}
+		t.Run(typ, func(t *testing.T) {
+			p := newProfiled(t, typ)
+			p.run(t, typ, "Bash", map[string]any{"command": unread})
+			es := profileEntries(t, p.Store)
+			if len(es) != 1 || es[0].Outcome != string(sandbox.Allow) || es[0].Floor != "" || !strings.HasPrefix(es[0].Uncounted, "unread: ") {
+				t.Fatalf("the profile logged %+v, want an allow marked unread", es)
+			}
+			if len(p.sw.seen) != 1 {
+				t.Fatalf("the switch saw %+v", p.sw.seen)
+			}
+			o := p.sw.seen[0]
+			if o.Differs != "" || !o.Shell || o.Unread == nil {
+				t.Fatalf("the switch saw %+v, want a shell call kept as unread", o)
+			}
+			if want := (liveswitch.Call{Session: es[0].Session, ToolUse: "toolu_p", Text: "Bash in /work\n" + unread}); *o.Unread != want {
+				t.Errorf("the call was kept as %+v, want %+v", *o.Unread, want)
+			}
+		})
+	}
+}
+
+// REQ-H1.14: a call holding an act the floor is sure of is a floor act,
+// whatever else in it is unread.
+func TestASureFloorActBesideAnUnreadPartIsADifference(t *testing.T) {
+	p := newProfiled(t, call.HeadlessWorker)
+	p.run(t, call.HeadlessWorker, "Bash", map[string]any{"command": `"$TOOL" x; gh pr merge 12 --squash`})
+	es := profileEntries(t, p.Store)
+	if len(es) != 1 || es[0].Floor == "" || es[0].Uncounted != "" {
+		t.Errorf("the profile logged %+v, want the floor mark", es)
+	}
+	if len(p.sw.seen) != 1 || p.sw.seen[0].Differs != liveswitch.FloorDisagreement || p.sw.seen[0].Unread != nil {
+		t.Errorf("the switch saw %+v, want a floor disagreement", p.sw.seen)
+	}
+}
+
+// A reader is given the whole input of a call that is no readable command, and
+// nothing for one with no input.
+func TestAnUnreadCallIsSpelledForItsReader(t *testing.T) {
+	for _, c := range []struct{ tool, input, want string }{
+		{"Bash", `{"command":"a\nb"}`, "Bash in /w\na\nb"},
+		{"Bash", `{"cmd":1}`, "Bash in /w\n" + `{"cmd":1}`},
+		{"Write", `{"file_path":"~x/y"}`, "Write in /w\n" + `{"file_path":"~x/y"}`},
+		{"Bash", "", ""},
+	} {
+		if got := spelled(call.Call{Tool: c.tool, Cwd: "/w", Input: []byte(c.input)}); got != c.want {
+			t.Errorf("%s %s is spelled %q, want %q", c.tool, c.input, got, c.want)
+		}
 	}
 }
 

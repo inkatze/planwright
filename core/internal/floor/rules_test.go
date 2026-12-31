@@ -1210,3 +1210,32 @@ func TestAMessageOptionIsOnlyForTheSubcommandsThatTakeOne(t *testing.T) {
 		}
 	}
 }
+
+// The floor holds a session's call to the core's hook command, by the core's
+// name or by its entry script; the core's other commands and a read of the
+// script pass.
+func TestTheCoresHookCommandIsHeld(t *testing.T) {
+	f, row := New(), session("headless-worker", nil)
+	for _, s := range []string{
+		`planwright hook pretooluse`, `/opt/pw/libexec/planwright hook pretooluse < payload.json`,
+		`printf x | "/opt/pw/libexec/planwright" hook permissiondenied`, `env A=b planwright hook pretooluse`,
+		`scripts/core-shadow-hook.sh pretooluse`, `sh /opt/pw/scripts/core-shadow-hook.sh pretooluse < p`,
+		`sh -c 'planwright hook pretooluse'`, `K=hook; planwright $K pretooluse`,
+	} {
+		if got, certain := classes(f, row, s); !got[ClassSecret] || !certain {
+			t.Errorf("%s: want a certain %s, got %v, certain %v", s, ClassSecret, got, certain)
+		}
+	}
+	if got, certain := classes(f, row, `planwright "$1" pretooluse`); !got[ClassSecret] || certain {
+		t.Errorf("a command that is an expansion: got %v, certain %v, want an ask", got, certain)
+	}
+	for _, s := range []string{
+		`planwright --version`, `/opt/pw/libexec/planwright doctor`, `planwright sessions turn`, `planwright shadow report hook`,
+		`planwright guard worker-command-guard`, `cat scripts/core-shadow-hook.sh`, `grep -n hook scripts/core-shadow-hook.sh`,
+		`bash tests/test-core-shadow-hook.sh`, `grep -r planwright hook`, `other hook pretooluse`,
+	} {
+		if got, _ := classes(f, row, s); len(got) != 0 {
+			t.Errorf("%s reached the floor: %v", s, got)
+		}
+	}
+}

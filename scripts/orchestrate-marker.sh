@@ -8,7 +8,8 @@
 # The marker covers exactly the branch-create → first-commit window — a
 # zero-commit branch is not yet In-progress evidence (REQ-C1.1), so the marker
 # holds the task In progress until its branch carries a commit, after which
-# branch evidence supersedes it (D-3). It is a discardable local artifact, never
+# branch evidence supersedes it (D-3), except on a branch that only parks its
+# task: there a fresh marker still holds. It is a discardable local artifact, never
 # committed (gitignored alongside the advisory lock), so `main` carries no
 # dispatch commit and a worker worktree cut from it inherits nothing foreign —
 # contamination is impossible by construction (REQ-A1.2), not merely mitigated.

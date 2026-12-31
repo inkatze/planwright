@@ -100,7 +100,7 @@ rule as it reads after.
 ## The `Planwright-Sign-Off` trailer
 
 A sign-off commit carries `Planwright-Sign-Off: PS-<n>` as a git trailer,
-stamped through `scripts/planwright-commit-trailers.sh`, under a plain
+copied from `scripts/planwright-commit-trailers.sh` output, under a plain
 conventional subject. `PS-<n>` is the branch's next free id, written once at
 commit time and never recomputed from commit order. A later commit, a partial
 revert included, carrying `Planwright-Sign-Off-Rejected: PS-<n>` rejects that

@@ -349,3 +349,32 @@ func TestASnapshotThatCannotBeKeptStillAnswers(t *testing.T) {
 		t.Error("a snapshot file that says no time was kept")
 	}
 }
+
+// A setting that rules the whole host is read from the core and adopter
+// layers alone, and never from a snapshot a repository's layers made.
+func TestABaseSnapshotReadsNoRepositoryLayer(t *testing.T) {
+	dir := root(t, `echo "x${PLANWRIGHT_REPO_ROOT:+-}${PLANWRIGHT_REPO_ROOT:-}"`)
+	clk, o := snapshotAt(t, dir, "")
+	o.Keys = map[string]string{"mission_control_escalation_hub": "name"}
+	for _, base := range []bool{false, true, false} {
+		o.Base = base
+		want := "x"
+		if base {
+			want = "x-none"
+		}
+		if got, err := Snapshot(t.Context(), clk, o); err != nil || got["mission_control_escalation_hub"] != want {
+			t.Errorf("base %v read %v, %v, want %s", base, got, err, want)
+		}
+	}
+}
+
+// A setting naming a program holds one name.
+func TestASnapshotsNameIsOneProgram(t *testing.T) {
+	for answer, ok := range map[string]bool{"hub": true, "none": true, "two hubs": false, "": false, "hub*": false, "../hub": false, "Hub": false, "a-hub": true, "hub-": false, "a--hub": false, "1hub": false} {
+		clk, o := snapshotAt(t, root(t, "case \"$*\" in *globlist*) echo '"+answer+"' ;; esac"), "/repo/a")
+		o.Keys = map[string]string{"mission_control_escalation_hub": "name"}
+		if got, err := Snapshot(t.Context(), clk, o); (err == nil) != ok {
+			t.Errorf("%q read as %v, %v", answer, got, err)
+		}
+	}
+}

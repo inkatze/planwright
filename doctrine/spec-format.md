@@ -521,8 +521,9 @@ other two sections may also hold plain non-task bullets as in version 1,
 which never count in the derivation. Every reference bullet names an
 existing task id; at most one per task across the three sections. A live bullet on the derivation's
 read surface (the primary checkout's main view) outranks git evidence; a
-bullet only on an unmerged branch takes effect when it lands. Bullet
-free text is committed, remotely visible content: no secrets, credentials,
+bullet only on an unmerged branch takes effect when it lands, except that a
+task's own Awaiting input bullet parks it while that bullet is all its branch
+changes. Bullet free text is committed, remotely visible content: no secrets, credentials,
 internal hostnames, or sensitive operational detail.
 
 **Two readers of "completed", deliberately asymmetric.** Reference-bullet
@@ -1068,15 +1069,15 @@ anchor).
   as they do a task branch's segments.
 - **Commit trailer (orchestration-concurrency D-2, orchestration-concurrency
   REQ-C1.4):** every commit `/execute-task` authors for a unit carries a
-  `Planwright-Task: <spec>/<id>` footer trailer, stamped by piping the message
-  through
-  `scripts/planwright-commit-trailers.sh <spec>/<id> [<spec>/<id> ...]` into
-  `git commit -F -` rather than written by hand, so the grammar is validated
-  once and identical everywhere. A bundle passes one ref per task and the
-  helper emits one trailer each; a single ref on a bundled commit silently
-  anchors only that task, and no guard catches it. The script path above is
-  written repository-relative for readability; a dispatching skill calls it by
-  the resolved literal absolute path per
+  `Planwright-Task: <spec>/<id>` footer trailer. Run
+  `scripts/planwright-commit-trailers.sh <spec>/<id> [<spec>/<id> ...]` alone,
+  then copy each printed line into its own `--trailer` on `git commit`, never
+  composed by hand, so the grammar is validated once and identical
+  everywhere. A bundle passes one ref per task and the helper prints one
+  trailer each; a single ref on a bundled commit silently anchors only that
+  task, and no guard catches it. The script path above is written
+  repository-relative for readability; a dispatching skill calls it by the
+  resolved literal absolute path per
   [plugin-script-invocation.md](plugin-script-invocation.md), which owns the
   invocation shape. It is the durable completion anchor the orchestration-state
   derivation reads by scanning the whole commit message, so it survives a

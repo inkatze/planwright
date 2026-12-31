@@ -21,9 +21,12 @@ import (
 	"github.com/inkatze/planwright/core/internal/gate"
 	"github.com/inkatze/planwright/core/internal/knobs"
 	"github.com/inkatze/planwright/core/internal/mustallow"
+	"github.com/inkatze/planwright/core/internal/panel"
 	"github.com/inkatze/planwright/core/internal/policy"
+	"github.com/inkatze/planwright/core/internal/proc"
 	"github.com/inkatze/planwright/core/internal/recorder"
 	"github.com/inkatze/planwright/core/internal/replay"
+	"github.com/inkatze/planwright/core/internal/sessions"
 )
 
 // version is stamped at build time.
@@ -65,6 +68,9 @@ func run(ctx context.Context, args []string, clk clock.Clock, out, errw io.Write
 	if len(args) > 0 && (args[0] == recorder.StepRecord || args[0] == recorder.StepRun) {
 		return recorderCmd(ctx, args[0], args[1:], clk, out, errw)
 	}
+	if len(args) > 0 && (args[0] == sessions.FleetState || args[0] == sessions.OrchestrateLock) {
+		return sessionsShim(clk, out, errw).Run(ctx, args[0], args[1:])
+	}
 	rec := &recorded{w: out}
 	rc := dispatch(ctx, args, clk, rec, errw)
 	if rec.err != nil {
@@ -76,7 +82,7 @@ func run(ctx context.Context, args []string, clk clock.Clock, out, errw io.Write
 
 func dispatch(ctx context.Context, args []string, clk clock.Clock, out, errw io.Writer) int {
 	if len(args) == 0 {
-		fmt.Fprintln(errw, "usage: planwright --version | replay | fixtures | must-allow | workflow-steps | step-record | step-run | hook | shadow | live-switch | verb | verbs-live | pre-push-check | kickoff-publish | doctor | review-loop | readiness | sandbox | record-broker | kill-switch | guard")
+		fmt.Fprintln(errw, "usage: planwright --version | replay | fixtures | must-allow | workflow-steps | defaults-check | step-record | step-run | fleet-state | orchestrate-lock | sessions | hook | shadow | live-switch | verb | verbs-live | pre-push-check | kickoff-publish | doctor | review-loop | readiness | launch-check | tiers | sandbox | record-broker | kill-switch | approval | guard | host | service | panel")
 		return exitUsage
 	}
 	switch args[0] {
@@ -91,6 +97,10 @@ func dispatch(ctx context.Context, args []string, clk clock.Clock, out, errw io.
 		return mustAllowCmd(ctx, args[1:], clk, out, errw)
 	case "workflow-steps":
 		return workflowStepsCmd(args[1:], out, errw)
+	case "defaults-check":
+		return defaultsCheckCmd(args[1:], out, errw)
+	case "sessions":
+		return sessionsCmd(ctx, args[1:], clk, out, errw)
 	case "hook":
 		return hookCmd(ctx, args[1:], clk, out, errw)
 	case "shadow":
@@ -107,6 +117,12 @@ func dispatch(ctx context.Context, args []string, clk clock.Clock, out, errw io.
 		return kickoffPublishCmd(ctx, args[1:], out, errw)
 	case "kill-switch":
 		return killSwitchCmd(ctx, args[1:], clk, out, errw)
+	case "approval":
+		return approvalCmd(ctx, args[1:], clk, out, errw)
+	case "host":
+		return hostCmd(ctx, args[1:], clk, out, errw)
+	case "service":
+		return serviceCmd(ctx, args[1:], clk, out, errw)
 	case "guard":
 		return guardCmd(ctx, args[1:], clk, out, errw)
 	case "doctor":
@@ -115,10 +131,16 @@ func dispatch(ctx context.Context, args []string, clk clock.Clock, out, errw io.
 		return reviewLoopCmd(ctx, args[1:], clk, out, errw)
 	case "readiness":
 		return readinessCmd(ctx, args[1:], clk, out, errw)
+	case "launch-check":
+		return launchCheckCmd(ctx, args[1:], clk, out, errw)
+	case "tiers":
+		return tiersCmd(ctx, args[1:], clk, out, errw)
 	case "sandbox":
 		return sandboxCmd(ctx, args[1:], clk, out, errw)
 	case "record-broker":
 		return recordBrokerCmd(ctx, args[1:], clk, errw)
+	case "panel":
+		return (&panel.Command{Clock: clk, Zone: time.Local, Host: proc.System{}, Unjoined: panel.None{}, StoreDir: storeDir, Out: out, Err: errw}).Run(ctx, args[1:])
 	}
 	fmt.Fprintf(errw, "planwright: unknown command %q\n", args[0])
 	return exitUsage

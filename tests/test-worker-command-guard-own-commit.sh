@@ -274,23 +274,23 @@ for r in "$DUP" "$STATE/missing.record"; do
 done
 # The hook's own root is held to HEAD only while the session sits outside it,
 # and only a checkout can show that: an install copy is trusted by location.
-if [ "$(fixture_git -C "$REPO_ROOT" rev-parse --show-toplevel 2>/dev/null)" = "$REPO_ROOT" ]; then
+if [ "$(fixture_git -C "$GUARD_ROOT" rev-parse --show-toplevel 2>/dev/null)" = "$(cd "$GUARD_ROOT" && pwd -P)" ]; then
   under "$DUP"
   assert_allow "the hook's own root keeps HEAD, so its scripts still run" \
-    "$REPO_ROOT/scripts/step-record.sh args-digest x" Bash "$WT"
+    "$GUARD_ROOT/scripts/step-record.sh args-digest x" Bash "$WT"
   assert_defer "the hook's own root, with the session sitting in it, trusts nothing" \
-    "$REPO_ROOT/scripts/step-record.sh args-digest x" Bash "$REPO_ROOT"
+    "$GUARD_ROOT/scripts/step-record.sh args-digest x" Bash "$GUARD_ROOT"
   # The directory is judged canonically: no spelling of a link reads as outside.
-  ln -s "$REPO_ROOT" "$NOWHERE/rootlink"
+  ln -s "$GUARD_ROOT" "$NOWHERE/rootlink"
   assert_defer "the hook's own root, the session in it through a symlinked spelling" \
-    "$REPO_ROOT/scripts/step-record.sh args-digest x" Bash "$NOWHERE/rootlink/scripts"
-  [ -d "${REPO_ROOT%/*}/./${REPO_ROOT##*/}/scripts" ] || fail "the dot-segment spelling must exist"
+    "$GUARD_ROOT/scripts/step-record.sh args-digest x" Bash "$NOWHERE/rootlink/scripts"
+  [ -d "${GUARD_ROOT%/*}/./${GUARD_ROOT##*/}/scripts" ] || fail "the dot-segment spelling must exist"
   assert_defer "the hook's own root, the session in it through a dot segment" \
-    "$REPO_ROOT/scripts/step-record.sh args-digest x" Bash "${REPO_ROOT%/*}/./${REPO_ROOT##*/}/scripts"
+    "$GUARD_ROOT/scripts/step-record.sh args-digest x" Bash "${GUARD_ROOT%/*}/./${GUARD_ROOT##*/}/scripts"
   assert_defer "the hook's own root, a session directory that cannot be entered" \
-    "$REPO_ROOT/scripts/step-record.sh args-digest x" Bash "$NOWHERE/gone"
+    "$GUARD_ROOT/scripts/step-record.sh args-digest x" Bash "$NOWHERE/gone"
   assert_defer "the hook's own root, a relative session directory" \
-    "$REPO_ROOT/scripts/step-record.sh args-digest x" Bash "."
+    "$GUARD_ROOT/scripts/step-record.sh args-digest x" Bash "."
 else
   fail "the suite must run from a git checkout to show the hook's own root is held to HEAD"
 fi

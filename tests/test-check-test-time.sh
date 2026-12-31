@@ -58,7 +58,7 @@ trap 'rm -rf "$tmp"' EXIT
 
 # The gate runs with the ambient CI variable cleared so every case below
 # chooses its mode explicitly; the env-derived default has its own case.
-unset GITHUB_ACTIONS
+unset GITHUB_ACTIONS GITHUB_STEP_SUMMARY
 
 # A fixture suite of three discoverable test files. The gate only reads their
 # names, so the bodies are placeholders.
@@ -72,7 +72,7 @@ done
 # planner's keys are fixed, its target under the shard ceiling.
 write_budget() {
   printf -- '---\n# fixture budget\nper_file_seconds: %s\nsuite_mean_file_seconds: %s\nshard_wall_seconds: %s\n' "$2" "$3" "${4:-20}" >"$1"
-  printf -- 'shard_target_seconds: 1\nshard_count_max: 4\nuntimed_warn_percent: 5\n' >>"$1"
+  printf -- 'shard_target_seconds: 1\nshard_count_max: 4\nuntimed_warn_percent: 5\nsuite_slowdown_warn: 1.15\n' >>"$1"
 }
 
 # write_report <path> <wall> <name>=<seconds>... — a well-formed report.
@@ -516,6 +516,158 @@ out="$(run_check --mode ci)"
 assert_not_contains "a fixture suite reads no table unless given one" "$out" "WARNING"
 
 # ---------------------------------------------------------------------------
+# 8c. Runner speed. Each group (shard) has one speed: the median of its files'
+#     times over the duration table's. The mean is judged with that speed
+#     divided out, so a slow runner does not trip it and a fast one does not
+#     hide files that got slower; the groups' average speed is judged against
+#     main's recent groups, which is what sees every test slowing alike.
+#     The fixture: ten groups of six files, 10s each in the table, on an
+#     ordinary mix of runners.
+# ---------------------------------------------------------------------------
+sp="$tmp/speed"
+mkdir -p "$sp/suite"
+mix="0.77 1 1.3 1 0.77 1 1.3 1 0.77 1"
+: >"$sp/durations.tsv"
+for g in 0 1 2 3 4 5 6 7 8 9; do
+  for n in 1 2 3 4 5 6; do
+    printf 'exit 0\n' >"$sp/suite/test-g$g-$n.sh"
+    printf 'test-g%s-%s.sh\t10\n' "$g" "$n" >>"$sp/durations.tsv"
+  done
+done
+{
+  printf '# fixture\nruns\t3\n'
+  for r in 1 2 3; do printf 'run\t%s\t%s\n' "$r" "$(printf '%s' "$mix" | tr ' ' '\t')"; done
+} >"$sp/speeds.tsv"
+write_budget "$sp/budget.yml" 120 10.5 400
+
+# speed_run "<ten runner speeds>" <every-file factor> <files 1-2 factor>
+speed_run() {
+  sr_args=()
+  sr_g=0
+  for sr_s in $1; do
+    awk -v g="$sr_g" -v s="$sr_s" -v all="$2" -v some="$3" 'BEGIN {
+      printf "planwright-test-timing\t2\tclock=fixture\tjobs=4\tpool=4\tshard=%d/10\n", g + 1
+      for (n = 1; n <= 6; n++) printf "file\ttest-g%d-%d.sh\t%.3f\t0.000\n", g, n, 10 * s * all * (n <= 2 ? some : 1)
+      printf "suite\twall\t100\n"
+    }' >"$sp/r$sr_g.tsv"
+    sr_args+=(--report "$sp/r$sr_g.tsv")
+    sr_g=$((sr_g + 1))
+  done
+  speed_check "${sr_args[@]}"
+}
+speed_check() {
+  /bin/bash "$CHECKER" --mode ci --suite "$sp/suite" --budget "$sp/budget.yml" \
+    --durations "$sp/durations.tsv" --speeds "$sp/speeds.tsv" "$@" 2>&1
+}
+
+out="$(speed_run "$mix" 1 1)"
+assert "the same code on ordinary runners passes" 0 $?
+assert_contains "the groups' average speed is reported" "$out" "groups ran at 1.000x main's recent average time"
+
+# One runner at twice the usual time lifts the measured mean to 10.91s.
+out="$(speed_run "0.77 2 1.3 1 0.77 1 1.3 1 0.77 1" 1 1)"
+assert "one slow runner with the same code passes" 0 $?
+assert_contains "the mean as measured is still shown" "$out" "10.91s as measured"
+
+# A third of the files 1.5x slower, on fast runners: 8.983s as measured.
+fast="0.77 0.77 0.77 0.77 0.77 0.77 0.77 0.77 0.77 0.77"
+out="$(speed_run "$fast" 1 1.5)"
+assert "slower core calls fail, even on fast runners" 1 $?
+assert_contains "slower core calls trip the mean" "$out" "at or over the mean-per-file budget of 10.5s"
+
+# Every shard slower alike warns, however far, and never fails.
+printf 'an earlier step\n' >"$sp/summary"
+out="$(GITHUB_STEP_SUMMARY="$sp/summary" speed_run "$mix" 3 1)"
+assert "every test 3x slower passes" 0 $?
+assert_contains "every test 3x slower warns" "$out" "WARNING: groups ran at 3.000x main's recent average time"
+assert_contains "the run summary has the warning" "$(cat "$sp/summary")" "groups ran at 3.000x"
+assert_contains "the run summary keeps what it held" "$(cat "$sp/summary")" "an earlier step"
+out="$(speed_run "$mix" 1.3 1.5)"
+assert "the warning does not hide slower files" 1 $?
+assert_contains "slower files beside the warning trip the mean" "$out" "at or over the mean-per-file budget of 10.5s"
+assert_contains "the warning shows beside a failure" "$out" "WARNING: groups ran at 1.300x"
+out="$(speed_run "$mix" 1.15 1)"
+assert "a slowdown at the warning figure passes" 0 $?
+assert_contains "the warning starts at its figure" "$out" "WARNING: groups ran at 1.150x"
+: >"$sp/summary"
+out="$(GITHUB_STEP_SUMMARY="$sp/summary" speed_run "$mix" 1.14 1)"
+assert "a smaller slowdown passes" 0 $?
+assert_not_contains "a smaller slowdown does not warn" "$out" "WARNING: groups ran"
+assert_not_contains "a run without the warning leaves the summary alone" "$(cat "$sp/summary")" "groups ran"
+
+# An unsharded report is one machine, not a draw of runners.
+awk -F'\t' '$1 == "file"' "$sp"/r?.tsv >"$sp/rows"
+{
+  printf 'planwright-test-timing\t2\tclock=fixture\tjobs=4\tpool=4\n'
+  awk -F'\t' '{ printf "file\t%s\t20\t0\n", $2 }' "$sp/rows"
+  printf 'suite\twall\t100\n'
+} >"$sp/one.tsv"
+out="$(speed_check --report "$sp/one.tsv")"
+assert "an unsharded run on a slow machine passes" 0 $?
+assert_not_contains "an unsharded run is not judged on its machine's speed" "$out" "WARNING: groups ran"
+
+# The speed data missing, cut short or unreadable is red and says so.
+cp "$sp/speeds.tsv" "$sp/speeds.good"
+cp "$sp/durations.tsv" "$sp/durations.good"
+speed_bad() {
+  out="$(speed_run "$mix" 1 1)"
+  assert "$1 fails closed" 2 $?
+  assert_contains "$1 is named" "$out" "$2"
+  cp "$sp/speeds.good" "$sp/speeds.tsv"
+  cp "$sp/durations.good" "$sp/durations.tsv"
+}
+rm -f "$sp/speeds.tsv"
+speed_bad "a missing group speed table" "group speed table not readable"
+sed '$d' "$sp/speeds.good" >"$sp/speeds.tsv"
+speed_bad "a group speed table cut short" "announces 3 runs but lists 2"
+sed 's/1\.3/fast/' "$sp/speeds.good" >"$sp/speeds.tsv"
+speed_bad "a non-numeric group speed" "group speed table is malformed at line 3"
+printf '# only a comment\n' >"$sp/speeds.tsv"
+speed_bad "an empty group speed table" "names no run"
+rm -f "$sp/durations.tsv"
+speed_bad "a missing duration table" "duration table not readable"
+sed '22,$d' "$sp/durations.good" >"$sp/durations.tsv"
+speed_bad "a duration table cut short" "too few of report 5's files"
+sed '21,$d' "$sp/durations.good" >"$sp/durations.tsv"
+speed_bad "a table timing under half of a group" "too few of report 4's files to measure its speed (2 of 6)"
+sed 's/^run	3	.*/run	3	0/' "$sp/speeds.good" >"$sp/speeds.tsv"
+speed_bad "a group speed of zero" "group speed table is malformed at line 5"
+
+# Files the table puts under a second say nothing about the runner's speed.
+sed 's/^\(test-g0-[1-4]\.sh	\).*/\10.1/' "$sp/durations.good" >"$sp/durations.tsv"
+out="$(speed_run "$mix" 1 1)"
+assert "sub-second files do not move a group's speed" 0 $?
+assert_contains "the group keeps its speed" "$out" "groups ran at 1.000x"
+cp "$sp/durations.good" "$sp/durations.tsv"
+
+grep -v suite_slowdown_warn "$sp/budget.yml" >"$sp/budget.new" && mv "$sp/budget.new" "$sp/budget.yml"
+out="$(speed_run "$mix" 1 1)"
+assert "a budget file without the slowdown figure fails closed" 2 $?
+assert_contains "the missing slowdown figure is named" "$out" "suite_slowdown_warn"
+cp "$sp/budget.yml" "$sp/budget.none"
+for limit in 1 fast '1.15\nsuite_slowdown_warn: 1.15'; do
+  { cat "$sp/budget.none" && printf 'suite_slowdown_warn: %b\n' "$limit"; } >"$sp/budget.yml"
+  out="$(speed_run "$mix" 1 1)"
+  assert "a slowdown figure of '$limit' fails closed" 2 $?
+  assert_contains "the bad slowdown figure is named" "$out" "suite_slowdown_warn"
+done
+
+# The committed tables, read by default for the real suite: every file at its
+# table time, on one shard. The budget is a wide one, so that a table refresh
+# cannot fail this.
+write_budget "$sp/wide.yml" 1000 1000 1000
+awk -F'\t' -v tests="$REPO_ROOT/tests" '
+  !/^#/ { t[$1] = $2 }
+  END {
+    printf "planwright-test-timing\t2\tclock=fixture\tjobs=4\tpool=4\tshard=1/1\n"
+    while ((("ls " tests) | getline f) > 0) if (f ~ /\.sh$/) printf "file\t%s\t%s\t0\n", f, (f in t ? t[f] : 5)
+    printf "suite\twall\t100\n"
+  }' "$REPO_ROOT/config/test-durations.tsv" >"$sp/real.tsv"
+out="$(/bin/bash "$CHECKER" --mode ci --budget "$sp/wide.yml" --report "$sp/real.tsv" 2>&1)"
+assert "the committed speed and duration tables are read by default" 0 $?
+assert_contains "the default run divides out the runner's speed" "$out" "as measured"
+
+# ---------------------------------------------------------------------------
 # 9. A suite that discovers zero test files, or does not exist, fails closed:
 #    a report cannot be checked against nothing.
 # ---------------------------------------------------------------------------
@@ -545,6 +697,89 @@ else
 fi
 assert_contains "the ranking states the per-file budget" "$out" "per-file budget 10"
 assert_contains "the ranking states the mean-per-file budget" "$out" "mean-per-file budget 30s"
+
+# ---------------------------------------------------------------------------
+# A slow file the pull request does not change (core-rewrite REQ-G1.4,
+# REQ-G1.19): scripts/retry-slow-tests.sh ran it once more and added what came
+# of it to the report as a `retry` row. It is reported with its first time and
+# that, and fails nothing; a slow file with no such row fails as ever.
+# ---------------------------------------------------------------------------
+retried="$tmp/retried.tsv"
+# write_retried <name>=<first>... -- <name>=<second>...
+write_retried() {
+  rt_first=()
+  while [ "$1" != -- ]; do
+    rt_first+=("$1")
+    shift
+  done
+  shift
+  write_report "$retried" 12 "${rt_first[@]}"
+  for rt_entry in "$@"; do
+    printf 'retry\t%s\t%s\n' "${rt_entry%%=*}" "${rt_entry#*=}" >>"$retried"
+  done
+}
+run_retried() {
+  /bin/bash "$CHECKER" --mode ci --suite "$suite" --budget "$tmp/budget.yml" --report "$retried" 2>&1
+}
+printf 'an earlier step\n' >"$tmp/summary"
+write_retried test-alpha.sh=12 test-beta.sh=1 test-gamma.sh=1 -- test-alpha.sh=4
+out="$(GITHUB_STEP_SUMMARY="$tmp/summary" run_retried)"
+assert "a slow file that ran again does not fail" 0 $?
+assert_contains "both its times are reported" "$out" "test-alpha.sh (12s, then 4s)"
+assert_contains "the run summary has both times" "$(cat "$tmp/summary")" "test-alpha.sh (12s, then 4s)"
+assert_contains "the clean line does not hide it" "$out" "1 over it, not changed by the pull request"
+assert_contains "its second time does not enter the mean" "$out" "mean file time 4.667s over 3 files"
+
+write_retried test-alpha.sh=12 test-beta.sh=1 test-gamma.sh=1 -- test-alpha.sh=13.5
+out="$(run_retried)"
+assert "a second time over the budget does not fail either" 0 $?
+assert_contains "the second slow time is reported" "$out" "test-alpha.sh (12s, then 13.5s)"
+
+# A retry that failed, or could not be run, is named and fails nothing.
+write_retried test-alpha.sh=12 test-beta.sh=11 test-gamma.sh=1 -- test-alpha.sh=failed test-beta.sh=not-run
+: >"$tmp/summary"
+out="$(GITHUB_STEP_SUMMARY="$tmp/summary" run_retried)"
+assert "a retry that failed and one that could not be run fail nothing" 0 $?
+assert_contains "the report names both" "$out" "test-alpha.sh (12s, then failed) test-beta.sh (11s, could not be run again)"
+assert_contains "so does the run summary" "$(cat "$tmp/summary")" "test-alpha.sh (12s, then failed) test-beta.sh (11s, could not be run again)"
+assert_contains "the table marks the one that failed" "$out" "test-alpha.sh  >= per-file budget, failed when run again"
+assert_contains "and the one that could not be run" "$out" "test-beta.sh  >= per-file budget, could not be run again"
+
+write_retried test-alpha.sh=12 test-beta.sh=11 test-gamma.sh=1 -- test-alpha.sh=4
+out="$(run_retried)"
+assert "a slow file that did not run again fails beside one that did" 1 $?
+assert_contains "the failure names the file that did not run again" "$out" "per-file budget of 10s: test-beta.sh (11s)"
+assert_not_contains "the failure does not name the one that did" "$out" "FAIL: file(s) at or over the per-file budget of 10s: test-alpha.sh"
+assert_contains "the one that did is still reported" "$out" "test-alpha.sh (12s, then 4s)"
+
+write_budget "$tmp/budget.yml" 10 4
+write_retried test-alpha.sh=12 test-beta.sh=1 test-gamma.sh=1 -- test-alpha.sh=4
+out="$(run_retried)"
+assert "the mean still fails beside a file that ran again" 1 $?
+write_budget "$tmp/budget.yml" 10 30
+write_report "$tmp/r1.tsv" 20 test-alpha.sh=12 test-beta.sh=2
+printf 'retry\ttest-alpha.sh\t4\n' >>"$tmp/r1.tsv"
+write_report "$tmp/r2.tsv" 8 test-gamma.sh=3
+out="$(run_multi --report "$tmp/r1.tsv" --report "$tmp/r2.tsv")"
+assert "so does the slowest shard" 1 $?
+assert_contains "the failure names the shard alone" "$out" "FAIL: slowest shard wall-clock 20s"
+
+# A retry row the gate cannot place is a report it cannot trust.
+write_retried test-alpha.sh=12 test-beta.sh=1 test-gamma.sh=1 -- test-delta.sh=4
+out="$(run_retried)"
+assert "a retry of a file the report does not hold fails closed" 2 $?
+assert_contains "the message names that file" "$out" "test-delta.sh"
+write_retried test-alpha.sh=12 test-beta.sh=1 test-gamma.sh=1 -- test-alpha.sh=4 test-alpha.sh=5
+run_retried >/dev/null
+assert "a file retried twice fails closed" 2 $?
+write_retried test-alpha.sh=12 test-beta.sh=1 test-gamma.sh=1 -- test-alpha.sh=soon
+run_retried >/dev/null
+assert "a retry with neither a number nor a known word fails closed" 2 $?
+write_report "$tmp/r1.tsv" 5 test-alpha.sh=12 test-beta.sh=2
+write_report "$tmp/r2.tsv" 8 test-gamma.sh=3
+printf 'retry\ttest-alpha.sh\t4\n' >>"$tmp/r2.tsv"
+run_multi --report "$tmp/r1.tsv" --report "$tmp/r2.tsv" >/dev/null
+assert "a retry in another shard's report fails closed" 2 $?
 
 # Argument handling.
 out="$(run_check --mode ci --bogus)"
@@ -692,6 +927,11 @@ gate_script="$(cat "$REPO_ROOT/scripts/ci-check-gate.sh")"
   assert_contains "the check job passes each report as --report" "$check_block" 'set -- "$@" --report "$r"'
   assert_contains "the test job runs one shard of the suite" "$test_block" 'mise run test -- --shard "$SHARD/$SHARDS"'
   assert_contains "the shard count comes from the matrix" "$test_block" 'SHARDS: ${{ strategy.job-total }}'
+  assert_contains "each shard runs slow files the pull request does not change once more" "$test_block" \
+    '/bin/bash scripts/retry-slow-tests.sh --base "origin/$BASE_REF"'
+  assert_contains "the second times join the shard's own report" "$test_block" '--report "$RUNNER_TEMP/timing-report.tsv"'
+  assert_contains "a push to main runs no file again" "$test_block" "if: github.event_name == 'pull_request'"
+  assert_contains "each shard logs its runner's speed" "$test_block" 'run: /bin/sh scripts/ci-runner-speed.sh'
   assert_contains "each shard uploads its timing report" "$test_block" 'name: timing-report-${{ matrix.shard }}'
   assert_contains "the lint job runs every gate but the suite and the core jobs' gates" "$lint_block" "mise run check:non-test"
 }
@@ -700,9 +940,9 @@ gate_script="$(cat "$REPO_ROOT/scripts/ci-check-gate.sh")"
 # 14. The macOS and Alpine suites run sharded like the test job, and `check`
 #     joins them: a failed, cancelled, or skipped Alpine shard fails it on
 #     every run, and a macOS shard or the macOS install smoke on a push to
-#     main, the only event macOS runs on. macOS takes the count the plan
-#     job's choice (four shards on either runner kind); Alpine takes the
-#     planned list.
+#     main, the only event macOS runs on. macOS takes the runner and the
+#     shard list scripts/ci-mac-plan.sh prints; Alpine takes the planned
+#     list.
 # ---------------------------------------------------------------------------
 macos_block="$(job_block macos-suite)"
 smoke_block="$(job_block macos-smoke)"
@@ -725,24 +965,22 @@ alpine_smoke_block="$(job_block alpine-smoke)"
   assert_not_contains "the Alpine install smoke does not wait on the core build" "$alpine_smoke_block" 'core-dist'
   assert_contains "the check job fails unless the Alpine suite passed" "$gate_script" '"${ALPINE_RESULT-}"'
   # tests/test-ci-scripts.sh holds the verdict script to passing only success,
-  # or a cancel by a newer push to main.
+  # or a cancel or skip caused by a newer push to main.
   assert_contains "on a push to main the check job judges the macOS suite and smoke" "$check_block" \
     '/bin/sh scripts/ci-mac-results.sh "macos-suite=$MACOS_SUITE_RESULT"'
   assert_contains "the macOS verdict reads the smoke's result too" "$check_block" \
     '"macos-smoke=$MACOS_SMOKE_RESULT"'
-  assert_contains "the macOS suite runs on a push to main only" "$macos_block" "if: \${{ github.event_name == 'push' }}"
-  assert_contains "the macOS smoke runs on a push to main only" "$smoke_block" "if: \${{ github.event_name == 'push' }}"
+  assert_contains "the macOS suite runs on a push to main only" "$macos_block" "if: \${{ github.event_name == 'push' && needs.plan.outputs.mac_turn != 'superseded' }}"
+  assert_contains "the macOS smoke runs on a push to main only" "$smoke_block" "if: \${{ github.event_name == 'push' && needs.core-dist.outputs.mac_turn != 'superseded' }}"
   assert_contains "the macOS shard list comes from the plan's runner choice" "$macos_block" \
     'shard: ${{ fromJSON(needs.plan.outputs.mac_shards) }}'
   assert_contains "the plan job hands on the macOS runner and its shards" "$plan_block" \
     'mac_shards: ${{ steps.mac.outputs.shards }}'
-  assert_contains "both runner kinds take the same four shards" "$plan_block" \
-    "shards='[1, 2, 3, 4]'"
-  assert_contains "only a push reaches the self-hosted runner" "$plan_block" \
-    'elif [ "$EVENT" = push ]; then'
+  assert_contains "the plan job runs the macOS plan script" "$plan_block" \
+    'run: /bin/sh scripts/ci-mac-plan.sh >>"$GITHUB_OUTPUT"'
+  assert_contains "the macOS plan reads the event" "$plan_block" 'EVENT: ${{ github.event_name }}'
+  assert_contains "the macOS plan reads the repository variable" "$plan_block" 'SWITCH: ${{ vars.PLANWRIGHT_MAC_RUNNER }}'
   assert_not_contains "no pull request is routed to the self-hosted runner" "$plan_block" 'pull_request'
-  assert_contains "the self-hosted runner is opt-in by repository variable" "$plan_block" \
-    'if [ "$SWITCH" != self-hosted ]; then'
   mac_ro="$(printf '%s\n' "$macos_block" | grep '^    runs-on: ')"
   assert_contains "the macOS suite falls back to GitHub's hosted macOS" "$mac_ro" "|| 'macos-latest' }}"
   assert_contains "the macOS smoke runs where the suite does" "$(printf '%s\n' "$smoke_block" | grep '^    runs-on: ')" "$mac_ro"
@@ -772,6 +1010,47 @@ alpine_smoke_block="$(job_block alpine-smoke)"
   assert_contains "the Alpine smoke asserts sed is busybox" "$alpine_smoke_block" \
     'test "$(readlink -f "$(command -v sed)")" = /bin/busybox'
 }
+
+# mac_plan <name> <event> <switch> <runner> <shards>: what the plan script
+# hands $GITHUB_OUTPUT, exiting 0.
+mac_plan() {
+  rc=0
+  got="$(EVENT="$2" SWITCH="$3" GITHUB_REPOSITORY=acme/widgets GITHUB_STEP_SUMMARY="$tmp/mac-summary" \
+    /bin/sh "$REPO_ROOT/scripts/ci-mac-plan.sh" 2>"$tmp/mac-err")" || rc=$?
+  if [ "$rc" -eq 0 ] && [ "$got" = "runner=$4
+shards=$5" ]; then
+    echo "ok: $1"
+  else
+    echo "FAIL: $1 (exit $rc, got '$got'): $(cat "$tmp/mac-err")" >&2
+    failures=$((failures + 1))
+  fi
+}
+ten='[1, 2, 3, 4, 5, 6, 7, 8, 9, 10]'
+mac_plan "a push runs ten shards on hosted macOS" push '' hosted "$ten"
+assert_contains "the run summary names the runner and its shards" "$(cat "$tmp/mac-summary")" \
+  "macOS jobs: hosted runner, $ten shards"
+mac_plan "an unknown runner choice stays on hosted macOS" push offload hosted "$ten"
+mac_plan "only a push reaches the self-hosted runner" pull_request self-hosted hosted "$ten"
+mac_plan "the self-hosted runner takes four shards" push self-hosted self-hosted '[1, 2, 3, 4]'
+
+# mac_plan_fails <name> <summary file> [<arg>]: a plan that cannot be made
+# fails its step and hands on no output.
+mac_plan_fails() {
+  name=$1
+  summary=$2
+  shift 2
+  rc=0
+  got="$(EVENT=push SWITCH='' GITHUB_REPOSITORY=acme/widgets GITHUB_STEP_SUMMARY="$summary" \
+    /bin/sh "$REPO_ROOT/scripts/ci-mac-plan.sh" "$@" 2>"$tmp/mac-err")" || rc=$?
+  if [ "$rc" -ne 0 ] && [ -z "$got" ]; then
+    echo "ok: $name"
+  else
+    echo "FAIL: $name (exit $rc, got '$got'): $(cat "$tmp/mac-err")" >&2
+    failures=$((failures + 1))
+  fi
+}
+mac_plan_fails "a run summary that cannot be written fails the macOS plan" "$tmp/no-such-dir/summary"
+mac_plan_fails "an argument fails the macOS plan" "$tmp/mac-summary" extra
 
 # scripts/refresh-test-durations-ci.sh picks the Linux shard jobs by the
 # `test (shard ` name prefix, so the platform shards are named by their job id.

@@ -90,7 +90,8 @@ command per Bash call** instead:
   `--format`), or use the file-reading tool. Text a command reads on stdin
   comes from a file written with the file-writing tool (`< <file>`), never
   from an `echo` or `printf` pipe. A pipe that carries data one command cannot
-  produce alone, such as the commit-trailer composition, is the one kept form.
+  produce alone is the one kept form; a commit trailer goes to
+  `git commit --trailer`.
 - **Exit status from the result.** The tool result already reports the exit
   code; never append `echo rc=$?` or a similar probe.
 

@@ -1,7 +1,7 @@
 # Fleet Messaging — Tasks
 
 **Status:** Ready
-**Last reviewed:** 2026-10-08
+**Last reviewed:** 2026-12-26
 **Format-version:** 2
 **Execution:** derived — see the status render
 
@@ -402,8 +402,10 @@
   in D-19's words, each seam builds its own launch line after validating
   any caller-supplied extras, so `fleet-dispatch-worktree.sh`'s
   launch-argument pin never sees the profile flag, and the tower
-  command-guard auto-approves planwright's own scripts wholesale, so it
-  never sees the launch either; the seam wiring itself is Task 4's.
+  command-guard sees only the call to the seam's script, never the launch
+  line; the seam wiring itself is Task 4's.
+  *(Amended at amendment 2026-12-26: D-19's words on the tower
+  command-guard.)*
 - **Done when:** `mise run lint:json` passes and a `jq -e` fixture asserts
   `crossSessionInbound == "accept"` and `isolatePeerMachines == true` in
   the worker profile and the same two keys in the tower profile;
@@ -499,8 +501,10 @@
   marker and is addressed by a listing round-trip (D-8, D-14). Names
   validated as data before addressing, path use, or echo. No guard is
   re-scoped for the `--name` or the `--settings` shape: the seams build
-  their own launch lines and the tower command-guard auto-approves
-  planwright's own scripts wholesale (D-19).
+  their own launch lines and the tower command-guard sees only the calls
+  to their scripts (D-19).
+  *(Amended at amendment 2026-12-26: D-19's words on the tower
+  command-guard.)*
 - **Done when:** every derived name passes `orchestrate-relay.sh
   validate-handle` for its rung, the new `stream-json-persistent` and
   `headless-oneshot` arms included (fixture per rung, hostile names

@@ -121,7 +121,10 @@ foreign_loop() { # foreign_loop <mc-watch.sh path>: hand the alpha-watch slot to
 }
 other_install="$tmp/other-install/scripts"
 mkdir -p "$tmp/other-install"
+# shellcheck source=tests/lib/core-shims.sh
+. "$repo_root/tests/lib/core-shims.sh"
 cp -R "$repo_root/scripts" "$other_install" || fail "cannot copy the scripts as another install"
+stage_shell_bodies "$other_install"
 foreign_loop "$other_install/mc-watch.sh"
 mc_run mc-watch.sh pass --program alpha
 expect_out "a live loop from another install is restarted on this runner's own" "updated${tab}alpha-duty${tab}scripts/alpha-watch.sh"
@@ -227,6 +230,7 @@ expect_no_out "is not counted twice toward a failure" "failing${tab}"
 # scripts whose event writer refuses one watcher-failing.
 flaky="$tmp/flaky"
 cp -R "$repo_root/scripts" "$flaky"
+stage_shell_bodies "$flaky"
 mv "$flaky/mc-event.sh" "$flaky/mc-event-real.sh"
 cat >"$flaky/mc-event.sh" <<FLAKY
 #!/bin/bash
@@ -266,7 +270,7 @@ loop_pid=$(rec_pid "$watch_slot")
 kill "$loop_pid" 2>/dev/null
 check "the live loop exits" poll_until --what "the loop's exit" -- pid_gone "$loop_pid"
 # shellcheck disable=SC2016 # the decoy's own script, expanded by it
-/bin/bash -c 'sleep 30 & s=$!; trap "kill \$s; exit" TERM; wait' /x/mc-watch.sh loop --program alpha --slot "$watch_slot" &
+/bin/bash -c 'sleep 600 & s=$!; trap "kill \$s; exit" TERM; wait' /x/mc-watch.sh loop --program alpha --slot "$watch_slot" &
 decoy=$!
 printf '%s\t1\talpha-duty\tscripts/alpha-watch.sh\t5m\tlow\n' "$decoy" >"$wdir/$watch_slot.rec"
 mc_run mc-watch.sh pass --program alpha

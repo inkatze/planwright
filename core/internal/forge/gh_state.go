@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -270,30 +271,104 @@ func (g *GH) CommitPaths(ctx context.Context, repo, sha string) ([]string, error
 	return paths, err
 }
 
+// settingsLayer is the path of a repository's tracked settings layer.
+const settingsLayer = ".claude/planwright.yml"
+
 // SettingsLayer reads the repository's tracked settings layer as the commit
-// ref holds it, nil when it holds none. Only a commit id is asked about, so
-// no tag can answer for a branch of the same name. The forge answers a token
-// that cannot read the repository's contents with the same plain not-found
-// as a missing file, so that answer is none only once the commit's top
-// directory reads.
+// ref holds it, nil when it holds none.
 func (g *GH) SettingsLayer(ctx context.Context, repo, ref string) ([]byte, error) {
-	if err := words(repoName, repo, objectName, ref); err != nil {
+	return g.File(ctx, repo, settingsLayer, ref)
+}
+
+// File reads the file at path as the commit ref holds it, nil when it holds
+// none. Only a commit id is asked about, so no tag can answer for a branch of
+// the same name. The forge answers a token that cannot read the repository's
+// contents with the same plain not-found as a missing file, so that answer is
+// none only once the commit's top directory reads.
+func (g *GH) File(ctx context.Context, repo, path, ref string) ([]byte, error) {
+	if err := words(repoName, repo, filePath, path, objectName, ref); err != nil {
 		return nil, err
 	}
 	out, err := g.run(ctx, nil, "api", "-H", "Accept: application/vnd.github.raw+json",
-		"repos/"+repo+"/contents/.claude/planwright.yml?ref="+url.QueryEscape(ref))
+		"repos/"+repo+"/contents/"+path+"?ref="+url.QueryEscape(ref))
 	switch {
 	case err != nil && strings.Contains(err.Error(), "gh: Not Found (HTTP 404)"):
 		if _, rerr := g.run(ctx, nil, "api", "repos/"+repo+"/contents?ref="+url.QueryEscape(ref)); rerr != nil {
-			return nil, fmt.Errorf("forge: the settings layer was not found and the ref's contents could not be read to confirm it: %w", rerr)
+			return nil, fmt.Errorf("forge: %s was not found and the ref's contents could not be read to confirm it: %w", path, rerr)
 		}
 		return nil, nil
 	case err != nil:
-		return nil, fmt.Errorf("forge: the settings layer could not be read: %w", err)
+		return nil, fmt.Errorf("forge: %s could not be read: %w", path, err)
 	case out == nil:
 		return []byte{}, nil
 	}
 	return out, nil
+}
+
+// CommitsTouching lists the commits in the history of the commit ref that
+// changed the file at path, newest first.
+func (g *GH) CommitsTouching(ctx context.Context, repo, path, ref string) ([]string, error) {
+	if err := words(repoName, repo, filePath, path, objectName, ref); err != nil {
+		return nil, err
+	}
+	var out []string
+	err := g.paginated(ctx, func(page json.RawMessage) error {
+		var cs []struct {
+			SHA string `json:"sha"`
+		}
+		if err := json.Unmarshal(page, &cs); err != nil {
+			return fmt.Errorf("forge: the commits could not be read: %w", err)
+		}
+		for _, c := range cs {
+			if !objectName.MatchString(c.SHA) {
+				return errors.New("forge: the forge's answer names no commit")
+			}
+			out = append(out, c.SHA)
+		}
+		return nil
+	}, "repos/"+repo+"/commits?per_page=100&path="+url.QueryEscape(path)+"&sha="+ref)
+	return out, err
+}
+
+// Merge is a pull request's merge: into which branch, by whom and when, By
+// being empty for an automated account.
+type Merge struct {
+	Base string
+	By   string
+	At   time.Time
+}
+
+// MergeOf reads how a pull request was merged, false when it was not.
+func (g *GH) MergeOf(ctx context.Context, repo, n string) (Merge, bool, error) {
+	if err := words(repoName, repo, number, n); err != nil {
+		return Merge{}, false, err
+	}
+	var j struct {
+		Number   int     `json:"number"`
+		Merged   bool    `json:"merged"`
+		MergedAt *string `json:"merged_at"`
+		MergedBy *struct {
+			Login string `json:"login"`
+			Type  string `json:"type"`
+		} `json:"merged_by"`
+		Base struct {
+			Ref string `json:"ref"`
+		} `json:"base"`
+	}
+	if err := g.get(ctx, &j, "api", "repos/"+repo+"/pulls/"+n); err != nil {
+		return Merge{}, false, err
+	}
+	if strconv.Itoa(j.Number) != n {
+		return Merge{}, false, errors.New("forge: the forge answered for another pull request")
+	}
+	m := Merge{Base: j.Base.Ref, At: forgeTime(j.MergedAt)}
+	if !j.Merged || m.At.IsZero() {
+		return Merge{}, false, nil
+	}
+	if j.MergedBy != nil && j.MergedBy.Type == "User" && !strings.HasSuffix(j.MergedBy.Login, "[bot]") {
+		m.By = j.MergedBy.Login
+	}
+	return m, true, nil
 }
 
 // BranchHead reads the commit a branch's head names, through the branch's

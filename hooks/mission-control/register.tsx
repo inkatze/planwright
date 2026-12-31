@@ -1,7 +1,7 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register, Timer } from 'claude-code'
 
-import type { PanelView } from '../../types'
+import type { PanelCore, PanelDigest, PanelView } from '../../types'
 import { emptyView, handoverReason, isHandle, isProgram, parseDigest, parseInstall, parseWake } from './digest'
 import type { Install } from './digest'
 import { isSettled, restFrame, spriteCells } from './panel-art'
@@ -256,6 +256,17 @@ async function checkInstall($: EngineInterface) {
   if (lasting.install) await lastingFault($, 'install', null)
 }
 
+// The core's lines carry their own time, so those last read stand while a
+// later read fails, said to be from it.
+const keptLines = (now: PanelCore | undefined, last: PanelCore | undefined): PanelCore | undefined =>
+  now && now.lines === null && last ? { ...now, lines: last.lines } : now
+// The pull requests beside them lose the age they were read at, which is no
+// longer theirs.
+const unreadLines = (d: PanelDigest | null): PanelDigest | null =>
+  d?.core
+    ? { ...d, core: { lines: d.core.lines, unread: 'the latest reading failed' }, reviews: d.reviews && { ...d.reviews, age: null } }
+    : d
+
 // One digest read laid into the view.
 async function readDigest($: EngineInterface) {
   if (!ctx) return
@@ -274,8 +285,8 @@ async function readDigest($: EngineInterface) {
   await patch($, x => ({
     ...x,
     digest: digest
-      ? { ...digest, knobs: withKnobs ? { ...(x.digest?.knobs ?? {}), ...digest.knobs } : (x.digest?.knobs ?? {}) }
-      : x.digest,
+      ? { ...digest, core: keptLines(digest.core, x.digest?.core), knobs: withKnobs ? { ...(x.digest?.knobs ?? {}), ...digest.knobs } : (x.digest?.knobs ?? {}) }
+      : unreadLines(x.digest),
     fault: standingFault(),
   }))
 }
