@@ -361,14 +361,20 @@ bad_row row-stopped always
 [ "$RC" = 1 ] && split_runs && ! pane_open "$PANE" && ! row_there "$NAME" && ok "a launch that cannot complete its row stops its session and spares a pane split in" \
   || fail "the launch with no row: rc $RC, $OUT, $ERR"
 case $ERR in *"left $WIN open"*) ok "and names the window" ;; *) fail "the launch with no row said nothing of the window: $ERR" ;; esac
-spared "and a later retire of that name releases its row and spares the pane" "$NAME"
+[ ! -e "$fleet/dispatch-markers/$WIN" ] && ok "and leaves no fleet record to hold a later row of that name" || fail "the launch with no row left its fleet record"
+"$T" kill-pane -t "$SPLIT_PANE"
 
 chmod 500 "$fleet/mission-control/sessions"
 if hermetic_access_denied w "$fleet/mission-control/sessions"; then
   chmod 700 "$fleet/mission-control/sessions"
   bad_row row-stuck stuck
   [ "$RC" = 1 ] && split_runs && ! pane_open "$PANE" && row_there "$NAME" || fail "fixture: the stuck launch: rc $RC, $OUT, $ERR"
-  spared "as does the retire of a row that launch could not remove" "$NAME"
+  # The state a spared call below starts from, so its retires stand for this one's.
+  [ "$(row_field "$NAME" handle)$(row_field "$NAME" server)$(row_field "$NAME" pane)" = --- ] && [ ! -e "$fleet/dispatch-markers/$WIN" ] \
+    && ok "a row that launch could not remove records no window, server or pane, and no fleet record is left" \
+    || fail "the stuck launch left the row $(cat "$(rowfile "$NAME")") and $(ls "$fleet/dispatch-markers")"
+  "$T" kill-pane -t "$SPLIT_PANE"
+  rm -f "$(rowfile "$NAME")"
 else
   chmod 700 "$fleet/mission-control/sessions"
   ok "skip: mode 500 does not stop this user removing a row, so no launch met one it could not remove"
