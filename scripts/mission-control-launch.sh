@@ -1424,6 +1424,12 @@ cmd_launch() {
   private_dir "$FH/mission-control"
   private_dir "$REG"
   private_dir "$LAUNCHES"
+  # A home that could not be looked into reads as one the core decides in, and
+  # is open by now. The core leaves its mark where it does decide.
+  if [ "$core_decides" = 1 ] && [ ! -e "$FH/mission-control/launch-check-live" ] && [ ! -L "$FH/mission-control/launch-check-live" ] \
+    && ! launch_core_decides; then
+    die "refusing to launch $name: the core's launch check was to decide this launch when it was first asked, and does not decide launches here now; launch again" 4
+  fi
   row="$REG/$name"
   ldir="$LAUNCHES/$name"
   owner="mission-control:$program"

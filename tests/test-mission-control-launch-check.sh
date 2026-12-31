@@ -39,7 +39,11 @@ case ${1-} in
     [ "$2" != observe ] || printf '%s\n' "$*" >>"$CORE_STUB/compared"
     pwd -P >>"$CORE_STUB/$2.dir"
     printf '%s\n' "$2 ${PLANWRIGHT_CORE_NO_FETCH-unset}" >>"$CORE_STUB/nofetch"
-    [ ! -f "$CORE_STUB/$2" ] || cat "$CORE_STUB/$2"
+    a=$CORE_STUB/$2
+    if [ -f "$a.then" ]; then
+      if [ -f "$a.once" ]; then a=$a.then; else : >"$a.once"; fi
+    fi
+    [ ! -f "$a" ] || cat "$a"
     [ ! -f "$CORE_STUB/$2.err" ] || cat "$CORE_STUB/$2.err" >&2
     n=0
     while [ -e "$CORE_STUB/$2.hold" ] && [ "$n" -lt 600 ]; do
@@ -351,6 +355,34 @@ core deciding "$OFF"
 try home-late-off
 launched && [ ! -e "$CORE_STUB/home.fail" ] && ok "off: such a launch goes on" || fail "off, a late fleet home: exit $RC: $ERR"
 mv "$tree/scripts/fleet-state.real" "$tree/scripts/fleet-state.sh"
+
+# The home cannot be looked into when the core is first asked, and the launch
+# opens it. then_says <answer> is what the core says from then on.
+then_says() {
+  rm -f "$CORE_STUB/deciding.once"
+  printf '%s' "$1" >"$CORE_STUB/deciding.then"
+}
+asked_who() { grep -c '^launch-check deciding ' "$CORE_STUB/log"; }
+core deciding "$LIVE"
+core admit "admitted
+"
+rm -f "$mark"
+for answer in off none; do
+  if [ "$answer" = off ]; then then_says "$OFF"; else then_says ""; fi
+  chmod 000 "$fleet/mission-control"
+  try home-opened
+  chmod 700 "$fleet/mission-control"
+  refused && ok "a home opened since: a core that no longer decides refuses the launch (answer: $answer)" || fail "a home opened since (answer: $answer): exit $RC: $ERR"
+  case $ERR in *"launch again"*) ok "and it may be made again" ;; *) fail "a home opened since: $ERR" ;; esac
+  case $LOG in *"launch-check admit "*) fail "a home opened since: the core was asked to admit" ;; *) ok "and the core is not asked to admit it" ;; esac
+done
+rm -f "$CORE_STUB/deciding.then" "$CORE_STUB/deciding.once"
+try home-unmarked
+launched && [ "$(asked_who)" = 2 ] && ok "live, with no mark in the home, the core is asked twice and decides" || fail "live, no mark: exit $RC, asked $(asked_who): $ERR"
+: >"$mark"
+try home-marked
+launched && [ "$(asked_who)" = 1 ] && ok "live, with the mark there, it is asked once" || fail "live, marked: exit $RC, asked $(asked_who): $ERR"
+rm -f "$mark"
 
 # Read last, when a comparison behind any launch above has long been asked for.
 twice=$(sed 's/.* --name \([^ ]*\) .*/\1/' "$CORE_STUB/compared" | sort | uniq -d)
