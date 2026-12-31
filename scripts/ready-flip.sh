@@ -103,15 +103,15 @@
 #                     planwright/pre-spec-ready-flip statuses excluded; a host
 #                     read that fails is retried within the same bound. Where
 #                     the head's workflows run the PR-Agent image, that green
-#                     includes a finished PR-Agent run on the head: the review
-#                     runs on the draft, on a review request or the
-#                     bot-review label, and the flip waits for it
-#                     (docs/CONTRIBUTING.md, *The bot review*), unless cubic
-#                     reviewed the head (scripts/cubic-review.jq; a review
-#                     list that cannot be read never counts).
-#                     A skipped run counts only with its opt-out (the
-#                     skip-pr-agent label, a dependabot author or a head
-#                     from another repository); any other skip ran no review
+#                     includes a finished PR-Agent check on the head, or
+#                     cubic's review of it, as scripts/bot-review.sh judges
+#                     them: the review runs on the draft, on a review request
+#                     or the bot-review label, and the flip waits for it
+#                     (docs/CONTRIBUTING.md, *The bot review*). A run started
+#                     by a comment leaves its check on another commit, so it
+#                     counts for scripts/mc-readiness.sh and not here: start
+#                     one that leaves a check on the head. A failed evidence
+#                     read is no review
 #   ready-guard       scripts/ready-guard.sh defers `gh pr ready <n>`: the
 #                     shipped currency and mergeability floor, called directly
 #                     because the flip runs below any hook
@@ -199,11 +199,12 @@ CHECK_RUNS_JQ=$(cat -- "$SCRIPTS/check-runs.jq" 2>/dev/null) || {
   exit 2
 }
 readonly CHECK_RUNS_JQ
-CUBIC_REVIEW_JQ=$(cat -- "$SCRIPTS/cubic-review.jq" 2>/dev/null) || {
-  printf '%s\n' "ready-flip.sh: cubic-review.jq is missing or unreadable (broken install)" >&2
-  exit 2
-}
-readonly CUBIC_REVIEW_JQ
+for part in bot-review.sh cubic-review.jq; do
+  [ -f "$SCRIPTS/$part" ] && [ -r "$SCRIPTS/$part" ] || {
+    printf '%s\n' "ready-flip.sh: $part is missing or unreadable (broken install)" >&2
+    exit 2
+  }
+done
 BASE_STATE_CHECKS=$(/bin/sh "$SCRIPTS/base-state-checks.sh" 2>/dev/null) || BASE_STATE_CHECKS='[]'
 readonly BASE_STATE_CHECKS=${BASE_STATE_CHECKS:-[]}
 
@@ -820,9 +821,16 @@ park_only() {
   [ "$(strip_section "$SCRATCH/pa")" = "$(strip_section "$SCRATCH/pb")" ]
 }
 
+# Why review-converged failed, where the core is told more than that it did:
+# unread (the step records could not be read, so there is no result to
+# compare) or, for a flight, moved@<reviewed head>..<head> (nothing is wrong
+# but the commits between).
+REVIEW_WHY=''
 pred_review() {
   local rec rh bad run c lim n=0
+  REVIEW_WHY=''
   if ! /bin/sh "$SCRIPTS/step-record.sh" --worktree "$WT" list >"$SCRATCH/records" 2>/dev/null; then
+    REVIEW_WHY=unread
     set_pred review-converged fail 'the step records could not be read'
     return
   fi
@@ -879,6 +887,7 @@ pred_review() {
       return
       ;;
     *)
+      REVIEW_WHY=unread
       set_pred review-converged fail 'the step records could not be read'
       return
       ;;
@@ -890,6 +899,7 @@ pred_review() {
   fi
   for c in $(git rev-list "$rh..$HEAD_SHA" 2>/dev/null); do
     if [ "$FLIGHT" = 1 ]; then
+      REVIEW_WHY=moved@$rh..$HEAD_SHA
       set_pred review-converged fail "the head has commits since the reviewed head ${rh:0:12}"
       return
     fi
@@ -904,7 +914,8 @@ pred_review() {
 
 # Judges the latest run of each check context (scripts/check-runs.jq, which
 # pred_ci prepends), over a list rollup_whole has found whole. Takes
-# --argjson ex, base_state and bot (whether a finished PR-Agent run is owed).
+# --argjson ex and base_state. Whether a bot reviewed the head is
+# bot_reviewed's, never this program's.
 # shellcheck disable=SC2016
 ROLLUP_JQ='
   if ((.statusCheckRollup // []) | type) != "array" then empty else
@@ -918,14 +929,9 @@ ROLLUP_JQ='
          elif (.conclusion == "NEUTRAL" or .conclusion == "SKIPPED") then "neutral" else "failing" end)
       end ] as $v
   | ([(.statusCheckRollup // []) | bypassed_check_runs[] | (.name // "-" | tostring)] | join(", ")) as $bypass
-  | pr_agent_optout as $optout
-  | any((.statusCheckRollup // []) | latest_check_runs[];
-      .__typename == "CheckRun" and ((.name // "") | test("^PR-Agent( |$)")) and .status == "COMPLETED"
-      and (.conclusion != "SKIPPED" or $optout)) as $reviewed
   | if any($v[]; . == "failing") then "failing"
     elif any($v[]; startswith("pending")) then
       "pending " + ([$v[] | select(startswith("pending ")) | ltrimstr("pending ")] | join(", "))
-    elif $bot and ($reviewed | not) then "unreviewed"
     elif any($v[]; . == "green") then "green \([$v[] | select(. == "green")] | length)|\($bypass)"
     else "none" end end'
 
@@ -940,13 +946,34 @@ gh_read_secs() {
   printf '%s' "$secs"
 }
 
-# cubic_reviewed_head: whether cubic reviewed the pinned head, which spares it
-# the PR-Agent run (scripts/cubic-review.jq). A failed or timed-out read
-# answers no.
-cubic_reviewed_head() {
-  local commits
-  commits=$(/bin/sh "$SCRIPTS/bounded-run.sh" -k 2 "$(gh_read_secs)" gh api --paginate "repos/{owner}/{repo}/pulls/$PR/reviews?per_page=100" --jq "$CUBIC_REVIEW_JQ cubic_reviewed_commits" 2>/dev/null </dev/null) || return 1
-  printf '%s\n' "$commits" | grep -qx -- "$HEAD_SHA"
+# bot_reviewed <pr view json> <starts>: whether scripts/bot-review.sh finds a
+# bot review of the pinned head, asked over the checks first, so a review they
+# show costs no further read, then with cubic's reviews. Runs started by a
+# comment are never read here: their check is on no head of the pull request,
+# and a flip waits for one that is. When not, BOT_WHY and BOT_ADVICE say why and
+# what starts one, and BOT_READ is 1 once it read more than the checks. Only an
+# exit 0 whose first line says reviewed is a review, as a broken install can
+# exit 0 with nothing said.
+BOT_WHY='' BOT_ADVICE='' BOT_READ=0
+bot_reviewed() {
+  local said rows="$SCRATCH/bot-review"
+  BOT_WHY='' BOT_ADVICE='request a review (scripts/request-reviewer.sh)' BOT_READ=0
+  { printf 'head\t%s\nrequire\tpr-agent\t%s\n' "$HEAD_SHA" "$2" \
+    && printf '%s' "$1" | jq -r --argjson base_state "$BASE_STATE_CHECKS" "$CHECK_RUNS_JQ
+bot_review_rows" 2>/dev/null; } >"$rows" || return 1
+  if said=$(/bin/bash "$SCRIPTS/bot-review.sh" judge --evidence "$rows" 2>/dev/null) && [[ $said == reviewed$'\t'* ]]; then
+    return 0
+  fi
+  BOT_READ=1
+  /bin/bash "$SCRIPTS/bot-review.sh" read --repo '{owner}/{repo}' --pr "$PR" --head "$HEAD_SHA" \
+    --only cubic --read-seconds "$(gh_read_secs)" >>"$rows" 2>/dev/null || return 1
+  if said=$(/bin/bash "$SCRIPTS/bot-review.sh" judge --evidence "$rows" 2>/dev/null) && [[ $said == reviewed$'\t'* ]]; then
+    return 0
+  fi
+  BOT_WHY=$(sanitize_printable "$(printf '%s\n' "$said" | awk -F '\t' '$1 == "unreviewed" { print $2; exit }')" '')
+  said=$(printf '%s\n' "$said" | awk -F '\t' '$1 == "advice" { print $2; exit }')
+  [ -z "$said" ] || BOT_ADVICE=$said
+  return 1
 }
 
 # rollup_whole <pr view json> — whether its check list is the head's whole
@@ -968,54 +995,103 @@ rollup_whole() {
   [ "$total" = "$n" ]
 }
 
+# read_view: the pull request as pred_ci judges it.
+read_view() { gh pr view "$PR" --json headRefOid,statusCheckRollup,labels,author,isCrossRepository,url 2>/dev/null; }
+
+# rollup_verdict <pr view json>: ROLLUP_JQ's word on its checks, `truncated`
+# for a list that is not the head's whole one, nothing when it cannot be read.
+rollup_verdict() {
+  if ! rollup_whole "$1"; then
+    printf '%s\n' truncated
+    return
+  fi
+  printf '%s' "$1" | jq -r --argjson ex "$EXCLUDED_CONTEXTS" --argjson base_state "$BASE_STATE_CHECKS" "$CHECK_RUNS_JQ
+$ROLLUP_JQ" 2>/dev/null
+}
+
 # Set when the host keeps reporting another head: someone else moved the
 # branch, so a park could not be pushed on top of it and none is attempted.
 HEAD_MOVED=0
 # The last rollup verdict's first word, for the core's shadow comparison.
 CI_VERDICT=''
+
+# view_head <pr view json>: the head it names, nothing when it names none.
+view_head() { printf '%s' "$1" | jq -r '.headRefOid // empty' 2>/dev/null; }
+
+# settle_head: pred_ci's raw names another head, its oid. Goes through the
+# lag-tolerant re-read and leaves both at a fresh read when the host only
+# lagged; 1 when the other head persists, a branch someone else moved.
+settle_head() {
+  pr_head_pinned
+  case $? in
+    0) raw=$(read_view) || raw='' ;;
+    1)
+      HEAD_MOVED=1 CI_VERDICT=''
+      set_pred ci-rollup fail "the PR head is $(printf '%s' "${oid:0:12}" | tr -cd '0-9a-f'), not the pinned head ${HEAD_SHA:0:12}"
+      return 1
+      ;;
+    *) ;; # unreadable: the stale read stands and the attempt counts as not settled
+  esac
+  oid=$(view_head "$raw") || oid=''
+}
+
+# verdict_after_review: pred_ci's verdict from a read made after the review's,
+# as a check can turn red while that one is read. A read that settles nothing
+# is made again a few times, so one failure does not refuse the head, and the
+# checks read before the review never stand in for it. 1 as settle_head's.
+verdict_after_review() {
+  local i=0
+  while [ "$i" -lt "$LOOKUP_ATTEMPTS" ]; do
+    [ "$i" = 0 ] || nap
+    i=$((i + 1))
+    raw=$(read_view) || raw=''
+    oid=$(view_head "$raw") || oid=''
+    [ -z "$oid" ] || [ "$oid" = "$HEAD_SHA" ] || settle_head || return
+    if [ "$oid" = "$HEAD_SHA" ]; then
+      verdict=$(rollup_verdict "$raw") || verdict=''
+    else
+      verdict=${oid:+moved}
+    fi
+    case $verdict in '' | moved | truncated) ;; *) break ;; esac
+  done
+  return 0
+}
+
 pred_ci() {
-  local i=0 raw oid verdict bypass greens last='the check rollup could not be read' deadline=$((SECONDS + WAIT_SECS)) bot=false
+  local i=0 raw oid verdict bypass greens last='the check rollup could not be read' deadline=$((SECONDS + WAIT_SECS)) bot=false file starts=-
   # The pinned head's own workflows decide, as the readiness check's do. Only
   # a clean no-match (exit 1) drops the wait: an unreadable tree keeps it.
   git grep -qE '^[^#]*pragent/pr-agent' "$HEAD_SHA" -- '.github/workflows/*.yml' 2>/dev/null
-  [ "$?" = 1 ] || bot=true
+  if [ "$?" != 1 ]; then
+    bot=true
+    # Plain names, whatever the user's git settings, so each reads back.
+    starts=$(git -c core.quotePath=false grep --no-color -lE '^[^#]*pragent/pr-agent' "$HEAD_SHA" -- '.github/workflows/*.yml' 2>/dev/null \
+      | while IFS= read -r file; do git show "$file" 2>/dev/null; done \
+      | /bin/bash "$SCRIPTS/bot-review.sh" starts 2>/dev/null) || starts=-
+  fi
   # The read count bounds the wait, and so does the clock: every nap here ends
-  # by the deadline, so only a head re-read, which naps on its own, can
-  # overrun it, by that re-read's pauses.
+  # by the deadline. A re-read that naps on its own can overrun it by its
+  # pauses, and a read of the bot-review evidence by that read's own bound.
   while :; do
     i=$((i + 1))
-    raw=$(gh pr view "$PR" --json headRefOid,statusCheckRollup,labels,author,isCrossRepository,url 2>/dev/null) || raw=''
-    if [ -n "$raw" ] && oid=$(printf '%s' "$raw" | jq -r '.headRefOid // empty' 2>/dev/null) && [ -n "$oid" ]; then
-      # Another head goes through the lag-tolerant re-read; one that persists
-      # is a branch someone else moved.
-      if [ "$oid" != "$HEAD_SHA" ]; then
-        pr_head_pinned
-        case $? in
-          0) raw=$(gh pr view "$PR" --json headRefOid,statusCheckRollup,labels,author,isCrossRepository,url 2>/dev/null) || raw='' ;;
-          1)
-            HEAD_MOVED=1
-            set_pred ci-rollup fail "the PR head is $(printf '%s' "${oid:0:12}" | tr -cd '0-9a-f'), not the pinned head ${HEAD_SHA:0:12}"
-            return
-            ;;
-          *) ;; # unreadable: the stale read stands and the attempt counts as not settled
-        esac
-        oid=$(printf '%s' "$raw" | jq -r '.headRefOid // empty' 2>/dev/null) || oid=''
-      fi
+    raw=$(read_view) || raw=''
+    if [ -n "$raw" ] && oid=$(view_head "$raw") && [ -n "$oid" ]; then
+      [ "$oid" = "$HEAD_SHA" ] || settle_head || return
       if [ -z "$oid" ]; then
         verdict=''
       elif [ "$oid" != "$HEAD_SHA" ]; then
         verdict=moved
-        last="the PR head did not settle on the pinned head ${HEAD_SHA:0:12}"
-      elif ! rollup_whole "$raw"; then
-        verdict=truncated
       else
-        verdict=$(printf '%s' "$raw" | jq -r --argjson ex "$EXCLUDED_CONTEXTS" --argjson base_state "$BASE_STATE_CHECKS" --argjson bot "$bot" "$CHECK_RUNS_JQ
-$ROLLUP_JQ" 2>/dev/null) || verdict=''
-        if [ "$verdict" = unreviewed ] && cubic_reviewed_head; then
-          bot=false
-          verdict=$(printf '%s' "$raw" | jq -r --argjson ex "$EXCLUDED_CONTEXTS" --argjson base_state "$BASE_STATE_CHECKS" --argjson bot "$bot" "$CHECK_RUNS_JQ
-$ROLLUP_JQ" 2>/dev/null) || verdict=''
-        fi
+        verdict=$(rollup_verdict "$raw") || verdict=''
+        case $bot:$verdict in
+          true:green\ * | true:none)
+            if ! bot_reviewed "$raw" "$starts"; then
+              verdict=unreviewed
+            elif [ "$BOT_READ" = 1 ]; then
+              verdict_after_review || return
+            fi
+            ;;
+        esac
       fi
       CI_VERDICT=${verdict%% *}
       case $verdict in
@@ -1034,10 +1110,10 @@ $ROLLUP_JQ" 2>/dev/null) || verdict=''
         # A check registering between the two reads, or a failed count read,
         # clears on a later read, so it is waited on like an unread rollup.
         truncated) last="the check list on ${HEAD_SHA:0:12} could not be read whole (100 or more entries, and GitHub's count of them did not match or could not be read), so a check past the part read is unknown" ;;
-        moved) ;;
+        moved) last="the PR head did not settle on the pinned head ${HEAD_SHA:0:12}" ;;
         pending\ *) last="checks still pending: ${verdict#pending }" ;;
         # Waited on like a pending check: a request already made shows up.
-        unreviewed) last="no PR-Agent run has finished on ${HEAD_SHA:0:12}; request a review (scripts/request-reviewer.sh) on the draft and flip once its run finishes" ;;
+        unreviewed) last="no PR-Agent run has finished on ${HEAD_SHA:0:12}${BOT_WHY:+ ($BOT_WHY)}; one started by a comment leaves no check there, so it does not count; $BOT_ADVICE on the draft and flip once its run finishes" ;;
         none) last='no check has reported a success' ;;
         *) last='the check rollup could not be read' ;;
       esac
@@ -1128,6 +1204,37 @@ pred_result() {
   done
 }
 
+# ci_field <CI_VERDICT>: the rollup as the core's ci field, empty for one that
+# was not read. A missing PR-Agent run is the shell's own rule, not the core's.
+ci_field() {
+  case $1 in
+    green | unreviewed) printf 'pass' ;;
+    failing | pending | none) printf 'fail' ;;
+  esac
+}
+
+# ask_core <cadence> <ci> [--reread]: the core's answer, an empty result not
+# sent. Never barred from fetching, whatever the caller inherited: the
+# launcher fetches only with no verified core on the host, the one case the
+# store, and a live switch in it, cannot otherwise be read.
+ask_core() {
+  local args=()
+  [ -z "$1" ] || args+=(--field "cadence=$1")
+  [ -z "$2" ] || args+=(--field "ci=$2")
+  [ -z "${3:-}" ] || args+=("$3")
+  unset PLANWRIGHT_CORE_NO_FETCH
+  "$SCRIPTS/../libexec/planwright" readiness judge --repo "$REPO_SLUG" --pr "$PR" ${args[@]+"${args[@]}"} 2>"$SCRATCH/core.err" </dev/null
+}
+
+# reread_ci: the rollup read once more, as the ci field, or `moved` when the
+# pull request is on another head by now. It runs in a subshell of its caller,
+# so no predicate of the evaluation changes.
+reread_ci() {
+  CI_VERDICT='' HEAD_MOVED=0 ATTEMPTS=1 POLL=0
+  pred_ci
+  if [ "$HEAD_MOVED" = 1 ]; then printf 'moved'; else ci_field "$CI_VERDICT"; fi
+}
+
 # pred_core — the core's readiness computation, asked with the shell's own
 # results on the fields both judge. While it has never decided in this
 # checkout (no mark under the git directory) nothing it answers short of a
@@ -1135,7 +1242,7 @@ pred_result() {
 # that cannot run is a failure.
 CORE_DEFECTS=''
 pred_core() {
-  local common mark=0 out rc args=() ci='' first verdict cond why
+  local common mark=0 out rc cadence ci='' first verdict cond why fresh
   common=$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || common=''
   # Any entry is the mark, a dangling link included, as the core reads it,
   # and a mark directory that cannot be searched may hold one.
@@ -1143,26 +1250,33 @@ pred_core() {
     || { [ -d "$common/planwright-core" ] && [ ! -x "$common/planwright-core" ]; }; }; then
     mark=1
   fi
-  case $(pred_result review-converged) in pass | fail) args+=(--field "cadence=$(pred_result review-converged)") ;; esac
-  case $CI_VERDICT in
-    # A missing PR-Agent run is the shell's own rule, not the core's.
-    green | unreviewed) ci=pass ;;
-    failing | pending | none) ci=fail ;;
-  esac
-  [ "$(pred_result ci-rollup)" = skip ] || [ -z "$ci" ] || args+=(--field "ci=$ci")
+  cadence=$(pred_result review-converged)
+  case $REVIEW_WHY in unread) cadence='' ;; moved@*) cadence=$REVIEW_WHY ;; esac
+  [ "$(pred_result ci-rollup)" = skip ] || ci=$(ci_field "$CI_VERDICT")
   out='' rc=1
   if [ -n "$REPO_SLUG" ] && [ -x "$SCRIPTS/../libexec/planwright" ]; then
-    # Never barred from fetching, whatever the caller inherited: the launcher
-    # fetches only with no verified core on the host, the one case the
-    # store, and a live switch in it, cannot otherwise be read.
-    out=$(
-      unset PLANWRIGHT_CORE_NO_FETCH
-      "$SCRIPTS/../libexec/planwright" readiness judge --repo "$REPO_SLUG" --pr "$PR" ${args[@]+"${args[@]}"} 2>"$SCRATCH/core.err" </dev/null
-    )
+    out=$(ask_core "$cadence" "$ci" ${ci:+--reread})
     rc=$?
+    # A core that knows neither the flag nor a moved cadence refuses the call
+    # as a usage error before it reads its switch, which may be live: it is
+    # asked again in the form every core with this verb knows.
+    case $rc:$ci:$cadence in
+      2:?*:* | 2::moved@*)
+        case $cadence in moved@*) cadence=fail ;; esac
+        out=$(ask_core "$cadence" "$ci")
+        rc=$?
+        ;;
+    esac
   fi
   first=${out%%$'\n'*}
   if [ "$rc" = 0 ] && [ "$first" = "switch"$'\t'"off" ]; then
+    # A check that finished between the two reads is no difference, so the
+    # core compares a second reading, and none once the head has moved. The
+    # switch was read as off, so whatever this call answers decides nothing.
+    if [ "$out" = "$first"$'\n'"again"$'\t'"ci" ]; then
+      fresh=$(reread_ci 2>/dev/null)
+      [ "$fresh" = moved ] || (ask_core "$cadence" "${fresh:-$ci}") >/dev/null
+    fi
     return
   fi
   if [ "$rc" != 0 ] || [ "$first" != "switch"$'\t'"live" ]; then

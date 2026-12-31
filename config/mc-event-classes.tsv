@@ -69,3 +69,4 @@ launch-input-unreadable	act
 session-reparented	routine
 worker-handover-due	routine
 worker-retired-idle	routine
+worker-retire-held	routine

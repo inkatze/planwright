@@ -1104,7 +1104,8 @@ worker_hook_exclude:
 # `mix test <path>...; mix format --check-formatted`. Resolved once into the
 # worker's session record at launch from the primary checkout, like the
 # policy; a malformed declaration is dropped alone. Empty declares none;
-# worker_stack_checks may still add the detected stack's own.
+# worker_stack_checks may still add the detected stack's own, and
+# full_suite_command the one line that starts the full suite.
 worker_check_commands:
 
 # Whether a dispatched worker also runs its repository's routine test, lint
@@ -1112,8 +1113,18 @@ worker_check_commands:
 # config/guard-catalog.yaml's worker_checks names for each stack the builder
 # detects in the primary checkout's tracked files, added after
 # worker_check_commands' declarations in the worker's session record at launch
-# and held to the same rules. false keeps only the declared ones.
+# and held to the same rules. false adds none of them.
 worker_stack_checks: true
+
+# The repository's one full suite command, as plain words (for example
+# `make check`). When set, the launcher declares the one line /execute-task
+# starts it with, so a dispatched worker starts it without a prompt; where the
+# command prompts without this option, setting it is a new permission. Set it
+# in the repository's own .claude/planwright.yml or
+# .claude/planwright.local.yml: a value set only in the adopter layer is
+# refused. Empty is off, and /execute-task starts the command it derives.
+# docs/options-reference.md has the rules.
+full_suite_command:
 
 # How many days a worker's audit log of allow decisions is kept under the
 # fleet home's allow-audit directory. The guard only appends; each worker
@@ -1188,6 +1199,26 @@ mission_control_escalation_window: 15m
 # none to go straight to the operator. A program never escalates to itself,
 # and a hub whose holder does not read live counts as none.
 mission_control_escalation_hub: hub
+# What the request ledger shows the operator of an ask's outcome: the longest
+# item, in characters, and how many between two of their messages. The core
+# reads these and the four below from the core and adopter layers alone.
+outcome_item_max_chars: 600
+outcome_items_per_message: 3
+# How long a request may stay open before it is raised and pushed to the
+# operator, whatever its work; while any stays overdue, one push for its
+# program follows each further window.
+request_overdue_window: 1d
+# What the core does at the end of a turn that leaves a request it received
+# open: shadow records it, enforce holds the turn's end once, naming them.
+request_turn_end_hold: shadow
+# What the core does when a program's next mission control takes its name
+# with an open request or commitment it has not acknowledged: shadow records
+# it, enforce refuses the take, naming them.
+request_handover_refusal: shadow
+# How long a session's prompt cache lives: a worker that would wait longer
+# ends, and another goes on from a generated brief. Measured in
+# docs/research/token-spend-2026-11.md.
+prompt_cache_lifetime: 1h
 # The ignored audit files scripts/mc-reclaim.sh copies into the program
 # home's reclaim folder before a worktree goes: worktree-relative paths, a
 # `*` allowed in the last component, a directory taken whole.
@@ -1213,7 +1244,9 @@ mission_control_panel_mascot: animated
 # raises its handover, the completed-wake count that stands in where the
 # harness measures no context (a wake is one duty trigger or one operator
 # turn), and the compaction count that raises it whichever of the two
-# applies.
+# applies. What a turn costs at each context size, and what a handover costs,
+# are measured in docs/research/token-spend-2026-11.md, which finds 20 percent
+# of a 1M window the cheaper trigger.
 mission_control_handover_context: 40
 mission_control_handover_wakes: 150
 mission_control_handover_compactions: 2
@@ -1418,7 +1451,8 @@ core_events_max_age: 7d
 # The most rows each of those tables keeps, whatever their age, except a
 # pending prompt or one still in an inbox: about twice the prompts one busy
 # host had recorded when this was set. A difference a live switch's trial
-# excused is kept past this limit and the first one.
+# excused is kept past this limit and the first one, an item that raised a
+# request or a follow-up still open past this limit and the second.
 core_retention_max_rows: 200000
 # The collection of dead work (docs/core-rewrite/sessions.md): how often the
 # core looks for workers whose work is proven dead, after how many looks a

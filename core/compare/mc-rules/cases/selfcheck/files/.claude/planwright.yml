@@ -1,0 +1,4 @@
+# A fixture program for the rule store.
+mission_control_programs: [alpha]
+program_alpha_repositories: [~/work]
+program_alpha_spec_root: ~/work/specs

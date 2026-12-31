@@ -755,7 +755,9 @@ planwright root that is a git checkout only when a commit holds it with the
 same bytes (`scripts/worker-command-guard.sh`, `committed_blob`), and so is a
 declared command step whose location lies in a git checkout, the repository
 or another (`declared_location_ok`); an install copy, which is no checkout of
-its own, is trusted by location. Inside the worktree the session record
+its own, is trusted by location, except that of the session recorder's calls
+(`worker-session-record.sh`) only `path <worktree>` is approved, from any
+copy. Inside the worktree the session record
 names, that commit is the base: the merge base of HEAD and the record's
 `pr_base` remote-tracking ref (`trusted_rev`), since the worker can commit
 there and the guard never sees what a script runs. `pr_base` is the
@@ -841,7 +843,11 @@ What still runs code a worker wrote without a prompt:
   machine-local overlay entry superseding a catalog entry drops that entry's
   commands, as does a repo-tracked one without its own `worker_checks`; a
   repo-tracked one with its own replaces that entry's list. A stack spread
-  over several entries keeps the commands of each one left unsuperseded.
+  over several entries keeps the commands of each one left unsuperseded. The
+  one suite command a repository names in `full_suite_command` is a check
+  command too: the launcher declares the line that starts it, the installed
+  starter and suite runner with the named words, and the `deny` block is
+  matched against that line, not against the command inside it.
 - **What a trusted script reaches.** The guard checks the script it runs,
   not a path it is handed, a sibling it sources or calls, or a test file it
   globs, any of which a worker may have written or edited. A declared step

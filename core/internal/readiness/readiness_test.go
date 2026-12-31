@@ -66,7 +66,7 @@ func ready() Input {
 		},
 		Whole: true,
 	}
-	return Input{State: st, Runs: []store.StepRun{converged("000001", headC)}}
+	return Input{State: st, Runs: []store.StepRun{converged("000001", headC)}, Config: Config{SpecRoot: "specs"}}
 }
 
 func TestAReadyInputIsReady(t *testing.T) {
@@ -358,7 +358,17 @@ func TestTheCadenceIsReadFromTheStoresRecords(t *testing.T) {
 		"only bookkeeping since": {func(in *Input) {
 			in.Runs = []store.StepRun{converged("000001", headB)}
 			in.State.Commits[2].Paths = []string{"specs/core-rewrite/tasks.md"}
+			in.Parks = map[string]bool{headC: true}
 		}, true, "1 bookkeeping commit"},
+		"a ledger changed elsewhere since": {func(in *Input) {
+			in.Runs = []store.StepRun{converged("000001", headB)}
+			in.State.Commits[2].Paths = []string{"specs/core-rewrite/tasks.md"}
+			in.Parks = map[string]bool{headC: false}
+		}, false, "something other than its tasks.md's Awaiting-input section"},
+		"a ledger since that was not read": {func(in *Input) {
+			in.Runs = []store.StepRun{converged("000001", headB)}
+			in.State.Commits[2].Paths = []string{"specs/core-rewrite/tasks.md"}
+		}, false, "could not be read"},
 		"code since": {func(in *Input) {
 			in.Runs = []store.StepRun{converged("000001", headB)}
 		}, false, "changes code"},

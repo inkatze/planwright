@@ -62,8 +62,14 @@ cannot be told from words.
   one; one whose program is unknown is on every program's panel, and its unit's
   line says so when no session of it there has a known one.
 - **A waiting item** is an open question, one line each, or a prompt, question,
-  result or failure in the operator's inbox, or pushed to them, not yet read or
-  answered; a permission prompt waits until it is answered or its session ends.
+  result, failure, raised request or due follow-up in the operator's inbox, or
+  pushed to them, not yet read or answered; a permission prompt waits until it
+  is answered or its session ends. The request items raised about one request
+  share a line, by its id and with none of its words; the repeated reminder of
+  all that are overdue has a line of its own. A message passed on to a session
+  that works on its request has none: the request itself is raised.
+  News of a request, such as its outcome or a missed date, waits once a push is
+  owed for it: until then it is for a session to show, and has no line here.
   An item whose owner is no live session, a session whose process has ended, or
   a role none holds, is the operator's here. An item is of the program it names,
   else of its sender's, else of the session's that owns it, and of every program

@@ -772,7 +772,7 @@ launch_h19() {
     HOME="$tmp/home-h19" GIT_CEILING_DIRECTORIES="$tmp" GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 \
     PLANWRIGHT_FLEET_STATE_DIR="$PLANWRIGHT_FLEET_STATE_DIR" PLANWRIGHT_WORKER_SPEC_ROOT=/stale PLANWRIGHT_WORKER_SESSION_RECORD=/stale PLANWRIGHT_HEADLESS_CLAUDE="$FAKE" \
     PLANWRIGHT_HEADLESS_STATE_DIR="$STATE" PLANWRIGHT_FLEET_SCRATCH_BASE="$tmp/sb-h19" \
-    /bin/sh "$FDH" launch "$SPEC" "$1" --worktree "$2" >/dev/null
+    /bin/sh "$FDH" launch "$SPEC" "$1" --worktree "$2" >"${H19_OUT:-/dev/null}"
 }
 h19() {
   local rec wt store
@@ -837,6 +837,149 @@ h19() {
   pass "h19: the worker gets the outside spec root, and an inherited one never stands (REQ-E1.7)"
 }
 
+# --- h21 (worker-permission-ergonomics REQ-A1.20): the suite command warning ---
+# A full_suite_command that cannot be used is named once on the launch's own
+# stderr, though the record is written by the detached runner; a usable one is
+# declared and says nothing.
+h21() {
+  local rec wt TAB_H21=$'\t'
+  rec="$tmp/rec-h21"
+  STATE="$tmp/state-h21"
+  wt="$tmp/wt-h21"
+  mkdir -p "$tmp/home-h19" "$tmp/sb-h19" "$wt/.claude"
+  chmod 700 "$tmp/sb-h19"
+  git -c init.defaultBranch=main init -q "$wt"
+  make_fake "$rec"
+  # The held worker is still running when the launch returns, so the launch
+  # waited for the record and not for the worker's end.
+  touch "$rec/hold"
+  printf 'full_suite_command: make <int>\n' >"$wt/.claude/planwright.local.yml"
+  printf 'p' | launch_h19 21 "$wt" 2>"$tmp/h21.err" || {
+    rm -f "$rec/hold"
+    fail "h21: launch exited non-zero: $(cat "$tmp/h21.err")"
+    return
+  }
+  [ -e "$STATE/21/recorded" ] && [ ! -e "$STATE/21/exit" ] \
+    || fail "h21: the launch did not return on the session record's marker"
+  rm -f "$rec/hold"
+  if [ "$(grep -c full_suite_command "$tmp/h21.err")" != 1 ] || ! grep -q 'not one plain command' "$tmp/h21.err"; then
+    fail "h21: the launch did not name the unusable value once: $(cat "$tmp/h21.err")"
+  fi
+  poll_until --what 'the exit record' -- test -e "$STATE/21/exit" || {
+    fail "h21: worker never completed (no exit file)"
+    return
+  }
+  [ -f "$(cat "$rec/record")" ] || fail "h21: with an unusable value the worker got no session record"
+  # A stderr whose one reader is gone: the launch still prints its handle.
+  mkfifo "$tmp/h21.pipe"
+  exec 8<>"$tmp/h21.pipe"
+  exec 7>"$tmp/h21.pipe"
+  exec 8<&-
+  printf 'p' | H19_OUT="$tmp/h21.out" launch_h19 24 "$wt" 2>&7 \
+    || fail "h21: with a warning nobody reads the launch exited non-zero"
+  exec 7>&-
+  grep -q "^headless${TAB_H21}state-dir${TAB_H21}" "$tmp/h21.out" \
+    || fail "h21: with a warning nobody reads the launch lost its output: $(cat "$tmp/h21.out")"
+  ! grep -q full_suite_command "$tmp/h21.out" \
+    || fail "h21: the warning nobody reads is on the launch's stdout: $(cat "$tmp/h21.out")"
+  poll_until --what 'the exit record' -- test -e "$STATE/24/exit" || {
+    fail "h21: the worker of the launch nobody reads never completed (no exit file)"
+    return
+  }
+  ! grep -q 'full-suite-run' "$(cat "$rec/record")" || fail "h21: an unusable value reached the record"
+  make_fake "$rec"
+  printf 'full_suite_command: make check\n' >"$wt/.claude/planwright.local.yml"
+  printf 'p' | launch_h19 22 "$wt" 2>"$tmp/h21.err" || {
+    fail "h21: second launch exited non-zero: $(cat "$tmp/h21.err")"
+    return
+  }
+  ! grep -q full_suite_command "$tmp/h21.err" || fail "h21: a usable value was warned about: $(cat "$tmp/h21.err")"
+  poll_until --what 'the exit record' -- test -e "$STATE/22/exit" || {
+    fail "h21: second worker never completed (no exit file)"
+    return
+  }
+  grep -q '^check_commands=.*/scripts/full-suite-run.sh --run <int> -- make check$' "$(cat "$rec/record")" \
+    || fail "h21: the worker's record does not declare the named suite command"
+  pass "h21: a launch declares the named suite command, or names once why it cannot (REQ-A1.20)"
+}
+
+# --- h22: the warning file and its marker never cost the worker its run -------
+# A directory stands where the runner would create each, which fails for every
+# user, root included.
+h22() {
+  local rec wt unit unsets
+  rec="$tmp/rec-h22"
+  unit="$tmp/state-h22/1"
+  wt="$tmp/wt-h22"
+  mkdir -p "$tmp/home-h19" "$tmp/sb-h19" "$wt" "$unit/suite-warning" "$unit/recorded"
+  chmod 700 "$tmp/sb-h19"
+  git -c init.defaultBranch=main init -q "$wt"
+  make_fake "$rec"
+  printf 'p' >"$unit/prompt"
+  unsets=$(env | sed -n 's/^\(PLANWRIGHT_[A-Za-z0-9_]*\)=.*/-u \1/p')
+  # shellcheck disable=SC2086 # one `-u NAME` pair per word
+  env $unsets -u CLAUDE_PLUGIN_ROOT -u CLAUDE_PLUGIN_DATA -u CLAUDE_DIR \
+    HOME="$tmp/home-h19" GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 \
+    PLANWRIGHT_FLEET_STATE_DIR="$PLANWRIGHT_FLEET_STATE_DIR" PLANWRIGHT_FLEET_SCRATCH_BASE="$tmp/sb-h19" \
+    /bin/sh "$FDH" run-worker "$unit" "$wt" "headless-$SPEC-task-1" "$SPEC:1" -- "$FAKE" --print x 2>/dev/null
+  [ -e "$rec/argv" ] || {
+    fail "h22: the worker never ran"
+    return
+  }
+  [ -f "$(cat "$rec/record")" ] || fail "h22: the worker got no session record: '$(cat "$rec/record")'"
+  pass "h22: a warning file or marker that cannot be created costs the worker neither its run nor its record"
+}
+
+# --- h23: the launch's wait for the session record, and what it prints --------
+# A copied install whose recorder stalls while a hold file stands. With the
+# option empty the launch returns without the record; with it set, the launch
+# waits, and prints the recorder's warning without its control bytes.
+h23() {
+  local rec wt inst FDH
+  rec="$tmp/rec-h23"
+  STATE="$tmp/state-h23"
+  wt="$tmp/wt-h23"
+  inst="$tmp/inst-h23"
+  mkdir -p "$tmp/home-h19" "$tmp/sb-h19" "$wt/.claude" "$inst"
+  chmod 700 "$tmp/sb-h19"
+  git -c init.defaultBranch=main init -q "$wt"
+  cp -R "$REPO_ROOT/scripts" "$REPO_ROOT/config" "$REPO_ROOT/libexec" "$inst/"
+  cat >"$inst/scripts/worker-session-record.sh" <<EOF
+#!/bin/sh
+while [ -e "$tmp/hold-h23" ]; do sleep 0.1; done
+printf 'full_suite_command: \033[31mred\n' >&3
+exit 1
+EOF
+  FDH="$inst/scripts/fleet-dispatch-headless.sh"
+  make_fake "$rec"
+  touch "$tmp/hold-h23"
+  printf 'p' | launch_h19 23 "$wt" 2>"$tmp/h23.err" || {
+    rm -f "$tmp/hold-h23"
+    fail "h23: launch exited non-zero: $(cat "$tmp/h23.err")"
+    return
+  }
+  if [ -e "$STATE/23/recorded" ] || grep -q full_suite_command "$tmp/h23.err"; then
+    fail "h23: with the option empty the launch waited for the session record: $(cat "$tmp/h23.err")"
+  fi
+  rm -f "$tmp/hold-h23"
+  poll_until --what 'the exit record' -- test -e "$STATE/23/exit" || {
+    fail "h23: worker never completed (no exit file)"
+    return
+  }
+  printf 'full_suite_command: make check\n' >"$wt/.claude/planwright.local.yml"
+  printf 'p' | launch_h19 24 "$wt" 2>"$tmp/h23.err" || {
+    fail "h23: second launch exited non-zero: $(cat "$tmp/h23.err")"
+    return
+  }
+  grep -qxF 'full_suite_command: [31mred' "$tmp/h23.err" \
+    || fail "h23: the launch did not print the warning without its control bytes: $(cat "$tmp/h23.err")"
+  poll_until --what 'the exit record' -- test -e "$STATE/24/exit" || {
+    fail "h23: second worker never completed (no exit file)"
+    return
+  }
+  pass "h23: the launch waits for the session record only where a suite command is named"
+}
+
 # --- h20: an unreadable worker profile refuses the launch ---------------------
 # The injector is the planwright-root override: PLANWRIGHT_ROOT names a copy of
 # the root whose worker profile cannot be read (fleet-messaging D-19).
@@ -867,7 +1010,7 @@ h20() {
   pass "h20: an unreadable worker profile refuses the launch before anything is placed (fleet-messaging D-19)"
 }
 
-for c in h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 h11 h12 h13 h14 h15 h16 h17 h18 h19 h20; do
+for c in h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 h11 h12 h13 h14 h15 h16 h17 h18 h19 h20 h21 h22 h23; do
   fleet_home_pin "$tmp/home-$c" || {
     fail "$c: cannot pin a fixture fleet home under $tmp"
     continue

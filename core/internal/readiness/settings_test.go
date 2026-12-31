@@ -127,9 +127,10 @@ func TestTheRowsOwnValuesStand(t *testing.T) {
 	}
 }
 
-// The layer is read from the forge only for a key the row does not carry,
-// once whatever the number of such keys, and one that cannot be read fails.
-func TestTheLayerIsReadOnlyForAKeyTheRowLacks(t *testing.T) {
+// The layer is read from the forge once, whatever the row carries, and one that
+// cannot be read fails unless the row carries both lists: then only the spec
+// root is unknown.
+func TestTheLayerIsReadOnce(t *testing.T) {
 	root := planwright(t)
 	reads := 0
 	counted := func(context.Context) ([]byte, error) {
@@ -138,9 +139,10 @@ func TestTheLayerIsReadOnlyForAKeyTheRowLacks(t *testing.T) {
 	}
 	both := &call.Session{ID: "w", Type: call.HeadlessWorker, Worktree: "/wt",
 		Policy: map[string]string{OperatorFacingKey: "docs/*", HostedReviewKey: "cubic"}}
-	if cfg, err := Settings(t.Context(), root, both, counted); err != nil || reads != 0 || !reflect.DeepEqual(cfg.HostedReviewChecks, []string{"cubic"}) {
+	if cfg, err := Settings(t.Context(), root, both, counted); err != nil || reads != 1 || !reflect.DeepEqual(cfg.HostedReviewChecks, []string{"cubic"}) {
 		t.Errorf("the row carries both: %+v, %v, %d reads", cfg, err, reads)
 	}
+	reads = 0
 	one := &call.Session{ID: "w", Type: call.HeadlessWorker, Worktree: "/wt", Policy: map[string]string{OperatorFacingKey: "docs/*"}}
 	if cfg, err := Settings(t.Context(), root, one, counted); err != nil || reads != 1 || !reflect.DeepEqual(cfg.HostedReviewChecks, []string{"PR-Agent"}) ||
 		!reflect.DeepEqual(cfg.OperatorFacingPaths, []string{"docs/*"}) {
@@ -154,5 +156,36 @@ func TestTheLayerIsReadOnlyForAKeyTheRowLacks(t *testing.T) {
 	down := func(context.Context) ([]byte, error) { return nil, errors.New("down") }
 	if _, err := Settings(t.Context(), root, none, down); err == nil {
 		t.Error("a layer that cannot be read gave settings")
+	}
+	if cfg, err := Settings(t.Context(), root, both, down); err != nil || cfg.SpecRoot != "" || !reflect.DeepEqual(cfg.OperatorFacingPaths, []string{"docs/*"}) {
+		t.Errorf("the row carries both and the layer cannot be read: %+v, %v", cfg, err)
+	}
+}
+
+// core-rewrite REQ-C1.6: the spec root is the one the default branch commits,
+// specs when it commits none, and none at all when it is not a directory of
+// the repository.
+func TestTheSpecRootIsTheRepositorysOwn(t *testing.T) {
+	root := planwright(t)
+	row := &call.Session{ID: "w", Type: call.HeadlessWorker, Worktree: checkout(t, "docs/*")}
+	for value, want := range map[string]string{
+		"":                       "specs",
+		"spec_root: ''":          "specs",
+		"spec_root: docs/specs":  "docs/specs",
+		"spec_root: ./specs/":    "specs",
+		"spec_root: .":           ".",
+		"spec_root: /srv/specs":  "",
+		"spec_root: ~/specs":     "",
+		"spec_root: ../specs":    "",
+		"spec_root: specs/../..": "",
+		"spec_root: sp\x01ecs":   "",
+	} {
+		cfg, err := Settings(t.Context(), root, row, held([]byte("hosted_review_checks: PR-Agent\n"+value+"\n")))
+		if err != nil || cfg.SpecRoot != want {
+			t.Errorf("%q: %q, %v; want %q", value, cfg.SpecRoot, err, want)
+		}
+	}
+	if cfg, err := Settings(t.Context(), root, row, held(nil)); err != nil || cfg.SpecRoot != "specs" {
+		t.Errorf("no committed layer: %+v, %v", cfg, err)
 	}
 }

@@ -1298,9 +1298,10 @@ session record: one the repository declares (`worker_check_commands` in
 `docs/options-reference.md`), for example
 `mise exec -- mix test <path>...;mise exec -- mix test;mise exec -- mix deps.get`,
 or a detected stack's routine command, which `worker_stack_checks` adds by
-default. Either way the worker runs its own code through the runner: a
+default, or the full suite the repository names in `full_suite_command`.
+In each case the worker runs its own code through the runner: a
 repository that wants those runs to prompt sets `worker_stack_checks` to
-`false` and declares none.
+`false`, declares none and leaves `full_suite_command` empty.
 
 Every rule reads a command with its routine wrappers taken off: leading
 locale and test-partition assignments in any order (`LANG`, `LC_ALL`,
@@ -2076,8 +2077,8 @@ own `--print`, `--check` and `--emit-launch` calls. A call that gives another
 script in the guards' `HANDED_SCRIPTS` a command to run, such as
 `scripts/full-suite-run.sh` or `scripts/detached-run.sh start`, is left to the
 prompt too, unless a guard has rules of its own for that script; a repository
-whose workers run one fixed line declares it in `worker_check_commands`. An
-allow rule you add follows one discipline: see the
+whose workers run one fixed line declares it in `worker_check_commands`, and
+names its full suite in `full_suite_command`. An allow rule you add follows one discipline: see the
 [glob discipline](overlays.md#path-scoped-allow-rules-name-exact-paths).
 
 A **backspace-probe** disambiguation check — send a backspace to the pane and
@@ -3275,8 +3276,11 @@ is dropped alone. A declared check command that names git, a file writer, a
 wrapper or an interpreter (`git commit`, `rm`, `env`, `python`) still runs
 alone, but never in the same command as a worker's own push or pull request
 body edit. A command naming a planwright step script (`step-record.sh`,
-`step-run.sh`) is never approved by a declaration at all: the step-script rules
-judge it as if undeclared, so a hand-timed step record still prompts. The
+`step-run.sh`) or the session recorder (`worker-session-record.sh`) is never
+approved by a declaration at all: the step-script rules judge a step script as
+if undeclared, so a hand-timed step record still prompts, and of the recorder's
+calls only `path <worktree>`, which prints where a record is, runs without a
+prompt. The
 launcher reads the knob at the primary checkout into the session record, so
 an edit inside the worker's own worktree changes nothing and a change reaches
 a worker only by relaunch. Running a declared command runs the repository's
@@ -3285,7 +3289,87 @@ declared markdownlint or `mise run` still passes the config-loader screen the
 undeclared command does. The full rules are in
 [the options reference](options-reference.md).
 
+**A repository's one full suite command.** `/execute-task` starts the full
+suite detached, by a line that holds the installed planwright path, so a
+declaration written by hand would need an edit after every release. Name the
+command in `full_suite_command` instead, in the repository's own
+`.claude/planwright.yml` or the machine-local overlay:
+
+```yaml
+full_suite_command: make check
+```
+
+The launcher then declares that one line for each worker, with the paths the
+worker uses, after the check commands above, and `/execute-task` starts
+exactly it. The option is empty, and so off, by default. **Setting it is a new
+permission wherever the suite command goes to the prompt without it: the
+repository's workers then run that command without a prompt, on code they have
+just changed too.** **The worker profile's `deny` block is matched against the
+started line, not against the command named inside it**, so name a suite and
+nothing else. Everything said of a declared check command holds for this one,
+with one stricter rule for what may share a command with the start, in the
+`full_suite_command` row of [the options reference](options-reference.md).
+`/execute-task` reads the option afresh: after a change, a worker already
+running is prompted for the new line, and keeps its permission for the old one
+even where the option was emptied, until it is relaunched. The value is read at
+the primary checkout and never from the adopter overlay, which spans every
+repository. One that cannot be used declares nothing, and the launch says why on
+its standard error; `/execute-task` then starts the command it derives, as with
+the option empty.
+
 The launcher's `retire <name>` closes what it launched from its registry row.
+On tmux that is the one pane the launch created, recorded in the row: a pane
+you split into that window keeps running, the window stays open for it, and
+`retire` (or the handover `take` or keeper pass that ran it) names the window
+on stderr. Nothing is ever closed by a window's name alone.
+
+A tmux session started by an older launcher has no pane recorded, and neither
+has one whose launch could not record its window. `retire` then looks at the
+windows of the session's name, each on its own, and closes one only when the
+command tmux keeps for every pane in it is that session's launch, down to the
+brief its row records, checked and closed in one tmux command. A command you
+started inside the session's own pane is part of it and ends with it. If any
+pane was started by something else, or as a plain shell, the window stays open
+and nothing in it is touched. The message names the window and the reason; you
+have nothing to close.
+
+The row follows the session, not the window. It is released only when tmux says
+what started every pane in those windows, and none is the session's or could be.
+A pane could be when it was started as a plain shell (tmux has no command for
+it, or only a shell or its `default-command`), when its command names the
+session or contains the word `claude` (a session you resumed there by hand), or
+when the row records no brief. The row is also held while a pane of the
+session's is open in any other window.
+
+A window on one tmux server says nothing about a session on another. When the
+server that answers is not the one the row records, a window of the session's
+name closes nothing and holds the row. When the row records no server (a launch
+that died early, or one older than that record), a window that is all the
+session's shows the session was here, so it is closed and the row released; any
+other window of the name holds the row. With no window of the name and no pane
+of the session's on the server that answers, the row is released whichever
+server that is.
+
+A launch that died before its row recorded a window may have left its fleet
+record behind. While that record carries the session's name, `retire` leaves it,
+since it may be a session's still running on another tmux server, and reports
+`registry` and the row as held. The row stays held while that record is there,
+and mission control does not clear it yet; a later planwright is meant to.
+Meanwhile the name cannot be launched again, and the row counts against the
+host-wide bound unless it is a mission control's. If the session had a worktree,
+no worker, reviewer or ad-hoc launch is let into it, nor onto the branch checked
+out there.
+
+A session whose row is held keeps running beside your pane until a later
+`retire` finds it alone: the keeper tries a landed or idle one again on each
+pass and says so once, for a landed one in the landing's event and for an idle
+one in a `worker-retire-held` event, which wakes nobody. A handover's successor
+takes the name all the same, and the predecessor it left running is raised as a
+`handover-retire-failed` event, which wakes mission control: nothing retries that
+one by itself, so mission control retires it again by name. Until a held row is
+released, a landed worker's worktree is not reclaimed and the row counts against
+the host-wide bound.
+
 A worker an orchestrator or tower mission control launched dispatches on the
 stream-json rung has a row too: every stream-json session holds its own
 handle as `PLANWRIGHT_SESSION_HANDLE`, so `/orchestrate`'s meta step finds
@@ -3303,8 +3387,8 @@ has no row, so `retire <worker>` takes it by its
 handle instead: `fleet-streamjson.sh stop <worker> --final`, then its fleet
 record and attention row, printing the same `retire` line over the classes
 `process`, `registry` and `attention`. A name with neither a row nor a
-stream-json runtime directory is exit 3, and the refusal names the headless
-rung's `stop` and `tmux kill-window` as the closes that apply.
+stream-json runtime directory is exit 3: the refusal names the headless rung's
+`stop`, and a tmux window no row records is left open.
 
 A session with a live `operator`, `ci` or `ready-flip` wait (set with
 `wait <name> --on <why>`) is parked, not finished: `retire` refuses it with

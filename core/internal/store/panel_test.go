@@ -232,6 +232,47 @@ func TestThePanelReadsWhatWaitsOnTheOperator(t *testing.T) {
 	}
 }
 
+// REQ-C1.9 over REQ-E1.19: a request gone overdue waits on the operator until
+// it closes, and an outcome does once the core owes them a push for it.
+func TestThePanelReadsWhatTheLedgerOwesTheOperator(t *testing.T) {
+	t.Parallel()
+	ctx, o := t.Context(), options(t)
+	s := open(t, o)
+	people{t, s}.attended("mc", "mission-control")
+	late := s.types(t, "mc", "over the weekend")
+	fake(s).Advance(ledgerOf.Overdue)
+	s.raises(t)
+	overdue := fmt.Sprintf("overdue:%s:%d", late.ID, late.At.Unix())
+	r := readPanel(t, o)
+	if got := itemsOf(r.Waiting); !slices.Equal(got, []string{overdue}) {
+		t.Errorf("with a request overdue the operator's items are %q", got)
+	}
+	if len(r.Held) != 1 || r.Held[0].ID != "request:"+late.ID || r.Held[0].Holder.ID != "mc" {
+		t.Errorf("the request's holder holds %+v", r.Held)
+	}
+	if err := s.closes(t, done(late.ID, "mc")); err != nil {
+		t.Fatal(err)
+	}
+	outcome := "outcome:" + late.ID + ":1"
+	if r := readPanel(t, o); slices.Contains(itemsOf(r.Waiting), outcome) || len(r.Held) != 1 {
+		t.Errorf("an outcome its session is still to show is read as %+v and %+v", r.Waiting, r.Held)
+	}
+	fake(s).Advance(timer)
+	if _, err := s.Escalate(ctx, routing("")); err != nil {
+		t.Fatal(err)
+	}
+	if got := itemsOf(readPanel(t, o).Waiting); !slices.Contains(got, outcome) {
+		t.Errorf("with an outcome nobody saw the operator's items are %q", got)
+	}
+	if len(s.shows(t, "mc")) != 1 {
+		t.Fatal("the outcome is not shown")
+	}
+	s.types(t, "mc", "good")
+	if r := readPanel(t, o); len(r.Waiting) != 0 || len(r.Held) != 0 {
+		t.Errorf("once the outcome is seen %+v and %+v are left", r.Waiting, r.Held)
+	}
+}
+
 func TestReadinessIsReadInTheOrderItWasRecorded(t *testing.T) {
 	t.Parallel()
 	o := options(t)

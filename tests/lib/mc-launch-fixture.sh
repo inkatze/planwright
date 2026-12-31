@@ -93,13 +93,18 @@ SHIM
 # holding its name), argv recorded per call. The server's identity is
 # $TMUX_STUB/server when that exists. TMUX_LIST_FAIL makes every query fail,
 # as an unreachable server does; TMUX_NO_SERVER answers that none runs.
-# if-shell evaluates the pin a close carries and runs its command only when
-# the window's server, id and name match it.
+# Window @<n> holds the one pane %<n>, started by the command new-window was
+# given, or by `sleep 600` in a window a test wrote. if-shell evaluates the pin a
+# close carries and runs its command only when the server, id and name match it,
+# and for a whole window only when a launch of that name started its pane.
 cat >"$tmp/bin/tmux" <<'STUB'
 #!/bin/sh
 all="$*"
 printf '%s\n' "$all" >>"$TMUX_STUB/calls"
 srv=$(cat "$TMUX_STUB/server" 2>/dev/null || echo 4242.1700000000)
+started() {
+  if [ -f "$TMUX_STUB/argv-$1" ]; then sed -n '/^\/bin\/sh$/,$p' "$TMUX_STUB/argv-$1" | sed -e '3s/"/\\"/g' -e '3s/\$p/\\$p/' -e '3s/.*/"&"/' | tr '\n' ' '; else echo 'sleep 600'; fi
+}
 case $1 in
   display-message | if-shell)
     [ "${TMUX_LIST_FAIL:-0}" = 1 ] && exit 1
@@ -129,11 +134,24 @@ case $1 in
       echo 'not a window id'
     else
       case $all in
-        *'#{window_id} #{pid}.#{start_time} #{window_name}'*) echo "@$n $srv $wname" ;;
+        *'#{window_id} #{pid}.#{start_time} #{pane_id} #{window_name}'*) echo "@$n $srv %$n $wname" ;;
         *) echo "@$n" ;;
       esac
     fi
     ;;
+  list-panes)
+    [ "${TMUX_LIST_FAIL:-0}" = 1 ] && exit 1
+    if [ "${TMUX_NO_SERVER:-0}" = 1 ]; then
+      echo "no server running on /tmp/tmux-stub/default" >&2
+      exit 1
+    fi
+    for w in "$TMUX_STUB"/@*; do
+      [ -f "$w" ] || continue
+      id=${w##*/}
+      printf '%s %%%s %s\n' "$id" "${id#@}" "$(started "$id")"
+    done
+    ;;
+  list-sessions) echo '' ;;
   list-windows)
     [ "${TMUX_LIST_FAIL:-0}" = 1 ] && exit 1
     if [ "${TMUX_NO_SERVER:-0}" = 1 ]; then
@@ -141,12 +159,6 @@ case $1 in
       exit 1
     fi
     case $all in
-      *'#{pid}.#{start_time} #{window_id} #{window_name}'*)
-        for w in "$TMUX_STUB"/@*; do
-          [ -f "$w" ] && printf '%s %s %s\n' "$srv" "${w##*/}" "$(cat "$w")"
-        done
-        exit 0
-        ;;
       *'#{window_id} #{window_name}'*) ;;
       *)
         for w in "$TMUX_STUB"/@*; do
@@ -167,12 +179,17 @@ case $1 in
       shift
     done
     case $all in
-      *'#{pid}.#{start_time}/#{window_id}/#{window_name}'*)
-        [ -f "$TMUX_STUB/$t" ] || {
+      *'#{pid}.#{start_time}/#{window_id}/#{window_name}'* | *'#{pid}.#{start_time}/#{pane_id}/#{window_name}'*)
+        w="@${t#[@%]}"
+        [ -f "$TMUX_STUB/$w" ] || {
           echo "can't find window: $t" >&2
           exit 1
         }
-        echo "$srv/$t/$(cat "$TMUX_STUB/$t")"
+        echo "$srv/$t/$(cat "$TMUX_STUB/$w")"
+        exit 0
+        ;;
+      *'#{pane_id} #{window_id}'*)
+        echo "$t @${t#%}"
         exit 0
         ;;
       *'#{pid}.#{start_time}'*)
@@ -187,14 +204,22 @@ case $1 in
     # if-shell -F -t <target> <condition> <command>
     t=$4 cond=$5 cmd=$6
     want=${cond##*,}
-    want=${want%\}}
-    [ -f "$TMUX_STUB/$t" ] && [ "$want" = "$srv/$t/$(cat "$TMUX_STUB/$t")" ] || exit 0
+    want=${want%%\}*}
+    w="@${t#[@%]}"
+    [ -f "$TMUX_STUB/$w" ] || exit 0
+    pin="$srv/$t/$(cat "$TMUX_STUB/$w")"
+    case $t in
+      @*)
+        case $(started "$w") in *" offload-worker "*" claude "*"--name $(cat "$TMUX_STUB/$w") "*) pin="$pin/1/y" ;; *) pin="$pin/1/n" ;; esac
+        ;;
+    esac
+    [ "$want" = "$pin" ] || exit 0
     # shellcheck disable=SC2086 # the command's words
     exec "$0" $cmd
     ;;
-  kill-window)
+  kill-window | kill-pane)
     [ "${TMUX_KILL_FAIL:-0}" = 1 ] && exit 1
-    rm -f "$TMUX_STUB/$3"
+    rm -f "$TMUX_STUB/@${3#[@%]}"
     ;;
   has-session)
     # The worktree primitive's liveness probe: the stub runs no sessions.

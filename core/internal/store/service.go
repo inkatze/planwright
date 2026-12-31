@@ -125,7 +125,14 @@ func (s *Store) Notifications(ctx context.Context, rt Routing, most int) ([]Push
 				ON CONFLICT (item) DO UPDATE SET tried=excluded.tried`, it.ID, now.Unix()); err != nil {
 				return err
 			}
-			out = append(out, Push{Item: it, Text: summary(it, now.Sub(it.At))})
+			p := Push{Item: it, Text: summary(it, now.Sub(it.At))}
+			if it.Kind == KindRequest && it.Source == "core" {
+				// The ledger's own push names what is open, and no words of it.
+				if err := tx.QueryRowContext(ctx, "SELECT body FROM inbox_items WHERE id=?", it.ID).Scan(&p.Text); err != nil {
+					return err
+				}
+			}
+			out = append(out, p)
 		}
 		return nil
 	})
@@ -155,11 +162,12 @@ func (s *Store) Due(ctx context.Context, rt Routing) (bool, error) {
 	}
 	var due bool
 	err = s.db.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM inbox_items
-		WHERE (json_type(?)='null' OR source IN (SELECT value FROM json_each(?))) AND ((state='queued' AND `+placed+`)
-		OR (state='delivered' AND kind<>'answer' AND delivered <= ? AND `+placed+`)
-		OR (kind IN ('prompt','result') AND state IN ('queued','delivered') AND pushed IS NULL AND at <= ? AND (raised_to IS NULL OR at <= ?))
+		WHERE (json_type(?)='null' OR source IN (SELECT value FROM json_each(?))) AND ((state='queued' AND kind<>'outcome' AND `+placed+`)
+		OR (state='delivered' AND kind NOT IN ('answer','outcome') AND delivered <= ? AND `+placed+`)
+		OR (kind='outcome' AND state IN ('queued','delivered') AND pushed IS NULL AND at <= ?)
+		OR (kind IN ('prompt','result','request','follow-up') AND state IN ('queued','delivered') AND pushed IS NULL AND at <= ? AND (raised_to IS NULL OR at <= ?))
 		OR (`+owed+`)))`,
-		string(sources), string(sources), now.Add(-rt.Redeliver).Unix(), now.Add(-rt.Timer).Unix(), now.Add(-2*rt.Timer).Unix(),
+		string(sources), string(sources), now.Add(-rt.Redeliver).Unix(), now.Add(-rt.Timer).Unix(), now.Add(-rt.Timer).Unix(), now.Add(-2*rt.Timer).Unix(),
 		now.Add(-rt.Redeliver).Unix(), now.Unix()).Scan(&due)
 	return due, busy(err)
 }

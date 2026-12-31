@@ -226,7 +226,8 @@ mc-handover             words it prints
 mc-inbox                the clipboard tool the script picks
 mc-pane-answer          a fixed process listing
 mc-remote               its sibling script
-mc-rules                an assignment to a variable it names itself
+mc-rules                the installed core, on one verb of its own
+mc-rules-shell          an assignment to a variable it names itself
 mc-usage                its sibling scripts
 mc-watch                its sibling scripts
 mission-control-launch  its sibling scripts

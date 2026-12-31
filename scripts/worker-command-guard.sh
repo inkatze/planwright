@@ -97,9 +97,9 @@
 # per-machine, version-pinned allow entry). `fish -c "<inner>"` recurses the same
 # analysis on the inner string within a bounded depth.
 # A segment none of these shapes approve is still approved when it matches a
-# check command the repository declares or its tracked stack carries (see
-# check_command_ok), or is exactly a command step an operator declared (see
-# declared_line_ok).
+# check command the repository declares or its tracked stack carries, or the
+# line that starts the suite command it names (see check_command_ok), or is
+# exactly a command step an operator declared (see declared_line_ok).
 #
 # Portable bash (3.2 floor / BSD compatible), no dependency on python, fish,
 # mise, tmux, or Ansible; the security-critical analysis is pure shell. jq is
@@ -186,11 +186,17 @@ OU_EXP_NAMES=''
 OU_SEG=0
 # 1 once the own-branch or scratch arm or the spec-root zone approved a write
 # or a git act other than add and commit, a plain fetch was approved, or a
-# plugin script other than an installed step script or the step resolver ran
-# (main reads it).
+# plugin script other than an installed step script, the step resolver or the
+# merge test ran (main reads it). 2 while a detached run's calls alone set it.
 ARM_ACT=0
 # 1 once bound_call_ok passed a base-merge-test.sh call (main reads it).
 BM_TEST=0
+# How many declared lines line_names_starter picks matched (main reads it).
+RUN_STARTED=0
+# 1 once a script other than the detached starter, a gate or mix task, a mise
+# call that runs no task (but --version), or a declared line that is no start
+# ran (main reads it beside RUN_STARTED alone).
+SCRIPT_RAN=0
 # 1 while the segment being verified is an own-unit partner: git add or
 # commit through the own-branch arm, or a gate task (fin reads it).
 OU_PARTNER=0
@@ -1126,6 +1132,40 @@ EOF
   return 1
 }
 
+# recorder_script <path>: 0 when <path> is the session recorder, by name under
+# any casing or as a link of a trusted root's copy.
+recorder_script() {
+  local p=$1 root
+  lower "${p##*/}"
+  [ "$LOWER" != worker-session-record.sh ] || return 0
+  case $p in
+    /*) ;;
+    *) p=$HOOK_CWD/$p ;;
+  esac
+  cache_roots
+  while IFS= read -r root; do
+    [ -n "$root" ] || continue
+    [ ! "$p" -ef "$root/scripts/worker-session-record.sh" ] || return 0
+  done <<EOF
+$PW_ROOTS
+EOF
+  return 1
+}
+
+# recorder_call_ok <index>: the recorder call whose script path is word
+# <index> of the current simple command is exactly `path <worktree>`, which
+# prints a path. The record is this guard's own input, so writing one is the
+# launcher's act.
+recorder_call_ok() {
+  local i=$1 j
+  [ $((i + 3)) -eq "$cwn" ] && [ "${cw[i + 1]}" = path ] || return 1
+  for ((j = i; j < cwn; j++)); do
+    [ -z "${csub[j]-}" ] || return 1
+    word_unresolved "${cw[j]}" "${cdyn[j]}" "${cglob[j]}" "${cx[j]}" && return 1
+  done
+  return 0
+}
+
 # step_call_ok <index>: the step-script call whose script path is word
 # <index> of the current simple command, STEP_KIND set, is one REQ-F1.12
 # passes.
@@ -1590,9 +1630,10 @@ REC_AUDIT_LOG=''
 REC_OPEN=''
 # The repository's check commands, `;` separated, as the launcher resolved
 # them: worker_check_commands, then the tracked stack's own unless
-# worker_stack_checks is false; see check_command_ok. The length bound is
-# scripts/worker-session-record.sh's (they change together), which keeps the
-# record under the size every record reader accepts.
+# worker_stack_checks is false, then the line that starts full_suite_command;
+# see check_command_ok. The length bound is scripts/worker-session-record.sh's
+# (they change together), which keeps the record under the size every record
+# reader accepts.
 REC_CHECKS=''
 readonly MAX_CHECKS_LEN=2048
 
@@ -5011,6 +5052,9 @@ guard_bashsh() {
   if bound_script_kind "${cw[1]}"; then
     bound_call_ok 1 || return 1
   fi
+  if recorder_script "${cw[1]}"; then
+    recorder_call_ok 1 || return 1
+  fi
   step_script_kind "${cw[1]}" || return 0
   STEP_CALL=1
   step_call_ok 1
@@ -7410,9 +7454,9 @@ classify_verb() {
 
 # --------------------------------------------------------------------------
 # Check commands (worker_check_commands, then the tracked stack's own under
-# worker_stack_checks). A segment no rule above approved is still approved
-# when its words match one, so the project's test and check runners need no
-# mise task.
+# worker_stack_checks, then the line that starts full_suite_command). A segment
+# no rule above approved is still approved when its words match one, so the
+# project's test and check runners need no mise task.
 # A declaration is a word sequence: literal words, matched exactly (a flag is
 # admitted only where it is spelled out), and the placeholders `<word>` (a
 # token with no `/`), `<int>` and `<path>` (worktree-relative, resolved from
@@ -7685,17 +7729,21 @@ check_command_ok() {
 
 # names_step_script: 0 when a word of the current simple command (`sw` /
 # `swn`), whole or after its last `=`, is a step script as step_script_kind
-# reads one. Every word is read, not just the first: a runner prefix, a path
-# spelling verify_known_simple never reads as a step-script call, or a `VAR=`
-# word would otherwise carry a hand-timed record past its prompt on a
-# declaration alone.
+# reads one, or the session recorder. Every word is read, not just the first:
+# a runner prefix, a path spelling verify_known_simple never reads as a
+# step-script call, or a `VAR=` word would otherwise carry a hand-timed or
+# session record past its prompt on a declaration alone.
 names_step_script() {
   local i w
   for ((i = 0; i < swn; i++)); do
     w=${sw[i]}
     step_script_kind "$w" && return 0
+    recorder_script "$w" && return 0
     case $w in
-      *=*) step_script_kind "${w##*=}" && return 0 ;;
+      *=*)
+        step_script_kind "${w##*=}" && return 0
+        recorder_script "${w##*=}" && return 0
+        ;;
     esac
   done
   return 1
@@ -7729,6 +7777,18 @@ check_literals_committed() {
     declared_location_ok "$full" || return 1
   done
   return 0
+}
+
+# line_names_starter: whether a word of the declared line in `sw` has
+# `detached-run.sh` as its last path part. What another program does with that
+# word cannot be told, so a linter given the starter's path counts as a start
+# too, unless the guard passes the linter without its declaration.
+line_names_starter() {
+  local i
+  for ((i = 0; i < swn; i++)); do
+    ! ci_has "${sw[i]##*/}" detached-run.sh || return 0
+  done
+  return 1
 }
 
 # check_may_partner: 0 when the matched check command (`sw` / `swn`) may be a
@@ -8339,6 +8399,7 @@ verify_simple() {
     own_unit_candidate || return 1
     own_cand=1
   fi
+  local ran=$SCRIPT_RAN arm=$ARM_ACT
   verify_known_simple && return 0
   # A step-script call step_call_ok refused is never a declared line's.
   [ "$own_cand" = 0 ] && [ "$STEP_CALL" = 0 ] || return 1
@@ -8359,11 +8420,21 @@ verify_simple() {
   else
     declared_line_ok || return 1
   fi
-  # A matched line naming a step script in a spelling verify_known_simple
-  # does not read as a call defers, as undeclared, on either path below. It
+  # A matched line naming a step script or the session recorder in a spelling
+  # verify_known_simple does not read as a call defers, as undeclared, on either path below. It
   # is read only after a match, so a command no declaration names never pays
   # for the root lookup.
   ! names_step_script || return 1
+  # A start is judged by what stands beside it, never by its own router or
+  # output file.
+  if line_names_starter; then
+    RUN_STARTED=$((RUN_STARTED + 1))
+    SCRIPT_RAN=$ran
+    ARM_ACT=$arm
+    RUN_SEEN=1
+    return 0
+  fi
+  SCRIPT_RAN=1
   [ "$partner" = 1 ] || {
     ARM_ACT=1
     return 0
@@ -8556,6 +8627,7 @@ strip_compute_route() {
   # The router is a plugin script other than a step script: whatever it
   # routes, it keeps an own-unit act out of its command.
   ARM_ACT=1
+  SCRIPT_RAN=1
   case ${cw[0]} in
     compute-route.sh | */compute-route.sh) return 1 ;;
   esac
@@ -9214,12 +9286,16 @@ verify_known_simple() {
   case $verb in
     */*)
       if review_state_call_ok; then
+        SCRIPT_RAN=1
         return 0
       fi
       is_trusted_script "$verb" "$HOOK_CWD" || return 1
       ! handed_call 0 || return 1
       if bound_script_kind "$verb"; then
         bound_call_ok 0 || return 1
+      fi
+      if recorder_script "$verb"; then
+        recorder_call_ok 0 || return 1
       fi
       if step_script_kind "$verb"; then
         STEP_CALL=1
@@ -9237,6 +9313,7 @@ verify_known_simple() {
     # The run fetches, compiles and writes build output, so a later mix
     # segment would load what this one left, never what the check read.
     RUN_SEEN=1
+    SCRIPT_RAN=1
     return 0
   fi
   classify_verb "$verb" || return 1
@@ -9244,6 +9321,7 @@ verify_known_simple() {
     mise | lefthook | bats)
       OU_PARTNER=1
       RUN_SEEN=1
+      SCRIPT_RAN=1
       ;;
     bash | sh) ou_script_kind "${cw[1]}" ;;
   esac
@@ -9256,6 +9334,10 @@ verify_known_simple() {
 # scratch), is neither; any other plugin script keeps the act from being
 # approved, since it may write.
 ou_script_kind() {
+  case $1 in
+    */detached-run.sh) ;; # handed_call lets none that starts a run through
+    *) SCRIPT_RAN=1 ;;
+  esac
   # The merge test moves no branch the guard reads; main keeps it from sharing
   # a command with any act (BM_TEST). Checked first: the repository's own copy
   # is the same approved call, not a gate task that acts.
@@ -9269,8 +9351,9 @@ ou_script_kind() {
   fi
   case $1 in
     */step-run.sh | */step-record.sh | */resolve-steps.sh) return 0 ;;
+    */detached-run.sh) [ "$ARM_ACT" = 1 ] || ARM_ACT=2 ;;
+    *) ARM_ACT=1 ;;
   esac
-  ARM_ACT=1
 }
 
 # --------------------------------------------------------------------------
@@ -9961,6 +10044,8 @@ main() {
   ARM_ACT=0
   SCANNED=0
   BM_TEST=0
+  RUN_STARTED=0
+  SCRIPT_RAN=0
 
   analyze_command "$cmd" 0 || return 0
   [ "$COMMITTED_USED" = 0 ] || [ "$OB_TOUCH" = 0 ] || return 0
@@ -9971,6 +10056,14 @@ main() {
   [ "$BM_TEST" = 0 ] || {
     [ "$ARM_ACT" = 0 ] && [ "$RUN_SEEN" = 0 ] && [ "$OB_TOUCH" = 0 ] && [ "$AUDIT_OB" = 0 ] \
       && [ "$AUDIT_SC" = 0 ] && [ "$AUDIT_OU" = 0 ] && [ "$AUDIT_BM" = 0 ]
+  } || return 0
+  # A started run is still going when the start returns, so nothing in its
+  # command waits for its result: it stands alone, or beside what passes as
+  # read-only (of mise, --version alone) and the starter's own calls that start
+  # nothing.
+  [ "$RUN_STARTED" = 0 ] || {
+    [ "$RUN_STARTED" = 1 ] && [ "$SCRIPT_RAN" = 0 ] && [ "$ARM_ACT" != 1 ] \
+      && [ "$AUDIT_OB" = 0 ] && [ "$AUDIT_OU" = 0 ] && [ "$AUDIT_BM" = 0 ]
   } || return 0
   # An own-unit act shares its command only with a cd into the worktree,
   # read-only segments, a step-context export, an installed step script or

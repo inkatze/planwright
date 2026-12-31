@@ -182,3 +182,19 @@ def latest_check_runs: drop_superseded_cancels | map(select(base_state_check | n
   | group_by(if .value.context == null and (.value.workflowName // "") == "" then ["solo", .key] else (.value | check_context) end)
   | map(latest_review_kept)
   | sort_by(.key) | map(.value);
+
+# A pull request in gh pr view's shape in, the rows scripts/bot-review.sh
+# judges from it out: the opt-out, then `check<TAB><name><TAB><state>` per
+# latest run. A fourth field tells apart what is no PR-Agent run whatever the
+# row's name reads: `status`, a commit status, and `renamed`, a check whose name
+# reads as PR-Agent's only once its control characters are cleaned, here or by
+# the mc_clean_text (scripts/mc-lib.sh) the readiness evidence passes through.
+def bot_review_rows:
+  def pr_agent_name: . == "PR-Agent" or startswith("PR-Agent ");
+  def clean: tostring | gsub("[\t\r\n]"; " ");
+  (if pr_agent_optout then "optout\tpr-agent" else empty end),
+  ((.statusCheckRollup // []) | latest_check_runs[]
+    | "check\t" + ((.name // .context // "-") | clean) + "\t"
+      + (if (.conclusion // "") != "" then .conclusion else (.state // "PENDING") end | clean)
+      + (if .context != null then "\tstatus"
+         elif (.name // "" | tostring) | (clean | gsub("\\p{Cc}"; "") | pr_agent_name) and (pr_agent_name | not) then "\trenamed" else "" end));

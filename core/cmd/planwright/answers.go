@@ -3,8 +3,10 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 
+	"github.com/inkatze/planwright/core/internal/clock"
 	"github.com/inkatze/planwright/core/internal/harness"
 	"github.com/inkatze/planwright/core/internal/records"
 	"github.com/inkatze/planwright/core/internal/store"
@@ -17,11 +19,15 @@ var readProcess = harness.Read
 func recorderFor(s *store.Store, m records.Switch, root, event string) *records.Recorder {
 	return &records.Recorder{
 		Store: s, Switch: m,
-		Started: func() error { return harness.StartedHook(os.Getpid(), root, event, readProcess) },
-		// What every launch sets in the session it starts.
-		Launched: os.Getenv("PLANWRIGHT_SESSION_BACKEND") != "" || os.Getenv("PLANWRIGHT_WORKER_HANDLE") != "" ||
-			os.Getenv("PLANWRIGHT_SESSION_HANDLE") != "",
+		Started:  func() error { return harness.StartedHook(os.Getpid(), root, event, readProcess) },
+		Launched: launched(),
 	}
+}
+
+// launched reports what every launch sets in the session it starts.
+func launched() bool {
+	return os.Getenv("PLANWRIGHT_SESSION_BACKEND") != "" || os.Getenv("PLANWRIGHT_WORKER_HANDLE") != "" ||
+		os.Getenv("PLANWRIGHT_SESSION_HANDLE") != ""
 }
 
 // refuses reports whether a hook's answer refuses the call, so that the
@@ -42,12 +48,13 @@ func recordShown(ctx context.Context, s *store.Store, m records.Switch, root, ki
 	return r.Shown(ctx, input)
 }
 
-// recordAnswers records the operator's answers a selector returned.
-func recordAnswers(ctx context.Context, s *store.Store, root string, input []byte) error {
+// recordAnswers records the operator's answers a selector returned, and gives
+// each its row in the ledger.
+func recordAnswers(ctx context.Context, clk clock.Clock, s *store.Store, root, dir string, input []byte) error {
 	m, err := hookSwitches(root, s, nil)
 	if err != nil {
 		return err
 	}
-	_, err = recorderFor(s, m, root, "posttooluse").Answered(ctx, input)
-	return err
+	given, err := recorderFor(s, m, root, "posttooluse").Answered(ctx, input)
+	return errors.Join(err, keeperOf(clk, s, m, root, dir, "posttooluse").Selected(ctx, given))
 }

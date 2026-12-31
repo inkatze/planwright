@@ -138,9 +138,12 @@ func files(t *testing.T, m map[string]string) func(string) ([]byte, error) {
 	return func(p string) ([]byte, error) { return os.ReadFile(filepath.Join(dir, p)) }
 }
 
+// anything may leave the host.
+func anything(context.Context, string) error { return nil }
+
 func runner(t *testing.T, row *call.Session, f *fakeForge, recs records) *Runner {
 	t.Helper()
-	return &Runner{Row: row, Forge: f, Approvals: recs, Remote: "origin",
+	return &Runner{Row: row, Forge: f, Approvals: recs, Remote: "origin", Leaves: anything,
 		ReadFile: files(t, map[string]string{"body": "the body", "notes": "the notes", "comments": `[{"path":"a","line":1,"body":"x"}]`})}
 }
 
@@ -239,12 +242,12 @@ func TestAReviewWithCommentsOnAPersonsPullRequest(t *testing.T) {
 		"a-1": {ID: "a-1", Act: verb.PRReview, Target: repoArg + "#9", Text: Digest("the body\x00" + bad)},
 		"a-2": {ID: "a-2", Act: verb.PRReview, Target: repoArg + "#9", Text: Digest("the body\x00" + good)},
 	}
-	r := &Runner{Row: workerRow(), Forge: f, Approvals: recs,
+	r := &Runner{Row: workerRow(), Forge: f, Approvals: recs, Leaves: anything,
 		ReadFile: files(t, map[string]string{"body": "the body", "good": good, "bad": bad})}
 	refusal, err := run(t, r, verb.PRReview, "--repo", repoArg, "--pr", "9", "--event", "comment", "--body-file", "body", "--comments-file", "bad", "--approval", "a-1")
 	wantRefused(t, "comments that are not a list", refusal, err)
 	for _, text := range []string{`null`, `[]`, `[null]`, `[{}]`, `[{"path":"a"}]`, `[{"path":1,"body":"x"}]`, `[{"path":"a","body":""}]`} {
-		shaped := &Runner{Row: workerRow(), Forge: f, Approvals: recs, ReadFile: files(t, map[string]string{"body": "the body", "c": text})}
+		shaped := &Runner{Row: workerRow(), Forge: f, Approvals: recs, Leaves: anything, ReadFile: files(t, map[string]string{"body": "the body", "c": text})}
 		refusal, err := run(t, shaped, verb.PRReview, "--repo", repoArg, "--pr", "9", "--event", "comment", "--body-file", "body", "--comments-file", "c", "--approval", "a-1")
 		wantRefused(t, text, refusal, err)
 		if refusal == nil || !strings.Contains(refusal.Reason, "comments file") {

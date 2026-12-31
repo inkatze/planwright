@@ -343,15 +343,22 @@ event does not say who, so anyone's counts), then wait for PR-Agent's run on
 that head and settle its findings, then flip. A ready pull request can then
 merge at once. The readiness check holds to it: a draft with no run at its
 head (and nothing else owing but the `post-pr` point that waits on it) gets
-the `request-review <head>` verdict, telling the caller to request it, never
+the `request-review <head>` verdict, telling the caller how to start it, never
 to flip (a spec-only draft excepted: its flip fires the review, as the
-kickoff flip does); a draft whose run is still going or red is not-ready; and a run still
-going at the flip means the flip came too early. The configured flip
-(`scripts/ready-flip.sh`) waits for a finished PR-Agent run on the head the
-same way, or for cubic's review of it. The flip's own `ready_for_review` event still fires the workflow,
-which skips a head its run marker already records as reviewed, or one cubic
-already reviewed (`scripts/pr-agent-reviewed.sh`), so a pull request flipped
-with no review gets one and one already reviewed pays for no second. PR-Agent
+kickoff flip does); a draft whose run is still going or red is not-ready;
+and a run still going at the flip means the flip came too early. The
+configured flip (`scripts/ready-flip.sh`) waits for the review too. Both
+ask `scripts/bot-review.sh`, which counts a finished PR-Agent check on the
+head or cubic's review of it, and otherwise names what starts one. They
+differ in one case. A run started by a comment leaves its check on another
+commit and only its marker names the head: the readiness check counts it when
+it reviewed the head and finished green, on a head with no PR-Agent check of
+its own (unless opted out), and the flip does not. There, request a review or
+add the `bot-review` label, and flip once that run's check is on the head. The
+flip's own `ready_for_review` event still fires the workflow, which skips a
+head its run marker already records as reviewed, or one cubic already
+reviewed (`scripts/pr-agent-reviewed.sh`), so a pull request flipped with no
+review gets one and one already reviewed pays for no second. PR-Agent
 is cubic's backup: a head cubic reviewed (a refusal for quota or limit is no
 review, `scripts/cubic-review.jq`) needs no PR-Agent run, and the readiness
 check asks for none, though a review request or the label still runs one. A fix that changes code
@@ -362,8 +369,10 @@ a draft too, under the same once-per-head skip: adding it again on a head
 already reviewed pays for no second run, and to review a new head remove the
 label and add it again. Any other label, and this one on a closed pull
 request, starts no review: it leaves a skipped `PR-Agent` check, which counts
-only with an opt-out, as below, and never supersedes a review of the head that
-succeeded. The label only starts the review: it does not mark the pull request
+only with an opt-out, as below, and never supersedes a successful PR-Agent
+check on the head. A comment-started run has no check there, so beside that skip
+it no longer counts, and the head needs a new review as the readiness check
+says. The label only starts the review: it does not mark the pull request
 ready, and the flip keeps its own conditions. The request route above is
 unchanged. Neither the label nor a review request starts a `ci` run (`ci.yml`
 runs on no label event), so the run on the head stands.
@@ -376,11 +385,12 @@ draft and marking it ready again fires the run instead (the re-draft is the
 operator's: the policy guard keeps it from agents). A pull request is
 flip-ready or merge-ready only with a PR-Agent run on its final head that
 passed (or was skipped by the `skip-pr-agent` label, a dependabot author or a
-head from another repository), or with cubic's review of that head, and its
-findings answered. The gates read the
+head from another repository), or with cubic's review of it, and its findings
+answered; the readiness check alone also takes a comment-started run, as
+above. The gates read the
 opt-out from the pull request as it stands, so a skip for any other reason
 counts as no run, and so does a label-skipped run once the label is removed:
-request a review again. An opted-out draft needs one event that fires the
+start a review again, as the readiness check says. An opted-out draft needs one event that fires the
 workflow, a review request or any label, the `skip-pr-agent` label itself
 included: the run it fires skips the review, and that skip is the check the
 flip waits for.

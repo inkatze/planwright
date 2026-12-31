@@ -1,7 +1,7 @@
 # Human gates — Test Spec
 
 **Status:** Ready
-**Last reviewed:** 2026-11-25
+**Last reviewed:** 2026-12-30
 **Format-version:** 2
 **Execution:** derived — see the status render
 
@@ -247,10 +247,33 @@ re-draft test shows a request followed by a state check and, on un-draft,
 the corrective; a failing state check runs the corrective; a failing
 corrective parks the unit naming the PR (Task 8).
 
-### REQ-C1.8 — The narrow undo [test]
+### REQ-C1.8 — The narrow undo [test] (superseded by REQ-C1.10)
 
 The guard suite admits the corrective helper and denies every other
 `--undo` spelling in the fixtures (Task 6, Task 8).
+
+### REQ-C1.10 — Back to draft for a session's own pull request [test]
+
+Every REQ-C1.8 case holds unchanged. Over a stubbed `gh` and fixture
+ownership records, the helper turns an open, ready pull request back into a
+draft when the caller's launch opened it, and when another launch of the
+caller's own program did, that worker retired or not and the caller mission
+control or a later worker. It makes no write for: a branch no record names;
+a pull request created before the launch that recorded its branch, or after
+a later launch of another program recorded it; a record naming another
+repository; a fork's same-named branch; another account's pull request, a
+person's and a bot's; a release pull request; one with auto-merge enabled;
+one already a draft, closed or merged; a caller with no bound record, on the
+tower tier, or in a relayed kickoff, drafting or release session; a login
+`gh` reports that the caller's record does not name; a note it cannot
+write; and a missing, malformed or unreadable record or host answer. A
+program named by argument is a usage error, and one named by directory or
+environment, like an environment override of the state directory or of `gh`'s
+repository or host, changes nothing the helper reads or decides. The guard
+suite admits the helper's installed copy alone, refuses it to the tower
+tier and those relayed sessions, and denies, for every tier, the typed
+`gh pr ready --undo`, the `gh api` spelling and the MCP transition
+(Task 24).
 
 ## REQ-D — Merge policy
 
@@ -456,6 +479,10 @@ every raw force-push spelling and `+` refspec denied for every tier
 precedence statement no guard reads [design-level].
 
 ### REQ-F1.8 — The leased draft-branch push [test]
+
+Amendment 7 (Task 24): the helper also refuses, pushing nothing, a draft
+pull request the REQ-C1.10 helper turned back, and an unreadable note of
+one.
 
 A fixture worker whose record carries `draft_rewrite=allow` and mission
 control as launcher, with one open same-repository draft PR, pushes its

@@ -12,13 +12,16 @@ live switch is on ([The engine's switch](#the-engines-switch-and-the-kill-switch
 
 ## Where it is registered
 
-`hooks/hooks.json` registers one entry, `scripts/core-shadow-hook.sh`, on three events:
+`hooks/hooks.json` registers one entry, `scripts/core-shadow-hook.sh`, on these events:
 
 - on `PreToolUse` for every tool, beside the existing guards;
 - on `PermissionDenied`, the harness's event for a call its auto-mode
   classifier refused;
 - on `PostToolUse` for the selector alone, which hands over the operator's
-  answer ([The operator's answers](#the-operators-answers)).
+  answer ([The operator's answers](#the-operators-answers));
+- on `UserPromptSubmit` and `Stop`, which hand over each message a session
+  receives and the end of each turn, for
+  [the request ledger](request-ledger.md).
 
 `hooks.json` reaches every session the plugin is loaded in, so every session
 type gets the hook once: a headless worker, a tmux session, a tower, a mission
@@ -30,7 +33,8 @@ their own and must not register it a second time
 
 `core-shadow-hook.sh <event>` hands the hook payload to
 `libexec/planwright hook <event>` and then exits 0, with nothing on stdout but
-the one refusal below, whatever the executable did:
+the one refusal below and, at a turn's end, the ledger's one line, whatever
+the executable did:
 
 - It runs the launcher with `PLANWRIGHT_CORE_NO_FETCH` set, so a tool call
   never waits on a download. Until a verified executable is installed (the
@@ -190,10 +194,12 @@ command takes either as an argument.
 
 - **An answer record** holds the operator's words with credentials masked, the
   time, the question's id and digest, the session that asked and the one it was
-  given in. It is delivered once, to the session that asked. A question another
-  session asked is recognised only when the selector shows it exactly as it was
-  recorded, its header, options and descriptions included. One a session shows
-  for itself is answered there alone, whatever another session shows.
+  given in. It is delivered once, to the session that asked, or, while
+  [the request ledger](request-ledger.md) is on, to its successor when that one
+  takes over first. A question another session asked is recognised only when the
+  selector shows it exactly as it was recorded, its header, options and
+  descriptions included. One a session shows for itself is answered there alone,
+  whatever another session shows.
 - **An approval record** is written only when the operator picks the approving
   option of such a question. It names the act, its target, the commit and the
   digest of the text the question was opened for, answers for one act unless it
@@ -293,8 +299,8 @@ target `core` and the commit; `status`
 prints it. Each needs a store that already exists: none makes one, and each
 exits 1 without it. Thrown, the engine stays in shadow whatever its switch
 says and the floor still denies in the log. A kill switch that cannot be read
-counts as thrown. The registry and lock calls go back to their shell bodies, and no
-call sets off the core's turn ([sessions](sessions.md)).
+counts as thrown. The registry, lock and rule calls go back to their shell bodies, and
+no call sets off the core's turn ([sessions](sessions.md)).
 
 `planwright guard <name> -- <command>` runs a shell guard on the hook payload
 and logs its answer beside the engine's for the same call, at event and tier

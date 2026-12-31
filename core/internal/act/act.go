@@ -63,6 +63,9 @@ type Runner struct {
 	// ReadFile reads a file the call names: a body, notes or comments.
 	// A session gets ReadUnder over its worktree and scratch.
 	ReadFile func(path string) ([]byte, error)
+	// Leaves refuses a text that may not leave this host: one that carries a
+	// person's words from the request ledger.
+	Leaves func(ctx context.Context, text string) error
 	// Remote is the remote a push goes to.
 	Remote string
 	// Host is the forge's host, which the remote's URL must name.
@@ -99,6 +102,13 @@ func (r *Runner) run(ctx context.Context, name string, argv []string) (*verb.Ref
 	}
 	if err := r.lacks(a); err != nil {
 		return unreadable(name, err), nil
+	}
+	for _, words := range []string{verb.Title, verb.Description} {
+		if a.Has(words) {
+			if refusal := r.leaving(ctx, name, a.Get(words)); refusal != nil {
+				return refusal, nil
+			}
+		}
 	}
 	switch name {
 	case verb.Push:
@@ -173,8 +183,21 @@ func unreadable(v string, err error) *verb.Refusal {
 	return verb.Refuse(v, verb.ByVerb, v, "what the act rests on could not be read, so it is refused: %v", err)
 }
 
-// text reads a file the call names.
-func (r *Runner) text(v, path string) (string, *verb.Refusal) {
+// leaving refuses a call whose text may not leave the host.
+func (r *Runner) leaving(ctx context.Context, v string, texts ...string) *verb.Refusal {
+	if r.Leaves == nil {
+		return unreadable(v, errors.New("the request ledger cannot be read"))
+	}
+	for _, t := range texts {
+		if err := r.Leaves(ctx, t); err != nil {
+			return verb.Refuse(v, verb.ByVerb, v, "its text may not leave this host: %v", err)
+		}
+	}
+	return nil
+}
+
+// text reads a file the call names, whose text leaves the host.
+func (r *Runner) text(ctx context.Context, v, path string) (string, *verb.Refusal) {
 	if r.ReadFile == nil {
 		return "", unreadable(v, errors.New("no file can be read"))
 	}
@@ -182,7 +205,7 @@ func (r *Runner) text(v, path string) (string, *verb.Refusal) {
 	if err != nil {
 		return "", unreadable(v, err)
 	}
-	return string(b), nil
+	return string(b), r.leaving(ctx, v, string(b))
 }
 
 // Digest is the name an approval record gives the exact text it approves.
@@ -242,7 +265,7 @@ func (r *Runner) releaseCreate(ctx context.Context, a verb.Args) (*verb.Refusal,
 	if refusal := r.mergedRelease(ctx, a.Verb, repo, sha); refusal != nil {
 		return refusal, nil
 	}
-	notes, refusal := r.text(a.Verb, a.Get(verb.NotesFile))
+	notes, refusal := r.text(ctx, a.Verb, a.Get(verb.NotesFile))
 	if refusal != nil {
 		return refusal, nil
 	}
@@ -257,7 +280,7 @@ func (r *Runner) prWrite(ctx context.Context, a verb.Args) (*verb.Refusal, error
 	repo := a.Get(verb.Repo)
 	var body *string
 	if a.Has(verb.BodyFile) {
-		text, refusal := r.text(a.Verb, a.Get(verb.BodyFile))
+		text, refusal := r.text(ctx, a.Verb, a.Get(verb.BodyFile))
 		if refusal != nil {
 			return refusal, nil
 		}
@@ -303,18 +326,22 @@ func (r *Runner) releaseRelabel(ctx context.Context, a verb.Args) *verb.Refusal 
 
 func (r *Runner) review(ctx context.Context, a verb.Args) (*verb.Refusal, error) {
 	repo, n := a.Get(verb.Repo), a.Get(verb.Pull)
-	body, refusal := r.text(a.Verb, a.Get(verb.BodyFile))
+	body, refusal := r.text(ctx, a.Verb, a.Get(verb.BodyFile))
 	if refusal != nil {
 		return refusal, nil
 	}
 	var comments json.RawMessage
 	if a.Has(verb.Comments) {
-		text, refusal := r.text(a.Verb, a.Get(verb.Comments))
+		text, refusal := r.text(ctx, a.Verb, a.Get(verb.Comments))
 		if refusal != nil {
 			return refusal, nil
 		}
-		if !commentList(text) {
+		bodies := commentList(text)
+		if len(bodies) == 0 {
 			return verb.Refuse(a.Verb, verb.ByVerb, a.Verb, "the comments file is not a list of review comments"), nil
+		}
+		if refusal := r.leaving(ctx, a.Verb, bodies...); refusal != nil {
+			return refusal, nil
 		}
 		comments = json.RawMessage(text)
 	}
@@ -332,25 +359,27 @@ func (r *Runner) review(ctx context.Context, a verb.Args) (*verb.Refusal, error)
 	return nil, r.done(r.Forge.Review(ctx, repo, n, body, comments))
 }
 
-// commentList reports text that reads as a non-empty list of review
-// comments, each with a path and a body, the shape the forge takes.
-func commentList(text string) bool {
+// commentList gives the bodies of a list of review comments, each with a path
+// and a body, the shape the forge takes, and none for any other text.
+func commentList(text string) []string {
 	var list []map[string]any
-	if json.Unmarshal([]byte(text), &list) != nil || len(list) == 0 {
-		return false
+	if json.Unmarshal([]byte(text), &list) != nil {
+		return nil
 	}
+	var out []string
 	for _, c := range list {
 		path, _ := c["path"].(string)
 		body, _ := c["body"].(string)
 		if path == "" || body == "" {
-			return false
+			return nil
 		}
+		out = append(out, body)
 	}
-	return true
+	return out
 }
 
 func (r *Runner) reply(ctx context.Context, a verb.Args) (*verb.Refusal, error) {
-	body, refusal := r.text(a.Verb, a.Get(verb.BodyFile))
+	body, refusal := r.text(ctx, a.Verb, a.Get(verb.BodyFile))
 	if refusal != nil {
 		return refusal, nil
 	}
@@ -372,7 +401,7 @@ func (r *Runner) reply(ctx context.Context, a verb.Args) (*verb.Refusal, error) 
 
 func (r *Runner) message(ctx context.Context, a verb.Args) (*verb.Refusal, error) {
 	repo, issue, to := a.Get(verb.Repo), a.Get(verb.Issue), a.Get(verb.To)
-	body, refusal := r.text(a.Verb, a.Get(verb.BodyFile))
+	body, refusal := r.text(ctx, a.Verb, a.Get(verb.BodyFile))
 	if refusal != nil {
 		return refusal, nil
 	}
