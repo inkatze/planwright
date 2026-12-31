@@ -304,7 +304,17 @@ their run time or with no finished run yet, an idle session), saying
 
 When you update planwright and reload, mission control notices: the panel
 shows a short notice with the new version, and mission control rereads
-what changed before it next tells you how something works.
+what changed before it next tells you how something works. An update can
+also add safety rules that a mission control already running started
+without. One started by the launcher keeps working under the rules it was
+launched with and tells you once what is new: its next handover starts with
+all of it. You can add a new deny rule sooner, to the settings file it
+names, but it then binds every session that reads that file, workers
+included, and can refuse a file write their work needs. A new guard hook
+comes only with the handover. Where only your organization's managed
+settings count, the handover is refused until that file holds the new
+rules. A session you opened yourself is held to the new rules at once, so
+it holds back until your settings carry them.
 
 The fresh session rebuilds its picture from what is recorded (your rules,
 the program's folder, the code host, the specs and the sessions still
