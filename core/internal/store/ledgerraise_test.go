@@ -3,6 +3,7 @@ package store
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"testing"
@@ -752,7 +753,114 @@ func TestAnAnswerMayGoToTheNameItsSenderHolds(t *testing.T) {
 	}
 }
 
-// REQ-E1.19: the work on any message of a thread is work on each of them.
+// workNow is the work each open request of alpha is listed with.
+func (s *Store) workNow(t *testing.T) map[string]string {
+	t.Helper()
+	open, err := s.OpenRequests(t.Context(), "alpha")
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := map[string]string{}
+	for _, o := range open {
+		out[o.ID] = o.Work
+	}
+	return out
+}
+
+// REQ-E1.19: a message counts the work that names it or its thread's first
+// one, and of the rest of the thread only a live session that has run a turn.
+func TestAMessageCountsOnlySomeOfItsThreadsWork(t *testing.T) {
+	const root, second, third = "req-1", "req-2", "req-3"
+	runs := func(t *testing.T, s *Store, id, request string) {
+		t.Helper()
+		s.served(t, id, request)
+		if err := s.EndTurn(t.Context(), routing("hub"), ledgerOf, id, 1, "x"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	relays := func(t *testing.T, s *Store, request string) {
+		t.Helper()
+		fake(s).Advance(time.Second)
+		if _, err := s.Relay(t.Context(), "relay-1", "mc", "w", "please look at "+request); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for name, c := range map[string]struct {
+		work   func(t *testing.T, s *Store)
+		want   map[string]string
+		raised []string
+	}{
+		"a finished worker for another message": {
+			func(t *testing.T, s *Store) {
+				t.Helper()
+				runs(t, s, "s-1", second)
+				if err := s.Collect(t.Context(), "s-1"); err != nil {
+					t.Fatal(err)
+				}
+			},
+			map[string]string{root: WorkNone, second: WorkRunning, third: WorkNone},
+			[]string{root, third},
+		},
+		"a worker for another message, its first turn not run": {
+			func(t *testing.T, s *Store) { t.Helper(); s.served(t, "s-1", second) },
+			map[string]string{root: WorkNone, second: WorkLaunched, third: WorkNone},
+			[]string{root, second, third},
+		},
+		"a relay of another message while the first one's worker runs": {
+			func(t *testing.T, s *Store) { t.Helper(); runs(t, s, "s-1", root); relays(t, s, second) },
+			map[string]string{root: WorkRunning, second: WorkRelayed, third: WorkRunning},
+			[]string{second},
+		},
+		"a finished worker for the first one": {
+			func(t *testing.T, s *Store) {
+				t.Helper()
+				runs(t, s, "s-1", root)
+				if err := s.Collect(t.Context(), "s-1"); err != nil {
+					t.Fatal(err)
+				}
+			},
+			map[string]string{root: WorkRunning, second: WorkRunning, third: WorkRunning},
+			nil,
+		},
+		"a running worker for another message, with a pull request": {
+			func(t *testing.T, s *Store) {
+				t.Helper()
+				runs(t, s, "s-1", second)
+				if err := s.exec(t.Context(), "UPDATE sessions SET pr='acme/widgets#7' WHERE id='s-1'"); err != nil {
+					t.Fatal(err)
+				}
+			},
+			map[string]string{root: WorkPull, second: WorkPull, third: WorkPull},
+			nil,
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s, ctx, rt := desk(t), t.Context(), routing("hub")
+			for _, words := range []string{"Move the card.", "The blue one.", "By Friday."} {
+				s.types(t, "mc", words)
+			}
+			if err := s.Attach(ctx, rt, second, root, "mc"); err != nil {
+				t.Fatal(err)
+			}
+			c.work(t, s)
+			if err := s.Attach(ctx, rt, third, root, "mc"); err != nil {
+				t.Fatal(err)
+			}
+			if got := s.workNow(t); !maps.Equal(got, c.want) {
+				t.Errorf("work %q, want %q", got, c.want)
+			}
+			fake(s).Advance(timer)
+			s.raises(t)
+			raised, err := texts(ctx, s.db, "SELECT refers FROM inbox_items WHERE id='request:'||refers ORDER BY refers")
+			if err != nil || !slices.Equal(raised, c.raised) {
+				t.Errorf("raised %q, want %q: %v", raised, c.raised, err)
+			}
+		})
+	}
+}
+
+// REQ-E1.19: a session at work on one message of a thread is at work on what
+// is typed into it, and on each of the others.
 func TestAThreadsWorkIsEachMessages(t *testing.T) {
 	s, ctx, rt := desk(t), t.Context(), routing("hub")
 	root, second := s.types(t, "mc", "Move the card."), s.types(t, "mc", "The blue one.")
