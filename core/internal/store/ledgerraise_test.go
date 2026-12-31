@@ -976,6 +976,36 @@ func TestWhatRaisedARequestWaitsWithIt(t *testing.T) {
 	reaches("mc3")
 }
 
+// REQ-E1.14: so does the item that raised it to a worker first, where the
+// request then passed to a mission control now ended. The operator's own stays
+// with them.
+func TestWhatRaisedAWorkersRequestWaitsWithIt(t *testing.T) {
+	s, ctx, rt := desk(t), t.Context(), routing("hub")
+	p := people{t, s}
+	p.mc("hubmc", "hub")
+	if err := s.LaunchSession(ctx, Session{ID: "mc2", Type: missionControl, Program: "alpha"}, Launch{Launcher: "hubmc"}); err != nil {
+		t.Fatal(err)
+	}
+	p.worker("w2", "alpha", "mc2")
+	raised := "request:" + s.types(t, "w2", "Rename it.").ID
+	fake(s).Advance(ledgerOf.Overdue)
+	s.raises(t)
+	if err := errors.Join(s.Collect(ctx, "w2"), s.Collect(ctx, "mc"), s.Collect(ctx, "mc2")); err != nil {
+		t.Fatal(err)
+	}
+	if to := s.delivered(t, rt)[raised]; to != "" {
+		t.Errorf("with nobody on the name it goes to %q", to)
+	}
+	p.attended("mc3", missionControl)
+	fake(s).Advance(redeliver)
+	if to := s.delivered(t, rt)[raised]; to != "mc3" {
+		t.Errorf("the next on the name is not given it: %q", to)
+	}
+	if owner := s.one(t, "SELECT owner FROM inbox_items WHERE id LIKE 'overdue:%'"); owner != Operator {
+		t.Errorf("the overdue item is with %q", owner)
+	}
+}
+
 // REQ-E1.14: what an ended mission control held of another program is with that
 // program's name, held or not, whichever program the mission control was of.
 func TestAnEndedMissionControlLeavesEachProgramItsOwn(t *testing.T) {
