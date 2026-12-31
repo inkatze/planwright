@@ -1,7 +1,7 @@
 # Human gates — Design
 
 **Status:** Ready
-**Last reviewed:** 2026-11-25
+**Last reviewed:** 2026-12-30
 **Format-version:** 2
 **Execution:** derived — see the status render
 
@@ -513,6 +513,10 @@ and refuse every other undo spelling.
 
 **Chosen because:** research before mechanism; the corrective is the
 smallest allowance that closes the silent bypass.
+
+**Superseded-by: D-29** (2026-12-30) — in part: the corrective helper is no
+longer the only sanctioned re-draft; a second helper covers a session's own
+pull requests. The refusal of a general `--undo` stands.
 
 ### D-12: One commit per finding yields to green commits  (N)
 
@@ -1242,6 +1246,92 @@ those branches. PR #1140 is made to match that text.
 could otherwise only hand the sync to the operator, and the clean merge is
 mechanical: it adds no content a human has not already signed, so the
 guard can verify it exactly.
+
+### D-29: A session turns its own pull request back into a draft, through one helper  (N, the operator's back-to-draft request; supersedes D-11 in part)
+
+**Decision:** Beside the REQ-C1.7 corrective, one more helper may turn a
+ready pull request back into a draft, for a session that finds its own pull
+request is not ready after all. "Own" is the operator's: opened by the
+session, or by a worker its mission control launched. A worker relaunched
+onto a pull request an earlier worker opened is therefore covered, and so is
+mission control for every worker of its own program.
+
+**The evidence.** At launch the launcher writes an ownership record naming
+the program, the session, its kind, scope and tier, the GitHub login it runs
+under, the repository, the head branch the launch opens its pull request
+from, and the time, outside every path an agent session can write by any
+tool. A mission-control session started by hand gets its record when it
+registers itself for its program, with no branch. The record admits no push and
+no other pull request write, and is kept after the session retires; it is
+not the REQ-G1.9 launch record, which is still removed. A pull request was
+opened by a launch when its head is that branch in that repository, never a
+fork's, its author is the login that record names, and that launch is
+the latest one recorded for the branch before the pull request was created.
+A session launched onto a pull request that already existed therefore proves
+nothing by its own record, and a move of a session between programs changes
+no record.
+
+**The caller.** Its identity, program, kind and tier come from its own
+ownership record, bound to the running session, never from an argument, the
+current directory or the environment; a session with no such record is
+refused. The helper's command line names only the pull request. The helper
+clears the environment overrides of planwright's state and configuration and
+of `gh`'s repository and host before it reads anything, and refuses when the
+login `gh` reports is not the one the caller's record names.
+
+**The act.** The helper reads the pull request immediately before acting and
+acts only on one that is open and ready. It refuses another account's pull
+request, a release pull request, and any record or host answer it cannot
+read. It refuses one with auto-merge enabled, because enabling it is the
+operator's approval act (REQ-D1.2), and says so, so the operator hears of it
+instead. The orchestrator's tower tier is refused; mission control is not on
+that tier. A relayed kickoff, drafting or release session is refused, since
+REQ-G1.9, REQ-G1.11 and REQ-G1.12 list its pull request writes exactly;
+mission control may turn back a pull request such a worker opened. The
+policy guard admits the helper's installed copy alone and refuses it to
+those callers too; the typed `gh pr ready --undo`, the `gh api` spelling
+(REQ-G1.7) and the MCP transition stay denied for every tier.
+
+**What follows.** The act approves nothing and merges nothing. Going ready
+again follows REQ-C1.2 or the caller's own flip policy as if for the first
+time. Before the act the helper notes the pull request beside the ownership
+records, where no session tool can write, and does nothing when the note
+fails; REQ-F1.8's push refuses a noted pull request, and a rewording of its
+commits takes REQ-F1.10's ready-pull-request path. Otherwise a worker
+refused a rewrite because its pull request is ready could make it a draft
+first.
+
+**The kind of rule.** The act meets neither arm of the gate test and has no
+knob, so its row in the list is a composition contract, owned by
+`/mission-control` for itself and the workers it launches.
+
+D-11 rejected a general `--undo` because "an un-flip is a status change on a
+surface a human may be watching". That reason still rules out the general
+form. It is outweighed for this narrow one because the person watching is
+the operator, who answered it: "Yes, own PRs only (Recommended)", to a
+question giving the ground "It keeps you from seeing PRs as ready that
+shouldn't be merged". A ready mark the session knows to be wrong misleads
+that person more than its removal does.
+
+**Accepted residual:** where agents and the operator share one GitHub login,
+the host cannot tell which of them marked a pull request ready, or which
+opened one from a recorded branch by hand. The helper may then turn back a
+pull request the operator marked ready themselves; the host's timeline shows
+the change, and marking it ready again restores it.
+
+**Alternatives considered:**
+- Allow `--undo` generally. Rejected because: D-11's reason holds for every
+  pull request that is not the session's own.
+- Let the guard admit the typed `gh pr ready --undo` on an own pull request.
+  Rejected because: the guard would need a host call to learn whose pull
+  request it is, and every spelling it admits is one more to get wrong.
+- Keep the refusal and ask the operator each time. Rejected because: the
+  operator would meet a pull request marked ready that should not be merged,
+  which is what they asked to be spared.
+
+**Chosen because:** the operator chose it; it moves a pull request only away
+from a merge, marking it ready again restores it, and the evidence is a
+record the caller does not write.
 
 ## Cross-cutting concerns
 

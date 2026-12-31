@@ -1456,3 +1456,116 @@ Lens-pass: the polish review recorded in this entry (one read-only
 sub-agent walking each lens, dispositions above)
 Anchor: `f2f3356a6f48996720c3f7dd9bab6459b26f982a` — computed as
 `scripts/spec-anchor.sh specs/human-gates`
+
+### 2026-12-30 — A session turns its own pull request back into a draft
+
+Spec path `specs/human-gates`; walk started at `7fa64d272`; walkthrough date
+2026-12-30. Mode: amendment on a signed bundle, human-declared, run on
+branch `planwright/human-gates/amendment-7` as a relayed walk (scope
+`kickoff-human-gates-a7`). Validator at walk start: 0 errors, 0 warnings;
+the recorded anchor matched. Sections 2 to 7 were walked as one delta; no
+harness log path was provided, so the structured turn log was skipped.
+
+**The operator's direction (2026-12-30, picklists relayed by the hub).** To
+"May sessions do that for their own PRs? It keeps you from seeing PRs as
+ready that shouldn't be merged": "Yes, own PRs only (Recommended)",
+described as "A small guard change that you merge yourself. Marking ready and
+merging keep their rules." To having the one-sentence change to the signed
+plan prepared: "Yes, prepare it (Recommended)", described as "You sign one
+sentence and later merge the guard change." Own means opened by the session,
+or by a worker its mission control launched. These words directed the
+amendment; they are not its sign-off.
+
+**Goal (section 2).** A session that finds its own pull request is not ready
+after all may turn it back into a draft, through one helper that proves
+whose pull request it is. Going ready, approving and merging are untouched.
+Glossary: the **ownership record** is a launcher-written file that proves
+which launch opened a pull request and admits nothing else.
+
+**Settled without a question, each from the operator's words or the plan.**
+
+- A worker may also turn back a pull request another worker of its program
+  opened: the operator's definition of "own" covers it, and a worker
+  relaunched onto a pull request needs it.
+- Relayed kickoff, drafting and release sessions may not do it themselves:
+  REQ-G1.9, REQ-G1.11 and REQ-G1.12 list their pull request writes exactly,
+  and nothing else was reopened. Mission control may, for a pull request
+  such a worker opened.
+- A pull request with auto-merge enabled is refused, because enabling it is
+  the operator's approval act (REQ-D1.2) and merging keeps its rules.
+- A pull request turned back stays closed to a rewrite (REQ-F1.8): the
+  operator left everything else as strict as it was.
+
+**Spec edits.** `requirements.md`: REQ-C1.10 (supersedes REQ-C1.8), a note on
+REQ-F1.8, the in-scope list, the changelog and Sources. `design.md`: D-29, a
+`Superseded-by` line on D-11. `tasks.md`: Task 24. `test-spec.md`: the
+REQ-C1.10 entry, REQ-C1.8's superseded mark and a case on REQ-F1.8's.
+
+**Other places stating the rule.** `specs/core-rewrite` stays true: its floor
+leaves the undo of a ready flip out and defers to this bundle's rules.
+`doctrine/human-gates.md` stays true but does not list the act; Task 24 adds
+the row. The guard, script, profile and contributor texts that say only the
+corrective or the operator re-drafts become untrue when the helper ships, and
+Task 24 corrects them. Nothing outside this bundle changes here.
+
+**Lens review (delta-scoped, spec artifact class, read-only fan-out on
+Sonnet).** Three sub-agents took the lens groups; a fourth rechecked the
+reworked text once for correctness and security.
+
+| Lens | Findings | Notes |
+| --- | --- | --- |
+| Contract correctness and internal consistency | 8 | a turned-back pull request became rewritable under REQ-F1.8; kept records contradicted REQ-G1.9's removal rule; a bot-login setup refused its own pull requests; the relayed sessions' exclusion unstated; auto-merge undecided; the rule's kind and owner; test entry and decision disagreed on overrides; REQ-F1.10's path |
+| Ambiguity and interpretation forks | 5 | "opened" against "launched onto"; which tier "tower" is; who the caller is; programs after a move; the bounded sessions' wording |
+| Security (reframed: whose pull request, by what evidence) | 9 | environment overrides, record protection, repository, reuse of a branch name, another worker's pull request, guard-side refusal, a person's pull request under a shared login, which login, the note's order and place |
+| Citation and coverage integrity | 1 | same-login check rested on no requirement |
+| Dead verification paths; testability | 1 | the installed-path claim |
+| Decision-domain gaps | none | auth and existing-seam reuse are decided in D-29; no other domain is touched |
+| Cross-file consistency | 2 | the worker profile and several re-draft statements missing from Task 24 |
+| Documentation and glossary drift | none | covered by the cross-file row |
+| Rendered-content safety | n/a | the prose is not rendered into an executing context |
+| Performance; concurrency / state; error handling | n/a | a spec delta has no execution path |
+
+A finding reported by two lenses is counted once, under the first.
+
+**Dispositions.** Applied as spec edits: the ownership record and its fields,
+the opened-by rule, the caller's bound record, the cleared overrides, the
+login check, the refusals of auto-merge and of other accounts, the note and
+the REQ-F1.8 and REQ-F1.10 consequence, the rule's kind and owner, and Task
+24's missing surfaces. Declined: narrowing a worker to pull requests it
+opened itself, because the operator's definition of "own" includes its
+mission control's other workers; and moving a record when a session changes
+program, because the operator's words turn on who launched the worker. None
+deferred. The corrections made after the recheck had no further lens pass.
+
+**Check items.** Altitude: no trigger, not applicable. Ship-gate: the guard
+change is Task 24, no other out-of-band step. Enforcement: the script flags
+nothing on REQ-C1.10; its flags on other requirements predate this delta.
+
+**Risks.** (1) With one shared GitHub login, a pull request the operator
+marked ready themselves can be turned back; the host's timeline shows it and
+marking it ready again restores it. (2) Until Task 24 ships, the guards keep
+refusing the act and the operator turns such a pull request back.
+
+**Pre-flip verification.** The signed text is unchanged since the commit
+named below; the validator reports 0 errors with the anchor recorded, and
+the Markdown lint passes on the edited files.
+
+**Sign-off.** Signed off 2026-12-30 by the operator, by picklist relayed by
+the hub through mission control. Asked "Sign it?", the operator answered
+"Sign it (Recommended)", described as "Commit 57ccdbc3. The branch is pushed
+and its draft PR opened; you merge it." The signature covers
+`57ccdbc3eb1b2559e02ea49f38f058968b1cc3bf` alone. The operator saw REQ-C1.10
+word for word and was told what it replaces; that it is a little wider than
+"own PRs only", because a mission control can also turn back its workers'
+pull requests; the shared login; that the signature also covers the
+reasoning, its test entry, a one-line note and one build task; and that three
+reviewers read it and the last small fixes had no further review. Not told
+separately, because the sentence itself says it: that a pull request with
+auto-merge on is left alone, and that kickoff, drafting and release sessions
+cannot do this themselves. No status flip (the bundle is already signed).
+
+Class: meaning
+Lens-pass: the delta-scoped lens review recorded in this entry (three-agent
+fan-out and one recheck over the spec artifact class, dispositions above)
+Anchor: `5ece6218b2258f0547e7db0a9eed438af2f1a756` — computed as
+`scripts/spec-anchor.sh specs/human-gates`
