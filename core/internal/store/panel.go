@@ -66,11 +66,14 @@ type PanelSwitch struct {
 type PanelRecords struct {
 	Workers   []PanelWorker
 	Questions []PanelQuestion
-	// Waiting are the open items the operator owns or was pushed, and those
-	// whose owner no live session is, less the prompts whose questions are
-	// among Questions.
+	// Waiting are the unread prompts, questions, results, failures, requests
+	// and follow-ups that the operator owns or was pushed, or whose owner no
+	// live session is; each unseen outcome a push was owed for; and, by the
+	// same owners, a prompt read and not answered. A prompt whose session was
+	// retired is not among them, nor one whose questions are among Questions.
 	Waiting []Item
-	// Held are the other open items.
+	// Held are the items of those kinds that a live session holds and no push
+	// was owed for, less the same prompts.
 	Held []PanelHeld
 	// Ready are the readiness items, oldest first, each naming its pull
 	// request and commit in Refers and holding its title in Body. A closed one
