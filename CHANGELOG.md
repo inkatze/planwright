@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.100.0](https://github.com/inkatze/planwright/compare/v0.99.0...v0.100.0) (2026-12-31)
+
+
+### Features
+
+* **core:** the request ledger, generated handovers and waiting workers ([#1391](https://github.com/inkatze/planwright/issues/1391)) ([9572d39](https://github.com/inkatze/planwright/commit/9572d390356c4c0c134b822edb11b2407eea0597))
+* **fleet:** a repository can name its one full suite command for workers ([#1384](https://github.com/inkatze/planwright/issues/1384)) ([3379d0a](https://github.com/inkatze/planwright/commit/3379d0a58453477f929cdbe7c342242a6b83875a))
+* **mission-control:** one source of bot-review evidence for both ready checks ([#1381](https://github.com/inkatze/planwright/issues/1381)) ([a324239](https://github.com/inkatze/planwright/commit/a3242396c2ba92a1ff5782f6dbda2da8ffaf5162))
+
+
+### Bug Fixes
+
+* **mission-control:** retiring a tmux session closes only what belongs to it ([#1316](https://github.com/inkatze/planwright/issues/1316)) ([8ba3b7f](https://github.com/inkatze/planwright/commit/8ba3b7f3c652ace188147a569f626dbfb383d74a))
+
 ## [0.99.0](https://github.com/inkatze/planwright/compare/v0.98.0...v0.99.0) (2026-12-30)
 
 
