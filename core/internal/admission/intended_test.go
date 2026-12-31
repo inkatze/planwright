@@ -1,6 +1,8 @@
 package admission
 
 import (
+	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -43,6 +45,61 @@ func TestTheDifferingInputIsNamed(t *testing.T) {
 		}
 		if c.Differs != "" && (c.Core.Input != tc.want || c.Script != tc.script[tc.want]) {
 			t.Errorf("%s: the differing readings are %q and %+v", what, c.Script, c.Core)
+		}
+	}
+}
+
+// REQ-H1.14: a difference stands only where both sides, read again, repeat it,
+// and a launch that could not be compared says why.
+func TestOnlyALastingDifferenceIsCompared(t *testing.T) {
+	bound := func(s State) []Reading { return []Reading{{Input: Usage, State: Clear}, {Input: Bound, State: s}} }
+	rest := func(s State) []Reading {
+		return []Reading{{Input: Usage, State: Clear}, {Input: Bound, State: Unreadable, Row: "mc-beta-torn", Rest: s}}
+	}
+	said := func(s State) map[string]State { return map[string]State{Usage: Clear, Bound: s} }
+	torn := errors.New("torn")
+	same, lasting := &liveswitch.Observation{}, &liveswitch.Observation{Differs: Bound}
+	silent, moved := &liveswitch.Observation{Skipped: NoReading}, &liveswitch.Observation{Skipped: HoldsMoved}
+	for what, tc := range map[string]struct {
+		core     [][]Reading
+		again    map[string]State
+		againErr error
+		want     *liveswitch.Observation
+		fails    bool
+	}{
+		"the same":                       {core: [][]Reading{bound(Clear)}, want: same},
+		"nothing the core reads":         {core: [][]Reading{nil}},
+		"a lasting one":                  {core: [][]Reading{bound(Held), bound(Held)}, again: said(Clear), want: lasting},
+		"gone when read again":           {core: [][]Reading{bound(Held), bound(Held)}, again: said(Held), want: same},
+		"the script moved":               {core: [][]Reading{bound(Held), bound(Held)}, again: said(Unreadable), want: moved},
+		"the core moved":                 {core: [][]Reading{bound(Held), bound(Off)}, again: said(Clear), want: moved},
+		"a row torn meanwhile":           {core: [][]Reading{bound(Held), rest(Held)}, again: said(Clear), want: lasting},
+		"a row torn, the rest moved":     {core: [][]Reading{bound(Held), rest(Clear)}, again: said(Clear), want: moved},
+		"the script cannot be read":      {core: [][]Reading{bound(Held)}, againErr: torn, want: silent, fails: true},
+		"the script reads one input now": {core: [][]Reading{bound(Held)}, again: map[string]State{Bound: Clear}, want: silent},
+		"the core cannot be read":        {core: [][]Reading{}, want: silent, fails: true},
+		"the core cannot be read twice":  {core: [][]Reading{bound(Held)}, again: said(Clear), want: silent, fails: true},
+		"another input differs by then": {
+			core:  [][]Reading{bound(Held), {{Input: Usage, State: Held}, {Input: Bound, State: Clear}}},
+			again: said(Clear), want: moved,
+		},
+	} {
+		read := func(context.Context) ([]Reading, error) {
+			if len(tc.core) == 0 {
+				return nil, torn
+			}
+			next := tc.core[0]
+			tc.core = tc.core[1:]
+			return next, nil
+		}
+		again := func(context.Context) (map[string]State, error) { return tc.again, tc.againErr }
+		got, counted, err := CompareSettled(t.Context(), said(Clear), read, again)
+		if counted != (tc.want != nil) || (err != nil) != tc.fails {
+			t.Errorf("%s: %+v, counted %v, %v", what, got, counted, err)
+			continue
+		}
+		if counted && (got.Differs != tc.want.Differs || got.Skipped != tc.want.Skipped) {
+			t.Errorf("%s: differs on %q, left out for %q", what, got.Differs, got.Skipped)
 		}
 	}
 }

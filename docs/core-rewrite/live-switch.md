@@ -28,7 +28,8 @@ REQ-H1.12).
   the version recorded still the one tested, as on the core's own turn),
   `live-switch-off` (off, where it stays) and `live-switch-trial` (off, with a
   new window opening at the slice's next input). Each act, a switch off
-  included, needs a record naming the version recorded when it is asked for.
+  included, needs a record naming the version recorded when it is asked for,
+  or `none` for a switch off where none is recorded.
   When another version is recorded after that and before the act takes the
   store's write lock, a go-live or a return to the trial is refused, its
   record left unused, while a switch off goes through, since refusing it could
@@ -48,9 +49,9 @@ REQ-H1.12).
   judging code alone leaves a live switch on. A switch the operator turned off
   stays off.
 - **No session.** There is no call that turns a switch on without one of the
-  first two above. Besides the three, only a hold (below) writes one off. The executable's `planwright live-switch` command runs only
-  `Evaluate` and `Act` (below), so it turns a switch on only on the core's
-  own checks or the operator's approval record.
+  first two above. Besides the three, only a hold (below) writes one off. The executable's `planwright live-switch` command turns a switch
+  only through `Evaluate` and `Act` (below), so it turns one on only on the
+  core's own checks or the operator's approval record.
 
 Every turn on or off is written to the decision log under the `live-switch`
 tier and to the store as an `operator-report` event; the decision's index
@@ -188,7 +189,9 @@ Only the operator merges a change to any of these, since
   rulings among them;
 - the tables the must-allow check judges by;
 - the rulings file;
-- the script that names the trials a merge restarts.
+- the script that names the trials a merge restarts;
+- the calls and scripts that hand the launch check's and the model tiers'
+  trials what they compare, and `recorder.go`, which opens the store.
 
 Where the merge restarts a slice's trial, CI names the slice on the pull
 request, in the name of a check.
@@ -211,8 +214,84 @@ or other judging code judged.
 A slice registered with a program goes live for that program's sessions
 first. The second step, everywhere, needs the same clean window and passing
 must-allow check, and waits until the first step's slice report is recorded
-(`RecordReport`). An early go-live takes one step at a time under the same
-rule.
+([below](#the-slice-report)). An early go-live takes one step at a time under the
+same rule.
+
+## The slice report
+
+A slice that went live reports what it did and how the measures of the
+[baseline](baseline.md) moved (core-rewrite REQ-G1.9). `planwright live-switch
+slice-report <slice>` prints the report's form as the store's records fill it:
+
+- the go-live task, the executable that printed it, and since when the switch
+  has been on and for whom;
+- the switch, its windows and its excused differences, as `report` prints them;
+- each turn of the switch the decision log holds, numbered, with every trial
+  restarted and report recorded between them;
+- the judgements logged under the slice's own name, counted by the turn they
+  follow, the event, the session type, the program and the outcome. Only the
+  question check and the sandbox profile log there: the engine logs under each
+  act's class instead, and the other slices log none, so their forms count none;
+- each reason among them for not allowing something, with how often and when first
+  and last, the 100 most frequent.
+
+For the question check, a `deny` before the switch turned on is a question it
+would have returned and one after it a question it returned, save where it could
+not record its version or its rules name one it cannot judge: it then only logs.
+An `ask` is a question asked while its rules could not be read, which a live check
+returns too. The sandbox profile's `sandbox` entries say what the profile would do
+with a call, before and after its switch turns; its `launch` entries are the
+logged admissions, given or refused, and a launch refused before its admission
+leaves none. The decision log drops its oldest entries at its limits, so print the
+form while the trial is still in it, and record it while the switch's last turn
+is: once that entry is dropped, a form printed before is refused, and one printed
+again counts only what the log still holds.
+
+What the store does not hold is marked `TO FILL`: each of the six measures at the
+baseline, while live and whether it moved, and the entries raised for a measure
+that did not. Nothing fills these in for the reader. The filled report holds
+figures, so it is kept beside the baseline's records and never in a repository.
+
+`planwright live-switch record-report <slice> --report <file>` records the filled
+report by its digest, in the decision log and as an `operator-report` event. It
+refuses a file with a field still marked, one without a full row for each of the
+six measures or with nothing said under `Raised to the operator`, one of another
+slice, one whose `Live since` line is not the switch's present turn, and any
+report of a slice that is not live. It moves no switch, but a two-step slice's second step waits for the
+report of its first.
+
+## Turning a slice on
+
+The session running the slice's go-live task does this on the host whose store
+holds the trial, from an installed release. Each step waits for the one before.
+
+1. `planwright live-switch report <slice>`: the window is open for its length,
+   its line says `clean`, and the check it names is the one `planwright
+   live-switch checks` prints for this release.
+2. `planwright must-allow` exits 0: the same check over the shipped routine
+   classes. While it fails for the classes in force, the next step answers
+   `no change` and names it.
+3. `planwright live-switch evaluate <slice>` prints `turned on everywhere: ...`,
+   or `turned on for program <p> only: ...` for a two-step slice's first step.
+   Where the window holds unread calls, the first turn draws their sample and
+   prints `no change: ...`; run it again once the sample is reviewed and every
+   ruling is given.
+4. The switch is read at every call a slice decides, so the next one of a session
+   it covers is the slice's, a session already running included. A slice that acts
+   at a launch covers only sessions launched from then on.
+5. After a window as long as the baseline's, print the form with `slice-report`,
+   fill it, raise what did not move, and record it with `record-report`. For a
+   two-step slice, run `evaluate` again, which prints `turned on everywhere: ...`.
+
+**The way back** is `planwright live-switch off <slice> --approval <id>`, on the
+operator's approval record. It prints `now off: ...`, holds from the next call or
+launch, and lasts until another act of the operator's. Without a record
+the command turns nothing off
+([what it does not do yet](#what-it-does-not-do-yet)). A session still running
+another build of the slice also turns the switch off with its next input
+([what a changed check is](#what-a-changed-check-is)), so end the sessions of an
+older release before the switch turns on. An executable too old for the store's
+schema cannot open it at all, so its hook answers nothing for a session on it.
 
 ## Registering a slice
 
@@ -292,12 +371,15 @@ the hook, it migrates an older store and keeps its settings snapshot there.
   version its shadow run last recorded), read from the store and never taken
   from the caller; a refusal because no record matches prints the act, target
   and commit a matching record names. A slice whose shadow run has recorded
-  no check yet cannot be acted on. An act that ran prints one line for the
-  slice: `turned on everywhere: ...`, `turned on for program <p> only: ...`,
-  or `now off: ...`, since a switch back off or a return to the trial can
-  leave a switch that was already off.
-- `planwright live-switch report <slice>` prints where the slice's trial stands,
-  for its slice report: the switch, the present window with what it counted,
+  no check can only be switched off, on a record that names the commit `none`.
+  An act that ran prints one line for the slice: `turned on everywhere: ...`,
+  `turned on for program <p> only: ...`, or `now off: ...`, since a switch back
+  off or a return to the trial can leave a switch that was already off.
+- `planwright live-switch slice-report <slice>` prints the slice report's form,
+  and `planwright live-switch record-report <slice> --report <file>` records the
+  filled one ([the slice report](#the-slice-report)).
+- `planwright live-switch report <slice>` prints where the slice's trial stands:
+  the switch, the present window with what it counted,
   the unread share by session type, the sample, each window ended since the
   switch was last on everywhere, and every excused difference logged for the
   slice, whichever window it fell in, that says what it held.
@@ -320,9 +402,9 @@ A call's text is printed with every character a terminal would act on written
 out.
 
 The command exits 0 when what was asked ran, whether or not a switch moved; 1
-when a slice could not be judged, or an act, a review or a showing was refused (no
-sample drawn included), a busy store named on stderr; 2 on a usage error; and the shell's status on an
-interrupt or hangup.
+when a slice could not be judged, or an act, a review, a showing or a slice report
+was refused (no sample drawn included), a busy store named on stderr; 2 on a usage
+error; and the shell's status on an interrupt or hangup.
 
 ## What it does not do yet
 

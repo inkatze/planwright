@@ -43,10 +43,10 @@ const (
 )
 
 // launchDeadline bounds an admission, which reads the forge, and
-// shadowDeadline the shadow's comparison, which a launch waits on while the
-// check decides nothing. raiseDeadline bounds what is told once a judgement or a
-// comparison is over, a tier's too: one event of an input that could not be
-// read, or the record of one launch or tier of a trial.
+// shadowDeadline the shadow's comparison, which no launch waits on.
+// raiseDeadline bounds what is told once a judgement or a comparison is over, a
+// tier's too: one event of an input that could not be read, or the record of
+// one launch or tier of a trial.
 var (
 	launchDeadline = time.Minute
 	shadowDeadline = 20 * time.Second
@@ -57,6 +57,14 @@ var (
 // then on a switch whose state cannot be read is live, so the launch is
 // judged here, or refused, rather than given to holds nobody meant to decide.
 var launchMark = filepath.Join("mission-control", "launch-check-live")
+
+// storeMark is the same mark beside the store, which every fleet home of the
+// install shares, and not in it, so it outlasts a store that is lost. A build
+// that names no store has none.
+func storeMark() (string, bool) {
+	dir, err := storeDir()
+	return filepath.Join(filepath.Dir(dir), filepath.Base(launchMark)), err == nil
+}
 
 var (
 	launchProgram = regexp.MustCompile(`^[a-z][a-z0-9-]{0,63}$`)
@@ -181,20 +189,36 @@ func (c *launchCall) fail(err error) int {
 // gives them back to the script.
 func (c *launchCall) deciding(ctx context.Context) int {
 	live, err := c.live(ctx)
-	mark := filepath.Join(c.fleet, launchMark)
+	said := err == nil
 	if err != nil {
 		fmt.Fprintln(c.errw, "planwright: launch-check:", err)
+		mark := filepath.Join(c.fleet, launchMark)
 		live = marked(mark)
+		_, unseen := os.Lstat(mark)
+		said = unseen == nil
 	}
 	if !live {
 		fmt.Fprintln(c.out, "switch\toff")
 		return exitOK
 	}
-	if err := leaveMark(mark); err != nil {
-		fmt.Fprintln(c.errw, "planwright: launch-check: the live mark could not be left, so a later failure here may read as off:", err)
+	if err := c.leaveMarks(said); err != nil {
+		// The launch script shows the last line alone.
+		fmt.Fprintln(c.errw, "planwright: launch-check: the live mark could not be left, so a later failure here may read as off:", admission.Printable(err.Error()))
 	}
 	fmt.Fprintln(c.out, "switch\tlive")
 	return exitOK
+}
+
+// leaveMarks marks the fleet home and the store as ones the check has decided
+// in. The store's mark speaks for every home, so unless each is asked for, it is
+// left only where the home's was. Each is asked for on the store's own word, on
+// a home's mark that is there, and for an admission.
+func (c *launchCall) leaveMarks(each bool) error {
+	err := leaveMark(filepath.Join(c.fleet, launchMark))
+	if mark, ok := storeMark(); ok && (each || err == nil) {
+		err = errors.Join(err, leaveMark(mark))
+	}
+	return err
 }
 
 // marked says whether the check has decided here before, or that this cannot
@@ -217,21 +241,28 @@ func (c *launchCall) live(ctx context.Context) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	// Read before the version is recorded, which would leave a record where
-	// there was none.
-	sw, err := st.ReadSwitch(ctx, admission.Slice.Name)
-	if err != nil {
+	if err := c.remembered(ctx, st); err != nil {
 		return false, err
 	}
-	if sw.Version == "" && !sw.Held && marked(filepath.Join(c.fleet, launchMark)) {
-		return false, errors.New("the store holds no record of a switch that was live here")
-	}
-	// A changed check goes back to its trial before it is asked.
-	if err := m.Rebase(ctx, admission.Slice.Name, ""); err != nil {
-		return false, err
-	}
-	_, live, err := m.Deciding(ctx, admission.Slice.Name, c.ask.Program)
+	// Only a switch that is on is held to its check here. One that is off is
+	// read and nothing recorded, so asking leaves a store with no record as it
+	// was.
+	_, live, err := m.DecidingFor(ctx, admission.Slice.Name, "", c.ask.Program)
 	return live, err
+}
+
+// remembered fails where the check was once live, in this fleet home or another
+// of the install, and the store holds nothing of its switch.
+func (c *launchCall) remembered(ctx context.Context, st *store.Store) error {
+	sw, err := st.ReadSwitch(ctx, admission.Slice.Name)
+	if err != nil || sw.Version != "" || sw.Held {
+		return err
+	}
+	mark, ok := storeMark()
+	if marked(filepath.Join(c.fleet, launchMark)) || ok && marked(mark) {
+		return errors.New("the store holds no record of a switch that was live here")
+	}
+	return nil
 }
 
 // check is the admission check over this install's scripts, settings and
@@ -239,7 +270,7 @@ func (c *launchCall) live(ctx context.Context) (bool, error) {
 func (c *launchCall) check(landing func(context.Context, admission.Ask) admission.Reading) *admission.Check {
 	return &admission.Check{
 		Usage: admission.ReadUsage(func(ctx context.Context, program string) (string, int, error) {
-			return c.script(ctx, "mc-usage.sh", "held", "--program", program)
+			return c.script(ctx, nil, "mc-usage.sh", "held", "--program", program)
 		}),
 		Bound: admission.ReadBound(filepath.Join(c.fleet, "mission-control", "sessions"), func(ctx context.Context) (string, error) {
 			return c.threshold(ctx, admission.BoundKey)
@@ -273,10 +304,12 @@ func (c *launchCall) landingLimit(ctx context.Context) (string, error) {
 }
 
 // script runs one of the install's scripts in the caller's directory, whose
-// settings the launch script reads too, and gives what it printed and its
-// exit code. The error is a script that did not run to an exit.
-func (c *launchCall) script(ctx context.Context, name string, args ...string) (string, int, error) {
+// settings the launch script reads too, with env or, where that is nil, the
+// caller's own, and gives what it printed and its exit code. The error is a
+// script that did not run to an exit.
+func (c *launchCall) script(ctx context.Context, env []string, name string, args ...string) (string, int, error) {
 	cmd := exec.CommandContext(ctx, "/bin/bash", append([]string{filepath.Join(c.root, "scripts", name)}, args...)...) //nolint:gosec // G204: a script of the install this executable serves, its arguments checked by the caller
+	cmd.Env = env
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
 	cmd.WaitDelay = time.Second
@@ -296,7 +329,7 @@ func (c *launchCall) event(ctx context.Context, a admission.Ask, kind, text stri
 	if len(text) > eventLimit {
 		text = strings.ToValidUTF8(text[:eventLimit], "")
 	}
-	_, code, err := c.script(ctx, "mc-event.sh", "emit", "--program", a.Program, "--", kind, a.Name, text)
+	_, code, err := c.script(ctx, nil, "mc-event.sh", "emit", "--program", a.Program, "--", kind, a.Name, text)
 	if err == nil && code != 0 {
 		err = fmt.Errorf("mc-event.sh emit exited %d", code)
 	}
@@ -306,7 +339,7 @@ func (c *launchCall) event(ctx context.Context, a admission.Ask, kind, text stri
 // admit judges the launch: `admitted`, or `refused<TAB><message>`. It judges
 // none where the live mark cannot be left.
 func (c *launchCall) admit(ctx context.Context) int {
-	if err := leaveMark(filepath.Join(c.fleet, launchMark)); err != nil {
+	if err := c.leaveMarks(true); err != nil {
 		fmt.Fprintf(c.out, "refused\t%s\n", admission.Printable(fmt.Sprintf(
 			"refusing to launch %s: the launch check's live mark could not be left: %v", c.ask.Name, err)))
 		return exitHeld
@@ -353,7 +386,8 @@ type landingReader struct {
 // gitIn runs git in a directory the program's configuration names.
 func gitIn(ctx context.Context, dir string, args ...string) ([]byte, error) {
 	cmd := exec.CommandContext(ctx, "git", gitargs.Hardened(append([]string{"-C", dir}, args...)...)...) //nolint:gosec // G204: this file's own words and that directory
-	cmd.Env = withoutRepoVars()
+	// git config reads the file GIT_CONFIG names in place of the repository's.
+	cmd.Env = slices.DeleteFunc(withoutRepoVars(), func(kv string) bool { return strings.HasPrefix(kv, "GIT_CONFIG=") })
 	return cmd.Output()
 }
 
@@ -380,28 +414,29 @@ func (l *landingReader) slug(ctx context.Context, dir string) (string, error) {
 	return repo, nil
 }
 
-func (l *landingReader) repos(ctx context.Context, program string) ([]string, error) {
-	out, code, err := l.c.script(ctx, "mc-program.sh", "get", program, "repositories")
+// repos names the program's repositories. The error is the first one's that
+// could not be named, beside those that could.
+func (l *landingReader) repos(ctx context.Context, program string) (repos []string, unnamed error) {
+	out, code, err := l.c.script(ctx, knobs.Environment(l.c.root), "mc-program.sh", "get", program, "repositories")
 	if err != nil {
 		return nil, err
 	}
 	dirs := strings.FieldsFunc(out, func(r rune) bool { return r == '\n' })
 	if code != 0 || len(dirs) == 0 {
-		return nil, fmt.Errorf("mc-program.sh exited %d and named %d", code, len(dirs))
+		return nil, fmt.Errorf("mc-program.sh, on the settings the core reads, exited %d and named %d", code, len(dirs))
 	}
-	var repos []string
 	for _, dir := range dirs {
 		repo, err := l.slug(ctx, dir)
-		if err != nil {
-			return nil, err
+		if unnamed == nil {
+			unnamed = err
 		}
-		if repo == "" || slices.Contains(repos, repo) {
+		if err != nil || repo == "" || slices.Contains(repos, repo) {
 			continue
 		}
 		l.at[repo] = dir
 		repos = append(repos, repo)
 	}
-	return repos, nil
+	return repos, unnamed
 }
 
 func (l *landingReader) settings(ctx context.Context, repo string) (readiness.Config, error) {
@@ -477,8 +512,8 @@ func (c *launchCall) holds(ctx context.Context) int {
 }
 
 // scriptHolds reads the launch script's own holds again.
-func (c *launchCall) scriptHolds(ctx context.Context) (launchReadings, error) {
-	out, code, err := c.script(ctx, "launch-holds.sh", "--program", c.ask.Program, "--fleet", c.fleet, "--name", c.ask.Name,
+func (c *launchCall) scriptHolds(ctx context.Context) (map[string]admission.State, error) {
+	out, code, err := c.script(ctx, nil, "launch-holds.sh", "--program", c.ask.Program, "--fleet", c.fleet, "--name", c.ask.Name,
 		"--kind", c.ask.Kind, "--launched", strconv.FormatInt(c.ask.Launched, 10), "--seq", strconv.FormatInt(c.ask.Seq, 10))
 	if err != nil {
 		return nil, err
@@ -499,11 +534,8 @@ func (c *launchCall) scriptHolds(ctx context.Context) (launchReadings, error) {
 	return got, nil
 }
 
-// observe adds one launch to the shadow. The core reads after the script did,
-// so a session or a usage window that moved between the two would read as a
-// difference: one is counted only where both sides, read again, say what they
-// said before, and one that could not be compared is counted apart with the
-// reason. Whatever fails here, the launch goes on.
+// observe adds one launch to the shadow, which the launch does not wait for.
+// One that could not be compared is counted apart with the reason.
 func (c *launchCall) observe(ctx context.Context) int {
 	if err := c.compare(ctx); err != nil {
 		fmt.Fprintln(c.errw, "planwright: launch-check: the shadow did not see this launch:", err)
@@ -518,50 +550,19 @@ func (c *launchCall) compare(ctx context.Context) error {
 	if len(knobs.Overridden(c.root)) > 0 {
 		return c.record(ctx, liveswitch.Observation{Skipped: settingsNamed})
 	}
-	if knobs.OtherRepository(ctx, c.root) {
-		return c.leaveOut(ctx, repositoryNamed, nil)
+	seen, counted := liveswitch.Observation{Skipped: repositoryNamed}, true
+	var err error
+	if !knobs.OtherRepository(ctx, c.root) {
+		seen, counted, err = admission.CompareSettled(ctx, c.readings, c.read, c.scriptHolds)
 	}
-	core, err := c.read(ctx)
-	if err != nil {
-		return c.leaveOut(ctx, noReading, err)
+	if !counted {
+		return err
 	}
-	if len(core) == 0 {
-		return nil
-	}
-	found := admission.Compare(c.readings, core)
-	if first := found.Core; found.Differs != "" {
-		field := found.Differs
-		shell, err := c.scriptHolds(ctx)
-		if err != nil {
-			return c.leaveOut(ctx, noReading, err)
-		}
-		for input := range c.readings {
-			if _, read := shell[input]; !read {
-				return c.leaveOut(ctx, noReading, nil)
-			}
-		}
-		again, err := c.read(ctx)
-		if err != nil {
-			return c.leaveOut(ctx, noReading, err)
-		}
-		found = admission.Compare(shell, again)
-		if found.Differs != "" && (found.Differs != field || shell[field] != c.readings[field] || !first.Same(found.Core)) {
-			return c.leaveOut(ctx, holdsMoved, nil)
-		}
-	}
+	// A comparison whose time is up made none.
 	if ctx.Err() != nil {
-		return c.leaveOut(ctx, timeUp, nil)
+		seen = liveswitch.Observation{Skipped: timeUp}
 	}
-	return c.record(ctx, liveswitch.Observation{Differs: found.Differs, Case: found, Detail: found.Detail()})
-}
-
-// leaveOut counts a launch that could not be compared apart, with why, and
-// gives back the error behind it. A comparison whose time is up made none.
-func (c *launchCall) leaveOut(ctx context.Context, why string, err error) error {
-	if ctx.Err() != nil {
-		why = timeUp
-	}
-	return errors.Join(err, c.record(ctx, liveswitch.Observation{Skipped: why}))
+	return errors.Join(err, c.record(ctx, seen))
 }
 
 // afterwards is the time to record a comparison that may have used up its own.
@@ -569,15 +570,14 @@ func afterwards(ctx context.Context, clk clock.Clock) (context.Context, context.
 	return judgeWithin(context.WithoutCancel(ctx), clk, raiseDeadline)
 }
 
-// Why the trial left a launch or a tier uncompared. It prints them as they
-// stand, after "not compared".
+// Why the trial left a launch or a tier uncompared, beside what
+// admission.CompareSettled says. It prints them as they stand, after "not
+// compared".
 const (
 	// The script follows such files and the core does not.
 	settingsNamed = "its environment names settings files"
 	// The script reads that repository's settings and the core its own.
 	repositoryNamed = "its environment names another repository"
-	noReading       = "one side gave no reading"
-	holdsMoved      = "its holds moved while they were read"
 	timeUp          = "its time was up"
 	scriptSilent    = "the script gave no answer"
 	coreSilent      = "the core gave no answer"
@@ -594,6 +594,11 @@ func (c *launchCall) record(ctx context.Context, o liveswitch.Observation) error
 	defer func() { _ = st.Close() }()
 	m, err := switches(c.root)(st)
 	if err != nil {
+		return err
+	}
+	// A trial starts no record where a live switch's is missing: the operator
+	// says what becomes of that switch.
+	if err := c.remembered(ctx, st); err != nil {
 		return err
 	}
 	return m.Trial(ctx, admission.Slice.Name, "", o)

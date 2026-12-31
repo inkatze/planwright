@@ -323,6 +323,23 @@ func TestAnUnreadableInputHoldsTheLaunchAndIsRaised(t *testing.T) {
 	}
 }
 
+// A launch onto its own pull request opens no new one, whichever of the
+// program's repositories cannot be named.
+func TestALaunchOntoItsOwnPullPassesAnUnnamedRepository(t *testing.T) {
+	d := newLaunchDesk(t)
+	d.pulls.open = []forge.OpenPull{openUnit()}
+	gone := filepath.Join(d.root, "gone")
+	for _, dirs := range []string{d.repo + `" "` + gone, gone + `" "` + d.repo} {
+		d.script("mc-program.sh", `printf '%s\n' "`+dirs+`"`)
+		if rc, out, errw := d.launch("admit", "--branch", branch12, "--dir", d.repo); rc != exitOK || out != "admitted\n" {
+			t.Errorf("onto its own: exit %d, %q, %q", rc, out, errw)
+		}
+		if rc, out, _ := d.launch("admit"); rc != exitHeld || !strings.Contains(out, "landing could not be read") {
+			t.Errorf("onto none: exit %d, %q", rc, out)
+		}
+	}
+}
+
 // A program repository with no origin has no pull requests to count.
 func TestARepositoryWithNoRemoteHoldsNothing(t *testing.T) {
 	d := newLaunchDesk(t)
@@ -578,11 +595,11 @@ func TestALaunchThatCouldNotBeComparedIsCountedApart(t *testing.T) {
 		deadline    time.Duration
 		why         string
 	}{
-		"a script that cannot be read again": {"clear", "exit 2", was, noReading},
-		"a script that prints nothing":       {"clear", "exit 0", was, noReading},
-		"a script that prints one hold":      {"clear", `printf 'usage\tclear\t\n'`, was, noReading},
-		"holds that moved":                   {"clear", `printf 'usage\tclear\t\nbound\toff\t\n'`, was, holdsMoved},
-		"another hold that differs now":      {"clear", `printf 'usage\theld\tx\nbound\tclear\t\n'; exit 4`, was, holdsMoved},
+		"a script that cannot be read again": {"clear", "exit 2", was, admission.NoReading},
+		"a script that prints nothing":       {"clear", "exit 0", was, admission.NoReading},
+		"a script that prints one hold":      {"clear", `printf 'usage\tclear\t\n'`, was, admission.NoReading},
+		"holds that moved":                   {"clear", `printf 'usage\tclear\t\nbound\toff\t\n'`, was, admission.HoldsMoved},
+		"another hold that differs now":      {"clear", `printf 'usage\theld\tx\nbound\tclear\t\n'; exit 4`, was, admission.HoldsMoved},
 		"a comparison that took too long":    {"clear", `printf 'usage\tclear\t\nbound\tclear\t\n'`, 0, timeUp},
 		// The core reads nothing in no time, which the script's reading matches.
 		"an agreement out of time": {"unreadable", "exit 2", 0, timeUp},
@@ -635,7 +652,7 @@ func TestALaunchWhoseCoreReadingMovedIsNotCompared(t *testing.T) {
 		}
 		differs, left := "bound", ""
 		if tc.moved {
-			differs, left = "", "not compared, "+holdsMoved+": 1"
+			differs, left = "", "not compared, "+admission.HoldsMoved+": 1"
 		}
 		if _, got := d.shadow(); got != differs {
 			t.Errorf("%s: differs on %q, want %q", what, got, differs)
@@ -701,9 +718,13 @@ func TestTheLandingReadIsOfTheProgramsOwnRepository(t *testing.T) {
 	if err := exec.CommandContext(t.Context(), "git", "init", "-q", other).Run(); err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("GIT_DIR", filepath.Join(other, ".git"))
-	if rc, out, errw := d.launch("admit"); rc != exitHeld || !strings.Contains(out, "acme/widgets#7") {
-		t.Errorf("exit %d, %q, %q", rc, out, errw)
+	for name, value := range map[string]string{"GIT_DIR": filepath.Join(other, ".git"), "GIT_CONFIG": filepath.Join(other, ".git", "config")} {
+		t.Run(name, func(t *testing.T) {
+			t.Setenv(name, value)
+			if rc, out, errw := d.launch("admit"); rc != exitHeld || !strings.Contains(out, "acme/widgets#7") {
+				t.Errorf("exit %d, %q, %q", rc, out, errw)
+			}
+		})
 	}
 }
 
@@ -747,6 +768,44 @@ func TestALostSwitchRecordIsNotASwitchTurnedOff(t *testing.T) {
 	}
 }
 
+// One store serves every fleet home of the install. Asking who decides leaves no
+// record in it, and nor does a comparison, from whichever home.
+func TestALostSwitchRecordIsNotReplaced(t *testing.T) {
+	d := newLaunchDesk(t)
+	d.turn(store.SwitchOn)
+	d.run("deciding")
+	if err := os.RemoveAll(d.storeDir); err != nil {
+		t.Fatal(err)
+	}
+	compare := func(home string) {
+		if rc, out, errw := d.launch("observe", "--reading", "usage=clear"); rc != exitOK || out != "" || !strings.Contains(errw, "no record") {
+			t.Errorf("a comparison in a home %s: exit %d, %q, %q", home, rc, out, errw)
+		}
+	}
+	compare("once live")
+	marked := d.fleet
+	d.fleet = filepath.Join(t.TempDir(), "fleet")
+	if rc, out, errw := d.run("deciding"); rc != exitOK || out != "switch\toff\n" {
+		t.Errorf("a home never live: exit %d, %q, %q", rc, out, errw)
+	}
+	compare("never live")
+	d.fleet = marked
+	if rc, out, errw := d.run("deciding"); rc != exitOK || out != "switch\tlive\n" || !strings.Contains(errw, "no record") {
+		t.Errorf("a home once live: exit %d, %q, %q", rc, out, errw)
+	}
+}
+
+// The program's repositories are read from the settings the core reads.
+func TestTheCallersSettingsDoNotChooseTheProgramsRepositories(t *testing.T) {
+	d := newLaunchDesk(t)
+	d.pulls.open = []forge.OpenPull{openUnit()}
+	d.script("mc-program.sh", `[ -n "${PLANWRIGHT_LOCAL_CONFIG:-}" ] || printf '%s\n' "`+d.repo+`"`)
+	t.Setenv("PLANWRIGHT_LOCAL_CONFIG", filepath.Join(d.root, "mine.yml"))
+	if rc, out, errw := d.launch("admit"); rc != exitHeld || !strings.Contains(out, "acme/widgets#7") {
+		t.Errorf("exit %d, %q, %q", rc, out, errw)
+	}
+}
+
 // core-rewrite REQ-A1.3.
 func TestALaunchHeldAtItsDeadlineIsRaised(t *testing.T) {
 	d := newLaunchDesk(t)
@@ -770,6 +829,7 @@ func TestALaunchIsRefusedWhereTheLiveMarkCannotBeLeft(t *testing.T) {
 	was := afterMarkDirCheck
 	t.Cleanup(func() { afterMarkDirCheck = was })
 	afterMarkDirCheck = func() {
+		afterMarkDirCheck = was
 		if err := os.Rename(home, home+".was"); err != nil {
 			t.Error(err)
 		}
@@ -786,6 +846,108 @@ func TestALaunchIsRefusedWhereTheLiveMarkCannotBeLeft(t *testing.T) {
 	}
 	if _, err := os.Lstat(filepath.Join(d.fleet, launchMark)); err != nil {
 		t.Errorf("an admission left no mark: %v", err)
+	}
+}
+
+func TestTheStoresMarkIsLeftWhereTheHomesCannotBe(t *testing.T) {
+	d := newLaunchDesk(t)
+	d.turn(store.SwitchOn)
+	home := filepath.Join(d.fleet, "mission-control")
+	if err := os.RemoveAll(home); err != nil {
+		t.Fatal(err)
+	}
+	d.write(home, "")
+	if rc, out, errw := d.run("deciding"); rc != exitOK || out != "switch\tlive\n" || !strings.Contains(errw, home+" is not a directory") {
+		t.Errorf("exit %d, %q, %q", rc, out, errw)
+	}
+	if _, err := os.Lstat(filepath.Join(filepath.Dir(d.storeDir), filepath.Base(launchMark))); err != nil {
+		t.Errorf("the store has no mark: %v", err)
+	}
+}
+
+// A home that cannot be read is judged as live, which says nothing of the store
+// the other homes share.
+func TestAnUnreadableHomeLeavesTheStoreUnmarked(t *testing.T) {
+	d := newLaunchDesk(t)
+	home := filepath.Join(d.fleet, "mission-control")
+	if err := os.RemoveAll(home); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(home, home); err != nil {
+		t.Fatal(err)
+	}
+	if rc, out, errw := d.run("deciding"); rc != exitOK || out != "switch\tlive\n" || !strings.Contains(errw, home+" is not a directory") {
+		t.Errorf("exit %d, %q, %q", rc, out, errw)
+	}
+	if _, err := os.Lstat(filepath.Join(filepath.Dir(d.storeDir), filepath.Base(launchMark))); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("the store's mark: %v", err)
+	}
+	if err := os.Remove(home); err != nil {
+		t.Fatal(err)
+	}
+	if rc, out, errw := d.run("deciding"); rc != exitOK || out != "switch\toff\n" || errw != "" {
+		t.Errorf("once it can be read: exit %d, %q, %q", rc, out, errw)
+	}
+}
+
+// A home whose mark is there has decided, also where that mark could not be left
+// again, and says so to a store that holds nothing of it.
+func TestAMarkThatIsThereMarksTheStore(t *testing.T) {
+	d := newLaunchDesk(t)
+	home := filepath.Join(d.fleet, "mission-control")
+	d.write(filepath.Join(home+".kept", filepath.Base(launchMark)), "")
+	if err := errors.Join(os.RemoveAll(home), os.Symlink(home+".kept", home)); err != nil {
+		t.Fatal(err)
+	}
+	if rc, out, errw := d.run("deciding"); rc != exitOK || out != "switch\tlive\n" || !strings.Contains(errw, home+" is not a directory") {
+		t.Errorf("exit %d, %q, %q", rc, out, errw)
+	}
+	if _, err := os.Lstat(filepath.Join(filepath.Dir(d.storeDir), filepath.Base(launchMark))); err != nil {
+		t.Errorf("the store has no mark: %v", err)
+	}
+	d.fleet = filepath.Join(t.TempDir(), "fleet")
+	if _, _, errw := d.launch("observe", "--reading", "usage=clear"); !strings.Contains(errw, "the store holds no record") {
+		t.Errorf("another home's comparison: %q", errw)
+	}
+}
+
+func TestALaunchIsRefusedWhereTheStoresMarkCannotBeLeft(t *testing.T) {
+	d := newLaunchDesk(t)
+	link := filepath.Join(t.TempDir(), "link")
+	if err := os.Symlink(filepath.Dir(d.storeDir), link); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv(storeOverride, filepath.Join(link, filepath.Base(d.storeDir)))
+	if rc, out, errw := d.launch("admit"); rc != exitHeld || !strings.Contains(out, "live mark could not be left: "+link+" is not a directory") {
+		t.Errorf("exit %d, %q, %q", rc, out, errw)
+	}
+	t.Setenv(storeOverride, d.storeDir)
+	if rc, out, errw := d.launch("admit"); rc != exitOK {
+		t.Errorf("once it can: exit %d, %q, %q", rc, out, errw)
+	}
+}
+
+func TestTheWarningOfBothLiveMarksIsOneLine(t *testing.T) {
+	d := newLaunchDesk(t)
+	d.turn(store.SwitchOn)
+	home := filepath.Join(d.fleet, "mission-control")
+	if err := os.RemoveAll(home); err != nil {
+		t.Fatal(err)
+	}
+	d.write(home, "")
+	link := filepath.Join(t.TempDir(), "link")
+	if err := os.Symlink(filepath.Dir(d.storeDir), link); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv(storeOverride, filepath.Join(link, filepath.Base(d.storeDir)))
+	rc, out, errw := d.run("deciding")
+	if rc != exitOK || out != "switch\tlive\n" || strings.Count(errw, "\n") != 1 {
+		t.Errorf("exit %d, %q, %q", rc, out, errw)
+	}
+	for _, want := range []string{"live mark could not be left", home + " is not a directory", link + " is not a directory"} {
+		if !strings.Contains(errw, want) {
+			t.Errorf("no %q in %q", want, errw)
+		}
 	}
 }
 

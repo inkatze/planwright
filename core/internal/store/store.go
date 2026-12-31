@@ -751,6 +751,11 @@ func (s *Store) ExcusedBy(ctx context.Context, slice string) ([]DecisionEntry, e
 	return s.logLines(ctx, "SELECT log_offset FROM decisions WHERE outcome=? AND class=? ORDER BY id", Excused, slice)
 }
 
+// DecisionsOf returns every entry logged under a class, oldest first.
+func (s *Store) DecisionsOf(ctx context.Context, class string) ([]DecisionEntry, error) {
+	return s.logLines(ctx, "SELECT log_offset FROM decisions WHERE class=? ORDER BY id", class)
+}
+
 // Decisions returns the entries logged from since up to, not including,
 // until, oldest first. It reads each by its index row, so a line no row
 // points at (a part line, or one whose index write failed) is never an entry;

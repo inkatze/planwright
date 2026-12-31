@@ -32,7 +32,15 @@ cat >"$tmp/tree/libexec/planwright" <<'STUB'
   for a in "$@"; do printf '|%s' "$a"; done
   printf '\n'
 } >>"$CORE_STUB/log"
+pwd -P >"$CORE_STUB/dir"
 cat "$CORE_STUB/answer"
+exec >&-
+n=0
+while [ -e "$CORE_STUB/hold" ] && [ "$n" -lt 300 ]; do
+  sleep 0.1
+  n=$((n + 1))
+done
+[ "$n" = 0 ] || : >"$CORE_STUB/done"
 exit "$(cat "$CORE_STUB/rc")"
 STUB
 chmod +x "$tmp/tree/libexec/planwright"
@@ -87,8 +95,8 @@ core 'switch\tlive\nout\tsonnet\nexit\t0\nmore\n'
 expect "an answer with more after its exit is none" 0 opus - resolve execution model
 core 'switch\tlive\nerr\tkilled\nexit\t1\n'
 expect "an exit this script never gives is none" 0 opus - resolve execution model
-core 'switch\tlive\nout\tsonnet\nexit\t0\n' 1
-expect "an answer beside a failure is none" 0 opus - resolve execution model
+core 'switch\tlive\nerr\tunknown selection key\nexit\t2\n'
+expect "a key the core does not know keeps the script's answer" 0 opus - resolve execution model
 core '' 69
 expect "with no core the script's answer stands" 0 opus - resolve execution model
 
@@ -97,6 +105,39 @@ expect "a malformed call is refused by the script" 2 '' 'unknown selection key' 
 logged "and is not compared" ""
 expect "--own answers alone" 0 opus - --own resolve execution model
 logged "without asking the core" ""
+
+resolver="$tmp/tree/scripts/resolve-config-knob.sh"
+mv "$resolver" "$resolver.real"
+printf '%s\n' '#!/bin/sh' 'echo "the reader stopped" >&2' 'exit 2' >"$resolver"
+chmod +x "$resolver"
+expect "a settings reader that exits 2 is no malformed call: live, the core's answer stands" 0 sonnet 'the reader stopped' resolve execution model
+logged "and it is asked" "1|tiers|judge|--shell-exit|2|--shell-out||--|resolve|execution|model"
+core 'switch\toff\n'
+expect "switched off, the reader's exit and its words are the answer" 2 '' 'the reader stopped' resolve execution model
+mv "$resolver.real" "$resolver"
+
+: >"$tmp/hold"
+expect "switched off, the answer comes" 0 opus - resolve execution model
+if [ ! -e "$tmp/done" ]; then
+  echo "ok: and waits for no comparison"
+else
+  echo "FAIL: the answer waited for the comparison" >&2
+  failures=$((failures + 1))
+fi
+rm -f "$tmp/hold"
+
+# The core works on after the answer, so not in a worktree a session may use.
+primary=$(cd "$tmp" && pwd -P)/primary
+if git init -q "$primary" \
+  && git -C "$primary" -c user.name=fixture -c user.email=fixture@example.invalid -c commit.gpgsign=false commit -q --allow-empty -m init \
+  && git -C "$primary" worktree add -q "$tmp/linked" 2>"$tmp/err" \
+  && (cd "$tmp/linked" && HOME="$tmp/home" /bin/sh "$tmp/tree/scripts/allocation-select.sh" resolve execution model) >"$tmp/out" \
+  && [ "$(cat "$tmp/out"):$(cat "$tmp/dir")" = "opus:$primary" ]; then
+  echo "ok: the core works in the primary checkout"
+else
+  echo "FAIL: the core worked in $(cat "$tmp/dir"), and the answer was $(cat "$tmp/out")" >&2
+  failures=$((failures + 1))
+fi
 
 if [ "$failures" -gt 0 ]; then
   echo "FAIL: $failures check(s) failed" >&2

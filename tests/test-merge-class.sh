@@ -156,7 +156,8 @@ for p in hooks/hooks.json config/worker-settings.json scripts/policy-guard.sh sc
   core/internal/questioncommands/commands.go core/internal/floor/floor.go core/internal/sandbox/slice_test.go core/internal/liveswitch/window.go core/internal/store/schema.go core/cmd/planwright/registered.go \
   config/routine-classes.json doctrine/interaction-style.rules config/live-switch-rulings scripts/trial-restarts.sh \
   scripts/rule-block.sh tests/fixtures/worker-guard-corpus.tsv \
-  scripts/ready-flip.sh scripts/bot-review.sh scripts/check-runs.jq scripts/cubic-review.jq; do
+  scripts/ready-flip.sh scripts/bot-review.sh scripts/check-runs.jq scripts/cubic-review.jq \
+  scripts/launch-holds-lib.sh core/cmd/planwright/tiers.go; do
   admitted_fixture
   mp_commit 'chore: touch the zone' "$p" x
   evaluate

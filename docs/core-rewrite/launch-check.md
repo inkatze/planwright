@@ -33,11 +33,17 @@ Landing counts the pull requests open in the program's repositories whose
 branch is a unit's (a spec task's or a flight's) in that repository itself, and
 that [readiness](readiness.md) does not call ready. It holds only a launch that
 would open another: one given `--pr`, or whose branch already heads an open
-pull request, passes it; the branch is the spec's for one given
-`--spec-branch`. Only the program's own repositories are read, so a launch onto
-a branch's pull request in a repository the program does not list is held like
-any other, unless it is given `--pr`. The forge is asked for readiness only
-while the count could still reach the hold.
+pull request, passes it. The branch is the one the session starts on: with
+`--cwd` the worktree's own, and the spec's for one given `--spec-branch`, which
+a flight brings its flight branch to. A task, and a worktree on any other
+branch, keep their own. Once the check decides, the launch script asks git and
+gh about that directory alone, leaving out the caller's variables that name
+another repository. The program's repositories come from the settings the core
+reads and from nowhere else. Only those are read, so a launch onto a branch's
+pull request in a repository the program does not list is held like any other,
+unless it is given `--pr`. A launch onto its own pull request passes also where
+another of the repositories cannot be read. The forge is asked for readiness
+only while the count could still reach the hold.
 
 ## An input that cannot be read
 
@@ -60,6 +66,7 @@ pass that cannot be recorded refuses the launch.
 `--fleet` (the fleet home) on every call:
 
 - `deciding` prints `switch<TAB>off` or `switch<TAB>live`: whose holds decide.
+  A switch that is off is only read: nothing is recorded in the store.
 - `admit` prints `admitted`, or `refused<TAB><message>` and exits 4.
 - `holds` prints a line for `usage` and `bound`, `<input><TAB><state><TAB><why>`,
   and exits 4 when either holds. The state is `off`, `clear`, `held` or
@@ -70,18 +77,27 @@ pass that cannot be recorded refuses the launch.
 
 - **Switch off.** The script's holds decide, exactly as without the core. It
   then hands their readings to `observe`, which can neither hold nor pass the
-  launch, and never downloads a core. Where the two differ, both are read
-  again, and a difference is recorded only if it lasts: a session that started
-  in between is none.
+  launch, and never downloads a core. It runs behind the launch, which does not
+  wait for it, and in the repository's primary checkout, or `/` where there is
+  none, so no check takes it for a session in the caller's worktree. Where the
+  two differ, both are read again, and a difference is recorded only if it
+  lasts: a session that started in between is none.
 - **Switch on.** The script reserves the session's name, asks `admit`, and
   releases the reservation on a refusal.
 - **The switch cannot be read, or there is no core.** The script's holds
   decide, unless the core has decided in that fleet home before
   (`mission-control/launch-check-live` marks it). Then the core still decides:
   `admit` judges the launch, and one it cannot judge is refused.
-  A store that holds no record of the switch in such a home cannot be read
-  either, and `planwright live-switch off` refuses to act on such a store.
-  A launch is also refused where the mark cannot be left.
+  A second mark of that name beside the core's store says that the check has
+  decided in one of the fleet homes the store serves. Where either mark is and
+  the store holds no record of the switch, the switch cannot be read either, and
+  no comparison starts a record. The operator turns the switch off in such a
+  store on an approval record that names the commit `none`, once the approval
+  records are live in it ([live switch](live-switch.md)). A launch is also
+  refused where a mark cannot be left. The script opens the fleet home before it
+  reserves a name. Where the core was to decide and the home then holds no mark,
+  it asks `deciding` once more, and refuses with "launch again" unless the core
+  then says that it decides.
 - **The kill switch** ([the shadow hook](shadow-hook.md)) gives the holds back
   to the script while it is thrown, also where the switch's record was lost.
 
@@ -109,19 +125,23 @@ counts as a difference.
 launch can differ on it until something reads it there. A clean window
 therefore says nothing about how often the landing hold would refuse.
 
-One more is not settled. The core resolves the holds' settings without the
-files the caller's environment names (`PLANWRIGHT_LOCAL_CONFIG`,
-`PLANWRIGHT_CONFIG_DEFAULTS`, `PLANWRIGHT_ADOPTER_OVERLAY`), which the script
-reads. With the switch off, a launch from such an environment is not compared,
-unless the one it names is the personal layer the core reads itself: the trial
-counts it apart, as one whose environment names settings files. So it does one
-that names another repository in `PLANWRIGHT_REPO_ROOT`. With it on, a bound
-set in such a file or repository does not apply.
+One more is not settled. The core resolves the holds' settings, and the
+program's repositories that landing counts over, without the files the caller's
+environment names (`PLANWRIGHT_LOCAL_CONFIG`, `PLANWRIGHT_CONFIG_DEFAULTS`,
+`PLANWRIGHT_ADOPTER_OVERLAY`), which the script reads. With the switch off, a
+launch from such an environment is not compared, unless the one it names is the
+personal layer the core reads itself: the trial counts it apart, as one whose
+environment names settings files. So it does one that names another repository
+in `PLANWRIGHT_REPO_ROOT`. With it on, a bound set in such a file or repository
+does not apply, and a program configured only there has no repositories the core
+can name: landing is unreadable, which holds the launch.
 
 The trial counts a launch apart, with the reason, where it could not be
 compared: the holds moved while both sides were read, one side gave no reading
-when asked again, or the comparison's time was up. Only where the store cannot
-be written is nothing kept.
+when asked again, or the comparison's time was up. Nothing is kept where no trial
+runs, where no core is installed, where the comparison is killed, where the store
+cannot be opened or written in time, or where it holds no record of a switch that
+was live.
 
 The committed comparison (`core/compare/launch-check`) runs `holds` beside
 `scripts/launch-holds.sh`, which prints the script's own readings.

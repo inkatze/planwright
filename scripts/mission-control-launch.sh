@@ -341,7 +341,8 @@ its window or pane (retire); 4 a retire of a session holding a live wait without
 unresolvable rung knob with no --backend, no resolvable tier (an
 unreachable allocation store or a malformed tier knob), the admission gate
 withholding it, the usage hold (or one that cannot be read), an
-operator-asked launch past it whose bypass cannot be recorded, a broken
+operator-asked launch past it whose bypass cannot be recorded, the core's
+launch check refusing it, or no longer or only now deciding it, a broken
 allocation install, a --model or --effort the usage clamps would lower
 (--reserved goes past them), a program that is not configured, rules that would not
 render, a worktree that could not be created, a named directory that is not
@@ -843,19 +844,31 @@ flight_id() {
   printf '%s-%s\n' "${name%-*}" "$(printf '%s' "${name##*-}" | cut -c1-8)"
 }
 
+# forge_gh <arg>...: gh, asked in a $(...) about the directory it runs in once
+# the core decides launches.
+forge_gh() {
+  [ "$core_decides" = 0 ] || unset GH_REPO GH_HOST
+  gh "$@"
+}
+
 # launch_place — lp_branch the branch the launch will work on and lp_dir a
 # checkout of its repository, before place_worktree decides on either; both
-# empty for a kind that changes no repository.
+# empty for a kind that changes no repository. Only a flight branch is brought
+# to the spec's, so a task and a worktree on any other branch keep their own.
 launch_place() {
   lp_branch='' lp_dir=''
   changes_repo "$kind" || return 0
   lp_dir=${cwd:-${repo:-$(pwd -P)}}
-  if [ -n "$spec_branch" ]; then
-    lp_branch=$spec_branch
-  elif [ -n "$cwd" ]; then
+  if [ -n "$cwd" ]; then
     lp_branch=$(git -C "$cwd" symbolic-ref -q --short HEAD 2>/dev/null </dev/null) || lp_branch=''
+    case $spec_branch:$lp_branch in
+      :*) ;;
+      *:planwright/flight/*) lp_branch=$spec_branch ;;
+    esac
   elif [ -n "$task" ]; then
     lp_branch="planwright/${task%/*}/task-${task#*/}"
+  elif [ -n "$spec_branch" ]; then
+    lp_branch=$spec_branch
   else
     lp_branch=${pr_branch:-planwright/flight/$(flight_id)}
   fi
@@ -1319,11 +1332,17 @@ cmd_launch() {
   # speaks first, and the launch then stops at the registry it needs.
   core_decides=0
   lc_off=0
+  core_unasked=0
   FH=$(fleet_root) || FH=''
   case $kind:$FH in
     mission-control:*) ;;
     *:/*) ! launch_core_decides || core_decides=1 ;;
+    *) core_unasked=1 ;;
   esac
+  # The core judges a launch by the branch and the repository of the directory
+  # it is for, so git and gh (forge_gh) are asked about that directory alone.
+  [ "$core_decides" = 0 ] || unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_OBJECT_DIRECTORY \
+    GIT_ALTERNATE_OBJECT_DIRECTORIES GIT_COMMON_DIR GIT_NAMESPACE GIT_PREFIX GIT_CONFIG_PARAMETERS GIT_CONFIG_COUNT
   if [ "$kind" != mission-control ] && [ "$core_decides" = 0 ]; then
     usage_hold "$program"
     if [ -n "$uh_why" ] && [ "$operator_asked" -eq 0 ]; then
@@ -1360,7 +1379,7 @@ cmd_launch() {
     case $spec_branch in
       *[!a-z0-9/.-]* | */ | *//* | *..* | *.lock) die "--spec-branch is outside the branch grammar" ;;
     esac
-    sb_open=$(cd -- "${repo:-${cwd:-.}}" 2>/dev/null && gh pr list --head "$spec_branch" --state open --json headRefName --jq "[.[] | select(.headRefName == \"$spec_branch\")] | length" 2>/dev/null </dev/null) || sb_open=''
+    sb_open=$(cd -- "${repo:-${cwd:-.}}" 2>/dev/null && forge_gh pr list --head "$spec_branch" --state open --json headRefName --jq "[.[] | select(.headRefName == \"$spec_branch\")] | length" 2>/dev/null </dev/null) || sb_open=''
     [ "$sb_open" -ge 1 ] 2>/dev/null \
       || die "refusing to launch $name: --spec-branch $spec_branch is not the head branch of an open pull request (or gh could not tell), so no session record names it"
   fi
@@ -1370,7 +1389,7 @@ cmd_launch() {
     # gh prints hints on stderr beside a good answer, so only stdout is parsed.
     pr_errf=$(mktemp "${TMPDIR:-/tmp}/$me.XXXXXX") || die "cannot create a temporary file"
     pr_rc=0
-    pr_json=$(cd -- "${repo:-.}" 2>/dev/null && gh pr view "$pr" --json headRefName,headRefOid,state,isCrossRepository 2>"$pr_errf" </dev/null) || pr_rc=$?
+    pr_json=$(cd -- "${repo:-.}" 2>/dev/null && forge_gh pr view "$pr" --json headRefName,headRefOid,state,isCrossRepository 2>"$pr_errf" </dev/null) || pr_rc=$?
     pr_err=$(sanitize_printable "$(tr '\n' ' ' <"$pr_errf" | sed 's/ *$//')" 'no error text' | cut -c1-200)
     rm -f "$pr_errf"
     [ "$pr_rc" = 0 ] || die "refusing to launch $name: gh could not read pull request #$pr ($pr_err)" 4
@@ -1399,9 +1418,20 @@ cmd_launch() {
     remote_control=''
   fi
   fleet_home
+  # A home that is there now was not when the core was to be asked above.
+  if [ "$core_unasked" = 1 ] && launch_core_decides; then
+    die "refusing to launch $name: the core's launch check decides launches here, and the fleet home could not be read when it was to be asked; launch again" 4
+  fi
   private_dir "$FH/mission-control"
   private_dir "$REG"
   private_dir "$LAUNCHES"
+  # Where the core cannot say who decides, a home that could not be looked into
+  # reads as one it decides in. The home should be open by now, so without a mark
+  # in it the core is asked again.
+  if [ "$core_decides" = 1 ] && [ ! -e "$FH/mission-control/launch-check-live" ] && [ ! -L "$FH/mission-control/launch-check-live" ] \
+    && ! launch_core_decides; then
+    die "refusing to launch $name: the core's launch check was to decide this launch when it was first asked, and does not decide launches here now; launch again" 4
+  fi
   row="$REG/$name"
   ldir="$LAUNCHES/$name"
   owner="mission-control:$program"

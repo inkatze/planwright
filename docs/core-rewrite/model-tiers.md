@@ -62,15 +62,20 @@ and exit codes, and one more: `kind <launch kind> [<step>]` prints the
 above allows. No script calls it. What a unit's own history then does to its tier stays with
 `scripts/allocation-adapt.sh`.
 
+A call that finds no value, or takes longer than 20 seconds, fails.
+
 `tiers judge` is the script's call with its own answer.
 
 ## Switched off, and live
 
 - **Switch off.** The script's answer stands, and the core records whether its
-  own differs, and on which column.
+  own differs, and on which column. The core says first that the switch is off,
+  and compares behind the call, which does not wait for it, in the repository's
+  primary checkout, or `/` where there is none.
 - **Switch on.** The core's answer, its exit code included, is the script's.
-- **The core cannot answer, or there is none.** The script's answer stands.
-  A tier is a cost choice, so nothing is held for it.
+- **The core cannot answer within 20 seconds, does not know the key, or there is
+  none.** The script's answer stands. A tier is a cost choice, so nothing is
+  held for it.
 - **The kill switch** ([the shadow hook](shadow-hook.md)) gives the answer back
   to the script while it is thrown.
 

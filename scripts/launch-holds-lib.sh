@@ -167,12 +167,20 @@ launch_core_admits() {
 
 # launch_core_observe <usage state> <bound state> <arg>...: hand the core what
 # the caller's own holds said, for comparison; an empty state was not read.
-# Whatever comes of it, the launch goes on.
+# The launch goes on at once: the call runs behind it, holding none of its
+# streams, and in the primary checkout, whose settings both sides read. A
+# process left in the caller's worktree would pass for a session there.
 launch_core_observe() {
   [ "$lc_off" = 1 ] || return 0
   lo_usage=$1 lo_bound=$2
   shift 2
   [ -z "$lo_usage" ] || set -- "$@" --reading "usage=$lo_usage"
   [ -z "$lo_bound" ] || set -- "$@" --reading "bound=$lo_bound"
-  (PLANWRIGHT_CORE_NO_FETCH=1 && export PLANWRIGHT_CORE_NO_FETCH && launch_core observe "$@") >/dev/null || :
+  lo_dir=$(PLANWRIGHT_REPO_ROOT='' /bin/sh "$script_dir/resolve-root.sh" repo --primary 2>/dev/null </dev/null) || lo_dir=/
+  (
+    cd "$lo_dir" || exit
+    PLANWRIGHT_CORE_NO_FETCH=1
+    export PLANWRIGHT_CORE_NO_FETCH
+    launch_core observe "$@" &
+  ) >/dev/null 2>&1 </dev/null
 }

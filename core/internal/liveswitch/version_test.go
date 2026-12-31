@@ -73,7 +73,7 @@ func TestASecondStepTurnsOnOnlyForTheVersionTested(t *testing.T) {
 	f.see(profile, "", sessionTypes...)
 	f.clk.Advance(4 * day)
 	f.eval()
-	if err := f.RecordReport(context.Background(), profile.Name); err != nil {
+	if err := f.RecordReport(context.Background(), profile.Name, "sha256:r"); err != nil {
 		t.Fatal(err)
 	}
 	out, err := f.other(profile).Evaluate(context.Background(), profile.Name)

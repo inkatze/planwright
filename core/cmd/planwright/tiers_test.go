@@ -241,16 +241,21 @@ func TestAResolverThatDiedIsNoAnswer(t *testing.T) {
 		{"killed", "kill -9 $$\n", "killed"},
 		{"its reader killed", "exit 137\n", "exit status 137"},
 		{"its shell could not run it", "exit 2\n", "exit status 2"},
-		{"it named no value", "exit 0\n", "no answer: a column is empty"},
+		{"it named no value", "exit 0\n", "a column is empty"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			d := newTierDesk(t)
 			d.resolvedBy(tc.resolver)
+			if rc, out, errw := d.run("select", "execution"); rc == exitOK || out != "" || !strings.Contains(errw, tc.says) {
+				t.Errorf("asked for the tier itself: exit %d, %q, %q", rc, out, errw)
+			}
 			for _, what := range []string{"off", "live"} {
+				prints := "switch\toff\n"
 				if what == "live" {
 					d.sw(live())
+					prints = ""
 				}
-				if rc, out, errw := d.run("judge", "--shell-exit", "0", "--shell-out", unitTier, "--", "select", "execution"); rc != exitFailed || out != "" || !strings.Contains(errw, tc.says) {
+				if rc, out, errw := d.run("judge", "--shell-exit", "0", "--shell-out", unitTier, "--", "select", "execution"); rc != exitFailed || out != prints || !strings.Contains(errw, tc.says) {
 					t.Errorf("%s: exit %d, %q, %q", what, rc, out, errw)
 				}
 				if got := leftOut(t, d.storeDir, d.clk, tiers.Slice.Name); got != "not compared, "+coreSilent+": 1" {
@@ -264,16 +269,15 @@ func TestAResolverThatDiedIsNoAnswer(t *testing.T) {
 	}
 }
 
-// A resolver still running at the judgement's deadline is ended, and the call
+// A resolver still running at the comparison's deadline is ended, and the call
 // counted apart.
 func TestATierThatTookTooLongIsCountedApart(t *testing.T) {
 	for _, tc := range []struct {
 		name, slow string
 		rc         int
-		out        string
 	}{
-		{"the settings", "resolve-config-knob.sh", exitFailed, ""},
-		{"the repository", "resolve-root.sh", exitOK, "switch\toff\n"},
+		{"the settings", "resolve-config-knob.sh", exitFailed},
+		{"the repository", "resolve-root.sh", exitOK},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			d := newTierDesk(t)
@@ -295,7 +299,7 @@ func TestATierThatTookTooLongIsCountedApart(t *testing.T) {
 				told <- err
 			}()
 			rc, out, errw := d.run("judge", "--shell-exit", "0", "--shell-out", unitTier, "--", "select", "execution")
-			if rc != tc.rc || out != tc.out || (errw == "") != (tc.rc == exitOK) {
+			if rc != tc.rc || out != "switch\toff\n" || (errw == "") != (tc.rc == exitOK) {
 				t.Errorf("exit %d, %q, %q", rc, out, errw)
 			}
 			if got := leftOut(t, d.storeDir, d.clk, tiers.Slice.Name); got != "not compared, "+timeUp+": 1" {
@@ -309,6 +313,59 @@ func TestATierThatTookTooLongIsCountedApart(t *testing.T) {
 				t.Fatal(err)
 			}
 		})
+	}
+}
+
+func TestASilentSideIsNamedBeforeTheSettings(t *testing.T) {
+	for _, tc := range []struct{ name, resolver, shell, why string }{
+		{"the core", "exit 137\n", unitTier, coreSilent},
+		{"the script", unitResolver, "", scriptSilent},
+		{"neither", unitResolver, unitTier, settingsNamed},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			d := newTierDesk(t)
+			d.resolvedBy(tc.resolver)
+			t.Setenv("PLANWRIGHT_ADOPTER_OVERLAY", t.TempDir())
+			_, out, errw := d.run("judge", "--shell-exit", "0", "--shell-out", tc.shell, "--", "select", "execution")
+			if got := leftOut(t, d.storeDir, d.clk, tiers.Slice.Name); out != "switch\toff\n" || got != "not compared, "+tc.why+": 1" {
+				t.Errorf("%q, %q, the trial left out %q", out, errw, got)
+			}
+		})
+	}
+}
+
+// closing is an output that says when it is closed.
+type closing struct {
+	bytes.Buffer
+	closed func() error
+}
+
+func (c *closing) Close() error { return c.closed() }
+
+// core-rewrite REQ-H1.5: the launch behind a call reads its output to the end,
+// so that comes before the comparison.
+func TestOffTheAnswerIsOverBeforeTheComparison(t *testing.T) {
+	d := newTierDesk(t)
+	d.resolvedBy(unitResolver)
+	early := -1
+	out := &closing{closed: func() error { early, _ = d.sw(nil); return nil }}
+	var errw bytes.Buffer
+	rc := run(t.Context(), []string{"tiers", "judge", "--shell-exit", "0", "--shell-out", unitTier, "--", "select", "execution"}, d.clk, out, &errw)
+	if late, _ := d.sw(nil); rc != exitOK || out.String() != "switch\toff\n" || early != 0 || late != 1 {
+		t.Errorf("exit %d, %q, %q, saw %d when closed and %d after", rc, out.String(), errw.String(), early, late)
+	}
+}
+
+func TestATierIsAnsweredWithinItsTime(t *testing.T) {
+	d := newTierDesk(t)
+	d.sw(live())
+	was := tiersDeadline
+	tiersDeadline = 0
+	t.Cleanup(func() { tiersDeadline = was })
+	for _, args := range [][]string{{"select", "execution"}, {"judge", "--shell-exit", "0", "--shell-out", unitTier, "--", "select", "execution"}} {
+		if rc, out, errw := d.run(args...); rc != exitFailed || out != "" || errw == "" {
+			t.Errorf("%q: exit %d, %q, %q", args, rc, out, errw)
+		}
 	}
 }
 
