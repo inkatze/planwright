@@ -1083,6 +1083,29 @@ func TestAQuestionOutlivesARetiredRegistryRow(t *testing.T) {
 	}
 }
 
+// REQ-E1.19: a worker the shell's registry retired leaves its open requests, and
+// the items that carry them, with its owner at once, as any other that ends. A
+// copy of its row the core does not act on leaves nothing.
+func TestARetiredRegistryRowLeavesItsRequests(t *testing.T) {
+	s, ctx := desk(t), t.Context()
+	people{t, s}.registered("rw", process(100, "a"))
+	r := s.types(t, "rw", "Rename it.")
+	left := "SELECT count(*) FROM inbox_items WHERE id='left:" + r.ID + "' AND kind='request' AND owner='role:alpha'"
+	for _, state := range []string{ShadowState, LiveState} {
+		if err := errors.Join(s.exec(ctx, "UPDATE sessions SET state=? WHERE id='rw'", state),
+			s.Mirror(ctx, table{}, Mirrored{ID: "rw", Closed: true})); err != nil {
+			t.Fatal(err)
+		}
+		want, owner := "0", SessionOwner("rw")
+		if state == LiveState {
+			want, owner = "1", RoleOwner("alpha")
+		}
+		if n, got := s.one(t, left), s.request(t, r.ID).Owner; n != want || got != owner {
+			t.Errorf("a %s row retired: %s items left, the request with %q; want %s, %q", state, n, got, want, owner)
+		}
+	}
+}
+
 // control-plane REQ-J1.5: an answer its asker was given closes the message,
 // whoever holds the asker's name by then.
 func TestAnAnswerCountsAfterItsAskerHandsOver(t *testing.T) {
