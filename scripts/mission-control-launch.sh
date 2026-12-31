@@ -341,7 +341,8 @@ its window or pane (retire); 4 a retire of a session holding a live wait without
 unresolvable rung knob with no --backend, no resolvable tier (an
 unreachable allocation store or a malformed tier knob), the admission gate
 withholding it, the usage hold (or one that cannot be read), an
-operator-asked launch past it whose bypass cannot be recorded, a broken
+operator-asked launch past it whose bypass cannot be recorded, the core's
+launch check refusing it, or no longer or only now deciding it, a broken
 allocation install, a --model or --effort the usage clamps would lower
 (--reserved goes past them), a program that is not configured, rules that would not
 render, a worktree that could not be created, a named directory that is not
@@ -1424,8 +1425,9 @@ cmd_launch() {
   private_dir "$FH/mission-control"
   private_dir "$REG"
   private_dir "$LAUNCHES"
-  # A home that could not be looked into reads as one the core decides in, and
-  # is open by now. The core leaves its mark where it does decide.
+  # Where the core cannot say who decides, a home that could not be looked into
+  # reads as one it decides in. The home should be open by now, so without a mark
+  # in it the core is asked again.
   if [ "$core_decides" = 1 ] && [ ! -e "$FH/mission-control/launch-check-live" ] && [ ! -L "$FH/mission-control/launch-check-live" ] \
     && ! launch_core_decides; then
     die "refusing to launch $name: the core's launch check was to decide this launch when it was first asked, and does not decide launches here now; launch again" 4

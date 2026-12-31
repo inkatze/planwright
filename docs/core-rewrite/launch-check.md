@@ -96,8 +96,8 @@ pass that cannot be recorded refuses the launch.
   records are live in it ([live switch](live-switch.md)). A launch is also
   refused where a mark cannot be left. The script opens the fleet home before it
   reserves a name. Where the core was to decide and the home then holds no mark,
-  it asks `deciding` once more, and refuses with "launch again" where the core
-  no longer decides.
+  it asks `deciding` once more, and refuses with "launch again" unless the core
+  then says that it decides.
 - **The kill switch** ([the shadow hook](shadow-hook.md)) gives the holds back
   to the script while it is thrown, also where the switch's record was lost.
 
