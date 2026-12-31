@@ -96,7 +96,7 @@ Usage:
       (`item <id>` and `session <handle>` lines, mc-rules.sh selfcheck's
       grammar) and its loaded rules' digest; the ledger is the newest
       decisions-log entry. Prints handover<TAB><path><TAB><ledger>
-  mc-handover.sh launch --program <p> --brief <file> [--handover | --asked]
+  mc-handover.sh launch --program <p> [--brief <file>] [--handover | --asked]
       [--backend stream-json|tmux] [--cwd <abs-dir>] [--now <epoch>]
       launch the successor through the launcher (kind mission-control,
       scope gen-<generation>-<epoch>-<nonce>), its brief carrying the handover file's
@@ -121,8 +121,13 @@ Usage:
       show Remote Control turned on in-session, so a predecessor with no
       flag gives none and a malformed name gives none, an unreadable
       predecessor gives on (it may have had it); each is said on stderr,
-      in the successor's brief and on the take line. The
-      stream-json rung ignores the knob. Prints successor<TAB><name>
+      on the take line and in a brief the core did not generate. The
+      stream-json rung ignores the knob. --brief is required until the
+      program's request ledger is on; from then on the core generates the
+      brief from its records, and a given one is refused (exit 2). Prints
+      successor<TAB><name>, after one brief<TAB><line> for each line of
+      what changed in a generated brief, printed even if the launch then
+      fails
   mc-handover.sh verify --program <p> --session <name> --picture <file>
       --digest <hex> --ledger <id|-> [--durable <file>]
       the successor's self-check: its held picture, rules digest and
@@ -150,9 +155,15 @@ Usage:
       to release (event handover-requested), waits up to the window
       (mission_control_handover_window) for that release, moves the
       holder record and retires the predecessor's registry row through
-      the launcher (one that did not release is retired all the same),
+      the launcher (one that did not release is retired all the same; on
+      tmux only its own pane closes, or, where its row records no pane id,
+      a window tmux shows to hold nothing else; a window left open is
+      named on stderr with the reason, and one that keeps the row held is
+      a handover-retire-failed event too, since nothing retries it: retire
+      the predecessor again by name),
       waits up to --exit-wait (default 30s) for the predecessor's process
-      to exit, closes the predecessor's recorded tmux pane (that pane id
+      to exit (one left running in such a window is not waited for), closes the
+      predecessor's recorded tmux pane (that pane id
       on that socket only, never found by name, and only while the tmux
       server there is the one that issued the id and the pane's window
       keeps the recorded name; printing pane<TAB><id><TAB>closed|held, or
@@ -188,6 +199,13 @@ Usage:
   holder record naming none (written by an earlier planwright, or by a
   session that could not tell) leaves nothing to wait for.
 
+Once the program's request ledger is on, take and resume first ask the core
+whether the calling session has acknowledged every open request and
+commitment (planwright handover ack); a take the core refuses moves nothing
+(exit 1). After the took line they print left<TAB><record> for each one not
+acknowledged and unread<TAB><id><TAB><item> for each item the predecessor
+never read.
+
 resume first prints every line mc-config.sh doctor makes (as verify does),
 then take and resume print, in order:
   took<TAB><handle><TAB><predecessor|-><TAB>released|retired|none
@@ -197,11 +215,15 @@ then take and resume print, in order:
   retire<TAB><session><TAB>alive<TAB><pid>
       for the predecessor, then for a pending successor the handover
       left behind: released, the launcher retired its row; partial, it
-      retired only part and an item is raised; attended, the operator's
-      own session, which has no row and ends itself once it releases
-      (release, above); gone, the row was already absent;
+      retired only part and an item is raised (event
+      handover-retire-failed), which for a session held by a window that
+      stays open names the window;
+      attended, the operator's own session, which has no row and ends
+      itself once it releases (release, above); gone, the row was already
+      absent;
       alive, the predecessor's process still ran when the exit wait
-      closed (after a partial retire too), so it is not reported retired
+      closed (after a partial retire too, but for one left running in a
+      window that stays open), so it is not reported retired
       and an item (event handover-predecessor-alive) names the process
       to close. Without a recorded process, released, attended and gone
       do not confirm that the session's process has exited
@@ -406,7 +428,7 @@ close_pred_pane() {
   command -v tmux >/dev/null 2>&1 || return 0
   cp_rc=0
   TID_SOCK=$2
-  tmux_pin_close pane "$1" "$3" "$4" || cp_rc=$?
+  tmux_pin_close "$1" "$3" "$4" || cp_rc=$?
   TID_SOCK=''
   case $cp_rc in
     0) printf 'pane\t%s\tclosed\n' "$1" ;;
@@ -679,19 +701,52 @@ await_exit() {
 
 # retire_row <name> <kind>: retire a session the launcher registered, setting
 # RS_STATE to released, gone, attended (no row to retire) or partial, which
-# also raises an item.
+# also raises an item. The launcher's word on a window it left open is passed
+# on to stderr; its other lines are not. RS_OPEN is 1 when such a window kept
+# the row: the session may still run in it. The launcher then says nothing needs
+# doing, which holds for a session the keeper retries and not for this one, so
+# what is said and raised here is to retire it again.
 retire_row() {
+  RS_OPEN=0
   if [ "$2" != registry ]; then
     RS_STATE=attended
   elif ! row_exists "$1"; then
     RS_STATE=gone
-  elif /bin/sh "$script_dir/mission-control-launch.sh" retire "$1" --force-parked >/dev/null 2>&1 </dev/null; then
-    RS_STATE=released
-  elif ! row_exists "$1"; then
-    RS_STATE=gone
   else
-    RS_STATE=partial
-    raise handover-retire-failed "$1" "$1 could not be retired; retire it by name"
+    rr_rc=0
+    rr_out=$(/bin/sh "$script_dir/mission-control-launch.sh" retire "$1" --force-parked 2>&1 </dev/null) || rr_rc=$?
+    rr_left='' rr_again="$1 may still run and nothing retries it: retire $1 again by name"
+    while IFS= read -r rr_line; do
+      case $rr_line in
+        "mission-control-launch: left @"*)
+          rr_line=${rr_line#*: }
+          case $rr_line in
+            *'; nothing needs doing: '*)
+              rr_line=${rr_line%%; nothing needs doing: *}
+              rr_left=${rr_left:-$rr_line}
+              rr_line="$rr_line; $rr_again"
+              ;;
+          esac
+          say "$rr_line"
+          ;;
+        "retire	$1	partial	"*"	held=pane,"*) RS_OPEN=1 ;;
+      esac
+    done <<EOF
+$rr_out
+EOF
+    [ -n "$rr_left" ] || RS_OPEN=0
+    if [ "$rr_rc" -eq 0 ]; then
+      RS_STATE=released
+    elif ! row_exists "$1"; then
+      RS_STATE=gone
+    else
+      RS_STATE=partial
+      if [ "$RS_OPEN" = 1 ]; then
+        raise handover-retire-failed "$1" "$rr_again ($rr_left)"
+      else
+        raise handover-retire-failed "$1" "$1 could not be retired; retire it by name"
+      fi
+    fi
   fi
 }
 
@@ -775,7 +830,8 @@ drop_targets() {
 # (empty for none); then <from>, and any pending successor the move strands,
 # stop being wake targets and are retired, the backlog before the cutoff is
 # marked for <to> (mark_backlog), and the process <from>'s holder record
-# names is waited for. RETIRE_OK is 0 when a retirement was only partial or
+# names is waited for, unless <from> was left running in a window that stays
+# open. RETIRE_OK is 0 when a retirement was only partial or
 # that process still runs.
 succeed() {
   s_to=$1 s_kind=$2 s_from=$3 s_from_kind=$4 s_expect=$5 s_wait=$6 s_cutoff=$7
@@ -822,10 +878,10 @@ succeed() {
   printf 'took\t%s\t%s\t%s\n' "$s_to" "$s_from" "$s_how"
   RETIRE_OK=1
   drop_targets "$s_to" "$s_from" "${s_stranded:--}"
-  s_from_state='' s_stranded_state=''
+  s_from_state='' s_from_open=0 s_stranded_state=''
   if [ "$s_from" != - ]; then
     retire_row "$s_from" "$s_from_kind"
-    s_from_state=$RS_STATE
+    s_from_state=$RS_STATE s_from_open=$RS_OPEN
   fi
   if [ -n "$s_stranded" ]; then
     retire_row "$s_stranded" registry
@@ -835,7 +891,9 @@ succeed() {
   # for the old backlog while it lasts.
   mark_backlog "$s_to" "$s_cutoff"
   if [ -n "$s_from_state" ]; then
-    if [ -n "$s_pid" ] && ! await_exit "$s_pid" "$s_start"; then
+    # A session left in a window that stays open is not waited for: it was not
+    # stopped, and the event raised already says why.
+    if [ "$s_from_open" = 0 ] && [ -n "$s_pid" ] && ! await_exit "$s_pid" "$s_start"; then
       printf 'retire\t%s\talive\t%s\n' "$s_from" "$s_pid"
       raise handover-predecessor-alive "$s_from" "$s_from was retired from program $program but still runs (process $s_pid); close that session"
       RETIRE_OK=0
@@ -892,6 +950,46 @@ what_changed() {
   [ -z "$decisions" ] || printf '%s\n' "$decisions"
   [ -z "$events" ] || printf '%s\n' "$events"
   [ -n "$decisions$events" ] || [ "$wc_said" -eq 1 ] || printf 'changed\tnone\n'
+}
+
+# core_handover <verb> <args...>: the core's handover command for this program,
+# its output in CORE_OUT once the program's request ledger is on. The core
+# reads the store and its switch first, and prints nothing while the ledger is
+# off. A failure is said with the core's reason, status 1.
+core_handover() {
+  CORE_OUT=''
+  ch_core="$script_dir/../libexec/planwright"
+  [ -x "$ch_core" ] || return 0
+  ch_verb=$1
+  shift
+  ch_rc=0
+  CORE_OUT=$(PLANWRIGHT_CORE_NO_FETCH=1 "$ch_core" handover "$ch_verb" --program "$program" "$@" 2>"$RUNTIME/core.log" </dev/null) || ch_rc=$?
+  case $ch_rc in
+    0) return 0 ;;
+    2 | 69)
+      CORE_OUT=''
+      return 0
+      ;;
+  esac
+  say "$(tail -n 1 "$RUNTIME/core.log" 2>/dev/null)"
+  return 1
+}
+
+# judge_take: the core's word on the calling session taking the name, before
+# anything moves.
+judge_take() {
+  core_handover take --check \
+    || mc_fail "the take is refused, and the program name $program has not moved"
+}
+
+# record_take: the move in the core's own records, once the name has moved,
+# and the lines the taker reads there.
+record_take() {
+  if core_handover take; then
+    [ -z "$CORE_OUT" ] || printf '%s\n' "$CORE_OUT" | awk -F '\t' '$1 != "took"' | mc_clean_text
+  else
+    say "warning: the name has moved, but the core's records still give it to the predecessor"
+  fi
 }
 
 # compose_brief <brief> <name> <predecessor>: the successor's brief, into
@@ -1081,9 +1179,15 @@ case $verb in
     printf 'handover\t%s\t%s\n' "$(sanitize_printable "$HANDOVER")" "$led"
     ;;
   launch)
-    need brief "$brief"
-    [ -f "$brief" ] && [ -r "$brief" ] && [ -s "$brief" ] || mc_usage_fail "--brief must name a readable, non-empty regular file"
     runtime_paths
+    core_handover live || mc_fail "whether the request ledger of program $program is on cannot be told, so no successor is launched"
+    core_live=$CORE_OUT
+    if [ -n "$core_live" ]; then
+      [ -z "$brief" ] || mc_usage_fail "the successor's brief is generated from the records of program $program, so launch takes no --brief: record what it should carry"
+    else
+      need brief "$brief"
+      [ -f "$brief" ] && [ -r "$brief" ] && [ -s "$brief" ] || mc_usage_fail "--brief must name a readable, non-empty regular file"
+    fi
     home_path
     lock
     read_holder
@@ -1205,10 +1309,18 @@ case $verb in
       drop_reservation
       mc_fail "cannot compose the successor's brief"
     }
-    compose_brief "$brief" "$name" "$pred" || {
+    brief_changes=''
+    if [ -n "$core_live" ]; then
+      core_handover brief --session "$name" --predecessor "$pred" --out "$scratch" && [ -s "$scratch" ] && brief_changes=$CORE_OUT
+    else
+      compose_brief "$brief" "$name" "$pred"
+    fi || {
       drop_reservation
       mc_fail "cannot compose the successor's brief"
     }
+    # Said before the launch: the core compares its next brief with this one,
+    # whether or not a successor starts on it.
+    [ -z "$brief_changes" ] || printf '%s\n' "$brief_changes" | mc_clean_text | awk '{ print "brief\t" $0 }'
     # The program block may live only in the caller's config overlays
     # (PLANWRIGHT_ADOPTER_OVERLAY and the rest), so the successor keeps them.
     set -- launch --program "$program" --kind mission-control --scope "$scope" --brief "$scratch" \
@@ -1300,6 +1412,7 @@ case $verb in
     home_path
     require_successor refuse
     [ "$(mc_kv "$SUCC" verified)" != - ] || mc_fail "$session has not passed its self-check against the handover file"
+    judge_take
     expect=''
     [ "$S_PRED" = - ] || expect=$S_PRED
     take_note=$(mc_kv "$SUCC" remote-control-note)
@@ -1314,6 +1427,7 @@ case $verb in
       raise handover-requested "$S_PRED" "$session passed its self-check for program $program; release the name"
     fi
     succeed "$session" registry "$S_PRED" "$S_PRED_KIND" "$expect" "$secs" "$cutoff"
+    record_take
     close_pred_pane "$S_PANE" "$S_TMUX" "$S_TSRV" "$S_TWIN"
     announce "$session" "$S_PRED"
     [ -z "$take_note" ] || [ "$take_note" = - ] || printf 'line\tRemote Control: %s\n' "$(printf '%s\n' "$take_note" | mc_clean)"
@@ -1336,6 +1450,7 @@ case $verb in
     home_path
     [ "$kind" = attended ] || row_exists "$session" || mc_fail "$session has no registry row, so it cannot resume as a registry session"
     selfcheck "$digest" "$picture" "$durable"
+    judge_take
     rs_hf=''
     if [ -f "$HANDOVER" ] && mc_format_ok "$HANDOVER"; then rs_hf=$HANDOVER; fi
     stage_keep "$rs_hf" "$durable"
@@ -1358,6 +1473,7 @@ case $verb in
     # before this run; an event raised in between comes after the operator's
     # last prompt, so the changed lines below still name it.
     succeed "$session" "$kind" "$from" "$from_kind" "$H_SESSION" "$secs" "$NOW"
+    record_take
     own_request=''
     what_changed "${since:-0}"
     announce "$session" "$from"

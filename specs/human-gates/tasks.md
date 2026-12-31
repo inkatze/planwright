@@ -1,7 +1,7 @@
 # Human gates — Tasks
 
 **Status:** Ready
-**Last reviewed:** 2026-11-25
+**Last reviewed:** 2026-12-30
 **Format-version:** 2
 **Execution:** derived — see the status render
 
@@ -733,6 +733,37 @@ every surface it restates exists.
 - **Dependencies:** 22
 - **Citations:** D-28 · REQ-E1.4, REQ-G1.9, REQ-G1.13, REQ-A1.6
 - **Estimated effort:** 3 hours
+
+### Task 24 — The back-to-draft helper for a session's own pull request
+
+- **Deliverables:** one helper script turning an open, ready pull request
+  back into a draft under REQ-C1.10's second case and D-29's evidence,
+  caller and act rules, sourcing `scripts/echo-safety.sh`; the ownership
+  record D-29 defines, written by the launcher and, for a mission-control
+  session started by hand, at its registration, a file of its own beside the
+  launch records, which keep their removal rules; the helper's note of a
+  pull request it turned back, and `scripts/worker-branch-sync.sh`'s push
+  refusing that pull request; the helper's installed copy admitted, and
+  every other copy and caller refused, by `scripts/policy-guard.sh`, with
+  its wiring in the worker command guard and the worker and mission-control
+  profiles, whose typed-spelling denies stay; every guard refusal, comment,
+  script message, profile note and doc saying that only the corrective or
+  the operator re-drafts corrected (`scripts/policy-guard.sh`,
+  `scripts/request-reviewer.sh`, `config/worker-settings.json`,
+  `docs/CONTRIBUTING.md`); a `doctrine/human-gates.md` row for the act as a
+  composition contract, its `doctrine/human-gates.rules` block and its
+  Citations entry; `docs/permission-matcher-model.md` naming the helper;
+  tests for each. The change touches the guards, so the operator merges its
+  pull request.
+- **Done when:** every case the REQ-C1.10 test-spec entry lists passes; the
+  doctrine test finds the new row by fixed string and fails on a fixture
+  copy without it; the wiring tests pin the helper's admission; each new
+  check fails first against main; `check:test-time` and `mise run check`
+  pass.
+- **Dependencies:** 8, 21
+- **Citations:** D-11, D-29 · REQ-C1.10, REQ-F1.8, REQ-F1.10, REQ-A1.3,
+  REQ-A1.5, REQ-G1.5, REQ-G1.6, REQ-G1.7
+- **Estimated effort:** 1.5 days
 
 ## Awaiting input
 

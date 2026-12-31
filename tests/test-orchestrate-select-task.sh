@@ -235,6 +235,46 @@ ask --task 1 "$p"
 answers "version 3: another task's hold is not the named one's" "" 1
 why "version 3: an unresolved repository" 1 "repository"
 
+# Task 2 is parked by the one change on its branch, which origin has too, and its
+# repository fails.
+r="$tmp/v3-parked"
+p="$r/specs/alpha"
+plan "$r" alpha 3 Tasks
+task "$r" alpha 1 none "- **Repository:** nowhere"
+task "$r" alpha 2 none
+task "$r" alpha 3 none
+say "$r" alpha '## Awaiting input\n\n(none yet)\n'
+seal "$r"
+gitc "$r" checkout -q -b planwright/alpha/task-2
+say "$r" alpha '\n- **Task 2** — which way?\n'
+seal "$r"
+gitc "$r" checkout -q main
+gitc "$r" remote add origin https://example.invalid/demo.git
+gitc "$r" update-ref refs/remotes/origin/planwright/alpha/task-2 refs/heads/planwright/alpha/task-2
+states=$("$STATE" "$p" 2>/dev/null)
+for record in "task${TAB}2${TAB}parked${TAB}awaiting-input" "withheld${TAB}2${TAB}own"; do
+  case $states in
+    *"$record"*) ;;
+    *) fail "version 3: the engine gives no '$record', so the next cases show nothing" ;;
+  esac
+done
+ask "$p"
+answers "version 3: withheld work beside a parked task is held" "" 3
+case $ERR in
+  *"failed repository: Task 3;"*) ok "version 3: the hold names the withheld task and not the parked one" ;;
+  *) fail "version 3: the hold does not name Task 3 alone: $ERR" ;;
+esac
+landed "$r" alpha/3
+ask "$p"
+answers "version 3: with only a parked task left, no unit is ready" "" 1
+case $ERR in
+  *"Task 2: it is parked under Awaiting input on its branch: which way?"*) ok "version 3: the parked task is named with its reason" ;;
+  *) fail "version 3: nothing says why Task 2 waits: $ERR" ;;
+esac
+ask --task 2 "$p"
+answers "version 3: a parked task whose repository failed is not ready" "" 1
+why "version 3: a parked task" 2 "it is parked under Awaiting input on its branch"
+
 # --- A task held by a closed pull request ---------------------------------------
 cat >"$tmp/bin/gh" <<'EOF'
 #!/bin/sh

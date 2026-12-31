@@ -271,7 +271,8 @@ Launch, message, answer, retire; never hand the operator a per-session step.
   (a repository-changing one with the verification cadence),
   the rules in scope, the profile, the model tier and a deterministic name
   (work on an open PR takes `--pr <n>`, reusing the worktree holding its
-  branch); **retire** through its `retire`.
+  branch; one `/orchestrate` step takes scope `<spec>:task-<id>`, its brief
+  naming that task); **retire** through its `retire`.
 - **Report** a PR as done, or its unit as finished, only once
   `scripts/mc-readiness.sh`'s `check` passes on its head; until then report
   what it names (a cadence gap or an unaudited cadence among them), never done.
@@ -321,7 +322,8 @@ or an override.
 ## Standing decisions and proposals
 
 A standing decision the operator states is added at once with
-`scripts/mc-rules.sh`'s `add`, echoed in one line; log the `undo` line it
+`scripts/mc-rules.sh`'s `add` (`--standing` or `--review <date>`, and
+`--replaces <id>` or `nothing`), echoed in one line; log the `undo` line it
 prints with `scripts/mc-kb.sh`'s `append undo`, so it is undone on request
 (REQ-B1.1). Repeats the operator would rather not repeat become
 **mechanization proposals** (`autopilot-reflex`, D-14): run
@@ -392,8 +394,8 @@ On every path (`doctrine/human-gates.md`):
 - **Policy:** flip a PR ready only inside the configured
   `ready_flip_policy`, and in a repository the operator does not own only on
   their request (REQ-I1.2), with the readiness check walked first
-  (`scripts/mc-readiness.sh`'s `check`; `request-review` means request the
-  bot review first, never flip).
+  (`scripts/mc-readiness.sh`'s `check`; `request-review` means start the
+  bot review as printed, never flip).
 - **Never** send to a person without the yes on the exact text and
   recipient; standing exceptions exist only as named configuration
   (REQ-I1.3).

@@ -53,6 +53,11 @@ func TestMain(m *testing.M) {
 		fmt.Fprintln(os.Stderr, handOver(spec))
 		os.Exit(1)
 	}
+	if os.Getenv(lingerFixture) != "" {
+		linger()
+		// Set by mistake over a whole run, it must not pass for one.
+		os.Exit(1)
+	}
 	dir, err := os.MkdirTemp("", "planwright-builds-")
 	if err != nil {
 		panic(err)

@@ -65,10 +65,12 @@ func TestALiveRegisterRecordsTheProcessThatRuns(t *testing.T) {
 	if w := b.worker("w"); len(w.Processes) != 1 || w.Processes[0].ID != s.ids[0] {
 		t.Errorf("recorded %+v", w.Processes)
 	}
-	b.sync()
+	// The look that writes the first line has not read it yet.
+	b.sync("w")
 	if r := b.line(); r == nil || r.PID() != s.pids[0] {
 		t.Errorf("a first line still due was not written: %+v", r)
 	}
+	b.sync()
 }
 
 // REQ-F1.1: a retire closes the worker its caller judged, and not one
@@ -155,27 +157,52 @@ func TestAnEarlierLifesProcessIsNoProof(t *testing.T) {
 		if got, err := c.process(t.Context(), *b.worker("w")); err != nil || got != proc.Unclear {
 			t.Errorf("registered again by %q, the worker is %v, %v", death, got, err)
 		}
-		if f, err := c.judge(t.Context(), *b.worker("w")); err != nil || f.candidate {
+		if f, err := c.judge(t.Context(), *b.worker("w"), &survey{}); err != nil || f.candidate {
 			t.Errorf("nothing speaks against it, yet it is a candidate (%q), %v", f.verdict.Reason, err)
 		}
 	}
 }
 
 // REQ-F1.5: a worker retired and registered again with the same line is not the
-// one that was judged.
+// one that was judged, whatever the clock says.
 func TestAnotherRegistrationIsAnotherLife(t *testing.T) {
-	for _, owner := range []string{"one", "two"} {
+	for _, later := range []time.Duration{time.Minute, 0, -time.Hour} {
 		b := newBooth(t)
 		b.turnOn()
 		b.want(0, "register", "w", "alpha", "--owner", "one", "--backend", "tmux")
 		was := *b.worker("w")
+		b.clock.Advance(later)
 		b.want(0, "retire", "w", "alpha", "--owner", "one", "--backend", "tmux")
-		if owner == "one" {
-			b.clock.Advance(time.Minute)
+		b.clock.Advance(-later)
+		b.want(0, "register", "w", "alpha", "--owner", "one", "--backend", "tmux")
+		if now := *b.worker("w"); sameLife(was, now) || !now.Registered.After(was.Registered) {
+			t.Errorf("retired %v later and registered again, it passes for the worker before", later)
 		}
-		b.want(0, "register", "w", "alpha", "--owner", owner, "--backend", "tmux")
-		if sameLife(was, *b.worker("w")) {
-			t.Errorf("registered again by %s, it passes for the worker before", owner)
+	}
+}
+
+// REQ-F1.5: each thing a life is told by tells it alone.
+func TestALifeIsToldByEachOfItsMarks(t *testing.T) {
+	life := func() store.Worker {
+		return store.Worker{ID: "w", Owner: "one", OwnerRole: "alpha", State: store.LiveState, Scope: "alpha", Backend: "tmux",
+			Registered: epoch, Processes: []store.Process{{PID: 100, Start: "a"}}}
+	}
+	if !sameLife(life(), life()) {
+		t.Error("one life passes for two")
+	}
+	for name, change := range map[string]func(*store.Worker){
+		"state":        func(w *store.Worker) { w.State = store.RetiredState },
+		"registration": func(w *store.Worker) { w.Backend = "stream-json" },
+		"time":         func(w *store.Worker) { w.Registered = epoch.Add(time.Second) },
+		"owner":        func(w *store.Worker) { w.Owner = "two" },
+		"owner's role": func(w *store.Worker) { w.OwnerRole = "beta" },
+		"process":      func(w *store.Worker) { w.Processes[0].Start = "b" },
+		"no process":   func(w *store.Worker) { w.Processes = nil },
+	} {
+		now := life()
+		change(&now)
+		if sameLife(life(), now) {
+			t.Errorf("another %s passes for the same life", name)
 		}
 	}
 }
@@ -192,16 +219,45 @@ func TestARepeatedRegisterClearsTheName(t *testing.T) {
 	}
 }
 
-// With the switch on, a fleet home that cannot be read is no leave to retire.
+// With the switch on, a registry that cannot be read is no leave to retire, and
+// neither is a fleet home that cannot be named.
 func TestARetireNeedsTheRegistryRead(t *testing.T) {
 	b := newBooth(t)
 	b.turnOn()
 	b.want(0, "register", "w", "alpha")
-	b.shim.Env = append(b.shim.Env, "PLANWRIGHT_FLEET_STATE_DIR=relative")
+	registry := filepath.Join(b.home, "registry")
+	if err := errors.Join(os.Remove(registry), os.Mkdir(registry, 0o700)); err != nil {
+		t.Fatal(err)
+	}
+	b.want(2, "retire", "w", "alpha")
+	b.nameHome("")
 	b.want(2, "retire", "w", "alpha")
 	if b.replacement != nil {
 		t.Errorf("the body was asked: %v", b.replacement)
 	}
+}
+
+// With no store read either, a home the script gives no name for is no leave to
+// retire: the same script may name one a moment later.
+func TestARetireNeedsTheHomeNamed(t *testing.T) {
+	b := newBooth(t)
+	b.shim.Root = t.TempDir()
+	if err := os.MkdirAll(filepath.Join(b.shim.Root, "scripts"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	b.shim.Store = func(context.Context) (*store.Store, error) { return nil, errors.New("no store") }
+	refused := func(when string) {
+		t.Helper()
+		b.want(2, "retire", "w", "alpha")
+		if b.replacement != nil {
+			t.Errorf("when %s, the body was asked: %v", when, b.replacement)
+		}
+	}
+	refused("the script cannot run")
+	if err := os.WriteFile(filepath.Join(b.shim.Root, "scripts", FleetState+"-shell.sh"), []byte("#!/bin/sh\nexit 2\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	refused("the script fails")
 }
 
 // at0 is a clock on which every wait is over at once.

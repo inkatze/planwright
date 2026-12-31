@@ -106,8 +106,9 @@ AN EVENT WHOSE SUBJECT IS GONE never wakes either: relay, tick and compose
 mark it submitted unsent (mc-event.sh prune --gone, run by hand, clears the
 same ones from the store). Gone is a pending-prompt-overdue whose
 request is no longer pending or, where that cannot be told, whose session
-scripts/mc-session-names.sh does not name, a handover-requested or
-mission-control-announce naming a session that is not the program's holder,
+scripts/mc-session-names.sh does not name, a worker-retire-held for such a
+session, a handover-requested or mission-control-announce naming a session
+that is not the program's holder,
 a merged or closed pull request (merge-ready, readiness-due,
 ready-to-merge, ready-offer), judged before the merge-ready check below, and
 a pending-prompt none of whose requests, whichever workers', is still
@@ -452,6 +453,12 @@ wake_text() {
     wt_usage=$(mc_printed_path "$script_dir/mc-usage.sh") || return 1
     printf 'A usage window reset: tell the operator only what %s report --program %s prints (landings, decisions, failures).\n' \
       "$wt_usage" "$program"
+  fi
+  # The program's open requests, which the core prints once its ledger is on.
+  # A core that is not here, or does not know the verb, adds nothing.
+  wt_core="$script_dir/../libexec/planwright"
+  if [ -x "$wt_core" ]; then
+    PLANWRIGHT_CORE_NO_FETCH=1 "$wt_core" request wake --program "$program" 2>"$runtime/core.log" || :
   fi
   if [ "$4" = staged ]; then
     printf 'Then acknowledge them with: %s mark --program %s --target %s submitted %s\n' \

@@ -876,7 +876,7 @@ if [ "$cmd" = sweep ]; then
 
   # Terminality is the derivation engine's answer, not a second reading of the
   # same evidence: `completed` is exactly "PR merged, or the ledger marks it
-  # done". An OPEN, unmerged PR derives in-progress, so it is not terminal and
+  # done". An OPEN PR alone never derives completed, so it is not terminal and
   # the fence rightly persists (REQ-C1.5).
   spec_dir=""
   sr_rc=0

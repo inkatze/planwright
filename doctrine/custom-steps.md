@@ -54,7 +54,7 @@ not the checks. The repo's own bot review (PR-Agent) runs on the draft, fired
 by a review request (`scripts/request-reviewer.sh`) or the `bot-review` label
 once the other checks are
 green, and the flip waits for it: a draft with no run whose only gap is
-`post-pr` reads `request-review` to the readiness check, a go-ahead to request
+`post-pr` reads `request-review` to the readiness check, a go-ahead to start
 it, never to flip. Wait for that run, settle the findings, complete a `post-pr`
 held for it, then flip; a fix that changed code needs one more run.
 

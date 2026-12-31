@@ -126,6 +126,11 @@ defer check-test-hermeticity.sh a
 allow check-test-hermeticity.sh
 defer core-compare-calls.sh a
 allow core-compare-calls.sh --help
+defer core-compare-repo.sh a
+defer core-compare-repo.sh a b
+defer core-compare-repo.sh --fleet a
+defer core-compare-repo.sh --fleet
+allow core-compare-repo.sh
 defer fleet-attention-watch.sh pass --on-change a
 allow fleet-attention-watch.sh pass
 allow fleet-attention-watch.sh liveness --max-age 60
@@ -221,7 +226,8 @@ mc-handover             words it prints
 mc-inbox                the clipboard tool the script picks
 mc-pane-answer          a fixed process listing
 mc-remote               its sibling script
-mc-rules                an assignment to a variable it names itself
+mc-rules                the installed core, on one verb of its own
+mc-rules-shell          an assignment to a variable it names itself
 mc-usage                its sibling scripts
 mc-watch                its sibling scripts
 mission-control-launch  its sibling scripts

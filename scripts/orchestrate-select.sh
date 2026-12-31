@@ -34,16 +34,18 @@
 # REQ-B1.5), so this graph, the engine's and the bundle reader's come from one
 # tokenizer.
 #
-# Held tasks. A task is never selected while its line names another plan's
-# task that is not completed, or while the line cannot be read, names a task
-# that does not exist, is missing, or is one of two (the engine's `dep-hold`
-# records). What
-# cannot be read is said on every run, as is a task heading with no readable
-# id; a wait on another plan, and a task held in progress by the branch of a
-# pull request closed unmerged or by one merged into another branch, are said
-# when nothing is ready. Each is one stderr line starting
-# `orchestrate-select: held: ` and naming the plan's tasks.md and the line.
-# With --task, a line about another task is left out.
+# Held tasks. A task is never selected while its own Awaiting input entry is
+# the only change on its branch, while its line names another plan's task that
+# is not completed, or while the line cannot be read, names a task that does
+# not exist, is missing, or is one of two (the engine's `dep-hold` records).
+# Such an entry and what cannot be read are said on every run but one that a
+# bundle-wide failed fetch stops (exit 3, below), unless this tasks.md itself
+# keeps the task from being picked, and so is a task heading with no readable
+# id; a wait on another plan, and a task held in progress by
+# the branch of a pull request closed unmerged or by one merged into another
+# branch, are said when nothing is ready. Each is one stderr line starting
+# `orchestrate-select: held: ` and naming the plan's tasks.md, with the line
+# in it when one is known. With --task, a line about another task is left out.
 #
 # Usage:
 #   orchestrate-select.sh <spec-dir>
@@ -83,10 +85,10 @@
 # is per task (REQ-B1.7, REQ-F1.6): a task the engine withholds (its own or a
 # direct dependency's repository failed) is never selected, every other task
 # selects normally, and exit 3 means no unit was ready while withheld work
-# remained (under --task: the named task is the one withheld, or waits for
-# another plan whose evidence fetch failed). v1 selection keeps its documented
-# degraded-but-proceed behavior (the record is forwarded to stderr) — v1
-# behavior unchanged.
+# remained that is neither done, in flight nor parked (under --task: the named
+# task is such work, or waits for another plan whose evidence fetch failed). v1
+# selection keeps its documented degraded-but-proceed behavior (the record is
+# forwarded to stderr) — v1 behavior unchanged.
 #
 # A task whose `Repository:` field does not resolve (the engine's
 # `repository-unresolved` state) is never selected and never satisfies a
@@ -242,6 +244,7 @@ fv_arm=$(spec_parse_format_arm "$fv") || {
 # unambiguous whole-token membership test in the awk below.
 completed=" "
 inprogress=" "
+parked_branch=" "
 held=" "
 withheld=""
 
@@ -313,7 +316,7 @@ if [ "$mode" = select ]; then
     printf '%s\n' "orchestrate-select: no Task $want in $(sanitize_printable "$tasks_md" '(unprintable path)')" >&2
     exit 2
   fi
-  # Read only the evidence-based states (completed / in-progress); ready and
+  # Read only the evidence-based states (completed, in-progress, parked); ready and
   # blocked are recomputed below from the locally-parsed dependency graph. The
   # other tagged stdout records (contradiction / degraded / refused /
   # malformed-deps) are handled just below or left to the reconcile's and the
@@ -322,6 +325,8 @@ if [ "$mode" = select ]; then
     | awk -F"$TAB" '$1=="task" && $3=="completed"{print $2}' | tr '\n' ' ')"
   inprogress=" $(printf '%s\n' "$state_out" \
     | awk -F"$TAB" '$1=="task" && $3=="in-progress"{print $2}' | tr '\n' ' ')"
+  parked_branch=" $(printf '%s\n' "$state_out" \
+    | awk -F"$TAB" '$1=="task" && $3=="parked"{print $2}' | tr '\n' ' ')"
   # Held per task (REQ-F1.5, REQ-B1.7): a repository-unresolved task, and one
   # the engine withholds because its own or a direct dependency's repository
   # failed. Neither is ever selected.
@@ -365,9 +370,10 @@ if [ "$mode" = select ]; then
     done
 fi
 
-# say_held <line or empty> <text> — one held line, sanitized: both quote
-# tasks.md or a caller's path.
+# say_held <line> <text> — one held line, sanitized: both quote tasks.md or a
+# caller's path. An empty line, or `-`, is none.
 say_held() {
+  [ "$1" != - ] || set -- "" "$2"
   printf '%s\n' "orchestrate-select: held: $(sanitize_printable "$tasks_md" '(unprintable path)')${1:+:$1}: $(sanitize_printable "$2" '(unprintable)')" >&2
 }
 dep_holds=""
@@ -586,7 +592,7 @@ sel_out=$(printf '%s\n' "$tasks_content" | ORCHESTRATE_SELECT_TASKS_MD="$tasks_m
 pending_held=""
 for w in $withheld; do
   [ -z "$want" ] || [ "$w" = "$want" ] || continue
-  case "$completed$inprogress$parked_any" in
+  case "$completed$inprogress$parked_any$parked_branch" in
     *" $w "*) ;;
     *) pending_held="$pending_held$w " ;;
   esac

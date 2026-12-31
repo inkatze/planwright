@@ -62,7 +62,7 @@ case "$1 $2" in
         n=$((n + 1))
         echo "$n" >"$GHS/rollup_n"
         if { [ -f "$GHS/rollup_fail_until" ] && [ "$n" -le "$(cat "$GHS/rollup_fail_until")" ]; } \
-          || { [ -f "$GHS/rollup_fail_at" ] && [ "$n" = "$(cat "$GHS/rollup_fail_at")" ]; }; then
+          || case " $(cat "$GHS/rollup_fail_at" 2>/dev/null) " in *" $n "*) true ;; *) false ;; esac then
           echo 'HTTP 502: Bad Gateway' >&2
           exit 1
         fi
@@ -74,6 +74,8 @@ case "$1 $2" in
         # head_lag_until reports a stale head for the first n reads.
         [ ! -f "$GHS/head_lag_until" ] || [ "$n" -gt "$(cat "$GHS/head_lag_until")" ] \
           || head=0123456789012345678901234567890123456789
+        # head_lag_at reports it for the reads it lists alone.
+        case " $(cat "$GHS/head_lag_at" 2>/dev/null) " in *" $n "*) head=0123456789012345678901234567890123456789 ;; esac
         ci=$(cat "$GHS/ci")
         # ci_green_from turns the rollup green from the nth read on, to the
         # value in ci_then when one is given.
@@ -177,6 +179,8 @@ case "$1 $2" in
           [ "$prev" != --jq ] || filter=$a
           prev=$a
         done
+        # head_after_reviews moves the head once the reviews were asked for.
+        [ ! -f "$GHS/head_after_reviews" ] || mv "$GHS/head_after_reviews" "$GHS/head_override"
         if [ -f "$GHS/reviews" ]; then
           sed "s/@HEAD@/$head/g" "$GHS/reviews" | jq -r "$filter"
         else

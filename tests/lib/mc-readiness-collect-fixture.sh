@@ -63,27 +63,35 @@ EOF
 cat >"$tmp/runs.json" <<'EOF'
 {"workflow_runs": [{"id": 111, "created_at": "2026-11-18T00:42:23Z"}, {"id": 222, "created_at": "2026-11-18T00:42:24Z"}, {"id": 333, "created_at": "2026-11-18T00:00:00Z"}]}
 EOF
-# The PR-Agent run markers on the pull request: the workflow's at the head and
-# at another head, a person's, and two that are no marker.
+# The PR-Agent review and run markers on the pull request: the workflow's at
+# the head and at another head, a person's, and two that are no marker.
 cat >"$tmp/comments.json" <<EOF
-[{"user": {"login": "github-actions[bot]", "type": "Bot"}, "updated_at": "2026-11-18T01:00:00Z",
+{"data": {"repository": {"pullRequest": {"comments": {"pageInfo": {"hasNextPage": false}, "nodes": [
+ {"author": {"__typename": "Bot", "login": "github-actions"}, "createdAt": "2026-11-18T00:59:00Z",
+  "body": "## PR Reviewer Guide\n<!-- pr-agent:review:full -->"},
+ {"author": {"__typename": "Bot", "login": "github-actions"}, "createdAt": "2026-11-18T00:20:00Z",
+  "editor": {"__typename": "Bot", "login": "github-actions"}, "lastEditedAt": "2026-11-18T01:00:00Z",
   "body": "<!-- pr-agent-run: id=4475.3 head=$head status=success -->\nPR-Agent run 4475 reviewed it: success."},
- {"user": {"login": "github-actions[bot]", "type": "Bot"}, "updated_at": "2026-11-18T01:01:00Z",
+ {"author": {"__typename": "Bot", "login": "github-actions"}, "createdAt": "2026-11-18T01:01:00Z",
   "body": "<!-- pr-agent-run: id=4476.1 head=$head status=success -->"},
- {"user": {"login": "github-actions[bot]", "type": "Bot"}, "updated_at": "2026-11-18T00:30:00Z",
+ {"author": {"__typename": "Bot", "login": "github-actions"}, "createdAt": "2026-11-18T00:30:00Z",
   "body": "<!-- pr-agent-run: id=5.1 head=$H status=success -->"},
- {"user": {"login": "alice", "type": "User"}, "updated_at": "2026-11-18T01:02:00Z",
+ {"author": {"__typename": "User", "login": "alice"}, "createdAt": "2026-11-18T01:02:00Z",
   "body": "<!-- pr-agent-run: id=9.1 head=$head status=success -->"},
- {"user": {"login": "github-actions[bot]", "type": "Bot"}, "updated_at": "2026-11-18T01:03:00Z",
+ {"author": {"__typename": "Bot", "login": "github-actions"}, "createdAt": "2026-11-18T01:03:00Z",
   "body": "Quoting <!-- pr-agent-run: id=6.1 head=$head status=success -->"},
- {"user": {"login": "github-actions[bot]", "type": "Bot"}, "updated_at": "2026-11-18T01:04:00Z",
-  "body": "<!-- pr-agent-run: id=x.1 head=$head status=success -->"}]
+ {"author": {"__typename": "Bot", "login": "github-actions"}, "createdAt": "2026-11-18T01:04:00Z",
+  "body": "<!-- pr-agent-run: id=x.1 head=$head status=success -->"}]}}}}}
 EOF
-printf '%s\n' '{"name": "PR-Agent", "run_started_at": "2026-11-18T00:50:00Z", "status": "completed", "conclusion": "success"}' >"$tmp/attempt-4475-3.json"
-printf '%s\n' '{"name": "PR-Agent", "run_started_at": "2026-11-18T00:55:00Z", "status": "in_progress", "conclusion": null}' >"$tmp/attempt-4476-1.json"
+attempt_jobs() { # attempt_jobs <job started> <status> <conclusion as json>: an attempt's own record with its jobs in it
+  printf '{"name": "PR-Agent", "event": "issue_comment", "run_started_at": "2026-11-18T00:45:00Z", "status": "%s", "conclusion": %s,
+    "jobs": [{"name": "PR-Agent", "started_at": "%s", "status": "completed", "conclusion": "success"}]}\n' "$2" "$3" "$1"
+}
+attempt_jobs 2026-11-18T00:50:00Z completed '"success"' >"$tmp/attempt-4475-3.json"
+attempt_jobs 2026-11-18T00:55:00Z in_progress null >"$tmp/attempt-4476-1.json"
 # Readable, so a read the collector must not make would show.
 for a in 5-1 9-1; do
-  printf '%s\n' '{"name": "PR-Agent", "run_started_at": "2026-11-18T00:56:00Z", "status": "completed", "conclusion": "success"}' >"$tmp/attempt-$a.json"
+  attempt_jobs 2026-11-18T00:56:00Z completed '"success"' >"$tmp/attempt-$a.json"
 done
 cat >"$tmp/bin/gh" <<EOF
 #!/bin/sh
@@ -103,6 +111,7 @@ case "\$1 \$2" in
     # The forge's count of the head's rollup entries, from rollup-total when
     # the test writes one; a failed read otherwise.
     *"contexts(first: 1)"*) [ -f "$tmp/rollup-total" ] && exec jq -r "\$jqp" "$tmp/rollup-total"; exit 1 ;;
+    *"comments(first: 100"*) [ -f "$tmp/comments.json" ] && exec jq -r "\$jqp" "$tmp/comments.json"; exit 1 ;;
     *"files(first"*)
       # One jq pass per page, as gh --paginate runs it, and only the first
       # page without the flag; a files-page-<n>.fail marker fails the walk at
@@ -120,11 +129,11 @@ case "\$1 \$2" in
   "api repos/acme/web/actions/runs?"*) exec jq -r "\$jqp" "$tmp/runs.json" ;;
   "api repos/acme/web/actions/runs/"*/attempts/*)
     a=\${2#repos/acme/web/actions/runs/}
+    a=\${a%/jobs*}
     f="$tmp/attempt-\${a%%/*}-\${a##*/}.json"
     [ -f "\$f" ] && exec jq -r "\$jqp" "\$f" ;;
   "api --paginate") case "\$3" in
     "repos/acme/web/pulls/7/files?"*) [ -f "$tmp/files.json" ] && exec jq -r "\$jqp" "$tmp/files.json" ;;
-    "repos/acme/web/issues/7/comments?"*) [ -f "$tmp/comments.json" ] && exec jq -r "\$jqp" "$tmp/comments.json" ;;
     "repos/acme/web/pulls/7/reviews?"*) [ -f "$tmp/reviews.json" ] && exec jq -r "\$jqp" "$tmp/reviews.json" ;;
   esac ;;
 esac

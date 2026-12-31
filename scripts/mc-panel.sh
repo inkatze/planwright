@@ -31,9 +31,17 @@ done
 # shellcheck source=scripts/mc-lib.sh
 . "$script_dir/mc-lib.sh" || exit 2
 
+# Who writes the panel's status lines: `shell`, the sessions, counts and
+# health checks read below, or `core`, the lines the core writes from its own
+# records (docs/core-rewrite/panel-lines.md). `core` waits on what that page
+# lists.
+LINES_FROM=shell
+
 DECISIONS_SHOWN=3
 # A tmux server that hangs must not hold the redraw.
 TMUX_BOUND=5
+# Nor must the core, which shares the time the mod gives the whole digest.
+CORE_BOUND=6
 # A config read costs a fork chain per knob, so the health bounds are read
 # at most this often and kept in <runtime>/health-bounds between reads.
 HEALTH_BOUNDS_TTL=300
@@ -205,6 +213,21 @@ Usage:
                                              when all is well. See HEALTH
         line<TAB><text>                      the line form, last
       Stored text has every control byte dropped.
+      Where the core writes the status lines (LINES_FROM in this script),
+      these stand in for the flight, finished, waiting, merge-ready,
+      merge-command, queued, approvals and health records:
+        core<TAB>ok                          its lines were read, or
+        core<TAB>unread<TAB><why>            could not be, no lines following
+        core-line<TAB>unit|waiting|ready<TAB><text>[<TAB><repo>#<number>]
+                                             one line of the panel, whole: an
+                                             open unit of work, an item
+                                             waiting on the operator, or a
+                                             pull request ready to merge,
+                                             which the last field names
+        core-line<TAB>unknown<TAB>unit|waiting|ready<TAB><text>
+                                             what the core's records do not
+                                             tell of that kind, so no line of
+                                             it is not none
   mc-panel.sh line --program <p> [--target <t>] [--now <epoch>]
       the line form alone, for a session without the mod; it makes every
       read the digest makes, so it is no per-redraw status line
@@ -276,7 +299,10 @@ Usage:
         rung: <rung> (<reason>)
         health: <text>; <text>       only when a check is out of bounds
                                      or unknown
-      a store that cannot be read is said as unknown, with why
+      a store that cannot be read is said as unknown, with why; where the
+      core writes the status lines, its lines under what waits on you, what
+      is ready to merge and what is in progress, at most five of each and
+      five of what is unknown of it, then the pending wakes and the rung
   mc-panel.sh activate --program <p> [--target <t>] [--session <id>]
                        [--pid <pid>] [--now <epoch>]
       write this session's activation record, dropping an earlier
@@ -2165,7 +2191,112 @@ health() {
   live_check idle "idle sessions" idle attention "$H_B_IDLE_AFTER"
 }
 
+# core_lines: the lines the core wrote, or why there are none. The core is
+# never fetched here: a redraw must not wait on a download.
+CL_ROWS=""
+CL_WHY=""
+core_lines() {
+  cl_rc=0
+  # What the launcher or the core says on stderr is read too: it holds no tab,
+  # and the core prints no row when it fails.
+  cl_out=$(PLANWRIGHT_CORE_NO_FETCH=1 /bin/sh "$script_dir/bounded-run.sh" -k 1 "$CORE_BOUND" \
+    "$script_dir/../libexec/planwright" panel --program "$program" 2>&1 </dev/null) || cl_rc=$?
+  case $cl_rc:$cl_out in
+    0:*)
+      # A row this form does not have could be one that waits on the operator.
+      if CL_ROWS=$(printf '%s\n' "$cl_out" | mc_clean_text | awk -F '\t' '
+        NF < 2 { next }
+        $1 == "format" && !known { if ($2 != "1") exit; known = 1; next }
+        { of = $1; text = $2; ref = "" }
+        $1 == "ready" && $3 != "" { ref = "\t" $3 }
+        $1 == "unknown" { of = $2; text = $3 }
+        !known || text == "" || (of != "unit" && of != "waiting" && of != "ready") { known = 0; exit }
+        { print "core-line\t" ($1 == "unknown" ? "unknown\t" : "") of "\t" text ref }
+        END { exit !known }'); then
+        printf 'core\tok\n'
+        [ -z "$CL_ROWS" ] || printf '%s\n' "$CL_ROWS"
+        return 0
+      fi
+      CL_ROWS=""
+      CL_WHY="planwright's core program answered in a form this panel does not know"
+      ;;
+    1:*) CL_WHY="planwright's own records cannot be read" ;;
+    2:*'unknown command "panel"'*) CL_WHY="planwright's core program is older than this panel" ;;
+    3:*) CL_WHY="planwright's own records are not on this machine yet" ;;
+    4:*) CL_WHY="planwright's own records are of another version than its core program" ;;
+    5:*) CL_WHY="planwright's own records are in use and did not come free in time" ;;
+    6:*) CL_WHY="other accounts can reach planwright's own records, so they are not read" ;;
+    69:* | 126:* | 127:*) CL_WHY="planwright's core program is not installed yet, or cannot start" ;;
+    124:*) CL_WHY="planwright's core program did not answer in time" ;;
+    *) CL_WHY="planwright's core program failed" ;;
+  esac
+  printf 'core\tunread\t%s\n' "$CL_WHY"
+}
+
+# core_has <kind>: a line of that kind was read. core_lacks <kind>: the core
+# says its records of that kind are not whole.
+core_has() { case $NL$CL_ROWS in *"${NL}core-line$TAB$1$TAB"*) return 0 ;; *) return 1 ;; esac }
+core_lacks() { core_has "unknown$TAB$1"; }
+
+core_the_line() {
+  if [ -n "$CL_WHY" ]; then
+    ln_text="what is going on is unknown ($CL_WHY)"
+  else
+    ln_text=""
+    ! core_has waiting || ln_text="something waits on you"
+    ! core_has ready || ln_text="${ln_text:+$ln_text, and }a pull request is ready to merge"
+    if core_lacks waiting || core_lacks ready; then
+      ln_text="${ln_text:+$ln_text, and }whether anything ${ln_text:+else }waits on you is unknown"
+    fi
+    # This form reads no pull requests but those the core names.
+    [ -n "$ln_text" ] || ln_text="nothing on record waits on you, and whether a pull request needs you is unknown"
+  fi
+  [ -z "$target" ] || ln_text="$ln_text, $D_PENDING pending"
+  clean_field "mission control $program: $ln_text, rung $D_RUNG"
+}
+
+# The core's lines as text, the first five of each part and of what is unknown
+# of it: this goes into a session's context.
+core_text_panel() {
+  printf 'mission control %s\n' "$program"
+  if [ -n "$CL_WHY" ]; then
+    printf 'what is going on: unknown (%s)\n' "$CL_WHY"
+  else
+    printf '%s\n' "$CL_ROWS" | awk -F '\t' '
+      $2 == "unknown" {
+        if (++m[$3] <= 5) u[$3] = u[$3] "  " $4 "\n"
+        if (m[$3] == 6) u[$3] = u[$3] "  and more that is unknown, not listed here\n"
+        next
+      }
+      ++n[$2] <= 5 { t[$2] = t[$2] "  " $3 "\n" }
+      n[$2] == 6 { t[$2] = t[$2] "  and more, not listed here\n" }
+      function part(k) { return t[k] u[k] }
+      END {
+        if (part("waiting") != "") printf "waiting on you:\n%s", part("waiting")
+        else if (part("ready") == "") print "waiting on you:\n  nothing on record, and whether a pull request needs you is unknown"
+        if (part("ready") != "") printf "ready to merge:\n%s", part("ready")
+        printf "in progress:\n%s", (part("unit") == "" ? "  nothing\n" : part("unit"))
+      }'
+  fi
+  {
+    pending
+    budget
+  } | awk -F '\t' '
+    $1 == "pending" { p = $2 }
+    $1 == "unreadable" && $2 == "events" { p = "unknown (the events cannot be read)" }
+    $1 == "rung" { r = $2 (($3 == "" || $3 == "-") ? "" : " (" $3 ")") }
+    $1 == "unreadable" && $2 == "budget" { r = "unknown (the budget cannot be read)" }
+    END {
+      if (p != "") print "pending wakes: " p
+      print "rung: " (r == "" ? "unknown" : r)
+    }' | mc_clean_text
+}
+
 the_line() {
+  if [ "$LINES_FROM" = core ]; then
+    core_the_line
+    return 0
+  fi
   ln_text="mission control $program: $D_FLIGHT in flight, $D_WAITING waiting"
   [ "$D_MERGE_READY" = 0 ] || ln_text="$ln_text, $D_MERGE_READY ready to merge"
   [ -z "$target" ] || ln_text="$ln_text, $D_PENDING pending"
@@ -2183,6 +2314,11 @@ the_line() {
 # The text panel: the pane's first rows as plain lines, for a session where
 # nothing draws the pane.
 text_panel() {
+  if [ "$LINES_FROM" = core ]; then
+    core_lines >/dev/null
+    core_text_panel
+    return 0
+  fi
   {
     flights
     waiting
@@ -2318,9 +2454,13 @@ await_panel() {
 digest() {
   printf 'format\t%s\nprogram\t%s\ntaken\t%s\n' "$MC_FORMAT" "$program" "$NOW"
   [ "$with_knobs" -eq 0 ] || knobs
-  flights
-  waiting
-  merge_ready
+  if [ "$LINES_FROM" = core ]; then
+    core_lines
+  else
+    flights
+    waiting
+    merge_ready
+  fi
   pending
   program_home
   decisions
@@ -2333,7 +2473,7 @@ digest() {
   host
   handover
   holder
-  health
+  [ "$LINES_FROM" = core ] || health
   printf 'line\t%s\n' "$(the_line)"
 }
 

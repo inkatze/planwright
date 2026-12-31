@@ -70,6 +70,8 @@ case " $* " in
     ;;
   *)
     IFS= read -r line || line=''
+    # Before the line below, which a case waits for.
+    ps -o pgid= -p "$$" >"$SHIM_DIR/first-pgid" 2>/dev/null
     printf '%s\n' "$line" >>"$SHIM_DIR/first-stdin"
     ;;
 esac

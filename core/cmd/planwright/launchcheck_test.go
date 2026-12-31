@@ -526,6 +526,32 @@ func TestAThrownKillSwitchGivesTheHoldsBack(t *testing.T) {
 	}
 }
 
+// A kill switch that cannot be read is said, and changes nobody's part: with
+// the check's own switch on, the script's holds decide where the check never
+// has, and the check goes on deciding where it has.
+func TestAnUnreadableKillSwitchLeavesTheHoldsWhereTheyWere(t *testing.T) {
+	d := newLaunchDesk(t)
+	d.turn(store.SwitchOn)
+	was := launchKilled
+	t.Cleanup(func() { launchKilled = was })
+	unread := func(context.Context, *store.Store) (bool, error) { return false, errors.New("no reading of it") }
+	launchKilled = unread
+	if rc, out, errw := d.run("deciding"); rc != exitOK || out != "switch\toff\n" || !strings.Contains(errw, "no reading of it") {
+		t.Errorf("never live: exit %d, %q, %q", rc, out, errw)
+	}
+	if _, err := os.Lstat(filepath.Join(d.fleet, launchMark)); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("an unread switch left the mark: %v", err)
+	}
+	launchKilled = was
+	if rc, out, errw := d.run("deciding"); rc != exitOK || out != "switch\tlive\n" {
+		t.Errorf("read again: exit %d, %q, %q", rc, out, errw)
+	}
+	launchKilled = unread
+	if rc, out, errw := d.run("deciding"); rc != exitOK || out != "switch\tlive\n" || !strings.Contains(errw, "no reading of it") {
+		t.Errorf("once live: exit %d, %q, %q", rc, out, errw)
+	}
+}
+
 func TestTheShadowComparesTheReadings(t *testing.T) {
 	observed := func(d *launchDesk, readings ...string) (int, string) {
 		t.Helper()

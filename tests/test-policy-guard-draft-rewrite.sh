@@ -16,7 +16,7 @@ unset CDPATH
 # shellcheck source=tests/lib/hermetic-env.sh
 . "$REPO_ROOT/tests/lib/hermetic-env.sh"
 
-cp "$REAL_SCRIPTS/worker-session-record.sh" "$REAL_SCRIPTS/lock-lib.sh" "$S/"
+cp "$REAL_SCRIPTS/worker-session-record.sh" "$REAL_SCRIPTS/lock-lib.sh" "$REAL_SCRIPTS/registry-row-lib.sh" "$S/"
 cp "$REAL_SCRIPTS/fleet-state-shell.sh" "$S/fleet-state.sh"
 FLEET="$SANDBOX/fleet"
 mkdir -m 700 "$FLEET" "$FLEET/session-records"

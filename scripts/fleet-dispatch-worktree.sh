@@ -1879,8 +1879,10 @@ MERR
   # empty one: a root left there belonged to an earlier worktree at the path.
   _scratch_opt=--scratch
   [ "$_made_worktree" -ne 1 ] || _scratch_opt=--fresh-scratch
-  LAUNCH_RECORD=$(/bin/sh "$script_dir/worker-session-record.sh" write "$_worktree" "$_token" "$_scratch_opt" \
-    2>/dev/null </dev/null) || LAUNCH_RECORD=''
+  # A closed stderr cannot be duplicated, and the failed redirect would skip
+  # the recorder.
+  LAUNCH_RECORD=$({ (: 3>&2) || exec 2>/dev/null; } && /bin/sh "$script_dir/worker-session-record.sh" write "$_worktree" "$_token" "$_scratch_opt" \
+    ${LAUNCH_ROOT:+--root "$LAUNCH_ROOT"} --quiet 3>&2 2>/dev/null </dev/null) || LAUNCH_RECORD=''
   LAUNCH_TMPDIR=''
   [ -z "$LAUNCH_RECORD" ] || LAUNCH_TMPDIR=$(sed -n 's/^scratch_root=//p' "$LAUNCH_RECORD" 2>/dev/null) || LAUNCH_TMPDIR=''
   tmux_launch run "$TMUX_BIN" "$_session" "$_worktree" "$_handle" "$_scope" \

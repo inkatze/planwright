@@ -221,6 +221,8 @@ started=$SECONDS
 RF_GH_TIMEOUT=1 run_helper evaluate --spec specs/demo --task 1
 check "a stalled review read is cut at the per-read bound and answers not reviewed" \
   grep -q 'ci-rollup	fail	no PR-Agent run has finished on .*; request a review (scripts/request-reviewer.sh)' <<<"$OUT"
+check "and is named as unread" \
+  grep -q "ci-rollup	fail	no PR-Agent run has finished on .*the pull request's reviews could not be read" <<<"$OUT"
 check "and the stall does not hold the evaluation past the bound" [ $((SECONDS - started)) -lt 15 ]
 fixture
 set_policy unit-owner
@@ -448,6 +450,50 @@ echo 0123456789012345678901234567890123456789 >"$GHS/head_override"
 run_helper flip --spec specs/demo --task 1
 check "a rollup that keeps naming another head is refused unparked (exit 5)" [ "$CODE" = 5 ]
 check "no flip on a moved head" [ "$(calls 'pr ready')" = 0 ]
+fixture
+set_policy unit-owner
+runs_pr_agent
+echo green >"$GHS/ci"
+printf '[%s]\n' "$(cubic_review @HEAD@ '**0 issues found across 2 files.**')" >"$GHS/reviews"
+echo 0123456789012345678901234567890123456789 >"$GHS/head_after_reviews"
+was=$(gitf rev-parse HEAD)
+run_polled 0 1 flip --spec specs/demo --task 1
+check "a head that moved while the review was read is refused unparked (exit 5)" [ "$CODE" = 5 ]
+check "the refusal says the branch moved" grep -q 'someone else moved the branch' <<<"$OUT"
+check "no park is committed over it" [ "$(gitf rev-parse HEAD)" = "$was" ]
+check "no flip on a head that moved then" [ "$(calls 'pr ready')" = 0 ]
+fixture
+set_policy unit-owner
+runs_pr_agent
+echo green >"$GHS/ci"
+printf '[%s]\n' "$(cubic_review @HEAD@ '**0 issues found across 2 files.**')" >"$GHS/reviews"
+echo 2 >"$GHS/head_lag_at"
+run_polled 0 1 flip --spec specs/demo --task 1
+check "a host that lags on the read after the review is read again, then flips" [ "$CODE" = 0 ]
+fixture
+set_policy unit-owner
+runs_pr_agent
+echo green >"$GHS/ci"
+printf '[%s]\n' "$(cubic_review @HEAD@ '**0 issues found across 2 files.**')" >"$GHS/reviews"
+echo 2 3 4 5 6 7 >"$GHS/head_lag_at"
+run_polled 0 1 evaluate --spec specs/demo --task 1
+check "one that lags on every read then: not ready (exit 4)" [ "$CODE" = 4 ]
+check "and the evaluation says the head did not settle" grep -q 'the PR head did not settle on the pinned head' <<<"$OUT"
+# after_review <reads that fail>: one attempt on a head cubic reviewed.
+after_review() {
+  fixture
+  set_policy unit-owner
+  runs_pr_agent
+  echo green >"$GHS/ci"
+  printf '[%s]\n' "$(cubic_review @HEAD@ '**0 issues found across 2 files.**')" >"$GHS/reviews"
+  echo "$1" >"$GHS/rollup_fail_at"
+  run_polled 0 1 flip --spec specs/demo --task 1
+}
+after_review 2
+check "a read that fails once after the review is made again, then flips" [ "$CODE" = 0 ]
+after_review '2 3 4'
+check "one that keeps failing parks (exit 4)" [ "$CODE" = 4 ]
+check "and no flip is made on the checks read before the review" [ "$(calls 'pr ready')" = 0 ]
 
 echo "# the ready-guard is the currency floor"
 fixture

@@ -1,0 +1,13 @@
+add alpha --subject gates --source operator --date 2026-11-30
+add alpha --text x --subject s --source o --date 2026-02-30
+add alpha --text x --subject s --source o
+add alpha --text x --subject gates --source operator --date 2026-11-30 --scope nowhere
+add alpha --text x --subject gates --source operator --date 2026-11-30 --scope duty:none
+supersede alpha 5 --withdraw --source o --date 2026-11-30
+supersede alpha r-5 --withdraw --source o --date 2026-11-30
+add beta --text x --subject gates --source operator --date 2026-11-30
+add alpha --text x --subject gates --source operator --date 2026-11-30 --unknown
+list
+drop alpha
+add alpha --text @EMPTY@ --subject gates --source operator --date 2026-11-30
+list alpha

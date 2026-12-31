@@ -31,7 +31,7 @@ const exitNotReady = 4
 var judgeDeadline = 2 * time.Minute
 
 const readinessUsage = "usage: planwright readiness verdict --repo <owner/name> --pr <n>\n" +
-	"       planwright readiness judge --repo <owner/name> --pr <n> [--field ci|cadence=pass|fail]..."
+	"       planwright readiness judge --repo <owner/name> --pr <n> [--reread] [--field ci|cadence=pass|fail]... [--field cadence=moved@<reviewed head>..<head>]"
 
 // readinessForge is the forge the computation reads; a test stands in for it.
 var readinessForge = func() readiness.Reader { return forge.NewGH(gh) }
@@ -42,20 +42,30 @@ var readinessForge = func() readiness.Reader { return forge.NewGH(gh) }
 // is still off.
 var liveMark = filepath.Join("planwright-core", "readiness-live")
 
-// fields collects each --field.
-type fields map[string]bool
+// fields collects each --field. A cadence that moved is a failed one, whose
+// only reason is the commits in the range it names.
+type fields struct {
+	results map[string]bool
+	moved   string
+}
 
-func (f fields) String() string { return "" }
+func (f *fields) String() string { return "" }
 
-func (f fields) Set(s string) error {
+func (f *fields) Set(s string) error {
 	name, res, ok := strings.Cut(s, "=")
-	if !ok || !slices.Contains(readiness.Fields, name) || (res != "pass" && res != "fail") {
+	from, moved := strings.CutPrefix(res, "moved@")
+	reviewed, head, _ := strings.Cut(from, "..")
+	moved = moved && name == "cadence" && readiness.CommitID(reviewed) && readiness.CommitID(head)
+	if !ok || !slices.Contains(readiness.Fields, name) || (res != "pass" && res != "fail" && !moved) {
 		return fmt.Errorf("%q: %w", s, readiness.ErrUnjudged)
 	}
-	if _, seen := f[name]; seen {
+	if _, seen := f.results[name]; seen {
 		return fmt.Errorf("%s is given twice", name)
 	}
-	f[name] = res == "pass"
+	f.results[name] = res == "pass"
+	if moved {
+		f.moved = from
+	}
 	return nil
 }
 
@@ -110,9 +120,11 @@ func readinessCmd(ctx context.Context, args []string, clk clock.Clock, out, errw
 	fs.SetOutput(errw)
 	repo := fs.String("repo", "", "the repository, owner/name")
 	pr := fs.String("pr", "", "the pull request's number")
-	shell := fields{}
+	shell := &fields{results: map[string]bool{}}
+	reread := false
 	if mode == "judge" {
-		fs.Var(shell, "field", "the shell path's result on a compared field, name=pass|fail")
+		fs.Var(shell, "field", "the shell path's result on a compared field, name=pass|fail, or cadence=moved@<reviewed head>..<head>")
+		fs.BoolVar(&reread, "reread", false, "the caller reads its checks again and calls once more, without this, when told again<TAB>ci")
 	}
 	if fs.Parse(args[1:]) != nil || fs.NArg() > 0 || !verb.WellFormed(verb.Repo, *repo) || !verb.WellFormed(verb.Pull, *pr) {
 		fmt.Fprintln(errw, readinessUsage)
@@ -150,12 +162,16 @@ func readinessCmd(ctx context.Context, args []string, clk clock.Clock, out, errw
 		}
 		return fail(err)
 	}
-	j := &readiness.Judge{Forge: readinessForge(), Store: st, Switch: mech,
+	j := &readiness.Judge{Forge: readinessForge(), Store: st, Switch: mech, Reread: reread, Moved: shell.moved,
 		Settings: func(ctx context.Context, row *call.Session, layer readiness.Layer) (readiness.Config, error) {
 			return readiness.Settings(ctx, root, row, layer)
 		}}
 	if mode == "judge" {
-		live, v, err := j.Judge(ctx, top, *repo, *pr, shell)
+		live, v, err := j.Judge(ctx, top, *repo, *pr, shell.results)
+		if errors.Is(err, readiness.ErrReadAgain) {
+			fmt.Fprintln(out, "switch\toff\nagain\tci")
+			return exitOK
+		}
 		return judged(out, errw, common, live, v, err)
 	}
 	v, err := j.Verdict(ctx, top, *repo, *pr)

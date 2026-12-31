@@ -140,7 +140,7 @@ func TestAnApprovedActReachesTheForge(t *testing.T) {
 			}
 			return []byte(`{"number":9,"user":{"login":"ana","type":"User"},"state":"open"}`), nil
 		}),
-		Approvals: spends{s}, ReadFile: os.ReadFile,
+		Approvals: spends{s}, ReadFile: os.ReadFile, Leaves: s.Leaves,
 	}
 	refusal, err := r.Run(t.Context(), verb.PRReview, append(slices.Clone(acts[1].argv),
 		"--body-file", body, "--comments-file", comments, "--approval", record[verb.PRReview]))

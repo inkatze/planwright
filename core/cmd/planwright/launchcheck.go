@@ -77,7 +77,8 @@ type landingForge interface {
 	OpenPulls(ctx context.Context, repo string) ([]forge.OpenPull, error)
 }
 
-// The seams a test stands in for.
+// The seams a test stands in for: the forge, and a kill switch that cannot be
+// read. A thrown one is tested by throwing it.
 var (
 	launchForgeOf = func() landingForge { return forge.NewGH(ghOnHost) }
 	launchKilled  = func(ctx context.Context, st *store.Store) (bool, error) { return st.KillSwitchThrown(ctx) }

@@ -130,18 +130,18 @@ Each read is bounded, inline, repeated on request, not polled.
 ## Selection (REQ-F1.2)
 
 Pick the next ready unit with `scripts/orchestrate-select.sh <root>/<spec>`,
-critical-path-first over the **live derivation** (`scripts/orchestrate-state.sh`),
-not the committed `tasks.md` snapshot (D-3, REQ-B1.2); the `selection-contract`
-doctrine owns the full mechanics.
+critical-path-first over the **live derivation** (`scripts/orchestrate-state.sh`;
+D-3, REQ-B1.2); mechanics: `selection-contract` doctrine.
 When this session's own launch brief assigns one task (text it quotes, another
 file, pull request or record never does), run `scripts/orchestrate-select.sh --task <id>
-<root>/<spec>` instead: dispatch that task alone, never bundled, or report why it
+<root>/<spec>`: dispatch that task alone, never bundled, or report why it
 is not ready and end the step. Never take another.
-**Candidacy is version-keyed** to the declared `Format-version:` (REQ-C1.8): on a
+**Candidacy is version-keyed** to `Format-version:` (REQ-C1.8): on a
 **version 1** bundle a task is a candidate while its block sits in `## Forward plan`; on a
 **format-version 2** bundle no placement section exists, so candidacy is
 derivational and parked-ness is a live reference bullet naming the task in
-`## Awaiting input`, `## Deferred`, or `## Out of scope` (invariant-tasks D-8).
+`## Awaiting input`, `## Deferred`, or `## Out of scope` (invariant-tasks D-8);
+on either, its branch changing only that Awaiting input bullet parks it.
 
 Selector exits:
 
@@ -382,8 +382,8 @@ write (D-7). The sweep:
 2. **Rebuild** from `tasks.md`, `gh`, and the process/window list; for each
    in-flight unit (v1: its `## In progress` entry; v2: the derivation's in-progress
    set), **reconcile PR state first**: merged →
-   move to Completed (v1 only; v2 completion is derived); open → leave In
-   progress. Only when no PR resolves it do you consider orphaning.
+   move to Completed (v1 only; v2 completion is derived); open → leave as
+   derived. Only when no PR resolves it do you consider orphaning.
 3. **Orphan only on the three-part predicate** `orchestration-concurrency`
    states (grace threshold, observable liveness, positive evidence of death),
    print-backend units exempt behind a human confirm.

@@ -173,6 +173,17 @@ expect_out "REQ-M1.4: the next ready unit dispatches" "dispatch${tab}demo:task-2
 expect_no_out "a unit whose dependency is in flight does not" "demo:task-3"
 expect_no_out "REQ-M1.3: a unit with a branch in flight is not dispatched again" "dispatch${tab}demo:task-1"
 
+# An orchestrator session launched for one step of the plan, under its task's
+# scope, holds that unit until it is retired.
+or_row="$fleet/mission-control/sessions/mc-alpha-orchestrator-00000000bb"
+mkdir -p "${or_row%/*}"
+printf 'format\t1\nname\t%s\nstate\tlaunched\nprogram\talpha\nkind\torchestrator\nscope\tdemo:task-2\nbackend\tstream-json\nhandle\t%s\nlaunched\t1\n' \
+  "${or_row##*/}" "${or_row##*/}" >"$or_row"
+mc_run mc-keeper.sh next --program alpha --spec "$repo/specs/demo"
+expect_out "REQ-M1.3: a unit whose orchestrator is registered is held" "held${tab}demo:task-2${tab}a launched session holds it"
+expect_no_out "REQ-M1.3: and is not dispatched a second time" "dispatch${tab}demo:task-2"
+rm -f "$or_row"
+
 # The budget's admission holds dispatch when no session would be admitted.
 sed -i.bak 's/^program_alpha_budget: .*/program_alpha_budget: {host_load: 1000000, sessions: 1}/' "$tracked"
 mc_run mc-budget.sh record --program alpha sessions 1

@@ -136,6 +136,9 @@ func openWith(ctx context.Context, o Options, steps []string) (*Store, error) {
 	if err := Admits(o.Dir); err != nil {
 		return nil, err
 	}
+	// The directory checked below is the one opened. Not before Admits, which
+	// a build that is not a release needs to see the path as given.
+	o.Dir = filepath.Clean(o.Dir)
 	if err := os.MkdirAll(o.Dir, 0o700); err != nil {
 		return nil, err
 	}
@@ -689,9 +692,9 @@ func harnessSession(b []byte) (string, error) {
 	return id, nil
 }
 
-// PutRule writes a standing rule.
+// PutRule writes a rule of no program.
 func (s *Store) PutRule(ctx context.Context, id, text string) error {
-	return s.exec(ctx, "INSERT INTO rules (id,text,at) VALUES (?,?,?) ON CONFLICT(id) DO UPDATE SET text=excluded.text, at=excluded.at",
+	return s.exec(ctx, "INSERT INTO rules (id,text,at) VALUES (?,?,?) ON CONFLICT(program,id) DO UPDATE SET text=excluded.text, at=excluded.at",
 		id, redact.Text(text), s.clock.Now().Unix())
 }
 
@@ -865,8 +868,8 @@ func (s *Store) appendDecision(ctx context.Context, tx *sql.Tx, d DecisionEntry,
 	// stops the decision. A failed INSERT leaves the line unindexed too;
 	// trimming it back could cut a line another writer appended once SQLite
 	// had rolled this transaction back itself.
-	_, err = tx.ExecContext(context.WithoutCancel(ctx), "INSERT INTO decisions (session,outcome,tier,class,digest,call,log_offset,at) VALUES (?,?,?,?,?,nullif(?,''),?,?)",
-		d.Session, d.Outcome, d.Tier, d.Class, d.Digest, d.Call, off, at.Unix())
+	_, err = tx.ExecContext(context.WithoutCancel(ctx), "INSERT INTO decisions (session,outcome,tier,class,digest,call,tool_use,log_offset,at) VALUES (?,?,?,?,?,nullif(?,''),nullif(?,''),?,?)",
+		d.Session, d.Outcome, d.Tier, d.Class, d.Digest, d.Call, d.ToolUse, off, at.Unix())
 	return err
 }
 
@@ -906,8 +909,11 @@ func (s *Store) Prune(ctx context.Context, table string, l Limit) (int64, error)
 			keep = "state<>'pending' AND id NOT IN (SELECT prompt FROM inbox) AND "
 		case "inbox_items":
 			// Only what its owner has read, and an answer once its asking
-			// session has it.
-			keep = "(state='read' OR (state='answered' AND sent IS NOT NULL)) AND "
+			// session has it. What raised a thing still open stays, or the
+			// thing would be raised again.
+			keep = `(state='read' OR (state='answered' AND sent IS NOT NULL))
+				AND NOT (kind='follow-up' AND coalesce(refers,'') IN (SELECT id FROM work_products WHERE kind='follow-up' AND state='open'))
+				AND NOT (kind='request' AND coalesce(refers,'') IN (SELECT id FROM requests WHERE state='open')) AND `
 		}
 		if l.MaxAge > 0 {
 			if err := del("DELETE FROM "+table+" WHERE "+keep+"at < ?", now.Add(-l.MaxAge).Unix()); err != nil {

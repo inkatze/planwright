@@ -188,6 +188,12 @@ if [ ! -r "$script_dir/tmux-identity-lib.sh" ]; then
 fi
 # shellcheck source=scripts/tmux-identity-lib.sh
 . "$script_dir/tmux-identity-lib.sh"
+if [ ! -r "$script_dir/registry-row-lib.sh" ]; then
+  printf '%s\n' "${0##*/}: registry-row-lib.sh is missing or unreadable (broken install)" >&2
+  exit 2
+fi
+# shellcheck source=scripts/registry-row-lib.sh
+. "$script_dir/registry-row-lib.sh"
 if [ ! -r "$script_dir/untrusted-git-lib.sh" ]; then
   printf '%s\n' "${0##*/}: untrusted-git-lib.sh is missing or unreadable (broken install)" >&2
   exit 2
@@ -736,14 +742,11 @@ read_registry() {
     return 0
   fi
   rr_nf=${rr_fields%%"$NL"*}
-  [ "$rr_nf" != 9 ] || rr_nf=7
-  if [ "$rr_nf" = 8 ]; then
-    if [ "${rr_fields##*"$NL"}" = closed ]; then
-      rr_nf=7
-    else
-      rr_nf=torn
-    fi
-  fi
+  case $(printf '%s\n' "$registry_data" | RR_W=$1 awk -F'\t' "$ROW_KIND"'
+    ($2 "") == ENVIRON["RR_W"] { k = kind() } END { print k }') in
+    live | closed) [ "$rr_nf" = 3 ] || rr_nf=7 ;;
+    *) rr_nf=torn ;;
+  esac
   case $rr_nf in
     7)
       {
@@ -1351,11 +1354,12 @@ fi
 [ "$registry_status" = unreadable ] && printf 'anomaly\t-\tregistry-unreadable\n'
 [ "$store_status" = unreadable ] && printf 'anomaly\t-\tstore-unreadable\n'
 # A worker whose last registry row is a retirement is out of the live
-# inventory; an attention row still names it if anything is left to close.
+# inventory; an attention row still names it if anything is left to close. One
+# whose last row cannot be read is not known to be retired, and is classified.
 handles=$(
-  printf '%s\n' "$registry_data" | awk -F'\t' '
-    NF >= 2 { last[$2] = (NF == 8 && $8 == "closed") ? "closed" : "live" }
-    END { for (h in last) if (last[h] == "live") print h }'
+  printf '%s\n' "$registry_data" | awk -F'\t' "$ROW_KIND"'
+    NF >= 2 { last[$2] = kind() }
+    END { for (h in last) if (last[h] != "closed") print h }'
   printf '%s\n' "$store_data" | awk -F'\t' 'NF >= 1 { print $1 }'
 )
 handles=$(printf '%s\n' "$handles" | awk 'NF { print }' | sort -u)

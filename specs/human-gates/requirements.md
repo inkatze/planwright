@@ -1,7 +1,7 @@
 # Human gates — Requirements
 
 **Status:** Ready
-**Last reviewed:** 2026-11-25
+**Last reviewed:** 2026-12-30
 **Format-version:** 2
 **Execution:** derived — see the status render
 
@@ -67,6 +67,8 @@ list above puts it.
   spec-rework) current by merging the PR base into it and pushing only
   clean merges, under `worker_base_merge`, with the doctrine's spec-branch
   push row and merge row stating it.
+- A session turning its own pull request, or one a worker of its own
+  program opened, back into a draft through one helper.
 - Enforcement derived from the resolved policy: profiles as the floor, guards
   reading the policy, and one shared fixture list of reserved-control
   spellings every guard copy must refuse, with the `gh api` control lines
@@ -410,6 +412,20 @@ list above puts it.
   REQ-C1.7 corrective, through a helper the guards recognise, and SHALL stay
   denied in every other spelling.
   *(Cites: D-11.)*
+  **Superseded-by: REQ-C1.10** (2026-12-30) — a second use beside the
+  corrective: a session's own pull requests.
+- **REQ-C1.10** (supersedes REQ-C1.8) An agent SHALL turn a pull request
+  back into a draft only through a helper the guards recognise, and only in
+  two cases: as the REQ-C1.7 corrective, or on an open, ready pull request
+  that launch records show, as D-29 defines, is the caller's own or was
+  opened by a worker its own program launched; in the second case the helper
+  SHALL refuse another account's pull request (a person's or a bot's), a
+  release pull request, one with auto-merge enabled, a caller on the tower
+  tier, a relayed kickoff, drafting or release session, and anything it
+  cannot read, and the pull request SHALL still count as ready for REQ-F1.8
+  and REQ-F1.10, so turning it back never opens it to a rewrite; every
+  other spelling SHALL stay denied.
+  *(Cites: D-11, D-29; the operator's back-to-draft request (Sources).)*
 
 ## REQ-D — Merge policy
 
@@ -757,6 +773,9 @@ list above puts it.
   a flip landing inside it is not caught.
   *(Cites: D-27; kickoff amendment 2026-11-20 (the operator's Q1 answer,
   and the lens pass); PR #1119 (Sources).)*
+  *(Amended at Amendment 7, 2026-12-30: a pull request the REQ-C1.10 helper
+  turned back into a draft still counts as ready here, and the push refuses
+  it.)*
 - **REQ-F1.9** When a worker is refused a REQ-F1.6 or REQ-F1.8 act only
   because `draft_rewrite` is not `allow`, the refusal SHALL name the act,
   the repository, the `draft_rewrite: allow` line, and the REQ-F1.11
@@ -1405,6 +1424,13 @@ list above puts it.
   become guard-only on the recorded branch); the in-scope list extended;
   D-28 and Task 23 added; the details are in `kickoff-brief.md`'s
   amendment log.
+- 2026-12-30 — Amendment 7, from the operator's back-to-draft request:
+  REQ-C1.10 supersedes REQ-C1.8, so a session may also turn its own pull
+  request, or one a worker of its own program opened, back into a draft
+  through one helper; D-29 supersedes D-11 in part; a note on REQ-F1.8
+  keeps such a pull request closed to a rewrite; the REQ-C1.10 test-spec
+  entry and Task 24 added; the in-scope list and Sources extended; the
+  details are in `kickoff-brief.md`'s amendment log.
 
 ## Sources
 
@@ -1596,3 +1622,12 @@ list above puts it.
   Amendment 21 with its builds held draft until this bundle's Amendment 6
   signs; PR #1140 (the sign-off branch) and PR #1155 (the amendment and
   spec-rework refusals) are those builds.
+- **the operator's back-to-draft request** — no external locator: two
+  picklist answers of 2026-12-30, relayed by mission control. Asked whether
+  sessions may turn their own pull requests back into drafts, since "It
+  keeps you from seeing PRs as ready that shouldn't be merged", the operator
+  chose "Yes, own PRs only (Recommended)", described as "A small guard
+  change that you merge yourself. Marking ready and merging keep their
+  rules." Told that a signed plan forbids it, the operator chose "Yes,
+  prepare it (Recommended)" for the change to that plan. A direction to
+  prepare this amendment, not its sign-off.

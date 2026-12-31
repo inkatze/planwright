@@ -29,9 +29,9 @@ func process(pid int, start string) Process {
 	return Process{Kind: ProcessSession, Root: "/plugin/1", PID: pid, Start: start, PGID: pid}
 }
 
-func (p people) registered(id, program, launcher string, pr Process) {
+func (p people) registered(id string, pr Process) {
 	p.t.Helper()
-	err := p.s.Register(p.t.Context(), Session{ID: id, Type: "headless-worker", Program: program}, Launch{Launcher: launcher},
+	err := p.s.Register(p.t.Context(), Session{ID: id, Type: "headless-worker", Program: "alpha"}, Launch{Launcher: "mc"},
 		Registration{Scope: "alpha:task-1", Backend: "stream-json"}, &pr)
 	if err != nil {
 		p.t.Fatal(err)
@@ -53,7 +53,7 @@ func TestRecoverAndRelaunchKeepTheOwner(t *testing.T) {
 	s := open(t, options(t))
 	p := people{t, s}
 	p.mc("mc", "alpha")
-	p.registered("w", "alpha", "mc", process(100, "a"))
+	p.registered("w", process(100, "a"))
 	host := table{100: "a"}
 
 	next := process(200, "b")
@@ -93,13 +93,46 @@ func TestRecoverAndRelaunchKeepTheOwner(t *testing.T) {
 	}
 }
 
+// REQ-F1.1: a registration is later than the one it follows, whatever the clock
+// says, so no two lives of a worker share a time.
+func TestARegistrationIsLaterThanTheOneBefore(t *testing.T) {
+	s := open(t, options(t))
+	row := Mirrored{ID: "w", Live: true, Scope: "alpha"}
+	gone := row
+	gone.Closed = true
+	mirror := func(m Mirrored) time.Time {
+		t.Helper()
+		if err := s.Mirror(t.Context(), table{}, m); err != nil {
+			t.Fatal(err)
+		}
+		w, err := s.Worker(t.Context(), "w")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return w.Registered
+	}
+	before := mirror(row)
+	for _, later := range []time.Duration{0, -time.Hour, time.Hour, time.Minute} {
+		mirror(gone)
+		fake(s).Advance(later)
+		after := mirror(row)
+		if !after.After(before) {
+			t.Errorf("registered again %v later, at %v, after %v", later, after, before)
+		}
+		before = after
+	}
+	if !before.Equal(fake(s).Now()) {
+		t.Errorf("with the clock past it, the time is %v, want %v", before, fake(s).Now())
+	}
+}
+
 // REQ-F1.1: a transition that fails part way leaves the row, the process and
 // the registration as they were.
 func TestACrashMidTransitionLeavesThePriorState(t *testing.T) {
 	s := open(t, options(t))
 	p := people{t, s}
 	p.mc("mc", "alpha")
-	p.registered("w", "alpha", "mc", process(100, "a"))
+	p.registered("w", process(100, "a"))
 	state := func() string {
 		return s.one(t, `SELECT group_concat(id||state||coalesce(scope,'')||updated, ',') FROM (SELECT * FROM sessions ORDER BY id)`) +
 			"|" + s.one(t, "SELECT group_concat(session||pid||state, ',') FROM processes")
@@ -143,6 +176,22 @@ func TestAProcessIsRecordedWholeOrRefused(t *testing.T) {
 	}
 	if len(s.processes(t, "")) != 0 {
 		t.Error("a refused process left a row")
+	}
+}
+
+// One that is refused is named, and keeps no other from being recorded.
+func TestWhatWasToldToEndIsRecordedOneByOne(t *testing.T) {
+	s := open(t, options(t))
+	if err := s.LaunchSession(t.Context(), Session{ID: "w", Type: "headless-worker"}, Launch{}); err != nil {
+		t.Fatal(err)
+	}
+	bad, good := process(100, "a"), process(101, "b")
+	bad.PGID = 1
+	if err := s.RecordTold(t.Context(), "w", []Process{bad, good}); !errors.Is(err, proc.ErrProtected) {
+		t.Errorf("the refused one gave %v", err)
+	}
+	if got := s.processes(t, "w"); len(got) != 1 || got[0].PID != 101 || got[0].Kind != ProcessTold {
+		t.Errorf("recorded %+v", got)
 	}
 }
 
@@ -192,7 +241,7 @@ func TestCollectionReadsItsEvidenceInTheTransaction(t *testing.T) {
 	s := open(t, options(t))
 	p := people{t, s}
 	p.mc("mc", "alpha")
-	p.registered("w", "alpha", "mc", process(100, "a"))
+	p.registered("w", process(100, "a"))
 	if err := s.Complete(t.Context(), "w"); err != nil {
 		t.Fatal(err)
 	}

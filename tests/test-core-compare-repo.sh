@@ -1,6 +1,7 @@
 #!/bin/bash
 # Tests for scripts/core-compare-repo.sh: a caller's git environment never
-# points the case's repository at another one.
+# points the case's repository at another one, and an option as the side is a
+# usage error that starts nothing.
 #
 # Runs standalone under /bin/bash (the bash 3.2 floor).
 set -u
@@ -40,6 +41,20 @@ check "the side runs in the case's own repository"
 check "which is made in the case's directory"
 cmp -s "$tmp/other/.git/config" "$tmp/config.before"
 check "and the repository the environment names keeps its configuration"
+
+# An option as the side is a usage error and starts nothing.
+mkdir -p "$tmp/bare" || exit 1
+for opt in --help -h; do
+  cp "$tmp/root/scripts/side.sh" "$tmp/root/$opt" || exit 1
+  rc=0
+  out=$(cd "$tmp/bare" && /bin/sh "$tmp/root/scripts/core-compare-repo.sh" "$opt" 2>&1) || rc=$?
+  [ "$rc" = 2 ]
+  check "$opt as the side is a usage error"
+  case $out in *usage:*) true ;; *) false ;; esac
+  check "$opt as the side prints the usage"
+  [ -z "$(ls -A "$tmp/bare")" ]
+  check "$opt as the side starts nothing"
+done
 
 if [ "$failures" -gt 0 ]; then
   echo "FAIL: $failures check(s) failed" >&2
