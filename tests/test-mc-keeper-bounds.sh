@@ -314,7 +314,7 @@ ERR=$(cat "$tmp/stderr")
 expect_out "a partial landing retire is held for what it held" "held${tab}mc-alpha-worker-tmuxlanded${tab}session (retire"
 case $ERR in *"left @41 open: "*) ok "and the sweep names the window left open on stderr" ;; *) fail "the sweep said nothing of the window left open: $ERR" ;; esac
 expect_out "a landed session with no pane id is held while its window holds another pane" "held${tab}mc-alpha-worker-oldlanded${tab}session (left @43 open: it holds the session's pane %43 and pane %943, which is not known to be the session's; nothing needs doing"
-if [ -e "$tmp/tmux/43.name" ]; then ok "and the sweep closes nothing"; else fail "the sweep closed @43"; fi
+if [ -e "$tmp/tmux/43.name" ]; then ok "and the sweep leaves that window open"; else fail "the sweep closed @43"; fi
 rm -rf "$fleet/dispatch-markers/@41"
 rm -f "$tmp/tmux/43.split"
 OUT=$(bound_env /bin/bash "$repo_root/scripts/mc-keeper.sh" sweep --program alpha 2>"$tmp/stderr")
@@ -496,7 +496,7 @@ case $ERR in *"left @45 open: "*) ok "naming it on stderr" ;; *) fail "the landi
 rm -f "$tmp/tmux/listed"
 watch_at $((t2 + 240 + 1900))
 # Each retire that keeps its window lists the panes once.
-if [ "$(grep -c . "$tmp/tmux/listed")" = 2 ]; then ok "a held session idle again after input is tried again, beside the landing"; else fail "the held session was not retried: $ERR"; fi
+if [ "$(grep -c . "$tmp/tmux/listed")" = 2 ]; then ok "a held session idle again after input is tried again, beside the landing"; else fail "the pass listed the panes $(grep -c . "$tmp/tmux/listed") times, not once for the held session and once for the landing: $ERR"; fi
 expect_no_out "and its window is not announced a second time" "worker-retire-held${tab}mc-alpha-worker-older"
 case $ERR in *mc-alpha-worker-older* | *@42*) fail "the retry said the same window again: $ERR" ;; *) ok "nor said again on stderr" ;; esac
 expect_no_out "nor is the landing raised a third time" "session-landed${tab}mc-alpha-worker-deaf"
