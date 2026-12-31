@@ -29,9 +29,17 @@ export type PanelReviews = {
   mine: PanelMyPr[]
   waiting: PanelWaitingPr[]
 }
+// One status line as the core wrote it; a ready line names its pull request
+// (`owner/name#7`), and an unknown one says what the records do not tell of its kind.
+export type PanelCoreLine = { kind: 'unit' | 'waiting' | 'ready'; isUnknown: boolean; text: string; ref: string | null }
+// Null lines were never read; `unread` says why the latest read gave none.
+export type PanelCore = { lines: PanelCoreLine[] | null; unread: string | null }
 
 export type PanelDigest = {
   taken: number
+  // Present where the core writes the status lines; the session, waiting,
+  // merge-ready and health records below are then neither read nor drawn.
+  core?: PanelCore
   knobs: Record<string, number>
   flights: PanelFlight[]
   // Registry sessions not retired and not seen live.

@@ -29,7 +29,7 @@ func appended(name string) []string {
 
 // REQ-B1.10: the store records a digest of every migration it applied.
 func TestEachAppliedMigrationRecordsItsDigest(t *testing.T) {
-	s := open(t, options(t))
+	s := openFresh(t, options(t))
 	rows, err := s.db.QueryContext(t.Context(), "SELECT position, digest FROM applied_migrations ORDER BY position")
 	if err != nil {
 		t.Fatal(err)
@@ -95,7 +95,7 @@ func TestADifferentEntryAtAnAppliedPositionRefuses(t *testing.T) {
 func TestAnAppendedEntryMigrates(t *testing.T) {
 	ctx := context.Background()
 	o := options(t)
-	open(t, o).Close()
+	openFresh(t, o).Close()
 	next := appended("later")
 	s, err := openWith(ctx, o, next)
 	if err != nil {
@@ -104,6 +104,38 @@ func TestAnAppendedEntryMigrates(t *testing.T) {
 	defer s.Close()
 	if got := s.one(t, "SELECT digest FROM applied_migrations WHERE position=?", len(next)); got != sum(next[len(next)-1]) {
 		t.Errorf("appended entry recorded %q", got)
+	}
+}
+
+// REQ-F1.1: a store from before the registry line's time was kept opens with
+// every row, and a line still due stays due, its time not known.
+func TestALineDueStaysDueThroughTheUpgrade(t *testing.T) {
+	o := options(t)
+	s, err := openWith(t.Context(), o, migrations[:12])
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, q := range []string{
+		"INSERT INTO sessions (id,type,protected,policy,attended,state,created,updated,registered,scope) VALUES ('w','headless-worker','[]','',0,'live',10,10,10,'alpha')",
+		"INSERT INTO registry_exports_due (session) VALUES ('w')",
+	} {
+		if _, err := s.db.ExecContext(t.Context(), q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	s = openFresh(t, o)
+	defer s.Close()
+	if due, err := s.RegistryDue(t.Context()); err != nil || !slices.Equal(due, []string{"w"}) {
+		t.Errorf("lines due after the upgrade: %v, %v", due, err)
+	}
+	if line, err := s.RegistryLine(t.Context(), "w"); err != nil || line != 0 {
+		t.Errorf("the line's time is %d, %v, want none known", line, err)
+	}
+	if w, err := s.Worker(t.Context(), "w"); err != nil || w == nil || w.State != LiveState || w.Scope != "alpha" || w.Registered.Unix() != 10 {
+		t.Errorf("the worker's row is %+v, %v", w, err)
 	}
 }
 
@@ -202,10 +234,10 @@ func TestANonReleaseBuildNeverOpensTheOperatorStore(t *testing.T) {
 		for _, dir := range operator[:len(operator)-1] {
 			o := options(t)
 			o.Dir = dir
-			open(t, o).Close()
+			openFresh(t, o).Close()
 		}
 	})
-	open(t, options(t)).Close()
+	openFresh(t, options(t)).Close()
 
 	t.Setenv("HOME", "")
 	t.Setenv("CLAUDE_CONFIG_DIR", "")
@@ -227,7 +259,7 @@ func TestANonReleaseBuildNeverOpensAStoreInClaudeDir(t *testing.T) {
 	if _, err := Open(context.Background(), o); !errors.Is(err, ErrNotRelease) {
 		t.Errorf("a non-release build opened %s: %v", o.Dir, err)
 	}
-	open(t, options(t)).Close()
+	openFresh(t, options(t)).Close()
 }
 
 // REQ-B1.10: PLANWRIGHT_CORE_HOME, the override of the launcher's data home,
@@ -244,7 +276,7 @@ func TestANonReleaseBuildNeverOpensAStoreInTheCoreHomeOverride(t *testing.T) {
 	if _, err := Open(context.Background(), o); !errors.Is(err, ErrNotRelease) {
 		t.Errorf("a non-release build opened %s: %v", o.Dir, err)
 	}
-	open(t, options(t)).Close()
+	openFresh(t, options(t)).Close()
 }
 
 // stamp sets the release recipe's link-time stamp for one test.
@@ -276,7 +308,7 @@ func TestOnlyTheLinkTimeStampMakesAReleaseBuild(t *testing.T) {
 	stamp(t, "true")
 	o := options(t)
 	o.Dir = filepath.Join(claude, "planwright", "core")
-	open(t, o).Close()
+	openFresh(t, o).Close()
 }
 
 const stampProbe = "PLANWRIGHT_STORE_STAMP_PROBE"

@@ -27,6 +27,25 @@ func (s *Store) NewReviewLoop(ctx context.Context, worktree, body string) (int64
 	return id, err
 }
 
+// ReviewLoops is the body of each review loop begun in worktree, in the order
+// they were begun.
+func (s *Store) ReviewLoops(ctx context.Context, worktree string) ([]string, error) {
+	rows, err := s.db.QueryContext(ctx, "SELECT body FROM review_loops WHERE worktree=? ORDER BY id", worktree)
+	if err != nil {
+		return nil, busy(err)
+	}
+	defer rows.Close()
+	var bodies []string
+	for rows.Next() {
+		var body string
+		if err := rows.Scan(&body); err != nil {
+			return nil, busy(err)
+		}
+		bodies = append(bodies, body)
+	}
+	return bodies, busy(rows.Err())
+}
+
 // UpdateReviewLoop hands a loop's body to change and stores what it returns,
 // in one transaction; a loop begun in another work tree is not found, and an
 // error from change stores nothing.

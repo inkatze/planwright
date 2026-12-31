@@ -22,6 +22,7 @@ import (
 	"modernc.org/sqlite"
 
 	"github.com/inkatze/planwright/core/internal/clock"
+	"github.com/inkatze/planwright/core/internal/prepared"
 )
 
 var epoch = time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
@@ -45,7 +46,10 @@ func fake(s *Store) *clock.Fake {
 	return f
 }
 
-func open(t *testing.T, o Options) *Store {
+// openFresh opens o.Dir as it stands, putting no copy there first. A test about
+// how Open makes or migrates a store, about snapshots or about two openers at
+// once uses it, never open.
+func openFresh(t *testing.T, o Options) *Store {
 	t.Helper()
 	s, err := Open(context.Background(), o)
 	if err != nil {
@@ -53,6 +57,77 @@ func open(t *testing.T, o Options) *Store {
 	}
 	t.Cleanup(func() { s.Close() })
 	return s
+}
+
+// open is openFresh over a copy of what Open makes of an empty place, where
+// nothing is there yet: migrating one costs a test more than all else it does.
+func open(t *testing.T, o Options) *Store {
+	t.Helper()
+	if _, err := os.Lstat(o.Dir); errors.Is(err, os.ErrNotExist) {
+		copyStore(t, o)
+	}
+	return openFresh(t, o)
+}
+
+// copyStore puts at o.Dir a copy of what Open makes of an empty place.
+func copyStore(t *testing.T, o Options) {
+	t.Helper()
+	name := fmt.Sprintf("store %d %d", o.Clock.Now().UnixNano(), o.Snapshots)
+	prepared.Dir(t, name, o.Dir, func(at string) error {
+		fresh := o
+		fresh.Dir = at
+		s, err := Open(context.Background(), fresh)
+		if err != nil {
+			return err
+		}
+		return s.Close()
+	})
+}
+
+// The copy open works on is the store Open makes: the same schema, version and
+// applied migrations, and the same file names and modes.
+func TestACopiedStoreIsAFreshOne(t *testing.T) {
+	seen := func(put func(*testing.T, Options)) string {
+		o := options(t)
+		put(t, o)
+		s := openFresh(t, o)
+		var files []string
+		err := filepath.WalkDir(o.Dir, func(p string, d os.DirEntry, err error) error {
+			if err != nil {
+				return err
+			}
+			fi, err := d.Info()
+			if err != nil {
+				return err
+			}
+			files = append(files, strings.TrimPrefix(p, o.Dir)+" "+fi.Mode().String())
+			return nil
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return strings.Join([]string{
+			"version " + s.one(t, "PRAGMA user_version"),
+			s.one(t, "SELECT group_concat(position||' '||digest, char(10)) FROM (SELECT * FROM applied_migrations ORDER BY position)"),
+			s.one(t, "SELECT group_concat(type||' '||name||' '||ifnull(sql,''), char(10)) FROM (SELECT * FROM sqlite_schema ORDER BY type, name)"),
+			strings.Join(files, "\n"),
+		}, "\n")
+	}
+	fresh := seen(func(*testing.T, Options) {})
+	copied := seen(func(t *testing.T, o Options) {
+		t.Helper()
+		copyStore(t, o)
+		// Open would make good a copy that held nothing.
+		if fi, err := os.Stat(filepath.Join(o.Dir, dbName)); err != nil || fi.Size() == 0 {
+			t.Fatalf("the copy holds no store before it is opened: %v", err)
+		}
+	})
+	if fresh != copied {
+		t.Errorf("a copied store holds\n%s\na fresh one\n%s", copied, fresh)
+	}
+	if want := fmt.Sprintf("version %d\n", len(migrations)); !strings.HasPrefix(fresh, want) {
+		t.Errorf("a fresh store reads %.20q, want %q", fresh, want)
+	}
 }
 
 func (s *Store) one(t *testing.T, q string, args ...any) string {
@@ -66,13 +141,14 @@ func (s *Store) one(t *testing.T, q string, args ...any) string {
 
 // REQ-B1.2: WAL, with no service running, and FTS5 in the build.
 func TestOpensInWALWithEveryTable(t *testing.T) {
-	s := open(t, options(t))
+	s := openFresh(t, options(t))
 	if m := s.one(t, "PRAGMA journal_mode"); m != "wal" {
 		t.Errorf("journal mode %q", m)
 	}
 	for _, table := range []string{"sessions", "leases", "events", "prompts", "inbox", "approvals",
 		"rules", "duties", "step_records", "decisions", "capabilities", "prunings", "live_switches",
-		"shadow_windows", "shadow_tallies"} {
+		"shadow_windows", "shadow_tallies", "processes", "event_subjects", "event_requests", "event_drops",
+		"event_wakes", "work_products", "exports_due", "collection_candidates", "collections"} {
 		if s.one(t, "SELECT count(*) FROM sqlite_master WHERE type='table' AND name=?", table) != "1" {
 			t.Errorf("no table %s", table)
 		}
@@ -85,7 +161,7 @@ func TestOpensInWALWithEveryTable(t *testing.T) {
 // REQ-B1.9: store files are user-only and never inside a repository.
 func TestFilesAreUserOnlyAndOutsideRepositories(t *testing.T) {
 	o := options(t)
-	open(t, o)
+	openFresh(t, o)
 	for p, want := range map[string]os.FileMode{o.Dir: 0o700, filepath.Join(o.Dir, dbName): 0o600} {
 		fi, err := os.Stat(p)
 		if err != nil {
@@ -131,13 +207,33 @@ func TestFilesAreUserOnlyAndOutsideRepositories(t *testing.T) {
 	}
 }
 
+func TestNoStoreOpensThroughALinkHoweverItIsWritten(t *testing.T) {
+	stamp(t, "true")
+	o := options(t)
+	openFresh(t, o)
+	link := filepath.Join(t.TempDir(), "link")
+	if err := os.Symlink(o.Dir, link); err != nil {
+		t.Fatal(err)
+	}
+	for _, dir := range []string{link, link + "/", link + "/."} {
+		o.Dir = dir
+		s, err := Open(t.Context(), o)
+		if err == nil {
+			s.Close()
+		}
+		if !errors.Is(err, ErrPermissions) {
+			t.Errorf("the store at %q opens with %v", dir, err)
+		}
+	}
+}
+
 // REQ-B1.9: a snapshot precedes each migration, and an executable older than
 // the store refuses to write it, naming both versions.
 func TestMigrationSnapshotsFirstAndOlderExecutableRefuses(t *testing.T) {
 	o := options(t)
 	// Room for every snapshot, so the one this test adds is not trimmed away.
 	o.Snapshots = len(migrations) + 1
-	s := open(t, o)
+	s := openFresh(t, o)
 	if err := s.PutRule(context.Background(), "r-1", "kept"); err != nil {
 		t.Fatal(err)
 	}
@@ -182,12 +278,12 @@ func TestMigrationSnapshotsFirstAndOlderExecutableRefuses(t *testing.T) {
 
 func TestAFailedMigrationLeavesTheStoreAsItWas(t *testing.T) {
 	o := options(t)
-	open(t, o).Close()
+	openFresh(t, o).Close()
 	bad := append(append([]string{}, migrations...), "CREATE TABLE later (id TEXT); SELECT broken(")
 	if _, err := openWith(context.Background(), o, bad); err == nil {
 		t.Fatal("a broken migration opened")
 	}
-	s := open(t, o)
+	s := openFresh(t, o)
 	if s.one(t, "PRAGMA user_version") != strconv.Itoa(len(migrations)) || s.one(t, "SELECT count(*) FROM sqlite_master WHERE name='later'") != "0" {
 		t.Error("a failed migration left a change behind")
 	}
@@ -253,8 +349,8 @@ func TestAStoreWithABrokenClockRefuses(t *testing.T) {
 // REQ-B1.9: a direct-mode write past its busy timeout refuses.
 func TestAWritePastItsBusyTimeoutRefuses(t *testing.T) {
 	o := options(t)
-	s := open(t, o)
-	holder := open(t, o)
+	s := openFresh(t, o)
+	holder := openFresh(t, o)
 	conn, err := holder.db.Conn(context.Background())
 	if err != nil {
 		t.Fatal(err)
@@ -321,7 +417,7 @@ func TestAnOlderStoreGainsPolicies(t *testing.T) {
 		t.Fatal(err)
 	}
 	old.Close()
-	s := open(t, o)
+	s := openFresh(t, o)
 	if row, err := s.SessionFor(context.Background(), []byte(`{"session_id":"w"}`)); err != nil || row == nil || len(row.Policy) != 0 {
 		t.Errorf("row %+v, %v", row, err)
 	}
@@ -411,6 +507,20 @@ func TestDecisionLogIsAFileTheStoreIndexes(t *testing.T) {
 	}
 }
 
+// REQ-E1.16: the index finds a decision by the digest of its call, and holds
+// none for an entry about no call.
+func TestTheDecisionIndexHoldsTheCallDigest(t *testing.T) {
+	s := open(t, options(t))
+	for _, call := range []string{"call:sha256:1", ""} {
+		if err := s.LogDecision(t.Context(), DecisionEntry{Session: "x", Outcome: "deny", Tier: "floor", Digest: "sha256:1", Call: call}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if n := s.one(t, "SELECT count(*)||'/'||count(call) FROM decisions WHERE call='call:sha256:1' OR call IS NULL"); n != "2/1" {
+		t.Errorf("entries/with a call digest: %s, want 2/1", n)
+	}
+}
+
 // REQ-B1.9: pruning past a configured age or size writes its own record.
 func TestPruningRecordsItself(t *testing.T) {
 	o := options(t)
@@ -457,8 +567,8 @@ func TestPruningRecordsItself(t *testing.T) {
 // A clock that reads the same twice still gives two snapshots, newest last.
 func TestSnapshotsAtOneClockReading(t *testing.T) {
 	o := options(t)
-	o.Snapshots = 10
-	s := open(t, o)
+	o.Snapshots = len(migrations) + 2
+	s := openFresh(t, o)
 	before, _ := filepath.Glob(filepath.Join(o.Dir, "snapshots", "*.db"))
 	for _, rule := range []string{"first", "second"} {
 		if err := s.PutRule(context.Background(), "r", rule); err != nil {
@@ -487,7 +597,7 @@ func TestSnapshotsAtOneClockReading(t *testing.T) {
 // REQ-B1.9: interval snapshots keep the configured count.
 func TestSnapshotsKeepTheConfiguredCount(t *testing.T) {
 	o := options(t)
-	s := open(t, o)
+	s := openFresh(t, o)
 	c := fake(s)
 	// Opening migrated the store and snapshotted it first, so none is due yet.
 	if took, err := s.SnapshotIfDue(context.Background(), time.Hour); err != nil || took {
@@ -519,7 +629,7 @@ func TestSnapshotsKeepTheConfiguredCount(t *testing.T) {
 func TestABackwardsClockKeepsTheNewestSnapshot(t *testing.T) {
 	o := options(t)
 	o.Snapshots = 1
-	s := open(t, o)
+	s := openFresh(t, o)
 	ctx := context.Background()
 	if err := s.PutRule(ctx, "r", "after"); err != nil {
 		t.Fatal(err)
@@ -548,7 +658,7 @@ func TestABackwardsClockKeepsTheNewestSnapshot(t *testing.T) {
 func TestALostPruneRaceIsNoFailure(t *testing.T) {
 	o := options(t)
 	o.Snapshots = 1
-	s := open(t, o)
+	s := openFresh(t, o)
 	removeFile = func(string) error { return os.ErrNotExist }
 	t.Cleanup(func() { removeFile = os.Remove })
 	if err := s.Snapshot(context.Background()); err != nil {
@@ -560,7 +670,7 @@ func TestALostPruneRaceIsNoFailure(t *testing.T) {
 // snapshot: it must not stand in for a fresh one.
 func TestAnEmptySnapshotFileIsNotTrusted(t *testing.T) {
 	o := options(t)
-	s := open(t, o)
+	s := openFresh(t, o)
 	empty := filepath.Join(o.Dir, "snapshots", fmt.Sprintf("%020d-000.db", epoch.Add(time.Hour).UnixNano()))
 	if err := os.WriteFile(empty, nil, 0o600); err != nil {
 		t.Fatal(err)
@@ -716,6 +826,36 @@ func TestDecisionPruningAndOffsets(t *testing.T) {
 	}
 }
 
+// REQ-H1.14: a difference a slice's list excused is read back by slice, its
+// detail masked as its reason is, and no retention limit trims it, since a
+// go-live may come long after it.
+func TestAnExcusedDifferenceIsKept(t *testing.T) {
+	s := open(t, options(t))
+	ctx := t.Context()
+	fake(s).Set(epoch.Add(-48 * time.Hour))
+	token := "ghp_" + strings.Repeat("a1B2", 9)
+	for _, d := range []DecisionEntry{
+		{Outcome: Excused, Tier: "live-switch", Class: "loop", Detail: "pass 2: b.go " + token, Digest: "sha256:1"},
+		{Outcome: Excused, Tier: "live-switch", Class: "steps", Digest: "sha256:2"},
+		{Outcome: "ask", Tier: "ask", Class: "loop", Digest: "sha256:3"},
+	} {
+		if err := s.LogDecision(ctx, d); err != nil {
+			t.Fatal(err)
+		}
+	}
+	fake(s).Set(epoch)
+	if err := s.LogDecision(ctx, DecisionEntry{Outcome: "ask", Tier: "ask", Digest: "sha256:4"}); err != nil {
+		t.Fatal(err)
+	}
+	if n, err := s.Prune(ctx, "decisions", Limit{MaxAge: time.Hour, MaxRows: 1}); err != nil || n != 1 {
+		t.Fatalf("pruned %d, %v; want the old answer alone", n, err)
+	}
+	got, err := s.ExcusedBy(ctx, "loop")
+	if err != nil || len(got) != 1 || !strings.HasPrefix(got[0].Detail, "pass 2: b.go ") || strings.Contains(got[0].Detail, token) {
+		t.Errorf("read back %+v, %v; want the loop's one, its token masked", got, err)
+	}
+}
+
 // A .git the store cannot look at may be a repository: refused, not read as
 // absent.
 func TestAnUnreadableGitEntryRefuses(t *testing.T) {
@@ -815,7 +955,7 @@ func TestATornLineDoesNotSwallowTheNextDecision(t *testing.T) {
 // that the undo then cuts from the log.
 func TestACancelledWriteHoldsTheLockUntilItsCallbackReturns(t *testing.T) {
 	o := options(t)
-	s, other := open(t, o), open(t, o)
+	s, other := openFresh(t, o), openFresh(t, o)
 	log := filepath.Join(o.Dir, logName)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
@@ -1185,7 +1325,7 @@ func TestPresentNamesOnlyAStoreThatIsThere(t *testing.T) {
 	if err := Present(o.Dir); err == nil {
 		t.Error("a place with no store read as one")
 	}
-	open(t, o)
+	openFresh(t, o)
 	if err := Present(o.Dir); err != nil {
 		t.Errorf("an opened store read as absent: %v", err)
 	}

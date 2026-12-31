@@ -25,8 +25,9 @@ import (
 	"github.com/inkatze/planwright/core/internal/store"
 )
 
-// exitOff is the exit of a launch the profile's switch leaves off: it runs
-// under the settings it had before, and nothing was written.
+// exitOff is the exit of what the host has switched off: a launch the
+// profile's switch leaves under the settings it had, with nothing written, and
+// a daemon the operator has not enabled.
 const exitOff = 3
 
 // sandboxLaunchEvent is the event of a launch's admission or refusal in the
@@ -138,7 +139,7 @@ type launchRequest struct {
 }
 
 func launch(ctx context.Context, st *store.Store, r launchRequest, out io.Writer) (int, error) {
-	m, err := hookSwitches(r.root, st)
+	m, err := hookSwitches(r.root, st, nil)
 	if err != nil {
 		return exitFailed, err
 	}

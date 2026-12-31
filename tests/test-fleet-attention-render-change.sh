@@ -22,6 +22,8 @@ unset CDPATH
 here=$(cd "$(dirname "$0")" && pwd)
 # shellcheck source=tests/lib/hermetic-env.sh
 . "$here/lib/hermetic-env.sh"
+# shellcheck source=tests/lib/core-shims.sh
+. "$here/lib/core-shims.sh"
 FA="$here/../scripts/fleet-attention.sh"
 
 fail() {
@@ -218,8 +220,8 @@ echo "ok: a failed hand-over filter shows the whole queue and says so"
 # 11. With no store yet the queue is silent and records nothing.
 # ---------------------------------------------------------------------------
 ehome="$tmp/empty-home"
-err=$(aenv "$ehome" queue --on-change t 2>&1 >/dev/null) || fail "empty: queue exited non-zero"
-[ -z "$err" ] || fail "empty: queue --on-change warned with no store (got: $err)"
+aenv "$ehome" queue --on-change t >/dev/null 2>"$tmp/empty.err" || fail "empty: queue exited non-zero"
+only_core_notice "$tmp/empty.err" || fail "empty: queue --on-change warned with no store (got: $(cat "$tmp/empty.err"))"
 [ ! -e "$ehome/attention/queue-seen.t" ] || fail "empty: a seen file was recorded with no store"
 echo "ok: no store means nothing to show and nothing recorded"
 

@@ -198,7 +198,8 @@ env_scrub=(
   -u PLANWRIGHT_ROOT -u PLANWRIGHT_ADOPTER_OVERLAY -u PLANWRIGHT_REPO_ROOT
   -u PLANWRIGHT_LOCAL_CONFIG -u PLANWRIGHT_CONFIG_DEFAULTS
   -u PLANWRIGHT_STREAMJSON_PENDING_AGE -u PLANWRIGHT_STREAMJSON_ALARM_TICK
-  -u PLANWRIGHT_STREAMJSON_GUARD_PREFLIGHT
+  -u PLANWRIGHT_STREAMJSON_GUARD_PREFLIGHT -u PLANWRIGHT_STREAMJSON_FRAME_BOUND
+  -u PLANWRIGHT_STREAMJSON_INIT_BOUND
   -u PLANWRIGHT_WORKER_HANDLE -u PLANWRIGHT_WORKER_SCOPE -u PLANWRIGHT_MC_TOKEN
   -u PLANWRIGHT_SESSION_HANDLE
 )
@@ -275,6 +276,17 @@ live_pids() {
 }
 unlive_pids() {
   rm -f -- "$1/supervisor.pid" "$1/worker.pid"
+}
+
+# run_ended_pending <home> <record-dir> <worker>: run a worker in the
+# foreground that delivers one permission request twice and then completes, so
+# an ended worker is left with its receipt still pending.
+run_ended_pending() {
+  mkdir -p -- "$2"
+  printf '%s\n%s\n%s\n%s\n' "$line_init" "$line_perm" "$line_perm" "$line_result" >"$tmp/ev-ended"
+  printf 'do the thing\n' >"$tmp/prompt-ended"
+  senv "$1" "$2" SHIM_EVENTS="$tmp/ev-ended" -- \
+    launch "$3" execution-backends:4 --prompt-file "$tmp/prompt-ended" --foreground
 }
 
 # assert_nothing_left_running — the suite leaves nothing running. Every

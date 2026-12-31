@@ -88,6 +88,9 @@ type Store struct {
 	db    *sql.DB
 	opts  Options
 	clock clock.Clock
+	// migrated is set once the store has this executable's schema, which
+	// the exports read.
+	migrated bool
 }
 
 // Admits says whether Open would take dir as a place for a store, by the
@@ -133,6 +136,9 @@ func openWith(ctx context.Context, o Options, steps []string) (*Store, error) {
 	if err := Admits(o.Dir); err != nil {
 		return nil, err
 	}
+	// The directory checked below is the one opened. Not before Admits, which
+	// a build that is not a release needs to see the path as given.
+	o.Dir = filepath.Clean(o.Dir)
 	if err := os.MkdirAll(o.Dir, 0o700); err != nil {
 		return nil, err
 	}
@@ -163,6 +169,10 @@ func openWith(ctx context.Context, o Options, steps []string) (*Store, error) {
 	s := &Store{db: db, opts: o, clock: o.Clock}
 	if err := s.migrate(ctx, steps); err != nil {
 		return nil, errors.Join(fmt.Errorf("store %s: %w", file, busy(err)), db.Close())
+	}
+	// A test opens the store at an earlier schema, which has no exports.
+	if s.migrated = len(steps) >= len(migrations); s.migrated {
+		_ = s.flushExports(ctx)
 	}
 	return s, nil
 }
@@ -398,7 +408,17 @@ func resolved(p string) string {
 	}
 }
 
-// write runs f in one transaction holding the write lock from the start.
+// write runs f in one transaction, then writes the text exports it made due.
+// A failed export leaves the change standing and the export due.
+func (s *Store) write(ctx context.Context, f func(*sql.Tx) error) error {
+	err := s.transact(ctx, f)
+	if err == nil && s.migrated {
+		_ = s.flushExports(ctx)
+	}
+	return err
+}
+
+// transact runs f in one transaction holding the write lock from the start.
 //
 // database/sql rolls back a transaction whose context ends, freeing the lock
 // while f may still be working outside the database: another writer could
@@ -409,7 +429,7 @@ func resolved(p string) string {
 // with it. SQLite also rolls back the whole transaction when a cancel
 // interrupts a write statement, so a statement f runs past its point of no
 // return must not run on ctx.
-func (s *Store) write(ctx context.Context, f func(*sql.Tx) error) error {
+func (s *Store) transact(ctx context.Context, f func(*sql.Tx) error) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
@@ -554,32 +574,42 @@ func (s *Store) SnapshotIfDue(ctx context.Context, interval time.Duration) (bool
 	return true, s.Snapshot(ctx)
 }
 
-// PutSession writes a session row.
-func (s *Store) PutSession(ctx context.Context, r Session) error {
+// rowValues checks a session row and gives its list columns as stored.
+func rowValues(r Session) (protected, policy string, err error) {
 	if r.ID == "" || !call.KnownType(r.Type) {
-		return errors.New("store: a session row needs an id and a known type")
+		return "", "", errors.New("store: a session row needs an id and a known type")
 	}
-	protected, err := json.Marshal(r.Protected)
+	p, err := json.Marshal(r.Protected)
 	if err != nil {
-		return err
+		return "", "", err
 	}
 	if r.Protected == nil {
-		protected = []byte("[]")
+		p = []byte("[]")
 	}
 	for k, v := range r.Policy {
 		if !policyKey.MatchString(k) || v == "" || strings.ContainsFunc(v, unicode.IsControl) {
-			return fmt.Errorf("store: policy value for %q is malformed", k)
+			return "", "", fmt.Errorf("store: policy value for %q is malformed", k)
 		}
 	}
-	policy, err := json.Marshal(r.Policy)
+	q, err := json.Marshal(r.Policy)
 	if err != nil {
-		return err
+		return "", "", err
 	}
 	if r.Policy == nil {
-		policy = []byte("{}")
+		q = []byte("{}")
 	}
 	if (r.Repo != "" && !verb.WellFormed(verb.Repo, r.Repo)) || (r.Release != "" && !sessionRelease.MatchString(r.Release)) {
-		return errors.New("store: a session row's repository is owner/name and its release a version")
+		return "", "", errors.New("store: a session row's repository is owner/name and its release a version")
+	}
+	return string(p), string(q), nil
+}
+
+// PutSession writes a session row. It writes no launch record and no
+// attended mark: those come from LaunchSession and RegisterSelf alone.
+func (s *Store) PutSession(ctx context.Context, r Session) error {
+	protected, policy, err := rowValues(r)
+	if err != nil {
+		return err
 	}
 	at := s.clock.Now().Unix()
 	return s.exec(ctx, `INSERT INTO sessions (id,type,program,owner,unit,branch,pr,worktree,protected,policy,repo,release,created,updated)
@@ -587,7 +617,7 @@ func (s *Store) PutSession(ctx context.Context, r Session) error {
 		owner=excluded.owner, unit=excluded.unit, branch=excluded.branch, pr=excluded.pr,
 		worktree=excluded.worktree, protected=excluded.protected, policy=excluded.policy, repo=excluded.repo,
 		release=excluded.release, updated=excluded.updated`,
-		r.ID, r.Type, r.Program, r.Owner, r.Unit, r.Branch, r.PR, r.Worktree, string(protected), string(policy),
+		r.ID, r.Type, r.Program, r.Owner, r.Unit, r.Branch, r.PR, r.Worktree, protected, policy,
 		r.Repo, r.Release, at, at)
 }
 
@@ -607,9 +637,10 @@ func (s *Store) Session(ctx context.Context, id string) (*Session, error) {
 	var r Session
 	var protected, policy string
 	err := s.db.QueryRowContext(ctx, `SELECT id,type,coalesce(program,''),coalesce(owner,''),coalesce(unit,''),
-		coalesce(branch,''),coalesce(pr,''),coalesce(worktree,''),protected,policy,coalesce(repo,''),coalesce(release,'')
-		FROM sessions WHERE id=? AND state='live'`, id).
-		Scan(&r.ID, &r.Type, &r.Program, &r.Owner, &r.Unit, &r.Branch, &r.PR, &r.Worktree, &protected, &policy, &r.Repo, &r.Release)
+		coalesce(branch,''),coalesce(pr,''),coalesce(worktree,''),protected,policy,coalesce(repo,''),coalesce(release,''),
+		coalesce(scratch,'') FROM sessions WHERE id=? AND state='live'`, id).
+		Scan(&r.ID, &r.Type, &r.Program, &r.Owner, &r.Unit, &r.Branch, &r.PR, &r.Worktree, &protected, &policy, &r.Repo, &r.Release,
+			&r.Scratch)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil //nolint:nilnil // no row is the engine's "no-row" input, not a failure
 	}
@@ -696,9 +727,28 @@ type DecisionEntry struct {
 	Tier    string `json:"tier"`
 	Class   string `json:"class,omitempty"`
 	Reason  string `json:"reason,omitempty"`
-	Digest  string `json:"digest"`
+	// Path is where a refusal outside the floor sends the act instead, as
+	// kind:name.
+	Path   string `json:"path,omitempty"`
+	Digest string `json:"digest"`
+	// Call is the digest of the call apart from its session: equal for two
+	// sessions of one kind making the same call.
+	Call string `json:"call,omitempty"`
 	// Floor names the floor acts an allowed call holds: a floor disagreement.
 	Floor string `json:"floor,omitempty"`
+	// Uncounted says why a shadow run left the call out of its window's
+	// differences.
+	Uncounted string `json:"uncounted,omitempty"`
+	// Detail is what an excused difference held.
+	Detail string `json:"detail,omitempty"`
+}
+
+// Excused is the outcome of a difference a slice's own list excuses.
+const Excused = "excused"
+
+// ExcusedBy returns every excused difference logged for a slice, oldest first.
+func (s *Store) ExcusedBy(ctx context.Context, slice string) ([]DecisionEntry, error) {
+	return s.logLines(ctx, "SELECT log_offset FROM decisions WHERE outcome=? AND class=? ORDER BY id", Excused, slice)
 }
 
 // Decisions returns the entries logged from since up to, not including,
@@ -710,7 +760,12 @@ func (s *Store) Decisions(ctx context.Context, since, until time.Time) ([]Decisi
 	if !since.Before(until) {
 		return nil, errors.New("store: the window is empty")
 	}
-	rows, err := s.db.QueryContext(ctx, "SELECT log_offset FROM decisions WHERE at >= ? AND at < ? ORDER BY id", since.Unix(), until.Unix())
+	return s.logLines(ctx, "SELECT log_offset FROM decisions WHERE at >= ? AND at < ? ORDER BY id", since.Unix(), until.Unix())
+}
+
+// logLines reads the entries at the log offsets a query of the index gives.
+func (s *Store) logLines(ctx context.Context, offsetsOf string, args ...any) ([]DecisionEntry, error) {
+	rows, err := s.db.QueryContext(ctx, offsetsOf, args...)
 	if err != nil {
 		return nil, busy(err)
 	}
@@ -765,7 +820,7 @@ func (s *Store) appendDecision(ctx context.Context, tx *sql.Tx, d DecisionEntry,
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	d.At, d.Reason = at.Format(time.RFC3339), redact.Text(d.Reason)
+	d.At, d.Reason, d.Detail = at.Format(time.RFC3339), redact.Text(d.Reason), redact.Text(d.Detail)
 	line, err := json.Marshal(d)
 	if err != nil {
 		return err
@@ -808,8 +863,8 @@ func (s *Store) appendDecision(ctx context.Context, tx *sql.Tx, d DecisionEntry,
 	// stops the decision. A failed INSERT leaves the line unindexed too;
 	// trimming it back could cut a line another writer appended once SQLite
 	// had rolled this transaction back itself.
-	_, err = tx.ExecContext(context.WithoutCancel(ctx), "INSERT INTO decisions (session,outcome,tier,class,digest,log_offset,at) VALUES (?,?,?,?,?,?,?)",
-		d.Session, d.Outcome, d.Tier, d.Class, d.Digest, off, at.Unix())
+	_, err = tx.ExecContext(context.WithoutCancel(ctx), "INSERT INTO decisions (session,outcome,tier,class,digest,call,log_offset,at) VALUES (?,?,?,?,?,nullif(?,''),?,?)",
+		d.Session, d.Outcome, d.Tier, d.Class, d.Digest, d.Call, off, at.Unix())
 	return err
 }
 
@@ -840,8 +895,17 @@ func (s *Store) Prune(ctx context.Context, table string, l Limit) (int64, error)
 			return err
 		}
 		keep := ""
-		if table == "prompts" {
+		switch table {
+		case "decisions":
+			// A slice's go-live report shows those that say what they held,
+			// however late it comes; no column here tells them from the rest.
+			keep = "outcome<>'" + Excused + "' AND "
+		case "prompts":
 			keep = "state<>'pending' AND id NOT IN (SELECT prompt FROM inbox) AND "
+		case "inbox_items":
+			// Only what its owner has read, and an answer once its asking
+			// session has it.
+			keep = "(state='read' OR (state='answered' AND sent IS NOT NULL)) AND "
 		}
 		if l.MaxAge > 0 {
 			if err := del("DELETE FROM "+table+" WHERE "+keep+"at < ?", now.Add(-l.MaxAge).Unix()); err != nil {
@@ -856,6 +920,13 @@ func (s *Store) Prune(ctx context.Context, table string, l Limit) (int64, error)
 		}
 		if total == 0 {
 			return nil
+		}
+		if table == "inbox_items" {
+			// What a prompt asked is withdrawn with it.
+			if _, err := tx.ExecContext(ctx, `UPDATE asks SET state='withdrawn' WHERE state='open' AND prompt IS NOT NULL
+				AND prompt NOT IN (SELECT id FROM inbox_items)`); err != nil {
+				return err
+			}
 		}
 		_, err := tx.ExecContext(ctx, "INSERT INTO prunings (subject,rows,rule,at) VALUES (?,?,?,?)",
 			table, total, fmt.Sprintf("age %s, rows %d", l.MaxAge, l.MaxRows), now.Unix())

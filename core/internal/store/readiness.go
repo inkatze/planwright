@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"time"
 )
 
 // ErrSessionAmbiguous is a worktree two live sessions claim: neither row is
@@ -81,9 +82,13 @@ func (s *Store) FlipApprovals(ctx context.Context, target string) ([]FlipApprova
 	return out, nil
 }
 
-// querier is a database or a transaction.
-type querier interface {
-	QueryContext(ctx context.Context, q string, args ...any) (*sql.Rows, error)
+// ApprovalsSince reads the unused, unexpired approval records written after a
+// time that name the target and an act beginning act, each its id and act.
+func (s *Store) ApprovalsSince(ctx context.Context, act, target string, after time.Time) ([][2]string, error) {
+	pairs, err := textPairs(ctx, s.db, `SELECT id, act FROM approvals
+		WHERE substr(act,1,length(?1))=?1 AND target=?2 AND at>?3 AND used IS NULL AND (expires IS NULL OR expires>?4) ORDER BY at, id`,
+		act, target, after.Unix(), s.clock.Now().Unix())
+	return pairs, busy(err)
 }
 
 // textPairs reads a query of two text columns.

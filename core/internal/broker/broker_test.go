@@ -78,6 +78,24 @@ func answered(t *testing.T, res string) {
 	}
 }
 
+// serving serves spool with run until the test ends. The test's folders are
+// removed only once Serve has returned, since it may still leave an answer
+// after the context ends.
+func serving(t *testing.T, spool string, sc Scope, sv Serving, run func(context.Context, Call) Response) {
+	t.Helper()
+	ctx, cancel := context.WithCancel(t.Context())
+	tmp := t.TempDir()
+	served := make(chan struct{})
+	go func() {
+		defer close(served)
+		_ = Serve(ctx, spool, sc, tmp, sv, run)
+	}()
+	t.Cleanup(func() {
+		cancel()
+		<-served
+	})
+}
+
 var start = time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
 
 // turning is a clock that stays at start and ends every wait at once, so a
@@ -354,15 +372,11 @@ func TestARequestPastItsDeadlineIsNotRun(t *testing.T) {
 	if err := os.Mkdir(spool, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	ctx, cancel := context.WithCancel(t.Context())
-	defer cancel()
 	ran := make(chan Call, 3)
-	go func() {
-		_ = Serve(ctx, spool, sc, t.TempDir(), Serving{Poll: time.Millisecond, Clock: turning{}}, func(_ context.Context, c Call) Response {
-			ran <- c
-			return Response{}
-		})
-	}()
+	serving(t, spool, sc, Serving{Poll: time.Millisecond, Clock: turning{}}, func(_ context.Context, c Call) Response {
+		ran <- c
+		return Response{}
+	})
 	past, err := json.Marshal(Request{Args: []string{"new-run"}, Cwd: sc.Worktree, Deadline: start.Add(-time.Second)})
 	if err != nil {
 		t.Fatal(err)
@@ -498,8 +512,6 @@ func TestACallRunsUnderItsRequestsDeadline(t *testing.T) {
 	if err := os.Mkdir(spool, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	ctx, cancel := context.WithCancel(t.Context())
-	defer cancel()
 	clk := clock.NewFake(start)
 	b, err := json.Marshal(Request{Args: []string{"list"}, Cwd: sc.Worktree, Deadline: start.Add(time.Hour)})
 	if err != nil {
@@ -509,14 +521,12 @@ func TestACallRunsUnderItsRequestsDeadline(t *testing.T) {
 	// before any wait on the fake clock.
 	request(t, spool, strings.Repeat("9", 32), string(b))
 	started, ended := make(chan struct{}), make(chan struct{})
-	go func() {
-		_ = Serve(ctx, spool, sc, t.TempDir(), Serving{Poll: time.Millisecond, Clock: clk}, func(c context.Context, _ Call) Response {
-			close(started)
-			<-c.Done()
-			close(ended)
-			return Response{}
-		})
-	}()
+	serving(t, spool, sc, Serving{Poll: time.Millisecond, Clock: clk}, func(c context.Context, _ Call) Response {
+		close(started)
+		<-c.Done()
+		close(ended)
+		return Response{}
+	})
 	<-started
 	clk.Advance(time.Hour - time.Minute)
 	for range 1000 {
@@ -583,8 +593,6 @@ func TestAFarFutureDeadlineIsHeldToTheBrokersLimit(t *testing.T) {
 	if err := os.Mkdir(spool, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	ctx, cancel := context.WithCancel(t.Context())
-	defer cancel()
 	clk := clock.NewFake(start)
 	b, err := json.Marshal(Request{Args: []string{"list"}, Cwd: sc.Worktree, Deadline: start.AddDate(100, 0, 0)})
 	if err != nil {
@@ -592,14 +600,12 @@ func TestAFarFutureDeadlineIsHeldToTheBrokersLimit(t *testing.T) {
 	}
 	request(t, spool, strings.Repeat("6", 32), string(b))
 	started, ended := make(chan struct{}), make(chan struct{})
-	go func() {
-		_ = Serve(ctx, spool, sc, t.TempDir(), Serving{Poll: time.Millisecond, Clock: clk, Limit: time.Hour}, func(c context.Context, _ Call) Response {
-			close(started)
-			<-c.Done()
-			close(ended)
-			return Response{}
-		})
-	}()
+	serving(t, spool, sc, Serving{Poll: time.Millisecond, Clock: clk, Limit: time.Hour}, func(c context.Context, _ Call) Response {
+		close(started)
+		<-c.Done()
+		close(ended)
+		return Response{}
+	})
 	<-started
 	clk.Advance(time.Hour - time.Minute)
 	for range 1000 {

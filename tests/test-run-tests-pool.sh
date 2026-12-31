@@ -338,7 +338,7 @@ if awk -v e="$exec_t" -v w="$wait_t" 'BEGIN { exit !(e != "" && e < w) }'; then 
 # One millisecond under the wait: the wait would break this budget, the execution time cannot.
 cap="$(awk -v w="$wait_t" 'BEGIN { c = w - 0.001; printf "%.3f", (c > 0.001 ? c : 0.001) }')"
 printf -- '---\nper_file_seconds: %s\nsuite_mean_file_seconds: 600\nshard_wall_seconds: 600\n' "$cap" >"$tmp/budget.yml"
-printf -- 'shard_target_seconds: 300\nshard_count_max: 4\nuntimed_warn_percent: 5\n' >>"$tmp/budget.yml"
+printf -- 'shard_target_seconds: 300\nshard_count_max: 4\nuntimed_warn_percent: 5\nsuite_slowdown_warn: 1.15\n' >>"$tmp/budget.yml"
 out="$(/bin/bash "$REPO_ROOT/scripts/check-test-time.sh" --mode ci --suite "$tmp/quick" \
   --report "$rep" --budget "$tmp/budget.yml" 2>&1)"
 assert_exit "check:test-time reads the execution time, not the wait" 0 $?
@@ -423,6 +423,87 @@ signal_case 1 INT
 signal_case 0 INT
 signal_case 1 TERM
 signal_case 1 HUP
+
+# Only the worker itself releases its ticket. A process it forks holds its exit
+# trap for an instant, and one killed in that instant runs the release beside
+# the worker's own; a further signal then ends it between the move aside and
+# the removal, and the ticket stands for good. The shims place the second
+# signal inside the first one's release, where a cancelled run's lands, and
+# record which process moved the ticket. The bound tool becomes the file, so
+# the first signal ends it at once and the worker cancels its backup killer
+# while that is still starting; a real timeout takes long enough to die that
+# the killer is always ready. The killer's sleep, the one of ten seconds, is
+# recorded and made long, so one left behind is still there at the end.
+mkdir -p "$tmp/shims" "$tmp/stray"
+cat >"$tmp/shims/readlink" <<EOF
+#!/bin/sh
+"$(command -v readlink)" "\$@" || exit
+for a in "\$@"; do last=\$a; done
+[ -e "\${last%/*}/../armed" ] || exit 0
+rm -f "\${last%/*}/../armed"
+t=\$("$(command -v readlink)" "\$last") && kill -s TERM "\${t%%-*}"
+exit 0
+EOF
+cat >"$tmp/shims/mv" <<EOF
+#!/bin/sh
+for a in "\$@"; do last=\$a; done
+case \$last in *'#taken#'*) echo "\$PPID \${last##*#taken#}" >>"$tmp/stray/moves" ;; esac
+exec "$(command -v mv)" "\$@"
+EOF
+cat >"$tmp/shims/sleep" <<EOF
+#!/bin/sh
+[ "\$1" = 10 ] || exec "$(command -v sleep)" "\$@"
+echo "\$\$" >>"$tmp/stray/sleeps"
+exec "$(command -v sleep)" 300
+EOF
+stray_tool="$tmp/stray/becomes-the-file"
+# shellcheck disable=SC2016 # the tool's own arguments
+printf '#!/bin/sh\nshift 3\nexec "$@"\n' >"$stray_tool"
+chmod +x "$tmp/shims/readlink" "$tmp/shims/mv" "$tmp/shims/sleep" "$stray_tool"
+: >"$tmp/stray/moves"
+: >"$tmp/stray/sleeps"
+stray_n=0
+stray_first=0
+stray_left=0
+stray_sent=0
+while [ "$stray_n" -lt 24 ]; do
+  stray_n=$((stray_n + 1))
+  sd="$tmp/stray/$stray_n"
+  mkdir -p "$sd/logs" "$sd/pool"
+  chmod 700 "$sd/pool"
+  printf '#!/bin/bash\n: >"%s/started"\nexec sleep 5\n' "$sd" >"$sd/test-s.sh"
+  PATH="$tmp/shims:$PATH" PLANWRIGHT_TEST_LOG_DIR="$sd/logs" PLANWRIGHT_TEST_POOL_DIR="$sd/pool" \
+    PLANWRIGHT_TEST_POOL_SLOTS=1 PLANWRIGHT_TEST_BOUND_SECONDS=60 PLANWRIGHT_TEST_BOUND_TOOL="$stray_tool" \
+    /bin/bash "$RUNNER" --run-one "$sd/test-s.sh" >"$sd/out" 2>&1 &
+  sw=$!
+  if ! poll_until --what 'the file to start' -- test -e "$sd/started"; then
+    fail "a worker's file never started; the rounds stop here"
+    kill -s KILL "$sw" 2>/dev/null
+    break
+  fi
+  : >"$sd/armed"
+  kill -s HUP "$sw" 2>/dev/null
+  wait "$sw" 2>/dev/null
+  [ "$?" -ne 129 ] || stray_first=$((stray_first + 1))
+  [ -e "$sd/armed" ] || stray_sent=$((stray_sent + 1))
+  [ -z "$(find "$sd/pool" -name 'slot-*')" ] || stray_left=$((stray_left + 1))
+done
+moves="$(wc -l <"$tmp/stray/moves" | tr -d ' ')"
+strays="$(awk '{ split($2, t, "-"); if ($1 != t[1]) n++ } END { print n + 0 }' "$tmp/stray/moves")"
+assert_exit "every worker got its second signal inside the release" "$stray_n" "$stray_sent"
+if [ "$moves" -ge "$stray_n" ]; then pass "every signalled worker's release was seen ($moves)"; else fail "only $moves of $stray_n releases were seen, so who released is unknown"; fi
+assert_exit "no process but the worker releases its ticket on a signal" 0 "$strays"
+assert_exit "a twice-signalled worker leaves no ticket behind" 0 "$stray_left"
+assert_exit "a worker dies by its first signal, the second one ignored" "$stray_n" "$stray_first"
+stray_sleeps="$(tr '\n' ' ' <"$tmp/stray/sleeps")"
+# shellcheck disable=SC2086 # a list of pids
+if poll_until --what 'the backup killers to go' -- pid_gone $stray_sleeps; then
+  pass "a cancelled backup killer takes its sleep with it"
+else
+  fail "a cancelled backup killer left its sleep running (one of: $stray_sleeps)"
+  # shellcheck disable=SC2086 # a list of pids
+  kill -s KILL $stray_sleeps 2>/dev/null
+fi
 
 # ---------------------------------------------------------------------------
 # 10. Built on the shared lock primitive: the retired-mkdir guard reports the

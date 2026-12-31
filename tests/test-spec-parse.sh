@@ -1220,6 +1220,108 @@ grep -q '^refbad	' "$tmp/pe.out" \
   || fail "a hostile token was not classified as a rejected reference: $(cat "$tmp/pe.out")"
 echo "ok: the lib emits raw bytes and classifies a hostile token as rejected (REQ-B1.6c)"
 
+# 7j. A task's own Awaiting input entry as the only change between two files.
+entry_file() { printf '# T\n\n## Tasks\n\n### Task 1 — a\n\n## Awaiting input\n\n%b\n\n## Deferred\n\n(none yet)\n' "$1"; }
+entry_change() {
+  entry_file "$1" >"$tmp/entry-old.md"
+  entry_file "$2" >"$tmp/entry-new.md"
+  spec_parse_entry_change "$tmp/entry-old.md" "$tmp/entry-new.md" "${3:-1}" 2>/dev/null
+}
+got=$(entry_change '(none yet)' '- **Task 1** — why\n  and\tmore') || fail "a new entry is not seen as the only change"
+[ "$got" = "why and more" ] || fail "a new entry's text reads '$got'"
+got=$(entry_change '- **Task 2** x' '- **Task 1**\n\n- **Task 2** x') || fail "an entry above another is not the only change"
+[ "$got" = "no reason given" ] || fail "an entry without text reads '$got'"
+got=$(entry_change '(none yet)\r' '- **Task 1** crlf\r') || fail "an entry with a CRLF ending is not seen"
+[ "$got" = crlf ] || fail "a CRLF entry's text reads '$got'"
+# A long entry is read in one pass and cut where it is shown; a change past the
+# cut is still a change. The limit is processor time, which load does not use up.
+long=$(awk 'BEGIN { for (i = 1; i <= 20000; i++) printf "\\n  line %d of a long entry", i }')
+# shellcheck disable=SC3045 # bash and dash both have ulimit -t
+got=$(ulimit -t 10 && entry_change '(none yet)' "- **Task 1** — why$long") || fail "a long entry is not read"
+case $got in 'why line 1 of a long entry line 2 '*' ...') ;; *) fail "a long entry's text reads '$got'" ;; esac
+[ "${#got}" -le 504 ] || fail "a long entry is shown whole (${#got} bytes)"
+words=$(awk 'BEGIN { for (i = 1; i <= 100; i++) printf " worded" }')
+got=$(entry_change '(none yet)' "- **Task 1** —$words") || fail "an entry of many words is not read"
+case $got in *' worded ...') ;; *) fail "a long entry is cut inside a word: '$got'" ;; esac
+entry_change "- **Task 1** x$long" "- **Task 1** x$long\\n  more" >"$tmp/long.out" || fail "a change past the cut is not seen"
+got=$(entry_change '(none yet)' '- **Task 1** —\n  - first\n   - second') || fail "an entry that starts on its second line is not seen"
+[ "$got" = "- first - second" ] || fail "an entry that starts on its second line reads '$got'"
+got=$(entry_change '(none yet)' '- **Task 1** — why\n\n  and more') || fail "an entry of two paragraphs is not read"
+[ "$got" = "why and more" ] || fail "an entry of two paragraphs reads '$got'"
+got=$(entry_change '(none yet)' '- **Task 1.10** — why' 1.10) || fail "the entry of task 1.10 is not read"
+[ "$got" = why ] || fail "the entry of task 1.10 reads '$got'"
+for lead in '— ' '– ' '- ' ': ' ':'; do
+  got=$(entry_change '(none yet)' "- **Task 1** ${lead}why - so \t") || fail "an entry after '$lead' is not read"
+  [ "$got" = "why - so" ] || fail "an entry after '$lead' reads '$got'"
+done
+# The cut starts past 500 bytes.
+words=$(awk 'BEGIN { for (i = 1; i <= 100; i++) printf " four" }')
+got=$(entry_change '(none yet)' "- **Task 1** —$words x") || fail "an entry of 501 bytes is not read"
+[ "$got" = "${words# } ..." ] || fail "an entry of 501 bytes reads '$got'"
+got=$(entry_change '(none yet)' "- **Task 1** — x${words# }") || fail "an entry of 500 bytes is not read"
+[ "$got" = "x${words# }" ] || fail "an entry of 500 bytes reads '$got'"
+word=$(awk 'BEGIN { for (i = 1; i <= 100; i++) printf "xfour" }')
+got=$(entry_change '(none yet)' "- **Task 1** — ${word}y") || fail "an entry of one long word is not read"
+[ "$got" = "$word ..." ] || fail "an entry of one long word reads '$got'"
+# Every line of both files ends in CR LF.
+entry_file '(none yet)' | awk '{ printf "%s\r\n", $0 }' >"$tmp/entry-old.md"
+entry_file '- **Task 1** — why\n  and more' | awk '{ printf "%s\r\n", $0 }' >"$tmp/entry-new.md"
+got=$(spec_parse_entry_change "$tmp/entry-old.md" "$tmp/entry-new.md" 1) || fail "an entry in a CRLF file is not read"
+[ "$got" = "why and more" ] || fail "an entry in a CRLF file reads '$got'"
+rc=0
+spec_parse_entry_change "$tmp/entry-old.md" "$tmp/entry-new.md" 2>"$tmp/usage.err" || rc=$?
+[ "$rc" -eq 2 ] || fail "a missing task id exits $rc, expected 2"
+grep -q 'usage: spec_parse_entry_change' "$tmp/usage.err" || fail "a missing task id prints no usage"
+# A version 1 block under the section: what ends a line of it is not nothing.
+block='### Task 3 — c\n\n- **Dependencies:** 1,\n  2'
+got=$(entry_change "$block" "- **Task 1** — why\\n\\n$block") || fail "an entry above a task's block is not the only change"
+[ "$got" = why ] || fail "an entry above a task's block reads '$got'"
+for between in '\n' '(none yet)\n'; do
+  if got=$(entry_change "$block" "- **Task 1** — why\\n\\n### Task 3 — c\\n\\n- **Dependencies:** 1,\\n$between  2"); then
+    fail "'$between' inside a task's block goes unseen: '$got'"
+  fi
+done
+# An entry in or below the block may end a field of it, so it is a change.
+if got=$(entry_change "$block" "$block\\n\\n- **Task 1** — why"); then fail "an entry below a task's block goes unseen: '$got'"; fi
+field='### Task 3 — c\n\n- **Dependencies:** 1,\n'
+if got=$(entry_change "${field}2" "$field- **Task 1** — why\\n2"); then fail "an entry inside a task's field goes unseen: '$got'"; fi
+# One that stands below the block already makes any other the second.
+below="$block\\n\\n- **Task 1** — below"
+if got=$(entry_change "$below" "- **Task 1** — why\\n\\n$below"); then fail "an entry beside one below a task's block reads as the only one: '$got'"; fi
+if got=$(entry_change "- **Task 1** — why\\n\\n$below" "$below"); then fail "taking away an entry beside one below a task's block reads as an entry: '$got'"; fi
+below="$block\\n\\n- **Task 10** — below"
+got=$(entry_change "$below" "- **Task 1** — why\\n\\n$below") || fail "the entry of task 10 below a task's block counts as task 1's"
+[ "$got" = why ] || fail "an entry beside task 10's reads '$got'"
+rows=0
+while IFS='|' read -r old new why; do
+  rows=$((rows + 1))
+  if got=$(entry_change "$old" "$new"); then fail "$why reads as only the task's entry: '$got'"; fi
+done <<'EOF'
+- **Task 1** x|- **Task 1** x|no change
+- **Task 1** x|(none yet)|an entry taken away
+(none yet)|- **Task 1** x\nloose text|text outside a bullet
+(none yet)|- **Task 1** x\n- **Task 1** y|a second entry
+(none yet)|- **Task 1.1** x|another task's entry
+(none yet)|- **Task 1** x\n\n```\nexample\n```|a fenced example beside it
+- **Task 2** y|- **Task 2** y\n  - **Task 1** x|an entry inside another's
+- **Task 1** x\n- **Task 2** y\n  one|- **Task 1** z\n- **Task 2** y\n  two|a change to another's entry below it
+(none yet)|- **Task 1** x\n\n```|a fence left open
+- **Task 1** x\n```\nexample\n```\n  one|- **Task 1** x\n```\nexample\n```\n  two|a line below a fenced example
+EOF
+[ "$rows" -eq 10 ] || fail "$rows of 10 entry rows ran"
+if got=$(entry_change '(none yet)' '- **Task 1.10** — why' 1.1); then fail "the entry of task 1.10 reads as task 1.1's: '$got'"; fi
+# Outside the entry only its own screen refuses each of the next two: a fence
+# left open in both files, and a NUL under an awk that ends the line there.
+if got=$(entry_change '(none yet)\n\n## Notes\n\n```\nopen' '- **Task 1** x\n\n## Notes\n\n```\nopen'); then
+  fail "a fence left open in both files is accepted: '$got'"
+fi
+entry_file '(none yet)' >"$tmp/entry-old.md"
+entry_file '- **Task 1** x' | sed 's/^## Deferred/## Def@erred/' | tr '@' '\000' >"$tmp/entry-nul.md"
+[ "$(tr -d '\000' <"$tmp/entry-nul.md" | wc -c)" -lt "$(wc -c <"$tmp/entry-nul.md")" ] || fail "fixture: the file holds no NUL"
+if spec_parse_entry_change "$tmp/entry-old.md" "$tmp/entry-nul.md" 1 >/dev/null 2>&1; then fail "a NUL-bearing file is accepted"; fi
+if spec_parse_entry_change "$tmp/entry-old.md" "$tmp/no-such-file.md" 1 >/dev/null 2>&1; then fail "a missing file is accepted"; fi
+echo "ok: only a new or reworded entry of the task itself reads as the one change"
+
 # ---------------------------------------------------------------------------
 # Property 8: the canonical extraction is fence-aware (format-grammar Task 6;
 # REQ-C1.2 · D-5, and doctrine/spec-format.md *Fenced illustration*). A fenced
@@ -1821,6 +1923,8 @@ eq "one task's record reads from the map" "$(printf 'alias\tgamma')" \
   "$(spec_parse_repository_field "$repo_map_want" 3.5)"
 eq "an empty value keeps its class" "$(printf 'malformed\t')" \
   "$(spec_parse_repository_field "$repo_map_want" 8)"
+eq "ids are compared as text, so 1.10 is not 1.1" "$(printf 'alias\tbeta')" \
+  "$(spec_parse_repository_field "$(printf '1.10\talias\talpha\n1.1\talias\tbeta')" 1.1)"
 eq "a task the map does not name prints nothing" '' \
   "$(spec_parse_repository_field "$repo_map_want" 1)"
 printf '%s\n' '# T' '' '### Task 1 — a' '- **Repository:** a-b' 'x' '- **Dependencies:** none' >"$tmp/repo-col0.md"

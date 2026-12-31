@@ -385,8 +385,11 @@ denv "$h8b" answer headless-oneshot "headless-spec-a-task-1" w2 "iid-g" "Apply" 
 [ -z "$(row_field "$h8b" w2 11)" ] || fail "answer closed the fork for a rung the relay cannot deliver to"
 out=$(denv "$h8b" answer stream-json-persistent "sjw2" w2 "iid-g" "Apply") \
   || fail "answer over the stream-json-persistent name exited non-zero"
+# The relay prints the script path quoted only when a character in it needs it.
+q=''
+case $(cd "$here/../scripts" && pwd) in *[!A-Za-z0-9/._-]*) q="'" ;; esac
 case $out in
-  *"fleet-streamjson.sh' steer 'sjw2'"*) ;;
+  *"fleet-streamjson.sh$q steer 'sjw2'"*) ;;
   *) fail "the stream-json-persistent name did not deliver as stream-json does: $out" ;;
 esac
 ok "answer validates the handle before claiming; an invalid handle refuses without closing the fork (REQ-A1.5)"

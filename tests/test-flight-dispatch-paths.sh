@@ -7,12 +7,14 @@
 #   9b. A repo root or fleet home whose path, canonical or given, would break
 #       the TAB-separated report or the brief path is refused before the lock
 #       and the mint; a print launch that cannot be built ends the report on a
-#       failed line; the brief directory and the fleet home must be private to
-#       their owner; invisible and bidi-control code points are stripped from
-#       the ask and the grounds until stable, and flagged, with the size cap
-#       read from the copy; the grounds file is read as a file whatever its
-#       name; an unreadable worktree list after a failed placement keeps the
-#       brief and reports the worktree unknown.
+#       failed line; the brief's commands print a plain path bare, and one with
+#       a space or an apostrophe so that the shell reads it whole; the brief
+#       directory and the fleet home must be private to their owner; invisible
+#       and bidi-control code points are stripped from the ask and the grounds
+#       until stable, and flagged, with the size cap read from the copy; the
+#       grounds file is read as a file whatever its name; an unreadable
+#       worktree list after a failed placement keeps the brief and reports the
+#       worktree unknown.
 #   9c. `retire`, and every dispatch, removes the brief directories of this
 #       checkout's retired flights only, past a grace and once no dispatch is
 #       placing them, keyed on the worktree path; it fails closed on a busy
@@ -97,7 +99,10 @@ PLANWRIGHT_FLEET_STATE_DIR=$lockhome "$STATE" unlock
 # A print launch that cannot be built ends the report on a failed line.
 elroot="$tmp/elroot"
 mkdir -p "$elroot"
+# shellcheck source=tests/lib/core-shims.sh
+. "$ROOT/tests/lib/core-shims.sh"
 cp -R "$ROOT/scripts" "$ROOT/skills" "$ROOT/config" "$ROOT/doctrine" "$ROOT/.claude-plugin" "$elroot/"
+stage_shell_bodies "$elroot/"
 # Only the launch construction fails: the bare- and safe-mode check the
 # dispatch asks first still passes.
 # shellcheck disable=SC2016 # the stub's own $1, expanded when it runs
@@ -114,6 +119,73 @@ case $(cat "$tmp/err") in *"could not construct the pinned print launch"*) ;; *)
   || fail "a print launch that cannot be built must report one failed line (out: $OUT)"
 case $(field "$OUT" reask) in *"holds a slot"*) ;; *) fail "the failed print launch must say the placed worktree holds a slot (out: $OUT)" ;; esac
 [ -z "$(field "$OUT" launch)" ] || fail "a failed print launch must report no launch line"
+
+# The commands the brief prints carry a path bare when the shell reads it as
+# itself, and quoted when it does not; either way the shell reads the one path.
+# Run as printed, on both shells, against stand-ins that log their arguments.
+# printed <needle>: the first command in the brief carrying it.
+# shellcheck disable=SC2016 # the backticks are Markdown code spans
+printed() {
+  grep -F -- "$1" "$brief" | head -n 1 | sed 's/^ *`//;s/`\.*$//'
+}
+# reads <label> <command> <word>: under both shells a stand-in is handed
+# <word> as one argument, or is run by it as its path.
+reads() {
+  [ -n "$2" ] || fail "$1: the brief prints no such command"
+  for _sh in /bin/sh /bin/bash; do
+    : >"$c/words"
+    (cd "$c" && env -u BASH_ENV WORDS_LOG="$c/words" PATH="$c/bin:$PATH" "$_sh" -c "$2") >/dev/null 2>"$tmp/err" </dev/null \
+      || fail "$1: the printed command must run under $_sh: $(cat "$tmp/err")"
+    grep -qxF -e "$3" "$c/words" || fail "$1: $_sh must read the one path $3 (got: $(cat "$c/words"))"
+  done
+}
+for shape in plain odd; do
+  new_case
+  proot="$tmp/root-plain"
+  co="$c/primary"
+  # One odd character to a path, so neither is quoted on the other's account.
+  if [ "$shape" = odd ]; then
+    proot="$tmp/root odd"
+    co="$c/primary's"
+    cp -R "$c/primary" "$co"
+  fi
+  cp -R "$elroot" "$proot"
+  cp "$ROOT/scripts/fleet-dispatch-env.sh" "$proot/scripts/"
+  export PLANWRIGHT_REPO_ROOT="$co"
+  OUT=$(/bin/sh "$proot/scripts/flight-dispatch.sh" dispatch readme-typo --backend print --ask-file "$c/ask.txt" \
+    --grounds-file "$c/grounds.txt" --repo-root "$co" </dev/null 2>"$tmp/err")
+  RC=$?
+  brief=$(field "$OUT" brief)
+  [ "$RC" -eq 0 ] && [ -f "$brief" ] || fail "$shape paths: the dispatch must place a brief (rc $RC: $(cat "$tmp/err"))"
+  # Stand-ins are copied over this root's scripts below.
+  [ "$(cat "$(dirname "$brief")/root")" -ef "$proot" ] || {
+    fail "$shape paths: the brief must name the root it was dispatched from"
+    continue
+  }
+  proot=$(cat "$(dirname "$brief")/root")
+  co=$(cat "$(dirname "$brief")/checkout")
+  rec="$(dirname "$brief")/record"
+  if [ "$shape" = plain ]; then
+    ! grep -nF "'/" "$brief" >"$tmp/quoted" \
+      || fail "a PR-home brief must print plain absolute paths unquoted: $(cat "$tmp/quoted")"
+  fi
+  mkdir -p "$c/bin"
+  # shellcheck disable=SC2016 # the stand-in's own $0 and $@, expanded when it runs
+  printf '#!/bin/sh\nprintf "%%s\\n" "$0" "$@" >>"$WORDS_LOG"\n' >"$c/bin/gh"
+  chmod +x "$c/bin/gh"
+  cp "$c/bin/gh" "$c/bin/git"
+  for s in flight-dispatch flight-record flight-lifecycle; do cp "$c/bin/gh" "$proot/scripts/$s.sh"; done
+  home_cmd=$(printed 'flight-dispatch.sh')
+  reads "$shape home check, script" "$home_cmd" "$proot/scripts/flight-dispatch.sh"
+  reads "$shape home check, checkout" "$home_cmd" "$co"
+  open_cmd=$(printed 'gh pr create --draft')
+  reads "$shape open, script" "$open_cmd" "$proot/scripts/flight-record.sh"
+  reads "$shape open, ask" "$open_cmd" "$(dirname "$brief")/ask.txt"
+  reads "$shape open, body" "$open_cmd" "$rec/body.md"
+  printf 'https://example.invalid/pr/1\n' >"$rec/pr-url"
+  reads "$shape completion, landing" "$(printed ' push completion ')" "pr:https://example.invalid/pr/1"
+done
+echo "ok: the brief's commands read back as the paths they name"
 
 # The brief directory is checked before the brief is written: a symlinked
 # flights directory, or one group or others can write, is refused, and so is
@@ -285,6 +357,7 @@ RC=$?
 wlroot="$tmp/wlroot"
 mkdir -p "$wlroot"
 cp -R "$ROOT/scripts" "$ROOT/skills" "$ROOT/config" "$ROOT/doctrine" "$ROOT/.claude-plugin" "$wlroot/"
+stage_shell_bodies "$wlroot/"
 cat >"$wlroot/scripts/fleet-dispatch-worktree.sh" <<'EOF'
 #!/bin/sh
 : >"$WTLIST_FAIL_FLAG"

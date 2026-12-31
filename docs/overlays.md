@@ -447,10 +447,13 @@ host environment the runner inherits (§6's environment layer).
 
 **The record cache.** Every step leaves a record under
 `<worktree>/.claude/steps/`, an untracked cache. A repository adopting
-planwright as a plugin adds the ignore line itself:
+planwright as a plugin adds the ignore line itself, with one for the polish
+skill's audit file, which would otherwise keep a review loop the core decides
+from ever converging ([the review loop](core-rewrite/review-loop.md)):
 
 ```gitignore
 .claude/steps
+.claude/polish-audit.md
 ```
 
 **The status-write permission.** Before a flip point's ready flip, the

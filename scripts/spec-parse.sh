@@ -16,6 +16,9 @@
 #   spec_parse_parked_map       the parked-map/reference-bullet parse in the
 #                               single v2 posture (Task 2; REQ-B1.4,
 #                               REQ-C1.1, REQ-C1.3)
+#   spec_parse_entry_change     whether a task's own Awaiting input entry is
+#                               all that tells two versions of a `tasks.md`
+#                               apart, and its text
 #   spec_parse_header_status_line
 #                               the header-block `**Status:**` line locator the
 #                               content anchor's exclusion is computed from
@@ -215,7 +218,7 @@ spec_parse_repository_map() {
 # spec_parse_repository_map output as `<class><TAB><value>`, nothing for a
 # task the map does not name.
 spec_parse_repository_field() {
-  printf '%s\n' "$1" | LC_ALL=C awk -F'\t' -v i="$2" '$1 == i { print $2 "\t" $3; exit }'
+  printf '%s\n' "$1" | LC_ALL=C awk -F'\t' -v i="$2" '($1 "") == (i "") { print $2 "\t" $3; exit }'
 }
 
 # spec_parse__readable <path> — internal: refuse a missing, unreadable, or
@@ -802,6 +805,85 @@ spec_parse_parked_map() {
   LC_ALL=C awk "$spec_parse_awk_fence$spec_parse__parked_awk" <"$1"
 }
 
+# --- A task's own Awaiting input entry ----------------------------------------
+#
+# The entry is the reference bullet naming the task under `## Awaiting input`,
+# with the indented lines below it, up to a fence. The first two rules stand
+# before the fence lexer, which skips fenced lines: a changed example is a
+# change too.
+# mode=rest prints the file without the entry, and without that section's blank
+# lines and `(none yet)`, which come and go with entries. Below a `### ` heading
+# there, a version 1 task block, any of them, an entry too, can end a field, so
+# all stay.
+# mode=entry prints the entry's text on one line, and nothing for a task with
+# none or with two. An entry below such a heading counts as two: beside it no
+# other is the only one, added or taken away.
+# shellcheck disable=SC2016 # awk source, not a shell expansion
+spec_parse__entry_awk='
+  # word_of: a line of the entry with its blanks collapsed, the first without its dash.
+  function word_of(s) {
+    gsub(/[ \t]+/, " ", s)
+    gsub(/^ | $/, "", s)
+    if (s != "" && !dashed++) sub(/^(—|–|-|:) ?/, "", s)
+    if (s != "") word[++words] = s
+  }
+  { kept[NR] = $0 }
+  /^```/ { mine = 0 }
+'"$spec_parse_awk_fence"'
+  { sub(/\r$/, "") }
+  /^## / { sec = substr($0, 4); sub(/[ \t]+$/, "", sec); mine = block = 0; next }
+  sec != "Awaiting input" { next }
+  /^### / { block = 1 }
+  block { if (index($0, "- **Task " id "**") == 1) n += 2; next }
+  /^[ \t]*$/ || $0 == "(none yet)" { delete kept[NR]; next }
+  index($0, "- **Task " id "**") == 1 {
+    mine = 1
+    n++
+    if (mode == "entry") word_of(substr($0, length("- **Task " id "**") + 1))
+    delete kept[NR]
+    next
+  }
+  mine && /^[ \t]/ { if (mode == "entry") word_of($0); delete kept[NR]; next }
+  { mine = 0 }
+  END {
+    spec_parse__fence_eof()
+    if (mode == "rest") {
+      for (i = 1; i <= NR; i++) if (i in kept) print kept[i]
+    } else if (n == 1) {
+      if (!words) printf "no reason given"
+      for (i = 1; i <= words; i++) printf "%s%s", (i > 1 ? " " : ""), word[i]
+      print ""
+    }
+  }
+'
+
+# spec_parse_entry_change <old> <new> <task-id>: print the text of the task's
+# Awaiting input entry in <new> when adding or rewording that entry is all that
+# tells <new> from <old>. Past 500 bytes it is cut at the last space, or at the
+# 500th byte when there is none, and ended with ` ...`. Exit status:
+#   0  the entry's text on stdout
+#   1  the files differ in anything else, or in nothing, or one of them could
+#      not be read or is malformed
+#   2  usage: wrong argument count
+spec_parse_entry_change() {
+  if [ "$#" -ne 3 ]; then
+    printf '%s\n' "spec-parse: usage: spec_parse_entry_change <old> <new> <task-id>" >&2
+    return 2
+  fi
+  for spec_parse__file in "$1" "$2"; do
+    spec_parse__readable "$spec_parse__file" && spec_parse__nul_screen "$spec_parse__file" || return 1
+  done
+  spec_parse__old=$(LC_ALL=C awk -v mode=rest -v id="$3" "$spec_parse__entry_awk" <"$1") || return 1
+  spec_parse__new=$(LC_ALL=C awk -v mode=rest -v id="$3" "$spec_parse__entry_awk" <"$2") || return 1
+  [ "$spec_parse__old" = "$spec_parse__new" ] || return 1
+  spec_parse__old=$(LC_ALL=C awk -v mode=entry -v id="$3" "$spec_parse__entry_awk" <"$1") || return 1
+  spec_parse__new=$(LC_ALL=C awk -v mode=entry -v id="$3" "$spec_parse__entry_awk" <"$2") || return 1
+  [ -n "$spec_parse__new" ] && [ "$spec_parse__old" != "$spec_parse__new" ] || return 1
+  printf '%s\n' "$spec_parse__new" | LC_ALL=C awk '
+    length($0) > 500 { $0 = substr($0, 1, 500); sub(/ [^ ]*$/, ""); $0 = $0 " ..." }
+    { print }'
+}
+
 # --- The brief's most recent anchor entry -------------------------------------
 #
 # spec_parse_latest_anchor_entry <brief> [--record] — print `<hash><TAB><command>`
@@ -1105,6 +1187,13 @@ spec_parse_awk_grammar='
   function spec_parse_is_canonical_task_heading(s) {
     return (s ~ /^### Task [0-9]+(\.[0-9]+)? — ./)
   }
+  # Whether a heading of any level, in whatever case or spacing, reads as a
+  # task, though only the recognized form is one. The title of a plan can too.
+  function spec_parse_reads_as_task(s) { return (s ~ /^#+[ \t]*[Tt][Aa][Ss][Kk][ \t]*[0-9]/) }
+  # Whether a heading ends the task block above it: a level 2 or 3 one, spaced
+  # or not, and one of any other level that reads as a task. Any other
+  # subheading is part of the task.
+  function spec_parse_ends_task(s) { return (s ~ /^###?([^#]|$)/ || spec_parse_reads_as_task(s)) }
   # The title past the id and its em dash, or "" when the heading carries no
   # conforming id.
   function spec_parse_task_title(s,   id, t) {
@@ -1138,33 +1227,155 @@ spec_parse_awk_grammar='
   }
 
   # --- Dependency tokens ---------------------------------------------------
-  # The local dependency ids a `**Dependencies:**` bullet declares, space-
-  # padded and in line order. One extraction where there had been two, so the
-  # selector graph and the model graph cannot disagree about an edge.
+  # Whether a line continues the bullet above it: wrapped field text, up to a
+  # blank line, the next column-0 bullet or a heading.
+  function spec_parse_is_continuation(s) { return (s !~ /^[ \t\r]*$/ && s !~ /^- / && s !~ /^#/) }
+  function spec_parse_is_plan_name(s) {
+    return (length(s) <= 64 && s ~ /^[a-z0-9][a-z0-9-]*$/ && s ~ /[a-z]/)
+  }
+  # The plan a token names: `<plan>` in backticks, or specs/<plan> with or
+  # without them, a trailing slash or /tasks.md allowed. "" for anything else.
+  function spec_parse_plan_token(tok,   quoted, path) {
+    quoted = (tok ~ /^`[^`]+`$/)
+    gsub(/`/, "", tok)
+    path = sub(/^specs\//, "", tok)
+    sub(/\/(tasks\.md)?$/, "", tok)
+    return ((quoted || path) && spec_parse_is_plan_name(tok)) ? tok : ""
+  }
+  function spec_parse_is_cross_word(s) { return (s ~ /^[Cc]ross-(spec|plan|bundle)$/) }
+  # The first token of a Dependencies payload no rule below reads, or "".
+  # Set by every spec_parse_dep_refs call.
+  function spec_parse_dep_bad() { return spec_parse__bad }
+  function spec_parse__bad_token(tok) { if (spec_parse__bad == "") spec_parse__bad = tok }
+
+  # The references a Dependencies payload declares (the lead removed, wrapped
+  # lines joined by a space): space-padded, in line order, a local task as its
+  # id and a task of another plan as <plan>/<id>.
   #
-  # Rules, each inherited from one of the two pre-lib copies and kept for the
-  # reason it was there:
-  #   * a parenthetical is dropped whole, together with any cross-spec carry
-  #     clause it introduces ("(REQ-A1.8 / D-9 - the producer is elsewhere)"),
-  #     so ids from another bundle are never extracted (from the selector);
-  #   * commas AND semicolons separate, because a prose list uses both;
-  #   * tokens are grammar-validated whole rather than digit-scraped out of
-  #     the residue (from the bundle reader) - so an unqualified "D-9" sitting
-  #     outside a parenthetical contributes no phantom edge 9;
-  #   * a trailing run of sentence periods is stripped per token, so a prose
-  #     entry ("Task 1.", "2.1.") still yields its id. A task id always ends
-  #     in a digit, so this only ever removes punctuation.
+  #   * commas, semicolons and "and" separate; "Task" before an id is optional;
+  #   * a token is grammar-validated whole, never digit-scraped, after a
+  #     trailing run of sentence periods is stripped;
+  #   * a plan name (see spec_parse_plan_token; bare after a cross-spec word)
+  #     makes the ids after it that plan tasks, to the next semicolon or the
+  #     end of its parenthetical. A comma outside a parenthetical ends the
+  #     list too, but an id after it could belong to either plan, so it is
+  #     unreadable rather than guessed;
+  #   * a parenthetical is a qualifier and its ids are not read, unless it
+  #     says cross-spec (then it is read like the line, a parenthetical in it
+  #     being a qualifier by the same rule) or names a plan
+  #     directly before a task (then only those pairs are);
+  #   * anything else is unreadable, and spec_parse_dep_bad names it. So are
+  #     a plan named with no task and a parenthetical that never closes.
   # (No apostrophes in this awk program: it is single-quoted in the shell.)
-  function spec_parse_dep_ids(s,   n, a, i, tok, out) {
-    sub(/.*\*\*Dependencies:\*\*/, "", s)
-    sub(/\(.*/, "", s)
-    gsub(/[,;]/, " ", s)
-    n = split(s, a, " ")
-    out = " "
+  function spec_parse_dep_refs(s,   n, a, i, j, k, tok, out, plan, want, cross, ended, istask, mode, p, outer_plan, outer_want, outer_cross, outer_ended, outer_len) {
+    spec_parse__bad = ""
+    gsub(/[(),;:]/, " & ", s)
+    n = split(s, a, /[ \t\r]+/)
+    out = " "; plan = ""
+    want = cross = ended = istask = 0
+    mode = "line"
     for (i = 1; i <= n; i++) {
       tok = a[i]
+      if (tok == "" || tok == ":") continue
+      if (tok == "(" && mode == "line") {
+        j = spec_parse__paren_close(a, i, n)
+        if (j > n) { spec_parse__bad_token("("); break }
+        mode = spec_parse__paren_mode(a, i + 1, j - 1)
+        if (mode == "skip") { i = j; mode = "line"; continue }
+        outer_plan = plan; outer_want = want; outer_cross = cross; outer_ended = ended; outer_len = length(out)
+        plan = ""; want = cross = ended = istask = 0
+        continue
+      }
+      if (tok == "(") {
+        k = spec_parse__paren_close(a, i, n)
+        if (spec_parse__paren_mode(a, i + 1, k - 1) == "skip") i = k
+        continue
+      }
+      if (tok == ")") {
+        # An inner parenthetical closing leaves the outer one open, and an id
+        # straight after it could belong to either plan named.
+        if (mode == "line") { spec_parse__bad_token(")"); continue }
+        if (i != j) { ended = 1; continue }
+        if (want || (cross && mode == "cross")) spec_parse__bad_token("cross-spec")
+        plan = outer_plan; want = outer_want; ended = outer_ended; istask = 0; mode = "line"
+        # "cross-spec (<plan> Task 2)" names its task inside the parenthetical.
+        cross = (outer_cross && length(out) == outer_len)
+        continue
+      }
+      if (tok == ",") { if (mode == "line" && plan != "") ended = 1; continue }
+      if (tok == ";") {
+        if (want || cross) spec_parse__bad_token("cross-spec")
+        plan = ""; want = cross = ended = istask = 0
+        continue
+      }
       sub(/\.+$/, "", tok)
-      if (spec_parse_is_task_id(tok)) out = out tok " "
+      if (tok == "") continue
+      if (tok ~ /^[Tt]asks?$/) { istask = 1; continue }
+      if (spec_parse_is_task_id(tok)) {
+        if (mode == "pairs" && !(istask && plan != "")) continue
+        if (cross || ended) spec_parse__bad_token(tok)
+        else { out = out (plan == "" ? "" : plan "/") tok " "; want = 0 }
+        continue
+      }
+      if (mode == "pairs" && tok ~ /^(and|plus)$/) continue
+      istask = 0
+      p = spec_parse_plan_token(tok)
+      if (p == "" && cross && tok !~ /^(and|plus|hard)$/ && spec_parse_is_plan_name(tok)) p = tok
+      if (p != "") {
+        if (want && mode != "pairs") spec_parse__bad_token(plan)
+        plan = p; cross = ended = 0; want = (mode != "pairs")
+        continue
+      }
+      if (mode == "pairs") { plan = ""; continue }
+      if (spec_parse_is_cross_word(tok)) { plan = ""; cross = 1; ended = 0; continue }
+      if (tok ~ /^([Nn]one|NONE|and|plus|hard)$/) continue
+      spec_parse__bad_token(tok)
+    }
+    if (want || cross) spec_parse__bad_token("cross-spec")
+    return out
+  }
+  # The index closing the parenthetical that opens at a[i], past n if none does.
+  function spec_parse__paren_close(a, i, n,   depth) {
+    for (; i <= n; i++) {
+      if (a[i] == "(") depth++
+      else if (a[i] == ")" && --depth == 0) break
+    }
+    return i
+  }
+  # A reference with the plan it is in dropped from it: <own>/2 is Task 2.
+  function spec_parse_own_ref(ref, own) {
+    return (own != "" && index(ref, own "/") == 1) ? substr(ref, length(own) + 2) : ref
+  }
+  # How the parenthetical a[from..to] is read: cross, pairs or skip. One inside
+  # it is read by itself and does not part a plan from its task.
+  function spec_parse__paren_mode(a, from, to,   i, k, prev, res, inner) {
+    res = "skip"; prev = ""
+    for (i = from; i <= to; i++) {
+      if (a[i] == "" || a[i] == ":") continue
+      if (a[i] == "(") {
+        k = spec_parse__paren_close(a, i, to)
+        inner = spec_parse__paren_mode(a, i + 1, k - 1)
+        if (inner == "cross") return inner
+        if (inner == "pairs") res = inner
+        i = k
+        continue
+      }
+      if (spec_parse_is_cross_word(a[i])) return "cross"
+      if (prev != "" && a[i] ~ /^[Tt]asks?$/) res = "pairs"
+      prev = spec_parse_plan_token(a[i])
+    }
+    return res
+  }
+  # The local dependency ids alone, the edges of this bundle graph. Takes the
+  # whole bullet, lead included, and the name of the plan it is in: a plan
+  # naming its own task declares a local edge. One extraction for the selector
+  # and the bundle reader, so their graphs cannot disagree about an edge.
+  function spec_parse_dep_ids(s, own,   n, a, i, out) {
+    n = split(spec_parse_dep_refs(spec_parse_task_field_value(s)), a, " ")
+    out = " "
+    for (i = 1; i <= n; i++) {
+      a[i] = spec_parse_own_ref(a[i], own)
+      if (a[i] !~ /\//) out = out a[i] " "
     }
     return out
   }

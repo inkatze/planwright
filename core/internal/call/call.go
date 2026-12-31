@@ -16,7 +16,21 @@ type Call struct {
 	// where it really lands. The caller resolves links, so judging a call
 	// reads no disk; a write with no entry is unresolved.
 	Paths map[string]string `json:"paths,omitempty"`
+	// Targets maps an addressee a messaging call names to what the caller
+	// placed it as: TargetAttended, TargetOperator or TargetSession. An
+	// addressee with no entry is unplaced.
+	Targets map[string]string `json:"targets,omitempty"`
+	// Posters are the logins that have posted in the thread a reply goes
+	// to, as the caller read them; nil when unread.
+	Posters []string `json:"posters,omitempty"`
 }
+
+// What a messaging call's addressee was placed as.
+const (
+	TargetAttended = "attended"
+	TargetOperator = "operator"
+	TargetSession  = "session"
+)
 
 // Session types the engine knows. A row carrying any other value is unknown
 // and asks.
@@ -39,6 +53,8 @@ type Session struct {
 	PR        string   `json:"pr,omitempty"`
 	Worktree  string   `json:"worktree,omitempty"`
 	Protected []string `json:"protected,omitempty"`
+	// Scratch is the scratch directory the session's launch record gave it.
+	Scratch string `json:"scratch,omitempty"`
 	// Repo is the forge repository the session works in, as owner/name.
 	Repo string `json:"repo,omitempty"`
 	// Release is the version a release worker's launch record names; empty

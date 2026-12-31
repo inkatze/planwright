@@ -1,6 +1,8 @@
 import type { Elements, RenderSurface } from 'claude-code'
 
-import type { PanelDigest, PanelMergeCommand, PanelReviews, PanelView } from '../../types'
+import type { PanelCore, PanelDigest, PanelMergeCommand, PanelReviews, PanelView } from '../../types'
+import { coreHas, coreLacks, coreOf, coreSummary, coreUnitRows, coreWaitingRows, isFresh, isReadinessWhole, isReadyInCore, STALE_READ_S } from './core-lines'
+import type { Pulls } from './core-lines'
 import { age, flightRows } from './digest'
 import { restFrame, spriteCells } from './panel-art'
 
@@ -12,7 +14,6 @@ type PictureTable = Elements['terminal']
 const hasPictures = (t: Table, surface: RenderSurface): t is PictureTable => surface === 'terminal' && 'Raster' in t
 
 const REVIEWS_SHOWN = 5
-const STALE_READ_S = 600
 const DECISIONS_SHOWN = 3
 
 // A count from a store the digest could not read is unknown, never zero.
@@ -110,7 +111,13 @@ export function readouts(view: PanelView): Readout[] {
     )
   }
 
-  if (!d || d.waiting === null) out.push(line('Waiting on you unknown', 'UNKNOWN'))
+  const core = coreOf(d)
+  if (core) {
+    const pulls = pullsOf(core, d?.reviews)
+    const isAsked = core.unread === null && (coreHas(core, 'waiting') || coreHas(core, 'ready') || pulls.isNeeded)
+    if (isAsked) out.push(line('Waiting on you listed below', 'ACT'))
+    else out.push(coreLacks(core, 'waiting', 'ready') || !pulls.isKnown ? line('Waiting on you unknown', 'UNKNOWN') : line('Waiting on you none', 'OK'))
+  } else if (!d || d.waiting === null) out.push(line('Waiting on you unknown', 'UNKNOWN'))
   else {
     // The Waiting on you card lists the pull requests to merge too, so the
     // readout names them rather than counting questions alone.
@@ -137,6 +144,13 @@ export function mascotMode(view: PanelView): MascotMode {
 export function mascotState(view: PanelView): MascotState {
   const d = view.digest
   if (!d) return 'taxiing'
+  const core = coreOf(d)
+  if (core) {
+    if (view.fault || core.unread !== null || d.unreadable.length > 0 || view.handover !== null) return 'bumpy'
+    if (coreHas(core, 'waiting')) return 'circling'
+    if (coreHas(core, 'unit')) return 'cruising'
+    return coreLacks(core, 'unit', 'waiting', 'ready') ? 'bumpy' : 'taxiing'
+  }
   const isAlert = Boolean(view.fault) || (d.health ?? []).length > 0 || d.unreadable.length > 0 || view.handover !== null
   if (isAlert) return 'bumpy'
   if (d.waiting !== null && d.waiting > 0) return 'circling'
@@ -167,7 +181,8 @@ export function mascotLines(view: PanelView): string[] {
   const state = mascotState(view)
   const f = mode === 2 ? view.frame : 0
   const prop = f % 2 === 0 ? '|' : '+'
-  const word = `Prop pal: ${MASCOT_WORD[state]}`
+  // An open unit of the core's can have no session working on it.
+  const word = `Prop pal: ${state === 'cruising' && view.digest?.core ? 'flying, work is open' : MASCOT_WORD[state]}`
   const plane = (pad: number, eyes: string, tail = '') => [
     `${' '.repeat(pad)}  (${eyes})`,
     `${' '.repeat(pad)}${prop}-=[__]=-${tail}`,
@@ -192,9 +207,20 @@ export type Part = { text: string; tone?: 'ask' | 'merge' | 'alert' }
 // bound the work. Nothing waiting is said as such, never left blank.
 export function stripParts(view: PanelView): Part[] {
   const d = view.digest
+  const core = coreOf(d)
   const parts: Part[] = []
   if (!d) {
     parts.push({ text: view.fault ? `no reading: ${view.fault}` : 'no reading yet', tone: view.fault ? 'alert' : undefined })
+  } else if (core) {
+    const pulls = pullsOf(core, d.reviews)
+    // Lines kept from an earlier read have no room for their time here.
+    const has = (kind: 'waiting' | 'ready') => core.unread === null && coreHas(core, kind)
+    if (has('waiting')) parts.push({ text: '? something waits on you', tone: 'ask' })
+    else if (coreLacks(core, 'waiting') || (coreLacks(core, 'ready') && !has('ready'))) parts.push({ text: '? waiting unknown', tone: 'alert' })
+    if (has('ready')) parts.push({ text: 'a pull request is ready to merge', tone: 'merge' })
+    else if (core.unread === null && pulls.isNeeded) parts.push({ text: 'a pull request needs you', tone: 'merge' })
+    if (parts.length === 0 && !pulls.isKnown) parts.push({ text: '? pull requests unknown', tone: 'alert' })
+    if (parts.length === 0 && coreLacks(core, 'unit')) parts.push({ text: '? work in progress unknown', tone: 'alert' })
   } else {
     if (d.waiting === null) parts.push({ text: '? waiting unknown', tone: 'alert' })
     else if (d.waiting > 0) parts.push({ text: `? ${d.waiting} waiting on you`, tone: 'ask' })
@@ -223,7 +249,7 @@ const CARD_BG = '#141821'
 
 const TONE_COLOR = { ask: 'warning', merge: 'success', alert: 'error' } as const
 type TextColor = (typeof TONE_COLOR)[keyof typeof TONE_COLOR]
-type LineStyle = { bold?: boolean; dimColor?: boolean; color?: TextColor }
+type LineStyle = { bold?: boolean; dimColor?: boolean; color?: TextColor; isHung?: boolean }
 
 // A Text paints only the cells it holds, so a short row would leave a gap in
 // its card's colour. Every row therefore carries its colour across the whole
@@ -284,9 +310,17 @@ export function wrapRows(text: string, inner: number): string[] {
   return rows
 }
 
+// The rows after the first are indented: one that began at the edge could read
+// as a line of its own.
+function hungRows(text: string, inner: number): string[] {
+  const [first, ...rest] = wrapRows(text.trimStart(), inner)
+  if (rest.length === 0 || inner < 4) return [first!, ...rest]
+  return [first!, ...wrapRows(text.trimStart().slice(first!.length).trimStart(), inner - 2).map(r => `  ${r}`)]
+}
+
 function Painted(t: Table, text: string, width: number, bg: string, style: LineStyle = {}) {
   const { Box, Text } = t
-  return wrapRows(text, Math.max(1, width - 2)).map(row => (
+  return (style.isHung ? hungRows : wrapRows)(text, Math.max(1, width - 2)).map(row => (
     <Box flexDirection="row" backgroundColor={bg}>
       <Text backgroundColor={bg}>{' '}</Text>
       <Text backgroundColor={bg} bold={style.bold} dimColor={style.dimColor} color={style.color}>
@@ -309,12 +343,12 @@ function Card(t: Table, width: number, title: string, lines: CardLine[]) {
   )
 }
 
-function Section(t: Table, width: number, title: string, rows: string[], empty = '') {
+function Section(t: Table, width: number, title: string, rows: string[], empty = '', isHung = false) {
   return Card(
     t,
     width,
     title,
-    rows.length === 0 ? [{ text: empty, dimColor: true }] : rows.map(text => ({ text })),
+    rows.length === 0 ? [{ text: empty, dimColor: true }] : rows.map(text => ({ text, isHung })),
   )
 }
 
@@ -376,6 +410,46 @@ export function prRows(reviews: PanelReviews, commands: PanelMergeCommand[], isJ
   })
 }
 
+// A stale snapshot shows its age; a fresh one needs no caption.
+const staleNote = (r: PanelReviews): string => (r.age !== null && r.age >= STALE_READ_S ? ` · read ${age(r.age)} ago` : '')
+
+// Beside the core's lines a look of no known age says so too.
+const lookNote = (r: PanelReviews): string => (r.age === null ? ' · of no known age' : staleNote(r))
+
+// The core's lines name the pull requests ready to merge, so these are only
+// those that wait on the operator for something else.
+const coreNeedsYou = (core: PanelCore, r: PanelReviews): PrRow[] =>
+  prRows(r, [], isReadinessWhole(core)).filter((x, i) => x.group === 'needs-you' && !isReadyInCore(core, r.mine[i]!.repo, r.mine[i]!.number))
+
+function pullsOf(core: PanelCore, r: PanelReviews | null | undefined): Pulls {
+  if (!r?.isAvailable) return { isNeeded: false, isKnown: false }
+  return {
+    isNeeded: coreNeedsYou(core, r).length > 0 || Math.max(r.waitingTotal ?? 0, r.waiting.length) > 0,
+    isKnown: isFresh(r) && r.mineTotal === r.mine.length && r.waitingTotal !== null,
+  }
+}
+
+function corePullRequests(t: Table, core: PanelCore, r: PanelReviews, width: number) {
+  const rows = coreNeedsYou(core, r)
+  const total = Math.max(r.mineTotal ?? 0, r.mine.length)
+  // An old list, or one cut short, proves nothing about what it leaves out.
+  const isWhole = isFresh(r) && r.mineTotal === r.mine.length
+  const isKnown = isWhole && !coreLacks(core, 'waiting', 'ready')
+  const none = isWhole && total === 0 ? 'None of yours is open.' : isKnown ? 'No other of yours needs you.' : 'Unknown whether any needs you.'
+  return Card(
+    t,
+    width,
+    `Pull requests${lookNote(r)}`,
+    rows.length === 0
+      ? [{ text: none, dimColor: true }]
+      : [
+          { text: 'Needs you', bold: true },
+          ...rows.map(x => ({ text: x.text, isHung: true })),
+          ...(isKnown ? [] : [{ text: 'Unknown whether another needs you.', dimColor: true }]),
+        ],
+  )
+}
+
 function PullRequests(t: Table, view: PanelView, width: number) {
   const r = view.digest?.reviews
   if (!r) return null
@@ -383,12 +457,12 @@ function PullRequests(t: Table, view: PanelView, width: number) {
     return Card(t, width, 'Pull requests', [{ text: `Unavailable: ${r.reason || 'no reason given'}`, dimColor: true }])
   }
   const d = view.digest
+  const core = coreOf(d)
+  if (core) return corePullRequests(t, core, r, width)
   const isJudged = !d?.unreadable.includes('merge-ready store') && !d?.isMergeReadyPartial
   const rows = prRows(r, d?.mergeCommands ?? [], isJudged)
   const total = Math.max(r.mineTotal ?? 0, r.mine.length)
-  // A stale snapshot shows its age; a fresh one needs no caption.
-  const stale = r.age !== null && r.age >= STALE_READ_S ? ` · read ${age(r.age)} ago` : ''
-  const title = `Pull requests (${total})${stale}`
+  const title = `Pull requests (${total})${staleNote(r)}`
   if (rows.length === 0) {
     return Card(t, width, title, [{ text: total === 0 ? 'No open pull requests.' : `${total} open, none listed`, dimColor: true }])
   }
@@ -430,6 +504,8 @@ const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one :
 // operator's to do. An unknown count is said as such, never as none.
 function summary(view: PanelView): string {
   const d = view.digest!
+  const core = coreOf(d)
+  if (core) return coreSummary(core, pullsOf(core, d.reviews))
   const n = flightCount(view)
   // Counted from the rows In flight shows: a session not responding is not working.
   const stuck = flightRows(d.flights, view.program).filter(r => r.state === 'stuck').length
@@ -449,7 +525,7 @@ function summary(view: PanelView): string {
 }
 
 // The pull requests waiting on the operator's own review.
-function reviewRequests(t: Table, r: PanelReviews, width: number) {
+function reviewRequests(t: Table, r: PanelReviews, width: number, isCounted: boolean) {
   if (!r.isAvailable) return null
   const isMulti = new Set([...r.mine, ...r.waiting].map(p => p.repo)).size > 1
   const total = Math.max(r.waitingTotal ?? 0, r.waiting.length)
@@ -457,9 +533,10 @@ function reviewRequests(t: Table, r: PanelReviews, width: number) {
   return Section(
     t,
     width,
-    `Waiting on my review (${total})`,
-    total > shown.length ? [...shown, `+${total - shown.length} more`] : shown,
-    'Nothing waiting on your review.',
+    `Waiting on my review${isCounted ? ` (${total})` : lookNote(r)}`,
+    total > shown.length ? [...shown, isCounted ? `+${total - shown.length} more` : shown.length > 0 ? 'and more' : 'Some wait, none listed.'] : shown,
+    isCounted || (isFresh(r) && r.waitingTotal !== null) ? 'Nothing waiting on your review.' : 'Unknown whether any waits on your review.',
+    !isCounted,
   )
 }
 
@@ -513,6 +590,8 @@ function namedReady(d: PanelDigest): PanelMergeCommand[] | null {
 }
 
 const waitingCard = (view: PanelView): CardLine[] => {
+  const core = coreOf(view.digest)
+  if (core) return coreWaitingRows(core, pullsOf(core, view.digest?.reviews)).map(text => ({ text, isHung: true }))
   const lines = [...waitingRows(view).map(text => ({ text })), ...readyRows(view)]
   return lines.length === 0 ? [{ text: 'Nothing waits on you.' }] : lines
 }
@@ -558,6 +637,8 @@ function upkeep(view: PanelView): string[] {
     : d.kbAge == null
       ? 'Notes not written yet'
       : `Notes last updated ${age(d.kbAge)} ago`
+  // Beside the core's lines nothing is counted: machine load is a percent.
+  if (d.core) return [...d.headroom.filter(h => h.dimension === 'host_load').map(headroomRow), notes]
   return [
     ...d.headroom.map(headroomRow),
     `Context resets since start: ${view.compactions}`,
@@ -576,7 +657,9 @@ export function Pane(t: Table, view: PanelView, isHeld: boolean, surface: Render
       </Box>
     )
   }
-  const health = d.health ?? []
+  const health = d.core ? [] : (d.health ?? [])
+  // A decision's subject may be a session's handle.
+  const decided = d.core ? d.decisions.filter(x => x.act !== '') : d.decisions
   return (
     <Box flexDirection="column">
       <Box flexDirection="row" justifyContent="space-between" marginBottom={1}>
@@ -585,7 +668,7 @@ export function Pane(t: Table, view: PanelView, isHeld: boolean, surface: Render
       </Box>
       {view.handover && (
         <Text color="warning">
-          Handover due: {view.handover}
+          {d.core ? 'Handover due' : `Handover due: ${view.handover}`}
         </Text>
       )}
       {view.fault && (
@@ -611,21 +694,25 @@ export function Pane(t: Table, view: PanelView, isHeld: boolean, surface: Render
       {Section(
         t,
         width,
-        `In flight (${flightCount(view)})`,
-        [
-          ...flightRows(d.flights, view.program, prTitle(d)).filter(r => r.state !== 'waiting').map(r => r.text),
-          ...(d.finished ? [`${d.finished} finished, not cleaned up`] : []),
-        ],
+        d.core ? 'In flight' : `In flight (${flightCount(view)})`,
+        d.core
+          ? coreUnitRows(d.core)
+          : [
+              ...flightRows(d.flights, view.program, prTitle(d)).filter(r => r.state !== 'waiting').map(r => r.text),
+              ...(d.finished ? [`${d.finished} finished, not cleaned up`] : []),
+            ],
         d.unreadable.includes('tmux windows') ? '' : 'Nothing in flight.',
+        Boolean(d.core),
       )}
       {PullRequests(t, view, width)}
-      {d.reviews && reviewRequests(t, d.reviews, width)}
+      {d.reviews && reviewRequests(t, d.reviews, width, !d.core)}
       {Section(
         t,
         width,
         'Recent decisions',
-        d.decisions.slice(0, DECISIONS_SHOWN).map(x => `${x.time.slice(0, 16).replace('T', ' ')}  ${x.act || x.subject}`),
-        'No decisions recorded yet.',
+        decided.slice(0, DECISIONS_SHOWN).map(x => `${x.time.slice(0, 16).replace('T', ' ')}  ${x.act || x.subject}`),
+        decided.length < d.decisions.length ? 'None that can be shown.' : 'No decisions recorded yet.',
+        Boolean(d.core),
       )}
       {Section(t, width, 'Limits and upkeep', upkeep(view))}
     </Box>

@@ -1,7 +1,7 @@
 # Fleet Hardening — Design
 
 **Status:** Ready
-**Last reviewed:** 2026-11-08
+**Last reviewed:** 2026-12-26
 **Format-version:** 2
 **Execution:** derived — see the status render
 
@@ -162,6 +162,9 @@ literal-path script invocation, the wrapped launch no longer floods, so the dete
 ergonomic paths finally coincide. Carries `fleet-autonomy` D-10 (the pin itself; prevention over
 detection).
 
+**Superseded-by: D-21** (2026-12-26, the auto-approved launch shape only) — the command guards
+leave the printed launch line unapproved. The pin in the primitive's own launch construction stands.
+
 ### D-6: Correct-glob allow-rule discipline, documented and guard-checked (N)
 
 **Decision:** Path-scoped Bash allow rules use the `Bash(<dir>/*)` form; the word-boundary
@@ -287,12 +290,15 @@ tmux session" liveness signal above now means a live tmux session for the worker
 **Decision:** A tower runs under a tower-settings profile that wires a deterministic PreToolUse
 command-guard over the tower's own orchestration command set (tmux relay/observe, `claude --worktree`
 worker launches *(amended at extension kickoff 2026-10-04: an operator's hand-launch; the tmux
-rung's worker launch is D-10's detached session)*, planwright scripts by resolved literal path),
+rung's worker launch is D-10's detached session)*, planwright scripts by resolved literal path
+*(amended at amendment 2026-12-26: not a wrapper call that names a command to run, D-21)*),
 reusing the
 `worker-permission-ergonomics` guard *pattern* but with a **distinct, tower-oriented safe set** — not
 a verbatim reuse of the worker set. The guard is allow-only; because it has no default-deny,
 deny-block *completeness* is the security floor (anything unmatched falls to the stochastic
-classifier). The deny block therefore covers not only the shell ops (merge, force-push in every
+classifier *(amended at amendment 2026-12-26: in auto mode; under the tower profile's own mode it
+reaches a permission prompt)*).
+The deny block therefore covers not only the shell ops (merge, force-push in every
 spelling — `--force`, `-f`, `--force-with-lease`, `+`-refspec — amend, squash, rebase, `gh pr merge`)
 but also **default-branch writes and local-`main` mutation** (`git push …:main`, `reset --hard`,
 `branch -f`, `update-ref`), the **equivalent GitHub MCP tool surface** (`merge_pull_request`,
@@ -803,3 +809,28 @@ profiles or a checkout's settings fails; a flagged rule in the user's home setti
 
 **Chosen because:** an exact path cannot be traversed and stops matching on upgrade, which fails
 closed to a prompt; the guard hooks cover the version-independent case safely.
+
+### D-21: The command guards leave the printed launch line unapproved (N, amendment 2026-12-26)
+
+**Decision:** Supersedes the approval half of D-5; its pin stands. The line
+`fleet-dispatch-env.sh --emit-launch` prints names the command it runs, so the worker and
+tower command guards do not approve it, and Claude Code's permission flow decides: under the worker
+and tower profiles that is a permission prompt, unless an allow rule the operator added matches the line, and under mission
+control's profile, which runs in auto mode, it is Claude Code's own safety check, which may approve
+the line without asking. The worker command guard makes one exception: it approves a line that
+matches a declared check command or a declared command step. Outside mission control's profile,
+which approves only the script calls it lists, they keep approving a trusted wrapper's calls that
+start with `--print`, `--check` or `--emit-launch`, which run nothing.
+
+**Alternatives considered:**
+- Approve the line when its command is `claude` with listed options. Rejected because: no
+  launching script needs the line approved, so a list of options is upkeep for no gain.
+- Approve it through an exact-path allow rule (D-20). Rejected because: the arguments change with
+  each launch, and a rule that leaves them open would approve any command handed to the wrapper.
+- Make mission control's sessions ask as well. Rejected because: it needs a guard change and a new
+  task, and the session would wait for the operator each time it tried the line (operator decision,
+  2026-12-26). Mission control starts workers with its own launcher.
+
+**Chosen because:** the pin does not depend on the approval. The scripts that launch workers run the
+wrapper themselves. The print rungs hand the line to a person to run in a terminal, and a worker or
+tower session that runs it is asked first.

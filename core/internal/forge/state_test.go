@@ -260,3 +260,70 @@ func TestABranchHeadIsReadThroughItsOwnRef(t *testing.T) {
 		}
 	}
 }
+
+// A file is read only at a commit and only by a plain path.
+func TestAFileIsReadOnlyByAPlainPath(t *testing.T) {
+	f := &fake{answers: map[string]string{"contents/config/x": "a\n"}}
+	g := NewGH(f.run)
+	if b, err := g.File(t.Context(), repo, "config/x", head7); err != nil || string(b) != "a\n" {
+		t.Errorf("%q, %v", b, err)
+	}
+	asked := len(f.sent)
+	for _, path := range []string{"", "/etc/passwd", "../x", "a//b", "a b", "-x", "config/x?ref=main"} {
+		if _, err := g.File(t.Context(), repo, path, head7); err == nil {
+			t.Errorf("path %q was asked about", path)
+		}
+		if _, err := g.CommitsTouching(t.Context(), repo, path, head7); err == nil {
+			t.Errorf("the commits of path %q were asked about", path)
+		}
+	}
+	if _, err := g.CommitsTouching(t.Context(), repo, "config/x", "main"); err == nil || len(f.sent) != asked {
+		t.Error("a name that is no commit was asked about")
+	}
+}
+
+func TestTheCommitsTouchingAFileAreReadNewestFirst(t *testing.T) {
+	f := &fake{answers: map[string]string{"commits?": `[{"sha":"` + head7 + `"}][{"sha":"` + sha + `"}]`}}
+	g := NewGH(f.run)
+	got, err := g.CommitsTouching(t.Context(), repo, "config/x", head7)
+	if err != nil || len(got) != 2 || got[0] != head7 || got[1] != sha {
+		t.Errorf("%q, %v", got, err)
+	}
+	if want := "api --paginate repos/acme/widgets/commits?per_page=100&path=config%2Fx&sha=" + head7; f.last().args != want {
+		t.Errorf("asked %q, want %q", f.last().args, want)
+	}
+	f.answers["commits?"] = `[{"sha":"main"}]`
+	if _, err := g.CommitsTouching(t.Context(), repo, "config/x", head7); err == nil {
+		t.Error("an answer naming no commit was read")
+	}
+}
+
+// A merge is who merged a pull request and when; an automated account's names
+// nobody, and one that is open or answers for another is no merge.
+func TestAMergeIsReadWithWhoMadeIt(t *testing.T) {
+	answer := func(who, kind, at string) string {
+		return `{"number":7,"merged":true,"merged_at":"` + at + `","merged_by":{"login":"` + who + `","type":"` + kind + `"},"base":{"ref":"main"}}`
+	}
+	const at = "2026-01-02T03:04:05Z"
+	for _, c := range []struct {
+		answer, by string
+		merged     bool
+	}{
+		{answer("octocat", "User", at), "octocat", true},
+		{answer("robot", "Bot", at), "", true},
+		{answer("robot[bot]", "User", at), "", true},
+		{`{"number":7,"merged":true,"merged_at":"` + at + `","merged_by":null,"base":{"ref":"main"}}`, "", true},
+		{answer("octocat", "User", "soon"), "", false},
+		{`{"number":7,"merged":false,"merged_at":null,"base":{"ref":"main"}}`, "", false},
+	} {
+		f := &fake{answers: map[string]string{"pulls/7": c.answer}}
+		m, ok, err := NewGH(f.run).MergeOf(t.Context(), repo, "7")
+		if err != nil || ok != c.merged || m.By != c.by || ok && (m.Base != "main" || m.At.Format(time.RFC3339) != at) {
+			t.Errorf("%s: read %+v, %v, %v", c.answer, m, ok, err)
+		}
+	}
+	f := &fake{answers: map[string]string{"pulls/8": answer("octocat", "User", at)}}
+	if _, _, err := NewGH(f.run).MergeOf(t.Context(), repo, "8"); err == nil {
+		t.Error("an answer for another pull request was read")
+	}
+}

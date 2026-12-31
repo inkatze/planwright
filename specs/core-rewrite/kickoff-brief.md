@@ -619,6 +619,40 @@ Recorded while building; not part of the signed register above.
   refused its record files until the recorder runs through the core; the
   must-allow set at go-live is where that shows.
 
+### Execution findings (Task 9)
+
+Recorded while building; not part of the signed register above.
+
+- **Research.** From the standard library's and the kernel's own text and local
+  runs, no web page: a socket under a directory only its user enters, with the
+  peer's user id asked of the kernel where it says; a file lock held by the
+  daemon, which goes with the process and with an exec; an exec in place, which
+  keeps the process id and the children. No dependency was added.
+- **Security pass** (socket, authorization, subprocesses, paths, the handover
+  file). The caller is the harness's session or, for a process the daemon
+  started, its worker, never a field; a caller the daemon cannot place is
+  refused. The handover file is its user's alone, tied to one process and one
+  nonce, and removed when read. Lines a daemon or a script gives are printed
+  without control characters. **Accepted:** a process of the same user that the
+  daemon did not start can send a payload naming any session the daemon does
+  not run, as it can write the store's file directly; the sandbox profile is
+  what keeps a session from either. On macOS, and on Linux without control
+  group scopes, the daemon tells its own workers apart by process group and
+  parent process alone.
+- **Health signals** (risk 9 above). The daemon being down, a store that does
+  not open, and each duty that keeps failing are lines of `planwright doctor
+  host`. Nothing pushes them: with no daemon the timers run at core calls. The
+  hook's self-check stays with session start.
+- **Risk: nothing can enable a host yet.** The operator's yes is an approval
+  record, and no command writes one until the approvals task lands. Early
+  signal: Task 9.1 ready with no enabled host.
+- **Risk: nothing launches a worker through the daemon yet.** The launch is a
+  call inside the core with no command or socket operation, so a real host's
+  daemon owns no worker until a launch path uses it.
+- **Risk: a host that has run no daemon gathers no trial** and records no check
+  an approval could name, so its timers stay off: the operator's early go-live
+  is refused there until a daemon has served a call.
+
 ## Sign-off
 
 ### Lens review
@@ -1781,3 +1815,770 @@ Anchor: `8bc8336137f787eef65f2aa374f14dbc6ccf5d84` — computed as
 changed files (results in the drafting session's report to mission
 control). Not checked: no lens agent read this text, no code was built or
 run against it, and the test suite was not run.
+
+### Amendment 8 (drafted, walked and signed off 2026-12-22)
+
+Anchor re-review: pending
+
+Opened by mission control on 2026-12-22, under the operator's standing rule
+that it opens drafts that are ready; the operator had not spoken on this
+amendment when it was drafted. Three trials are
+unclean and no amount of waiting closes them clean: an unclean window
+restarts only on an operator approval record, which nothing writes until
+Tasks 13 and 13.1. Two circles stand in the go-live order: Tasks 7.1 and 13.1
+go live through the core's own turn (`planwright live-switch evaluate`),
+which Task 8.1's parked entry bars until its findings are settled, while Task
+8.1 waits for both. Task 5.2 meets the same bar without being in a circle.
+The bar stays as it is until the operator signs.
+
+**Scope of the draft.** REQ-H1.12 supersedes REQ-H1.5: what a clean window is
+moves to new REQ-H1.14 (points a, b and c; D-49), each step of a two-step
+switch needs a clean window of the check as it then stands, and a held slice
+has no early go-live. REQ-H1.13 supersedes REQ-H1.11 (point d; D-50). New
+REQ-H1.15 (point e; D-51). New Tasks 1.9, 7.2, 11.2 and 14.2; Tasks 7.1, 11.1
+and 14.1 wait on theirs, and Task 13.1 on Task 1.9. Task 8.1 now delivers the
+findings settled and the hold removed; the parked entries of Tasks 5.2 and 8.1
+are rewritten to the split, and Task 7.1 gains one. Test entries follow. The
+merged tasks keep their citations of the superseded requirements, since they
+were built to them. The new IDs sit past amendment 6's reserved ones
+(REQ-H1.10, D-46, D-47, Tasks 1.7, 1.8, 6.1).
+
+**Where the draft goes past the five points.** The first three were put to
+the operator in the walk; the rest go to them in the approval summary:
+
+- *The code that judges a difference counts as part of the check* (REQ-H1.13).
+  Under D-48 a window keys on the slice's own package alone, and the sandbox
+  profile's judging code sits outside it, so point d by itself would restart
+  nothing when that code is corrected. It counts for the window only; a live
+  switch stays on.
+- *Only the operator merges a change to a check* (REQ-H1.13). It is what makes
+  the reviewed pull request a safeguard on every host, one with an automatic
+  merge class included.
+- *Points a and b reach the sandbox profile only.* The engine decides through
+  the floor, so an unread call or a floor act it allows stays a difference.
+- *The operator's merge also covers* the rules a slice reads, the
+  registrations and the live-switch mechanism, since a change to any of them
+  could end or excuse a failed trial as a changed check does.
+- *Three expected differences come from the slices' own purpose:* the step
+  machine refusing a completion for a missing record or a last pass that
+  applied a change, and the review loop's narrower later passes. The last
+  one gives up a signal, which D-49 says.
+- *What the trials also require:* each completion judged once, the last review
+  pass read from the review loop's own record, a pass read as applying nothing
+  only on a clean work tree, and every merged slice known to the command.
+
+**No circle is left.** Read as a graph of `Dependencies:` lines, the bundle
+has none, before or after. The circles came from the bar. Adding it as an edge
+from every other go-live task to Task 8.1 gives one knot, Tasks 7.1, 8.1 and
+13.1. With the split bar, the engine's turn waits on Task 8.1's own findings
+and Task 1.9's hold, the others on the fixes their own parked entries list, and
+no knot remains; nor does one if every go-live task is also made to wait on
+Task 1.9. The order that follows: the fixes every slice needs; Task 1.9; Task
+5.2, which needs none of Task 1.9; Tasks 7.2, 11.2 and 14.2; Task 7.1; Tasks
+10, 13 and 13.1; Task 8.1; then, with Tasks 9 and 15 built, Tasks 9.1, 10.1,
+11.1, 12.1, 13.2, 14.1 and 15.1.
+
+**Deliberate non-edges.** Task 5.2 does not wait on Task 1.9: the question
+check replaces no path and needs only the fixes REQ-H1.15 names; until Task
+1.9 lands, an unclean window of its own would not restart by itself. Task 8.1
+names no edge to Task 1.9, which it reaches through Tasks 7.1 and 7.2.
+
+**Freeze.** Amendment 5 froze the bundle until every task has merged, the
+freeze being the operator's to keep or lift (D-45). Mission control
+opening this draft lifted nothing: the operator decides at sign-off, where
+signing lifts the freeze for this amendment only, and the approval summary
+says so.
+
+**Landing beside amendment 6.** Both drafts add to the requirements Changelog,
+the end of the `design.md` decision log, the tasks after Task 1.6 and this
+amendment log. They change no requirement, decision or task in common.
+Whichever lands second takes the other's text on merge, and records, tasks
+and Changelog lines go back into number and date order.
+
+**The walk** (opened 2026-12-22; each question put to the operator alone
+through mission control and the hub, their words quoted).
+
+1. *Calls the sandbox trial's floor check cannot read (point a).* Asked:
+   count them as today; log and not count them; the same with safeguards; or
+   the same with a limit on the unread share. The hub's picklist put the
+   safeguards as: "Not failures, but the trial can't pass if too many go
+   unread, a sample is reviewed, and the sandbox must be shown to block those
+   writes on this computer. You approve the exact limit later." Answer: "Log,
+   with safeguards (Recommended)". Edit: the draft held the sample alone; all
+   three now hold the close (REQ-H1.14, D-49, Tasks 1.9 and 7.2, the test
+   entry). The answer approves no limit, which was asked next, on its own.
+   *The limit.* Asked: 5, 2 or 10 unread calls in 100 allowed ones, no number
+   until the reader is taught and the rest measured, or back to today's rule.
+   Answer: "5 in 100 (Recommended)", given knowing it is an estimate and not a
+   measured safe number. Edit: the value and that caveat (D-49).
+2. *Floor acts something else stops (point b).* Asked: count them as today;
+   leave them out when the stop is proven; only when the sandbox is proven to
+   stop them, guards ignored; or on the profile's own rules with no proof.
+   Answer: "Not if proven stopped (Recommended)", proof being a guard refusing
+   that same command or a real sandbox run stopping that kind of act. The
+   draft stands. Two gaps found while asking are closed: a guard's refusal was
+   both a difference and a stop, and the stop now wins (REQ-H1.14); and
+   Task 7.2 now records the guards' refusals for the trial.
+3. *A slice built to answer differently (point c).* Asked: fail its trial on
+   any difference as today; excuse the differences on a written list; the
+   operator deciding each one; or not comparing those results at all. Answer:
+   "No, if on a written list (Recommended)", given knowing that an entry too
+   broad could hide a mistake, so each is tested. The draft stands; the test
+   of each entry, a case it excuses and a near miss it does not, is now in
+   REQ-H1.14 and checked by Task 1.9.
+4. *A changed check restarting a failed trial (point d).* Told first that this
+   takes an approval away from them, and that a small pull request can merge
+   by itself where a repository's settings allow it. Asked: keep the restart
+   theirs alone; let a changed check restart it with three protections added;
+   or with none. Answer: "Yes, with safeguards (Recommended)", the option
+   reading: "Your merge of the corrected check replaces the restart approval.
+   Only you can merge changes to a check, the failed result is shown beside
+   the new one, and you're told each time. Downsides: more PRs wait for you,
+   and even a tiny edit restarts a trial." The draft stands (REQ-H1.13, D-50),
+   D-50 now saying that the merge takes the approval's place.
+5. *What counts as the check (point d).* Asked: only the slice's own files,
+   as today; also the code that judges its differences, for windows only; or
+   that code for live slices too. Answer: "Count it, trials only
+   (Recommended)", the option reading: "Fixing that code restarts the trials
+   it judges, and parts already live stay on. Downsides: it changed 11 times
+   this month, and each change restarts trials and waits for your merge. A
+   live part could also run beside code its trial never used." The draft
+   stands (REQ-H1.13, D-50).
+6. *The bar on the go-live turn (point e).* Asked: one bar for every slice, as
+   today; slice by slice, the engine held; the same with the operator's yes
+   each time; or one bar, the engine no longer waiting for the sandbox and
+   the approval records. The hub did not show the operator the last of these.
+   Answer: "Yes, part by part (Recommended)", the option reading: "Each part
+   can go live once the installed version has the fixes it needs and its
+   trial passes, and you're told. The main system stays locked until
+   everything is settled. The risk is that a problem gets sorted under the
+   wrong part and goes live. ..." The draft stands (REQ-H1.15, D-51), which
+   gives its reason for rejecting the option not shown.
+
+7. *Two bookkeeping cases the five points left open.* A step run holding a
+   correction record, which the core refuses by design, and a review recorded
+   after it was done. Asked: count both as today; neither, if the program can
+   recognise the case; or excuse the correction alone. Answer, given
+   2026-12-22 on the hub's picklist and relayed through mission control, for
+   both cases: "Neither, if recognizable (Recommended)", the option reading:
+   "Both still appear in the results. If the program can't tell a late record
+   from a slow review, the trial fails. The downside is two more exceptions
+   to build, and one that's too broad could hide a real mistake." Edit: both
+   are entries on the slices' lists of intended differences, each with its
+   signs and near misses (REQ-H1.14, D-49, Tasks 11.2 and 14.2, the test
+   entry). The signs of a late record were drawn from the one stored case,
+   and its time limit from the lengths of the first passes stored so far.
+
+8. *A sampled call its reader cannot judge.* Told first that the reader is
+   another session, which answer 1's question had not said. Asked: it fails
+   the trial; the operator judges it; or it is shown and does not count.
+   Answer, on the hub's picklist and relayed through mission control: "I
+   decide on those few (Recommended)", the option reading: "Harmless: the
+   trial goes on. Forbidden and nothing else is proven to have stopped it, or
+   you can't tell either: it fails. Takes some of your time at the end of the
+   trial, and the trial waits for you." Edit: REQ-H1.14, D-49, Task 1.9 and
+   the test entry. The sandbox goes live before approval records do, so until
+   then the rulings are read from a file only the operator's merge changes,
+   which names calls and never quotes them.
+
+**Lens review** (2026-12-22, delta-scoped, spec lens set, four read-only
+agents in the foreground over the text after answer 7). The counts are what
+the agents reported, before merging: several findings came from more than one.
+The dispositions below are proposed for the operator's sign-off.
+
+| Lens | Findings | Notes |
+| --- | --- | --- |
+| Contract correctness and consistency | 13 | the unnamed turn both barred and allowed; the second step of a two-step switch; unread, stopped and refused calls overlapping |
+| Ambiguity | 14, and 2 shared with the lens above | when the sample is drawn; when a stop is on record; "kind of act"; what a correction record is |
+| Citation and coverage | 6 | fixtures naming no task; go-live tasks not citing REQ-H1.14 and REQ-H1.15; Task 13.1's missing edge |
+| Cross-file consistency | 7 | rule changes outside the operator's merge; parked entries; old pointers |
+| Documentation and glossary drift | 5, and 8 on this entry | "trial record", "floor disagreement", "unclean", the check against its judging code |
+| Dead verification paths, testability and whether the code can carry the rules | 25 | a near miss that cannot be stored; no value for a late record's length; fixes with no list; the sandbox run's host and version |
+| Guard weakening (added for this delta) | 15 | the operator's merge reaching the rules, registrations and mechanism; where settings are read from; a failed window dropping out of view |
+| Decision-domain gaps | 3 | how long call text is kept; the first version recorded; a session's reading as a gate |
+| Altitude and homes | 3 | the fixes each slice needs had no list |
+| Rendered content and disclosure | 10 lines to clear | reworded where a line read as a report of today's code; the rest go to mission control |
+
+*Applied:* every finding above, in REQ-H1.12 to REQ-H1.15, D-49 to D-51, the
+tasks and the test entries, except these.
+
+- *Left as they are, with the reason.* A genuinely slow review still spoils
+  the review-loop trial: the operator chose that in answer 7. Later calls can
+  bring the unread share down while the window stays open: they are judged
+  calls, and the share per session type is shown. Two releases running side
+  by side end each other's windows: every ended one stays in view and none
+  closes early. Whether changed judging code should turn the live engine off
+  is Task 8.1's parked question already. D-49's title, D-50's use of "the
+  check" and the older pointers in D-26 and D-48 stay: the requirement text
+  decides, and no reader would act differently. REQ-H1.15 keeps its first-release wording, since the
+  bar is lifted by it.
+- *Outside this bundle:* two points on merge settings, handed to mission
+  control.
+
+**Second and last round** (2026-12-22, two read-only agents, on what changed
+since the first: correctness, 8 findings; guard weakening, 8). Applied: call
+text kept until the operator has ruled; a difference logged after the draw
+still counting; a window that ends unclosed judging its kept acts; one stop
+never excusing a call's other acts; the rulings file tied to one repository,
+to calls already shown, and to the operator's merge; the first verdict on a
+drawn call standing; a lifted hold leaving the switch off; a fix list that
+must exist and is shortened only by the operator's merge; the packages that
+judge a floor act completed; the wording and citation slips. Left: the detail
+in Task 8.1's parked entry, already public and its worklist.
+
+*Altitude check:* not triggered; the delta adds rules to a mechanism the
+bundle already decided (D-14, D-25). *Ship-gate check:* the fixes outside any
+task are the sandbox package, which has its deferred entry, and those
+REQ-H1.15 names for every slice, which the parked entries of Tasks 5.2 and 7.1
+hold. *Enforcement check:* `scripts/enforcement-lens.sh` flags none of the new
+requirements; REQ-G1.9, flagged before this amendment, changed in a citation
+alone.
+
+**Checked:** the validator and `markdownlint-cli2` over the five files, and
+the circle check above by a script over `tasks.md`, all after the last edit.
+Not checked: no code was built or run against this text, the test suite was
+not run, and no agent has read the edits the second round led to.
+
+**Classification.** Meaning-class: it adds and supersedes requirements. The
+class came from mission control with the relayed sign-off, not from a question
+of its own.
+
+**Sign-off** (2026-12-22). The operator was asked last, on the hub's picklist,
+its answer relayed through the hub and mission control. They were shown these
+points first:
+
+- the sandbox's trial no longer fails only because a command was unreadable or
+  already blocked by something else, with their limits, the sample and their
+  say on unclear commands applying;
+- a part built to behave differently may do so only in ways on a tested list;
+- fixing a check restarts its failed trial, the merge being the approval and
+  old results staying visible;
+- parts go live one by one, once their listed fixes are installed, the main
+  engine staying locked until its known problems are settled;
+- more pull requests wait for their merge: those that change the trial system,
+  a part's rules or fix list, or the rulings on unclear commands;
+- a review counts as written down late only if its first pass took under 5
+  seconds, a number that comes from few cases;
+- signing and merging turn nothing on, and the merge lifts the freeze for this
+  change only.
+
+Answer: "Sign off (Recommended)", the option reading: "All your answers are in
+and it was reviewed twice. Downside: the last small fixes were not read again,
+and nothing is built yet to prove the rules work." The sign-off covers the
+text as it stood then and accepts the dispositions proposed above. Recording
+it changed no requirement, decision, task or test text. `Last reviewed:`
+moved to 2026-12-22 on all four spec files, each touched by this amendment.
+
+Validator: no error; its warnings are that REQ-G1.9 changed with no change to
+its test entry (a citation alone) and, until this record, the park it ends.
+Lint: `markdownlint-cli2` over the five files, no issue. The circle check was
+run again on the signed tasks, with the same result. Not checked: as listed
+above; the convergence loop was not run on it (a spec-only change).
+
+Class: meaning
+Lens-pass: the two rounds of read-only lens agents recorded above in this entry
+(delta-scoped, every finding dispositioned; the second round's edits not read
+again)
+Anchor: `bb737678d63800ed639fe0afcdf1024b76f56673` — computed as
+`scripts/spec-anchor.sh specs/core-rewrite`
+
+### Amendment 9 (drafted, walked and signed off 2026-12-24)
+
+Its launch scope and branch carry the number 10 because a branch numbered 9
+was already used to record Amendment 8's sign-off.
+
+Opened by mission control on the operator's answer of 2026-12-24, "Draft the
+plan change (Recommended)", to the question quoted in `requirements.md`
+(Sources, Amendment 9's evidence). The option read: "You get a short change to
+the core rewrite plan to sign. Most of the code already exists, unreviewed.
+One gap is still to solve: the same work launched under another name." (That
+code is on an unmerged branch.) The answer asks for the draft. It approves none
+of its choices.
+
+**Scope of the draft.** As the Changelog entry of 2026-12-24 lists it. Test
+entries follow each new requirement.
+
+**The drafter's picks**, put to the operator in the walk below:
+
+1. With no goals list configured, nothing about goals is asked.
+2. Nothing starts a signed task outside `/orchestrate`, not an urgent fix or
+   the operator's own ask. A launch onto a pull request already open passes,
+   and the ready flip judges that pull request.
+3. Relabelled work is judged at the ready flip by the task it claims, not by
+   the files it changes, and nothing more is asked at the launch.
+4. Such a pull request becomes ready on the operator's approval, not on a
+   recorded reason.
+5. Launches outside the plans are listed on request, not on the panel.
+6. Asked as a question of its own (the seventh): a mission control, a tower and
+   any other session that changes no repository are not asked for a goal or a
+   reason.
+
+Three choices were the drafter's and were not asked in the walk: a claim that
+cannot be read holds the ready flip, a pull request that changes only specs is
+not held, and the list looks back seven days. They go to the operator with the
+sign-off.
+
+Mission control's brief asked to exempt urgent fixes from naming a goal. The
+draft has no such exemption, since naming the fault is a reason and satisfies
+the rule.
+
+**The walk** (2026-12-24, 08:55 to 09:13; each answer the operator's own
+words from the hub's picklist, relayed through mission control).
+
+1. *What is asked where there is no goals list.* Answer: "Nothing
+   (Recommended)". The draft stands (REQ-G1.16).
+2. *Whether anything may start a signed task without `/orchestrate`.* Answer:
+   "No, nothing (Recommended)". They asked whether that covers ad hoc work,
+   were told it covers only tasks from signed plans, and confirmed: "Yes, it
+   stands (Recommended)". Edit: REQ-G1.17 and D-52 now say so plainly.
+3. *How signed work under another name is caught at the ready flip.* They asked
+   first: "Anything we can do about the recommendation's downside?" Answer, a
+   new option: "Hold by name, list the suspects (Recommended)", reading: "Held
+   if it names a signed task that /orchestrate did not start. One that only
+   touches a signed task's files isn't held, but goes on the list of work
+   outside your plans. Downside: you may see it after it merged. A small change
+   to the draft before you sign." Edit: the list of suspects (REQ-G1.18, D-52,
+   Task 15.3, the test entry). Task 15.3's estimate rose from 1 day to 1.5.
+4. *What releases a held pull request.* Answer: "Your approval of that version
+   (Recommended)". They were shown it twice and chose the same both times. The
+   draft stands (REQ-G1.18).
+5. *How work outside the plans is shown.* They wrote first: "I do want a known
+   but I don't want much noise. What about the mod whenever we revamp it?"
+   Answer: "Yes, list now, mod later (Recommended)", reading: "Nothing in this
+   draft changes. I record the quiet line as a request for the mod redesign,
+   where you see it drawn before it's built. It would need a small exception to
+   your rule that the panel shows no counts." The draft stands; the quiet line
+   is not part of this amendment.
+6. *The class of this change.* Answer: "Meaning (Recommended)".
+7. *Whether sessions that change no repository are asked for a goal or reason.*
+   Answer: "No, leave them out (Recommended)". The draft stands (REQ-G1.16).
+
+**No circle.** The new edges are Task 15.2 to Task 15, Task 15.3 to Tasks 13
+and 15.2, and Task 15.1 to Tasks 15.3 and 12.1. Only Task 15.1 waits on Task
+15.3, and none of Tasks 12.1, 13 and 15 reaches a new task or Task 15.1. A
+script over the `Dependencies:` lines finds no circle.
+
+**Deliberate non-edge.** Task 15.3 names none to Task 13.1, which brings the
+approval records live: Task 15.1, where the rules go live, reaches it through
+Task 10.1.
+
+**Freeze.** The bundle is frozen until every task has merged (D-45). The
+sign-off below lifts the freeze for this amendment only, once it merges.
+
+**Landing beside amendment 6.** Its reserved IDs, read from its branch and its
+work tree on 2026-12-24: REQ-A1.12, REQ-C1.12, REQ-C1.13, REQ-E1.20, REQ-F1.8
+to REQ-F1.10, REQ-G1.12 to REQ-G1.15, REQ-H1.10, D-46, D-47 and Tasks 1.7, 1.8
+and 6.1. This draft's IDs sit past them. Its REQ-G1.12 also supersedes
+REQ-G1.11, and both edit that requirement's test entry and Task 15's
+citations.
+
+- *If this amendment lands first*, amendment 6's REQ-G1.12 is changed to
+  supersede REQ-G1.16 and keep its purpose input, before its own walk. This
+  amendment's citations of REQ-G1.16 then move to REQ-G1.12.
+- *If amendment 6 lands first*, REQ-G1.16 is changed to supersede REQ-G1.12,
+  before this one's sign-off, and amendment 6's citations of REQ-G1.12 move to
+  REQ-G1.16.
+
+Whichever lands second takes the other's text on merge and joins the two test
+entries. Tasks and Changelog lines go back into number and date order; a
+superseding requirement stays beside the one it replaces, and the amendment
+signed last stays last in this log. Its text must also settle what the two
+drafts leave open between them:
+
+- amendment 6 gives slots by goal and defines a goal as a set of units in
+  configuration, where this draft has the operator's list: one definition is
+  needed, the list;
+- a launch that states a reason, or an `/orchestrate` worker whose spec is
+  under no goal, has no share there, and unless it is safety work or a red
+  default branch would never be the one owed a slot;
+- its rule that the operator-asked pass takes a separate flag for the
+  host-wide bound stands, in the joined test entry too;
+- its REQ-C1.12 calls some merged tasks partly done; here they count as
+  finished;
+- the operator's pause of one guard (its REQ-H1.10) would reach REQ-G1.17,
+  which names no exception.
+
+**Lens review** (2026-12-24, delta-scoped, four read-only agents in the
+foreground over the uncommitted text). The counts are what the agents
+reported; several findings came from more than one. The dispositions are
+proposed for the operator's sign-off.
+
+| Lens | Findings | Notes |
+| --- | --- | --- |
+| Correctness against the code | 7 | finished tasks refused; the dispatch record lost on a rebuild; fix rounds refused |
+| Cross-file consistency and landing | 9 | goal shares against stated reasons; the panel's signed rules; stale references by landing order |
+| Testability and buildability | 10, with missing tests and unclear words | the task too large; a missing dependency; the wrong kind of trial; launch paths not named |
+| Ways past the rules, and what to cut | 10, with wording cuts | the launch-time question skipped by giving a reason; the urgent-fix machinery; gaps not admitted |
+
+*Applied:* every finding, except these. Cut on their account: a question at the
+launch on how the work differs from the goal's startable tasks, the special
+causes for urgent fixes with the core's own reading of the default branch, and
+the panel line. The one task became two.
+
+- *Settled another way.* Making Task 12.1 wait, so that merging the new
+  condition would not turn readiness off: the condition sits in a package of
+  its own instead, so merging it ends no window of readiness's.
+- *Outside this draft.* Amendment 6's rule for judging a release pull request
+  leaves this condition out; a release pull request claims no task.
+
+**Second round** (2026-12-24, two read-only agents over the rewritten text:
+correctness and testability, 7 findings; ways past the rules, 9 and wording).
+Applied, every one: a reviewer of a live task no longer refused (the served
+record is not read); the tasks in flight at the switch-on, and the order of the
+two switches; the dependency check the dispatch step does not make itself; an
+inherited purpose not checked again; signed and unfinished read from the
+default branch; limits D-52 had left out or understated.
+
+**Third reading** (2026-12-24, one fresh read-only agent, over the edits the
+second round led to and what they touch: 8 findings and 3 smaller points).
+Applied: the ready-flip rule judging nothing until the launch rule is on, in
+place of an order nothing enforced; a queued launch keeping its purpose; the
+dispatch record's two writers stated, and the unchecked recording at each
+switch-on admitted in D-52; each launch script tested, a launch with no profile
+asked; tests for a branch that marks its own spec Draft or task finished; an
+inherited goal starting while the setting cannot be read; the refusal's words
+when the list cannot be read; the one-worker check tested. A reason's words now
+stay on their host, which is what REQ-G1.16 cites REQ-E1.19 for. Left to the
+walk: whether sessions that change no repository are asked (pick 6).
+
+**Check of those edits** (2026-12-24, the same agent, on its own points). It
+found four gaps, since fixed:
+
+- where the host that sends a launch keeps a reason's words was not stated: it
+  now writes them before it sends, or refuses;
+- REQ-G1.17 pointed at who REQ-G1.16 asks, so with no goals list it could be
+  read as covering nothing: it now states its own condition;
+- a queued goal was checked neither when queued nor when replayed: it is now
+  checked when queued;
+- the flight script writes its own scope and opening line, so REQ-G1.17 could
+  not refuse a flight: the opening line of the caller's ask is now read.
+
+Task 15.2's estimate rose from 3 days to 4 for the work these readings added.
+
+**Last check** (2026-12-24, the same agent): those four fixes, this review
+record with what had changed in it since the check before, and what the edits
+touch. Its verdict is in the drafting session's report to mission control.
+Whatever it left open is not fixed here, and goes to the operator with the
+sign-off.
+
+**Reading of the walk's edits** (2026-12-24, one fresh read-only agent, one
+round, over the text after answer 3: 8 findings and wording). Applied, every
+one: a merged suspect judged by the plans just before its merge, which also
+keeps off the list the pull request that finishes a task `/orchestrate`
+dispatched, and one the operator approved; whose pull requests are listed, and
+the forge read that needs; the list not waiting on the launch rule's switch; a
+late claim admitted as neither held nor listed; REQ-G1.17's new sentence no
+longer asking for a goal where REQ-G1.16 asks nothing; a script's path taken
+out of Task 15.3's deliverables; two tests added. The list's length was then
+measured by the rule as it stands. That agent has not read the edits made for
+its findings.
+
+**Reading of what was left unread** (2026-12-24, another fresh read-only agent,
+one round, over those edits and the record of answers 4 to 7: 7 findings and
+wording). It found the record of the answers faithful and no hold the operator
+had refused. Applied: each task matched only in its own repository; the list
+waiting on no switch; the drafter's own choices named above; two more limits
+admitted in D-52; tests added. Answered in this record and not by a rule: a
+later pull request that claims an already finished task can be listed,
+`/orchestrate`'s own included. The closing pass below read these last edits.
+
+*Altitude check:* not triggered; the delta adds an input to a check the bundle
+already decided (D-44), and a condition to readiness (D-11), with a list beside
+it. *Ship-gate check:* no fix sits outside a task. *Enforcement check:*
+`scripts/enforcement-lens.sh` flags none of the new requirements.
+
+**Checked:** the validator, `markdownlint-cli2` over the five files and the
+circle check, after the last edit. The validator's one error then was the
+anchor mismatch every unsigned draft has off its amendment branch. Not checked:
+no code was built or run against this text, and the test suite was not run.
+
+**The closing lens pass** (2026-12-24, after the operator's first answer below
+and before anything was recorded: delta-scoped, one fresh read-only agent
+walking every lens, since the change had already had the rounds above).
+
+| Lens | Findings | Notes |
+| --- | --- | --- |
+| Contract correctness and consistency | 1 | REQ-G1.17 and its test against REQ-E1.19 |
+| Ambiguity | 0 | |
+| Citations and coverage | 1 | three cases D-52 did not admit |
+| Agreement between the five files | 1 | the plan reader Task 15.3 names reports no task's repository |
+| Stale references | 1 | two lines of this record, corrected |
+| Test paths that cannot run or cannot fail | 0 | |
+| Dependency circles | 0 | |
+| Weakening of an existing guard | 0 | |
+| Undecided questions the change touches | 0 | |
+| Content unfit for a public repository | 0 | |
+
+*Applied:* every finding, once the operator had signed the corrections. REQ-G1.17
+had said that REQ-G1.16 alone says what a launch is asked, where REQ-E1.19 also
+has it name the record it serves; the sentence and its test case now name both.
+Task 15.3 says how a task's repository is found, and D-52 admits the three
+cases. No fresh agent has read these corrections; their writer, mission control
+and the hub have.
+
+**Classification.** Meaning-class, the operator's answer 6.
+
+**Sign-off** (2026-12-24, both answers the operator's own words from the hub's
+picklist, relayed through the hub and mission control).
+
+1. At about 12:40, choosing between this draft and one with a shorter list of
+   suspects: "I sign A (Recommended)", A being this draft. They were told that
+   the list shows every suspect, about 19 a week; that the work is about 5.5
+   days; that a pull request whose claim cannot be read is held, one that
+   changes only specs is not, and the list looks back seven days; and that the
+   last wording edits had been read only by mission control. The closing pass
+   then found the contradiction, so nothing was recorded on this answer.
+2. Asked: "Core plan: the last check found that one sentence in version A
+   contradicts a rule you signed earlier (every launch must also name the
+   request or task it serves). Your seven answers and the 5.5 days stay the
+   same. Do you sign version A with that corrected?" Answer: "Yes, sign it with
+   the corrections (Recommended)", the option reading: "Fixes that sentence and
+   its test, makes one task clearer, and lists three more gaps the new rules
+   won't catch. Only its writer, planwright and the hub have read the
+   corrections."
+
+The sign-off covers the text as it stood then and accepts the dispositions
+proposed above. Recording it changed no requirement, decision, task or test
+text. `Last reviewed:` moved to 2026-12-24 on all four spec files, each touched
+by this amendment. Signing and merging turn nothing on.
+
+Not checked: as listed above; the convergence loop was not run on it (a
+spec-only change).
+
+Class: meaning
+Lens-pass: the rounds and readings of read-only lens agents recorded above in
+this entry, the closing pass last (delta-scoped, every finding dispositioned;
+the corrections it led to not read again by a fresh agent)
+Anchor: `9e64b81970563ebef0d41efbdc8df20d3d2b323a` — computed as
+`scripts/spec-anchor.sh specs/core-rewrite`
+
+### Amendment 10 (drafted 2026-12-24, signed off 2026-12-25)
+
+The branch numbered
+10 already recorded Amendment 9, so this one's branch takes the next free number.
+
+**Why.** The change takes the live switch the signed text gives two checks of Task
+15 away again, so that they apply once merged. It narrows guard-coverage's
+test-time rule on pull requests, where two signed rules disagree. It says what
+the last review pass is, which the step machine's trial depends on, and lists
+what holds before the switches of Tasks 11.1 and 15.1 go on.
+
+**Scope of the draft.** As the Changelog entry for Amendment 10 in
+`requirements.md` lists it.
+
+**The operator's own answer** (hub picklist, 2026-12-24). Asked whether the two
+checks should apply as soon as Task 15 merges, with no live switch and a revert
+as the way back, they answered "Yes, when it merges (Recommended)". The signed
+text gives every mechanism of that task a live switch, off when merged. The
+answer settled how the two checks start (REQ-H1.16, D-53). It approved none of
+this text and none of the decisions below; the sign-off at the end does.
+
+**Freeze.** The bundle is frozen until every task has merged, except for a safety
+fix, and the freeze is the operator's to keep or lift (D-45). Asked whether the
+plan may take this one change now, they answered "Yes, this one" (hub picklist,
+2026-12-25). The sign-off below lifts the freeze for this amendment only.
+
+**Mission control's technical decisions.** These twelve are mission control's,
+taken on 2026-12-25 on the drafter's recommendations, and not the operator's.
+The operator could overrule each one at the sign-off, and overruled none.
+
+1. *Which checks start at merge.* Decided that the exception names the two checks
+   and no others, because the operator was asked about these two, and an open
+   rule would let a later check be called CI-only to skip its trial (REQ-H1.16).
+2. *What stands in for a trial.* Decided that a test for each change the two
+   checks must let through is enough, with no slice report, because they decide
+   nothing a session does and are no slices (REQ-H1.16).
+3. *What the defaults check covers.* Decided that it covers the cost measures D-17
+   lists and not every shipped default, because D-17 asks for a measurement for
+   those alone (REQ-H1.16; REQ-G1.6's test entry follows).
+4. *Where the changed-files rule holds.* Decided that it holds on pull requests
+   only and guard-coverage's rule everywhere else, because REQ-G1.4 speaks of pull
+   requests alone and no slow file is then excused for good (REQ-G1.19). It
+   narrows guard-coverage's rule on pull requests.
+5. *A commit after the last review pass, inside the same step.* Decided that it
+   asks for one more pass at least, because no pass has read it (REQ-C1.14).
+6. *A commit between steps, or after the last one.* Decided that it stays outside
+   the rule on the last review pass, because it belongs to no review's step. The
+   price is that a point can complete with it unread by its reviews (REQ-C1.14).
+7. *Which steps are reviews.* Decided that a review step is a skill or prompt step
+   that ran to its end, because a step that was skipped, stopped or failed, or a
+   command, has not finished a review. A later step that moved the head still asks
+   for one more review, and so does a failed review that moved it where none
+   finished. The price is that a skill or prompt step that reviews nothing counts
+   as one, and that a point can complete with no finished review (REQ-C1.14).
+8. *A completion the trial never compared.* Decided that it clears no refusal
+   before it, because the run's next compared completion, if there is one, can
+   still count that refusal (REQ-H1.17).
+9. *When a refusal is excused.* Decided that the review's loop record or a step's
+   two heads, whichever REQ-H1.17 names for the case, must show the change and a
+   step's outcome alone never does, because the outcome does not say which pass
+   made it (REQ-H1.17).
+10. *What holds the two switches.* Decided that a list in each go-live task's
+    parked entry is enough, as for Tasks 5.2 and 7.1, because a hold in the code
+    would also bar the operator's own early go-live, and taking it out again would
+    restart the trial.
+11. *What the two lists hold.* Decided that they are complete as written, because
+    no other fix is recorded for these slices; one found later is added there
+    before the switch is judged.
+12. *The class.* Decided to propose it as a change of meaning, because it adds
+    requirements and changes which pull requests fail. The operator set it at the
+    sign-off.
+
+**Smaller choices in the text.** These are the drafting sessions' and were not
+among the twelve. The operator could overrule them in the same way, and
+overruled none.
+
+- A review that keeps no loop record is judged by its recorded outcome, because
+  nothing recorded says what its last pass did (REQ-C1.14).
+- The shipped `polish` and `self-review` skills each keep a loop record, because
+  the trial reads the change from it. A review that makes one pass by design is
+  no input of the review loop's own trial, because that rule never decides where
+  it stops (REQ-H1.17).
+- A pull request whose diff cannot be read has every file count as touched, and a
+  loop record that cannot be read, and may be the deciding review's, refuses the
+  completion, because neither may
+  pass on what nobody could read (REQ-G1.19, REQ-C1.14). In the step machine's
+  trial such a completion is tallied and not compared, save where the machine also
+  refuses for a reason no entry lists (REQ-H1.17).
+- A retry that cannot be run, or that fails, is named and fails nothing, because REQ-G1.4 never
+  fails a pull request for a file it did not touch (REQ-G1.19).
+- The defaults check's list says so where a cost measure has no setting yet, so
+  that no measure is left out unseen; a setting added later joins the list in the
+  change that adds it (D-53).
+
+**Decided by the closing review's repairs.** These too are the drafting sessions'
+and were open to being overruled at the sign-off; none was.
+
+- A review skipped on a resume counts as the record it stands on, and can take a
+  further pass in the resumed run, because the skip itself reviewed nothing
+  (REQ-C1.14).
+- A list a halting step ended ends halted, whatever its reviews did (REQ-C1.14).
+- A slow file's retry that fails is reported like one that cannot be run
+  (REQ-G1.19).
+- A measurement is cited by a line in the defaults file naming a committed file,
+  the line or the file new or changed in the same change; the defaults check fails
+  where it cannot read what changed, and does not judge the figures (REQ-H1.16,
+  D-53).
+- A review recorded as applied with no loop record does not spoil the trial where
+  a later step moved the head, because that step's heads show the change
+  (REQ-H1.17).
+- A loop started as one pass refuses a second, and a `self-review` that is a pass
+  of `polish` keeps no loop record of its own, so that the trial reads the loop of
+  the review that ran as the step (REQ-H1.17).
+
+**Known limit.** On a pull request, a slow test file the change did not touch is
+only reported, so the default branch can fail on it after the merge (D-54).
+
+**Wording.** REQ-H1.16 is an exception beside REQ-H1.12, with a note on it: a
+`Superseded-by` line there would have the tools read the whole requirement as
+replaced. REQ-C1.14 and REQ-H1.17 say how REQ-C1.4 and REQ-H1.14 are read and
+supersede neither; REQ-H1.17 leaves uncounted a completion whose loop record
+cannot be read. "Run only in CI" is written as "decides only its own result
+in the gate, and no hook, core verb or launch calls it by itself": the same gate
+can be run by hand (`mise run check`), and guard-coverage REQ-H1.2 wants every
+check in it, so the bare words would forbid what another signed plan requires.
+
+**No circle.** The new edges are Task 11.3 to Tasks 11.2 and 14, and Task 11.1 to
+Task 11.3. Neither Task 11.2 nor Task 14 waits on Task 11.1.
+
+**Landing beside amendment 6.** The draft on its branch carries Task 15's block
+as it stood before Amendment 9. Whichever lands second keeps the switch sentence
+of this one. D-53 to D-55, REQ-C1.14, REQ-G1.19, REQ-H1.16, REQ-H1.17 and Task
+11.3 are past the IDs Amendment 9's entry lists as reserved.
+
+**Beside guard-coverage.** Its REQ-E1.1 and D-8, narrowed on pull requests by
+REQ-G1.19, take a pointer to it in an amendment of that bundle. This one changes
+none of its text.
+
+**Readings** (read-only agents). Two rounds over the draft while it was written.
+Then, on 2026-12-25, one fresh agent over the whole change against the signed
+plan, the code and guard-coverage (13 findings), and another over the parts
+repaired for it (6 findings). Applied, save these: a retry that cannot be run
+fails nothing, since failing the run would break REQ-G1.4; the guard-coverage
+amendment is no condition of Task 15; and what REQ-H1.17 says of a run with no
+later compared completion stands there alone.
+
+**The closing lens pass** (2026-12-25, delta-scoped, the spec lens set, two
+rounds of read-only agents in the foreground). The first round had four agents
+over the whole change, told to read the last repairs first. The counts are what
+the agents reported; several findings came from more than one.
+
+| Lens (spec set) | Findings | Notes |
+| --- | --- | --- |
+| Contract correctness and internal consistency | 8 | an unreadable loop record where no review decides; two further passes in a live loop; limits not admitted |
+| Ambiguity, dead verification paths, testability | 14 | a refusal with two grounds; where a citation sits; a retry that fails; cases with no test |
+| Citation and coverage integrity, cross-file consistency, documentation drift | 10 | seven in these files, three on the page the operator read; every citation resolves |
+| Decision-domain gaps and ways past the rules | 13 | a review skipped on a resume; a point with no finished review; costs understated |
+| Rendered-content safety | n/a | nothing renders this text into markup that runs |
+
+The second round had two agents over the edits the first led to: 3 and 5
+findings, one of them the same. It found that an old citation would have served
+for good, and that a review skipped on a resume had no further pass open to it.
+
+*Applied:* every finding, except these.
+
+- *Settled by the text as it stands.* Which record of a step that ran twice
+  decides: the last one recorded as passed or applied (REQ-C1.14).
+- *Declined.* Excusing a one-pass review on its step's two heads, with no loop
+  record: the trial would then need to know which reviews make one pass. A rule
+  for completions compared before the trial kept a record of them: counting them
+  again can only make the trial stricter.
+- *Admitted and not closed.* The defaults check judges the settings on its list,
+  so one never put there is for the review (D-53).
+- *Outside this change.* Points on other parts of the plan went to mission
+  control.
+
+**A second reader** (2026-12-25, one fresh read-only agent) then read the whole
+change, the second round's repairs included, beside the signed rules it relies
+on, and the item to be put to the operator. It found no contradiction in the five
+files. Three sentences of the item said something other than the text, and were
+corrected afterwards, with four more points added or reworded. No agent has read
+the item since, or the sign-off record below.
+
+*Altitude check:* not triggered; the delta reads rules the bundle already decided
+(D-11, D-19, D-25, D-49) and adds no layer. *Ship-gate check:* no fix sits
+outside a task or a parked entry. *Enforcement check:*
+`scripts/enforcement-lens.sh` flags none of the new requirements.
+
+**Classification.** Meaning-class, as the option the operator picked says.
+
+**Sign-off** (2026-12-25, at about 13:02, the operator's own words from the hub's
+picklist, relayed through the hub and mission control). Asked: "Do you sign the
+core rewrite plan's change (amendment 10)?" Answer: "Sign it", the option reading:
+"Accept all of it, filed as a change of meaning. A pull request opens with the
+plan text and you merge it."
+
+They were shown the item in full: the twelve decisions, the five smaller choices
+and the six repairs above, each in plain words. Only its note on what changed in
+decisions 4, 5, 7 and 8 was shortened. An earlier page had said more than the text
+does in five places, and the item set each right:
+
+- a pull request no longer fails "the per-file time limit" for a slow file it did
+  not touch, "as long as we can read which files it changed"; the limits on the
+  average time and on the slowest group of tests still apply to every one;
+- decision 4: "If the changes cannot be read, the pull request answers for all";
+- decision 5: "at least one more review";
+- decision 7, with its price: "work can move on with no finished review, if every
+  review was skipped or failed without changing anything", and "any such step that
+  finishes counts as a review, even if it reviewed nothing", said of a skill or
+  prompt step;
+- decision 8: "at the next one, if there is one".
+
+It also said that the change adds one task of about a day and a half, which the
+step machine's switch waits for; that it narrows a rule in guard-coverage; that an
+old measurement can be cited for a new value; and that a slow file a pull request
+did not touch can still fail the main branch after the merge.
+
+Nothing was overruled. The sign-off covers this amendment and nothing else, and
+accepts the dispositions above. Recording it changed no requirement, decision,
+task or test text. `Last reviewed:` moved to 2026-12-25 on all four spec files,
+each touched by this amendment. Signing and merging the text turn nothing on.
+
+Not checked: no code was built or run against this text, and the test suite was
+not run; the convergence loop was not run on it (a spec-only change).
+
+Class: meaning
+Lens-pass: the closing lens pass recorded above in this entry (delta-scoped, two
+rounds, every finding dispositioned), then the second reader's check
+Anchor: `be09e342d05e6f73f96a726adac0e2d0c831b8f3` — computed as
+`scripts/spec-anchor.sh specs/core-rewrite`

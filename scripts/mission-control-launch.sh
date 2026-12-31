@@ -53,6 +53,12 @@ fi
 }
 # shellcheck source=scripts/tmux-identity-lib.sh
 . "$script_dir/tmux-identity-lib.sh"
+[ -r "$script_dir/launch-holds-lib.sh" ] || {
+  printf '%s\n' "$me: launch-holds-lib.sh is missing or unreadable (broken install)" >&2
+  exit 2
+}
+# shellcheck source=scripts/launch-holds-lib.sh
+. "$script_dir/launch-holds-lib.sh"
 NL='
 '
 
@@ -69,7 +75,7 @@ usage:
       [--cwd <abs-dir>] [--repo <abs-dir>] [--operator-asked]
       [--remote-control <name>] [--model <alias>] [--effort <level>]
       [--reserved] [--keep-config-env] [--mise-task-edit] [--lefthook-edit]
-      [--spec-branch <branch>] [--pr <number>]
+      [--spec-branch <branch>] [--pr <number>] [--from-remote]
   mission-control-launch.sh name --program <p> --kind <kind> --scope <s>
   mission-control-launch.sh adopt <name> --scope <s> [--plan]
   mission-control-launch.sh retire <name>|<worker> [--force-parked]
@@ -146,6 +152,31 @@ the project layer of the directory it starts in. Every other kind, and a
 mission control's successor (a caller holding PLANWRIGHT_MC_TOKEN), is held
 to the caller's own posture.
 
+--from-remote, which scripts/fleet-remote.sh passes for a launch arriving
+from another host, adds a check of the worker about to start: its settings
+profile must be byte for byte this install's shipped worker profile, and
+that profile's deny list and guard hooks must be in force under the user,
+managed and project layers the session loads. It runs before anything is
+reserved, and again on the worktree the session starts in. It takes a
+worker-profile kind on the stream-json rung only, and neither
+--mise-task-edit nor --lefthook-edit, whose profiles are not the shipped one.
+
+The caller's own posture check still applies to such a launch, and a plain
+SSH shell fails it, unless this account opted in with the file
+~/.config/planwright/accept-remote-launch: a regular file, not a symbolic
+link, owned by the account, writable by nobody else, holding exactly the
+line `accept-remote-worker-launch 1`. No script writes it. With it, the
+launching host's check of its own mission control stands in, and the
+launcher says on stderr that this host cannot verify that check ran. A shell
+on this account can already start a worker. The file changes nothing for a
+launch without the flag, nor for a caller that is itself a session on this
+host.
+
+What holds a launch is below. Once the core's launch check is switched on
+(docs/core-rewrite/launch-check.md) it judges these holds together, with a hold
+on the program's pull requests that are not ready (launch_landing_hold), and
+refuses once, naming each that held.
+
 While the program's usage hold lasts
 (scripts/mc-usage.sh held) every kind but mission-control is refused unless
 --operator-asked marks work the operator asked for; the refusal names the
@@ -193,7 +224,13 @@ also carries the verification cadence: the in-run points and the
 
 The name is derived from program, kind and scope alone, so the same inputs
 always name the same session, and a name with a registry row is held until
-it is retired. No output names a pane, window or attach hint.
+it is retired. An orchestrator session that runs one step of a plan is
+launched with --scope <spec>:task-<id>, the unit scripts/mc-keeper.sh next
+prints, so each step has its own name; the scope does not choose the task, so
+its brief says which one to dispatch. Under <spec> alone every step gets one
+name: the second is refused while the first is registered, and after a retire
+starts under the first one's name and reads its records as its own. No output
+names a pane, window or attach hint.
 
 reparent moves a live session to another program, as when one program folds
 into another: its registry program becomes <dest> and its owner
@@ -405,10 +442,26 @@ session_name() {
   printf '%s\n' "$sn_name"
 }
 
+# name_held — refuse a launch whose name a row holds. Two steps of one plan
+# launched under the plan's name share it, so an orchestrator's refusal says
+# how to name a step; one already named by its task is a repeat.
+name_held() {
+  nh_hint=''
+  case $kind:$scope in
+    orchestrator:*:task-*) ;;
+    orchestrator:*) nh_hint=", or, for another step of the same plan, launch it with --scope <spec>:task-<id>" ;;
+  esac
+  die "the session name $name is held by a registered session; retire it before launching again$nh_hint" 3
+}
+
 # The registry and the composed briefs are runtime state, so they live under
 # the fleet home beside the fleet registry, never in the program home.
+fleet_root() {
+  /bin/sh "$script_dir/fleet-state.sh" root 2>/dev/null </dev/null
+}
+
 fleet_home() {
-  FH=$(/bin/sh "$script_dir/fleet-state.sh" root 2>/dev/null </dev/null) || die "cannot resolve the fleet home for the launcher's registry"
+  FH=$(fleet_root) || die "cannot resolve the fleet home for the launcher's registry"
   case $FH in
     /*) ;;
     *) die "the fleet home is not an absolute path" ;;
@@ -422,16 +475,6 @@ private_dir() {
   [ ! -L "$1" ] || die "refusing $(sanitize_printable "$1"): a symbolic link"
   (umask 077 && mkdir -p -- "$1") 2>/dev/null || die "cannot create $(sanitize_printable "$1")"
   chmod -- 700 "$1" 2>/dev/null || :
-}
-
-# row_get <file> <key> — print the value of <key> in a registry row.
-row_get() {
-  awk -F '\t' -v k="$2" '$1 == k { print substr($0, length(k) + 2); exit }' "$1"
-}
-
-# row_format_ok <file> — 0 when the row's format field is this launcher's.
-row_format_ok() {
-  [ "$(row_get "$1" format)" = "$FORMAT" ]
 }
 
 # row_check <file> — refuse a row whose format this launcher does not know.
@@ -754,6 +797,31 @@ branch_lock() {
   esac
 }
 
+# flight_id — the flight a launch with no unit of its own runs as. Derived
+# from the name, so a relaunch finds the branch its predecessor started; eight
+# hex digits are the flight-id grammar's uid.
+flight_id() {
+  printf '%s-%s\n' "${name%-*}" "$(printf '%s' "${name##*-}" | cut -c1-8)"
+}
+
+# launch_place — lp_branch the branch the launch will work on and lp_dir a
+# checkout of its repository, before place_worktree decides on either; both
+# empty for a kind that changes no repository.
+launch_place() {
+  lp_branch='' lp_dir=''
+  changes_repo "$kind" || return 0
+  lp_dir=${cwd:-${repo:-$(pwd -P)}}
+  if [ -n "$spec_branch" ]; then
+    lp_branch=$spec_branch
+  elif [ -n "$cwd" ]; then
+    lp_branch=$(git -C "$cwd" symbolic-ref -q --short HEAD 2>/dev/null </dev/null) || lp_branch=''
+  elif [ -n "$task" ]; then
+    lp_branch="planwright/${task%/*}/task-${task#*/}"
+  else
+    lp_branch=${pr_branch:-planwright/flight/$(flight_id)}
+  fi
+}
+
 # place_worktree — set cwd to the worktree a repository-changing launch runs
 # in, or refuse the launch. Runs under the reservation, so refuse releases
 # it; on success it holds the branch lock until the caller has recorded cwd.
@@ -781,9 +849,7 @@ place_worktree() {
     pw_branch=$pr_branch
     set -- dispatch --flight "${pr_branch#planwright/flight/}"
   else
-    # Derived from the name, so a relaunch finds the branch its predecessor
-    # started; eight hex digits are the flight-id grammar's uid.
-    pw_flight="${name%-*}-$(printf '%s' "${name##*-}" | cut -c1-8)"
+    pw_flight=$(flight_id)
     pw_branch="planwright/flight/$pw_flight"
     set -- dispatch --flight "$pw_flight"
   fi
@@ -947,14 +1013,64 @@ valid_alloc_value() {
   ) >/dev/null 2>&1
 }
 
-# posture_gate <command...> — run a posture check; die on anything but a pass.
-posture_gate() {
+# posture_run <command...> — run a posture check; on anything but a pass,
+# return 1 with the reason in pg_why.
+posture_run() {
+  pg_why=''
   pg_out=$("$@" </dev/null 2>&1)
   case $? in
-    0) ;;
-    1) die "refusing to launch: the posture check failed: $(sanitize_printable "$(printf '%s\n' "$pg_out" | awk -F '\t' '$2 == "fail" { print $3; exit }')")" 4 ;;
-    *) die "refusing to launch: the posture check did not run: $(sanitize_printable "$pg_out")" 4 ;;
+    0) return 0 ;;
+    1) pg_why="the posture check failed: $(sanitize_printable "$(printf '%s\n' "$pg_out" | awk -F '\t' '$2 == "fail" { print $3; exit }')")" ;;
+    *) pg_why="the posture check did not run: $(sanitize_printable "$pg_out")" ;;
   esac
+  return 1
+}
+
+# posture_gate <command...> — run a posture check; die on anything but a pass.
+posture_gate() {
+  posture_run "$@" || die "refusing to launch: $pg_why" 4
+}
+
+# remote_launch_accepted — 0 when this account opted in to worker launches from
+# another host and the caller is no session here; else 1 with why in ra_why.
+remote_launch_accepted() {
+  ra_file="${HOME:-}/.config/planwright/accept-remote-launch"
+  ra_name=$(sanitize_printable "$ra_file")
+  if [ -n "${CLAUDECODE:-}${PLANWRIGHT_SESSION_HANDLE:-}${PLANWRIGHT_WORKER_HANDLE:-}${PLANWRIGHT_MC_TOKEN:-}" ]; then
+    ra_why="the caller is a session on this host"
+  elif [ -L "$ra_file" ]; then
+    ra_why="$ra_name is a symbolic link"
+  elif [ ! -e "$ra_file" ]; then
+    ra_why="there is no $ra_name"
+  elif [ ! -f "$ra_file" ]; then
+    ra_why="$ra_name is not a regular file"
+  elif ra_loose=$(find "$ra_file" -prune \( ! -user "$(id -u)" -o -perm -020 -o -perm -002 \) -print 2>&1) && [ -z "$ra_loose" ]; then
+    printf '%s\n' 'accept-remote-worker-launch 1' | cmp -s - "$ra_file" && return 0
+    ra_why="$ra_name does not hold exactly the line 'accept-remote-worker-launch 1'"
+  else
+    ra_why="$ra_name must belong to this account and be writable by nobody else"
+  fi
+  return 1
+}
+
+# worker_posture <dir> — for a launch from another host: 0 when a worker
+# started in <dir> runs under the shipped worker profile with its deny list
+# and guard hooks in force; else 1 with the reason in pg_why. The profile and
+# the plugin root are read in <dir>, as the stream-json rung reads them: which
+# install is current can depend on the directory.
+worker_posture() {
+  if ! wp_profile=$(cd -- "$1" 2>/dev/null && /bin/sh "$script_dir/fleet-launch-profile.sh" worker </dev/null 2>/dev/null); then
+    pg_why="no worker settings profile resolves in $(sanitize_printable "$1")"
+    return 1
+  fi
+  if ! cmp -s "$wp_profile" "$script_dir/../config/worker-settings.json"; then
+    pg_why="its settings profile $(sanitize_printable "$wp_profile") is not this install's shipped worker profile"
+    return 1
+  fi
+  wp_root=$(cd -- "$1" 2>/dev/null && /bin/sh "$script_dir/fleet-dispatch-env.sh" --print </dev/null 2>/dev/null \
+    | sed -n 's/^CLAUDE_PLUGIN_ROOT=//p' | head -n 1)
+  posture_run env -u PLANWRIGHT_MC_TOKEN CLAUDE_PLUGIN_ROOT="$wp_root" \
+    /bin/bash "$script_dir/mc-posture.sh" check --floor worker --settings "$wp_profile" --project "$1"
 }
 
 # --------------------------------------------------------------------------
@@ -962,7 +1078,7 @@ posture_gate() {
 cmd_launch() {
   program='' kind='' scope='' brief='' backend='' cwd='' rules='' repo='' task='' operator_asked=0
   remote_control='' rc_given=0 mise_edit=0 lefthook_edit=0 spec_branch='' ovr_model='' ovr_effort='' ovr_reserved=0 keep_env=''
-  pr='' pr_branch='' pr_oid='' pr_ok=0
+  pr='' pr_branch='' pr_oid='' pr_ok=0 from_remote=0
   PLACED_MARKER='' BRANCH_LOCK='' placed_primary=''
   while [ "$#" -gt 0 ]; do
     case $1 in
@@ -1017,6 +1133,10 @@ cmd_launch() {
         pr=$2
         shift 2
         ;;
+      --from-remote)
+        from_remote=1
+        shift
+        ;;
       --reserved)
         ovr_reserved=1
         shift
@@ -1047,6 +1167,11 @@ cmd_launch() {
     [ "$kind" = mission-control ] || die "--remote-control names a mission-control session only"
     /bin/sh "$script_dir/orchestrate-relay.sh" validate-handle stream-json-persistent "$remote_control" 2>/dev/null \
       || die "refusing the --remote-control name '$(sanitize_printable "$remote_control")': outside the session-name grammar"
+  fi
+  if [ "$from_remote" = 1 ]; then
+    [ "$K_PROFILE" = worker ] || die "--from-remote applies to a worker-profile session only"
+    [ "$mise_edit$lefthook_edit" = 00 ] \
+      || die "--from-remote starts the shipped worker profile, so it takes neither --mise-task-edit nor --lefthook-edit"
   fi
   if [ -n "$brief" ] || [ "$kind" != mission-control ]; then
     [ -n "$brief" ] && [ -f "$brief" ] && [ -r "$brief" ] && [ -s "$brief" ] \
@@ -1090,8 +1215,21 @@ cmd_launch() {
   # A failure refuses before anything is reserved or started. Every kind but
   # mission control is launched by a mission control, held to its own posture
   # the way the skill reads it; so is a mission control's successor.
-  if [ "$kind" != mission-control ] || [ -n "${PLANWRIGHT_MC_TOKEN:-}" ]; then
+  if [ "$from_remote" = 1 ]; then
+    if remote_launch_accepted; then
+      printf '%s\n' "$me: this host cannot verify that the launching session's posture check ran; it takes the launch because of $ra_name, and checks the worker it starts itself" >&2
+    else
+      posture_run /bin/bash "$script_dir/mc-posture.sh" check \
+        || die "refusing to launch: $pg_why. This host takes no launch from another host: $ra_why (--help holds the opt-in)" 4
+    fi
+  elif [ "$kind" != mission-control ] || [ -n "${PLANWRIGHT_MC_TOKEN:-}" ]; then
     posture_gate /bin/bash "$script_dir/mc-posture.sh" check
+  fi
+  if [ "$from_remote" = 1 ]; then
+    resolve_backend
+    [ "$backend" = stream-json ] || die "--from-remote needs the stream-json rung"
+    worker_posture "${cwd:-${repo:-$(pwd -P)}}" \
+      || die "refusing to launch: for the worker this host would start, $pg_why" 4
   fi
   if [ "$kind" = mission-control ]; then
     # The posture the new session starts under: its profile, the user and
@@ -1120,17 +1258,23 @@ cmd_launch() {
   esac
 
   # A mission-control successor is never held: it is what carries the
-  # program through the hold.
-  if [ "$kind" != mission-control ]; then
-    uh_out=$(/bin/bash "$script_dir/mc-usage.sh" held --program "$program" </dev/null 2>/dev/null)
-    uh_rc=$?
-    # A failure exits 1 as clear does, so clear is only the word itself.
-    [ "$uh_rc" -ne 1 ] || [ "$uh_out" = clear ] || uh_rc=2
-    case $uh_rc in
-      0) uh_why=$(printf '%s\n' "$uh_out" | awk -F '\t' 'NR == 1 { print ($2 == "quota") ? "a session stopped on the claude usage limit" : "the " $2 " usage window is at " $3 "%" }') ;;
-      1) uh_why="" ;;
-      *) uh_why="the usage hold cannot be read" ;;
-    esac
+  # program through the hold. Every other launch is held by the core's launch
+  # check once that decides here, after the reservation it is counted from, and
+  # until then by the holds below.
+  # With no usable fleet home the core is not asked: the usage hold still
+  # speaks first, and the launch then stops at the registry it needs.
+  core_decides=0
+  lc_off=0
+  FH=$(fleet_root) || FH=''
+  case $kind:$FH in
+    mission-control:*) ;;
+    *:/*) ! launch_core_decides || core_decides=1 ;;
+  esac
+  if [ "$kind" != mission-control ] && [ "$core_decides" = 0 ]; then
+    usage_hold "$program"
+    if [ -n "$uh_why" ] && [ "$operator_asked" -eq 0 ]; then
+      launch_core_observe "$(usage_state)" '' --name "$name" --kind "$kind"
+    fi
     if [ -n "$uh_why" ] && [ "$operator_asked" -eq 1 ]; then
       /bin/bash "$script_dir/mc-event.sh" emit --program "$program" -- usage-bypass "$name" \
         "allowed past the usage hold because the operator asked ($uh_why)" </dev/null >/dev/null 2>&1 \
@@ -1169,8 +1313,15 @@ cmd_launch() {
   if [ -n "$pr" ]; then
     command -v gh >/dev/null 2>&1 || die "refusing to launch $name: --pr needs gh to read pull request #$pr" 4
     command -v jq >/dev/null 2>&1 || die "refusing to launch $name: --pr needs jq to read pull request #$pr" 4
-    pr_json=$(cd -- "${repo:-.}" 2>/dev/null && gh pr view "$pr" --json headRefName,headRefOid,state,isCrossRepository 2>&1 </dev/null) \
-      || die "refusing to launch $name: gh could not read pull request #$pr ($(sanitize_printable "$pr_json" | cut -c1-200))" 4
+    # gh prints hints on stderr beside a good answer, so only stdout is parsed.
+    pr_errf=$(mktemp "${TMPDIR:-/tmp}/$me.XXXXXX") || die "cannot create a temporary file"
+    pr_rc=0
+    pr_json=$(cd -- "${repo:-.}" 2>/dev/null && gh pr view "$pr" --json headRefName,headRefOid,state,isCrossRepository 2>"$pr_errf" </dev/null) || pr_rc=$?
+    pr_err=$(sanitize_printable "$(tr '\n' ' ' <"$pr_errf" | sed 's/ *$//')" 'no error text' | cut -c1-200)
+    rm -f "$pr_errf"
+    [ "$pr_rc" = 0 ] || die "refusing to launch $name: gh could not read pull request #$pr ($pr_err)" 4
+    printf '%s' "$pr_json" | jq -es 'length > 0' >/dev/null 2>&1 \
+      || die "refusing to launch $name: gh printed output that is not JSON for pull request #$pr ($pr_err)" 4
     pr_branch=$(printf '%s' "$pr_json" | jq -r 'if .state == "OPEN" and .isCrossRepository == false then .headRefName else empty end' 2>/dev/null) || pr_branch=''
     pr_oid=$(printf '%s' "$pr_json" | jq -r '.headRefOid // empty' 2>/dev/null) || pr_oid=''
     [ -n "$pr_branch" ] \
@@ -1218,7 +1369,7 @@ cmd_launch() {
   # finding it free knows a `launching` row is a launch that died.
   name_lock "$name"
   if [ -e "$row" ] || [ -L "$row" ]; then
-    die "the session name $name is held by a registered session; retire it before launching again" 3
+    name_held
   fi
   rtmp=$(mktemp "$REG/.reserve.XXXXXX") || die "cannot write the reservation for $name"
   # The host-wide bound orders launches by a sequence number taken and linked
@@ -1251,7 +1402,7 @@ cmd_launch() {
   if ! ln "$rtmp" "$row" 2>/dev/null; then
     pw_lock_release "$order_lock" || :
     rm -f "$rtmp"
-    [ ! -e "$row" ] || die "the session name $name is held by a registered session; retire it before launching again" 3
+    [ ! -e "$row" ] || name_held
     die "cannot reserve the session name $name"
   fi
   pw_lock_release "$order_lock" || :
@@ -1288,25 +1439,30 @@ cmd_launch() {
   # near the bound admit the first and never refuse each other. Only worker-profile kinds are held; a tower or
   # orchestrator row is still counted, a mission-control row never. A row of
   # a session that died stays counted until it is retired.
-  if runs_local_work "$K_PROFILE"; then
-    hc_limit=$(/bin/sh "$script_dir/resolve-config-knob.sh" --key fleet_host_max_live_workers --type threshold --no-degrade </dev/null 2>/dev/null) \
+  if [ "$core_decides" = 1 ]; then
+    launch_place
+    set -- --name "$name" --kind "$kind" --launched "$launched" --seq "$rsv_seq"
+    [ -z "$pr" ] || set -- "$@" --pr "$pr"
+    [ -z "$lp_branch" ] || set -- "$@" --branch "$lp_branch" --dir "$lp_dir"
+    [ "$operator_asked" = 0 ] || set -- "$@" --operator-asked
+    launch_core_admits "$@" || refuse "$(sanitize_printable "$lc_why")" 4
+  elif runs_local_work "$K_PROFILE"; then
+    bh_rc=0
+    bound_hold "$name" "$launched" "${rsv_seq:-}" || bh_rc=$?
+    launch_core_observe "$(usage_state)" "$hc_state" --name "$name" --kind "$kind" --launched "$launched" --seq "$rsv_seq"
+    [ "$bh_rc" = 0 ] \
       || refuse "refusing to launch $name: fleet_host_max_live_workers cannot be resolved to a number or off" 4
-    if [ "$hc_limit" != off ]; then
-      hc_held=$(host_live_counts "$name" "$launched" "${rsv_seq:-}")
-      hc_total=$(printf '%s\n' "$hc_held" | awk -F '\t' '{ n += $2 } END { print n + 0 }')
-      hc_idle=$(printf '%s\n' "$hc_held" | awk -F '\t' '{ n += $3 } END { print n + 0 }')
-      if [ "$hc_total" -ge "$hc_limit" ]; then
-        hc_who=$(printf '%s\n' "$hc_held" | awk -F '\t' '$2 > 0 { printf "%s%s %s", (c++ ? ", " : ""), $1, $2 }')
-        hc_why="this host already runs $hc_total working sessions across programs (${hc_who:-none}), at the host-wide bound of $hc_limit (fleet_host_max_live_workers); $hc_idle waiting sessions are not counted"
-        if [ "$operator_asked" -eq 1 ]; then
-          /bin/bash "$script_dir/mc-event.sh" emit --program "$program" -- host-cap-bypass "$name" \
-            "allowed past the host-wide bound because the operator asked ($hc_why)" </dev/null >/dev/null 2>&1 \
-            || refuse "refusing to launch $name past the host-wide bound: the bypass could not be recorded (mc-event.sh emit)" 4
-        else
-          refuse "refusing to launch $name: $hc_why; retire a finished session or wait for one to end, or pass --operator-asked for work the operator asked for" 4
-        fi
+    if [ -n "$hc_why" ]; then
+      if [ "$operator_asked" -eq 1 ]; then
+        /bin/bash "$script_dir/mc-event.sh" emit --program "$program" -- host-cap-bypass "$name" \
+          "allowed past the host-wide bound because the operator asked ($hc_why)" </dev/null >/dev/null 2>&1 \
+          || refuse "refusing to launch $name past the host-wide bound: the bypass could not be recorded (mc-event.sh emit)" 4
+      else
+        refuse "refusing to launch $name: $hc_why; retire a finished session or wait for one to end, or pass --operator-asked for work the operator asked for" 4
       fi
     fi
+  elif [ "$kind" != mission-control ]; then
+    launch_core_observe "$(usage_state)" '' --name "$name" --kind "$kind"
   fi
 
   if changes_repo "$kind"; then
@@ -1318,6 +1474,9 @@ cmd_launch() {
     # concurrent launch for the same branch finds it in use.
     row_write "$row" "$token" launching || refuse "cannot record the worktree of $name" 2
     [ -z "${BRANCH_LOCK:-}" ] || pw_lock_release "$BRANCH_LOCK" || :
+    # The worktree's own project layer can differ from the one checked above.
+    [ "$from_remote" = 0 ] || worker_posture "$cwd" \
+      || refuse "refusing to launch $name: for the worker this host would start, $pg_why" 4
   fi
 
   # not-a-lock: the reservation is the row above; this only creates the directory it owns
@@ -1992,46 +2151,6 @@ $rp_dest
     return 1
   fi
   printf 'reparent\t%s\tmoved\t%s\t%s\tundo=%s\n' "$rp_name" "$rp_src" "$rp_dest" "$rp_undo_id"
-}
-
-# host_live_counts <own-name> <own-launched> [<own-seq>] — one
-# "<program><TAB><working><TAB><waiting>" line per program holding
-# registered non-mission-control sessions in the
-# shared registry that reserved before the named session (its own row and
-# later reservations left out): a lower reservation sequence when both rows
-# carry one, else a launch time no later than <own-launched>. A remote host's sessions sit in that
-# host's registry (scripts/fleet-remote.sh), so they are never counted here.
-host_live_counts() {
-  hl_own=$1 hl_when=$2 hl_own_seq=${3:-}
-  hl_rows=''
-  set +f
-  set -- "$REG"/mc-*
-  set -f
-  for f in "$@"; do
-    [ -f "$f" ] && [ ! -L "$f" ] || continue
-    case ${f##*/} in *.tmp.* | "$hl_own") continue ;; esac
-    row_format_ok "$f" || continue
-    hl_sq=$(row_get "$f" seq)
-    case $hl_sq in '' | *[!0-9]*) hl_sq='' ;; esac
-    if [ -n "$hl_sq" ] && [ -n "$hl_own_seq" ]; then
-      [ "$hl_sq" -lt "$hl_own_seq" ] || continue
-    else
-      # A row or a launch with no sequence (an older row, an adopted session)
-      # falls back to the launch time; a row launched in the same second counts.
-      hl_at=$(row_get "$f" launched)
-      case $hl_at in '' | *[!0-9]*) hl_at=0 ;; esac
-      [ "$hl_at" -le "$hl_when" ] || continue
-    fi
-    [ "$(row_get "$f" kind)" != mission-control ] || continue
-    hl_p=$(row_get "$f" program)
-    [ -n "$hl_p" ] || continue
-    hl_w=w
-    [ -z "$(row_get "$f" waiting)" ] || hl_w=z
-    hl_rows="$hl_rows$hl_p $hl_w
-"
-  done
-  printf '%s' "$hl_rows" | awk 'NF { if ($2 == "w") w[$1]++; else z[$1]++; p[$1] = 1 }
-    END { for (k in p) printf "%s\t%d\t%d\n", k, w[k] + 0, z[k] + 0 }' | sort
 }
 
 # row_set_waiting <row> <reason> — rewrite a registry row with its waiting

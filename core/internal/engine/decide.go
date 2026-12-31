@@ -35,7 +35,7 @@ func (e *Engine) Decide(row *call.Session, c call.Call) Decision {
 		default:
 			return ask(t.Name(), v.Class, "unknown verdict outcome")
 		}
-		d.Outcome, d.Tier, d.Class, d.Reason = v.Outcome, t.Name(), v.Class, v.Reason
+		d.Outcome, d.Tier, d.Class, d.Reason, d.Path = v.Outcome, t.Name(), v.Class, v.Reason, v.Path
 		if d.Outcome != Ask {
 			d.Owner = ""
 		}

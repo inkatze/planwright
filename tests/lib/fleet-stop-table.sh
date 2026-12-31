@@ -62,6 +62,8 @@ FA="$here/../scripts/fleet-attention.sh"
 . "$here/lib/poll-until.sh"
 # shellcheck source=tests/lib/hermetic-env.sh
 . "${BASH_SOURCE[0]%/*}/hermetic-env.sh"
+# shellcheck source=tests/lib/core-shims.sh
+. "$here/lib/core-shims.sh"
 
 fail() {
   printf '%s\n' "FAIL: [${rung:-}] $1" >&2
@@ -640,11 +642,11 @@ c19() {
 }
 
 # ---------------------------------------------------------------------------
-# c20_stop <n> <grace> — launch a TERM-ignoring worker, wait for its hold loop,
-# stop it with <grace>, and leave the elapsed seconds in `elapsed`.
-c20_stop() {
+# c20_launch <n>: launch a TERM-ignoring worker and wait for its hold loop.
+c20_launch() {
   w=$(w_name "$1")
   d=$(w_dir "$home" "$w")
+  rm -f "$rec/signals"
   printf 'ignore term\n' >"$tmp/$rung/prompt$1"
   w_launch "$home" "$rec" "$w" "$tmp/$rung/prompt$1" "$wt" \
     SHIM_EVENTS="$ev_hold" SHIM_IGNORE_TERM=1 SHIM_HOLDING="$rec/holding$1" \
@@ -652,11 +654,13 @@ c20_stop() {
   poll_until --what 'the worker up' -- w_up "$d" || fail "c20: the worker never came up"
   # SIGTERM before the handler is in place would kill the shim outright.
   w_hold "$rec/holding$1" "$d" c20
-  started=$(date +%s)
-  out=$(renv "$home" "$rec" -- stop "$w" --grace "$2")
-  rc=$?
-  elapsed=$(($(date +%s) - started))
+}
+
+# c20_closed: the close, its exit in `rc` and its output in `out`, escalated.
+c20_closed() {
   [ "$rc" = 0 ] || fail "c20: stop should exit 0 after escalating, got rc=$rc ($out)"
+  grep -q term "$rec/signals" 2>/dev/null \
+    || fail "c20: SIGTERM must be sent before the escalation"
   poll_until --what 'the processes gone' -- all_gone "$wrk" \
     || fail "c20: a worker ignoring SIGTERM must be SIGKILLed after the grace"
   poll_until --what 'the state directory unreferenced' -- no_proc_under "$d" \
@@ -664,20 +668,87 @@ c20_stop() {
   w_terminated_ok "$home" "$rec" "$w"
 }
 
+# c20_clock <epoch>: set the clock the close reads, in one step.
+c20_clock() {
+  printf '%s\n' "$1" >"$clk.new" || fail "c20: cannot set the clock"
+  mv "$clk.new" "$clk" || fail "c20: cannot set the clock"
+}
+
+# c20_read_to <n>: true once the close has read the clock <n> times, or ended.
+c20_read_to() {
+  [ "$(wc -l <"$clk.read")" -ge "$1" ] || ! kill -0 "$held_close" 2>/dev/null
+}
+
+# c20_reads <n>: wait for the close to read the clock <n> more times.
+c20_reads() {
+  cr_to=$(($(wc -l <"$clk.read") + $1))
+  poll_until --deadline 120 --what 'the close reading the clock' -- c20_read_to "$cr_to" \
+    || fail "c20: the close stopped reading the clock"
+}
+
+# c20_held <n> <grace>: close a worker by a clock that moves only when this
+# cell moves it, so the grace is measured whatever the host's speed: at its last
+# second the worker still runs, and a second later it is killed.
+c20_held() {
+  c20_launch "$1"
+  clk="$rec/clock$1"
+  : >"$clk.read"
+  began=$(date +%s)
+  c20_clock "$began"
+  # Not through renv: a function in the background is a subshell, and `cleanup`
+  # would end that and not the close under it.
+  env "${env_scrub[@]}" PATH="$tmp/clockbin:$PATH" C20_CLOCK="$clk" \
+    PLANWRIGHT_FLEET_STATE_DIR="$home" \
+    PLANWRIGHT_HEADLESS_STATE_DIR="$home/headless" \
+    SHIM_RECORD_DIR="$rec" \
+    /bin/sh "$(rung_script)" stop "$w" --grace "$2" >"$rec/c20.out" 2>&1 &
+  held_close=$!
+  poll_until --deadline 120 --what 'the SIGTERM' -- grep -q term "$rec/signals" \
+    || fail "c20: SIGTERM must be sent before the escalation"
+  # The first reading after the SIGTERM starts the grace; the second shows it
+  # was taken.
+  c20_reads 2
+  c20_clock $((began + $2))
+  # Enough readings that the close has acted on this second, not only read it.
+  c20_reads 5
+  pid_running "$wrk" || fail "c20: a ${2}s grace must elapse before SIGKILL"
+  c20_clock $((began + $2 + 1))
+  poll_until --deadline 120 --what 'the close to end' -- pid_gone "$held_close" \
+    || fail "c20: --grace must set the wait; the close had not ended with its ${2}s over"
+  wait "$held_close"
+  rc=$?
+  out=$(cat "$rec/c20.out")
+  c20_closed
+}
+
 c20() {
   case_dirs 20
-  c20_stop 20 1
-  grep -q term "$rec/signals" 2>/dev/null \
-    || fail "c20: SIGTERM must be sent before the escalation"
-  [ "$elapsed" -ge 1 ] || fail "c20: the grace must elapse before SIGKILL, took ${elapsed}s"
-  short=$elapsed
-  # The close must wait out the grace it was *given*, not a fixed one: two
-  # closes at different graces show it, immune to how fast the host is.
-  c20_stop 201 4
-  [ $((elapsed - short)) -ge 2 ] \
-    || fail "c20: --grace must set the wait; 1s took ${short}s and 4s took ${elapsed}s"
-  # The difference pins that --grace is read; this pins the unit. Set far above
-  # any plausible scheduling delay, since the suite runs beside the whole gate.
+  mkdir -p "$tmp/clockbin"
+  c20_date=$(command -v date) || fail "c20: no date to delegate to"
+  # With this test killed outright, nothing moves the clock any more, so the
+  # close goes by the host's and still ends.
+  cat >"$tmp/clockbin/date" <<CLOCK
+#!/bin/sh
+[ "\$*" = +%s ] && kill -0 $$ 2>/dev/null || exec $c20_date "\$@"
+now=\$(cat "\$C20_CLOCK")
+printf '%s\n' "\$now" >>"\$C20_CLOCK.read"
+printf '%s\n' "\$now"
+CLOCK
+  chmod +x "$tmp/clockbin/date"
+  # Two graces, so a close that waits out a fixed one fails on one of them.
+  c20_held 20 1
+  c20_held 201 4
+
+  # The host's own clock: a floor no slow host can break, and a ceiling far
+  # above any plausible scheduling delay, since the suite runs beside the whole
+  # gate.
+  c20_launch 202
+  started=$(date +%s)
+  out=$(renv "$home" "$rec" -- stop "$w" --grace 4)
+  rc=$?
+  elapsed=$(($(date +%s) - started))
+  c20_closed
+  [ "$elapsed" -ge 4 ] || fail "c20: a 4s grace must elapse before SIGKILL, took ${elapsed}s"
   [ "$elapsed" -lt 120 ] || fail "c20: a 4s grace should not take ${elapsed}s"
   printf '%s\n' "ok: [$rung] c20 SIGTERM first, SIGKILL after the grace the caller set (REQ-B1.2)"
 }
@@ -1035,6 +1106,7 @@ c22efg() {
   mkdir -p "$d" || fail "c22e: cannot plant the state dir"
   out=$(selfpid_close "$home" "$rec" "$d/$pf" "$w")
   rc=$?
+  out=$(printf '%s\n' "$out" | without_core_notice)
   [ "$rc" != 3 ] || fail "c22e: a recorded pid that is an ancestor must not read as a self-close: $out"
   [ "$rc" = 0 ] || fail "c22e: the close should have succeeded, got rc=$rc ($out)"
   # The stream-json close counts a pid file recording nothing live as residue

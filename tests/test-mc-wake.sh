@@ -357,6 +357,40 @@ if grep -q "mark --program alpha --target tw submitted $e11" "$msg"; then
 else
   fail "the staged wake carries no acknowledgement"
 fi
+# printed_path <path>: the path as the wake's commands print it.
+printed_path() (
+  prog=test-mc-wake
+  script_dir=$repo_root/scripts
+  [ -r "$script_dir/echo-safety.sh" ] || exit 1
+  # shellcheck source=scripts/echo-safety.sh
+  . "$script_dir/echo-safety.sh"
+  # shellcheck source=scripts/mc-lib.sh
+  . "$script_dir/mc-lib.sh"
+  mc_printed_path "$1"
+)
+if grep -qF "Read them with: $(printed_path "$repo_root/scripts/mc-event.sh") list --program alpha $e11" "$msg"; then
+  ok "the wake prints the command that reads its events"
+else
+  fail "the wake does not print the command that reads its events: $(cat "$msg")"
+fi
+if [ "$(printed_path /opt/Plain-1.2_x/mc-event.sh)" = /opt/Plain-1.2_x/mc-event.sh ]; then
+  ok "a plain script path is printed bare"
+else
+  fail "a plain script path was printed as $(printed_path /opt/Plain-1.2_x/mc-event.sh)"
+fi
+quoted_ok=1
+# shellcheck disable=SC2016 # '$' and '`' are literal characters of a folder name
+for odd in 'a b' 'a+b' 'a@b' 'a:b' 'a%b' 'a,b' 'a=b' 'a;b' 'a&b' 'a$b' 'a`b' 'a*b' 'a(b)' 'a~b' 'a#b' 'a"b' 'a\b'; do
+  [ "$(printed_path "/opt/$odd/x.sh")" = "'/opt/$odd/x.sh'" ] || {
+    fail "/opt/$odd/x.sh was printed as $(printed_path "/opt/$odd/x.sh")"
+    quoted_ok=0
+  }
+done
+[ "$(printed_path "/opt/a'b/x.sh")" = "'/opt/a'\\''b/x.sh'" ] || {
+  fail "a path holding a quote was printed as $(printed_path "/opt/a'b/x.sh")"
+  quoted_ok=0
+}
+[ "$quoted_ok" = 0 ] || ok "a script path holding any other character is printed quoted"
 if grep -q 'eleven is ready' "$msg"; then
   fail "an event's free text reached the wake file"
 else
@@ -507,7 +541,10 @@ else
 fi
 # A copy of the scripts with no class table beside them: every event wakes.
 mkdir -p "$tmp/noconf"
+# shellcheck source=tests/lib/core-shims.sh
+. "$repo_root/tests/lib/core-shims.sh"
 cp -R "$repo_root/scripts" "$tmp/noconf/scripts"
+stage_shell_bodies "$tmp/noconf/scripts"
 mc_run mc-event.sh emit --program alpha watcher-stopped gamma-duty "scripts/gamma-watch.sh stopped"
 OUT=$(mc_env /bin/bash "$tmp/noconf/scripts/mc-wake.sh" compose --program alpha tw 2>"$tmp/stderr")
 ERR=$(cat "$tmp/stderr")
@@ -543,17 +580,30 @@ mrfresh 52 OPEN
 mrfresh 54 OPEN "$mrh" FAILURE
 mrfresh 55 OPEN 2222222222222222222222222222222222222222
 mremit() { mc_run mc-event.sh emit --program alpha merge-ready "acme:web:$1" "acme/web#$1 is ready to merge: gh pr merge $1 --repo acme/web --squash --match-head-commit $mrh"; }
+# A few to a wake, since one spends only so long on its checks, which a loaded
+# host stretches.
+mr_said="" ERR=""
+mrcompose() {
+  mr_said="$mr_said
+$(PATH="$ghbin:$PATH" mc_env /bin/bash "$repo_root/scripts/mc-wake.sh" compose --program alpha tw 2>"$tmp/stderr")"
+  ERR="$ERR
+$(cat "$tmp/stderr")"
+}
 mremit 51
 mr_ev_51=$OUT
 mremit 52
+mr_ev_52=$OUT
+mrcompose
+mc_run mc-event.sh mark --program alpha --target tw submitted "$mr_ev_52"
 mremit 53
 mr_ev_53=$OUT
-mremit 54
-mr_ev_54=$OUT
 mremit 55
 mr_ev_55=$OUT
-OUT=$(PATH="$ghbin:$PATH" mc_env /bin/bash "$repo_root/scripts/mc-wake.sh" compose --program alpha tw 2>"$tmp/stderr")
-ERR=$(cat "$tmp/stderr")
+mrcompose
+mremit 54
+mr_ev_54=$OUT
+mrcompose
+OUT=$mr_said
 expect_out "a merge-ready event for a live pull request wakes" "- merge-ready acme:web:52"
 expect_no_out "one for a merged pull request is not pushed" "acme:web:51"
 expect_no_out "nor one whose state cannot be read" "acme:web:53"

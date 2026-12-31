@@ -59,6 +59,8 @@
 #     on any future flag, where a denylist would leak. `tmux` is scoped to the
 #     relay/observe subcommands, never `send-keys` / `kill-session` / any
 #     lifecycle op.
+#   * Plain lines only: a command not written plainly (see plain_command)
+#     defers, whatever the analysis below makes of it.
 #   * Fail safe on EVERYTHING: jq absent, malformed/empty/non-string input,
 #     unknown construct, parser confusion, recursion past the depth bound, or
 #     any internal error all DEFER (empty stdout, exit 0). The fallthrough
@@ -110,6 +112,8 @@ export LC_ALL
 # defensive floor here, not an active limiter.
 readonly MAX_CMD_LEN=8192
 readonly MAX_DEPTH=3
+# plain_command: 1 admits the two shapes only the worker guard takes.
+readonly PLAIN_WIDE=0
 # A `for` loop is verified once per head word: past MAX_LOOP_WORDS head words
 # the loop defers, past MAX_LOOP_PASSES body walks the command defers.
 readonly MAX_LOOP_WORDS=16
@@ -1353,6 +1357,140 @@ guard_claude() {
   return 0
 }
 
+# The planwright scripts that run a command or a file their call names.
+# handed_call passes the forms that name none and those a guard judges by rules
+# of its own; a script added here with no arm there asks for every call but a
+# bare or --help one.
+HANDED_SCRIPTS='base-merge-test behavioral-eval bounded-run check-bash32 check-core-pin check-diff-scoped check-entry-points check-guard-wiring check-hook-contracts check-panel-mod check-test-hermeticity compute-route core-compare core-compare-calls core-compare-repo core-install-smoke deliver detached-run fleet-attention-watch fleet-dispatch-env fleet-dispatch-headless fleet-remote fleet-streamjson fleet-usage-mirror full-suite-run install-smoke mc-eval-cadence mc-kb measure-test-time orchestrate-meta-step pr-agent-review prompt-eval review-backtest review-backtest-refresh review-loop review-reverify run-tests smoke-worker-dispatch step-run step-run-shell substrate-attribute substrate-bakeoff substrate-partition tmux-launch-stub-tmux tmux-launch-stub-worker tmux-stub trial-restarts'
+
+# handed_script <path>: 0 when <path> is one of HANDED_SCRIPTS, its name left
+# in HANDED: by name under any casing a case-insensitive filesystem runs, or as
+# a link of the copy under a root handed_roots lists.
+handed_script() {
+  local p=$1 s root
+  for s in $HANDED_SCRIPTS; do
+    HANDED=$s
+    ci_has "${p##*/}" "$s.sh" && return 0
+  done
+  case $p in
+    /*) ;;
+    *) p=$HOOK_CWD/$p ;;
+  esac
+  handed_roots
+  while IFS= read -r root; do
+    [ -n "$root" ] || continue
+    for s in $HANDED_SCRIPTS; do
+      HANDED=$s
+      [ ! "$p" -ef "$root/scripts/$s.sh" ] || return 0
+    done
+  done <<EOF
+$HANDED_ROOTS
+EOF
+  return 1
+}
+
+# handed_call <index>: 0 when the script call whose path is word <index> of the
+# current simple command names a command or a file for the script to run, or
+# holds a word this cannot read, so the call is left to the permission prompt.
+handed_call() {
+  local i=$1 j a extra=0
+  handed_script "${cw[i]}" || return 1
+  [ $((i + 1)) -lt "$cwn" ] || return 1
+  for ((j = i + 1; j < cwn; j++)); do
+    [ -z "${csub[j]-}" ] || return 0
+    word_unresolved "${cw[j]}" "${cdyn[j]}" "${cglob[j]}" "${cx[j]}" && return 0
+  done
+  a=${cw[i + 1]}
+  if [ $((i + 2)) -eq "$cwn" ]; then
+    case $a in --help | -h) return 1 ;; esac
+  fi
+  case $HANDED:$a in
+    detached-run:status) return 1 ;;
+    # --check runs nothing, whatever follows it.
+    fleet-dispatch-env:--print | fleet-dispatch-env:--emit-launch | fleet-dispatch-env:--check) return 1 ;;
+    core-compare:judge | substrate-bakeoff:validate | substrate-bakeoff:render) return 1 ;;
+    core-compare:check) [ $((i + 2)) -lt "$cwn" ] || return 1 ;;
+    fleet-dispatch-headless:launch | fleet-dispatch-headless:status | fleet-dispatch-headless:stop) return 1 ;;
+    fleet-usage-mirror:write) return 1 ;;
+    fleet-usage-mirror:statusline) [ $((i + 2)) -lt "$cwn" ] || return 1 ;;
+    review-loop:begin | review-loop:end | review-loop:finish) return 1 ;;
+    install-smoke:--modes | measure-test-time:--repeats | trial-restarts:--say)
+      [ $((i + 3)) -ne "$cwn" ] || return 1
+      ;;
+    fleet-streamjson:launch | fleet-streamjson:recover | orchestrate-meta-step:dispatch)
+      # Past its `--`, only the options that pick a model pass, each with its
+      # one value.
+      for ((j = i + 2; j < cwn; j++)); do
+        case $extra:${cw[j]} in
+          0:--) extra=1 ;;
+          0:*) ;;
+          1:--model | 1:--fallback-model | 1:--effort) extra=2 ;;
+          1:--model=* | 1:--fallback-model=* | 1:--effort=*) ;;
+          2:[!-]*) extra=1 ;;
+          *) return 0 ;;
+        esac
+      done
+      return 1
+      ;;
+    # revert runs the command its log entry holds.
+    mc-kb:revert) return 0 ;;
+    mc-kb:append) return 1 ;;
+    fleet-streamjson:_*) return 0 ;;
+    fleet-streamjson:*) return 1 ;;
+    step-run:* | step-run-shell:*)
+      # They run the commands a worktree's steps declare. A guard with rules
+      # for the step scripts judges the call by those; without them only an
+      # audit, which runs no step, passes.
+      declare -F step_call_ok >/dev/null && return 1
+      [ "$a" != audit ] && [ "$a:${cw[i + 3]-}" != --worktree:audit ] || return 1
+      ;;
+    base-merge-test:* | check-bash32:* | check-core-pin:* | check-diff-scoped:* | check-entry-points:* | \
+      check-guard-wiring:* | check-hook-contracts:* | fleet-attention-watch:* | \
+      fleet-remote:* | mc-eval-cadence:* | mc-kb:* | review-backtest:* | review-backtest-refresh:* | \
+      review-loop:start | smoke-worker-dispatch:* | substrate-attribute:* | substrate-partition:*)
+      for ((j = i + 1; j < cwn; j++)); do
+        case $HANDED:${cw[j]} in
+          check-bash32:--bash* | check-diff-scoped:--runner* | check-hook-contracts:--hooks*) return 0 ;;
+          check-core-pin:--root* | check-guard-wiring:--repo-root*) return 0 ;;
+          smoke-worker-dispatch:--root* | smoke-worker-dispatch:--corpus*) return 0 ;;
+          check-entry-points:--repo-root* | check-entry-points:--record*) return 0 ;;
+          fleet-attention-watch:--on-change*) return 0 ;;
+          # A guard with rules for the base-sync scripts judges the call by those.
+          base-merge-test:--test*) declare -F bound_call_ok >/dev/null || return 0 ;;
+          # compute runs the named worktree's commit, or its test file.
+          fleet-remote:compute) extra=1 ;;
+          fleet-remote:--worktree* | fleet-remote:--test*) [ "$extra" = 0 ] || return 0 ;;
+          mc-eval-cadence:--fixture* | substrate-attribute:--repo-root* | substrate-partition:--repo-root*) return 0 ;;
+          mc-kb:cmd:*) return 0 ;;
+          review-backtest:--reviewer | review-backtest:--reviewer=*) return 0 ;;
+          review-backtest-refresh:--annotate-cmd* | review-loop:--gate-file*) return 0 ;;
+        esac
+      done
+      # Unless --list comes first, it runs the tests its paths select.
+      [ "$HANDED" = check-diff-scoped ] && [ "$a" != --list ] || return 1
+      ;;
+    run-tests:*)
+      for ((j = i + 1; j < cwn; j++)); do
+        case ${cw[j]} in
+          --plan-shards | --shard=*) ;;
+          --shard) j=$((j + 1)) ;;
+          *) return 0 ;;
+        esac
+      done
+      return 1
+      ;;
+  esac
+  return 0
+}
+
+# handed_roots: the roots handed_script compares links against, the two
+# is_planwright_script approves scripts under.
+handed_roots() {
+  cache_plugin_root
+  HANDED_ROOTS="$PLUGIN_ROOT_CACHED
+$(repo_root_of "$HOOK_CWD")"
+}
+
 guard_bashsh() {
   # Only `bash <planwright-script> [args]` / `sh <planwright-script> [args]`;
   # any option (notably -c / -ec) defers. The script must canonicalize inside
@@ -1363,7 +1501,7 @@ guard_bashsh() {
   esac
   SCRIPT_HAS_NEXT=0 SCRIPT_NEXT=''
   [ "$cwn" -lt 3 ] || SCRIPT_HAS_NEXT=1 SCRIPT_NEXT=${cw[2]}
-  is_planwright_script "${cw[1]}" "$HOOK_CWD"
+  is_planwright_script "${cw[1]}" "$HOOK_CWD" && ! handed_call 1
 }
 
 # guard_setsid: mission-control mode only, the detached form the skill starts
@@ -1384,7 +1522,7 @@ guard_setsid() {
   esac
   SCRIPT_HAS_NEXT=0 SCRIPT_NEXT=''
   [ "$cwn" -le $((i + 1)) ] || SCRIPT_HAS_NEXT=1 SCRIPT_NEXT=${cw[i + 1]}
-  is_planwright_script "${cw[i]}" "$HOOK_CWD"
+  is_planwright_script "${cw[i]}" "$HOOK_CWD" && ! handed_call "$i"
 }
 
 # ci_has <word> <glob>...: whether the word matches any glob, ignoring case.
@@ -3071,7 +3209,7 @@ verify_simple() {
     */*)
       SCRIPT_HAS_NEXT=0 SCRIPT_NEXT=''
       [ "$cwn" -lt 2 ] || SCRIPT_HAS_NEXT=1 SCRIPT_NEXT=${cw[1]}
-      is_planwright_script "$verb" "$HOOK_CWD" && return 0
+      is_planwright_script "$verb" "$HOOK_CWD" && ! handed_call 0 && return 0
       return 1
       ;;
   esac
@@ -3258,6 +3396,104 @@ verify_tokens() {
 }
 
 # --------------------------------------------------------------------------
+# plain_command <command>: 0 when the command is written plainly: simple
+# commands joined by `;`, `&&`, `||` or `|`, each a bare command word and then
+# words that are either bare or one quoted run, alone or as the value after
+# `name=`, plus an output redirect to /dev/null or between fds. Anything the
+# shell would expand, group, nest or continue is not plain, nor is a path step
+# to a parent folder. With PLAIN_WIDE set, a word after the command word may
+# also hold a file pattern, and double quotes a backslash.
+#
+# It only narrows: a command is approved when it is plain and the analysis
+# approves it as well, so a form missing here costs a prompt.
+plain_command() {
+  local r=$1 w q first=1
+  [ "${#r}" -le "$MAX_CMD_LEN" ] || return 1
+  case $r in *"$NL"*) return 1 ;; esac
+  while :; do
+    r=${r#"${r%%[! "$TAB"]*}"}
+    case $r in
+      '') return "$first" ;; # nothing, or nothing after an operator
+      '&&'* | '||'*)
+        [ "$first" = 0 ] || return 1
+        r=${r#??} first=1
+        continue
+        ;;
+      ';'* | '|'*)
+        [ "$first" = 0 ] || return 1
+        r=${r#?} first=1
+        continue
+        ;;
+      '2>&1'* | '1>&2'*) w=${r%"${r#????}"} ;;
+      '>&2'*) w='>&2' ;;
+      '>/dev/null'* | '2>/dev/null'* | '&>/dev/null'*) w=${r%%/*}/dev/null ;;
+      *) w='' ;;
+    esac
+    if [ -n "$w" ]; then
+      [ "$first" = 0 ] || return 1
+      r=${r#"$w"}
+    elif [ "$first" = 1 ]; then
+      w=${r%%[!A-Za-z0-9_./:@%,+-]*}
+      r=${r#"$w"} first=0
+      [ -n "$w" ] && ! is_reserved "$w" || return 1
+      case $w in function | time | coproc) return 1 ;; esac
+      parent_step "$w" && return 1
+    else
+      if [ "$PLAIN_WIDE" = 1 ]; then
+        w=${r%%[!][A-Za-z0-9_./:=@%,+*?-]*}
+      else
+        w=${r%%[!A-Za-z0-9_./:=@%,+-]*}
+      fi
+      r=${r#"$w"} q=''
+      # A quoted run stands alone or after `name=`.
+      case $w in
+        '='* | *'+='*) return 1 ;;
+        # A pattern after one or two dots can stand for the parent folder.
+        .[*?[]* | ..[*?[]* | *[/=].[*?[]* | *[/=]..[*?[]*) return 1 ;;
+      esac
+      case $r in
+        [\'\"]*) case $w in '' | *=) ;; *) return 1 ;; esac ;;
+      esac
+      case $r in
+        "'"*)
+          r=${r#?}
+          q=${r%%"'"*}
+          [ "$q" != "$r" ] || return 1
+          r=${r#*"'"}
+          ;;
+        '"'*)
+          r=${r#?}
+          while :; do
+            q=$q${r%%[\"\\\$\`]*}
+            r=${r#"${r%%[\"\\\$\`]*}"}
+            case $r in
+              '"'*) break ;;
+              "\\"[!\$\`]*) [ "$PLAIN_WIDE" = 1 ] || return 1 ;;
+              *) return 1 ;;
+            esac
+            q=$q${r%"${r#??}"}
+            r=${r#??}
+          done
+          r=${r#?}
+          ;;
+        *) [ -n "$w" ] || return 1 ;;
+      esac
+      parent_step "$w$q" && return 1
+    fi
+    case $r in '' | [\ $TAB\;\|]* | '&&'*) ;; *) return 1 ;; esac
+  done
+}
+
+# parent_step <text>: 0 when a `..` in it ends the text or comes before a `/`.
+# A range such as `a..b` is not one, nor is a longer run of dots.
+parent_step() {
+  case $1 in
+    .. | ../* | *[!.].. | *[!.]../*) return 0 ;;
+  esac
+  return 1
+}
+
+# --------------------------------------------------------------------------
 # analyze_command <command> <depth>: tokenize then verify. Returns 0 iff the
 # whole command is known-safe. TOK_* are declared local here so any recursion
 # gets a fresh, shadowing token stream.
@@ -3318,7 +3554,8 @@ main() {
   LOOP_PASSES=0
   SIMPLE_N=0
 
-  if ! analyze_command "$cmd" 0; then
+  # The analysis comes first: it is what finds the force-push helper.
+  if ! analyze_command "$cmd" 0 || ! plain_command "$cmd"; then
     [ "$FP_SEEN" = 0 ] || emit_ask
     return 0
   fi

@@ -1,5 +1,100 @@
 # Changelog
 
+## [0.99.0](https://github.com/inkatze/planwright/compare/v0.98.0...v0.99.0) (2026-12-30)
+
+
+### Features
+
+* **core:** make the question check ready for its trial ([#1389](https://github.com/inkatze/planwright/issues/1389)) ([1eae627](https://github.com/inkatze/planwright/commit/1eae627b54091285741cfa4467d372a5b1c6093e))
+* **core:** one launch check, model tiers, and two pull request rules ([#1363](https://github.com/inkatze/planwright/issues/1363)) ([3a1f23f](https://github.com/inkatze/planwright/commit/3a1f23fe59737cf93b1531fd4c5895b2273264a2))
+* **core:** record the operator's answers and approvals ([#1357](https://github.com/inkatze/planwright/issues/1357)) ([20e4fda](https://github.com/inkatze/planwright/commit/20e4fda555c2dc0232e2430d90f8c8bd1d87e19a))
+* **core:** the core writes the mission-control panel's lines ([#1383](https://github.com/inkatze/planwright/issues/1383)) ([c131c18](https://github.com/inkatze/planwright/commit/c131c18aef0e9dbe76ddcd2051993210470f8bf4))
+* **fleet:** read whether a session used processor time ([#1377](https://github.com/inkatze/planwright/issues/1377)) ([ca68354](https://github.com/inkatze/planwright/commit/ca683543d09595f26e7158ce3829e3d0553fd8a8))
+* **orchestrate:** a task that only waits for an answer holds no place ([#1382](https://github.com/inkatze/planwright/issues/1382)) ([92c9210](https://github.com/inkatze/planwright/commit/92c92109eb60c62140bf3a40f6946cfa34eed816))
+
+
+### Bug Fixes
+
+* **core:** an ended worker stops cleanly on macOS; steadier tests ([#1371](https://github.com/inkatze/planwright/issues/1371)) ([ce3fca2](https://github.com/inkatze/planwright/commit/ce3fca22ebfc0e081fc1555353bd3d169d67b680))
+* **core:** the worker list follows the fleet home and a clock set back ([#1387](https://github.com/inkatze/planwright/issues/1387)) ([a3533a9](https://github.com/inkatze/planwright/commit/a3533a97346ff1932bf3ec80b9868ef4dd571b33))
+* **guards:** scripts that run what they are given go to the prompt ([#1367](https://github.com/inkatze/planwright/issues/1367)) ([e0d9975](https://github.com/inkatze/planwright/commit/e0d9975c60d2a012e96f7d4d149406f137ecdfc7))
+* **guards:** the comparison's repository script goes to the prompt ([#1379](https://github.com/inkatze/planwright/issues/1379)) ([e37e5cc](https://github.com/inkatze/planwright/commit/e37e5cc3b1b5c75d68bcc723ecf305124225955e))
+* **mission-control:** each step of a plan starts under its own session name ([#1349](https://github.com/inkatze/planwright/issues/1349)) ([e567b50](https://github.com/inkatze/planwright/commit/e567b50bcd3e6695cc7d61e3708f600038e8418d))
+* **tower:** flight briefs print plain paths, and quoted lint directives no longer fail a record ([#1378](https://github.com/inkatze/planwright/issues/1378)) ([a4c55a0](https://github.com/inkatze/planwright/commit/a4c55a00bb9ff679bcf93e2ce200cd05a9f2dad7))
+* **usage:** a session the usage loop starts outlives the loop on macOS ([#1392](https://github.com/inkatze/planwright/issues/1392)) ([061ff45](https://github.com/inkatze/planwright/commit/061ff452f44ba98ff310baec1ceeab03a77addaa))
+
+
+### Performance Improvements
+
+* **sessions:** look at each worktree once in a collection pass ([#1385](https://github.com/inkatze/planwright/issues/1385)) ([8717dfb](https://github.com/inkatze/planwright/commit/8717dfb6d9524a2ebe9ff60089a030776a68aeb0))
+
+## [0.98.0](https://github.com/inkatze/planwright/compare/v0.97.0...v0.98.0) (2026-12-26)
+
+
+### Features
+
+* **core:** a switch's trial restarts when its check changes and sets unread calls apart ([#1339](https://github.com/inkatze/planwright/issues/1339)) ([21fd2bb](https://github.com/inkatze/planwright/commit/21fd2bbdff640d8301406694938682b4ec60ffb2))
+* **core:** the review loop's trial sets its intended differences apart ([#1365](https://github.com/inkatze/planwright/issues/1365)) ([a62fc99](https://github.com/inkatze/planwright/commit/a62fc99cf898fc6349d7c8973faffdadb0a03fe2))
+* **core:** the step machine's trial counts each completion once ([#1362](https://github.com/inkatze/planwright/issues/1362)) ([f27fbf7](https://github.com/inkatze/planwright/commit/f27fbf75ac5829f990c461f5195d144a69f39c32))
+
+
+### Bug Fixes
+
+* **ci:** divide runner speed out of the average test-time check ([#1355](https://github.com/inkatze/planwright/issues/1355)) ([fa8e2fd](https://github.com/inkatze/planwright/commit/fa8e2fdcd0610a57d94adae3a482db276aa8b758))
+* **fleet:** end and retry a worker launch that hangs before its session starts ([#1358](https://github.com/inkatze/planwright/issues/1358)) ([6015e52](https://github.com/inkatze/planwright/commit/6015e52d6edee63cbe47f60c3b933e15ca8f370c))
+* **mission-control:** a rescheduled follow-up goes off again ([#1360](https://github.com/inkatze/planwright/issues/1360)) ([40402ac](https://github.com/inkatze/planwright/commit/40402aca8a413ab89d09f740e9bf54ee34c2fecd))
+* **mission-control:** prompt arrivals no longer pile up ([#1356](https://github.com/inkatze/planwright/issues/1356)) ([390218b](https://github.com/inkatze/planwright/commit/390218b042da6e5539059dcf80652997e35ee507))
+* **offload:** only offer rungs a free-form request can be sent to ([#1331](https://github.com/inkatze/planwright/issues/1331)) ([5bf4858](https://github.com/inkatze/planwright/commit/5bf4858b374460417b928819a0fa979365284a03))
+* **orchestrate:** a step runs the task its launch brief names ([#1361](https://github.com/inkatze/planwright/issues/1361)) ([bd4b95a](https://github.com/inkatze/planwright/commit/bd4b95a0d0fe7f073a4ddce911af086ca2219e38))
+
+## [0.97.0](https://github.com/inkatze/planwright/compare/v0.96.0...v0.97.0) (2026-12-24)
+
+
+### Features
+
+* **core:** sessions, events and locks in the core's store ([#1336](https://github.com/inkatze/planwright/issues/1336)) ([4ddc032](https://github.com/inkatze/planwright/commit/4ddc032ac62d94ba3759632c62889a2e453546ce))
+* **mission-control:** a prompt waiting on another host wakes its launcher ([#1344](https://github.com/inkatze/planwright/issues/1344)) ([d965406](https://github.com/inkatze/planwright/commit/d9654060b16e7fdf88c2fd9041014cdb73a7aba2))
+
+
+### Bug Fixes
+
+* **core:** log a very large refused question as a fixed note ([#1343](https://github.com/inkatze/planwright/issues/1343)) ([6ec9153](https://github.com/inkatze/planwright/commit/6ec915336c838ec6a9d140dd4f796870e4c15fbf))
+* **fleet:** a large answer reaches a worker on macOS, and a stuck one ends ([#1345](https://github.com/inkatze/planwright/issues/1345)) ([e1cc480](https://github.com/inkatze/planwright/commit/e1cc480b1f14bb1ca16fdb01fea603266162a6db))
+* **orchestrate:** the task picker stops offering finished and waiting tasks ([#1342](https://github.com/inkatze/planwright/issues/1342)) ([a78f9b7](https://github.com/inkatze/planwright/commit/a78f9b71ac05b593e45a4088f826d484fb34bacb))
+* **scripts:** parse only stdout from gh ([#1340](https://github.com/inkatze/planwright/issues/1340)) ([3e7ec53](https://github.com/inkatze/planwright/commit/3e7ec53d24b2f14c3ce282f1041121c08cd3baf0))
+
+## [0.96.0](https://github.com/inkatze/planwright/compare/v0.95.0...v0.96.0) (2026-12-23)
+
+
+### Features
+
+* **core:** a switch turns on only for the version that was tested ([#1324](https://github.com/inkatze/planwright/issues/1324)) ([b2dfd35](https://github.com/inkatze/planwright/commit/b2dfd35d572c4cd5b1344d132c7d3cce6a1f0790))
+* **core:** a trial restarts on its check's own code, not on a release ([#1310](https://github.com/inkatze/planwright/issues/1310)) ([b480963](https://github.com/inkatze/planwright/commit/b48096397ddde931843ecd94d5df2b03632423a6))
+* **core:** deliver and escalate prompts from a per-user daemon ([#1319](https://github.com/inkatze/planwright/issues/1319)) ([bdee787](https://github.com/inkatze/planwright/commit/bdee787a4e14ce5ac0f7a90f83b9b09f536d60ac))
+* **core:** the engine, the prompts table and the supervisor in the core ([#1298](https://github.com/inkatze/planwright/issues/1298)) ([7c57438](https://github.com/inkatze/planwright/commit/7c57438ae0c6737eddc5c6c83392e4e2bd985b7f))
+* **execute-task:** catch a migration a parallel unit silently skipped ([#1321](https://github.com/inkatze/planwright/issues/1321)) ([dd5ec52](https://github.com/inkatze/planwright/commit/dd5ec528e68ee9fbb2d6fd2db18c39f8ef6cf9ef))
+* **mission-control:** a worker can be launched on another host ([#1322](https://github.com/inkatze/planwright/issues/1322)) ([08b40f9](https://github.com/inkatze/planwright/commit/08b40f9eec114a913f383724111901fcbc57d1ec))
+
+
+### Bug Fixes
+
+* a true step start that falls on a whole minute is accepted ([#1318](https://github.com/inkatze/planwright/issues/1318)) ([77dea54](https://github.com/inkatze/planwright/commit/77dea543015aeeaaac0d0700cc004ae3b5762a62))
+* **core:** masking of adjacent secrets, and a stable reason for one command ([#1315](https://github.com/inkatze/planwright/issues/1315)) ([69930ca](https://github.com/inkatze/planwright/commit/69930ca8b0def06a248e208ce4074a67c3994b6c))
+* **core:** the live-switch check knows service mode ([#1334](https://github.com/inkatze/planwright/issues/1334)) ([de7ffba](https://github.com/inkatze/planwright/commit/de7ffba44edeecafbd58b77c1f27b24455927430))
+* **flight:** a record with long quoted lines passes a line-length lint ([#1332](https://github.com/inkatze/planwright/issues/1332)) ([8b923ec](https://github.com/inkatze/planwright/commit/8b923eca96b504f659b39af3f0c6bcddc9541e3d))
+* **guards:** lines are read more strictly before a command is approved ([#1335](https://github.com/inkatze/planwright/issues/1335)) ([6a5915b](https://github.com/inkatze/planwright/commit/6a5915bbb1f3aba0b04d34388e9bce573edc4bfe))
+* **mission-control:** a hung wake no longer holds up the runner ([#1328](https://github.com/inkatze/planwright/issues/1328)) ([b3b4c5c](https://github.com/inkatze/planwright/commit/b3b4c5c7cbbfd0ccfe8459502334ccb3c552fad4))
+* **mission-control:** a runner told to stop always stops ([#1320](https://github.com/inkatze/planwright/issues/1320)) ([ed3420c](https://github.com/inkatze/planwright/commit/ed3420c6e95f5b9a30907c8e976223e02e27b051))
+* **mission-control:** wake mission control for every worker prompt ([#1314](https://github.com/inkatze/planwright/issues/1314)) ([d280902](https://github.com/inkatze/planwright/commit/d28090286e537a0645077785782be755789d827a))
+* **offload:** offloaded sessions no longer show suggested prompts that read as typed input ([#1311](https://github.com/inkatze/planwright/issues/1311)) ([0642e1b](https://github.com/inkatze/planwright/commit/0642e1b06f6286fb28738fee081861511bce9d79))
+* **skills:** commit a task's work with two plain commands ([#1337](https://github.com/inkatze/planwright/issues/1337)) ([27ff230](https://github.com/inkatze/planwright/commit/27ff23093e6331553d45788b29060a3bf9f049c0))
+
+
+### Performance Improvements
+
+* **mission-control:** listing and pruning events costs far less ([#1326](https://github.com/inkatze/planwright/issues/1326)) ([103c547](https://github.com/inkatze/planwright/commit/103c547e243344839d9e390725c7cc7214efa86c))
+* **mission-control:** one panel digest starts 103 programs instead of 287 ([#1330](https://github.com/inkatze/planwright/issues/1330)) ([aa9b3e2](https://github.com/inkatze/planwright/commit/aa9b3e203b3560f86c6af057fe68468c513aca5e))
+
 ## [0.95.0](https://github.com/inkatze/planwright/compare/v0.94.0...v0.95.0) (2026-12-21)
 
 

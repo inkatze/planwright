@@ -497,10 +497,11 @@ the PR base and the branch (`unit_branch` or `spec_branch`, unless a
 inside the recorded worktree with that branch checked out, at the command's top
 level (not inside `fish -c` or a substitution), and is audited as
 `base-merge` (the scripts as `read-only`, like every installed planwright
-script). The two scripts may follow step-context assignments
-(`PLANWRIGHT_STEP_<field>=<value>`, each a field and value the step resolver
-renders), and any command may carry read-only segments after them
-(`; echo exit=$?; git log --oneline -3`).
+script). Any command may carry read-only segments after them
+(`; git log --oneline -3`). The two scripts read no step context, so a brief
+prints them with no `PLANWRIGHT_STEP_*` assignment in front: a line carrying
+one is not plain (`docs/tower-posture-delta.md`, *How a line is read*) and
+goes to the prompt.
 
 Outside the grant, keeping whatever verdict they had: `-X`/`--strategy-option`,
 `-s`/`--strategy`, `--squash`, `--no-verify`, `--continue`, `--quit`, a second
@@ -1033,7 +1034,7 @@ lockfile row and each ancestor's task files, the primary checkout's included,
 stay denied, and each literal ancestor deny is the only rule blocking at least
 one row. `tests/test-worker-command-guard-mise-tasks.sh` pins the guard half,
 `tests/test-worker-settings-generate.sh` the generator, and
-`tests/test-fleet-streamjson.sh` the launcher (c9m, with c9o for the record's
+`tests/test-fleet-streamjson-opt-in.sh` the launcher (c9m, with c9o for the record's
 single write and c9q for its exact-entry read).
 
 ## The lefthook config opt-in
@@ -1114,7 +1115,7 @@ letter case only as far as the letter-case probe holds, for both.
 `tests/test-permission-matcher.sh` (pass J) runs the generated rules through the
 model, `tests/test-worker-command-guard-lefthook.sh` pins the guard half,
 `tests/test-worker-settings-generate.sh` the generator, and
-`tests/test-fleet-streamjson.sh` (c9l) and
+`tests/test-fleet-streamjson-opt-in.sh` (c9l) and
 `tests/test-mission-control-launch-tmux.sh` the launchers.
 
 ## The spec-branch launch record

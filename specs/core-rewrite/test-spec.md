@@ -1,7 +1,7 @@
 # Core rewrite — Test Spec
 
 **Status:** Ready
-**Last reviewed:** 2026-12-18
+**Last reviewed:** 2026-12-25
 **Format-version:** 2
 **Execution:** derived — see the status render
 
@@ -223,6 +223,34 @@ before the delivery, is refused.
 A completion with a resolved step missing its record is refused, and a
 skipped step with its skip recorded counts as recorded; a convergence
 completion after a pass that applied a change is refused.
+
+### REQ-C1.14 — What the last review pass is [test]
+
+At a fixture convergence point, a review whose last pass applied a change keeps
+the completion refused after each of these is recorded behind it: a skipped
+skill step, a skipped prompt step, a limited one, one that failed with posture
+`continue`, and a command step that left the head as it was. A second review
+step whose last pass applied nothing lets it complete. Behind a review whose
+last pass applied nothing, a command step that moved the head has the completion
+refused, and so does a failed step with posture `continue` that moved it. A loop
+whose last pass applied nothing, with a commit made after that pass and before
+the step ended, has it refused, and one further pass that applies nothing lets
+it complete, or a second one where the first one's record starts before that
+commit; the same step with no such commit completes at once, and so does
+one with a commit made after the step ended. A loop record of the step that
+cannot be read has the completion refused. A point with command steps only
+completes once each has a record, an unreadable loop record in the work tree
+notwithstanding. A review skipped on a resume decides as the record it stands
+on: one whose last pass applied a change has the completion refused until a
+further pass of it, begun in the resumed run, applies nothing, and one whose last
+pass applied nothing lets it complete. A step halted under posture
+`continue` stands in for no review. Of two reviews that both failed with posture
+`continue`, the first alone having moved the head, the completion is refused. A point whose one review applied a change and
+then failed with posture `continue` has its completion refused; the same review
+failed with its head unmoved does not hold it. With no loop recorded, or one
+holding no pass, a review recorded as applied has the completion refused and one
+recorded as passed does not. A review that ends failed under posture `halt`
+after a pass that applied a change ends its point halted.
 
 ### REQ-C1.5 — Records only through the verbs [test + manual]
 
@@ -703,19 +731,117 @@ fix round between, reports the defect.
 An untouched file over budget is retried once and reported; a touched file
 over budget fails.
 
-### REQ-G1.11 — One launch admission check (supersedes REQ-G1.5's entry) [test]
+### REQ-G1.19 — Where the changed-files rule holds [test]
 
-An unreadable or refused usage, load, session or readiness read holds
-launches and raises an event; a launch held by two inputs gets one refusal
-naming both; at the landing hold's value a new unit's launch is refused and
-a launch onto an open pull request is not; an operator-asked launch,
-recorded first, passes every hold but an unreadable read, and one whose
-record cannot be written is refused; the side-by-side comparison against the launch script's two holds passes.
+With one fixture report holding a file over the limit: a pull request that did not
+change the file passes, the file run once more alone and named in the output; a
+pull request that changed it fails; a run of the default branch fails, whatever its
+last commit changed. A pull request that changed no test file fails on a mean per
+file, and on a slowest shard, at its limit. A pull request whose diff cannot be
+read fails on the file over the limit. A retry that cannot be run is named in the
+output, and the pull request passes; so does one whose retry fails. A local run warns and passes. No case starts
+the suite.
+
+### REQ-G1.16 — One launch admission check that reads the purpose (supersedes REQ-G1.11's entry) [test]
+
+An unreadable or refused usage, load, session or readiness read holds launches
+and raises an event; a launch held by two inputs gets one refusal naming both;
+at the landing hold's value a new unit's launch is refused and a launch onto an
+open pull request is not; an operator-asked launch, recorded first, passes the
+usage ladder, the bound and the landing hold but never an unreadable read, and
+one whose record cannot be written is refused; the side-by-side comparison
+against the launch script's two holds passes.
+
+With a fixture goals list, a launch that may change a repository starts with a
+listed goal and with a stated reason, each on its row before the session
+starts, and is refused with neither, with a goal the list lacks, and when the
+row cannot be written, the refusal naming the listed goals; one also held by
+the host-wide bound gets one refusal naming both; the operator-asked pass does
+not pass it. A relaunch, a launch onto an open pull request and a child take
+the recorded goal unless they name their own, and a child whose starter has
+none is asked; an `/orchestrate` worker takes the goal its spec is listed
+under, and its spec as the reason where there is none or the list is
+unreadable; a relaunch whose recorded goal has left the list starts, and so
+does one with a recorded goal while the setting cannot be read. A launch put in
+the usage hold's queue is refused there with neither, with a goal the list
+lacks, and with a goal while the list cannot be read, and nothing is queued;
+one queued is replayed with the goal or reason it was queued with, also when
+that goal has left the list since, and one queued with neither while no list
+was configured is replayed once one is. A launch sent to a fixture second host
+has its goal on its row there; one with a reason has there only that a reason
+was given and which launch holds it, starts, is relaunched and is replayed from
+that host's queue, and none of the reason's words is in anything sent or stored
+there, while they can be read on the sending host under that launch; where the
+sending host cannot write them, the launch is refused and nothing is sent. A
+mission control, its successor, a tower and an orchestrator are asked nothing;
+a launch with no profile is asked. Each of the three launch scripts (mission
+control's, the flight's and the offload's) refuses a launch giving neither.
+With the list unreadable a launch naming a goal is held and raises an event,
+and one giving neither is refused with a message that says the list cannot be
+read; with the setting unreadable a launch naming a goal or nothing is held and
+raises an event; one stating a reason starts in both. With no list nothing is
+asked, a goal given is recorded, and the doctor says so. A list named by a
+repository's own settings is ignored, and no case changes the list file.
+
+### REQ-G1.17 — A signed task starts only through /orchestrate [test]
+
+A fixture launch naming an undispatched, unfinished task of a Ready spec, and
+of an Active one, is refused, naming the `/orchestrate` step, when the task is
+in its scope and in its brief's opening `/execute-task` line, with and without
+a goals list, and through each of the three launch scripts, the flight's when
+the caller's ask opens with that line; one with no profile is refused too; so
+is one with a reason, an operator-asked one, one whose task branch, marker or
+session name was made by hand, one for a dispatched task on another branch, one
+whose own branch marks the spec Draft or the task finished while the default
+branch holds neither, and one whose spec's status or task's state cannot be
+read. The dispatch verb records and starts the same task, and refuses one whose
+dependencies are unmet, whose spec changed since its sign-off or that a worker
+already has, writing no record; a launch that fails after the record leaves the
+task undispatched. These start: a relaunch and a review of a dispatched task,
+on this host and on a fixture second one; a launch onto a pull request already
+open; a launch naming a finished task or a task of a Draft spec; an
+orchestrator; a task in flight when the switch turned on. So does a launch that
+names no task of a signed spec, on a stated reason and the record it serves
+(REQ-E1.19). A store rebuilt from its exports still holds the record.
+
+### REQ-G1.18 — Signed work under another name is held at the ready flip [test]
+
+A fixture pull request claiming an undispatched, unfinished signed task by a
+trailer, by its description's task line and by its branch's name is not ready
+each time, naming the task; it is ready with an operator record for its current
+head and not with one for an earlier head; one whose description or commits
+cannot be read is not ready, nor is one whose own changes mark the spec Draft
+or the task finished while the default branch holds neither. One whose task was
+dispatched to its branch, one claiming a finished task or a Draft spec's, one
+that changes only specs, and one that claims no task but changes a file a
+signed task lists, are judged as before. The status verb lists fixture launches
+of each group inside the seven days and none older, each with its recorded
+words, and one whose reason is held on another host with the launch that holds
+it. While REQ-G1.17's switch is off no claim is judged for a ready flip and the
+shadow window stays unopened; the suspects are listed with that switch and this
+rule's own both off; a pull request of a task in flight when that switch turns
+on is judged as before. The list shows as a suspect, with its files and tasks,
+a fixture pull request that claims no task, or only a finished one, and changes
+a path an unfinished signed task names in its Deliverables, open and merged
+alike; it is ready as before. A merged one stays shown when another pull
+request finishes the task after it, and one in a second repository of the
+program is shown for a task that belongs there, by a plan held in the first.
+Not shown are one claiming an unfinished signed task, before its merge and
+after, as one `/orchestrate` dispatched does, one changing only a path a
+finished task or a Draft spec's names, one changing a file whose path merely
+contains a named one, any for a task that names no path, one changing a file of
+the same path in a repository the task does not belong to, one in a repository
+outside the program, one merged before the task was signed, one closed
+unmerged, and one merged before the seven days. The plan is read from the
+default branch, not the pull request's own. A plan with a file missing or
+unreadable, and a pull request whose claim or changed files cannot be read, are
+each a line saying so, and hold no ready flip that was not held before.
 
 ### REQ-G1.6 — Tiers resolved per launch kind and step [test]
 
-Resolver fixtures cover each launch kind and step kind; a default change
-without a cited measurement fails the defaults check.
+Resolver fixtures cover each launch kind and step kind; a change to
+a cost measure's default (REQ-H1.16) without a cited measurement fails the
+defaults check.
 
 ### REQ-G1.7 — Idle end and measured handover threshold [test]
 
@@ -743,7 +869,7 @@ ends.
 The replay prints its per-tier report over a recorded window and exits
 non-zero when a must-never-allow fixture is allowed.
 
-### REQ-H1.5 — Merged dark, live only after a clean window (supersedes REQ-H1.2's entry) [test + manual]
+### REQ-H1.12 — Merged dark, live only after a clean window (supersedes REQ-H1.5's entry) [test + manual]
 
 Each slice task's fixtures run the guard corpus and the replay with its live
 switch off and find every decision equal to the path it replaces; they show
@@ -753,33 +879,144 @@ turn on or off logged and reported, and a two-step switch on for its one
 program only until the first step's report is recorded, and an operator
 approval record switching a slice live early (the must-allow set passing) or
 back, with no session able to do either, and no early go-live while its
-setting is off (test). A fixture
-window for a slice other
-than Tasks 7 and 8 is unclean when one result differs from the replaced
-path's, and a window open at twice its length raises an Awaiting-input entry
-(test). Each go-live task's record cites its shadow window (its configured
-length, by default 3 days for Task 7 and for Task 8, each on its own record,
-1 day for Tasks 9 to 15, and 3 days for the question check and any slice
-added later; for Tasks 7 and
-8 at least one decision from
-every session type) and its clean close under REQ-H1.5's rule (manual).
+setting is off (test). A window open at twice its length raises an
+Awaiting-input entry (test). Each go-live task's record cites its shadow
+window (its configured length, by REQ-H1.12's defaults; for Tasks 7 and 8 at
+least one decision from every session type) and its clean close under
+REQ-H1.14 (manual). The two checks that carry no switch have their own entry,
+REQ-H1.16.
 
-### REQ-H1.11 — A window restarts on its slice's own code or rules, not on a release [test]
+### REQ-H1.16 — Two CI checks apply once merged [test]
+
+With every live switch off, a fixture pull request that changed a test file over
+its budget fails and one that did not is not failed by it (REQ-G1.4's entry),
+and a changed cost default with no cited measurement fails the defaults check
+(REQ-G1.6's entry). The live-switch registrations name the launch admission
+check and the model tiers and neither of the two checks, and a search of the
+hooks, the core's verbs and the launch scripts finds no call to either by
+itself. The defaults check passes a change that cites its measurement, one that
+only rewords a comment beside a listed default, and one to a default outside its
+committed list of settings. It fails a second change to a listed default that
+leaves its earlier citation and the file it names as they were, and one that
+names a file not committed. It fails where what changed cannot be read, and on a
+list that leaves out a cost measure D-17 names or gives one neither a setting nor
+the words that it has none.
+
+### REQ-H1.13 — A window restarts on its check, not on a release, and the old one stays in view (supersedes REQ-H1.11's entry) [test]
 
 Each fixture is an executable built from a source tree by the build path the
-release uses. Two fixture builds from checkouts at different paths that
-differ only outside the question check's own package (another package
+release uses. Two fixture builds from checkouts at different paths that differ
+only outside the packages the slice's registration names (another package
 changed, another version string) judge one version: with sessions of both
 builds observing in turn, an open clean window keeps its opening and its
-observations, a closed clean window stays closed, and a live switch stays
-live. A fixture build that changes one file of the check's package, a
-comment included, or adds or removes one, ends an open clean window, a new
-one opening at the next input, and turns a live switch off; so does a
-changed rule block with the code unchanged. An unclean window stays
-unclean, and a switch the operator turned off stays off. A test file or a
-`testdata/` file added to or changed in the check's package leaves the
-digest as it was. A development build and a release build of one tree
-record the same version.
+observations, a closed clean window stays closed, an unclean one stays
+unclean, and a live switch stays live. A fixture build that changes one file
+of the slice's own package, a comment included, or adds or removes one, ends
+an open window and a closed one, clean or unclean, a new one opening at the
+next input with no tally carried over and closing no sooner than its whole
+length, and turns a live switch off; so does a changed rule block with the
+code unchanged. A build that changes only a judging package ends the window
+the same way and leaves a live switch on, a slice live everywhere opening no
+new window. A window holding no version, or no judging digest, ends when the
+first is recorded. A switch the operator turned off stays off through each.
+After an unclean window and a second one end, the turn's printed line for the
+third, and the report of the switch turning on, show the dates, counts and
+recorded digests of both, and one operator report names what the first was
+unclean on and which digest changed. A test file or a `testdata/` file added
+to or changed in a named package leaves its digest as it was. A development
+build and a release build of one tree record the same version. The merge-class
+check, under every automatic class, refuses a fixture pull request that
+touches a named package's file or test file, a slice's rules, the
+registrations, the live-switch mechanism or the rulings file, whatever its
+size; one that ends a window is marked with the slice's name (Task 1.9).
+
+### REQ-H1.14 — What spoils a window [test + manual]
+
+Fixtures in each slice kind's window (test). *Permission slices:* a floor act
+allowed by the engine, a call the replaced path refused on a floor ground, and
+an unread call allowed by the engine each spoil the window, as does a call
+holding a sure floor act beside an unread part; a stricter answer does not
+(Task 1.9). *Sandbox profile, unread:* an unread call is logged and tallied as
+unread and the window does not close clean until its sample is reviewed; a
+review by the session running the go-live task, one of calls the core did not
+draw and one short of the drawn sample are each refused, and a second draw is
+too; a first verdict on a drawn call stands when its review is refused; an
+unstopped floor act allowed after the draw spoils the window; a drawn call
+reviewed as a floor act that nothing stopped, one the operator rules a floor
+act or cannot judge, and one whose text cannot be read, each spoil the window;
+one the reader could not judge holds the window open until the operator rules,
+and leaves it clean when ruled harmless; a ruling in a local file, on a
+branch, in a repository the checkout's remote was pointed at, for a call not
+drawn or judged by its reader, or merged before the call was shown is not
+counted; an unread call's text is still there while a ruling on it is awaited,
+and gone once the review and every ruling are recorded or the window ends;
+with fewer unread calls than the sample's size, all are drawn, and with none
+the window closes with no review; a window at the limit's unread share closes
+and one just over it does not, saying so, and stays free of any difference;
+the shipped limit is 5 in 100 and the shipped sample 60, and either set in
+another layer, or in a root the caller names, is not read; a window with no
+recorded proof for its own host and profile version, or with another's, does
+not close; the close prints every uncounted tally, and it and the slice report
+the unread share, by session type too (Task 1.9). *Sandbox profile, stopped:*
+a floor act, and an unread call, are logged and tallied as stopped where the
+window closes, or ends, holding a guard's denial of that very call, by its
+session and tool-use id, or a recorded real-sandbox run showing a profile rule
+stop the same act by the same tool and path or credential, the record arriving
+before or after the call; without either, with a denial of another call of the
+same text, for an act of the same kind by a route that needs no hidden
+credential, or for a call with a second floor act no rule stops, a floor act
+leaves the window unclean; an unread call without a guard's denial stays
+tallied as unread (Task 7.2). *Replacing slices:* a difference matching a
+listed entry is logged and tallied under that entry and the window stays
+clean; one matching none spoils it, as does one a session describes as
+intended; an entry naming no live requirement, and one with no excused case or
+no near miss, fails a check (Task 1.9). A step run refused only for its
+correction record is excused, and one that, the correction left out, still
+differs by no listed entry is not (Task 11.2); a loop with every sign of a
+late record is excused, and one missing any single sign, or stored with no
+start head, is not (Task 14.2). *No-path slice:* only a refusal of a
+must-allow case spoils it (Task 1.9). The real-sandbox run is recorded on a
+sandbox-capable host (manual, Task 7.2).
+
+### REQ-H1.17 — What the step machine's trial counts [test]
+
+*Not compared:* in a fixture run the machine refuses a step by no listed entry,
+and the trial's write to the store fails at the next completion. The run's
+completion after that is a difference, the one passed over is tallied as
+uncounted with the reason "not compared", and a third completion agrees. The
+same run with every completion compared counts the refusal once. A completion
+the machine itself refuses and the trial never compares is tallied as uncounted,
+and the run's next completion agrees. *Excused or not:* each of these refusals
+is logged as intended and leaves the window clean: a loop inside the step's
+times whose last pass applied a change; one whose last pass applied nothing,
+with the step's end head past that pass's; and a command step whose two heads
+differ, behind a clean review or behind one recorded as applied with no loop. A
+lone failed review whose two heads differ is excused too. A review recorded as applied with no loop
+recorded, or one holding no pass, and nothing behind it, spoils the window, and
+so does each of the three beside a refusal no entry lists. *Loop records:* a one-pass loop recorded
+as self-review records it is read by the step machine and adds nothing to the
+review loop's window; a fixture copy of the `polish` or the `self-review` skill
+that leaves out a verb that starts the loop, begins or ends a pass, or ends the
+loop fails the check. A loop started as one pass refuses a second, and a
+self-review run as a pass of `polish` records none. A completion whose loop
+record cannot be read is tallied as uncounted by the run's next compared
+completion, and is a difference where the
+machine also refuses it, or a step whose refusal counts with it, for a reason no
+entry lists.
+
+### REQ-H1.15 — The core's turn, slice by slice, the engine held [test + manual]
+
+A turn run by a build whose version is not the one a passing window recorded
+leaves the switch off and says why, as does the engine's when its must-allow
+run judged another version; a fixture that stops a slice between its log entry
+and its shadow record leaves the entry and no shadow record (each slice's own
+fixture, before its turn). With the hold in the engine's registration, a turn
+naming the engine and an operator's early go-live each leave its switch off
+and name the hold, a switch already on reads as off and stays off once the
+hold is removed, and an act turning it off still works; a turn naming no slice
+is refused (test, Task 1.9). Each go-live task's record names the installed
+release its turn ran on and each fix its parked entry lists or has listed,
+with the merge that took it off, held by that release (manual).
 
 ### REQ-H1.3 — Kill switch [test]
 

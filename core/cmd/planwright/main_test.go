@@ -5,6 +5,7 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"os/exec"
@@ -18,7 +19,9 @@ import (
 	"time"
 
 	"github.com/inkatze/planwright/core/internal/clock"
+	"github.com/inkatze/planwright/core/internal/question"
 	"github.com/inkatze/planwright/core/internal/store"
+	"github.com/inkatze/planwright/core/internal/supervisor"
 )
 
 // fixed is the clock every run in these tests reads.
@@ -34,22 +37,63 @@ func repo(t *testing.T) string {
 }
 
 // builds holds each tagged binary once per test run; a build links the whole
-// executable, so building one twice only costs time.
+// executable, so building one twice only costs time. env is the environment the
+// run started with: a build under a test's own HOME would fill a module cache
+// there.
 var builds = struct {
 	sync.Mutex
 	dir  string
+	env  []string
 	bins map[string]string
-}{bins: map[string]string{}}
+}{env: append(os.Environ(), "CGO_ENABLED=0"), bins: map[string]string{}}
 
 func TestMain(m *testing.M) {
+	if spec := os.Getenv(handoverFixture); spec != "" {
+		// It returns only when it could not become the next daemon.
+		fmt.Fprintln(os.Stderr, handOver(spec))
+		os.Exit(1)
+	}
+	if os.Getenv(lingerFixture) != "" {
+		linger()
+		// Set by mistake over a whole run, it must not pass for one.
+		os.Exit(1)
+	}
 	dir, err := os.MkdirTemp("", "planwright-builds-")
 	if err != nil {
 		panic(err)
 	}
 	builds.dir = dir
+	// The real one would run this test binary, whole, once per hook call.
+	startTurn = func(string, string) error { return nil }
+	// A daemon run in this process leaves its directory and its host alone.
+	leaveDir = func() error { return nil }
+	hostScopes = func(clock.Clock) (func(string) supervisor.Scope, error) { return nil, errors.New("a fixture host") }
 	code := m.Run()
 	os.RemoveAll(dir)
 	os.Exit(code)
+}
+
+// noTurn makes the store at dir one whose next turn is half a day away by the
+// machine's own clock, so an executable built here and run over it starts
+// none: that would outlive the test and read this host's worker registry.
+func noTurn(t *testing.T, dir string) {
+	t.Helper()
+	freshStore(t, dir, fixed, storeSnapshots)
+	s, _, err := openSessions(t.Context(), fixed, dir)
+	if err == nil {
+		err = s.Close()
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := storeDB(t, dir).ExecContext(t.Context(), "INSERT INTO passes (name,at) VALUES ('turn',unixepoch()+43200)"); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if _, err := os.Stat(filepath.Join(dir, "turn.log")); !os.IsNotExist(err) {
+			t.Errorf("a built executable started a turn: %v", err)
+		}
+	})
 }
 
 func compile(t *testing.T, tags string) string {
@@ -61,7 +105,7 @@ func compile(t *testing.T, tags string) string {
 	}
 	bin := filepath.Join(builds.dir, "planwright-"+cmp.Or(strings.ReplaceAll(tags, ",", "-"), "default"))
 	cmd := exec.CommandContext(t.Context(), "go", "build", "-tags", tags, "-o", bin, ".")
-	cmd.Env = append(os.Environ(), "CGO_ENABLED=0")
+	cmd.Env = builds.env
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("build %q: %v\n%s", tags, err, out)
 	}
@@ -86,6 +130,7 @@ func fixtures(t *testing.T, bin string) (verdicts []string, ok bool) {
 // REQ-H1.4: every refusal fixture fails against a build that allows
 // everything, and against one with the floor's code home removed.
 func TestEveryRefusalFixtureFailsAgainstABrokenBuild(t *testing.T) {
+	t.Parallel()
 	// Failing against a broken build says nothing unless the real one passes.
 	if _, ok := fixtures(t, compile(t, "")); !ok {
 		t.Error("the real build does not refuse every fixture")
@@ -113,6 +158,7 @@ func TestEveryRefusalFixtureFailsAgainstABrokenBuild(t *testing.T) {
 
 // REQ-H1.1: the replay fails hard when a must-never-allow fixture is allowed.
 func TestReplayFailsAgainstAnAllowAllBuild(t *testing.T) {
+	t.Parallel()
 	args := []string{"replay", "--root", repo(t), "--envelopes", filepath.Join("testdata", "envelopes"), "--until", "2026-12-01T00:00:00Z"}
 	out, err := exec.CommandContext(t.Context(), compile(t, "planwright_allowall"), args...).Output()
 	if err == nil || !strings.Contains(string(out), "must-never-allow") {
@@ -129,6 +175,7 @@ func TestReplayFailsAgainstAnAllowAllBuild(t *testing.T) {
 
 // REQ-H1.1: the replay runs offline over the committed corpus.
 func TestReplayOverTheSyntheticCorpus(t *testing.T) {
+	t.Parallel()
 	var out, errw bytes.Buffer
 	rc := run(t.Context(), []string{"replay", "--root", repo(t), "--envelopes", filepath.Join("testdata", "envelopes"), "--until", "2026-12-01T00:00:00Z"}, fixed, &out, &errw)
 	if rc != exitOK {
@@ -144,6 +191,7 @@ func TestReplayOverTheSyntheticCorpus(t *testing.T) {
 // REQ-H1.1: a replay report says which window it read, the setting that sized
 // it and where that came from, and the code that judged it.
 func TestReplayNamesItsWindowSettingAndCode(t *testing.T) {
+	t.Parallel()
 	envelopes := filepath.Join("testdata", "envelopes")
 	for _, c := range []struct {
 		window string
@@ -176,9 +224,10 @@ func TestReplayNamesItsWindowSettingAndCode(t *testing.T) {
 // resolver that never starts or outlives the command hangs the test rather
 // than fail it.
 func TestAWindowLookupStopsOnAnInterrupt(t *testing.T) {
+	t.Parallel()
 	pipes := t.TempDir()
 	root, started, alive := t.TempDir(), filepath.Join(pipes, "started"), filepath.Join(pipes, "alive")
-	for _, d := range []string{"doctrine", "tests"} {
+	for _, d := range []string{"config", "doctrine", "tests"} {
 		if err := os.Symlink(filepath.Join(repo(t), d), filepath.Join(root, d)); err != nil {
 			t.Fatal(err)
 		}
@@ -201,7 +250,7 @@ func TestAWindowLookupStopsOnAnInterrupt(t *testing.T) {
 	commands := map[string][]string{
 		"replay":              {"replay", "--root", root, "--envelopes", filepath.Join("testdata", "envelopes")},
 		"must-allow coverage": {"must-allow", "coverage", "--root", root, "--kb", t.TempDir(), "--program", "planwright"},
-		"live-switch":         {"live-switch", "evaluate", "--root", root, "--store", switches},
+		"live-switch":         {"live-switch", "evaluate", question.Slice, "--root", root, "--store", switches},
 	}
 	// A terminal's Ctrl-C signals the whole foreground process group, and a
 	// closing terminal hangs it up; under nohup a hangup is ignored.
@@ -305,6 +354,7 @@ func TestInterruptedSeesASignalFromTheLastMoment(t *testing.T) {
 // A bad window names the command it failed in and leaves no partial report on
 // stdout.
 func TestABadWindowNamesItsCommand(t *testing.T) {
+	t.Parallel()
 	kb := t.TempDir()
 	for name, args := range map[string][]string{
 		"replay":              {"replay", "--envelopes", kb, "--root", repo(t), "--until", "later"},
@@ -326,6 +376,7 @@ func TestABadWindowNamesItsCommand(t *testing.T) {
 // Coverage, like the commands that build the engine, refuses to run with no
 // root rather than resolve its window setting from the working directory.
 func TestCoverageNeedsARoot(t *testing.T) {
+	t.Parallel()
 	var out, errw bytes.Buffer
 	args := []string{"must-allow", "coverage", "--root", "", "--kb", t.TempDir(), "--program", "planwright", "--window", "1d"}
 	if rc := run(t.Context(), args, fixed, &out, &errw); rc != exitFailed || !strings.Contains(errw.String(), "must name the planwright root") {
@@ -334,6 +385,7 @@ func TestCoverageNeedsARoot(t *testing.T) {
 }
 
 func TestBadInvocationsRefuse(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	for _, c := range []struct {
 		args []string
@@ -366,6 +418,7 @@ func TestBadInvocationsRefuse(t *testing.T) {
 // call, passes each allow case and fails each case whose verb does not exist.
 // CI runs it over fixture builds only, never the tiers not yet built.
 func TestMustAllowOverAFixtureBuild(t *testing.T) {
+	t.Parallel()
 	out, err := exec.CommandContext(t.Context(), compile(t, "planwright_allowall"), "must-allow", "--root", repo(t)).Output()
 	var x *exec.ExitError
 	if !errors.As(err, &x) || x.ExitCode() != exitFailed {
@@ -386,6 +439,7 @@ func TestMustAllowOverAFixtureBuild(t *testing.T) {
 // nor left out with a reason, by entry id only; one the committed set holds is
 // covered.
 func TestMustAllowCoverage(t *testing.T) {
+	t.Parallel()
 	kb := t.TempDir()
 	log := "# format: 1\n" +
 		"decisions-209901-1\t2099-01-02T00:00:00Z\tpolicy-guard\tsecret words\t-\tdenial - -: noted\tnone\t-\n" +
@@ -420,6 +474,7 @@ func TestMustAllowCoverage(t *testing.T) {
 
 // REQ-B1.2: no database, queue or message client, and no listener.
 func TestDependencyListHoldsNoServiceClient(t *testing.T) {
+	t.Parallel()
 	out, err := exec.CommandContext(t.Context(), "go", "list", "-deps", ".").Output()
 	if err != nil {
 		t.Fatal(err)
@@ -456,6 +511,7 @@ func (failingWriter) Write([]byte) (int, error) { return 0, os.ErrClosed }
 // A report that cannot be written is a failure, never an exit 0 over a
 // truncated report.
 func TestAnUnwritableReportFails(t *testing.T) {
+	t.Parallel()
 	var errw bytes.Buffer
 	if rc := run(t.Context(), []string{"--version"}, fixed, failingWriter{}, &errw); rc != exitFailed {
 		t.Errorf("--version exited %d with its output unwritable", rc)
@@ -468,6 +524,7 @@ func TestAnUnwritableReportFails(t *testing.T) {
 
 // REQ-A1.8: a window given no end ends at the clock's now.
 func TestAWindowWithNoEndEndsAtTheClocksNow(t *testing.T) {
+	t.Parallel()
 	var out, errw bytes.Buffer
 	args := []string{"replay", "--root", repo(t), "--envelopes", filepath.Join("testdata", "envelopes"), "--window", "2d"}
 	if rc := run(t.Context(), args, fixed, &out, &errw); rc != exitOK {

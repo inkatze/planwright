@@ -9,6 +9,7 @@ import (
 	"sort"
 
 	"github.com/inkatze/planwright/core/internal/call"
+	"github.com/inkatze/planwright/core/internal/verb"
 )
 
 // Outcome is what a decision does with a call.
@@ -44,6 +45,8 @@ type Decision struct {
 	Reason  string   `json:"reason"`
 	Owner   string   `json:"owner,omitempty"`
 	Digest  string   `json:"digest"`
+	// Path is where a refusal outside the floor sends the act instead.
+	Path *verb.Path `json:"path,omitempty"`
 }
 
 // Verdict is one tier's answer; a tier with no opinion returns nil.
@@ -51,6 +54,7 @@ type Verdict struct {
 	Outcome Outcome
 	Class   string
 	Reason  string
+	Path    *verb.Path
 }
 
 // Tier judges one call. The row may be nil for the floor only.
@@ -103,12 +107,14 @@ func (e *Engine) Verbs() []string {
 // Digest identifies the inputs of one decision.
 func Digest(row *call.Session, c call.Call) string {
 	b, err := json.Marshal(struct {
-		Row   *call.Session     `json:"row"`
-		Tool  string            `json:"tool"`
-		In    string            `json:"input"`
-		Cwd   string            `json:"cwd"`
-		Paths map[string]string `json:"paths"`
-	}{row, c.Tool, string(c.Input), c.Cwd, c.Paths})
+		Row     *call.Session     `json:"row"`
+		Tool    string            `json:"tool"`
+		In      string            `json:"input"`
+		Cwd     string            `json:"cwd"`
+		Paths   map[string]string `json:"paths"`
+		Targets map[string]string `json:"targets,omitempty"`
+		Posters []string          `json:"posters,omitempty"`
+	}{row, c.Tool, string(c.Input), c.Cwd, c.Paths, c.Targets, c.Posters})
 	if err != nil {
 		b = []byte(c.Tool + "\x00" + string(c.Input))
 	}

@@ -1,7 +1,7 @@
 # Fleet Autonomy — Requirements
 
 **Status:** Ready
-**Last reviewed:** 2026-07-20
+**Last reviewed:** 2026-12-26
 **Format-version:** 2
 **Execution:** derived — see the status render
 
@@ -47,6 +47,17 @@ opt-in, default-preserving configuration knobs and deterministic script logic wi
 mechanism-primary bundle — a capability in core, its policy values in overlays — not as new
 doctrine (the altitude call, D-26).
 
+**Frozen-session restart extension (2026-12-25).** Until this extension the fleet restarted a
+session only on positive evidence that it had died. A session can also stay alive and stop: its
+process exists, uses no processor time, reads nothing, and waits for nobody. The operator chose to let
+planwright restart such a session, with limits, in these words: "Only if a reminder stays unread
+and it used no processor time between two checks, and never while it waits for an answer. It keeps
+its conversation and unsaved files, starts with a log-only period, and tells you after two restarts
+in a row with no finished turn." `REQ-H` makes those words exact and adds only narrower conditions.
+REQ-A1.10 and REQ-A1.11 replace the two rules that excluded it. The extension is one more
+deterministic, pausable, audited restart inside this bundle, not new doctrine (the altitude call,
+D-41).
+
 ## Scope
 
 ### In scope
@@ -89,6 +100,10 @@ doctrine (the altitude call, D-26).
 - Lightweight fleet stats, derived and rendered on demand (never a new shared-write accumulator),
   surfaced through a new `statusline` value on the existing `notification_channel` overlay knob —
   a native-in-terminal surface, not a GUI/web dashboard.
+- A restart of a **frozen** session (alive, in the middle of a turn, no processor time, a reminder
+  unread, waiting for nobody) through the existing stream-json `relaunch`. It keeps the conversation
+  and the unsaved files, ships logging only, and gives up after two restarts in a row with no
+  finished turn (`REQ-H`).
 - A tower non-authoring boundary, a blanket no-LLM-daemon-mechanics invariant, and an explicit
   rejection of Claude Code's `auto` permission mode for fleet dispatch, all as carried floors.
 - Every knob this spec introduces resolving through the existing four-layer overlay mechanism.
@@ -117,6 +132,10 @@ doctrine (the altitude call, D-26).
   (`/panel-pairing`, `/copilot-pairing`) or introducing task-PR-ready-marking automation (parked
   as the `review-gauntlet` pending seed — a different decision domain, task-execution convergence
   architecture rather than fleet/worker/tower orchestration).
+- Restarting a session that still uses processor time, however little, including one whose program
+  runs while its request is lost and one in planwright's sandbox, whose record broker keeps ticking
+  inside it; and any automatic restart of the hub, a mission control, a tower or a session a person
+  attends (D-35, D-37).
 
 ## REQ-A — Liveness & recovery
 
@@ -138,6 +157,16 @@ doctrine (the altitude call, D-26).
 - **REQ-A1.3** A `flailing` classification SHALL escalate to a human decision (the fork "this
   task may be stuck") and SHALL NOT be resolved by an automatic nudge or restart.
   *(Cites: D-2.)*
+  **Superseded-by: REQ-A1.10** (2026-12-25): the rule for a `flailing` worker stands; the new text
+  separates it from a frozen session, which `REQ-H` governs.
+- **REQ-A1.10** (supersedes REQ-A1.3) A `flailing` classification SHALL escalate to a human decision
+  (the fork "this task may be stuck") and SHALL NOT, by itself or together with any other
+  classification, cause an automatic reminder or restart. While that decision is open the session
+  counts as waiting for an answer (REQ-H1.6). The only automatic reminder and the only automatic
+  restart of a live session that has started are those of `REQ-H`, on that group's own evidence;
+  the stream-json launch's one retry of a session that never started, and the resume of a session
+  that ended on a usage limit, stay as they are.
+  *(Cites: D-2, D-34.)*
 - **REQ-A1.4** A worker that crashes and is relaunched repeatedly SHALL back off on an escalating
   schedule and SHALL be disabled after a configured consecutive-failure threshold, escalating to
   a human decision rather than restart-looping indefinitely.
@@ -160,6 +189,15 @@ doctrine (the altitude call, D-26).
   existing `positive-evidence-of-death` predicate), never on a timeout or ambiguous/lost
   observability alone.
   *(Cites: D-5; orchestration-fleet's backend capability contract (Sources).)*
+  **Superseded-by: REQ-A1.11** (2026-12-25): one exception is added, the restart of a frozen session.
+- **REQ-A1.11** (supersedes REQ-A1.7) Every mechanism in this spec that kills, cleans up, or restarts
+  a resource SHALL act only on positive evidence of death or staleness (reusing the backend
+  capability contract's existing `positive-evidence-of-death` predicate), never on a timeout or
+  ambiguous/lost observability alone. The one exception is the restart of a frozen session, which
+  SHALL act only on the whole evidence of REQ-H1.1. That evidence SHALL NOT be reported as death by
+  the predicate, and SHALL NOT authorize a cleanup, a retire, a worktree removal, or a kill that is
+  not followed by the resume of the same session.
+  *(Cites: D-5, D-34; orchestration-fleet's backend capability contract (Sources).)*
 - **REQ-A1.8** The push mechanisms in REQ-A1.1 SHALL be treated as a latency optimization, not
   the sole source of correctness: the health watchdog (REQ-B1.3, REQ-F1.1) SHALL periodically
   reconcile state from ground truth (git, process, heartbeat-file evidence) regardless of whether
@@ -412,6 +450,229 @@ doctrine (the altitude call, D-26).
   config-resolution path.
   *(Cites: D-22; customization-overlay's overlay mechanism (Sources).)*
 
+## REQ-H — Restart of a frozen session
+
+- **REQ-H1.1** A session SHALL be restarted automatically only when all of the following hold, each
+  read by deterministic script logic: it is covered (REQ-H1.2); it is in the middle of a turn, which
+  means that its event stream holds a user, assistant or tool event after both its last turn end and
+  its latest start or resume (the place in the stream each launch and resume records, never the
+  session's own start event), and no turn result stands; it used no processor time over a first span
+  between two checks (REQ-H1.4); the mechanism then sent its reminder, and that reminder is unread
+  (REQ-H1.3); it used no processor time over a second span, begun with a reading taken before the
+  reminder is sent and ended at the check that decides; its event stream did not change over either
+  span; and it waits for nobody (REQ-H1.6). Any processor time, event or receipt after the reminder
+  SHALL end the matter for that turn. A second span that is void for a cause outside the session
+  (REQ-H1.5: the control showed no time, the checks lay too far apart, the clock stepped, or the
+  automatic layer was paused) MAY be begun again under the same unread reminder, provided the
+  session's own readings never rose since. For all of this a new turn also begins when a resumed session reads the fixed
+  message of REQ-H1.8. Every condition SHALL be read again, under the lock, at the moment of acting.
+  Except for such a void second span and for the evidence REQ-H1.11 keeps, a condition that fails or cannot be read SHALL leave the
+  session alone and discard the evidence gathered so far. `Frozen` names this finding only; it SHALL
+  NOT become a sixth worker state (REQ-A1.2).
+  *(Cites: D-34, D-36.)*
+- **REQ-H1.2** The restart SHALL cover only a session planwright launched on the stream-json rung,
+  on the host that runs the check, as a worker, a reviewer, an ad-hoc session or a plan-step
+  session, with a live launch record that names its owner, its process and that process's start, its
+  session id, its directory and its launch settings. It SHALL NOT cover the hub, a mission control,
+  a tower or orchestrator, a kickoff relay, a session a person started or attends, a session on any
+  other rung or host, or a session the core's own supervisor started (core-rewrite REQ-F1.5). A
+  session whose kind cannot be read SHALL NOT be covered.
+  *(Cites: D-37; core-rewrite REQ-F1.5 (Sources).)*
+- **REQ-H1.3** The reminder SHALL be one fixed text, the same for every session, sent by the
+  mechanism itself through the rung's `steer` and never composed by a model. It SHALL say that it
+  asks for nothing new and that a question still open is to be asked again. It SHALL be sent only
+  after the first span of REQ-H1.1, at most once per turn. "Unread" SHALL mean that the session has
+  not returned the read receipt for that message's own id. No other message SHALL count as the
+  reminder, and an unread message alone SHALL NOT count as evidence. The reminder SHALL be sent only
+  when it is sure to fit in the session's input beside everything unread there, and its id SHALL be
+  recorded before it is sent. When it does not fit, when its sending fails, or when it is recorded
+  but not known to be sent, the session SHALL be left alone and its owner told once for that turn.
+  *(Cites: D-36.)*
+- **REQ-H1.4** Processor time SHALL be read as the user and system time of the session's process and
+  of every process descended from it, each identified by process id and start time. On Linux it
+  SHALL be read from `/proc/<pid>/stat` (own and waited-for children's time, in clock ticks); on
+  macOS from `ps` (own time, in hundredths of a second). "No processor time" SHALL mean that the
+  same set of processes shows exactly the same value for each process at both ends of the span and
+  at every check in between; any rise, however small, SHALL void the span. A span SHALL last at
+  least 15 minutes and longer than the longest time the installed Claude Code allows one model
+  request or one foreground command, and its length SHALL be configurable upward only.
+  *(Cites: D-35.)*
+- **REQ-H1.5** A span SHALL be void when the zero can have another cause that the mechanism can see:
+  the set of processes changed or a value could not be read; the tick process that the session's
+  supervisor runs beside it, read over the same span, shows no processor time either (the host
+  slept, was paused, or the reading failed); two checks lie further apart than twice the check
+  interval then in force, or the clock stepped; the automatic layer was paused in between; or a process of the
+  session is stopped, traced, or in an uninterruptible wait. When another stream-json session on the
+  host fell silent within the same two spans, none of them SHALL be reminded or restarted, and the
+  operator SHALL be told once. Each of them stays excluded until it shows processor time or a person
+  clears it, and is not counted against any other session after the operator was told. Another session
+  whose processor time cannot be read does not count as silent.
+  *(Cites: D-35.)*
+- **REQ-H1.6** A session SHALL NOT be reminded or restarted while it waits for an answer or for
+  anything else outside itself. These SHALL count as waiting: a request the session raised that has
+  no answer, whatever its kind (a permission prompt, a question, a spooled or deferred one, a
+  question open in the core's store); an answer the core's store holds for the session and has not
+  delivered, or has put in its inbox and does not show as read, whatever the session has shown since;
+  an answer that was sent and after which the session has shown no event; a recorded wait (`operator`,
+  `ci`, `ready-flip`); a turn that has ended, with or without a question; an open decision-queue
+  item about the session; a usage limit or an engaged throttle; a launch, handover or retire in
+  progress; a command, foreground or background, or any other process that was not there when the
+  session finished starting and still runs, one a check once saw below the session and whose parent
+  has since exited included; an open call to a subagent or to a tool server; an
+  unread message from a channel whose messages the restart cannot keep; messages held back under
+  REQ-H1.7; and a restart that is still open: neither finished nor given up, and the session not left
+  as it was (REQ-H1.11). A state that cannot be
+  read SHALL count as waiting; a host with no core store has no question or answer there to read.
+  *(Cites: D-37, D-38; core-rewrite's operator answers (Sources).)*
+- **REQ-H1.7** A restart SHALL keep the conversation, the unsaved files, the branch, the worktree,
+  the launch record with its owner, and every instruction the session had not read. Before the stop
+  the mechanism SHALL record the session id, the process id and start time of the supervisor, of the
+  tick process beside the session and of every process of the session (the tick's short-lived helpers
+  are left out), the length and digest of the conversation file, the worktree's head, the entries of its index, and a digest of every changed or untracked file git
+  does not ignore; if any of these cannot be recorded the session SHALL NOT be stopped. An
+  instruction whose receipt came back but which the conversation file does not hold SHALL be treated
+  as unread, and one the file holds as read by the session SHALL NOT be sent again, whatever its
+  receipt says; when the file does not show which of the two holds, or when it lacks the launch
+  message itself, the session SHALL NOT be stopped and the operator SHALL be told. An instruction and
+  every copy of it a restart sent SHALL count as one: the id of a copy SHALL be recorded before the
+  copy is sent, and a copy sent to the session now running SHALL NOT be sent again while that session
+  runs. A copy that is recorded but not known to be sent SHALL count as sent, and the operator SHALL
+  be told of it once; from then on no restart SHALL send it or its original. No notice and no audit
+  line under `REQ-H` SHALL hold the text of an instruction: each names it by its id and the place its
+  text is kept, and only a command a person runs prints it. Once the
+  session has ended, and before the resume, the
+  mechanism SHALL read again from the conversation file which instructions are unread, because the
+  session can read one up to its end; one the file then leaves open counts as a difference below.
+  After the resume, and before any message is sent, it SHALL check that the conversation file
+  still begins with the recorded content, and that the head, the index and the files are unchanged. A
+  resumed session names its id only once a message has reached it, so the id SHALL be checked on the
+  first event after the fixed message of REQ-H1.8. A difference SHALL be reported to the operator by
+  name, SHALL NOT be repaired, and SHALL hold back every message to the session until a person
+  releases them; the report SHALL name the held messages and the command that sends them.
+  *(Cites: D-38.)*
+- **REQ-H1.8** The restart SHALL be the stream-json rung's existing `relaunch`; no second way to
+  stop and resume a live session SHALL be introduced. It SHALL resume under the permission profile
+  (by content, not by name), the permission policy of its session record, the sandbox it ran in or
+  the lack of one, opt-ins, model, effort and every other launch argument the session was started
+  with, and under its recorded owner; when one of these was not recorded at launch or can no longer
+  be given unchanged, it SHALL leave the session running and tell the operator. The same SHALL hold
+  for the permission rules, the default mode, the hooks, the sandbox settings, the enabled plugins
+  and the tool servers in every other settings file Claude Code reads for that session, the project's
+  tool-server file included, for the hooks, with the scripts they run, the
+  tool servers, and the tool approvals in skills and commands that every other enabled plugin brings,
+  and for the planwright scripts that judge a permission and the hook registry that wires them, each
+  compared by a digest. The versions of Claude Code and planwright SHALL be recorded at the launch and at each restart. The resumed session takes its environment from the
+  program that resumes it, not from the first launch; the launch SHALL record a digest of the Claude
+  configuration folder's path and of the address and provider the model is reached at, never their
+  values, and when one of them differs in that program the session SHALL NOT be restarted and the
+  operator SHALL be told. From the moment the
+  restart takes its lock until the session has read the fixed message below and the last instruction
+  is sent, or until it leaves the session alone or is
+  given up (REQ-H1.11), a `steer`, launch, `recover` or `relaunch` from anyone else SHALL be refused
+  with nothing written, so the sender of a message still holds it. Right before the stop the restart SHALL settle the first receipts of the
+  unread instructions and of the reminder, so that none is reported as unread later, a restart that
+  fails half-way included. After the checks of REQ-H1.7 it SHALL send one fixed message: the session
+  was restarted, no new work is asked, a last action whose outcome is unknown is to be checked before
+  it is repeated, and an open question is to be asked again. Once the session has read that message
+  and shown the same id, it SHALL send the unread instructions again, whole and in their order, its
+  own reminder excepted, each under the override it was first sent with. A restart SHALL NOT answer a
+  prompt, grant or widen a permission, drop or alter an instruction, start or assign work, or write
+  to the worktree, a branch or the forge.
+  *(Cites: D-38, D-18.)*
+- **REQ-H1.9** The mechanism SHALL ship logging only. In that mode it SHALL send no reminder and
+  stop no session; it SHALL record each reminder and each restart it would have made with the
+  evidence, and SHALL follow each to its end: a session that later shows an event or processor time
+  without having been restarted makes the record wrong, and one that ends or is stopped first leaves
+  it undecided. The period SHALL be kept per host and SHALL close only after at least 7 days in a
+  row with no wrong record, at least 10 different sessions in the middle of a turn whose processor
+  time was read at both ends of a span's length, whatever the reading showed, and one deliberately
+  frozen test session found. The checks SHALL carry a version of their own, raised when a condition
+  of REQ-H1.1 to REQ-H1.6 or the way it is read changes, and for no other change to the same files.
+  A wrong record or a new version of the checks SHALL start the period again. Time in which the
+  setting is off, the automatic layer is paused, or no check runs (two checks further apart than
+  twice the check interval then in force) SHALL NOT count toward the 7 days, and does not start the period again. A
+  period still open after twice its length SHALL be raised to the operator; for this the days on
+  which no check ran count, those with the setting off do not. A record of the period that cannot be read SHALL count as an open period. Only the
+  operator SHALL turn the real
+  restart on, in the machine-local layer; the setting SHALL be refused from any layer a repository
+  can carry, and SHALL count only when the operator set it after the current period closed: one set
+  earlier, or before the checks changed, stays logging only until the operator sets it again. When
+  the installed Claude Code has another version than when the operator last turned the restart on, it
+  SHALL go back to logging only until the operator turns it on again, and the operator SHALL be told
+  once for that version; the notice SHALL name the limits of REQ-H1.4 (the longest model request and
+  the longest foreground command) as to be checked for it. The closed period stays closed. The operator can turn it off or back to logging at any time, and each such turn SHALL be
+  recorded and reported.
+  *(Cites: D-39, D-22; core-rewrite's live-switch rules (Sources).)*
+- **REQ-H1.10** The mechanism SHALL count, per session, its restarts since the session last finished
+  a turn. A finished turn is a turn end the event stream reports without an error; one that follows
+  the mechanism's own message with no tool use in between does not count as finished. A restart
+  whose resume failed counts. Every restart SHALL be reported to the session's owner; what an owner
+  that is no longer live would be told under `REQ-H` SHALL go to the operator. At the second
+  restart in a row the mechanism SHALL tell the operator at once, and SHALL NOT remind that session or
+  restart it a third time until the session finishes a turn, which withdraws the notice, or a person
+  clears the count. A restarted session that has not read the fixed message within one span's length
+  of its sending SHALL NOT be restarted; the operator SHALL be told once, naming the instructions still unsent and the
+  two commands of REQ-H1.11. A count that cannot be read SHALL be taken as two. The count SHALL be kept
+  apart from the crash count of REQ-A1.4, and a worker REQ-A1.4 disabled SHALL NOT be restarted.
+  *(Cites: D-40, D-3.)*
+- **REQ-H1.11** Reminders and restarts SHALL serialize under the existing lock primitive (REQ-G1.3),
+  so a second watcher does nothing. A session found ended at the moment of acting SHALL be left as
+  it is, with the receipts the restart had settled for unread instructions taken back. After a pass that died before the
+  fixed message was known to be sent, or a stop that failed, the same or the next pass SHALL first continue
+  every process the stop left suspended, whether or not another one has ended. When none of the
+  processes recorded before the stop (REQ-H1.7) has ended, it SHALL read them again one check later
+  and, when all still run, leave the session as it was: take back every receipt it settled and open
+  `steer` again. When one has ended at either reading, whatever ended it, the restart is half-way. A
+  session left as it was SHALL NOT be restarted in that turn when the stop had begun, and the operator
+  SHALL be told once; when the stop had not begun, a later check SHALL judge it again on the evidence
+  gathered before, which the open restart does not discard. A restart whose stop ended any process and that then failed, or whose pass died before the fixed message was known to be sent,
+  is half-way. It SHALL NOT be retried; the operator SHALL be told once, naming the instructions still
+  unsent, one command that finishes the restart from where it stands, and one that gives it up. A
+  restart is half-way too when the session has not read the fixed message in time (REQ-H1.10), or
+  when an instruction cannot be sent after that message was read, because the session ended, its
+  input channel is lost, or the instruction does not fit within one span's length. Once the operator
+  was told that a restart is half-way, no pass SHALL send the rest until a person finishes it.
+  Finishing, unless it is refused or finds a running session it cannot send to, opens the restart
+  again before it acts: later passes send what it has not sent yet, and when the restart is half-way
+  once more the operator SHALL be told anew, once. When a finishing fails or is
+  cut off, the next pass SHALL continue what it left suspended, and the session is never left as it
+  was: the restart is half-way again from that moment, unless the fixed message of the finishing's own
+  resume is known to be sent or the finishing only had the rest to send; in these two cases later
+  passes send what is left. Every resume sends the fixed message anew, and that message counts as read only when the session
+  read it after its latest resume; for the instructions REQ-H1.7 decides. Finishing SHALL work on a session that
+  was partly stopped, one that was stopped and not resumed, one that was resumed and has not read the
+  fixed message, and one that read it, whether it has ended or still runs, and again when the command
+  itself was cut off. It SHALL never end a running session that has read the fixed message, or that
+  works. A session works when, since the record taken before the stop (REQ-H1.7) or its latest
+  resume, whichever is later, it has shown a
+  user, assistant or tool event or its conversation file has gained such an entry; when this cannot be
+  read, it counts as working. To one that read the message it SHALL send the rest; when that cannot be
+  done, or when the session works without having read the message, it SHALL say why and name giving up. For every other session it SHALL first check that it can be
+  resumed as launched (REQ-H1.8); when it cannot, it SHALL end nothing, say what differs and name
+  giving up. Otherwise it SHALL end what is left of the session, resume it, make the checks of
+  REQ-H1.7 (against the latest record; one is taken anew right before this resume when the session had
+  read the fixed message or was seen to work, since its own work is no difference), and send what is still to be sent. A session
+  whose messages are held back (REQ-H1.7) waits for their release instead. Finishing and giving up
+  SHALL each first continue what a stop left suspended. Giving up SHALL work in every half-way state and while messages are held back. It SHALL end nothing, open
+  `steer` again, and hand over the unsent instructions with their text, naming apart those that a
+  session still running was sent and has not been seen to read, because it may still read them (a
+  receipt the restart settled shows nothing); from then on nothing SHALL send any of them, a later restart
+  included, which SHALL name in its report each one it finds still unread.
+  Finishing, giving up and releasing SHALL each take the restart's lock, read its state again, and
+  act only on the restart the notice names; on one that is finished or given up they SHALL change
+  nothing and say so, and so SHALL finishing on one that is not half-way at that moment. Only a person runs them, and the commands that clear a count or an exclusion;
+  each SHALL refuse a call from inside a session or from an automatic pass, as far as the call shows
+  it. Once the fixed message is sent, a later pass SHALL send the instructions that follow it, each
+  once and under the conditions of REQ-H1.8. The pause switch (REQ-F1.3) SHALL be read before the
+  reminder and again right before the stop. Whatever that switch or the setting says later, a restart
+  past its stop SHALL finish the resume, its checks and its messages, what a stop left suspended SHALL
+  be continued, one that ended nothing SHALL be put back, and a half-way one SHALL be told to the operator, because a paused layer must not leave a
+  session stopped unseen. An audit line (REQ-F1.4)
+  SHALL be written for each reminder, each would-be act, each refusal at the moment of acting, each
+  finishing and each giving up by a person, and before and after each restart; a restart whose first
+  line cannot be written SHALL NOT begin.
+  *(Cites: D-38, D-40, D-15, D-16, D-20.)*
+
 ## Changelog
 
 - 2026-07-14 — Initial draft.
@@ -534,6 +795,18 @@ doctrine (the altitude call, D-26).
   and coverage (F1.3 test + Task 10 cite) extended to Tasks 9–11; `[manual]` `/usage` drift check;
   "per wave" removed; D-26 foreign refs qualified.
 
+- 2026-12-25 — Frozen-session restart extension (meaning-class delta, drafted for the operator's
+  signature; the walk and its sign-off are the kickoff brief's to record). REQ-A1.3 superseded by
+  REQ-A1.10 (a `flailing` worker still only escalates; the frozen session is named apart); REQ-A1.7
+  superseded by REQ-A1.11 (one exception to positive evidence of death, on REQ-H1.1's evidence). New
+  group `REQ-H`, REQ-H1.1 to REQ-H1.11: the evidence, the covered sessions, the reminder, the
+  processor-time reading, the waits, what is kept, the one restart path, the log-only period, the
+  give-up, and races, pause and audit. Goal paragraph, one In-scope and one Out-of-scope bullet, and
+  six Sources added, the operator's four answers of 2026-12-25 among them. Design adds D-34 to D-41;
+  Tasks 16 to 20 appended; test-spec pins REQ-A1.10, REQ-A1.11 and `REQ-H`. The reminder is the first step of the restart action, so the daemon action
+  types stay cleanup, restart and throttle. REQ-E1.12 to REQ-E1.15, D-29 to D-33 and Tasks 12 to 15
+  are left free for the usage-signal amendment on this bundle's other open branch.
+
 ## Sources
 
 - **The `fleet-autonomy` drafting session** (2026-07-14) — the full elicitation: the original
@@ -587,3 +860,25 @@ doctrine (the altitude call, D-26).
   layers, degrading capability never safety. Frames REQ-E1.8–E1.10 and D-24/D-25. Also recorded on
   PR #275 (not yet merged); consumption deferred identically, via `scripts/obs-consume.sh --uid
   9af1f82f --spec fleet-autonomy` once #275 lands.
+- **The operator's frozen-session choice** (2026-12-24): "Yes, with limits (Recommended)", chosen
+  among options, with the limits quoted in the Goal. Frames `REQ-H` and D-34 to D-41.
+- **The operator's four answers** (2026-12-25), chosen from the page that describes this extension,
+  each as the page proposed it. With a new Claude Code version the restart goes back to only writing
+  down until they turn it on again (D-39, REQ-H1.9). Time in which the setting is off, planwright is
+  paused or nothing watches does not count toward the seven days (D-39, REQ-H1.9). Sessions in the
+  sandbox cannot be found frozen, accepted for now (D-35). With another settings folder or model
+  address there is no restart and they are told (D-38, REQ-H1.8). These settle the four choices and
+  are not the sign-off.
+- **The processor-time measurement** (2026-12-25, macOS): 19 live background sessions read once a
+  minute for five minutes. Every one used processor time in every minute, the ones waiting for a
+  model answer and the ones idle for many hours included; the least was about 0.04 seconds a minute.
+  Not yet measured on Linux. Grounds D-35.
+- **core-rewrite's live-switch rules** (core-rewrite REQ-H1.12 to REQ-H1.15,
+  `docs/core-rewrite/live-switch.md`): a new check first records beside real use, a changed check
+  starts its window again, and a window that never closes is raised. Followed where they fit (D-39).
+- **core-rewrite's operator answers** (`docs/core-rewrite/shadow-hook.md`, The operator's answers): the
+  core's store keeps the questions put to the operator and their answers, and delivers an answer once,
+  to the session that asked. Its switch is off as merged. Consumed by REQ-H1.6.
+- **core-rewrite REQ-F1.5**: the core stops or cleans up a session's processes only on positive
+  evidence that its work is dead. Consumed as authoritative for sessions the core's supervisor
+  starts, which `REQ-H` therefore leaves out.

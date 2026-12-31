@@ -134,8 +134,9 @@ lines. Neither drops a check of its own.
 
 The slice is `readiness`, of kind `replaces`, compared on the fields `ci` and
 `cadence`, with its window's length in `core_shadow_window_after_engine`
-([the live switch](live-switch.md)). Its go-live task turns it on after a
-clean closed window.
+([the live switch](live-switch.md)). Each comparison is recorded under the version of
+the computation, and once on, a changed one turns the switch off before it
+decides. Its go-live task turns it on after a clean closed window.
 
 ## Known differences from the shell paths
 

@@ -194,6 +194,12 @@ mise run check      # the full local equivalent of the CI gate
     described in [core-rewrite/delivery.md](core-rewrite/delivery.md);
   - `check:core-migrations`: the store's migration list,
     `core/internal/store/migrations.sum`, only appends to the merge base's;
+- the measured-default rule (`check:measured-defaults`): a branch that changes
+  or removes a shipped cost default in `config/defaults.yml` (a model or effort
+  tier, the usage ladder, a tower's and mission control's handover threshold,
+  how long a worker may idle or run, the hosted-review checks, whether sessions
+  spend credits past the usage limit) names, in that file, the committed file
+  that measures it, as [core-rewrite/model-tiers.md](core-rewrite/model-tiers.md) describes;
 - the marketplace gate: `check:marketplace-ref` (the entry for planwright in
   `.claude-plugin/marketplace.json` follows the `release` branch and pins no
   commit, so a marketplace install delivers published releases only, and the
@@ -278,17 +284,26 @@ those jobs and shards does and the test-time budget gate passes over every
 Linux shard's timing report together. A pull-request run is Linux only: a
 pull request's required checks are `check` and the `title` check of the
 pull-request title workflow, and marking it ready or labelling it starts no
-`ci` run.
+`ci` run. A `trial-restarts` job names each live-switch slice whose trial the
+merge restarts, in the name of a second job that runs only when there is one;
+`check` waits for neither.
 
-The macOS jobs run once for every push to `main` and on no pull-request event:
-`macos-suite` (the suite in four shards under the system bash 3.2 and BSD
-userland) and `macos-smoke`, on GitHub's hosted runners or, once the
-`PLANWRIGHT_MAC_RUNNER` repository variable enables it, on the offload Mac's
-self-hosted runners ([`ci-self-hosted-mac.md`](ci-self-hosted-mac.md)). Each
+The macOS jobs run only on a push to `main` and on no pull-request event:
+`macos-suite` (the suite in shards under the system bash 3.2 and BSD
+userland, ten on hosted Macs and four on the offload Mac) and `macos-smoke`,
+on GitHub's hosted runners or, once the `PLANWRIGHT_MAC_RUNNER` repository
+variable enables it, on the offload Mac's self-hosted runners
+([`ci-self-hosted-mac.md`](ci-self-hosted-mac.md)). Each
 push runs in a `ci` run of its own that no later push cancels or replaces, and
-`check` joins the macOS jobs there, so a macOS failure fails that run. `main`
+`check` joins the macOS jobs there, so a macOS failure fails that run. The
+macOS jobs alone give way to a newer push, which cancels an older one's or, if
+they have not started, has them skipped; `check` passes a run superseded that
+way. A release commit's run keeps its own, and so does a re-run of all jobs;
+re-running only the failed ones leaves a skipped macOS job skipped, and `check`
+fails. `main`
 is **red** from the moment a `ci` run on it fails, times out or fails to start until a later
-one passes (`scripts/main-ci-state.sh` prints which). A red `main` does not
+one passes (`scripts/main-ci-state.sh` prints which). A superseded run's pass
+decides nothing, since its macOS jobs did not run to an end. A red `main` does not
 stop a pull request with green checks from merging, but its fix is launched
 before any new pull-request work (mission control's `red-main` duty reports
 the failed run and its failed jobs), and `scripts/release-publish.sh`
@@ -445,7 +460,30 @@ its budget trips. The mean does not grow with the file count, so adding tests
 is free; a suite that gets slower per file trips it. Each file's row records
 its execution time and, separately, how long it waited for a test-pool ticket
 (below); the per-file and mean-per-file budgets read the execution time only,
-while a shard's wall-clock includes the waiting. On GitHub Actions, the
+while a shard's wall-clock includes the waiting.
+
+CI's slow runners take about 1.7x as long as its fast ones, so the mean is
+judged with each shard's own speed divided out: the median of its files' times
+over the ones in `config/test-durations.tsv`. A slow runner does not trip it, and a fast
+one does not hide files that got slower. A slowdown shared by most tests is
+divided out too, so the shards' average speed is also compared with main's
+recent runs in
+[`config/test-group-speeds.tsv`](../config/test-group-speeds.tsv). From
+`suite_slowdown_warn` on, the gate warns, in the log and in the run's summary, and
+never fails: slow runners look the same in one run. A warning that repeats on
+every run points to the code.
+
+A pull request fails the per-file ceiling only for a test file it changes. In
+CI, each Linux shard runs a slow file the pull request does not change once
+more, alone (`scripts/retry-slow-tests.sh`), and the gate reports both times, in
+the log and in the run's summary, instead of failing. A second run that fails,
+or cannot be made, is named there and fails nothing. When the pull request's
+changes cannot be read, every file counts as changed. A push to
+`main` judges every file, so a file only reported on a pull request can still
+fail `main`'s run. To run single files under the suite's own terms, use
+`mise run test -- --only <name>`, which may repeat.
+
+On GitHub Actions, the
 reference runner the budgets are measured on, an overrun fails CI's `check`
 job; on a dev box it only warns, loudly,
 because local timings measure your machine's contention rather than the file.
@@ -460,8 +498,9 @@ CI log prints the full ranked table), never on a shared dev box.
 The runner starts the slowest files first, so the suite does not end with one
 long file running alone while the other jobs sit idle. Expected times come from
 [`config/test-durations.tsv`](../config/test-durations.tsv); a file with no row
-there (a new one, say) starts ahead of every timed file. The table only orders
-the queue: every file still runs exactly once, and nothing in it is a budget.
+there (a new one, say) starts ahead of every timed file. The table never decides
+which files run and holds no budget, though the timing gate measures runner speed
+against it (above).
 The order is exact on CI; on a dev box where other suites hold test-pool
 tickets it is best effort, since waiting files take tickets as they free up.
 CI splits the suite across shard jobs by this table, and plans how many shards
@@ -476,12 +515,17 @@ suite has no row), regenerate it from CI rather than editing it by hand:
 mise run test:refresh-durations
 ```
 
-That downloads the shard timing reports of the last five main runs whose shard
-jobs all passed (`gh` must be signed in; it warns when the last twenty
+That downloads the shard timing reports of the last fifteen main runs whose
+shard jobs all passed (`gh` must be signed in; it warns when the last sixty
 completed runs hold fewer) and gives each file the median of its
-times, since one runner can run its whole shard slow.
-`scripts/refresh-test-durations.sh` also takes `check` job logs or a local
-timing report directly.
+times, since one runner can run its whole shard slow. It also rewrites
+`config/test-group-speeds.tsv`, the same runs' shard speeds against the new
+table; commit the two together. The refresh also resets what
+`suite_slowdown_warn` compares with, so do not run it to clear that warning, or
+right after a change that slowed the suite: it would record the slowdown as
+normal. `scripts/refresh-test-durations.sh` also takes `check` job logs or a
+local timing report directly, but it leaves `config/test-group-speeds.tsv`
+measured against the old table, so do not commit its output alone.
 
 ### The machine-wide test pool
 

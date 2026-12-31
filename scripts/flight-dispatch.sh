@@ -587,6 +587,16 @@ sh_quote() {
   printf "'%s'" "$(printf '%s' "$1" | sed "s/'/'\\\\''/g")"
 }
 
+# sh_word <word>: bare when the shell reads it as itself, else quoted. For the
+# paths in the commands the brief prints. The worker's command guard approves
+# only a bare command word.
+sh_word() {
+  case $1 in
+    '' | *[!A-Za-z0-9_./:@%,+-]*) sh_quote "$1" ;;
+    *) printf '%s' "$1" ;;
+  esac
+}
+
 # resolve_fleet_home [--create] — set `fleet_home` to the fleet home's
 # canonical path, the one the brief's path is built on, refusing it before
 # the lock and the mint: a control byte in either spelling (a split report
@@ -866,36 +876,37 @@ write_brief() {
   mkdir "$brief_dir/record" || return 1 # not-a-lock: error check on a fresh private dir
   _rd=$brief_dir/record
   _inputs="--flight-id $flight_id"
-  _inputs="$_inputs --ask-file $(sh_quote "$brief_dir/ask.txt")"
-  _inputs="$_inputs --grounds-file $(sh_quote "$brief_dir/grounds.txt")"
+  _inputs="$_inputs --ask-file $(sh_word "$brief_dir/ask.txt")"
+  _inputs="$_inputs --grounds-file $(sh_word "$brief_dir/grounds.txt")"
   if [ -n "$public_file" ]; then
     cp "$work/public.raw" "$brief_dir/public-summary.txt" || return 1
-    _inputs="$_inputs --public-summary-file $(sh_quote "$brief_dir/public-summary.txt")"
+    _inputs="$_inputs --public-summary-file $(sh_word "$brief_dir/public-summary.txt")"
   fi
-  _inputs="$_inputs --summary-file $(sh_quote "$_rd/summary.md")"
-  _inputs="$_inputs --verification-file $(sh_quote "$_rd/verification.md")"
-  _inputs="$_inputs --audit-file $(sh_quote "$_rd/audit.md")"
+  _inputs="$_inputs --summary-file $(sh_word "$_rd/summary.md")"
+  _inputs="$_inputs --verification-file $(sh_word "$_rd/verification.md")"
+  _inputs="$_inputs --audit-file $(sh_word "$_rd/audit.md")"
   _inputs="$_inputs --handle $brief_handle"
-  _optional="\`--scoping-file $(sh_quote "$_rd/scoping.md")\` and \`--revert-file $(sh_quote "$_rd/revert.md")\`"
-  _recorder=$(sh_quote "$brief_root/scripts/flight-record.sh")
-  _body=$(sh_quote "$_rd/body.md")
-  _body_new=$(sh_quote "$_rd/body.new.md")
-  _lifecycle="$(sh_quote "$brief_root/scripts/flight-lifecycle.sh")"
+  _optional="\`--scoping-file $(sh_word "$_rd/scoping.md")\` and \`--revert-file $(sh_word "$_rd/revert.md")\`"
+  _recorder=$(sh_word "$brief_root/scripts/flight-record.sh")
+  _body=$(sh_word "$_rd/body.md")
+  _body_new=$(sh_word "$_rd/body.new.md")
+  _lifecycle="$(sh_word "$brief_root/scripts/flight-lifecycle.sh")"
   _push="$_lifecycle push"
   _pushid="$flight_id --handle $brief_handle"
-  _resolver=$(sh_quote "$brief_root/scripts/resolve-steps.sh")
+  _resolver=$(sh_word "$brief_root/scripts/resolve-steps.sh")
 
   # The convergence point keeps its merge-currency `main` sync wherever the
   # flight has a remote to sync from.
   if [ "$HOME_DEST" != none ]; then
     _conv_item="3. \`convergence\`: after CI is green. Resolve the point, then sync \`main\`
-   once, \`$(sh_quote "$brief_root/scripts/converge-sync-main.sh")\`, before its first step;
+   once, \`$(sh_word "$brief_root/scripts/converge-sync-main.sh")\` as a command of
+   its own with nothing before it, before its first step;
    any non-zero exit parks the flight (\`point\`), its partial record carrying
    the reason it printed and any merge it left in progress for the operator
    to finish or abort. Its steps are the flight's convergence. To test the
    head merged with \`main\` without merging it (\`--host <alias>\` runs it on
    an offload host), run
-   \`$(sh_quote "$brief_root/scripts/base-merge-test.sh")\` \`--check\`, \`--task <name>\`
+   \`$(sh_word "$brief_root/scripts/base-merge-test.sh")\` \`--check\`, \`--task <name>\`
    or \`--test tests/test-<name>.sh\`, never a merge spelled by hand."
   else
     _conv_item="3. \`convergence\`: after CI is green. Resolve the point. This flight has no
@@ -917,13 +928,13 @@ write_brief() {
 
   if [ "$home" = pr ]; then
     _landing="Before pushing, re-check the destination the tower stated: run
-\`$(sh_quote "$brief_root/scripts/flight-dispatch.sh") home --repo-root $(sh_quote "$repo_root")\`.
+\`$(sh_word "$brief_root/scripts/flight-dispatch.sh") home --repo-root $(sh_word "$repo_root")\`.
 It must report home \`pr\` and origin \`$HOME_DEST\`; on anything else, or if it
 cannot run, push nothing and park the flight (\`destination\`), its partial
 record carrying what it reported. Then render
 the record and, only on a clean render, push the branch and open the PR as a
 draft on the checked repository with the push-and-create line:
-\`$_recorder render --home pr $_inputs > $_body && git push -u origin $branch && gh pr create --draft --repo $HOME_DEST --title '<conventional title>' --body-file $_body > $(sh_quote "$_rd/pr-url.tmp") && mv $(sh_quote "$_rd/pr-url.tmp") $(sh_quote "$_rd/pr-url")\`
+\`$_recorder render --home pr $_inputs > $_body && git push -u origin $branch && gh pr create --draft --repo $HOME_DEST --title '<conventional title>' --body-file $_body > $(sh_word "$_rd/pr-url.tmp") && mv $(sh_word "$_rd/pr-url.tmp") $(sh_word "$_rd/pr-url")\`
 Add $_optional to the render only when you wrote them. The record is the PR
 body. Never mark it ready and never merge: a flight's flip and merge stay with
 the human (doctrine/human-gates.md). A non-zero exit from the push or the
@@ -935,12 +946,12 @@ order. When \`record/pr-url\` exists, it is the flight's own record of its PR:
 \`OPEN\` for the flight to have landed, and anything else parks it (\`landing\`). Otherwise
 it lists the same-repository PRs on this branch in every state, one
 \`<state> <head-sha> <url>\` line each:
-\`gh pr list --repo $HOME_DEST --head $branch --state all --json url,state,isCrossRepository,headRefOid --jq '.[] | select(.isCrossRepository | not) | .state + \" \" + .headRefOid + \" \" + .url' > $(sh_quote "$_rd/pr-url.found")\`
+\`gh pr list --repo $HOME_DEST --head $branch --state all --json url,state,isCrossRepository,headRefOid --jq '.[] | select(.isCrossRepository | not) | .state + \" \" + .headRefOid + \" \" + .url' > $(sh_word "$_rd/pr-url.found")\`
 No line at all means it has not landed: it fires the points *Work and the
 points*' Relaunch bullet says are still due and lands as above. Exactly one
 line, \`OPEN\` at \`git rev-parse HEAD\`, is the flight's PR, and it has landed,
 its URL recorded with
-\`awk '{ print \$3 }' $(sh_quote "$_rd/pr-url.found") > $(sh_quote "$_rd/pr-url.tmp") && mv $(sh_quote "$_rd/pr-url.tmp") $(sh_quote "$_rd/pr-url")\`.
+\`awk '{ print \$3 }' $(sh_word "$_rd/pr-url.found") > $(sh_word "$_rd/pr-url.tmp") && mv $(sh_word "$_rd/pr-url.tmp") $(sh_word "$_rd/pr-url")\`.
 Anything else (more than one line, a PR not open, or one not at this
 branch's tip) parks the flight (\`landing\`). A non-zero exit from the
 view or the list parks the flight (\`landing\`): a failed lookup is never \"no PR\" or \"not
@@ -966,25 +977,25 @@ Verify the PR is still a draft:
 \`gh pr view <number> --repo $HOME_DEST --json isDraft --jq .isDraft\` must print
 \`true\`; on anything else, park the flight (\`not-draft\`). Then push the completion, with the
 PR link as the landing reference:
-\`$_push completion $_pushid --landing \"pr:\$(tail -n 1 $(sh_quote "$_rd/pr-url"))\"\`
+\`$_push completion $_pushid --landing \"pr:\$(tail -n 1 $(sh_word "$_rd/pr-url"))\"\`
 A non-zero exit from the completion push parks the flight (\`landing\`), its
 partial record naming what it printed."
   else
     _landing="Land the record, which writes \`$record\` and commits exactly that one
 file on this branch:
-\`$_recorder land $_inputs --record-path $(sh_quote "$record")\`
+\`$_recorder land $_inputs --record-path $(sh_word "$record")\`
 Add $_optional only when you wrote them. Do not push and open no PR. The
 committed record is the landing reference; push the completion with it:
-\`$_push completion $_pushid --landing $(sh_quote "record:$record")\`
+\`$_push completion $_pushid --landing $(sh_word "record:$record")\`
 A non-zero exit from the completion push parks the flight (\`landing\`), its
 partial record naming what it printed.
 
 A relaunched worker runs this landed check before it fires any point. The
-flight has landed when \`git cat-file -e $(sh_quote "HEAD:$record")\` succeeds: it
+flight has landed when \`git cat-file -e $(sh_word "HEAD:$record")\` succeeds: it
 skips the land and pushes the completion. Otherwise a record at that path is
 an interrupted land's leftover, which it clears at once, before any point can
 commit it:
-\`git rm -q --cached --ignore-unmatch -- $(sh_quote "$record") && rm -f -- $(sh_quote "$record") $(sh_quote "${record%/*}")/.$flight_id.md.*\`
+\`git rm -q --cached --ignore-unmatch -- $(sh_word "$record") && rm -f -- $(sh_word "$record") $(sh_word "${record%/*}")/.$flight_id.md.*\`
 A non-zero exit from that line parks the flight (\`landing\`), its partial
 record naming what the line printed."
   fi
@@ -1094,8 +1105,8 @@ record naming what the line printed."
     printf '%s\n' "   \`park-declined.md\` (the declined log so far), each \`None yet.\` when empty,"
     printf '%s\n' "   under *The audit record*'s input rules, the findings and the declined log"
     printf '%s\n' "   taking \`####\` and deeper headings as the audit does. Then run, \`<run>\` being this"
-    printf '%s\n' "   launch's run id (\`$(sh_quote "$brief_root/scripts/step-record.sh") new-run\` if you have issued none):"
-    printf '%s\n' "   \`$_recorder partial --flight-id $flight_id --kind <kind> --reason-file $(sh_quote "$_rd/park-reason.md") --findings-file $(sh_quote "$_rd/park-findings.md") --declined-file $(sh_quote "$_rd/park-declined.md") --partial-path $(sh_quote "$brief_dir")/partial-<run>.md\`"
+    printf '%s\n' "   launch's run id (\`$(sh_word "$brief_root/scripts/step-record.sh") new-run\` if you have issued none):"
+    printf '%s\n' "   \`$_recorder partial --flight-id $flight_id --kind <kind> --reason-file $(sh_word "$_rd/park-reason.md") --findings-file $(sh_word "$_rd/park-findings.md") --declined-file $(sh_word "$_rd/park-declined.md") --partial-path $(sh_word "$brief_dir")/partial-<run>.md\`"
     printf '%s\n' "   Fix a refusal of those inputs and run it again. When it reports that the"
     printf '%s\n' "   record already exists (an earlier park under this run id), issue a fresh run"
     printf '%s\n' "   id with \`new-run\`, the one exception to one run id per launch, and run it"
@@ -1104,7 +1115,7 @@ record naming what the line printed."
     printf '%s\n' "3. Push the park to the operator's decision queue with the kind alone as its"
     printf '%s\n' "   reason, never the detail, which stays in the partial record because the"
     printf '%s\n' "   notification may leave this host:"
-    printf '%s\n' "   \`$_push awaiting-decision $_pushid --reason '<kind>'\`"
+    printf '%s\n' "   \`$_push awaiting-decision $_pushid --reason <kind>\`"
     printf '%s\n' "4. Report \`parked\` with the kind as the reason, so the tower can re-route it."
     printf '\n## The audit record\n\n'
     printf '%s\n' "Home: $record (declared at routing time). The record, per flight-rules"
@@ -1138,7 +1149,7 @@ record naming what the line printed."
     printf '%s\n' "  \`####\` heading of its own: Lens coverage, Auto-applicable,"
     printf '%s\n' "  Agent-resolvable, Needs sign-off, Needs human judgment, Declined log,"
     printf '%s\n' "  Pending sign-off; then each fired point's step table as"
-    printf '%s\n' "  \`$(sh_quote "$brief_root/scripts/step-record.sh") render --run <id> --point <point>\`"
+    printf '%s\n' "  \`$(sh_word "$brief_root/scripts/step-record.sh") render --run <id> --point <point>\`"
     printf '%s\n' "  prints it, its \`## Steps at\` heading demoted to \`####\`, each from the"
     printf '%s\n' "  latest run holding that point's completion record;"
     printf '%s\n' "- \`scoping.md\`, only when you scoped rigor; and"
@@ -1593,8 +1604,8 @@ cmd_dispatch() {
   printf 'backend\t%s\n' "$backend"
   if [ "$backend" = print ]; then
     # The printed launch runs through the dispatch environment pin, as every
-    # fleet launch does, and the wrapper quotes each word. It is an operator's
-    # hand-launch (the label scripts/check-launch-shape.sh looks for here).
+    # fleet launch does, and the wrapper quotes the words that need it. It is
+    # an operator's hand-launch (the label scripts/check-launch-shape.sh looks for here).
     # --root pins it to the brief's root, as the tmux rung's launch is.
     set -- --root "$brief_root" claude --worktree "$suffix"
     [ "$TIER_MODEL" = inherit ] || set -- "$@" --model "$TIER_MODEL"

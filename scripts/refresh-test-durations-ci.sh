@@ -5,11 +5,15 @@
 # run's reports merge into one whole-suite source, skipped unless they are
 # shards 1..N of one N, each once; refresh-test-durations.sh then takes each
 # file's median over the runs (fewer than K within 4K completed runs warns).
+# The runs' shard speeds against that table go to test-group-speeds.tsv beside
+# it (refresh-test-group-speeds.sh). The two are only good as a pair, so
+# neither is replaced until both are made.
 #
 # Usage: refresh-test-durations-ci.sh [--runs <K>] [--from <dir>]
 #          [--suite <dir>] [--out <path>]
-#   --runs K (default 5); --from reads runs already downloaded, one directory
-#   per run as `gh run download` leaves it; --suite and --out pass through.
+#   --runs K (default 15); --from reads runs already downloaded, one directory
+#   per run, named by its run id, holding what `gh run download` leaves;
+#   --suite is the test directory, --out the duration table to write.
 # Exit: 0 written · 2 usage, gh failure, no usable run, or a refused refresh
 set -u
 unset CDPATH
@@ -23,8 +27,9 @@ die() {
   exit 2
 }
 
-runs=5
+runs=15
 from=""
+table="$self_dir/../config/test-durations.tsv"
 pass=()
 while [ "$#" -gt 0 ]; do
   case "$1" in
@@ -33,7 +38,11 @@ while [ "$#" -gt 0 ]; do
       case "$1" in
         --runs) runs="$2" ;;
         --from) from="$2" ;;
-        *) pass+=("$1" "$2") ;;
+        --suite) pass=("$1" "$2") ;;
+        --out)
+          if [ -z "$2" ] || [ -d "$2" ]; then die "--out needs a path that is not a directory"; fi
+          table="$2"
+          ;;
       esac
       shift 2
       ;;
@@ -50,7 +59,9 @@ esac
 
 work="$(mktemp -d "${TMPDIR:-/tmp}/refresh-test-durations-ci.XXXXXX")" \
   || die "could not create a temporary directory"
-trap 'rm -rf "$work"' EXIT
+new_table=""
+new_speeds=""
+trap 'rm -rf "$work"; rm -f ${new_table:+"$new_table"} ${new_speeds:+"$new_speeds"}' EXIT
 
 scanned=0
 if [ -z "$from" ]; then
@@ -81,6 +92,7 @@ fi
 [ -d "$from" ] || die "not a directory: $from"
 
 srcs=()
+used=()
 n=0
 for run in "$from"/*/; do
   [ -d "$run" ] || continue
@@ -114,6 +126,7 @@ for run in "$from"/*/; do
     }
   ' "$@" 2>&1)"; then
     srcs+=("$merged")
+    used+=("$run")
   else
     echo "refresh-test-durations-ci: run $name: ${why:-its reports could not be read}, skipped" >&2
   fi
@@ -123,4 +136,13 @@ if [ "$scanned" -eq 1 ] && [ "${#srcs[@]}" -lt "$runs" ]; then
   echo "refresh-test-durations-ci: WARNING: only ${#srcs[@]} of the $runs requested runs were usable within the last $((runs * 4)) completed main runs; the medians rest on fewer runs" >&2
 fi
 
-/bin/bash "$self_dir/refresh-test-durations.sh" ${pass[@]+"${pass[@]}"} "${srcs[@]}"
+speeds="$(dirname -- "$table")/test-group-speeds.tsv"
+new_table="$(mktemp "$table.XXXXXX")" || die "could not stage the duration table"
+new_speeds="$(mktemp "$speeds.XXXXXX")" || die "could not stage the speed table"
+/bin/bash "$self_dir/refresh-test-durations.sh" ${pass[@]+"${pass[@]}"} --out "$new_table" "${srcs[@]}" \
+  || die "neither table was replaced"
+/bin/bash "$self_dir/refresh-test-group-speeds.sh" --durations "$new_table" --out "$new_speeds" "${used[@]}" \
+  || die "neither table was replaced"
+mv -f "$new_table" "$table" || die "could not write the duration table; neither table was replaced"
+mv -f "$new_speeds" "$speeds" || die "could not write the speed table; the duration table is already new, so restore it"
+echo "refresh-test-durations-ci: replaced the duration table and the speed table beside it"

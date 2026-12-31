@@ -25,6 +25,13 @@
 #     petition asks, and a determined-but-unadvertised rung asks — never a
 #     silent guess, never a silent dispatch to an insufficient rung
 #     (REQ-C1.4);
+#   - the choice is made only among rungs the skill dispatches: every backend
+#     is either dispatched by step 5 or left out by name in step 4, steps 4
+#     and 5 refer no petition to /orchestrate, the rungs that start no worker
+#     are the operator's pick alone, and the operator's options are named when
+#     no rung fits;
+#   - a signed spec's task stops at step 1 with /orchestrate named, and both
+#     asks (steps 3 and 4) wait for the operator's answer;
 #   - the report contract is stated: handle plus observe/attach hint, and a
 #     failed dispatch is reported, never silently dropped (REQ-C1.5).
 #
@@ -167,6 +174,99 @@ else
   else
     fail "skill does not reference scripts/offload-dispatch.sh"
   fi
+
+  # Selection only among dispatchable rungs: every backend is either dispatched
+  # by a step 5 bullet or left out by name in step 4, and never both, so
+  # capability-based selection cannot land on a dead end.
+  select_step=$(sed -n '/^### 4\. /,/^### 5\. /p' "$skill")
+  dispatch_step=$(sed -n '/^### 5\. /,/^### 6\. /p' "$skill")
+  # Phrases are matched on the unwrapped text, so a rewrap cannot fail them.
+  select_text=$(printf '%s\n' "$select_step" | tr '\n' ' ')
+  dispatch_bullets=$(printf '%s\n' "$dispatch_step" | grep -E '^- \*\*')
+  excluded=$(printf '%s\n' "$select_text" \
+    | sed -n 's/.*only the rungs step 5 dispatches: \(.*\) take no petition here, so never pick or offer them.*/\1/p')
+  if [ -n "$excluded" ]; then
+    ok "skill narrows the choice to the rungs it dispatches"
+  else
+    fail "step 4 does not narrow the choice to the rungs step 5 dispatches and rule the others out by name"
+  fi
+
+  # The contract's table, not detect alone: detect omits a backend whose probe
+  # finds nothing on this host.
+  # shellcheck disable=SC2016 # literal backticks of a markdown table cell
+  rungs=$(sed -n '/^## The backends, by advertised set/,/^## The pinned/s/^| `\([a-z-]*\)` |.*/\1/p' \
+    "$REPO_ROOT/doctrine/backend-capability-contract.md")
+  detected=$(/bin/sh "$REPO_ROOT/scripts/orchestrate-backends.sh" detect | cut -f1)
+  [ -n "$rungs" ] || fail "the capability contract's table lists no backend"
+  [ -n "$detected" ] || fail "orchestrate-backends.sh detect listed no rung"
+  for rung in $(printf '%s\n' "$rungs" "$detected" | sort -u); do
+    dispatched=no
+    left_out=no
+    case $dispatch_bullets in *"**$rung**"*) dispatched=yes ;; esac
+    case $excluded in *"\`$rung\`"*) left_out=yes ;; esac
+    if [ "$dispatched" = "$left_out" ]; then
+      fail "rung $rung: dispatched=$dispatched left_out=$left_out; step 4 must leave out exactly the rungs step 5 does not dispatch"
+    elif [ "$left_out" = yes ] && printf '%s\n' "$dispatch_step" | grep -qF -- "$rung"; then
+      fail "rung $rung is left out of the choice in step 4 but still named in step 5"
+    else
+      ok "rung $rung is either dispatched (step 5) or left out of the choice (step 4)"
+    fi
+  done
+
+  if printf '%s\n%s\n' "$select_step" "$dispatch_step" | grep -qE '(^|[^a-z])/orchestrate'; then
+    fail "steps 4 and 5 must not refer a petition to /orchestrate, which takes only a signed spec's tasks"
+  else
+    ok "steps 4 and 5 refer no petition to /orchestrate"
+  fi
+
+  petition_text=$(sed -n '/^### 1\. /,/^### 2\. /p' "$skill" | tr '\n' ' ')
+  # shellcheck disable=SC2016 # literal markdown backticks
+  if printf '%s\n' "$petition_text" \
+    | grep -qF 'A task of a signed spec belongs to `/orchestrate`: say so and stop (a petition to run'; then
+    ok "a signed spec's task is sent to /orchestrate, not offloaded"
+  else
+    fail "step 1 does not name /orchestrate for a signed spec's task and stop"
+  fi
+
+  # Both advertise the lowest overhead, so the overhead rule would pick them.
+  # shellcheck disable=SC2016 # literal markdown backticks
+  if printf '%s\n' "$select_text" \
+    | grep -qF '`print` and `in-session` start no worker, so they meet no predicate and are taken only when the operator picks them.'; then
+    ok "print and in-session are taken only when the operator picks them"
+  else
+    fail "step 4 does not reserve print and in-session for the operator's own pick"
+  fi
+
+  sufficient_text=$(sed -n '/^### 3\. /,/^### 4\. /p' "$skill" | tr '\n' ' ')
+  if printf '%s\n' "$sufficient_text" | grep -qF 'narrows to tmux, or print when the operator picks it (one who names another'; then
+    ok "a flight petition takes print only when the operator picks it"
+  else
+    fail "step 3 does not reserve print for the operator's own pick on a flight petition"
+  fi
+
+  if printf '%s\n' "$sufficient_text" \
+    | grep -qF 'offer the operator the rungs step 5 dispatches, with the predicate each buys, and do not dispatch until answered.'; then
+    ok "an under-determined petition is offered only the rungs step 5 dispatches"
+  else
+    fail "step 3 does not limit its offer to the rungs step 5 dispatches and wait for the answer"
+  fi
+
+  if printf '%s\n' "$select_text" | grep -qF 'or tmux failed because no session runs, say so:' \
+    && printf '%s\n' "$select_text" | grep -qF 'Do not dispatch until answered'; then
+    ok "skill asks when tmux is present but has no session running"
+  else
+    fail "step 4 does not say so and wait for an answer when tmux failed for want of a session"
+  fi
+
+  none_fits=
+  case $select_text in *'When none fits'*) none_fits=${select_text#*When none fits} ;; esac
+  for option in 'get a tmux session running (its detached window meets all three' "print rung's launch command" 'degrade knowingly' 'abort'; do
+    if printf '%s\n' "$none_fits" | grep -qF -- "$option"; then
+      ok "skill offers '$option' when no dispatchable rung fits"
+    else
+      fail "step 4 does not offer '$option' when no dispatchable rung fits"
+    fi
+  done
 fi
 
 if [ "$failures" -gt 0 ]; then

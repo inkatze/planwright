@@ -11,7 +11,12 @@ export LC_ALL
 unset CDPATH
 
 prog=mc-snapshot
-script_dir=$(cd "$(dirname "$0")" && pwd) || exit 2
+# The directory part of $0 without forking dirname: this script is on hot paths.
+case $0 in
+  */*) script_dir=${0%/*}/ ;;
+  *) script_dir=./ ;;
+esac
+script_dir=$(cd "$script_dir" && pwd) || exit 2
 for lib in echo-safety.sh mc-lib.sh; do
   if [ ! -r "$script_dir/$lib" ]; then
     printf '%s\n' "$prog: $lib is missing or unreadable (broken install)" >&2
@@ -24,7 +29,7 @@ done
 . "$script_dir/mc-lib.sh" || exit 2
 
 usage() {
-  mc_usage_fail "usage: mc-snapshot.sh refresh --program <p> [--source <s>] [--now <epoch>] [--rung <rung>] | read --program <p> <source> [--now <epoch>] | list --program <p> [--now <epoch>] | adapters | check (--program <p> | --defaults)"
+  mc_usage_fail "usage: mc-snapshot.sh refresh --program <p> [--source <s>] [--now <epoch>] [--rung <rung>] | read --program <p> <source> [--now <epoch>] | list --program <p> [--now <epoch>] [--map <rows>] | adapters | check (--program <p> | --defaults)"
 }
 
 help_text() {
@@ -89,9 +94,11 @@ Usage:
         source<TAB><s><TAB>mode<TAB>snapshot<TAB>age<TAB><secs><TAB>cadence<TAB><secs><TAB>fresh|stale
       stale once its age passes its configured cadence. Never reads the
       source.
-  mc-snapshot.sh list --program <p> [--now <epoch>]
+  mc-snapshot.sh list --program <p> [--now <epoch>] [--map <rows>]
       class<TAB>source<TAB>mode<TAB>age, one line per fact class, age `-`
-      for a record or cited source and for a snapshot not yet taken
+      for a record or cited source and for a snapshot not yet taken. --map
+      gives the program's source map, as scripts/mc-program.sh get <p>
+      sources prints it, for a caller that has just read it
   mc-snapshot.sh adapters
       id<TAB>script<TAB>cadence per valid merged entry, and
       bad<TAB><id><TAB><problem> per invalid one
@@ -124,17 +131,19 @@ program=""
 source_only=""
 now=""
 rung=""
+map_given=""
 defaults=0
 args=()
 while [ $# -gt 0 ]; do
   case $1 in
-    --program | --source | --now | --rung)
+    --program | --source | --now | --rung | --map)
       [ $# -ge 2 ] || usage
       case $1 in
         --program) program=$2 ;;
         --source) source_only=$2 ;;
         --now) now=$2 ;;
         --rung) rung=$2 ;;
+        --map) map_given=$2 ;;
       esac
       shift 2
       ;;
@@ -148,6 +157,7 @@ while [ $# -gt 0 ]; do
       ;;
   esac
 done
+[ -z "$map_given" ] || [ "$verb" = list ] || usage
 mc_now_arg "$now"
 [ -z "$source_only" ] || mc_valid_kebab "$source_only" || mc_usage_fail "invalid source '$(sanitize_printable "$source_only")'"
 [ -z "$rung" ] || mc_valid_kebab "$rung" || mc_usage_fail "invalid rung '$(sanitize_printable "$rung")'"
@@ -217,14 +227,30 @@ snapshot_sources() {
   printf '%s\n' "$1" | awk -F '\t' '$3 == "snapshot" && !seen[$2]++ { print $2 }'
 }
 
-# taken_of <file>: the snapshot's epoch; fails on a missing or malformed
-# header and on an epoch after now, which a stepped clock or an edited file
-# leaves and which would otherwise read as fresh until the clock caught up.
+# taken_of <file>: the snapshot's epoch in TAKEN; fails on a missing or
+# malformed header and on an epoch after now, which a stepped clock or an
+# edited file leaves and which would otherwise read as fresh until the clock
+# caught up. The header is read with no process started: the panel asks for
+# every source on each redraw.
 taken_of() {
-  mc_format_ok "$1" || return 1
-  to_t=$(awk -F '\t' 'NR == 3 && $1 == "taken" { print $2; ok = 1; exit } END { exit !ok }' "$1") || return 1
-  mc_valid_uint "$to_t" && [ "$to_t" -le "$NOW" ] || return 1
-  printf '%s\n' "$to_t"
+  [ -f "$1" ] && [ -r "$1" ] || return 1
+  to_1="" to_3=""
+  {
+    IFS= read -r to_1
+    IFS= read -r _
+    IFS= read -r to_3
+  } <"$1"
+  case $to_1 in
+    "format	$MC_FORMAT" | "format	$MC_FORMAT	"*) ;;
+    *) mc_format_ok "$1" || return 1 ;;
+  esac
+  case $to_3 in
+    "taken	"*) ;;
+    *) return 1 ;;
+  esac
+  TAKEN=${to_3#*	}
+  TAKEN=${TAKEN%%	*}
+  mc_valid_uint "$TAKEN" && [ "$TAKEN" -le "$NOW" ]
 }
 
 case $verb in
@@ -262,8 +288,9 @@ esac
 mc_require_program "$program"
 runtime=$(mc_runtime "$program") || mc_fail "cannot create the runtime directory for '$program'"
 snapdir="$runtime/snapshots"
-mkdir -p "$snapdir" || mc_fail "cannot create the snapshot directory"
-map=$(/bin/bash "$script_dir/mc-program.sh" get "$program" sources) || exit 1
+[ -d "$snapdir" ] || mkdir -p "$snapdir" || mc_fail "cannot create the snapshot directory"
+map=$map_given
+[ -n "$map" ] || map=$(/bin/bash "$script_dir/mc-program.sh" get "$program" sources) || exit 1
 
 case $verb in
   list)
@@ -271,8 +298,8 @@ case $verb in
     printf '%s\n' "$map" | while IFS='	' read -r cls src mode; do
       [ -n "$cls" ] || continue
       age=-
-      if [ "$mode" = snapshot ] && t=$(taken_of "$snapdir/$src"); then
-        age=$((NOW - t))
+      if [ "$mode" = snapshot ] && taken_of "$snapdir/$src"; then
+        age=$((NOW - TAKEN))
       fi
       printf '%s\t%s\t%s\t%s\n' "$cls" "$src" "$mode" "$age"
     done
@@ -297,8 +324,8 @@ $src
       printf '%s\n' "$prog: no snapshot of '$src' yet" >&2
       exit 3
     }
-    t=$(taken_of "$snapdir/$src") || mc_fail "snapshot of '$src': format: unknown format or a malformed header"
-    age=$((NOW - t))
+    taken_of "$snapdir/$src" || mc_fail "snapshot of '$src': format: unknown format or a malformed header"
+    age=$((NOW - TAKEN))
     state=fresh
     [ "$age" -le "$cad" ] || state=stale
     printf 'source\t%s\tmode\tsnapshot\tage\t%s\tcadence\t%s\t%s\n' "$src" "$age" "$cad" "$state"
@@ -329,8 +356,8 @@ $src
         continue
       }
       cad=$((cad * factor))
-      if t=$(taken_of "$snapdir/$src") && [ $((NOW - t)) -lt "$cad" ]; then
-        printf 'fresh\t%s\t%s\n' "$src" $((NOW - t))
+      if taken_of "$snapdir/$src" && [ $((NOW - TAKEN)) -lt "$cad" ]; then
+        printf 'fresh\t%s\t%s\n' "$src" $((NOW - TAKEN))
         continue
       fi
       if [ -f "$snapdir/$src.hold" ]; then

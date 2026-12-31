@@ -78,7 +78,9 @@ fleet_home_pin "$tmp/fleet" || {
 E() {
   env -i PATH="$tmp/bin:/usr/bin:/bin" HOME="$tmp/home" LC_ALL=C TMPDIR="$tmp" \
     PLANWRIGHT_FLEET_STATE_DIR="$PLANWRIGHT_FLEET_STATE_DIR" CLAUDE_PLUGIN_DATA="$CLAUDE_PLUGIN_DATA" \
-    CLAUDE_DIR="$CLAUDE_DIR" "$@"
+    CLAUDE_DIR="$CLAUDE_DIR" PLANWRIGHT_CORE_HOME="${PLANWRIGHT_CORE_HOME:-}" \
+    PLANWRIGHT_CORE_FIXTURE_RELEASE="${PLANWRIGHT_CORE_FIXTURE_RELEASE:-}" \
+    PLANWRIGHT_CORE_FIXTURE_OPT_IN="${PLANWRIGHT_CORE_FIXTURE_OPT_IN:-}" "$@"
 }
 FDE="$repo_root/scripts/fleet-death-evidence.sh"
 LIB="$repo_root/scripts/tmux-identity-lib.sh"

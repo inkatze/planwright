@@ -285,6 +285,16 @@ require_safe_script_dir() {
   esac
 }
 
+# printed_path <path>: the path as an emitted command names it, bare when every
+# character is a letter, a digit or one of `/ . _ -`, else single-quoted. Call
+# require_safe_script_dir first: a quote in the path is not escaped here.
+printed_path() {
+  case $1 in
+    '' | *[!A-Za-z0-9/._-]*) printf "'%s'" "$1" ;;
+    *) printf '%s' "$1" ;;
+  esac
+}
+
 sub=${1:-}
 [ -n "$sub" ] || {
   usage
@@ -317,7 +327,7 @@ case "$sub" in
         # The emitted line runs this script by its literal path (the shape the
         # tower command-guard approves), so the refusal and the confirmation
         # below travel with every relay instead of depending on the caller.
-        printf '%s\n' "'$script_dir/orchestrate-relay.sh' deliver tmux '$handle' '$msg_abs'"
+        printf '%s\n' "$(printed_path "$script_dir/orchestrate-relay.sh") deliver tmux '$handle' '$msg_abs'"
         exit 0
         ;;
       stream-json | stream-json-persistent)
@@ -330,11 +340,11 @@ case "$sub" in
         # stdin as a user turn: a submit that needs no input box and leaves a
         # receipt in the worker's state dir. The sibling script is named by the
         # literal path next to this one (the shape the tower command-guard
-        # approves), never through a variable. The install path is bound into
-        # a single-quoted literal the same way the message path is, so it gets
-        # the same refusal on a quote or newline.
+        # approves), never through a variable. An install path that needs quoting
+        # is bound into a single-quoted literal the same way the message path
+        # is, so it gets the same refusal on a quote or newline.
         require_safe_script_dir
-        printf '%s\n' "'$script_dir/fleet-streamjson.sh' steer '$handle' --message-file '$msg'"
+        printf '%s\n' "$(printed_path "$script_dir/fleet-streamjson.sh") steer '$handle' --message-file '$msg'"
         exit 0
         ;;
       subagent)
@@ -468,7 +478,7 @@ case "$sub" in
       stream-json | stream-json-persistent)
         valid_handle stream-json "$handle" || reject_handle stream-json
         require_safe_script_dir
-        printf '%s\n' "'$script_dir/fleet-streamjson.sh' status '$handle'"
+        printf '%s\n' "$(printed_path "$script_dir/fleet-streamjson.sh") status '$handle'"
         exit 0
         ;;
       subagent)

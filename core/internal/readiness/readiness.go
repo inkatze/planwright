@@ -60,6 +60,8 @@ var Slice = liveswitch.Slice{
 	Kind:      liveswitch.Replaces,
 	Fields:    Fields,
 	WindowKey: liveswitch.WindowAfterEngine,
+	Package:   "core/internal/readiness",
+	Code:      Code,
 }
 
 // The statuses planwright posts on the head it flips; they describe the

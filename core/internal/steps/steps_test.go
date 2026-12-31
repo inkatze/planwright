@@ -2,6 +2,7 @@ package steps
 
 import (
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -146,11 +147,11 @@ func TestACompletionNeedsARecordOfEveryResolvedStep(t *testing.T) {
 		{Step: "review", Kind: KindSkill, Posture: PostureHalt},
 	}
 	r := resolved(t, "pre-pr", rows...)
-	_, err := CompletePoint(r, "pre-pr", at(1))
+	_, err := CompletePoint(r, "pre-pr", nil, at(1))
 	refused(t, err, "no step recorded")
 
 	pass(t, r, "pre-pr", "lint", OutcomePassed, 1)
-	_, err = CompletePoint(r, "pre-pr", at(3))
+	_, err = CompletePoint(r, "pre-pr", nil, at(3))
 	refused(t, err, "one step missing its record")
 	if !strings.Contains(err.Error(), "review") {
 		t.Errorf("the refusal does not name the missing step: %v", err)
@@ -159,7 +160,7 @@ func TestACompletionNeedsARecordOfEveryResolvedStep(t *testing.T) {
 	if err := BeginStep(r, "pre-pr", "review", "", at(3), head); err != nil {
 		t.Fatal(err)
 	}
-	_, err = CompletePoint(r, "pre-pr", at(4))
+	_, err = CompletePoint(r, "pre-pr", nil, at(4))
 	refused(t, err, "a pass still under way")
 
 	r = resolved(t, "pre-pr", rows...)
@@ -167,18 +168,18 @@ func TestACompletionNeedsARecordOfEveryResolvedStep(t *testing.T) {
 	if err := SkipStep(r, "pre-pr", "review", at(3)); err != nil {
 		t.Fatal(err)
 	}
-	state, err := CompletePoint(r, "pre-pr", at(4))
+	state, err := CompletePoint(r, "pre-pr", nil, at(4))
 	if err != nil || state != Completed {
 		t.Fatalf("every step recorded, one as a skip: got %q, %v", state, err)
 	}
 	refused(t, BeginStep(r, "pre-pr", "lint", "", at(5), head), "a step of a completed point")
 	refused(t, ResolvePoint(r, "pre-pr", rows, at(5)), "a second resolve of a completed point")
-	_, err = CompletePoint(r, "pre-pr", at(5))
+	_, err = CompletePoint(r, "pre-pr", nil, at(5))
 	refused(t, err, "a second completion")
 
-	_, err = CompletePoint(run(), "pre-pr", at(1))
+	_, err = CompletePoint(run(), "pre-pr", nil, at(1))
 	refused(t, err, "a point never resolved")
-	state, err = CompletePoint(resolved(t, "pre-ci"), "pre-ci", at(1))
+	state, err = CompletePoint(resolved(t, "pre-ci"), "pre-ci", nil, at(1))
 	if err != nil || state != Completed {
 		t.Fatalf("an empty list: got %q, %v", state, err)
 	}
@@ -194,7 +195,7 @@ func TestAHaltedListEndsItsPointHalted(t *testing.T) {
 	for _, outcome := range []string{OutcomeFailed, OutcomeHalted} {
 		r := resolved(t, "pre-pr", rows...)
 		pass(t, r, "pre-pr", "lint", outcome, 1)
-		state, err := CompletePoint(r, "pre-pr", at(3))
+		state, err := CompletePoint(r, "pre-pr", nil, at(3))
 		if err != nil || state != Halted {
 			t.Fatalf("after a step %s under halt: got %q, %v", outcome, state, err)
 		}
@@ -203,7 +204,7 @@ func TestAHaltedListEndsItsPointHalted(t *testing.T) {
 	rows[0].Posture = PostureContinue
 	r := resolved(t, "pre-pr", rows...)
 	pass(t, r, "pre-pr", "lint", OutcomeFailed, 1)
-	_, err := CompletePoint(r, "pre-pr", at(3))
+	_, err := CompletePoint(r, "pre-pr", nil, at(3))
 	refused(t, err, "a failed step under continue, the next unrecorded")
 }
 
@@ -213,18 +214,18 @@ func TestAConvergenceCompletionWaitsForAPassThatAppliedNothing(t *testing.T) {
 	row := Row{Step: "polish", Kind: KindSkill, Posture: PostureHalt}
 	r := resolved(t, Convergence, row)
 	pass(t, r, Convergence, "polish", OutcomeApplied, 1)
-	_, err := CompletePoint(r, Convergence, at(3))
+	_, err := CompletePoint(r, Convergence, nil, at(3))
 	refused(t, err, "the last pass applied a change")
 
 	pass(t, r, Convergence, "polish", OutcomePassed, 3)
-	state, err := CompletePoint(r, Convergence, at(5))
+	state, err := CompletePoint(r, Convergence, nil, at(5))
 	if err != nil || state != Completed {
 		t.Fatalf("after a pass that applied nothing: got %q, %v", state, err)
 	}
 
 	r = resolved(t, "post-pr", row)
 	pass(t, r, "post-pr", "polish", OutcomeApplied, 1)
-	if state, err := CompletePoint(r, "post-pr", at(3)); err != nil || state != Completed {
+	if state, err := CompletePoint(r, "post-pr", nil, at(3)); err != nil || state != Completed {
 		t.Fatalf("another point after an applying pass: got %q, %v", state, err)
 	}
 }
@@ -275,7 +276,7 @@ func TestARefireRunsUnderPostPR(t *testing.T) {
 	if _, err := EndStep(r, "post-pr", "suite", OutcomePassed, at(3)); err != nil {
 		t.Fatal(err)
 	}
-	if state, err := CompletePoint(r, "post-pr", at(4)); err != nil || state != Completed {
+	if state, err := CompletePoint(r, "post-pr", nil, at(4)); err != nil || state != Completed {
 		t.Fatalf("post-pr after its re-fire: got %q, %v", state, err)
 	}
 
@@ -298,7 +299,7 @@ func TestAStepWithNoCatalogEntryIsOnlySkipped(t *testing.T) {
 	if err := SkipStep(r, "pre-ci", "gone", at(1)); err != nil {
 		t.Fatal(err)
 	}
-	if state, err := CompletePoint(r, "pre-ci", at(2)); err != nil || state != Completed {
+	if state, err := CompletePoint(r, "pre-ci", nil, at(2)); err != nil || state != Completed {
 		t.Fatalf("the point once the step is recorded skipped: got %q, %v", state, err)
 	}
 }
@@ -311,7 +312,7 @@ func TestAnAdoptedRunTakesNoMore(t *testing.T) {
 	r.Origin = store.StepAdopted
 	refused(t, BeginStep(r, "pre-ci", "lint", "", at(1), head), "a begin in an adopted run")
 	refused(t, SkipStep(r, "pre-ci", "lint", at(1)), "a skip in an adopted run")
-	_, err := CompletePoint(r, "pre-ci", at(1))
+	_, err := CompletePoint(r, "pre-ci", nil, at(1))
 	refused(t, err, "a completion in an adopted run")
 }
 
@@ -358,5 +359,91 @@ func TestOnlyAReadableResolveIsADelivery(t *testing.T) {
 		if _, err := ParseRows(bad, "pre-ci"); !errors.Is(err, ErrUnreadable) {
 			t.Errorf("%s: got %v, want it refused as unreadable", name, err)
 		}
+	}
+}
+
+// REQ-H1.14: a completion gives every reason it is refused for, so a listed
+// one never hides another, and a refused record taken as the shell took it is
+// not refused again.
+func TestACompletionGivesEveryReasonItIsRefusedFor(t *testing.T) {
+	r := resolved(t, Convergence, Row{Step: "lint", Kind: KindCommand, Posture: PostureHalt},
+		Row{Step: "polish", Kind: KindSkill, Posture: PostureHalt}, Row{Step: "panel", Kind: KindSkill, Posture: PostureHalt})
+	refused := func(when string, last LastPass, want ...Reason) {
+		t.Helper()
+		if got, err := Refused(r, Convergence, last); err != nil || !slices.Equal(got, want) {
+			t.Errorf("%s: refused for %q, %v; want %q", when, got, err, want)
+		}
+	}
+	nothing := func(store.StepRecord) (bool, bool, error) { return false, true, nil }
+	refused("no record at all", nil, NoRecord, NoRecord, NoRecord)
+	refused("no record at all, a last pass to read", nothing, NoRecord, NoRecord, NoRecord)
+	pass(t, r, Convergence, "polish", OutcomeApplied, 1)
+	if err := BeginStep(r, Convergence, "panel", "", at(4), head); err != nil {
+		t.Fatal(err)
+	}
+	refused("the outcome alone", nil, NoRecord, Unlisted, LastPassApplied)
+	refused("a last pass that applied nothing", nothing, NoRecord, Unlisted)
+	unread := errors.New("unread")
+	unreadable := func(store.StepRecord) (bool, bool, error) { return false, false, unread }
+	if got, err := Refused(r, Convergence, unreadable); !errors.Is(err, unread) || !slices.Equal(got, []Reason{NoRecord, Unlisted}) {
+		t.Errorf("a last pass that cannot be read: refused for %q, %v", got, err)
+	}
+	for _, id := range []string{"lint", "panel"} {
+		Accept(r, store.StepRecord{Point: Convergence, Step: id, Outcome: OutcomePassed}, at(5))
+	}
+	refused("each step taken", nil)
+	if got, err := Refused(r, Convergence, unreadable); !errors.Is(err, unread) || got != nil {
+		t.Errorf("only a last pass that cannot be read: refused for %q, %v", got, err)
+	}
+	if _, err := CompletePoint(r, Convergence, unreadable, at(6)); !errors.Is(err, unread) {
+		t.Errorf("completing on a last pass that cannot be read: %v", err)
+	}
+	Accept(r, store.StepRecord{Point: Convergence}, at(6))
+	refused("a second completion", nil, Unlisted)
+}
+
+// A step with no record before the one that halted the list is still missed,
+// and those after it are not asked for.
+func TestAHaltedListStillMissesTheStepsBeforeIt(t *testing.T) {
+	row := func(id string) Row { return Row{Step: id, Kind: KindCommand, Posture: PostureHalt} }
+	r := resolved(t, "pre-ci", row("lint"), row("vet"), row("unit"))
+	pass(t, r, "pre-ci", "vet", OutcomeFailed, 1)
+	if got, err := Refused(r, "pre-ci", nil); err != nil || !slices.Equal(got, []Reason{NoRecord}) {
+		t.Errorf("refused for %q, %v", got, err)
+	}
+}
+
+// What the shell took and the machine refused moves the run as the shell did:
+// a skipped step takes no later pass, and a point the run never resolved is
+// left alone.
+func TestAnAcceptedRecordMovesTheRun(t *testing.T) {
+	r := resolved(t, "pre-ci", Row{Step: "lint", Kind: KindCommand, Posture: PostureHalt})
+	Accept(r, store.StepRecord{Point: "pre-ci", Step: "lint", Outcome: OutcomeSkipped}, at(1))
+	if err := BeginStep(r, "pre-ci", "lint", "", at(2), head); err == nil {
+		t.Error("a pass began on a step taken as skipped")
+	}
+	Accept(r, store.StepRecord{Point: "pre-pr", Step: "lint", Outcome: OutcomePassed}, at(3))
+	if len(r.Points) != 1 || len(r.Records) != 2 {
+		t.Errorf("%d points, %d records", len(r.Points), len(r.Records))
+	}
+}
+
+// A list a step halted ends halted, whatever its loop's last pass applied; the
+// last recorded outcome says whether a change was applied.
+func TestAHaltedConvergenceAsksNoLoop(t *testing.T) {
+	r := resolved(t, Convergence, Row{Step: "polish", Kind: KindSkill, Posture: PostureHalt})
+	pass(t, r, Convergence, "polish", OutcomeHalted, 1)
+	applied := func(store.StepRecord) (bool, bool, error) { return true, true, nil }
+	if state, err := CompletePoint(r, Convergence, applied, at(3)); err != nil || state != Halted {
+		t.Errorf("got %q, %v", state, err)
+	}
+
+	r = resolved(t, Convergence, Row{Step: "polish", Kind: KindSkill, Posture: PostureHalt},
+		Row{Step: "panel", Kind: KindSkill, Posture: PostureHalt})
+	pass(t, r, Convergence, "polish", OutcomeHalted, 1)
+	pass(t, r, Convergence, "panel", OutcomeApplied, 3)
+	nothing := func(store.StepRecord) (bool, bool, error) { return false, true, nil }
+	if got, err := Refused(r, Convergence, nothing); err != nil || !slices.Equal(got, []Reason{LastPassApplied}) {
+		t.Errorf("a later step recorded as applied: refused for %q, %v", got, err)
 	}
 }

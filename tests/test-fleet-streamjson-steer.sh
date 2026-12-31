@@ -226,7 +226,10 @@ sr_rc=$?
 [ "$sr_rc" = 3 ] || fail "s1r: an override steer to a dead channel must exit 3, got $sr_rc"
 [ "$(lines_of "$home/mission-control/retasks.log")" = "$sr_rows" ] || fail "s1r: an undelivered override was logged"
 # A re-task check that cannot run refuses the steer rather than skipping it.
+# shellcheck source=tests/lib/core-shims.sh
+. "$here/lib/core-shims.sh"
 cp -R "$here/../scripts" "$tmp/sj-broken"
+stage_shell_bodies "$tmp/sj-broken"
 printf '#!/bin/sh\nexit 3\n' >"$tmp/sj-broken/retask-guard.sh"
 sr_keep=$SJ
 SJ="$tmp/sj-broken/fleet-streamjson.sh"
@@ -376,12 +379,12 @@ printf '%s\n' "$code" | grep -nE 'send-keys|paste-buffer|load-buffer|tmux' \
 fifo_lines=$(printf '%s\n' "$code" | grep -E 'in\.fifo|>&3' | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')
 want_lines=$(
   cat <<'LINES'
-rm -f "$sv_dir/in.fifo" "$sv_dir/out.fifo"
-mkfifo "$sv_dir/in.fifo" "$sv_dir/out.fifo" || return 2
+rm -f -- "$1/in.fifo" "$1/out.fifo"
+mkfifo "$1/in.fifo" "$1/out.fifo" || return 2
 PLANWRIGHT_HOOK_HEARTBEAT=$sv_hb "$@" <"$sv_dir/in.fifo" >"$sv_dir/out.fifo" 2>>"$sv_dir/stderr.log" &
 exec 3>"$sv_dir/in.fifo"
-cat "$sv_init" >&3 2>/dev/null &
-[ -p "$1/in.fifo" ] || return 3
+frame_copy "$sv_init" >&3 &
+[ -p "$1/in.fifo" ]
 fifo_send_bounded "$1/in.fifo" "$2" "$3"
 [ -p "$1/in.fifo" ] && [ "$1/events.jsonl" -nt "$1/supervisor.pid" ] || return 1
 (fifo_send_bounded "$1/in.fifo" '' "$2" >/dev/null)
@@ -389,6 +392,14 @@ scratch_patterns='in.fifo out.fifo .init.* .frame.* .journal.* .session.* .pid.*
 LINES
 )
 [ "$(printf '%s\n' "$fifo_lines" | sort)" = "$(printf '%s\n' "$want_lines" | sort)" ] || fail "s4: an unlisted line names the worker's stdin fifo: $fifo_lines"
+# Both writes go through frame_copy, in blocks that fit an empty macOS pipe.
+# Only a macOS run of test-fleet-streamjson-large-frame.sh shows what a larger
+# write does, or a writer that takes ^C, so the source is held to it here on
+# every host.
+case $code in
+  *'= Darwin ] || exec dd bs=4096 if="$1"'*'exec /usr/bin/awk '*'i += 4096'*'substr(s, i, 4096) >"/dev/stdout"'*'if (fflush("/dev/stdout") != 0) exit 1'*'<"$1"'*'frame_copy "$2" >&4'*) ;;
+  *) fail "s4: frame_copy must write in 4096-byte blocks, with dd but on macOS, and an answer or a steer must go through it" ;;
+esac
 # The launch frame's write is safe only because build_initial_msg checked it.
 printf '%s\n' "$code" | grep -qF 'bi_why=$(frame_check "$2")' \
   || fail "s4: build_initial_msg must check the launch frame"
@@ -426,7 +437,7 @@ tail -n 1 "$tmp/r1/stdin" | jq -r '.message.content[0].text' | grep -q 'from a d
 printf 'clear\033[2J\007 me\n' >"$tmp/steer5"
 out=$(senv "$tmp/h1" "$tmp/r1" -- steer sjs1 --message-file "$tmp/steer5" 2>"$tmp/s5c.err") \
   || fail "s5: a control-byte message should still deliver, got: $out $(cat "$tmp/s5c.err")"
-err=$(cat "$tmp/s5c.err")
+err=$(without_core_notice <"$tmp/s5c.err")
 for s5_stream in "$out" "$err"; do
   [ "$(printf '%s' "$s5_stream" | LC_ALL=C tr -d '\000-\037\177')" = "$s5_stream" ] \
     || fail "s5: steer echoed a control byte"

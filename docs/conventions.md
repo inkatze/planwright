@@ -80,8 +80,8 @@ derived state:
 | Derived state | Target section |
 | --- | --- |
 | `completed` (merged PR, merge-reachable branch, a `Planwright-Task` trailer, or that line in a merged PR's body) | `## Completed` |
-| `in-progress` (open PR, unmerged branch with commits locally or on its `origin` remote-tracking ref, or a fresh dispatch marker) | `## In progress` |
-| `ready` / `blocked` (by dependency state) | `## Forward plan` |
+| `in-progress` (open PR or unmerged branch with commits, locally or on its `origin` remote-tracking ref, unless `parked`; or a fresh dispatch marker) | `## In progress` |
+| `ready` / `blocked` (by dependency state), `parked` (a branch whose only change is its task's own `## Awaiting input` entry) | `## Forward plan` |
 
 The human-owned sections (`## Awaiting input`, `## Deferred`, `## Out of scope`)
 are **sticky**: their bodies are preserved without data loss and their blocks are
@@ -196,20 +196,19 @@ Planwright-Task: orchestration-concurrency/6
   mapping.)
 
 `/execute-task` stamps the trailer automatically. For **manual or solo
-commits**, add it yourself — either with git's native flag:
+commits**, add it yourself in two commands. The shared helper checks the form
+of each ref and prints one trailer line per task (in a terminal, end its empty
+input with Ctrl-D):
+
+```sh
+scripts/planwright-commit-trailers.sh orchestration-concurrency/6
+```
+
+Then commit with each printed line written out in its own `--trailer`:
 
 ```sh
 git commit -m "fix(lock): release the spec lock on SIGTERM" \
   --trailer "Planwright-Task: orchestration-concurrency/6"
-```
-
-or through the shared helper, which grammar-validates each ref and emits one
-trailer per task (handy for a bundle):
-
-```sh
-printf '%s\n' "$message" \
-  | scripts/planwright-commit-trailers.sh orchestration-concurrency/3 \
-  | git commit -F -
 ```
 
 The trailer is additive: it introduces no Claude or co-author attribution, so

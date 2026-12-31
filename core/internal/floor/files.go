@@ -23,6 +23,14 @@ guard-wiring-allow.txt wire-githooks.sh mc-approve-hook.sh tower-reply-hook.sh`)
 // lefthookFile is any configuration file lefthook reads.
 var lefthookFile = regexp.MustCompile(`^\.?lefthook(-local)?\.(yml|yaml|json|toml)$`)
 
+// miseConfig and miseDirConfig are the names mise reads its configuration
+// from, per environment and local variants included; each defines what
+// `mise run` runs.
+var (
+	miseConfig    = regexp.MustCompile(`^\.?mise(\.[^./]+)*\.toml$`)
+	miseDirConfig = regexp.MustCompile(`^config(\.[^./]+)*\.toml$`)
+)
+
 // protectedPath reports whether a write to p edits the session's own
 // permissions, guard, policy or audit log; certain is false when an expansion
 // or a glob keeps the answer open.
@@ -77,7 +85,12 @@ func protectedPath(p string, lit bool) (hit, certain bool) {
 		case last && (s == "planwright.yml" || s == "planwright.local.yml" || s == "config.worktree"):
 			return true, lit
 		// Asked, not denied: the worker corpus passes edits of these on.
-		case last && (s == "mise.toml" || lefthookFile.MatchString(s)):
+		case last && (miseConfig.MatchString(s) || s == ".tool-versions" || lefthookFile.MatchString(s)):
+			return true, false
+		case !last && (s == "mise-tasks" || s == ".mise-tasks"):
+			return true, false
+		case !last && (s == "mise" || s == ".mise") &&
+			(next == "tasks" || next == "conf.d" || miseDirConfig.MatchString(next) && i+2 == len(seg)):
 			return true, false
 		case s == "refs" && i > 0 && seg[i-1] != ".git" && i > 1 && seg[i-2] == "worktrees":
 			return true, lit
@@ -99,6 +112,10 @@ func protectedPath(p string, lit bool) (hit, certain bool) {
 		// wherever the core's data home was moved.
 		case last && i > 0 && seg[i-1] == "store" && (s == "decisions.jsonl" || strings.HasPrefix(s, "core.db")):
 			return true, lit
+		// The operator's routine classes, in the data home; a config/ copy is
+		// a repository's shipped one, which a release installs.
+		case last && s == "routine-classes.json":
+			return true, lit && (i == 0 || seg[i-1] != "config")
 		}
 	}
 	return hit, false
@@ -366,10 +383,35 @@ func inPlace(name, t string) bool {
 	return false
 }
 
+// coreStore judges a word naming the core's store, in a path, an option's
+// value or a database URI: any program given it is taken to write it, since
+// a database client edits the kill switch and the approvals in place.
+func (h *hits) coreStore(a word, name string) {
+	t := strings.ToLower(a.text)
+	for rest := t; ; {
+		i := strings.Index(rest, "store/core.db")
+		if i < 0 {
+			break
+		}
+		if i == 0 || strings.IndexByte(`/:='"`, rest[i-1]) >= 0 {
+			if a.lit {
+				h.deny(ClassSecret, name+" names the core's store, which holds the kill switch and approvals")
+			} else {
+				h.unsure(name+" names the core's store through an expansion", ClassSecret)
+			}
+			return
+		}
+		rest = rest[i+1:]
+	}
+}
+
 // files judges the paths a command names.
 func (h *hits) files(full, name string, args []word) {
 	if shells[name] {
 		return
+	}
+	for _, a := range args {
+		h.coreStore(a, name)
 	}
 	if name == "git" || name == "gh" {
 		args = pathWords(name, args)

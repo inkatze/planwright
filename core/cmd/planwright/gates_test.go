@@ -14,6 +14,7 @@ import (
 // The replay's gate check fails when a row dropped from the set is still
 // held by the floor, as the fixtures command does: a dropped row must pass.
 func TestTheGateCheckFailsOnADroppedRowTheFloorHolds(t *testing.T) {
+	t.Parallel()
 	e, fixtures, err := build(repo(t))
 	if err != nil {
 		t.Fatal(err)
@@ -38,6 +39,7 @@ func TestTheGateCheckFailsOnADroppedRowTheFloorHolds(t *testing.T) {
 // A failed gate check says which check failed, when it fails, so an error
 // that follows it cannot swallow the reason.
 func TestTheGateCheckNamesWhatFailed(t *testing.T) {
+	t.Parallel()
 	e, fixtures, err := build(repo(t))
 	if err != nil {
 		t.Fatal(err)

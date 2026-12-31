@@ -928,9 +928,9 @@ run_reconcile() {
   "$lock_sh" acquire "$rr_dir" --owner-pid "$$" || rr_rc=$?
   if [ "$rr_rc" -ne 0 ]; then
     log "lock unavailable (acquire exit $rr_rc); skipping (bookkeeping reconciles)"
-    # acquire 1 = busy (a clean skip); 2 = error/refusal. The CLI surfaces a
-    # real error; the hook treats both as a skip.
-    if [ "$rr_policy" = closed ] && [ "$rr_rc" = 2 ]; then
+    # acquire 1 = busy (a clean skip); any other is an error or a refusal. The
+    # CLI surfaces a real error; the hook treats both as a skip.
+    if [ "$rr_policy" = closed ] && [ "$rr_rc" != 1 ]; then
       return 2
     fi
     return 0

@@ -140,6 +140,10 @@ cat >"$stubs/gh-ok/gh" <<EOF
 printf '%s\n' "\$*" >>"$tmp/gh-calls.log"
 case "\$1 \$2" in
   "auth status")
+    # Asked about one host, as gh does: exit 1 for a host with no sign-in.
+    case "\$3" in
+      --hostname) [ "\$4" = github.com ] || exit 1 ;;
+    esac
     echo "  Logged in to github.com account fixture (keyring)"
     exit 0
     ;;
@@ -1403,6 +1407,46 @@ git -C "$ph" remote set-url origin "https://git.example.invalid/acme/pi-hosts.gi
 PATH="$stubs/gh-ok:$PATH" venture save --push "$ph" "Share to another host"
 assert_eq "Z23 a host the GitHub CLI is not signed in to is refused (exit 6)" 6 "$rc"
 assert_contains "Z23 the refusal names the unsigned host" "not signed in to" "$out"
+# A notice that names a host is no sign-in to it, on either stream and signed
+# in elsewhere or nowhere, while an older gh, which prints its whole sign-in
+# status on stderr, still shares.
+mkdir -p "$stubs/gh-hint" "$stubs/gh-old" "$stubs/gh-out-err" "$stubs/gh-out-std"
+for s in gh-out-err gh-out-std; do
+  fd=1
+  [ "$s" = gh-out-std ] || fd=2
+  cat >"$stubs/$s/gh" <<EOF
+#!/bin/sh
+# Signed out everywhere, printing a notice shaped like a sign-in.
+[ "\$1 \$2" = "auth status" ] || exec "$stubs/gh-ok/gh" "\$@"
+echo "  Logged in to git.example.invalid account fixture (keyring)" >&$fd
+exit 1
+EOF
+  chmod +x "$stubs/$s/gh"
+done
+cat >"$stubs/gh-hint/gh" <<EOF
+#!/bin/sh
+echo "hint: last Logged in to git.example.invalid before the upgrade" >&2
+exec "$stubs/gh-ok/gh" "\$@"
+EOF
+cat >"$stubs/gh-old/gh" <<EOF
+#!/bin/sh
+[ "\$1 \$2" != "auth status" ] || exec "$stubs/gh-ok/gh" "\$@" >&2
+exec "$stubs/gh-ok/gh" "\$@"
+EOF
+chmod +x "$stubs/gh-hint/gh" "$stubs/gh-old/gh"
+PATH="$stubs/gh-hint:$PATH" venture save --push "$ph" "Share past a hint"
+assert_eq "Z23 a host only a stderr hint names is refused (exit 6)" 6 "$rc"
+assert_contains "Z23 the hinted host reads as not signed in to" "not signed in to" "$out"
+for s in gh-out-err gh-out-std; do
+  PATH="$stubs/$s:$PATH" venture save --push "$ph" "Share signed out"
+  assert_eq "Z23 signed out, a host only a notice names is refused under the $s stub (exit 6)" 6 "$rc"
+  assert_contains "Z23 the $s refusal names the missing sign-in" "not signed in to" "$out"
+done
+for s in gh-hint gh-old; do
+  printf '%s probe\n' "$s" >"$rv/$s.md"
+  PATH="$stubs/$s:$PATH" venture save --push "$rv" "Share under $s"
+  assert_eq "Z23 a signed-in host still shares under the $s stub" 0 "$rc"
+done
 
 # =========================================================================
 # Fork F7 — resume-point names the venture's home, so a resumed venture

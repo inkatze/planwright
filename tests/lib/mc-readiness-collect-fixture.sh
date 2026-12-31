@@ -4,7 +4,9 @@
 # tests/lib/mc-readiness-fixture.sh: two fixture commits, the judgments
 # recorded against them, a polish step record, the forge JSON, and a gh stub
 # that runs the script's own jq programs over it. After sourcing: head, prev,
-# has and hasnt (over the collection in c).
+# has and hasnt (over the collection in c). Recording a judgment is slow, so
+# only the one that counts is recorded; a suite that checks which of several
+# is collected sets all_judgments=1 before sourcing to have the others too.
 
 : "${tab:?source tests/lib/mc-readiness-fixture.sh first}" "${tmp:?}" "${repo:?}" "${core:?}" "${repo_root:?}"
 
@@ -16,10 +18,12 @@ prev=$(git -C "$repo" rev-parse HEAD)
 git -C "$repo" -c user.name=t -c user.email=t@example.invalid commit -q --allow-empty -m one
 head=$(git -C "$repo" rev-parse HEAD)
 rec() { mc_run mc-readiness.sh record --program alpha --repo "$1" --pr "$2" --head "$3" --kind screenshot --ref "$4" --judgment "$5"; }
-rec acme/web 7 "$head" shots/home.png error
+[ -z "${all_judgments:-}" ] || rec acme/web 7 "$head" shots/home.png error
 rec acme/web 7 "$head" shots/home.png ok
-rec acme/web 7 "$H" shots/stale.png ok
-rec acme/web 8 "$head" shots/other-pr.png ok
+if [ -n "${all_judgments:-}" ]; then
+  rec acme/web 7 "$H" shots/stale.png ok
+  rec acme/web 8 "$head" shots/other-pr.png ok
+fi
 (cd "$repo" && PLANWRIGHT_ROOT="$core" /bin/bash "$repo_root/scripts/step-record.sh" new-run >/dev/null \
   && /bin/bash "$repo_root/scripts/step-record.sh" write --run 000001 --point convergence --step polish --kind skill \
     --target polish --hosting isolated --backend none --head "$prev" --end-head "$head" \

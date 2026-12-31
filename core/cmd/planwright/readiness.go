@@ -220,11 +220,9 @@ var afterMarkDirCheck = func() {}
 // as it is and already reads as the mark.
 func leaveMark(mark string) error {
 	dir := filepath.Dir(mark)
-	//nolint:gosec // G703: the mark's directory under the git directory git named for this checkout
 	if err := os.Mkdir(dir, 0o700); err != nil && !errors.Is(err, os.ErrExist) {
 		return err
 	}
-	//nolint:gosec // G703: as above
 	checked, err := os.Lstat(dir)
 	if err != nil {
 		return err

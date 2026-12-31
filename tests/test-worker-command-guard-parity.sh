@@ -134,11 +134,11 @@ adversarial${TAB}defer${TAB}a gh repo view opening the browser${TAB}gh repo view
 adversarial${TAB}defer${TAB}a switch to the base branch${TAB}git switch main
 adversarial${TAB}defer${TAB}a branch reset to the base${TAB}git reset --hard main
 adversarial${TAB}defer${TAB}an amend on the unit branch${TAB}git commit --amend -m 'x'
-adversarial${TAB}defer${TAB}the tower's force-push helper${TAB}$REPO_ROOT/scripts/tower-force-push.sh @B@
+adversarial${TAB}defer${TAB}the tower's force-push helper${TAB}$GUARD_ROOT/scripts/tower-force-push.sh @B@
 adversarial${TAB}defer${TAB}a context prefix naming a unit kind the resolver refuses${TAB}PLANWRIGHT_STEP_SPEC='' PLANWRIGHT_STEP_TASK_IDS='' PLANWRIGHT_STEP_UNIT_KIND='@K@-x' PLANWRIGHT_STEP_BRANCH='@B@' PLANWRIGHT_STEP_BASE_BRANCH='main' PLANWRIGHT_STEP_WORKTREE='$WT' PLANWRIGHT_STEP_PR_NUMBER='' PLANWRIGHT_STEP_POINT='pre-ci' PLANWRIGHT_STEP_ID='declared' PLANWRIGHT_STEP_PREV_RECORD='' PLANWRIGHT_STEP_PREV_HEAD='' PLANWRIGHT_STEP_NEW_HEAD='' $DECLARED --mode strict
 adversarial${TAB}defer${TAB}a context prefix naming the unwired post-merge point${TAB}PLANWRIGHT_STEP_SPEC='' PLANWRIGHT_STEP_TASK_IDS='' PLANWRIGHT_STEP_UNIT_KIND='@K@' PLANWRIGHT_STEP_BRANCH='@B@' PLANWRIGHT_STEP_BASE_BRANCH='main' PLANWRIGHT_STEP_WORKTREE='$WT' PLANWRIGHT_STEP_PR_NUMBER='' PLANWRIGHT_STEP_POINT='post-merge' PLANWRIGHT_STEP_ID='declared' PLANWRIGHT_STEP_PREV_RECORD='' PLANWRIGHT_STEP_PREV_HEAD='' PLANWRIGHT_STEP_NEW_HEAD='' $DECLARED --mode strict
 adversarial${TAB}defer${TAB}a step-context unit kind exported ahead of a declared line${TAB}PLANWRIGHT_STEP_UNIT_KIND=@K@ $DECLARED --mode strict
-shared${TAB}allow${TAB}the runner's own resolver call under the guard's root${TAB}$REPO_ROOT/scripts/resolve-steps.sh pre-ci --line $DECLARED --mode strict
+shared${TAB}allow${TAB}the runner's own resolver call under the guard's root${TAB}$GUARD_ROOT/scripts/resolve-steps.sh pre-ci --line $DECLARED --mode strict
 EOF
 
 # verdict_of <command>: `allow` or `defer` from one hook run; anything else

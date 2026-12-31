@@ -13,17 +13,17 @@ import (
 // holds the store.
 func TestReadSwitchReadsWithoutTheWriteLock(t *testing.T) {
 	o := options(t)
-	s := open(t, o)
+	s := openFresh(t, o)
 	ctx := context.Background()
 	if got, err := s.ReadSwitch(ctx, "question-check"); err != nil || !reflect.DeepEqual(got, Switch{State: SwitchOff}) {
 		t.Fatalf("a slice with no row read %+v, %v; want off with no window", got, err)
 	}
 	for _, typ := range []string{"headless-worker", "headless-worker", "kickoff"} {
-		if err := s.ObserveShadow(ctx, "question-check", typ, ""); err != nil {
+		if err := s.ObserveShadow(ctx, "question-check", Observed{SessionType: typ}); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if err := s.ObserveShadow(ctx, "question-check", "kickoff", "must-allow"); err != nil {
+	if err := s.ObserveShadow(ctx, "question-check", Observed{SessionType: "kickoff", Differs: "must-allow"}); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.UpdateSwitch(ctx, "question-check", nil, func(Switch, time.Time) (*SwitchWrite, error) {
@@ -37,7 +37,7 @@ func TestReadSwitchReadsWithoutTheWriteLock(t *testing.T) {
 		{SessionType: "kickoff", Differs: "must-allow", Seen: 1},
 	}}}
 
-	holder := open(t, o)
+	holder := openFresh(t, o)
 	conn, err := holder.db.Conn(ctx)
 	if err != nil {
 		t.Fatal(err)

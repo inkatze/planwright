@@ -284,6 +284,10 @@ get_value() {
   gf="$1"
   gk="$2"
   [ -f "$gf" ] || return 1
+  if [ "$n_keys" -gt 1 ]; then
+    batch_value "$gf" "$gk"
+    return
+  fi
   gv=$(sed -n "/^${gk}:/{
 s/^${gk}:[[:space:]]*//
 s/^#.*\$//
@@ -298,6 +302,55 @@ q
   [ -n "$gv" ] || return 1
   VALUE=${gv#=}
   return 0
+}
+
+# batch_value <file> <key>: get_value for a read of several keys. The first use
+# of a file takes every key's lines from it with one sed, the edits get_value
+# makes for each, every line behind `<key>=`; a sed per key and layer would
+# start a process for every pair of them.
+batch_files=0
+batch_value() {
+  bv_i=0
+  bv_f=""
+  while [ "$bv_i" -lt "$batch_files" ]; do
+    eval "bv_f=\$batch_file_$bv_i"
+    [ "$bv_f" != "$1" ] || break
+    bv_i=$((bv_i + 1))
+  done
+  if [ "$bv_i" -eq "$batch_files" ]; then
+    bv_prog=""
+    # The keys are validated identifiers, so the unquoted split is exact.
+    for bv_k in $keys; do
+      bv_prog="$bv_prog/^${bv_k}:/{
+s/^${bv_k}:[[:space:]]*//
+s/^#.*\$//
+s/[[:space:]]#.*\$//
+s/[[:space:]]*\$//
+s/^\"\\(.*\\)\"\$/\\1/
+s/^'\\(.*\\)'\$/\\1/
+s/^/${bv_k}=/
+p
+d
+}
+"
+    done
+    # shellcheck disable=SC2034 # read through eval below
+    bv_rows=$(sed -n "$bv_prog" "$1" 2>/dev/null)
+    eval "batch_file_$bv_i=\$1 batch_rows_$bv_i=\$bv_rows"
+    batch_files=$((batch_files + 1))
+  fi
+  eval "bv_rows=\$batch_rows_$bv_i"
+  while IFS= read -r bv_row; do
+    case $bv_row in
+      "$2="*)
+        VALUE=${bv_row#*=}
+        return 0
+        ;;
+    esac
+  done <<ROWS
+$bv_rows
+ROWS
+  return 1
 }
 
 # malformed_once <layer> <file>: malformed_config, judged once per layer, so a

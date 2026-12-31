@@ -106,7 +106,10 @@ env_scrub=(
 
 gs="$tmp/gate-scripts"
 mkdir -p "$gs"
+# shellcheck source=tests/lib/core-shims.sh
+. "$here/lib/core-shims.sh"
 cp "$here/../scripts/"*.sh "$gs/"
+stage_shell_bodies "$gs/"
 
 # The detector stub prints whatever the cell wrote to det-out and exits det-rc,
 # recording each invocation's argv so a cell can assert it was never asked.
@@ -742,6 +745,7 @@ echo "ok: --observe writes one would-have record per candidacy and evidence clas
 xr="$tmp/xr-scripts"
 mkdir -p "$xr"
 cp "$here/../scripts/"*.sh "$xr/"
+stage_shell_bodies "$xr/"
 cp "$gs/fleet-stuck-detector.sh" "$gs/fleet-daemon-gate.sh" "$xr/"
 xw=headless-demo-task-4
 for co in A B; do
@@ -1083,6 +1087,7 @@ echo "ok: kill-path audit — no run of the actuator called a signal or process-
 it="$tmp/int"
 mkdir -p "$it"
 cp -R "$here/../scripts" "$here/../config" "$here/../hooks" "$it/"
+stage_shell_bodies "$it/"
 IS="$it/scripts"
 # Presence is the one scripted surface: it answers the owning tower's liveness
 # from a fixture file, so a dead or live owner needs no second tower.

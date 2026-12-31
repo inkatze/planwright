@@ -17,7 +17,7 @@ case ${1-} in
     exit 0
     ;;
 esac
-libexec=$(CDPATH='' cd -- "$(dirname -- "$0")/../libexec" && pwd -P) || {
+libexec=$(CDPATH='' cd -P -- "$(dirname -- "$0")/../libexec" && pwd -P) || {
   [ "${1-}" = session-start ] && exit 0
   exit 69
 }

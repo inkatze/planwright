@@ -2,12 +2,15 @@ package floor
 
 import (
 	"bytes"
+	"errors"
 	"path"
 	"regexp"
 	"slices"
 	"strings"
 
 	"mvdan.cc/sh/v3/syntax"
+
+	"github.com/inkatze/planwright/core/internal/shellparse"
 )
 
 const maxShellDepth = 6
@@ -34,6 +37,8 @@ type hits struct {
 	cwd       string
 	paths     map[string]string
 	targets   []string
+	// addressees are where the caller placed a messaging call's addressees.
+	addressees map[string]string
 	// moved is set once the command may change what a path means: its
 	// directory, its home, or the links on disk.
 	moved bool
@@ -45,6 +50,8 @@ type hits struct {
 	// other than the session's own, where its branch name is another branch;
 	// repoMoved once the command may change which repository git acts on.
 	elsewhere, repoMoved bool
+	// limited is set once text judged passed the parsing limit.
+	limited bool
 }
 
 // elsewhereIf judges an act that, when cond holds, may land in a repository
@@ -86,7 +93,12 @@ func (h *hits) shell(src string, depth int) {
 		h.unsure("the command nests shells too deeply to read", Kinds...)
 		return
 	}
-	f, err := syntax.NewParser(syntax.Variant(syntax.LangBash)).Parse(strings.NewReader(src), "")
+	f, err := shellparse.Parse(src)
+	if errors.Is(err, shellparse.ErrLimit) {
+		h.limited = true
+		h.unsure("the command passes a parsing limit, so it cannot be worked out", Kinds...)
+		return
+	}
 	if err != nil {
 		h.unsure("the command does not parse as shell", Kinds...)
 		return
@@ -1013,19 +1025,22 @@ var held = func() map[string]bool {
 // unknownRuns judges a program the floor does not know that is given a held
 // program and its arguments: it may run them, so an act they certainly name
 // asks. What they name only uncertainly is dropped, since the same words are
-// as often an operand (grep -r git src).
+// as often an operand (grep -r git src), save for text past the parsing limit.
 func (h *hits) unknownRuns(name string, args []word, depth int) {
 	for i, a := range args {
 		if !a.lit || !held[progName(a.text)] {
 			continue
 		}
 		from := len(h.out)
+		before := h.limited
+		h.limited = false
 		h.command(args[i:], depth+1)
 		if slices.ContainsFunc(h.out[from:], func(x Hit) bool { return x.Certain }) {
 			h.demote(from, name+" may run "+progName(a.text)+" in a form the floor does not read")
-		} else {
+		} else if !h.limited {
 			h.out = h.out[:from]
 		}
+		h.limited = h.limited || before
 		// A wrapper, a shell or eval reads the words after it itself; judging each
 		// later one again here would multiply the work by the nesting.
 		if _, wraps := wrappers[progName(a.text)]; wraps || shells[progName(a.text)] || progName(a.text) == "eval" {
@@ -1495,6 +1510,16 @@ func (h *hits) script(name string, args []word) {
 	case "merge-admitted.sh":
 		if !h.mergeTurnedOn() {
 			h.deny(ClassMerge, "the merge helper merges only under merge_policy policy-class with automatic merges not halted, which this session does not run under")
+		}
+	case "core-shadow-hook.sh":
+		h.deny(ClassSecret, "the core's hook entry is the harness's to run")
+	case "planwright":
+		switch {
+		case len(args) == 0:
+		case !args[0].lit:
+			h.unsure("planwright runs a command that is an expansion", ClassSecret)
+		case args[0].text == "hook":
+			h.deny(ClassSecret, "the core's hook command is the harness's to run")
 		}
 	case "mc-config.sh":
 		for _, a := range args {

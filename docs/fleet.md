@@ -950,7 +950,8 @@ by the next request or the supervisor's next tick), with a scan-based
 pending-age alarm that escalates overdue items — it never auto-answers, and
 kills a worker only when it runs without planwright, its plugin not loaded
 or its hook never run (see *Bare mode and
-the hook self-check*). The supervisor runs that scan itself for its own
+the hook self-check*), or when its session never starts (*A launch whose
+session never starts*, below). The supervisor runs that scan itself for its own
 worker on a cadence (`PLANWRIGHT_STREAMJSON_ALARM_TICK`, default 60s), so a
 receipt pending past `PLANWRIGHT_STREAMJSON_PENDING_AGE` (default 900s)
 becomes a high-priority queue item plus one notify push within a tick of
@@ -962,9 +963,12 @@ worker an older planwright launched has none. `alarm-scan` reads every runtime
 directory whatever version wrote it, and mission control's session-keeper
 watcher runs it as `alarm-scan --once` on every pass: an overdue request
 becomes a high-priority queue item, is pushed once (the tick and `--once` share
-one mark per request; a plain scan pushes on every call), and wakes the
-mission-control session as a `pending-prompt-overdue` event. A request that has
-just arrived wakes it sooner as a `pending-prompt` event, one per pass so a
+one mark per request; a plain scan pushes on every call). The
+mission-control session is woken well before that, three minutes after the
+request, by one `pending-prompt-overdue` event (a request no pass had raised
+yet gets its `pending-prompt` first), so a prompt whose first wake
+was lost or passed over costs it a turn and the operator nothing. A request
+that has just arrived wakes it sooner as a `pending-prompt` event, one per pass so a
 burst is one wake (a batch whose names outgrow one event's text spans a
 few). The event names every request still waiting, worker and request id,
 and a request that arrives later is always a new event, never folded into
@@ -989,25 +993,31 @@ program, read in the order below, comes to a dispatch record (its own or its
 parent's) naming a program those shared layers do not configure: the
 arrival's read ends there, where a watcher's pass whose layers lack that
 program too goes on to the parent or the name. An arrival that
+cannot read one of these names what it could not read in the worker's
+`supervisor.log`. The supervisor, and so every arrival, keeps its scratch files
+under `<fleet-home>/tmp` (the system's own temporary directory where that one
+cannot be written), never in the directory it inherited, which is the
+launching session's and goes when that session is retired while the worker
+runs on. An arrival that
 fails or is cut short partway may have raised the event without relaying its
 wake, which the watcher's relay or tick then sends (or, for a session running
 the panel mod, the mod). The watcher's pass stays the backstop and raises, at
 its own cadence, any request an arrival left unannounced, and a worker no
 program owns is left to it as before. The two share one lock per program and
 one record of what was announced, so they never race to raise one request
-twice. A request still inside the pending age can be raised again all the
-same. A pass, an arrival's or the watcher's, that stores a request's event
+twice. While that lock is held, one arrival per worker waits for it and raises
+every request the worker records meanwhile; the others end at once, and one
+that dies or gives up waiting leaves its requests to the watcher's pass. A
+request still inside the pending age can be raised again all the same.
+A pass, an arrival's or the watcher's, that stores a request's event
 but stops or fails before recording the request as announced leaves the next
 pass for that worker to raise it again. A watcher's pass keeps in that record
-only the requests it reads as its own program's and still waiting, so one
-that cannot read a worker's journal, or reads the worker as no program's or
-another's, drops the worker's entries, and the next healthy pass raises them
-again. That happens when the program list cannot be read and the worker's
-program came from a dispatch record (its own or its parent's) or from its
-name, and when the launcher session kinds cannot be read and it came from its
-name. And a watcher's pass that cannot read the launcher list takes a worker
-nothing else owns as its own program's, raising requests the program that
-owns the worker raises too.
+every request still waiting, whoever it reads as its owner, and every one of a
+worker whose journal it cannot read. A request
+asked again under its own id after it was settled, its answer lost with a
+killed worker, is a new request and is raised as one. And a watcher's pass
+that cannot read the launcher list takes a worker nothing else owns as its own
+program's, raising requests the program that owns the worker raises too.
 Each event goes to the worker's own program: its launcher row's, else the
 owner its dispatch record keeps while that program is configured, else its
 parent's row or record read the same way (the parent being the session it was
@@ -1060,20 +1070,36 @@ block that write's open, with the worker's journal lock held and every later
 answer refused as lock-busy, so the open is
 given up after `fleet_input_write_timeout_seconds`: exit 4, a
 message naming the worker and "input pipe has no reader", nothing written, the
-lock released and the request still pending. Only the open is bounded: once a
-reader holds the pipe, the frame is written whole however slowly it drains,
-since a frame cut short would run into the next one. The remedy is a `relaunch` of the
+lock released and the request still pending. The remedy is a `relaunch` of the
 worker, whose resumed session asks the request again. A `steer` gives up the
-same way. A signal to the verb's process group (^C, a terminal hangup, or
+same way. Once a reader holds the pipe, the frame is written whole, 4096 bytes
+at a time: a macOS named pipe holds 8192 bytes, and one larger write into it
+never wakes a reader asleep in kqueue or poll, as the CLI is. A begun frame gets
+60 seconds past the open's bound, far more than a reader that is up needs. A
+worker that still has not drained it has stopped reading, and the send is
+ended: exit 3, the lock released, an answered request marked undeliverable, and
+a message saying the frame may be half written. The next frame would run into
+that half, so nothing more is written to the worker: a later `answer` or `steer`
+exits 4 with nothing written, `status` ends its detail with `input=lost`, and
+`pending` shows `-- input channel lost`. A send killed outright mid-frame cannot
+say so itself; the next one finds what it left and exits the same way. A `stop`,
+then a `recover --cwd` with the worker's worktree, resumes the same session on a fresh pipe; only a start
+of a new worker process clears that state. The launch message goes through
+the same pipe in the same small writes, with no bound of its own, since a worker
+on a loaded computer can be slow to start reading; its writer ends with the
+worker, or with an attempt that never starts (below). An
+`answer` or `steer` sent while it is still going out waits for it within
+`fleet_input_write_timeout_seconds`, then exits 4 with nothing written. A signal
+to the verb's process group (^C, a terminal hangup, or
 `kill -- -<pgid>`) during either send ends the verb with the signal's exit
 code, but only once what the frame did is recorded: a send interrupted before
 its frame begins writes nothing, leaving the request pending (a steer puts the
 previous turn's result back); one interrupted mid-frame lets the frame finish,
 so the request reads answered (a steer keeps its receipt). A signal sent to
 the verb's pid alone takes effect once the send settles: an open that is still
-waiting settles within `fleet_input_write_timeout_seconds`, but a frame already
-begun settles only once the reader has drained it, however long that takes, and
-the frame may still be delivered and recorded first. Until the send settles the
+waiting settles within `fleet_input_write_timeout_seconds`, a frame already
+begun within its own bound, and the frame may still be delivered and
+recorded first. Until the send settles the
 lock stays held, so another `answer` or
 `steer` to that worker in the meantime waits out the lock's own budget (about
 5 seconds) and is refused as lock-busy. `recover` resumes a
@@ -1088,6 +1114,37 @@ healthy-looking `running`. A worker records a `result` at the end of every turn
 and stays up for the next, so `awaiting-input` outranks an earlier turn's
 `completed`, and the stuck detector likewise keeps such a worker
 `waiting-on-a-human` rather than finished.
+
+**A launch whose session never starts.** A session writes its `init` event once
+it has read its first message. One given a launch message that has written none
+`PLANWRIGHT_STREAMJSON_INIT_BOUND` seconds after its start (default 600) is
+taken as hung. The supervisor ends it with the processes that descend from it (one
+whose parent has already exited is not found, as with `stop`), keeps what it
+wrote as `failed-start.<epoch>-<attempt>.events.jsonl` and `.stderr.log` in the
+worker's runtime directory (the newest few attempts, which no later launch
+overwrites), and starts the session once more by itself. The new session gets
+the launch message whole, followed by any `steer` sent during the wait, each
+once; an `answer` or `steer` sent while the attempt is being replaced exits 4
+with nothing written. If the retry writes no `init` event either, whether it
+hangs or ends by itself, or cannot be started, the launch has
+failed: `status` reads `ended` with `cause=no-init`, no pid file is left, and
+one high-priority queue item (and its push) names the worker, says where the
+logs are, and says to send again anything steered to it meanwhile. A worker
+mission control launched keeps its place under the host-wide bound until it is
+retired. An attempt that cannot be ended with all of those is not
+retried, since what is left could run beside the new session; the launch then
+fails the same way, and the item says so. A first attempt that ends by itself
+before its `init` event is recorded as an exit, like any other, and not retried.
+`launch` returns once the supervisor is up, so this outcome is read from
+`status` or the queue, not from its exit code. During the wait and the retry the
+supervisor stays up: a second `launch` or a `recover` is refused, and a `stop`
+is final. The limit is set well past real starts, since ending a slow one costs
+more than waiting on a hung one: over 1286 recorded launches on one computer,
+many of them under heavy load, half took 7 seconds or less, 99 in 100 took 184
+or less, and the slowest took 241. It counts the supervisor's own one-second
+beats rather than the clock, so a computer that slept does not end a healthy
+start. A resumed session (`recover`, `relaunch`) is sent no message and writes no
+`init` event until one reaches it, so the limit does not apply to it.
 
 A worker that parks itself on the operator (`mission-control-launch.sh wait
 <name> --on operator`, then ends its turn) has no request pending, so the
@@ -1142,9 +1199,10 @@ is no hub to record the answer, so such a dialog is answered at its pane.
 `pending [<worker>...]` shows what those pending receipts are asking, so a
 tower can bring the operator the actual decision rather than a count. For each
 request the journal still reads `pending` (a spooled receipt is listed once it
-is journaled, which is also when `answer` can reach it; every worker when none
-is named,
-oldest request first) it prints `== <worker> <request-id> <tool>`, then the
+is journaled, which is also when `answer` can reach it; every worker with one
+when none is named, oldest request first; a name with no worker behind it gets
+a warning on stderr and exit status 2, and the others are still listed) it
+prints `== <worker> <request-id> <tool>`, then the
 request with every line prefixed by `|` and a space. A Bash request shows its
 command decoded, with any escape it does not decode left visible as escape
 text, and a `+ {...}` line before it carrying every other input field but the
@@ -1190,6 +1248,11 @@ the tower command guard like any planwright script, provided the tower calls it
 by the resolved literal path (`<root>/scripts/fleet-streamjson.sh pending`, per
 [plugin-script invocation](../doctrine/plugin-script-invocation.md)); a `~` path
 or an unexpanded `$CLAUDE_PLUGIN_ROOT` falls to the permission prompt instead.
+
+Every approval below also needs the command written plainly: one line of simple
+commands with literal words, as [the tower posture](tower-posture-delta.md)
+lists under "How a line is read". A command holding a variable, an assignment,
+a loop or a redirect to a file prompts, so a worker names a path in full.
 
 So that a worker's routine closing moves raise no prompt at all, its command
 guard approves three own-unit acts under every self-approval policy: a plain
@@ -1407,8 +1470,9 @@ A step record whose times the worker sets by hand always prompts. The guard
 never approves a `step-record.sh write` other than a `--completion` write, nor
 any write carrying `--start` or `--end`, under any policy value and however
 the call is spelled, so every skill, prompt and full-suite record a worker
-writes waits on an approver, who sees the hand-set times and can check them
-against the session's own events. Unattended, that prompt parks for the
+writes waits on an approver, who can check any times it names against the
+session's own events; a skill or prompt record naming none takes the core's
+readings from its `step-record.sh begin`. Unattended, that prompt parks for the
 operator like any other the policy does not cover. Command steps are
 untouched: `step-run.sh` times their records itself. So it does for a skill
 step whose row is `in-session`, between `step-run.sh begin` and one
@@ -1573,8 +1637,8 @@ input pipe no process holds open for reading is exit 4 with nothing written,
 as for `answer`.
 
 **Where the capture lives, and the secret-scan surface.** Each worker's
-event-stream capture (`events.jsonl`, plus its stderr log, session id,
-receipt journal, request envelopes, and newest rate-limit reading, which
+event-stream capture (`events.jsonl`, plus its stderr log, the logs kept from a
+failed start, session id, receipt journal, request envelopes, and newest rate-limit reading, which
 [docs/quota.md](quota.md) describes) is written under the cross-spec
 fleet home at `<fleet-home>/streamjson/<worker>/` — outside every checkout,
 so it can never be committed, force-added, or pushed. The capture holds
@@ -2000,16 +2064,20 @@ the environment). When that line runs, the wrapper prefix sets the pin
 `CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION=false` in the launched process's
 environment — so the pin is guaranteed by the construction (the prefix is always
 there), not by a prose step the model must remember (D-5, D-10, REQ-B1.1,
-REQ-B1.2). This is prevention, not detection
+REQ-B1.2). `scripts/offload-dispatch.sh` runs both its rungs through the same
+wrapper: the tmux window starts it, with or without `--profile`, and the
+`print` rung's launch line carries it. This is prevention, not detection
 — an official disable switch applied at launch beats a per-capture heuristic
 every time.
 
-The pin rides an **auto-approved launch shape** (D-5): the emitted verb is the
-repo-contained `scripts/fleet-dispatch-env.sh` path the `worker-command-guard`
-literal-path resolution auto-approves, so the pinned launch never floods the
-worker and never falls back to the bare launch that once dropped the pin. The
-allow rules that front it follow one discipline worth knowing when you add or
-edit them: see the
+The emitted line names a command to run, so both command guards leave it to the
+permission prompt; outside mission control's profile they approve the wrapper's
+own `--print`, `--check` and `--emit-launch` calls. A call that gives another
+script in the guards' `HANDED_SCRIPTS` a command to run, such as
+`scripts/full-suite-run.sh` or `scripts/detached-run.sh start`, is left to the
+prompt too, unless a guard has rules of its own for that script; a repository
+whose workers run one fixed line declares it in `worker_check_commands`. An
+allow rule you add follows one discipline: see the
 [glob discipline](overlays.md#path-scoped-allow-rules-name-exact-paths).
 
 A **backspace-probe** disambiguation check — send a backspace to the pane and
@@ -2598,6 +2666,98 @@ receipts are the rung's to settle, which its `stop` does and so does the first
 `alarm-scan` that finds every pid the worker recorded positively dead or its
 run ended (no pid file left beside a complete result record) with no launch,
 recover or relaunch of it in flight.
+
+## Processor time of a session: `fleet-processor-time.sh`
+
+A session can be alive and yet do nothing at all.
+`scripts/fleet-processor-time.sh` shows it: it reads the processor time of a
+session's process and of every process below it, and compares two such
+readings.
+
+```sh
+scripts/fleet-processor-time.sh read <pid> <start> <tick-pid> <tick-start> > first
+scripts/fleet-processor-time.sh read <pid> <start> <tick-pid> <tick-start> > second   # a span and ten seconds later
+scripts/fleet-processor-time.sh compare first second
+```
+
+`<pid>` stands in `worker.pid` in the session's state directory. `<tick-pid>` is
+the child of the session's supervisor whose command line holds
+`fleet-streamjson.sh _tick <worker>`; `scripts/fleet-death-evidence.sh start
+<pid>` prints a `<start>`.
+
+| Answer | Meaning |
+| --- | --- |
+| `some` | A process used processor time between the readings, however far apart they are. |
+| `none` | The same processes show exactly the same time, for the whole span. |
+| `unknown` | Nothing can be concluded, even beside a rise; the reason stands beside the word. |
+
+**It only reads.** It stops, signals and messages nothing, and nothing in
+planwright acts on its answer. `none` does not mean that a session is dead or
+that it may be cleaned up: only `scripts/fleet-death-evidence.sh` answers that,
+and it calls such a session alive. No call of the reader exits 0, so a script
+that takes exit 0 as leave to act gets none here, not even from a reading that
+was printed. `--help` opens with the exit codes.
+
+**The control.** The tick process that a stream-json session's supervisor runs
+beside it wakes every second, whatever the session does. Each reading holds its
+time too. When it shows none either, the host stood still or the reading
+failed, and the answer is `unknown`.
+
+**A stopped session.** A process that is stopped, traced, in an uninterruptible
+wait or, on Linux, in a frozen control group makes the answer `unknown`.
+
+**What it cannot see.** The host may have slept between the two readings; a
+caller sees that by how far apart its checks are. A process that came and went
+between two readings shows only in the time its parent spent on starting it: on
+macOS always, on Linux when that parent did not wait for it. A process that was
+detached from the session is no longer below it and is not read. A session in
+planwright's sandbox never answers `none`, because its record broker runs below
+it and wakes several times a second. A control group that is still being frozen,
+because another process in it cannot be halted yet, does not show as frozen. A
+thread or child that has ended keeps the name of its control group; while that
+group is frozen, the answer is `unknown`, though the rest of the session runs. A
+session that keeps starting very short threads may need another reading, since a
+thread that ends while it is read makes that reading `unknown`.
+
+### Why a span is 900 seconds
+
+A span has to outlast one model request and one foreground command; any other
+wait shows by the small rise measured below. Claude Code's documentation
+([environment variables](https://code.claude.com/docs/en/env-vars),
+[network configuration](https://code.claude.com/docs/en/network-config), read
+2026-12-26) gives these limits, with no setting changed:
+
+| Wait | Longest |
+| --- | --- |
+| A model request, silent | 10 minutes for each attempt until the answer begins; a started answer that falls silent is closed after 3 to 5 minutes, one that brings only keep-alive signals after about 12.5 minutes at most |
+| A model request, in total | open: the documentation says that a started streaming answer has no such limit, and names no other |
+| A foreground command | 10 minutes |
+
+`API_TIMEOUT_MS`, `CLAUDE_STREAM_FIRST_BYTE_TIMEOUT_MS`,
+`CLAUDE_STREAM_IDLE_TIMEOUT_MS`, `CLAUDE_BYTE_STREAM_IDLE_TIMEOUT_MS`,
+`BASH_MAX_TIMEOUT_MS` and `BASH_DEFAULT_TIMEOUT_MS` raise them. Where one is
+raised to 900 seconds or more, pass a longer span with `--span`; a shorter one
+is refused. Where a limit is turned off (`API_TIMEOUT_MS=0`, or a stream
+watchdog set to `0`), no span is known to outlast the wait.
+
+### What healthy sessions use
+
+Measured on 2026-12-26 over spans of about 18 minutes, or as the row says, on
+some fifty sessions on Linux and three on macOS, most of them Claude Code
+2.1.358. The unit is a hundredth of a second on both systems, and the bar was a
+rise of ten units over 15 minutes.
+
+| State | Linux, least rise | macOS, least rise |
+| --- | --- | --- |
+| Turn ended, idle, many of them for hours | 258 in 1067 s | 101 in 1081 s |
+| Waiting on a permission prompt or a question | 257 in 1067 s | not measured |
+| Waiting on a silent foreground command | 420 in 549 s, inside one command, which ends at 10 minutes | not measured |
+| Receiving a long answer, running a slow test, waiting for the network | not measured | not measured |
+
+The least of all, scaled to 900 seconds, is about 217 units on Linux and 84 on
+macOS. Whether a session that receives a long answer uses time in every span is
+not measured. A later version of Claude Code may idle with less, so measure
+again before anything acts on `none`.
 
 ## Resource governance: models, throttling, and the auto-mode line
 
@@ -3330,6 +3490,76 @@ The channel installs nothing there; you set the host up once:
 5. **A clone per repository (for `compute`).** The repository must be cloned at
    `~/dev/<origin repository name>` on the remote, with `git`, `perl` and `mise`
    (or `/bin/bash` for a single test file) installed.
+6. **The worker opt-in (for `launch`).** Unless the account's own settings
+   already pass mission control's posture check, the host refuses a worker launch
+   from another host until the account holds this file, which you create there
+   yourself; no planwright script writes it. The planwright installed there must
+   know `launch --from-remote`; an older one refuses the launch as a usage error.
+
+   ```sh
+   mkdir -p ~/.config/planwright
+   echo 'accept-remote-worker-launch 1' > ~/.config/planwright/accept-remote-launch
+   chmod 600 ~/.config/planwright/accept-remote-launch
+   ```
+
+   It counts only as a regular file, not a symbolic link, owned by that account,
+   writable by nobody else and holding exactly that line. To undo it, delete the
+   file; the next launch is refused again.
+
+### A remote worker's prompts
+
+A prompt of a stream-json worker launched on another host wakes the mission
+control that launched it. The launch is recorded here, in
+`<fleet home>/mission-control/remote-workers`: host alias, worker, unit, branch
+(`-` until the launcher reports one), dispatch time and program. Every
+session-keeper pass then starts one read of each host that record names for its
+program (`scripts/mc-remote.sh`), beside the pass and never waited for; a host
+still being read is left to that read. Each request found is one
+`pending-prompt` event, which names the host, the worker, the request and the
+`fleet-remote.sh --host <alias> answer` command that settles it. With no worker
+recorded, no connection is opened.
+
+Unlike a local prompt, a remote one waits for the next keeper pass, is raised
+once, and never becomes a `pending-prompt-overdue` event or an escalation.
+Nothing says either that a remote worker has been silent for too long.
+
+- **A host that does not answer** within 45 seconds
+  (`PLANWRIGHT_MC_REMOTE_SECONDS`, 1 to 600), or cannot be reached, is one
+  `keeper-sweep-failed` event saying that what waits there is unknown, said
+  once until a read succeeds. A read that fails settles nothing: a request known
+  to wait still counts as waiting, and its event is not pruned.
+- **An incomplete answer** is said once the same way. When the host names a
+  worker it cannot read, only that worker's requests stay as they were. In any
+  other case, more than 50 requests on one host included, nothing is settled
+  until a whole answer arrives.
+- **A worker that died** with a request pending is one
+  `stream-json-worker-dead` event: nobody can answer that request.
+- **`stop` and `retire` drop the record** when they succeed. A worker closed on
+  its own host stays recorded, and is asked about, until
+  `mc-remote.sh drop --host <alias> --worker <worker>`.
+- **A launch that cannot be recorded** keeps its output and exit code, with a
+  warning on stderr.
+  `mc-remote.sh track --program <program> --host <alias> --worker <worker>`
+  records its worker by hand, or one launched before the record existed.
+
+### What each host checks of a remote worker launch
+
+The launching host runs mission control's own posture check
+(`scripts/mc-posture.sh check`: its deny list and guard hooks in force) and
+sends nothing unless it passes. The remote then checks the worker it is about to
+start: its settings profile is the shipped worker profile, and that profile's
+deny list and guard hooks are in force, before anything is reserved and again in
+the worker's own worktree. Either check failing, or not running, refuses the
+launch.
+
+The remote **cannot verify** that the first check ran, and says so on every
+launch it accepts because of the opt-in file. The file is your decision to accept
+that; a shell on that account can already start a worker. It changes nothing for
+a launch without `--from-remote`, whose caller is held to its own posture as
+before.
+
+`launch` never starts a mission control on another host, and a remote worker
+takes neither `--mise-task-edit` nor `--lefthook-edit`.
 
 `compute` runs the caller's committed code as the remote account, so whatever
 that account can read, the code can too. Prefer an account with no hosting-remote

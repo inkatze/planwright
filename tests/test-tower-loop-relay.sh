@@ -377,7 +377,10 @@ grep -q 'left out' "$errf" || fail "the render shrank without saying so"
 # these reach that window.
 tree="$tmp/tree"
 mkdir -p "$tree"
+# shellcheck source=tests/lib/core-shims.sh
+. "$here/lib/core-shims.sh"
 cp -R "$here/../scripts" "$tree/scripts"
+stage_shell_bodies "$tree/scripts"
 mv "$tree/scripts/fleet-state.sh" "$tree/scripts/fleet-state.real.sh"
 hook="$tmp/root-hook"
 cat >"$tree/scripts/fleet-state.sh" <<EOF

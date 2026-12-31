@@ -786,6 +786,35 @@ func TestFloorRefusesAnOutputItCanPlaceTwice(t *testing.T) {
 	}
 }
 
+// Where the floor cannot place Text's own reading, what that reading hid stays
+// hidden: main's narrower rules leave part of a credential in view, and the
+// rest of it no longer reads as one.
+func TestAFallbackHidesWhatItsOwnReadingHid(t *testing.T) {
+	body := strings.Repeat("a1B2", 9)
+	// The words before the second credential also stand inside the first, so
+	// the output reads as its input in two ways.
+	twice := func(words, credential string) string {
+		return `PASSWORD="ab\" ` + words + `cd" ` + words + credential
+	}
+	const first = `PASSWORD="[redacted]" `
+	for in, want := range map[string]string{
+		"PASSWD=0000\"\"\"-----BEGIN " + "RSA PRIVATE KEY-----\r" + body + "\r-----END RSA PRIVATE KEY-----0": `PASSWD=[redacted]"[redacted:private-key]0`,
+		twice("run ", "-----BEGIN "+"RSA PRIVATE KEY-----\r"+body+"\r-----END RSA PRIVATE KEY----- on"):       first + "run [redacted:private-key] on",
+		twice("run ", "AKIAQQQQQQQQQQQQPASSWORD=hunter2xyz on"):                                               first + "run [redacted:aws-key-id] on",
+		twice("Authorization: Bearer ", strings.Repeat("A", 20)+"%2Bhunter2xyz on"):                           first + "Authorization: Bearer [redacted] on",
+		twice("Authorization: Bearer ", strings.Repeat("A", 20)+"secret=a|hunter2xyz on"):                     first + "Authorization: Bearer [redacted] on",
+		// A run hidden right before a placeholder gets none of its own.
+		`PASSWORD=PASSWORD="\"PASSWORD=` + " ": `PASSWORD=[redacted]"[redacted]`,
+		// More names than the reading's bound: it redacts the text whole, and
+		// that answer stays valid JSON.
+		`{"c":"` + strings.Repeat("token=", maxNames+1) + ` PASSWORD=ab run cd run AKIAQQQQQQQQQQQQQQQQ x"}`: `"[redacted]"`,
+	} {
+		if out := Text(in); out != want {
+			t.Errorf("%s became %q, want %q", printable(in), out, want)
+		}
+	}
+}
+
 // Text an input writes like a placeholder in another case is the input's,
 // not a rule's: a name after it stays, and the floor, which reads only a
 // rule's placeholders, still sees the input it was given.

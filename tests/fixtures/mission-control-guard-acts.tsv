@@ -1,6 +1,6 @@
 # The mission-control tier's guard fixture rows: each act the
 # `mission-control` tier of scripts/policy-guard.sh refuses or lets through,
-# driven by tests/test-policy-guard-mission-control.sh.
+# driven by tests/test-policy-guard-mission-control-table-<n>.sh.
 #
 # expect<TAB>class<TAB>surface<TAB>knob<TAB>reason<TAB>input
 #   expect   deny, ask (the operator's answer decides), or defer (the guard
@@ -687,8 +687,8 @@ deny	settings-write	bash	-	settings or configuration file	find /home/u/dev/p -na
 deny	settings-write	bash	-	settings or configuration file	sort -o /home/u/dev/p/.claude/planwright.yml /home/u/x
 deny	settings-write	bash	-	settings or configuration file	gh pr comment 226 --body-file /home/u/dev/p/.claude/planwright.yml
 # Writes through a link into posture: the links under @SCRATCH@/kb and @HOME@
-# are made in tests/test-policy-guard-mission-control.sh's setup, which names
-# where each leads.
+# are made in tests/lib/policy-guard-mission-control.sh, which names where each
+# leads.
 deny	settings-write	bash	-	leads to one on disk	echo x >> @SCRATCH@/kb/lk-file
 deny	settings-write	bash	-	leads to one on disk	echo x >> @SCRATCH@/kb/lk-dslash
 deny	settings-write	bash	-	leads to one on disk	echo x >> @SCRATCH@/kb/lk-dotdot
@@ -981,7 +981,8 @@ deny	settings-write	bash	-	leads to one on disk	cp --preserve=links @SCRATCH@/kb
 deny	settings-write	bash	-	leads to one on disk	rsync --links @SCRATCH@/kb/lk-plain @SCRATCH@/kb/b5 && echo x > @SCRATCH@/kb/b5
 deny	settings-write	bash	-	leads to one on disk	rsync -a @SCRATCH@/kb/lk-plain @SCRATCH@/kb/b5 && echo x > @SCRATCH@/kb/b5
 # Narrowed permits: a package manager's install, a script named after a verb
-# (the $HOME/... command word and .claude/worktrees links are in the suite).
+# (the $HOME/... command word and .claude/worktrees links are written out in
+# tests/test-policy-guard-mission-control.sh).
 # The shapes beside each stay refused.
 defer	read	bash	-	-	make install
 defer	read	bash	-	-	env FOO=1 npm install

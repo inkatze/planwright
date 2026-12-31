@@ -420,6 +420,30 @@ func TestTheFlipMergeAndRecordVerbs(t *testing.T) {
 	wantRefused(t, "a session with no row", refusal, err)
 }
 
+// REQ-E1.13: a verb that completes its act is reported as a success, which
+// closes that verb's failure for the session's kind; a refusal or a failed act
+// is no success.
+func TestOnlyACompletedVerbIsASuccess(t *testing.T) {
+	var succeeded []string
+	note := func(_ context.Context, v string) error { succeeded = append(succeeded, v); return nil }
+	f := &fakeForge{pulls: map[string]forge.Pull{"7": {Number: "7", Open: true, Head: own, HeadSHA: sha}}}
+	r := runner(t, workerRow(), f, nil)
+	r.Succeeded = note
+	if refusal, err := run(t, r, verb.ReadyFlip, "--repo", repoArg, "--pr", "7"); refusal != nil || err != nil {
+		t.Fatal(refusal, err)
+	}
+	if refusal, _ := run(t, r, verb.MergeAdmit, "--repo", repoArg, "--pr", "7"); refusal == nil {
+		t.Fatal("a merge no setting admits passed")
+	}
+	failed := &Runner{Row: workerRow(), Forge: &failing{}, Remote: "origin", Succeeded: note}
+	if _, err := run(t, failed, verb.ReadyFlip, "--repo", repoArg, "--pr", "7"); err == nil {
+		t.Fatal("a failed act passed")
+	}
+	if len(succeeded) != 1 || succeeded[0] != verb.ReadyFlip {
+		t.Errorf("successes %q, want only the flip", succeeded)
+	}
+}
+
 // failing is a forge whose every act fails.
 type failing struct{ fakeForge }
 

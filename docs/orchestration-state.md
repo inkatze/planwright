@@ -84,19 +84,63 @@ the engine applies them, are:
    `--count <base>..<branch>` ahead-count plus a `--first-parent`
    mainline-membership check).
 2. **The `Planwright-Task` trailer** on a reachable base commit.
-3. **PR / merge state** via `gh` (only when a remote is configured).
+3. **PR / merge state** via `gh` (only when a remote is configured): the task
+   branch's PR, merged into the base. When the base names no branch (`HEAD`,
+   which a repository without `main` falls back to, a commit or a tag), a PR
+   merged into any branch counts. A PR from a fork is not evidence in any
+   state, since anyone can open one under a task's branch name. When the branch
+   has had several PRs, the newest that is open or merged into the base decides;
+   without one, a merge into another branch outranks a closed PR.
 4. **A `Planwright-Task` line in a merged PR's body** via `gh` (evidence
    `pr-body`): a PR merged into the base from a branch of this repository, not
    a fork, whose body has the line at column 0 outside a fenced block. This
    covers a squash whose message dropped the trailer. A failed body search
-   degrades like a failed PR query, and so does one that returns a full page
-   (the search's `--limit`), since older declarations would be cut off unseen.
+   degrades like a failed PR query. One that returns a full page (GitHub's
+   search ends there) could cut older declarations off unseen, so every merged
+   PR's body is read instead.
 
 If none of those marks the task done, the in-progress signals are, in order: a
-**branch carrying commits**, an **open PR** (via `gh`), a **fresh runtime
-dispatch marker** (covering the pre-first-commit window), and finally the task
-branch's **`origin` remote-tracking ref carrying commits** beyond the base and
-its remote counterpart (work pushed from another checkout or machine).
+**branch carrying commits**, an **open PR** (via `gh`), a **PR merged into a
+branch other than the base** (evidence `pr-merged-elsewhere`: the base does not
+have the work yet), a **fresh runtime dispatch marker** (covering the
+pre-first-commit window), and finally the task branch's **`origin`
+remote-tracking ref carrying commits** beyond the base and its remote
+counterpart (work pushed from another checkout or machine).
+
+One kind of branch with commits is not work in flight. When everything a task
+branch changes against its merge base with the base is that task's own entry
+under `## Awaiting input` in its own spec's `tasks.md`, new or reworded, the task
+derives `parked` (evidence `awaiting-input`). The entry is the bullet
+`- **Task <id>**`; a version 1 task block moved under that heading is another
+change, and so is an entry below any `###` heading there.
+
+- It holds no place under `max_parallel_units` or `fleet_max_parallel_units`,
+  and it is not picked. A `dep-hold` record of class `parked` carries the
+  entry's text, cut when it is long. The status render shows it unless the
+  `tasks.md` it reads already parks the task. The selector shows it unless that
+  file itself keeps the task from being picked, on version 1 by a block outside
+  `## Forward plan`. Neither shows it on a run that a bundle-wide failed fetch
+  stops (exit 3).
+- Any other change on the branch keeps the task in progress: another file,
+  another task's entry, or anything else in the same `tasks.md`. Only the
+  Awaiting input section's blank lines and its `(none yet)` line, above any
+  `###` heading, do not count. A branch that has no single merge base, or a copy
+  that cannot be read or is a symbolic ref, never reads as parked.
+- Where both a local branch and its `origin` copy carry commits, both must read
+  this way, as of the last fetch, and the local entry's text is shown. With an
+  open PR, or when the `gh` query failed, the `origin` copy must be here: work
+  may have been pushed that this checkout has not seen. Without `gh` installed
+  nothing can show an open PR, so a branch that only this checkout has still
+  parks. A copy with commits under another remote parks nothing. A task whose PR
+  was closed, or merged into another branch, stays in progress. Completion
+  evidence and a fresh dispatch marker outrank it.
+- The branch is measured against the base and against the base's copy of the same
+  name on a remote: its upstream, or `origin/<base>` when it has none. A base
+  that is the task's own branch parks nothing, and neither does `HEAD`, the base
+  where there is no `main`.
+- It ends as a held branch always did: work committed to the branch makes the
+  task in progress, and once the branch is gone the task derives from its
+  dependencies again.
 
 The remote-tracking arm reads only refs the dispatch fetch already mapped, and
 that fetch passes no `--prune`. Unless `fetch.prune` is set, a remote task branch
@@ -116,7 +160,7 @@ while `gh` still reports the PR open is **flagged** as a contradiction on the
 derivation's output stream rather than silently resolved, so the corruption guard
 (and a human) can see it.
 
-The four derived states map to sections like this (see the hook contract in
+The derived states map to sections like this (see the hook contract in
 [conventions.md](conventions.md#the-tasks-pr-sync-hook-contract-req-k12-req-b11)
 for the full table):
 
@@ -124,7 +168,7 @@ for the full table):
 | --- | --- |
 | `completed` | `## Completed` |
 | `in-progress` | `## In progress` |
-| `ready` / `blocked` | `## Forward plan` |
+| `ready` / `blocked` / `parked` | `## Forward plan` |
 
 The human-owned sections (`## Awaiting input`, `## Deferred`, `## Out of scope`)
 are sticky: the derivation never relocates their blocks.
@@ -133,7 +177,9 @@ are sticky: the derivation never relocates their blocks.
 
 A branch with zero commits is not yet evidence of work in flight (the derivation
 counts a branch *with commits*). The runtime marker covers exactly that gap: the
-window between branch-create and the branch acquiring its first commit.
+window between branch-create and the branch acquiring its first commit. A fresh
+marker also holds a task whose branch only parks it; once the marker is stale,
+that task derives `parked`.
 
 It is a durable, timestamped marker file, one per task, under the common git
 directory of the repository holding the bundle
@@ -364,8 +410,9 @@ rule lives in [`doctrine/spec-format.md`](../doctrine/spec-format.md).
 The thresholds this model relies on, with safe defaults, are in the
 [options reference](options-reference.md):
 
-- `stale_marker_threshold`: when a runtime marker whose branch has no commits is
-  treated as stale, reverting the task to Ready.
+- `stale_marker_threshold`: when a runtime marker is treated as stale. A task
+  whose branch has no commits then reverts to Ready, and one whose branch only
+  parks it derives `parked`.
 
 Every option in `config/defaults.yml` has a row there;
 `scripts/check-options-reference.sh` fails CI on an undocumented option.

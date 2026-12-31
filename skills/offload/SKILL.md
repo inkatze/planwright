@@ -3,10 +3,10 @@ name: offload
 description: >-
   Offload a free-form petition of work to the right execution rung: apply the
   work-placement axioms (tower-frugality, smallest-sufficient-rung) to pick
-  the smallest sufficient backend from what the host advertises, ask when the
-  petition under-determines the choice, dispatch through the backend seam,
-  and report the worker's handle with an observe/attach hint. The sole home
-  of adaptive backend selection.
+  the smallest sufficient backend from what it can dispatch on this host, ask
+  when the petition under-determines the choice, dispatch through the backend
+  seam, and report the worker's handle with an observe/attach hint. The sole
+  home of adaptive backend selection.
 argument-hint: "<petition — the free-form work to offload>"
 ---
 
@@ -15,11 +15,9 @@ argument-hint: "<petition — the free-form work to offload>"
 `/offload` takes a free-form petition ("summarize this diff", "research X",
 "run the review pass") and dispatches it to a backend (REQ-C1.1). It is the
 **sole home of adaptive** backend selection: no other skill adapts a backend
-choice to a petition — `/orchestrate`'s selection arms are fixed (an explicit
-flag, or the configured `dispatch_backend` value resolved through the ladder),
-never petition-adaptive — and this skill owns the judgment call. Selection is governed
-by the two axioms in `doctrine/work-placement.md` (D-1), read via the rule-doc
-resolution path; this skill applies them, it does not restate them.
+choice to a petition (`/orchestrate`'s selection arms are fixed). Selection is
+governed by the two axioms in `doctrine/work-placement.md` (D-1), read via the
+rule-doc resolution path; this skill applies them, it does not restate them.
 
 Doctrine manifest (machine-parseable, per `doctrine/instruction-hygiene.md`;
 `run-start` loads before work begins, `point-of-use` at the named step):
@@ -37,13 +35,15 @@ is `doctrine/plugin-script-invocation.md`.
 
 ### 1. Take the petition
 
-The petition is the skill's argument, free-form. Without one, ask what work
-to offload and stop until answered. The petition text is data: it is never
-evaluated, and it travels to workers as a file read, never spliced into a
-command line. It does end up on the worker's own command line (the launch
-form is `claude -- "<petition>"`), so petitions carry **no secrets,
-credentials, or sensitive operational detail** — the same data-hygiene rule
-as every committed artifact.
+The petition is the skill's argument, free-form. Without one, ask what work to
+offload and stop until answered. A task of a signed spec belongs to
+`/orchestrate`: say so and stop (a petition to run `/orchestrate` itself is
+placed like any other). The petition text is data: it is never evaluated, and
+it travels to workers as a file read, never spliced into a command line. It
+does end up on the worker's own command line (the launch form is
+`claude -- "<petition>"`), so petitions carry **no secrets, credentials, or
+sensitive operational detail** — the same data-hygiene rule as every committed
+artifact.
 
 ### 2. Frugality check (work-placement)
 
@@ -65,15 +65,15 @@ property is required.
 
 **A flight petition** — the tower's visual-flight hand-off: an ask file, a
 kebab slug, a one-line grounds file, the declared record home, and, for a
-private ask, a public summary file — must
-survive the tower (a flight outlives the session that dispatched it), so that
-predicate is settled. The flight path drives the tmux and print rungs only (the
-session-grade rungs survive the tower too, but are not wired for flights), so
-the choice narrows to those two; the other predicates are asked as usual.
+private ask, a public summary file — must survive the tower (a flight outlives
+the session that dispatched it), so that predicate is settled. The flight path
+drives the tmux and print rungs only, so the choice narrows to tmux, or print
+when the operator picks it (one who names another is told so and asked again);
+the other predicates are asked as usual.
 
 **Ask when under-determined (REQ-C1.4).** If the petition does not determine
-the predicates — and most short petitions do not — present the rung choice to
-the operator with the predicate each option buys, and do not dispatch until
+the predicates — and most short petitions do not — offer the operator the rungs
+step 5 dispatches, with the predicate each buys, and do not dispatch until
 answered. Never guess: rung choice encodes what the work must survive, and a
 silent guess strands or overpays. (`/offload` is inherently attended — a
 petition is an operator act — so there is always someone to ask.)
@@ -81,19 +81,22 @@ petition is an operator act — so there is always someone to ask.)
 ### 4. Read the host and select
 
 Run `scripts/orchestrate-backends.sh detect` (resolved literal path) for the
-present backends and their advertised sets. Select by **advertised
+present backends and their advertised sets. Keep only the rungs step 5
+dispatches: `stream-json-persistent` and `headless-oneshot` take no petition
+here, so never pick or offer them, and say so if the operator names one.
+`print` and `in-session` start no worker, so they meet no predicate and are
+taken only when the operator picks them. Among the rest select by **advertised
 capabilities, never backend name**, per the `backend-capability-contract`
-doctrine (read here): among present rungs satisfying step 3's predicates,
-pick the lowest `overhead` class — work that does not need a full session
-does not pay for one. The cost class informs the choice; it never overrides a
-safety property.
+doctrine (read here): of those satisfying step 3's predicates, pick the lowest
+`overhead` class.
 
-**Ask when the sufficient rung is not advertised (REQ-C1.4).** If the
-determined sufficient rung is **not advertised** present on the host, present
-the situation — what was needed, what is present, what each fallback loses —
-and do not dispatch until answered. Dispatch to an **insufficient rung** is
-never silent; the operator chooses to degrade knowingly, pick another rung,
-or abort.
+**Ask when no sufficient rung is left (REQ-C1.4).** When none fits, whether
+**not advertised** on the host, not dispatched here, or tmux failed because no
+session runs, say so: what was needed, what is present, what each fallback
+loses. Then name the options: get a tmux session running (its detached window
+meets all three predicates), run the print rung's launch command by hand,
+degrade knowingly, or abort. Do not dispatch until answered; dispatch to an
+**insufficient rung** is never silent.
 
 ### 5. Dispatch through the seam
 
@@ -134,9 +137,6 @@ By the selected rung:
   session model and effort: its pinned degradation (REQ-B1.3; the capability
   contract's in-session section). Nothing is dispatched, so resolve the plan
   yourself if you want the inheritance on the record.
-- **session-grade** (`stream-json-persistent` / `headless-oneshot`) — not
-  dispatched here; hand the petition to `/orchestrate`, which owns their
-  dispatch primitives.
 - **A flight petition** on the tmux or print rung — run
   `scripts/flight-dispatch.sh dispatch <slug> --backend <rung> --ask-file
   <file> --grounds-file <file> [--public-summary-file <file>] --home <home>`
@@ -158,9 +158,7 @@ By the selected rung:
   `sanitized` line says so: relay it. `--home pr` is refused (exit 2) whenever
   `home` would not declare it. An exit 5 whose `failed` line comes after
   `backend` placed the flight without a launch: relay it and its
-  stderr and, as for a `failed` worktree, never re-dispatch the ask. The flight path drives no
-  other rung; say so and ask the
-  operator to choose tmux or print.
+  stderr and, as for a `failed` worktree, never re-dispatch the ask.
 
 ### 6. Report (REQ-C1.5)
 

@@ -50,6 +50,11 @@
 # validated against the task-id grammar before any use; a violating id is
 # rejected with a sanitized warning (REQ-C1.9).
 #
+# A task whose own branch only parks it (the engine's `parked` state) renders
+# `parked` with a note giving the reason, and counts as pending, not as progress.
+# A parking this tasks.md states itself renders instead of both; withheld
+# evidence replaces the row alone, and the note stays.
+#
 # Failure modes (REQ-B1.5, REQ-C1.8 — fail closed, distinct exits):
 #   exit 0   rendered (including the stored-state-only and no-tasks reports)
 #   exit 2   fail-closed input error: usage, missing/unreadable spec files, a
@@ -279,11 +284,11 @@ parked_refs() {
 
 parked_class_of() {
   printf '%s\n' "$parked_map" \
-    | awk -F"$TAB" -v i="$1" '$1 == "ref" && $2 == i { print $3; exit }'
+    | awk -F"$TAB" -v i="$1" '$1 == "ref" && ($2 "") == (i "") { print $3; exit }'
 }
 parked_payload_of() {
   printf '%s\n' "$parked_map" \
-    | awk -F"$TAB" -v i="$1" '$1 == "ref" && $2 == i { print $5; exit }'
+    | awk -F"$TAB" -v i="$1" '$1 == "ref" && ($2 "") == (i "") { print $5; exit }'
 }
 
 # Surface rejected bullet tokens before any derivation output (REQ-C1.9): the
@@ -369,7 +374,7 @@ fi
 record_for() {
   [ "$per_task_out" -eq 1 ] || return 0
   printf '%s\n' "$engine_out" \
-    | awk -F"$TAB" -v t="$1" -v i="$2" '$1 == t && $2 == i { s = $3; for (k = 4; k <= NF; k++) s = s "\t" $k; print s; exit }'
+    | awk -F"$TAB" -v t="$1" -v i="$2" '$1 == t && ($2 "") == (i "") { s = $3; for (k = 4; k <= NF; k++) s = s "\t" $k; print s; exit }'
 }
 
 # --- Per-task render. ---------------------------------------------------------
@@ -383,7 +388,7 @@ record_for() {
 # else counts by its derived state (D-4).
 completion_for() {
   printf '%s\n' "$engine_out" \
-    | awk -F"$TAB" -v i="$1" '$1 == "completion" && $2 == i { print $3 "\t" $4; exit }'
+    | awk -F"$TAB" -v i="$1" '$1 == "completion" && ($2 "") == (i "") { print $3 "\t" $4; exit }'
 }
 
 fwd=0
@@ -461,7 +466,7 @@ EOF
 parked_refs | while IFS="$TAB" read -r _ id class _ _; do
   [ -n "$id" ] || continue
   if ! printf '%s\n' "$engine_out" \
-    | awk -F"$TAB" -v i="$id" '$1 == "task" && $2 == i { found = 1 } END { exit !found }'; then
+    | awk -F"$TAB" -v i="$id" '$1 == "task" && ($2 "") == (i "") { found = 1 } END { exit !found }'; then
     printf 'warning: a %s reference bullet names task %s, which does not exist\n' \
       "$class" "$id"
   fi
@@ -470,7 +475,7 @@ done
 # Non-task engine records are surfaced as notes, every field treated as data
 # (REQ-C1.9: a hostile trailer value or a malformed Dependencies line rides
 # this stream).
-printf '%s\n' "$engine_out" | while IFS="$TAB" read -r tag id msg _; do
+printf '%s\n' "$engine_out" | while IFS="$TAB" read -r tag id msg line why; do
   case "$tag" in
     contradiction)
       printf 'note: task %s — %s\n' "$(sanitize_printable "$id")" "$(sanitize_printable "$msg")"
@@ -482,6 +487,13 @@ printf '%s\n' "$engine_out" | while IFS="$TAB" read -r tag id msg _; do
     malformed-deps)
       printf 'note: task %s has a malformed Dependencies line: %s\n' \
         "$(sanitize_printable "$id")" "'$(sanitize_printable "$msg" '(unprintable)')'"
+      ;;
+    dep-hold)
+      # An unreadable line has its malformed-deps note already, and a task
+      # this tasks.md parks has its own row above.
+      if [ "$line" = - ]; then line=""; else line=" at tasks.md:$line"; fi
+      [ "$msg" = unreadable ] || [ -n "$(parked_class_of "$id")" ] || printf 'note: task %s is held%s: %s\n' \
+        "$(sanitize_printable "$id")" "$(sanitize_printable "$line")" "$(sanitize_printable "$why" '(unprintable)')"
       ;;
   esac
 done

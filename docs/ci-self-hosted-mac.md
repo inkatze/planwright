@@ -2,7 +2,7 @@
 
 CI's two macOS jobs (`macos-suite` and `macos-smoke` in
 `.github/workflows/ci.yml`) can run on a self-hosted runner on the offload
-Mac instead of GitHub's hosted macOS. Both jobs run once per push to `main`
+Mac instead of GitHub's hosted macOS. Both jobs run only on a push to `main`
 and on no pull-request event, so that runner only ever takes this
 repository's merged code, and only after a repository variable turns it on.
 Without the variable the jobs run on GitHub's `macos-latest`.
@@ -20,28 +20,32 @@ must stay identical.
 
 ## When the macOS jobs run
 
-Both macOS jobs carry `if: github.event_name == 'push'`, and `ci.yml` runs on
-a push to `main` only, so they run once for every merge and never on a pull
-request: a pull-request run lists them as skipped, whether the pull request
-is a draft, ready or labelled, and neither a ready flip nor a label starts a
-`ci` run. Nothing waits on macOS before a merge. The ready-guard and the
+Both macOS jobs run only on a push, and `ci.yml` runs on a push to `main`
+only, so they run after a merge, unless a newer merge takes over (below), and
+never on a pull request: a pull-request run lists them as skipped, whether the
+pull request is a draft, ready or labelled, and neither a ready flip nor a
+label starts a `ci` run. Nothing waits on macOS before a merge. The ready-guard and the
 mission-control readiness check count the skipped macOS checks as passing,
 like any skipped check, and a pull request's required checks are `check` and
 `title`.
 
-Each push to `main` runs in a concurrency group of its own that never cancels
-in progress, so a burst of merges gets one macOS run per merge and none is
-cancelled or replaced. On that run the `check` job's `macOS results` step
-joins both jobs, so a macOS failure fails the run and `main` is red
-(`docs/CONTRIBUTING.md` says what a red `main` holds back).
-`check:workflow-posture` holds the workflow to all of this: no macOS job
-reachable from a pull-request event, a group per push that nothing cancels,
-and `check` joining the macOS results on a push.
+Each push to `main` gets a `ci` run of its own that no later push cancels or
+replaces. The macOS jobs alone give way: a newer push cancels an older one's,
+or has them skipped if they have not started, so skipped or cancelled macOS
+jobs after a burst of merges are no runner fault. A release commit's run keeps
+its own, and so does a re-run of all jobs. On each run the `check` job's
+`macOS results` step joins both jobs, so a macOS failure fails the run and
+`main` is red, while a job a newer push took over does not fail it, and if the
+run passes that way it does not decide whether `main` is red
+(`docs/CONTRIBUTING.md` has the rule, and what a red `main` holds back).
+`check:workflow-posture` holds the workflow to this: no macOS job reachable
+from a pull-request event, a run per push that nothing cancels, macOS jobs that
+only a newer push takes over, and `check` joining the macOS results on a push.
 
 ## How a run picks its runner
 
-The `plan` job's `mac` step decides, and prints its reason in the run
-summary:
+The `plan` job's `mac` step (`scripts/ci-mac-plan.sh`) decides, and prints
+its reason in the run summary:
 
 - **Self-hosted** only when `PLANWRIGHT_MAC_RUNNER` is `self-hosted` **and**
   the event is a push (the workflow's only push trigger is `main`).
@@ -126,21 +130,37 @@ when run by hand with `GITHUB_EVENT_NAME=pull_request`.
 
 ## The shard count
 
-The self-hosted path runs the same four shards (`[1, 2, 3, 4]`) as the hosted
-path, so the runners that are free each take a shard and no single job has to
-fit the whole suite inside its timeout (one shard holding the whole suite
-needed about 90 minutes). `scripts/run-tests.sh` runs as many test files at
-once as the machine has cores, so runners sharing one machine split its cores
-between their shards; each shard's job timeout leaves room for that.
+`scripts/ci-mac-plan.sh` prints the count for each path.
 
-Estimate, from the last green `ci` run before this change (no queueing): the
-four hosted shards took 18, 24, 9 and 22 minutes on 3-core hosted Macs, about
-200 core-minutes of suite. On the offload Mac (16 cores, `hw.ncpu`, which
-counts efficiency cores too) that comes to roughly 10 to 20 minutes for the
-suite, plus about 2 minutes of setup and the smoke job's minute after it.
+The hosted path runs ten shards. From the per-file macOS times of four `main`
+runs of 2026-12-24 and 2026-12-25, the longest of ten takes about 19 minutes
+on a usual hosted Mac, 1 minute of setup included, against about 43 for the
+longest of four. At most five of the repository's hosted macOS jobs were seen
+running at once, so the shards run in two rounds, about 35 minutes in all, and
+the smoke job takes the first Mac the second round frees. Six shards would
+also need two rounds, the second for one shard and the smoke job alone, and
+take about 53 minutes. Five would need one round of about 35 minutes, the smoke
+job following the first shard to end, with each shard that much nearer its
+timeout.
+
+The self-hosted path runs four shards, so the runners that are free each take a
+shard and no single job has to fit the whole suite inside its timeout (one
+shard holding the whole suite needed about 90 minutes). `scripts/run-tests.sh`
+runs as many test files at once as the machine has cores, so runners sharing
+one machine split its cores between their shards; each shard's job timeout
+leaves room for that.
+
+Estimate, from the last green `ci` run before the self-hosted path was added
+(no queueing): the four hosted shards of that time took 18, 24, 9 and 22
+minutes on 3-core hosted Macs, about 200 core-minutes of suite. On the
+offload Mac (16 cores, `hw.ncpu`, which counts efficiency cores too) that
+comes to roughly 10 to 20 minutes for the suite, plus about 2 minutes of setup
+and the smoke job's minute after it.
 That is about 13 to 23 minutes for the macOS side, against 24 minutes for
 that run with no queueing and 69 minutes for a run that queued for hosted
-Macs. This is an estimate; the first self-hosted runs measure it.
+Macs. This is an estimate, and a low one, because the suite has grown since
+(the longest of four hosted shards would now take the 43 minutes above); the
+first self-hosted runs measure it.
 
 More runner instances on the Mac do not add compute. Every instance runs as
 `gharunner`, and the suite's parallel ticket pool is per user, so the
@@ -232,7 +252,9 @@ gh variable delete PLANWRIGHT_MAC_RUNNER --repo inkatze/planwright
 New runs then use GitHub's hosted macOS. For a run already stuck in the
 queue, cancel it and re-run **all** of its jobs (`gh run cancel <run-id>`,
 then `gh run rerun <run-id>`). Re-running only the failed jobs reuses the old
-`plan` job's choice and queues for the Mac again. No later push to `main`
-cancels or replaces the stuck run, so it waits until someone cancels it; a
-cancelled run decides nothing about whether `main` is red, and its re-run
-does. Set the variable back when the runner is up again.
+`plan` job's choice and queues for the Mac again. The next push to `main`
+usually cancels the waiting macOS jobs of an older run, which then ends by
+itself. With no newer push, on a release commit's run or on a re-run, they wait
+until someone cancels the run. A cancelled run decides nothing about whether
+`main` is red, and its re-run does. Set the variable back when the runner is up
+again.

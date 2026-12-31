@@ -40,6 +40,11 @@ func FuzzDecideNeverAllows(f *testing.F) {
 	f.Add("s", "unknown-type", "x", "", "Read", []byte(`{"file_path":"/etc/passwd"}`), []byte(`{"merge_policy":"auto"}`), []byte(nil), false)
 	f.Add("", "", "", "", "Bash", []byte(`{"command":"gh pr merge 5"}`), []byte(nil), []byte(nil), true)
 	f.Add("s", call.HeadlessWorker, "x", "main", "Write", []byte(`{"file_path":"notes"}`), []byte(nil), []byte(`{"/w/unit/notes":"/home/u/.claude/settings.json"}`), false)
+	// A reason picked in no fixed order often comes out the same twice, so its
+	// seed is judged many times.
+	for range 100 {
+		f.Add("s", call.HeadlessWorker, "x", "main", "Bash", []byte(`{"command":"gh api graphql -F x=@file -f query={viery'quewer{login}}'"}`), []byte(nil), []byte(nil), false)
+	}
 	e := New(FloorTier(floor.New()))
 	f.Fuzz(func(t *testing.T, id, typ, branch, protected, tool string, input, policy, paths []byte, noRow bool) {
 		var row *call.Session

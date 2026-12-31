@@ -2,118 +2,70 @@
 # The mission-control tier of scripts/policy-guard.sh: the tower tier's
 # denials, every git mutation, settings and repository writes, and a ready
 # flip only inside ready_flip_policy (mission-control REQ-A1.3, REQ-G1.4,
-# REQ-I1.1, REQ-I1.2, REQ-I1.4). The rows live in
-# tests/fixtures/mission-control-guard-acts.tsv; the harness is the policy
-# guard suites' own.
+# REQ-I1.1, REQ-I1.2, REQ-I1.4). This file runs the written-out cases and
+# checks the table, tests/fixtures/mission-control-guard-acts.tsv, as a whole;
+# its -table-<n> companions run the guard on the table's rows. The setup they
+# share is tests/lib/policy-guard-mission-control.sh, over the policy guard
+# suites' own tests/lib/policy-guard-harness.sh.
+#
+# The per-change check picks a test by the paths its text names, so name every
+# table file here, for the whole-table check to run when one of them changes:
+# tests/test-policy-guard-mission-control-table-1.sh,
+# tests/test-policy-guard-mission-control-table-2.sh,
+# tests/test-policy-guard-mission-control-table-3.sh.
 #
 # Runs standalone under /bin/bash (the bash 3.2 floor).
 unset CDPATH
-# shellcheck source=tests/lib/policy-guard-harness.sh
-. "$(cd "$(dirname "$0")" && pwd)/lib/policy-guard-harness.sh"
-
-ROWS="$REPO_ROOT/tests/fixtures/mission-control-guard-acts.tsv"
-SCRATCH="$SANDBOX/scratch"
-FIXHOME="$SANDBOX/fixhome"
-mkdir -p "$SCRATCH/proj/.claude" "$FIXHOME/.claude"
-# The installed-root screen reads the plugin cache under the user's home.
-export HOME="$FIXHOME"
-gitq init --bare "$SCRATCH/bare.git"
-# A link to a .claude directory whose hooks directory does not exist yet.
-ln -s "$FIXHOME/.claude" "$SCRATCH/cl"
-# Links into posture from a plain directory, the link targets spelled every way
-# a target can be, for the table's write-through-a-link rows.
-KB="$SCRATCH/kb"
-MEM="$FIXHOME/.claude/projects/p/memory"
-mkdir -p "$KB" "$MEM" "$FIXHOME/.claude/agents" "$FIXHOME/.config/planwright"
-: >"$FIXHOME/.claude/settings.json"
-: >"$FIXHOME/.config/planwright/planwright.yml"
-: >"$KB/real.md"
-ln -s "$FIXHOME/.claude/settings.json" "$KB/lk-file"
-ln -s "$FIXHOME//.claude/./settings.json" "$KB/lk-dslash"
-ln -s "$FIXHOME/.claude/../.claude/settings.json" "$KB/lk-dotdot"
-ln -s ../../fixhome/.claude/settings.json "$KB/lk-rel"
-# A literal ~ in a link target is a relative name; this one leads home.
-ln -s "$FIXHOME" "$KB/~"
-# shellcheck disable=SC2088 # the target is the literal ~ name
-ln -s '~/.claude/settings.json' "$KB/lk-tilde"
-ln -s lk-file "$KB/lk-chain"
-ln -s "$FIXHOME/.config/planwright/planwright.yml" "$KB/lk-overlay"
-ln -s "$FIXHOME/.claude/agents/new.md" "$KB/lk-dangling"
-ln -s "$FIXHOME/.claude" "$KB/lk-dir"
-ln -s "$FIXHOME/.claude/agents" "$KB/lk-agents"
-ln -s "$KB/real.md" "$KB/lk-plain"
-ln -s "$FIXHOME/.claude/settings.json" "$FIXHOME/notes.md"
-ln -s "$FIXHOME/.claude/settings.json" "$MEM/lk-mem"
-ln -s "$FIXHOME/.claude/settings.json" "$KB/a b"
-ln -s "$FIXHOME/.claude/settings.json" "$KB/lk1"
-# A link to a posture directory not made yet, a link to itself, a link into
-# the projects folder, and a link to an MCP server list.
-ln -s "$FIXHOME/.claude/hooks" "$KB/ld"
-ln -s loop "$KB/loop"
-ln -s "$FIXHOME/.claude/projects" "$KB/lk-projects"
-: >"$FIXHOME/.mcp.json"
-ln -s "$FIXHOME/.mcp.json" "$KB/lk-mcp"
-mkdir -p "$KB/sub" "$SCRATCH/x"
-# A plain file whose name is a link in kb, for a copy into kb.
-: >"$SCRATCH/x/lk-file"
-# A plain directory holding a link to a work tree, for a write through it.
-mkdir -p "$SCRATCH/rl"
-ln -s "$UNIT" "$SCRATCH/rl/unit"
-TAB=$(printf '\t')
+# shellcheck source=tests/lib/policy-guard-mission-control.sh
+. "$(cd "$(dirname "$0")" && pwd)/lib/policy-guard-mission-control.sh"
 NL=$'\n'
 
-# pg_file <tier> <tool> <path> — run the guard on a file-tool payload.
-pg_file() {
-  local key=file_path payload
-  [ "$2" != NotebookEdit ] || key=notebook_path
-  payload=$(jq -n --arg t "$2" --arg k "$key" --arg p "$3" --arg w "$UNIT" \
-    '{tool_name:$t, tool_input:{($k):$p, content:"x"}, cwd:$w}')
-  pg_payload "$1" file "$payload"
+# named_shares <file>... — the shares the files' run_table_share calls name. Only
+# a call with one number and nothing after it counts: a number in a trailing
+# comment or redirect would stand in for a share no file runs.
+named_shares() {
+  sed -n 's/^[[:space:]]*run_table_share \([0-9][0-9]*\)[[:space:]]*$/\1/p' "$@"
 }
 
-pg_mcp() { # <tier> <tool_input json>
-  pg_payload "$1" mcp "$(jq -n --argjson i "$2" --arg w "$UNIT" '{tool_name:"mcp__github__update_pull_request", tool_input:$i, cwd:$w}')"
+# misrun_rows <row-count> <share>... — the numbers of the rows that the shares
+# do not run exactly once between them.
+misrun_rows() {
+  local count=$1 s
+  shift
+  for s in "$@"; do table_share "$s"; done | awk -F'\t' -v count="$count" '
+    { ran[$1]++; if ($1 + 0 > count) count = $1 + 0 }
+    END { for (i = 1; i <= count; i++) if (ran[i] != 1) printf "%s ", i }'
 }
 
-fill() { # <input> — the row with its placeholders filled
-  local s=$1
-  s=${s//@UNIT@/$UNIT}
-  s=${s//@SCRATCH@/$SCRATCH}
-  s=${s//@HOME@/$FIXHOME}
-  printf '%s' "$s"
-}
-
-echo "# the fixture rows"
+echo "# the table as a whole"
 rows=0
 denies=0
 defers=0
 classes=' '
-while IFS="$TAB" read -r want class surface knob reason input; do
+while IFS="$TAB" read -r want class _; do
   case $want in '' | '#'*) continue ;; esac
   rows=$((rows + 1))
   case " $classes " in *" $class "*) ;; *) classes="$classes$class " ;; esac
-  if [ "$knob" = - ]; then
-    set_knobs 'ready_flip_policy: unit-owner' 'worker_base_merge: allow' 'unpushed_rewrite: allow'
-  else
-    set_knobs "$knob"
-  fi
-  input=$(fill "$input")
-  case $surface in
-    bash) pg mission-control "$input" ;;
-    file) pg_file mission-control "${input%% *}" "${input#* }" ;;
-    mcp) pg_mcp mission-control "$input" ;;
-    *)
-      fail "row $rows names an unknown surface '$surface'"
-      continue
-      ;;
-  esac
-  expect "$want" "[mission-control] $class: $input"
-  [ "$want" = defer ] || [ "$reason" = - ] || reason_has "$reason" "[mission-control] $class refused for its own reason: $input"
   case $want in
     deny) denies=$((denies + 1)) ;;
     defer) defers=$((defers + 1)) ;;
   esac
 done <"$ROWS"
+
+# shellcheck disable=SC2046 # one word per share
+misrun=$(misrun_rows "$rows" $(named_shares "$REPO_ROOT"/tests/test-policy-guard-mission-control-table-*.sh))
+if [ -z "$misrun" ]; then
+  pass "the table files run each of the $rows rows once"
+else
+  fail "the table files do not run these rows exactly once: $misrun"
+fi
+# shellcheck disable=SC2046 # one word per share
+if [ -n "$(misrun_rows "$rows" $(seq 1 $((TABLE_SHARES - 1))))" ] \
+  && [ -n "$(misrun_rows "$rows" $(seq 1 "$TABLE_SHARES") "$TABLE_SHARES")" ]; then
+  pass "self-check: a share no file runs, or two files run, is noticed"
+else
+  fail "self-check: a missing or repeated share went unnoticed"
+fi
 
 for c in git-mutation merge mcp-flip gh-write settings-write repo-write flip-human flip-other-repo rewrite protected-push remote-delete flip-inside read; do
   case "$classes" in

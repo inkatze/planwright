@@ -81,8 +81,10 @@ hook executable among it) is closed to the file tools, as the sandbox's write
 deny closes it to the shell. The shipped profiles cannot name a home moved at
 launch, so for them a moved home is held only by the store's file names.
 The floor also guards the store's and the decision log's files by name, so a
-shell write to them is a floor act wherever the data home was moved. It holds
-git's and gh's path operands to its credential check, which knows every
+shell write to them is a floor act wherever the data home was moved. So is a
+write to the operator's `routine-classes.json`, and a command given the
+store's database, `store/core.db`, as an argument, a read included. The floor
+holds git's and gh's path operands to its credential check, which knows every
 catalog source by name, and passes over message and pattern values. Records
 are written through the core's verbs, which run outside the session.
 
@@ -93,9 +95,9 @@ does not sandbox. It parses the command with a real shell parser and allows
 it only when every word is literal after quote removal and
 `core/internal/parsertier/allow.tsv` names the command and each option. Any
 expansion, pattern, tilde, `eval`, `source`, alias or function, a here-document,
-a write through a redirection, a construct it does not read, or a run of a
-file asks. An option whose value the command reads as optional takes it only
-in its own word, so the next word is judged on its own. The allow-list holds
+a write through a redirection, a construct it does not read, a command past a
+parsing limit, or a run of a file asks. An option whose value the command reads
+as optional takes it only in its own word, so the next word is judged on its own. The allow-list holds
 only commands that read: a build, a test run, a task runner and a commit each
 run files the session could have written, so they ask where no sandbox holds
 them. gh's `--jq` is not allowed: its expression can read the environment,
@@ -184,7 +186,12 @@ finds no overlay and reads the default.
 
 The hook logs what the profile would allow or refuse for every shell and
 file-tool call ([the shadow hook](shadow-hook.md)), so the profile's shadow
-window can close before any launch runs under it.
+window can close before any launch runs under it. It closes only once a run on
+the same host has shown the real sandbox refusing what this version of the
+profile denies. Where it left calls unread, their share must also be within the
+limit, and a sample of them reviewed, with a ruling on each one its reader could
+not judge
+([the live switch](live-switch.md#what-a-window-leaves-uncounted)).
 
 ## What the go-live run records
 
@@ -198,7 +205,8 @@ is not brokered, so its own read of the store fails inside the sandbox once
 the step machine is live. The `review-loop` verbs are not brokered either:
 each opens the store in the core data home, which the profile does not let a
 session write, so a sandboxed session's `/polish` fails at its first
-`scripts/review-loop.sh` call. The profile does not go live, in a trial or in
+`scripts/review-loop.sh` call. `planwright approval ask` writes the store too, so
+a sandboxed session cannot open a question for the operator's approval. The profile does not go live, in a trial or in
 Task 7.1, until those verbs are brokered. Whether the core's executable runs
 from a data home the sandbox makes read-only is shown by that run, not by
 fixtures.

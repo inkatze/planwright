@@ -67,6 +67,8 @@ type Runner struct {
 	Remote string
 	// Host is the forge's host, which the remote's URL must name.
 	Host string
+	// Succeeded hears of each verb that completed its act; nil hears none.
+	Succeeded func(ctx context.Context, verb string) error
 }
 
 // ErrAct is an act the verb passed that the forge or git did not complete.
@@ -80,6 +82,14 @@ const (
 // Run performs one verb call. It returns the refusal of a call the verb does
 // not pass, or an error wrapping ErrAct for an act that failed.
 func (r *Runner) Run(ctx context.Context, name string, argv []string) (*verb.Refusal, error) {
+	refusal, err := r.run(ctx, name, argv)
+	if refusal == nil && err == nil && r.Succeeded != nil {
+		err = r.Succeeded(ctx, name)
+	}
+	return refusal, err
+}
+
+func (r *Runner) run(ctx context.Context, name string, argv []string) (*verb.Refusal, error) {
 	a, refusal := verb.Parse(name, argv)
 	if refusal != nil {
 		return refusal, nil
@@ -180,6 +190,10 @@ func Digest(text string) string {
 	sum := sha256.Sum256([]byte(text))
 	return "sha256:" + hex.EncodeToString(sum[:])
 }
+
+// ReviewDigest names a review's exact text: its body and its comments file,
+// "" for none, together.
+func ReviewDigest(body, comments string) string { return Digest(body + "\x00" + comments) }
 
 // approved spends the record the call names for the act, whose target names
 // the row's repository as the row spells it; a call naming none,
@@ -310,7 +324,7 @@ func (r *Runner) review(ctx context.Context, a verb.Args) (*verb.Refusal, error)
 			return unreadable(a.Verb, err), nil
 		}
 		if !p.Automated {
-			if refusal := r.approved(ctx, a, Approval{Act: verb.PRReview, Target: r.Row.Repo + "#" + n, Text: Digest(body + "\x00" + string(comments))}); refusal != nil {
+			if refusal := r.approved(ctx, a, Approval{Act: verb.PRReview, Target: r.Row.Repo + "#" + n, Text: ReviewDigest(body, string(comments))}); refusal != nil {
 				return refusal, nil
 			}
 		}
