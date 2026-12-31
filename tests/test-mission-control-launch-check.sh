@@ -369,7 +369,7 @@ core admit "admitted
 rm -f "$mark"
 for answer in off none; do
   if [ "$answer" = off ]; then then_says "$OFF"; else then_says ""; fi
-  chmod 000 "$fleet/mission-control"
+  chmod 600 "$fleet/mission-control"
   try home-opened
   chmod 700 "$fleet/mission-control"
   refused && ok "a home opened since: a core that no longer decides refuses the launch (answer: $answer)" || fail "a home opened since (answer: $answer): exit $RC: $ERR"
