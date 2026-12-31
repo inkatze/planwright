@@ -188,11 +188,11 @@ func (c *succession) brief(ctx context.Context, to ledger.Succession, file strin
 		_, err = io.WriteString(c.out, text+"\n# What changed since the last brief\n\n"+changed)
 		return err
 	}
-	if err := os.WriteFile(file, []byte(text), 0o600); err != nil { //nolint:gosec // G304,G703: the file the caller names for its own brief
-		return err
-	}
-	_, err = io.WriteString(c.out, changed)
-	return err
+	// Printed whatever becomes of the file: the store holds this brief, and the
+	// next one's changes are told from it.
+	err = os.WriteFile(file, []byte(text), 0o600) //nolint:gosec // G304,G703: the file the caller names for its own brief
+	_, said := io.WriteString(c.out, changed)
+	return errors.Join(err, said)
 }
 
 func (c *succession) isBrief(ctx context.Context, file string) error {
