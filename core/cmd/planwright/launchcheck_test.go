@@ -890,6 +890,27 @@ func TestAnUnreadableHomeLeavesTheStoreUnmarked(t *testing.T) {
 	}
 }
 
+// A home whose mark is there has decided, also where that mark could not be left
+// again, and says so to a store that holds nothing of it.
+func TestAMarkThatIsThereMarksTheStore(t *testing.T) {
+	d := newLaunchDesk(t)
+	home := filepath.Join(d.fleet, "mission-control")
+	d.write(filepath.Join(home+".kept", filepath.Base(launchMark)), "")
+	if err := errors.Join(os.RemoveAll(home), os.Symlink(home+".kept", home)); err != nil {
+		t.Fatal(err)
+	}
+	if rc, out, errw := d.run("deciding"); rc != exitOK || out != "switch\tlive\n" || !strings.Contains(errw, home+" is not a directory") {
+		t.Errorf("exit %d, %q, %q", rc, out, errw)
+	}
+	if _, err := os.Lstat(filepath.Join(filepath.Dir(d.storeDir), filepath.Base(launchMark))); err != nil {
+		t.Errorf("the store has no mark: %v", err)
+	}
+	d.fleet = filepath.Join(t.TempDir(), "fleet")
+	if _, _, errw := d.launch("observe", "--reading", "usage=clear"); !strings.Contains(errw, "the store holds no record") {
+		t.Errorf("another home's comparison: %q", errw)
+	}
+}
+
 func TestALaunchIsRefusedWhereTheStoresMarkCannotBeLeft(t *testing.T) {
 	d := newLaunchDesk(t)
 	link := filepath.Join(t.TempDir(), "link")

@@ -192,7 +192,10 @@ func (c *launchCall) deciding(ctx context.Context) int {
 	said := err == nil
 	if err != nil {
 		fmt.Fprintln(c.errw, "planwright: launch-check:", err)
-		live = marked(filepath.Join(c.fleet, launchMark))
+		mark := filepath.Join(c.fleet, launchMark)
+		live = marked(mark)
+		_, unseen := os.Lstat(mark)
+		said = unseen == nil
 	}
 	if !live {
 		fmt.Fprintln(c.out, "switch\toff")
@@ -208,7 +211,8 @@ func (c *launchCall) deciding(ctx context.Context) int {
 
 // leaveMarks marks the fleet home and the store as ones the check has decided
 // in. The store's mark speaks for every home, so unless each is asked for, it is
-// left only where the home's was.
+// left only where the home's was. Each is asked for on the store's own word, on
+// a home's mark that is there, and for an admission.
 func (c *launchCall) leaveMarks(each bool) error {
 	err := leaveMark(filepath.Join(c.fleet, launchMark))
 	if mark, ok := storeMark(); ok && (each || err == nil) {
