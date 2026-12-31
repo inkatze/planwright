@@ -170,6 +170,7 @@ func TestTheLastOverdueRequestEndsTheReminder(t *testing.T) {
 		fake(s).Advance(ledgerOf.Overdue)
 		s.raises(t)
 	}
+	s.types(t, "mc", "And one not overdue, which keeps no reminder.")
 	reminded := func() (of []string) {
 		for _, program := range []string{"alpha", "beta"} {
 			r, err := ReadPanel(t.Context(), o.Dir, panelBusy, program)
@@ -1030,6 +1031,9 @@ func TestAnEndedMissionControlLeavesEachProgramItsOwn(t *testing.T) {
 					t.Fatal(err)
 				}
 				s.raises(t)
+				if owner := s.one(t, "SELECT owner FROM inbox_items WHERE id=?", "left:"+r.ID); owner != RoleOwner("beta") {
+					t.Errorf("the item it left is with %q", owner)
+				}
 				if !held {
 					p.mc("betamc", "beta")
 				}
@@ -1053,11 +1057,16 @@ func TestARequestOfNoProgramFollowsTheLaunch(t *testing.T) {
 		t.Fatal(err)
 	}
 	r := s.types(t, "mc2", "Rename it.")
+	fake(s).Advance(timer)
+	s.raises(t)
 	if err := s.Collect(ctx, "mc2"); err != nil {
 		t.Fatal(err)
 	}
 	if got := s.request(t, r.ID).Owner; got != RoleOwner("hub") {
 		t.Errorf("it is with %q", got)
+	}
+	if to := s.delivered(t, routing("hub"))["request:"+r.ID]; to != "hubmc" {
+		t.Errorf("what raised it goes to %q", to)
 	}
 	if err := s.CloseNothing(ctx, routing("hub"), r.ID, "hubmc", "done already"); err != nil {
 		t.Error(err)
