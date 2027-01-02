@@ -73,7 +73,8 @@ type PanelRecords struct {
 	// retired is not among them, nor one whose questions are among Questions.
 	Waiting []Item
 	// Held are the items of those kinds that a live session holds and no push
-	// was owed for, less the same prompts.
+	// was owed for, less a retired session's prompt and one whose open
+	// questions are all among Questions.
 	Held []PanelHeld
 	// Ready are the readiness items, oldest first, each naming its pull
 	// request and commit in Refers and holding its title in Body. A closed one
