@@ -31,7 +31,6 @@ test-fleet-streamjson-delivery.sh	57.405
 test-mc-handover.sh	56.583
 test-worker-command-guard-routine-mutation.sh	56.077
 test-worker-command-guard-steps.sh	55.525
-test-worker-command-guard-secrets.sh	55.156
 test-policy-guard-spec-merge-push.sh	52.565
 test-mc-keeper-rowless.sh	51.821
 test-mc-operator-park.sh	51.663
@@ -97,6 +96,7 @@ test-worker-command-guard-deny.sh	30.236
 test-release-publish.sh	29.538
 test-mc-usage-handover.sh	29.516
 test-fleet-sweep-reap.sh	29.245
+test-worker-command-guard-secrets-recursive.sh	29.080
 test-inception-secret-screen-skips.sh	28.963
 test-mc-watch-runner.sh	28.746
 test-mc-escalate.sh	28.620
@@ -114,6 +114,7 @@ test-mc-kb.sh	26.622
 test-worker-command-guard-stepcache-handtimed.sh	26.528
 test-tower-queue-settle.sh	26.374
 test-fleet-liveness.sh	26.220
+test-worker-command-guard-secrets.sh	26.076
 test-orchestrate-meta-select.sh	25.659
 test-worker-command-guard-readonly.sh	25.453
 test-fleet-streamjson-relaunch.sh	24.961
