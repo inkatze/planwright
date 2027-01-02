@@ -28,7 +28,10 @@ kept once those records are live too.
   yet waits there until the session registers, or until it would be overdue.
 
 The words stay in the store. A row names its session and that session's
-program, and belongs to whoever holds the program's name.
+program, and belongs to whoever holds the program's name. While nobody does, it
+waits under that name, and what raised it waits with it, save the operator's
+notice that it is overdue. When a worker ends, or its registry row is closed,
+its owner gets one item for each request still open that was typed into it.
 
 ## What a session does with it
 

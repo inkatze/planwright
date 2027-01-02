@@ -67,7 +67,7 @@ cannot be told from words.
   is answered or its session ends. The request items raised about one request
   share a line, by its id and with none of its words; the repeated reminder of
   all that are overdue has a line of its own. A message passed on to a session
-  that works on its request has none: the request itself is raised.
+  that works on its request has none: one the operator owns is pushed to them.
   News of a request, such as its outcome or a missed date, waits once a push is
   owed for it: until then it is for a session to show, and has no line here.
   An item whose owner is no live session, a session whose process has ended, or
