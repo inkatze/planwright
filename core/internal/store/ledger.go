@@ -431,11 +431,12 @@ func settleHolders(ctx context.Context, tx *sql.Tx, rt Routing) error {
 
 // toNames gives each request of an owner to the name of the request's own
 // program, where it waits for whoever takes that name while nobody holds it,
-// and the unread items that raised it there with it.
+// and the unread items that raised it with it, whoever they were raised to.
+// That it is overdue stays the operator's to read.
 func toNames(ctx context.Context, tx *sql.Tx, owner string) error {
 	if _, err := tx.ExecContext(ctx, `UPDATE inbox_items SET owner=?||(SELECT r.program FROM requests r WHERE r.id=inbox_items.refers)
-		WHERE kind='request' AND owner=? AND state IN ('queued','delivered')
-		AND refers IN (SELECT id FROM requests WHERE state='open' AND owner=? AND program<>'')`, rolePrefix, owner, owner); err != nil {
+		WHERE kind='request' AND id NOT LIKE 'overdue:%' AND state IN ('queued','delivered')
+		AND refers IN (SELECT id FROM requests WHERE state='open' AND owner=? AND program<>'')`, rolePrefix, owner); err != nil {
 		return err
 	}
 	_, err := tx.ExecContext(ctx, `UPDATE requests SET owner=?||program, held=(SELECT max(seq) FROM requests)

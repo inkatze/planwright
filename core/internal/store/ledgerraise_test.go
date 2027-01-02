@@ -3,6 +3,7 @@ package store
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"testing"
@@ -169,6 +170,7 @@ func TestTheLastOverdueRequestEndsTheReminder(t *testing.T) {
 		fake(s).Advance(ledgerOf.Overdue)
 		s.raises(t)
 	}
+	s.types(t, "mc", "And one not overdue, which keeps no reminder.")
 	reminded := func() (of []string) {
 		for _, program := range []string{"alpha", "beta"} {
 			r, err := ReadPanel(t.Context(), o.Dir, panelBusy, program)
@@ -752,7 +754,119 @@ func TestAnAnswerMayGoToTheNameItsSenderHolds(t *testing.T) {
 	}
 }
 
-// REQ-E1.19: the work on any message of a thread is work on each of them.
+// workNow is the work each open request of alpha is listed with.
+func (s *Store) workNow(t *testing.T) map[string]string {
+	t.Helper()
+	open, err := s.OpenRequests(t.Context(), "alpha")
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := map[string]string{}
+	for _, o := range open {
+		out[o.ID] = o.Work
+	}
+	return out
+}
+
+// REQ-E1.19: a message counts the work that names it or its thread's first
+// one, and of the rest of the thread only a live session that has run a turn.
+func TestAMessageCountsOnlySomeOfItsThreadsWork(t *testing.T) {
+	const root, second, third = "req-1", "req-2", "req-3"
+	runs := func(t *testing.T, s *Store, id, request string) {
+		t.Helper()
+		s.served(t, id, request)
+		if err := s.EndTurn(t.Context(), routing("hub"), ledgerOf, id, 1, "x"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	relays := func(t *testing.T, s *Store, request string) {
+		t.Helper()
+		fake(s).Advance(time.Second)
+		if _, err := s.Relay(t.Context(), "relay-1", "mc", "w", "please look at "+request); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for name, c := range map[string]struct {
+		work   func(t *testing.T, s *Store)
+		want   map[string]string
+		raised []string
+	}{
+		"a finished worker for another message": {
+			func(t *testing.T, s *Store) {
+				t.Helper()
+				runs(t, s, "s-1", second)
+				if err := s.Collect(t.Context(), "s-1"); err != nil {
+					t.Fatal(err)
+				}
+			},
+			map[string]string{root: WorkNone, second: WorkRunning, third: WorkNone},
+			[]string{root, third},
+		},
+		"a worker for another message, its first turn not run": {
+			func(t *testing.T, s *Store) { t.Helper(); s.served(t, "s-1", second) },
+			map[string]string{root: WorkNone, second: WorkLaunched, third: WorkNone},
+			[]string{root, second, third},
+		},
+		"a relay of another message while the first one's worker runs": {
+			func(t *testing.T, s *Store) { t.Helper(); runs(t, s, "s-1", root); relays(t, s, second) },
+			map[string]string{root: WorkRunning, second: WorkRelayed, third: WorkRunning},
+			[]string{second},
+		},
+		"a relay of the first one": {
+			func(t *testing.T, s *Store) { t.Helper(); relays(t, s, root) },
+			map[string]string{root: WorkRelayed, second: WorkRelayed, third: WorkRelayed},
+			[]string{root, second, third},
+		},
+		"a finished worker for the first one": {
+			func(t *testing.T, s *Store) {
+				t.Helper()
+				runs(t, s, "s-1", root)
+				if err := s.Collect(t.Context(), "s-1"); err != nil {
+					t.Fatal(err)
+				}
+			},
+			map[string]string{root: WorkRunning, second: WorkRunning, third: WorkRunning},
+			nil,
+		},
+		"a running worker for another message, with a pull request": {
+			func(t *testing.T, s *Store) {
+				t.Helper()
+				runs(t, s, "s-1", second)
+				if err := s.exec(t.Context(), "UPDATE sessions SET pr='acme/widgets#7' WHERE id='s-1'"); err != nil {
+					t.Fatal(err)
+				}
+			},
+			map[string]string{root: WorkPull, second: WorkPull, third: WorkPull},
+			nil,
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s, ctx, rt := desk(t), t.Context(), routing("hub")
+			for _, words := range []string{"Move the card.", "The blue one.", "By Friday."} {
+				s.types(t, "mc", words)
+			}
+			if err := s.Attach(ctx, rt, second, root, "mc"); err != nil {
+				t.Fatal(err)
+			}
+			c.work(t, s)
+			if err := s.Attach(ctx, rt, third, root, "mc"); err != nil {
+				t.Fatal(err)
+			}
+			if got := s.workNow(t); !maps.Equal(got, c.want) {
+				t.Errorf("work %q, want %q", got, c.want)
+			}
+			fake(s).Advance(timer)
+			s.raises(t)
+			raised, err := texts(ctx, s.db, "SELECT refers FROM inbox_items WHERE id='request:'||refers ORDER BY refers")
+			if err != nil || !slices.Equal(raised, c.raised) {
+				t.Errorf("raised %q, want %q: %v", raised, c.raised, err)
+			}
+		})
+	}
+}
+
+// REQ-E1.19: a session at work on one message of a thread is at work on what
+// is typed into it, and on each of the others.
 func TestAThreadsWorkIsEachMessages(t *testing.T) {
 	s, ctx, rt := desk(t), t.Context(), routing("hub")
 	root, second := s.types(t, "mc", "Move the card."), s.types(t, "mc", "The blue one.")
@@ -868,6 +982,36 @@ func TestWhatRaisedARequestWaitsWithIt(t *testing.T) {
 	reaches("mc3")
 }
 
+// REQ-E1.14: so does the item that raised it to a worker first, where the
+// request then passed to a mission control now ended. The operator's own stays
+// with them.
+func TestWhatRaisedAWorkersRequestWaitsWithIt(t *testing.T) {
+	s, ctx, rt := desk(t), t.Context(), routing("hub")
+	p := people{t, s}
+	p.mc("hubmc", "hub")
+	if err := s.LaunchSession(ctx, Session{ID: "mc2", Type: missionControl, Program: "alpha"}, Launch{Launcher: "hubmc"}); err != nil {
+		t.Fatal(err)
+	}
+	p.worker("w2", "alpha", "mc2")
+	raised := "request:" + s.types(t, "w2", "Rename it.").ID
+	fake(s).Advance(ledgerOf.Overdue)
+	s.raises(t)
+	if err := errors.Join(s.Collect(ctx, "w2"), s.Collect(ctx, "mc"), s.Collect(ctx, "mc2")); err != nil {
+		t.Fatal(err)
+	}
+	if to := s.delivered(t, rt)[raised]; to != "" {
+		t.Errorf("with nobody on the name it goes to %q", to)
+	}
+	p.attended("mc3", missionControl)
+	fake(s).Advance(redeliver)
+	if to := s.delivered(t, rt)[raised]; to != "mc3" {
+		t.Errorf("the next on the name is not given it: %q", to)
+	}
+	if owner := s.one(t, "SELECT owner FROM inbox_items WHERE id LIKE 'overdue:%'"); owner != Operator {
+		t.Errorf("the overdue item is with %q", owner)
+	}
+}
+
 // REQ-E1.14: what an ended mission control held of another program is with that
 // program's name, held or not, whichever program the mission control was of.
 func TestAnEndedMissionControlLeavesEachProgramItsOwn(t *testing.T) {
@@ -892,6 +1036,9 @@ func TestAnEndedMissionControlLeavesEachProgramItsOwn(t *testing.T) {
 					t.Fatal(err)
 				}
 				s.raises(t)
+				if owner := s.one(t, "SELECT owner FROM inbox_items WHERE id=?", "left:"+r.ID); owner != RoleOwner("beta") {
+					t.Errorf("the item it left is with %q", owner)
+				}
 				if !held {
 					p.mc("betamc", "beta")
 				}
@@ -915,11 +1062,16 @@ func TestARequestOfNoProgramFollowsTheLaunch(t *testing.T) {
 		t.Fatal(err)
 	}
 	r := s.types(t, "mc2", "Rename it.")
+	fake(s).Advance(timer)
+	s.raises(t)
 	if err := s.Collect(ctx, "mc2"); err != nil {
 		t.Fatal(err)
 	}
 	if got := s.request(t, r.ID).Owner; got != RoleOwner("hub") {
 		t.Errorf("it is with %q", got)
+	}
+	if to := s.delivered(t, routing("hub"))["request:"+r.ID]; to != "hubmc" {
+		t.Errorf("what raised it goes to %q", to)
 	}
 	if err := s.CloseNothing(ctx, routing("hub"), r.ID, "hubmc", "done already"); err != nil {
 		t.Error(err)
@@ -942,6 +1094,29 @@ func TestAQuestionOutlivesARetiredRegistryRow(t *testing.T) {
 	s.types(t, "mc", "thanks")
 	if got := s.request(t, q.ID); got.State != "closed" {
 		t.Error("its answer was seen and it is open")
+	}
+}
+
+// REQ-E1.19: a worker the shell's registry retired leaves its open requests, and
+// the items that carry them, with its owner at once, as any other that ends. A
+// copy of its row the core does not act on leaves nothing.
+func TestARetiredRegistryRowLeavesItsRequests(t *testing.T) {
+	s, ctx := desk(t), t.Context()
+	people{t, s}.registered("rw", process(100, "a"))
+	r := s.types(t, "rw", "Rename it.")
+	left := "SELECT count(*) FROM inbox_items WHERE id='left:" + r.ID + "' AND kind='request' AND owner='role:alpha'"
+	for _, state := range []string{ShadowState, LiveState} {
+		if err := errors.Join(s.exec(ctx, "UPDATE sessions SET state=? WHERE id='rw'", state),
+			s.Mirror(ctx, table{}, Mirrored{ID: "rw", Closed: true})); err != nil {
+			t.Fatal(err)
+		}
+		want, owner := "0", SessionOwner("rw")
+		if state == LiveState {
+			want, owner = "1", RoleOwner("alpha")
+		}
+		if n, got := s.one(t, left), s.request(t, r.ID).Owner; n != want || got != owner {
+			t.Errorf("a %s row retired: %s items left, the request with %q; want %s, %q", state, n, got, want, owner)
+		}
 	}
 }
 

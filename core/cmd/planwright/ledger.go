@@ -204,8 +204,9 @@ func openLedger(ctx context.Context, clk clock.Clock, root, dir string) (place, 
 	return p, s, m, nil
 }
 
-// raiseRequests takes in the messages kept aside and raises the open requests
-// and follow-ups that are due, once the ledger is live.
+// raiseRequests does nothing until the ledger is live everywhere. Then it takes
+// in the messages kept aside and, unless the kill switch is thrown, raises the
+// open requests and follow-ups that are due.
 func raiseRequests(ctx context.Context, clk clock.Clock, s *store.Store, root, dir string) error {
 	m, err := hookSwitches(root, s, nil)
 	if err != nil {

@@ -312,19 +312,22 @@ func (s *Store) Mirror(ctx context.Context, host proc.Reader, m Mirrored) error 
 	})
 }
 
-// mirrorClosed retires the row of a worker the registry retired.
+// mirrorClosed retires the row of a worker the registry retired. What a live
+// one held goes where any ended session's does.
 func (s *Store) mirrorClosed(ctx context.Context, tx *sql.Tx, id string) error {
 	was, err := memberOf(ctx, tx, id)
 	if err != nil {
 		return err
 	}
 	if was.live() {
-		if err := s.leaveAnswers(ctx, tx, was); err != nil {
+		if err := errors.Join(s.leaveRequests(ctx, tx, id), s.leaveAnswers(ctx, tx, was)); err != nil {
 			return err
 		}
 	}
-	_, err = tx.ExecContext(ctx, "UPDATE sessions SET state='retired', holds=NULL, updated=? WHERE id=? AND state<>'retired'", s.clock.Now().Unix(), id)
-	return err
+	if _, err := tx.ExecContext(ctx, "UPDATE sessions SET state='retired', holds=NULL, updated=? WHERE id=? AND state<>'retired'", s.clock.Now().Unix(), id); err != nil || !was.live() {
+		return err
+	}
+	return settleHolders(ctx, tx, Routing{})
 }
 
 // mirrors says whether the store already has what the registry says, so a row

@@ -89,6 +89,20 @@ func TestABriefIsGeneratedAndCompared(t *testing.T) {
 	}
 }
 
+// REQ-C1.10: what changed is printed though the brief's file cannot be
+// written: the next brief is compared with this one.
+func TestWhatChangedOutlivesAFileThatCannotBeWritten(t *testing.T) {
+	d, _ := newSuccession(t)
+	if rc, _, errw := d.handover("brief", "--program", "alpha"); rc != exitOK {
+		t.Fatalf("exit %d, %q", rc, errw)
+	}
+	d.does("commit", "--text", "A summary each Friday.")
+	rc, out, errw := d.handover("brief", "--program", "alpha", "--out", t.TempDir())
+	if rc != exitFailed || !strings.Contains(out, "A summary each Friday.") || !strings.Contains(errw, "directory") {
+		t.Errorf("exit %d, %q, %q", rc, out, errw)
+	}
+}
+
 // REQ-C1.10: with the rules unreadable no brief is made, and the failure is
 // raised to whoever holds the program's name.
 func TestNoBriefWithoutItsRules(t *testing.T) {

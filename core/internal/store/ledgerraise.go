@@ -15,7 +15,7 @@ import (
 	"github.com/inkatze/planwright/core/internal/mask"
 )
 
-// The latest work that names a request.
+// The latest work that counts for a request.
 const (
 	WorkNone      = "none"
 	WorkRelayed   = "a relay not read yet"
@@ -32,7 +32,7 @@ var idle = []string{WorkNone, WorkRelayed, WorkLaunched}
 // into a repository.
 var ErrWordsLeave = errors.New("store: the text carries the words of a request, which stay in the program home: name its id")
 
-// OpenRequest is an open request with the latest work that names it.
+// OpenRequest is an open request with the latest work that counts for it.
 type OpenRequest struct {
 	Row
 	Work string
@@ -41,8 +41,7 @@ type OpenRequest struct {
 	PastTurn bool
 }
 
-// OpenRequests are a program's open requests, oldest first, one of a
-// thread's messages with the work on its thread.
+// OpenRequests are a program's open requests, oldest first.
 func (s *Store) OpenRequests(ctx context.Context, program string) ([]OpenRequest, error) {
 	rs, err := requests(ctx, s.db, "state='open' AND trial=0 AND program=?", program)
 	if err != nil {
@@ -63,16 +62,20 @@ func (s *Store) OpenRequests(ctx context.Context, program string) ([]OpenRequest
 	return out, nil
 }
 
+// workOn is the latest work that counts for a request: what names it or the
+// first message of its thread, and, of the rest of the thread, only a live
+// session that has run a turn.
 func workOn(ctx context.Context, q querier, r Row) (string, error) {
 	var work string
-	err := q.QueryRowContext(ctx, `WITH thread AS (SELECT id FROM requests WHERE id=?1 OR thread=?1)
+	err := q.QueryRowContext(ctx, `WITH on_it AS (SELECT s.created, s.updated, s.pr, EXISTS (SELECT 1 FROM turns t WHERE t.session=s.id) AS ran
+			FROM sessions s WHERE s.serves IN ('request:'||?1,'request:'||?2)
+			OR (s.state='live' AND s.serves IN (SELECT 'request:'||id FROM requests WHERE thread=?2) AND EXISTS (SELECT 1 FROM turns t WHERE t.session=s.id)))
 		SELECT work FROM (
-		SELECT i.at AS at, 1 AS rank, CASE WHEN i.state IN ('read','answered') THEN ?2 ELSE ?3 END AS work
-			FROM request_relays l JOIN inbox_items i ON i.id=l.item WHERE l.request IN (SELECT id FROM thread)
-		UNION ALL SELECT s.created, 2, CASE WHEN EXISTS (SELECT 1 FROM turns t WHERE t.session=s.id) THEN ?4 ELSE ?5 END
-			FROM sessions s WHERE s.serves IN (SELECT 'request:'||id FROM thread)
-		UNION ALL SELECT s.updated, 3, ?6 FROM sessions s WHERE s.serves IN (SELECT 'request:'||id FROM thread) AND coalesce(s.pr,'')<>'')
-		ORDER BY at DESC, rank DESC LIMIT 1`, cmp.Or(r.Thread, r.ID), WorkRelayRead, WorkRelayed, WorkRunning, WorkLaunched, WorkPull).Scan(&work)
+		SELECT i.at AS at, 1 AS rank, CASE WHEN i.state IN ('read','answered') THEN ?3 ELSE ?4 END AS work
+			FROM request_relays l JOIN inbox_items i ON i.id=l.item WHERE l.request IN (?1,?2)
+		UNION ALL SELECT created, 2, CASE WHEN ran THEN ?5 ELSE ?6 END FROM on_it
+		UNION ALL SELECT updated, 3, ?7 FROM on_it WHERE coalesce(pr,'')<>'')
+		ORDER BY at DESC, rank DESC LIMIT 1`, r.ID, cmp.Or(r.Thread, r.ID), WorkRelayRead, WorkRelayed, WorkRunning, WorkLaunched, WorkPull).Scan(&work)
 	if errors.Is(err, sql.ErrNoRows) {
 		return WorkNone, nil
 	}

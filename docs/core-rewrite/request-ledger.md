@@ -28,7 +28,12 @@ kept once those records are live too.
   yet waits there until the session registers, or until it would be overdue.
 
 The words stay in the store. A row names its session and that session's
-program, and belongs to whoever holds the program's name.
+program, and belongs to whoever holds the program's name. When a
+mission control ends with nobody in its place, the requests it held wait under
+their program's name, and what raised them waits with them, save the operator's
+notice that one is overdue. When a live worker ends, or the registry closes its
+row, and no other takes its place, its owner is left an item, once, for each
+open request typed into it.
 
 ## What a session does with it
 
@@ -87,7 +92,9 @@ requests.
 
 An open request nobody has begun on is raised to its owner when the escalation
 window passes; one open past `request_overdue_window` is raised whatever its
-work, and pushed. The settings are in
+work, and pushed. For a message of a thread, the work that counts is what names
+it or the thread's first message and, of the rest of the thread, only a live
+session that has run a turn. The settings are in
 [the options reference](../options-reference.md); none is read from a checkout.
 
 A mission control's wake (`scripts/mc-wake.sh`) carries the program's open

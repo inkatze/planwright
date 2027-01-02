@@ -24,7 +24,9 @@ func recorderFor(s *store.Store, m records.Switch, root, event string) *records.
 	}
 }
 
-// launched reports what every launch sets in the session it starts.
+// launched reports whether the environment holds a mark a launch script gives a
+// named worker or a stream-json session. A tmux window launched as any other
+// session holds none.
 func launched() bool {
 	return os.Getenv("PLANWRIGHT_SESSION_BACKEND") != "" || os.Getenv("PLANWRIGHT_WORKER_HANDLE") != "" ||
 		os.Getenv("PLANWRIGHT_SESSION_HANDLE") != ""

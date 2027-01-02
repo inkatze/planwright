@@ -66,11 +66,15 @@ type PanelSwitch struct {
 type PanelRecords struct {
 	Workers   []PanelWorker
 	Questions []PanelQuestion
-	// Waiting are the open items the operator owns or was pushed, and those
-	// whose owner no live session is, less the prompts whose questions are
-	// among Questions.
+	// Waiting are the unread prompts, questions, results, failures, requests
+	// and follow-ups that the operator owns or was pushed, or whose owner is no
+	// live session, or for a prompt none but its asker; each unseen outcome a push was owed for; and, by the
+	// same owners, a prompt read and not answered. A prompt whose session was
+	// retired is not among them, nor one whose questions are among Questions.
 	Waiting []Item
-	// Held are the other open items.
+	// Held are the items of those kinds that a live session holds and no push
+	// was owed for, less a retired session's prompt and one whose open
+	// questions are all among Questions.
 	Held []PanelHeld
 	// Ready are the readiness items, oldest first, each naming its pull
 	// request and commit in Refers and holding its title in Body. A closed one
@@ -344,7 +348,7 @@ func panelRun(ctx context.Context, tx *sql.Tx, w *PanelWorker) error {
 func (p *panelRead) readItems(ctx context.Context) error {
 	// A prompt read and not answered still holds its worker. An outcome is for
 	// sessions to show, and waits on the operator once a push is owed for it. A
-	// thread's message waits on no one here: its request is raised by itself.
+	// thread's message is not read here: one the operator owns is pushed.
 	waiting, err := items(ctx, p.tx, `(state IN ('queued','delivered') AND (kind IN ('prompt','question','result','failure','request','follow-up')
 		OR (kind='outcome' AND pushed IS NOT NULL)))
 		OR (state='read' AND kind='prompt')`)
