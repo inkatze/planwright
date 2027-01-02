@@ -1,8 +1,10 @@
 #!/bin/bash
 # Tests for scripts/worker-command-guard.sh: recursive readers over a directory
 # that holds secrets always defer, whatever the tool, its flags and the path's
-# spelling, and so do reads of runtime secrets, backups and mounted volumes.
-# The allows the worker workflow needs stay beside them.
+# spelling, and so do reads of runtime secrets and shadow backups, and
+# recursive reads of a mounted volume's root (a project below it is allowed).
+# Plain reads of system and process files sit beside them, with the allows the
+# worker workflow needs.
 # Split from the secrets suite to keep each file inside its time budget. All
 # suites source tests/lib/worker-command-guard-harness.sh, which states the
 # contract.

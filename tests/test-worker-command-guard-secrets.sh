@@ -2,10 +2,10 @@
 # Tests for scripts/worker-command-guard.sh: reads that expose secrets always
 # defer, whatever the reader and however the path is spelled, and `gh api`
 # never rides a method override or another host past the read-only arm. The
-# allows the worker workflow needs stay beside them. Recursive readers and
-# mounted volumes are in test-worker-command-guard-secrets-recursive.sh. All
-# suites source tests/lib/worker-command-guard-harness.sh, which states the
-# contract.
+# allows the worker workflow needs stay beside them. The main sections on
+# recursive readers and on runtime secrets, backups and mounted volumes are in
+# test-worker-command-guard-secrets-recursive.sh. All suites source
+# tests/lib/worker-command-guard-harness.sh, which states the contract.
 set -u
 unset CDPATH
 # shellcheck source=tests/lib/worker-command-guard-harness.sh
