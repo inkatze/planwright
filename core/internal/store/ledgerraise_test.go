@@ -812,6 +812,11 @@ func TestAMessageCountsOnlySomeOfItsThreadsWork(t *testing.T) {
 			map[string]string{root: WorkRunning, second: WorkRelayed, third: WorkRunning},
 			[]string{second},
 		},
+		"a relay of the first one": {
+			func(t *testing.T, s *Store) { t.Helper(); relays(t, s, root) },
+			map[string]string{root: WorkRelayed, second: WorkRelayed, third: WorkRelayed},
+			[]string{root, second, third},
+		},
 		"a finished worker for the first one": {
 			func(t *testing.T, s *Store) {
 				t.Helper()
