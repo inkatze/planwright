@@ -280,24 +280,6 @@ func TestAPassOverSomeSessionsMovesNoOthers(t *testing.T) {
 	}
 }
 
-// REQ-E1.15: a message passed on to a session at work on its request is no
-// push of its own once that session ended with nobody left to give it to: the
-// request is raised by itself.
-func TestAThreadsMessageIsNoPush(t *testing.T) {
-	s, ctx, rt := desk(t), t.Context(), routing("hub")
-	r, later := s.types(t, "mc", "Move the card."), s.types(t, "mc", "The blue one.")
-	s.served(t, "s-1", r.ID)
-	if err := errors.Join(s.Attach(ctx, rt, later.ID, r.ID, "mc"), s.Collect(ctx, "s-1"), s.Collect(ctx, "mc")); err != nil {
-		t.Fatal(err)
-	}
-	if to := s.delivered(t, rt)["thread:"+later.ID+":s-1"]; to != Operator {
-		t.Fatalf("the passed on message goes to %q", to)
-	}
-	if ps := s.pushes(t); len(ps) != 0 {
-		t.Errorf("pushed %q", ps)
-	}
-}
-
 // Once every stale session is raised, asking again waits for no write lock.
 func TestRaisingNothingTakesNoWriteLock(t *testing.T) {
 	o := options(t)

@@ -95,10 +95,9 @@ func (s *Store) SetCapability(ctx context.Context, name string, enabled bool, ap
 
 // owed selects the items a push to the operator is owed for: one its timer
 // pushed since the seam last took a push for it, and one the operator owns
-// once it is delivered, but for a session's message and one passed on to a
-// session at work on its request. A push tried after its first argument, and
-// not after its second, the time now, is not owed yet.
-const owed = `state IN ('queued','delivered') AND (pushed IS NOT NULL OR (owner='operator' AND kind NOT IN ('message','thread') AND state='delivered'))
+// once it is delivered. A push tried after its first argument, and not after
+// its second, the time now, is not owed yet.
+const owed = `state IN ('queued','delivered') AND (pushed IS NOT NULL OR (owner='operator' AND kind<>'message' AND state='delivered'))
 	AND NOT EXISTS (SELECT 1 FROM inbox_notices AS n WHERE n.item=inbox_items.id
 		AND (n.at >= coalesce(pushed,0) OR (n.tried >= coalesce(pushed,0) AND n.tried > ? AND n.tried <= ?)))`
 
